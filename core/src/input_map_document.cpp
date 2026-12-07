@@ -99,9 +99,9 @@ bool input_code_in_range(std::uint32_t code) noexcept {
 }
 
 /// Float counterpart of read_optional_uint_field with the same contract.
-bool read_optional_float_field(const JsonParser &parser,
-                               const JsonValue &entry, const char *key,
-                               float *out, const char *what) noexcept {
+bool read_optional_float_field(const JsonParser &parser, const JsonValue &entry,
+                               const char *key, float *out,
+                               const char *what) noexcept {
   JsonValue field{};
   if (!parser.get_object_field(entry, key, &field)) {
     return true;
@@ -115,9 +115,9 @@ bool read_optional_float_field(const JsonParser &parser,
 
 /// Reads an optional array field: absent yields an empty array and
 /// succeeds; a present value of any other type fails the load.
-bool read_optional_array_field(const JsonParser &parser,
-                               const JsonValue &entry, const char *key,
-                               JsonValue *out, const char *what) noexcept {
+bool read_optional_array_field(const JsonParser &parser, const JsonValue &entry,
+                               const char *key, JsonValue *out,
+                               const char *what) noexcept {
   *out = JsonValue{};
   if (!parser.get_object_field(entry, key, out)) {
     return true;
