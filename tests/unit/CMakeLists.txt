@@ -2691,6 +2691,15 @@ engine_add_test_executable(engine_unit_platform_window
     engine_core
 )
 
+engine_add_test_executable(engine_unit_platform_cursor
+    SOURCES
+    platform_cursor_test.cpp
+    PRIVATE_DEPS
+    # Builds native SDL focus events to drive the pump the way a window does.
+    ${ENGINE_SDL_TARGET}
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_platform_caps
     SOURCES
     platform_caps_test.cpp

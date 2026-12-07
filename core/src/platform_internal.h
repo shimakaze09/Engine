@@ -1,6 +1,7 @@
 // Private declarations shared by the platform layer's translation units:
-// platform.cpp (SDL lifecycle, window, events), platform_file_dialogs.cpp
-// (native and scripted dialogs) and the per-OS platform_os_*.cpp files
+// platform.cpp (SDL lifecycle, window, events), platform_cursor.cpp (mouse
+// capture and cursor modes), platform_file_dialogs.cpp (native and
+// scripted dialogs) and the per-OS platform_os_*.cpp files
 // (services that do not touch SDL). Only state and helpers that more than
 // one of them needs live here; everything else stays file-local. The header
 // names no SDL, bgfx, Lua or ImGui types, so the OS files include it without
@@ -23,9 +24,23 @@ inline constexpr std::size_t kPlatformPathMax = 1024U;
 /// the file dialogs parent themselves to it.
 inline SDL_Window *g_window = nullptr;
 
+/// True while the platform runs on the offscreen video driver, where there
+/// is no cursor to show, hide or hold, so cursor requests are only
+/// recorded. Set and cleared by platform.cpp's initialize and shutdown.
+inline bool g_headless = false;
+
 /// Logs `message` at error level, appending SDL's last error text when it
 /// has one. Defined in platform.cpp, the layer's SDL owner.
 void log_sdl_error(const char *message) noexcept;
+
+/// Gives up every hold on the mouse: a camera-drag capture ends where the
+/// cursor is, and a game's cursor mode returns to Visible. Called when the
+/// window loses focus. Defined in platform_cursor.cpp.
+void let_cursor_go() noexcept;
+
+/// let_cursor_go, then forgets which refusals were logged, so the next run
+/// logs its own first one. Called as the platform shuts down.
+void reset_cursor_state() noexcept;
 
 /// Empties `outBuffer` and returns whether it can hold a result at all.
 bool validate_path_output(char *outBuffer, std::size_t bufferCapacity) noexcept;

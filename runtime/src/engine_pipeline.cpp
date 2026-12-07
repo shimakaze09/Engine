@@ -29,6 +29,7 @@
 #include "engine/core/crash_report.h"
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
+#include "engine/core/game_cursor.h"
 #include "engine/core/input.h"
 #include "engine/core/job_system.h"
 #include "engine/core/logging.h"
@@ -76,6 +77,7 @@
 #include "engine_bootstrap_content.h"
 #include "engine_frame_collect.h"
 #include "engine_runtime_streaming.h"
+#include "frame_input.h"
 #include "frame_pacing.h"
 #include "mesh_reference_resolution.h"
 #include "scene_environment.h"
@@ -83,40 +85,6 @@
 namespace engine {
 
 namespace runtime {
-
-/// Lets the editor process one native event before deciding whether gameplay
-/// input should see it.
-InputEventRoute process_editor_input_event(const EditorBridge *bridge,
-                                           const core::PlatformEvent &event) noexcept {
-  if ((bridge != nullptr) && (bridge->process_event != nullptr)) {
-    bridge->process_event(event);
-  }
-
-  using Kind = core::PlatformEventKind;
-  if (event.kind == Kind::Quit) {
-    return InputEventRoute::QuitRequested;
-  }
-
-  const bool keyboardEvent =
-      (event.kind == Kind::KeyDown) || (event.kind == Kind::KeyUp) ||
-      (event.kind == Kind::TextInput) || (event.kind == Kind::TextEditing);
-  const bool mouseEvent =
-      (event.kind == Kind::MouseMove) ||
-      (event.kind == Kind::MouseButtonDown) ||
-      (event.kind == Kind::MouseButtonUp) || (event.kind == Kind::MouseWheel);
-  const bool captureKeyboard = (bridge != nullptr) &&
-                               (bridge->wants_capture_keyboard != nullptr) &&
-                               bridge->wants_capture_keyboard();
-  const bool captureMouse = (bridge != nullptr) &&
-                            (bridge->wants_capture_mouse != nullptr) &&
-                            bridge->wants_capture_mouse();
-
-  if ((keyboardEvent && captureKeyboard) || (mouseEvent && captureMouse)) {
-    return InputEventRoute::EditorCaptured;
-  }
-
-  return InputEventRoute::Gameplay;
-}
 
 /// Declared scene-transition reset order:
 /// (0) on_end_play — load_scene/reset_world call this back once the
@@ -524,51 +492,6 @@ LoopPlayState query_editor_play_state() noexcept {
   }
 
   return LoopPlayState::Stopped;
-}
-
-/// Returns whether the events included a quit that ends a live session.
-bool process_input_events_with_editor() noexcept {
-  bool quitRequested = false;
-  core::begin_input_frame();
-
-  const runtime::EditorBridge *bridge = runtime::editor_bridge();
-
-  core::PlatformEvent event{};
-  while (core::platform_poll_event(&event)) {
-    const runtime::InputEventRoute route =
-        runtime::process_editor_input_event(bridge, event);
-    if (route == runtime::InputEventRoute::QuitRequested) {
-      // The editor gets a chance to defer the quit behind its own
-      // unsaved-change confirm flow; a null hook or a bound-but-clean
-      // document both proceed immediately.
-      const bool proceedNow = (bridge == nullptr) ||
-                              (bridge->handle_quit_request == nullptr) ||
-                              bridge->handle_quit_request();
-      if (proceedNow) {
-        // A quit that ends a live play session dispatches on_end_play
-        // exactly like editor Stop and
-        // scene transitions. The editor's quit hook has already routed
-        // through the Stop flow (play state reads Stopped here, and
-        // stage_play_transitions dispatches later this frame); only a
-        // still-playing session — standalone runtime, or a bridge with no
-        // stop routing — takes this direct dispatch.
-        // A still-playing session ends in stage_play_transitions, as a
-        // Stop: the end hooks run there and no tick, physics step or
-        // collision callback of the session follows them.
-        quitRequested = true;
-        core::request_platform_quit();
-      }
-      continue;
-    }
-    if (route == runtime::InputEventRoute::EditorCaptured) {
-      continue;
-    }
-
-    core::input_process_event(event);
-  }
-
-  core::end_input_frame();
-  return quitRequested;
 }
 
 // ---------------------------------------------------------------------------
@@ -1202,6 +1125,7 @@ void EnginePipeline::Impl::teardown() noexcept {
     scripting::reset_run_state();
     runtime::reset_anim_controllers();
     core::clear_gameplay_bindings();
+    core::release_game_cursor();
     end_input_log();
     audio::unload_all_sounds();
     renderer::reset_renderer_public_state();
@@ -1235,7 +1159,7 @@ void EnginePipeline::Impl::teardown() noexcept {
 // ---------------------------------------------------------------------------
 
 void EnginePipeline::Impl::stage_input() noexcept {
-  if (process_input_events_with_editor()) {
+  if (runtime::pump_frame_input()) {
     quitRequested = true;
   }
 }
@@ -1279,6 +1203,7 @@ void EnginePipeline::Impl::begin_play_session() noexcept {
 
 void EnginePipeline::Impl::end_play_session() noexcept {
   world->set_persistent_id_policy(authoringIdPolicy);
+  core::release_game_cursor();
   scripting::dispatch_entity_scripts_end();
   scripting::clear_entity_script_modules();
   scripting::shutdown_scripting();

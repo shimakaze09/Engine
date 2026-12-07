@@ -81,6 +81,10 @@ struct EditorBridge final {
   // (the editor logs which). Null means nothing to save.
   bool (*write_recovery_copy)(char *outPath,
                               std::size_t capacity) noexcept = nullptr;
+  // True while the game has the author's attention: playing or paused,
+  // the Game view focused, no text field taking keys. A game's cursor mode
+  // holds only then. Null means never.
+  bool (*game_has_focus)() noexcept = nullptr;
 };
 
 /// Capacity a recovery copy's path is written into.
@@ -90,6 +94,11 @@ inline constexpr std::size_t kRecoveryPathCapacity = 512U;
 void set_editor_bridge(const EditorBridge *bridge) noexcept;
 /// Registered bridge instance, or nullptr when no editor is linked.
 const EditorBridge *editor_bridge() noexcept;
+/// Whether the running game has the player's attention, so its cursor mode
+/// should hold: the window has focus and, under an editor, the bridge's
+/// game_has_focus says so. With no editor the window is the game. Main
+/// thread only.
+bool game_has_focus(const EditorBridge *bridge) noexcept;
 
 /// Publishes (or clears, with nullptr) the pipeline's asset service so
 /// editor authoring can request asset loads while the runtime is active.

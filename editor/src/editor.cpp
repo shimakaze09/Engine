@@ -634,6 +634,7 @@ const runtime::EditorBridge kRuntimeEditorBridge = {
     &editor_scene_view,
     &editor_game_view_visible,
     &write_recovery_copy,
+    &game_owns_keyboard,
 };
 
 [[maybe_unused]] const bool kEditorBridgeRegistered = []() noexcept {

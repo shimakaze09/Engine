@@ -1,8 +1,10 @@
 // Implements editor bridge behavior for the Engine runtime world: bridge
-// registration plus the editor-facing asset request entry point backed by
-// the pipeline's published asset service.
+// registration, whether the game has the author's focus, and the
+// editor-facing asset request entry point backed by the pipeline's
+// published asset service.
 
 #include "engine/runtime/editor_bridge.h"
+#include "engine/core/platform.h"
 #include "engine/core/string_util.h"
 
 #include <cstdio>
@@ -71,6 +73,14 @@ void set_editor_bridge(const EditorBridge *bridge) noexcept {
 
 const EditorBridge *editor_bridge() noexcept {
   return g_editorBridge;
+}
+
+bool game_has_focus(const EditorBridge *bridge) noexcept {
+  if (!core::platform_window_focused()) {
+    return false;
+  }
+  return (bridge == nullptr) ||
+         ((bridge->game_has_focus != nullptr) && bridge->game_has_focus());
 }
 
 void set_editor_asset_service(EngineAssetDatabaseService *service) noexcept {

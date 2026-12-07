@@ -845,6 +845,16 @@ with no slot. Pass a slot from 0 (`engine.is_gamepad_button_down(button, 1)`,
 controller; `engine.gamepad_count()` says how many are connected
 (`engine_unit_input_map`, `engine_unit_input_ingress_lua`).
 
+A mouse-look game takes the cursor with `engine.set_cursor_mode(mode)`:
+`"visible"`, `"hidden"`, `"confined"` (kept inside the window) or
+`"captured"` (hidden and held, so motion keeps arriving at the screen edge),
+as Unity's `Cursor.lockState` and Godot's `Input.mouse_mode` do;
+`engine.cursor_mode()` reads the request back. The mode holds while the
+game has focus and the cursor is free otherwise: when the window loses
+focus, in the editor when the Game view does (Shift+F1 takes the focus
+back, as in Unreal's Play In Editor), and when the session stops
+(`engine_integration_cursor_mode`).
+
 Scripts run sandboxed: `io`, `os`, `debug` and `package` are not there, all
 scripts share a budget of Lua instructions per frame (1,000,000 by default;
 a script that runs past it stops with an error rather than freezing the
