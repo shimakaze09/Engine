@@ -1,8 +1,8 @@
 # Runs the Engine build, test, analysis, coverage, and benchmark gates.
 # Toolchain policy (issue #130): the primary build matrix pins the canonical
-# LLVM compilers from CMakePresets.json (clang-cl on Windows via the VS
-# clang-cl via Ninja, clang on Linux, AppleClang on macOS) instead of the
-# runner default; the presets themselves are not invoked because CI shares
+# LLVM compilers from CMakePresets.json (on Windows the clang-cl that ships
+# with Visual Studio, via Ninja; clang on Linux, AppleClang on macOS)
+# instead of the runner default; the presets themselves are not invoked because CI shares
 # one build/ tree across Debug/Release and the Windows lane configures
 # Ninja + clang-cl per the documented flow (the runner's VS generator has
 # no ClangCL toolset component). MSVC and GCC are Tier 2 portability compilers validated by the
@@ -43,8 +43,10 @@ jobs:
           # aggregate CTAD Xcode 15 lacks), so the Release lane cooks.
           - os: macos-15
             toolchain_args: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          # The compiler itself comes from the step that selects Visual
+          # Studio's clang-cl, through CC and CXX.
           - os: windows-2025-vs2026
-            toolchain_args: -G Ninja -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+            toolchain_args: -G Ninja
 
     steps:
       - name: Checkout
@@ -84,6 +86,23 @@ jobs:
       - name: Set up MSVC environment (Windows)
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+
+      # Visual Studio's STL accepts only the Clang release Visual Studio
+      # ships with it (STL1000), and the runner puts a standalone LLVM ahead
+      # of that one on PATH. Naming Visual Studio's own clang-cl keeps the
+      # compiler and the STL from the same installation.
+      - name: Select Visual Studio's clang-cl (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $clangCl = Join-Path $env:VCINSTALLDIR 'Tools\Llvm\x64\bin\clang-cl.exe'
+          if (-not (Test-Path $clangCl)) {
+            throw "Visual Studio's clang-cl is not installed: $clangCl"
+          }
+          & $clangCl --version
+          $clangCl = $clangCl -replace '\\', '/'
+          "CC=$clangCl" >> $env:GITHUB_ENV
+          "CXX=$clangCl" >> $env:GITHUB_ENV
 
       # shaderc's toolchain is most of a cold build, so one lane per OS
       # builds it and cooks: Release (Windows adds the dx11 profile, which
