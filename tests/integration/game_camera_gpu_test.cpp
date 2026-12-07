@@ -12,7 +12,7 @@
 
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
+#include "engine/core/platform.h"
 #include <string>
 
 namespace {
@@ -20,8 +20,12 @@ namespace {
 /// EXPERIMENT (#1234, not for merge): copies of this test run side by side
 /// in one directory, so each captures under its own tag.
 std::string capture_name(const char *stem) {
-  const char *tag = std::getenv("ENGINE_EXP_CAPTURE_TAG");
-  return std::string(stem) + ((tag != nullptr) ? tag : "") + ".tga";
+  char tag[16] = {};
+  if (!engine::core::non_empty_env("ENGINE_EXP_CAPTURE_TAG", tag,
+                                   sizeof(tag))) {
+    tag[0] = '\0';
+  }
+  return std::string(stem) + tag + ".tga";
 }
 
 using engine::runtime::kInvalidEntity;
