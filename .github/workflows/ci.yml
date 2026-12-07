@@ -443,6 +443,9 @@ jobs:
       - name: Audit module dependencies
         run: python3 tools/check_module_deps.py
 
+      - name: Audit file size
+        run: python3 tools/check_code_size.py files
+
       - name: Audit dependency pins
         run: python3 tools/check_dependency_pins.py
 
@@ -589,6 +592,11 @@ jobs:
           db = [e for e in db if '/_deps/' not in e['file'] and '/tests/' not in e['file'] and '/tools/' not in e['file']]
           p.write_text(json.dumps(db, indent=2))
           "
+
+      # Functions are measured from the syntax tree, against the baseline
+      # in tools/code_size_baseline.json (decision 0025).
+      - name: Audit function size
+        run: python3 tools/check_code_size.py functions -p build --clang-tidy clang-tidy-19
 
       - name: Run clang-tidy
         run: |
