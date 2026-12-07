@@ -147,7 +147,7 @@ Calling a rule enforced without one of these three is prohibited.
   on a bug or debt, one or two areas and one milestone; `needs-triage`
   marks one that lacks any of these (`.github/workflows/issue-triage.yml`).
   The milestones are the vision's slices in order — `1 Slice plays`,
-  `2 Looks like anime`, `3 Ships`, `4 Hour test` — then `Backlog`. The
+  `2 Renders like Unreal`, `3 Ships`, `4 Hour test` — then `Backlog`. The
   lowest-numbered open milestone is current, and it holds every defect a
   normal user of a claimed workflow hits (authoring, play, save/load,
   cook, build, a supported platform), whoever found it: data loss or

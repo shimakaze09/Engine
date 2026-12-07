@@ -10,7 +10,7 @@ body:
       description: When it is worked (decision 0023). A slice is done when its demo passes (docs/vision.md); Backlog rides inside a change already touching its files.
       options:
         - 1 Slice plays — a defect a normal user of a claimed workflow hits, or something the first slice's demo needs
-        - 2 Looks like anime
+        - 2 Renders like Unreal
         - 3 Ships
         - 4 Hour test
         - Backlog — real but off the normal path (extreme capacity, contrived input, hygiene, cosmetics, debt with no symptom)

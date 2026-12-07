@@ -22,7 +22,7 @@ any of them was.
    `feature`. A severity `P0`–`P3` on every bug and debt, by the scale in
    [0014](0014-severity-is-impact.md); features take none. One or two
    areas, the owning one first. `regression` keeps the health signal.
-2. **Milestones say when.** `1 Slice plays`, `2 Looks like anime`,
+2. **Milestones say when.** `1 Slice plays`, `2 Renders like Unreal`,
    `3 Ships` and `4 Hour test`, in the order the vision sequences them
    (content before replatform, [0015](0015-commercial-anime-engine-on-six-platforms.md)
    point 7), then `Backlog`. The lowest-numbered open milestone is

@@ -10,7 +10,7 @@ body:
       description: The slice whose demo needs it (docs/vision.md), or Backlog. Parked items (vision's parking lot) need an owner decision first.
       options:
         - 1 Slice plays
-        - 2 Looks like anime
+        - 2 Renders like Unreal
         - 3 Ships
         - 4 Hour test
         - Backlog — v1 scope no slice demo needs yet
