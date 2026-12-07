@@ -117,8 +117,7 @@ int main() {
   for (const int stepsPerFrame : kCatchUpStepsPerFrame) {
     const std::string caughtUp = run(stepsPerFrame, kSteps);
     std::printf("%d steps a frame: %s\n", stepsPerFrame, caughtUp.c_str());
-    CHECK(caughtUp == one,
-          "catching up read the same state in the same ticks");
+    CHECK(caughtUp == one, "catching up read the same state in the same ticks");
   }
 
   engine::shutdown();

@@ -313,7 +313,6 @@ struct FrameContext final {
 // Utility helpers
 // ---------------------------------------------------------------------------
 
-
 /// Blends two fixed-step camera samples for smooth presentation; the
 /// clip planes stay at the newer sample's values.
 renderer::CameraState interpolate_camera_state(
