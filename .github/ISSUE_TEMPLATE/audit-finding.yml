@@ -1,8 +1,6 @@
-# Issue form for audit findings: severity, area, evidence, failure scenario, and closure requirements per the close-finding skill.
+# Issue form for audit findings: kind, milestone, severity, area, evidence, failure scenario, and closure requirements per the close-finding skill.
 name: Audit finding
 description: A defect found by a code audit or review sweep (correctness, safety, security, determinism)
-title: "[Audit] <short defect statement>"
-labels: ["audit"]
 body:
   - type: markdown
     attributes:
@@ -12,17 +10,29 @@ body:
         implementation and the gate that prevents the next copy. Instance
         fixes on a duplicated primitive increase the work remaining.
 
-        Classify it: a blocker is fixed ahead of everything but a worse
-        blocker; a deferred item rides inside a change already touching
-        its files (decision 0020).
+        Triage it: the milestone says when it is worked, the severity says
+        how bad it is (decision 0023). Keep the title to the defect itself;
+        the labels carry the rest.
   - type: dropdown
-    id: class
+    id: kind
     attributes:
-      label: Class
-      description: Decides the work order (CLAUDE.md). Blockers are fixed first; a deferred item rides inside a change already touching its files.
+      label: Kind
       options:
-        - blocker — data loss, a crash, a leak, a regression, or a defect normal use hits
-        - deferred — real, but off the normal path (extreme capacity, contrived input, hygiene, cosmetics, debt with no symptom)
+        - bug — the engine does something wrong
+        - debt — no active defect: design, duplication, coverage, performance
+    validations:
+      required: true
+  - type: dropdown
+    id: milestone
+    attributes:
+      label: Milestone
+      description: When it is worked (decision 0023). A slice is done when its demo passes (docs/vision.md); Backlog rides inside a change already touching its files.
+      options:
+        - 1 Slice plays — a defect a normal user of a claimed workflow hits, or something the first slice's demo needs
+        - 2 Looks like anime
+        - 3 Ships
+        - 4 Hour test
+        - Backlog — real but off the normal path (extreme capacity, contrived input, hygiene, cosmetics, debt with no symptom)
     validations:
       required: true
   - type: dropdown
@@ -41,7 +51,7 @@ body:
     id: area
     attributes:
       label: Area
-      description: Every subsystem the defect or feature touches; each becomes an area label.
+      description: The owning subsystem, and at most one more; each becomes an area label.
       multiple: true
       options:
         - core
@@ -54,7 +64,7 @@ body:
         - content
         - editor
         - platform
-        - tools-ci
+        - tools
         - docs
     validations:
       required: true

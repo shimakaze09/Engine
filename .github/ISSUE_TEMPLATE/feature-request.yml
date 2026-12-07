@@ -1,27 +1,26 @@
 # Issue form for feature requirements — the only place feature scope is tracked (no local spec files).
 name: Feature request
 description: A feature requirement or enhancement — scoped against the product vision and roadmap slice
-title: "[Feature] <what and for whom>"
 labels: ["feature"]
 body:
   - type: dropdown
-    id: slice
+    id: milestone
     attributes:
-      label: Slice
-      description: Which acceptance slice this serves (see docs/vision.md); parking-lot items are cut from v1, not canceled. A slice is done when its demo passes, not when its feature list is exhausted.
+      label: Milestone
+      description: The slice whose demo needs it (docs/vision.md), or Backlog. Parked items (vision's parking lot) need an owner decision first.
       options:
-        - The slice plays
-        - Ships
-        - Looks like anime
-        - The hour test
-        - Parking lot (post-1.0)
+        - 1 Slice plays
+        - 2 Looks like anime
+        - 3 Ships
+        - 4 Hour test
+        - Backlog — v1 scope no slice demo needs yet
     validations:
       required: true
   - type: dropdown
     id: area
     attributes:
       label: Area
-      description: Every subsystem the defect or feature touches; each becomes an area label.
+      description: The owning subsystem, and at most one more; each becomes an area label.
       multiple: true
       options:
         - core
@@ -34,7 +33,7 @@ body:
         - content
         - editor
         - platform
-        - tools-ci
+        - tools
         - docs
     validations:
       required: true
@@ -42,7 +41,7 @@ body:
     id: requirement
     attributes:
       label: Requirement
-      description: What the user (game author or engine contributor) must be able to do, and why the Island Hopper slice or the hour test needs it.
+      description: What the user (game author or engine contributor) must be able to do, and why the milestone's demo needs it.
     validations:
       required: true
   - type: textarea
