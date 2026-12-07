@@ -226,6 +226,16 @@ void check_angles() noexcept {
   check(math::repeat(-0.5F, 2.0F) == 1.5F, "repeat wraps below zero");
   check(math::repeat(4.0F, 2.0F) == 0.0F, "repeat of a multiple is 0");
   check(math::repeat(1.0F, 0.0F) == 0.0F, "repeat of no length is 0");
+  check(!std::signbit(math::repeat(-4.0F, 2.0F)),
+        "repeat of a negative multiple is +0, not -0");
+  // 0.1 is not a binary fraction, so the remainders land on values no
+  // multiple of it hits exactly; each must still fall in [0, length).
+  bool repeatInRange = true;
+  for (int i = -2000; i <= 2000; ++i) {
+    const float wrapped = math::repeat(static_cast<float>(i) * 0.37F, 0.1F);
+    repeatInRange = repeatInRange && (wrapped >= 0.0F) && (wrapped < 0.1F);
+  }
+  check(repeatInRange, "repeat stays in [0, length) over a sweep");
   check((math::ping_pong(0.0F, 2.0F) == 0.0F) &&
             (math::ping_pong(2.0F, 2.0F) == 2.0F) &&
             (math::ping_pong(3.0F, 2.0F) == 1.0F) &&
