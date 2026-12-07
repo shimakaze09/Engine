@@ -79,6 +79,7 @@
 #include "frame_pacing.h"
 #include "mesh_reference_resolution.h"
 #include "scene_environment.h"
+#include "simulation_step.h"
 
 namespace engine {
 
@@ -252,23 +253,14 @@ static_assert((sizeof(kStageNames) / sizeof(kStageNames[0])) == kStageCount,
 // every frame: up to 128 shader entries plus every watched script is a
 // stat storm at frame rate, and only an attached editor can act on it.
 constexpr double kHotReloadPollIntervalSeconds = 0.25;
+// Draws one render prep job covers.
 constexpr std::size_t kChunkSize = 256U;
 constexpr std::size_t kMaxUpdateStepsPerFrame = 8U;
 static_assert(kMaxUpdateStepsPerFrame <= physics::kMaxCollisionFrameSteps,
               "the frame collision buffer must cover every catch-up step so "
               "accumulation alone never drops callbacks (#103)");
-// One frame assembles every catch-up step's chunk jobs into one table per
-// kind and never resets the cursor between steps, so each table holds
-// kMaxUpdateStepsPerFrame steps of a full world. A fixed 1024
-// overflowed on the fifth step at 65,536 transforms and turned one long
-// frame on a large scene into a fatal run exit.
-constexpr std::size_t kChunksPerStep =
-    (runtime::World::kMaxEntities + kChunkSize - 1U) / kChunkSize;
-constexpr std::size_t kMaxChunkJobs = kMaxUpdateStepsPerFrame * kChunksPerStep;
-constexpr std::size_t kMaxPhaseJobs = kMaxUpdateStepsPerFrame * 2U + 4U;
-static_assert((2U * kMaxChunkJobs) + kMaxPhaseJobs <= core::kMaxJobs,
-              "a full-capacity world across every catch-up step must fit "
-              "one frame graph");
+// Render prep's World phase changes: render prep, render, and frame end.
+constexpr std::size_t kMaxPhaseJobs = 3U;
 constexpr std::uint32_t kSliceDiagnosticsPeriodFrames = 60U;
 
 /// Production MaterialTextureLoadFn: the same synchronous texture loader
@@ -303,49 +295,14 @@ load_scene_environment_production(const char *virtualPath,
 // Job data structures
 // ---------------------------------------------------------------------------
 
-struct UpdateChunkJobData final {
-  runtime::World *world = nullptr;
-  std::size_t startIndex = 0U;
-  std::size_t count = 0U;
-  float deltaSeconds = 0.0F;
-};
-
-struct PhysicsChunkJobData final {
-  runtime::World *world = nullptr;
-  std::size_t startIndex = 0U;
-  std::size_t count = 0U;
-  float deltaSeconds = 0.0F;
-  std::atomic<bool> *frameGraphFailed = nullptr;
-};
-
 struct WorldPhaseJobData final {
   runtime::World *world = nullptr;
-  // Work the pipeline needs done inside a phase job, after the World's own
-  // part of it: the per-step camera evaluation rides the step job this
-  // way, so it sees that step's transforms without a job of its own in
-  // the graph. Null for every other phase job.
-  void (*afterPhase)(void *context) noexcept = nullptr;
-  void *afterPhaseContext = nullptr;
-};
-
-struct ResolveCollisionsJobData final {
-  runtime::World *world = nullptr;
-  float deltaSeconds = 0.0F;
-  std::atomic<bool> *frameGraphFailed = nullptr;
 };
 
 struct FrameContext final {
   runtime::RenderPrepPipelineContext renderPrepPipeline{};
-  std::array<UpdateChunkJobData, kMaxChunkJobs> updateJobData =
-      std::array<UpdateChunkJobData, kMaxChunkJobs>();
-  std::array<core::JobHandle, kMaxChunkJobs> updateJobHandles =
-      std::array<core::JobHandle, kMaxChunkJobs>();
-  std::array<PhysicsChunkJobData, kMaxChunkJobs> physicsJobData =
-      std::array<PhysicsChunkJobData, kMaxChunkJobs>();
-  std::array<core::JobHandle, kMaxChunkJobs> physicsJobHandles =
-      std::array<core::JobHandle, kMaxChunkJobs>();
+  runtime::SimulationStepJobs simulationStep{};
   std::array<WorldPhaseJobData, kMaxPhaseJobs> phaseJobData{};
-  ResolveCollisionsJobData resolveCollisionsJobData{};
   std::atomic<bool> frameGraphFailed = false;
   /// Draws render prep could not fit this frame; read after the
   /// graph drains, reported once per run and published in EngineStats.
@@ -356,12 +313,6 @@ struct FrameContext final {
 // Utility helpers
 // ---------------------------------------------------------------------------
 
-
-void mark_graph_failed(std::atomic<bool> *frameGraphFailed) noexcept {
-  if (frameGraphFailed != nullptr) {
-    frameGraphFailed->store(true, std::memory_order_release);
-  }
-}
 
 /// Blends two fixed-step camera samples for smooth presentation; the
 /// clip planes stay at the newer sample's values.
@@ -389,58 +340,6 @@ renderer::CameraState interpolate_camera_state(
         ((current.orthographicSize - previous.orthographicSize) * alpha);
   }
   return out;
-}
-
-/// Advances this system for the current frame or tick for chunk job.
-void update_chunk_job(void *userData) noexcept {
-  auto *jobData = static_cast<UpdateChunkJobData *>(userData);
-  if ((jobData == nullptr) || (jobData->world == nullptr)) {
-    return;
-  }
-
-  static_cast<void>(jobData->world->update_transforms_range(
-      jobData->startIndex, jobData->count, jobData->deltaSeconds));
-}
-
-void physics_chunk_job(void *userData) noexcept {
-  auto *jobData = static_cast<PhysicsChunkJobData *>(userData);
-  if ((jobData == nullptr) || (jobData->world == nullptr)) {
-    return;
-  }
-
-  if (!runtime::step_physics_range(*jobData->world, jobData->startIndex,
-                                   jobData->count, jobData->deltaSeconds)) {
-    mark_graph_failed(jobData->frameGraphFailed);
-  }
-}
-
-void resolve_collisions_job(void *userData) noexcept {
-  auto *jobData = static_cast<ResolveCollisionsJobData *>(userData);
-  if ((jobData == nullptr) || (jobData->world == nullptr)) {
-    return;
-  }
-
-  if (!runtime::resolve_collisions(*jobData->world, jobData->deltaSeconds)) {
-    mark_graph_failed(jobData->frameGraphFailed);
-  }
-}
-
-void commit_update_phase_job(void *userData) noexcept {
-  auto *jobData = static_cast<WorldPhaseJobData *>(userData);
-  if ((jobData != nullptr) && (jobData->world != nullptr)) {
-    jobData->world->commit_update_phase();
-  }
-}
-
-/// Begins the requested operation or profiling range for update step job.
-void begin_update_step_job(void *userData) noexcept {
-  auto *jobData = static_cast<WorldPhaseJobData *>(userData);
-  if ((jobData != nullptr) && (jobData->world != nullptr)) {
-    jobData->world->begin_update_step();
-    if (jobData->afterPhase != nullptr) {
-      jobData->afterPhase(jobData->afterPhaseContext);
-    }
-  }
 }
 
 /// Begins the requested operation or profiling range for render prep phase job.
@@ -478,11 +377,10 @@ bool link_dependency(core::JobHandle prerequisite,
 }
 
 /// Submits work to the owning buffer or system for world phase job.
-core::JobHandle submit_world_phase_job(
-    FrameContext *frameContext, runtime::World *world,
-    std::size_t *phaseJobCursor, core::JobFunction function,
-    void (*afterPhase)(void *context) noexcept = nullptr,
-    void *afterPhaseContext = nullptr) noexcept {
+core::JobHandle submit_world_phase_job(FrameContext *frameContext,
+                                       runtime::World *world,
+                                       std::size_t *phaseJobCursor,
+                                       core::JobFunction function) noexcept {
   if ((frameContext == nullptr) || (world == nullptr) ||
       (phaseJobCursor == nullptr) ||
       (*phaseJobCursor >= frameContext->phaseJobData.size())) {
@@ -492,10 +390,6 @@ core::JobHandle submit_world_phase_job(
   WorldPhaseJobData &jobData = frameContext->phaseJobData[*phaseJobCursor];
   ++(*phaseJobCursor);
   jobData.world = world;
-  // Assigned on every submit: the slots are reused across frames, and a
-  // hook left over from another job would run where it has no business.
-  jobData.afterPhase = afterPhase;
-  jobData.afterPhaseContext = afterPhaseContext;
 
   core::Job job{};
   job.function = function;
@@ -818,18 +712,19 @@ struct EnginePipeline::Impl final {
   void stage_assets() noexcept;
   void stage_hot_reload() noexcept;
   void stage_audio() noexcept;
-  void stage_animation() noexcept;
   bool stage_simulation_graph() noexcept;
+  /// One fixed step whole: its gameplay, animation and simulation, with
+  /// the previous step's pose made current first.
+  bool run_fixed_step(std::uint32_t step) noexcept;
+  void run_fixed_tick_scripts() noexcept;
+  void step_animation() noexcept;
   void stage_camera() noexcept;
   /// Advances spring arms, authored cameras and the camera blend by one
   /// fixed step against the World's composed transforms as they stand, and
   /// pushes the result onto the interpolation pair. Runs once per fixed
-  /// step, with the transforms of that step: from the step job that
-  /// recomposes them for every step but a frame's last, and from the
-  /// camera stage for the last.
+  /// step, with the transforms of that step: between steps for every step
+  /// but a frame's last, and from the camera stage for the last.
   void evaluate_cameras_for_step(float deltaSeconds) noexcept;
-  /// evaluate_cameras_for_step as a phase-job hook; context is the Impl.
-  static void camera_step_hook(void *context) noexcept;
   bool stage_render_prep_graph() noexcept;
   // True once when dbg_fail_frame_stage names this stage.
   bool consume_injected_stage_failure(const char *stageName) noexcept;
@@ -1103,7 +998,6 @@ bool EnginePipeline::Impl::execute_frame() noexcept {
   RUN_STAGE(Assets, stage_assets());
   RUN_STAGE(HotReload, stage_hot_reload());
   RUN_STAGE(Audio, stage_audio());
-  RUN_STAGE(Animation, stage_animation());
 
   // Every frame prepares what it presents from the current World: a paused
   // or stopped frame decides no step, so its simulation graph is empty,
@@ -1476,31 +1370,35 @@ void EnginePipeline::Impl::stage_timing() noexcept {
 // Stage: scripting
 //
 // Cadence contract. Two classes of system exist in this frame:
-//   * per-fixed-step: transform propagation, physics, collision resolve,
-//     animation, spring arms and camera evaluation each run exactly
-//     stepsThisFrame times with the fixed delta apiece, so their
-//     integration is independent of the render rate. The camera belongs
-//     here because its blend and the arm's lag are single lerps per call —
-//     one call with twice the delta is not two calls with one — and because
-//     render prep interpolates the view by the same one-step fraction as
-//     every entity, which only lines up when the two camera samples are one
-//     step apart like the two entity poses.
-//   * per-fixed-step scripts: entity script on_fixed_tick runs once per
-//     decided step, in step order, with the fixed delta and that step's own
-//     input snapshot current (core::advance_input_step), so a press is seen
-//     in exactly one step whatever the frame rate. The hooks for all of a
-//     frame's steps run here, ahead of the simulation graph, like the timer
-//     advance; their deferred mutations flush with on_tick's below.
+//   * per-fixed-step: on_fixed_tick, navigation agents, animation,
+//     transform update, physics, collision resolve, spring arms and camera
+//     evaluation each run exactly stepsThisFrame times with the fixed
+//     delta apiece, so their integration is independent of the render
+//     rate. A step runs whole before the next begins (run_fixed_step):
+//     its scripts read the pose the step before it simulated and their
+//     writes land before its own physics, as Unity's FixedUpdate and
+//     Godot's _physics_process do, so a controller behaves the same at any
+//     frame rate. Each step's on_fixed_tick reads that step's own input
+//     snapshot (core::advance_input_step), so a press is seen in exactly
+//     one step. The camera belongs here because its blend and the arm's
+//     lag are single lerps per call — one call with twice the delta is not
+//     two calls with one — and because render prep interpolates the view
+//     by the same one-step fraction as every entity, which only lines up
+//     when the two camera samples are one step apart like the two entity
+//     poses.
 //   * per-frame: entity script on_tick, Lua timers and coroutines run once
-//     per rendered frame. They are dispatched once — re-entrant script
-//     dispatch per catch-up step would multiply gameplay callbacks and their
-//     deferred mutations — but they receive step_seconds(), the total time
-//     simulated this frame, so their dt equals the time the world actually
-//     advanced. Passing the bare fixed delta made timers and script-driven
-//     motion run slow whenever catch-up stepped more than once.
+//     per rendered frame, here, before the frame's steps, so what they
+//     move is in the history the first step snapshots and is presented
+//     without an interpolation smear. They are dispatched once —
+//     re-entrant script dispatch per catch-up step would multiply gameplay
+//     callbacks and their deferred mutations — but they receive
+//     step_seconds(), the total time simulated this frame, so their dt
+//     equals the time the world advances. Passing the bare fixed delta made
+//     timers and script-driven motion run slow whenever catch-up stepped
+//     more than once.
 // A frame's last camera evaluation runs in stage_camera, between the last
 // fixed step and render prep, so culling and interpolation see this
-// frame's camera; the earlier steps' run inside the simulation graph.
+// frame's camera; the earlier steps' run between steps.
 // ---------------------------------------------------------------------------
 
 void EnginePipeline::Impl::stage_scripting() noexcept {
@@ -1509,24 +1407,6 @@ void EnginePipeline::Impl::stage_scripting() noexcept {
   // disconnect while paused.
   if (scripting::dap_is_running()) {
     scripting::dap_poll();
-  }
-  if (isPlaying) {
-    // stage_timing already advanced the tick past this frame's steps.
-    core::begin_input_steps(clock.stepsThisFrame,
-                            clock.tickIndex - clock.stepsThisFrame);
-    while (core::advance_input_step()) {
-      scripting::dispatch_entity_scripts_fixed_update(
-          static_cast<float>(core::kFixedDeltaSeconds));
-      // Agents walk after the step's scripts, so a destination a script
-      // sets in on_fixed_tick is acted on in the same step.
-      navAgents.step(*world, sceneNavigation,
-                     static_cast<float>(core::kFixedDeltaSeconds));
-    }
-    core::end_input_steps();
-  } else {
-    // Nothing simulates, so nothing may carry into the next step that
-    // does: input from a stopped or paused session is not replayed.
-    core::reset_input_steps();
   }
   if (isPlaying && (clock.stepsThisFrame > 0U)) {
     scripting::dispatch_timers();
@@ -1644,24 +1524,6 @@ void EnginePipeline::Impl::stage_hot_reload() noexcept {
 void EnginePipeline::Impl::stage_audio() noexcept { audio::update_audio(); }
 
 // ---------------------------------------------------------------------------
-// Stage: animation (must precede the frame graph: render prep bakes each
-// draw's palette slot, so poses and slots have to be current-frame)
-// ---------------------------------------------------------------------------
-
-void EnginePipeline::Impl::stage_animation() noexcept {
-  if (!isPlaying) {
-    return;
-  }
-  // One evaluation per fixed simulation step, matching the frame graph's
-  // stepping — never per render frame, or playback speed would track the
-  // uncapped render rate.
-  for (std::size_t step = 0U; step < clock.stepsThisFrame; ++step) {
-    runtime::update_animations(*world, static_cast<float>(core::kFixedDeltaSeconds));
-    scripting::dispatch_animation_event_callbacks();
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Fault-injection seam: dbg_fail_frame_stage forces the named
 // graph stage to report a fatal failure through its production return path.
 // The cvar self-clears so the injected failure fires exactly once per set.
@@ -1687,9 +1549,10 @@ bool EnginePipeline::Impl::consume_injected_stage_failure(
 }
 
 // ---------------------------------------------------------------------------
-// Stage: simulation graph (fixed-step job submission + execution; ends the
-// graph after the last commit so the camera stage can run before render prep)
-// Returns false on fatal error; sets running = false internally.
+// Stage: simulation (every fixed step of the frame, each whole and in
+// order; leaves the World in the last step's Simulation phase so the camera
+// stage recomposes it before render prep). Returns false on fatal error;
+// sets running = false internally.
 // ---------------------------------------------------------------------------
 
 bool EnginePipeline::Impl::stage_simulation_graph() noexcept {
@@ -1699,235 +1562,62 @@ bool EnginePipeline::Impl::stage_simulation_graph() noexcept {
   }
   frameContext->frameGraphFailed.store(false, std::memory_order_release);
   frameContext->droppedDrawCommands.store(0U, std::memory_order_release);
-  if (clock.stepsThisFrame == 0U) {
+  if (!isPlaying) {
+    // Nothing simulates, so nothing may carry into the next step that
+    // does: input from a stopped or paused session is not replayed.
+    core::reset_input_steps();
     return true;
   }
-
-  if (!core::begin_frame_graph()) {
-    core::log_message(core::LogLevel::Error, "engine",
-                      "failed to begin frame graph");
+  // stage_timing already advanced the tick past this frame's steps.
+  core::begin_input_steps(clock.stepsThisFrame,
+                          clock.tickIndex - clock.stepsThisFrame);
+  bool stepsOk = true;
+  for (std::uint32_t step = 0U; stepsOk && (step < clock.stepsThisFrame);
+       ++step) {
+    stepsOk = run_fixed_step(step);
+  }
+  core::end_input_steps();
+  if (!stepsOk) {
     running = false;
-    return false;
   }
+  return stepsOk;
+}
 
-  std::size_t updateJobCursor = 0U;
-  std::size_t physicsJobCursor = 0U;
-  std::size_t phaseJobCursor = 0U;
-
-  world->begin_update_phase();
-
-  core::JobHandle previousUpdateCommit{};
-  bool graphFailed = false;
-
-  for (std::size_t step = 0U; step < clock.stepsThisFrame; ++step) {
-    core::JobHandle commitHandle =
-        submit_world_phase_job(frameContext.get(), world.get(), &phaseJobCursor,
-                               &commit_update_phase_job);
-    if (!core::is_valid_handle(commitHandle)) {
-      graphFailed = true;
-      break;
-    }
-
-    if (core::is_valid_handle(previousUpdateCommit) &&
-        !link_dependency(previousUpdateCommit, commitHandle)) {
-      graphFailed = true;
-      break;
-    }
-
-    core::JobHandle beginStepHandle{};
-    if (step > 0U) {
-      // The step job has just recomposed the transforms of the step
-      // before this one, which is the pose the camera has to be evaluated
-      // against for that step. It runs between that step's commit and
-      // this step's work, so nothing else touches the World, the camera
-      // manager or the sample pair while it does, and the main thread is
-      // waiting on the graph.
-      beginStepHandle = submit_world_phase_job(
-          frameContext.get(), world.get(), &phaseJobCursor,
-          &begin_update_step_job,
-          isPlaying ? &EnginePipeline::Impl::camera_step_hook : nullptr, this);
-      if (!core::is_valid_handle(beginStepHandle)) {
-        graphFailed = true;
-        break;
-      }
-      if (!link_dependency(previousUpdateCommit, beginStepHandle)) {
-        graphFailed = true;
-        break;
-      }
-      if (!link_dependency(beginStepHandle, commitHandle)) {
-        graphFailed = true;
-        break;
-      }
-    }
-
-    // Catch-up steps gate their update jobs on the step's begin job so
-    // phase preparation can never race chunk work; step 0's begin ran
-    // synchronously above, so its updates gate on nothing.
-    const core::JobHandle updateGate = core::is_valid_handle(beginStepHandle)
-                                           ? beginStepHandle
-                                           : previousUpdateCommit;
-
-    const std::size_t transformCount = world->transform_count();
-    const std::size_t updateJobStart = updateJobCursor;
-
-    for (std::size_t start = 0U; start < transformCount; start += kChunkSize) {
-      if (updateJobCursor >= frameContext->updateJobData.size()) {
-        graphFailed = true;
-        break;
-      }
-
-      const std::size_t count = ((start + kChunkSize) > transformCount)
-                                    ? (transformCount - start)
-                                    : kChunkSize;
-
-      UpdateChunkJobData &updateData =
-          frameContext->updateJobData[updateJobCursor];
-      updateData.world = world.get();
-      updateData.startIndex = start;
-      updateData.count = count;
-      updateData.deltaSeconds = static_cast<float>(core::kFixedDeltaSeconds);
-
-      core::Job updateJob{};
-      updateJob.function = &update_chunk_job;
-      updateJob.data = &updateData;
-      const core::JobHandle updateHandle = core::submit(updateJob);
-      if (!core::is_valid_handle(updateHandle)) {
-        graphFailed = true;
-        break;
-      }
-
-      if (core::is_valid_handle(updateGate) &&
-          !link_dependency(updateGate, updateHandle)) {
-        graphFailed = true;
-        break;
-      }
-
-      if (!link_dependency(updateHandle, commitHandle)) {
-        graphFailed = true;
-        break;
-      }
-
-      frameContext->updateJobHandles[updateJobCursor] = updateHandle;
-      ++updateJobCursor;
-    }
-
-    if (graphFailed) {
-      break;
-    }
-
-    if (runPhysics) {
-      const std::size_t physicsJobStart = physicsJobCursor;
-      std::size_t updateHandleIndex = updateJobStart;
-      for (std::size_t start = 0U; start < transformCount;
-           start += kChunkSize) {
-        if ((physicsJobCursor >= frameContext->physicsJobData.size()) ||
-            (updateHandleIndex >= updateJobCursor)) {
-          graphFailed = true;
-          break;
-        }
-
-        const std::size_t count = ((start + kChunkSize) > transformCount)
-                                      ? (transformCount - start)
-                                      : kChunkSize;
-
-        PhysicsChunkJobData &physicsData =
-            frameContext->physicsJobData[physicsJobCursor];
-        physicsData.world = world.get();
-        physicsData.startIndex = start;
-        physicsData.count = count;
-        physicsData.deltaSeconds = static_cast<float>(core::kFixedDeltaSeconds);
-        physicsData.frameGraphFailed = &frameContext->frameGraphFailed;
-
-        core::Job physicsJob{};
-        physicsJob.function = &physics_chunk_job;
-        physicsJob.data = &physicsData;
-        const core::JobHandle physicsHandle = core::submit(physicsJob);
-        if (!core::is_valid_handle(physicsHandle)) {
-          graphFailed = true;
-          break;
-        }
-
-        if (!link_dependency(frameContext->updateJobHandles[updateHandleIndex],
-                             physicsHandle)) {
-          graphFailed = true;
-          break;
-        }
-
-        frameContext->physicsJobHandles[physicsJobCursor] = physicsHandle;
-        ++physicsJobCursor;
-        ++updateHandleIndex;
-      }
-
-      if (graphFailed) {
-        break;
-      }
-
-      frameContext->resolveCollisionsJobData.world = world.get();
-      frameContext->resolveCollisionsJobData.deltaSeconds =
-          static_cast<float>(core::kFixedDeltaSeconds);
-      frameContext->resolveCollisionsJobData.frameGraphFailed =
-          &frameContext->frameGraphFailed;
-      core::Job resolveJob{};
-      resolveJob.function = &resolve_collisions_job;
-      resolveJob.data = &frameContext->resolveCollisionsJobData;
-      const core::JobHandle resolveHandle = core::submit(resolveJob);
-      if (!core::is_valid_handle(resolveHandle)) {
-        graphFailed = true;
-        break;
-      }
-
-      // With zero transform chunks no physics jobs exist, so resolve must
-      // gate on the step begin directly or it can race phase preparation.
-      if (core::is_valid_handle(updateGate) &&
-          !link_dependency(updateGate, resolveHandle)) {
-        graphFailed = true;
-        break;
-      }
-
-      for (std::size_t i = physicsJobStart; i < physicsJobCursor; ++i) {
-        if (!link_dependency(frameContext->physicsJobHandles[i],
-                             resolveHandle)) {
-          graphFailed = true;
-          break;
-        }
-      }
-
-      if (!graphFailed && !link_dependency(resolveHandle, commitHandle)) {
-        graphFailed = true;
-        break;
-      }
-    }
-
-    previousUpdateCommit = commitHandle;
+bool EnginePipeline::Impl::run_fixed_step(std::uint32_t step) noexcept {
+  const auto deltaSeconds = static_cast<float>(core::kFixedDeltaSeconds);
+  if (step > 0U) {
+    // The step before this one committed its pose without recomposing
+    // it; that pose is what its camera is evaluated against and what this
+    // step's gameplay reads.
+    world->end_update_phase();
+    evaluate_cameras_for_step(deltaSeconds);
   }
+  static_cast<void>(core::advance_input_step());
+  RUN_STAGE(Scripting, run_fixed_tick_scripts());
+  RUN_STAGE(Animation, step_animation());
+  core::set_crash_stage(kStageSimulationGraph);
+  return runtime::run_simulation_step(frameContext->simulationStep, *world,
+                                      runPhysics, deltaSeconds);
+}
 
-  if (graphFailed) {
-    core::log_message(core::LogLevel::Error, "engine",
-                      "job graph assembly failed");
-    running = false;
-    static_cast<void>(core::end_frame_graph());
-    return false;
-  }
+void EnginePipeline::Impl::run_fixed_tick_scripts() noexcept {
+  const auto deltaSeconds = static_cast<float>(core::kFixedDeltaSeconds);
+  scripting::dispatch_entity_scripts_fixed_update(deltaSeconds);
+  // Agents walk after the step's scripts, so a destination a script sets
+  // in on_fixed_tick is acted on in the same step.
+  navAgents.step(*world, sceneNavigation, deltaSeconds);
+  scripting::flush_deferred_mutations();
+}
 
-  // end_frame_graph needs the whole graph drained, not one handle.
-  core::wait_all();
-  const bool stepJobsFailed =
-      frameContext->frameGraphFailed.load(std::memory_order_acquire);
-  if (!core::end_frame_graph()) {
-    core::log_message(core::LogLevel::Error, "engine",
-                      "failed to end frame graph");
-    running = false;
-    return false;
-  }
-
-  if (stepJobsFailed) {
-    core::log_message(core::LogLevel::Error, "engine",
-                      "frame graph job execution failed");
-    running = false;
-    return false;
-  }
-
-  return true;
+// Animation runs after the step's scripts, so a parameter set in
+// on_fixed_tick drives this step's pose, and before render prep, which
+// bakes each draw's palette slot from the current pose. What its event
+// callbacks queue lands before the step's physics.
+void EnginePipeline::Impl::step_animation() noexcept {
+  runtime::update_animations(*world,
+                             static_cast<float>(core::kFixedDeltaSeconds));
+  scripting::dispatch_animation_event_callbacks();
+  scripting::flush_deferred_mutations();
 }
 
 // ---------------------------------------------------------------------------
@@ -1935,13 +1625,6 @@ bool EnginePipeline::Impl::stage_simulation_graph() noexcept {
 // camera evaluation so render prep culls with this frame's camera; the
 // per-frame cadence contract above stage_scripting applies)
 // ---------------------------------------------------------------------------
-
-void EnginePipeline::Impl::camera_step_hook(void *context) noexcept {
-  auto *self = static_cast<EnginePipeline::Impl *>(context);
-  if (self != nullptr) {
-    self->evaluate_cameras_for_step(static_cast<float>(core::kFixedDeltaSeconds));
-  }
-}
 
 void EnginePipeline::Impl::evaluate_cameras_for_step(
     float deltaSeconds) noexcept {

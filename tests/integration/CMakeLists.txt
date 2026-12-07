@@ -876,6 +876,16 @@ engine_add_test_executable(engine_integration_fixed_tick_input
     integration
 )
 
+engine_add_test_executable(engine_integration_fixed_tick_physics_order
+    SOURCES
+    fixed_tick_physics_order_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_input_replay
     SOURCES
     input_replay_test.cpp
