@@ -105,6 +105,16 @@ engine_add_test_executable(engine_integration_game_camera_gpu
 set_tests_properties(engine_integration_game_camera_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# EXPERIMENT (#1234, not for merge): the black-frame rate on WARP.
+foreach(copy RANGE 1 12)
+    add_test(NAME exp1234_game_camera_${copy}
+        COMMAND engine_integration_game_camera_gpu)
+    set_tests_properties(exp1234_game_camera_${copy} PROPERTIES
+        LABELS "gpu;integration"
+        ENVIRONMENT "ENGINE_EXP_CAPTURE_TAG=_${copy}"
+        SKIP_REGULAR_EXPRESSION "SKIPPED:")
+endforeach()
+
 engine_add_test_executable(engine_integration_skinned_forward_gpu
     SOURCES
     skinned_forward_gpu_test.cpp

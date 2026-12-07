@@ -12,8 +12,17 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <string>
 
 namespace {
+
+/// EXPERIMENT (#1234, not for merge): copies of this test run side by side
+/// in one directory, so each captures under its own tag.
+std::string capture_name(const char *stem) {
+  const char *tag = std::getenv("ENGINE_EXP_CAPTURE_TAG");
+  return std::string(stem) + ((tag != nullptr) ? tag : "") + ".tga";
+}
 
 using engine::runtime::kInvalidEntity;
 using engine::runtime::World;
@@ -44,7 +53,7 @@ int body(engine::EnginePipeline &pipeline, World &world) {
 
   CapturedFrame none{};
   if (!engine::tests::settle_frames(pipeline) ||
-      !engine::tests::capture_presented_frame(pipeline, "game_camera_none.tga",
+      !engine::tests::capture_presented_frame(pipeline, capture_name("game_camera_none").c_str(),
                                               &none)) {
     std::fprintf(stderr, "FAIL: no frame was captured without a camera\n");
     return 11;
@@ -71,7 +80,7 @@ int body(engine::EnginePipeline &pipeline, World &world) {
   }
   CapturedFrame seen{};
   if (!engine::tests::settle_frames(pipeline) ||
-      !engine::tests::capture_presented_frame(pipeline, "game_camera_seen.tga",
+      !engine::tests::capture_presented_frame(pipeline, capture_name("game_camera_seen").c_str(),
                                               &seen)) {
     std::fprintf(stderr, "FAIL: no frame was captured with a camera\n");
     return 14;
@@ -103,7 +112,7 @@ int body(engine::EnginePipeline &pipeline, World &world) {
   if ((cameraEntity == kInvalidEntity) ||
       !world.remove_camera_component(cameraEntity) ||
       !engine::tests::settle_frames(pipeline) ||
-      !engine::tests::capture_presented_frame(pipeline, "game_camera_gone.tga",
+      !engine::tests::capture_presented_frame(pipeline, capture_name("game_camera_gone").c_str(),
                                               &gone)) {
     std::fprintf(stderr, "FAIL: no frame was captured after the Camera went\n");
     return 18;
