@@ -147,8 +147,16 @@ bool set_axis_callback(const char *name, AxisCallback cb,
 // ---------------------------------------------------------------------------
 
 bool is_mapped_action_down(const char *name) noexcept;
-/// Returns whether is mapped action pressed.
+/// Whether the action became active: inside a fixed step, active in this
+/// step's snapshot and not in the step before's; outside one, since the
+/// mapper's last frame. A binding is active in the step its tap lands in,
+/// so a tap shorter than a step still presses once.
 bool is_mapped_action_pressed(const char *name) noexcept;
+/// Whether the action stopped being active, compared as
+/// is_mapped_action_pressed compares: a tap shorter than a step releases
+/// in the step after the one it pressed in, and a focus loss releases a
+/// held action once. False for an unknown or null name.
+bool is_mapped_action_released(const char *name) noexcept;
 /// Combined value of the mapped axis in [-1, 1].
 float mapped_axis_value(const char *name) noexcept;
 

@@ -333,28 +333,39 @@ bool is_mapped_action_down(const char *name) noexcept {
   return false;
 }
 
-/// Returns whether is mapped action pressed.
-bool is_mapped_action_pressed(const char *name) noexcept {
-  if (name == nullptr) {
+namespace {
+
+/// Whether the action's active state changed to `nowActive`: inside a
+/// fixed step between the step before's snapshot and this one's, outside
+/// one between the mapper's last two frames.
+bool mapped_action_became(const char *name, bool nowActive) noexcept {
+  const InputAction *action = find_mapped_action(name);
+  if (action == nullptr) {
     return false;
   }
-  // Inside a fixed step an action is pressed when it is active in this
-  // step and was not in the step before, both read from the snapshots.
+  bool now = false;
+  bool before = false;
   if (input_step_current()) {
-    const bool now = is_mapped_action_down(name);
+    now = is_mapped_action_down(name);
     input_step_use_previous(true);
-    const bool before = is_mapped_action_down(name);
+    before = is_mapped_action_down(name);
     input_step_use_previous(false);
-    return now && !before;
+  } else {
+    const auto slot = static_cast<std::size_t>(action - g_mappedActions.data());
+    now = g_actionDown[slot];
+    before = g_prevActionDown[slot];
   }
+  return (now == nowActive) && (before != nowActive);
+}
 
-  for (std::size_t i = 0; i < kMaxInputActions; ++i) {
-    if (g_mappedActions[i].occupied &&
-        (std::strcmp(g_mappedActions[i].name, name) == 0)) {
-      return g_actionDown[i] && !g_prevActionDown[i];
-    }
-  }
-  return false;
+} // namespace
+
+bool is_mapped_action_pressed(const char *name) noexcept {
+  return mapped_action_became(name, true);
+}
+
+bool is_mapped_action_released(const char *name) noexcept {
+  return mapped_action_became(name, false);
 }
 
 /// Combines all of the axis's sources, keeping the one with the largest
