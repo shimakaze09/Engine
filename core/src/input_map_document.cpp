@@ -317,33 +317,33 @@ bool save_input_bindings_to_buffer(char *buffer, std::size_t capacity,
   return true;
 }
 
-/// Loads the requested resource for input bindings from buffer.
-bool load_input_bindings_from_buffer(const char *buffer,
-                                     std::size_t size) noexcept {
-  if ((buffer == nullptr) || (size == 0U)) {
-    return false;
-  }
+namespace {
 
-  JsonParser parser{};
-  if (!parser.parse(buffer, size)) {
-    log_message(LogLevel::Error, kLogChannel,
-                "load_input_bindings: JSON parse failed");
-    return false;
-  }
-  // Every member the loader looks up is recorded, so the ones it never
-  // looks up (a newer build's field, a typo) are named once it has loaded.
-  JsonReadTracker readTracker{};
-  if (readTracker.reset_for(buffer, size)) {
-    parser.set_read_tracker(&readTracker);
-  }
+/// Logs why the document is refused; always false, so a check can return
+/// it.
+bool reject(const char *message) noexcept {
+  log_message(LogLevel::Error, kLogChannel, message);
+  return false;
+}
 
-  const JsonValue *root = parser.root();
+/// Reads the `index`th element of `array` into `out`, refusing the document
+/// with `notObject` when it is not an object.
+bool object_element(const JsonParser &parser, const JsonValue &array,
+                    std::size_t index, JsonValue *out,
+                    const char *notObject) noexcept {
+  if (!parser.get_array_element(array, index, out) ||
+      (out->type != JsonValue::Type::Object)) {
+    return reject(notObject);
+  }
+  return true;
+}
+
+/// Checks the root and its version, and finds the actions and axes arrays.
+bool read_document_shape(const JsonParser &parser, const JsonValue *root,
+                         JsonValue *outActions, JsonValue *outAxes) noexcept {
   if ((root == nullptr) || (root->type != JsonValue::Type::Object)) {
-    log_message(LogLevel::Error, kLogChannel,
-                "load_input_bindings: root is not an object");
-    return false;
+    return reject("load_input_bindings: root is not an object");
   }
-
   std::uint32_t version = kInputBindingsVersion;
   if (!read_optional_uint_field(parser, *root, "version", &version,
                                 "document")) {
@@ -356,226 +356,213 @@ bool load_input_bindings_from_buffer(const char *buffer,
                   "reads %u); rejecting the document",
                   static_cast<unsigned>(version),
                   static_cast<unsigned>(kInputBindingsVersion));
-    log_message(LogLevel::Error, kLogChannel, msg);
-    return false;
+    return reject(msg);
   }
-
-  JsonValue actionsVal{};
-  JsonValue axesVal{};
   const bool shapeValid =
-      parser.get_object_field(*root, "actions", &actionsVal) &&
-      (actionsVal.type == JsonValue::Type::Array) &&
-      parser.get_object_field(*root, "axes", &axesVal) &&
-      (axesVal.type == JsonValue::Type::Array);
-  if (!shapeValid) {
-    log_message(LogLevel::Error, kLogChannel,
-                "load_input_bindings: missing actions/axes arrays");
+      parser.get_object_field(*root, "actions", outActions) &&
+      (outActions->type == JsonValue::Type::Array) &&
+      parser.get_object_field(*root, "axes", outAxes) &&
+      (outAxes->type == JsonValue::Type::Array);
+  return shapeValid ||
+         reject("load_input_bindings: missing actions/axes arrays");
+}
+
+// Every binding and source field is optional (the struct default applies)
+// but never lenient: a present value that fails to parse rejects the
+// document, so a default can never be committed and re-saved in place of
+// an authored value.
+
+bool parse_binding(const JsonParser &parser, const JsonValue &entry,
+                   InputBinding *out) noexcept {
+  InputBinding binding{};
+  std::uint32_t type = static_cast<std::uint32_t>(binding.type);
+  std::uint32_t code = static_cast<std::uint32_t>(binding.code);
+  if (!read_optional_uint_field(parser, entry, "type", &type, "binding") ||
+      !read_optional_uint_field(parser, entry, "code", &code, "binding") ||
+      !read_optional_float_field(parser, entry, "axis_threshold",
+                                 &binding.axisThreshold, "binding") ||
+      !read_optional_float_field(parser, entry, "axis_scale",
+                                 &binding.axisScale, "binding")) {
     return false;
   }
+  if (type > static_cast<std::uint32_t>(InputBindingType::GamepadAxis)) {
+    return reject("load_input_bindings: binding type out of range");
+  }
+  if (!input_code_in_range(code) || (std::fabs(binding.axisThreshold) > 1.0F) ||
+      (std::fabs(binding.axisScale) > kMaxInputScale)) {
+    return reject("load_input_bindings: binding code, threshold or scale "
+                  "out of range; rejecting the document");
+  }
+  binding.type = static_cast<InputBindingType>(type);
+  binding.code = static_cast<int>(code);
+  *out = binding;
+  return true;
+}
 
+bool parse_action(const JsonParser &parser, const JsonValue &entry,
+                  InputAction *out) noexcept {
+  InputAction action{};
+  action.occupied = true;
+  action.persisted = true;
+  JsonValue bindings{};
+  if (!parse_entry_name(parser, entry, action.name, "action") ||
+      !read_optional_array_field(parser, entry, "bindings", &bindings,
+                                 "action")) {
+    return false;
+  }
+  const std::size_t count = parser.array_size(bindings);
+  if (count > kMaxBindingsPerAction) {
+    return reject("load_input_bindings: an action's bindings exceed "
+                  "capacity; rejecting the document");
+  }
+  for (std::size_t b = 0; b < count; ++b) {
+    JsonValue element{};
+    if (!object_element(parser, bindings, b, &element,
+                        "load_input_bindings: binding is not an object") ||
+        !parse_binding(parser, element,
+                       &action.bindings[action.bindingCount])) {
+      return false;
+    }
+    ++action.bindingCount;
+  }
+  *out = action;
+  return true;
+}
+
+bool parse_source(const JsonParser &parser, const JsonValue &entry,
+                  InputAxisSource *out) noexcept {
+  InputAxisSource src{};
+  std::uint32_t type = static_cast<std::uint32_t>(src.type);
+  std::uint32_t negativeKey = static_cast<std::uint32_t>(src.negativeKey);
+  std::uint32_t positiveKey = static_cast<std::uint32_t>(src.positiveKey);
+  std::uint32_t axisIndex = static_cast<std::uint32_t>(src.axisIndex);
+  if (!read_optional_uint_field(parser, entry, "type", &type, "axis source") ||
+      !read_optional_uint_field(parser, entry, "negative_key", &negativeKey,
+                                "axis source") ||
+      !read_optional_uint_field(parser, entry, "positive_key", &positiveKey,
+                                "axis source") ||
+      !read_optional_uint_field(parser, entry, "axis_index", &axisIndex,
+                                "axis source") ||
+      !read_optional_float_field(parser, entry, "scale", &src.scale,
+                                 "axis source") ||
+      !read_optional_float_field(parser, entry, "dead_zone", &src.deadZone,
+                                 "axis source")) {
+    return false;
+  }
+  if (type > static_cast<std::uint32_t>(AxisSourceType::MouseDeltaY)) {
+    return reject("load_input_bindings: axis source type out of range");
+  }
+  if (!input_code_in_range(negativeKey) || !input_code_in_range(positiveKey) ||
+      !input_code_in_range(axisIndex) ||
+      (std::fabs(src.scale) > kMaxInputScale) || (src.deadZone < 0.0F) ||
+      (src.deadZone > 1.0F)) {
+    return reject("load_input_bindings: axis source key, index, scale or "
+                  "dead zone out of range; rejecting the document");
+  }
+  src.type = static_cast<AxisSourceType>(type);
+  src.negativeKey = static_cast<int>(negativeKey);
+  src.positiveKey = static_cast<int>(positiveKey);
+  src.axisIndex = static_cast<int>(axisIndex);
+  *out = src;
+  return true;
+}
+
+bool parse_axis(const JsonParser &parser, const JsonValue &entry,
+                InputAxisMapping *out) noexcept {
+  InputAxisMapping axis{};
+  axis.occupied = true;
+  axis.persisted = true;
+  JsonValue sources{};
+  if (!parse_entry_name(parser, entry, axis.name, "axis") ||
+      !read_optional_array_field(parser, entry, "sources", &sources, "axis")) {
+    return false;
+  }
+  const std::size_t count = parser.array_size(sources);
+  if (count > kMaxSourcesPerAxis) {
+    return reject("load_input_bindings: an axis's sources exceed "
+                  "capacity; rejecting the document");
+  }
+  for (std::size_t s = 0; s < count; ++s) {
+    JsonValue element{};
+    if (!object_element(parser, sources, s, &element,
+                        "load_input_bindings: axis source is not an object") ||
+        !parse_source(parser, element, &axis.sources[axis.sourceCount])) {
+      return false;
+    }
+    ++axis.sourceCount;
+  }
+  *out = axis;
+  return true;
+}
+
+/// Stages every action in document order, so the n-th entry takes the
+/// n-th slot.
+bool parse_actions(const JsonParser &parser, const JsonValue &array,
+                   StagedBindings *staged) noexcept {
+  const std::size_t count = parser.array_size(array);
+  if (count > kMaxInputActions) {
+    return reject("load_input_bindings: actions array exceeds capacity; "
+                  "rejecting the document");
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    JsonValue entry{};
+    if (!object_element(parser, array, i, &entry,
+                        "load_input_bindings: action entry is not an "
+                        "object") ||
+        !parse_action(parser, entry, &staged->actions[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Stages every axis in document order, as parse_actions does actions.
+bool parse_axes(const JsonParser &parser, const JsonValue &array,
+                StagedBindings *staged) noexcept {
+  const std::size_t count = parser.array_size(array);
+  if (count > kMaxInputAxes) {
+    return reject("load_input_bindings: axes array exceeds capacity; "
+                  "rejecting the document");
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    JsonValue entry{};
+    if (!object_element(parser, array, i, &entry,
+                        "load_input_bindings: axis entry is not an object") ||
+        !parse_axis(parser, entry, &staged->axes[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+} // namespace
+
+bool load_input_bindings_from_buffer(const char *buffer,
+                                     std::size_t size) noexcept {
+  if ((buffer == nullptr) || (size == 0U)) {
+    return false;
+  }
+  JsonParser parser{};
+  if (!parser.parse(buffer, size)) {
+    return reject("load_input_bindings: JSON parse failed");
+  }
+  // Every member the loader looks up is recorded, so the ones it never
+  // looks up (a newer build's field, a typo) are named once it has loaded.
+  JsonReadTracker readTracker{};
+  if (readTracker.reset_for(buffer, size)) {
+    parser.set_read_tracker(&readTracker);
+  }
+  const JsonValue *root = parser.root();
+  JsonValue actions{};
+  JsonValue axes{};
+  if (!read_document_shape(parser, root, &actions, &axes)) {
+    return false;
+  }
   std::unique_ptr<StagedBindings> staged(new (std::nothrow) StagedBindings());
-  if (staged == nullptr) {
+  if ((staged == nullptr) || !parse_actions(parser, actions, staged.get()) ||
+      !parse_axes(parser, axes, staged.get())) {
     return false;
   }
-
-  {
-    const std::size_t count = parser.array_size(actionsVal);
-    if (count > kMaxInputActions) {
-      log_message(LogLevel::Error, kLogChannel,
-                  "load_input_bindings: actions array exceeds capacity; "
-                  "rejecting the document");
-      return false;
-    }
-    for (std::size_t i = 0; i < count; ++i) {
-      JsonValue actionVal{};
-      if (!parser.get_array_element(actionsVal, i, &actionVal) ||
-          (actionVal.type != JsonValue::Type::Object)) {
-        log_message(LogLevel::Error, kLogChannel,
-                    "load_input_bindings: action entry is not an object");
-        return false;
-      }
-
-      InputAction action{};
-      action.occupied = true;
-      action.persisted = true;
-
-      if (!parse_entry_name(parser, actionVal, action.name, "action")) {
-        return false;
-      }
-
-      // Every binding field is optional (the struct default applies) but
-      // never lenient: a present value that fails to parse rejects the
-      // document, so a default can never be committed and re-saved in
-      // place of an authored value.
-      JsonValue bindingsVal{};
-      if (!read_optional_array_field(parser, actionVal, "bindings",
-                                     &bindingsVal, "action")) {
-        return false;
-      }
-      {
-        const std::size_t bCount = parser.array_size(bindingsVal);
-        if (bCount > kMaxBindingsPerAction) {
-          log_message(LogLevel::Error, kLogChannel,
-                      "load_input_bindings: an action's bindings exceed "
-                      "capacity; rejecting the document");
-          return false;
-        }
-        for (std::size_t b = 0; b < bCount; ++b) {
-          JsonValue bVal{};
-          if (!parser.get_array_element(bindingsVal, b, &bVal) ||
-              (bVal.type != JsonValue::Type::Object)) {
-            log_message(LogLevel::Error, kLogChannel,
-                        "load_input_bindings: binding is not an object");
-            return false;
-          }
-
-          InputBinding binding{};
-          std::uint32_t type = static_cast<std::uint32_t>(binding.type);
-          std::uint32_t code = static_cast<std::uint32_t>(binding.code);
-          if (!read_optional_uint_field(parser, bVal, "type", &type,
-                                        "binding") ||
-              !read_optional_uint_field(parser, bVal, "code", &code,
-                                        "binding") ||
-              !read_optional_float_field(parser, bVal, "axis_threshold",
-                                         &binding.axisThreshold, "binding") ||
-              !read_optional_float_field(parser, bVal, "axis_scale",
-                                         &binding.axisScale, "binding")) {
-            return false;
-          }
-          if (type > static_cast<std::uint32_t>(InputBindingType::GamepadAxis)) {
-            log_message(LogLevel::Error, kLogChannel,
-                        "load_input_bindings: binding type out of range");
-            return false;
-          }
-          if (!input_code_in_range(code) ||
-              (std::fabs(binding.axisThreshold) > 1.0F) ||
-              (std::fabs(binding.axisScale) > kMaxInputScale)) {
-            log_message(LogLevel::Error, kLogChannel,
-                        "load_input_bindings: binding code, threshold or "
-                        "scale out of range; rejecting the document");
-            return false;
-          }
-          binding.type = static_cast<InputBindingType>(type);
-          binding.code = static_cast<int>(code);
-
-          action.bindings[action.bindingCount] = binding;
-          ++action.bindingCount;
-        }
-      }
-
-      for (auto &slot : staged->actions) {
-        if (!slot.occupied) {
-          slot = action;
-          break;
-        }
-      }
-    }
-  }
-
-  {
-    const std::size_t count = parser.array_size(axesVal);
-    if (count > kMaxInputAxes) {
-      log_message(LogLevel::Error, kLogChannel,
-                  "load_input_bindings: axes array exceeds capacity; "
-                  "rejecting the document");
-      return false;
-    }
-    for (std::size_t i = 0; i < count; ++i) {
-      JsonValue axisVal{};
-      if (!parser.get_array_element(axesVal, i, &axisVal) ||
-          (axisVal.type != JsonValue::Type::Object)) {
-        log_message(LogLevel::Error, kLogChannel,
-                    "load_input_bindings: axis entry is not an object");
-        return false;
-      }
-
-      InputAxisMapping axis{};
-      axis.occupied = true;
-      axis.persisted = true;
-
-      if (!parse_entry_name(parser, axisVal, axis.name, "axis")) {
-        return false;
-      }
-
-      // Source fields follow the binding-field contract above: optional,
-      // never lenient.
-      JsonValue sourcesVal{};
-      if (!read_optional_array_field(parser, axisVal, "sources", &sourcesVal,
-                                     "axis")) {
-        return false;
-      }
-      {
-        const std::size_t sCount = parser.array_size(sourcesVal);
-        if (sCount > kMaxSourcesPerAxis) {
-          log_message(LogLevel::Error, kLogChannel,
-                      "load_input_bindings: an axis's sources exceed "
-                      "capacity; rejecting the document");
-          return false;
-        }
-        for (std::size_t s = 0; s < sCount; ++s) {
-          JsonValue sVal{};
-          if (!parser.get_array_element(sourcesVal, s, &sVal) ||
-              (sVal.type != JsonValue::Type::Object)) {
-            log_message(LogLevel::Error, kLogChannel,
-                        "load_input_bindings: axis source is not an object");
-            return false;
-          }
-
-          InputAxisSource src{};
-          std::uint32_t type = static_cast<std::uint32_t>(src.type);
-          std::uint32_t negativeKey =
-              static_cast<std::uint32_t>(src.negativeKey);
-          std::uint32_t positiveKey =
-              static_cast<std::uint32_t>(src.positiveKey);
-          std::uint32_t axisIndex = static_cast<std::uint32_t>(src.axisIndex);
-          if (!read_optional_uint_field(parser, sVal, "type", &type,
-                                        "axis source") ||
-              !read_optional_uint_field(parser, sVal, "negative_key",
-                                        &negativeKey, "axis source") ||
-              !read_optional_uint_field(parser, sVal, "positive_key",
-                                        &positiveKey, "axis source") ||
-              !read_optional_uint_field(parser, sVal, "axis_index",
-                                        &axisIndex, "axis source") ||
-              !read_optional_float_field(parser, sVal, "scale", &src.scale,
-                                         "axis source") ||
-              !read_optional_float_field(parser, sVal, "dead_zone",
-                                         &src.deadZone, "axis source")) {
-            return false;
-          }
-          if (type > static_cast<std::uint32_t>(AxisSourceType::MouseDeltaY)) {
-            log_message(LogLevel::Error, kLogChannel,
-                        "load_input_bindings: axis source type out of range");
-            return false;
-          }
-          if (!input_code_in_range(negativeKey) ||
-              !input_code_in_range(positiveKey) ||
-              !input_code_in_range(axisIndex) ||
-              (std::fabs(src.scale) > kMaxInputScale) ||
-              (src.deadZone < 0.0F) || (src.deadZone > 1.0F)) {
-            log_message(LogLevel::Error, kLogChannel,
-                        "load_input_bindings: axis source key, index, scale "
-                        "or dead zone out of range; rejecting the document");
-            return false;
-          }
-          src.type = static_cast<AxisSourceType>(type);
-          src.negativeKey = static_cast<int>(negativeKey);
-          src.positiveKey = static_cast<int>(positiveKey);
-          src.axisIndex = static_cast<int>(axisIndex);
-
-          axis.sources[axis.sourceCount] = src;
-          ++axis.sourceCount;
-        }
-      }
-
-      for (auto &slot : staged->axes) {
-        if (!slot.occupied) {
-          slot = axis;
-          break;
-        }
-      }
-    }
-  }
-
   replace_mappings(staged->actions, staged->axes);
   static_cast<void>(json_log_unread_members(
       *root, readTracker, kLogChannel, "input bindings",
