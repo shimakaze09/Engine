@@ -240,9 +240,15 @@ inline float repeat(float value, float length) noexcept {
   if (!(length > 0.0F)) {
     return 0.0F;
   }
-  const float wrapped = value - (std::floor(value / length) * length);
-  // Rounding can land a value just below a multiple on `length` itself.
-  return (wrapped < length) ? wrapped : 0.0F;
+  // fmod is exact, so the remainder carries no rounding from a quotient;
+  // it keeps the sign of `value`, so a negative one is shifted up a cycle.
+  float wrapped = std::fmod(value, length);
+  if (wrapped < 0.0F) {
+    wrapped += length;
+  }
+  // The shift can round a tiny negative remainder up to `length` itself,
+  // and adding +0 turns a -0 remainder into +0.
+  return (wrapped < length) ? wrapped + 0.0F : 0.0F;
 }
 
 /// `value` bouncing between 0 and `length`: 0 at 0, length at length,
