@@ -198,6 +198,18 @@ jobs:
           ctest --test-dir build --parallel 2 --output-on-failure --timeout 1200 \
             --label-regex "gpu|window"
 
+      - name: "Experiment: backtrace the Metal shutdown abort, validate the shadow cache"
+        if: matrix.os == 'macos-15' && matrix.config == 'Release'
+        continue-on-error: true
+        working-directory: build/tests/integration
+        env:
+          ENGINE_CVAR_r_bgfx_renderer: metal
+        run: |
+          lldb --batch -o run -k "bt all" -k "quit 1" -- ./engine_integration_texture_system_bootstrap 2>&1 | tail -150 || true
+          echo "==== shadow cache under the Metal validation layer"
+          MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=nslog MTL_DEBUG_LAYER_WARNING_MODE=nslog \
+            ./engine_integration_shadow_cache_far_cascade_gpu 2>&1 | grep -v "^\[.*\]\[Info\]" | tail -80 || true
+
       - name: "Experiment: editor and player built alone on macOS Metal"
         if: matrix.os == 'macos-15' && matrix.config == 'Release'
         continue-on-error: true
