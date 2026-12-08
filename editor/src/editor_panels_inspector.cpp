@@ -16,6 +16,7 @@
 #include "editor_multi_edit.h"
 #include "editor_panels_inspector_custom.h"
 #include "editor_panels_inspector_generic.h"
+#include "editor_panels_inspector_multi.h"
 #include "editor_reference_pickers.h"
 #include "editor_script_behaviours.h"
 #include "editor_session.h"

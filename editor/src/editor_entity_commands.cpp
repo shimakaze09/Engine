@@ -5,6 +5,7 @@
 // gizmo edits.
 
 #include "editor_commands.h"
+#include "editor_scene_document.h"
 
 #include "editor_asset_place.h"
 

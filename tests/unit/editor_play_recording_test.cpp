@@ -8,6 +8,7 @@
 // the demo console commands and the Edit menu actions reach the same
 // paths and are disabled whenever Record Play could not start.
 
+#include "editor_play_mode.h"
 #include "editor_play_recording.h"
 #include "editor_project_files.h"
 #include "editor_session.h"

@@ -19,6 +19,7 @@
 #include "editor_commands.h"
 #include "editor_live_edit.h"
 #include "editor_panels_inspector.h"
+#include "editor_play_mode.h"
 #include "editor_session.h"
 #include "engine/runtime/world.h"
 

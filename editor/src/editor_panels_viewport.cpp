@@ -12,6 +12,7 @@
 #include "editor_light_gizmos.h"
 #include "editor_panels_diagnostics.h"
 #include "editor_play_recording.h"
+#include "editor_play_recording_menu.h"
 #include "editor_scene_query.h"
 #include "editor_screenshot.h"
 #include "editor_session.h"

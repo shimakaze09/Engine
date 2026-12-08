@@ -16,6 +16,7 @@
 // order, and that order is the entities' index order, A, B, C.
 
 #include "../asset_root.h"
+#include "editor_play_mode.h"
 #include "editor_session.h"
 #include "engine/core/logging.h"
 #include "engine/editor/editor.h"

@@ -13,6 +13,8 @@
 #include "editor_entity_clipboard.h"
 #include "editor_entity_rename.h"
 #include "editor_frame_selection.h"
+#include "editor_history.h"
+#include "editor_play_mode.h"
 #include "editor_play_recording.h"
 #include "editor_scene_document.h"
 #include "editor_screenshot.h"
