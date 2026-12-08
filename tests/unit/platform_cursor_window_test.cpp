@@ -9,7 +9,10 @@
 // SDL keeps each of these per window and applies them to the OS only
 // while the window holds input focus, which a CI window cannot be relied
 // on to get; what is checked is the state SDL will apply, which is the
-// platform layer's whole part.
+// platform layer's whole part. SDL_GetWindowMouseGrab answers whether the
+// grab is applied now, so a window without focus (macOS's runner) reads
+// false whatever was asked; the request is the window's
+// SDL_WINDOW_MOUSE_GRABBED flag.
 
 #include "engine/core/platform.h"
 #include "engine/core/platform_event.h"
@@ -51,7 +54,7 @@ SDL_Window *platform_window() noexcept {
 SdlCursorState read_sdl_state(SDL_Window *window) noexcept {
   SdlCursorState state{};
   state.relative = SDL_GetWindowRelativeMouseMode(window);
-  state.grabbed = SDL_GetWindowMouseGrab(window);
+  state.grabbed = (SDL_GetWindowFlags(window) & SDL_WINDOW_MOUSE_GRABBED) != 0U;
   state.shown = SDL_CursorVisible();
   return state;
 }
