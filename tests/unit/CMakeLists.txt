@@ -2691,6 +2691,15 @@ engine_add_test_executable(engine_unit_platform_window
     engine_core
 )
 
+engine_add_test_executable(engine_unit_platform_unattended
+    SOURCES
+    platform_unattended_test.cpp
+    PRIVATE_DEPS
+    # Sets and clears ENGINE_UNATTENDED through SDL's portable environment.
+    ${ENGINE_SDL_TARGET}
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_platform_caps
     SOURCES
     platform_caps_test.cpp
