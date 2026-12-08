@@ -8,6 +8,7 @@ engine_add_module_library(engine_runtime
     src/editor_asset_service.cpp
     src/editor_bridge.cpp
     src/engine.cpp
+    src/engine_config.cpp
     src/project.cpp
     src/project_create.cpp
     src/engine_config_strings.cpp
