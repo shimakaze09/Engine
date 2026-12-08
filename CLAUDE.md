@@ -105,6 +105,10 @@ Calling a rule enforced without one of these three is prohibited.
   dependency carries a 40-hex commit `GIT_TAG` (a `URL` download an
   `URL_HASH`), and every remote GitHub Actions `uses:` pins a commit SHA
   (`tools/check_dependency_pins.py`).
+- **[REVIEW]** Every capability is reachable by an AI agent (decision
+  0027): from a console command or command-line flag, unattended (no run
+  ever waits on a dialog), with a machine-readable result such as an exit
+  code, a state hash, a file or structured output.
 - **[REVIEW]** Beginner-friendly APIs never justify incorrect internal
   semantics. Simplicity comes from presets, defaults, validation,
   diagnostics, undo and progressive disclosure. Standard physics names —
