@@ -56,7 +56,6 @@ function(engine_patch_bgfx bgfx_superproject_dir)
         "const uint32_t chunkIndex = at % bx::max(m_chunks.size(), 1);"
         "const uint32_t chunkIndex = bx::min<uint32_t>(at, uint32_t(m_chunks.size() ) );"
         "scratch ring grows at its write head")
-<<<<<<< HEAD
     # bimg's bundled dav1d tests `__has_include_next` in the same `#if` as
     # `defined(__clang__)`. Under cl.exe that operator does not exist, and
     # MSVC 14.52 rejects an undefined function-like macro in `#if` (C7780)
@@ -67,14 +66,6 @@ function(engine_patch_bgfx bgfx_superproject_dir)
         "#if defined(__clang__) && __has_include_next(<stdatomic.h>)"
         "#if defined(__clang__)\n#  if __has_include_next(<stdatomic.h>)\n#    define ENGINE_DAV1D_CLANG_STDATOMIC 1\n#  endif\n#endif\n#if defined(ENGINE_DAV1D_CLANG_STDATOMIC)"
         "bimg dav1d stdatomic.h parses under MSVC 14.52")
-    # Metal: a texture update before the first frame opens a blit encoder
-    # on the renderer's command buffer, and only a frame's submit ends it.
-    # Shutting down before any frame committed and released that buffer
-    # with the encoder still open, and Metal aborts the process on that
-    # ("Command encoder released without endEncoding"). Ending every open
-    # encoder first is what upstream's shutdown does; kept until the pin
-    # moves past it.
-=======
     # bgfx::shutdown queues RendererShutdownBegin with the pending frame's
     # resource commands and renders that frame, but the shutdown flag set
     # before submit makes it skip submit. On Metal, creating a texture with
@@ -84,7 +75,6 @@ function(engine_patch_bgfx bgfx_superproject_dir)
     # endEncoding", engine_integration_texture_system_bootstrap). Rendering
     # the pending frame first, while the renderer is still up, submits
     # those commands as any frame would.
->>>>>>> claude/metal-shutdown-encoder
     engine_patch_bgfx_file(
         "${bgfx_superproject_dir}/bgfx/src/bgfx.cpp"
         "getCommandBuffer(CommandBuffer::RendererShutdownBegin);"
