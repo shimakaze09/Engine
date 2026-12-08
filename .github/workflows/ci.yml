@@ -205,7 +205,8 @@ jobs:
         env:
           ENGINE_CVAR_r_bgfx_renderer: metal
         run: |
-          for v in after-boot after-boot-unchanged third-frame settled; do
+          # bgfx built with BGFX_CONFIG_MAX_FRAME_LATENCY=4 on Apple.
+          for v in after-boot third-frame; do
             ./engine_integration_metal_frame_probe $v 2>&1 | grep -E "PROBE|SKIPPED|FAIL" || true
             ENGINE_CVAR_r_shadow_cache=0 ./engine_integration_metal_frame_probe $v 2>&1 | grep -E "PROBE" | sed 's/^/cache-off /' || true
           done
