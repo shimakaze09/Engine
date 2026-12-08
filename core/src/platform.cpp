@@ -23,7 +23,7 @@
 #include <emscripten.h>
 #endif
 
-#include "engine/core/input.h"
+#include "engine/core/input_codes.h"
 #include "engine/core/logging.h"
 #include "engine/core/thread_affinity.h"
 #include "platform_internal.h"

@@ -2,7 +2,7 @@
 
 #include "engine/core/input_map.h"
 #include "engine/core/atomic_file.h"
-#include "engine/core/input.h"
+#include "engine/core/input_state.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
 #include "engine/core/project_data.h"
