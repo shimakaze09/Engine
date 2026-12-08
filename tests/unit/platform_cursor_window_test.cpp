@@ -59,8 +59,16 @@ SdlCursorState read_sdl_state(SDL_Window *window) noexcept {
 bool sdl_state_is(SDL_Window *window, bool relative, bool grabbed,
                   bool shown) noexcept {
   const SdlCursorState state = read_sdl_state(window);
-  return (state.relative == relative) && (state.grabbed == grabbed) &&
-         (state.shown == shown);
+  const bool matches = (state.relative == relative) &&
+                       (state.grabbed == grabbed) && (state.shown == shown);
+  if (!matches) {
+    std::fprintf(stderr,
+                 "  SDL holds relative %d, grabbed %d, shown %d; expected "
+                 "%d, %d, %d\n",
+                 state.relative, state.grabbed, state.shown, relative,
+                 grabbed, shown);
+  }
+  return matches;
 }
 
 /// True where no window can be made, so the suite skips rather than fails:
@@ -145,6 +153,10 @@ int main() {
     platform_note_frame_presented();
   }
   CHECK(platform_window_revealed(), "the window is shown");
+  // Showing a window completes asynchronously on some backends (Cocoa):
+  // until it has, SDL still counts the window hidden and only queues a
+  // grab. Wait for it, as a frame's event pump would.
+  CHECK(SDL_SyncWindow(platform_window()), "the window's state settles");
   SDL_Window *window = platform_window();
   if (window == nullptr) {
     std::fprintf(stderr, "FAIL: the platform's window is not SDL's only one\n");
