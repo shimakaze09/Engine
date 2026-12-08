@@ -56,4 +56,16 @@ function(engine_patch_bgfx bgfx_superproject_dir)
         "const uint32_t chunkIndex = at % bx::max(m_chunks.size(), 1);"
         "const uint32_t chunkIndex = bx::min<uint32_t>(at, uint32_t(m_chunks.size() ) );"
         "scratch ring grows at its write head")
+    # Metal: a texture update before the first frame opens a blit encoder
+    # on the renderer's command buffer, and only a frame's submit ends it.
+    # Shutting down before any frame committed and released that buffer
+    # with the encoder still open, and Metal aborts the process on that
+    # ("Command encoder released without endEncoding"). Ending every open
+    # encoder first is what upstream's shutdown does; kept until the pin
+    # moves past it.
+    engine_patch_bgfx_file(
+        "${bgfx_superproject_dir}/bgfx/src/renderer_mtl.cpp"
+        "m_gpuTimer.shutdown();"
+        "endEncoding(); m_gpuTimer.shutdown();"
+        "Metal shutdown ends open encoders before its last commit")
 endfunction()
