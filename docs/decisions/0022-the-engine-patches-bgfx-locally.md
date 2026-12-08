@@ -5,8 +5,9 @@
 **Status:** In use, with a second fix since 2026-10-06. That fix is a
 backport of upstream bgfx 8dbdcf4 and turned out to be #1223's cause: the
 uniform ring grew by inserting a chunk at the wrong place, so frame 3
-wrote over the uniforms frame 2 was still drawing with. Each fix and its
-reason are in `cmake/patch_bgfx.cmake`.
+wrote over the uniforms frame 2 was still drawing with. A third fix, since
+2026-12-07, lets bimg's bundled dav1d compile under MSVC 14.52 (#1247).
+Each fix and its reason are in `cmake/patch_bgfx.cmake`.
 
 ## Context
 
