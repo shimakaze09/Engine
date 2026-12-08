@@ -80,11 +80,4 @@ function(engine_patch_bgfx bgfx_superproject_dir)
         "getCommandBuffer(CommandBuffer::RendererShutdownBegin);"
         "frame(); getCommandBuffer(CommandBuffer::RendererShutdownBegin);"
         "shutdown renders the pending frame before the renderer stops")
-    # EXPERIMENT (not for merge): start Metal's uniform ring at 16 chunks
-    # so it never grows on the process's early frames.
-    engine_patch_bgfx_file(
-        "${bgfx_superproject_dir}/bgfx/src/renderer_mtl.cpp"
-        "m_uniformScratchBuffer.createUniform(2<<20, BGFX_CONFIG_MAX_FRAME_LATENCY);"
-        "m_uniformScratchBuffer.createUniform(2<<20, 16);"
-        "experiment: Metal uniform ring starts at 16 chunks")
 endfunction()
