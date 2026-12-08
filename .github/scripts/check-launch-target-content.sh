@@ -29,9 +29,13 @@ readonly missing_content='is not a directory|cooked shader binaries unavailable|
 readonly frames=30
 readonly run_timeout_seconds=600
 
+# The binary a launch runs: Windows adds .exe, and macOS builds a GUI
+# executable as an .app bundle whose binary sits in Contents/MacOS.
 executable() {
   if [ -f "${build_dir}/$1.exe" ]; then
     echo "${build_dir}/$1.exe"
+  elif [ -d "${build_dir}/$1.app" ]; then
+    echo "${build_dir}/$1.app/Contents/MacOS/$1"
   else
     echo "${build_dir}/$1"
   fi
@@ -47,8 +51,16 @@ check_target() {
     echo "::error::building ${target} alone left no cooked engine shaders"
     return 1
   fi
+  local binary
+  binary=$(executable "${target}")
+  # A missing binary must fail here: a launcher or timeout stand-in that
+  # cannot start it may exit 0 with an empty log.
+  if [ ! -x "${binary}" ]; then
+    echo "::error::building ${target} alone left no executable at ${binary}"
+    return 1
+  fi
   local status=0
-  timeout "${run_timeout_seconds}" "$@" "$(executable "${target}")" \
+  timeout "${run_timeout_seconds}" "$@" "${binary}" \
     --max-frames "${frames}" \
     "${build_dir}/samples/island" >"${log}" 2>&1 || status=$?
   cat "${log}"
