@@ -198,33 +198,17 @@ jobs:
           ctest --test-dir build --parallel 2 --output-on-failure --timeout 1200 \
             --label-regex "gpu|window"
 
-      - name: "Experiment: is the Metal third-frame fault the cache at all"
-        if: matrix.os == 'macos-15' && matrix.config == 'Release'
-        continue-on-error: true
-        env:
-          ENGINE_CVAR_r_bgfx_renderer: metal
-        run: |
-          # The same suite with the cache never on: every reading renders
-          # the cascades on its own frame.
-          sed -i '' 's/cvar_set_bool("r_shadow_cache", true)/cvar_set_bool("r_shadow_cache", false)/' tests/integration/shadow_cache_far_cascade_gpu_test.cpp
-          grep -c 'cvar_set_bool("r_shadow_cache", false)' tests/integration/shadow_cache_far_cascade_gpu_test.cpp
-          cmake --build build --target engine_integration_shadow_cache_far_cascade_gpu
-          ENGINE_CVAR_r_shadow_cache=0 ctest --test-dir build --output-on-failure --timeout 600 -R "shadow_cache_far_cascade_gpu" 2>&1 | grep -E "Test #|FAIL:|tests passed|tests failed"
-          git checkout -- tests/integration/shadow_cache_far_cascade_gpu_test.cpp
-
-      - name: "Experiment: Metal validation after the bloom-unit fix"
+      - name: "Experiment: one face reading per frame on Metal"
         if: matrix.os == 'macos-15' && matrix.config == 'Release'
         continue-on-error: true
         working-directory: build/tests/integration
         env:
           ENGINE_CVAR_r_bgfx_renderer: metal
-          MTL_DEBUG_LAYER: "1"
-          MTL_DEBUG_LAYER_ERROR_MODE: nslog
-          MTL_DEBUG_LAYER_WARNING_MODE: nslog
         run: |
-          ./engine_integration_shadow_cache_far_cascade_gpu settled > validation.log 2>&1 || true
-          echo "missing sampler bindings: $(grep -c 'missing sampler binding' validation.log)"
-          grep -E "missing|error" validation.log | grep -v "Info\]" | head -20 || true
+          for v in after-boot after-boot-unchanged third-frame settled; do
+            ./engine_integration_metal_frame_probe $v 2>&1 | grep -E "PROBE|SKIPPED|FAIL" || true
+            ENGINE_CVAR_r_shadow_cache=0 ./engine_integration_metal_frame_probe $v 2>&1 | grep -E "PROBE" | sed 's/^/cache-off /' || true
+          done
 
       - name: "Experiment: editor and player built alone on macOS Metal"
         if: matrix.os == 'macos-15' && matrix.config == 'Release'
