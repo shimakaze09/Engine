@@ -19,6 +19,7 @@
 #include "engine/core/atomic_file.h"
 #include "engine/core/logging.h"
 
+#include <cerrno>
 #include <cstdio>
 #ifdef _WIN32
 #include <share.h>
@@ -41,6 +42,7 @@ using engine::core::detail::MakeDirectoryOutcome;
 using engine::core::detail::parent_directory_of;
 using engine::core::detail::ReplaceOps;
 using engine::core::detail::ReplaceOutcome;
+using engine::core::detail::SyncResult;
 
 /// The step a recording op stands for, so an assertion can name the
 /// order the durability argument rests on.
@@ -77,6 +79,8 @@ struct Recorder final {
   /// The fault cases leave it false so they keep exercising the
   /// parent-directory sync that POSIX depends on.
   bool renameIsDurable = false;
+  /// What a payload sync that is not the injected failure reports.
+  SyncResult fileSyncResult = SyncResult::Synced;
 
   /// Records the step and reports whether it is the injected failure.
   bool run(Step step) {
@@ -132,7 +136,10 @@ MakeDirectoryOutcome fake_make_directory(const char *path) noexcept {
 }
 
 bool fake_flush(std::FILE *) noexcept { return g_recorder.run(Step::FileFlush); }
-bool fake_sync(std::FILE *) noexcept { return g_recorder.run(Step::FileSync); }
+SyncResult fake_sync(std::FILE *) noexcept {
+  return g_recorder.run(Step::FileSync) ? g_recorder.fileSyncResult
+                                        : SyncResult::Failed;
+}
 bool fake_close(std::FILE *) noexcept { return g_recorder.run(Step::FileClose); }
 
 /// Records the rename and reports the injected result.
@@ -257,6 +264,120 @@ void check_directory_sync_failure(engine::tests::TestContext &ctx) {
                        Step::Rename, Step::DirectoryOpen, Step::DirectorySync,
                        Step::DirectoryClose}),
             "a failed directory sync still closes the handle");
+}
+
+/// EXPECTATION (#1187): a payload sync that only got as far as a weaker
+/// primitive (Apple: F_FULLFSYNC refused, fsync done) does not stop the
+/// replacement, still syncs the directory entry, and reports the result
+/// not proven durable rather than Durable.
+void check_degraded_payload_sync(engine::tests::TestContext &ctx) {
+  std::FILE *file = begin_case();
+  g_recorder.fileSyncResult = SyncResult::Degraded;
+  const ReplaceOps ops = recording_ops();
+
+  const ReplaceOutcome outcome =
+      durable_replace(file, "stage.tmp", "dest.json", ops);
+
+  ctx.check(outcome == ReplaceOutcome::ReplacedNotDurable,
+            "a degraded payload sync reports a replaced, non-durable write");
+  ctx.check(g_recorder.renamed, "the replacement still commits");
+  ctx.check(steps_are({Step::FileFlush, Step::FileSync, Step::FileClose,
+                       Step::Rename, Step::DirectoryOpen, Step::DirectorySync,
+                       Step::DirectoryClose}),
+            "the directory entry is still synced");
+}
+
+/// The descriptor syncs the fake table runs: each records its call and
+/// returns what the case armed, setting errno on a refusal.
+struct DescriptorRecorder final {
+  int fullCalls = 0;
+  int plainCalls = 0;
+  /// Results of successive calls; past the end, the last one repeats.
+  std::vector<int> fullResults;
+  std::vector<int> plainResults;
+  int fullErrno = ENOTSUP;
+  int plainErrno = EIO;
+};
+
+DescriptorRecorder g_descriptors{};
+
+int next_result(const std::vector<int> &results, int call) {
+  if (results.empty()) {
+    return 0;
+  }
+  const std::size_t index = static_cast<std::size_t>(call);
+  return (index < results.size()) ? results[index] : results.back();
+}
+
+int fake_full_sync(int) noexcept {
+  const int result =
+      next_result(g_descriptors.fullResults, g_descriptors.fullCalls++);
+  if (result != 0) {
+    errno = g_descriptors.fullErrno;
+  }
+  return result;
+}
+
+int fake_plain_sync(int) noexcept {
+  const int result =
+      next_result(g_descriptors.plainResults, g_descriptors.plainCalls++);
+  if (result != 0) {
+    errno = g_descriptors.plainErrno;
+  }
+  return result;
+}
+
+/// EXPECTATION (#1187): with a full sync (Apple's F_FULLFSYNC) the
+/// descriptor sync uses it and nothing else; a filesystem that refuses it
+/// gets fsync, reported Degraded; when fsync fails too it is Failed; a
+/// platform with no full sync uses fsync and calls that Synced; and a
+/// call a signal interrupts is retried, not reported.
+void check_descriptor_sync(engine::tests::TestContext &ctx) {
+#ifdef _WIN32
+  static_cast<void>(ctx);
+#else
+  using engine::core::detail::DescriptorSyncOps;
+  using engine::core::detail::sync_descriptor;
+  const DescriptorSyncOps withFull{&fake_full_sync, &fake_plain_sync};
+  const DescriptorSyncOps plainOnly{nullptr, &fake_plain_sync};
+
+  g_descriptors = DescriptorRecorder{};
+  ctx.check(sync_descriptor(3, withFull) == SyncResult::Synced,
+            "a full sync that succeeds is Synced");
+  ctx.check((g_descriptors.fullCalls == 1) && (g_descriptors.plainCalls == 0),
+            "and needs no fsync");
+
+  g_descriptors = DescriptorRecorder{};
+  g_descriptors.fullResults = {-1};
+  ctx.check(sync_descriptor(3, withFull) == SyncResult::Degraded,
+            "a refused full sync falls back to fsync, Degraded");
+  ctx.check(g_descriptors.plainCalls == 1, "fsync runs once");
+
+  g_descriptors = DescriptorRecorder{};
+  g_descriptors.fullResults = {-1};
+  g_descriptors.plainResults = {-1};
+  ctx.check(sync_descriptor(3, withFull) == SyncResult::Failed,
+            "both refused is Failed");
+
+  g_descriptors = DescriptorRecorder{};
+  ctx.check(sync_descriptor(3, plainOnly) == SyncResult::Synced,
+            "with no full sync, fsync is the strongest: Synced");
+
+  g_descriptors = DescriptorRecorder{};
+  g_descriptors.fullResults = {-1, 0};
+  g_descriptors.fullErrno = EINTR;
+  ctx.check(sync_descriptor(3, withFull) == SyncResult::Synced,
+            "an interrupted full sync is retried");
+  ctx.check((g_descriptors.fullCalls == 2) && (g_descriptors.plainCalls == 0),
+            "and succeeds on the retry without falling back");
+
+#ifdef __APPLE__
+  const DescriptorSyncOps &production =
+      engine::core::detail::production_descriptor_sync_ops();
+  ctx.check(production.fullSync != nullptr,
+            "Apple's production sync asks for F_FULLFSYNC");
+#endif
+#endif
 }
 
 /// EXPECTATION: a platform with no directory-sync primitive says so
@@ -1002,6 +1123,8 @@ int main() {
   check_durable_ordering(ctx);
   check_directory_open_failure(ctx);
   check_directory_sync_failure(ctx);
+  check_degraded_payload_sync(ctx);
+  check_descriptor_sync(ctx);
   check_directory_durability_unavailable(ctx);
   check_pre_rename_faults(ctx);
   check_null_arguments(ctx);
