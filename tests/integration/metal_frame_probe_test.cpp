@@ -47,7 +47,6 @@ using engine::runtime::kInvalidEntity;
 using engine::runtime::World;
 using engine::tests::CapturedFrame;
 
-constexpr int kCycles = 6;
 
 /// Where the cascades' first render of the scene lands; see the file
 /// comment.
