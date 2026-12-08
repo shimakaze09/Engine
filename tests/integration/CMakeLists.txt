@@ -300,6 +300,7 @@ engine_add_test_executable(engine_integration_metal_frame_probe
     engine_renderer
     engine_content
     LABELS
+    gpu
     probe
 )
 

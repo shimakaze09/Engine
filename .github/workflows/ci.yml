@@ -163,6 +163,15 @@ jobs:
             env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
             ctest --test-dir build --parallel 2 --output-on-failure --timeout 400 --label-regex gpu
 
+      - name: "Experiment: window resize probe on software Vulkan"
+        if: matrix.os == 'ubuntu-24.04' && matrix.config == 'Release'
+        continue-on-error: true
+        working-directory: build/tests/integration
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
+            ./engine_integration_metal_frame_probe resize 2>&1 | grep -E "PROBE|SKIPPED|FAIL|swapchain reset" || true
+
       # ---- The same suites on Windows through WARP, Microsoft's software
       # Direct3D rasterizer: the runner has no GPU and no Vulkan driver, so
       # r_bgfx_software_adapter asks bgfx for WARP. This is where the
@@ -186,6 +195,19 @@ jobs:
           ENGINE_CVAR_r_bgfx_renderer: d3d12
         run: ctest --test-dir build --parallel 2 --output-on-failure --timeout 1200 --label-regex gpu
 
+      - name: "Experiment: window resize probe on WARP"
+        if: matrix.os == 'windows-2025-vs2026' && matrix.config == 'Release'
+        continue-on-error: true
+        shell: bash
+        env:
+          ENGINE_CVAR_r_bgfx_software_adapter: "1"
+        run: |
+          probe=$(find build -name 'engine_integration_metal_frame_probe.exe' | head -1)
+          cd "$(dirname "$probe")"
+          for r in d3d11 d3d12; do
+            ENGINE_CVAR_r_bgfx_renderer=$r ./engine_integration_metal_frame_probe.exe resize 2>&1 | grep -E "PROBE|SKIPPED|FAIL|swapchain reset" | sed "s/^/$r /" || true
+          done
+
       # ---- EXPERIMENT (not for merge): #672, whether the macOS runner's
       # paravirtual GPU carries the whole GPU and window tier on Metal, and
       # whether the editor and player run frames there.
@@ -205,11 +227,18 @@ jobs:
         env:
           ENGINE_CVAR_r_bgfx_renderer: metal
         run: |
-          # bgfx built with BGFX_CONFIG_MAX_FRAME_LATENCY=4 on Apple.
-          for v in after-boot third-frame; do
-            ./engine_integration_metal_frame_probe $v 2>&1 | grep -E "PROBE|SKIPPED|FAIL" || true
-            ENGINE_CVAR_r_shadow_cache=0 ./engine_integration_metal_frame_probe $v 2>&1 | grep -E "PROBE" | sed 's/^/cache-off /' || true
+          # Whether the bad frame is the one the window's first resize lands on.
+          for v in after-boot third-frame resize; do
+            ./engine_integration_metal_frame_probe $v 2>&1 | grep -E "PROBE|SKIPPED|FAIL|swapchain reset" || true
           done
+
+      - name: "Experiment: upload the Metal probe captures"
+        if: always() && matrix.os == 'macos-15' && matrix.config == 'Release'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: metal-frame-probe-captures
+          path: build/tests/integration/metal_frame_probe_*.tga
+          if-no-files-found: warn
 
       - name: "Experiment: editor and player built alone on macOS Metal"
         if: matrix.os == 'macos-15' && matrix.config == 'Release'

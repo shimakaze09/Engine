@@ -273,11 +273,6 @@ include(FetchContent)
         message(FATAL_ERROR "bgfx backend requested but the bgfx target was "
                             "not created by the fetched superproject.")
     endif()
-    # EXPERIMENT (not for merge): four in-flight buffer indices on Apple,
-    # to see whether the Metal fault moves from frame 3 to frame 4.
-    if(APPLE)
-        target_compile_definitions(bgfx PRIVATE BGFX_CONFIG_MAX_FRAME_LATENCY=4)
-    endif()
     # The texture ENCODER uses real x86 intrinsics and only texturec (a
     # host tool) links it; keep it out of wasm builds.
     if(EMSCRIPTEN AND TARGET bimg_encode)

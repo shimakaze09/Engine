@@ -36,6 +36,8 @@
 //                    takes effect, as the fixture's does.
 #include "../gpu_scene_fixture.h"
 
+#include "engine/core/platform.h"
+
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -54,6 +56,7 @@ enum class FirstRender {
   AfterBoot,
   ThirdFrame,
   Settled,
+  Resize,
   AfterVsyncOn,
   AfterVsyncOff
 };
@@ -113,6 +116,8 @@ engine::runtime::LightComponent sun_of_cycle(int cycle) noexcept {
 struct Faces final {
   double near = 0.0;
   double far = 0.0;
+  std::uint32_t width = 0U;
+  std::uint32_t height = 0U;
 };
 
 /// The four captures of a cycle.
@@ -140,6 +145,8 @@ bool read_faces(engine::EnginePipeline &pipeline, const char *what,
   out->near =
       block_level(frame, static_cast<int>((frame.width * 1U) / 3U), cy, 6);
   out->far = block_level(frame, static_cast<int>(frame.width / 2U), cy, 3);
+  out->width = frame.width;
+  out->height = frame.height;
   return true;
 }
 
@@ -157,6 +164,7 @@ bool reach_first_render_frame(engine::EnginePipeline &pipeline) noexcept {
   case FirstRender::ThirdFrame:
     return settle_frames(pipeline, 1);
   case FirstRender::Settled:
+  case FirstRender::Resize:
     return settle_frames(pipeline, 8);
   case FirstRender::AfterVsyncOn:
     if (!settle_frames(pipeline, 8)) {
@@ -199,6 +207,16 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   }
   // EXPERIMENT (not for merge): one capture per frame for ten frames.
   for (int frame = 0; frame < 10; ++frame) {
+    if ((g_firstRender == FirstRender::Resize) && (frame == 3)) {
+      engine::core::WindowGeometry smaller{};
+      smaller.width = 960;
+      smaller.height = 600;
+      std::printf("PROBE %s resizing the window to 960x600: %s\n",
+                  g_firstRenderName,
+                  engine::core::platform_apply_window_geometry(smaller)
+                      ? "applied"
+                      : "refused");
+    }
     char what[16] = {};
     std::snprintf(what, sizeof(what), "f%d", frame);
     Faces faces{};
@@ -206,8 +224,10 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
       std::printf("SKIPPED: no readback\n");
       return 0;
     }
-    std::printf("PROBE %s frame %d after the cubes: near %.1f far %.1f\n",
-                g_firstRenderName, frame, faces.near, faces.far);
+    std::printf(
+        "PROBE %s frame %d after the cubes: %ux%u near %.1f far %.1f\n",
+        g_firstRenderName, frame, faces.width, faces.height, faces.near,
+        faces.far);
   }
   return 0;
 }
@@ -225,6 +245,7 @@ int main(int argc, char **argv) {
                    {"after-boot-unchanged", FirstRender::AfterBoot, false},
                    {"third-frame", FirstRender::ThirdFrame},
                    {"settled", FirstRender::Settled},
+                   {"resize", FirstRender::Resize},
                    {"after-vsync-on", FirstRender::AfterVsyncOn},
                    {"after-vsync-off", FirstRender::AfterVsyncOff}};
     bool known = false;
