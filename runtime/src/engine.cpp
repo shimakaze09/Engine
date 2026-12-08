@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "engine/audio/audio.h"
+#include "engine/core/app_content.h"
 #include "engine/core/atomic_file.h"
 #include "engine/core/bootstrap.h"
 #include "engine/core/crash_report.h"
@@ -220,17 +221,8 @@ const char *resolve_engine_root(char *out, std::size_t capacity) noexcept {
   if (core::non_empty_env("ENGINE_ROOT", out, capacity)) {
     return out;
   }
-  char appDir[kMaxConfigStringLength + 1U] = {};
-  if (core::platform_get_app_dir(appDir, sizeof(appDir))) {
-    const std::size_t length = std::strlen(appDir);
-    const bool slash = (length > 0U) && ((appDir[length - 1U] == '/') ||
-                                         (appDir[length - 1U] == '\\'));
-    const int written = std::snprintf(out, capacity, "%s%s%s", appDir,
-                                      slash ? "" : "/", kEngineDirectory);
-    if ((written > 0) && (static_cast<std::size_t>(written) < capacity) &&
-        core::os_directory_exists(out)) {
-      return out;
-    }
+  if (core::find_app_content_dir(kEngineDirectory, out, capacity)) {
+    return out;
   }
   std::snprintf(out, capacity, "%s", kEngineDirectory);
   return out;
@@ -400,7 +392,7 @@ bool bootstrap(const EngineConfig &config) noexcept {
   }
   if (!core::mount(g_activeConfig.engineMount, g_activeConfig.engineRoot) ||
       !core::vfs_directory_exists(g_activeConfig.engineMount)) {
-    char message[kMaxConfigStringLength + 320U] = {};
+    char message[kMaxConfigStringLength + 352U] = {};
     static_cast<void>(std::snprintf(
         message, sizeof(message),
         "engine content root '%s' is not a directory; nothing the engine "
@@ -408,7 +400,8 @@ bool bootstrap(const EngineConfig &config) noexcept {
         g_activeConfig.engineRoot,
         engineRootSearched
             ? ". The engine looks in ENGINE_ROOT, then for engine_assets "
-              "beside the executable, then in the working directory; "
+              "beside the executable (and beside a macOS .app bundle), "
+              "then in the working directory; "
               "building the editor or the player puts engine_assets, with "
               "its cooked shaders, beside it"
             : ""));

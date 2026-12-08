@@ -25,8 +25,9 @@ inline constexpr std::size_t kMaxPackageMounts = 16U;
 
 /// Where the engine's own content lives when a config leaves engineRoot
 /// empty (EngineConfig::engineRoot): the ENGINE_ROOT environment
-/// variable, then engine_assets beside the executable, then engine_assets
-/// in the working directory. Staged into `out`; the last candidate is
+/// variable, then engine_assets beside the executable or, for a macOS
+/// bundle, beside the bundle (core::find_app_content_dir), then
+/// engine_assets in the working directory. Staged into `out`; the last candidate is
 /// returned even when it does not exist, so a caller that mounts it
 /// refuses it with the path in its message.
 const char *resolve_engine_root(char *out, std::size_t capacity) noexcept;
@@ -52,8 +53,9 @@ struct EngineConfig final {
   /// Engine/Content is. A relative root resolves against the working
   /// directory. Empty (the default) finds it the way an installed engine
   /// is found, independent of where it was started: the ENGINE_ROOT
-  /// environment variable, then engine_assets beside the executable, then
-  /// engine_assets in the working directory. Bootstrap refuses a root that
+  /// environment variable, then engine_assets beside the executable (and
+  /// beside a macOS .app bundle), then engine_assets in the working
+  /// directory (resolve_engine_root). Bootstrap refuses a root that
   /// is not a directory.
   const char *engineMount = "engine";
   const char *engineRoot = "";
