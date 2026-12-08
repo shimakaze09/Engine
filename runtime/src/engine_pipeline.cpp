@@ -1,6 +1,7 @@
 // Implements engine pipeline behavior for the Engine runtime world.
 
 #include "engine/runtime/engine_pipeline.h"
+#include "engine/runtime/frame_input.h"
 
 #include <array>
 #include <atomic>
@@ -60,6 +61,7 @@
 #include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/collision_layers.h"
 #include "engine/runtime/content_catalog.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/nav_agent.h"
 #include "engine/runtime/physics_bridge.h"
@@ -77,7 +79,6 @@
 #include "engine_bootstrap_content.h"
 #include "engine_frame_collect.h"
 #include "engine_runtime_streaming.h"
-#include "frame_input.h"
 #include "frame_pacing.h"
 #include "mesh_reference_resolution.h"
 #include "scene_environment.h"

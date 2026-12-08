@@ -10,6 +10,7 @@
 
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/logging.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
 #include <cstdio>

@@ -3,14 +3,13 @@
 // then puts the cursor where the game's focus says it belongs. The frame
 // pipeline calls pump_frame_input first in every frame.
 
-#include "frame_input.h"
+#include "engine/runtime/frame_input.h"
 
 #include "engine/core/game_cursor.h"
 #include "engine/core/input.h"
 #include "engine/core/platform.h"
 #include "engine/core/platform_event.h"
 #include "engine/runtime/editor_bridge.h"
-#include "engine/runtime/engine_pipeline.h"
 
 namespace engine::runtime {
 

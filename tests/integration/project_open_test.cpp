@@ -35,6 +35,7 @@
 #include "engine/core/project_data.h"
 #include "engine/core/vfs.h"
 #include "engine/runtime/collision_layers.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/save_data.h"
