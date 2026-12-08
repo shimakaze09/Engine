@@ -7,7 +7,6 @@
 #include "engine/core/string_util.h"
 #include "engine/math/transform.h"
 #include "engine/physics/physics.h"
-#include "engine/runtime/reflect_types.h"
 
 #include <array>
 #include <cassert>
