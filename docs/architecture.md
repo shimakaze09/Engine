@@ -368,8 +368,8 @@ See the `serialization` skill for the procedure.
   the deferred path cannot express draws forward over the deferred
   depth, and instanced batching belongs to the model whose instanced
   sibling program is cooked.
-- The sort key's bit layout lives once, in `command_buffer.h` beside
-  `DrawKey`. Render prep, the sort and the flush use the published
+- The sort key's bit layout lives once, in `command_buffer_builder.h`
+  beside `DrawKey`. Render prep, the sort and the flush use the published
   constants and accessors; a copied shift is rejected by
   `tools/check_duplicate_primitives.py`. Its depth field is the draw's
   distance along the view direction over the camera's own near and far

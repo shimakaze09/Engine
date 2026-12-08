@@ -1,6 +1,6 @@
 // Implements command buffer builder sorting and batching helpers.
 
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/command_buffer_builder.h"
 
 #include <algorithm>
 #include <cstddef>

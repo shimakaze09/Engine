@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/command_buffer_builder.h"
 
 #include <cstddef>
 #include <cstdint>
