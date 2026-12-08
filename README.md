@@ -267,10 +267,19 @@ once, as Unity and Unreal load the first scene before any gameplay code
 runs. `--headless` runs it without a window and `--max-frames N`
 stops it after N frames. It exits 0 when the game quits, 1 when the project
 cannot be opened or an option is wrong (the reason is printed, and shown in
-a box when windowed), and 3 when the startup scene does not load
-(`engine_player_executable` runs the real binary through each case). On the
-web, `engine_player.html` is the page a game is shared as, and
-`engine_editor_app.html` is the editor.
+a box when windowed and attended), and 3 when the startup scene does not
+load (`engine_player_executable` runs the real binary through each case). On
+the web, `engine_player.html` is the page a game is shared as, and
+`engine_editor_app.html` is the editor. `engine_editor_app --max-frames N
+path/to/my_game` opens the editor on a project and closes it after N frames,
+which CI uses to check that the editor built alone carries its content.
+
+A run is unattended when nobody is there to answer a dialog: CI, a test, a
+server or an AI agent driving the engine. `--headless` and `--max-frames`
+make a run unattended, as does the `ENGINE_UNATTENDED` environment variable
+set to anything but `0`. An unattended run never opens an error box, even on
+a fatal error; it prints the reason and exits with its code
+(`engine_unit_platform_unattended`).
 
 Each windowed run writes its log to `logs/editor.log` under the per-user data
 directory (`logs/player.log` for `engine_player`), keeping the previous run's as

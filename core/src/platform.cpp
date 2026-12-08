@@ -15,6 +15,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -145,6 +146,8 @@ int g_restoredWidth = 0;
 int g_restoredHeight = 0;
 bool g_headless = false;
 int g_presentedFrames = 0;
+/// platform_set_unattended's setting; ENGINE_UNATTENDED is read on top.
+std::atomic<bool> g_unattended{false};
 bool g_windowRevealed = false;
 bool g_gamepadSubsystem = false;
 /// platform_begin_mouse_capture holds the mouse; whether its first refusal
@@ -913,7 +916,23 @@ NativeWindow platform_native_window() noexcept {
   return native;
 }
 
+void platform_set_unattended(bool unattended) noexcept {
+  g_unattended.store(unattended, std::memory_order_relaxed);
+}
+
+bool platform_unattended() noexcept {
+  if (g_unattended.load(std::memory_order_relaxed)) {
+    return true;
+  }
+  char value[8] = {};
+  return non_empty_env("ENGINE_UNATTENDED", value, sizeof(value)) &&
+         (std::strcmp(value, "0") != 0);
+}
+
 void platform_show_error_box(const char *title, const char *message) noexcept {
+  if (platform_unattended()) {
+    return;
+  }
   static_cast<void>(SDL_ShowSimpleMessageBox(
       SDL_MESSAGEBOX_ERROR, (title != nullptr) ? title : "Error",
       (message != nullptr) ? message : "", nullptr));
