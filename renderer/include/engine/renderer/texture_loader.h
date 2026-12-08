@@ -6,18 +6,9 @@
 #include <cstdint>
 
 #include "engine/renderer/render_device.h"
+#include "engine/renderer/texture_handle.h"
 
 namespace engine::renderer {
-
-/// Opaque id of a loaded texture (0 = invalid).
-struct TextureHandle final {
-  std::uint32_t id = 0U;
-
-  friend constexpr bool operator==(const TextureHandle &,
-                                   const TextureHandle &) = default;
-};
-
-inline constexpr TextureHandle kInvalidTextureHandle{};
 
 /// Initializes the owning system for texture system.
 bool initialize_texture_system() noexcept;
