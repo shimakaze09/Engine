@@ -66,4 +66,16 @@ function(engine_patch_bgfx bgfx_superproject_dir)
         "#if defined(__clang__) && __has_include_next(<stdatomic.h>)"
         "#if defined(__clang__)\n#  if __has_include_next(<stdatomic.h>)\n#    define ENGINE_DAV1D_CLANG_STDATOMIC 1\n#  endif\n#endif\n#if defined(ENGINE_DAV1D_CLANG_STDATOMIC)"
         "bimg dav1d stdatomic.h parses under MSVC 14.52")
+    # Metal: a texture update before the first frame opens a blit encoder
+    # on the renderer's command buffer, and only a frame's submit ends it.
+    # Shutting down before any frame committed and released that buffer
+    # with the encoder still open, and Metal aborts the process on that
+    # ("Command encoder released without endEncoding"). Ending every open
+    # encoder first is what upstream's shutdown does; kept until the pin
+    # moves past it.
+    engine_patch_bgfx_file(
+        "${bgfx_superproject_dir}/bgfx/src/renderer_mtl.cpp"
+        "m_gpuTimer.shutdown();"
+        "endEncoding(); m_gpuTimer.shutdown();"
+        "Metal shutdown ends open encoders before its last commit")
 endfunction()
