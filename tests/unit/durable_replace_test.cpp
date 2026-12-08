@@ -287,6 +287,9 @@ void check_degraded_payload_sync(engine::tests::TestContext &ctx) {
             "the directory entry is still synced");
 }
 
+#ifndef _WIN32
+// The descriptor syncs exist only on POSIX; Windows syncs through
+// _commit and FlushFileBuffers.
 /// The descriptor syncs the fake table runs: each records its call and
 /// returns what the case armed, setting errno on a refusal.
 struct DescriptorRecorder final {
@@ -326,6 +329,7 @@ int fake_plain_sync(int) noexcept {
   }
   return result;
 }
+#endif
 
 /// EXPECTATION (#1187): with a full sync (Apple's F_FULLFSYNC) the
 /// descriptor sync uses it and nothing else; a filesystem that refuses it
