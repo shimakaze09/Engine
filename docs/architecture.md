@@ -35,6 +35,12 @@ PUBLIC dep. It also holds SDL behind the platform layer: an include of
 is legal only in `core/src/platform.cpp`, `core/src/platform_file_dialogs.cpp`
 and `editor/src/editor.cpp`, which drives that backend.
 
+Inside a module the same holds one level down (decision 0026): its
+components, the files sharing a stem, form a DAG, and
+`tools/check_component_cycles.py` refuses any include that closes a loop
+its baseline, `tools/component_cycles_baseline.json`, does not already
+hold. The baseline only shrinks.
+
 The gate carries an allowlist of exceptions, `KNOWN_VIOLATIONS`. **That
 file is the authoritative list** — do not restate its entries here. An
 entry that no longer matches anything is itself a finding, so each fix

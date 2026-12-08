@@ -443,6 +443,9 @@ jobs:
       - name: Audit module dependencies
         run: python3 tools/check_module_deps.py
 
+      - name: Audit component cycles
+        run: python3 tools/check_component_cycles.py
+
       - name: Audit dependency pins
         run: python3 tools/check_dependency_pins.py
 
