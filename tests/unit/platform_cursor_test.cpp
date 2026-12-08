@@ -6,7 +6,8 @@
 // capture.
 //
 // Headless there is no cursor to draw, so the platform records the mode;
-// the focus events go through the real pump.
+// the focus events go through the real pump. What SDL is told on a real
+// window is engine_unit_platform_cursor_window's to check.
 
 #include "engine/core/game_cursor.h"
 #include "engine/core/platform.h"

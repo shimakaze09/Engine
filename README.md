@@ -381,6 +381,13 @@ through D3D11 and again through D3D12; every other lane excludes the label. The
 `ENGINE_CVAR_r_bgfx_software_adapter=1`) asks for that software adapter on
 any machine.
 
+Tests labeled `window` need a real window but no device, such as the
+cursor modes against SDL's own window state
+(`engine_unit_platform_cursor_window`). The Windows and macOS lanes run them
+in their ordinary test step, which has a desktop. On Linux they skip, with
+the reason printed, where there is no X or Wayland display, and the Linux
+Release lane runs them under Xvfb with the `gpu` suites.
+
 ## Continuous integration
 
 GitHub Actions configuration lives in `.github/workflows/ci.yml` and currently
