@@ -5,7 +5,7 @@
 
 #include "engine/physics/inertia.h"
 
-#include "engine/physics/physics.h"
+#include "engine/physics/physics_types.h"
 
 #include <cmath>
 
