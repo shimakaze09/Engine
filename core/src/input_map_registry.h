@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "engine/core/input_map.h"
+#include "engine/core/input_map_types.h"
 
 #include <array>
 
