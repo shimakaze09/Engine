@@ -42,6 +42,7 @@ engine_add_module_library(engine_runtime
     src/play_recording.cpp
     src/save_data.cpp
     src/reflect_types.cpp
+    src/scene_entity_codec.cpp
     src/scene_serializer.cpp
     src/scripting_bridge.cpp
     src/simulation_step.cpp
