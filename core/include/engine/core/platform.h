@@ -217,6 +217,33 @@ void platform_end_mouse_capture(float x, float y) noexcept;
 /// True while platform_begin_mouse_capture holds the mouse.
 bool platform_mouse_captured() noexcept;
 
+/// How a game wants the cursor, as Unity's CursorLockMode with
+/// Cursor.visible and Godot's Input.MouseMode have it.
+enum class CursorMode : std::uint8_t {
+  Visible,  ///< Shown and free to leave the window.
+  Hidden,   ///< Free, but not drawn over the window.
+  Confined, ///< Shown, and kept inside the window.
+  Captured, ///< Hidden and held, motion arriving as relative deltas.
+};
+
+/// Puts the cursor in the main window into `mode`. The platform returns it
+/// to Visible by itself when the window loses focus and when it shuts
+/// down; whoever set the mode applies it again when focus returns. False,
+/// with the cursor left Visible and the first refusal logged, when the
+/// platform refuses (a browser that denies pointer lock) or there is no
+/// window. Headless there is no cursor, so the mode is only recorded. A
+/// camera-drag capture keeps relative motion on whatever the mode. Main
+/// thread only.
+bool platform_set_cursor_mode(CursorMode mode) noexcept;
+
+/// The mode the cursor is in: the last one platform_set_cursor_mode
+/// applied, or Visible once focus loss or shutdown let it go.
+CursorMode platform_cursor_mode() noexcept;
+
+/// True while the main window has input focus, followed through the focus
+/// events the pump delivers. False with no window.
+bool platform_window_focused() noexcept;
+
 /// The main window's size in window units and whether it is maximized.
 /// While maximized the size is the one it restores to, so a layout saved
 /// maximized still knows its normal size.

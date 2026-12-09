@@ -94,6 +94,7 @@ engine_add_module_library(engine_core
     src/input.cpp
     src/input_log.cpp
     src/input_map.cpp
+    src/input_map_document.cpp
     src/atomic_file.cpp
     src/json.cpp
     src/json_edit.cpp
@@ -102,6 +103,8 @@ engine_add_module_library(engine_core
     src/linear_allocator.cpp
     src/logging.cpp
     src/platform.cpp
+    src/platform_cursor.cpp
+    src/game_cursor.cpp
     src/platform_file_dialogs.cpp
     ${ENGINE_CORE_PLATFORM_OS_SOURCE}
     src/project_data.cpp

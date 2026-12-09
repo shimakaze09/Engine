@@ -154,14 +154,16 @@ jobs:
       # crash in the device path fails here. A software rasterizer is not
       # a hardware observation; the verify skill's renderer tier still
       # asks for one. Release only, because this is the Linux lane with
-      # cooked shaders.
-      - name: Test gpu suites on software Vulkan
+      # cooked shaders. The window-labelled suites need only a real
+      # window, which the plain step has on Windows and macOS but Linux
+      # has only here, so they run here too.
+      - name: Test gpu and window suites under a virtual display
         if: matrix.os == 'ubuntu-24.04' && matrix.config == 'Release'
         run: |
           bash .github/scripts/install-linux-deps.sh xvfb mesa-vulkan-drivers
           xvfb-run -a -s "-screen 0 1280x720x24" \
             env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
-            ctest --test-dir build --parallel 2 --output-on-failure --timeout 400 --label-regex gpu
+            ctest --test-dir build --parallel 2 --output-on-failure --timeout 400 --label-regex "gpu|window"
 
       # ---- The same suites on Windows through WARP, Microsoft's software
       # Direct3D rasterizer: the runner has no GPU and no Vulkan driver, so

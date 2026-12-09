@@ -116,7 +116,8 @@ bool add_resting_pair(engine::runtime::World &world, float x,
   world.begin_update_phase();
   for (std::size_t step = 0U; step < stepCount; ++step) {
     if (step > 0U) {
-      world.begin_update_step();
+      world.end_update_phase();
+      world.begin_update_phase();
     }
     if (!world.update_transforms_range(0U, world.transform_count(),
                                        kFixedDt) ||

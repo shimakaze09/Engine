@@ -32,8 +32,9 @@ CMake usage requirements stay the single source of truth), and requires a
 module whose *public headers* include another's to declare that module as a
 PUBLIC dep. It also holds SDL behind the platform layer: an include of
 `<SDL3/...>`, or of the ImGui SDL3 backend header that declares SDL types,
-is legal only in `core/src/platform.cpp`, `core/src/platform_file_dialogs.cpp`
-and `editor/src/editor.cpp`, which drives that backend.
+is legal only in `core/src/platform.cpp`, `core/src/platform_cursor.cpp`,
+`core/src/platform_file_dialogs.cpp` and `editor/src/editor.cpp`, which
+drives that backend.
 
 The gate carries an allowlist of exceptions, `KNOWN_VIOLATIONS`. **That
 file is the authoritative list** — do not restate its entries here. An
@@ -124,19 +125,24 @@ assumption stands.
 
 ## Frame
 
-Every fixed step has one explicit dependency chain:
+Every fixed step runs whole before the next, on one explicit chain:
 
 ```
-begin[n] → all update/physics work → collision resolve → commit[n] → begin[n+1]
+gameplay[n] → begin[n] → update[chunk] → physics[chunk] → resolve → commit[n] → end[n] → gameplay[n+1]
 ```
 
-The happens-before relation must hold for zero jobs, disabled systems,
-submission failure, catch-up steps, and every worker count. Between steps,
-the step-begin job recomposes transforms and evaluates cameras and spring
-arms for the step just committed. After the last commit, transform
-propagation and that step's camera and spring-arm evaluation run on the
-main thread before any render-prep job; then render-prep jobs fill
-per-thread command buffers that are merged for the backend flush.
+Gameplay (the step's `on_fixed_tick`, navigation agents, animation and
+their deferred-mutation flushes) and the World's phase changes run on the
+main thread; only the chunk work and the resolve are jobs, in a graph of
+the step's own that is waited out before the step commits
+(`runtime/src/simulation_step.h`). So the happens-before relation holds by
+construction for zero jobs, disabled physics, submission failure,
+catch-up steps and every worker count. Between steps, ending the step
+recomposes transforms and evaluates cameras and spring arms for the step
+just committed. After the last commit, transform propagation and that
+step's camera and spring-arm evaluation run on the main thread before any
+render-prep job; then render-prep jobs fill per-thread command buffers
+that are merged for the backend flush.
 
 Work outside the job graph: asset streaming runs on its own four worker
 threads behind a mutex, and uploads happen on the main thread; the render
@@ -145,9 +151,10 @@ polls only while an editor bridge is published. On the web every thread
 comes from the page's prewarmed pthread pool, whose size and the job
 system's share of it are one budget in the root `CMakeLists.txt`: a thread
 past the pool would start only after the main thread yields, so a join on
-it would hang the page. Scripts, timers and the deferred-mutation flush run
-before the simulation graph; collision callbacks, EndPlay and the final
-flush run after render prep and before submission.
+it would hang the page. `on_tick`, timers and coroutines run once before
+the frame's steps, and each step's gameplay inside it as above; collision
+callbacks, EndPlay and the final flush run after render prep and before
+submission.
 
 Test the production pipeline, never a copied scheduler model.
 
@@ -159,13 +166,18 @@ because each of these does:
 
 - **One fixed step, one cadence.** Physics, transforms, animation,
   spring arms and cameras evaluate per fixed step with the exact fixed
-  delta (animation evaluates all of a frame's steps before the simulation
-  graph). Timers come due per
-  fixed step and dispatch once per frame; `wait_frames` counts ticks.
-  Lua's `on_fixed_tick` runs once per step, all of a frame's steps before
-  the simulation graph, with that step's own input snapshot answering
-  every input query, so a press is seen in exactly one step at any frame
-  rate; `on_tick` stays per frame. A
+  delta. A frame runs each of its steps whole before the next: Lua's
+  `on_fixed_tick`, the navigation agents and animation, then that step's
+  own job graph of transform update, physics and collision resolve
+  (`runtime/src/simulation_step.h`), so a step's scripts read what the
+  step before simulated and their writes reach their own step's physics,
+  as Unity's `FixedUpdate` and Godot's `_physics_process` do
+  (`engine_integration_fixed_tick_physics_order`). Each step's input
+  snapshot answers every input query in its `on_fixed_tick`, so a press is
+  seen in exactly one step at any frame rate. Timers come due per fixed
+  step and dispatch once per frame; `wait_frames` counts ticks. `on_tick`
+  stays per frame and runs before the frame's steps, so what it moves is
+  in the history the first step snapshots. A
   system that integrates once per rendered frame makes its own behaviour
   frame-rate dependent, and `elapsed` accumulated per frame does not even
   agree with itself across frame schedules.
@@ -435,7 +447,7 @@ The code is the detail.
 | --- | --- |
 | `app/` | Editor entry point; whole-archives the editor so its bridge registers before bootstrap. Its loop boots the engine on the project named on the command line, or on none (the project hub), and after each run boots it again on the project the run switched to, until a run ends by quitting. |
 | `player/` | The player (`engine_player`): opens a project, boots the engine in player mode (no editor bridge, the startup scene loaded and required before the first frame, so no game code runs on the bootstrap World) and runs it, windowed or headless, for a frame budget or until quit; the web share page. Links `engine_runtime` only, which `tools/check_module_deps.py` holds for both its includes and its CMake links. |
-| `core/` | Bootstrap/config, the command-line parser every executable shares, platform (SDL glue in `platform.cpp`, the file dialogs in `platform_file_dialogs.cpp`, whose answers arrive with `/` separators as the platform's other paths do, and the OS services that do not use SDL -- environment, random bytes, process memory, console attach, temp and save directories -- in `platform_os_windows.cpp` or `platform_os_posix.cpp`, whichever CMake selects; paths, the capability row per platform (Windows, Linux, macOS, web, iOS, Android: main-loop ownership, threads, audio unlock, whether the main thread may block, touch), the typed native window a render backend reads, the run-loop host that runs the frames or hands them to an OS-owned loop, platform events, touch, the mouse capture a camera drag holds, let go when the window loses focus), logging and crash reports, the detected-fatal exit (a registered recovery hook, the crash report, an error box and a plain exit code instead of abort), cvars, console, event bus, input and input maps, VFS, JSON, atomic and durable file writes, job system, allocators, profiler, reflection, entity handle, service locator, `AssetGuid`/`AssetRef` value types, mesh and animation asset formats, `Rng`, simulation clock, debug draw, shared primitives such as `FixedHashTable`. |
+| `core/` | Bootstrap/config, the command-line parser every executable shares, platform (SDL glue in `platform.cpp`, the mouse capture and cursor modes in `platform_cursor.cpp`, the file dialogs in `platform_file_dialogs.cpp`, whose answers arrive with `/` separators as the platform's other paths do, and the OS services that do not use SDL -- environment, random bytes, process memory, console attach, temp and save directories -- in `platform_os_windows.cpp` or `platform_os_posix.cpp`, whichever CMake selects; paths, the capability row per platform (Windows, Linux, macOS, web, iOS, Android: main-loop ownership, threads, audio unlock, whether the main thread may block, touch), the typed native window a render backend reads, the run-loop host that runs the frames or hands them to an OS-owned loop, platform events, touch, the mouse capture a camera drag holds and the cursor mode a game asks for (`engine/core/game_cursor.h`: held while the game has focus, Visible otherwise, freed on Stop: `engine_unit_platform_cursor`, `engine_integration_cursor_mode`, and against SDL's window state `engine_unit_platform_cursor_window`), both let go when the window loses focus), logging and crash reports, the detected-fatal exit (a registered recovery hook, the crash report, an error box and a plain exit code instead of abort), cvars, console, event bus, input and input maps, VFS, JSON, atomic and durable file writes, job system, allocators, profiler, reflection, entity handle, service locator, `AssetGuid`/`AssetRef` value types, mesh and animation asset formats, `Rng`, simulation clock, debug draw, shared primitives such as `FixedHashTable`. |
 | `math/` | Header-only vectors, matrices, quaternions, transforms, bounding volumes, TRS decomposition that refuses a sheared, singular or non-finite basis and returns a unit rotation, shared by the editor and the skeleton importer (`engine_unit_math`), the view frustum every system culls and picks with (`frustum.h`: planes under either clip depth convention, box, swept-box and sphere tests, sub-rectangle projections, projection to and from clip space), the deterministic scalar set (`scalar.h`), the quaternion operations physics, animation and cameras share (`quat.h`: inverse, rotate_inverse and relative rotation, shortest-arc nlerp, forward, back, right and up, angle, from_to, rotate_towards, integrate, which is the physics step's angular integration, rotation vectors, swing-twist, and Euler angles in all six orders, YXZ the default: `engine_unit_math_quat_ops`), the interpolation and smoothing laws every system shares (`interpolation.h`: scalar lerp and its inverse, remap, smoothstep, move_towards, the critically damped smooth_damp, exp_decay, which converges at the same rate whatever the step, as the spring arm's lag does, and angle wrapping: `engine_unit_math_interpolation`), ray tests (the ray-sphere test takes its discriminant from the closest approach and its roots in the stable form, so a thin sphere 10 km away misses a ray passing beside it, as physics raycasts against spheres and capsules rely on (`engine_unit_math`, `engine_unit_physics_query`)), component PODs. |
 | `content/` | Generic asset layer: identity and `.meta` sidecars (an asset's GUID, import settings and labels; the `importSettings` block is read as the settings of the asset's own type, which `asset_import_settings.h` names for every row of the asset type table, so a type added without a decision does not compile: a mesh's feed its cook key, a texture's its load, a sound's its decode; a folder's sidecar holds one block per type, and `import_settings_resolve.h` gives an asset its own block, else the nearest enclosing folder's below the project root, else the defaults (`engine_unit_import_settings_resolve`); and a block on a type with none, or a block version newer than the build's, is malformed (`engine_unit_asset_sidecar`); labels become the catalog record's tags at mount), the `.project` document (a project's identity, roots, scene list, startup scene, main script, optional Lua sandbox limits, optional collision layer names and layer collision matrix, an optional largest save slot, and the packages it depends on; refused whole on any unknown, repeated, missing or ill-fitting field), the asset catalog (the one record of every asset's path, identity, type and dependencies, with a change generation; it grows in pages as assets are catalogued, up to a configured limit, and reports its memory under the Assets tag; a search by type and path filters inside the catalog over every record, keeps the matches whose paths sort first and counts the rest, so a reference picker reaches any asset in a project of any size (`engine_unit_asset_type_query`)) and the mount walk that fills it from the asset type table, cook contract and cook-stamp validation (torn, mixed, newer-schema and foreign-tool cooks are refused), provenance, dependency edges (a material's parent and textures, a cooked output's cook-stamp dependencies, and the reference index of `asset_references.h`: every asset a scene, prefab, material or animation controller names, recorded when the catalog is filled and again when the editor saves the document, read by one scanner that Find Usages shares) with change notification (a change reaches every dependent, transitively, found by scanning the forward edges), the closure of everything an asset needs (`collect_asset_closure`) and ordered load, runtime staleness warnings for a cooked asset whose source or cook dependency changed, the reload contract every hot-reload executor follows (prepare, validate, commit or roll back, record the asset's reload generation, notify dependents), transition queue, async streaming on worker threads. |
 | `physics/` | Bodies (dynamic, kinematic and static; a kinematic body follows its velocity exactly and meets contacts as immovable, and a script teleport never takes a body out of the simulation; a body at rest sleeps, and wakes when a fast body hits it, when gravity changes, or when a collider near it is destroyed, removed or teleported, so nothing hangs over a support that is gone (`engine_unit_physics_wake`)), colliders (a pair neither side of which can move is skipped before the narrow phase and reports no collision event, as in Unity, Jolt and Box2D (`engine_unit_collision_frame_events`); a trigger collider has no response, mass, CCD or query hits, and each resolve diffs a persistent, identity-sorted overlap set into enter and exit events drained with the collision pairs once per rendered frame (`engine_unit_physics_trigger`)), convex hull, heightfields, triangle meshes (a TriMesh collider's triangles in a shared, reference-counted mesh with a median-split BVH laid out the same on every platform, `tri_mesh.h`; static geometry only; the narrow phase, CCD, the queries and the character move meet it one triangle at a time through `tri_mesh_world.h`, never by its bounds), CCD, contact manifolds and solver, joints, queries (each filtered by a layer mask alone), materials, primitive hull builders, diagnostics, and the kinematic character move (collide-and-slide of an upright capsule with step-up, slope limit and ground snap, its contact normals from a GJK closest-point query and its footing from the face under the contact; `engine_unit_character_move`). One pair filter serves resolve, triggers and CCD: each collider's layer in the other's mask, and the World's layer collision matrix letting their layers meet; the matrix is run configuration the World's owner installs, kept through every scene load and Stop restore (`engine_unit_collision_layer_matrix`). |

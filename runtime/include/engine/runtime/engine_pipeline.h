@@ -7,26 +7,9 @@
 
 namespace engine {
 
-namespace core {
-struct PlatformEvent;
-} // namespace core
-
 namespace runtime {
 class World;
 class SceneNavigation;
-struct EditorBridge;
-
-/// Result of routing one platform input event through editor capture.
-enum class InputEventRoute : std::uint8_t {
-  Gameplay = 0,
-  EditorCaptured,
-  QuitRequested,
-};
-
-/// Lets the editor process one platform event before deciding whether
-/// gameplay input should see it.
-InputEventRoute process_editor_input_event(const EditorBridge *bridge,
-                                           const core::PlatformEvent &event) noexcept;
 
 /// Processes a queued script scene operation, if one exists.
 /// Returns false when a pending operation exists but cannot be applied;
@@ -39,9 +22,11 @@ bool process_pending_scene_op(World &world) noexcept;
 /// Decomposed engine main-loop pipeline.
 ///
 /// Each frame is split into named stages (input, play transitions, timing,
-/// scripting, assets, hot-reload, audio, animation, simulation graph, camera,
-/// render-prep graph, post-frame, measure, render, scene commit,
-/// diagnostics, cleanup, pacing).
+/// scripting, assets, hot-reload, audio, simulation, camera, render-prep
+/// graph, post-frame, measure, render, scene commit, diagnostics, cleanup,
+/// pacing). The simulation stage runs each of the frame's fixed steps whole
+/// before the next: its on_fixed_tick, navigation agents, animation, then
+/// its physics, so a step's gameplay reads what the step before simulated.
 /// The camera stage runs between the last fixed step and render prep so
 /// culling and interpolation consume the frame's own camera. A pending
 /// script scene operation commits only after the render stage has
