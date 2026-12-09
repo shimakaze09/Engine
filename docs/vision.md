@@ -47,6 +47,14 @@ feature must preserve an explicit, deterministic, author-visible order.
 Device reach is delivered through explicit quality tiers and fallbacks, not
 by capping the high-end path.
 
+## Agents drive it as people do
+
+An AI agent connected through the Model Context Protocol can do whatever
+an author can: open a project, edit a scene, play it, step it, capture a
+frame, read the result, and repeat. Every capability is reachable
+unattended, with a machine-readable result, from the same command
+registry the console uses (decision 0027).
+
 ## The engine is the product
 
 The bundled templates and sample content are integration and test

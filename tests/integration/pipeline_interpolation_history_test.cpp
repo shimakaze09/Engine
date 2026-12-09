@@ -1,7 +1,7 @@
 // Regression for #566: on a frame that simulates several fixed steps, the
 // render-interpolation history must hold the pose one step behind the
-// current one, not one frame behind. begin_update_step snapshotted the
-// composed world transforms, which are only recomposed once per frame, so
+// current one, not one frame behind. Each catch-up step snapshotted the
+// composed world transforms, which were only recomposed once per frame, so
 // the "previous" sample on an N-step frame was N steps old while alpha
 // blended a single step: the presented pose sat a full step behind. Driven
 // through the production EnginePipeline, headless on the null render
