@@ -38,4 +38,4 @@ history.
 | [0023](0023-labels-say-what-milestones-say-when.md) | Labels say what an issue is; milestones say when it is worked | 2026-12-07 |
 | [0024](0024-the-renderer-aims-at-unreal.md) | The renderer aims at Unreal's; a style is something authors build | 2026-12-07 |
 | [0027](0027-agents-drive-the-engine.md) | AI agents can drive the engine | 2026-12-08 |
-| [0028](0028-scripts-get-a-typed-object-model.md) | Scripts get a typed object model; Lua stays the language | 2026-12-09 |
+| [0028](0028-scripts-get-a-typed-object-model.md) | Scripts get a typed object model on Lua; heavy gameplay runs as native C++ modules | 2026-12-09 |

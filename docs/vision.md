@@ -107,7 +107,9 @@ Cut from v1, not canceled: hardware ray tracing (until a backend offers
 it), a 2D engine, networking and multiplayer,
 foliage painting, CSG, haptics and input replay, XR, a general-purpose
 shader language beyond authored shading programs (those left the parking
-lot by [0018](decisions/0018-authors-compose-shading.md)), a plugin system.
+lot by [0018](decisions/0018-authors-compose-shading.md)), plugins that
+extend the editor (native game modules left the parking lot by
+[0028](decisions/0028-scripts-get-a-typed-object-model.md)).
 
 Parallel lanes stay live throughout: documentation, extended test coverage
 (golden-image renderer tests are a goal; none exist yet), and the devops

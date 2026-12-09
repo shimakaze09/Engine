@@ -1,10 +1,14 @@
-# 0028 — Scripts get a typed object model; Lua stays the language
+# 0028 — Scripts get a typed object model on Lua; heavy gameplay runs as native C++ modules
 
-**Date:** 2026-12-09. Decided by the owner, choosing among a typed object
-model on Lua, a switch to Luau, and hosting .NET for C# scripts.
+**Date:** 2026-12-09. Decided by the owner, in two choices:
+- the language: a typed object model on Lua, over a switch to Luau or
+  hosting .NET for C# scripts;
+- the speed: Lua plus native C++ game modules, over C# compiled ahead
+  of time or LuaJIT. The goal is gameplay code that runs as fast as
+  compiled C++, enough to drive an open world the size of GTA's.
 
-**Status:** In force. The work is tracked in #1315; none of it is built
-yet.
+**Status:** In force. The work is tracked in #1315 (Lua) and #888
+(native modules); none of it is built yet.
 
 ## Context
 
@@ -35,6 +39,19 @@ Luau, Roblox's typed Lua dialect, would bring gradual types and a faster
 interpreter, as a new dependency that every existing script would
 migrate to.
 
+No Lua runs as fast as compiled C++ on all six platforms:
+- Lua 5.4 is an interpreter, often 10 to 50 times slower than C++ on
+  heavy loops;
+- LuaJIT approaches C on numeric code, but it speaks Lua 5.1, and its
+  compiler cannot run where generating code at runtime is forbidden:
+  iOS, the web and consoles.
+
+Large open worlds are not built on fast scripts either. GTA V runs its
+missions and gameplay logic as compiled bytecode in a script VM, and its
+streaming, traffic, crowds and physics as native code. Unreal pairs
+Blueprints with C++ modules it reloads in place (Live Coding), and Unity
+pairs C# with Burst-compiled jobs.
+
 ## Decision
 
 1. **Lua 5.4 stays the language.** No .NET and no Luau.
@@ -56,9 +73,18 @@ migrate to.
    enforces it.
 6. **`engine.*` stays** as a layer over the new API until a migration is
    approved, so existing scripts keep running.
-7. **Heavy per-frame work is native.** Gameplay logic is written in Lua.
-   A profile with a budget decides when a system moves into a C++
-   component.
+7. **Heavy gameplay runs as native C++ modules.** Lua carries logic,
+   rules and authoring. Anything heavy is written in C++ game modules,
+   at C++ speed, because it is C++:
+   - **Systems over many entities.** A module's systems are queries
+     over components, run on the job system in a fixed order (#1322).
+   - **Hot reload in the editor.** The editor loads modules as libraries
+     and reloads them in place (#1323).
+   - **Static linking for shipping.** A shipped game compiles them in,
+     which the web and iOS require (#1324).
+   - **One schema for both tiers.** Modules see the engine, and register
+     their own components, through the same schema as Lua (#1325).
+   A profile with a budget decides what moves from Lua into a module.
 
 ## Consequences
 
@@ -68,3 +94,6 @@ migrate to.
   through it (#1318).
 - Agents gain from the same schema: the command and tool descriptions of
   0027 and the script API describe the engine in one way.
+- Native game modules leave the vision's parking lot, where "a plugin
+  system" sat. #888 tracks them in Backlog, since no slice needs them
+  yet. Open-world scale is the goal they serve.
