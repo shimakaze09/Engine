@@ -3,8 +3,9 @@
 **Date:** 2026-12-08. Decided by the owner: build everything with AI in
 mind, so the engine is easy to connect to an AI agent harness.
 
-**Status:** In force. Unattended runs exist (#1274). The agent server
-(Model Context Protocol) is tracked work, not yet built.
+**Status:** In force. Unattended runs exist (#1274). Console commands
+describe their arguments and results (#1287). The agent server (Model Context Protocol) is tracked work, not yet
+built.
 
 ## Context
 
