@@ -62,11 +62,12 @@ an event duplicating one you already handled.
 
 ## Choosing the next piece of work
 
-Take the next open `blocker` in the order CLAUDE.md's class rule
-gives: severity first, then the foundation layer. An issue labelled
-`needs-triage` is classified before anything is chosen. Never select a
-`deferred` issue on its own, and start no `feature` while a
-blocker is open.
+Take the next open `bug` or `debt` in the current milestone (the
+lowest-numbered open one) in the order CLAUDE.md's tracker rule gives:
+severity first, then the foundation layer. An issue labelled
+`needs-triage` is triaged before anything is chosen. Never select a
+`Backlog` issue on its own, and start no `feature` while a defect in
+the current milestone is open.
 
 ## A failing test is never normalized
 
