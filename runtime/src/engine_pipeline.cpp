@@ -41,7 +41,7 @@
 #include "engine/core/simulation_clock.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
-#include "engine/engine.h"
+#include "engine/engine_config.h"
 #include "engine/math/transform.h"
 #include "engine/physics/physics_context.h"
 #include "engine/renderer/asset_database.h"

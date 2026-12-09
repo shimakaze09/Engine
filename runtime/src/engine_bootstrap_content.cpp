@@ -14,7 +14,7 @@
 #include "engine/content/asset_references.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
-#include "engine/engine.h"
+#include "engine/engine_config.h"
 #include "engine/renderer/asset_manager.h"
 #include "engine/renderer/material_loader.h"
 #include "engine/renderer/mesh_loader.h"
