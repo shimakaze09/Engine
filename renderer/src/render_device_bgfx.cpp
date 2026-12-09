@@ -20,6 +20,7 @@
 #include "engine/core/thread_affinity.h"
 #include "engine/renderer/screenshot.h"
 #include "render_device_bgfx_context.h"
+#include "render_device_bgfx_swapchain.h"
 #include "render_device_null.h"
 #include "renderer_backend_select.h"
 #include "screenshot_png.h"
@@ -1418,10 +1419,6 @@ DeviceDebugStats bgfx_debug_stats() noexcept {
   return device_context().stats;
 }
 
-bool bgfx_frame_applies_reset() noexcept {
-  return device_context().frameAppliesReset;
-}
-
 /// Fills the device table with the bgfx backend entries and its honest
 /// capability set: instancing and cooked programs work; uniform blocks
 /// and timestamp queries do not exist in bgfx's model.
@@ -1511,6 +1508,7 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
   device->native_texture_id = &bgfx_native_texture_id;
   device->debug_stats = &bgfx_debug_stats;
   device->frame_applies_reset = &bgfx_frame_applies_reset;
+  device->back_buffer_size = &bgfx_back_buffer_size;
 }
 
 } // namespace

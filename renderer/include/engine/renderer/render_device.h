@@ -542,6 +542,14 @@ struct RenderDevice final {
   // a pass that renders once and keeps its result redraws it on a later
   // frame instead of keeping this one's.
   bool (*frame_applies_reset)() noexcept = nullptr;
+
+  // The size, in pixels, of the back buffer the frame being recorded
+  // presents to. The window can change size at any event pump, but the
+  // back buffer follows it only when the device resets its swapchain,
+  // between frames; a frame recorded in between still presents to the old
+  // back buffer, so it sizes its views and its present to that one.
+  void (*back_buffer_size)(std::int32_t *width,
+                           std::int32_t *height) noexcept = nullptr;
 };
 
 /// Whether the frame `dev` is recording is one a swapchain reset applies
@@ -551,6 +559,14 @@ inline bool device_frame_applies_reset(const RenderDevice *dev) noexcept {
   return (dev != nullptr) && (dev->frame_applies_reset != nullptr) &&
          dev->frame_applies_reset();
 }
+
+/// Writes the size, in pixels, of the back buffer the frame `dev` is
+/// recording presents to (RenderDevice::back_buffer_size). For a null
+/// device, or one that does not report it, writes the window's drawable
+/// size instead. Each output is at least 1, and either may be null.
+/// Cannot fail; call it from the render thread while a frame is recorded.
+void device_back_buffer_size(const RenderDevice *dev, std::int32_t *width,
+                             std::int32_t *height) noexcept;
 
 /// Initializes the owning system for render device.
 bool initialize_render_device() noexcept;

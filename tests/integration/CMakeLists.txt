@@ -289,6 +289,23 @@ set_property(TEST
     PROPERTY ENVIRONMENT
     "ENGINE_CVAR_r_fog_mode=off;ENGINE_CVAR_r_bloom=0;ENGINE_CVAR_r_ssao=0;ENGINE_CVAR_r_fxaa=0")
 
+# Resizes a settled window and checks every frame around it presents the
+# whole picture, on whichever backend the lane runs.
+engine_add_test_executable(engine_integration_window_resize_present_gpu
+    SOURCES
+    window_resize_present_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_window_resize_present_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_srgb_texture_gpu
     SOURCES
     srgb_texture_gpu_test.cpp
