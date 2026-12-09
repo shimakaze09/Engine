@@ -8,6 +8,7 @@
 #include "engine/content/asset_catalog.h"
 #include "engine/core/vfs.h"
 #include "engine/renderer/asset_database.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/service_registry.h"
 

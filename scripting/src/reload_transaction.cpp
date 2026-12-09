@@ -12,9 +12,8 @@
 #include "deferred_mutations.h"
 #include "engine/core/logging.h"
 #include "engine/scripting/runtime_services.h"
-#include "engine/scripting/scripting.h"
+#include "lua_timers.h"
 #include "runtime_binding.h"
-#include "timer_bindings.h"
 
 namespace engine::scripting {
 namespace {
@@ -157,7 +156,26 @@ void hold(const HeldEffect &effect) noexcept {
   ++g_transaction.heldCount;
 }
 
-void reset_transaction() noexcept { g_transaction = ReloadTransaction{}; }
+/// Opens the scope and holds the deferred queue, so every World write the
+/// chunk makes queues until the commit flushes it.
+void open_scope() noexcept {
+  g_transaction.open = true;
+  hold_world_mutations();
+}
+
+/// Closes an open scope and releases its hold on the deferred queue, so
+/// writes apply immediately again.
+void close_scope() noexcept {
+  if (g_transaction.open) {
+    g_transaction.open = false;
+    release_world_mutations();
+  }
+}
+
+void reset_transaction() noexcept {
+  close_scope();
+  g_transaction = ReloadTransaction{};
+}
 
 } // namespace
 
@@ -167,7 +185,7 @@ bool begin_reload_transaction() noexcept {
   }
   reset_transaction();
   g_transaction.deferredCountAtBegin = deferred_mutation_count();
-  g_transaction.open = true;
+  open_scope();
   return true;
 }
 
@@ -217,7 +235,7 @@ ReloadCommit commit_reload_transaction() noexcept {
   }
   // Closing the scope first lets the deferred flush and the held calls
   // apply immediately instead of being staged again.
-  g_transaction.open = false;
+  close_scope();
   std::size_t failures = 0U;
   std::size_t flushed = 0U;
   for (std::size_t i = 0U; i < g_transaction.heldCount; ++i) {
@@ -252,7 +270,7 @@ void rollback_reload_transaction() noexcept {
   if (!g_transaction.open) {
     return;
   }
-  g_transaction.open = false;
+  close_scope();
   truncate_deferred_mutations(g_transaction.deferredCountAtBegin);
   const ScriptingRuntimeBinding &binding = runtime_binding();
   if (runtime_bound()) {

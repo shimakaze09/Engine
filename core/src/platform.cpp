@@ -1,8 +1,9 @@
 // The SDL-facing half of the platform layer: SDL and window lifecycle, the
-// event pump and its translation to engine events, display scale, mouse
-// capture, window geometry, gamepads, capability and native-handle
-// reporting, and the application and save directories. The file dialogs and
-// the per-OS services live in platform_file_dialogs.cpp and platform_os_*.cpp.
+// event pump and its translation to engine events, focus, display scale,
+// window geometry, gamepads, capability and native-handle reporting, and
+// the application and save directories. The mouse capture and cursor modes
+// live in platform_cursor.cpp, the file dialogs in platform_file_dialogs.cpp
+// and the per-OS services in platform_os_*.cpp.
 
 #include "engine/core/platform.h"
 #include "engine/core/platform_event.h"
@@ -15,6 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -23,7 +25,7 @@
 #include <emscripten.h>
 #endif
 
-#include "engine/core/input.h"
+#include "engine/core/input_codes.h"
 #include "engine/core/logging.h"
 #include "engine/core/thread_affinity.h"
 #include "platform_internal.h"
@@ -130,6 +132,7 @@ void log_sdl_error(const char *message) noexcept {
 using platform_detail::append_path_segment;
 using platform_detail::build_save_base;
 using platform_detail::copy_normalized_path;
+using platform_detail::g_headless;
 using platform_detail::g_window;
 using platform_detail::kPlatformPathMax;
 using platform_detail::log_sdl_error;
@@ -143,14 +146,15 @@ bool g_platformRunning = false;
 /// while maximized reports the size it restores to.
 int g_restoredWidth = 0;
 int g_restoredHeight = 0;
-bool g_headless = false;
 int g_presentedFrames = 0;
+/// platform_set_unattended's setting; ENGINE_UNATTENDED is read on top.
+std::atomic<bool> g_unattended{false};
 bool g_windowRevealed = false;
+/// Whether the window holds input focus, followed through focus events.
+/// A window starts focused: a headless one never receives the event, and
+/// a real one takes focus as it is shown.
+bool g_windowFocused = true;
 bool g_gamepadSubsystem = false;
-/// platform_begin_mouse_capture holds the mouse; whether its first refusal
-/// has been logged.
-bool g_mouseCaptured = false;
-bool g_mouseCaptureRefusalLogged = false;
 
 /// One open controller: the instance id SDL announced it under and the
 /// handle its events are delivered through while open.
@@ -177,34 +181,9 @@ void shutdown_gamepads() noexcept {
 constexpr char kDefaultOrganizationName[] = "Engine";
 constexpr char kDefaultApplicationName[] = "Engine";
 
-/// Lets a held mouse go. With `restore`, the cursor is first put at
-/// (x, y): SDL records a warp made in relative mode and moves the cursor
-/// there as relative mode ends, so it reappears once, in place.
-void release_mouse_capture(bool restore, float x, float y) noexcept {
-  if (!g_mouseCaptured) {
-    return;
-  }
-  g_mouseCaptured = false;
-  if (g_window == nullptr) {
-    return;
-  }
-  // Headless the warp still moves SDL's own record of the cursor, which
-  // is how a test sees where a drag put it back.
-  if (restore) {
-    SDL_WarpMouseInWindow(g_window, x, y);
-  }
-  if (g_headless) {
-    return;
-  }
-  if (!SDL_SetWindowRelativeMouseMode(g_window, false)) {
-    log_sdl_error("failed to release the mouse");
-  }
-}
-
 /// Shuts down the owning system for platform resources.
 void shutdown_platform_resources() noexcept {
-  release_mouse_capture(false, 0.0F, 0.0F);
-  g_mouseCaptureRefusalLogged = false;
+  platform_detail::reset_cursor_state();
   if (g_window != nullptr) {
     SDL_DestroyWindow(g_window);
     g_window = nullptr;
@@ -213,6 +192,7 @@ void shutdown_platform_resources() noexcept {
   g_restoredHeight = 0;
   g_presentedFrames = 0;
   g_windowRevealed = false;
+  g_windowFocused = true;
   if (g_headless) {
     static_cast<void>(SDL_ResetHint(SDL_HINT_VIDEO_DRIVER));
     static_cast<void>(SDL_ResetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS));
@@ -658,10 +638,14 @@ bool platform_poll_event(PlatformEvent *outEvent) noexcept {
     g_restoredHeight = static_cast<int>(g_polledEvent.window.data2);
   }
   *outEvent = translate_event(g_polledEvent);
-  // A window that loses focus gives up the mouse at once, so no drag can
-  // leave the cursor hidden and held while the author is elsewhere.
+  // A window that loses focus gives up the mouse at once, so no drag or
+  // game can leave the cursor hidden and held while the author is
+  // elsewhere.
   if (outEvent->kind == PlatformEventKind::WindowFocusLost) {
-    release_mouse_capture(false, 0.0F, 0.0F);
+    g_windowFocused = false;
+    platform_detail::let_cursor_go();
+  } else if (outEvent->kind == PlatformEventKind::WindowFocusGained) {
+    g_windowFocused = true;
   }
   return true;
 }
@@ -717,36 +701,9 @@ void platform_note_frame_presented() noexcept {
 
 bool platform_window_revealed() noexcept { return g_windowRevealed; }
 
-bool platform_begin_mouse_capture() noexcept {
-  ENGINE_ASSERT_MAIN_THREAD();
-  if (g_mouseCaptured) {
-    return true;
-  }
-  if (g_window == nullptr) {
-    return false;
-  }
-  if (!g_headless && !SDL_SetWindowRelativeMouseMode(g_window, true)) {
-    if (!g_mouseCaptureRefusalLogged) {
-      g_mouseCaptureRefusalLogged = true;
-      char buffer[256] = {};
-      std::snprintf(buffer, sizeof(buffer),
-                    "the mouse cannot be captured (%s); camera drags stop "
-                    "at the screen edge",
-                    SDL_GetError());
-      log_message(LogLevel::Warning, "platform", buffer);
-    }
-    return false;
-  }
-  g_mouseCaptured = true;
-  return true;
+bool platform_window_focused() noexcept {
+  return (g_window != nullptr) && g_windowFocused;
 }
-
-void platform_end_mouse_capture(float x, float y) noexcept {
-  ENGINE_ASSERT_MAIN_THREAD();
-  release_mouse_capture(true, x, y);
-}
-
-bool platform_mouse_captured() noexcept { return g_mouseCaptured; }
 
 bool platform_set_window_title(const char *title) noexcept {
   if ((g_window == nullptr) || (title == nullptr)) {
@@ -924,7 +881,23 @@ NativeWindow platform_native_window() noexcept {
   return native;
 }
 
+void platform_set_unattended(bool unattended) noexcept {
+  g_unattended.store(unattended, std::memory_order_relaxed);
+}
+
+bool platform_unattended() noexcept {
+  if (g_unattended.load(std::memory_order_relaxed)) {
+    return true;
+  }
+  char value[8] = {};
+  return non_empty_env("ENGINE_UNATTENDED", value, sizeof(value)) &&
+         (std::strcmp(value, "0") != 0);
+}
+
 void platform_show_error_box(const char *title, const char *message) noexcept {
+  if (platform_unattended()) {
+    return;
+  }
   static_cast<void>(SDL_ShowSimpleMessageBox(
       SDL_MESSAGEBOX_ERROR, (title != nullptr) ? title : "Error",
       (message != nullptr) ? message : "", nullptr));

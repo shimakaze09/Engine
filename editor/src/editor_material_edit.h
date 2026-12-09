@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/core/file_read.h"
 #include "engine/editor/command_history.h"
 #include "engine/renderer/asset_database.h"

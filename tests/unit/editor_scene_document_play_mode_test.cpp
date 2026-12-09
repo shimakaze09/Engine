@@ -9,6 +9,8 @@
 // and must work.
 
 #include "editor_commands.h"
+#include "editor_history.h"
+#include "editor_play_mode.h"
 #include "editor_scene_document.h"
 #include "editor_scene_document_fixture.h"
 #include "editor_session.h"

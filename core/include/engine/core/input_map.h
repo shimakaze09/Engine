@@ -2,100 +2,14 @@
 
 #pragma once
 
+#include "engine/core/input_map_types.h"
+
 #include <cstddef>
 #include <cstdint>
 
 namespace engine::core {
 
 struct PlatformEvent;
-
-// ---------------------------------------------------------------------------
-// Input Binding — a single physical input source that can trigger an action.
-// ---------------------------------------------------------------------------
-
-enum class InputBindingType : std::uint8_t {
-  Key,
-  MouseButton,
-  GamepadButton,
-  GamepadAxis
-};
-
-/// One physical binding: type (key/mouse/gamepad) plus its code.
-struct InputBinding final {
-  InputBindingType type = InputBindingType::Key;
-  int code = -1;
-  float axisThreshold = 0.5F;
-  float axisScale = 1.0F;
-};
-
-// ---------------------------------------------------------------------------
-// Input Action — a named digital trigger with multiple bindings.
-// ---------------------------------------------------------------------------
-
-inline constexpr std::size_t kMaxInputActions = 64U;
-inline constexpr std::size_t kMaxBindingsPerAction = 8U;
-inline constexpr std::size_t kMaxInputNameLen = 63U;
-
-using ActionCallback = void (*)(const char *actionName, bool pressed,
-                                void *userData) noexcept;
-
-/// Named action: up to 8 bindings and an optional callback.
-struct InputAction final {
-  char name[kMaxInputNameLen + 1U] = {};
-  InputBinding bindings[kMaxBindingsPerAction] = {};
-  std::uint32_t bindingCount = 0U;
-  ActionCallback callback = nullptr;
-  void *userData = nullptr;
-  bool occupied = false;
-  /// True once the user rebound the action or a loaded bindings document
-  /// restored it: a script registering the same name afterwards supplies
-  /// a default and leaves these bindings alone.
-  bool persisted = false;
-};
-
-// ---------------------------------------------------------------------------
-// Axis Source — a single source contributing to an axis value.
-// ---------------------------------------------------------------------------
-
-enum class AxisSourceType : std::uint8_t {
-  KeyPair,
-  GamepadAxis,
-  MouseDeltaX,
-  MouseDeltaY
-};
-
-/// One axis source (key pair, gamepad axis, or mouse delta).
-struct InputAxisSource final {
-  AxisSourceType type = AxisSourceType::KeyPair;
-  int negativeKey = -1;
-  int positiveKey = -1;
-  int axisIndex = -1;
-  float scale = 1.0F;
-  float deadZone = 0.15F;
-};
-
-// ---------------------------------------------------------------------------
-// Input Axis Mapping — a named analog axis with multiple sources.
-// ---------------------------------------------------------------------------
-
-inline constexpr std::size_t kMaxInputAxes = 64U;
-inline constexpr std::size_t kMaxSourcesPerAxis = 8U;
-
-using AxisCallback = void (*)(const char *axisName, float value,
-                              void *userData) noexcept;
-
-/// Named axis: up to 8 sources and an optional callback.
-struct InputAxisMapping final {
-  char name[kMaxInputNameLen + 1U] = {};
-  InputAxisSource sources[kMaxSourcesPerAxis] = {};
-  std::uint32_t sourceCount = 0U;
-  AxisCallback callback = nullptr;
-  void *userData = nullptr;
-  bool occupied = false;
-  /// As InputAction::persisted: a restored or user-edited axis keeps its
-  /// sources when a script registers the name again.
-  bool persisted = false;
-};
 
 // ---------------------------------------------------------------------------
 // InputMapper — lifecycle
@@ -147,8 +61,16 @@ bool set_axis_callback(const char *name, AxisCallback cb,
 // ---------------------------------------------------------------------------
 
 bool is_mapped_action_down(const char *name) noexcept;
-/// Returns whether is mapped action pressed.
+/// Whether the action became active: inside a fixed step, active in this
+/// step's snapshot and not in the step before's; outside one, since the
+/// mapper's last frame. A binding is active in the step its tap lands in,
+/// so a tap shorter than a step still presses once.
 bool is_mapped_action_pressed(const char *name) noexcept;
+/// Whether the action stopped being active, compared as
+/// is_mapped_action_pressed compares: a tap shorter than a step releases
+/// in the step after the one it pressed in, and a focus loss releases a
+/// held action once. False for an unknown or null name.
+bool is_mapped_action_released(const char *name) noexcept;
 /// Combined value of the mapped axis in [-1, 1].
 float mapped_axis_value(const char *name) noexcept;
 

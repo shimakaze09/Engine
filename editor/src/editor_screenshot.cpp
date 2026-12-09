@@ -7,7 +7,6 @@
 
 #include "editor_project_files.h"
 #include "editor_session.h"
-#include "editor_shortcuts.h"
 
 #include "engine/core/console.h"
 #include "engine/core/logging.h"

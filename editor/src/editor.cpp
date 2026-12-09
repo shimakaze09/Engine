@@ -68,6 +68,7 @@
 #include "editor_panels_material.h"
 #include "editor_panels_rendering.h"
 #include "editor_panels_viewport.h"
+#include "editor_play_mode.h"
 #include "editor_play_recording.h"
 #include "editor_preferences.h"
 #include "editor_project_hub.h"
@@ -78,6 +79,7 @@
 #include "editor_script_properties.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
+#include "editor_startup_scene.h"
 
 namespace engine::editor {
 
@@ -634,6 +636,7 @@ const runtime::EditorBridge kRuntimeEditorBridge = {
     &editor_scene_view,
     &editor_game_view_visible,
     &write_recovery_copy,
+    &game_owns_keyboard,
 };
 
 [[maybe_unused]] const bool kEditorBridgeRegistered = []() noexcept {

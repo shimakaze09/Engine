@@ -8,8 +8,9 @@
 
 #include "command_buffer_context.h"
 #include "engine/math/mat4.h"
-#include "engine/renderer/command_buffer.h"
 #include "engine/renderer/render_device.h"
+#include "engine/renderer/renderer_frame_stats.h"
+#include "engine/renderer/scene_lights.h"
 
 namespace engine::renderer {
 

@@ -91,8 +91,8 @@ find_package(Threads REQUIRED)
 #   Linux  - native only. Full editor + runtime.
 #   macOS  - native only. Editor + runtime on Metal (docs/decisions/0015);
 #            AppleClang 16 (Xcode 16) or newer builds shaderc and cooks the
-#            metal profile. CI runs no GPU, so the live editor rests on a
-#            human observation.
+#            metal profile. CI runs Metal regressions on the runner's
+#            paravirtual GPU; the live editor rests on a human observation.
 #   Web    - Emscripten runtime build; see below.
 #   Android, iOS - no toolchain or dependency graph exists for these yet.
 #            Configure fails fast below.
