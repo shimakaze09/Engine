@@ -177,9 +177,9 @@ RunResult run_rig(engine::EnginePipeline &pipeline, unsigned totalSteps,
 
 /// Runs the three pacings on a fresh pipeline whose job system has
 /// `workers` worker threads, and checks both invariants. The steps before
-/// a frame's last evaluate the camera from inside the simulation graph, on
-/// whichever thread runs the step job, so the result must not depend on
-/// how many of those there are: none (the graph runs inline on the main
+/// a frame's last evaluate the camera between step graphs, against the
+/// pose those graphs' jobs wrote, so the result must not depend on how
+/// many workers ran them: none (the graph runs inline on the main
 /// thread), one, or as many as the machine has.
 int check_with_workers(std::uint32_t workers) noexcept;
 

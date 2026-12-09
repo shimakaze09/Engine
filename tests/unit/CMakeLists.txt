@@ -1398,6 +1398,20 @@ engine_add_test_executable(engine_unit_editor_script_properties
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_console_command_specs
+    SOURCES
+    console_command_specs_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    ${CMAKE_SOURCE_DIR}/scripting/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_console_commands
     SOURCES
     editor_console_commands_test.cpp

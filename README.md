@@ -289,6 +289,12 @@ write cvars; Tab completes, Up and Down recall), as Unreal's Output Log does. A
 quoted value is one argument, and a text cvar takes the rest of the line, so
 `set r_fog_color 0.2 0.3 0.4` sets all three numbers; a line that is too long
 or has an unclosed quote is refused with a message rather than run in part.
+Each command declares its arguments (name, type, whether required, range)
+and its result. `help` prints each command's usage, and arguments that do
+not fit are refused with that usage before the command runs. An agent reads
+the same declarations (`console_get_specs`) and gets a typed result back
+(`console_execute` with a `ConsoleResult`, so `get` returns the cvar's
+value as a bool, integer, number or string: `engine_unit_console_command_specs`).
 
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`
@@ -532,7 +538,10 @@ Current script conventions in the sample's `assets/`:
 	  the entity is created during play. It may spawn entities and attach
 	  scripts; an entity spawned there begins play later in the same frame
 	- `M.on_fixed_tick(self, dt)` is called once per fixed step, with the
-	  fixed delta. Input queries made inside it (`engine.is_key_pressed`,
+	  fixed delta, just before that step's physics: it reads the state the
+	  step before it simulated, and what it writes moves its own step, so a
+	  controller behaves the same at any frame rate. Input queries made
+	  inside it (`engine.is_key_pressed`,
 	  `engine.is_action_pressed`, gamepad and mouse reads) answer for that
 	  step alone, so a tap is seen once whatever the frame rate: gameplay
 	  that reacts to input belongs here. What each step read can be
@@ -543,8 +552,9 @@ Current script conventions in the sample's `assets/`:
 	  the recording through `engine/runtime/play_recording.h`); input
 	  read in `on_tick` is not recorded
 	- `M.on_tick(self, dt)` is called once per rendered frame that
-	  advanced simulation (not once per fixed step); `dt` is that
-	  frame's total simulated time, summing every catch-up fixed step
+	  advances simulation (not once per fixed step), before that frame's
+	  fixed steps; `dt` is that frame's total simulated time, summing
+	  every catch-up fixed step
 	- `M.on_end_play(self)`, `M.on_save_state(self)`, and
 	  `M.on_reload(self, state)` cover teardown and hot reload; a saved
 	  module that fails to load changes nothing, and `on_save_state` runs
