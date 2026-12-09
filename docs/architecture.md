@@ -125,19 +125,24 @@ assumption stands.
 
 ## Frame
 
-Every fixed step has one explicit dependency chain:
+Every fixed step runs whole before the next, on one explicit chain:
 
 ```
-begin[n] → all update/physics work → collision resolve → commit[n] → begin[n+1]
+gameplay[n] → begin[n] → update[chunk] → physics[chunk] → resolve → commit[n] → end[n] → gameplay[n+1]
 ```
 
-The happens-before relation must hold for zero jobs, disabled systems,
-submission failure, catch-up steps, and every worker count. Between steps,
-the step-begin job recomposes transforms and evaluates cameras and spring
-arms for the step just committed. After the last commit, transform
-propagation and that step's camera and spring-arm evaluation run on the
-main thread before any render-prep job; then render-prep jobs fill
-per-thread command buffers that are merged for the backend flush.
+Gameplay (the step's `on_fixed_tick`, navigation agents, animation and
+their deferred-mutation flushes) and the World's phase changes run on the
+main thread; only the chunk work and the resolve are jobs, in a graph of
+the step's own that is waited out before the step commits
+(`runtime/src/simulation_step.h`). So the happens-before relation holds by
+construction for zero jobs, disabled physics, submission failure,
+catch-up steps and every worker count. Between steps, ending the step
+recomposes transforms and evaluates cameras and spring arms for the step
+just committed. After the last commit, transform propagation and that
+step's camera and spring-arm evaluation run on the main thread before any
+render-prep job; then render-prep jobs fill per-thread command buffers
+that are merged for the backend flush.
 
 Work outside the job graph: asset streaming runs on its own four worker
 threads behind a mutex, and uploads happen on the main thread; the render
@@ -146,9 +151,10 @@ polls only while an editor bridge is published. On the web every thread
 comes from the page's prewarmed pthread pool, whose size and the job
 system's share of it are one budget in the root `CMakeLists.txt`: a thread
 past the pool would start only after the main thread yields, so a join on
-it would hang the page. Scripts, timers and the deferred-mutation flush run
-before the simulation graph; collision callbacks, EndPlay and the final
-flush run after render prep and before submission.
+it would hang the page. `on_tick`, timers and coroutines run once before
+the frame's steps, and each step's gameplay inside it as above; collision
+callbacks, EndPlay and the final flush run after render prep and before
+submission.
 
 Test the production pipeline, never a copied scheduler model.
 
@@ -160,13 +166,18 @@ because each of these does:
 
 - **One fixed step, one cadence.** Physics, transforms, animation,
   spring arms and cameras evaluate per fixed step with the exact fixed
-  delta (animation evaluates all of a frame's steps before the simulation
-  graph). Timers come due per
-  fixed step and dispatch once per frame; `wait_frames` counts ticks.
-  Lua's `on_fixed_tick` runs once per step, all of a frame's steps before
-  the simulation graph, with that step's own input snapshot answering
-  every input query, so a press is seen in exactly one step at any frame
-  rate; `on_tick` stays per frame. A
+  delta. A frame runs each of its steps whole before the next: Lua's
+  `on_fixed_tick`, the navigation agents and animation, then that step's
+  own job graph of transform update, physics and collision resolve
+  (`runtime/src/simulation_step.h`), so a step's scripts read what the
+  step before simulated and their writes reach their own step's physics,
+  as Unity's `FixedUpdate` and Godot's `_physics_process` do
+  (`engine_integration_fixed_tick_physics_order`). Each step's input
+  snapshot answers every input query in its `on_fixed_tick`, so a press is
+  seen in exactly one step at any frame rate. Timers come due per fixed
+  step and dispatch once per frame; `wait_frames` counts ticks. `on_tick`
+  stays per frame and runs before the frame's steps, so what it moves is
+  in the history the first step snapshots. A
   system that integrates once per rendered frame makes its own behaviour
   frame-rate dependent, and `elapsed` accumulated per frame does not even
   agree with itself across frame schedules.
