@@ -4,15 +4,19 @@
 // - step runs N fixed steps with a given set of keys held, through the
 //   production input path;
 // - hash reads World::state_hash, the value two runs of the same calls
-//   must agree on.
+//   must agree on;
+// - quit stops a player, so a relay's session can end the engine it
+//   started.
 
 #include "agent_commands.h"
 
 #include "engine/core/console.h"
 #include "engine/core/key_names.h"
 #include "engine/core/log_journal.h"
+#include "engine/core/logging.h"
 #include "engine/core/mcp_server.h"
 #include "engine/core/platform.h"
+#include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/sim_control.h"
 #include "engine/runtime/world.h"
 
@@ -59,6 +63,15 @@ constexpr core::ConsoleCommandSpec kStepSpec{
     core::ConsoleValueType::Integer,
     "The tick the steps end on",
     true};
+
+constexpr core::ConsoleCommandSpec kQuitSpec{
+    "quit",
+    "Stop the player: the run ends after this frame",
+    nullptr,
+    0U,
+    core::ConsoleValueType::Boolean,
+    "True once the stop is requested",
+    false};
 
 constexpr core::ConsoleCommandSpec kHashSpec{
     "hash",
@@ -182,6 +195,20 @@ void cmd_hash(const char *const *, int, void *) noexcept {
   core::console_return_string(hex);
 }
 
+void cmd_quit(const char *const *, int, void *) noexcept {
+  // The editor asks its author about unsaved changes before it quits; an
+  // agent must not skip that, so it stops only a player.
+  if (editor_bridge() != nullptr) {
+    core::console_fail("quit refused: the editor quits through its own "
+                       "unsaved-changes check");
+    return;
+  }
+  core::log_message(core::LogLevel::Info, "agent",
+                    "an agent asked the player to stop");
+  core::request_platform_quit();
+  core::console_return_boolean(true);
+}
+
 /// Holds the agent's next call while a step's frames remain, a capture
 /// waits for its frame or an opened scene waits to replace the World.
 bool agent_work_running(void *) noexcept {
@@ -213,6 +240,7 @@ void register_agent_commands() noexcept {
   static_cast<void>(core::console_register(kPauseSpec, &cmd_pause, nullptr));
   static_cast<void>(core::console_register(kStepSpec, &cmd_step, nullptr));
   static_cast<void>(core::console_register(kHashSpec, &cmd_hash, nullptr));
+  static_cast<void>(core::console_register(kQuitSpec, &cmd_quit, nullptr));
   core::register_log_journal_commands();
   register_agent_replay_commands();
   register_agent_capture_commands();

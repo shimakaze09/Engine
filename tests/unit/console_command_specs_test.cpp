@@ -60,7 +60,7 @@ void check_engine_commands_are_described() noexcept {
   engine::runtime::register_agent_commands();
   constexpr const char *kExpected[] = {
       "help",     "set",      "get",   "spawn", "screenshot", "demorec",
-      "demoplay", "demostop", "pause", "step",  "hash", "log_mark",
+      "demoplay", "demostop", "pause", "step",  "hash", "quit", "log_mark",
       "log_since", "record", "replay", "record_stop", "replay_report",
       "capture", "capture_report", "entities", "entity_get", "entity_create",
       "entity_set", "entity_delete", "scene_save", "scene_open"};
