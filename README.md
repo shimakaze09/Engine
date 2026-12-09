@@ -128,8 +128,9 @@ secondary compilers validated for portability:
 	- Linux x64: `clang++` 19 or newer (clang 18 cannot compile libstdc++'s `<expected>`)
 	- macOS: AppleClang 16 (Xcode 16) or newer. macOS is an editor platform by
 	  [decision 0015](docs/decisions/0015-commercial-anime-engine-on-six-platforms.md)
-	  and cooks the `metal` shader profile; CI has no GPU, so the live editor
-	  on a Mac rests on a human observation
+	  and cooks the `metal` shader profile; CI runs Metal regressions on the
+	  runner's paravirtual GPU, and the live editor on a Mac rests on a human
+	  observation
 - **Tier 2 — portability validation (dedicated CI compatibility lanes)**
 	- Windows x64: MSVC
 	- Linux x64: GCC
