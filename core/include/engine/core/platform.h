@@ -217,6 +217,33 @@ void platform_end_mouse_capture(float x, float y) noexcept;
 /// True while platform_begin_mouse_capture holds the mouse.
 bool platform_mouse_captured() noexcept;
 
+/// How a game wants the cursor, as Unity's CursorLockMode with
+/// Cursor.visible and Godot's Input.MouseMode have it.
+enum class CursorMode : std::uint8_t {
+  Visible,  ///< Shown and free to leave the window.
+  Hidden,   ///< Free, but not drawn over the window.
+  Confined, ///< Shown, and kept inside the window.
+  Captured, ///< Hidden and held, motion arriving as relative deltas.
+};
+
+/// Puts the cursor in the main window into `mode`. The platform returns it
+/// to Visible by itself when the window loses focus and when it shuts
+/// down; whoever set the mode applies it again when focus returns. False,
+/// with the cursor left Visible and the first refusal logged, when the
+/// platform refuses (a browser that denies pointer lock) or there is no
+/// window. Headless there is no cursor, so the mode is only recorded. A
+/// camera-drag capture keeps relative motion on whatever the mode. Main
+/// thread only.
+bool platform_set_cursor_mode(CursorMode mode) noexcept;
+
+/// The mode the cursor is in: the last one platform_set_cursor_mode
+/// applied, or Visible once focus loss or shutdown let it go.
+CursorMode platform_cursor_mode() noexcept;
+
+/// True while the main window has input focus, followed through the focus
+/// events the pump delivers. False with no window.
+bool platform_window_focused() noexcept;
+
 /// The main window's size in window units and whether it is maximized.
 /// While maximized the size is the one it restores to, so a layout saved
 /// maximized still knows its normal size.
@@ -361,8 +388,22 @@ bool platform_attach_parent_console() noexcept;
 /// Shows a modal error box with `title` and `message`: how a windowed
 /// application that failed to start says why when it has no console.
 /// Callable before or without the platform being initialized; a platform
-/// with no way to show one (headless, no display) does nothing.
+/// with no way to show one (headless, no display) does nothing, and an
+/// unattended run shows nothing, since no one is there to click it away.
+/// Callers print the same text to the terminal first.
 void platform_show_error_box(const char *title, const char *message) noexcept;
+
+/// Marks the run unattended: no one is there to answer a dialog, as in CI,
+/// a test, a server or an AI agent's run, so nothing the engine does may
+/// wait for a click. Set by the executables for --headless and
+/// --max-frames, and on whenever the ENGINE_UNATTENDED environment
+/// variable is set to anything but "0". Any thread, before or without the
+/// platform being initialized.
+void platform_set_unattended(bool unattended) noexcept;
+
+/// Whether the run is unattended (platform_set_unattended or
+/// ENGINE_UNATTENDED).
+bool platform_unattended() noexcept;
 
 /// Per-user save directory using the engine's default org/app names. On
 /// the web it sits under the page's IndexedDB-backed mount, so what is

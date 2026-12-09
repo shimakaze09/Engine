@@ -3,6 +3,8 @@
 #include "command_buffer_context.h"
 
 #include "engine/math/transform.h"
+#include "engine/renderer/device_conventions.h"
+#include "engine/renderer/renderer_run_state.h"
 
 #include <cstdio>
 
@@ -43,9 +45,6 @@ void reset_backend_on_failure(const char *reason) noexcept {
       (reason != nullptr) ? reason : "the renderer did not initialize"));
 }
 
-/// The one projection builder shared by every active-camera consumer:
-/// perspective from fovRadians, orthographic from the half-height
-/// orthographicSize, both with the historical fov/near/far fallbacks.
 /// Device clip/texture conventions (defaults when no device); here in
 /// the context TU so the slim per-TU test harnesses that link
 /// projection code resolve them without the full command buffer.

@@ -15,6 +15,7 @@
 #include "engine/editor/editor.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/material_inheritance.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/service_registry.h"
 #include "engine/runtime/world.h"

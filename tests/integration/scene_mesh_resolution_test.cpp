@@ -19,6 +19,7 @@
 #include "engine/core/logging.h"
 #include "engine/engine.h"
 #include "engine/renderer/asset_database.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/world.h"

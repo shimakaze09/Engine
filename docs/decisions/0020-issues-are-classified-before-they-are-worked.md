@@ -9,6 +9,11 @@ their prefixes (`class:blocker` is now `blocker`, `found:use` is
 `observed`, `area:render` is `render`). `.github/labels.json` holds the
 current names and colours; the decision itself is unchanged.
 
+**Status:** Labels superseded 2026-12-07 by
+[0023](0023-labels-say-what-milestones-say-when.md): the class and found-by
+labels are gone, and a milestone now says when an issue is worked. The
+work order in point 2 and point 3 stand.
+
 ## Context
 
 Two weeks of fixing closed 155 issues. About two thirds of them came from

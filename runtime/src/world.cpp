@@ -7,7 +7,6 @@
 #include "engine/core/string_util.h"
 #include "engine/math/transform.h"
 #include "engine/physics/physics.h"
-#include "engine/runtime/reflect_types.h"
 
 #include <array>
 #include <cassert>
@@ -62,30 +61,26 @@ void World::begin_update_phase() noexcept {
   m_phase = WorldPhase::Simulation;
 }
 
-void World::begin_update_step() noexcept {
-  if (m_phase != WorldPhase::Simulation) {
+void World::end_update_phase() noexcept {
+  if ((m_phase != WorldPhase::Simulation) || m_updateSwapPending) {
     core::log_message(core::LogLevel::Error, "world",
-                      "begin_update_step requires Simulation phase");
+                      "end_update_phase requires a committed Simulation phase");
     return;
   }
-  if (m_updateSwapPending) {
-    core::log_message(core::LogLevel::Error, "world",
-                      "begin_update_step called with pending update");
-    return;
-  }
-  physics::refresh_step_cvar_cache(physics_context());
-  physics::prime_ccd_snapshot(*this);
-  // The composed world transforms still describe the last frame's final
-  // pose; the previous step committed new local transforms without
-  // propagating them. Recompose before snapshotting so the history is the
-  // pose one step behind the current one, not one frame behind.
+  m_phase = WorldPhase::Input;
+  // A step commits new local transforms without propagating them. The
+  // next step's gameplay reads the composed transforms, and its
+  // begin_update_phase snapshots them as history, so both must see this
+  // step's pose rather than the one the frame started from.
+  recompose_world_transforms();
+}
+
+void World::recompose_world_transforms() noexcept {
   if (!propagate_world_transforms()) {
     core::log_message(
         core::LogLevel::Warning, "runtime",
         "transform cycle detected; using deterministic root fallback");
   }
-  snapshot_world_transform_history();
-  m_updateSwapPending = true;
 }
 
 void World::snapshot_world_transform_history() noexcept {
@@ -157,11 +152,7 @@ void World::begin_transform_phase() noexcept {
   }
 
   m_phase = WorldPhase::TransformPropagation;
-  if (!propagate_world_transforms()) {
-    core::log_message(
-        core::LogLevel::Warning, "runtime",
-        "transform cycle detected; using deterministic root fallback");
-  }
+  recompose_world_transforms();
 }
 
 void World::begin_render_prep_phase() noexcept {

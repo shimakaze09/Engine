@@ -2356,6 +2356,7 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     command_buffer_reload_contract_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/renderer_lifetime.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_core.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_environment.cpp
@@ -2690,6 +2691,39 @@ engine_add_test_executable(engine_unit_platform_window
     ${ENGINE_SDL_TARGET}
     engine_core
 )
+
+engine_add_test_executable(engine_unit_platform_unattended
+    SOURCES
+    platform_unattended_test.cpp
+    PRIVATE_DEPS
+    # Sets and clears ENGINE_UNATTENDED through SDL's portable environment.
+    ${ENGINE_SDL_TARGET}
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_platform_cursor
+    SOURCES
+    platform_cursor_test.cpp
+    PRIVATE_DEPS
+    # Builds native SDL focus events to drive the pump the way a window does.
+    ${ENGINE_SDL_TARGET}
+    engine_core
+)
+
+# Needs a desktop: the `window` label is what CI runs on Linux under its
+# virtual X display; elsewhere the plain test step has one.
+engine_add_test_executable(engine_unit_platform_cursor_window
+    SOURCES
+    platform_cursor_window_test.cpp
+    PRIVATE_DEPS
+    # Reads SDL's per-window cursor state to check what the platform set.
+    ${ENGINE_SDL_TARGET}
+    engine_core
+    LABELS
+    window
+)
+set_tests_properties(engine_unit_platform_cursor_window PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
 engine_add_test_executable(engine_unit_platform_caps
     SOURCES

@@ -26,8 +26,9 @@ namespace engine::core::detail {
 enum class ReplaceOutcome : std::uint8_t {
   /// Renamed, and the directory entry was synced: durable.
   Durable = 0,
-  /// Renamed, but the directory entry could not be proven durable
-  /// because opening or syncing the containing directory failed. The
+  /// Renamed, but the replacement could not be proven durable: opening
+  /// or syncing the containing directory failed, or the payload's sync
+  /// only got as far as a weaker primitive (SyncResult::Degraded). The
   /// replacement stands; only its resistance to power loss is degraded,
   /// so the caller reports success and the protocol's user logs the
   /// degradation rather than swallowing it.
@@ -41,6 +42,41 @@ enum class ReplaceOutcome : std::uint8_t {
   /// The destination was never touched and the temporary was removed.
   Failed,
 };
+
+/// How far a sync got the bytes toward storage.
+enum class SyncResult : std::uint8_t {
+  /// The platform's strongest sync succeeded.
+  Synced = 0,
+  /// Only a weaker sync succeeded: the strongest one was refused (on
+  /// Apple, F_FULLFSYNC on a filesystem that does not support it), so the
+  /// bytes reached the drive but may still sit in its volatile cache. The
+  /// replacement goes ahead and reports itself not proven durable.
+  Degraded,
+  /// No sync succeeded; the replacement must not go ahead.
+  Failed,
+};
+
+/// The descriptor syncs sync_descriptor chooses between, injected so a
+/// test can refuse either one. Each returns 0 on success and sets errno
+/// otherwise, as the system calls do.
+struct DescriptorSyncOps {
+  /// The strongest sync the platform offers, or null when its plain sync
+  /// is already the strongest: on Apple, fcntl(F_FULLFSYNC), which asks
+  /// the drive to empty its write cache; plain fsync does not.
+  int (*fullSync)(int descriptor) noexcept;
+  /// fsync.
+  int (*plainSync)(int descriptor) noexcept;
+};
+
+/// Syncs `descriptor` as far as the platform allows: the full sync when
+/// there is one, falling back to the plain sync when the filesystem
+/// refuses it (Degraded), and Failed when neither succeeds. Retries a
+/// call interrupted by a signal (EINTR). POSIX only; allocates nothing.
+SyncResult sync_descriptor(int descriptor,
+                           const DescriptorSyncOps &ops) noexcept;
+
+/// The production syncs: F_FULLFSYNC then fsync on Apple, fsync elsewhere.
+const DescriptorSyncOps &production_descriptor_sync_ops() noexcept;
 
 /// Directory handle held only between DirectoryOpen and DirectoryClose.
 /// Wide enough for a pointer because the Windows primitive is a HANDLE;
@@ -99,8 +135,9 @@ struct ReplaceOps {
   MakeDirectoryOutcome (*make_directory)(const char *path) noexcept;
   /// Pushes buffered payload bytes to the operating system.
   bool (*flush_file)(std::FILE *file) noexcept;
-  /// Forces the flushed payload to storage.
-  bool (*sync_file)(std::FILE *file) noexcept;
+  /// Forces the flushed payload to storage. Degraded lets the replacement
+  /// go ahead but reports it ReplacedNotDurable.
+  SyncResult (*sync_file)(std::FILE *file) noexcept;
   /// Closes the staged file; runs even after an earlier step failed.
   bool (*close_file)(std::FILE *file) noexcept;
   /// Atomically replaces the destination with the staged temporary.
@@ -108,7 +145,8 @@ struct ReplaceOps {
   /// Opens the directory containing filePath for syncing, or returns
   /// kInvalidDirectoryHandle / kDirectoryDurabilityUnavailable.
   DirectoryHandle (*open_parent_directory)(const char *filePath) noexcept;
-  /// Forces the directory's entries to storage.
+  /// Forces the directory's entries to storage. False when that is not
+  /// proven, including a sync that only got as far as a weaker primitive.
   bool (*sync_directory)(DirectoryHandle handle) noexcept;
   /// Releases a handle from open_parent_directory.
   void (*close_directory)(DirectoryHandle handle) noexcept;
@@ -126,10 +164,11 @@ struct ReplaceOps {
 };
 
 /// The operations the production commit path runs: mkdir (Windows:
-/// _mkdir), buffered-file flush, fsync (Windows: _commit), close, rename
+/// _mkdir), buffered-file flush, sync_descriptor's syncs (Windows:
+/// _commit), close, rename
 /// (Windows: a replace-existing, write-through MoveFileEx), unlink
 /// (Windows: DeleteFile), and an open plus sync of the containing
-/// directory — O_RDONLY and fsync on POSIX, a writable
+/// directory — O_RDONLY and sync_descriptor on POSIX, a writable
 /// FILE_FLAG_BACKUP_SEMANTICS handle and FlushFileBuffers on Windows.
 /// Each is the platform primitive over the caller's char buffer, so none
 /// allocates: the table serves noexcept commit and abort paths whose
