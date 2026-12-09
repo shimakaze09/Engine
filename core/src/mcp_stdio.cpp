@@ -31,6 +31,8 @@ bool g_quitRequested = false;
 /// already sent them to stderr keeps stdout clear through its shutdown.
 LogConsoleStream g_previousStream = LogConsoleStream::Stdout;
 InputBuffer g_input{};
+McpHoldFn g_hold = nullptr;
+void *g_holdUser = nullptr;
 
 /// Writes `text` and a newline to stdout and flushes, so the harness reads
 /// the response at once.
@@ -131,11 +133,19 @@ bool mcp_stdio_start() noexcept {
 
 bool mcp_stdio_active() noexcept { return g_active; }
 
+void mcp_set_hold(McpHoldFn fn, void *user) noexcept {
+  g_hold = fn;
+  g_holdUser = user;
+}
+
 void mcp_stdio_pump() noexcept {
   if (!g_active) {
     return;
   }
   read_available();
+  if ((g_hold != nullptr) && g_hold(g_holdUser)) {
+    return; // the last call's work is still running
+  }
   if (answer_one_line()) {
     return;
   }

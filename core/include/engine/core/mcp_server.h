@@ -61,6 +61,17 @@ bool mcp_stdio_active() noexcept;
 /// unless serving. Main thread, once per frame.
 void mcp_stdio_pump() noexcept;
 
+/// Asks whether the engine is still carrying out the last call, so the
+/// next must wait. True holds every later message unanswered.
+using McpHoldFn = bool (*)(void *user) noexcept;
+
+/// Sets the one hold check mcp_stdio_pump asks before answering a message,
+/// or clears it with null. A command whose work spans frames -- step runs
+/// one fixed step a frame -- returns at once and holds the next call until
+/// the work is done, so every call sees the state the calls before it
+/// left. Main thread.
+void mcp_set_hold(McpHoldFn fn, void *user) noexcept;
+
 /// Stops serving and puts log lines back on the stream they were printed
 /// to before mcp_stdio_start. Main thread.
 void mcp_stdio_stop() noexcept;

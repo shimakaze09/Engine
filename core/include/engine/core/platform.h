@@ -134,6 +134,13 @@ StdinRead platform_read_stdin(char *out, std::size_t capacity,
 bool is_platform_running() noexcept;
 /// Requests the platform loop to exit after the current frame.
 void request_platform_quit() noexcept;
+/// Queues a key going down or up as if the keyboard sent it, so the next
+/// frame's input stage reads it as it reads a real press: how an agent or
+/// a test plays the game through its production input path. `scancode`
+/// is a KeyScancode (input.h). False when the scancode is outside the
+/// keyboard's range or the event queue refuses the event. Main thread,
+/// with the platform initialized.
+bool platform_push_key(int scancode, bool down) noexcept;
 /// Drawable size in pixels (may differ from window size on HiDPI).
 void render_drawable_size(int *outWidth, int *outHeight) noexcept;
 /// Copies the environment variable's value into `out`; false, with `out`
