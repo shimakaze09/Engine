@@ -73,9 +73,11 @@ int main(int argc, char **argv) {
   if (headless || mcp || asks_for(argc, argv, "--max-frames")) {
     engine::core::platform_set_unattended(true);
   }
-  // Under MCP stdout belongs to the protocol from the first line, so even
-  // bootstrap's log lines go to stderr.
+  // Under MCP stdout belongs to the protocol from the first line: it is
+  // set aside before anything can write to it, so bootstrap's log lines
+  // and any library's output go to stderr.
   if (mcp) {
+    static_cast<void>(engine::core::mcp_stdio_claim_stdout());
     engine::core::log_set_console_stream(
         engine::core::LogConsoleStream::Stderr);
   }

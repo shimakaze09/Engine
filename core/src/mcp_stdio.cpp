@@ -32,12 +32,21 @@ bool g_quitRequested = false;
 LogConsoleStream g_previousStream = LogConsoleStream::Stdout;
 InputBuffer g_input{};
 
-/// Writes `text` and a newline to stdout and flushes, so the harness reads
-/// the response at once.
+/// The stream responses go to: stdout as it was before
+/// mcp_stdio_claim_stdout set it aside, or stdout itself.
+std::FILE *g_protocol = nullptr;
+
+std::FILE *protocol_stream() noexcept {
+  return (g_protocol != nullptr) ? g_protocol : stdout;
+}
+
+/// Writes `text` and a newline to the protocol stream and flushes, so the
+/// harness reads the response at once.
 void send_line(const char *text, std::size_t length) noexcept {
-  static_cast<void>(std::fwrite(text, 1U, length, stdout));
-  static_cast<void>(std::fputc('\n', stdout));
-  static_cast<void>(std::fflush(stdout));
+  std::FILE *out = protocol_stream();
+  static_cast<void>(std::fwrite(text, 1U, length, out));
+  static_cast<void>(std::fputc('\n', out));
+  static_cast<void>(std::fflush(out));
 }
 
 /// Answers `message` and sends the reply, if it has one.
@@ -112,6 +121,13 @@ bool answer_one_line() noexcept {
 }
 
 } // namespace
+
+bool mcp_stdio_claim_stdout() noexcept {
+  if (g_protocol == nullptr) {
+    g_protocol = platform_claim_stdout();
+  }
+  return g_protocol != nullptr;
+}
 
 bool mcp_stdio_start() noexcept {
   if (g_active) {
