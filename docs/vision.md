@@ -6,15 +6,17 @@ GitHub tracker; decisions and their dates live in `docs/decisions/`.
 
 ## The goal
 
-A commercial engine for anime-style games, with two co-equal halves:
+A commercial 3D game engine, with two co-equal halves:
 
 **Unreal-level scene rendering with Unity/Godot-level ease of use.**
 
 Both halves are engine qualities. Rendering depth is earned through
-correct, scalable foundations and is judged by how well it renders the
-target style, not by photorealism alone; ease of use through disciplined
-APIs, presets and diagnostics. Neither is pursued by patching around the
-other.
+correct, scalable foundations and is judged against Unreal's current
+renderer; a style such as anime is something authors build with shading
+programs, not an engine mode
+([0024](decisions/0024-the-renderer-aims-at-unreal.md)). Ease of use comes
+through disciplined APIs, presets and diagnostics. Neither is pursued by
+patching around the other.
 
 Beginner ease comes from strong defaults, presets, templates, validation,
 guidance, undo and recovery — never from weaker correctness, hidden
@@ -79,9 +81,13 @@ queue.
 into a build that runs by itself on Windows, Linux and macOS, from a web
 link, and on an Android and an iOS device.
 
-**Looks like anime.** A character with a toon shading model, an outline,
-a morph-target expression and spring-bone hair is authored in the editor
-and confirmed by a dated human observation on real hardware.
+**Renders like Unreal.** An indoor-outdoor scene built in the editor
+shows, together: dynamic global illumination and reflections that follow
+a moving sun, a physically based sky with volumetric fog, soft shadows
+from the sun and from dozens of moving local lights, layered materials,
+decals, and temporal anti-aliasing with upscaling. It holds 60 fps at
+1440p on a mid-range desktop GPU, is confirmed by a dated human
+observation on real hardware, and is guarded by a golden-image test.
 
 **The hour test.** Five external testers with no game-dev background each
 produce and share a playable variation of a template in under an hour,
@@ -97,8 +103,8 @@ the project owns.
 
 ## Parking lot
 
-Cut from v1, not canceled: advanced photorealistic rendering (lightmap
-baking, SSR, volumetrics), a 2D engine, networking and multiplayer,
+Cut from v1, not canceled: hardware ray tracing (until a backend offers
+it), a 2D engine, networking and multiplayer,
 foliage painting, CSG, haptics and input replay, XR, a general-purpose
 shader language beyond authored shading programs (those left the parking
 lot by [0018](decisions/0018-authors-compose-shading.md)), a plugin system.
