@@ -2251,6 +2251,35 @@ if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
     set_tests_properties(engine_player_mcp_port
         PROPERTIES LABELS integration TIMEOUT 300
         ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # The relay an agent harness starts, through the real binaries
+    # (mcp_relay_test.cmake).
+    if(TARGET engine_mcp)
+        add_test(NAME engine_mcp_relay
+            COMMAND ${CMAKE_COMMAND}
+                "-DRELAY=$<TARGET_FILE:engine_mcp>"
+                "-DPLAYER=$<TARGET_FILE:engine_player>"
+                "-DSAMPLE=${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+                "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/mcp_relay_test"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/mcp_relay_test.cmake)
+        set_tests_properties(engine_mcp_relay
+            PROPERTIES LABELS integration TIMEOUT 600
+            ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+        # The editor opens a window, so this case runs where one can.
+        if(TARGET engine_editor_app)
+            add_test(NAME engine_mcp_relay_editor
+                COMMAND ${CMAKE_COMMAND}
+                    "-DRELAY=$<TARGET_FILE:engine_mcp>"
+                    "-DPLAYER=$<TARGET_FILE:engine_player>"
+                    "-DEDITOR=$<TARGET_FILE:engine_editor_app>"
+                    "-DSAMPLE=${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+                    "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/mcp_relay_editor_test"
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/mcp_relay_test.cmake)
+            set_tests_properties(engine_mcp_relay_editor
+                PROPERTIES LABELS "window;integration" TIMEOUT 600
+                SKIP_REGULAR_EXPRESSION "SKIPPED:"
+                ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+        endif()
+    endif()
     # An agent builds, saves and reopens a scene through MCP
     # (player_mcp_scene_test.cmake).
     add_test(NAME engine_player_mcp_scene

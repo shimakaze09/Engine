@@ -318,10 +318,20 @@ the reason it failed. The player stops when the harness closes its input
 binary). A harness config names the binary and those arguments as the
 server's command. `--mcp-port <port>` on the player or the editor also
 serves MCP on that loopback port while it runs (0 picks a free one, named
-in the log), one client at a time; a client that leaves ends only its
-connection, and the editor keeps the port across project switches
-(`engine_unit_mcp_socket`, `engine_player_mcp_port`). The stdio relay that
-connects a harness to that port is tracked work (#1327).
+in the log and in `mcp-port` in the per-user data directory), one client
+at a time; a client that leaves ends only its connection, and the editor
+keeps the port across project switches (`engine_unit_mcp_socket`,
+`engine_player_mcp_port`).
+
+`engine_mcp`, built beside the player, is the server command a harness
+config names. It reads that port file and relays the harness's stdio to the
+running editor or player; when none is running it starts
+`engine_player --mcp --headless` in its place, with the project given as
+its argument. `--port` names a port instead, and a call that gets no answer
+within `--call-timeout` seconds (120 by default) gets an error so the
+harness is never left waiting. `quit` ends a player; the editor refuses it,
+since it closes through its own unsaved-changes check
+(`engine_mcp_relay`, and `engine_mcp_relay_editor` against the editor).
 
 Under `--mcp` the simulation starts held, so nothing advances until the
 agent says so and no result depends on how fast the harness is. `step`
