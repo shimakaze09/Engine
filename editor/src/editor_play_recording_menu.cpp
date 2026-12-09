@@ -1,0 +1,66 @@
+// Draws the recording side of the Play menu (Record Play, Replay Latest,
+// a Replay submenu of the project's recordings) and the toolbar marker
+// for a session being recorded or replayed.
+
+#include "editor_play_recording_menu.h"
+
+#include "imgui.h"
+
+#include <cstddef>
+
+#include "editor_play_recording.h"
+#include "editor_shortcuts.h"
+#include "engine/runtime/play_recording.h"
+
+namespace engine::editor {
+
+namespace {
+
+/// Room for the Recordings folder's path.
+constexpr std::size_t kMaxPath = 1024U;
+
+} // namespace
+
+void draw_recording_menu_items() noexcept {
+  editor_action_menu_item(EditorAction::RecordPlay);
+  editor_action_menu_item(EditorAction::ReplayLatest);
+  if (!ImGui::BeginMenu("Replay", recorded_play_can_start())) {
+    return;
+  }
+  char directory[kMaxPath] = {};
+  const RecordingList list = recordings_directory(directory, sizeof(directory))
+                                 ? list_recordings(directory)
+                                 : RecordingList{};
+  if (list.count == 0U) {
+    ImGui::TextDisabled("No recordings yet: Record Play makes one");
+  }
+  for (std::size_t i = 0U; i < list.count; ++i) {
+    if (ImGui::MenuItem(list.names[i])) {
+      static_cast<void>(start_replay(list.names[i]));
+    }
+  }
+  if (list.truncated) {
+    ImGui::TextDisabled("Older recordings: demoplay <name> in the Log");
+  }
+  ImGui::EndMenu();
+}
+
+void draw_recording_status() noexcept {
+  const bool recording = runtime::play_recording_active();
+  if (!recording && !runtime::play_replay_active()) {
+    return;
+  }
+  ImGui::SameLine();
+  ImGui::AlignTextToFramePadding();
+  if (recording) {
+    ImGui::TextColored(ImVec4(0.95F, 0.25F, 0.25F, 1.0F), "REC");
+    ImGui::SetItemTooltip("This session is being recorded; Stop saves it to "
+                          "the project's Recordings folder");
+  } else {
+    ImGui::TextColored(ImVec4(0.35F, 0.8F, 0.95F, 1.0F), "REPLAY");
+    ImGui::SetItemTooltip("This session replays a recording; the Log says "
+                          "whether it matched");
+  }
+}
+
+} // namespace engine::editor
