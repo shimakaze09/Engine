@@ -2716,6 +2716,13 @@ engine_add_test_executable(engine_unit_platform_paths
     engine_core
 )
 
+engine_add_test_executable(engine_unit_app_content
+    SOURCES
+    app_content_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 # ---- §0-3: Engine Pipeline Decomposition ----
 
 engine_add_test_executable(engine_unit_engine_pipeline

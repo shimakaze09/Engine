@@ -2193,11 +2193,11 @@ if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
             "-DSAMPLE_SOURCE=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
             "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_executable_test"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/player_executable_test.cmake)
-    # A macOS bundle keeps no engine content inside it yet, so the player
-    # is pointed at the build's, as a packaged game would carry its own.
+    # No ENGINE_ROOT: the player finds the engine content and the sample
+    # the way a user's launch does, beside its executable or, on macOS,
+    # beside its .app bundle.
     set_tests_properties(engine_player_executable
-        PROPERTIES LABELS integration TIMEOUT 300
-        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+        PROPERTIES LABELS integration TIMEOUT 300)
 endif()
 
 # engine_validate's command line, through the real binary: a clean scene
