@@ -3,6 +3,7 @@
 #include "engine/core/input.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
+#include "engine/runtime/frame_input.h"
 
 #include "../platform_event_from_sdl.h"
 

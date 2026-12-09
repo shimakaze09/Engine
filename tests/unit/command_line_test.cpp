@@ -9,6 +9,7 @@
 #include "engine/core/command_line.h"
 
 #include <array>
+#include <cstdint>
 #include <cstring>
 
 #include "../test_harness.h"
@@ -185,6 +186,30 @@ void test_option_tables(engine::tests::TestContext &t) {
           "each failure has a description");
 }
 
+/// --max-frames takes a positive count that fits 32 bits; everything else
+/// is refused and leaves the count as it was, never read as 0 (run until
+/// quit).
+void test_frame_counts(engine::tests::TestContext &t) {
+  std::uint32_t frames = 7U;
+  t.check(core::parse_frame_count("120", &frames) && (frames == 120U),
+          "a count parses");
+  t.check(core::parse_frame_count("4294967295", &frames) &&
+              (frames == 4294967295U),
+          "the largest 32-bit count parses");
+  frames = 7U;
+  const char *refused[] = {"0", "", "-1", "+5", "12a", " 3", "4294967296",
+                           "99999999999999999999"};
+  bool allRefused = true;
+  for (const char *text : refused) {
+    allRefused = !core::parse_frame_count(text, &frames) && allRefused;
+  }
+  t.check(allRefused && (frames == 7U),
+          "zero, signs, junk, spaces and overflow are refused untouched");
+  t.check(!core::parse_frame_count(nullptr, &frames) &&
+              !core::parse_frame_count("5", nullptr),
+          "no text and no destination are refused");
+}
+
 } // namespace
 
 int main() {
@@ -192,5 +217,6 @@ int main() {
   test_accepts(t);
   test_refusals(t);
   test_option_tables(t);
+  test_frame_counts(t);
   return t.finish("command_line");
 }

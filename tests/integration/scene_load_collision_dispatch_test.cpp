@@ -16,6 +16,7 @@
 #include <memory>
 #include <new>
 
+#include "editor_play_mode.h"
 #include "editor_session.h"
 #include "engine/content/asset_catalog.h"
 #include "engine/core/logging.h"

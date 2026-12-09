@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "engine/core/native_thread.h"
+#include "engine/core/thread_index.h"
 
 #include "engine/core/status.h"
 
@@ -77,8 +78,6 @@ bool is_completed(JobHandle handle) noexcept;
 std::uint32_t worker_count() noexcept;
 /// worker_count() plus the main thread.
 std::uint32_t thread_count() noexcept;
-/// Stable index of the calling thread (0 = main).
-std::uint32_t current_thread_index() noexcept;
 
 /// Returns and resets the accumulated stats.
 JobSystemStats consume_job_stats() noexcept;

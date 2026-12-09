@@ -59,7 +59,6 @@ static_assert(kReadyQueueCapacity >= kMaxJobs,
               "ready queue must hold every job node so a readied job can "
               "never be dropped");
 
-thread_local std::uint32_t g_threadIndex = 0U;
 
 struct alignas(64) ThreadStats final {
   std::atomic<std::uint64_t> jobsExecuted = 0U;
@@ -726,7 +725,7 @@ private:
   // The wait predicate re-checks queue state under m_queueMutex — the same
   // mutex every push holds — so wakeups cannot be lost.
   void worker_loop(std::uint32_t threadIndex) noexcept {
-    g_threadIndex = threadIndex;
+    set_current_thread_index(threadIndex);
 
     for (;;) {
       std::uint32_t nodeIndex = kInvalidIndex;
@@ -851,8 +850,6 @@ bool is_completed(JobHandle handle) noexcept {
 std::uint32_t worker_count() noexcept { return g_jobSystem.worker_count(); }
 
 std::uint32_t thread_count() noexcept { return g_jobSystem.thread_count(); }
-
-std::uint32_t current_thread_index() noexcept { return g_threadIndex; }
 
 JobSystemStats consume_job_stats() noexcept {
   return g_jobSystem.consume_stats();

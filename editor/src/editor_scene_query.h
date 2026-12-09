@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/math/frustum.h"
 #include "engine/math/mat4.h"
 #include "engine/math/ray.h"

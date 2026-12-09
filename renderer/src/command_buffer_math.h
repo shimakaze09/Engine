@@ -7,7 +7,8 @@
 #include <cstdint>
 
 #include "engine/math/mat4.h"
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/command_buffer_builder.h"
+#include "engine/renderer/scene_lights.h"
 #include "engine/renderer/shadow_map.h"
 
 namespace engine::renderer {
