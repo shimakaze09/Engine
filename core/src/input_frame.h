@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "engine/core/input.h"
+#include "engine/core/input_codes.h"
 #include "engine/core/platform.h"
 
 namespace engine::core {

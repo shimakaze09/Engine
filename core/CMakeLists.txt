@@ -95,6 +95,7 @@ engine_add_module_library(engine_core
     src/input_log.cpp
     src/input_map.cpp
     src/input_map_document.cpp
+    src/input_state.cpp
     src/atomic_file.cpp
     src/json.cpp
     src/json_edit.cpp
