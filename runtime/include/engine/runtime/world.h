@@ -803,18 +803,16 @@ public:
   std::size_t find_entities_by_tag(const char *tag, Entity *out,
                                    std::size_t capacity) const noexcept;
 
-  /// Enters Simulation for the frame's first fixed step: refreshes the
-  /// physics per-step cvar cache, snapshots TRS history, opens the write
-  /// buffer.
+  /// Enters Simulation from Input for one fixed step, after its gameplay:
+  /// refreshes the physics cvar cache, snapshots the composed transforms as
+  /// the TRS history interpolation blends from, opens the write buffer.
   void begin_update_phase() noexcept;
-  /// Serial begin of each catch-up fixed step: refreshes the physics
-  /// per-step cvar cache, recomposes the world transforms from the
-  /// previous step's committed state and snapshots them as TRS history
-  /// before chunk jobs run, so render interpolation on a multi-step frame
-  /// blends the last two steps rather than the last two frames.
-  void begin_update_step() noexcept;
   /// Publishes the written transform state as the new read state (swap).
   void commit_update_phase() noexcept;
+  /// Returns a committed step to Input, recomposing the world transforms
+  /// from the committed state, so the next step's gameplay reads and
+  /// mutates the pose this step produced.
+  void end_update_phase() noexcept;
   /// Begins the requested operation or profiling range for transform phase.
   void begin_transform_phase() noexcept;
   /// Begins the requested operation or profiling range for render prep phase.
@@ -1430,9 +1428,10 @@ private:
   };
 
   /// Copies every current composed world TRS into the history;
-  /// begin_update_phase/begin_update_step call it so the history always
-  /// holds the previous fixed step's pose.
+  /// begin_update_phase calls it so the history always holds the previous
+  /// fixed step's pose.
   void snapshot_world_transform_history() noexcept;
+  void recompose_world_transforms() noexcept;
 
   RigidBodySet m_rigidBodies{};
   ColliderSet m_colliders{};

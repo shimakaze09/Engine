@@ -38,3 +38,4 @@ history.
 | [0023](0023-labels-say-what-milestones-say-when.md) | Labels say what an issue is; milestones say when it is worked | 2026-12-07 |
 | [0024](0024-the-renderer-aims-at-unreal.md) | The renderer aims at Unreal's; a style is something authors build | 2026-12-07 |
 | [0025](0025-small-units-and-loose-coupling.md) | Small units and loose coupling are gated, not reviewed | 2026-12-07 |
+| [0027](0027-agents-drive-the-engine.md) | AI agents can drive the engine | 2026-12-08 |
