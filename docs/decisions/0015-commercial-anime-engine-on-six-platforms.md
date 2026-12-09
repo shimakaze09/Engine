@@ -6,6 +6,12 @@ foundation work. Supersedes the editor-target and shipping clauses of
 [0004](0004-engine-first.md); rewrites the goal, platform and parking-lot
 sections of `docs/vision.md`.
 
+**Status:** The anime-engine parts are superseded by
+[0024](0024-the-renderer-aims-at-unreal.md) (2026-12-07): the product is a
+general 3D engine whose renderer aims at Unreal's, advanced rendering is
+v1 scope, and VRM import, the toon outline and VRM spring bones leave it.
+The platform points, runtime UI, sequencing and the rest of point 4 stand.
+
 ## Context
 
 The vision stated a generic goal — Unreal-level rendering with Unity-level
