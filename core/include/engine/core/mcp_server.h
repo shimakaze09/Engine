@@ -46,6 +46,13 @@ enum class McpReply : std::uint8_t {
 McpReply mcp_handle_message(const char *message, std::size_t length,
                             JsonWriter &out) noexcept;
 
+/// Sets stdout aside for the protocol (platform_claim_stdout), so nothing
+/// else written to stdout from here on -- a library's debug output, say --
+/// can land between two responses: it goes to stderr. Call it first thing
+/// in a process that will serve MCP, before bootstrap. False when stdout
+/// cannot be set aside; the server then writes to stdout as it is.
+bool mcp_stdio_claim_stdout() noexcept;
+
 /// Starts serving MCP over standard input and output. Log lines move to
 /// stderr (log_set_console_stream), since stdout now carries the protocol.
 /// False when it is already serving. Main thread.

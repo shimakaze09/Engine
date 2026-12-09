@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdio>
 #include <cstdint>
 
 namespace engine::core {
@@ -129,6 +130,16 @@ enum class StdinRead : std::uint8_t {
 /// reads as Closed. Main thread; allocates nothing.
 StdinRead platform_read_stdin(char *out, std::size_t capacity,
                               std::size_t *outSize) noexcept;
+
+/// Sets standard output aside for a protocol: returns a stream writing
+/// where stdout went, and points stdout -- the C stream, the descriptor
+/// and, on Windows, the process's handle -- at stderr. Every later write to
+/// stdout, the engine's or a library's (bgfx's debug output writes there),
+/// then lands on stderr and cannot corrupt the protocol. The caller owns
+/// the stream and closes it. Null, with nothing changed, where there is no
+/// stdout to set aside or the platform cannot redirect it (the web). Main
+/// thread, before anything else runs.
+std::FILE *platform_claim_stdout() noexcept;
 
 /// Returns whether is platform running.
 bool is_platform_running() noexcept;

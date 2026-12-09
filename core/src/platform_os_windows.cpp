@@ -13,6 +13,8 @@
 #include "engine/core/platform.h"
 
 #include <cstdio>
+#include <fcntl.h>
+#include <io.h>
 #include <cstdlib>
 #include <cstring>
 
@@ -158,6 +160,38 @@ bool platform_get_temp_dir(char *outBuffer,
     return false;
   }
   return copy_normalized_path(tempPath, outBuffer, bufferCapacity);
+}
+
+std::FILE *platform_claim_stdout() noexcept {
+  const int out = _fileno(stdout);
+  const int err = _fileno(stderr);
+  // A GUI-subsystem process started with no redirection has no stdout.
+  if ((out < 0) || (err < 0)) {
+    return nullptr;
+  }
+  static_cast<void>(std::fflush(stdout));
+  const int protocol = _dup(out);
+  if (protocol < 0) {
+    return nullptr;
+  }
+  if (_dup2(err, out) != 0) {
+    static_cast<void>(_close(protocol));
+    return nullptr;
+  }
+  // Binary: a protocol line ends in \n alone, as MCP's stdio transport
+  // expects, not in the \r\n a text-mode stream would write.
+  static_cast<void>(_setmode(protocol, _O_BINARY));
+  std::FILE *stream = _fdopen(protocol, "wb");
+  if (stream == nullptr) {
+    static_cast<void>(_dup2(protocol, out));
+    static_cast<void>(_close(protocol));
+    return nullptr;
+  }
+  // Code that writes through the Win32 handle rather than the C runtime
+  // follows stdout to stderr too.
+  static_cast<void>(
+      SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE)));
+  return stream;
 }
 
 StdinRead platform_read_stdin(char *out, std::size_t capacity,
