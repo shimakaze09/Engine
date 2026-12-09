@@ -803,6 +803,13 @@ bool platform_apply_window_geometry(const WindowGeometry &geometry) noexcept {
   if (fitted.maximized && !SDL_MaximizeWindow(g_window)) {
     log_sdl_error("failed to restore the maximized window");
   }
+  // X11 and Wayland apply a resize asynchronously, and Vulkan's swapchain
+  // takes the new size as soon as the server applies it, maybe before the
+  // engine has seen it. Waiting here means the next frame starts already
+  // at that size.
+  if (!SDL_SyncWindow(g_window)) {
+    log_sdl_error("the window system had not applied the geometry in time");
+  }
   return true;
 }
 

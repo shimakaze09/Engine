@@ -1,9 +1,10 @@
 // GPU regression for issue #1297: on the frame where the window changed size,
-// the image was presented in a corner of the back buffer. The window takes
-// its new size at an event pump. The device resets its swapchain only
-// between frames, so for one frame the back buffer keeps its old size. That
-// frame sized its views and its present viewport from the window, so it
-// drew a new-size image into a new-size corner of the old back buffer. On
+// the image was presented in a corner of the back buffer. The window took
+// its new size at an event pump, but the device reset its swapchain only
+// after the frame was submitted, so for that frame the back buffer kept its
+// old size. The frame sized its views and its present viewport from the
+// window, so it drew a new-size image into a new-size corner of the old
+// back buffer. The device now resets when a frame begins. On
 // macOS the runner's small screen shrinks every window when it is first
 // shown, which made this look like wrong lighting on the process's third
 // frame.
@@ -16,6 +17,15 @@
 // centre and puts the old back buffer's edge under one of the sky
 // samples. The window shrinks once and then grows, and each resize must
 // reach the back buffer within the frames read.
+//
+// One frame per resize may yield no capture, because no backend can read
+// that frame back. bgfx skips a Vulkan frame on which it recreates the
+// swapchain, and nothing is presented that frame. On Direct3D 12 a
+// capture reads one frame behind, so the frame before the reset is read
+// after ResizeBuffers has released it, and the device drops that capture
+// rather than write a blank one (a blank frame of the new size is what
+// this test caught there before). A capture that does arrive is always
+// checked.
 #include "../gpu_scene_fixture.h"
 
 #include "engine/core/platform.h"
@@ -35,6 +45,14 @@ using engine::tests::CapturedFrame;
 /// configure event arrives, a frame or two after the request; six covers
 /// that with room to spare, and every frame read is checked.
 constexpr int kFramesPerResize = 6;
+
+/// Frames a capture may take to arrive before that frame counts as one
+/// that could not be read back: bgfx returns one within two frames, three
+/// where Direct3D 12 holds it a frame.
+constexpr int kCaptureDeliveryFrames = 3;
+
+/// Frames per resize that may yield no capture (see the file comment).
+constexpr int kUnreadableFramesPerResize = 1;
 
 /// Half the side of each sampled block, in pixels.
 constexpr std::uint32_t kBlockRadius = 4U;
@@ -77,7 +95,8 @@ bool capture(engine::EnginePipeline &pipeline, const char *what,
   char path[96] = {};
   std::snprintf(path, sizeof(path), "window_resize_present_%s.tga", what);
   CapturedFrame frame{};
-  if (!engine::tests::capture_presented_frame(pipeline, path, &frame) ||
+  if (!engine::tests::capture_presented_frame(pipeline, path, &frame,
+                                              kCaptureDeliveryFrames) ||
       (frame.width < 64U) || (frame.height < 64U)) {
     return false;
   }
@@ -140,13 +159,19 @@ bool resize_and_check(engine::EnginePipeline &pipeline,
   }
   bool allHeld = true;
   bool resized = false;
+  int unreadable = 0;
   for (int frame = 0; frame < kFramesPerResize; ++frame) {
     char what[48] = {};
     std::snprintf(what, sizeof(what), "%dx%d_frame%d", width, height, frame);
     Picture picture{};
     if (!capture(pipeline, what, &picture)) {
-      std::fprintf(stderr, "FAIL: %s: no capture\n", what);
-      return false;
+      if (++unreadable > kUnreadableFramesPerResize) {
+        std::fprintf(stderr, "FAIL: %s: no capture, %d frames unreadable\n",
+                     what, unreadable);
+        return false;
+      }
+      std::printf("%s: no capture (the resize's unreadable frame)\n", what);
+      continue;
     }
     allHeld = same_picture(reference, picture, what) && allHeld;
     resized = resized || (picture.width != *backBufferWidth);
