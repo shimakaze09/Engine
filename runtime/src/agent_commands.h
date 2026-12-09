@@ -1,6 +1,6 @@
 // Declares the console commands an agent drives a run's simulation with:
-// pause, step and hash, frame capture, play recording and replay, and the
-// log journal's commands (decision 0027).
+// pause, step and hash, scene and entity editing, frame capture, play
+// recording and replay, and the log journal's commands (decision 0027).
 
 #pragma once
 
@@ -24,6 +24,14 @@ void register_agent_capture_commands() noexcept;
 /// Whether a capture is still waiting for its frame, which holds the
 /// agent's next call; agent_capture_commands.cpp owns it.
 bool agent_capture_pending() noexcept;
+
+/// Registers entities, entity_get, entity_create, entity_set,
+/// entity_delete, scene_save and scene_open (agent_scene_commands.cpp);
+/// register_agent_commands calls it.
+void register_agent_scene_commands() noexcept;
+/// Whether a scene_open is still waiting to replace the World, which holds
+/// the agent's next call.
+bool agent_scene_change_pending() noexcept;
 
 /// Registers record, replay, record_stop and replay_report
 /// (agent_replay_commands.cpp); register_agent_commands calls it.

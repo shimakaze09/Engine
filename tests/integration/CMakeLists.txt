@@ -2240,6 +2240,17 @@ if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
         PROPERTIES LABELS "gpu;integration" TIMEOUT 300
         SKIP_REGULAR_EXPRESSION "SKIPPED:"
         ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # An agent builds, saves and reopens a scene through MCP
+    # (player_mcp_scene_test.cmake).
+    add_test(NAME engine_player_mcp_scene
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE_SOURCE=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_scene_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_scene_test.cmake)
+    set_tests_properties(engine_player_mcp_scene
+        PROPERTIES LABELS integration TIMEOUT 600
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
     # An agent plays the coin run step by step through MCP, twice, and gets
     # the same state hash (player_mcp_coin_run_test.cmake).
     add_test(NAME engine_player_mcp_coin_run

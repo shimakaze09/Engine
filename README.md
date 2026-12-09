@@ -342,6 +342,16 @@ it is written, and `capture_report` says whether it was; a headless player
 has no rendering device and refuses it (`engine_player_mcp_capture_gpu`
 runs it in a window).
 
+An agent edits the running World in the scene file's own JSON, naming each
+entity by the persistent id a saved scene keeps. `entities` lists them,
+`entity_get` prints one as a scene file writes it, and `entity_create`,
+`entity_set` and `entity_delete` change them: `entity_set` decodes every
+component it is given before it sets any, and refuses the whole object
+over one bad key or value. `scene_save assets/<name>.scene` writes the
+World, and `scene_open` loads a scene in its place, the next call waiting
+until it has. `engine_player_mcp_scene` builds two entities, saves them,
+deletes one, reopens the file and reads both back unchanged.
+
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`
 in the project's per-user data directory, as Unity keeps a `_Recovery`

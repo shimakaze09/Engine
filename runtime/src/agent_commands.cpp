@@ -182,11 +182,11 @@ void cmd_hash(const char *const *, int, void *) noexcept {
   core::console_return_string(hex);
 }
 
-/// Holds the agent's next call while a step's frames remain or a capture
-/// waits for its frame.
+/// Holds the agent's next call while a step's frames remain, a capture
+/// waits for its frame or an opened scene waits to replace the World.
 bool agent_work_running(void *) noexcept {
   return (simulation_in_session() && (queued_simulation_steps() > 0U)) ||
-         agent_capture_pending();
+         agent_capture_pending() || agent_scene_change_pending();
 }
 
 } // namespace
@@ -216,6 +216,7 @@ void register_agent_commands() noexcept {
   core::register_log_journal_commands();
   register_agent_replay_commands();
   register_agent_capture_commands();
+  register_agent_scene_commands();
   core::mcp_set_hold(&agent_work_running, nullptr);
 }
 

@@ -959,8 +959,9 @@ bool EnginePipeline::Impl::execute_frame() noexcept {
 
   RUN_STAGE(MeasureFrame, stage_measure_frame());
   RUN_STAGE(Render, stage_render());
-  // A pending scene change waits out a pause, as the simulation does.
-  if (!isPaused || singleStepping) {
+  // A pending scene change waits out an editor pause, as the simulation
+  // does; an agent's hold lets it commit, so a scene opens unstepped.
+  if (!isPaused || singleStepping || runtime::simulation_held()) {
     RUN_STAGE(SceneCommit, stage_scene_commit());
   }
   RUN_STAGE(Diagnostics, stage_diagnostics());
