@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "engine/renderer/texture_loader.h"
+#include "engine/renderer/texture_handle.h"
 
 #include <cstddef>
 #include <cstdint>
