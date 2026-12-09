@@ -53,12 +53,15 @@ int fail_to_start(const char *title, const char *message) noexcept {
   return static_cast<int>(engine::ExitCode::BootstrapFailed);
 }
 
-/// True when an argument starts with `prefix`, read before the command
-/// line is parsed so a line the parser refuses still honours it.
-bool asks_for(int argc, char **argv, const char *prefix) noexcept {
-  const std::size_t length = std::strlen(prefix);
+/// True when an argument is the option `name` or `name=value`, read
+/// before the command line is parsed so a line the parser refuses still
+/// honours it. A longer option sharing the name's start (--mcp-port for
+/// --mcp) is another option.
+bool asks_for(int argc, char **argv, const char *name) noexcept {
+  const std::size_t length = std::strlen(name);
   for (int i = 1; i < argc; ++i) {
-    if ((argv[i] != nullptr) && (std::strncmp(argv[i], prefix, length) == 0)) {
+    if ((argv[i] != nullptr) && (std::strncmp(argv[i], name, length) == 0) &&
+        ((argv[i][length] == '\0') || (argv[i][length] == '='))) {
       return true;
     }
   }
