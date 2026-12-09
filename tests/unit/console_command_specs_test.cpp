@@ -1,8 +1,9 @@
 // Checks issue #1287: console commands describe their arguments and
 // results, so an agent can discover and call them (decision 0027).
 // - Every command the engine registers (core's built-ins, scripting's
-//   spawn, the runtime's pause, step and hash, the editor's screenshot and
-//   recording commands) has a complete spec.
+//   spawn, the runtime's pause, step and hash, core's log_mark and
+//   log_since, the editor's screenshot and recording commands) has a
+//   complete spec.
 // - get returns the cvar's value typed as the cvar is, and set returns
 //   what it stored.
 // - Arguments that do not fit a spec are refused before the handler runs,
@@ -59,7 +60,8 @@ void check_engine_commands_are_described() noexcept {
   engine::runtime::register_agent_commands();
   constexpr const char *kExpected[] = {
       "help",     "set",      "get",   "spawn", "screenshot", "demorec",
-      "demoplay", "demostop", "pause", "step",  "hash"};
+      "demoplay", "demostop", "pause", "step",  "hash", "log_mark",
+      "log_since"};
   ConsoleCommandSpec specs[128] = {};
   const std::size_t count = engine::core::console_get_specs(specs, 128U);
   expect(count == std::size(kExpected), "exactly the engine's commands");

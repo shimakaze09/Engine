@@ -316,9 +316,11 @@ the same input path a keyboard uses, and the agent's next call waits until
 they have run. `pause` holds the simulation or lets it play on the clock
 again, and `hash` returns `World::state_hash`. The same calls give the
 same hash on every run: `engine_player_mcp_coin_run` plays the coin run
-this way twice, collects every coin both times, and gets one hash. Frame
-capture, input-file replay and reading the log since a mark are tracked
-work (#1329).
+this way twice, collects every coin both times, and gets one hash.
+`log_mark` marks the log and `log_since` returns the lines logged after
+the mark, with their level and channel, and says how many a long gap
+dropped (`engine_unit_log_journal`). Frame capture and input-file replay
+are tracked work (#1329).
 
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`

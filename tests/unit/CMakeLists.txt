@@ -1405,6 +1405,13 @@ engine_add_test_executable(engine_unit_sim_control
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_log_journal
+    SOURCES
+    log_journal_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_mcp_protocol
     SOURCES
     mcp_protocol_test.cpp

@@ -10,6 +10,7 @@
 
 #include "engine/core/console.h"
 #include "engine/core/key_names.h"
+#include "engine/core/log_journal.h"
 #include "engine/core/mcp_server.h"
 #include "engine/core/platform.h"
 #include "engine/runtime/sim_control.h"
@@ -194,6 +195,7 @@ void register_agent_commands() noexcept {
   static_cast<void>(core::console_register(kPauseSpec, &cmd_pause, nullptr));
   static_cast<void>(core::console_register(kStepSpec, &cmd_step, nullptr));
   static_cast<void>(core::console_register(kHashSpec, &cmd_hash, nullptr));
+  core::register_log_journal_commands();
   core::mcp_set_hold(&steps_running, nullptr);
 }
 
