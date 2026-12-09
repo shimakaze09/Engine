@@ -23,7 +23,9 @@
 #include "engine/math/mat4.h"
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/reflection_probes.h"
+#include "engine/renderer/render_settings.h"
+#include "engine/renderer/renderer_frame_stats.h"
 
 namespace engine::renderer {
 

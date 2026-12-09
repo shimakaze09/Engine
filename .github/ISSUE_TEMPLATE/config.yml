@@ -4,6 +4,6 @@ contact_links:
   - name: Finding-closure procedure
     url: https://github.com/shimakaze09/Engine/blob/main/.claude/skills/close-finding/SKILL.md
     about: The evidence a finding needs before it can be closed, tiered by severity — read before marking an issue done.
-  - name: Issue classes and work order
-    url: https://github.com/shimakaze09/Engine/blob/main/docs/decisions/0020-issues-are-classified-before-they-are-worked.md
-    about: Blocker, deferred or feature — what each class means and the order they are worked in.
+  - name: Labels, milestones and work order
+    url: https://github.com/shimakaze09/Engine/blob/main/docs/decisions/0023-labels-say-what-milestones-say-when.md
+    about: Kind, severity and area labels; one milestone per vision slice plus Backlog; the order work is taken in.

@@ -66,6 +66,7 @@ constexpr ShaderParam kAdaptParams{22};
 constexpr ShaderParam kTonemapExposure{30};
 constexpr ShaderParam kTonemapExposureTexture{31};
 constexpr ShaderParam kTonemapAuto{32};
+constexpr ShaderParam kTonemapBloomTexture{33};
 float g_adaptParams[4] = {};
 float g_tonemapExposure = -1.0F;
 int g_tonemapAuto = -1;
@@ -510,6 +511,39 @@ void test_back_buffer_viewport_is_the_devices() noexcept {
   reset_fake_device();
 }
 
+/// EXPECTATION (#1302): the tonemap draw has a texture on every sampler
+/// its program declares. With bloom off it used to leave the bloom unit
+/// empty, which Metal's validation reports ("missing sampler binding ...
+/// u_bloomTextureSampler"); it now binds the fallback texture there, and
+/// with bloom on, the bloom chain's first mip.
+void test_tonemap_binds_every_declared_sampler() noexcept {
+  CHECK(reset_post_chain_harness(), "pass resources initialize");
+  BackendState &backend = backend_state();
+  backend.tonemapBloomTextureLoc = kTonemapBloomTexture;
+  backend.fallbackTexture2D = DeviceTextureHandle{99U};
+  static const SceneLightData lights{};
+  const std::uint32_t finalTarget =
+      pass_resource_target(get_pass_resources().finalColor).value;
+
+  engine::core::cvar_set_bool("r_bloom", false);
+  g_drawCount = 0U;
+  FrameFlushContext offCtx = make_context(lights, 640, 480);
+  flush_post_chain(offCtx);
+  const DrawRecord *off = draw_on(finalTarget);
+  CHECK((off != nullptr) && (off->unit1 == 99U),
+        "with bloom off, tonemap samples the fallback on the bloom unit");
+
+  engine::core::cvar_set_bool("r_bloom", true);
+  g_drawCount = 0U;
+  FrameFlushContext onCtx = make_context(lights, 640, 480);
+  flush_post_chain(onCtx);
+  const DrawRecord *on = draw_on(finalTarget);
+  CHECK((on != nullptr) &&
+            (on->unit1 == backend.view().bloomMipTextures[0].value) &&
+            (on->unit1 != 0U),
+        "with bloom on, tonemap samples the bloom chain");
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -535,6 +569,7 @@ int main() {
   test_success_creates_chains_once_per_size();
   test_auto_exposure_adapts_on_the_device();
   test_back_buffer_viewport_is_the_devices();
+  test_tonemap_binds_every_declared_sampler();
 
   engine::core::shutdown_cvars();
   std::printf("\n%s (%d failure(s))\n",

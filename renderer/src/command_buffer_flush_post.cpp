@@ -239,11 +239,19 @@ void flush_post_chain(FrameFlushContext &ctx) noexcept {
                          backend.cvars.tonemapOperator.get_int());
   }
 
+  // The program declares the bloom sampler whether or not bloom runs, and
+  // Metal rejects a draw that leaves a declared sampler unbound, so with
+  // bloom off it samples the fallback texture (which the shader skips).
+  const bool bindsBloomSlot =
+      bloomEnabled || backend.tonemapBloomTextureLoc.valid();
+  if (bindsBloomSlot) {
+    dev->bind_texture_slot(1U, bloomEnabled ? backend.view().bloomMipTextures[0]
+                                            : backend.fallbackTexture2D);
+  }
+  if (backend.tonemapBloomTextureLoc.valid()) {
+    dev->set_param_i32(backend.tonemapBloomTextureLoc, 1);
+  }
   if (bloomEnabled) {
-    dev->bind_texture_slot(1U, backend.view().bloomMipTextures[0]);
-    if (backend.tonemapBloomTextureLoc.valid()) {
-      dev->set_param_i32(backend.tonemapBloomTextureLoc, 1);
-    }
     if (backend.tonemapBloomIntensityLoc.valid()) {
       dev->set_param_f32(backend.tonemapBloomIntensityLoc,
                              backend.cvars.bloomIntensity.get_float());
@@ -260,7 +268,7 @@ void flush_post_chain(FrameFlushContext &ctx) noexcept {
   dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
 
   dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-  if (bloomEnabled) {
+  if (bindsBloomSlot) {
     dev->bind_texture_slot(1U, kInvalidDeviceTexture);
   }
   if (backend.tonemapExposureTextureLoc.valid()) {

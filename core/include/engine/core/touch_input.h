@@ -91,7 +91,8 @@ void clear_touch_callbacks() noexcept;
 
 /// Tracks fingers and recognizes gestures from one platform event, and --
 /// with mouse emulation on -- drives the mouse from the first finger by
-/// feeding input the same button and motion events a mouse would.
+/// sending the touch mouse sink the same button and motion events a mouse
+/// would.
 void touch_process_event(const PlatformEvent &event) noexcept;
 /// Converts touch begin frame into the target representation.
 void touch_begin_frame() noexcept;
@@ -119,6 +120,17 @@ bool unregister_gesture_callback(GestureType type, GestureCallback cb,
 
 // Touch-to-mouse emulation (C3d).
 void set_touch_mouse_emulation(bool enabled) noexcept;
+/// Receives each mouse event emulation makes, inside the touch_process_event
+/// call that made it, so the event reaches device state and the action
+/// mapper exactly where a real mouse event would.
+using TouchMouseSink = void (*)(const PlatformEvent &event) noexcept;
+/// Sets where emulated mouse events go. The input system sets its own event
+/// entry point when it initializes and clears it at shutdown; touch sits
+/// below that system, so it hands events up through this rather than
+/// calling it. With none set, emulation tracks fingers and drives no mouse.
+/// Unaffected by initialize_touch_input and shutdown_touch_input. Main
+/// thread only.
+void set_touch_mouse_sink(TouchMouseSink sink) noexcept;
 /// Returns whether is touch mouse emulation enabled.
 bool is_touch_mouse_emulation_enabled() noexcept;
 

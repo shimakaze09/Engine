@@ -2,6 +2,8 @@
 
 #include "entity_script_bindings.h"
 
+#include "deferred_mutations.h"
+
 #include "binding_util.h"
 #include "debug_bindings.h"
 #include "physics_bindings.h"
@@ -123,7 +125,6 @@ core::Entity g_hookEntity = core::kInvalidEntity;
 std::size_t g_hookModuleSlot = kInvalidModuleSlot;
 char g_moduleLoadStack[kMaxModuleLoadDepth][128]{};
 std::size_t g_moduleLoadDepth = 0U;
-int g_endPlayDispatchDepth = 0;
 core::Entity g_scriptDispatchOrder[kMaxScriptDispatchEntries]{};
 core::Entity g_reloadDispatchOrder[kMaxScriptDispatchEntries]{};
 core::Entity g_beginPlayOrder[kMaxScriptDispatchEntries]{};
@@ -1098,9 +1099,9 @@ void dispatch_entity_end_play(runtime::World *world,
   if (!runtime_bound()) {
     return;
   }
-  ++g_endPlayDispatchDepth;
+  enter_end_play_dispatch();
   end_entity_behaviours(world, entity);
-  --g_endPlayDispatchDepth;
+  leave_end_play_dispatch();
 }
 
 /// Bridge visitor: fires on_end_play for one entity of the walked set.
@@ -1172,9 +1173,11 @@ void configure_entity_script_bindings(
     lua_State *state, const EntityScriptBindingCallbacks &callbacks) noexcept {
   g_state = state;
   g_callbacks = callbacks;
+  set_entity_destroy_hook(&dispatch_entity_subtree_end_play);
 }
 
 void clear_entity_script_bindings() noexcept {
+  set_entity_destroy_hook(nullptr);
   g_state = nullptr;
   g_callbacks = {};
 }
@@ -1258,8 +1261,6 @@ void dispatch_entity_scripts_begin_play(runtime::World *world) noexcept {
     }
   }
 }
-
-bool in_end_play_dispatch() noexcept { return g_endPlayDispatchDepth > 0; }
 
 void dispatch_entity_subtree_end_play(runtime::World *world,
                                       runtime::Entity entity) noexcept {
@@ -1385,7 +1386,7 @@ void dispatch_entity_scripts_end_for_transition() noexcept {
   }
   ++g_modulePollSerial;
   // Both reentrancy holes are closed for the duration of this dispatch:
-  // g_endPlayDispatchDepth makes can_apply_mutations_now() defer (not
+  // the end-play bracket makes can_apply_mutations_now() defer (not
   // apply) any world mutation a handler triggers (spawn/destroy/etc.), and
   // the teardown-dispatch flag makes engine.load_scene/new_scene reject a
   // handler's own transition request instead of overwriting the one this
@@ -1395,9 +1396,9 @@ void dispatch_entity_scripts_end_for_transition() noexcept {
   // the next flush drop them instead of retargeting the new scene's
   // entities at the same indices.
   begin_scene_teardown_dispatch();
-  ++g_endPlayDispatchDepth;
+  enter_end_play_dispatch();
   dispatch_entity_scripts_end_impl(runtime_binding().world);
-  --g_endPlayDispatchDepth;
+  leave_end_play_dispatch();
   end_scene_teardown_dispatch();
 }
 

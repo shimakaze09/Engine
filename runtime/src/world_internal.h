@@ -8,7 +8,7 @@
 
 #include "engine/core/logging.h"
 #include "engine/math/transform.h"
-#include "engine/runtime/world.h"
+#include "engine/runtime/world_component_types.h"
 
 namespace engine::runtime {
 

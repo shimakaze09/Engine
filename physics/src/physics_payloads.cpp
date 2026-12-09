@@ -2,7 +2,7 @@
 // World-owned collider shape payloads (convex hulls, heightfields and
 // triangle meshes).
 
-#include "engine/physics/physics.h"
+#include "engine/physics/physics_payloads.h"
 
 #include <algorithm>
 #include <cmath>

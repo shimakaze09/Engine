@@ -1,16 +1,16 @@
-# Keeps every open issue classified (CLAUDE.md's class rule). A new issue
-# filed through a form gets the labels its dropdown answers name: class,
-# severity, area and found-by (.github/labels.json lists them). On every
-# label change the issue carries `needs-triage` exactly while it lacks a
-# single class label (blocker, deferred or feature), so an unclassified or
-# doubly classified issue is visible in one filter. Labelling an issue
-# `roadmap` pins it to the top of the tracker; that index is the one open
-# issue that takes no class.
+# Keeps every open issue triaged (CLAUDE.md's tracker rule, decision 0023).
+# A new issue filed through a form gets what its answers name: severity,
+# areas, kind (the audit form asks for it) and milestone. On every label or
+# milestone change the issue carries `needs-triage` exactly while it lacks
+# one kind label (bug, debt or feature), a severity on a bug or debt, or a
+# milestone, so an untriaged issue is visible in one filter. Labelling an
+# issue `roadmap` pins it to the top of the tracker; that index is the one
+# open issue that needs nothing else.
 name: Issue triage
 
 on:
   issues:
-    types: [opened, reopened, labeled, unlabeled]
+    types: [opened, reopened, labeled, unlabeled, milestoned, demilestoned]
 
 permissions:
   issues: write
@@ -25,9 +25,10 @@ jobs:
         with:
           script: |
             const issue = context.payload.issue;
-            const params = { owner: context.repo.owner, repo: context.repo.repo,
-                             issue_number: issue.number };
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            const params = { ...repo, issue_number: issue.number };
             let labels = issue.labels.map((l) => l.name);
+            let milestone = issue.milestone;
 
             // An issue form renders each answer as "### <label>\n\n<answer>".
             const answer = (heading) => {
@@ -37,19 +38,19 @@ jobs:
               return text === '_No response_' ? '' : text;
             };
 
-            const CLASSES = ['blocker', 'deferred', 'feature'];
-            const FOUND = ['audit', 'observed', 'regression'];
+            const KINDS = ['bug', 'debt', 'feature'];
+            const SEVERITIES = ['P0', 'P1', 'P2', 'P3'];
             const AREAS = ['core', 'math', 'platform', 'content', 'render', 'physics',
-                           'audio', 'scripting', 'runtime', 'editor', 'tools-ci', 'docs'];
+                           'audio', 'scripting', 'runtime', 'editor', 'tools', 'docs'];
 
             if (context.payload.action === 'opened') {
-              let add = [];
-              const cls = answer('Class').split(' ')[0];
-              if (CLASSES.includes(cls)) {
-                add.push(cls);
+              const add = [];
+              const kind = answer('Kind').split(' ')[0];
+              if (KINDS.includes(kind)) {
+                add.push(kind);
               }
               const severity = answer('Severity').slice(0, 2);
-              if (/^P[0-3]$/.test(severity)) {
+              if (SEVERITIES.includes(severity)) {
                 add.push(severity);
               }
               for (const area of answer('Area').split(',')) {
@@ -57,26 +58,30 @@ jobs:
                   add.push(area.trim());
                 }
               }
-              let found = answer('Found by').split(' ')[0];
-              // A bug report describes observed behaviour, unless the
-              // issue already says where it came from.
-              if (found === '' && labels.includes('bug') &&
-                  !labels.some((l) => FOUND.includes(l))) {
-                found = 'observed';
-              }
-              // A regression is a blocker whatever else the form says.
-              if (answer('Is this a regression\\?').startsWith('Yes')) {
-                found = 'regression';
-                add = add.filter((l) => !CLASSES.includes(l));
-                add.push('blocker');
-              }
-              if (FOUND.includes(found)) {
-                add.push(found);
+              // A regression is worked now, whatever the form's milestone says.
+              const regression = answer('Is this a regression\\?').startsWith('Yes');
+              if (regression) {
+                add.push('regression');
               }
               const fresh = add.filter((l) => !labels.includes(l));
               if (fresh.length > 0) {
                 await github.rest.issues.addLabels({ ...params, labels: fresh });
                 labels = labels.concat(fresh);
+              }
+
+              // The form's milestone answer starts with the milestone's title.
+              const open = await github.paginate(
+                github.rest.issues.listMilestones, { ...repo, state: 'open', per_page: 100 });
+              const current = open
+                .filter((m) => /^\d/.test(m.title))
+                .sort((a, b) => a.title.localeCompare(b.title))[0];
+              const chosen = answer('Milestone');
+              const target = regression
+                ? current
+                : open.find((m) => chosen.startsWith(m.title));
+              if (target && !milestone) {
+                await github.rest.issues.update({ ...params, milestone: target.number });
+                milestone = target;
               }
             }
 
@@ -94,11 +99,15 @@ jobs:
               }
             }
 
-            const classified = labels.includes('roadmap') ||
-                labels.filter((l) => CLASSES.includes(l)).length === 1;
+            const kinds = labels.filter((l) => KINDS.includes(l));
+            const severities = labels.filter((l) => SEVERITIES.includes(l));
+            const triaged = labels.includes('roadmap') || (
+              kinds.length === 1 &&
+              (kinds[0] === 'feature' ? severities.length === 0 : severities.length === 1) &&
+              milestone !== null && milestone !== undefined);
             const marked = labels.includes('needs-triage');
-            if (!classified && !marked) {
+            if (!triaged && !marked) {
               await github.rest.issues.addLabels({ ...params, labels: ['needs-triage'] });
-            } else if (classified && marked) {
+            } else if (triaged && marked) {
               await github.rest.issues.removeLabel({ ...params, name: 'needs-triage' });
             }

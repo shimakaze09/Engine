@@ -1,12 +1,13 @@
 // Implements the durable-replacement protocol, its directory-creation
 // companion, and the production syscall table behind both. The protocols
 // order the steps; the table supplies the platform primitives, including
-// the POSIX parent-directory fsync that makes a rename — and a freshly
-// created directory's own entry — durable. Every primitive takes the
-// caller's fixed char buffer straight to the platform call: the table
-// runs inside noexcept commit and abort paths, and a std::filesystem::path
-// conversion would allocate there, turning an allocation failure into
-// process termination under the no-exception build.
+// the POSIX parent-directory sync that makes a rename — and a freshly
+// created directory's own entry — durable. On Apple every sync is
+// F_FULLFSYNC, since fsync there leaves the bytes in the drive's cache. Every
+// primitive takes the caller's fixed char buffer straight to the platform call:
+// the table runs inside noexcept commit and abort paths, and a
+// std::filesystem::path conversion would allocate there, turning an allocation
+// failure into process termination under the no-exception build.
 
 #include "durable_replace.h"
 
@@ -52,18 +53,33 @@ bool production_flush_file(std::FILE *file) noexcept {
   return std::fflush(file) == 0;
 }
 
-/// Forces the payload behind the stream to storage.
-bool production_sync_file(std::FILE *file) noexcept {
-#ifdef _WIN32
-  return _commit(_fileno(file)) == 0;
-#else
-  // EINTR leaves the sync incomplete rather than failed, so retry
-  // instead of reporting a durability failure the caller cannot act on.
+#ifndef _WIN32
+/// Calls `sync` on `descriptor` until a signal no longer interrupts it:
+/// EINTR leaves the sync incomplete rather than failed.
+int retry_interrupted(int (*sync)(int) noexcept, int descriptor) noexcept {
   int result = 0;
   do {
-    result = fsync(fileno(file));
+    result = sync(descriptor);
   } while ((result != 0) && (errno == EINTR));
-  return result == 0;
+  return result;
+}
+
+int production_plain_sync(int descriptor) noexcept { return fsync(descriptor); }
+
+#ifdef __APPLE__
+int production_full_sync(int descriptor) noexcept {
+  return fcntl(descriptor, F_FULLFSYNC);
+}
+#endif
+#endif
+
+/// Forces the payload behind the stream to storage.
+SyncResult production_sync_file(std::FILE *file) noexcept {
+#ifdef _WIN32
+  return (_commit(_fileno(file)) == 0) ? SyncResult::Synced
+                                       : SyncResult::Failed;
+#else
+  return sync_descriptor(fileno(file), production_descriptor_sync_ops());
 #endif
 }
 
@@ -135,11 +151,9 @@ bool production_sync_directory(DirectoryHandle handle) noexcept {
 #ifdef _WIN32
   return FlushFileBuffers(reinterpret_cast<HANDLE>(handle)) != 0;
 #else
-  int result = 0;
-  do {
-    result = fsync(static_cast<int>(handle));
-  } while ((result != 0) && (errno == EINTR));
-  return result == 0;
+  return sync_descriptor(static_cast<int>(handle),
+                         production_descriptor_sync_ops()) ==
+         SyncResult::Synced;
 #endif
 }
 
@@ -270,6 +284,36 @@ bool parent_directory_of(char *dst, std::size_t dstCapacity,
   return true;
 }
 
+SyncResult sync_descriptor(int descriptor,
+                           const DescriptorSyncOps &ops) noexcept {
+#ifdef _WIN32
+  static_cast<void>(descriptor);
+  static_cast<void>(ops);
+  return SyncResult::Failed;
+#else
+  if ((ops.fullSync != nullptr) &&
+      (retry_interrupted(ops.fullSync, descriptor) == 0)) {
+    return SyncResult::Synced;
+  }
+  if (retry_interrupted(ops.plainSync, descriptor) != 0) {
+    return SyncResult::Failed;
+  }
+  return (ops.fullSync != nullptr) ? SyncResult::Degraded : SyncResult::Synced;
+#endif
+}
+
+const DescriptorSyncOps &production_descriptor_sync_ops() noexcept {
+#if defined(_WIN32)
+  static const DescriptorSyncOps ops{nullptr, nullptr};
+#elif defined(__APPLE__)
+  static const DescriptorSyncOps ops{&production_full_sync,
+                                     &production_plain_sync};
+#else
+  static const DescriptorSyncOps ops{nullptr, &production_plain_sync};
+#endif
+  return ops;
+}
+
 const ReplaceOps &production_replace_ops() noexcept {
   static const ReplaceOps ops{&production_make_directory,
                               &production_flush_file,
@@ -392,35 +436,14 @@ durable_create_directories(const char *directoryPath,
   return CreateDirectoryOutcome::Durable;
 }
 
-ReplaceOutcome durable_replace(std::FILE *file, const char *tempPath,
-                               const char *destinationPath,
-                               const ReplaceOps &ops) noexcept {
-  if ((file == nullptr) || (tempPath == nullptr) ||
-      (destinationPath == nullptr)) {
-    return ReplaceOutcome::Failed;
-  }
+namespace {
 
-  bool staged = ops.flush_file(file);
-  if (staged) {
-    staged = ops.sync_file(file);
-  }
-  // The close runs even after a failed flush or sync: the descriptor is
-  // released either way, and its own failure still fails the commit.
-  staged = ops.close_file(file) && staged;
-
-  if (!staged) {
-    static_cast<void>(ops.remove_file(tempPath));
-    return ReplaceOutcome::Failed;
-  }
-
-  if (!ops.rename_file(tempPath, destinationPath)) {
-    static_cast<void>(ops.remove_file(tempPath));
-    return ReplaceOutcome::Failed;
-  }
-
-  // Past this point the destination already holds the new payload and
-  // the previous file is gone, so no later failure may report Failed —
-  // the caller would take it as "the old file is still intact".
+/// Makes the replaced destination's directory entry durable, after the
+/// rename: nothing past the rename may report Failed, because the
+/// destination already holds the new payload and the previous file is
+/// gone, and the caller would take Failed as "the old file is intact".
+ReplaceOutcome sync_replaced_entry(const char *destinationPath,
+                                   const ReplaceOps &ops) noexcept {
   if (ops.rename_is_durable) {
     // The rename put the entry on storage itself, so there is nothing
     // left for a parent sync to establish. Syncing anyway would turn a
@@ -440,6 +463,48 @@ ReplaceOutcome durable_replace(std::FILE *file, const char *tempPath,
   const bool synced = ops.sync_directory(directory);
   ops.close_directory(directory);
   return synced ? ReplaceOutcome::Durable : ReplaceOutcome::ReplacedNotDurable;
+}
+
+} // namespace
+
+ReplaceOutcome durable_replace(std::FILE *file, const char *tempPath,
+                               const char *destinationPath,
+                               const ReplaceOps &ops) noexcept {
+  if ((file == nullptr) || (tempPath == nullptr) ||
+      (destinationPath == nullptr)) {
+    return ReplaceOutcome::Failed;
+  }
+
+  bool staged = ops.flush_file(file);
+  bool payloadDegraded = false;
+  if (staged) {
+    const SyncResult sync = ops.sync_file(file);
+    staged = (sync != SyncResult::Failed);
+    payloadDegraded = (sync == SyncResult::Degraded);
+  }
+  // The close runs even after a failed flush or sync: the descriptor is
+  // released either way, and its own failure still fails the commit.
+  staged = ops.close_file(file) && staged;
+
+  if (!staged) {
+    static_cast<void>(ops.remove_file(tempPath));
+    return ReplaceOutcome::Failed;
+  }
+
+  if (!ops.rename_file(tempPath, destinationPath)) {
+    static_cast<void>(ops.remove_file(tempPath));
+    return ReplaceOutcome::Failed;
+  }
+
+  // Past this point the destination already holds the new payload and
+  // the previous file is gone, so no later failure may report Failed —
+  // the caller would take it as "the old file is still intact". A payload
+  // whose sync was degraded keeps the replacement from being durable
+  // whatever the entry's own sync achieves.
+  const ReplaceOutcome outcome = sync_replaced_entry(destinationPath, ops);
+  return (payloadDegraded && (outcome == ReplaceOutcome::Durable))
+             ? ReplaceOutcome::ReplacedNotDurable
+             : outcome;
 }
 
 } // namespace engine::core::detail

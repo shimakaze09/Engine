@@ -10,6 +10,7 @@
 #include "engine/content/asset_type_table.h"
 #include "engine/core/vfs.h"
 #include "engine/navigation/nav_mesh.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/navigation_bake.h"
 
