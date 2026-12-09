@@ -4,6 +4,7 @@
 // the pipeline) before the unsaved-change check runs — before the fix,
 // window-close during play left the session Playing and skipped the flow.
 
+#include "editor_play_mode.h"
 #include "editor_session.h"
 #include "engine/editor/editor.h"
 #include "engine/runtime/world.h"

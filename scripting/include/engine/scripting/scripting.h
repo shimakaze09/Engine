@@ -7,6 +7,9 @@
 
 #include "engine/core/entity.h"
 #include "engine/core/simulation_clock.h"
+#include "engine/scripting/animation_script_bridge.h"
+#include "engine/scripting/debugger.h"
+#include "engine/scripting/deferred_mutations.h"
 
 namespace engine::runtime {
 class World;
@@ -15,21 +18,6 @@ class World;
 namespace engine::scripting {
 
 struct GameBindingState;
-
-/// Function-pointer bridge the runtime installs so the animation Lua
-/// bindings reach the animation system without an upward link dependency
-/// (scripting never links engine_runtime).
-struct AnimationScriptBridge final {
-  bool (*queueParam)(core::Entity entity, const char *name,
-                     float value) noexcept = nullptr;
-  std::size_t (*firedEventCount)() noexcept = nullptr;
-  bool (*firedEventAt)(std::size_t index, core::Entity *outEntity,
-                       const char **outName) noexcept = nullptr;
-};
-
-/// Installs (or, with a default-constructed bridge, clears) the animation
-/// bridge the Lua animation bindings call through.
-void set_animation_script_bridge(const AnimationScriptBridge &bridge) noexcept;
 
 /// Initializes the owning system for scripting.
 bool initialize_scripting() noexcept;
@@ -67,13 +55,6 @@ bool call_script_function(const char *name) noexcept;
 // Returns false if function doesn't exist or errors.
 bool call_script_function_float(const char *name, float arg) noexcept;
 
-// Debugger breakpoint controls (used by DAP transport).
-void debugger_clear_breakpoints() noexcept;
-/// Clears only one source file's breakpoints (DAP per-source replace).
-void debugger_clear_breakpoints_for_source(const char *file) noexcept;
-/// Adds a DAP breakpoint; false when the breakpoint table is full.
-bool debugger_add_breakpoint(const char *file, int line) noexcept;
-
 // Dispatch Lua on_collision(entityA, entityB) for each pair in pairData.
 // pairData is an array of [entityA, entityB, ...] generation-bearing
 // entity values (the physics CollisionDispatchFn contract); pairCount is
@@ -105,10 +86,6 @@ void dispatch_timers() noexcept;
 
 // Tick all active coroutines; call once per frame before on_update.
 void tick_coroutines() noexcept;
-
-// Apply queued script-side world mutations. Call once per frame while the
-// world is in Input phase.
-void flush_deferred_mutations() noexcept;
 
 // Clear all active coroutines (called on stop/reload).
 void clear_coroutines() noexcept;
@@ -188,15 +165,15 @@ void check_script_reload() noexcept;
 //
 // on_tick cadence: on_tick is a per-rendered-frame callback, not a
 // per-fixed-step one. It fires exactly once per frame that advanced
-// simulation, with dt equal to the total time simulated that frame — the sum
-// of every catch-up fixed step folded into it, not one call per step. A
-// frame that runs three fixed steps calls on_tick once with dt = 3 *
-// kFixedDeltaSeconds, the same way physics and animation each ran three
-// times that frame but transform propagation only publishes once. Re-entrant
-// per-step dispatch would multiply gameplay callbacks and their deferred
-// mutations; passing the bare fixed delta instead of the summed time made
-// timers and script-driven motion run slow under catch-up. There is
-// currently no separate per-fixed-step Lua callback — only on_tick.
+// simulation, before that frame's fixed steps, with dt equal to the total
+// time simulated that frame — the sum of every catch-up fixed step folded
+// into it, not one call per step. A frame that runs three fixed steps calls
+// on_tick once with dt = 3 * kFixedDeltaSeconds, the same way physics and
+// animation each run three times that frame but transform propagation only
+// publishes once. Re-entrant per-step dispatch would multiply gameplay
+// callbacks and their deferred mutations; passing the bare fixed delta
+// instead of the summed time made timers and script-driven motion run slow
+// under catch-up. on_fixed_tick is the per-fixed-step callback.
 
 // Load all unique script files referenced by ScriptComponents in the world and
 // call module.on_begin_play(self) for each enabled behaviour. Call once on
@@ -227,7 +204,9 @@ void dispatch_entity_scripts_update(float dt) noexcept;
 // scripted entity, with dt the fixed step. Call once per fixed step, in
 // step order, while that step's input snapshot is current (see
 // core::advance_input_step), so the input queries a hook makes answer for
-// its own step. A module without the hook is skipped.
+// its own step, and between the previous step's physics and this step's,
+// so a hook reads what the step before it simulated and its writes reach
+// its own step's physics. A module without the hook is skipped.
 void dispatch_entity_scripts_fixed_update(float dt) noexcept;
 
 // Call module.on_end_play(self) for every behaviour that began play, on

@@ -11,11 +11,11 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
 #include "engine/math/vec3.h"
-#include "engine/physics/physics.h"
+#include "engine/physics/blocked_body_stats.h"
 #include "engine/physics/physics_context.h"
-#include "engine/core/diagnostic.h"
 
 namespace engine::physics {
 

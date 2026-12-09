@@ -9,6 +9,7 @@
 // where the entity was.
 
 #include "../asset_root.h"
+#include "editor_play_mode.h"
 #include "editor_session.h"
 #include "engine/core/logging.h"
 #include "engine/editor/editor.h"

@@ -16,6 +16,7 @@
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/prefab_serializer.h"
 #include "imgui.h"

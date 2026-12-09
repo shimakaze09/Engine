@@ -1,23 +1,17 @@
-// Declares logging types and APIs for the Engine core engine.
+// The engine's log: text lines and structured diagnostic records, written
+// to the terminal and the log file and handed to registered sinks. The
+// levels and channels a line carries are engine/core/log_level.h; the
+// record's shape is engine/core/diagnostic.h.
 
 #pragma once
+
+#include "engine/core/diagnostic.h"
+#include "engine/core/log_level.h"
 
 #include <cstddef>
 #include <cstdint>
 
 namespace engine::core {
-
-/// Enumerates log level values used by the engine.
-enum class LogLevel : std::uint8_t {
-    Trace,
-    Info,
-    Warning,
-    Error,
-    Fatal
-};
-
-/// Returns a short human-readable name for a log level ("Trace".."Fatal").
-const char *log_level_to_string(LogLevel level) noexcept;
 
 /// How log lines are written to stdout and to the log file. Sinks receive
 /// the same fields whichever format is set.
@@ -41,40 +35,6 @@ LogFormat log_format() noexcept;
 /// Reads a format name as ENGINE_LOG_FORMAT spells it: "text" or "json",
 /// exactly. False, leaving `out` unchanged, for anything else or null.
 bool parse_log_format(const char *text, LogFormat *out) noexcept;
-
-/// The log channels the engine writes under, one spelling each, so a
-/// consumer that filters by channel compares against the name the enum
-/// owns instead of a literal repeated at every call site.
-enum class LogChannel : std::uint8_t {
-  Engine,
-  Runtime,
-  World,
-  Renderer,
-  RenderDevice,
-  RenderPrep,
-  Shader,
-  Shadow,
-  ShadowMap,
-  PassResources,
-  Bgfx,
-  Scripting,
-  Dap,
-  Editor,
-  Assets,
-  AssetStreaming,
-  Streaming,
-  Save,
-  Prefab,
-  Audio,
-  Physics,
-  Animation,
-  EntityPool,
-  Jobs,
-  Slice,
-};
-
-/// The channel's name as sinks receive it; never null.
-const char *log_channel_name(LogChannel channel) noexcept;
 
 /// Initializes the owning system for logging.
 bool initialize_logging() noexcept;
@@ -156,5 +116,33 @@ void log_unregister_sink(LogSinkFn fn, void *userData) noexcept;
 
 /// Hard cap on simultaneously registered sinks (fixed table, no growth).
 constexpr std::size_t kMaxLogSinks = 4U;
+
+/// Emits one record: prints the same text line log_message prints, hands
+/// the text to the text sinks and the record, stamped with the frame and
+/// thread, to the record sinks. Fatal still aborts after delivery.
+void log_diagnostic(const Diagnostic &diagnostic) noexcept;
+
+/// Emits the "<path>: <reason>" line every asset loader logs, with the
+/// path also carried in the record.
+void log_path_diagnostic(LogLevel level, const char *channel,
+                         const char *path, const char *reason) noexcept;
+void log_path_diagnostic(LogLevel level, LogChannel channel, const char *path,
+                         const char *reason) noexcept;
+
+/// A sink that receives every record log_message or log_diagnostic
+/// emits, under the same contract as LogSinkFn (fixed-size, non-blocking
+/// work; never log from inside). Shares the sink table and its lifetime
+/// barrier with the text sinks.
+// NOLINTNEXTLINE(modernize-use-using)
+typedef void (*DiagnosticSinkFn)(const Diagnostic &diagnostic,
+                                 void *userData) noexcept;
+
+/// Registers a record sink; false when the pair is already registered or
+/// the table is full.
+bool log_register_diagnostic_sink(DiagnosticSinkFn fn, void *userData) noexcept;
+/// Unregisters a record sink with log_unregister_sink's quiescence
+/// guarantee.
+void log_unregister_diagnostic_sink(DiagnosticSinkFn fn,
+                                    void *userData) noexcept;
 
 } // namespace engine::core

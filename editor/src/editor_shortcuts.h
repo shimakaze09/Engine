@@ -46,6 +46,7 @@ enum class EditorAction : std::uint8_t {
   Screenshot,
   RecordPlay,
   ReplayLatest,
+  ReleaseGameFocus,
   Count,
 };
 

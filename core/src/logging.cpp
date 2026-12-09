@@ -5,8 +5,8 @@
 #include "engine/core/logging.h"
 
 #include "engine/core/diagnostic.h"
-#include "engine/core/job_system.h"
 #include "engine/core/json_escape.h"
+#include "engine/core/thread_index.h"
 
 #include <array>
 #include <atomic>
@@ -210,18 +210,6 @@ void write_line(std::FILE *out, LogFormat format,
                static_cast<unsigned>(line.thread));
 }
 
-/// Copies `text` into a fixed field, cutting it to fit.
-void copy_field(char *out, std::size_t capacity, const char *text) noexcept {
-  if (capacity == 0U) {
-    return;
-  }
-  if (text == nullptr) {
-    out[0] = '\0';
-    return;
-  }
-  std::snprintf(out, capacity, "%s", text);
-}
-
 /// Prints the text line and delivers it to every sink; `text` is the
 /// full message (log_message prints all of it, however long) and
 /// `record` carries the structured fields.
@@ -328,23 +316,6 @@ void unregister_slot(LogSinkFn fn, DiagnosticSinkFn recordFn,
 
 } // namespace
 
-const char *log_level_to_string(LogLevel level) noexcept {
-  switch (level) {
-  case LogLevel::Trace:
-    return "Trace";
-  case LogLevel::Info:
-    return "Info";
-  case LogLevel::Warning:
-    return "Warning";
-  case LogLevel::Error:
-    return "Error";
-  case LogLevel::Fatal:
-    return "Fatal";
-  default:
-    return "Unknown";
-  }
-}
-
 /// Initializes the owning system for logging.
 bool initialize_logging() noexcept {
   g_loggingInitialized.store(true, std::memory_order_release);
@@ -449,61 +420,6 @@ const char *log_file_path() noexcept {
   return g_logFilePath;
 }
 
-const char *log_channel_name(LogChannel channel) noexcept {
-  switch (channel) {
-  case LogChannel::Engine:
-    return "engine";
-  case LogChannel::Runtime:
-    return "runtime";
-  case LogChannel::World:
-    return "world";
-  case LogChannel::Renderer:
-    return "renderer";
-  case LogChannel::RenderDevice:
-    return "render_device";
-  case LogChannel::RenderPrep:
-    return "render_prep";
-  case LogChannel::Shader:
-    return "shader";
-  case LogChannel::Shadow:
-    return "shadow";
-  case LogChannel::ShadowMap:
-    return "shadow_map";
-  case LogChannel::PassResources:
-    return "pass_resources";
-  case LogChannel::Bgfx:
-    return "bgfx";
-  case LogChannel::Scripting:
-    return "scripting";
-  case LogChannel::Dap:
-    return "dap";
-  case LogChannel::Editor:
-    return "editor";
-  case LogChannel::Assets:
-    return "assets";
-  case LogChannel::AssetStreaming:
-    return "asset_streaming";
-  case LogChannel::Streaming:
-    return "streaming";
-  case LogChannel::Save:
-    return "save";
-  case LogChannel::Prefab:
-    return "prefab";
-  case LogChannel::Audio:
-    return "audio";
-  case LogChannel::Physics:
-    return "physics";
-  case LogChannel::Animation:
-    return "animation";
-  case LogChannel::EntityPool:
-    return "entity_pool";
-  case LogChannel::Jobs:
-    return "jobs";
-  case LogChannel::Slice:
-    return "slice";
-  }
-  return "engine";
-}
 
 void log_message(LogLevel level, LogChannel channel,
                  const char *message) noexcept {
@@ -515,37 +431,6 @@ void log_message(LogLevel level,
                  const char *message) noexcept {
   emit(level, channel, (message != nullptr) ? message : "",
        make_diagnostic(level, channel, message));
-}
-
-Diagnostic make_diagnostic(LogLevel level, const char *channel,
-                           const char *message) noexcept {
-  Diagnostic record{};
-  record.level = level;
-  copy_field(record.channel, sizeof(record.channel), channel);
-  if (message == nullptr) {
-    return record;
-  }
-  const std::size_t length = std::strlen(message);
-  if (length < sizeof(record.message)) {
-    std::memcpy(record.message, message, length + 1U);
-  } else {
-    constexpr char kCut[] = "...";
-    const std::size_t keep = sizeof(record.message) - sizeof(kCut);
-    std::memcpy(record.message, message, keep);
-    std::memcpy(record.message + keep, kCut, sizeof(kCut));
-  }
-  return record;
-}
-
-Diagnostic make_diagnostic(LogLevel level, LogChannel channel,
-                           const char *message) noexcept {
-  return make_diagnostic(level, log_channel_name(channel), message);
-}
-
-void diagnostic_set_path(Diagnostic *diagnostic, const char *path) noexcept {
-  if (diagnostic != nullptr) {
-    copy_field(diagnostic->path, sizeof(diagnostic->path), path);
-  }
 }
 
 void log_diagnostic(const Diagnostic &diagnostic) noexcept {

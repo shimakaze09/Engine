@@ -7,8 +7,8 @@
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/collider.h"
-#include "engine/physics/physics.h"
 #include "engine/physics/physics_context.h"
+#include "engine/physics/physics_types.h"
 #include "engine/physics/physics_world_view.h"
 
 namespace engine::physics {

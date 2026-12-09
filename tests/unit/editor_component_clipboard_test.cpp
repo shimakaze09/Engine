@@ -10,6 +10,7 @@
 
 #include "editor_commands.h"
 #include "editor_component_ops.h"
+#include "editor_history.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
 

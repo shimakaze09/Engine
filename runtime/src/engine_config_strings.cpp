@@ -2,6 +2,8 @@
 
 #include "engine_config_strings.h"
 
+#include "engine/engine_config.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdio>
