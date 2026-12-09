@@ -125,8 +125,8 @@ bool test_lifecycle_end_play() {
     return false;
   }
 
-  // Finish frame without begin_update_step so commit_update_phase works
-  // even without a swap pending. Go directly through transform/render.
+  // Finish the frame without a fixed step: straight through transform
+  // propagation and render, with no swap pending.
   world->begin_transform_phase();
   world->begin_render_prep_phase();
   world->begin_render_phase();

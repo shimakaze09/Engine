@@ -528,9 +528,12 @@ Current script conventions in the sample's `assets/`:
 	  the entity is created during play. It may spawn entities and attach
 	  scripts; an entity spawned there begins play later in the same frame
 	- `M.on_fixed_tick(self, dt)` is called once per fixed step, with the
-	  fixed delta. Input queries made inside it (`engine.is_key_pressed`,
-	  `engine.is_key_released`, `engine.is_action_pressed`,
-	  `engine.is_action_released`, gamepad and mouse reads) answer for that
+	  fixed delta, just before that step's physics: it reads the state the
+	  step before it simulated, and what it writes moves its own step, so a
+	  controller behaves the same at any frame rate. Input queries made
+	  inside it (`engine.is_key_pressed`, `engine.is_key_released`,
+	  `engine.is_action_pressed`, `engine.is_action_released`, gamepad
+	  and mouse reads) answer for that
 	  step alone, so a tap is seen once whatever the frame rate: gameplay
 	  that reacts to input belongs here. What each step read can be
 	  recorded to an input log and replayed, reproducing the run at any
@@ -540,8 +543,9 @@ Current script conventions in the sample's `assets/`:
 	  the recording through `engine/runtime/play_recording.h`); input
 	  read in `on_tick` is not recorded
 	- `M.on_tick(self, dt)` is called once per rendered frame that
-	  advanced simulation (not once per fixed step); `dt` is that
-	  frame's total simulated time, summing every catch-up fixed step
+	  advances simulation (not once per fixed step), before that frame's
+	  fixed steps; `dt` is that frame's total simulated time, summing
+	  every catch-up fixed step
 	- `M.on_end_play(self)`, `M.on_save_state(self)`, and
 	  `M.on_reload(self, state)` cover teardown and hot reload; a saved
 	  module that fails to load changes nothing, and `on_save_state` runs
