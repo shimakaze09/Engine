@@ -220,6 +220,28 @@ bool platform_get_temp_dir(char *outBuffer,
   return copy_normalized_path("/tmp", outBuffer, bufferCapacity);
 }
 
+std::FILE *platform_claim_stdout() noexcept {
+#if defined(__EMSCRIPTEN__)
+  return nullptr;
+#else
+  static_cast<void>(std::fflush(stdout));
+  const int protocol = ::dup(STDOUT_FILENO);
+  if (protocol < 0) {
+    return nullptr;
+  }
+  if (::dup2(STDERR_FILENO, STDOUT_FILENO) < 0) {
+    static_cast<void>(::close(protocol));
+    return nullptr;
+  }
+  std::FILE *stream = ::fdopen(protocol, "w");
+  if (stream == nullptr) {
+    static_cast<void>(::dup2(protocol, STDOUT_FILENO));
+    static_cast<void>(::close(protocol));
+  }
+  return stream;
+#endif
+}
+
 StdinRead platform_read_stdin(char *out, std::size_t capacity,
                               std::size_t *outSize) noexcept {
   if (outSize != nullptr) {
