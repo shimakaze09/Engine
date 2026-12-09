@@ -145,7 +145,8 @@ Entity add_ball(World &world, const Vec3 &position, BodyType type,
   world.begin_update_phase();
   for (std::size_t step = 0U; step < stepCount; ++step) {
     if (step > 0U) {
-      world.begin_update_step();
+      world.end_update_phase();
+      world.begin_update_phase();
     }
     if (!world.update_transforms_range(0U, world.transform_count(), kFixedDt) ||
         !engine::runtime::step_physics(world, kFixedDt) ||

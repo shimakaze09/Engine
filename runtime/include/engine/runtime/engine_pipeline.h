@@ -39,9 +39,11 @@ bool process_pending_scene_op(World &world) noexcept;
 /// Decomposed engine main-loop pipeline.
 ///
 /// Each frame is split into named stages (input, play transitions, timing,
-/// scripting, assets, hot-reload, audio, animation, simulation graph, camera,
-/// render-prep graph, post-frame, measure, render, scene commit,
-/// diagnostics, cleanup, pacing).
+/// scripting, assets, hot-reload, audio, simulation, camera, render-prep
+/// graph, post-frame, measure, render, scene commit, diagnostics, cleanup,
+/// pacing). The simulation stage runs each of the frame's fixed steps whole
+/// before the next: its on_fixed_tick, navigation agents, animation, then
+/// its physics, so a step's gameplay reads what the step before simulated.
 /// The camera stage runs between the last fixed step and render prep so
 /// culling and interpolation consume the frame's own camera. A pending
 /// script scene operation commits only after the render stage has
