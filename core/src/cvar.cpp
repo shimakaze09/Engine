@@ -469,33 +469,6 @@ void log_parse_rejection(const char *name, const char *valueStr,
   log_message(LogLevel::Error, "cvar", msg);
 }
 
-/// Parses exactly "1"/"true" or "0"/"false"; anything else is rejected.
-bool parse_bool_token(const char *valueStr, bool *outValue) noexcept {
-  if ((std::strcmp(valueStr, "1") == 0) ||
-      (std::strcmp(valueStr, "true") == 0)) {
-    *outValue = true;
-    return true;
-  }
-  if ((std::strcmp(valueStr, "0") == 0) ||
-      (std::strcmp(valueStr, "false") == 0)) {
-    *outValue = false;
-    return true;
-  }
-  return false;
-}
-
-/// Parses a whole-token base-10 int, rejecting trailing text and overflow.
-bool parse_int_token(const char *valueStr, int *outValue) noexcept {
-  const char *end = valueStr + std::strlen(valueStr);
-  int parsed = 0;
-  const auto result = std::from_chars(valueStr, end, parsed, 10);
-  if ((result.ec != std::errc{}) || (result.ptr != end)) {
-    return false;
-  }
-  *outValue = parsed;
-  return true;
-}
-
 /// Boot-time override: ENGINE_CVAR_<name, dots as underscores> in the
 /// environment replaces a cvar's default at registration. The app has
 /// no command line, so headless runs, CI, and diagnostics need a
