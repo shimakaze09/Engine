@@ -279,7 +279,11 @@ web, `engine_player.html` is the page a game is shared as, and
 Each windowed run writes its log to `logs/editor.log` under the per-user data
 directory (`logs/player.log` for `engine_player`), keeping the previous run's as
 `editor-prev.log`, as Unity keeps `Editor.log`; a failed start shows an error
-box naming it. The same messages appear in the editor's own Log panel, whose
+box naming it. With `ENGINE_LOG_FORMAT=json` the terminal and the log file
+get one JSON object per line instead (`time`, `level`, `channel`, `message`,
+`frame`, `thread`), for an agent or a CI step to parse rather than match
+prose (`engine_unit_logging_json`); an unknown value keeps text and says so.
+The same messages appear in the editor's own Log panel, whose
 command line runs console commands (`help` lists them, `get` and `set` read and
 write cvars; Tab completes, Up and Down recall), as Unreal's Output Log does. A
 quoted value is one argument, and a text cvar takes the rest of the line, so
