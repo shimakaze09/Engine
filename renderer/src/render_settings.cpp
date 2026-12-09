@@ -1,6 +1,6 @@
 // Implements renderer settings parsing and normalization helpers.
 
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/render_settings.h"
 
 #include <algorithm>
 #include <cmath>

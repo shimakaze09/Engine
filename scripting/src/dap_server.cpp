@@ -2,10 +2,12 @@
 // Implements a subset of the DAP specification over TCP with JSON messages.
 // https://microsoft.github.io/debug-adapter-protocol/
 
-#include "dap_server_internal.h"
-#include "debug_bindings.h"
+#include "engine/scripting/dap_server.h"
 
-#include "engine/scripting/scripting.h"
+#include "debug_bindings.h"
+#include "debug_stop_handler.h"
+
+#include "engine/scripting/debugger.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -863,17 +865,17 @@ void handle_disconnect(int requestSeq) noexcept {
 
 // Process a single DAP message. Returns the step mode if a continue/step
 // command was received, or Continue with *outResume=false for other commands.
-DapStepMode process_message(const char *body, std::size_t bodyLen, lua_State *L,
-                            bool *outResume) noexcept {
+DebugStepMode process_message(const char *body, std::size_t bodyLen,
+                              lua_State *L, bool *outResume) noexcept {
   *outResume = false;
 
   core::JsonParser parser;
   if (!parser.parse(body, bodyLen)) {
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   }
   const core::JsonValue *root = parser.root();
   if (root == nullptr) {
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   }
 
   const core::JsonValue *cmdVal = parser.get_object_field(*root, "command");
@@ -882,13 +884,13 @@ DapStepMode process_message(const char *body, std::size_t bodyLen, lua_State *L,
   std::size_t cmdLen = 0U;
   if ((cmdVal == nullptr) ||
       !parser.as_string(*cmdVal, &cmdStr, &cmdLen) || (cmdLen == 0U)) {
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   }
 
   commandStorage.reset(new (std::nothrow) char[cmdLen + 1U]);
   if ((commandStorage == nullptr) ||
       !parser.copy_string(*cmdVal, commandStorage.get(), cmdLen + 1U)) {
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   }
   cmdStr = commandStorage.get();
 
@@ -952,42 +954,47 @@ DapStepMode process_message(const char *body, std::size_t bodyLen, lua_State *L,
     w.end_object();
     send_json_writer(w);
     *outResume = true;
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   } else if (cmd_eq("next")) {
     core::JsonWriter w;
     write_response_header(w, requestSeq, "next", true);
     w.end_object();
     send_json_writer(w);
     *outResume = true;
-    return DapStepMode::Next;
+    return DebugStepMode::Next;
   } else if (cmd_eq("stepIn")) {
     core::JsonWriter w;
     write_response_header(w, requestSeq, "stepIn", true);
     w.end_object();
     send_json_writer(w);
     *outResume = true;
-    return DapStepMode::StepIn;
+    return DebugStepMode::StepIn;
   } else if (cmd_eq("stepOut")) {
     core::JsonWriter w;
     write_response_header(w, requestSeq, "stepOut", true);
     w.end_object();
     send_json_writer(w);
     *outResume = true;
-    return DapStepMode::StepOut;
+    return DebugStepMode::StepOut;
   } else if (cmd_eq("disconnect")) {
     handle_disconnect(requestSeq);
     *outResume = true;
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   } else {
     send_error_response(requestSeq, cmdStr, "unsupported command");
   }
 
-  return DapStepMode::Continue;
+  return DebugStepMode::Continue;
 }
 
 } // namespace
 
 // ---------- Public API ----------
+
+/// Reports a stop to the attached client and blocks until it resumes;
+/// the debug hook reaches it through the stop handler dap_start installs.
+DebugStepMode dap_on_stopped(lua_State *L, const char *source, int line,
+                             const char *reason) noexcept;
 
 bool dap_start(std::uint16_t port) noexcept {
   DapServerState &state = dap_server_state();
@@ -1049,10 +1056,15 @@ bool dap_start(std::uint16_t port) noexcept {
   std::snprintf(msg, sizeof(msg), "DAP server listening on port %u",
                 static_cast<unsigned>(port));
   core::log_message(core::LogLevel::Info, "dap", msg);
+  DebugStopHandler handler{};
+  handler.active = &dap_has_client;
+  handler.onStopped = &dap_on_stopped;
+  set_debug_stop_handler(handler);
   return true;
 }
 
 void dap_stop() noexcept {
+  set_debug_stop_handler(DebugStopHandler{});
   reset_dap_server_state(dap_server_state());
   platform_shutdown_sockets();
 }
@@ -1113,11 +1125,11 @@ void dap_poll() noexcept {
   }
 }
 
-DapStepMode dap_on_stopped(lua_State *L, const char * /*source*/, int /*line*/,
-                           const char *reason) noexcept {
+DebugStepMode dap_on_stopped(lua_State *L, const char * /*source*/,
+                             int /*line*/, const char *reason) noexcept {
   DapServerState &state = dap_server_state();
   if (state.clientSocket == kBadSocket) {
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   }
 
   core::JsonWriter ev;
@@ -1133,7 +1145,7 @@ DapStepMode dap_on_stopped(lua_State *L, const char * /*source*/, int /*line*/,
 
   platform_set_blocking(state.clientSocket);
 
-  DapStepMode mode = DapStepMode::Continue;
+  DebugStepMode mode = DebugStepMode::Continue;
   for (;;) {
       const char *body = nullptr;
     std::size_t bodyLen = 0U;

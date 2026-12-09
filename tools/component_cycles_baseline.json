@@ -1,14 +1,4 @@
 {
   "cycles": [
-    ["scripting:animation_bindings", "scripting:asset_bindings", "scripting:audio_bindings", "scripting:binding_util", "scripting:body_bindings", "scripting:camera_bindings", "scripting:collision_bindings", "scripting:console_commands", "scripting:coroutine_bindings", "scripting:dap_server", "scripting:dap_server_internal", "scripting:debug_bindings", "scripting:deferred_mutations", "scripting:entity_lifecycle_bindings", "scripting:entity_pool_bindings", "scripting:entity_script_bindings", "scripting:input_bindings", "scripting:light_bindings", "scripting:mesh_material_bindings", "scripting:navigation_bindings", "scripting:physics_bindings", "scripting:reload_transaction", "scripting:scene_bindings", "scripting:script_property_bindings", "scripting:script_reload", "scripting:scripting", "scripting:timer_bindings", "scripting:touch_bindings"],
-    ["editor:editor_autosave", "editor:editor_commands", "editor:editor_component_ops", "editor:editor_component_registry", "editor:editor_entity_clipboard", "editor:editor_entity_rename", "editor:editor_frame_selection", "editor:editor_live_edit", "editor:editor_material_edit", "editor:editor_multi_edit", "editor:editor_panels_inspector_generic", "editor:editor_play_recording", "editor:editor_scene_document", "editor:editor_screenshot", "editor:editor_session", "editor:editor_shortcuts"],
-    ["renderer:command_buffer", "renderer:command_buffer_capture", "renderer:command_buffer_context", "renderer:command_buffer_flush_internal", "renderer:command_buffer_ibl", "renderer:command_buffer_init_internal", "renderer:command_buffer_math", "renderer:command_buffer_post_resources", "renderer:command_buffer_reflection_probes", "renderer:command_buffer_sky", "renderer:light_culling", "renderer:mesh_handle_codec", "renderer:mesh_loader", "renderer:shadow_map", "renderer:shadow_masked_programs"],
-    ["physics:blocked_body_diagnostic", "physics:ccd", "physics:constraint_solver", "physics:contact_resolution", "physics:inertia", "physics:joint_handle", "physics:joint_solvers", "physics:narrow_phase", "physics:physics", "physics:physics_context", "physics:physics_internal", "physics:physics_world_view"],
-    ["runtime:editor_bridge", "runtime:engine", "runtime:engine_bootstrap_content", "runtime:engine_config_strings", "runtime:engine_pipeline", "runtime:nav_agent", "runtime:nav_mesh_surface_file", "runtime:scene_navigation", "runtime:scripting_bridge"],
-    ["core:atomic_file", "core:input", "core:input_frame", "core:input_map", "core:platform", "core:project_data", "core:touch_input"],
-    ["core:diagnostic", "core:job_system", "core:logging"],
-    ["runtime:reflect_types", "runtime:world", "runtime:world_internal"],
-    ["audio:audio", "audio:audio_diagnostics"],
-    ["renderer:texture_handle_codec", "renderer:texture_loader"]
   ]
 }

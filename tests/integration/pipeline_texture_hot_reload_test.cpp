@@ -19,6 +19,7 @@
 #include "engine/core/engine_stats.h"
 #include "engine/engine.h"
 #include "engine/renderer/texture_loader.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
 

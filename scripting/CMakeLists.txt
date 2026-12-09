@@ -54,6 +54,7 @@ engine_add_module_library(engine_scripting
     src/runtime_binding.cpp
     src/scene_bindings.cpp
     src/timer_bindings.cpp
+    src/lua_timers.cpp
     src/touch_bindings.cpp
     src/dap_server.cpp
     ${ENGINE_BINDGEN_OUTPUT}

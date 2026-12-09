@@ -4,10 +4,10 @@
 is decoupled, nothing low calls anything high, and no two systems call
 each other in a loop; where they do, it is fixed.
 
-**Status:** In force. `tools/check_component_cycles.py` runs in CI; the
-cycles found when it was added are listed in
-`tools/component_cycles_baseline.json`, each tracked as an issue, and the
-list only shrinks.
+**Status:** In force. `tools/check_component_cycles.py` runs in CI. The
+ten cycles found when it was added (#1275 to #1284) were all broken by
+2026-12-09, so its baseline, `tools/component_cycles_baseline.json`,
+holds none and any cycle fails the gate.
 
 ## Context
 

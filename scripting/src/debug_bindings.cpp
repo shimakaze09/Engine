@@ -2,7 +2,7 @@
 
 #include "debug_bindings.h"
 
-#include "dap_server_internal.h"
+#include "debug_stop_handler.h"
 #include "engine/core/logging.h"
 #include "engine/scripting/script_limits.h"
 
@@ -52,7 +52,9 @@ char g_lastBreakpointFile[160] = {};
 int g_lastBreakpointLine = 0;
 std::uint32_t g_breakpointHitCount = 0U;
 bool g_debuggerEnabled = false;
-DapStepMode g_dapStepMode = DapStepMode::Continue;
+DebugStepMode g_dapStepMode = DebugStepMode::Continue;
+/// The debugger front end stops go to (set_debug_stop_handler).
+DebugStopHandler g_stopHandler{};
 int g_dapStepDepth = 0;
 bool g_sandboxEnabled = true;
 int g_instructionLimit = kDefaultInstructionLimit;
@@ -247,15 +249,14 @@ void scripting_debug_hook(lua_State *state, lua_Debug *ar) noexcept {
     return;
   }
 
-  if ((g_dapStepMode == DapStepMode::StepOut) &&
-      (ar->event == LUA_HOOKRET)) {
+  if ((g_dapStepMode == DebugStepMode::StepOut) && (ar->event == LUA_HOOKRET)) {
     lua_Debug check{};
     int depth = 0;
     while (lua_getstack(state, depth, &check) != 0) {
       ++depth;
     }
     if ((depth - 1) <= g_dapStepDepth) {
-      g_dapStepMode = DapStepMode::StepIn;
+      g_dapStepMode = DebugStepMode::StepIn;
     }
     return;
   }
@@ -274,10 +275,10 @@ void scripting_debug_hook(lua_State *state, lua_Debug *ar) noexcept {
   if (debugger_line_matches(ar->source, ar->currentline)) {
     shouldStop = true;
     reason = "breakpoint";
-  } else if (g_dapStepMode == DapStepMode::StepIn) {
+  } else if (g_dapStepMode == DebugStepMode::StepIn) {
     shouldStop = true;
     reason = "step";
-  } else if (g_dapStepMode == DapStepMode::Next) {
+  } else if (g_dapStepMode == DebugStepMode::Next) {
     lua_Debug check{};
     int depth = 0;
     while (lua_getstack(state, depth, &check) != 0) {
@@ -310,19 +311,25 @@ void scripting_debug_hook(lua_State *state, lua_Debug *ar) noexcept {
   lua_pop(state, 1);
   debugger_capture_watch_values(state);
 
-  if (dap_has_client()) {
+  if ((g_stopHandler.active != nullptr) &&
+      (g_stopHandler.onStopped != nullptr) && g_stopHandler.active()) {
     lua_Debug depthCheck{};
     int currentDepth = 0;
     while (lua_getstack(state, currentDepth, &depthCheck) != 0) {
       ++currentDepth;
     }
-    g_dapStepMode = dap_on_stopped(state, source, ar->currentline, reason);
+    g_dapStepMode =
+        g_stopHandler.onStopped(state, source, ar->currentline, reason);
     g_dapStepDepth = currentDepth;
     refresh_debug_lua_hook();
   }
 }
 
 } // namespace
+
+void set_debug_stop_handler(const DebugStopHandler &handler) noexcept {
+  g_stopHandler = handler;
+}
 
 int lua_engine_profiler_enable(lua_State *state) noexcept {
   g_profilerEnabled =
@@ -447,7 +454,7 @@ void apply_debug_lua_hook(lua_State *state) noexcept {
   }
   if (g_debuggerEnabled) {
     mask |= LUA_MASKLINE;
-    if (g_dapStepMode != DapStepMode::Continue) {
+    if (g_dapStepMode != DebugStepMode::Continue) {
       mask |= LUA_MASKCALL | LUA_MASKRET;
     }
   }
@@ -538,7 +545,7 @@ void reset_debug_bindings() noexcept {
   g_breakpointHitCount = 0U;
   g_profilerEnabled = false;
   g_debuggerEnabled = false;
-  g_dapStepMode = DapStepMode::Continue;
+  g_dapStepMode = DebugStepMode::Continue;
   g_dapStepDepth = 0;
   g_frameBudgetRemaining = g_instructionLimit;
   g_instructionBudgetExhausted = false;

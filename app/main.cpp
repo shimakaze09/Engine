@@ -10,7 +10,9 @@
 // again with the next project, or the hub, as Godot's editor relaunches
 // on a project chosen in its project manager. The web page has no
 // filesystem to choose from: it runs once, on the content preloaded at
-// the engine's default paths.
+// the engine's default paths. --max-frames stops the first run after that
+// many frames and shows no error box, for unattended runs such as CI's
+// check that the editor built alone carries its content.
 
 #include "engine/core/command_line.h"
 #include "engine/core/logging.h"
@@ -18,20 +20,30 @@
 #include "engine/engine.h"
 #include "engine/project.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
 namespace {
 
-/// Shows `message` in an error box and returns the bootstrap failure code.
+constexpr engine::core::CommandLineOption kOptions[] = {
+    {"max-frames", engine::core::CommandLineOptionKind::Value},
+};
+
+/// Says `text` on the terminal it was started from, if any, and in an
+/// error box unless the run is unattended; the box waits for a click.
+void report(const char *text) noexcept {
+  std::fprintf(stderr, "%s\n", text);
+  engine::core::platform_show_error_box("Engine", text);
+}
+
+/// Says why the editor cannot start and returns the bootstrap failure code.
 int fail_to_start(const char *message) noexcept {
   char text[1024] = {};
   const char *logPath = engine::core::log_file_path();
   std::snprintf(text, sizeof(text), "%s%s%s", message,
                 (logPath[0] != '\0') ? "\n\nThe log says why:\n" : "", logPath);
-  // A terminal it was started from sees it too; the box waits for a click.
-  std::fprintf(stderr, "%s\n", text);
-  engine::core::platform_show_error_box("Engine", text);
+  report(text);
   return static_cast<int>(engine::ExitCode::BootstrapFailed);
 }
 
@@ -46,8 +58,7 @@ void report_fatal_frame() noexcept {
                 "The editor stopped on an internal error.%s%s%s%s",
                 (note[0] != '\0') ? "\n\n" : "", note,
                 (logPath[0] != '\0') ? "\n\nThe log says why:\n" : "", logPath);
-  std::fprintf(stderr, "%s\n", text);
-  engine::core::platform_show_error_box("Engine", text);
+  report(text);
 }
 
 /// Shows why the project at `path` did not open and returns the bootstrap
@@ -67,19 +78,32 @@ int fail_to_open(const char *path,
 int main(int argc, char **argv) {
   static_cast<void>(engine::core::platform_attach_parent_console());
 
-  const auto commandLine =
-      engine::core::parse_command_line(argc, argv, nullptr, 0U, 1U);
+  const auto commandLine = engine::core::parse_command_line(
+      argc, argv, kOptions, sizeof(kOptions) / sizeof(kOptions[0]), 1U);
+  std::uint32_t maxFrames = 0U;
+  const char *badArgument = nullptr;
+  const char *reason = nullptr;
   if (!commandLine.has_value()) {
-    char message[512] = {};
     const engine::core::CommandLineFailure failure = commandLine.error();
+    badArgument = (failure.argumentIndex > 0) ? argv[failure.argumentIndex]
+                                              : "engine_editor_app";
+    reason = engine::core::command_line_failure_text(failure.kind);
+  } else if (commandLine->has("max-frames") &&
+             !engine::core::parse_frame_count(commandLine->value("max-frames"),
+                                              &maxFrames)) {
+    badArgument = "--max-frames";
+    reason = "the frame count must be a positive whole number";
+  }
+  if (commandLine.has_value() && commandLine->has("max-frames")) {
+    engine::core::platform_set_unattended(true);
+  }
+  if (badArgument != nullptr) {
+    char message[512] = {};
     std::snprintf(message, sizeof(message),
-                  "%s: %s\n\nUsage: engine_editor_app [<project directory or "
-                  ".project file>]",
-                  (failure.argumentIndex > 0) ? argv[failure.argumentIndex]
-                                              : "engine_editor_app",
-                  engine::core::command_line_failure_text(failure.kind));
-    std::fprintf(stderr, "%s\n", message);
-    engine::core::platform_show_error_box("Engine", message);
+                  "%s: %s\n\nUsage: engine_editor_app [--max-frames <count>] "
+                  "[<project directory or .project file>]",
+                  badArgument, reason);
+    report(message);
     return static_cast<int>(engine::ExitCode::BootstrapFailed);
   }
 
@@ -91,7 +115,7 @@ int main(int argc, char **argv) {
     if (!engine::bootstrap(config)) {
       return fail_to_start("The editor could not start.");
     }
-    const engine::RunResult hostedResult = engine::run(0);
+    const engine::RunResult hostedResult = engine::run(maxFrames);
     engine::shutdown();
     return engine::run_result_exit_code(hostedResult);
   }
@@ -131,7 +155,10 @@ int main(int argc, char **argv) {
     if (!engine::bootstrap(config)) {
       return fail_to_start("The editor could not start.");
     }
-    const engine::RunResult result = engine::run(0);
+    // A frame budget covers the first run; a project switch after it
+    // runs until quit.
+    const engine::RunResult result = engine::run(maxFrames);
+    maxFrames = 0U;
     if (result == engine::RunResult::FatalFrame) {
       report_fatal_frame();
     }

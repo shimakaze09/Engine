@@ -22,6 +22,7 @@
 #include "engine/engine.h"
 #include "engine/project.h"
 
+#include "editor_play_mode.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
 

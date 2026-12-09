@@ -13,6 +13,8 @@
 #include "editor_entity_clipboard.h"
 #include "editor_entity_rename.h"
 #include "editor_frame_selection.h"
+#include "editor_history.h"
+#include "editor_play_mode.h"
 #include "editor_play_recording.h"
 #include "editor_scene_document.h"
 #include "editor_screenshot.h"
@@ -99,6 +101,10 @@ constexpr std::array<EditorShortcut,
         {EditorAction::RecordPlay, "play.record", "Record Play", 0, 0, false},
         {EditorAction::ReplayLatest, "play.replay_latest",
          "Replay Latest Recording", 0, 0, false},
+        // Unreal's Play In Editor chord for taking the mouse back from a
+        // game that captured it; Escape stays the game's.
+        {EditorAction::ReleaseGameFocus, "play.release_game_focus",
+         "Release Game Focus", ImGuiMod_Shift | ImGuiKey_F1, 0, false, true},
     }};
 
 // Each row sits at its action's index, so a lookup is an index.
@@ -325,11 +331,55 @@ bool editor_action_enabled(EditorAction action) noexcept {
   case EditorAction::RecordPlay:
   case EditorAction::ReplayLatest:
     return recorded_play_can_start();
+  case EditorAction::ReleaseGameFocus:
+    return editor_session().gameViewFocused;
   case EditorAction::Count:
   default:
     return false;
   }
 }
+
+namespace {
+
+/// The play controls' half of run_editor_action, for an enabled action.
+bool run_play_action(EditorAction action) noexcept {
+  switch (action) {
+  case EditorAction::PlayStop:
+    if (editor_session().playState == PlayState::Stopped) {
+      start_play_mode();
+    } else {
+      stop_play_mode();
+    }
+    return true;
+  case EditorAction::Pause:
+    pause_play_mode();
+    return true;
+  case EditorAction::Step:
+    // As in Unity, Step while playing pauses first, then steps once.
+    if (editor_session().playState == PlayState::Playing) {
+      pause_play_mode();
+    }
+    editor_session().stepRequested = true;
+    return true;
+  case EditorAction::Screenshot:
+    request_game_view_screenshot();
+    return true;
+  case EditorAction::RecordPlay:
+    return start_recorded_play(nullptr);
+  case EditorAction::ReplayLatest:
+    return start_replay(nullptr);
+  case EditorAction::ReleaseGameFocus:
+    // Without the Game view's focus the game has no hold on the cursor
+    // (runtime::game_has_focus), so its mode lets go this frame; a click
+    // in the view gives the focus, and the mode, back.
+    ImGui::SetWindowFocus(nullptr);
+    return true;
+  default:
+    return false;
+  }
+}
+
+} // namespace
 
 bool run_editor_action(EditorAction action) noexcept {
   if (!editor_action_enabled(action)) {
@@ -409,29 +459,13 @@ bool run_editor_action(EditorAction action) noexcept {
     }
     return true;
   case EditorAction::PlayStop:
-    if (editor_session().playState == PlayState::Stopped) {
-      start_play_mode();
-    } else {
-      stop_play_mode();
-    }
-    return true;
   case EditorAction::Pause:
-    pause_play_mode();
-    return true;
   case EditorAction::Step:
-    // As in Unity, Step while playing pauses first, then steps once.
-    if (editor_session().playState == PlayState::Playing) {
-      pause_play_mode();
-    }
-    editor_session().stepRequested = true;
-    return true;
   case EditorAction::Screenshot:
-    request_game_view_screenshot();
-    return true;
   case EditorAction::RecordPlay:
-    return start_recorded_play(nullptr);
   case EditorAction::ReplayLatest:
-    return start_replay(nullptr);
+  case EditorAction::ReleaseGameFocus:
+    return run_play_action(action);
   case EditorAction::Count:
   default:
     return false;

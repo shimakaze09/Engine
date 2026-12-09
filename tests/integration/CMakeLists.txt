@@ -864,6 +864,28 @@ engine_add_test_executable(engine_integration_input_tap_edge
     integration
 )
 
+engine_add_test_executable(engine_integration_cursor_mode
+    SOURCES
+    cursor_mode_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    ${ENGINE_SDL_TARGET}
+    LABELS
+    integration
+)
+
+engine_add_test_executable(engine_integration_release_edge
+    SOURCES
+    release_edge_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    ${ENGINE_SDL_TARGET}
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_fixed_tick_input
     SOURCES
     fixed_tick_input_test.cpp

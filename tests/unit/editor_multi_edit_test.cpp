@@ -8,6 +8,7 @@
 
 #include "editor_commands.h"
 #include "editor_multi_edit.h"
+#include "editor_panels_inspector_multi.h"
 #include "editor_session.h"
 #include "engine/core/reflect.h"
 #include "engine/runtime/world.h"

@@ -62,9 +62,9 @@ Calling a rule enforced without one of these three is prohibited.
   edges, between modules (`tools/check_module_deps.py`; the graph is in
   `docs/architecture.md`, the tracked exceptions in the gate's
   `KNOWN_VIOLATIONS`) and between the components inside one
-  (`tools/check_component_cycles.py`, decision 0026; the baseline's
-  cycles are tracked debt and the list only shrinks). Nothing low calls
-  anything high except through a callback the high side registers.
+  (`tools/check_component_cycles.py`, decision 0026; its baseline holds
+  no cycle). Nothing low calls anything high except through a callback
+  the high side registers.
 - **[CI][REVIEW]** Public headers are self-contained and never leak SDL,
   bgfx, Lua, ImGui or ImGuizmo types. SDL includes stay in the platform
   layer (`tools/check_module_deps.py`); the rest is review. bgfx stays

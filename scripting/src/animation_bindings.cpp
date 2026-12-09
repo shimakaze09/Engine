@@ -16,7 +16,7 @@ extern "C" {
 
 #include <cstddef>
 
-#include "engine/scripting/scripting.h"
+#include "engine/scripting/animation_script_bridge.h"
 
 namespace engine::scripting {
 

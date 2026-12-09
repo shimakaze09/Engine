@@ -10,6 +10,7 @@
 // check drives the production functions the panels call, not a copy.
 
 #include "editor_commands.h"
+#include "editor_history.h"
 #include "editor_material_edit.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
@@ -17,6 +18,7 @@
 #include "engine/core/vfs.h"
 #include "engine/editor/editor.h"
 #include "engine/renderer/asset_database.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/service_registry.h"

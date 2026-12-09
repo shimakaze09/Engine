@@ -25,6 +25,10 @@ inline constexpr std::size_t kMaxRecordingName = 64U;
 /// fit is refused, never shortened, since it names the file.
 bool recording_name_is_valid(const char *name) noexcept;
 
+/// Writes the open project's Recordings folder into `out`. False when no
+/// project is open or the path does not fit `capacity` whole.
+bool recordings_directory(char *out, std::size_t capacity) noexcept;
+
 /// Writes `<directory>/<name>.demo` into `out`. False, with `out` emptied,
 /// when the name is not valid or the path does not fit `capacity` whole.
 bool recording_path_for_name(const char *directory, const char *name, char *out,
@@ -61,14 +65,6 @@ bool start_recorded_play(const char *name) noexcept;
 /// when it cannot start, there is no such recording, or the recording is
 /// refused.
 bool start_replay(const char *name) noexcept;
-
-/// Draws the Edit menu's recording items: Record Play, Replay Latest
-/// Recording, and a Replay submenu listing the recordings.
-void draw_recording_menu_items() noexcept;
-
-/// Draws the toolbar's cue while a recording ("REC") or replay ("REPLAY")
-/// is open; draws nothing otherwise.
-void draw_recording_status() noexcept;
 
 /// Registers `demorec [name]`, `demoplay [name]` and `demostop`. False
 /// when the console refuses one.
