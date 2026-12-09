@@ -254,8 +254,13 @@ int relay(SocketHandle engine, std::uint32_t callTimeoutSeconds) noexcept {
     for (Pending &entry : g_pending) {
       if (entry.used && !entry.abandoned &&
           (now - entry.sent >= std::chrono::seconds(callTimeoutSeconds))) {
-        fail_call(entry, "the engine did not answer within the call time "
-                         "limit; its answer, if it comes, is dropped");
+        char why[160] = {};
+        std::snprintf(why, sizeof(why),
+                      "the engine did not answer within the %u-second call "
+                      "time limit (--call-timeout); its answer, if it "
+                      "comes, is dropped",
+                      static_cast<unsigned>(callTimeoutSeconds));
+        fail_call(entry, why);
       }
     }
     if (!engineOpen) {

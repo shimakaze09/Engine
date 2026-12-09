@@ -6,8 +6,9 @@
 #   with a parse error itself, and a final quit with no newline after it
 #   ends the player;
 # - time limit: a call the engine holds past --call-timeout gets the
-#   relay's -32001 error instead of a wait, and the relay still exits 0
-#   once its input closes;
+#   relay's -32001 error naming the limit instead of a wait, the relay
+#   still exits 0 once its input closes, and the player stays up to the
+#   end of its frame budget;
 # - none serving: with no port file the relay runs a headless player
 #   beside it in its place and the session is answered as over stdio.
 # Each case has a profile of its own, so the port files never meet.
@@ -165,6 +166,17 @@ if(NOT relay_code STREQUAL "0")
 endif()
 expect_response("${SCRATCH}/timeout.out" 2 "")
 expect_response("${SCRATCH}/timeout.out" 3 -32001)
+file(READ "${SCRATCH}/timeout.out" responses)
+if(NOT responses MATCHES "\"id\":3,[^\n]*1-second call time limit")
+    message(FATAL_ERROR "timeout: the error does not name the limit:\n"
+        "${responses}")
+endif()
+# The engine stays up: the player runs out its frame budget and exits
+# cleanly after the relay gave up on the call.
+if(NOT player_code STREQUAL "0")
+    message(FATAL_ERROR "timeout: the player exited ${player_code}:\n"
+        "${player_out}")
+endif()
 unset(ENV{ENGINE_CVAR_r_max_fps})
 message(STATUS "timeout: the held call got the relay's time-limit error")
 
