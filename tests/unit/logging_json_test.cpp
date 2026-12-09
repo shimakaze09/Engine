@@ -53,12 +53,17 @@ constexpr std::array<const char *, 6> kMessages = {
 constexpr std::array<LogLevel, 4> kLevels = {
     LogLevel::Trace, LogLevel::Info, LogLevel::Warning, LogLevel::Error};
 
-/// The file's lines, without their newlines.
+/// The file's lines, without their line ends. The log file is written in
+/// text mode, so on Windows each line ends in "\r\n"; JSON Lines readers
+/// accept either ending.
 std::vector<std::string> read_lines(const std::filesystem::path &path) {
   std::vector<std::string> lines;
   std::ifstream in(path, std::ios::binary);
   std::string line;
   while (std::getline(in, line)) {
+    if (!line.empty() && (line.back() == '\r')) {
+      line.pop_back();
+    }
     lines.push_back(line);
   }
   return lines;
