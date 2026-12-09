@@ -27,7 +27,7 @@ history.
 | [0012](0012-defect-budget-is-a-flow-rule.md) | The defect budget is a flow rule, not a ceiling | 2026-09-18 |
 | [0013](0013-malformed-authored-fields-refuse-the-load.md) | A malformed authored field refuses the load | 2026-09-18 |
 | [0014](0014-severity-is-impact.md) | Severity is impact; counts are signals; consolidation needs identity | 2026-09-20 |
-| [0015](0015-commercial-anime-engine-on-six-platforms.md) | The product is a commercial anime-game engine: three editor platforms, six shipping targets | 2026-09-21 |
+| [0015](0015-commercial-anime-engine-on-six-platforms.md) | The product is a commercial anime-game engine: three editor platforms, six shipping targets (anime parts superseded by 0024) | 2026-09-21 |
 | [0016](0016-a-project-is-the-unit-of-authoring.md) | A project is the unit of authoring and shipping | 2026-09-21 |
 | [0017](0017-materials-carry-a-shading-model.md) | A material carries its shading model; passes are chosen per draw | 2026-09-21 |
 | [0018](0018-authors-compose-shading.md) | Authors compose shading; the engine ships the pieces and the presets | 2026-09-22 |
@@ -36,4 +36,5 @@ history.
 | [0021](0021-the-music-file-cap-is-advisory.md) | The streamed-music file cap is advisory | 2026-09-26 |
 | [0022](0022-the-engine-patches-bgfx-locally.md) | The engine patches bgfx locally, at configure time | 2026-10-04 |
 | [0023](0023-labels-say-what-milestones-say-when.md) | Labels say what an issue is; milestones say when it is worked | 2026-12-07 |
+| [0024](0024-the-renderer-aims-at-unreal.md) | The renderer aims at Unreal's; a style is something authors build | 2026-12-07 |
 | [0025](0025-small-units-and-loose-coupling.md) | Small units and loose coupling are gated, not reviewed | 2026-12-07 |
