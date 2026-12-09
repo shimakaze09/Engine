@@ -6,7 +6,8 @@
 // with the project's name; --headless runs it without a window and
 // --max-frames stops it after that many frames, for tests and servers;
 // --mcp serves the Model Context Protocol on standard input and output, so
-// an agent harness can drive it, and stops when the harness closes. It
+// an agent harness can drive it, with the simulation held until the agent
+// steps it, and stops when the harness closes. It
 // prints to the terminal it was started from, if any, and says why in an
 // error box when it cannot start (on the terminal alone when headless). On
 // the web it is the shared page, whose content is preloaded at the
@@ -18,6 +19,7 @@
 #include "engine/core/platform.h"
 #include "engine/engine.h"
 #include "engine/project.h"
+#include "engine/runtime/sim_control.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -164,6 +166,9 @@ int main(int argc, char **argv) {
 
   if (mcp) {
     static_cast<void>(engine::core::mcp_stdio_start());
+    // The agent owns time: nothing simulates until it steps, so no step
+    // depends on how long the harness takes to send its first call.
+    engine::runtime::set_simulation_held(true);
   }
   const engine::RunResult result = engine::run(maxFrames);
   engine::core::mcp_stdio_stop();

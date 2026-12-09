@@ -6,7 +6,9 @@ mind, so the engine is easy to connect to an AI agent harness.
 **Status:** In force. Console commands describe their arguments and
 results (#1287). `engine_player --mcp` serves MCP over stdio, so a
 harness starts a headless player as its server (#1288,
-`engine_player_mcp_stdio`). Attaching to an editor or player that is
+`engine_player_mcp_stdio`). Point 4's pause, step and state hash exist
+(#1290, `engine_player_mcp_coin_run`); capture, input replay and the log
+read are tracked (#1329). Attaching to an editor or player that is
 already running, the socket and relay of point 3, is tracked (#1327), as
 are unattended runs (#1274).
 

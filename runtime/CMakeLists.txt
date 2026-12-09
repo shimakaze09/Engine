@@ -15,6 +15,8 @@ engine_add_module_library(engine_runtime
     src/animation_system.cpp
     src/frame_pacing.cpp
     src/engine_pipeline.cpp
+    src/agent_commands.cpp
+    src/sim_control.cpp
     src/engine_bootstrap_content.cpp
     src/engine_frame_collect.cpp
     src/engine_runtime_streaming.cpp

@@ -309,6 +309,17 @@ binary). A harness config names the binary and those arguments as the
 server's command. Attaching to an editor that is already running is
 tracked work (#1327).
 
+Under `--mcp` the simulation starts held, so nothing advances until the
+agent says so and no result depends on how fast the harness is. `step`
+runs N fixed steps, one a frame, with the keys it names held down through
+the same input path a keyboard uses, and the agent's next call waits until
+they have run. `pause` holds the simulation or lets it play on the clock
+again, and `hash` returns `World::state_hash`. The same calls give the
+same hash on every run: `engine_player_mcp_coin_run` plays the coin run
+this way twice, collects every coin both times, and gets one hash. Frame
+capture, input-file replay and reading the log since a mark are tracked
+work (#1329).
+
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`
 in the project's per-user data directory, as Unity keeps a `_Recovery`
