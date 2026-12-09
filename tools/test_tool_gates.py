@@ -245,6 +245,35 @@ def test_module_dependency_gate():
         check(run([script, "--root", str(web_runtime)]) != 0,
               "module deps: a web-macro branch outside the platform fails")
 
+        # Scripting's service domains (issue #1316): a binding file calls
+        # World access and the domains listed for it; the aggregate is the
+        # binder's alone.
+        domains_ok = tmp / "domains_ok"
+        write_source(domains_ok, "scripting/src/audio_bindings.cpp",
+                     ["engine/scripting/services/audio_services.h",
+                      "engine/scripting/services/world_services.h"])
+        write_source(domains_ok, "scripting/src/runtime_binding.cpp",
+                     ["engine/scripting/runtime_services.h"])
+        write_source(domains_ok, "runtime/src/scripting_bridge.cpp",
+                     ["engine/scripting/runtime_services.h"])
+        check(run([script, "--root", str(domains_ok)]) == 0,
+              "module deps: listed domains, World and the binder pass")
+        domain_crossed = tmp / "domain_crossed"
+        write_source(domain_crossed, "scripting/src/audio_bindings.cpp",
+                     ["engine/scripting/services/physics_services.h"])
+        check(run([script, "--root", str(domain_crossed)]) != 0,
+              "module deps: a binding including another domain fails")
+        domain_unlisted = tmp / "domain_unlisted"
+        write_source(domain_unlisted, "scripting/src/new_bindings.cpp",
+                     ["engine/scripting/services/save_services.h"])
+        check(run([script, "--root", str(domain_unlisted)]) != 0,
+              "module deps: an unlisted file including a domain fails")
+        aggregate = tmp / "aggregate"
+        write_source(aggregate, "scripting/src/physics_bindings.cpp",
+                     ["engine/scripting/runtime_services.h"])
+        check(run([script, "--root", str(aggregate)]) != 0,
+              "module deps: a binding including every domain at once fails")
+
         # Upward: the issue #309 class, a subsystem reaching into runtime.
         upward = tmp / "upward"
         write_source(upward, "scripting/src/bindings.cpp",

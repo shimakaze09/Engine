@@ -1,6 +1,6 @@
 // Declares the runtime side of the scripting bridge: installing the
-// RuntimeServices table scripting declares and the World into scripting's
-// service locators.
+// service tables scripting declares (one RuntimeServices) and the World
+// into scripting's service locators.
 
 #pragma once
 

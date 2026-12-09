@@ -15,6 +15,7 @@ extern "C" {
 #include "engine/core/logging.h"
 #include "reload_transaction.h"
 #include "runtime_binding.h"
+#include "engine/scripting/services/timer_services.h"
 
 namespace engine::scripting {
 namespace {
@@ -31,7 +32,7 @@ TimerId register_lua_timer(lua_State *state, float seconds,
     return kInvalidTimerId;
   }
 
-  const RuntimeServices &services = *runtime_binding().services;
+  const TimerServices &services = *runtime_binding().timerServices;
   runtime::World *const world = runtime_binding().world;
   const TimerId id =
       services.timer_set(world, seconds, repeat, &lua_timer_callback, nullptr);

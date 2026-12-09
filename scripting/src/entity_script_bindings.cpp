@@ -24,6 +24,7 @@ extern "C" {
 #include "engine/core/logging.h"
 #include "engine/core/thread_affinity.h"
 #include "runtime_binding.h"
+#include "engine/scripting/services/world_services.h"
 
 namespace engine::scripting {
 namespace {
@@ -266,7 +267,7 @@ std::size_t snapshot_scripted_entities(
   }
   ScriptedSnapshot snapshot{};
   snapshot.out = out;
-  runtime_binding().services->for_each_scripted_entity(
+  runtime_binding().worldServices->for_each_scripted_entity(
       runtime_binding().world, &snapshot_scripted_visit, &snapshot);
   return snapshot.count;
 }
@@ -283,11 +284,11 @@ bool snapshot_entity_behaviours(runtime::World *world, runtime::Entity entity,
                                 BehaviourSnapshot *out) noexcept {
   out->count = 0U;
   if (!runtime_bound() ||
-      (runtime_binding().services->find_script_component_op == nullptr)) {
+      (runtime_binding().worldServices->find_script_component_op == nullptr)) {
     return false;
   }
   const runtime::ScriptComponent *sc =
-      runtime_binding().services->find_script_component_op(world, entity);
+      runtime_binding().worldServices->find_script_component_op(world, entity);
   if (sc == nullptr) {
     return false;
   }
@@ -303,7 +304,7 @@ bool snapshot_entity_behaviours(runtime::World *world, runtime::Entity entity,
 /// True when `entity` is live in `world`; the bridge answers.
 bool world_entity_alive(runtime::World *world,
                         runtime::Entity entity) noexcept {
-  return runtime_bound() && runtime_binding().services->is_alive(world, entity);
+  return runtime_bound() && runtime_binding().worldServices->is_alive(world, entity);
 }
 
 /// Releases one saved-state registry reference.
@@ -1079,7 +1080,7 @@ bool begin_entity_behaviours(runtime::World *world,
     allLoaded = allLoaded && (refs[b] != LUA_NOREF);
   }
   if (allLoaded) {
-    runtime_binding().services->mark_begin_play_done(world, entity);
+    runtime_binding().worldServices->mark_begin_play_done(world, entity);
   }
   for (std::size_t b = 0U; b < list.count; ++b) {
     if ((refs[b] == LUA_NOREF) || !world_entity_alive(world, entity)) {
@@ -1144,7 +1145,7 @@ bool has_behaviour_to_begin(runtime::World *world,
 void begin_play_snapshot_visit(core::Entity entity, void *context) noexcept {
   auto *snapshot = static_cast<BeginPlaySnapshot *>(context);
   if (!has_behaviour_to_begin(snapshot->world, entity)) {
-    runtime_binding().services->mark_begin_play_done(snapshot->world, entity);
+    runtime_binding().worldServices->mark_begin_play_done(snapshot->world, entity);
     return;
   }
   if ((entity.index >= kMaxFaultedEntities) ||
@@ -1161,7 +1162,7 @@ void begin_play_snapshot_visit(core::Entity entity, void *context) noexcept {
 /// that fails to load leaves the entity pending.
 void begin_play_entity(runtime::World *world, core::Entity entity) noexcept {
   if (!world_entity_alive(world, entity) ||
-      runtime_binding().services->has_begun_play(world, entity)) {
+      runtime_binding().worldServices->has_begun_play(world, entity)) {
     return;
   }
   static_cast<void>(begin_entity_behaviours(world, entity));
@@ -1251,7 +1252,7 @@ void dispatch_entity_scripts_begin_play(runtime::World *world) noexcept {
   for (std::size_t pass = 0U; pass < kMaxBeginPlayPasses; ++pass) {
     BeginPlaySnapshot snapshot{};
     snapshot.world = world;
-    runtime_binding().services->for_each_needs_begin_play(
+    runtime_binding().worldServices->for_each_needs_begin_play(
         world, &begin_play_snapshot_visit, &snapshot);
     if (snapshot.count == 0U) {
       return;
@@ -1267,7 +1268,7 @@ void dispatch_entity_subtree_end_play(runtime::World *world,
   if ((g_state == nullptr) || (world == nullptr) || !runtime_bound()) {
     return;
   }
-  runtime_binding().services->for_each_subtree_member(world, entity,
+  runtime_binding().worldServices->for_each_subtree_member(world, entity,
                                                       &end_play_visit, world);
 }
 
@@ -1277,7 +1278,7 @@ void dispatch_entity_scripts_end_play(runtime::World *world) noexcept {
   }
   ++g_modulePollSerial;
 
-  runtime_binding().services->for_each_pending_destroy(world, &end_play_visit,
+  runtime_binding().worldServices->for_each_pending_destroy(world, &end_play_visit,
                                                        world);
 }
 
@@ -1326,7 +1327,7 @@ void dispatch_entity_scripts_tick(const char *funcName,
         continue;
       }
       if (!behaviour_has(entity, slot, kBehaviourBegun) &&
-          runtime_binding().services->has_begun_play(world, entity)) {
+          runtime_binding().worldServices->has_begun_play(world, entity)) {
         begin_behaviour(g_entityScriptModules[slot].registryRef, slot, entity,
                         list);
         if (!world_entity_alive(world, entity) ||

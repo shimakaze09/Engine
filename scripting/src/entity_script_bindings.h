@@ -5,7 +5,7 @@
 #include <cstdint>
 
 #include "engine/core/entity.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/service_types.h"
 
 struct lua_State;
 

@@ -27,7 +27,7 @@ extern "C" {
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/math/quat.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/asset_services.h"
 
 namespace engine::scripting {
 
@@ -50,8 +50,8 @@ int lua_engine_save_prefab(lua_State *state) noexcept {
     return 1;
   }
   const bool ok =
-      (runtime_binding().services != nullptr) && (runtime_binding().services->save_prefab != nullptr)
-          ? runtime_binding().services->save_prefab(runtime_binding().world, entity, path)
+      (runtime_binding().services != nullptr) && (runtime_binding().assetServices->save_prefab != nullptr)
+          ? runtime_binding().assetServices->save_prefab(runtime_binding().world, entity, path)
           : false;
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
@@ -70,8 +70,8 @@ int lua_engine_instantiate(lua_State *state) noexcept {
   }
   const runtime::Entity entity =
       ((runtime_binding().services != nullptr) &&
-       (runtime_binding().services->instantiate_prefab != nullptr))
-          ? runtime_binding().services->instantiate_prefab(
+       (runtime_binding().assetServices->instantiate_prefab != nullptr))
+          ? runtime_binding().assetServices->instantiate_prefab(
                 runtime_binding().world, path)
           : runtime::kInvalidEntity;
   if (entity == runtime::kInvalidEntity) {
@@ -88,7 +88,7 @@ int lua_engine_instantiate(lua_State *state) noexcept {
 // engine.load_asset_async(path [, priority]) → handle_index or nil
 // priority: 0=Low, 1=Normal, 2=High, 3=Immediate (default=Normal)
 int lua_engine_load_asset_async(lua_State *state) noexcept {
-  if ((runtime_binding().services == nullptr) || (runtime_binding().services->load_asset_async == nullptr)) {
+  if ((runtime_binding().services == nullptr) || (runtime_binding().assetServices->load_asset_async == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -112,7 +112,7 @@ int lua_engine_load_asset_async(lua_State *state) noexcept {
       priority = static_cast<std::uint8_t>(p);
     }
   }
-  const std::uint32_t handle = runtime_binding().services->load_asset_async(path, priority);
+  const std::uint32_t handle = runtime_binding().assetServices->load_asset_async(path, priority);
   if (handle == 0xFFFFFFFFU) {
     lua_pushnil(state);
     return 1;
@@ -123,7 +123,7 @@ int lua_engine_load_asset_async(lua_State *state) noexcept {
 
 // engine.is_asset_ready(handle_index) → boolean
 int lua_engine_is_asset_ready(lua_State *state) noexcept {
-  if ((runtime_binding().services == nullptr) || (runtime_binding().services->is_asset_ready == nullptr)) {
+  if ((runtime_binding().services == nullptr) || (runtime_binding().assetServices->is_asset_ready == nullptr)) {
     lua_pushboolean(state, 0);
     return 1;
   }
@@ -133,7 +133,7 @@ int lua_engine_is_asset_ready(lua_State *state) noexcept {
   }
   const std::uint32_t handleIndex =
       static_cast<std::uint32_t>(lua_tointeger(state, 1));
-  lua_pushboolean(state, runtime_binding().services->is_asset_ready(handleIndex) ? 1 : 0);
+  lua_pushboolean(state, runtime_binding().assetServices->is_asset_ready(handleIndex) ? 1 : 0);
   return 1;
 }
 

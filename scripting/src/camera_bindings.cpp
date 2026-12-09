@@ -30,7 +30,7 @@ extern "C" {
 #include "engine/core/string_util.h"
 #include "engine/math/quat.h"
 #include "engine/math/world_component_types.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/camera_services.h"
 
 namespace engine::scripting {
 
@@ -39,7 +39,7 @@ namespace {
 // Engine.get_active_camera() -> posX,posY,posZ, tgtX,tgtY,tgtZ, fov | nil
 int lua_engine_get_active_camera(lua_State *state) noexcept {
   if (!runtime_bound() ||
-      (runtime_binding().services->get_active_camera_op == nullptr)) {
+      (runtime_binding().cameraServices->get_active_camera_op == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -50,7 +50,7 @@ int lua_engine_get_active_camera(lua_State *state) noexcept {
   float tgtY = 0.0F;
   float tgtZ = 0.0F;
   float fov = 0.0F;
-  if (!runtime_binding().services->get_active_camera_op(runtime_binding().world, &posX, &posY, &posZ, &tgtX,
+  if (!runtime_binding().cameraServices->get_active_camera_op(runtime_binding().world, &posX, &posY, &posZ, &tgtX,
                                         &tgtY, &tgtZ, &fov)) {
     lua_pushnil(state);
     return 1;
@@ -68,7 +68,7 @@ int lua_engine_get_active_camera(lua_State *state) noexcept {
 // Engine.camera_shake(amplitude, frequency, duration [, decay])
 int lua_engine_camera_shake(lua_State *state) noexcept {
   if (!runtime_bound() ||
-      (runtime_binding().services->camera_shake_op == nullptr) ||
+      (runtime_binding().cameraServices->camera_shake_op == nullptr) ||
       reload_refuses("camera_shake")) {
     lua_pushboolean(state, 0);
     return 1;
@@ -80,7 +80,7 @@ int lua_engine_camera_shake(lua_State *state) noexcept {
   if (lua_isnumber(state, 4)) {
     decay = static_cast<float>(lua_tonumber(state, 4));
   }
-  const bool ok = runtime_binding().services->camera_shake_op(runtime_binding().world, amplitude, frequency,
+  const bool ok = runtime_binding().cameraServices->camera_shake_op(runtime_binding().world, amplitude, frequency,
                                               duration, decay);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
