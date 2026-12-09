@@ -101,6 +101,7 @@ engine_add_module_library(engine_core
     src/native_thread.cpp
     src/job_system.cpp
     src/linear_allocator.cpp
+    src/key_names.cpp
     src/logging.cpp
     src/mcp_protocol.cpp
     src/mcp_stdio.cpp
