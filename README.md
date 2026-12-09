@@ -528,8 +528,12 @@ Current script conventions in the sample's `assets/`:
 	  the entity is created during play. It may spawn entities and attach
 	  scripts; an entity spawned there begins play later in the same frame
 	- `M.on_fixed_tick(self, dt)` is called once per fixed step, with the
-	  fixed delta. Input queries made inside it (`engine.is_key_pressed`,
-	  `engine.is_action_pressed`, gamepad and mouse reads) answer for that
+	  fixed delta, just before that step's physics: it reads the state the
+	  step before it simulated, and what it writes moves its own step, so a
+	  controller behaves the same at any frame rate. Input queries made
+	  inside it (`engine.is_key_pressed`, `engine.is_key_released`,
+	  `engine.is_action_pressed`, `engine.is_action_released`, gamepad
+	  and mouse reads) answer for that
 	  step alone, so a tap is seen once whatever the frame rate: gameplay
 	  that reacts to input belongs here. What each step read can be
 	  recorded to an input log and replayed, reproducing the run at any
@@ -539,8 +543,9 @@ Current script conventions in the sample's `assets/`:
 	  the recording through `engine/runtime/play_recording.h`); input
 	  read in `on_tick` is not recorded
 	- `M.on_tick(self, dt)` is called once per rendered frame that
-	  advanced simulation (not once per fixed step); `dt` is that
-	  frame's total simulated time, summing every catch-up fixed step
+	  advances simulation (not once per fixed step), before that frame's
+	  fixed steps; `dt` is that frame's total simulated time, summing
+	  every catch-up fixed step
 	- `M.on_end_play(self)`, `M.on_save_state(self)`, and
 	  `M.on_reload(self, state)` cover teardown and hot reload; a saved
 	  module that fails to load changes nothing, and `on_save_state` runs
@@ -796,7 +801,12 @@ velocity and collisions, and wakes. Drive a moving platform with
 
 Gameplay is written in scripts, as in Unity and Godot: the engine has no
 built-in player controller, game mode, score store or cheat flags. Scripts
-read input (`engine.is_key_down`, `engine.is_action_down`), move entities
+read input (`engine.is_key_down`, `engine.is_action_down`; the
+`_pressed` and `_released` forms report the step a key or action goes
+down or up, once each, as Unity's `GetKeyUp` and Godot's
+`is_action_just_released` do — a tap shorter than a step releases an action
+in the step after it pressed, and losing focus releases what was held:
+`engine_integration_release_edge`), move entities
 and bodies, and keep state across scene loads in Lua globals, which live
 for the whole run (`engine_integration_scene_flow`); `engine.save_data` and
 `engine.load_data` keep it between runs, in named save slots as Unreal's
