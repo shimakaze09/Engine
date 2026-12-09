@@ -19,6 +19,7 @@
 // file it names.
 
 #include "../asset_root.h"
+#include "editor_play_mode.h"
 #include "editor_recovery.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"

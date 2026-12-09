@@ -94,17 +94,24 @@ engine_add_module_library(engine_core
     src/input.cpp
     src/input_log.cpp
     src/input_map.cpp
+    src/input_map_document.cpp
+    src/input_state.cpp
     src/atomic_file.cpp
     src/json.cpp
     src/json_escape.cpp
     src/json_edit.cpp
     src/native_thread.cpp
     src/job_system.cpp
+    src/thread_index.cpp
     src/linear_allocator.cpp
+    src/diagnostic.cpp
+    src/log_level.cpp
     src/logging.cpp
     src/mcp_protocol.cpp
     src/mcp_stdio.cpp
     src/platform.cpp
+    src/platform_cursor.cpp
+    src/game_cursor.cpp
     src/platform_file_dialogs.cpp
     ${ENGINE_CORE_PLATFORM_OS_SOURCE}
     src/project_data.cpp

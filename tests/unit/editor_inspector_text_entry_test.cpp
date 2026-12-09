@@ -24,6 +24,7 @@
 
 #include "../test_harness.h"
 #include "editor_commands.h"
+#include "editor_history.h"
 #include "editor_panels_inspector_generic.h"
 #include "editor_session.h"
 #include "engine/core/logging.h"

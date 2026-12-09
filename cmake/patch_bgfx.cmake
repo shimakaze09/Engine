@@ -66,4 +66,18 @@ function(engine_patch_bgfx bgfx_superproject_dir)
         "#if defined(__clang__) && __has_include_next(<stdatomic.h>)"
         "#if defined(__clang__)\n#  if __has_include_next(<stdatomic.h>)\n#    define ENGINE_DAV1D_CLANG_STDATOMIC 1\n#  endif\n#endif\n#if defined(ENGINE_DAV1D_CLANG_STDATOMIC)"
         "bimg dav1d stdatomic.h parses under MSVC 14.52")
+    # bgfx::shutdown queues RendererShutdownBegin with the pending frame's
+    # resource commands and renders that frame, but the shutdown flag set
+    # before submit makes it skip submit. On Metal, creating a texture with
+    # data opens a blit encoder that only submit ends, so a process that
+    # shuts down before its first frame released that encoder open, and
+    # Metal aborted the process ("Command encoder released without
+    # endEncoding", engine_integration_texture_system_bootstrap). Rendering
+    # the pending frame first, while the renderer is still up, submits
+    # those commands as any frame would.
+    engine_patch_bgfx_file(
+        "${bgfx_superproject_dir}/bgfx/src/bgfx.cpp"
+        "getCommandBuffer(CommandBuffer::RendererShutdownBegin);"
+        "frame(); getCommandBuffer(CommandBuffer::RendererShutdownBegin);"
+        "shutdown renders the pending frame before the renderer stops")
 endfunction()

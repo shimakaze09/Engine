@@ -2,7 +2,7 @@
 
 #include "engine/runtime/reflect_types.h"
 #include "engine/core/reflect.h"
-#include "engine/runtime/world.h"
+#include "engine/runtime/world_component_types.h"
 
 namespace engine::runtime {
 

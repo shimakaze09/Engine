@@ -4,9 +4,9 @@
 
 #include <cstddef>
 
-#include "engine/engine.h"
-
 namespace engine {
+
+struct EngineConfig;
 
 /// Longest configuration string the engine stores, matching core's VFS
 /// OS-path bound so an absolute project root fits. A longer value is

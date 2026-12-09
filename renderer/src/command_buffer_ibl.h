@@ -7,8 +7,9 @@
 #include <cstdint>
 
 #include "command_buffer_context.h"
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/environment_lighting.h"
 #include "engine/renderer/render_device.h"
+#include "engine/renderer/render_settings.h"
 
 namespace engine::renderer {
 

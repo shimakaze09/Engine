@@ -7,6 +7,7 @@
 // (MRU order, dedupe, and pruning invalid entries).
 
 #include "editor_commands.h"
+#include "editor_history.h"
 #include "editor_scene_document.h"
 #include "editor_scene_document_fixture.h"
 #include "editor_scene_templates.h"
