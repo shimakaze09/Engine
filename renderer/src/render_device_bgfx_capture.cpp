@@ -65,13 +65,15 @@ void submit_held_captures() noexcept {
   g_heldCaptureCount = 0U;
 }
 
-
 void drop_held_captures_for_resize() noexcept {
   for (std::size_t i = 0U; i < g_heldCaptureCount; ++i) {
+    // The precision bounds the path to its slot, so the message always
+    // fits; GCC cannot see that a held path is shorter than its slot.
     char message[kMaxCapturePath + 96U] = {};
     std::snprintf(message, sizeof(message),
-                  "screenshot dropped: the window was resized before %s "
+                  "screenshot dropped: the window was resized before %.*s "
                   "could be read back",
+                  static_cast<int>(kMaxCapturePath - 1U),
                   g_heldCaptures[i].path);
     core::log_message(core::LogLevel::Error, "renderer", message);
   }
