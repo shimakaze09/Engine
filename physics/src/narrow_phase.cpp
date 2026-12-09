@@ -18,8 +18,8 @@
 #include "engine/math/vec4.h"
 #include "engine/physics/collider.h"
 #include "engine/physics/convex_hull.h"
-#include "engine/physics/physics.h"
 #include "engine/physics/physics_material.h"
+#include "engine/physics/physics_types.h"
 #include "engine/physics/tri_mesh.h"
 #include "physics_internal.h"
 

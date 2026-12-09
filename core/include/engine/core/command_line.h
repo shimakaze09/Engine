@@ -106,4 +106,9 @@ parse_command_line(int argc, const char *const *argv,
 /// A short English description of `kind`, for a tool's error line.
 const char *command_line_failure_text(CommandLineFailureKind kind) noexcept;
 
+/// Reads a --max-frames value: a positive decimal that fits 32 bits and
+/// nothing else. False, with `out` unchanged, for anything that is not one,
+/// so a bad count is refused rather than read as 0 (run until quit).
+bool parse_frame_count(const char *text, std::uint32_t *out) noexcept;
+
 } // namespace engine::core

@@ -20,6 +20,7 @@
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/material.h"
 #include "engine/renderer/mesh_primitives.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/scene_serializer.h"

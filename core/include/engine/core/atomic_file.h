@@ -32,17 +32,18 @@ public:
   bool begin(const char *destinationPath) noexcept;
   /// Appends one checked chunk; a short write aborts the stage.
   bool write(const void *data, std::size_t sizeBytes) noexcept;
-  /// Flush + sync + close + atomic rename, then — where the platform
-  /// exposes a directory-sync primitive — a parent-directory sync, so
-  /// the new directory entry is durable and not just the bytes behind
-  /// it. Windows exposes no such primitive and its durable-rename
-  /// equivalent is not yet implemented, so the entry's
-  /// durability there is whatever the filesystem provides on its own.
-  /// False leaves the previous destination intact with the temporary
-  /// removed. True once the rename has committed: a failure to sync the
-  /// directory afterwards is logged as an error rather than reported
-  /// here, because the destination already holds the new payload and
-  /// the caller must not treat its old file as intact.
+  /// Flush + sync + close + atomic rename, then a parent-directory sync
+  /// where the rename alone does not put the entry on storage (POSIX;
+  /// Windows renames write-through), so the new directory entry is
+  /// durable and not just the bytes behind it. Each sync is the
+  /// platform's strongest: on Apple F_FULLFSYNC, which empties the
+  /// drive's write cache that fsync leaves full. False leaves the
+  /// previous destination intact with the temporary removed. True once
+  /// the rename has committed: a directory sync that fails afterwards, or
+  /// a sync that had to fall back to a weaker primitive, is logged as an
+  /// error rather than reported here, because the destination already
+  /// holds the new payload and the caller must not treat its old file as
+  /// intact.
   bool commit() noexcept;
   /// Discards the staged temporary without touching the destination.
   void abort() noexcept;

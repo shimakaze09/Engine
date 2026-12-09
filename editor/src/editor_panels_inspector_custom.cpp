@@ -23,6 +23,7 @@
 #include "editor_session.h"
 #include "engine/core/string_util.h"
 #include "engine/renderer/asset_database.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
 namespace engine::editor {

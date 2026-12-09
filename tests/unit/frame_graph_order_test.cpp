@@ -1,12 +1,15 @@
-// Pins the fixed-step catch-up DAG ordering contract (audit C-02) and the
-// split-frame contract (issue #78): each catch-up step's begin job completes
-// before any of that step's update jobs starts, all updates complete before
-// the step's commit, and each commit completes before the next step's begin;
-// the frame then splits into two graphs — the simulation graph is waited out
-// after the last commit, the main thread publishes the camera, and only then
-// does the render-prep graph run, so every render-prep job observes the
-// frame's camera. The test wires the exact dependency shape engine_pipeline
-// builds onto the real job system across many randomized runs.
+// Pins the job system's ordering of a fixed-step catch-up DAG (audit C-02)
+// and the split-frame contract (issue #78): each catch-up step's begin job
+// completes before any of that step's update jobs starts, all updates
+// complete before the step's commit, and each commit completes before the
+// next step's begin; the frame then splits into two graphs — the
+// simulation is waited out after the last commit, the main thread
+// publishes the camera, and only then does the render-prep graph run, so
+// every render-prep job observes the frame's camera. Since #883 the
+// pipeline runs each fixed step as a graph of its own, with the World's
+// phase changes on the main thread between them (simulation_step.cpp), so
+// the catch-up DAG here is a job-system ordering test rather than a mirror
+// of the pipeline; the split frame still mirrors it.
 
 #include "engine/core/job_system.h"
 

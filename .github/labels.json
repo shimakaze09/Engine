@@ -1,12 +1,12 @@
 {
-  "$comment": "The issue tracker's labels. .github/workflows/labels.yml applies this file: each label gets exactly this name, colour and description, and every name under 'from' is folded into it (its issues relabelled, the old label deleted). Each family shares one hue so a row of labels reads at a glance: class is blue (darker is sooner), severity runs hot to cool, kind is teal, found-by is violet, area is slate, and the two meta labels stand apart. CLAUDE.md holds the rules the labels express.",
+  "$comment": "The issue tracker's labels. .github/workflows/labels.yml applies this file: each label gets exactly this name, colour and description, and every name under 'from' is folded into it (its issues relabelled, the old label deleted). Labels say what an issue is; milestones say when it is worked (decision 0023). Each family shares one hue: kind is teal, severity runs hot to cool, area is slate, and the meta labels stand apart. CLAUDE.md holds the rules the labels express.",
   "labels": [
-    {"family": "class", "name": "blocker", "color": "1e40af", "from": ["class:blocker"],
-     "description": "Class · fix first: data loss, crash, leak, regression, or a claimed workflow broken"},
-    {"family": "class", "name": "feature", "color": "3b82f6", "from": ["class:feature", "enhancement"],
-     "description": "Class · a capability not yet claimed; starts when no blocker is open"},
-    {"family": "class", "name": "deferred", "color": "bfdbfe", "from": ["class:deferred"],
-     "description": "Class · real but off the normal path; rides in a change touching its files"},
+    {"family": "kind", "name": "bug", "color": "0f766e", "from": [],
+     "description": "Kind · the engine does something wrong"},
+    {"family": "kind", "name": "debt", "color": "5eead4", "from": ["tech-debt"],
+     "description": "Kind · no active defect: design, duplication, coverage, performance"},
+    {"family": "kind", "name": "feature", "color": "3b82f6", "from": ["class:feature", "enhancement"],
+     "description": "Kind · a capability not yet claimed, UI/UX included"},
 
     {"family": "severity", "name": "P0", "color": "b91c1c", "from": [],
      "description": "Severity · data loss or corruption, unrecoverable damage, critical crash: stop the line"},
@@ -16,18 +16,6 @@
      "description": "Severity · user-visible functional defect; a workflow obstructed but recoverable"},
     {"family": "severity", "name": "P3", "color": "fde68a", "from": [],
      "description": "Severity · low-impact debt, hygiene or cosmetics"},
-
-    {"family": "kind", "name": "bug", "color": "0f766e", "from": [],
-     "description": "Kind · a defect: the engine does something wrong"},
-    {"family": "kind", "name": "tech-debt", "color": "99f6e4", "from": [],
-     "description": "Kind · a weakness with no active defect: design, coverage, duplication, performance"},
-
-    {"family": "found", "name": "regression", "color": "6d28d9", "from": ["found:regression"],
-     "description": "Found · introduced by an earlier change; the count is the health signal"},
-    {"family": "found", "name": "observed", "color": "a78bfa", "from": ["found:use"],
-     "description": "Found · seen running the engine, or in CI"},
-    {"family": "found", "name": "audit", "color": "ddd6fe", "from": ["found:audit"],
-     "description": "Found · by an audit or code reading"},
 
     {"family": "area", "name": "core", "color": "e2e8f0", "from": ["area:core"],
      "description": "Area · bootstrap, jobs, VFS, logging, cvars, input, JSON, shared primitives"},
@@ -50,14 +38,18 @@
      "description": "Area · World, frame pipeline, scene and prefab I/O, bridges"},
     {"family": "area", "name": "editor", "color": "e2e8f0", "from": ["area:editor", "area:area:editor"],
      "description": "Area · editor panels, tools, undo, play-in-editor"},
-    {"family": "area", "name": "tools-ci", "color": "e2e8f0", "from": ["area:tools-ci"],
+    {"family": "area", "name": "tools", "color": "e2e8f0", "from": ["tools-ci", "area:tools-ci"],
      "description": "Area · asset packer, gates, CI, build system"},
     {"family": "area", "name": "docs", "color": "e2e8f0", "from": ["area:docs", "documentation"],
      "description": "Area · README, docs/, decisions, skills"},
 
+    {"family": "meta", "name": "regression", "color": "6d28d9", "from": ["found:regression"],
+     "description": "Meta · introduced by an earlier change; the count is the health signal"},
+    {"family": "meta", "name": "verify", "color": "16a34a", "from": [],
+     "description": "Meta · fix merged; closes after the observation its closure needs"},
     {"family": "meta", "name": "needs-triage", "color": "db2777", "from": [],
-     "description": "Meta · lacks exactly one class label (blocker, deferred or feature)"},
+     "description": "Meta · lacks one kind, a severity (bug, debt) or a milestone"},
     {"family": "meta", "name": "roadmap", "color": "0f172a", "from": [],
-     "description": "Meta · the pinned fix-order index: start here"}
+     "description": "Meta · the pinned roadmap index: start here"}
   ]
 }

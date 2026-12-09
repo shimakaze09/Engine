@@ -199,7 +199,7 @@ bool AtomicFileWriter::commit() noexcept {
        !persistedByPlatform)) {
     const char *reason =
         (outcome == detail::ReplaceOutcome::ReplacedNotDurable)
-            ? "could not sync its directory entry"
+            ? "could not prove it reached storage"
             : "has no directory-sync primitive on this platform";
     char message[1152] = {};
     std::snprintf(message, sizeof(message),
@@ -264,7 +264,7 @@ bool create_directories_durably(const char *directoryPath) noexcept {
       (outcome == detail::CreateDirectoryOutcome::CreatedDurabilityUnavailable)) {
     const char *reason =
         (outcome == detail::CreateDirectoryOutcome::CreatedNotDurable)
-            ? "could not sync its directory entry"
+            ? "could not prove it reached storage"
             : "has no directory-sync primitive on this platform";
     char message[1152] = {};
     std::snprintf(message, sizeof(message),

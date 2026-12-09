@@ -3,10 +3,8 @@
 #include "deferred_mutations.h"
 
 #include "engine/core/logging.h"
+#include "engine/scripting/deferred_mutations.h"
 #include "engine/scripting/runtime_services.h"
-#include "engine/scripting/scripting.h"
-#include "entity_script_bindings.h"
-#include "reload_transaction.h"
 #include "runtime_binding.h"
 
 #include <cstddef>
@@ -416,6 +414,46 @@ bool latest_character_controller(
                                                        outComponent);
 }
 
+namespace {
+
+/// Holders currently queuing every mutation (hold_world_mutations).
+int g_mutationHolds = 0;
+/// Nested on_end_play dispatches running (enter_end_play_dispatch).
+int g_endPlayDispatchDepth = 0;
+/// Runs before each destroy the queue applies (set_entity_destroy_hook).
+EntityDestroyHook g_destroyHook = nullptr;
+
+/// Fires the destroy hook, when one is installed, for `entity`.
+void before_destroy(runtime::World *world, runtime::Entity entity) noexcept {
+  if (g_destroyHook != nullptr) {
+    g_destroyHook(world, entity);
+  }
+}
+
+} // namespace
+
+void set_entity_destroy_hook(EntityDestroyHook hook) noexcept {
+  g_destroyHook = hook;
+}
+
+void hold_world_mutations() noexcept { ++g_mutationHolds; }
+
+void release_world_mutations() noexcept {
+  if (g_mutationHolds > 0) {
+    --g_mutationHolds;
+  }
+}
+
+void enter_end_play_dispatch() noexcept { ++g_endPlayDispatchDepth; }
+
+void leave_end_play_dispatch() noexcept {
+  if (g_endPlayDispatchDepth > 0) {
+    --g_endPlayDispatchDepth;
+  }
+}
+
+bool in_end_play_dispatch() noexcept { return g_endPlayDispatchDepth > 0; }
+
 bool can_create_entities_now() noexcept {
   const ScriptingRuntimeBinding &binding = runtime_binding();
   return runtime_bound() && !in_end_play_dispatch() &&
@@ -423,7 +461,7 @@ bool can_create_entities_now() noexcept {
 }
 
 bool can_apply_mutations_now() noexcept {
-  return can_create_entities_now() && !reload_transaction_open();
+  return can_create_entities_now() && (g_mutationHolds == 0);
 }
 
 std::size_t deferred_mutation_count() noexcept {
@@ -447,7 +485,7 @@ bool apply_or_queue_destroy_entity(runtime::Entity entity) noexcept {
   }
 
   if (can_apply_mutations_now()) {
-    dispatch_entity_subtree_end_play(binding.world, entity);
+    before_destroy(binding.world, entity);
     return binding.services->destroy_entity_op(binding.world, entity);
   }
 
@@ -930,7 +968,7 @@ std::size_t flush_deferred_mutations_prefix(std::size_t limit) noexcept {
     }
     switch (mutation.type) {
     case DeferredMutationType::DestroyEntity:
-      dispatch_entity_subtree_end_play(binding.world, mutation.entity);
+      before_destroy(binding.world, mutation.entity);
       note(binding.services->destroy_entity_op(binding.world,
                                                mutation.entity));
       break;

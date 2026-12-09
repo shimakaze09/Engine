@@ -4,9 +4,9 @@
 
 #include "editor_play_recording.h"
 
+#include "editor_play_mode.h"
 #include "editor_project_files.h"
 #include "editor_session.h"
-#include "editor_shortcuts.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -37,10 +37,6 @@ void log_refusal(const char *what, const char *reason) noexcept {
   char message[kMaxPath + 128U] = {};
   std::snprintf(message, sizeof(message), "%s refused: %s", what, reason);
   core::log_message(core::LogLevel::Warning, "editor", message);
-}
-
-bool recordings_directory(char *out, std::size_t capacity) noexcept {
-  return project_data_subdirectory(kRecordingsDirectory, out, capacity);
 }
 
 /// Plays after a recording or replay began, closing it again when Play
@@ -80,6 +76,10 @@ void demostop_command(const char *const *, int, void *) noexcept {
 }
 
 } // namespace
+
+bool recordings_directory(char *out, std::size_t capacity) noexcept {
+  return project_data_subdirectory(kRecordingsDirectory, out, capacity);
+}
 
 bool recording_name_is_valid(const char *name) noexcept {
   // A leading '.' would hide the file or name a directory entry.
@@ -234,48 +234,6 @@ bool start_replay(const char *name) noexcept {
     return false; // begin_play_replay logged why
   }
   return start_play_for_log(kWhat);
-}
-
-void draw_recording_menu_items() noexcept {
-  editor_action_menu_item(EditorAction::RecordPlay);
-  editor_action_menu_item(EditorAction::ReplayLatest);
-  if (!ImGui::BeginMenu("Replay", recorded_play_can_start())) {
-    return;
-  }
-  char directory[kMaxPath] = {};
-  const RecordingList list = recordings_directory(directory, sizeof(directory))
-                                 ? list_recordings(directory)
-                                 : RecordingList{};
-  if (list.count == 0U) {
-    ImGui::TextDisabled("No recordings yet: Record Play makes one");
-  }
-  for (std::size_t i = 0U; i < list.count; ++i) {
-    if (ImGui::MenuItem(list.names[i])) {
-      static_cast<void>(start_replay(list.names[i]));
-    }
-  }
-  if (list.truncated) {
-    ImGui::TextDisabled("Older recordings: demoplay <name> in the Log");
-  }
-  ImGui::EndMenu();
-}
-
-void draw_recording_status() noexcept {
-  const bool recording = runtime::play_recording_active();
-  if (!recording && !runtime::play_replay_active()) {
-    return;
-  }
-  ImGui::SameLine();
-  ImGui::AlignTextToFramePadding();
-  if (recording) {
-    ImGui::TextColored(ImVec4(0.95F, 0.25F, 0.25F, 1.0F), "REC");
-    ImGui::SetItemTooltip("This session is being recorded; Stop saves it to "
-                          "the project's Recordings folder");
-  } else {
-    ImGui::TextColored(ImVec4(0.35F, 0.8F, 0.95F, 1.0F), "REPLAY");
-    ImGui::SetItemTooltip("This session replays a recording; the Log says "
-                          "whether it matched");
-  }
 }
 
 bool register_recording_commands() noexcept {

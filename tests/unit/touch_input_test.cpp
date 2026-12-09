@@ -438,6 +438,50 @@ bool test_mouse_emulation() noexcept {
   return true;
 }
 
+// Emulation hands its mouse events to the sink the input system registers,
+// rather than calling the input system itself (touch sits below it). With
+// another sink in its place, the emulated press reaches that sink and not
+// device state; with none, emulation drives no mouse at all.
+PlatformEventKind g_sunkKinds[8] = {};
+int g_sunkCount = 0;
+
+void record_sunk_event(const PlatformEvent &event) noexcept {
+  if (g_sunkCount < 8) {
+    g_sunkKinds[g_sunkCount] = event.kind;
+  }
+  ++g_sunkCount;
+}
+
+bool test_mouse_emulation_goes_to_sink() noexcept {
+  if (!init_all()) {
+    return false;
+  }
+  g_sunkCount = 0;
+  set_touch_mouse_sink(&record_sunk_event);
+  set_touch_mouse_emulation(true);
+
+  begin_input_frame();
+  sim_finger_down(1, 0.5F, 0.5F);
+  end_input_frame();
+  const bool pressSunk =
+      (g_sunkCount == 1) &&
+      (g_sunkKinds[0] == PlatformEventKind::MouseButtonDown);
+  const bool stateUntouched = !is_mouse_button_down(0);
+
+  set_touch_mouse_sink(nullptr);
+  begin_input_frame();
+  sim_finger_up(1, 0.5F, 0.5F);
+  end_input_frame();
+  const bool nothingWithoutSink = (g_sunkCount == 1) && !is_mouse_button_down(0);
+
+  set_touch_mouse_emulation(false);
+  shutdown_all();
+  if (!pressSunk) {
+    std::printf("    emulated press: %d event(s) sunk\n", g_sunkCount);
+  }
+  return pressSunk && stateUntouched && nothingWithoutSink;
+}
+
 /// Records the phase of every touch event a test receives.
 struct CancelProbe final {
   int cancelled = 0;
@@ -577,6 +621,7 @@ int main() {
   run("swipe_gesture", &test_swipe_gesture);
   run("pinch_gesture", &test_pinch_gesture);
   run("mouse_emulation", &test_mouse_emulation);
+  run("mouse_emulation_goes_to_sink", &test_mouse_emulation_goes_to_sink);
   run("finger_cancel_releases_slot", &test_finger_cancel_releases_slot);
   run("callback_register_unregister", &test_callback_register_unregister);
   run("null_edge_cases", &test_null_edge_cases);

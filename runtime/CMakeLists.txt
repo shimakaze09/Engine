@@ -5,14 +5,17 @@ engine_add_module_library(engine_runtime
     src/camera_manager.cpp
     src/spring_arm_update.cpp
     src/camera_component_update.cpp
+    src/editor_asset_service.cpp
     src/editor_bridge.cpp
     src/engine.cpp
+    src/engine_config.cpp
     src/project.cpp
     src/project_create.cpp
     src/engine_config_strings.cpp
     src/animation.cpp
     src/animation_assets.cpp
     src/animation_system.cpp
+    src/frame_input.cpp
     src/frame_pacing.cpp
     src/engine_pipeline.cpp
     src/engine_bootstrap_content.cpp
@@ -37,6 +40,7 @@ engine_add_module_library(engine_runtime
     src/reflect_types.cpp
     src/scene_serializer.cpp
     src/scripting_bridge.cpp
+    src/simulation_step.cpp
     src/serialization_util.cpp
     src/service_registry.cpp
     src/timer_manager.cpp

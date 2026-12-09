@@ -10,9 +10,12 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "engine/audio/audio.h"
-
 namespace engine::audio {
+
+// Declared, not included: the functions below are defined in audio.cpp,
+// which includes audio.h, so including it here would make the two depend
+// on each other.
+struct SoundHandle;
 
 /// Decoders opened since the process started. Loading a sound opens one;
 /// playing it, as a one-shot or not, opens none.

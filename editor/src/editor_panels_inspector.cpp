@@ -16,6 +16,7 @@
 #include "editor_multi_edit.h"
 #include "editor_panels_inspector_custom.h"
 #include "editor_panels_inspector_generic.h"
+#include "editor_panels_inspector_multi.h"
 #include "editor_reference_pickers.h"
 #include "editor_script_behaviours.h"
 #include "editor_session.h"
@@ -23,6 +24,7 @@
 #include "engine/renderer/command_buffer.h"
 
 #include "engine/runtime/camera_component_update.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
 #include <cstdint>
