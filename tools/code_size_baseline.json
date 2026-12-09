@@ -3,9 +3,8 @@
   "audio/src/audio.cpp": 1070,
   "content/src/project_document.cpp": 1155,
   "core/src/input.cpp": 1021,
-  "core/src/input_map.cpp": 1017,
   "core/src/json.cpp": 1956,
-  "editor/src/editor_panels_viewport.cpp": 1176,
+  "editor/src/editor_panels_viewport.cpp": 1169,
   "editor/src/editor_session.cpp": 1123,
   "physics/src/convex_hull.cpp": 1108,
   "physics/src/narrow_phase.cpp": 1071,
@@ -14,8 +13,8 @@
   "renderer/src/command_buffer_flush_deferred.cpp": 1089,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
   "renderer/src/render_device_bgfx.cpp": 1904,
-  "runtime/include/engine/runtime/world.h": 1485,
-  "runtime/src/engine_pipeline.cpp": 2695,
+  "runtime/include/engine/runtime/world.h": 1484,
+  "runtime/src/engine_pipeline.cpp": 2303,
   "runtime/src/scripting_bridge.cpp": 1690,
   "runtime/src/serialization_util.cpp": 1634,
   "runtime/src/world_components.cpp": 1666,
@@ -177,11 +176,6 @@
   "core/src/input_map.cpp": {
    "input_mapper_end_frame": {
     "cognitive": [31]
-   },
-   "load_input_bindings_from_buffer": {
-    "cognitive": [77],
-    "lines": [265],
-    "nesting": [5]
    }
   },
   "core/src/job_system.cpp": {
@@ -535,7 +529,7 @@
     "nesting": [5]
    },
    "run_editor_action": {
-    "lines": [105]
+    "lines": [89]
    }
   },
   "editor/src/editor_transform_util.h": {
@@ -1220,7 +1214,7 @@
   },
   "runtime/src/engine_pipeline.cpp": {
    "execute_frame": {
-    "lines": [94]
+    "lines": [93]
    },
    "initialize": {
     "lines": [194]
@@ -1240,11 +1234,6 @@
    "stage_render_prep_graph": {
     "cognitive": [30],
     "lines": [144]
-   },
-   "stage_simulation_graph": {
-    "cognitive": [91],
-    "lines": [236],
-    "nesting": [5]
    }
   },
   "runtime/src/mesh_reference_resolution.cpp": {
