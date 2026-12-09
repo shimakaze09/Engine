@@ -8,6 +8,7 @@
 #include "command_buffer_post_resources.h"
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
+#include "renderer_lifetime_latch.h"
 
 #include <algorithm>
 #include <array>
@@ -42,17 +43,6 @@ namespace {
 
 /// Latched by shutdown_renderer and cleared by initialize_renderer, so a
 /// shut-down module is distinguishable from one that has never started.
-/// The backend initializes lazily from the first flush and shutdown ends
-/// with `backend = BackendState{}`, which clears both the initialized and
-/// failed flags — without this latch those two states are identical, and
-/// a flush issued after teardown re-runs full initialization against a
-/// destroyed device and shader system. Ownership contract: no
-/// global may lazily resurrect a subsystem.
-bool g_shutDown = false;
-
-/// True once the refusal below has been logged, so a caller that keeps
-/// flushing after shutdown logs the reason once rather than once a frame.
-bool g_shutDownRefusalLogged = false;
 
 /// Builds a configured shader path from a shader file name.
 bool make_shader_path(const char *fileName, char *outPath,
@@ -109,13 +99,9 @@ bool initialize_backend() noexcept {
   // Checked before the resource flags: while the module is shut down its
   // backend state says nothing, and lazily rebuilding it here is the
   // resurrection the latch exists to refuse.
-  if (g_shutDown) {
-    if (!g_shutDownRefusalLogged) {
-      g_shutDownRefusalLogged = true;
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "renderer work issued after shutdown_renderer; "
-                        "ignored rather than re-initializing the backend");
-    }
+  if (renderer_work_refused(
+          "renderer work issued after shutdown_renderer; "
+          "ignored rather than re-initializing the backend")) {
     return false;
   }
 
@@ -556,31 +542,14 @@ void destroy_backend_resources(BackendState *backend) noexcept {
 } // namespace
 
 /// Opens a renderer lifetime for the owning system.
-void initialize_renderer() noexcept {
-  g_shutDown = false;
-  g_shutDownRefusalLogged = false;
-}
-
-const RenderDevice *acquire_render_device() noexcept {
-  if (g_shutDown) {
-    if (!g_shutDownRefusalLogged) {
-      g_shutDownRefusalLogged = true;
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "renderer work issued after shutdown_renderer; "
-                        "ignored rather than re-initializing the device");
-    }
-    return nullptr;
-  }
-  return initialize_render_device() ? render_device() : nullptr;
-}
+void initialize_renderer() noexcept { open_renderer_lifetime(); }
 
 /// Shuts down the owning system for renderer.
 void shutdown_renderer() noexcept {
   // Latched before the early return below, so the contract holds on every
   // path: once this call returns, the module is shut down whether or not
   // it had reached the point of owning device resources.
-  g_shutDown = true;
-  g_shutDownRefusalLogged = false;
+  close_renderer_lifetime();
 
   BackendState &backend = backend_state();
   if (!backend.initialized) {

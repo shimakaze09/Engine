@@ -16,6 +16,7 @@
 #include "../test_harness.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
+#include "editor_startup_scene.h"
 #include "engine/core/logging.h"
 #include "engine/editor/editor.h"
 #include "engine/engine.h"

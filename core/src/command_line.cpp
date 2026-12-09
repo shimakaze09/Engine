@@ -3,6 +3,7 @@
 
 #include "engine/core/command_line.h"
 
+#include <cstdint>
 #include <cstring>
 
 namespace engine::core {
@@ -175,6 +176,27 @@ const char *command_line_failure_text(CommandLineFailureKind kind) noexcept {
     return "the program's option table is invalid";
   }
   return "invalid command line";
+}
+
+bool parse_frame_count(const char *text, std::uint32_t *out) noexcept {
+  if ((text == nullptr) || (text[0] == '\0') || (out == nullptr)) {
+    return false;
+  }
+  std::uint64_t value = 0U;
+  for (const char *c = text; *c != '\0'; ++c) {
+    if ((*c < '0') || (*c > '9')) {
+      return false;
+    }
+    value = (value * 10U) + static_cast<std::uint64_t>(*c - '0');
+    if (value > UINT32_MAX) {
+      return false;
+    }
+  }
+  if (value == 0U) {
+    return false;
+  }
+  *out = static_cast<std::uint32_t>(value);
+  return true;
 }
 
 } // namespace engine::core

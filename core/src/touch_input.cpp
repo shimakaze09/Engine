@@ -1,10 +1,9 @@
 // Implements touch input behavior for the Engine core engine.
 
 #include "engine/core/touch_input.h"
-#include "engine/core/platform_event.h"
-#include "engine/core/input.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/core/platform_event.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -23,6 +22,7 @@ constexpr const char *kLogChannel = "TouchInput";
 
 bool g_touchInitialized = false;
 bool g_mouseEmulation = false;
+TouchMouseSink g_mouseSink = nullptr;
 
 // Active touch tracking.
 struct ActiveTouch final {
@@ -88,6 +88,12 @@ void emulated_mouse_extent(float *outWidth, float *outHeight) noexcept {
   render_drawable_size(&width, &height);
   *outWidth = static_cast<float>(width);
   *outHeight = static_cast<float>(height);
+}
+
+void emit_emulated_mouse(const PlatformEvent &event) noexcept {
+  if (g_mouseSink != nullptr) {
+    g_mouseSink(event);
+  }
 }
 
 void fire_touch_callbacks(const TouchEvent &event) noexcept {
@@ -365,7 +371,7 @@ void touch_process_event(const PlatformEvent &event) noexcept {
       press.mouseButton = 0;
       press.x = x * surfaceW;
       press.y = y * surfaceH;
-      input_process_event(press);
+      emit_emulated_mouse(press);
     }
     break;
   }
@@ -398,7 +404,7 @@ void touch_process_event(const PlatformEvent &event) noexcept {
       motion.y = event.fingerY * surfaceH;
       motion.deltaX = event.fingerDeltaX * surfaceW;
       motion.deltaY = event.fingerDeltaY * surfaceH;
-      input_process_event(motion);
+      emit_emulated_mouse(motion);
     }
 
     update_two_finger_gestures();
@@ -444,7 +450,7 @@ void touch_process_event(const PlatformEvent &event) noexcept {
       PlatformEvent release{};
       release.kind = PlatformEventKind::MouseButtonUp;
       release.mouseButton = 0;
-      input_process_event(release);
+      emit_emulated_mouse(release);
     }
 
     std::uint32_t activeCount = 0;
@@ -579,6 +585,8 @@ bool unregister_gesture_callback(GestureType type, GestureCallback cb,
 // ---------------------------------------------------------------------------
 // Mouse emulation
 // ---------------------------------------------------------------------------
+
+void set_touch_mouse_sink(TouchMouseSink sink) noexcept { g_mouseSink = sink; }
 
 void set_touch_mouse_emulation(bool enabled) noexcept {
   g_mouseEmulation = enabled;

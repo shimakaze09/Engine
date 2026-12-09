@@ -21,6 +21,7 @@
 #include "editor_scene_document.h"
 #include "editor_scene_document_fixture.h"
 #include "editor_session.h"
+#include "editor_startup_scene.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/core/project_data.h"

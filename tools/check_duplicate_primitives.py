@@ -84,15 +84,15 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         name="the draw sort key's bit layout",
-        owner="renderer/include/engine/renderer/command_buffer.h",
+        owner="renderer/include/engine/renderer/command_buffer_builder.h",
         # The shifts that place the key's fields. Render prep, the sort and
         # the flush each carried their own copy of these, so a field could
         # move in one and not the others and draws would silently sort
         # wrong. A copy is always a shift by one of the field offsets
         # applied to a 64-bit literal, which is what this matches.
         pattern=r"1ULL\s*<<\s*63U|<<\s*(?:56U|36U)(?![0-9])",
-        remedy="include engine/renderer/command_buffer.h and use the "
-        "kDrawKey* constants or the draw_key_* accessors",
+        remedy="include engine/renderer/command_buffer_builder.h and use "
+        "the kDrawKey* constants or the draw_key_* accessors",
     ),
     Rule(
         name="the per-draw forward uniform upload",

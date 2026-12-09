@@ -9,9 +9,10 @@
 // an agent harness can drive it, with the simulation held until the agent
 // steps it, and stops when the harness closes. It
 // prints to the terminal it was started from, if any, and says why in an
-// error box when it cannot start (on the terminal alone when headless). On
-// the web it is the shared page, whose content is preloaded at the
-// engine's default paths.
+// error box when it cannot start (on the terminal alone when headless,
+// frame-limited or serving MCP, which run unattended). On the web it is
+// the shared page, whose content is preloaded at the engine's default
+// paths.
 
 #include "engine/core/command_line.h"
 #include "engine/core/logging.h"
@@ -38,55 +39,28 @@ constexpr const char *kUsage =
     "[<project directory or .project file>]";
 
 /// Says why the player cannot start on the terminal and, unless the run is
-/// unattended (headless or serving MCP: no one is there to dismiss a box,
-/// as in a test, on a server or under an agent harness), in an error box,
-/// naming the log when there is one. Returns the bootstrap failure code.
-int fail_to_start(const char *title, const char *message,
-                  bool unattended) noexcept {
+/// unattended, in an error box, naming the log when there is one. Returns
+/// the bootstrap failure code.
+int fail_to_start(const char *title, const char *message) noexcept {
   char text[1024] = {};
   const char *logPath = engine::core::log_file_path();
   std::snprintf(text, sizeof(text), "%s%s%s", message,
                 (logPath[0] != '\0') ? "\n\nThe log says why:\n" : "", logPath);
   std::fprintf(stderr, "%s\n", text);
-  if (!unattended) {
-    engine::core::platform_show_error_box(title, text);
-  }
+  engine::core::platform_show_error_box(title, text);
   return static_cast<int>(engine::ExitCode::BootstrapFailed);
 }
 
-/// True when `flag` is among the arguments, read before the command line
-/// is parsed so a line the parser refuses still honours it.
-bool asks(int argc, char **argv, const char *flag) noexcept {
+/// True when an argument starts with `prefix`, read before the command
+/// line is parsed so a line the parser refuses still honours it.
+bool asks_for(int argc, char **argv, const char *prefix) noexcept {
+  const std::size_t length = std::strlen(prefix);
   for (int i = 1; i < argc; ++i) {
-    if ((argv[i] != nullptr) && (std::strcmp(argv[i], flag) == 0)) {
+    if ((argv[i] != nullptr) && (std::strncmp(argv[i], prefix, length) == 0)) {
       return true;
     }
   }
   return false;
-}
-
-/// Reads a frame count: a positive decimal that fits 32 bits, nothing
-/// else. False for anything that is not one, which is refused rather than
-/// read as 0 (run until quit).
-bool parse_frame_count(const char *text, std::uint32_t *out) noexcept {
-  if ((text == nullptr) || (text[0] == '\0')) {
-    return false;
-  }
-  std::uint64_t value = 0U;
-  for (const char *c = text; *c != '\0'; ++c) {
-    if ((*c < '0') || (*c > '9')) {
-      return false;
-    }
-    value = (value * 10U) + static_cast<std::uint64_t>(*c - '0');
-    if (value > UINT32_MAX) {
-      return false;
-    }
-  }
-  if (value == 0U) {
-    return false;
-  }
-  *out = static_cast<std::uint32_t>(value);
-  return true;
 }
 
 } // namespace
@@ -94,12 +68,15 @@ bool parse_frame_count(const char *text, std::uint32_t *out) noexcept {
 /// Runs the player.
 int main(int argc, char **argv) {
   static_cast<void>(engine::core::platform_attach_parent_console());
-  // An MCP run has an agent, not a person, at the other end: no box may
-  // wait for a click, and stdout belongs to the protocol from the first
-  // line, so even bootstrap's log lines go to stderr.
-  const bool mcp = asks(argc, argv, "--mcp");
-  const bool headless = asks(argc, argv, "--headless");
-  const bool unattended = headless || mcp;
+  const bool headless = asks_for(argc, argv, "--headless");
+  const bool mcp = asks_for(argc, argv, "--mcp");
+  // A headless or frame-limited run is a test's, a server's or an agent's:
+  // no one is there to click an error box away.
+  if (headless || mcp || asks_for(argc, argv, "--max-frames")) {
+    engine::core::platform_set_unattended(true);
+  }
+  // Under MCP stdout belongs to the protocol from the first line, so even
+  // bootstrap's log lines go to stderr.
   if (mcp) {
     engine::core::log_set_console_stream(
         engine::core::LogConsoleStream::Stderr);
@@ -116,7 +93,8 @@ int main(int argc, char **argv) {
                                               : "engine_player";
     reason = engine::core::command_line_failure_text(failure.kind);
   } else if (commandLine->has("max-frames") &&
-             !parse_frame_count(commandLine->value("max-frames"), &maxFrames)) {
+             !engine::core::parse_frame_count(commandLine->value("max-frames"),
+                                              &maxFrames)) {
     badArgument = "--max-frames";
     reason = "the frame count must be a positive whole number";
   }
@@ -125,9 +103,7 @@ int main(int argc, char **argv) {
     std::snprintf(message, sizeof(message), "%s: %s\n\n%s", badArgument, reason,
                   kUsage);
     std::fprintf(stderr, "%s\n", message);
-    if (!unattended) {
-      engine::core::platform_show_error_box("Engine Player", message);
-    }
+    engine::core::platform_show_error_box("Engine Player", message);
     return static_cast<int>(engine::ExitCode::BootstrapFailed);
   }
 
@@ -151,14 +127,14 @@ int main(int argc, char **argv) {
       std::snprintf(message, sizeof(message),
                     "The game could not be opened.\n\n%.400s: %s", projectPath,
                     engine::project_open_failure_text(opened.error().kind));
-      return fail_to_start(title, message, unattended);
+      return fail_to_start(title, message);
     }
     title = project.document.name;
   }
   config.core.platform.title = title;
 
   if (!engine::bootstrap(config)) {
-    return fail_to_start(title, "The game could not start.", unattended);
+    return fail_to_start(title, "The game could not start.");
   }
   char running[256] = {};
   std::snprintf(running, sizeof(running), "player: running '%s'", title);

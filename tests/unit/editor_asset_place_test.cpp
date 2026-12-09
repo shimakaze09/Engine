@@ -27,6 +27,7 @@
 #include "engine/core/vfs.h"
 #include "engine/editor/editor.h"
 #include "engine/renderer/asset_database.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/prefab_serializer.h"
 #include "engine/runtime/service_registry.h"

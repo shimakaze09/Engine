@@ -1,0 +1,170 @@
+// The draw list the renderer consumes: mesh handles, the sort key and pass
+// mask of each draw command, the fixed-capacity builder that collects and
+// sorts them, and the instancing batches cut from the sorted list.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+#include "engine/math/mat4.h"
+#include "engine/renderer/material.h"
+
+namespace engine::renderer {
+
+/// Opaque id of an uploaded GPU mesh (0 = invalid).
+struct MeshHandle final {
+  std::uint32_t id = 0U;
+
+  friend constexpr bool operator==(const MeshHandle &,
+                                   const MeshHandle &) = default;
+};
+
+inline constexpr MeshHandle kInvalidMeshHandle{};
+
+// GPU skinning: per-entity bone palettes uploaded once per frame and
+// referenced by DrawCommand::skinPalette. One palette fits the 128-joint
+// skeleton budget inside the 16 KiB uniform-block size every supported
+// backend guarantees. A frame holds one palette per animation component a
+// World can hold (checked where palettes are handed out), so no animated
+// character goes unposed for want of a slot.
+inline constexpr std::size_t kMaxSkinPalettes = 256U;
+inline constexpr std::size_t kMaxSkinPaletteJoints = 128U;
+inline constexpr std::uint32_t kInvalidSkinPalette = 0xFFFFFFFFU;
+
+/// One entity's skinning matrices (model-space pose times inverse bind).
+struct SkinPalette final {
+  std::array<math::Mat4, kMaxSkinPaletteJoints> joints{};
+  std::uint32_t jointCount = 0U;
+};
+
+// Instancing-ready sort key.
+// Bit layout (MSB→LSB):
+//   transparent:1 | shadingModel:7 | texture:20 | mesh:20 | depth:16
+// Opaque (transparent=0) sorts front-to-back (smaller depth first).
+// Transparent (transparent=1) sorts back-to-front (larger depth first).
+struct DrawKey final {
+  std::uint64_t value = 0U;
+};
+
+// The layout above, once. Render prep composes a key from these, the
+// builder sorts by them, and the flush partitions draws by them; before
+// this the three sites each carried their own copy of the shifts and
+// masks, so a field could move in one and not the others.
+inline constexpr std::uint64_t kDrawKeyTransparentBit = 1ULL << 63U;
+inline constexpr unsigned int kDrawKeyShadingModelShift = 56U;
+inline constexpr std::uint64_t kDrawKeyShadingModelMask = 0x7FULL;
+inline constexpr unsigned int kDrawKeyTextureShift = 36U;
+inline constexpr std::uint64_t kDrawKeyTextureMask = 0xFFFFFULL;
+inline constexpr unsigned int kDrawKeyMeshShift = 16U;
+inline constexpr std::uint64_t kDrawKeyMeshMask = 0xFFFFFULL;
+inline constexpr std::uint64_t kDrawKeyDepthMask = 0xFFFFULL;
+
+/// Whether a key's draw belongs to the transparent half.
+constexpr bool draw_key_is_transparent(const DrawKey &key) noexcept {
+  return (key.value & kDrawKeyTransparentBit) != 0U;
+}
+
+/// The shading model a key selects, as its raw enumerator value. A key
+/// can carry a value this build has no run for -- the field is 7 bits
+/// wide and kShadingModelCount is smaller -- so a reader validates it
+/// with shading_model_is_valid rather than casting blind.
+constexpr std::uint8_t draw_key_shading_model(const DrawKey &key) noexcept {
+  return static_cast<std::uint8_t>((key.value >> kDrawKeyShadingModelShift) &
+                                   kDrawKeyShadingModelMask);
+}
+
+/// A key's shading-model field packed for composition.
+constexpr std::uint64_t
+draw_key_shading_model_bits(ShadingModel model) noexcept {
+  return (static_cast<std::uint64_t>(model) & kDrawKeyShadingModelMask)
+         << kDrawKeyShadingModelShift;
+}
+
+/// The state bits a key carries above its depth, which is what decides
+/// whether two draws can share one instanced batch.
+constexpr std::uint64_t draw_key_state_bits(const DrawKey &key) noexcept {
+  return key.value & ~kDrawKeyDepthMask;
+}
+
+/// A key's quantized depth.
+constexpr std::uint64_t draw_key_depth(const DrawKey &key) noexcept {
+  return key.value & kDrawKeyDepthMask;
+}
+
+/// Which passes a draw command feeds. Camera-visible commands
+/// carry kPassCamera in the main list; commands render prep culled for
+/// the camera but that a shadow sweep or a capture camera can see travel
+/// in the auxiliary list with the passes that want them.
+inline constexpr std::uint16_t kPassCamera = 1U;
+inline constexpr std::uint16_t kPassShadowCaster = 2U;
+/// Bit for scene capture `i` is kPassCaptureBase << i.
+inline constexpr std::uint16_t kPassCaptureBase = 4U;
+/// The eight scene-capture bits together.
+inline constexpr std::uint16_t kPassCaptureMask = 0x03FCU;
+/// A reflection probe's capture sphere reaches the draw (bit 10, above the
+/// capture bits).
+inline constexpr std::uint16_t kPassReflectionProbe = 1024U;
+
+// Field order is cache-conscious: sort key, hot per-draw identity, and
+// material are first. modelMatrix is appended last because it is only
+// read once per draw call after the mesh/material state has been set.
+struct DrawCommand final {
+  DrawKey sortKey{};
+  std::uint32_t entity = 0U;
+  MeshHandle mesh = kInvalidMeshHandle;
+  Material material{};
+  float foliageWindStrength = 0.0F;
+  float foliageWindFrequency = 1.0F;
+  float foliageWindPhase = 0.0F;
+  std::uint32_t foliageLodIndex = 0U;
+  std::uint32_t skinPalette = kInvalidSkinPalette;
+  std::uint16_t passMask = kPassCamera;
+  math::Mat4 modelMatrix = math::Mat4();
+};
+
+/// Read-only span over sorted draw commands.
+struct CommandBufferView final {
+  const DrawCommand *data = nullptr;
+  std::uint32_t count = 0U;
+};
+
+/// Fixed-capacity draw-command collector; sort before backend flush.
+class CommandBufferBuilder final {
+public:
+  static constexpr std::size_t kMaxDrawCommands = 16384U;
+
+  /// Resets this object back to its reusable empty state.
+  void reset() noexcept;
+  /// Submits work to the owning buffer or system.
+  bool submit(const DrawCommand &command) noexcept;
+  /// Appends another builder's commands; false on capacity overflow.
+  bool append_from(const CommandBufferBuilder &other) noexcept;
+  /// Sorts by DrawKey (opaque front-to-back, transparent back-to-front).
+  void sort_by_key() noexcept;
+  /// Number of submitted commands.
+  std::size_t command_count() const noexcept;
+  /// Read-only view of the current commands.
+  CommandBufferView view() const noexcept;
+
+private:
+  std::array<DrawCommand, kMaxDrawCommands> m_commands =
+      std::array<DrawCommand, kMaxDrawCommands>();
+  std::size_t m_commandCount = 0U;
+};
+
+/// Contiguous run of commands sharing one mesh (instancing batch).
+struct StaticMeshBatch final {
+  std::uint32_t first = 0U;
+  std::uint32_t count = 0U;
+};
+
+/// Builds the requested runtime data for static mesh batches.
+std::size_t build_static_mesh_batches(CommandBufferView commandBufferView,
+                                      std::size_t start, std::size_t end,
+                                      StaticMeshBatch *batches,
+                                      std::size_t batchCapacity) noexcept;
+
+struct GpuMeshRegistry;
+
+} // namespace engine::renderer

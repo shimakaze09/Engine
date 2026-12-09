@@ -16,6 +16,7 @@
 
 #include "engine/core/string_util.h"
 #include "engine/engine.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
 #include "editor_session.h"
