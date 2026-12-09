@@ -1,17 +1,19 @@
-# Issue form for bug reports: class, severity, area, reproduction, expected vs actual, platform, and regression status.
+# Issue form for bug reports: milestone, severity, area, reproduction, expected vs actual, platform, and regression status.
 name: Bug report
 description: Observed misbehavior in the engine, editor, tools, or a sample
-title: "[Bug] <what goes wrong>"
 labels: ["bug"]
 body:
   - type: dropdown
-    id: class
+    id: milestone
     attributes:
-      label: Class
-      description: Decides the work order (CLAUDE.md). Blockers are fixed first; a deferred item rides inside a change already touching its files.
+      label: Milestone
+      description: When it is worked (decision 0023). A slice is done when its demo passes (docs/vision.md); Backlog rides inside a change already touching its files.
       options:
-        - blocker — data loss, a crash, a leak, a regression, or a defect normal use hits
-        - deferred — real, but off the normal path (extreme capacity, contrived input, hygiene, cosmetics, debt with no symptom)
+        - 1 Slice plays — a defect a normal user of a claimed workflow hits, or something the first slice's demo needs
+        - 2 Renders like Unreal
+        - 3 Ships
+        - 4 Hour test
+        - Backlog — real but off the normal path (extreme capacity, contrived input, hygiene, cosmetics, debt with no symptom)
     validations:
       required: true
   - type: dropdown
@@ -30,7 +32,7 @@ body:
     id: area
     attributes:
       label: Area
-      description: Every subsystem the defect or feature touches; each becomes an area label.
+      description: The owning subsystem, and at most one more; each becomes an area label.
       multiple: true
       options:
         - core
@@ -43,7 +45,7 @@ body:
         - content
         - editor
         - platform
-        - tools-ci
+        - tools
         - docs
     validations:
       required: true
