@@ -3,8 +3,9 @@
 # they load at startup, as an IDE's run or debug button builds only its
 # launch target (#1215), then runs each for a few frames on the sample
 # project. Fails unless the content came back: the engine content root
-# with its cooked shaders beside the executable, a clean exit, and a run
-# that logs none of the failures the missing content produced.
+# with its cooked shaders beside the executable, a clean exit, a run that
+# logged its bootstrap, and none of the failures the missing content
+# produced.
 #
 # Usage: check-launch-target-content.sh <build dir> <targets> [launcher...]
 # <targets> is a comma-separated list of engine_player and
@@ -26,6 +27,10 @@ shift 2
 # What each run printed when its content was missing, at the commit #1215
 # was observed on.
 readonly missing_content='is not a directory|cooked shader binaries unavailable|failed to load default shader program|could not start'
+# What a run that really started logs. A launcher or timeout stand-in that
+# cannot start the binary may exit 0 with nothing logged, which would
+# otherwise pass.
+readonly booted='\[engine\] bootstrap complete'
 readonly frames=30
 readonly run_timeout_seconds=600
 
@@ -66,6 +71,10 @@ check_target() {
   cat "${log}"
   if [ "${status}" -ne 0 ]; then
     echo "::error::${target} built alone exited ${status}"
+    return 1
+  fi
+  if ! grep -q "${booted}" "${log}"; then
+    echo "::error::${target} built alone exited without logging its bootstrap"
     return 1
   fi
   if grep -E -q "${missing_content}" "${log}"; then
