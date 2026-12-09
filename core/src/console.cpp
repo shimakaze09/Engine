@@ -212,7 +212,8 @@ void builtin_help(const char *const * /*args*/, int /*argCount*/,
     if (commands[i].described) {
       format_usage(commands[i], usage, sizeof(usage));
     } else {
-      std::snprintf(usage, sizeof(usage), "%s", commands[i].name);
+      std::snprintf(usage, sizeof(usage), "%.*s",
+                    static_cast<int>(kMaxNameLen - 1U), commands[i].name);
     }
     char buf[kMaxLineLen] = {};
     std::snprintf(buf, sizeof(buf), "  %-28.80s  %.127s", usage,
