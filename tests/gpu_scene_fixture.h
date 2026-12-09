@@ -58,6 +58,21 @@ inline bool (*g_sceneView)(engine::renderer::RenderViewDesc *) noexcept =
 inline bool scene_view(engine::renderer::RenderViewDesc *outView) noexcept {
   return (g_sceneView != nullptr) && g_sceneView(outView);
 }
+/// A test body's editor overlay, run where the editor's runs: new_frame
+/// before the frame's views flush, render after them, as the pipeline
+/// calls EditorBridge::new_frame and ::render. Null draws none.
+inline void (*g_overlayNewFrame)() noexcept = nullptr;
+inline void (*g_overlayRender)() noexcept = nullptr;
+inline void overlay_new_frame() noexcept {
+  if (g_overlayNewFrame != nullptr) {
+    g_overlayNewFrame();
+  }
+}
+inline void overlay_render(float, float) noexcept {
+  if (g_overlayRender != nullptr) {
+    g_overlayRender();
+  }
+}
 
 } // namespace detail
 
@@ -177,6 +192,8 @@ inline int run_gpu_scene_test(const char *name, GpuSceneBody body,
   bridge.is_playing = &detail::always_playing;
   bridge.is_paused = &detail::never_paused;
   bridge.scene_view = &detail::scene_view;
+  bridge.new_frame = &detail::overlay_new_frame;
+  bridge.render = &detail::overlay_render;
   engine::runtime::set_editor_bridge(&bridge);
 
   if (!engine::bootstrap()) {
