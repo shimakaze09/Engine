@@ -61,29 +61,11 @@ constexpr core::ConsoleCommandSpec kReportSpec{
     "True when at least one checkpoint was compared and none differed",
     false};
 
-/// Whether `path` stays under the working directory: relative, with no
-/// ".." component.
-bool path_stays_inside(const char *path) noexcept {
-  if ((path[0] == '/') || (path[0] == '\\') ||
-      ((path[0] != '\0') && (path[1] == ':'))) {
-    return false;
-  }
-  for (const char *at = path; *at != '\0';) {
-    const std::size_t length = std::strcspn(at, "/\\");
-    if ((length == 2U) && (at[0] == '.') && (at[1] == '.')) {
-      return false;
-    }
-    at += length;
-    at += (*at != '\0') ? 1 : 0;
-  }
-  return true;
-}
-
 /// Refuses, with the reason, unless `path` is usable and the run is held
 /// at tick 0 of its session with nothing recording or replaying.
 bool ready_at_session_start(const char *command, const char *path) noexcept {
   const char *reason = nullptr;
-  if (!path_stays_inside(path)) {
+  if (!agent_path_stays_inside(path)) {
     reason = "the path must be relative, with no '..'";
   } else if ((simulated_world() == nullptr) || !simulation_in_session()) {
     reason = "no play session is running";

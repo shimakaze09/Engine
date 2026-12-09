@@ -18,6 +18,7 @@ engine_add_module_library(engine_runtime
     src/frame_input.cpp
     src/frame_pacing.cpp
     src/engine_pipeline.cpp
+    src/agent_capture_commands.cpp
     src/agent_commands.cpp
     src/agent_replay_commands.cpp
     src/sim_control.cpp

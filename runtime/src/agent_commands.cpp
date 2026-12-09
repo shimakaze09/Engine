@@ -182,12 +182,30 @@ void cmd_hash(const char *const *, int, void *) noexcept {
   core::console_return_string(hex);
 }
 
-/// Holds the agent's next call while a step's frames remain.
-bool steps_running(void *) noexcept {
-  return simulation_in_session() && (queued_simulation_steps() > 0U);
+/// Holds the agent's next call while a step's frames remain or a capture
+/// waits for its frame.
+bool agent_work_running(void *) noexcept {
+  return (simulation_in_session() && (queued_simulation_steps() > 0U)) ||
+         agent_capture_pending();
 }
 
 } // namespace
+
+bool agent_path_stays_inside(const char *path) noexcept {
+  if ((path == nullptr) || (path[0] == '\0') || (path[0] == '/') ||
+      (path[0] == '\\') || (path[1] == ':')) {
+    return false;
+  }
+  for (const char *at = path; *at != '\0';) {
+    const std::size_t length = std::strcspn(at, "/\\");
+    if ((length == 2U) && (at[0] == '.') && (at[1] == '.')) {
+      return false;
+    }
+    at += length;
+    at += (*at != '\0') ? 1 : 0;
+  }
+  return true;
+}
 
 void register_agent_commands() noexcept {
   // A new run's input starts with every key up.
@@ -197,7 +215,8 @@ void register_agent_commands() noexcept {
   static_cast<void>(core::console_register(kHashSpec, &cmd_hash, nullptr));
   core::register_log_journal_commands();
   register_agent_replay_commands();
-  core::mcp_set_hold(&steps_running, nullptr);
+  register_agent_capture_commands();
+  core::mcp_set_hold(&agent_work_running, nullptr);
 }
 
 } // namespace engine::runtime
