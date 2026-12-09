@@ -242,21 +242,22 @@ std::FILE *platform_claim_stdout() noexcept {
 #endif
 }
 
-int platform_run_in_place(const char *path,
-                          const char *const *argv) noexcept {
+bool platform_run_in_place(const char *path, const char *const *argv,
+                           int *exitCode) noexcept {
+  static_cast<void>(exitCode); // an exec that starts never returns here
 #if defined(__EMSCRIPTEN__)
   static_cast<void>(path);
   static_cast<void>(argv);
-  return -1;
+  return false;
 #else
   if ((path == nullptr) || (argv == nullptr)) {
-    return -1;
+    return false;
   }
   static_cast<void>(std::fflush(stdout));
   // execv takes a non-const argv for historical reasons; it writes none
   // of it.
   static_cast<void>(::execv(path, const_cast<char *const *>(argv)));
-  return -1;
+  return false;
 #endif
 }
 

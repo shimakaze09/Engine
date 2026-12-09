@@ -143,14 +143,14 @@ std::FILE *platform_claim_stdout() noexcept;
 
 /// Runs the program at `path` with `argv` (null-terminated, argv[0]
 /// first) in this process's place, with this process's standard input,
-/// output and error, and returns the exit code to end with: on POSIX the
-/// program replaces this one and the call returns only when it could not
-/// start; on Windows this process waits for it. -1 when it could not
-/// start, or on Windows when there are more than 16 arguments or one is
-/// too long to pass whole. For a launcher, such as the MCP relay starting
-/// a headless player.
-int platform_run_in_place(const char *path,
-                          const char *const *argv) noexcept;
+/// output and error. On POSIX the program replaces this one, so the call
+/// returns only when it could not start. On Windows this process waits for
+/// it and sets `*exitCode` to its exit code, which a crash makes negative.
+/// False when it could not start, or on Windows when the quoted command
+/// line is longer than Windows accepts. For a launcher, such as the MCP
+/// relay starting a headless player.
+bool platform_run_in_place(const char *path, const char *const *argv,
+                           int *exitCode) noexcept;
 
 /// Returns whether is platform running.
 bool is_platform_running() noexcept;

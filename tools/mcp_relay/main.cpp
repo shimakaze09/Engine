@@ -307,8 +307,8 @@ int run_headless_player(const char *project) noexcept {
   if (project == nullptr) {
     argv[3] = nullptr;
   }
-  const int code = platform_run_in_place(player, argv);
-  if (code < 0) {
+  int code = 1;
+  if (!platform_run_in_place(player, argv, &code)) {
     std::fprintf(stderr, "engine_mcp: no engine serves MCP and %s could not "
                          "start\n",
                  player);

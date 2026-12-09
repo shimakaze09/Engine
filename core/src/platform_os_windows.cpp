@@ -17,7 +17,6 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <io.h>
-#include <process.h>
 #include <cstdlib>
 #include <cstring>
 
@@ -62,9 +61,9 @@ using platform_detail::validate_path_output;
 
 namespace {
 
-/// Arguments platform_run_in_place passes on, and the room for each once
-/// quoted: a launcher passes a handful of flags and one path.
-constexpr std::size_t kRunArgsMax = 16U;
+/// The longest command line CreateProcess accepts, terminator included.
+constexpr std::size_t kRunCommandLineBytes = 32767U;
+/// Room for one argument once quoted: a path at most doubles.
 constexpr std::size_t kRunArgBytes = kPlatformPathMax * 2U;
 
 } // namespace
@@ -206,29 +205,56 @@ std::FILE *platform_claim_stdout() noexcept {
   return stream;
 }
 
-int platform_run_in_place(const char *path,
-                          const char *const *argv) noexcept {
-  if ((path == nullptr) || (argv == nullptr)) {
-    return -1;
+bool platform_run_in_place(const char *path, const char *const *argv,
+                           int *exitCode) noexcept {
+  if ((path == nullptr) || (argv == nullptr) || (exitCode == nullptr)) {
+    return false;
   }
-  // _spawnv joins its arguments with spaces and quotes none of them, so a
-  // path with a space in it would reach the child split in two.
-  static char quoted[kRunArgsMax][kRunArgBytes];
-  const char *args[kRunArgsMax + 1U] = {};
-  std::size_t count = 0U;
-  for (; argv[count] != nullptr; ++count) {
-    if ((count == kRunArgsMax) ||
-        !quote_command_line_argument(argv[count], quoted[count],
-                                     kRunArgBytes)) {
-      return -1;
+  // Windows hands a child one command line, so each argument is quoted the
+  // way the child's C runtime splits it back; a path with a space in it
+  // would otherwise reach the child in two pieces.
+  static char commandLine[kRunCommandLineBytes];
+  std::size_t used = 0U;
+  for (std::size_t i = 0U; argv[i] != nullptr; ++i) {
+    char quoted[kRunArgBytes] = {};
+    if (!quote_command_line_argument(argv[i], quoted, sizeof(quoted))) {
+      return false;
     }
-    args[count] = quoted[count];
+    const std::size_t length = std::strlen(quoted);
+    if (used + length + 2U > sizeof(commandLine)) {
+      return false;
+    }
+    if (used > 0U) {
+      commandLine[used++] = ' ';
+    }
+    std::memcpy(commandLine + used, quoted, length);
+    used += length;
   }
+  commandLine[used] = '\0';
   static_cast<void>(std::fflush(stdout));
-  // The child inherits this process's standard handles; waiting for it
-  // keeps the launcher's exit code the child's, as an exec would.
-  const intptr_t code = _spawnv(_P_WAIT, path, args);
-  return (code < 0) ? -1 : static_cast<int>(code);
+  // The standard handles are handed over explicitly: a GUI-subsystem child
+  // such as the player reads its input through GetStdHandle, which only
+  // STARTF_USESTDHANDLES sets for it.
+  STARTUPINFOA startup{};
+  startup.cb = sizeof(startup);
+  startup.dwFlags = STARTF_USESTDHANDLES;
+  startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+  startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+  startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+  PROCESS_INFORMATION process{};
+  if (!CreateProcessA(path, commandLine, nullptr, nullptr, TRUE, 0U, nullptr,
+                      nullptr, &startup, &process)) {
+    return false;
+  }
+  static_cast<void>(CloseHandle(process.hThread));
+  // Waiting keeps the launcher's exit code the child's, as an exec would.
+  DWORD code = 1U;
+  const bool waited =
+      (WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0) &&
+      (GetExitCodeProcess(process.hProcess, &code) != FALSE);
+  static_cast<void>(CloseHandle(process.hProcess));
+  *exitCode = waited ? static_cast<int>(code) : 1;
+  return true;
 }
 
 StdinRead platform_read_stdin(char *out, std::size_t capacity,
