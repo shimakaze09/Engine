@@ -114,8 +114,9 @@ bool console_spec_is_complete(const ConsoleCommandSpec &spec) noexcept;
 
 /// Writes up to `maxEntries` registered commands' specs to `out`, in
 /// registration order, and returns how many were written. A command
-/// registered with console_register_command has no arguments and a null
-/// resultDescription, so console_spec_is_complete refuses it. Names and
+/// registered with console_register_command has no arguments, an Any
+/// result and a null resultDescription, so console_spec_is_complete
+/// refuses it. Names and
 /// summaries point into a per-thread snapshot that the next call on this
 /// thread replaces.
 std::size_t console_get_specs(ConsoleCommandSpec *out,

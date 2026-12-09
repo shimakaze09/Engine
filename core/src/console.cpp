@@ -659,7 +659,9 @@ std::size_t console_get_specs(ConsoleCommandSpec *out,
     spec.summary = g_commandInfoSnapshot.descriptions[written];
     spec.args = entry.args;
     spec.argCount = entry.argCount;
-    spec.result = entry.result;
+    // An undescribed command's result is unknown, and with no description
+    // the completeness check refuses it: nothing says what it takes.
+    spec.result = entry.described ? entry.result : ConsoleValueType::Any;
     spec.resultDescription = entry.resultDescription;
     spec.changesWorld = entry.changesWorld;
     out[written++] = spec;

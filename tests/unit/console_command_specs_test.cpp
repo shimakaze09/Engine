@@ -8,7 +8,8 @@
 // - Arguments that do not fit a spec are refused before the handler runs,
 //   with the usage line printed.
 // - A handler reports failure through console_fail, and the completeness
-//   check refuses each kind of incomplete spec.
+//   check refuses each kind of incomplete spec, a command registered
+//   without one included.
 
 #include "engine/core/console.h"
 #include "engine/core/cvar.h"
@@ -217,6 +218,23 @@ void check_incomplete_specs_are_refused() noexcept {
   expect(!console_spec_is_complete(spec), "a range runs low to high");
   expect(!engine::core::console_register(spec, &tool_command, nullptr),
          "an incomplete spec does not register");
+
+  // A command registered without a spec reports one the check refuses,
+  // whatever its description: nothing says what it takes.
+  expect(engine::core::console_register_command("t_bare", &tool_command,
+                                                nullptr, "No spec"),
+         "a command registers without a spec");
+  ConsoleCommandSpec specs[128] = {};
+  const std::size_t count = engine::core::console_get_specs(specs, 128U);
+  bool found = false;
+  for (std::size_t i = 0U; i < count; ++i) {
+    if (std::strcmp(specs[i].name, "t_bare") == 0) {
+      found = true;
+      expect(!console_spec_is_complete(specs[i]),
+             "a command without a spec is not complete");
+    }
+  }
+  expect(found, "a command without a spec is listed");
 }
 
 } // namespace
