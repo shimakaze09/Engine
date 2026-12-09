@@ -6,6 +6,7 @@
 // by its exact name and says how many matches it is not showing.
 
 #include "engine/content/asset_catalog.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/service_registry.h"
 

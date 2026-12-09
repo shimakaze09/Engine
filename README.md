@@ -381,6 +381,13 @@ through D3D11 and again through D3D12; every other lane excludes the label. The
 `ENGINE_CVAR_r_bgfx_software_adapter=1`) asks for that software adapter on
 any machine.
 
+Tests labeled `window` need a real window but no device, such as the
+cursor modes against SDL's own window state
+(`engine_unit_platform_cursor_window`). The Windows and macOS lanes run them
+in their ordinary test step, which has a desktop. On Linux they skip, with
+the reason printed, where there is no X or Wayland display, and the Linux
+Release lane runs them under Xvfb with the `gpu` suites.
+
 ## Continuous integration
 
 GitHub Actions configuration lives in `.github/workflows/ci.yml` and currently
@@ -531,8 +538,9 @@ Current script conventions in the sample's `assets/`:
 	  fixed delta, just before that step's physics: it reads the state the
 	  step before it simulated, and what it writes moves its own step, so a
 	  controller behaves the same at any frame rate. Input queries made
-	  inside it (`engine.is_key_pressed`,
-	  `engine.is_action_pressed`, gamepad and mouse reads) answer for that
+	  inside it (`engine.is_key_pressed`, `engine.is_key_released`,
+	  `engine.is_action_pressed`, `engine.is_action_released`, gamepad
+	  and mouse reads) answer for that
 	  step alone, so a tap is seen once whatever the frame rate: gameplay
 	  that reacts to input belongs here. What each step read can be
 	  recorded to an input log and replayed, reproducing the run at any
@@ -800,7 +808,12 @@ velocity and collisions, and wakes. Drive a moving platform with
 
 Gameplay is written in scripts, as in Unity and Godot: the engine has no
 built-in player controller, game mode, score store or cheat flags. Scripts
-read input (`engine.is_key_down`, `engine.is_action_down`), move entities
+read input (`engine.is_key_down`, `engine.is_action_down`; the
+`_pressed` and `_released` forms report the step a key or action goes
+down or up, once each, as Unity's `GetKeyUp` and Godot's
+`is_action_just_released` do — a tap shorter than a step releases an action
+in the step after it pressed, and losing focus releases what was held:
+`engine_integration_release_edge`), move entities
 and bodies, and keep state across scene loads in Lua globals, which live
 for the whole run (`engine_integration_scene_flow`); `engine.save_data` and
 `engine.load_data` keep it between runs, in named save slots as Unreal's
@@ -852,6 +865,16 @@ with no slot. Pass a slot from 0 (`engine.is_gamepad_button_down(button, 1)`,
 `engine.gamepad_axis_value(axis, deadzone, 1)`) to read one player's own
 controller; `engine.gamepad_count()` says how many are connected
 (`engine_unit_input_map`, `engine_unit_input_ingress_lua`).
+
+A mouse-look game takes the cursor with `engine.set_cursor_mode(mode)`:
+`"visible"`, `"hidden"`, `"confined"` (kept inside the window) or
+`"captured"` (hidden and held, so motion keeps arriving at the screen edge),
+as Unity's `Cursor.lockState` and Godot's `Input.mouse_mode` do;
+`engine.cursor_mode()` reads the request back. The mode holds while the
+game has focus and the cursor is free otherwise: when the window loses
+focus, in the editor when the Game view does (Shift+F1 takes the focus
+back, as in Unreal's Play In Editor), and when the session stops
+(`engine_integration_cursor_mode`).
 
 Scripts run sandboxed: `io`, `os`, `debug` and `package` are not there, all
 scripts share a budget of Lua instructions per frame (1,000,000 by default;
