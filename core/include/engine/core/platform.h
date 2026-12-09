@@ -388,8 +388,22 @@ bool platform_attach_parent_console() noexcept;
 /// Shows a modal error box with `title` and `message`: how a windowed
 /// application that failed to start says why when it has no console.
 /// Callable before or without the platform being initialized; a platform
-/// with no way to show one (headless, no display) does nothing.
+/// with no way to show one (headless, no display) does nothing, and an
+/// unattended run shows nothing, since no one is there to click it away.
+/// Callers print the same text to the terminal first.
 void platform_show_error_box(const char *title, const char *message) noexcept;
+
+/// Marks the run unattended: no one is there to answer a dialog, as in CI,
+/// a test, a server or an AI agent's run, so nothing the engine does may
+/// wait for a click. Set by the executables for --headless and
+/// --max-frames, and on whenever the ENGINE_UNATTENDED environment
+/// variable is set to anything but "0". Any thread, before or without the
+/// platform being initialized.
+void platform_set_unattended(bool unattended) noexcept;
+
+/// Whether the run is unattended (platform_set_unattended or
+/// ENGINE_UNATTENDED).
+bool platform_unattended() noexcept;
 
 /// Per-user save directory using the engine's default org/app names. On
 /// the web it sits under the page's IndexedDB-backed mount, so what is

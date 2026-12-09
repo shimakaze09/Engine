@@ -251,6 +251,31 @@ jobs:
           name: compile_commands
           path: build/compile_commands.json
 
+      # ---- The editor and the player built alone, as an IDE's run button
+      # builds only its launch target, after the content they load at
+      # startup is deleted (#1215): each must bring back the engine content
+      # and its cooked shaders and run 30 frames without the failures the
+      # missing content caused. Last in the job, because it deletes and
+      # rebuilds the content every earlier step used. Release only, the
+      # lanes with the shader cook; Windows checks the editor, the case
+      # #1215 was observed in, so the lane cooks once more rather than
+      # twice.
+      - name: Check the editor and player built alone carry their content
+        if: matrix.os == 'ubuntu-24.04' && matrix.config == 'Release'
+        run: |
+          bash .github/scripts/check-launch-target-content.sh build \
+            engine_editor_app,engine_player \
+            xvfb-run -a -s "-screen 0 1280x720x24" \
+            env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+
+      - name: Check the editor built alone carries its content
+        if: matrix.os == 'windows-2025-vs2026' && matrix.config == 'Release'
+        shell: bash
+        env:
+          ENGINE_CVAR_r_bgfx_software_adapter: "1"
+          ENGINE_CVAR_r_bgfx_renderer: d3d11
+        run: bash .github/scripts/check-launch-target-content.sh build engine_editor_app
+
   # ---- Tier 2 portability compilers: MSVC and GCC Release build + test ----
   # Release so -O3/-Werror warning classes the canonical lanes cannot see
   # stay covered (issue #118's stringop-truncation was GCC-Release-only).
