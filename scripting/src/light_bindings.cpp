@@ -22,7 +22,6 @@ extern "C" {
 #include <cstring>
 #include <limits>
 
-#include "engine/core/input.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/math/quat.h"

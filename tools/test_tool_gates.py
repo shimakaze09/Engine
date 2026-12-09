@@ -274,6 +274,27 @@ def test_module_dependency_gate():
         check(run([script, "--root", str(aggregate)]) != 0,
               "module deps: a binding including every domain at once fails")
 
+        # Scripting's core reach (issue #1317): leaf utilities anywhere, a
+        # core system only in the files listed for it, and a core header in
+        # neither list refused until classified.
+        core_ok = tmp / "core_ok"
+        write_source(core_ok, "scripting/src/input_bindings.cpp",
+                     ["engine/core/input.h", "engine/core/logging.h"])
+        write_source(core_ok, "scripting/src/physics_bindings.cpp",
+                     ["engine/core/logging.h", "engine/core/string_util.h"])
+        check(run([script, "--root", str(core_ok)]) == 0,
+              "module deps: core input in the input bindings passes")
+        core_crossed = tmp / "core_crossed"
+        write_source(core_crossed, "scripting/src/physics_bindings.cpp",
+                     ["engine/core/input.h"])
+        check(run([script, "--root", str(core_crossed)]) != 0,
+              "module deps: core input in the physics bindings fails")
+        core_unclassified = tmp / "core_unclassified"
+        write_source(core_unclassified, "scripting/src/input_bindings.cpp",
+                     ["engine/core/cvar.h"])
+        check(run([script, "--root", str(core_unclassified)]) != 0,
+              "module deps: an unclassified core header in scripting fails")
+
         # Upward: the issue #309 class, a subsystem reaching into runtime.
         upward = tmp / "upward"
         write_source(upward, "scripting/src/bindings.cpp",

@@ -19,7 +19,6 @@ extern "C" {
 #include "engine/core/input_map.h"
 #include "engine/core/logging.h"
 #include "engine/core/project_data.h"
-#include "engine/core/vfs.h"
 
 namespace engine::scripting {
 namespace {

@@ -8,7 +8,7 @@ TUs without tripping anything. This gate makes the target graph the
 enforced source of truth, in the shape of the existing comment audits:
 it reports findings and exits non-zero, and CI holds it at zero.
 
-Eight checks, one root cause each:
+Nine checks, one root cause each:
 
   1. Declared-graph direction. Every `#include "engine/<module>/..."`
      — quoted or angle-bracketed — is validated against
@@ -65,6 +65,14 @@ Eight checks, one root cause each:
      aggregate RuntimeServices is the binder's alone. One table of 125
      functions had every binding file seeing, and recompiling for, every
      domain. An entry its file stopped using is a finding.
+
+  9. Scripting's core reach. Core is below scripting, so including it is
+     a legal edge, but a core system (input, touch, the console registry,
+     the VFS) is engine state a script reaches around the World tables.
+     Leaf utilities in SCRIPTING_OPEN_CORE are open to every scripting
+     file; each system in SCRIPTING_CORE_SYSTEMS only to the files listed
+     for it (issue #1317). Eight binding files included core input and
+     called none of it before this check.
 
 Today's known violations are listed in KNOWN_VIOLATIONS with the issue
 that tracks each. An entry that no longer matches anything is itself a
@@ -793,6 +801,94 @@ def check_stale_scripting_domains(used: set[tuple[str, str]]) -> list[Finding]:
     return findings
 
 
+# Check 9: scripting reaching a core system from a file with no reason to.
+# Core sits below scripting, so any include of it is a legal edge; what
+# this holds is where scripts touch engine state outside the World tables
+# (issue #1317). Leaf utilities are open to every scripting file; each core
+# system is open only to the files listed for it, so the input, touch,
+# console and file reach of scripts is in named places. A core header in
+# neither list is a finding until someone decides which it is.
+SCRIPTING_OPEN_CORE = frozenset({
+    "asset_identity", "diagnostic", "entity", "hash", "json", "key_names",
+    "logging", "mem_tracker", "simulation_clock", "string_util",
+    "text_parse", "thread_affinity",
+})
+SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
+    "console": {
+        "scripting/src/console_commands.cpp":
+            "scripting's commands register in core's registry, as decision "
+            "0027 has every system do"},
+    "game_cursor": {"scripting/src/input_bindings.cpp": "the cursor bindings"},
+    "input": {
+        "scripting/src/input_bindings.cpp": "the input bindings",
+        "scripting/src/scripting.cpp": "the generated action and axis reads"},
+    "input_map": {"scripting/src/input_bindings.cpp": "the input map bindings"},
+    "project_data": {
+        "scripting/src/input_bindings.cpp":
+            "a named input config resolves under the project data folder"},
+    "service_locator": {
+        "scripting/src/runtime_binding.cpp":
+            "the binder registers the World and the service tables"},
+    "touch_input": {"scripting/src/touch_bindings.cpp": "the touch bindings"},
+    "vfs": {
+        "scripting/src/binding_util.cpp":
+            "the jail every script-supplied path goes through",
+        "scripting/src/scripting.cpp": "script chunks load through the VFS"},
+}
+CORE_INCLUDE_RE = re.compile(r"^engine/core/(\w+)\.h$")
+
+
+def check_scripting_core_reach(
+    root: pathlib.Path, used: set[tuple[str, str]]
+) -> list[Finding]:
+    """Flags a scripting file including a core system not listed for it,
+    or a core header neither list names."""
+    findings: list[Finding] = []
+    for path in audited_sources(root):
+        relative = path.relative_to(root).as_posix()
+        if not relative.startswith("scripting/"):
+            continue
+        for include in included_paths(path):
+            match = CORE_INCLUDE_RE.match(include)
+            if match is None or match.group(1) in SCRIPTING_OPEN_CORE:
+                continue
+            header = match.group(1)
+            users = SCRIPTING_CORE_SYSTEMS.get(header)
+            if users is None:
+                findings.append(Finding(
+                    relative,
+                    f'includes "{include}", a core header scripting has not '
+                    "classified: add it to SCRIPTING_OPEN_CORE if it holds no "
+                    "engine state, or to SCRIPTING_CORE_SYSTEMS with the "
+                    "files that may reach it (issue #1317)"))
+            elif relative in users:
+                used.add((header, relative))
+            else:
+                findings.append(Finding(
+                    relative,
+                    f'includes "{include}", a core system this file is not '
+                    "listed for: reach it from the binding file that owns it, "
+                    "or list this file and the reason in "
+                    "SCRIPTING_CORE_SYSTEMS (issue #1317)"))
+    return findings
+
+
+def check_stale_scripting_core_reach(
+    used: set[tuple[str, str]]
+) -> list[Finding]:
+    """Flags a SCRIPTING_CORE_SYSTEMS entry its file stopped using."""
+    findings: list[Finding] = []
+    for header, users in sorted(SCRIPTING_CORE_SYSTEMS.items()):
+        for source, reason in sorted(users.items()):
+            if (header, source) not in used:
+                findings.append(Finding(
+                    "tools/check_module_deps.py",
+                    f"stale scripting core entry: {source} no longer "
+                    f"includes engine/core/{header}.h ({reason}) — delete "
+                    "the entry"))
+    return findings
+
+
 def check_sdl_containment(
     root: pathlib.Path, used: set[str], allowlisted: bool
 ) -> list[Finding]:
@@ -903,6 +999,7 @@ def main() -> int:
     used_grants: set[tuple[str, str, str]] = set()
     used_sdl: set[str] = set()
     used_domains: set[tuple[str, str]] = set()
+    used_core: set[tuple[str, str]] = set()
 
     findings = check_include_edges(root, used_includes, allowlisted)
     findings += check_cmake_grants(root, used_grants, allowlisted)
@@ -911,10 +1008,12 @@ def main() -> int:
     findings += check_sdl_containment(root, used_sdl, allowlisted)
     findings += check_web_platform_branches(root)
     findings += check_scripting_service_domains(root, used_domains)
+    findings += check_scripting_core_reach(root, used_core)
     if allowlisted:
         findings += check_stale_allowlist(used_includes, used_grants)
         findings += check_stale_sdl_allowlist(used_sdl)
         findings += check_stale_scripting_domains(used_domains)
+        findings += check_stale_scripting_core_reach(used_core)
 
     if findings:
         print("module dependency audit failed:")
