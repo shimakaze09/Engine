@@ -537,17 +537,24 @@ struct RenderDevice final {
   DeviceDebugStats (*debug_stats)() noexcept = nullptr;
 
   // True while recording a frame whose submission applies a swapchain
-  // reset (a resize or a vsync change, issued between frames). What such a
+  // reset (a resize or a vsync change, issued by begin_frame). What such a
   // frame renders off screen has been seen not to land on Direct3D 12, so
   // a pass that renders once and keeps its result redraws it on a later
   // frame instead of keeping this one's.
   bool (*frame_applies_reset)() noexcept = nullptr;
 
+  // Starts a frame: brings the swapchain to the window's current size and
+  // to r_vsync, resetting it when either changed, before the frame binds
+  // anything. The Game view's flush calls it first, so every pass of the
+  // frame records against the back buffer it presents to. Null for a
+  // device with no swapchain.
+  void (*begin_frame)() noexcept = nullptr;
+
   // The size, in pixels, of the back buffer the frame being recorded
-  // presents to. The window can change size at any event pump, but the
-  // back buffer follows it only when the device resets its swapchain,
-  // between frames; a frame recorded in between still presents to the old
-  // back buffer, so it sizes its views and its present to that one.
+  // presents to: the window's size when begin_frame last ran. The Game view
+  // and its present are sized to it, so a window that changes size later
+  // in a frame cannot leave that frame drawing a new-size image into an
+  // old-size back buffer.
   void (*back_buffer_size)(std::int32_t *width,
                            std::int32_t *height) noexcept = nullptr;
 };
@@ -558,6 +565,14 @@ struct RenderDevice final {
 inline bool device_frame_applies_reset(const RenderDevice *dev) noexcept {
   return (dev != nullptr) && (dev->frame_applies_reset != nullptr) &&
          dev->frame_applies_reset();
+}
+
+/// Starts the frame on `dev` (RenderDevice::begin_frame); nothing for a
+/// null device or one without a swapchain.
+inline void device_begin_frame(const RenderDevice *dev) noexcept {
+  if ((dev != nullptr) && (dev->begin_frame != nullptr)) {
+    dev->begin_frame();
+  }
 }
 
 /// Writes the size, in pixels, of the back buffer the frame `dev` is
@@ -575,8 +590,9 @@ void shutdown_render_device() noexcept;
 /// Active device table, or nullptr before initialization.
 const RenderDevice *render_device() noexcept;
 /// Presents the completed frame through the active backend, which owns
-/// the swapchain: the bgfx backend advances its frame (applying vsync and
-/// drawable-size changes). No-op before initialization.
+/// the swapchain: the bgfx backend submits its frame. Vsync and drawable
+/// size changes are applied by RenderDevice::begin_frame at the start of
+/// the next frame. No-op before initialization.
 void present_render_device() noexcept;
 
 } // namespace engine::renderer

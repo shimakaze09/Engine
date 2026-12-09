@@ -235,8 +235,11 @@ bool platform_window_geometry(WindowGeometry *outGeometry) noexcept;
 
 /// Reopens the window at a stored geometry: the size fitted to the usable
 /// area of the display the window is on (fit_window_geometry), the window
-/// centred, then maximized if it was. False when there is no window, the
-/// geometry has no size, or the platform refuses.
+/// centred, then maximized if it was. Returns once the window system has
+/// applied the geometry, or when SDL's bounded wait on an asynchronous one
+/// (X11, Wayland) runs out, which is logged. The next frame then begins at
+/// the new size. False when there is no window, the geometry has no size,
+/// or the platform refuses.
 bool platform_apply_window_geometry(const WindowGeometry &geometry) noexcept;
 
 /// A stored geometry fitted to a display's usable area: each side at least

@@ -1,13 +1,18 @@
-// The bgfx device's answers about the swapchain the frame being recorded
-// presents to: its size, and whether a reset applies to the frame. Both
-// change only where the device resets the swapchain, between one frame's
-// submit and the next frame's first bind (render_device_bgfx_frame).
+// The bgfx device's swapchain as the frame being recorded sees it: the
+// start of each frame brings it to the window's size and to r_vsync, and
+// the renderer asks its size and whether this frame applies a reset.
 
 #pragma once
 
 #include <cstdint>
 
 namespace engine::renderer::bgfx_backend {
+
+/// RenderDevice::begin_frame for the bgfx device: resets the swapchain when
+/// the window's drawable size or r_vsync changed since the last reset, and
+/// drops any capture held across a resize. Render thread, before the
+/// frame's first bind.
+void bgfx_begin_frame() noexcept;
 
 /// RenderDevice::back_buffer_size for the bgfx device: the size the
 /// swapchain was last created or reset at, in pixels.
