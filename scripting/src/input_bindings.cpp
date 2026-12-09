@@ -14,6 +14,7 @@ extern "C" {
 #include <cstdio>
 #include <cstring>
 
+#include "engine/core/game_cursor.h"
 #include "engine/core/input.h"
 #include "engine/core/input_map.h"
 #include "engine/core/logging.h"
@@ -176,6 +177,24 @@ int lua_engine_is_key_pressed(lua_State *state) noexcept {
 /// Lua binding: Lua engine.is_key_released(scancode).
 int lua_engine_is_key_released(lua_State *state) noexcept {
   return push_key_query(state, &core::is_key_released);
+}
+
+/// Lua binding: Lua engine.set_cursor_mode(mode). True when `mode` names a
+/// cursor mode; false, with nothing changed, otherwise.
+int lua_engine_set_cursor_mode(lua_State *state) noexcept {
+  core::CursorMode mode = core::CursorMode::Visible;
+  const bool known = core::parse_cursor_mode(lua_tostring(state, 1), &mode);
+  if (known) {
+    core::set_game_cursor_mode(mode);
+  }
+  lua_pushboolean(state, known ? 1 : 0);
+  return 1;
+}
+
+/// Lua binding: Lua engine.cursor_mode(), the mode the game asked for.
+int lua_engine_cursor_mode(lua_State *state) noexcept {
+  lua_pushstring(state, core::cursor_mode_name(core::game_cursor_mode()));
+  return 1;
 }
 
 /// Lua binding: Lua engine.register_action(name, key[, mouse_button]).
@@ -567,6 +586,8 @@ void register_input_bindings(lua_State *state) noexcept {
   set_engine_function(state, "is_key_down", &lua_engine_is_key_down);
   set_engine_function(state, "is_key_pressed", &lua_engine_is_key_pressed);
   set_engine_function(state, "is_key_released", &lua_engine_is_key_released);
+  set_engine_function(state, "set_cursor_mode", &lua_engine_set_cursor_mode);
+  set_engine_function(state, "cursor_mode", &lua_engine_cursor_mode);
   set_engine_function(state, "register_action", &lua_engine_register_action);
   set_engine_function(state, "register_axis", &lua_engine_register_axis);
   set_engine_function(state, "is_action_down", &lua_engine_is_action_down);

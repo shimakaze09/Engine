@@ -18,6 +18,7 @@
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
 #include "engine/engine.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"

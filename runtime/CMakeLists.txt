@@ -5,6 +5,7 @@ engine_add_module_library(engine_runtime
     src/camera_manager.cpp
     src/spring_arm_update.cpp
     src/camera_component_update.cpp
+    src/editor_asset_service.cpp
     src/editor_bridge.cpp
     src/engine.cpp
     src/project.cpp
@@ -13,6 +14,7 @@ engine_add_module_library(engine_runtime
     src/animation.cpp
     src/animation_assets.cpp
     src/animation_system.cpp
+    src/frame_input.cpp
     src/frame_pacing.cpp
     src/engine_pipeline.cpp
     src/engine_bootstrap_content.cpp

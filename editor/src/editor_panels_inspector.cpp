@@ -23,6 +23,7 @@
 #include "engine/renderer/command_buffer.h"
 
 #include "engine/runtime/camera_component_update.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
 #include <cstdint>

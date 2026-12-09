@@ -381,6 +381,13 @@ through D3D11 and again through D3D12; every other lane excludes the label. The
 `ENGINE_CVAR_r_bgfx_software_adapter=1`) asks for that software adapter on
 any machine.
 
+Tests labeled `window` need a real window but no device, such as the
+cursor modes against SDL's own window state
+(`engine_unit_platform_cursor_window`). The Windows and macOS lanes run them
+in their ordinary test step, which has a desktop. On Linux they skip, with
+the reason printed, where there is no X or Wayland display, and the Linux
+Release lane runs them under Xvfb with the `gpu` suites.
+
 ## Continuous integration
 
 GitHub Actions configuration lives in `.github/workflows/ci.yml` and currently
@@ -858,6 +865,16 @@ with no slot. Pass a slot from 0 (`engine.is_gamepad_button_down(button, 1)`,
 `engine.gamepad_axis_value(axis, deadzone, 1)`) to read one player's own
 controller; `engine.gamepad_count()` says how many are connected
 (`engine_unit_input_map`, `engine_unit_input_ingress_lua`).
+
+A mouse-look game takes the cursor with `engine.set_cursor_mode(mode)`:
+`"visible"`, `"hidden"`, `"confined"` (kept inside the window) or
+`"captured"` (hidden and held, so motion keeps arriving at the screen edge),
+as Unity's `Cursor.lockState` and Godot's `Input.mouse_mode` do;
+`engine.cursor_mode()` reads the request back. The mode holds while the
+game has focus and the cursor is free otherwise: when the window loses
+focus, in the editor when the Game view does (Shift+F1 takes the focus
+back, as in Unreal's Play In Editor), and when the session stops
+(`engine_integration_cursor_mode`).
 
 Scripts run sandboxed: `io`, `os`, `debug` and `package` are not there, all
 scripts share a budget of Lua instructions per frame (1,000,000 by default;

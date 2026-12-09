@@ -12,6 +12,7 @@
 #include "engine/math/aabb.h"
 #include "engine/math/mat4.h"
 #include "engine/renderer/camera.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
 namespace engine::editor {

@@ -2691,6 +2691,30 @@ engine_add_test_executable(engine_unit_platform_window
     engine_core
 )
 
+engine_add_test_executable(engine_unit_platform_cursor
+    SOURCES
+    platform_cursor_test.cpp
+    PRIVATE_DEPS
+    # Builds native SDL focus events to drive the pump the way a window does.
+    ${ENGINE_SDL_TARGET}
+    engine_core
+)
+
+# Needs a desktop: the `window` label is what CI runs on Linux under its
+# virtual X display; elsewhere the plain test step has one.
+engine_add_test_executable(engine_unit_platform_cursor_window
+    SOURCES
+    platform_cursor_window_test.cpp
+    PRIVATE_DEPS
+    # Reads SDL's per-window cursor state to check what the platform set.
+    ${ENGINE_SDL_TARGET}
+    engine_core
+    LABELS
+    window
+)
+set_tests_properties(engine_unit_platform_cursor_window PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_unit_platform_caps
     SOURCES
     platform_caps_test.cpp

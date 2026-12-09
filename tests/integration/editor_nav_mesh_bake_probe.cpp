@@ -21,6 +21,7 @@
 
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/reflect_types.h"
 #include "engine/runtime/scene_serializer.h"
