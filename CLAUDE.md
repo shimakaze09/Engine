@@ -145,27 +145,32 @@ Calling a rule enforced without one of these three is prohibited.
   re-scoped, split, deferred or reclassified, and no budget or plan
   justifies a downgrade. Zero open findings is not a reachable state for
   an engine.
-- **[OWNER]** Every open issue carries exactly one class label, which
-  decides the work order (the pinned `roadmap` index, which orders the
-  rest, takes none); `needs-triage` marks one without it
-  (`.github/workflows/issue-triage.yml`). **`blocker`**: data loss
-  or corruption, a crash, a leak or unbounded growth in normal operation,
-  a regression, or any defect a normal user of a claimed workflow hits
-  (authoring, play, save/load, cook, build, a supported platform),
-  whoever found it. **`deferred`**: real but off the normal path —
+- **[OWNER]** Labels say what an issue is; its milestone says when it is
+  worked ([0023](docs/decisions/0023-labels-say-what-milestones-say-when.md)).
+  Every open issue carries one kind (`bug`, `debt`, `feature`), a severity
+  on a bug or debt, one or two areas and one milestone; `needs-triage`
+  marks one that lacks any of these (`.github/workflows/issue-triage.yml`).
+  The milestones are the vision's slices in order — `1 Slice plays`,
+  `2 Renders like Unreal`, `3 Ships`, `4 Hour test` — then `Backlog`. The
+  lowest-numbered open milestone is current, and it holds every defect a
+  normal user of a claimed workflow hits (authoring, play, save/load,
+  cook, build, a supported platform), whoever found it: data loss or
+  corruption, a crash, a leak or unbounded growth in normal operation, a
+  regression. **`Backlog`** holds what is real but off the normal path —
   extreme capacities, contrived input, hygiene, cosmetics, debt with no
-  current symptom; promoted the moment it is observed in normal use.
-  **`feature`**: a capability not yet claimed, UI/UX included; a
-  missing piece of a claimed one is a defect. Work blockers first, by
-  severity, then foundation layer first (core, platform, content,
-  renderer/physics/audio, scripting, editor); deferred rides only inside
-  a change already touching its files; features start when no blocker is
-  open. Audits continue, and a finding is classified when filed — a new
-  blocker takes its place by severity, never ahead because it is new.
-  Age triggers triage, never a close. Labels also carry `P0`–`P3`, a
-  kind (`bug`, `tech-debt`), areas, and one found-by label (`observed`,
-  `audit`, `regression`); the count of `regression` is the health signal
-  to report. `.github/labels.json` defines every label and its colour.
+  current symptom; it rides only inside a change already touching its
+  files, and moves to the current milestone the moment it is observed in
+  normal use. A missing piece of a claimed capability is a defect, not a
+  feature. Work the current milestone's defects by severity, then
+  foundation layer first (core, platform, content, renderer/physics/audio,
+  scripting, editor), then its features. Audits continue, and a finding
+  is triaged when filed — a new defect takes its place by severity, never
+  ahead because it is new. Age triggers triage, never a close. A merged
+  fix whose closure still needs an observation carries `verify` until
+  someone makes it. `regression` marks a defect an earlier change
+  introduced; its count is the health signal to report. A title names the
+  problem or capability in a few words; the labels and milestone carry
+  the rest. `.github/labels.json` defines every label and its colour.
 
 ## Working conventions
 

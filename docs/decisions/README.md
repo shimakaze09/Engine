@@ -32,7 +32,8 @@ history.
 | [0017](0017-materials-carry-a-shading-model.md) | A material carries its shading model; passes are chosen per draw | 2026-09-21 |
 | [0018](0018-authors-compose-shading.md) | Authors compose shading; the engine ships the pieces and the presets | 2026-09-22 |
 | [0019](0019-the-simulation-owns-time-and-randomness.md) | The simulation owns its time and its randomness | 2026-09-22 |
-| [0020](0020-issues-are-classified-before-they-are-worked.md) | Every issue is classified blocker, deferred or feature, and worked in that order | 2026-09-25 |
+| [0020](0020-issues-are-classified-before-they-are-worked.md) | Every issue is classified blocker, deferred or feature, and worked in that order (labels superseded by 0023) | 2026-09-25 |
 | [0021](0021-the-music-file-cap-is-advisory.md) | The streamed-music file cap is advisory | 2026-09-26 |
 | [0022](0022-the-engine-patches-bgfx-locally.md) | The engine patches bgfx locally, at configure time | 2026-10-04 |
+| [0023](0023-labels-say-what-milestones-say-when.md) | Labels say what an issue is; milestones say when it is worked | 2026-12-07 |
 | [0027](0027-agents-drive-the-engine.md) | AI agents can drive the engine | 2026-12-08 |
