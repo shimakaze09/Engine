@@ -199,6 +199,41 @@ bool parse_frame_count(const char *text, std::uint32_t *out) noexcept {
   return true;
 }
 
+bool quote_command_line_argument(const char *arg, char *out,
+                                 std::size_t capacity) noexcept {
+  if ((out == nullptr) || (capacity == 0U)) {
+    return false;
+  }
+  out[0] = '\0';
+  if (arg == nullptr) {
+    return false;
+  }
+  std::size_t at = 0U;
+  const auto put = [&](char c, std::size_t count) noexcept {
+    for (std::size_t i = 0U; i < count; ++i) {
+      if (at + 1U >= capacity) {
+        return false;
+      }
+      out[at++] = c;
+    }
+    return true;
+  };
+  bool fits = put('"', 1U);
+  std::size_t slashes = 0U;
+  for (const char *c = arg; fits && (*c != '\0'); ++c) {
+    if (*c == '\\') {
+      ++slashes;
+      continue;
+    }
+    fits = (*c == '"') ? (put('\\', (slashes * 2U) + 1U) && put('"', 1U))
+                       : (put('\\', slashes) && put(*c, 1U));
+    slashes = 0U;
+  }
+  fits = fits && put('\\', slashes * 2U) && put('"', 1U);
+  out[fits ? at : 0U] = '\0';
+  return fits;
+}
+
 bool parse_port_number(const char *text, std::uint16_t *out) noexcept {
   if ((text == nullptr) || (text[0] == '\0') || (out == nullptr)) {
     return false;

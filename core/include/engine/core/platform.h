@@ -141,6 +141,17 @@ StdinRead platform_read_stdin(char *out, std::size_t capacity,
 /// thread, before anything else runs.
 std::FILE *platform_claim_stdout() noexcept;
 
+/// Runs the program at `path` with `argv` (null-terminated, argv[0]
+/// first) in this process's place, with this process's standard input,
+/// output and error, and returns the exit code to end with: on POSIX the
+/// program replaces this one and the call returns only when it could not
+/// start; on Windows this process waits for it. -1 when it could not
+/// start, or on Windows when there are more than 16 arguments or one is
+/// too long to pass whole. For a launcher, such as the MCP relay starting
+/// a headless player.
+int platform_run_in_place(const char *path,
+                          const char *const *argv) noexcept;
+
 /// Returns whether is platform running.
 bool is_platform_running() noexcept;
 /// Requests the platform loop to exit after the current frame.

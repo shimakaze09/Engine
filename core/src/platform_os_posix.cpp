@@ -242,6 +242,24 @@ std::FILE *platform_claim_stdout() noexcept {
 #endif
 }
 
+int platform_run_in_place(const char *path,
+                          const char *const *argv) noexcept {
+#if defined(__EMSCRIPTEN__)
+  static_cast<void>(path);
+  static_cast<void>(argv);
+  return -1;
+#else
+  if ((path == nullptr) || (argv == nullptr)) {
+    return -1;
+  }
+  static_cast<void>(std::fflush(stdout));
+  // execv takes a non-const argv for historical reasons; it writes none
+  // of it.
+  static_cast<void>(::execv(path, const_cast<char *const *>(argv)));
+  return -1;
+#endif
+}
+
 StdinRead platform_read_stdin(char *out, std::size_t capacity,
                               std::size_t *outSize) noexcept {
   if (outSize != nullptr) {

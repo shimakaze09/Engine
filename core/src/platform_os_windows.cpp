@@ -12,9 +12,12 @@
 
 #include "engine/core/platform.h"
 
+#include "engine/core/command_line.h"
+
 #include <cstdio>
 #include <fcntl.h>
 #include <io.h>
+#include <process.h>
 #include <cstdlib>
 #include <cstring>
 
@@ -56,6 +59,15 @@ bool build_save_base(char *outBuffer, std::size_t bufferCapacity) noexcept {
 using platform_detail::copy_normalized_path;
 using platform_detail::kPlatformPathMax;
 using platform_detail::validate_path_output;
+
+namespace {
+
+/// Arguments platform_run_in_place passes on, and the room for each once
+/// quoted: a launcher passes a handful of flags and one path.
+constexpr std::size_t kRunArgsMax = 16U;
+constexpr std::size_t kRunArgBytes = kPlatformPathMax * 2U;
+
+} // namespace
 
 bool non_empty_env(const char *name, char *out, std::size_t capacity) noexcept {
   if ((out == nullptr) || (capacity == 0U)) {
@@ -192,6 +204,31 @@ std::FILE *platform_claim_stdout() noexcept {
   static_cast<void>(
       SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE)));
   return stream;
+}
+
+int platform_run_in_place(const char *path,
+                          const char *const *argv) noexcept {
+  if ((path == nullptr) || (argv == nullptr)) {
+    return -1;
+  }
+  // _spawnv joins its arguments with spaces and quotes none of them, so a
+  // path with a space in it would reach the child split in two.
+  static char quoted[kRunArgsMax][kRunArgBytes];
+  const char *args[kRunArgsMax + 1U] = {};
+  std::size_t count = 0U;
+  for (; argv[count] != nullptr; ++count) {
+    if ((count == kRunArgsMax) ||
+        !quote_command_line_argument(argv[count], quoted[count],
+                                     kRunArgBytes)) {
+      return -1;
+    }
+    args[count] = quoted[count];
+  }
+  static_cast<void>(std::fflush(stdout));
+  // The child inherits this process's standard handles; waiting for it
+  // keeps the launcher's exit code the child's, as an exec would.
+  const intptr_t code = _spawnv(_P_WAIT, path, args);
+  return (code < 0) ? -1 : static_cast<int>(code);
 }
 
 StdinRead platform_read_stdin(char *out, std::size_t capacity,
