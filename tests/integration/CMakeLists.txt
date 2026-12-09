@@ -2240,6 +2240,17 @@ if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
         PROPERTIES LABELS "gpu;integration" TIMEOUT 300
         SKIP_REGULAR_EXPRESSION "SKIPPED:"
         ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # The player serves MCP on a loopback port with --mcp-port
+    # (player_mcp_port_test.cmake).
+    add_test(NAME engine_player_mcp_port
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE=${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_port_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_port_test.cmake)
+    set_tests_properties(engine_player_mcp_port
+        PROPERTIES LABELS integration TIMEOUT 300
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
     # An agent builds, saves and reopens a scene through MCP
     # (player_mcp_scene_test.cmake).
     add_test(NAME engine_player_mcp_scene

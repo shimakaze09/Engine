@@ -111,4 +111,8 @@ const char *command_line_failure_text(CommandLineFailureKind kind) noexcept;
 /// so a bad count is refused rather than read as 0 (run until quit).
 bool parse_frame_count(const char *text, std::uint32_t *out) noexcept;
 
+/// Reads a --mcp-port value: a decimal from 0 (any free port) to 65535 and
+/// nothing else. False, with `out` unchanged, for anything that is not one.
+bool parse_port_number(const char *text, std::uint16_t *out) noexcept;
+
 } // namespace engine::core

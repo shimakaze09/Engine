@@ -1419,6 +1419,13 @@ engine_add_test_executable(engine_unit_loopback_socket
     engine_core
 )
 
+engine_add_test_executable(engine_unit_mcp_socket
+    SOURCES
+    mcp_socket_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_mcp_protocol
     SOURCES
     mcp_protocol_test.cpp

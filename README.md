@@ -316,8 +316,12 @@ at a time, and returns what the command printed and its typed result, or
 the reason it failed. The player stops when the harness closes its input
 (`engine_unit_mcp_protocol`, and `engine_player_mcp_stdio` through the real
 binary). A harness config names the binary and those arguments as the
-server's command. Attaching to an editor that is already running is
-tracked work (#1327).
+server's command. `--mcp-port <port>` on the player or the editor also
+serves MCP on that loopback port while it runs (0 picks a free one, named
+in the log), one client at a time; a client that leaves ends only its
+connection, and the editor keeps the port across project switches
+(`engine_unit_mcp_socket`, `engine_player_mcp_port`). The stdio relay that
+connects a harness to that port is tracked work (#1327).
 
 Under `--mcp` the simulation starts held, so nothing advances until the
 agent says so and no result depends on how fast the harness is. `step`

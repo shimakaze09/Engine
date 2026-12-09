@@ -199,4 +199,22 @@ bool parse_frame_count(const char *text, std::uint32_t *out) noexcept {
   return true;
 }
 
+bool parse_port_number(const char *text, std::uint16_t *out) noexcept {
+  if ((text == nullptr) || (text[0] == '\0') || (out == nullptr)) {
+    return false;
+  }
+  std::uint32_t value = 0U;
+  for (const char *c = text; *c != '\0'; ++c) {
+    if ((*c < '0') || (*c > '9')) {
+      return false;
+    }
+    value = (value * 10U) + static_cast<std::uint32_t>(*c - '0');
+    if (value > 65535U) {
+      return false;
+    }
+  }
+  *out = static_cast<std::uint16_t>(value);
+  return true;
+}
+
 } // namespace engine::core

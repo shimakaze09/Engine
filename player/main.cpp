@@ -7,7 +7,8 @@
 // --max-frames stops it after that many frames, for tests and servers;
 // --mcp serves the Model Context Protocol on standard input and output, so
 // an agent harness can drive it, with the simulation held until the agent
-// steps it, and stops when the harness closes. It
+// steps it, and stops when the harness closes; --mcp-port serves it on a
+// loopback port while the game runs. It
 // prints to the terminal it was started from, if any, and says why in an
 // error box when it cannot start (on the terminal alone when headless,
 // frame-limited or serving MCP, which run unattended). On the web it is
@@ -32,11 +33,12 @@ constexpr engine::core::CommandLineOption kOptions[] = {
     {"headless", engine::core::CommandLineOptionKind::Flag},
     {"max-frames", engine::core::CommandLineOptionKind::Value},
     {"mcp", engine::core::CommandLineOptionKind::Flag},
+    {"mcp-port", engine::core::CommandLineOptionKind::Value},
 };
 
 constexpr const char *kUsage =
     "Usage: engine_player [--headless] [--max-frames <count>] [--mcp] "
-    "[<project directory or .project file>]";
+    "[--mcp-port <port>] [<project directory or .project file>]";
 
 /// Says why the player cannot start on the terminal and, unless the run is
 /// unattended, in an error box, naming the log when there is one. Returns
@@ -100,6 +102,14 @@ int main(int argc, char **argv) {
     badArgument = "--max-frames";
     reason = "the frame count must be a positive whole number";
   }
+  std::uint16_t mcpPort = 0U;
+  const bool serveSocket = commandLine.has_value() && commandLine->has("mcp-port");
+  if ((reason == nullptr) && serveSocket &&
+      !engine::core::parse_port_number(commandLine->value("mcp-port"),
+                                       &mcpPort)) {
+    badArgument = "--mcp-port";
+    reason = "the port must be a whole number from 0 to 65535";
+  }
   if (reason != nullptr) {
     char message[512] = {};
     std::snprintf(message, sizeof(message), "%s: %s\n\n%s", badArgument, reason,
@@ -148,7 +158,14 @@ int main(int argc, char **argv) {
     // depends on how long the harness takes to send its first call.
     engine::runtime::set_simulation_held(true);
   }
+  // A socket server an agent asked for and cannot have fails the start,
+  // rather than running a game nothing can reach.
+  if (serveSocket && !engine::core::mcp_socket_start(mcpPort)) {
+    engine::shutdown();
+    return fail_to_start(title, "The MCP port could not be opened.");
+  }
   const engine::RunResult result = engine::run(maxFrames);
+  engine::core::mcp_socket_stop();
   engine::core::mcp_stdio_stop();
   engine::shutdown();
   return engine::run_result_exit_code(result);

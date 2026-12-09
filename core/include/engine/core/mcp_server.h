@@ -79,6 +79,25 @@ using McpHoldFn = bool (*)(void *user) noexcept;
 /// left. Main thread.
 void mcp_set_hold(McpHoldFn fn, void *user) noexcept;
 
+/// Serves MCP on 127.0.0.1:`port` (a free port the OS picks when 0) to one
+/// client at a time while the engine runs, as Unreal's editor answers
+/// over local HTTP: how a relay reaches an editor or player already open.
+/// A client that leaves ends its connection, never the run. Listens on
+/// loopback only, so no other machine can reach it. False when already
+/// serving or the port cannot be bound (logged). Main thread.
+bool mcp_socket_start(std::uint16_t port) noexcept;
+/// The port mcp_socket_start bound; 0 when not serving.
+std::uint16_t mcp_socket_port() noexcept;
+/// Accepts a waiting client when none is connected, reads what it sent
+/// and answers at most one message, as mcp_stdio_pump does. Main thread.
+void mcp_socket_pump() noexcept;
+/// Stops serving on the socket and drops its client. Main thread.
+void mcp_socket_stop() noexcept;
+
+/// Pumps every transport that is serving, stdio and socket, once: what
+/// the run loop calls between frames. Main thread.
+void mcp_pump() noexcept;
+
 /// Stops serving and puts log lines back on the stream they were printed
 /// to before mcp_stdio_start. Main thread.
 void mcp_stdio_stop() noexcept;
