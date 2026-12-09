@@ -196,6 +196,7 @@ void register_agent_commands() noexcept {
   static_cast<void>(core::console_register(kStepSpec, &cmd_step, nullptr));
   static_cast<void>(core::console_register(kHashSpec, &cmd_hash, nullptr));
   core::register_log_journal_commands();
+  register_agent_replay_commands();
   core::mcp_set_hold(&steps_running, nullptr);
 }
 

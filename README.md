@@ -319,8 +319,15 @@ same hash on every run: `engine_player_mcp_coin_run` plays the coin run
 this way twice, collects every coin both times, and gets one hash.
 `log_mark` marks the log and `log_since` returns the lines logged after
 the mark, with their level and channel, and says how many a long gap
-dropped (`engine_unit_log_journal`). Frame capture and input-file replay
-are tracked work (#1329).
+dropped (`engine_unit_log_journal`). At tick 0 of a held run, `record
+path.demo` records the steps' input and state-hash checkpoints until
+`record_stop`; `replay path.demo` in a fresh run feeds that input back as
+it steps, and `replay_report` says how many checkpoints matched and the
+first tick and hash section that did not. The coin run test records the
+route and replays it with plain steps to the same hash. The sample's
+player reads its keys once a frame, which a recording cannot reproduce
+(#1333), so that test plays a copy reading them once a step. Frame capture
+is tracked work (#1329).
 
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`
