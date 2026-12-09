@@ -2356,6 +2356,7 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     command_buffer_reload_contract_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/renderer_lifetime.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_core.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_environment.cpp

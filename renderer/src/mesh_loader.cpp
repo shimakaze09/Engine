@@ -2,7 +2,8 @@
 
 #include "engine/renderer/mesh_loader.h"
 
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/command_buffer_builder.h"
+#include "engine/renderer/renderer_lifetime.h"
 
 #include <algorithm>
 #include <cmath>

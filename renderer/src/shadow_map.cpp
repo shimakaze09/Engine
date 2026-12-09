@@ -13,7 +13,7 @@
 #include "engine/math/transform.h"
 #include "engine/math/vec3.h"
 #include "engine/math/vec4.h"
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/device_conventions.h"
 #include "engine/renderer/render_device.h"
 
 namespace engine::renderer {
