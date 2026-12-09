@@ -123,6 +123,19 @@ void mcp_set_hold(McpHoldFn fn, void *user) noexcept;
 bool mcp_socket_start(std::uint16_t port) noexcept;
 /// The port mcp_socket_start bound; 0 when not serving.
 std::uint16_t mcp_socket_port() noexcept;
+
+/// The file a serving engine names its port in, so a relay finds the
+/// engine without being told: `mcp-port` in the per-user data directory
+/// (platform_get_save_dir), holding the port in decimal and a newline.
+/// mcp_socket_start writes it and mcp_socket_stop removes it; with several
+/// engines serving, the last one started is the one named. False when
+/// there is no per-user directory or the path does not fit.
+bool mcp_port_file_path(char *out, std::size_t capacity) noexcept;
+
+/// Reads the port a serving engine named in its port file; false when
+/// there is no file or it holds no port. The engine may have gone since:
+/// a relay still has to connect to know.
+bool read_mcp_port_file(std::uint16_t *outPort) noexcept;
 /// Accepts a waiting client when none is connected, reads what it sent
 /// and answers at most one message, as mcp_stdio_pump does. Main thread.
 void mcp_socket_pump() noexcept;

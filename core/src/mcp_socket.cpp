@@ -7,11 +7,15 @@
 
 #include "engine/core/mcp_server.h"
 
+#include "engine/core/atomic_file.h"
+#include "engine/core/command_line.h"
 #include "engine/core/logging.h"
 #include "engine/core/loopback_socket.h"
+#include "engine/core/platform.h"
 #include "mcp_lines.h"
 
 #include <cstdio>
+#include <cstring>
 
 namespace engine::core {
 
@@ -58,7 +62,66 @@ bool read_available() noexcept {
   return true;
 }
 
+/// Names the bound port in the port file, so a relay finds this engine;
+/// a failure is said and leaves serving as it was.
+void write_port_file() noexcept {
+  char saveDir[512] = {};
+  char path[600] = {};
+  char text[16] = {};
+  const int length = std::snprintf(text, sizeof(text), "%u\n",
+                                   static_cast<unsigned>(g_port));
+  // A fresh profile has no per-user directory until something makes it.
+  if (!platform_get_save_dir(saveDir, sizeof(saveDir)) ||
+      !create_directories_durably(saveDir) ||
+      !mcp_port_file_path(path, sizeof(path)) || (length <= 0) ||
+      !atomic_write_file(path, text, static_cast<std::size_t>(length))) {
+    log_message(LogLevel::Warning, "mcp",
+                "could not name the MCP port in the per-user port file; a "
+                "relay has to be told the port");
+  }
+}
+
 } // namespace
+
+bool mcp_port_file_path(char *out, std::size_t capacity) noexcept {
+  char saveDir[512] = {};
+  if ((out == nullptr) || !platform_get_save_dir(saveDir, sizeof(saveDir))) {
+    return false;
+  }
+  const std::size_t length = std::strlen(saveDir);
+  const bool separator = (length > 0U) && ((saveDir[length - 1U] == '/') ||
+                                           (saveDir[length - 1U] == '\\'));
+  const int written = std::snprintf(out, capacity, "%s%smcp-port", saveDir,
+                                    separator ? "" : "/");
+  return (written > 0) && (static_cast<std::size_t>(written) < capacity);
+}
+
+bool read_mcp_port_file(std::uint16_t *outPort) noexcept {
+  char path[600] = {};
+  if ((outPort == nullptr) || !mcp_port_file_path(path, sizeof(path))) {
+    return false;
+  }
+  std::FILE *file = nullptr;
+#ifdef _WIN32
+  if (fopen_s(&file, path, "rb") != 0) {
+    file = nullptr;
+  }
+#else
+  file = std::fopen(path, "rb");
+#endif
+  if (file == nullptr) {
+    return false;
+  }
+  char text[16] = {};
+  const std::size_t got = std::fread(text, 1U, sizeof(text) - 1U, file);
+  static_cast<void>(std::fclose(file));
+  std::size_t digits = 0U;
+  while ((digits < got) && (text[digits] >= '0') && (text[digits] <= '9')) {
+    ++digits;
+  }
+  text[digits] = '\0';
+  return (digits > 0U) && parse_port_number(text, outPort) && (*outPort != 0U);
+}
 
 bool mcp_socket_start(std::uint16_t port) noexcept {
   if (g_listener != kNoSocket) {
@@ -73,6 +136,7 @@ bool mcp_socket_start(std::uint16_t port) noexcept {
   std::snprintf(text, sizeof(text), "serving MCP on 127.0.0.1:%u",
                 static_cast<unsigned>(g_port));
   log_message(LogLevel::Info, "mcp", text);
+  write_port_file();
   return true;
 }
 
@@ -103,6 +167,14 @@ void mcp_socket_pump() noexcept {
 }
 
 void mcp_socket_stop() noexcept {
+  char path[600] = {};
+  std::uint16_t named = 0U;
+  // The file is removed only while it still names this engine's port: a
+  // later engine may have taken it over.
+  if ((g_listener != kNoSocket) && read_mcp_port_file(&named) &&
+      (named == g_port) && mcp_port_file_path(path, sizeof(path))) {
+    static_cast<void>(std::remove(path));
+  }
   loopback_close(g_client);
   loopback_close(g_listener);
   g_client = kNoSocket;
