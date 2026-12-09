@@ -7,6 +7,9 @@
 #include "engine/core/platform.h"
 
 #include <cerrno>
+#if !defined(__EMSCRIPTEN__)
+#include <poll.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -214,6 +217,44 @@ bool platform_get_temp_dir(char *outBuffer,
     }
   }
   return copy_normalized_path("/tmp", outBuffer, bufferCapacity);
+}
+
+StdinRead platform_read_stdin(char *out, std::size_t capacity,
+                              std::size_t *outSize) noexcept {
+  if (outSize != nullptr) {
+    *outSize = 0U;
+  }
+#if defined(__EMSCRIPTEN__)
+  static_cast<void>(out);
+  static_cast<void>(capacity);
+  return StdinRead::Closed;
+#else
+  if ((out == nullptr) || (capacity == 0U) || (outSize == nullptr)) {
+    return StdinRead::Closed;
+  }
+  pollfd input{STDIN_FILENO, POLLIN, 0};
+  const int ready = ::poll(&input, 1, 0);
+  if (ready == 0) {
+    return StdinRead::Empty;
+  }
+  if (ready < 0) {
+    return (errno == EINTR) ? StdinRead::Empty : StdinRead::Closed;
+  }
+  // POLLHUP with data still buffered reads the data first; read returns 0
+  // once it is gone.
+  if ((input.revents & (POLLIN | POLLHUP)) == 0) {
+    return StdinRead::Closed;
+  }
+  const ssize_t got = ::read(STDIN_FILENO, out, capacity);
+  if (got > 0) {
+    *outSize = static_cast<std::size_t>(got);
+    return StdinRead::Data;
+  }
+  if ((got < 0) && ((errno == EINTR) || (errno == EAGAIN))) {
+    return StdinRead::Empty;
+  }
+  return StdinRead::Closed;
+#endif
 }
 
 } // namespace engine::core

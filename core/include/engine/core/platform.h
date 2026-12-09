@@ -115,6 +115,21 @@ using PlatformLoopEndFn = void (*)(void *context) noexcept;
 void platform_run_loop(PlatformFrameFn frame, PlatformLoopEndFn end,
                        void *context) noexcept;
 
+/// What a non-blocking read of standard input found.
+enum class StdinRead : std::uint8_t {
+  Data,   ///< Bytes were read.
+  Empty,  ///< Nothing is waiting now; the writer is still connected.
+  Closed, ///< The writer closed it, or there is no standard input to read.
+};
+
+/// Reads what standard input holds now, up to `capacity` bytes, into
+/// `out`, without waiting, and sets `*outSize` to the bytes read (0 unless
+/// Data). Standard input is a pipe or a file when an agent harness drives
+/// the engine (decision 0027). A console, or no standard input at all,
+/// reads as Closed. Main thread; allocates nothing.
+StdinRead platform_read_stdin(char *out, std::size_t capacity,
+                              std::size_t *outSize) noexcept;
+
 /// Returns whether is platform running.
 bool is_platform_running() noexcept;
 /// Requests the platform loop to exit after the current frame.

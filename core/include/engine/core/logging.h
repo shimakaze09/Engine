@@ -36,6 +36,18 @@ enum class LogFormat : std::uint8_t {
 /// Sets the format of every line written after this call. Safe from any
 /// thread; shutdown_logging restores Text.
 void log_set_format(LogFormat format) noexcept;
+/// Where log lines are printed besides the log file.
+enum class LogConsoleStream : std::uint8_t {
+  Stdout, ///< The default.
+  Stderr, ///< While stdout carries a protocol, such as the MCP server's.
+};
+
+/// Sets the stream every later line is printed to. Safe from any thread;
+/// shutdown_logging restores Stdout.
+void log_set_console_stream(LogConsoleStream stream) noexcept;
+/// The stream lines are printed to now (Stdout until set).
+LogConsoleStream log_console_stream() noexcept;
+
 /// The format lines are written in (Text until log_set_format).
 LogFormat log_format() noexcept;
 /// Reads a format name as ENGINE_LOG_FORMAT spells it: "text" or "json",

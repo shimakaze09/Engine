@@ -160,4 +160,41 @@ bool platform_get_temp_dir(char *outBuffer,
   return copy_normalized_path(tempPath, outBuffer, bufferCapacity);
 }
 
+StdinRead platform_read_stdin(char *out, std::size_t capacity,
+                              std::size_t *outSize) noexcept {
+  if (outSize != nullptr) {
+    *outSize = 0U;
+  }
+  if ((out == nullptr) || (capacity == 0U) || (outSize == nullptr)) {
+    return StdinRead::Closed;
+  }
+  const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+  if ((input == nullptr) || (input == INVALID_HANDLE_VALUE)) {
+    return StdinRead::Closed;
+  }
+  DWORD toRead = (capacity > 0xFFFFFFFFULL) ? 0xFFFFFFFFUL
+                                            : static_cast<DWORD>(capacity);
+  const DWORD type = GetFileType(input);
+  if (type == FILE_TYPE_PIPE) {
+    // A pipe would block ReadFile until the harness writes, so read only
+    // what is already there. PeekNamedPipe fails once the writer closed.
+    DWORD available = 0U;
+    if (!PeekNamedPipe(input, nullptr, 0U, nullptr, &available, nullptr)) {
+      return StdinRead::Closed;
+    }
+    if (available == 0U) {
+      return StdinRead::Empty;
+    }
+    toRead = (available < toRead) ? available : toRead;
+  } else if (type != FILE_TYPE_DISK) {
+    return StdinRead::Closed;
+  }
+  DWORD got = 0U;
+  if (!ReadFile(input, out, toRead, &got, nullptr) || (got == 0U)) {
+    return StdinRead::Closed;
+  }
+  *outSize = static_cast<std::size_t>(got);
+  return StdinRead::Data;
+}
+
 } // namespace engine::core
