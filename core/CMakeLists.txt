@@ -100,7 +100,10 @@ engine_add_module_library(engine_core
     src/json_edit.cpp
     src/native_thread.cpp
     src/job_system.cpp
+    src/thread_index.cpp
     src/linear_allocator.cpp
+    src/diagnostic.cpp
+    src/log_level.cpp
     src/logging.cpp
     src/platform.cpp
     src/platform_cursor.cpp
