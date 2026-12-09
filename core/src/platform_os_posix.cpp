@@ -9,6 +9,7 @@
 #include <cerrno>
 #if !defined(__EMSCRIPTEN__)
 #include <poll.h>
+#include <unistd.h>
 #endif
 #include <cstdio>
 #include <cstdlib>
