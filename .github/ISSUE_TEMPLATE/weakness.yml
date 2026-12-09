@@ -1,13 +1,12 @@
-# Issue form for maintainability, coverage, performance, and design weaknesses that are not active defects.
+# Issue form for debt: maintainability, coverage, performance, and design weaknesses that are not active defects.
 name: Weakness / tech debt
 description: A maintainability, test-coverage, performance, or design weakness that is not an active defect
-title: "[Debt] <what is weak and where>"
-labels: ["tech-debt"]
+labels: ["debt"]
 body:
   - type: dropdown
-    id: kind
+    id: weakness
     attributes:
-      label: Kind
+      label: Weakness
       options:
         - Missing test coverage
         - Performance / scalability risk
@@ -18,13 +17,16 @@ body:
     validations:
       required: true
   - type: dropdown
-    id: class
+    id: milestone
     attributes:
-      label: Class
-      description: Decides the work order (CLAUDE.md). Blockers are fixed first; a deferred item rides inside a change already touching its files.
+      label: Milestone
+      description: When it is worked (decision 0023). A slice is done when its demo passes (docs/vision.md); Backlog rides inside a change already touching its files.
       options:
-        - blocker — data loss, a crash, a leak, a regression, or a defect normal use hits
-        - deferred — real, but off the normal path (extreme capacity, contrived input, hygiene, cosmetics, debt with no symptom)
+        - 1 Slice plays — a defect a normal user of a claimed workflow hits, or something the first slice's demo needs
+        - 2 Renders like Unreal
+        - 3 Ships
+        - 4 Hour test
+        - Backlog — real but off the normal path (extreme capacity, contrived input, hygiene, cosmetics, debt with no symptom)
     validations:
       required: true
   - type: dropdown
@@ -43,7 +45,7 @@ body:
     id: area
     attributes:
       label: Area
-      description: Every subsystem the defect or feature touches; each becomes an area label.
+      description: The owning subsystem, and at most one more; each becomes an area label.
       multiple: true
       options:
         - core
@@ -56,18 +58,8 @@ body:
         - content
         - editor
         - platform
-        - tools-ci
+        - tools
         - docs
-    validations:
-      required: true
-  - type: dropdown
-    id: found
-    attributes:
-      label: Found by
-      options:
-        - observed — seen running the engine, or in CI
-        - audit — code reading
-        - regression — introduced by an earlier change (name it below)
     validations:
       required: true
   - type: textarea
