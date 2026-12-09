@@ -1,7 +1,8 @@
 # Checks the player's --mcp-port option through the real binary: port 0
 # serves MCP on a free loopback port while the game runs and says which in
-# the log, and a value that is no port is refused with the usage line
-# (exit 1). Talking over the port is engine_unit_mcp_socket's part.
+# the log, without also serving on standard input as --mcp does, and a
+# value that is no port is refused with the usage line (exit 1). Talking
+# over the port is engine_unit_mcp_socket's part.
 #
 # Inputs: PLAYER (the executable), SAMPLE (the sample project directory),
 # SCRATCH (a directory this test may replace).
@@ -32,6 +33,11 @@ if(NOT "${out}${err}" MATCHES "serving MCP on 127\\.0\\.0\\.1:([0-9]+)")
 endif()
 if(CMAKE_MATCH_1 EQUAL 0)
     message(FATAL_ERROR "--mcp-port 0 reported port 0")
+endif()
+# --mcp-port is not --mcp: standard input stays the player's own, and the
+# run ends on its frame budget, not on end of input.
+if("${out}${err}" MATCHES "serving MCP on standard input")
+    message(FATAL_ERROR "--mcp-port also served on stdio:\n${out}\n${err}")
 endif()
 message(STATUS "served on port ${CMAKE_MATCH_1}")
 
