@@ -2193,6 +2193,21 @@ if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
         ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
 endif()
 
+# The player serving MCP over stdio, through the real binary: an agent's
+# requests get one response line each and the player stops when its input
+# closes (player_mcp_test.cmake).
+if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
+    add_test(NAME engine_player_mcp_stdio
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE=${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_test.cmake)
+    set_tests_properties(engine_player_mcp_stdio
+        PROPERTIES LABELS integration TIMEOUT 300
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+endif()
+
 # engine_validate's command line, through the real binary: a clean scene
 # passes, and an unknown option, a missing value and no scene at all are
 # usage errors (exit 2), never a silent run on the wrong input.

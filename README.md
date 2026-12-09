@@ -296,6 +296,19 @@ the same declarations (`console_get_specs`) and gets a typed result back
 (`console_execute` with a `ConsoleResult`, so `get` returns the cvar's
 value as a bool, integer, number or string: `engine_unit_console_command_specs`).
 
+An agent harness (Claude Code, Codex, Cursor) drives the player through
+the Model Context Protocol: `engine_player --mcp --headless my_game`
+answers MCP requests on standard input, one JSON-RPC message per line, and
+writes each response as one line on standard output, with log lines on
+standard error. Each described console command is a tool whose input and
+output schemas come from its declaration; a call runs between frames, one
+at a time, and returns what the command printed and its typed result, or
+the reason it failed. The player stops when the harness closes its input
+(`engine_unit_mcp_protocol`, and `engine_player_mcp_stdio` through the real
+binary). A harness config names the binary and those arguments as the
+server's command. Attaching to an editor that is already running is
+tracked work (#1327).
+
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`
 in the project's per-user data directory, as Unity keeps a `_Recovery`

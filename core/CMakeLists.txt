@@ -102,6 +102,8 @@ engine_add_module_library(engine_core
     src/job_system.cpp
     src/linear_allocator.cpp
     src/logging.cpp
+    src/mcp_protocol.cpp
+    src/mcp_stdio.cpp
     src/platform.cpp
     src/platform_file_dialogs.cpp
     ${ENGINE_CORE_PLATFORM_OS_SOURCE}

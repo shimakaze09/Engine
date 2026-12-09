@@ -18,6 +18,7 @@
 #include "engine/core/cvar.h"
 #include "engine/core/fatal_exit.h"
 #include "engine/core/logging.h"
+#include "engine/core/mcp_server.h"
 #include "engine/core/platform.h"
 #include "engine/core/vfs.h"
 #include "engine/physics/physics.h"
@@ -581,6 +582,9 @@ struct RunState final {
 };
 
 bool run_frame(void *context) noexcept {
+  // Between frames: an agent's tool call runs before the next frame, never
+  // inside one (decision 0027).
+  core::mcp_stdio_pump();
   return static_cast<RunState *>(context)->pipeline.execute_frame();
 }
 

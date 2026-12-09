@@ -4,8 +4,11 @@
 mind, so the engine is easy to connect to an AI agent harness.
 
 **Status:** In force. Console commands describe their arguments and
-results (#1287). Unattended runs (#1274) and the agent server (Model
-Context Protocol) are tracked work.
+results (#1287). `engine_player --mcp` serves MCP over stdio, so a
+harness starts a headless player as its server (#1288,
+`engine_player_mcp_stdio`). Attaching to an editor or player that is
+already running, the socket and relay of point 3, is tracked (#1327), as
+are unattended runs (#1274).
 
 ## Context
 

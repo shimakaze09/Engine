@@ -1398,6 +1398,13 @@ engine_add_test_executable(engine_unit_editor_script_properties
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_mcp_protocol
+    SOURCES
+    mcp_protocol_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_console_command_specs
     SOURCES
     console_command_specs_test.cpp

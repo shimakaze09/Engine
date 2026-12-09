@@ -1,0 +1,68 @@
+// The engine's Model Context Protocol (MCP) server (decision 0027). An
+// agent harness lists the console registry's described commands as tools
+// and calls them; each call runs on the main thread between frames, one at
+// a time. No system learns about MCP: a system registers a console command
+// with its spec, and the server offers it. The transport is standard input
+// and output, one JSON-RPC 2.0 message per line, as the MCP stdio transport
+// defines it.
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace engine::core {
+
+class JsonWriter;
+
+/// The MCP protocol revision this server speaks; an initialize naming
+/// another revision is answered with this one, as the protocol's version
+/// negotiation says.
+inline constexpr const char *kMcpProtocolVersion = "2025-06-18";
+
+/// Longest message the stdio transport accepts, in bytes, newline
+/// excluded. A longer line is answered with a JSON-RPC parse error and
+/// dropped.
+inline constexpr std::size_t kMaxMcpMessageBytes = 64U * 1024U;
+
+/// What answering one message produced.
+enum class McpReply : std::uint8_t {
+  Response, ///< `out` holds the response object to send.
+  None,     ///< A notification: nothing is sent.
+};
+
+/// Answers one JSON-RPC 2.0 message of `length` bytes against the console
+/// registry, writing the response object to `out` (reset first).
+/// - `initialize`, `ping` and `tools/list` are answered.
+/// - `tools/call` runs the command and returns its output as text content,
+///   and its typed result as `structuredContent` with `isError` when it
+///   failed.
+/// - Notifications (`notifications/initialized` and others) get no reply.
+/// - Malformed JSON, an unknown method and bad parameters get JSON-RPC
+///   errors.
+/// Only commands with a complete spec (console_spec_is_complete) are tools.
+/// Main thread only: it runs console commands. Never fails silently: every
+/// request gets a response or an error.
+McpReply mcp_handle_message(const char *message, std::size_t length,
+                            JsonWriter &out) noexcept;
+
+/// Starts serving MCP over standard input and output. Log lines move to
+/// stderr (log_set_console_stream), since stdout now carries the protocol.
+/// False when it is already serving. Main thread.
+bool mcp_stdio_start() noexcept;
+
+/// True while mcp_stdio_start's server runs.
+bool mcp_stdio_active() noexcept;
+
+/// Reads what standard input holds and answers at most one complete
+/// message, so commands run between frames one at a time. Once standard
+/// input closes and every message has been answered, it asks the platform
+/// loop to quit (request_platform_quit): the harness has gone. A no-op
+/// unless serving. Main thread, once per frame.
+void mcp_stdio_pump() noexcept;
+
+/// Stops serving and puts log lines back on the stream they were printed
+/// to before mcp_stdio_start. Main thread.
+void mcp_stdio_stop() noexcept;
+
+} // namespace engine::core
