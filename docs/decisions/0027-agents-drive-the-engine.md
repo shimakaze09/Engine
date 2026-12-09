@@ -8,8 +8,8 @@ results (#1287). `engine_player --mcp` serves MCP over stdio, so a
 harness starts a headless player as its server (#1288,
 `engine_player_mcp_stdio`). Point 4's pause, step and state hash exist
 (#1290, `engine_player_mcp_coin_run`), as do recording and replay (the
-same test) and the log read (`engine_unit_log_journal`); capture is
-tracked (#1329). Attaching to an editor or player that is
+same test), capture (`engine_player_mcp_capture_gpu`) and the log read
+(`engine_unit_log_journal`). Attaching to an editor or player that is
 already running, the socket and relay of point 3, is tracked (#1327), as
 are unattended runs (#1274).
 

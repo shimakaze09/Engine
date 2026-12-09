@@ -336,8 +336,11 @@ it steps, and `replay_report` says how many checkpoints matched and the
 first tick and hash section that did not. The coin run test records the
 route and replays it with plain steps to the same hash. The sample's
 player reads its keys once a frame, which a recording cannot reproduce
-(#1333), so that test plays a copy reading them once a step. Frame capture
-is tracked work (#1329).
+(#1333), so that test plays a copy reading them once a step. `capture
+frame.png` saves the next presented frame and holds the next call until
+it is written, and `capture_report` says whether it was; a headless player
+has no rendering device and refuses it (`engine_player_mcp_capture_gpu`
+runs it in a window).
 
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`
