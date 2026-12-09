@@ -1433,6 +1433,13 @@ engine_add_test_executable(engine_unit_mcp_protocol
     engine_core
 )
 
+engine_add_test_executable(engine_unit_mcp_lines
+    SOURCES
+    mcp_lines_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_console_command_specs
     SOURCES
     console_command_specs_test.cpp

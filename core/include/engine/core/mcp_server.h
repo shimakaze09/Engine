@@ -2,9 +2,10 @@
 // agent harness lists the console registry's described commands as tools
 // and calls them; each call runs on the main thread between frames, one at
 // a time. No system learns about MCP: a system registers a console command
-// with its spec, and the server offers it. The transport is standard input
-// and output, one JSON-RPC 2.0 message per line, as the MCP stdio transport
-// defines it.
+// with its spec, and the server offers it. Messages are JSON-RPC 2.0, one
+// per line, as the MCP stdio transport defines it, over standard input and
+// output or a loopback port that the engine_mcp relay forwards a harness's
+// standard input and output to.
 
 #pragma once
 
@@ -20,10 +21,44 @@ class JsonWriter;
 /// negotiation says.
 inline constexpr const char *kMcpProtocolVersion = "2025-06-18";
 
-/// Longest message the stdio transport accepts, in bytes, newline
+/// Longest message the transports and the relay accept, in bytes, line end
 /// excluded. A longer line is answered with a JSON-RPC parse error and
 /// dropped.
 inline constexpr std::size_t kMaxMcpMessageBytes = 64U * 1024U;
+
+/// Bytes read from one side of an MCP connection and not yet taken: whole
+/// newline-delimited messages, then a partial one. Every transport and the
+/// engine_mcp relay frame messages through this one buffer, so a line that
+/// is too long, a CRLF line end and a peer that never sends a newline are
+/// handled the same way everywhere. Read into `bytes + used`, up to
+/// `sizeof(bytes) - used`, then call mcp_lines_front.
+struct McpLines final {
+  char bytes[kMaxMcpMessageBytes * 2U] = {};
+  std::size_t used = 0U;
+  /// Dropping the rest of a line longer than kMaxMcpMessageBytes.
+  bool discarding = false;
+  /// Bytes mcp_lines_pop removes: the front message and its line end.
+  std::size_t front = 0U;
+};
+
+/// What is at the front of an McpLines.
+enum class McpLine : std::uint8_t {
+  None,     ///< No whole message yet; read more.
+  Message,  ///< A message, possibly empty, at `*text` for `*length` bytes.
+  Oversized ///< A line over kMaxMcpMessageBytes, reported once.
+};
+
+/// Looks at the first message in `lines`. A Message's text excludes its
+/// CR and LF and stays valid until mcp_lines_pop. An over-long line is
+/// reported once as Oversized; the rest of it is dropped as it arrives,
+/// so the buffer never fills with no message to take. After Message or
+/// Oversized, call mcp_lines_pop before looking again. Cannot fail and
+/// never allocates.
+McpLine mcp_lines_front(McpLines &lines, const char **text,
+                        std::size_t *length) noexcept;
+
+/// Removes what mcp_lines_front last returned; does nothing after None.
+void mcp_lines_pop(McpLines &lines) noexcept;
 
 /// What answering one message produced.
 enum class McpReply : std::uint8_t {

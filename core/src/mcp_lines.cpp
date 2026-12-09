@@ -1,4 +1,5 @@
-// Implements MCP's shared framing and the call hold.
+// Implements MCP's message framing, answering a framed message, and the
+// call hold.
 
 #include "mcp_lines.h"
 
@@ -38,34 +39,65 @@ void consume(McpLines &lines, std::size_t count) noexcept {
 
 } // namespace
 
-bool mcp_lines_answer_one(McpLines &lines, McpSendFn send,
-                          void *user) noexcept {
-  const char *newline =
-      static_cast<const char *>(std::memchr(lines.bytes, '\n', lines.used));
-  if (newline == nullptr) {
-    if (lines.used >= kMaxMcpMessageBytes) {
-      if (!lines.discarding) {
-        answer("", 0U, send, user); // a parse error with a null id
+McpLine mcp_lines_front(McpLines &lines, const char **text,
+                        std::size_t *length) noexcept {
+  lines.front = 0U;
+  for (;;) {
+    const char *newline =
+        static_cast<const char *>(std::memchr(lines.bytes, '\n', lines.used));
+    if (newline == nullptr) {
+      if (lines.used < kMaxMcpMessageBytes) {
+        return McpLine::None;
       }
+      // The line is already too long; what has arrived of it goes now and
+      // the rest as it arrives, until its newline.
+      const bool first = !lines.discarding;
       lines.discarding = true;
       lines.used = 0U;
-      return true;
+      return first ? McpLine::Oversized : McpLine::None;
     }
+    const auto end = static_cast<std::size_t>(newline - lines.bytes);
+    if (lines.discarding) {
+      lines.discarding = false;
+      consume(lines, end + 1U);
+      continue;
+    }
+    std::size_t body = end;
+    if ((body > 0U) && (lines.bytes[body - 1U] == '\r')) {
+      --body; // a CRLF line end
+    }
+    lines.front = end + 1U;
+    if (body > kMaxMcpMessageBytes) {
+      return McpLine::Oversized;
+    }
+    *text = lines.bytes;
+    *length = body;
+    return McpLine::Message;
+  }
+}
+
+void mcp_lines_pop(McpLines &lines) noexcept {
+  consume(lines, lines.front);
+  lines.front = 0U;
+}
+
+bool mcp_lines_answer_one(McpLines &lines, McpSendFn send,
+                          void *user) noexcept {
+  const char *text = nullptr;
+  std::size_t length = 0U;
+  switch (mcp_lines_front(lines, &text, &length)) {
+  case McpLine::None:
     return false;
+  case McpLine::Oversized:
+    answer("", 0U, send, user); // a parse error with a null id
+    break;
+  case McpLine::Message:
+    if (length > 0U) {
+      answer(text, length, send, user);
+    }
+    break;
   }
-  const auto length = static_cast<std::size_t>(newline - lines.bytes);
-  std::size_t body = length;
-  if ((body > 0U) && (lines.bytes[body - 1U] == '\r')) {
-    --body; // a CRLF line end
-  }
-  if (lines.discarding) {
-    lines.discarding = false;
-  } else if (body > kMaxMcpMessageBytes) {
-    answer("", 0U, send, user);
-  } else if (body > 0U) {
-    answer(lines.bytes, body, send, user);
-  }
-  consume(lines, length + 1U);
+  mcp_lines_pop(lines);
   return true;
 }
 

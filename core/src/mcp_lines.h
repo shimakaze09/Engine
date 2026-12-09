@@ -1,7 +1,7 @@
-// The framing MCP's transports share: newline-delimited JSON-RPC messages
-// gathered from non-blocking reads, answered one at a time through
-// mcp_handle_message, and the hold that keeps the next message waiting
-// while the last call's work runs (mcp_set_hold).
+// What MCP's in-process transports share on top of the McpLines framing:
+// each message answered through mcp_handle_message, and the hold that
+// keeps the next message waiting while the last call's work runs
+// (mcp_set_hold).
 
 #pragma once
 
@@ -10,14 +10,6 @@
 #include <cstddef>
 
 namespace engine::core {
-
-/// Bytes read but not yet answered: whole lines, then a partial one.
-struct McpLines final {
-  char bytes[kMaxMcpMessageBytes * 2U] = {};
-  std::size_t used = 0U;
-  /// Dropping the rest of a line longer than kMaxMcpMessageBytes.
-  bool discarding = false;
-};
 
 /// Writes one response line, newline included; false when it could not.
 using McpSendFn = bool (*)(const char *line, std::size_t length,
