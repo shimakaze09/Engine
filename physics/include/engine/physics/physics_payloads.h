@@ -52,7 +52,8 @@ const HeightfieldData *get_heightfield_data(const PhysicsContext &context,
 bool set_tri_mesh_data(PhysicsContext &context, Entity entity,
                        const TriMeshRef &mesh) noexcept;
 /// Builds the world geometry of the collider on `entity` with the payload
-/// its shape uses (a hull, a mesh), as make_collider_world_geometry does.
+/// its shape uses (a hull, a mesh, a heightfield's samples), as
+/// make_collider_world_geometry does.
 bool make_installed_collider_geometry(
     const PhysicsContext &context, Entity entity, const Collider &collider,
     const math::Mat4 &worldMatrix, ColliderWorldGeometry *outGeometry) noexcept;

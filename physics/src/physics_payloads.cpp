@@ -476,8 +476,16 @@ bool make_installed_collider_geometry(
   const TriMeshData *mesh = (collider.shape == ColliderShape::TriMesh)
                                 ? find_tri_mesh_data(context, entity)
                                 : nullptr;
-  return make_collider_world_geometry(collider, worldMatrix, hull, outGeometry,
-                                      mesh);
+  if (!make_collider_world_geometry(collider, worldMatrix, hull, outGeometry,
+                                    mesh)) {
+    return false;
+  }
+  // The samples ride along for queries to meet the cells, not the bounds;
+  // the bounds stay the authored box the broad phase already uses.
+  if (collider.shape == ColliderShape::Heightfield) {
+    outGeometry->heightfield = find_heightfield_data(context, entity);
+  }
+  return true;
 }
 
 void remove_shape_payloads(PhysicsContext &context, Entity entity) noexcept {
