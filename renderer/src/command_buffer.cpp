@@ -22,7 +22,6 @@
 #include "command_buffer_init_internal.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
-#include "engine/core/platform.h"
 #include "engine/math/mat4.h"
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
@@ -622,9 +621,9 @@ void game_view_size(int *outWidth, int *outHeight) noexcept {
   int width = renderer_context().gameViewWidth;
   int height = renderer_context().gameViewHeight;
   if ((width <= 0) || (height <= 0)) {
-    width = 1280;
-    height = 720;
-    core::render_drawable_size(&width, &height);
+    // The back buffer, not the window: the window can already have its new
+    // size on a frame that still presents to the old back buffer.
+    device_back_buffer_size(render_device(), &width, &height);
   }
   if (outWidth != nullptr) {
     *outWidth = (width > 0) ? width : 1;
