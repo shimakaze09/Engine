@@ -1834,6 +1834,13 @@ engine_add_test_executable(engine_unit_prefab
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_prefab_hierarchy
+    SOURCES
+    prefab_hierarchy_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
 engine_add_test_executable(engine_unit_component_registry
     SOURCES
     component_registry_test.cpp
