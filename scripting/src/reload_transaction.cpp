@@ -121,6 +121,11 @@ bool replay_audio(const StagedAudioOp &op) noexcept {
       services->stop_music();
     }
     return true;
+  case Kind::SourceCommand:
+    return (services->command_audio_source_op != nullptr) &&
+           services->command_audio_source_op(
+               runtime_binding().world, op.entity,
+               static_cast<runtime::AudioSourceCommand>(op.id));
   }
   return false;
 }

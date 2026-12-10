@@ -1,5 +1,5 @@
-// Declares audio Lua bindings (sound loading, playback, master volume)
-// for the scripting module. Split out of scripting.cpp (REVIEW_FINDINGS A3).
+// Declares audio Lua bindings: sound loading and playback, music, bus and
+// master volume, and play, stop and pause of authored AudioSources.
 
 #pragma once
 

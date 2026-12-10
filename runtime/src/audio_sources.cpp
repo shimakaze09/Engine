@@ -4,12 +4,15 @@
 #include "engine/runtime/audio_sources.h"
 
 #include <cstdio>
+#include <utility>
 
 #include "engine/core/logging.h"
 
 namespace engine::runtime {
 
 namespace {
+
+AudioSources *g_bound = nullptr;
 
 /// Reports, once per source, why its sound will not play.
 void report_silent(Entity entity, const char *why) noexcept {
@@ -29,8 +32,8 @@ math::Vec3 source_position(const World &world, Entity entity) noexcept {
 
 } // namespace
 
-AudioSources::Entry *AudioSources::find(Entity entity) noexcept {
-  for (Entry &entry : m_entries) {
+const AudioSources::Entry *AudioSources::find(Entity entity) const noexcept {
+  for (const Entry &entry : m_entries) {
     if (entry.used && (entry.entity == entity)) {
       return &entry;
     }
@@ -38,7 +41,12 @@ AudioSources::Entry *AudioSources::find(Entity entity) noexcept {
   return nullptr;
 }
 
-AudioSources::Entry *AudioSources::claim(Entity entity) noexcept {
+AudioSources::Entry *AudioSources::find(Entity entity) noexcept {
+  return const_cast<Entry *>(std::as_const(*this).find(entity));
+}
+
+AudioSources::Entry *AudioSources::claim(Entity entity,
+                                         const core::AssetRef &soundRef) noexcept {
   Entry *entry = find(entity);
   if (entry != nullptr) {
     return entry;
@@ -47,6 +55,7 @@ AudioSources::Entry *AudioSources::claim(Entity entity) noexcept {
     if (!candidate.used) {
       candidate = Entry{};
       candidate.entity = entity;
+      candidate.soundRef = soundRef;
       candidate.used = true;
       return &candidate;
     }
@@ -54,11 +63,17 @@ AudioSources::Entry *AudioSources::claim(Entity entity) noexcept {
   return nullptr;
 }
 
-void AudioSources::release(Entry &entry) noexcept {
+void AudioSources::silence(Entry &entry) noexcept {
   audio::stop_voice(entry.voice);
+  entry.voice = audio::kInvalidVoice;
   if (entry.sound != audio::kInvalidSound) {
     audio::unload_sound(entry.sound);
+    entry.sound = audio::kInvalidSound;
   }
+}
+
+void AudioSources::release(Entry &entry) noexcept {
+  silence(entry);
   entry = Entry{};
 }
 
@@ -96,25 +111,33 @@ void AudioSources::start(const World &world,
 void AudioSources::sync(const World &world,
                         const content::AssetCatalog *catalog, Entity entity,
                         const AudioSourceComponent &source) noexcept {
-  Entry *entry = claim(entity);
+  Entry *entry = claim(entity, source.soundRef);
   if (entry == nullptr) {
     return;
   }
   // A changed sound is a different source: what played stops, and the
-  // new sound starts as a source would.
+  // new sound starts as a source would, or as a waiting Play asks.
   if (!(entry->soundRef == source.soundRef)) {
-    release(*entry);
-    entry->entity = entity;
+    silence(*entry);
     entry->soundRef = source.soundRef;
-    entry->used = true;
+    entry->started = false;
   }
   if (!source.enabled) {
     audio::stop_voice(entry->voice);
     entry->voice = audio::kInvalidVoice;
     entry->started = false;
+    entry->playRequested = false;
+    entry->paused = false;
     return;
   }
-  if (!entry->started && source.playOnStart) {
+  // A paused source starts nothing until it resumes: a voice started
+  // paused would sound for the mixer's first block anyway.
+  if (entry->paused) {
+  } else if (entry->playRequested) {
+    entry->playRequested = false;
+    audio::stop_voice(entry->voice);
+    start(world, catalog, *entry, source);
+  } else if (!entry->started && source.playOnStart) {
     start(world, catalog, *entry, source);
   }
   if (audio::voice_active(entry->voice)) {
@@ -127,12 +150,16 @@ void AudioSources::sync(const World &world,
   }
 }
 
-void AudioSources::update(const World &world,
-                          const content::AssetCatalog *catalog) noexcept {
+void AudioSources::sync_epoch(const World &world) noexcept {
   if (world.content_epoch() != m_contentEpoch) {
     clear();
     m_contentEpoch = world.content_epoch();
   }
+}
+
+void AudioSources::update(const World &world,
+                          const content::AssetCatalog *catalog) noexcept {
+  sync_epoch(world);
   // A source whose component or entity went stops with it.
   for (Entry &entry : m_entries) {
     if (entry.used && !world.has_audio_source(entry.entity)) {
@@ -153,13 +180,58 @@ void AudioSources::clear() noexcept {
   }
 }
 
-audio::VoiceHandle AudioSources::voice_of(Entity entity) const noexcept {
-  for (const Entry &entry : m_entries) {
-    if (entry.used && (entry.entity == entity)) {
-      return entry.voice;
-    }
+bool AudioSources::command(const World &world, Entity entity,
+                           AudioSourceCommand command) noexcept {
+  // A command on a World whose content was just replaced belongs to the
+  // new content, so the old entries go first rather than taking it with
+  // them at the next update.
+  sync_epoch(world);
+  AudioSourceComponent source{};
+  Entry *entry = world.get_audio_source(entity, &source)
+                     ? claim(entity, source.soundRef)
+                     : nullptr;
+  if (entry == nullptr) {
+    return false;
   }
-  return audio::kInvalidVoice;
+  switch (command) {
+  case AudioSourceCommand::Play:
+    entry->playRequested = true;
+    entry->paused = false;
+    return true;
+  case AudioSourceCommand::Stop:
+    audio::stop_voice(entry->voice);
+    entry->voice = audio::kInvalidVoice;
+    entry->started = true;
+    entry->playRequested = false;
+    entry->paused = false;
+    return true;
+  case AudioSourceCommand::Pause:
+  case AudioSourceCommand::Resume:
+    entry->paused = (command == AudioSourceCommand::Pause);
+    static_cast<void>(audio::set_voice_paused(entry->voice, entry->paused));
+    return true;
+  }
+  return false;
 }
+
+bool AudioSources::playing(Entity entity) const noexcept {
+  const Entry *entry = find(entity);
+  return (entry != nullptr) && !entry->paused &&
+         (entry->playRequested || audio::voice_active(entry->voice));
+}
+
+bool AudioSources::paused(Entity entity) const noexcept {
+  const Entry *entry = find(entity);
+  return (entry != nullptr) && entry->paused;
+}
+
+audio::VoiceHandle AudioSources::voice_of(Entity entity) const noexcept {
+  const Entry *entry = find(entity);
+  return (entry != nullptr) ? entry->voice : audio::kInvalidVoice;
+}
+
+void bind_audio_sources(AudioSources *sources) noexcept { g_bound = sources; }
+
+AudioSources *bound_audio_sources() noexcept { return g_bound; }
 
 } // namespace engine::runtime
