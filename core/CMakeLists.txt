@@ -99,6 +99,7 @@ engine_add_module_library(engine_core
     src/input_state.cpp
     src/atomic_file.cpp
     src/json.cpp
+    src/json_escape.cpp
     src/json_edit.cpp
     src/native_thread.cpp
     src/job_system.cpp

@@ -65,6 +65,13 @@ engine_add_test_executable(engine_unit_logging_sink
     engine_core
 )
 
+engine_add_test_executable(engine_unit_logging_json
+    SOURCES
+    logging_json_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_job_handle_generation
     SOURCES
     job_handle_generation_test.cpp
