@@ -1765,6 +1765,15 @@ engine_add_test_executable(engine_unit_audio
 set_tests_properties(engine_unit_audio PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_unit_audio_voice
+    SOURCES
+    audio_voice_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/audio/src
+    PRIVATE_DEPS
+    engine_audio
+)
+
 engine_add_test_executable(engine_unit_audio_formats
     SOURCES
     audio_formats_test.cpp
