@@ -186,10 +186,12 @@ bool request_project_switch(const char *path) noexcept;
 bool take_project_switch(char *out, std::size_t capacity, bool *toHub) noexcept;
 
 /// Writes the sample project the build puts beside the executables
-/// (`<app dir>/samples/island`) into `out`, the project the editor and the
-/// player open when none is named. False, with `out` emptied, when the
-/// executable's directory is unknown, the path does not fit `capacity`
-/// whole, or no such directory exists (an installed or web build).
+/// (`samples/island`, found by core::find_app_content_dir: in the app
+/// directory, then beside a macOS bundle) into `out`, the project the
+/// editor and the player open when none is named. False, with `out`
+/// emptied, when the executable's directory is unknown, no candidate path
+/// fits `capacity` whole, or no such directory exists (an installed or web
+/// build).
 bool find_bundled_sample_project(char *out, std::size_t capacity) noexcept;
 
 } // namespace engine

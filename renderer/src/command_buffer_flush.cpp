@@ -112,6 +112,11 @@ void flush_renderer_view(const RenderViewDesc &view,
   BackendState &backend = backend_state();
   const RenderDevice *dev = render_device();
   backend.currentView = viewIndex;
+  // The Game view's flush is the frame's first device work, so the device
+  // brings its swapchain to the window here, before any pass binds.
+  if (gameView) {
+    device_begin_frame(dev);
+  }
 
   // A hot reload replaced device program objects, so every cached program
   // handle and shader param must be re-resolved before any pass binds one.
