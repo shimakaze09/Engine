@@ -423,6 +423,13 @@ engine_add_test_executable(engine_unit_asset_sidecar
     engine_content
 )
 
+engine_add_test_executable(engine_unit_source_contents
+    SOURCES
+    source_contents_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_asset_references
     SOURCES
     asset_references_test.cpp
@@ -2703,6 +2710,7 @@ if(ENGINE_BUILD_TOOLS)
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/thumbnail_generate.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/thumbnail_resample.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/mesh_cook.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/source_contents_record.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/gltf_bounds.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/dependency_graph.cpp
@@ -2750,6 +2758,7 @@ if(ENGINE_BUILD_TOOLS)
         SOURCES
         skinned_mesh_cook_test.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/mesh_cook.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/source_contents_record.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/gltf_bounds.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/dependency_graph.cpp
@@ -3020,6 +3029,18 @@ engine_add_test_executable(engine_unit_editor_light_gizmos
     ${CMAKE_SOURCE_DIR}/editor/src
     PRIVATE_DEPS
     engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_import_contents
+    SOURCES
+    editor_import_contents_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    engine_content
     COMPILE_DEFINITIONS
     SDL_MAIN_HANDLED
 )

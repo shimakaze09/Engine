@@ -186,12 +186,18 @@ bool extract_primitive(const cgltf_primitive *primitive,
                        bool allowMissingNormals = false);
 /// Writes the cooked .mesh file.
 bool write_mesh_file(const char *outputPath, const PrimitiveData &data);
-/// Writes the .cookmeta metadata sidecar.
-bool write_metadata_file(const char *inputPath, const char *outputPath,
-                         const PrimitiveData &data,
-                         std::uint64_t sourceHash,
-                         const std::vector<DependencyDigest> &dependencies,
-                         const ImportSettings &importSettings);
+namespace engine::tools {
+struct SourceContentsRecord;
+} // namespace engine::tools
+
+/// Writes the .cookmeta metadata sidecar; with `contents`, the primary
+/// output's, recording what the cook made of every primitive of the
+/// source (engine/content/source_contents.h).
+bool write_metadata_file(
+    const char *inputPath, const char *outputPath, const PrimitiveData &data,
+    std::uint64_t sourceHash, const std::vector<DependencyDigest> &dependencies,
+    const ImportSettings &importSettings,
+    const engine::tools::SourceContentsRecord *contents = nullptr);
 /// Cooks and writes the collision convex hull beside the mesh. True when
 /// the sidecar was written OR the geometry structurally has no hull
 /// (too few vertices, degenerate); false only on a write failure, which

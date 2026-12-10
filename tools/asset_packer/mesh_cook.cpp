@@ -19,6 +19,7 @@
 #include "engine/physics/collider.h"
 #include "engine/physics/convex_hull.h"
 #include "gltf_bounds.h"
+#include "source_contents_record.h"
 
 std::size_t primitive_stride_floats(const PrimitiveData &data) {
   if (data.hasSkin) {
@@ -402,10 +403,11 @@ static std::string portable_metadata_path(const char *path) {
 }
 
 /// Writes metadata file data.
-bool write_metadata_file(const char *inputPath, const char *outputPath,
-                         const PrimitiveData &data, std::uint64_t sourceHash,
-                         const std::vector<DependencyDigest> &dependencies,
-                         const ImportSettings &importSettings) {
+bool write_metadata_file(
+    const char *inputPath, const char *outputPath, const PrimitiveData &data,
+    std::uint64_t sourceHash, const std::vector<DependencyDigest> &dependencies,
+    const ImportSettings &importSettings,
+    const engine::tools::SourceContentsRecord *contents) {
   if ((inputPath == nullptr) || (outputPath == nullptr)) {
     return false;
   }
@@ -497,6 +499,9 @@ bool write_metadata_file(const char *inputPath, const char *outputPath,
                                      : "position_normal";
   writer.write_string("interleavedLayout", layout);
   writer.end_object();
+  if (contents != nullptr) {
+    engine::tools::write_source_contents(writer, *contents);
+  }
   writer.end_object();
 
   return writer.ok() &&
