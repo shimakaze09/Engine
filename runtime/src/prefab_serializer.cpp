@@ -29,6 +29,25 @@ namespace engine::runtime {
 // string-or-object with a required path, and the custom
 // collider/mesh/light/foliage shapes).
 
+/// The document's structure places every member, so a Transform parentId
+/// it carries -- an entity of the scene the prefab was captured from, and
+/// an unrelated one (or nothing) in the target -- is dropped, with a
+/// warning, rather than silently re-parenting the instance. Always true.
+bool drop_document_parent(Transform *transform) noexcept {
+  if (transform->parentId == core::kInvalidPersistentId) {
+    return true;
+  }
+  char message[176] = {};
+  std::snprintf(message, sizeof(message),
+                "instantiate_prefab: Transform parentId %u from the source "
+                "scene is ignored; the prefab's own structure places the "
+                "entity",
+                static_cast<unsigned>(transform->parentId));
+  core::log_message(core::LogLevel::Warning, "prefab", message);
+  transform->parentId = core::kInvalidPersistentId;
+  return true;
+}
+
 /// Decodes one prefab component value into `out`; non-string shapes
 /// require a JSON object, matching the pre-registry per-row validation.
 template <typename T>
@@ -49,25 +68,9 @@ bool decode_prefab_component(const core::JsonParser &parser,
   } else if (value.type != core::JsonValue::Type::Object) {
     return false;
   } else if constexpr (std::is_same_v<T, Transform>) {
-    if (!read_reflected_component(parser, value,
-                                  component_descriptor(descs, out), out)) {
-      return false;
-    }
-    // The document's structure places every member, so a parentId it
-    // carries -- an entity of the scene the prefab was captured from, and
-    // an unrelated one (or nothing) in the target -- is dropped rather than
-    // silently re-parenting the instance.
-    if (out->parentId != core::kInvalidPersistentId) {
-      char message[176] = {};
-      std::snprintf(message, sizeof(message),
-                    "instantiate_prefab: Transform parentId %u from the "
-                    "source scene is ignored; the prefab's own structure "
-                    "places the entity",
-                    static_cast<unsigned>(out->parentId));
-      core::log_message(core::LogLevel::Warning, "prefab", message);
-      out->parentId = core::kInvalidPersistentId;
-    }
-    return true;
+    return read_reflected_component(parser, value,
+                                    component_descriptor(descs, out), out) &&
+           drop_document_parent(out);
   } else if constexpr (std::is_same_v<T, NameComponent>) {
     core::JsonValue nameValue{};
     if (parser.get_object_field(value, "name", &nameValue)) {
