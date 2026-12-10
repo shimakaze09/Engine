@@ -411,11 +411,16 @@ const char *world_phase_to_string(runtime::WorldPhase phase) noexcept {
   }
 }
 
-
-// ---------------------------------------------------------------------------
-// Bootstrap mesh loading
-// ---------------------------------------------------------------------------
-
+/// True when the World holds an active Camera, which is what the camera
+/// manager publishes from.
+bool world_has_active_camera(const runtime::World &world) noexcept {
+  bool any = false;
+  world.for_each<runtime::CameraComponent>(
+      [&any](runtime::Entity, const runtime::CameraComponent &camera) noexcept {
+        any = any || camera.active;
+      });
+  return any;
+}
 
 } // namespace
 
@@ -1624,6 +1629,12 @@ void EnginePipeline::Impl::stage_camera() noexcept {
   // there is nothing to carry, so that frame still evaluates, with no
   // time passing. A paused frame evaluates the same way: nothing moves
   // under it, and an edit to a camera shows at once.
+  // A Camera appearing or going is published on its own frame, step or
+  // none, with no pair carried across (one side presents no camera): a wait
+  // for the next step left the Game view black at an uncapped frame rate.
+  if (gameCameraPresent != world_has_active_camera(*world)) {
+    cameraSampleValid = false;
+  }
   if (clock.stepsThisFrame > 0U) {
     evaluate_cameras_for_step(static_cast<float>(core::kFixedDeltaSeconds));
   } else if (!cameraSampleValid || !isPlaying) {
