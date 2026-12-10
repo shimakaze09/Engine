@@ -1,0 +1,54 @@
+// Declares the model prefab cook: a glTF's node hierarchy written as one
+// prefab whose members carry each node's transform and the cooked mesh of
+// each of its primitives, as Unity's model importer makes a prefab of a
+// model file and Godot imports one as a scene.
+
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include <cgltf.h>
+
+#include "packer_shared.h"
+
+namespace engine::tools {
+
+/// One primitive the cook wrote, and the file it went to.
+struct CookedPrimitive final {
+  std::size_t mesh = 0U;
+  std::size_t primitive = 0U;
+  std::string path{};
+};
+
+/// What the model prefab is built from.
+struct ModelPrefabCook final {
+  /// The source, whose ".meta" identity names every cooked mesh.
+  const char *inputPath = nullptr;
+  /// Where the prefab goes: "<stem>.prefab" beside the cooked meshes.
+  std::string prefabPath{};
+  /// The root's name: the source's stem.
+  std::string rootName{};
+  /// The up-axis conversion and scale the meshes were cooked with, which
+  /// every node transform takes too.
+  const ImportSettings *settings = nullptr;
+  /// Every primitive cooked, so a node's primitive names its mesh.
+  const std::vector<CookedPrimitive> *primitives = nullptr;
+};
+
+/// Writes the prefab of `data`'s default scene (else its first, else
+/// every parentless node): a root named after the source with each scene
+/// root node under it, every node an entity with its name and local
+/// transform, carrying its mesh's one cooked primitive itself or one
+/// child per cooked primitive when it has several. A primitive names its
+/// glTF material's base colour, metallic, roughness and (when blended)
+/// alpha. Skin joints are left out: a skinned mesh animates through its
+/// cooked skeleton, not through entities. On success appends the prefab
+/// to `outputs` and returns 0; a source with no identity writes no prefab
+/// and returns 0 after a warning; otherwise returns the packer's exit
+/// code after explaining the failure on stderr.
+int cook_model_prefab(const cgltf_data &data, const ModelPrefabCook &cook,
+                      std::vector<std::string> *outputs);
+
+} // namespace engine::tools

@@ -6,6 +6,8 @@ engine_add_executable_target(asset_packer
     importer.cpp
     importer.h
     gltf_importer.cpp
+    model_prefab.cpp
+    model_prefab.h
     stb_impl.cpp
     cook_stamp.cpp
     generated_manifest.cpp
@@ -35,6 +37,9 @@ engine_add_executable_target(asset_packer
     ${ENGINE_CGLTF_INCLUDE_DIR}
     ${ENGINE_STB_INCLUDE_DIR}
     PRIVATE_DEPS
+    # The model prefab is written by the runtime's own prefab writer, so a
+    # cooked prefab is exactly what the editor saves.
+    engine_runtime
     engine_content
     engine_core
     engine_physics
