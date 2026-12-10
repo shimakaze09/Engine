@@ -153,114 +153,66 @@ int lua_engine_start_coroutine(lua_State *state) noexcept {
 /// binding asserts that no manual wrapper already claimed its name, so a
 /// name has one owner; registering them last is what lets that check see
 /// every manual registration.
+/// The functions `engine` exposes directly; the grouped bindings register
+/// the rest. Names are unique across both, so the order sets nothing.
+constexpr luaL_Reg kEngineFunctions[] = {
+    {"on_touch", &lua_engine_on_touch},
+    {"on_gesture", &lua_engine_on_gesture},
+    {"set_touch_mouse_emulation", &lua_engine_set_touch_mouse_emulation},
+    {"profiler_enable", &lua_engine_profiler_enable},
+    {"profiler_reset", &lua_engine_profiler_reset},
+    {"profiler_get_count", &lua_engine_profiler_get_count},
+    {"debugger_enable", &lua_engine_debugger_enable},
+    {"debugger_add_breakpoint", &lua_engine_debugger_add_breakpoint},
+    {"debugger_clear_breakpoints", &lua_engine_debugger_clear_breakpoints},
+    {"debugger_add_watch", &lua_engine_debugger_add_watch},
+    {"debugger_clear_watches", &lua_engine_debugger_clear_watches},
+    {"debugger_last_breakpoint", &lua_engine_debugger_last_breakpoint},
+    {"debugger_last_callstack", &lua_engine_debugger_last_callstack},
+    {"debugger_last_watch_values", &lua_engine_debugger_last_watch_values},
+    {"on_collision_handler", &lua_engine_on_collision_register},
+    {"remove_collision_handler", &lua_engine_remove_collision_handler},
+    {"on_trigger_handler", &lua_engine_on_trigger_register},
+    {"remove_trigger_handler", &lua_engine_remove_trigger_handler},
+    {"set_anim_param", &lua_engine_set_anim_param},
+    {"on_anim_event_handler", &lua_engine_on_anim_event_register},
+    {"remove_anim_event_handler", &lua_engine_remove_anim_event_handler},
+    {"save_data", &lua_engine_save_data},
+    {"load_data", &lua_engine_load_data},
+    {"discard_save", &lua_engine_discard_save},
+    {"list_saves", &lua_engine_list_saves},
+    {"get_save_limit", &lua_engine_get_save_limit},
+    {"set_timeout", &lua_engine_set_timeout},
+    {"set_interval", &lua_engine_set_interval},
+    {"cancel_timer", &lua_engine_cancel_timer},
+    {"start_coroutine", &lua_engine_start_coroutine},
+    {"wait", &lua_engine_wait},
+    {"wait_frames", &lua_engine_wait_frames},
+    {"wait_until", &lua_engine_wait_until},
+    {"require", &lua_engine_require},
+    {"get_property", &lua_engine_get_property},
+    {"persist", &lua_engine_persist},
+    {"restore", &lua_engine_restore},
+    {nullptr, nullptr},
+};
+
 void register_engine_bindings(lua_State *state) noexcept {
   lua_newtable(state);
+  luaL_setfuncs(state, kEngineFunctions, 0);
 
   register_entity_lifecycle_bindings(state);
   register_body_bindings(state);
   register_mesh_material_bindings(state);
   register_physics_bindings(state);
   register_navigation_bindings(state);
-
   register_input_bindings(state);
-
-  lua_pushcfunction(state, &lua_engine_on_touch);
-  lua_setfield(state, -2, "on_touch");
-  lua_pushcfunction(state, &lua_engine_on_gesture);
-  lua_setfield(state, -2, "on_gesture");
-  lua_pushcfunction(state, &lua_engine_set_touch_mouse_emulation);
-  lua_setfield(state, -2, "set_touch_mouse_emulation");
-
-  lua_pushcfunction(state, &lua_engine_profiler_enable);
-  lua_setfield(state, -2, "profiler_enable");
-  lua_pushcfunction(state, &lua_engine_profiler_reset);
-  lua_setfield(state, -2, "profiler_reset");
-  lua_pushcfunction(state, &lua_engine_profiler_get_count);
-  lua_setfield(state, -2, "profiler_get_count");
-
-  lua_pushcfunction(state, &lua_engine_debugger_enable);
-  lua_setfield(state, -2, "debugger_enable");
-  lua_pushcfunction(state, &lua_engine_debugger_add_breakpoint);
-  lua_setfield(state, -2, "debugger_add_breakpoint");
-  lua_pushcfunction(state, &lua_engine_debugger_clear_breakpoints);
-  lua_setfield(state, -2, "debugger_clear_breakpoints");
-  lua_pushcfunction(state, &lua_engine_debugger_add_watch);
-  lua_setfield(state, -2, "debugger_add_watch");
-  lua_pushcfunction(state, &lua_engine_debugger_clear_watches);
-  lua_setfield(state, -2, "debugger_clear_watches");
-  lua_pushcfunction(state, &lua_engine_debugger_last_breakpoint);
-  lua_setfield(state, -2, "debugger_last_breakpoint");
-  lua_pushcfunction(state, &lua_engine_debugger_last_callstack);
-  lua_setfield(state, -2, "debugger_last_callstack");
-  lua_pushcfunction(state, &lua_engine_debugger_last_watch_values);
-  lua_setfield(state, -2, "debugger_last_watch_values");
-
   register_camera_bindings(state);
-
   register_audio_bindings(state);
-
-  lua_pushcfunction(state, &lua_engine_on_collision_register);
-  lua_setfield(state, -2, "on_collision_handler");
-  lua_pushcfunction(state, &lua_engine_remove_collision_handler);
-  lua_setfield(state, -2, "remove_collision_handler");
-  lua_pushcfunction(state, &lua_engine_on_trigger_register);
-  lua_setfield(state, -2, "on_trigger_handler");
-  lua_pushcfunction(state, &lua_engine_remove_trigger_handler);
-  lua_setfield(state, -2, "remove_trigger_handler");
-
-  lua_pushcfunction(state, &lua_engine_set_anim_param);
-  lua_setfield(state, -2, "set_anim_param");
-  lua_pushcfunction(state, &lua_engine_on_anim_event_register);
-  lua_setfield(state, -2, "on_anim_event_handler");
-  lua_pushcfunction(state, &lua_engine_remove_anim_event_handler);
-  lua_setfield(state, -2, "remove_anim_event_handler");
-
-  lua_pushcfunction(state, &lua_engine_save_data);
-  lua_setfield(state, -2, "save_data");
-  lua_pushcfunction(state, &lua_engine_load_data);
-  lua_setfield(state, -2, "load_data");
-  lua_pushcfunction(state, &lua_engine_discard_save);
-  lua_setfield(state, -2, "discard_save");
-  lua_pushcfunction(state, &lua_engine_list_saves);
-  lua_setfield(state, -2, "list_saves");
-  lua_pushcfunction(state, &lua_engine_get_save_limit);
-  lua_setfield(state, -2, "get_save_limit");
-
-  lua_pushcfunction(state, &lua_engine_set_timeout);
-  lua_setfield(state, -2, "set_timeout");
-  lua_pushcfunction(state, &lua_engine_set_interval);
-  lua_setfield(state, -2, "set_interval");
-  lua_pushcfunction(state, &lua_engine_cancel_timer);
-  lua_setfield(state, -2, "cancel_timer");
-
-  lua_pushcfunction(state, &lua_engine_start_coroutine);
-  lua_setfield(state, -2, "start_coroutine");
-  lua_pushcfunction(state, &lua_engine_wait);
-  lua_setfield(state, -2, "wait");
-  lua_pushcfunction(state, &lua_engine_wait_frames);
-  lua_setfield(state, -2, "wait_frames");
-  lua_pushcfunction(state, &lua_engine_wait_until);
-  lua_setfield(state, -2, "wait_until");
-
   register_light_bindings(state);
   register_random_bindings(state);
-
   register_scene_bindings(state);
-
   register_asset_bindings(state);
-
   register_entity_pool_bindings(state);
-
-  lua_pushcfunction(state, &lua_engine_require);
-  lua_setfield(state, -2, "require");
-  lua_pushcfunction(state, &lua_engine_get_property);
-  lua_setfield(state, -2, "get_property");
-
-  lua_pushcfunction(state, &lua_engine_persist);
-  lua_setfield(state, -2, "persist");
-  lua_pushcfunction(state, &lua_engine_restore);
-  lua_setfield(state, -2, "restore");
-
   register_generated_bindings(state);
 
   lua_setglobal(state, "engine");
