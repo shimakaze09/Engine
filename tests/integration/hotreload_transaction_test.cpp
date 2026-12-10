@@ -584,9 +584,9 @@ int main() {
               "a failed reload's AudioSource commands never run");
     ctx.check(rewrite_script(kSource), "write source reload");
     sc::check_script_reload();
-    const char *const expected[] = {"source_play:CommitFailed",
-                                    "source_resume:Sourced"};
-    ctx.check(recorded_is(expected, 2U),
+    const char *const sourceCalls[] = {"source_play:CommitFailed",
+                                       "source_resume:Sourced"};
+    ctx.check(recorded_is(sourceCalls, 2U),
               "a committed reload's AudioSource commands run once, in "
               "order, after the writes queued before them");
   }
