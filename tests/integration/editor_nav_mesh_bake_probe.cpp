@@ -27,6 +27,8 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 
+using engine::runtime::NavMeshSurfaceComponent;
+
 namespace {
 
 using engine::math::Vec3;
@@ -74,7 +76,7 @@ int editor_bake(const char *assetsDirectory, const char *scenePath,
   std::unique_ptr<World> world(new (std::nothrow) World());
   if ((world == nullptr) ||
       !engine::runtime::load_scene(*world, scenePath, nullptr, nullptr) ||
-      (world->nav_mesh_surface_count() == 0U)) {
+      (world->component_count<NavMeshSurfaceComponent>() == 0U)) {
     std::fprintf(stderr, "probe: could not load a surface from %s\n",
                  scenePath);
     return 3;

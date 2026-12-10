@@ -6,6 +6,8 @@
 
 #include "engine/runtime/world.h"
 
+using engine::runtime::SceneCaptureComponent;
+
 namespace {
 
 bool nearly_equal(float lhs, float rhs) noexcept {
@@ -38,7 +40,7 @@ int verify_scene_capture_crud() {
   if (!world->has_scene_capture_component(entity)) {
     return 4;
   }
-  if (world->scene_capture_count() != 1U) {
+  if (world->component_count<SceneCaptureComponent>() != 1U) {
     return 5;
   }
   if (world->scene_capture_entity_at(0U) != entity) {
@@ -77,7 +79,7 @@ int verify_scene_capture_crud() {
     return 12;
   }
   if (world->has_scene_capture_component(entity) ||
-      (world->scene_capture_count() != 0U)) {
+      (world->component_count<SceneCaptureComponent>() != 0U)) {
     return 13;
   }
   if (world->get_scene_capture_component(entity, &readBack)) {
@@ -130,7 +132,7 @@ int verify_scene_capture_query_and_destroy() {
     return 25;
   }
   if (world->has_scene_capture_component(first) ||
-      (world->scene_capture_count() != 1U)) {
+      (world->component_count<SceneCaptureComponent>() != 1U)) {
     return 26;
   }
 
@@ -224,7 +226,7 @@ int verify_scene_capture_capacity() {
           overflow, engine::runtime::SceneCaptureComponent{})) {
     return 34;
   }
-  if (world->scene_capture_count() !=
+  if (world->component_count<SceneCaptureComponent>() !=
       engine::runtime::World::kMaxSceneCaptureComponents) {
     return 35;
   }
