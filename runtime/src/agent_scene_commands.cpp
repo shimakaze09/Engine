@@ -2,23 +2,29 @@
 // World's scene with (decision 0027), each entity in the scene file's own
 // JSON (scene_entity_codec.h): entities lists them, entity_get shows one,
 // entity_create, entity_set and entity_delete change them, scene_save
-// writes the World as a scene, and scene_open loads one, holding the
-// agent's next call until it has replaced the World. An entity is named by
-// its persistent id, which a saved and reopened scene keeps.
+// writes the World as a scene, scene_open loads one, holding the agent's
+// next call until it has replaced the World, and scenes lists the ones the
+// project's document names. An entity is named by its persistent id, which
+// a saved and reopened scene keeps.
 
 #include "agent_commands.h"
 
+#include "engine/content/project_document.h"
 #include "engine/core/console.h"
 #include "engine/core/json.h"
+#include "engine/engine_config.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/sim_control.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
 #include "scene_entity_codec.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <new>
 
 namespace engine::runtime {
 
@@ -106,6 +112,15 @@ constexpr ConsoleCommandSpec kOpenSpec{
     ConsoleValueType::Boolean,
     "True once the load is queued; entities shows what it loaded",
     true};
+constexpr ConsoleCommandSpec kScenesSpec{
+    "scenes",
+    "List the open project's scenes, a line each in its document's order, "
+    "the startup scene marked (startup)",
+    nullptr,
+    0U,
+    ConsoleValueType::Integer,
+    "How many scenes the project lists",
+    false};
 
 /// Parses `text` as a JSON object and applies it to `entity`; false, with
 /// the console told why, when it is not one or is refused.
@@ -265,6 +280,35 @@ void cmd_open(const char *const *args, int, void *) noexcept {
   core::console_return_boolean(true);
 }
 
+/// The scenes the project's document lists, read from the document on
+/// disk, the list's one owner, rather than from a copy taken at open.
+void cmd_scenes(const char *const *, int, void *) noexcept {
+  const char *projectFile = active_config().projectFile;
+  if ((projectFile == nullptr) || (projectFile[0] == '\0')) {
+    core::console_fail("scenes: no project is open");
+    return;
+  }
+  std::unique_ptr<content::ProjectDocument> document(
+      new (std::nothrow) content::ProjectDocument());
+  if ((document == nullptr) ||
+      !content::read_project_document(projectFile, document.get())
+           .has_value()) {
+    core::console_fail("scenes: the project's document could not be read; "
+                       "the log says why");
+    return;
+  }
+  char line[content::kProjectPathCapacity + 16U] = {};
+  for (std::size_t index = 0U; index < document->sceneCount; ++index) {
+    const char *scene = document->scenes[index];
+    std::snprintf(line, sizeof(line), "%s%s", scene,
+                  (std::strcmp(scene, document->startupScene) == 0)
+                      ? " (startup)"
+                      : "");
+    core::console_print(line);
+  }
+  core::console_return_integer(static_cast<std::int64_t>(document->sceneCount));
+}
+
 } // namespace
 
 bool agent_scene_change_pending() noexcept {
@@ -279,6 +323,7 @@ void register_agent_scene_commands() noexcept {
   static_cast<void>(core::console_register(kDeleteSpec, &cmd_delete, nullptr));
   static_cast<void>(core::console_register(kSaveSpec, &cmd_save, nullptr));
   static_cast<void>(core::console_register(kOpenSpec, &cmd_open, nullptr));
+  static_cast<void>(core::console_register(kScenesSpec, &cmd_scenes, nullptr));
 }
 
 } // namespace engine::runtime

@@ -71,7 +71,7 @@ void check_engine_commands_are_described() noexcept {
       "log_since", "record", "replay", "record_stop", "replay_report",
       "capture", "capture_report", "entities", "entity_get", "entity_create",
       "entity_set", "entity_delete", "scene_save", "scene_open",
-      "audio_source", "audio_preview", "import_contents"};
+      "audio_source", "audio_preview", "import_contents", "scenes"};
   ConsoleCommandSpec specs[128] = {};
   const std::size_t count = engine::core::console_get_specs(specs, 128U);
   expect(count == std::size(kExpected), "exactly the engine's commands");
