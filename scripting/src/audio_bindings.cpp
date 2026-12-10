@@ -1,5 +1,5 @@
-// Implements audio Lua bindings (sound loading, playback, master volume)
-// for the scripting module. Split out of scripting.cpp (REVIEW_FINDINGS A3).
+// Implements audio Lua bindings: sound loading and playback, music, bus
+// and master volume, and play, stop and pause of authored AudioSources.
 
 #include "audio_bindings.h"
 
@@ -276,7 +276,65 @@ int lua_engine_stop_music(lua_State *state) noexcept {
   return 0;
 }
 
-// --- Transform: rotation and scale ---
+/// Asks the bound run to apply `command` to the entity at argument 1's
+/// AudioSource, held like any audio call while a hot reload's scope is
+/// open; pushes whether it was applied or held.
+int audio_source_command(lua_State *state,
+                         runtime::AudioSourceCommand command) noexcept {
+  runtime::Entity entity{};
+  bool ok = false;
+  if (read_entity(state, 1, &entity) &&
+      (runtime_binding().services != nullptr) &&
+      (runtime_binding().audioServices->command_audio_source_op != nullptr)) {
+    StagedAudioOp staged{};
+    staged.kind = StagedAudioOp::Kind::SourceCommand;
+    staged.id = static_cast<std::uint32_t>(command);
+    staged.entity = entity;
+    ok = audio_call_ok(staged, [&]() noexcept {
+      return runtime_binding().audioServices->command_audio_source_op(
+          runtime_binding().world, entity, command);
+    });
+  }
+  lua_pushboolean(state, ok ? 1 : 0);
+  return 1;
+}
+
+// engine.play_audio_source(entity) → bool: plays the entity's authored
+// AudioSource from the beginning this frame, whatever its play-on-start
+// says; false when it has none.
+int lua_engine_play_audio_source(lua_State *state) noexcept {
+  return audio_source_command(state, runtime::AudioSourceCommand::Play);
+}
+
+// engine.stop_audio_source(entity) → bool: silences it until the next
+// play_audio_source.
+int lua_engine_stop_audio_source(lua_State *state) noexcept {
+  return audio_source_command(state, runtime::AudioSourceCommand::Stop);
+}
+
+// engine.pause_audio_source(entity [, paused]) → bool: holds it where it
+// is, or with paused false continues it.
+int lua_engine_pause_audio_source(lua_State *state) noexcept {
+  const bool pause =
+      (lua_isboolean(state, 2) == 0) || (lua_toboolean(state, 2) != 0);
+  return audio_source_command(state, pause
+                                         ? runtime::AudioSourceCommand::Pause
+                                         : runtime::AudioSourceCommand::Resume);
+}
+
+// engine.is_audio_source_playing(entity) → bool: sounding, or starting
+// this frame, and not paused.
+int lua_engine_is_audio_source_playing(lua_State *state) noexcept {
+  runtime::Entity entity{};
+  const bool playing =
+      read_entity(state, 1, &entity) &&
+      (runtime_binding().services != nullptr) &&
+      (runtime_binding().audioServices->audio_source_playing_op != nullptr) &&
+      runtime_binding().audioServices->audio_source_playing_op(
+          runtime_binding().world, entity);
+  lua_pushboolean(state, playing ? 1 : 0);
+  return 1;
+}
 
 } // namespace
 
@@ -299,6 +357,14 @@ void register_audio_bindings(lua_State *state) noexcept {
   lua_setfield(state, -2, "play_music");
   lua_pushcfunction(state, &lua_engine_stop_music);
   lua_setfield(state, -2, "stop_music");
+  lua_pushcfunction(state, &lua_engine_play_audio_source);
+  lua_setfield(state, -2, "play_audio_source");
+  lua_pushcfunction(state, &lua_engine_stop_audio_source);
+  lua_setfield(state, -2, "stop_audio_source");
+  lua_pushcfunction(state, &lua_engine_pause_audio_source);
+  lua_setfield(state, -2, "pause_audio_source");
+  lua_pushcfunction(state, &lua_engine_is_audio_source_playing);
+  lua_setfield(state, -2, "is_audio_source_playing");
 }
 
 } // namespace engine::scripting

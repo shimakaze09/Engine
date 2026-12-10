@@ -817,6 +817,7 @@ void EnginePipeline::Impl::publish_world() noexcept {
   // Scripts' path queries run on this run's navigation meshes.
   runtime::bind_scene_navigation(&sceneNavigation);
   runtime::bind_nav_agents(&navAgents);
+  runtime::bind_audio_sources(&audioSources);
   if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
     bridge->set_world(world.get());
   }
@@ -983,6 +984,7 @@ void EnginePipeline::Impl::teardown() noexcept {
     scripting::bind_game_state(nullptr);
     runtime::bind_scene_navigation(nullptr);
     runtime::bind_nav_agents(nullptr);
+    runtime::bind_audio_sources(nullptr);
     runtime::unbind_scripting_runtime(serviceLocator);
   }
 

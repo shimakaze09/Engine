@@ -40,11 +40,15 @@ struct StagedAudioOp final {
     SetBusVolume,
     PlayMusic,
     StopMusic,
+    SourceCommand,
   };
   static constexpr std::size_t kMaxPathLength = 255U;
 
   Kind kind = Kind::StopAllSounds;
+  /// The sound, bus, or for SourceCommand the AudioSourceCommand.
   std::uint32_t id = 0U;
+  /// The entity a SourceCommand names.
+  core::Entity entity{};
   float a = 0.0F;
   float b = 0.0F;
   float c = 0.0F;

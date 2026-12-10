@@ -874,8 +874,19 @@ destroyed, its sound changes, or the scene is replaced. A sound that names
 no catalogued asset, or will not load, is named once in the log and the
 source stays silent. A one-shot that ended does not play again
 (`engine_unit_audio_source_runtime`; its scene and prefab fields:
-`engine_unit_audio_source_component`). Scripts cannot drive a source yet,
-and the editor previews no sound (#162).
+`engine_unit_audio_source_component`). Scripts drive a source by its
+entity: `engine.play_audio_source(e)` plays it from the beginning, whatever
+Play On Start says; `engine.stop_audio_source(e)` silences it until the
+next play; `engine.pause_audio_source(e)` holds it and
+`engine.pause_audio_source(e, false)` continues it; and
+`engine.is_audio_source_playing(e)` reads whether it is sounding. Each
+returns `false` for an entity with no source, and inside a hot reload each
+waits for the reload to commit like any audio call
+(`engine_integration_lua_audio_source`,
+`engine_integration_hotreload_transaction`). An agent does the same with
+`audio_source <id> play|stop|pause|resume|status`, which returns
+`playing`, `paused` or `stopped` (`engine_player_mcp_audio_source`). The
+editor previews no sound yet (#162).
 
 Entities carry gameplay tags, as Godot's groups and Unreal's actor Tags
 do, so scripts find what they act on without a unique name. Give tags in

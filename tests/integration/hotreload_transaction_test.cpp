@@ -4,7 +4,8 @@
 // succeeds must land exactly once, in the order the chunk requested them.
 // Also pins the scope's capacities (exact and one past), read-your-writes
 // inside the chunk, the refused effects, an instruction-budget failure and
-// a commit whose effect reports failure. Runs through the production
+// a commit whose effect reports failure, and AudioSource commands, held
+// like the other audio calls. Runs through the production
 // watch/check_script_reload path against the production bridge table with
 // only the audio calls recorded.
 
@@ -115,6 +116,19 @@ bool record_play_music(const char *, float, bool) noexcept {
 }
 void record_stop_music() noexcept { record("stop_music"); }
 void record_stop_sound(std::uint32_t) noexcept { record("stop_sound"); }
+/// Records the command and the marker's name when it ran.
+bool record_source_command(rt::World *, rt::Entity,
+                           rt::AudioSourceCommand command) noexcept {
+  constexpr const char *kNames[] = {"play", "stop", "pause", "resume"};
+  rt::NameComponent name{};
+  static_cast<void>((g_world != nullptr) &&
+                    g_world->get_name_component(g_marker, &name));
+  char entry[sizeof(name.name) + 16U] = {};
+  std::snprintf(entry, sizeof(entry), "source_%s:%s",
+                kNames[static_cast<std::size_t>(command)], name.name);
+  record(entry);
+  return true;
+}
 
 /// True when the recorded call names match `expected` exactly, in order.
 bool recorded_is(const char *const *expected, std::size_t count) noexcept {
@@ -191,6 +205,22 @@ constexpr const char *kFailingAudio =
     "engine.stop_music()\n"
     "engine.stop_sound(1)\n"
     "error('intentional reload failure')\n";
+
+/// Asks for AudioSource commands, then fails.
+constexpr const char *kFailingSource =
+    "Marker = 'failed'\n"
+    "if not engine.play_audio_source(E) then error('play refused') end\n"
+    "if not engine.stop_audio_source(E) then error('stop refused') end\n"
+    "error('intentional reload failure')\n";
+
+/// The same commands around a queued write, committed.
+constexpr const char *kSource =
+    "Marker = 'source'\n"
+    "if not engine.play_audio_source(E) then error('play refused') end\n"
+    "engine.set_name(E, 'Sourced')\n"
+    "if not engine.pause_audio_source(E, false) then\n"
+    "    error('resume refused')\n"
+    "end\n";
 
 /// Takes the pool's last entity, releases the one taken earlier, and fails.
 constexpr const char *kFailingPool =
@@ -351,6 +381,7 @@ int main() {
   services.play_music = &record_play_music;
   services.stop_music = &record_stop_music;
   services.stop_sound = &record_stop_sound;
+  services.command_audio_source_op = &record_source_command;
   sc::bind_runtime_services(&services, serviceLocator);
 
   const rt::Entity marker = world->create_scene_object();
@@ -542,6 +573,22 @@ int main() {
               "the writes that did apply stay applied");
     ctx.check(sc::call_script_function("marker_is_commit_failure"),
               "the chunk's bindings stay in place after a commit failure");
+  }
+
+  // --- AudioSource commands are held like any audio call ---
+  {
+    g_recordedCount = 0U;
+    ctx.check(rewrite_script(kFailingSource), "write failing source reload");
+    sc::check_script_reload();
+    ctx.check(g_recordedCount == 0U,
+              "a failed reload's AudioSource commands never run");
+    ctx.check(rewrite_script(kSource), "write source reload");
+    sc::check_script_reload();
+    const char *const expected[] = {"source_play:CommitFailed",
+                                    "source_resume:Sourced"};
+    ctx.check(recorded_is(expected, 2U),
+              "a committed reload's AudioSource commands run once, in "
+              "order, after the writes queued before them");
   }
 
   engine::core::log_unregister_sink(&count_commit_failure, nullptr);

@@ -363,4 +363,16 @@ inline bool audio_source_is_valid(const AudioSourceComponent &c) noexcept {
          (c.rolloff >= 0.0F) && (c.rolloff <= 10.0F);
 }
 
+/// What a script, an agent or the editor asks of a playing AudioSource
+/// (engine/runtime/audio_sources.h). Scripts and the console pass these
+/// values, so a new one is appended, never inserted.
+enum class AudioSourceCommand : std::uint8_t {
+  Play,   ///< Start the sound from its beginning, replacing what played.
+  Stop,   ///< Silence it until the next Play.
+  Pause,  ///< Hold it where it is.
+  Resume, ///< Continue a paused sound.
+};
+/// How many AudioSourceCommand values this build knows.
+inline constexpr std::uint32_t kAudioSourceCommandCount = 4U;
+
 } // namespace engine::math

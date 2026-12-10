@@ -8,7 +8,14 @@
 //   its sound, replacing the World's content and clear() each stop it;
 // - a source that does not play on start, or a one-shot that ended, does
 //   not start again;
-// - a source whose sound names nothing catalogued stays silent.
+// - a source whose sound names nothing catalogued stays silent;
+// - a command plays a source whatever playOnStart says, restarts a
+//   one-shot that ended, and plays a sound changed before the update; Stop
+//   holds even a play-on-start source silent, from before its first
+//   update too; Pause keeps its voice, or holds back a start still to
+//   come, and Resume continues it, and a Play while paused starts it
+//   unpaused; a source disabled before the update
+//   drops what was asked of it; an entity with no source refuses.
 
 #include "engine/runtime/audio_sources.h"
 
@@ -192,6 +199,128 @@ void check_not_restarted(World &world,
   engine::runtime::reset_world(world);
 }
 
+using engine::runtime::AudioSourceCommand;
+
+/// `command` on `entity`, then one update and a mix.
+float command_and_mix(AudioSources &sources, World &world,
+                      const engine::content::AssetCatalog *catalog,
+                      Entity entity, AudioSourceCommand command) {
+  g_tests.check(sources.command(world, entity, command),
+                "a command on a source is taken");
+  return update_and_mix(sources, world, catalog);
+}
+
+void check_play_and_stop(World &world,
+                         const engine::content::AssetCatalog *catalog) {
+  AudioSources sources{};
+  const Entity bare = world.create_scene_object(engine::runtime::Transform{});
+  g_tests.check(!sources.command(world, bare, AudioSourceCommand::Play) &&
+                    !sources.playing(bare),
+                "an entity with no source refuses a command");
+
+  AudioSourceComponent idle = looping(kLevelRef);
+  idle.playOnStart = false;
+  const Entity entity = make_source(world, idle, engine::math::Vec3());
+  static_cast<void>(update_and_mix(sources, world, catalog));
+  g_tests.check(sources.command(world, entity, AudioSourceCommand::Play) &&
+                    sources.playing(entity),
+                "a Play reads as playing before the update starts it");
+  g_tests.check(update_and_mix(sources, world, catalog) > 0.1F,
+                "Play starts a source that does not play on start");
+  g_tests.check(command_and_mix(sources, world, catalog, entity,
+                                AudioSourceCommand::Stop) == 0.0F,
+                "Stop silences it");
+  idle.playOnStart = true;
+  static_cast<void>(world.add_audio_source(entity, idle));
+  for (int i = 0; i < 3; ++i) {
+    static_cast<void>(update_and_mix(sources, world, catalog));
+  }
+  g_tests.check((update_and_mix(sources, world, catalog) == 0.0F) &&
+                    !sources.playing(entity),
+                "Stop holds a play-on-start source silent until Play");
+  engine::runtime::reset_world(world);
+
+  const Entity fresh = make_source(world, looping(kLevelRef), engine::math::Vec3());
+  g_tests.check(command_and_mix(sources, world, catalog, fresh,
+                                AudioSourceCommand::Stop) == 0.0F,
+                "Stop before a source's first update keeps it silent");
+  idle = looping(kLevelRef);
+  idle.playOnStart = false;
+  static_cast<void>(world.add_audio_source(fresh, idle));
+  g_tests.check(sources.command(world, fresh, AudioSourceCommand::Play),
+                "a Play is taken");
+  idle.soundRef = kOtherRef;
+  static_cast<void>(world.add_audio_source(fresh, idle));
+  static_cast<void>(update_and_mix(sources, world, catalog));
+  g_tests.check(engine::audio::voice_active(sources.voice_of(fresh)),
+                "a Play survives the sound changing before the update");
+  sources.clear();
+  engine::runtime::reset_world(world);
+}
+
+void check_pause_and_restart(World &world,
+                             const engine::content::AssetCatalog *catalog) {
+  AudioSources sources{};
+  const Entity entity =
+      make_source(world, looping(kLevelRef), engine::math::Vec3());
+  g_tests.check((command_and_mix(sources, world, catalog, entity,
+                                 AudioSourceCommand::Pause) == 0.0F) &&
+                    sources.paused(entity) && !sources.playing(entity),
+                "Pause before the first update holds its start back");
+  g_tests.check(command_and_mix(sources, world, catalog, entity,
+                                AudioSourceCommand::Resume) > 0.1F,
+                "Resume starts a source whose start was held");
+  const engine::audio::VoiceHandle held = sources.voice_of(entity);
+  // The mixer renders a block ahead, so a pause is heard from the block
+  // after the one already rendered.
+  static_cast<void>(command_and_mix(sources, world, catalog, entity,
+                                    AudioSourceCommand::Pause));
+  g_tests.check((update_and_mix(sources, world, catalog) == 0.0F) &&
+                    engine::audio::voice_active(held) && sources.paused(entity),
+                "a paused source keeps its voice and reads as paused");
+  static_cast<void>(command_and_mix(sources, world, catalog, entity,
+                                    AudioSourceCommand::Resume));
+  g_tests.check((update_and_mix(sources, world, catalog) > 0.1F) &&
+                    (sources.voice_of(entity) == held) &&
+                    sources.playing(entity),
+                "Resume continues the same voice");
+  g_tests.check((command_and_mix(sources, world, catalog, entity,
+                                 AudioSourceCommand::Resume) > 0.1F) &&
+                    (sources.voice_of(entity) == held),
+                "Resume continues the same voice");
+  static_cast<void>(sources.command(world, entity, AudioSourceCommand::Pause));
+  g_tests.check((command_and_mix(sources, world, catalog, entity,
+                                 AudioSourceCommand::Play) > 0.1F) &&
+                    !sources.paused(entity),
+                "a Play while paused starts it unpaused");
+
+  AudioSourceComponent source{};
+  static_cast<void>(world.get_audio_source(entity, &source));
+  static_cast<void>(sources.command(world, entity, AudioSourceCommand::Play));
+  source.enabled = false;
+  static_cast<void>(world.add_audio_source(entity, source));
+  static_cast<void>(update_and_mix(sources, world, catalog));
+  source.enabled = true;
+  source.playOnStart = false;
+  static_cast<void>(world.add_audio_source(entity, source));
+  g_tests.check(update_and_mix(sources, world, catalog) == 0.0F,
+                "a source disabled before the update drops its Play");
+  engine::runtime::reset_world(world);
+
+  AudioSourceComponent once = looping(kLevelRef);
+  once.loop = false;
+  const Entity shot = make_source(world, once, engine::math::Vec3());
+  for (int i = 0; i < 50; ++i) {
+    static_cast<void>(update_and_mix(sources, world, catalog));
+  }
+  g_tests.check(!sources.playing(shot) &&
+                    (command_and_mix(sources, world, catalog, shot,
+                                     AudioSourceCommand::Play) > 0.1F),
+                "Play restarts a one-shot that ended");
+  sources.clear();
+  engine::runtime::reset_world(world);
+}
+
 } // namespace
 
 int main() {
@@ -220,6 +349,8 @@ int main() {
   check_lifecycle(*world, catalog.get());
   check_spatial(*world, catalog.get());
   check_not_restarted(*world, catalog.get());
+  check_play_and_stop(*world, catalog.get());
+  check_pause_and_restart(*world, catalog.get());
   engine::audio::unload_all_sounds();
   engine::audio::shutdown_audio();
   engine::core::shutdown_vfs();
