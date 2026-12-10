@@ -126,49 +126,38 @@ collect_scene_lights(const runtime::World &world) noexcept {
     }
   }
 
-  const std::size_t plcCount = world.point_light_count();
-  for (std::size_t pi = 0U; pi < plcCount; ++pi) {
-    if (sceneLights.pointLightCount >= renderer::kMaxPointLights) {
-      break;
-    }
-    const runtime::PointLightComponent *plc = world.point_light_at(pi);
-    if (plc == nullptr) {
-      continue;
-    }
-    auto &pl = sceneLights.pointLights[sceneLights.pointLightCount];
-    pl.position =
-        runtime::light_world_pose(world, world.point_light_entity_at(pi),
-                                  math::Vec3(0.0F, 0.0F, 0.0F))
-            .position;
-    pl.color = plc->color;
-    pl.intensity = plc->intensity;
-    pl.radius = plc->radius;
-    pl.castShadow = plc->castShadow;
-    ++sceneLights.pointLightCount;
-  }
-
-  const std::size_t slcCount = world.spot_light_count();
-  for (std::size_t si = 0U; si < slcCount; ++si) {
-    if (sceneLights.spotLightCount >= renderer::kMaxSpotLights) {
-      break;
-    }
-    const runtime::SpotLightComponent *slc = world.spot_light_at(si);
-    if (slc == nullptr) {
-      continue;
-    }
-    auto &sl = sceneLights.spotLights[sceneLights.spotLightCount];
-    const runtime::LightPose pose = runtime::light_world_pose(
-        world, world.spot_light_entity_at(si), slc->direction);
-    sl.position = pose.position;
-    sl.direction = pose.direction;
-    sl.color = slc->color;
-    sl.intensity = slc->intensity;
-    sl.radius = slc->radius;
-    sl.innerConeAngle = slc->innerConeAngle;
-    sl.outerConeAngle = slc->outerConeAngle;
-    sl.castShadow = slc->castShadow;
-    ++sceneLights.spotLightCount;
-  }
+  // The first lights in storage order fill the renderer's fixed arrays.
+  world.for_each<runtime::PointLightComponent>(
+      [&](runtime::Entity entity, const runtime::PointLightComponent &plc) {
+        if (sceneLights.pointLightCount >= renderer::kMaxPointLights) {
+          return;
+        }
+        auto &pl = sceneLights.pointLights[sceneLights.pointLightCount++];
+        pl.position = runtime::light_world_pose(world, entity,
+                                                math::Vec3(0.0F, 0.0F, 0.0F))
+                          .position;
+        pl.color = plc.color;
+        pl.intensity = plc.intensity;
+        pl.radius = plc.radius;
+        pl.castShadow = plc.castShadow;
+      });
+  world.for_each<runtime::SpotLightComponent>(
+      [&](runtime::Entity entity, const runtime::SpotLightComponent &slc) {
+        if (sceneLights.spotLightCount >= renderer::kMaxSpotLights) {
+          return;
+        }
+        auto &sl = sceneLights.spotLights[sceneLights.spotLightCount++];
+        const runtime::LightPose pose =
+            runtime::light_world_pose(world, entity, slc.direction);
+        sl.position = pose.position;
+        sl.direction = pose.direction;
+        sl.color = slc.color;
+        sl.intensity = slc.intensity;
+        sl.radius = slc.radius;
+        sl.innerConeAngle = slc.innerConeAngle;
+        sl.outerConeAngle = slc.outerConeAngle;
+        sl.castShadow = slc.castShadow;
+      });
 
   return sceneLights;
 }

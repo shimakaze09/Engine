@@ -995,25 +995,6 @@ bool World::has_point_light_component(Entity entity) const noexcept {
   return is_valid_entity(entity) && m_pointLights.contains(entity);
 }
 
-std::size_t World::point_light_count() const noexcept {
-  return m_pointLights.count();
-}
-
-const PointLightComponent *
-World::point_light_at(std::size_t index) const noexcept {
-  if (index >= m_pointLights.count()) {
-    return nullptr;
-  }
-  return &m_pointLights.component_at(index);
-}
-
-Entity World::point_light_entity_at(std::size_t index) const noexcept {
-  if (index >= m_pointLights.count()) {
-    return Entity{};
-  }
-  return m_pointLights.entity_at(index);
-}
-
 bool World::add_spot_light_component(
     Entity entity, const SpotLightComponent &component) noexcept {
   return static_cast<bool>(add_component_checked(
@@ -1033,25 +1014,6 @@ bool World::get_spot_light_component(
 
 bool World::has_spot_light_component(Entity entity) const noexcept {
   return is_valid_entity(entity) && m_spotLights.contains(entity);
-}
-
-std::size_t World::spot_light_count() const noexcept {
-  return m_spotLights.count();
-}
-
-const SpotLightComponent *
-World::spot_light_at(std::size_t index) const noexcept {
-  if (index >= m_spotLights.count()) {
-    return nullptr;
-  }
-  return &m_spotLights.component_at(index);
-}
-
-Entity World::spot_light_entity_at(std::size_t index) const noexcept {
-  if (index >= m_spotLights.count()) {
-    return Entity{};
-  }
-  return m_spotLights.entity_at(index);
 }
 
 bool World::add_reflection_probe_component(
@@ -1372,24 +1334,6 @@ bool World::get_nav_agent(Entity entity,
 
 bool World::has_nav_agent(Entity entity) const noexcept {
   return is_valid_entity(entity) && m_navAgents.contains(entity);
-}
-
-std::size_t World::nav_agent_count() const noexcept {
-  return m_navAgents.count();
-}
-
-const NavAgentComponent *World::nav_agent_at(std::size_t index) const noexcept {
-  if (index >= m_navAgents.count()) {
-    return nullptr;
-  }
-  return &m_navAgents.component_at(index);
-}
-
-Entity World::nav_agent_entity_at(std::size_t index) const noexcept {
-  if (index >= m_navAgents.count()) {
-    return Entity{};
-  }
-  return m_navAgents.entity_at(index);
 }
 
 bool World::add_spring_arm(Entity entity,

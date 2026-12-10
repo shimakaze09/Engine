@@ -304,18 +304,15 @@ void NavAgents::step(World &world, SceneNavigation &navigation,
   }
   // Moving an entity rewrites its transform, never the agents' storage,
   // so the dense order holds through the walk.
-  const std::size_t count = world.nav_agent_count();
-  for (std::size_t i = 0U; i < count; ++i) {
-    const NavAgentComponent *settings = world.nav_agent_at(i);
-    Entry *entry = find(world.nav_agent_entity_at(i));
-    if ((settings == nullptr) || (entry == nullptr) ||
-        ((entry->status != NavAgentStatus::Pending) &&
-         (entry->status != NavAgentStatus::Moving))) {
-      continue;
-    }
-    const NavAgentComponent copy = *settings;
-    step_agent(world, navigation, copy, *entry, dt);
-  }
+  world.for_each<NavAgentComponent>(
+      [&](Entity entity, const NavAgentComponent &settings) noexcept {
+        Entry *entry = find(entity);
+        if ((entry != nullptr) && ((entry->status == NavAgentStatus::Pending) ||
+                                   (entry->status == NavAgentStatus::Moving))) {
+          const NavAgentComponent copy = settings;
+          step_agent(world, navigation, copy, *entry, dt);
+        }
+      });
 }
 
 void NavAgents::step_agent(World &world, SceneNavigation &navigation,
