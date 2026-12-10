@@ -106,4 +106,9 @@ struct AssetClassification final {
 /// name is the whole input: nothing here opens a file.
 AssetClassification classify_asset_path(const char *path) noexcept;
 
+/// True when a file so classified is the form its type reaches the
+/// runtime in: a source type's authored suffix, a cooked or derived
+/// type's produced one. False for Unknown.
+bool asset_is_runtime_form(const AssetClassification &classification) noexcept;
+
 } // namespace engine::content
