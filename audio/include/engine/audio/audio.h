@@ -1,6 +1,7 @@
 // Declares audio types and APIs for the Engine audio system: loaded
-// sound handles, mixer buses, 3D one-shot playback from a fixed instance
-// pool, the camera-following listener, and streamed music.
+// sound handles, mixer buses, 3D one-shot playback and steerable voices
+// from a fixed instance pool, the camera-following listener, and streamed
+// music.
 
 #pragma once
 
@@ -155,6 +156,53 @@ bool play_sound_at(SoundHandle handle, const math::Vec3 &position,
 /// as play_sound_at).
 bool play_sound_oneshot(SoundHandle handle, const PlayParams &params,
                         AudioBus bus = AudioBus::Sfx) noexcept;
+
+/// Opaque id of one playing voice (0 = none; generation-encoded): the
+/// playback play_voice started, until it ends, is stopped, or its sound
+/// unloads. A handle to a voice that has gone is stale and every call
+/// taking it does nothing.
+struct VoiceHandle final {
+  std::uint32_t id = 0U;
+
+  friend constexpr bool operator==(const VoiceHandle &,
+                                   const VoiceHandle &) = default;
+};
+
+inline constexpr VoiceHandle kInvalidVoice{};
+
+/// What play_voice starts: the playback settings (loop included), the bus
+/// it mixes into, and, when positional, where in the world it plays.
+struct VoiceDesc final {
+  PlayParams params{};
+  AudioBus bus = AudioBus::Sfx;
+  bool positional = false;
+  math::Vec3 position = math::Vec3(0.0F, 0.0F, 0.0F);
+};
+
+/// Starts one voice of the sound from the pool every playback shares and
+/// returns a handle to steer it: an emitter whose position, volume, pitch
+/// and pause state change while it plays, as an AudioSource's do. A
+/// looping voice plays until stop_voice, stop_sound, stop_all or the
+/// sound's unload; any other ends by itself. kInvalidVoice for a stale
+/// sound, invalid settings or bus, a non-finite position, or an exhausted
+/// pool (logged once). Main thread; allocates nothing.
+VoiceHandle play_voice(SoundHandle handle, const VoiceDesc &desc) noexcept;
+/// True while the voice is sounding or paused; false once it ended, was
+/// stopped, or its sound unloaded.
+bool voice_active(VoiceHandle voice) noexcept;
+/// Moves the voice to a world position (heard only when it was started
+/// positional). False for a stale handle or a non-finite position.
+bool set_voice_position(VoiceHandle voice,
+                        const math::Vec3 &position) noexcept;
+/// Changes the voice's volume (finite, >= 0) and pitch (finite, > 0).
+/// False, changing nothing, for a stale handle or an invalid value.
+bool set_voice_volume_pitch(VoiceHandle voice, float volume,
+                            float pitch) noexcept;
+/// Pauses the voice where it is, keeping its pool slot, or resumes it
+/// from there. False for a stale handle.
+bool set_voice_paused(VoiceHandle voice, bool paused) noexcept;
+/// Stops the voice and frees its pool slot; nothing for a stale handle.
+void stop_voice(VoiceHandle voice) noexcept;
 
 /// Streams a music file on the Music bus; one track plays at a time and a
 /// new call replaces the current track. The virtual path resolves through
