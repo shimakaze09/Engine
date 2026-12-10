@@ -15,10 +15,15 @@
 //   update too; Pause keeps its voice, or holds back a start still to
 //   come, and Resume continues it, and a Play while paused starts it
 //   unpaused; a source disabled before the update
-//   drops what was asked of it; an entity with no source refuses.
+//   drops what was asked of it; an entity with no source refuses;
+// - a sound whose file changes reloads: a source playing it starts again
+//   on the new sound, a paused one when it resumes, and the catalog
+//   records one reload of the asset.
 
 #include "engine/runtime/audio_sources.h"
 
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
@@ -44,6 +49,8 @@ const engine::core::AssetRef kLevelRef{
     engine::core::AssetGuid{0x1111222233334444ULL, 0x5555666677778888ULL}, 0U};
 const engine::core::AssetRef kOtherRef{
     engine::core::AssetGuid{0x1111222233334444ULL, 0x9999aaaabbbbccccULL}, 0U};
+const engine::core::AssetRef kReloadRef{
+    engine::core::AssetGuid{0x1111222233334444ULL, 0xddddeeeeffff0000ULL}, 0U};
 const engine::core::AssetRef kMissingRef{
     engine::core::AssetGuid{0xdeaddeaddeaddeadULL, 0x0000000000000001ULL}, 0U};
 
@@ -321,6 +328,62 @@ void check_pause_and_restart(World &world,
   engine::runtime::reset_world(world);
 }
 
+/// Registers reload.wav as a mount does, its id from its path, rewrites
+/// it louder, polls the reloads, and checks what played it starts again
+/// on the new decode.
+void check_sound_reload(World &world, engine::content::AssetCatalog *catalog,
+                        const std::filesystem::path &scratch) {
+  constexpr const char *kPath = "sounds/reload.wav";
+  const engine::content::AssetId id =
+      engine::content::make_asset_id_from_path(kPath);
+  g_tests.check(write_wav(scratch / "reload.wav", 4410U, 4410U * 2U, 8000) &&
+                    register_sound(catalog, id, kPath, kReloadRef),
+                "catalogue a sound under its path's id");
+  AudioSources sources{};
+  const Entity playing =
+      make_source(world, looping(kReloadRef), engine::math::Vec3());
+  const float before = update_and_mix(sources, world, catalog);
+  AudioSourceComponent held = looping(kReloadRef);
+  held.playOnStart = false;
+  const Entity paused = make_source(world, held, engine::math::Vec3());
+  static_cast<void>(sources.command(world, paused, AudioSourceCommand::Play));
+  static_cast<void>(update_and_mix(sources, world, catalog));
+  static_cast<void>(sources.command(world, paused, AudioSourceCommand::Pause));
+  static_cast<void>(update_and_mix(sources, world, catalog));
+  const engine::audio::VoiceHandle oldVoice = sources.voice_of(playing);
+  const std::uint32_t generation =
+      engine::content::asset_reload_generation(catalog, id);
+
+  // Twice the level, so the restarted voice is told apart by its peak.
+  std::error_code ec{};
+  const bool rewritten =
+      write_wav(scratch / "reload.wav", 4410U, 4410U * 2U, 16000);
+  const auto stamp =
+      std::filesystem::last_write_time(scratch / "reload.wav", ec);
+  std::filesystem::last_write_time(scratch / "reload.wav",
+                                   stamp + std::chrono::seconds(2), ec);
+  g_tests.check(rewritten && !ec &&
+                    (engine::runtime::poll_sound_reloads(sources, catalog) == 1U),
+                "an edited sound reloads");
+  g_tests.check(engine::content::asset_reload_generation(catalog, id) ==
+                    (generation + 1U),
+                "the catalog records exactly one reload of the sound");
+  const float after = update_and_mix(sources, world, catalog);
+  g_tests.check(!engine::audio::voice_active(oldVoice) &&
+                    engine::audio::voice_active(sources.voice_of(playing)) &&
+                    (after > (1.8F * before)),
+                "a playing source starts again on the new sound");
+  static_cast<void>(sources.command(world, playing, AudioSourceCommand::Stop));
+  g_tests.check(sources.paused(paused) &&
+                    (update_and_mix(sources, world, catalog) == 0.0F),
+                "a paused source stays paused through the reload");
+  g_tests.check(command_and_mix(sources, world, catalog, paused,
+                                AudioSourceCommand::Resume) > (1.8F * before),
+                "a paused source resumes on the new sound");
+  sources.clear();
+  engine::runtime::reset_world(world);
+}
+
 } // namespace
 
 int main() {
@@ -351,6 +414,7 @@ int main() {
   check_not_restarted(*world, catalog.get());
   check_play_and_stop(*world, catalog.get());
   check_pause_and_restart(*world, catalog.get());
+  check_sound_reload(*world, catalog.get(), scratch);
   engine::audio::unload_all_sounds();
   engine::audio::shutdown_audio();
   engine::core::shutdown_vfs();

@@ -898,7 +898,11 @@ destroyed, its sound changes, or the scene is replaced. A sound that names
 no catalogued asset, or will not load, is named once in the log and the
 source stays silent. A one-shot that ended does not play again
 (`engine_unit_audio_source_runtime`; its scene and prefab fields:
-`engine_unit_audio_source_component`). Scripts drive a source by its
+`engine_unit_audio_source_component`). In the editor, a sound whose file
+is saved again reloads within a few polls: a source that was playing it
+starts again on the new sound, a paused one when it resumes, and a file
+that no longer decodes keeps the old sound
+(`engine_unit_audio_sound_reload`, `engine_unit_audio_source_runtime`). Scripts drive a source by its
 entity: `engine.play_audio_source(e)` plays it from the beginning, whatever
 Play On Start says; `engine.stop_audio_source(e)` silences it until the
 next play; `engine.pause_audio_source(e)` holds it and
