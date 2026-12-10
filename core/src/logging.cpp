@@ -29,6 +29,13 @@ namespace {
 std::atomic<bool> g_loggingInitialized{false};
 std::atomic<std::uint32_t> g_frameIndex{0U};
 std::atomic<LogFormat> g_format{LogFormat::Text};
+std::atomic<bool> g_consoleToStderr{false};
+
+/// The stream log lines are printed to: stdout, or stderr while stdout
+/// carries a protocol (log_set_console_stream).
+std::FILE *console_stream() noexcept {
+  return g_consoleToStderr.load(std::memory_order_relaxed) ? stderr : stdout;
+}
 
 /// The run's log file (log_open_file). Guarded by g_logFileMutex, which
 /// every writer takes for one line, so a line never interleaves another
@@ -245,7 +252,8 @@ void emit(LogLevel level, const char *channel, const char *text,
   line.frame = record.frame;
   line.thread = record.thread;
   const LogFormat format = g_format.load(std::memory_order_relaxed);
-  write_line(stdout, format, line);
+  std::FILE *const console = console_stream();
+  write_line(console, format, line);
   {
     std::lock_guard<std::mutex> lock(g_logFileMutex);
     if (g_logFile != nullptr) {
@@ -267,7 +275,7 @@ void emit(LogLevel level, const char *channel, const char *text,
   // Trace, Info and Warning stay buffered: they are the bulk of the
   // output, and flushing each one costs a syscall per line.
   if ((level == LogLevel::Error) || (level == LogLevel::Fatal)) {
-    std::fflush(stdout);
+    std::fflush(console);
   }
   if (level == LogLevel::Fatal) {
     std::abort();
@@ -326,6 +334,17 @@ void log_set_format(LogFormat format) noexcept {
   g_format.store(format, std::memory_order_relaxed);
 }
 
+void log_set_console_stream(LogConsoleStream stream) noexcept {
+  g_consoleToStderr.store(stream == LogConsoleStream::Stderr,
+                          std::memory_order_relaxed);
+}
+
+LogConsoleStream log_console_stream() noexcept {
+  return g_consoleToStderr.load(std::memory_order_relaxed)
+             ? LogConsoleStream::Stderr
+             : LogConsoleStream::Stdout;
+}
+
 LogFormat log_format() noexcept {
   return g_format.load(std::memory_order_relaxed);
 }
@@ -349,6 +368,7 @@ bool parse_log_format(const char *text, LogFormat *out) noexcept {
 void shutdown_logging() noexcept {
   g_loggingInitialized.store(false, std::memory_order_release);
   g_format.store(LogFormat::Text, std::memory_order_relaxed);
+  g_consoleToStderr.store(false, std::memory_order_relaxed);
   log_close_file();
   // Drop any sink its owner failed to unregister so a dead sink is
   // never dispatched to after a later re-initialization. Teardown owes the

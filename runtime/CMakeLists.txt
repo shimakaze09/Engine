@@ -18,6 +18,11 @@ engine_add_module_library(engine_runtime
     src/frame_input.cpp
     src/frame_pacing.cpp
     src/engine_pipeline.cpp
+    src/agent_capture_commands.cpp
+    src/agent_commands.cpp
+    src/agent_replay_commands.cpp
+    src/agent_scene_commands.cpp
+    src/sim_control.cpp
     src/engine_bootstrap_content.cpp
     src/engine_frame_collect.cpp
     src/engine_runtime_streaming.cpp
@@ -38,6 +43,7 @@ engine_add_module_library(engine_runtime
     src/play_recording.cpp
     src/save_data.cpp
     src/reflect_types.cpp
+    src/scene_entity_codec.cpp
     src/scene_serializer.cpp
     src/scripting_bridge.cpp
     src/simulation_step.cpp

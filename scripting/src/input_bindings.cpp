@@ -16,6 +16,7 @@ extern "C" {
 
 #include "engine/core/game_cursor.h"
 #include "engine/core/input.h"
+#include "engine/core/key_names.h"
 #include "engine/core/input_map.h"
 #include "engine/core/logging.h"
 #include "engine/core/project_data.h"
@@ -530,54 +531,13 @@ void register_gamepad_constants(lua_State *state) noexcept {
                      core::kGamepadAxis_RightTrigger);
 }
 
-/// Registers key scancode constants on the existing engine table.
+/// Registers each named key (core::kKeyNames) as engine.KEY_<name>.
 void register_key_constants(lua_State *state) noexcept {
-  set_engine_integer(state, "KEY_A", core::kKey_A);
-  set_engine_integer(state, "KEY_B", core::kKey_B);
-  set_engine_integer(state, "KEY_C", core::kKey_C);
-  set_engine_integer(state, "KEY_D", core::kKey_D);
-  set_engine_integer(state, "KEY_E", core::kKey_E);
-  set_engine_integer(state, "KEY_F", core::kKey_F);
-  set_engine_integer(state, "KEY_G", core::kKey_G);
-  set_engine_integer(state, "KEY_H", core::kKey_H);
-  set_engine_integer(state, "KEY_I", core::kKey_I);
-  set_engine_integer(state, "KEY_J", core::kKey_J);
-  set_engine_integer(state, "KEY_K", core::kKey_K);
-  set_engine_integer(state, "KEY_L", core::kKey_L);
-  set_engine_integer(state, "KEY_M", core::kKey_M);
-  set_engine_integer(state, "KEY_N", core::kKey_N);
-  set_engine_integer(state, "KEY_O", core::kKey_O);
-  set_engine_integer(state, "KEY_P", core::kKey_P);
-  set_engine_integer(state, "KEY_Q", core::kKey_Q);
-  set_engine_integer(state, "KEY_R", core::kKey_R);
-  set_engine_integer(state, "KEY_S", core::kKey_S);
-  set_engine_integer(state, "KEY_T", core::kKey_T);
-  set_engine_integer(state, "KEY_U", core::kKey_U);
-  set_engine_integer(state, "KEY_V", core::kKey_V);
-  set_engine_integer(state, "KEY_W", core::kKey_W);
-  set_engine_integer(state, "KEY_X", core::kKey_X);
-  set_engine_integer(state, "KEY_Y", core::kKey_Y);
-  set_engine_integer(state, "KEY_Z", core::kKey_Z);
-  set_engine_integer(state, "KEY_0", core::kKey_0);
-  set_engine_integer(state, "KEY_1", core::kKey_1);
-  set_engine_integer(state, "KEY_2", core::kKey_2);
-  set_engine_integer(state, "KEY_3", core::kKey_3);
-  set_engine_integer(state, "KEY_4", core::kKey_4);
-  set_engine_integer(state, "KEY_5", core::kKey_5);
-  set_engine_integer(state, "KEY_6", core::kKey_6);
-  set_engine_integer(state, "KEY_7", core::kKey_7);
-  set_engine_integer(state, "KEY_8", core::kKey_8);
-  set_engine_integer(state, "KEY_9", core::kKey_9);
-  set_engine_integer(state, "KEY_SPACE", core::kKey_Space);
-  set_engine_integer(state, "KEY_RETURN", core::kKey_Return);
-  set_engine_integer(state, "KEY_ESCAPE", core::kKey_Escape);
-  set_engine_integer(state, "KEY_UP", core::kKey_Up);
-  set_engine_integer(state, "KEY_DOWN", core::kKey_Down);
-  set_engine_integer(state, "KEY_LEFT", core::kKey_Left);
-  set_engine_integer(state, "KEY_RIGHT", core::kKey_Right);
-  set_engine_integer(state, "KEY_LSHIFT", core::kKey_LShift);
-  set_engine_integer(state, "KEY_LCTRL", core::kKey_LCtrl);
-  set_engine_integer(state, "KEY_LALT", core::kKey_LAlt);
+  for (const core::KeyName &key : core::kKeyNames) {
+    char name[32] = {};
+    static_cast<void>(std::snprintf(name, sizeof(name), "KEY_%s", key.name));
+    set_engine_integer(state, name, key.scancode);
+  }
 }
 
 } // namespace

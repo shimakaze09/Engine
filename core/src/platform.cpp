@@ -600,6 +600,17 @@ bool is_platform_running() noexcept { return g_platformRunning; }
 
 void request_platform_quit() noexcept { g_platformRunning = false; }
 
+bool platform_push_key(int scancode, bool down) noexcept {
+  if ((scancode <= 0) || (scancode >= SDL_SCANCODE_COUNT)) {
+    return false;
+  }
+  SDL_Event event{};
+  event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+  event.key.scancode = static_cast<SDL_Scancode>(scancode);
+  event.key.down = down;
+  return SDL_PushEvent(&event);
+}
+
 void render_drawable_size(int *outWidth, int *outHeight) noexcept {
   if ((outWidth == nullptr) || (outHeight == nullptr)) {
     return;

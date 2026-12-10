@@ -276,6 +276,17 @@ RULES: tuple[Rule, ...] = (
         # gesture's one-turn correction cannot call the owner.
         allowed=("core/src/touch_input.cpp",),
     ),
+    Rule(
+        name="MCP message framing",
+        owner="core/include/engine/core/mcp_server.h",
+        # A buffer sized in MCP messages is what a framer looks like. The
+        # stdio and socket transports and the engine_mcp relay each need
+        # one, and a copy that skips the over-long-line or CRLF handling
+        # stalls on a line that never fits or forwards a stray CR.
+        pattern=r"\[\s*kMaxMcpMessageBytes\s*\*",
+        remedy="declare an engine::core::McpLines and read it with "
+        "mcp_lines_front and mcp_lines_pop",
+    ),
 )
 
 

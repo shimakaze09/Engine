@@ -1587,6 +1587,15 @@ def test_duplicate_primitive_gate():
             "touch_wrap", "core/src/touch_input.cpp",
             "// Purpose.\nif (angleDelta > kPi) {\n")]) == 0,
               "duplicate primitives: core's touch gesture wrap is allowed")
+        framing = "// Purpose.\nchar bytes[kMaxMcpMessageBytes * 2U] = {};\n"
+        check(run([script, "--root", case(
+            "mcp_framing", "tools/mcp_relay/main.cpp", framing)]) != 0,
+              "duplicate primitives: a buffer of MCP messages outside "
+              "McpLines is a finding")
+        check(run([script, "--root", case(
+            "mcp_framing_owner", "core/include/engine/core/mcp_server.h",
+            framing)]) == 0,
+              "duplicate primitives: McpLines' own buffer is the owner")
         check(run([script, "--root", case(
             "tests_exempt", "tests/integration/a.cpp",
             "// Purpose.\nauto h = 1099511628211ULL;\n")]) == 0,
