@@ -422,13 +422,16 @@ each with its header under `engine/scripting/services/`: World access,
 camera, random, navigation, physics, timers, entity pools, audio, saves,
 and assets and scenes. The runtime fills them all as one
 `RuntimeServices` (`runtime/src/scripting_bridge.cpp`, its audio table
-from `scripting_bridge_audio.cpp`), and the binder
+from `scripting_bridge_audio.cpp`, the World table's component views from
+`scripting_bridge_components.cpp`, generated from the component
+registry), and the binder
 hands each binding file only the tables it includes. World access is open
 to every binding; any other domain a file calls is listed for it in
 `tools/check_module_deps.py`, which rejects the rest. Core sits below
 scripting, so bindings call its input, touch and console APIs directly,
 but each such core system is open only to the files listed for it there
-(the input bindings, the touch bindings, scripting's console commands);
+(the input bindings, the touch bindings, scripting's console commands,
+the component views' use of the reflection schema);
 leaf utilities such as logging and string handling are open to all.
 
 A call into script code goes through `traced_pcall`

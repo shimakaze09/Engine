@@ -51,6 +51,7 @@ engine_add_module_library(engine_runtime
     src/scene_serializer.cpp
     src/scripting_bridge.cpp
     src/scripting_bridge_audio.cpp
+    src/scripting_bridge_components.cpp
     src/simulation_step.cpp
     src/serialization_util.cpp
     src/serialization_audio.cpp
