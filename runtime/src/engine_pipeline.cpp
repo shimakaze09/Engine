@@ -24,6 +24,7 @@
 
 #include "agent_commands.h"
 #include "collider_mesh_resolution.h"
+#include "pipeline_production_loaders.h"
 #include "engine/audio/audio.h"
 #include "engine/content/asset_staleness.h"
 #include "engine/content/asset_streaming.h"
@@ -92,6 +93,10 @@ namespace engine {
 // ===========================================================================
 // Anonymous-namespace helpers (moved verbatim from engine.cpp)
 // ===========================================================================
+
+using runtime::load_material_texture_production;
+using runtime::load_scene_environment_production;
+using runtime::release_material_texture_production;
 
 namespace {
 
@@ -165,34 +170,6 @@ static_assert(kMaxUpdateStepsPerFrame <= physics::kMaxCollisionFrameSteps,
 // Render prep's World phase changes: render prep, render, and frame end.
 constexpr std::size_t kMaxPhaseJobs = 3U;
 constexpr std::uint32_t kSliceDiagnosticsPeriodFrames = 60U;
-
-/// Production MaterialTextureLoadFn: the same synchronous texture loader
-/// every other texture consumer (skybox, character textures) already calls.
-/// Only ever invoked from stage_assets, on the main thread that owns the
-/// render device.
-renderer::TextureHandle
-load_material_texture_production(const char *virtualPath,
-                                 renderer::TextureColorSpace space,
-                                 void * /*userData*/) noexcept {
-  return renderer::load_texture(virtualPath, space);
-}
-
-void release_material_texture_production(renderer::TextureHandle handle,
-                                         void * /*userData*/) noexcept {
-  renderer::unload_texture(handle);
-}
-
-/// Face size of the cubemap a scene's environment map loads to; the
-/// prefilter and irradiance bakes read from it.
-constexpr std::int32_t kSceneEnvironmentFaceSize = 256;
-
-/// Production EnvironmentLoadFn: the equirectangular .hdr becomes a cubemap.
-renderer::TextureHandle
-load_scene_environment_production(const char *virtualPath,
-                                  void * /*userData*/) noexcept {
-  return renderer::load_hdr_equirect_cubemap(virtualPath,
-                                             kSceneEnvironmentFaceSize);
-}
 
 // ---------------------------------------------------------------------------
 // Job data structures

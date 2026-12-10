@@ -195,7 +195,7 @@ void test_scene_round_trip() {
   g_tests.check(engine::runtime::load_scene(*world, document.data(),
                                             document.size(), nullptr, &report),
                 "the saved scene loads");
-  g_tests.check(world->nav_mesh_surface_count() == 1U,
+  g_tests.check(world->component_count<NavMeshSurfaceComponent>() == 1U,
                 "the loaded scene holds its surface");
   const NavMeshSurfaceComponent *loaded = world->nav_mesh_surface_at(0U);
   g_tests.check(

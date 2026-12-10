@@ -19,6 +19,9 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 
+using engine::runtime::ReflectionProbeComponent;
+using engine::runtime::SceneCaptureComponent;
+
 namespace {
 
 constexpr const char *kRoundTripName = "Player \"One\" \\ Path";
@@ -434,7 +437,7 @@ int verify_loaded_scene(const char *path) {
     return 67;
   }
 
-  if (world->reflection_probe_count() != 1U) {
+  if (world->component_count<ReflectionProbeComponent>() != 1U) {
     return 78;
   }
 
@@ -442,7 +445,7 @@ int verify_loaded_scene(const char *path) {
     return 79;
   }
 
-  if (world->scene_capture_count() != 1U) {
+  if (world->component_count<SceneCaptureComponent>() != 1U) {
     return 90;
   }
 
@@ -582,7 +585,7 @@ int verify_loaded_scene_from_buffer(
     return 68;
   }
 
-  if (world->reflection_probe_count() != 1U) {
+  if (world->component_count<ReflectionProbeComponent>() != 1U) {
     return 87;
   }
 
@@ -590,7 +593,7 @@ int verify_loaded_scene_from_buffer(
     return 88;
   }
 
-  if (world->scene_capture_count() != 1U) {
+  if (world->component_count<SceneCaptureComponent>() != 1U) {
     return 92;
   }
 
@@ -1914,7 +1917,7 @@ int check_retired_probe_fields_are_ignored() {
       !load_scene(*loaded, kLegacyScene, std::strlen(kLegacyScene))) {
     return 360;
   }
-  if (loaded->reflection_probe_count() != 1U) {
+  if (loaded->component_count<ReflectionProbeComponent>() != 1U) {
     return 361;
   }
   const ReflectionProbeComponent *probe = loaded->reflection_probe_at(0U);
@@ -1962,7 +1965,8 @@ int check_unknown_enum_values_are_refused() {
   if (load_scene(*world, kUnknownLight, std::strlen(kUnknownLight))) {
     return 382;
   }
-  if ((world->alive_entity_count() != 1U) || (world->light_count() != 0U)) {
+  if ((world->alive_entity_count() != 1U) ||
+      (world->component_count<LightComponent>() != 0U)) {
     return 383;
   }
 
@@ -1985,7 +1989,7 @@ int check_unknown_enum_values_are_refused() {
     return 386;
   }
   const LightComponent *light = world->light_at(0U);
-  if ((world->light_count() != 1U) || (light == nullptr) ||
+  if ((world->component_count<LightComponent>() != 1U) || (light == nullptr) ||
       (light->type != LightType::Point)) {
     return 387;
   }

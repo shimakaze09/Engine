@@ -19,6 +19,7 @@ engine_add_module_library(engine_runtime
     src/frame_pacing.cpp
     src/audio_sources.cpp
     src/engine_pipeline.cpp
+    src/pipeline_production_loaders.cpp
     src/scene_transition.cpp
     src/agent_audio_commands.cpp
     src/agent_capture_commands.cpp

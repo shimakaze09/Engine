@@ -794,18 +794,6 @@ bool World::has_foliage_patch_component(Entity entity) const noexcept {
   return is_valid_entity(entity) && m_foliagePatches.contains(entity);
 }
 
-std::size_t World::foliage_patch_count() const noexcept {
-  return m_foliagePatches.count();
-}
-
-const FoliagePatchComponent *
-World::foliage_patch_at(std::size_t index) const noexcept {
-  if (index >= m_foliagePatches.count()) {
-    return nullptr;
-  }
-  return &m_foliagePatches.component_at(index);
-}
-
 Entity World::foliage_patch_entity_at(std::size_t index) const noexcept {
   if (index >= m_foliagePatches.count()) {
     return Entity{};
@@ -956,10 +944,6 @@ bool World::has_light_component(Entity entity) const noexcept {
   return m_lightComponents.contains(entity);
 }
 
-std::size_t World::light_count() const noexcept {
-  return m_lightComponents.count();
-}
-
 const LightComponent *World::light_at(std::size_t index) const noexcept {
   if (index >= m_lightComponents.count()) {
     return nullptr;
@@ -1044,10 +1028,6 @@ bool World::has_reflection_probe_component(Entity entity) const noexcept {
   return is_valid_entity(entity) && m_reflectionProbes.contains(entity);
 }
 
-std::size_t World::reflection_probe_count() const noexcept {
-  return m_reflectionProbes.count();
-}
-
 const ReflectionProbeComponent *
 World::reflection_probe_at(std::size_t index) const noexcept {
   if (index >= m_reflectionProbes.count()) {
@@ -1092,10 +1072,6 @@ bool World::get_scene_capture_component(
 
 bool World::has_scene_capture_component(Entity entity) const noexcept {
   return is_valid_entity(entity) && m_sceneCaptures.contains(entity);
-}
-
-std::size_t World::scene_capture_count() const noexcept {
-  return m_sceneCaptures.count();
 }
 
 const SceneCaptureComponent *
@@ -1289,10 +1265,6 @@ bool World::get_nav_mesh_surface(
 
 bool World::has_nav_mesh_surface(Entity entity) const noexcept {
   return is_valid_entity(entity) && m_navMeshSurfaces.contains(entity);
-}
-
-std::size_t World::nav_mesh_surface_count() const noexcept {
-  return m_navMeshSurfaces.count();
 }
 
 const NavMeshSurfaceComponent *
@@ -1506,21 +1478,6 @@ bool World::get_sky_light_component(
   }
   *outComponent = *ptr;
   return true;
-}
-
-bool World::has_sky_light_component(Entity entity) const noexcept {
-  return is_valid_entity(entity) && m_skyLights.contains(entity);
-}
-
-std::size_t World::sky_light_count() const noexcept {
-  return m_skyLights.count();
-}
-
-const SkyLightComponent *World::sky_light_at(std::size_t index) const noexcept {
-  if (index >= m_skyLights.count()) {
-    return nullptr;
-  }
-  return &m_skyLights.component_at(index);
 }
 
 Entity World::sky_light_entity_at(std::size_t index) const noexcept {

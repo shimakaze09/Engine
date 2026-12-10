@@ -25,6 +25,8 @@
 #include "../asset_root.h"
 #include "../test_harness.h"
 
+using engine::runtime::SkyLightComponent;
+
 namespace {
 
 engine::tests::TestContext g_tests{};
@@ -139,7 +141,8 @@ void run_checks(engine::EnginePipeline &pipeline,
                 "a scene naming an environment saves and loads");
   g_tests.check(std::string(scene, size).find(kSkyGuid) != std::string::npos,
                 "the saved scene names the environment by its GUID");
-  g_tests.check(world.sky_light_count() == 1U, "the loaded scene has it");
+  g_tests.check(world.component_count<SkyLightComponent>() == 1U,
+                "the loaded scene has it");
   const engine::runtime::Entity entity = world.sky_light_entity_at(0U);
 
   g_tests.check(pipeline.execute_frame(), "a frame binds it");

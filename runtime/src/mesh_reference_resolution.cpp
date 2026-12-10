@@ -253,7 +253,8 @@ MeshResolutionPass request_referenced_mesh_assets(
                           &pass);
       });
 
-  const std::size_t patchCount = world.foliage_patch_count();
+  const std::size_t patchCount =
+      world.component_count<runtime::FoliagePatchComponent>();
   for (std::size_t i = 0U; i < patchCount; ++i) {
     const runtime::Entity patchEntity = world.foliage_patch_entity_at(i);
     runtime::FoliagePatchComponent *patch =

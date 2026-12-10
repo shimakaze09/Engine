@@ -14,6 +14,10 @@
 
 namespace engine {
 
+using runtime::LightComponent;
+using runtime::ReflectionProbeComponent;
+using runtime::SceneCaptureComponent;
+
 bool vec3_has_motion(const math::Vec3 &value) noexcept {
   constexpr float kEpsilon = 0.0001F;
   return (value.x > kEpsilon) || (value.x < -kEpsilon) ||
@@ -96,7 +100,7 @@ renderer::SceneLightData
 collect_scene_lights(const runtime::World &world) noexcept {
   renderer::SceneLightData sceneLights{};
 
-  const std::size_t lightCount = world.light_count();
+  const auto lightCount = world.component_count<LightComponent>();
   for (std::size_t li = 0U; li < lightCount; ++li) {
     const runtime::LightComponent *lc = world.light_at(li);
     if (lc == nullptr) {
@@ -197,7 +201,7 @@ std::size_t collect_reflection_probes(const runtime::World &world,
   std::array<renderer::ReflectionProbeRequest, kMaxProbes> candidates{};
   std::array<float, kMaxProbes> distances{};
   std::size_t candidateCount = 0U;
-  const std::size_t probeCount = world.reflection_probe_count();
+  const auto probeCount = world.component_count<ReflectionProbeComponent>();
   for (std::size_t i = 0U; (i < probeCount) && (candidateCount < kMaxProbes);
        ++i) {
     const runtime::ReflectionProbeComponent *probe =
@@ -271,7 +275,7 @@ std::size_t collect_scene_captures(const runtime::World &world,
   }
 
   std::size_t requestCount = 0U;
-  const std::size_t captureCount = world.scene_capture_count();
+  const auto captureCount = world.component_count<SceneCaptureComponent>();
   for (std::size_t ci = 0U; (ci < captureCount) && (requestCount < capacity);
        ++ci) {
     const runtime::SceneCaptureComponent *capture = world.scene_capture_at(ci);

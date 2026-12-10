@@ -93,7 +93,7 @@ void SceneNavigation::clear() noexcept {
 void SceneNavigation::update(const World &world) noexcept {
   const std::uint32_t generation =
       g_reloadGeneration.load(std::memory_order_relaxed);
-  const std::size_t surfaces = world.nav_mesh_surface_count();
+  const std::size_t surfaces = world.component_count<NavMeshSurfaceComponent>();
   const std::size_t tracked =
       (surfaces < kMaxSceneNavMeshes) ? surfaces : kMaxSceneNavMeshes;
   const bool reloadAll = !m_bound ||
