@@ -1,8 +1,7 @@
-// Implements the runtime side of the scripting bridge: every operation in
-// the service tables scripting declares, filled in as one RuntimeServices,
-// forwarding the caller's entity handle unchanged so the World's own
-// generation check decides liveness, plus the entity pools and the install
-// into the locators.
+// Implements the runtime side of the scripting bridge: every operation of
+// the service tables scripting declares, as one RuntimeServices, passing
+// the caller's entity handle through so the World's own generation check
+// decides liveness, plus the entity pools and the install into the locators.
 
 #include "engine/runtime/scripting_bridge.h"
 
