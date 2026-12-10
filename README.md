@@ -366,7 +366,12 @@ component it is given before it sets any, and refuses the whole object
 over one bad key or value. `scene_save assets/<name>.scene` writes the
 World, and `scene_open` loads a scene in its place, the next call waiting
 until it has. `engine_player_mcp_scene` builds two entities, saves them,
-deletes one, reopens the file and reads both back unchanged. Attached to
+deletes one, reopens the file and reads both back unchanged. The whole
+loop, edit then play then check then repeat, works in one session:
+`engine_player_mcp_agent_loop` creates a falling body, saves the scene and
+steps it, then reopens the scene and steps again to the same position and
+hash, then moves the body higher and steps to a different hash with the
+body higher than before. Attached to
 an editor that is not in Play, each `entity_create`, `entity_set` and
 `entity_delete` is one step in the editor's undo history: Undo restores the
 entities exactly, a deleted parent's children included, and the scene
