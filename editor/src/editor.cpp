@@ -52,6 +52,7 @@
 
 #include <stb_image.h>
 
+#include "editor_agent_edits.h"
 #include "editor_audio_preview.h"
 #include "editor_autosave.h"
 #include "editor_commands.h"
@@ -650,6 +651,8 @@ const runtime::EditorBridge kRuntimeEditorBridge = {
     &editor_game_view_visible,
     &write_recovery_copy,
     &game_owns_keyboard,
+    &begin_agent_edit,
+    &end_agent_edit,
 };
 
 [[maybe_unused]] const bool kEditorBridgeRegistered = []() noexcept {

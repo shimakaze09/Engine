@@ -5,7 +5,8 @@
 // writes the World as a scene, scene_open loads one, holding the agent's
 // next call until it has replaced the World, and scenes lists the ones the
 // project's document names. An entity is named by its persistent id, which
-// a saved and reopened scene keeps.
+// a saved and reopened scene keeps. An editor not in Play records each
+// create, set and delete as one undo step through the editor bridge.
 
 #include "agent_commands.h"
 
@@ -13,6 +14,7 @@
 #include "engine/core/console.h"
 #include "engine/core/json.h"
 #include "engine/engine_config.h"
+#include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/sim_control.h"
 #include "engine/runtime/world.h"
@@ -210,22 +212,42 @@ void cmd_get(const char *const *args, int, void *) noexcept {
       static_cast<std::int64_t>(world->persistent_id(entity)));
 }
 
+/// Starts an edit of the entity `id` names that an editor not in Play
+/// records as one undo step; whether it is recording.
+bool begin_recorded(PersistentId id) noexcept {
+  const EditorBridge *bridge = editor_bridge();
+  return (bridge != nullptr) && (bridge->begin_agent_edit != nullptr) &&
+         (bridge->end_agent_edit != nullptr) && bridge->begin_agent_edit(id);
+}
+
+/// Ends the edit begin_recorded started, when it is recording.
+void end_recorded(bool recording, PersistentId id, bool applied) noexcept {
+  if (recording) {
+    editor_bridge()->end_agent_edit(id, applied);
+  }
+}
+
 void cmd_create(const char *const *args, int argCount, void *) noexcept {
   World *world = agent_world_or_fail("entity_create");
   if (world == nullptr) {
     return;
   }
+  const bool recording = begin_recorded(kInvalidPersistentId);
   const Entity entity = world->create_scene_object();
-  if (entity == kInvalidEntity) {
+  bool applied = (entity != kInvalidEntity);
+  if (!applied) {
     core::console_fail("entity_create: the World has no room for another");
-    return;
-  }
-  if ((argCount > 1) && !apply_text(*world, entity, "entity_create", args[1])) {
+  } else if ((argCount > 1) &&
+             !apply_text(*world, entity, "entity_create", args[1])) {
     static_cast<void>(world->destroy_entity(entity));
-    return;
+    applied = false;
   }
-  core::console_return_integer(
-      static_cast<std::int64_t>(world->persistent_id(entity)));
+  const PersistentId id = applied ? world->persistent_id(entity)
+                                  : kInvalidPersistentId;
+  end_recorded(recording, id, applied);
+  if (applied) {
+    core::console_return_integer(static_cast<std::int64_t>(id));
+  }
 }
 
 void cmd_set(const char *const *args, int, void *) noexcept {
@@ -233,8 +255,14 @@ void cmd_set(const char *const *args, int, void *) noexcept {
   const Entity entity = (world != nullptr)
                             ? agent_entity_or_fail(*world, "entity_set", args[1])
                             : kInvalidEntity;
-  if ((entity != kInvalidEntity) &&
-      apply_text(*world, entity, "entity_set", args[2])) {
+  if (entity == kInvalidEntity) {
+    return;
+  }
+  const PersistentId id = world->persistent_id(entity);
+  const bool recording = begin_recorded(id);
+  const bool applied = apply_text(*world, entity, "entity_set", args[2]);
+  end_recorded(recording, id, applied);
+  if (applied) {
     core::console_return_boolean(true);
   }
 }
@@ -247,7 +275,11 @@ void cmd_delete(const char *const *args, int, void *) noexcept {
   if (entity == kInvalidEntity) {
     return;
   }
-  if (!world->destroy_entity(entity)) {
+  const PersistentId id = world->persistent_id(entity);
+  const bool recording = begin_recorded(id);
+  const bool applied = world->destroy_entity(entity);
+  end_recorded(recording, id, applied);
+  if (!applied) {
     core::console_fail("entity_delete: the World refused");
     return;
   }
