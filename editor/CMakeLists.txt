@@ -24,6 +24,7 @@ engine_add_module_library(engine_editor
     src/editor_frame_history.cpp
     src/editor_frame_selection.cpp
     src/editor_grid.cpp
+    src/editor_collider_gizmo.cpp
     src/editor_light_gizmos.cpp
     src/editor_scene_query.cpp
     src/editor_view_drag.cpp

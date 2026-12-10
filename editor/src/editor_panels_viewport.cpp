@@ -1,11 +1,11 @@
 // Implements the editor's Scene and Game view panels, the Scene view's
 // gizmos and overlays, and the bridge hooks that hand both views to the
 // pipeline.
-// Split out of editor.cpp (REVIEW_FINDINGS A3).
 
 #include "editor_panels_viewport.h"
 
 #include "editor_asset_place.h"
+#include "editor_collider_gizmo.h"
 #include "editor_commands.h"
 #include "editor_entity_menus.h"
 #include "editor_grid.h"
@@ -41,7 +41,6 @@
 #include <vector>
 
 #include "engine/core/cvar.h"
-#include "engine/core/debug_draw.h"
 #include "engine/core/engine_stats.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
@@ -75,106 +74,6 @@ namespace engine::editor {
 
 namespace {
 
-constexpr core::DebugColor kColliderWireColor{0.16F, 1.0F, 0.47F, 0.86F};
-
-/// Emits one collider-frame segment as a depth-tested world debug line.
-void emit_collider_segment(const math::Mat4 &localToWorld,
-                           const math::Vec3 &from,
-                           const math::Vec3 &to) noexcept {
-  const math::Vec3 worldFrom = math::transform_point(localToWorld, from);
-  const math::Vec3 worldTo = math::transform_point(localToWorld, to);
-  core::debug_draw_line({worldFrom.x, worldFrom.y, worldFrom.z},
-                        {worldTo.x, worldTo.y, worldTo.z}, kColliderWireColor);
-}
-
-/// Emits the 12 edges of a collider-frame box around center.
-void emit_collider_box(const math::Mat4 &localToWorld,
-                       const math::Vec3 &center,
-                       const math::Vec3 &halfExtents) noexcept {
-  math::Vec3 corners[8]{};
-  for (std::size_t corner = 0U; corner < 8U; ++corner) {
-    corners[corner] = math::Vec3(
-        center.x + (((corner & 1U) != 0U) ? halfExtents.x : -halfExtents.x),
-        center.y + (((corner & 2U) != 0U) ? halfExtents.y : -halfExtents.y),
-        center.z + (((corner & 4U) != 0U) ? halfExtents.z : -halfExtents.z));
-  }
-
-  // Corner indices are bit-encoded (x=1, y=2, z=4); every edge joins two
-  // corners that differ in exactly one bit.
-  static constexpr int kEdges[24] = {
-      0, 1, 2, 3, 4, 5, 6, 7, // x-aligned edges
-      0, 2, 1, 3, 4, 6, 5, 7, // y-aligned edges
-      0, 4, 1, 5, 2, 6, 3, 7  // z-aligned edges
-  };
-  for (int i = 0; i < 24; i += 2) {
-    emit_collider_segment(localToWorld, corners[kEdges[i]],
-                          corners[kEdges[i + 1]]);
-  }
-}
-
-/// Emits an arc of the given sweep in one collider-frame plane.
-void emit_collider_arc(const math::Mat4 &localToWorld,
-                       const math::Vec3 &center, float radius, int axisU,
-                       int axisV, float startAngle, float sweep) noexcept {
-  constexpr int kSegments = 16;
-  math::Vec3 previous{};
-  for (int i = 0; i <= kSegments; ++i) {
-    const float angle =
-        startAngle + (sweep * static_cast<float>(i)) / kSegments;
-    float coords[3] = {center.x, center.y, center.z};
-    coords[axisU] += radius * std::cos(angle);
-    coords[axisV] += radius * std::sin(angle);
-    const math::Vec3 point(coords[0], coords[1], coords[2]);
-    if (i > 0) {
-      emit_collider_segment(localToWorld, previous, point);
-    }
-    previous = point;
-  }
-}
-
-/// Emits a full circle in one collider-frame plane.
-void emit_collider_circle(const math::Mat4 &localToWorld,
-                          const math::Vec3 &center, float radius, int axisU,
-                          int axisV) noexcept {
-  constexpr float kTwoPi = 6.28318530718F;
-  emit_collider_arc(localToWorld, center, radius, axisU, axisV, 0.0F, kTwoPi);
-}
-
-// Emits a convex hull's crease edges: vertex pairs lying on two hull faces
-// with distinct normals. Coplanar triangulation diagonals stay invisible.
-void emit_collider_hull(const math::Mat4 &localToWorld,
-                        const physics::ConvexHullData &hull) noexcept {
-  constexpr float kOnPlaneEpsilon = 1.0e-3F;
-  constexpr float kCoplanarNormalDot = 0.9999F;
-  for (std::size_t u = 0U; u + 1U < hull.vertexCount; ++u) {
-    for (std::size_t v = u + 1U; v < hull.vertexCount; ++v) {
-      const math::Vec3 &from = hull.vertices[u];
-      const math::Vec3 &to = hull.vertices[v];
-
-      const physics::ConvexHullData::Plane *firstFace = nullptr;
-      bool crease = false;
-      for (std::size_t p = 0U; (p < hull.planeCount) && !crease; ++p) {
-        const physics::ConvexHullData::Plane &plane = hull.planes[p];
-        if ((std::fabs(math::dot(plane.normal, from) - plane.distance) >
-             kOnPlaneEpsilon) ||
-            (std::fabs(math::dot(plane.normal, to) - plane.distance) >
-             kOnPlaneEpsilon)) {
-          continue;
-        }
-        if (firstFace == nullptr) {
-          firstFace = &plane;
-        } else if (math::dot(firstFace->normal, plane.normal) <
-                   kCoplanarNormalDot) {
-          crease = true;
-        }
-      }
-      if (crease) {
-        emit_collider_segment(localToWorld, from, to);
-      }
-    }
-  }
-}
-
 // Shows the selected entity's authored CameraComponent as a frustum
 // wireframe: derives the same pose/lens update_persistent_
 // cameras would publish (runtime::camera_component_pose keeps the -Z-
@@ -196,118 +95,6 @@ void draw_selected_camera_frustum_overlay(const runtime::Entity selectedEntity,
     return;
   }
   draw_camera_frustum_wireframe(pose, aspectRatio);
-}
-
-// Emits the selected entity's collider as a shape-matched wireframe into the
-// depth-tested debug line pass, using the same world geometry physics
-// collides with.
-void draw_selected_collider_overlay(
-    const runtime::Entity selectedEntity) noexcept {
-  if ((editor_session().world == nullptr) ||
-      (selectedEntity == runtime::kInvalidEntity)) {
-    return;
-  }
-
-  const runtime::Collider *collider =
-      editor_session().world->get_collider_ptr(selectedEntity);
-  if (collider == nullptr) {
-    return;
-  }
-
-  const runtime::WorldTransform *worldTransform =
-      editor_session().world->get_world_transform_read_ptr(selectedEntity);
-  if (worldTransform == nullptr) {
-    return;
-  }
-
-  physics::ColliderWorldGeometry geometry{};
-  if (!runtime::collider_world_geometry(*editor_session().world, selectedEntity,
-                                        *collider, worldTransform->matrix,
-                                        &geometry)) {
-    return;
-  }
-
-  const math::Mat4 &localToWorld = geometry.localToWorld;
-  const math::Vec3 origin(0.0F, 0.0F, 0.0F);
-  constexpr float kPi = 3.14159265359F;
-
-  switch (collider->shape) {
-  case runtime::ColliderShape::Sphere: {
-    const float radius = collider->halfExtents.x;
-    emit_collider_circle(localToWorld, origin, radius, 0, 1);
-    emit_collider_circle(localToWorld, origin, radius, 0, 2);
-    emit_collider_circle(localToWorld, origin, radius, 2, 1);
-    break;
-  }
-  case runtime::ColliderShape::Capsule: {
-    const float radius = collider->halfExtents.x;
-    const float halfHeight = collider->halfExtents.y;
-    const math::Vec3 top(0.0F, halfHeight, 0.0F);
-    const math::Vec3 bottom(0.0F, -halfHeight, 0.0F);
-
-    emit_collider_circle(localToWorld, top, radius, 0, 2);
-    emit_collider_circle(localToWorld, bottom, radius, 0, 2);
-    emit_collider_segment(localToWorld, math::Vec3(radius, -halfHeight, 0.0F),
-                          math::Vec3(radius, halfHeight, 0.0F));
-    emit_collider_segment(localToWorld, math::Vec3(-radius, -halfHeight, 0.0F),
-                          math::Vec3(-radius, halfHeight, 0.0F));
-    emit_collider_segment(localToWorld, math::Vec3(0.0F, -halfHeight, radius),
-                          math::Vec3(0.0F, halfHeight, radius));
-    emit_collider_segment(localToWorld, math::Vec3(0.0F, -halfHeight, -radius),
-                          math::Vec3(0.0F, halfHeight, -radius));
-
-    emit_collider_arc(localToWorld, top, radius, 0, 1, 0.0F, kPi);
-    emit_collider_arc(localToWorld, top, radius, 2, 1, 0.0F, kPi);
-    emit_collider_arc(localToWorld, bottom, radius, 0, 1, kPi, kPi);
-    emit_collider_arc(localToWorld, bottom, radius, 2, 1, kPi, kPi);
-    break;
-  }
-  case runtime::ColliderShape::ConvexHull: {
-    const physics::ConvexHullData *hull = geometry.convexHull;
-    if ((hull != nullptr) && (hull->vertexCount >= 4U) &&
-        (hull->planeCount >= 4U)) {
-      emit_collider_hull(localToWorld, *hull);
-    } else if (hull != nullptr) {
-      emit_collider_box(localToWorld, hull->localCenter,
-                        hull->localHalfExtents);
-    } else {
-      emit_collider_box(localToWorld, origin, collider->halfExtents);
-    }
-    break;
-  }
-  case runtime::ColliderShape::Heightfield: {
-    // Heightfields are world-anchored: draw the conservative world bounds.
-    const math::Vec3 aabbCenter =
-        math::mul(math::add(geometry.worldAabb.min, geometry.worldAabb.max),
-                  0.5F);
-    const math::Vec3 aabbHalf = math::mul(
-        math::sub(geometry.worldAabb.max, geometry.worldAabb.min), 0.5F);
-    emit_collider_box(math::Mat4(), aabbCenter, aabbHalf);
-    break;
-  }
-  case runtime::ColliderShape::TriMesh: {
-    // Every edge while the mesh is small enough to read as a wireframe;
-    // past that, the box around it.
-    constexpr std::size_t kMaxDrawnTriangles = 4096U;
-    const physics::TriMeshData *mesh = geometry.triMesh;
-    if ((mesh != nullptr) && (mesh->triangle_count() <= kMaxDrawnTriangles)) {
-      for (std::size_t t = 0U; t < mesh->triangle_count(); ++t) {
-        for (std::size_t e = 0U; e < 3U; ++e) {
-          emit_collider_segment(localToWorld, mesh->corner(t, e),
-                                mesh->corner(t, (e + 1U) % 3U));
-        }
-      }
-    } else {
-      emit_collider_box(localToWorld, geometry.localCenter,
-                        geometry.halfExtents);
-    }
-    break;
-  }
-  default: {
-    emit_collider_box(localToWorld, origin, collider->halfExtents);
-    break;
-  }
-  }
 }
 
 /// Icons one Scene view draws; lights and cameras beyond this many in
@@ -777,8 +564,8 @@ void draw_scene_viewport_panel() noexcept {
     emit_reference_grid(orbit.target, orbit.distance);
   }
   if (selectedEntity != runtime::kInvalidEntity) {
-    draw_selected_collider_overlay(selectedEntity);
     if (editor_session().world != nullptr) {
+      draw_collider_gizmo(*editor_session().world, selectedEntity);
       draw_light_gizmos(*editor_session().world, selectedEntity);
     }
     if (regionSize.y > 0.0F) {
