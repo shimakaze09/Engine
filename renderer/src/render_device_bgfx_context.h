@@ -14,6 +14,8 @@
 
 #include <cstdint>
 
+#include "program_capacity.h"
+
 namespace engine::renderer::bgfx_backend {
 
 // Fixed capacities of the device slot tables; the engine registries
@@ -22,7 +24,11 @@ inline constexpr std::size_t kMaxDeviceBuffers = 8704U;
 // bgfx's own texture limit (BGFX_CONFIG_MAX_TEXTURES); the table keeps
 // slot 0 as the invalid handle, so it holds one fewer.
 inline constexpr std::size_t kMaxDeviceTextures = 4096U;
-inline constexpr std::size_t kMaxDevicePrograms = 128U;
+// bgfx's own program limit (BGFX_CONFIG_MAX_PROGRAMS, fixed by its 9-bit
+// sort-key field), which holds every program the renderer may hold.
+inline constexpr std::size_t kMaxDevicePrograms = 512U;
+static_assert(kMaxPrograms <= kMaxDevicePrograms,
+              "the device must hold every program the shader system can");
 inline constexpr std::size_t kMaxDeviceGeometries = 4352U;
 inline constexpr std::size_t kMaxDeviceTargets = 256U;
 // Matches BGFX_CONFIG_MAX_TEXTURE_SAMPLERS=16 set by the build: bgfx's

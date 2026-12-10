@@ -229,6 +229,11 @@ include(FetchContent)
     set(BGFX_CONFIG_MAX_TEXTURE_SAMPLERS 16 CACHE STRING
         "bgfx sampler stages (D3D11 SetSamplers hard cap; unit map tops at 15)"
         FORCE)
+    # Two shaders for every program the renderer may hold
+    # (renderer/src/program_capacity.h, kMaxDeviceShaders), so no program
+    # the published shading-program limit admits fails at createShader.
+    set(BGFX_CONFIG_MAX_SHADERS 1024 CACHE STRING
+        "bgfx shader count (two per program; program_capacity.h)" FORCE)
     # shaderc's toolchain (glslang/spirv-*) dominates a cold bgfx build;
     # lanes that never consume cooked binaries (sanitizers, analysis,
     # benchmarks) turn it off — the cooked test sections skip
