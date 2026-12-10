@@ -174,7 +174,9 @@ bool read_settings_block(const char *path, const core::JsonParser &parser,
            read_float_field(parser, block, "scaleFactor",
                             &out->mesh.scaleFactor) &&
            read_bool_field(parser, block, "generateNormals",
-                           &out->mesh.generateNormals);
+                           &out->mesh.generateNormals) &&
+           read_bool_field(parser, block, "importAllPrimitives",
+                           &out->mesh.importAllPrimitives);
     out->hasMesh = true;
     break;
   case ImportSettingsKind::Texture:
@@ -571,12 +573,18 @@ bool write_asset_sidecar(const char *assetOsPath,
            "\n%s\"primitiveIndex\": %d,"
            "\n%s\"scaleFactor\": %.9g,"
            "\n%s\"upAxis\": %d,"
-           "\n%s\"generateNormals\": %s%s",
+           "\n%s\"generateNormals\": %s",
            indent, static_cast<int>(sidecar.meshImport.meshIndex), indent,
            static_cast<int>(sidecar.meshImport.primitiveIndex), indent,
            static_cast<double>(sidecar.meshImport.scaleFactor), indent,
            static_cast<int>(sidecar.meshImport.upAxis), indent,
-           sidecar.meshImport.generateNormals ? "true" : "false", close);
+           sidecar.meshImport.generateNormals ? "true" : "false");
+    // Written only when on: every sidecar from before the setting stays
+    // byte for byte what it was.
+    if (sidecar.meshImport.importAllPrimitives) {
+      append(",\n%s\"importAllPrimitives\": true", indent);
+    }
+    append("%s", close);
   }
   if (sidecar.hasTextureImport) {
     const TextureImportSettings &texture = sidecar.textureImport;
