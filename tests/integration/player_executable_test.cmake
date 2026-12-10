@@ -1,6 +1,9 @@
 # Runs the real engine_player binary and checks its exit code and output,
 # for the cases a user meets: the sample project plays, headless, from a
-# working directory other than the project's (#776) and exits 0; a path
+# working directory other than the project's (#776) and exits 0; with no
+# project named, the player opens the sample the build put beside it, and
+# finds the engine content there, with no ENGINE_ROOT (#778: a macOS .app
+# looked only inside itself); a path
 # with no project, and a frame count that is not one, are refused with
 # exit 1 and a reason; a project whose startup scene does not load stops
 # the player with exit 3 rather than playing an empty world; the startup
@@ -52,6 +55,8 @@ file(MAKE_DIRECTORY "${SCRATCH}")
 set(player_errors "\\[Error\\]\\[(engine|project|scene|scripting|player|assets)\\]")
 expect_player(sample 0 "player: running 'island'" "${player_errors}"
     --headless --max-frames 120 "${SAMPLE}")
+expect_player(bundled_sample 0 "player: running 'island'" "${player_errors}"
+    --headless --max-frames 30)
 expect_player(missing_project 1 "no project found" ""
     --headless "${SCRATCH}/nowhere")
 expect_player(bad_frame_count 1

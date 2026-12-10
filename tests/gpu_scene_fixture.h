@@ -58,6 +58,21 @@ inline bool (*g_sceneView)(engine::renderer::RenderViewDesc *) noexcept =
 inline bool scene_view(engine::renderer::RenderViewDesc *outView) noexcept {
   return (g_sceneView != nullptr) && g_sceneView(outView);
 }
+/// A test body's editor overlay, run where the editor's runs: new_frame
+/// before the frame's views flush, render after them, as the pipeline
+/// calls EditorBridge::new_frame and ::render. Null draws none.
+inline void (*g_overlayNewFrame)() noexcept = nullptr;
+inline void (*g_overlayRender)() noexcept = nullptr;
+inline void overlay_new_frame() noexcept {
+  if (g_overlayNewFrame != nullptr) {
+    g_overlayNewFrame();
+  }
+}
+inline void overlay_render(float, float) noexcept {
+  if (g_overlayRender != nullptr) {
+    g_overlayRender();
+  }
+}
 
 } // namespace detail
 
@@ -162,12 +177,13 @@ inline bool settle_frames(engine::EnginePipeline &pipeline,
 /// the first frame instead, and the body receives it as drawn: exit code 7
 /// is a first-frame scene that could not be built.
 ///
-/// The first frame turns r_vsync off, so a swapchain reset takes effect on
-/// the second; with resetOnSecondFrame false r_vsync keeps its boot value
-/// and no reset is issued, so every frame is presented with vsync.
+/// r_vsync is turned off before the first frame, so that frame starts with
+/// a swapchain reset (the device applies one when a frame begins); with
+/// resetOnFirstFrame false r_vsync keeps its boot value and no reset is
+/// issued, so every frame is presented with vsync.
 inline int run_gpu_scene_test(const char *name, GpuSceneBody body,
                               GpuFirstFrameScene firstFrameScene = nullptr,
-                              bool resetOnSecondFrame = true) noexcept {
+                              bool resetOnFirstFrame = true) noexcept {
   if (!engine::tests::enter_asset_root()) {
     return 1;
   }
@@ -176,6 +192,8 @@ inline int run_gpu_scene_test(const char *name, GpuSceneBody body,
   bridge.is_playing = &detail::always_playing;
   bridge.is_paused = &detail::never_paused;
   bridge.scene_view = &detail::scene_view;
+  bridge.new_frame = &detail::overlay_new_frame;
+  bridge.render = &detail::overlay_render;
   engine::runtime::set_editor_bridge(&bridge);
 
   if (!engine::bootstrap()) {
@@ -217,7 +235,7 @@ inline int run_gpu_scene_test(const char *name, GpuSceneBody body,
         // which the device resets its swapchain.
         const bool configured =
             firstSceneBuilt &&
-            (!resetOnSecondFrame || core::cvar_set_int("r_vsync", 0)) &&
+            (!resetOnFirstFrame || core::cvar_set_int("r_vsync", 0)) &&
             core::cvar_set_int("r_max_fps", 0) &&
             core::cvar_set_bool("r_present_scene", true) &&
             pipeline.execute_frame() &&

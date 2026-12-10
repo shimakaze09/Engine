@@ -103,10 +103,11 @@ bool set_shader_root_path(const char *path) noexcept;
 
 /// The Game view's size in pixels, set by the editor's Game panel. When
 /// positive, flush_renderer renders the Game view at this size instead of
-/// the window's drawable size.
+/// the back buffer's size.
 void set_game_view_size(int width, int height) noexcept;
-/// The size the Game view renders at: the override when set, else the
-/// window's drawable size.
+/// The size the Game view renders at: the override when set, else the size
+/// of the back buffer the frame presents to (device_back_buffer_size), which
+/// follows the window once the device has reset its swapchain.
 void game_view_size(int *outWidth, int *outHeight) noexcept;
 
 /// Sets the scene's environment cubemap, or clears it with
