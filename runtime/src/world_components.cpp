@@ -1336,6 +1336,32 @@ bool World::has_nav_agent(Entity entity) const noexcept {
   return is_valid_entity(entity) && m_navAgents.contains(entity);
 }
 
+bool World::add_audio_source(Entity entity,
+                             const AudioSourceComponent &component) noexcept {
+  if (!audio_source_is_valid(component)) {
+    log_component_error("add_audio_source",
+                        "a volume, pitch, minimum distance or rolloff is out "
+                        "of range, or the bus is not one this build knows");
+    return false;
+  }
+  return static_cast<bool>(add_component_checked(m_audioSources, entity,
+                                                 component, "add_audio_source"));
+}
+
+bool World::remove_audio_source(Entity entity) noexcept {
+  return remove_component_checked(m_audioSources, entity, "remove_audio_source");
+}
+
+bool World::has_audio_source(Entity entity) const noexcept {
+  return is_valid_entity(entity) && m_audioSources.contains(entity);
+}
+
+bool World::get_audio_source(Entity entity,
+                             AudioSourceComponent *outComponent) const noexcept {
+  return get_component_checked(m_audioSources, entity, outComponent,
+                               "get_audio_source");
+}
+
 bool World::add_spring_arm(Entity entity,
                            const SpringArmComponent &component) noexcept {
   return static_cast<bool>(

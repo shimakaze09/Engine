@@ -1843,6 +1843,24 @@ engine_add_test_executable(engine_unit_prefab
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_audio_source_component
+    SOURCES
+    audio_source_component_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_audio_source_runtime
+    SOURCES
+    audio_source_runtime_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/audio/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_audio
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_component_registry
     SOURCES
     component_registry_test.cpp

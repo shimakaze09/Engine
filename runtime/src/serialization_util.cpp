@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <utility>
 
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_ref_json.h"
@@ -346,31 +347,30 @@ bool find_reflected_component_descriptors(
   }
   ensure_runtime_reflection_registered();
   const core::TypeRegistry &registry = core::global_type_registry();
-  outDescs->transform = registry.find_type(kTransformTypeName);
-  outDescs->rigidBody = registry.find_type(kRigidBodyTypeName);
-  outDescs->springArm = registry.find_type(kSpringArmTypeName);
-  outDescs->reflectionProbe = registry.find_type(kReflectionProbeTypeName);
-  outDescs->pointLight = registry.find_type(kPointLightTypeName);
-  outDescs->spotLight = registry.find_type(kSpotLightTypeName);
-  outDescs->sceneCapture = registry.find_type(kSceneCaptureTypeName);
-  outDescs->camera = registry.find_type(kCameraTypeName);
-  outDescs->characterController =
-      registry.find_type(kCharacterControllerTypeName);
-  outDescs->navAgent = registry.find_type(kNavAgentTypeName);
-  if ((outDescs->transform == nullptr) || (outDescs->rigidBody == nullptr) ||
-      (outDescs->springArm == nullptr) ||
-      (outDescs->reflectionProbe == nullptr) ||
-      (outDescs->pointLight == nullptr) || (outDescs->spotLight == nullptr) ||
-      (outDescs->sceneCapture == nullptr) || (outDescs->camera == nullptr) ||
-      (outDescs->characterController == nullptr) ||
-      (outDescs->navAgent == nullptr)) {
-    if (logChannel != nullptr) {
-      core::log_message(core::LogLevel::Error, logChannel,
-                        "missing runtime reflection descriptors");
-    }
-    return false;
+  using Slot = const core::TypeDescriptor *ReflectedComponentDescriptors::*;
+  using Descs = ReflectedComponentDescriptors;
+  static constexpr std::pair<Slot, const char *> kRows[] = {
+      {&Descs::transform, kTransformTypeName},
+      {&Descs::rigidBody, kRigidBodyTypeName},
+      {&Descs::springArm, kSpringArmTypeName},
+      {&Descs::reflectionProbe, kReflectionProbeTypeName},
+      {&Descs::pointLight, kPointLightTypeName},
+      {&Descs::spotLight, kSpotLightTypeName},
+      {&Descs::sceneCapture, kSceneCaptureTypeName},
+      {&Descs::camera, kCameraTypeName},
+      {&Descs::characterController, kCharacterControllerTypeName},
+      {&Descs::navAgent, kNavAgentTypeName},
+      {&Descs::audioSource, "engine::runtime::AudioSourceComponent"}};
+  bool found = true;
+  for (const auto &[slot, name] : kRows) {
+    outDescs->*slot = registry.find_type(name);
+    found = found && ((outDescs->*slot) != nullptr);
   }
-  return true;
+  if (!found && (logChannel != nullptr)) {
+    core::log_message(core::LogLevel::Error, logChannel,
+                      "missing runtime reflection descriptors");
+  }
+  return found;
 }
 
 namespace {

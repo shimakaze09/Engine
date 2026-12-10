@@ -19,6 +19,7 @@ inline constexpr const char *kJsonKeyCharacterControllerComponent =
     "CharacterController";
 inline constexpr const char *kJsonKeyNavMeshSurfaceComponent = "NavMeshSurface";
 inline constexpr const char *kJsonKeyNavAgentComponent = "NavAgent";
+inline constexpr const char *kJsonKeyAudioSourceComponent = "AudioSource";
 inline constexpr const char *kJsonKeyPointLightComponent =
     "PointLightComponent";
 inline constexpr const char *kJsonKeySpotLightComponent = "SpotLightComponent";

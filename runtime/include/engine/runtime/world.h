@@ -56,7 +56,8 @@ namespace engine::runtime {
   X(CharacterControllerComponent, m_characterControllers)                      \
   X(NavMeshSurfaceComponent, m_navMeshSurfaces)                                \
   X(NavAgentComponent, m_navAgents)                                            \
-  X(ScriptPropertiesComponent, m_scriptProperties)
+  X(ScriptPropertiesComponent, m_scriptProperties)                             \
+  X(AudioSourceComponent, m_audioSources)
 
 #ifndef ENGINE_MAX_ENTITIES
 #define ENGINE_MAX_ENTITIES 65536U
@@ -170,6 +171,9 @@ public:
   /// Entities whose script properties differ from the script's defaults at
   /// once: every tuned platform, pickup and enemy of a level, about 7 MB.
   static constexpr std::size_t kMaxScriptPropertiesComponents = 4096U;
+  /// Authored sound emitters at once; more than the audio pool's 32
+  /// voices, since most are silent or out of earshot at any moment.
+  static constexpr std::size_t kMaxAudioSourceComponents = 1024U;
   static constexpr std::size_t kNameLookupCapacity = kMaxNameComponents * 2U;
   static constexpr std::size_t kStateBufferCount = 2U;
   static constexpr std::size_t kPersistentIndexCapacity = kMaxEntities * 2U;
@@ -186,7 +190,8 @@ public:
       SpotLightComponent, ReflectionProbeComponent, SceneCaptureComponent,
       FoliagePatchComponent, AnimationComponent, CameraComponent,
       SkyLightComponent, TagSetComponent, CharacterControllerComponent,
-      NavMeshSurfaceComponent, NavAgentComponent, ScriptPropertiesComponent>;
+      NavMeshSurfaceComponent, NavAgentComponent, ScriptPropertiesComponent,
+      AudioSourceComponent>;
   /// Number of persistent component types, derived from the list above.
   static constexpr std::size_t kPersistentComponentTypeCount =
       std::tuple_size_v<PersistentComponentTypes>;
@@ -663,6 +668,15 @@ public:
                      NavAgentComponent *outComponent) const noexcept;
   bool has_nav_agent(Entity entity) const noexcept;
 
+  /// Adds or replaces the sound emitter; settings out of range or an
+  /// unknown bus are refused with a logged diagnostic and nothing changed.
+  bool add_audio_source(Entity entity,
+                        const AudioSourceComponent &component) noexcept;
+  bool remove_audio_source(Entity entity) noexcept;
+  bool get_audio_source(Entity entity,
+                        AudioSourceComponent *outComponent) const noexcept;
+  bool has_audio_source(Entity entity) const noexcept;
+
   /// Adds or replaces the entity's script property overrides. Requires the
   /// Input phase and a live entity. A set script_properties_are_valid
   /// refuses (an invalid name or value, a repeated name, more than
@@ -1034,6 +1048,9 @@ private:
   using ScriptPropertiesSet =
       core::CompactSparseSet<Entity, ScriptPropertiesComponent, kMaxEntities,
                              kMaxScriptPropertiesComponents>;
+  using AudioSourceSet =
+      core::CompactSparseSet<Entity, AudioSourceComponent, kMaxEntities,
+                             kMaxAudioSourceComponents>;
   using PointLightSet =
       core::CompactSparseSet<Entity, PointLightComponent, kMaxEntities,
                              kMaxPointLightComponents>;
@@ -1429,6 +1446,7 @@ private:
   NavMeshSurfaceSet m_navMeshSurfaces{};
   NavAgentSet m_navAgents{};
   ScriptPropertiesSet m_scriptProperties{};
+  AudioSourceSet m_audioSources{};
   PointLightSet m_pointLights{};
   SpotLightSet m_spotLights{};
   ReflectionProbeSet m_reflectionProbes{};

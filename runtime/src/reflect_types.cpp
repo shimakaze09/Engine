@@ -118,6 +118,21 @@ REFLECT_FIELD(stoppingDistance, Float)
 REFLECT_FIELD(baseOffset, Float)
 REFLECT_END()
 
+// The settings an author tunes; the sound itself is an AssetRef, which
+// TypeField::Kind cannot hold, so its codec writes it beside these
+// (serialization_audio.cpp) and the editor uses its asset picker.
+REFLECT_TYPE(engine::runtime::AudioSourceComponent)
+REFLECT_FIELD(bus, Uint32)
+REFLECT_FIELD(volume, Float)
+REFLECT_FIELD(pitch, Float)
+REFLECT_FIELD(minDistance, Float)
+REFLECT_FIELD(rolloff, Float)
+REFLECT_FIELD(enabled, Bool)
+REFLECT_FIELD(playOnStart, Bool)
+REFLECT_FIELD(loop, Bool)
+REFLECT_FIELD(spatial, Bool)
+REFLECT_END()
+
 REFLECT_TYPE(engine::runtime::PointLightComponent)
 REFLECT_FIELD(color, Vec3)
 REFLECT_FIELD(intensity, Float)

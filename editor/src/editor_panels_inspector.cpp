@@ -335,6 +335,13 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
             g_showAdvanced);
       });
 
+  draw_component_section(
+      entity, ComponentEditType::AudioSource, "Audio Source",
+      &ComponentEditSnapshot::audioSource, authoredEditable, liveEditable,
+      true, [authoredEditable](runtime::AudioSourceComponent &c) {
+        return draw_audio_source_fields(c, authoredEditable, g_showAdvanced);
+      });
+
   draw_component_section(entity, ComponentEditType::NavAgent, "Nav Agent",
                          &ComponentEditSnapshot::navAgent, authoredEditable,
                          liveEditable, true, [](runtime::NavAgentComponent &c) {
@@ -407,10 +414,10 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
         return modified;
       });
 }
-// 17 sections above cover every registry row except Name, Tags,
+// 18 sections above cover every registry row except Name, Tags,
 // ScriptProperties and Transform; Name and Tags are rows under the entity
 // header, and the Script section draws the script's properties.
-static_assert(kComponentEditTypeCount == 21U,
+static_assert(kComponentEditTypeCount == 22U,
               "a new persistent-component registry row needs both a section "
               "in draw_component_sections and an entry in "
               "editor_inspector_metadata's ComponentMetadata table");

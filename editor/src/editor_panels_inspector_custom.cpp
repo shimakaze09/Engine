@@ -19,6 +19,7 @@
 #include "editor_inspector_widgets.h"
 #include "editor_material_edit.h"
 #include "editor_nav_mesh_bake.h"
+#include "editor_panels_inspector_generic.h"
 #include "editor_reference_pickers.h"
 #include "editor_session.h"
 #include "engine/core/string_util.h"
@@ -54,6 +55,25 @@ bool draw_sky_light_component_fields(runtime::SkyLightComponent &skyLight,
   const bool modified = draw_asset_reference_picker(
       "Environment", content::AssetTypeTag::Environment,
       &skyLight.environmentAssetId, &skyLight.environmentRef);
+  if (!editable) {
+    ImGui::EndDisabled();
+  }
+  return modified;
+}
+
+bool draw_audio_source_fields(runtime::AudioSourceComponent &source,
+                              bool editable, bool showAdvanced) noexcept {
+  if (!editable) {
+    ImGui::BeginDisabled();
+  }
+  // The component carries only the reference; the picker works in this
+  // session's asset ids, so the id is looked up from it each draw.
+  std::uint64_t soundId = runtime::editor_asset_id(source.soundRef);
+  bool modified = draw_asset_reference_picker(
+      "Sound", content::AssetTypeTag::Audio, &soundId, &source.soundRef);
+  modified = draw_reflected_component_fields(kAudioSourceTypeName, &source,
+                                             showAdvanced) ||
+             modified;
   if (!editable) {
     ImGui::EndDisabled();
   }
