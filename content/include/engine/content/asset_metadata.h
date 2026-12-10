@@ -47,6 +47,11 @@ struct MeshImportSettings final {
   float scaleFactor = 1.0F;
   std::int32_t upAxis = 1; // 0=X, 1=Y, 2=Z
   bool generateNormals = false;
+  /// Cook every other primitive of every mesh too, each into a sub-asset
+  /// of its own beside the selected one, as Unity's model importer does.
+  /// Off cooks the selected primitive alone. The sidecar writes it only
+  /// when on, so a sidecar that never set it is unchanged.
+  bool importAllPrimitives = false;
 
   friend constexpr bool operator==(const MeshImportSettings &,
                                    const MeshImportSettings &) = default;
