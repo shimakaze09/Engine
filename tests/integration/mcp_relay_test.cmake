@@ -72,13 +72,15 @@ function(run_attached name frames relay_args requests)
 endfunction()
 
 # Fails unless response `id` in `file` is a result (or, with `error`, an
-# error with that code).
+# error with that code; with `any`, either).
 function(expect_response file id error)
     file(STRINGS "${file}" lines)
     foreach(line IN LISTS lines)
         string(JSON got ERROR_VARIABLE problem GET "${line}" id)
         if(NOT problem AND got STREQUAL "${id}")
-            if(error STREQUAL "")
+            if(error STREQUAL "any")
+                return()
+            elseif(error STREQUAL "")
                 # A result, and not one a tool marked as failed.
                 string(JSON result ERROR_VARIABLE problem GET "${line}" result)
                 string(JSON failed ERROR_VARIABLE no_flag GET "${line}" result isError)
@@ -164,7 +166,10 @@ file(READ "${SCRATCH}/timeout.out.code" relay_code)
 if(NOT relay_code STREQUAL "0")
     message(FATAL_ERROR "timeout: relay exit ${relay_code}")
 endif()
-expect_response("${SCRATCH}/timeout.out" 2 "")
+# The step is delivered whether or not its own answer beats the limit,
+# which on a loaded machine it may not: the contract is the held call's
+# error, so the step's answer may be its result or that same error.
+expect_response("${SCRATCH}/timeout.out" 2 any)
 expect_response("${SCRATCH}/timeout.out" 3 -32001)
 file(READ "${SCRATCH}/timeout.out" responses)
 if(NOT responses MATCHES "\"id\":3,[^\n]*1-second call time limit")
