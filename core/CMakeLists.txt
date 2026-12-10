@@ -65,17 +65,21 @@ add_custom_target(engine_build_info ALL
 )
 
 # The OS services that do not use SDL (environment, random bytes, process
-# memory, console attach, temp and save-base directories) are one file per
-# OS, chosen here so no source branches on _WIN32 for them. Every
+# memory, console attach, temp and save-base directories, the loopback
+# socket) are one file per OS, chosen here so no source branches on _WIN32
+# for them. Every
 # non-Windows target, Emscripten and Apple included, takes the POSIX file.
 if(WIN32)
     set(ENGINE_CORE_PLATFORM_OS_SOURCE src/platform_os_windows.cpp)
+    set(ENGINE_CORE_SOCKET_SOURCE src/loopback_socket_windows.cpp)
 else()
     set(ENGINE_CORE_PLATFORM_OS_SOURCE src/platform_os_posix.cpp)
+    set(ENGINE_CORE_SOCKET_SOURCE src/loopback_socket_posix.cpp)
 endif()
 
 engine_add_module_library(engine_core
     SOURCES
+    src/app_content.cpp
     src/asset_identity.cpp
     src/assertion.cpp
     src/bootstrap.cpp
@@ -98,19 +102,27 @@ engine_add_module_library(engine_core
     src/input_state.cpp
     src/atomic_file.cpp
     src/json.cpp
+    src/json_escape.cpp
     src/json_edit.cpp
     src/native_thread.cpp
     src/job_system.cpp
     src/thread_index.cpp
     src/linear_allocator.cpp
+    src/key_names.cpp
     src/diagnostic.cpp
+    src/log_journal.cpp
     src/log_level.cpp
     src/logging.cpp
+    src/mcp_lines.cpp
+    src/mcp_protocol.cpp
+    src/mcp_socket.cpp
+    src/mcp_stdio.cpp
     src/platform.cpp
     src/platform_cursor.cpp
     src/game_cursor.cpp
     src/platform_file_dialogs.cpp
     ${ENGINE_CORE_PLATFORM_OS_SOURCE}
+    ${ENGINE_CORE_SOCKET_SOURCE}
     src/project_data.cpp
     src/profiler.cpp
     src/reflect.cpp
@@ -136,5 +148,10 @@ engine_add_module_library(engine_core
 
 # The generated header must exist before anything compiles against it.
 add_dependencies(engine_core engine_build_info)
+
+# PRIVATE: Winsock is the loopback socket's implementation on Windows.
+if(WIN32)
+    target_link_libraries(engine_core PRIVATE ws2_32)
+endif()
 
 # Precompiled header remains PRIVATE via engine_add_module_library(... PCH ...).

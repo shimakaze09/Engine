@@ -450,6 +450,77 @@ static void test_broadphase_far_coordinates() noexcept {
 }
 
 /// Runs this executable or test program.
+/// A fast body dropped onto heightfield terrain stops on its cells, not on
+/// its box (issue #1180): a 0.1 m sphere falling at 300 m/s covers 5 m in
+/// one step, from y = 4 above a slope whose terrain at x = -3 is 0.25 high
+/// and whose authored box reaches y = 2.5.
+static void test_ccd_stops_on_heightfield_cells() noexcept {
+  auto world = std::unique_ptr<engine::runtime::World>(
+      new (std::nothrow) engine::runtime::World());
+  if (world == nullptr) {
+    check(false, "heightfield CCD: world");
+    return;
+  }
+  world->end_frame_phase();
+  engine::runtime::set_gravity(*world, 0.0F, 0.0F, 0.0F);
+
+  const auto terrain = world->create_entity();
+  engine::runtime::Transform terrainT{};
+  world->add_transform(terrain, terrainT);
+  engine::runtime::Collider terrainCol{};
+  terrainCol.shape = engine::runtime::ColliderShape::Heightfield;
+  terrainCol.halfExtents = engine::math::Vec3(4.0F, 2.5F, 4.0F);
+  world->add_collider(terrain, terrainCol);
+  engine::physics::HeightfieldData field{};
+  field.rows = 9U;
+  field.columns = 9U;
+  field.minY = 0.0F;
+  field.maxY = 2.0F;
+  for (std::size_t row = 0U; row < field.rows; ++row) {
+    for (std::size_t column = 0U; column < field.columns; ++column) {
+      field.heights[(row * field.columns) + column] =
+          0.25F * static_cast<float>(column);
+    }
+  }
+  check(engine::runtime::set_heightfield_data(*world, terrain, field),
+        "heightfield CCD: the terrain's samples install");
+
+  const auto ball = world->create_entity();
+  engine::runtime::Transform ballT{};
+  ballT.position = engine::math::Vec3(-3.0F, 4.0F, 0.0F);
+  world->add_transform(ball, ballT);
+  engine::runtime::Collider ballCol{};
+  ballCol.shape = engine::runtime::ColliderShape::Sphere;
+  ballCol.halfExtents = engine::math::Vec3(0.1F, 0.1F, 0.1F);
+  world->add_collider(ball, ballCol);
+  engine::runtime::RigidBody ballRB{};
+  ballRB.inverseMass = 1.0F;
+  ballRB.velocity = engine::math::Vec3(0.0F, -300.0F, 0.0F);
+  world->add_rigid_body(ball, ballRB);
+
+  world->begin_update_phase();
+  engine::runtime::step_physics(*world, 1.0F / 60.0F);
+  engine::runtime::resolve_collisions(*world);
+  world->commit_update_phase();
+  world->begin_render_prep_phase();
+  world->end_frame_phase();
+
+  engine::runtime::Transform result{};
+  world->get_transform(ball, &result);
+  // The sphere meets the slope with its centre 0.1 * sqrt(1 + 0.25^2),
+  // about 0.103, above the terrain's 0.25, and the step stops it 0.01 of
+  // its 5 m travel before its time of impact: 0.05 higher. That time is
+  // the first advancement GJK finds touching, a few millimetres inside
+  // contact (3 mm here), so 5 mm of tolerance; a stop on the box would be
+  // near 2.65 and a tunnel below 0.25.
+  const float contact = 0.25F + (0.1F * std::sqrt(1.0F + (0.25F * 0.25F)));
+  const float expected = contact + (0.01F * 5.0F);
+  std::printf("    heightfield CCD: centre y = %.4f (expected %.4f)\n",
+              result.position.y, expected);
+  check(std::fabs(result.position.y - expected) <= 0.005F,
+        "heightfield CCD: a fast body stops on the terrain's cells");
+}
+
 int main() {
   std::printf("=== CCD Tests (P1-M3-E1) ===\n");
 
@@ -461,6 +532,7 @@ int main() {
   test_ccd_compound_child_clamps_root();
   test_ccd_snapshot_survives_collider_reorder();
   test_broadphase_far_coordinates();
+  test_ccd_stops_on_heightfield_cells();
 
   std::printf("\n%d passed, %d failed\n", g_passed, g_failed);
   return (g_failed > 0) ? 1 : 0;

@@ -1,4 +1,6 @@
-// Verifies physics query test behavior for the Engine test suite.
+// Verifies the physics scene queries (raycasts, sweeps and overlaps)
+// against each collider shape, heightfield terrain included, through a real
+// World.
 
 #include <cmath>
 #include <cstdio>
@@ -315,6 +317,93 @@ int test_sweep_sphere_wall() noexcept {
     std::printf("FAIL sweep_sphere_wall: dist=%.3f (expected ~4.0)\n",
                 hit.distance);
     return 3;
+  }
+  return 0;
+}
+
+/// Terrain rising toward +x (issue #1180): a 9 by 9 heightfield one metre
+/// a cell, height 0.25 per metre from 0 at x = -4, whose authored box
+/// reaches y = 2.5 above every sample.
+Entity make_slope_terrain(World &w) noexcept {
+  const Entity e = w.create_entity();
+  Transform t{};
+  w.add_transform(e, t);
+  Collider c{};
+  c.shape = engine::runtime::ColliderShape::Heightfield;
+  c.halfExtents = math::Vec3(4.0F, 2.5F, 4.0F);
+  w.add_collider(e, c);
+  physics::HeightfieldData field{};
+  field.rows = 9U;
+  field.columns = 9U;
+  field.minY = 0.0F;
+  field.maxY = 2.0F;
+  for (std::size_t row = 0U; row < field.rows; ++row) {
+    for (std::size_t column = 0U; column < field.columns; ++column) {
+      field.heights[(row * field.columns) + column] =
+          0.25F * static_cast<float>(column);
+    }
+  }
+  return engine::runtime::set_heightfield_data(w, e, field)
+             ? e
+             : engine::runtime::kInvalidEntity;
+}
+
+/// Sweeps and overlaps meet a heightfield's cells, not its box: a sphere
+/// swept down onto the slope stops on it with the slope's normal, and a
+/// sphere inside the box but above the terrain overlaps nothing.
+int test_heightfield_terrain_queries() noexcept {
+  std::unique_ptr<World> world(new (std::nothrow) World());
+  if (world == nullptr) {
+    return 1;
+  }
+  world->end_frame_phase();
+  if (make_slope_terrain(*world) == engine::runtime::kInvalidEntity) {
+    return 2;
+  }
+  // A radius-r sphere stops on a slope of angle a with its centre r /
+  // cos(a) above the surface under it: 0.5 at x = -2, so the centre stops
+  // at 0.5 + 0.5 * sqrt(1 + 0.25^2) and has swept 5 minus that. The sweep
+  // advances to within about 2e-5 of a surface; 1 mm covers that and is
+  // far from the 2.0 a sweep stopping on the box top travels.
+  const float slant = std::sqrt(1.0F + (0.25F * 0.25F));
+  physics::SweepHit hit{};
+  if (!physics::sweep_sphere(*world, math::Vec3(-2.0F, 5.0F, 0.0F), 0.5F,
+                             math::Vec3(0.0F, -1.0F, 0.0F), 10.0F, &hit)) {
+    std::printf("FAIL heightfield: the sweep found no terrain\n");
+    return 3;
+  }
+  const float expected = 5.0F - (0.5F + (0.5F * slant));
+  if (std::fabs(hit.distance - expected) > 1.0e-3F) {
+    std::printf("FAIL heightfield: swept %.4f, expected %.4f\n",
+                hit.distance, expected);
+    return 4;
+  }
+  // The face normal of the slope, (-0.25, 1, 0) normalized.
+  if ((std::fabs(hit.normal.x + (0.25F / slant)) > 1.0e-4F) ||
+      (std::fabs(hit.normal.y - (1.0F / slant)) > 1.0e-4F)) {
+    std::printf("FAIL heightfield: normal (%.4f, %.4f, %.4f)\n", hit.normal.x,
+                hit.normal.y, hit.normal.z);
+    return 5;
+  }
+
+  // At x = -3 the terrain is 0.25 high. A sphere at y = 1.5 is inside the
+  // box (top 2.5) and 1.21 from the slope's plane; one at y = 0.6 is 0.34
+  // from it, inside its 0.5 radius.
+  std::uint32_t found[4] = {};
+  if (physics::overlap_sphere(*world, math::Vec3(-3.0F, 1.5F, 0.0F), 0.5F,
+                              found, 4U) != 0U) {
+    std::printf("FAIL heightfield: a sphere above the terrain overlaps it\n");
+    return 6;
+  }
+  if (physics::overlap_box(*world, math::Vec3(-3.0F, 1.5F, 0.0F),
+                           math::Vec3(0.4F, 0.4F, 0.4F), found, 4U) != 0U) {
+    std::printf("FAIL heightfield: a box above the terrain overlaps it\n");
+    return 7;
+  }
+  if (physics::overlap_sphere(*world, math::Vec3(-3.0F, 0.6F, 0.0F), 0.5F,
+                              found, 4U) != 1U) {
+    std::printf("FAIL heightfield: a sphere touching the terrain missed\n");
+    return 8;
   }
   return 0;
 }
@@ -954,6 +1043,7 @@ int main() {
       {"raycast_hits_hugely_scaled_colliders",
        test_raycast_hits_hugely_scaled_colliders},
       {"raycast_far_thin_colliders", test_raycast_far_thin_colliders},
+      {"heightfield_terrain_queries", test_heightfield_terrain_queries},
   };
 
   int failures = 0;

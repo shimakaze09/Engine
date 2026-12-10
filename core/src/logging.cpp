@@ -5,6 +5,7 @@
 #include "engine/core/logging.h"
 
 #include "engine/core/diagnostic.h"
+#include "engine/core/json_escape.h"
 #include "engine/core/thread_index.h"
 
 #include <array>
@@ -27,6 +28,14 @@ namespace {
 
 std::atomic<bool> g_loggingInitialized{false};
 std::atomic<std::uint32_t> g_frameIndex{0U};
+std::atomic<LogFormat> g_format{LogFormat::Text};
+std::atomic<bool> g_consoleToStderr{false};
+
+/// The stream log lines are printed to: stdout, or stderr while stdout
+/// carries a protocol (log_set_console_stream).
+std::FILE *console_stream() noexcept {
+  return g_consoleToStderr.load(std::memory_order_relaxed) ? stderr : stdout;
+}
 
 /// The run's log file (log_open_file). Guarded by g_logFileMutex, which
 /// every writer takes for one line, so a line never interleaves another
@@ -149,6 +158,65 @@ void dispatch_to_sinks(LogLevel level, const char *channel,
   g_sinkQuiescent.notify_all();
 }
 
+/// The fields of one written line.
+struct LineFields final {
+  const char *timestamp = "";
+  const char *level = "";
+  const char *channel = "";
+  const char *text = "";
+  std::uint32_t frame = 0U;
+  std::uint32_t thread = 0U;
+};
+
+/// json_escape sink writing to the FILE in `user`.
+bool put_to_file(const char *bytes, std::size_t size, void *user) noexcept {
+  return std::fwrite(bytes, 1U, size, static_cast<std::FILE *>(user)) == size;
+}
+
+/// Holds a stream's lock for one line written in several calls, so a line
+/// another thread logs cannot land in the middle of it.
+class StreamLock final {
+public:
+  explicit StreamLock(std::FILE *stream) noexcept : m_stream(stream) {
+#if defined(_WIN32)
+    _lock_file(m_stream);
+#else
+    flockfile(m_stream);
+#endif
+  }
+  ~StreamLock() noexcept {
+#if defined(_WIN32)
+    _unlock_file(m_stream);
+#else
+    funlockfile(m_stream);
+#endif
+  }
+  StreamLock(const StreamLock &) = delete;
+  StreamLock &operator=(const StreamLock &) = delete;
+
+private:
+  std::FILE *m_stream;
+};
+
+/// Writes one line to `out` in `format`.
+void write_line(std::FILE *out, LogFormat format,
+                const LineFields &line) noexcept {
+  if (format == LogFormat::Text) {
+    std::fprintf(out, "[%s][%s][%s] %s\n", line.timestamp, line.level,
+                 line.channel, line.text);
+    return;
+  }
+  const StreamLock lock(out);
+  std::fprintf(out, "{\"time\":\"%s\",\"level\":\"%s\",\"channel\":\"",
+               line.timestamp, line.level);
+  static_cast<void>(json_escape(line.channel, &put_to_file, out));
+  std::fputs("\",\"message\":\"", out);
+  static_cast<void>(json_escape(line.text, &put_to_file, out));
+  std::fprintf(out, "\",\"frame\":%u,\"thread\":%u}\n",
+               static_cast<unsigned>(line.frame),
+               static_cast<unsigned>(line.thread));
+}
+
 /// Prints the text line and delivers it to every sink; `text` is the
 /// full message (log_message prints all of it, however long) and
 /// `record` carries the structured fields.
@@ -176,13 +244,20 @@ void emit(LogLevel level, const char *channel, const char *text,
       tmInfo.tm_hour, tmInfo.tm_min, tmInfo.tm_sec,
       static_cast<int>(ms.count()));
 
-  std::printf("[%s][%s][%s] %s\n", timestamp, log_level_to_string(level),
-             channel, text);
+  LineFields line{};
+  line.timestamp = timestamp;
+  line.level = log_level_to_string(level);
+  line.channel = channel;
+  line.text = text;
+  line.frame = record.frame;
+  line.thread = record.thread;
+  const LogFormat format = g_format.load(std::memory_order_relaxed);
+  std::FILE *const console = console_stream();
+  write_line(console, format, line);
   {
     std::lock_guard<std::mutex> lock(g_logFileMutex);
     if (g_logFile != nullptr) {
-      std::fprintf(g_logFile, "[%s][%s][%s] %s\n", timestamp,
-                   log_level_to_string(level), channel, text);
+      write_line(g_logFile, format, line);
       if ((level == LogLevel::Error) || (level == LogLevel::Fatal)) {
         std::fflush(g_logFile);
       }
@@ -200,7 +275,7 @@ void emit(LogLevel level, const char *channel, const char *text,
   // Trace, Info and Warning stay buffered: they are the bulk of the
   // output, and flushing each one costs a syscall per line.
   if ((level == LogLevel::Error) || (level == LogLevel::Fatal)) {
-    std::fflush(stdout);
+    std::fflush(console);
   }
   if (level == LogLevel::Fatal) {
     std::abort();
@@ -255,9 +330,45 @@ bool initialize_logging() noexcept {
   return true;
 }
 
+void log_set_format(LogFormat format) noexcept {
+  g_format.store(format, std::memory_order_relaxed);
+}
+
+void log_set_console_stream(LogConsoleStream stream) noexcept {
+  g_consoleToStderr.store(stream == LogConsoleStream::Stderr,
+                          std::memory_order_relaxed);
+}
+
+LogConsoleStream log_console_stream() noexcept {
+  return g_consoleToStderr.load(std::memory_order_relaxed)
+             ? LogConsoleStream::Stderr
+             : LogConsoleStream::Stdout;
+}
+
+LogFormat log_format() noexcept {
+  return g_format.load(std::memory_order_relaxed);
+}
+
+bool parse_log_format(const char *text, LogFormat *out) noexcept {
+  if ((text == nullptr) || (out == nullptr)) {
+    return false;
+  }
+  if (std::strcmp(text, "text") == 0) {
+    *out = LogFormat::Text;
+    return true;
+  }
+  if (std::strcmp(text, "json") == 0) {
+    *out = LogFormat::Json;
+    return true;
+  }
+  return false;
+}
+
 /// Shuts down the owning system for logging.
 void shutdown_logging() noexcept {
   g_loggingInitialized.store(false, std::memory_order_release);
+  g_format.store(LogFormat::Text, std::memory_order_relaxed);
+  g_consoleToStderr.store(false, std::memory_order_relaxed);
   log_close_file();
   // Drop any sink its owner failed to unregister so a dead sink is
   // never dispatched to after a later re-initialization. Teardown owes the

@@ -19,7 +19,9 @@
 #include "engine/core/platform.h"
 #include "engine/core/thread_affinity.h"
 #include "engine/renderer/screenshot.h"
+#include "render_device_bgfx_capture.h"
 #include "render_device_bgfx_context.h"
+#include "render_device_bgfx_swapchain.h"
 #include "render_device_null.h"
 #include "renderer_backend_select.h"
 #include "screenshot_png.h"
@@ -49,7 +51,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -1418,10 +1419,6 @@ DeviceDebugStats bgfx_debug_stats() noexcept {
   return device_context().stats;
 }
 
-bool bgfx_frame_applies_reset() noexcept {
-  return device_context().frameAppliesReset;
-}
-
 /// Fills the device table with the bgfx backend entries and its honest
 /// capability set: instancing and cooked programs work; uniform blocks
 /// and timestamp queries do not exist in bgfx's model.
@@ -1511,6 +1508,8 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
   device->native_texture_id = &bgfx_native_texture_id;
   device->debug_stats = &bgfx_debug_stats;
   device->frame_applies_reset = &bgfx_frame_applies_reset;
+  device->begin_frame = &bgfx_begin_frame;
+  device->back_buffer_size = &bgfx_back_buffer_size;
 }
 
 } // namespace
@@ -1715,56 +1714,6 @@ namespace {
 /// The one pending readback request; empty when none is pending.
 char g_requestedScreenshotPath[512] = {};
 
-/// The largest capture path any source hands submit_capture: the
-/// ENGINE_BGFX_SCREENSHOT diagnostic's buffer, which is the widest.
-constexpr std::size_t kMaxCapturePath = 1024U;
-
-/// Captures held for the next frame, at most one per source (a test's
-/// readback, the public request, the diagnostic), so three slots.
-struct HeldCapture final {
-  char path[kMaxCapturePath] = {};
-};
-HeldCapture g_heldCaptures[3] = {};
-std::size_t g_heldCaptureCount = 0U;
-
-/// Whether bgfx's capture on this backend reads the frame before the one
-/// it is submitted with. bgfx's Direct3D 12 backend takes the back buffer
-/// one behind the frame being rendered (requestScreenShot reads
-/// m_backBufferColor[idx - 1] while the submit renders into idx), so a
-/// capture submitted with frame F holds frame F - 1. Every other backend
-/// reads the frame the capture rides with.
-bool capture_reads_previous_frame() noexcept {
-  return bgfx::getRendererType() == bgfx::RendererType::Direct3D12;
-}
-
-/// Hands a capture of the frame being finished to bgfx. On a backend whose
-/// capture reads one frame behind it is held and submitted with the next
-/// frame, which reads back the one it was made for.
-void submit_capture(const char *path) noexcept {
-  if (!capture_reads_previous_frame()) {
-    bgfx::requestScreenShot(BGFX_INVALID_HANDLE, path);
-    return;
-  }
-  const std::size_t length = std::strlen(path);
-  if ((g_heldCaptureCount >= std::size(g_heldCaptures)) ||
-      (length >= kMaxCapturePath)) {
-    core::log_message(core::LogLevel::Error, "renderer",
-                      "screenshot dropped: no room to hold it for the frame "
-                      "it reads back");
-    return;
-  }
-  std::memcpy(g_heldCaptures[g_heldCaptureCount].path, path, length + 1U);
-  ++g_heldCaptureCount;
-}
-
-/// Submits the captures held from the previous frame with this one.
-void submit_held_captures() noexcept {
-  for (std::size_t i = 0U; i < g_heldCaptureCount; ++i) {
-    bgfx::requestScreenShot(BGFX_INVALID_HANDLE, g_heldCaptures[i].path);
-  }
-  g_heldCaptureCount = 0U;
-}
-
 } // namespace
 
 bool request_screenshot(const char *path,
@@ -1864,38 +1813,7 @@ void render_device_bgfx_frame() noexcept {
     }
   }
   bgfx::frame();
-  // Re-reset the swapchain when the drawable or vsync intent changed
-  // (r_vsync applies live, matching the GL path's swap-interval cvar).
-  // Only here, between one frame's submit and the next frame's first bind:
-  // bgfx::reset points every view back at the back buffer, so a reset
-  // issued while a frame's views are claimed sends each of its passes
-  // there and leaves their targets unwritten — and whatever is rendered
-  // once and then cached, the shadow cascades and the BRDF lookup among
-  // them, keeps the missing result. Even issued here, the frame the reset
-  // applies to has been seen to lose its off-screen output on Direct3D 12,
-  // so that frame is reported (frame_applies_reset) and what renders once
-  // and keeps its result renders again on a later frame.
-  ctx.frameAppliesReset = false;
-  int width = 0;
-  int height = 0;
-  core::render_drawable_size(&width, &height);
-  const bool vsync = (ctx.vsyncCvar.get_int(1) != 0);
-  if ((width > 0) && (height > 0) &&
-      ((width != ctx.backBufferWidth) || (height != ctx.backBufferHeight) ||
-       (vsync != ctx.backBufferVsync))) {
-    ctx.backBufferWidth = width;
-    ctx.backBufferHeight = height;
-    ctx.backBufferVsync = vsync;
-    bgfx::reset(static_cast<std::uint32_t>(width),
-                static_cast<std::uint32_t>(height),
-                vsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE);
-    ctx.frameAppliesReset = true;
-    char message[96] = {};
-    std::snprintf(message, sizeof(message),
-                  "swapchain reset to %dx%d, vsync %s", width, height,
-                  vsync ? "on" : "off");
-    core::log_message(core::LogLevel::Info, "render_device", message);
-  }
+  // The next frame's begin_frame applies any drawable or vsync change.
   reset_views();
 }
 

@@ -28,6 +28,24 @@ namespace {
 
 bool g_coreInitialized = false;
 
+/// Sets the log format ENGINE_LOG_FORMAT names, "text" or "json". An unset
+/// variable keeps Text; any other value keeps Text with a Warning, so a
+/// typo is reported rather than silently ignored.
+void apply_log_format_from_environment() noexcept {
+  char value[64] = {};
+  if (!non_empty_env("ENGINE_LOG_FORMAT", value, sizeof(value))) {
+    return;
+  }
+  LogFormat format = LogFormat::Text;
+  if (!parse_log_format(value, &format)) {
+    log_message(LogLevel::Warning, "core",
+                "ENGINE_LOG_FORMAT is neither \"text\" nor \"json\"; log "
+                "lines stay text");
+    return;
+  }
+  log_set_format(format);
+}
+
 } // namespace
 
 /// Initializes the owning system for core with explicit subsystem ownership.
@@ -58,6 +76,7 @@ bool initialize_core(const CoreConfig &config) noexcept {
       break;
     }
     loggingInitialized = true;
+    apply_log_format_from_environment();
 
     // Static REFLECT_TYPE blocks ran before any log existed; this is the
     // first point their refused registrations can be reported. A dropped

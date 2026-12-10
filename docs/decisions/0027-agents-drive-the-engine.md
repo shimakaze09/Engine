@@ -3,8 +3,18 @@
 **Date:** 2026-12-08. Decided by the owner: build everything with AI in
 mind, so the engine is easy to connect to an AI agent harness.
 
-**Status:** In force. Unattended runs exist (#1274). The agent server
-(Model Context Protocol) is tracked work, not yet built.
+**Status:** In force. Console commands describe their arguments and
+results (#1287). `engine_player --mcp` serves MCP over stdio, so a
+harness starts a headless player as its server (#1288,
+`engine_player_mcp_stdio`). Point 4's pause, step and state hash exist
+(#1290, `engine_player_mcp_coin_run`), as do recording and replay (the
+same test), capture (`engine_player_mcp_capture_gpu`) and the log read
+(`engine_unit_log_journal`). Point 1's scene and entity editing exists
+(#1289, `engine_player_mcp_scene`). The editor and the player serve MCP on
+a loopback port with `--mcp-port` (#1327, `engine_unit_mcp_socket`), and
+`engine_mcp` is point 3's relay to it, starting a headless player when
+none runs (`engine_mcp_relay`, `engine_mcp_relay_editor`). Unattended
+runs are #1274's.
 
 ## Context
 

@@ -210,6 +210,49 @@ void test_frame_counts(engine::tests::TestContext &t) {
           "no text and no destination are refused");
 }
 
+/// A launcher's argument reaches a Windows child whole: quoted, with the
+/// backslashes before a quote or the closing quote doubled, as the
+/// Microsoft C runtime's parsing rules read them back.
+void test_quoted_arguments(engine::tests::TestContext &t) {
+  struct Case final {
+    const char *arg;
+    const char *quoted;
+  };
+  const Case cases[] = {
+      {"--mcp", "\"--mcp\""},
+      {"", "\"\""},
+      {"C:\\Program Files\\Engine\\engine_player.exe",
+       "\"C:\\Program Files\\Engine\\engine_player.exe\""},
+      {"C:\\My Game\\", "\"C:\\My Game\\\\\""},
+      {"say \"hi\"", "\"say \\\"hi\\\"\""},
+      {"a\\\"b", "\"a\\\\\\\"b\""},
+      {"a\\\\b", "\"a\\\\b\""},
+  };
+  bool allMatch = true;
+  for (const Case &entry : cases) {
+    char out[128] = {};
+    allMatch = core::quote_command_line_argument(entry.arg, out, sizeof(out)) &&
+               (std::strcmp(out, entry.quoted) == 0) && allMatch;
+  }
+  t.check(allMatch, "each argument is quoted and escaped as the C runtime "
+                    "reads it back");
+
+  char exact[6] = {};
+  t.check(core::quote_command_line_argument("a b", exact, sizeof(exact)) &&
+              (std::strcmp(exact, "\"a b\"") == 0),
+          "a quoted argument that just fits with its terminator is written");
+  char tight[5] = {'x', 'x', 'x', 'x', 'x'};
+  t.check(!core::quote_command_line_argument("a b", tight, sizeof(tight)) &&
+              (tight[0] == '\0'),
+          "one byte short is refused, leaving the output empty");
+  char out[8] = {'x'};
+  t.check(!core::quote_command_line_argument(nullptr, out, sizeof(out)) &&
+              (out[0] == '\0') &&
+              !core::quote_command_line_argument("a", nullptr, 8U) &&
+              !core::quote_command_line_argument("a", out, 0U),
+          "no argument and no room are refused");
+}
+
 } // namespace
 
 int main() {
@@ -218,5 +261,6 @@ int main() {
   test_refusals(t);
   test_option_tables(t);
   test_frame_counts(t);
+  test_quoted_arguments(t);
   return t.finish("command_line");
 }

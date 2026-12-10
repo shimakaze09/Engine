@@ -225,7 +225,9 @@ Run the app after build:
 - Linux: `./build/engine_editor_app`, or open `build/engine_editor_app.desktop`
   from a file manager or launcher, which runs it without a terminal.
 - macOS builds it as `build/engine_editor_app.app`, a bundle Finder launches
-  without Terminal (it cannot run until the shader cook works there).
+  without Terminal. The bundle finds the engine content and the sample the
+  build copies beside it (`engine_player_executable` runs the player bundle
+  that way); the editor on Metal still awaits a Mac observation (#672).
 
 The editor opens the project named on its command line, either the
 project's directory or its `.project` file (`engine_editor_app
@@ -289,12 +291,82 @@ a fatal error; it prints the reason and exits with its code
 Each windowed run writes its log to `logs/editor.log` under the per-user data
 directory (`logs/player.log` for `engine_player`), keeping the previous run's as
 `editor-prev.log`, as Unity keeps `Editor.log`; a failed start shows an error
-box naming it. The same messages appear in the editor's own Log panel, whose
+box naming it. With `ENGINE_LOG_FORMAT=json` the terminal and the log file
+get one JSON object per line instead (`time`, `level`, `channel`, `message`,
+`frame`, `thread`), for an agent or a CI step to parse rather than match
+prose (`engine_unit_logging_json`); an unknown value keeps text and says so.
+The same messages appear in the editor's own Log panel, whose
 command line runs console commands (`help` lists them, `get` and `set` read and
 write cvars; Tab completes, Up and Down recall), as Unreal's Output Log does. A
 quoted value is one argument, and a text cvar takes the rest of the line, so
 `set r_fog_color 0.2 0.3 0.4` sets all three numbers; a line that is too long
 or has an unclosed quote is refused with a message rather than run in part.
+Each command declares its arguments (name, type, whether required, range)
+and its result. `help` prints each command's usage, and arguments that do
+not fit are refused with that usage before the command runs. An agent reads
+the same declarations (`console_get_specs`) and gets a typed result back
+(`console_execute` with a `ConsoleResult`, so `get` returns the cvar's
+value as a bool, integer, number or string: `engine_unit_console_command_specs`).
+
+An agent harness (Claude Code, Codex, Cursor) drives the player through
+the Model Context Protocol: `engine_player --mcp --headless my_game`
+answers MCP requests on standard input, one JSON-RPC message per line, and
+writes each response as one line on standard output, with log lines on
+standard error. Each described console command is a tool whose input and
+output schemas come from its declaration; a call runs between frames, one
+at a time, and returns what the command printed and its typed result, or
+the reason it failed. The player stops when the harness closes its input
+(`engine_unit_mcp_protocol`, and `engine_player_mcp_stdio` through the real
+binary). A harness config names the binary and those arguments as the
+server's command. `--mcp-port <port>` on the player or the editor also
+serves MCP on that loopback port while it runs (0 picks a free one, named
+in the log and in `mcp-port` in the per-user data directory), one client
+at a time; a client that leaves ends only its connection, and the editor
+keeps the port across project switches (`engine_unit_mcp_socket`,
+`engine_player_mcp_port`).
+
+`engine_mcp`, built beside the player, is the server command a harness
+config names. It reads that port file and relays the harness's stdio to the
+running editor or player; when none is running it starts
+`engine_player --mcp --headless` in its place, with the project given as
+its argument. `--port` names a port instead, and a call that gets no answer
+within `--call-timeout` seconds (120 by default) gets an error so the
+harness is never left waiting. `quit` ends a player; the editor refuses it,
+since it closes through its own unsaved-changes check
+(`engine_mcp_relay`, and `engine_mcp_relay_editor` against the editor).
+
+Under `--mcp` the simulation starts held, so nothing advances until the
+agent says so and no result depends on how fast the harness is. `step`
+runs N fixed steps, one a frame, with the keys it names held down through
+the same input path a keyboard uses, and the agent's next call waits until
+they have run. `pause` holds the simulation or lets it play on the clock
+again, and `hash` returns `World::state_hash`. The same calls give the
+same hash on every run: `engine_player_mcp_coin_run` plays the coin run
+this way twice, collects every coin both times, and gets one hash.
+`log_mark` marks the log and `log_since` returns the lines logged after
+the mark, with their level and channel, and says how many a long gap
+dropped (`engine_unit_log_journal`). At tick 0 of a held run, `record
+path.demo` records the steps' input and state-hash checkpoints until
+`record_stop`; `replay path.demo` in a fresh run feeds that input back as
+it steps, and `replay_report` says how many checkpoints matched and the
+first tick and hash section that did not. The coin run test records the
+route and replays it with plain steps to the same hash. The sample's
+player reads its keys once a frame, which a recording cannot reproduce
+(#1333), so that test plays a copy reading them once a step. `capture
+frame.png` saves the next presented frame and holds the next call until
+it is written, and `capture_report` says whether it was; a headless player
+has no rendering device and refuses it (`engine_player_mcp_capture_gpu`
+runs it in a window).
+
+An agent edits the running World in the scene file's own JSON, naming each
+entity by the persistent id a saved scene keeps. `entities` lists them,
+`entity_get` prints one as a scene file writes it, and `entity_create`,
+`entity_set` and `entity_delete` change them: `entity_set` decodes every
+component it is given before it sets any, and refuses the whole object
+over one bad key or value. `scene_save assets/<name>.scene` writes the
+World, and `scene_open` loads a scene in its place, the next call waiting
+until it has. `engine_player_mcp_scene` builds two entities, saves them,
+deletes one, reopens the file and reads both back unchanged.
 
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`
@@ -738,9 +810,11 @@ upright, and the entity must be a transform root, scaled uniformly, with no
 rigid body or a kinematic one; `engine.get_character_controller(e)` and
 `engine.remove_character_controller(e)` read and remove it
 (`engine_unit_character_move`, `engine_integration_lua_character_controller`).
-It walks on a Mesh collider's triangles. Like the shape sweeps and
-overlaps, it meets a heightfield as its bounding box, so a character cannot
-yet walk heightfield terrain.
+It walks on a Mesh collider's triangles and on a heightfield's cells: the
+shape sweeps, overlaps, triggers and continuous collision meet terrain the
+same way, never by its bounding box (`engine_unit_character_move`,
+`engine_unit_physics_query`, `engine_unit_physics_trigger`,
+`engine_unit_ccd`).
 
 A Nav Mesh Surface (Add Component > Navigation) marks where agents walk, as
 Unity's NavMeshSurface does. Its box (Half Extents, around the entity's
@@ -918,7 +992,7 @@ The scripting surface is still evolving. Some APIs are generated from annotated 
 
 Selecting a mesh, texture or sound source in the Assets panel shows its Import Settings, saved to the source's `.meta` as they are edited, as Unity's importer inspector does. A mesh's (mesh and primitive index, scale, up axis, generated normals) are part of its cook. A texture's are applied when it loads: Color Space (Auto leaves it to the material slot, sRGB for base colour and emissive and linear for data maps; sRGB or Linear says what the file holds whatever samples it), Generate Mip Maps, Filter (Linear, or Nearest for pixel art) and Wrap (Repeat or Clamp). Editing them reloads the texture (`engine_unit_texture_loader_handles`, `engine_unit_editor_import_settings`). A sound's are applied when `load_sound` decodes it: Sample Rate (Preserve keeps the file's, or 8,000 to 192,000 Hz resamples it) and Force To Mono, each shrinking the memory the decoded sound holds; they take effect the next time the sound loads, and `play_music` streams the file as it is (`engine_unit_audio_import_settings`). Selecting a folder shows the settings it sets for every asset below it, one block per type (Set Mesh, Texture or Audio Settings); an asset with no block of its own takes the nearest enclosing folder's, up to the project root, and its Import Settings say which folder they come from. Editing them gives the asset its own block, whole, and Revert to Inherited drops it again. A folder edit reloads the textures, and recooks the meshes, it configures (`engine_unit_import_settings_resolve`, `engine_unit_editor_import_settings`, `engine_integration_asset_packer_folder_settings`). Other asset types have no import settings yet.
 
-The runtime mounts the open project's content root at `assets/` and the engine's own content from `engine_assets/` at `engine/` (`EngineConfig::assetRoot` and `engineRoot`). `engine::open_project` sets the content root from the project document. A project's packages, the add-ons it depends on (Unity's packages, Godot's addons), are listed in its `.project` document as `"dependencies": [{"name": "ui_kit", "source": "packages/ui_kit"}]`; each lives in the project's `packages/<name>/` folder, is mounted at `packages/<name>/` and catalogued like the project's own content, so its assets are referenced and its scripts loaded by those paths (`engine_integration_project_open`). A package asset that claims another's identity is reported by path at startup (`engine_unit_asset_catalog`). The Assets panel does not list packages yet (#759). The engine's content is found through `ENGINE_ROOT`, then beside the executable, then in the working directory, unless the config names it; Building the editor or the player copies it, with its cooked shaders, and the sample project into the build output, so an IDE that builds only its launch target still gets them (`cmake_configure_engine_editor_app_builds_its_content`); bootstrap refuses an engine root that is not there and names where it looked.
+The runtime mounts the open project's content root at `assets/` and the engine's own content from `engine_assets/` at `engine/` (`EngineConfig::assetRoot` and `engineRoot`). `engine::open_project` sets the content root from the project document. A project's packages, the add-ons it depends on (Unity's packages, Godot's addons), are listed in its `.project` document as `"dependencies": [{"name": "ui_kit", "source": "packages/ui_kit"}]`; each lives in the project's `packages/<name>/` folder, is mounted at `packages/<name>/` and catalogued like the project's own content, so its assets are referenced and its scripts loaded by those paths (`engine_integration_project_open`). A package asset that claims another's identity is reported by path at startup (`engine_unit_asset_catalog`). The Assets panel does not list packages yet (#759). The engine's content is found through `ENGINE_ROOT`, then beside the executable (for a macOS `.app`, inside the bundle and then beside it; `engine_unit_app_content`), then in the working directory, unless the config names it; Building the editor or the player copies it, with its cooked shaders, and the sample project into the build output, so an IDE that builds only its launch target still gets them (`cmake_configure_engine_editor_app_builds_its_content`); bootstrap refuses an engine root that is not there and names where it looked.
 
 For mesh conversion, build and run `asset_packer`:
 

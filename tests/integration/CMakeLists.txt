@@ -289,6 +289,43 @@ set_property(TEST
     PROPERTY ENVIRONMENT
     "ENGINE_CVAR_r_fog_mode=off;ENGINE_CVAR_r_bloom=0;ENGINE_CVAR_r_ssao=0;ENGINE_CVAR_r_fxaa=0")
 
+# Resizes a settled window and checks every frame around it presents the
+# whole picture, on whichever backend the lane runs.
+engine_add_test_executable(engine_integration_window_resize_present_gpu
+    SOURCES
+    window_resize_present_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_window_resize_present_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+# The editor's UI through its own SDL and bgfx ImGui backends across a
+# window resize (#1311).
+engine_add_test_executable(engine_integration_editor_ui_resize_gpu
+    SOURCES
+    editor_ui_resize_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    engine_editor
+    engine_imgui
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_editor_ui_resize_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_srgb_texture_gpu
     SOURCES
     srgb_texture_gpu_test.cpp
@@ -2208,10 +2245,99 @@ if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
             "-DSAMPLE_SOURCE=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
             "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_executable_test"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/player_executable_test.cmake)
-    # A macOS bundle keeps no engine content inside it yet, so the player
-    # is pointed at the build's, as a packaged game would carry its own.
+    # No ENGINE_ROOT: the player finds the engine content and the sample
+    # the way a user's launch does, beside its executable or, on macOS,
+    # beside its .app bundle.
     set_tests_properties(engine_player_executable
+        PROPERTIES LABELS integration TIMEOUT 300)
+endif()
+
+# The player serving MCP over stdio, through the real binary: an agent's
+# requests get one response line each and the player stops when its input
+# closes (player_mcp_test.cmake).
+if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
+    add_test(NAME engine_player_mcp_stdio
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE=${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_test.cmake)
+    set_tests_properties(engine_player_mcp_stdio
         PROPERTIES LABELS integration TIMEOUT 300
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # An agent captures a frame from a windowed player through MCP
+    # (player_mcp_capture_gpu_test.cmake).
+    add_test(NAME engine_player_mcp_capture_gpu
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE=${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_capture_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_capture_gpu_test.cmake)
+    set_tests_properties(engine_player_mcp_capture_gpu
+        PROPERTIES LABELS "gpu;integration" TIMEOUT 300
+        SKIP_REGULAR_EXPRESSION "SKIPPED:"
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # The player serves MCP on a loopback port with --mcp-port
+    # (player_mcp_port_test.cmake).
+    add_test(NAME engine_player_mcp_port
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE=${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_port_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_port_test.cmake)
+    set_tests_properties(engine_player_mcp_port
+        PROPERTIES LABELS integration TIMEOUT 300
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # The relay an agent harness starts, through the real binaries
+    # (mcp_relay_test.cmake).
+    if(TARGET engine_mcp)
+        add_test(NAME engine_mcp_relay
+            COMMAND ${CMAKE_COMMAND}
+                "-DRELAY=$<TARGET_FILE:engine_mcp>"
+                "-DPLAYER=$<TARGET_FILE:engine_player>"
+                "-DSAMPLE=${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+                "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/mcp_relay_test"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/mcp_relay_test.cmake)
+        set_tests_properties(engine_mcp_relay
+            PROPERTIES LABELS integration TIMEOUT 600
+            ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+        # The editor opens a window, so this case runs where one can.
+        if(TARGET engine_editor_app)
+            add_test(NAME engine_mcp_relay_editor
+                COMMAND ${CMAKE_COMMAND}
+                    "-DRELAY=$<TARGET_FILE:engine_mcp>"
+                    "-DPLAYER=$<TARGET_FILE:engine_player>"
+                    "-DEDITOR=$<TARGET_FILE:engine_editor_app>"
+                    "-DSAMPLE=${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+                    "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/mcp_relay_editor_test"
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/mcp_relay_test.cmake)
+            set_tests_properties(engine_mcp_relay_editor
+                PROPERTIES LABELS "window;integration" TIMEOUT 600
+                SKIP_REGULAR_EXPRESSION "SKIPPED:"
+                ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+        endif()
+    endif()
+    # An agent builds, saves and reopens a scene through MCP
+    # (player_mcp_scene_test.cmake).
+    add_test(NAME engine_player_mcp_scene
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE_SOURCE=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_scene_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_scene_test.cmake)
+    set_tests_properties(engine_player_mcp_scene
+        PROPERTIES LABELS integration TIMEOUT 600
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # An agent plays the coin run step by step through MCP, twice, and gets
+    # the same state hash (player_mcp_coin_run_test.cmake).
+    add_test(NAME engine_player_mcp_coin_run
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE_SOURCE=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_coin_run_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_coin_run_test.cmake)
+    set_tests_properties(engine_player_mcp_coin_run
+        PROPERTIES LABELS integration TIMEOUT 900
         ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
 endif()
 

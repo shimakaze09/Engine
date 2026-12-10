@@ -600,6 +600,17 @@ bool is_platform_running() noexcept { return g_platformRunning; }
 
 void request_platform_quit() noexcept { g_platformRunning = false; }
 
+bool platform_push_key(int scancode, bool down) noexcept {
+  if ((scancode <= 0) || (scancode >= SDL_SCANCODE_COUNT)) {
+    return false;
+  }
+  SDL_Event event{};
+  event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+  event.key.scancode = static_cast<SDL_Scancode>(scancode);
+  event.key.down = down;
+  return SDL_PushEvent(&event);
+}
+
 void render_drawable_size(int *outWidth, int *outHeight) noexcept {
   if ((outWidth == nullptr) || (outHeight == nullptr)) {
     return;
@@ -759,6 +770,13 @@ bool platform_apply_window_geometry(const WindowGeometry &geometry) noexcept {
                                           SDL_WINDOWPOS_CENTERED));
   if (fitted.maximized && !SDL_MaximizeWindow(g_window)) {
     log_sdl_error("failed to restore the maximized window");
+  }
+  // X11 and Wayland apply a resize asynchronously, and Vulkan's swapchain
+  // takes the new size as soon as the server applies it, maybe before the
+  // engine has seen it. Waiting here means the next frame starts already
+  // at that size.
+  if (!SDL_SyncWindow(g_window)) {
+    log_sdl_error("the window system had not applied the geometry in time");
   }
   return true;
 }
