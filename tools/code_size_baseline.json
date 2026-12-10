@@ -2,50 +2,35 @@
  "files": {
   "audio/src/audio.cpp": 1070,
   "content/src/project_document.cpp": 1155,
-  "core/src/input.cpp": 1021,
-  "core/src/json.cpp": 1956,
-  "editor/src/editor_panels_viewport.cpp": 1169,
-  "editor/src/editor_session.cpp": 1123,
+  "core/src/json.cpp": 1911,
   "physics/src/convex_hull.cpp": 1108,
-  "physics/src/narrow_phase.cpp": 1071,
+  "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
-  "physics/src/physics_query.cpp": 1279,
+  "physics/src/physics_query.cpp": 1260,
   "renderer/src/command_buffer_flush_deferred.cpp": 1089,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
-  "renderer/src/render_device_bgfx.cpp": 1904,
-  "runtime/include/engine/runtime/world.h": 1484,
-  "runtime/src/engine_pipeline.cpp": 2303,
+  "renderer/src/render_device_bgfx.cpp": 1828,
+  "runtime/include/engine/runtime/world.h": 1463,
+  "runtime/src/engine_pipeline.cpp": 2258,
   "runtime/src/scripting_bridge.cpp": 1690,
   "runtime/src/serialization_util.cpp": 1634,
-  "runtime/src/world_components.cpp": 1666,
-  "scripting/src/dap_server.cpp": 1167,
-  "scripting/src/deferred_mutations.cpp": 1058,
+  "runtime/src/world_components.cpp": 1610,
+  "scripting/src/dap_server.cpp": 1033,
   "scripting/src/entity_script_bindings.cpp": 1432,
-  "scripting/src/physics_bindings.cpp": 1350
+  "scripting/src/physics_bindings.cpp": 1349
  },
  "functions": {
-  "app/main.cpp": {
-   "main": {
-    "cognitive": [28],
-    "lines": [80],
-    "nesting": [5]
-   }
-  },
   "audio/src/audio.cpp": {
    "initialize_audio": {
     "lines": [75]
    },
    "load_sound": {
     "lines": [132]
-   },
-   "start_one_shot": {
-    "lines": [77],
-    "parameters": [7]
    }
   },
   "content/src/asset_catalog.cpp": {
    "register_mounted_assets": {
-    "cognitive": [37],
+    "cognitive": [35],
     "lines": [154]
    }
   },
@@ -65,13 +50,6 @@
     "lines": [149],
     "nesting": [5],
     "parameters": [7]
-   },
-   "read_settings_block": {
-    "lines": [74]
-   },
-   "write_asset_sidecar": {
-    "cognitive": [46],
-    "lines": [160]
    }
   },
   "content/src/asset_stale_check.cpp": {
@@ -137,7 +115,7 @@
   "core/src/bootstrap.cpp": {
    "initialize_core": {
     "cognitive": [44],
-    "lines": [169]
+    "lines": [163]
    }
   },
   "core/src/command_line.cpp": {
@@ -148,9 +126,6 @@
    }
   },
   "core/src/console.cpp": {
-   "console_execute": {
-    "lines": [67]
-   },
    "tokenize": {
     "cognitive": [32],
     "nesting": [5]
@@ -166,13 +141,6 @@
     "lines": [67]
    }
   },
-  "core/src/input.cpp": {
-   "input_process_event": {
-    "cognitive": [40],
-    "lines": [169],
-    "nesting": [5]
-   }
-  },
   "core/src/input_map.cpp": {
    "input_mapper_end_frame": {
     "cognitive": [31]
@@ -184,10 +152,6 @@
    }
   },
   "core/src/json.cpp": {
-   "append_escaped": {
-    "cognitive": [33],
-    "nesting": [5]
-   },
    "copy_string": {
     "cognitive": [102],
     "lines": [130],
@@ -284,11 +248,6 @@
   "editor/src/editor_asset_labels.cpp": {
    "draw_asset_labels_row": {
     "lines": [68]
-   }
-  },
-  "editor/src/editor_asset_place.cpp": {
-   "execute_asset_instantiate": {
-    "lines": [83]
    }
   },
   "editor/src/editor_autosave.cpp": {
@@ -433,16 +392,6 @@
    "draw_scene_viewport_panel": {
     "cognitive": [81],
     "lines": [265]
-   },
-   "draw_selected_collider_overlay": {
-    "lines": [106],
-    "nesting": [5]
-   },
-   "emit_collider_arc": {
-    "parameters": [7]
-   },
-   "emit_collider_hull": {
-    "nesting": [5]
    }
   },
   "editor/src/editor_preferences.cpp": {
@@ -519,9 +468,6 @@
    },
    "load_thumbnail_texture": {
     "lines": [108]
-   },
-   "start_play_mode": {
-    "lines": [63]
    }
   },
   "editor/src/editor_shortcuts.cpp": {
@@ -599,7 +545,7 @@
    },
    "bilateral_advance_ccd": {
     "cognitive": [84],
-    "lines": [308],
+    "lines": [306],
     "nesting": [5]
    }
   },
@@ -618,10 +564,6 @@
    }
   },
   "physics/src/collider.cpp": {
-   "local_support_point": {
-    "lines": [65],
-    "nesting": [5]
-   },
    "make_collider_world_geometry": {
     "cognitive": [28],
     "lines": [94],
@@ -829,11 +771,6 @@
     "nesting": [5]
    }
   },
-  "player/main.cpp": {
-   "main": {
-    "lines": [66]
-   }
-  },
   "renderer/src/asset_database.cpp": {
    "evict_mesh_assets_over_budget": {
     "cognitive": [26],
@@ -867,8 +804,8 @@
   },
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
-    "cognitive": [40],
-    "lines": [244]
+    "cognitive": [38],
+    "lines": [228]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
@@ -905,8 +842,8 @@
   },
   "renderer/src/command_buffer_flush_post.cpp": {
    "flush_post_chain": {
-    "cognitive": [77],
-    "lines": [283],
+    "cognitive": [67],
+    "lines": [267],
     "nesting": [5]
    }
   },
@@ -1063,14 +1000,8 @@
     "cognitive": [47],
     "lines": [142]
    },
-   "fill_bgfx_render_device": {
-    "lines": [86]
-   },
    "initialize_render_device": {
     "lines": [126]
-   },
-   "render_device_bgfx_frame": {
-    "lines": [80]
    },
    "screenShot": {
     "parameters": [8]
@@ -1190,8 +1121,8 @@
   },
   "runtime/src/engine.cpp": {
    "bootstrap": {
-    "cognitive": [46],
-    "lines": [274]
+    "cognitive": [37],
+    "lines": [241]
    }
   },
   "runtime/src/engine_bootstrap_content.cpp": {
@@ -1209,15 +1140,15 @@
     "lines": [67]
    },
    "collect_scene_lights": {
-    "lines": [78]
+    "lines": [67]
    }
   },
   "runtime/src/engine_pipeline.cpp": {
    "execute_frame": {
-    "lines": [93]
+    "lines": [92]
    },
    "initialize": {
-    "lines": [194]
+    "lines": [174]
    },
    "stage_assets": {
     "lines": [63]
@@ -1226,7 +1157,7 @@
     "lines": [120]
    },
    "stage_play_transitions": {
-    "lines": [98]
+    "lines": [91]
    },
    "stage_render": {
     "lines": [86]
@@ -1278,16 +1209,6 @@
    },
    "parse_manifest": {
     "cognitive": [26]
-   }
-  },
-  "runtime/src/prefab_serializer.cpp": {
-   "instantiate_prefab": {
-    "cognitive": [95],
-    "lines": [87]
-   },
-   "save_prefab": {
-    "cognitive": [57],
-    "lines": [95]
    }
   },
   "runtime/src/project.cpp": {
@@ -1481,9 +1402,6 @@
    }
   },
   "scripting/src/dap_server.cpp": {
-   "dap_start": {
-    "lines": [61]
-   },
    "handle_variables": {
     "cognitive": [37],
     "lines": [100],
@@ -1491,7 +1409,7 @@
    },
    "process_message": {
     "cognitive": [34],
-    "lines": [119]
+    "lines": [106]
    },
    "try_extract_message": {
     "cognitive": [27],
@@ -1504,8 +1422,8 @@
     "lines": [62]
    },
    "scripting_debug_hook": {
-    "cognitive": [43],
-    "lines": [106],
+    "cognitive": [37],
+    "lines": [92],
     "nesting": [5]
    }
   },
@@ -1547,7 +1465,7 @@
   },
   "scripting/src/mesh_material_bindings.cpp": {
    "lua_engine_spawn_shape": {
-    "lines": [127]
+    "lines": [74]
    }
   },
   "scripting/src/persist_bindings.cpp": {
