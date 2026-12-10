@@ -236,6 +236,14 @@ std::uint64_t editor_asset_id(const core::AssetRef &ref) noexcept {
   return (metadata != nullptr) ? metadata->assetId : content::kInvalidAssetId;
 }
 
+bool editor_source_contents(const char *sourceOsPath,
+                            content::SourceContents *out) noexcept {
+  return content::read_source_contents_of(
+      (g_editorAssetService != nullptr) ? g_editorAssetService->catalog
+                                        : nullptr,
+      sourceOsPath, out);
+}
+
 bool editor_retag_asset(const char *virtualPath,
                         const content::AssetLabels &before,
                         const content::AssetLabels &after) noexcept {

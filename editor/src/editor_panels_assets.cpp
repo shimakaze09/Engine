@@ -13,6 +13,7 @@
 #include "editor_asset_place.h"
 #include "editor_asset_usages.h"
 #include "editor_commands.h"
+#include "editor_import_contents.h"
 #include "editor_session.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
@@ -358,6 +359,19 @@ void draw_import_settings_inspector(const char *assetPath) noexcept {
     break;
   case content::ImportSettingsKind::None:
     break;
+  }
+}
+
+/// Draws what the Assets panel shows under a selected asset: its labels,
+/// its Import Settings, and for a model source its recorded Contents.
+void draw_selected_asset_details(const char *assetPath) noexcept {
+  draw_asset_labels_row(assetPath);
+  draw_import_settings_inspector(assetPath);
+  const content::AssetClassification classification =
+      content::classify_asset_path(assetPath);
+  if (classification.source &&
+      (classification.tag == content::AssetTypeTag::Mesh)) {
+    draw_source_contents(assetPath);
   }
 }
 
@@ -716,8 +730,7 @@ void draw_asset_browser_panel() noexcept {
                    ImVec2(editor_px(64.0F), editor_px(64.0F)));
     }
 
-    draw_asset_labels_row(editor_session().selectedAssetPath);
-    draw_import_settings_inspector(editor_session().selectedAssetPath);
+    draw_selected_asset_details(editor_session().selectedAssetPath);
   }
 
   ImGui::End();

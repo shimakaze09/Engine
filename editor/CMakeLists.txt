@@ -28,6 +28,7 @@ engine_add_module_library(engine_editor
     src/editor_light_gizmos.cpp
     src/editor_audio_gizmo.cpp
     src/editor_audio_preview.cpp
+    src/editor_import_contents.cpp
     src/editor_scene_query.cpp
     src/editor_view_drag.cpp
     src/editor_console_capture.cpp

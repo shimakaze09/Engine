@@ -59,6 +59,7 @@
 #include "editor_entity_rename.h"
 #include "editor_fonts.h"
 #include "editor_frame_history.h"
+#include "editor_import_contents.h"
 #include "editor_layout.h"
 #include "editor_material_edit.h"
 #include "editor_panels_assets.h"
@@ -269,6 +270,15 @@ void apply_editor_style() noexcept {
   colors[ImGuiCol_ScrollbarGrabActive] = accent;
 }
 
+/// Registers the editor's console commands. A repeated initialization
+/// finds each already registered.
+void register_editor_console_commands() noexcept {
+  static_cast<void>(register_screenshot_command());
+  static_cast<void>(register_recording_commands());
+  static_cast<void>(register_audio_preview_command());
+  static_cast<void>(register_import_contents_command());
+}
+
 } // namespace
 
 void editor_set_initialize_failure_for_tests(bool fail) noexcept {
@@ -346,10 +356,7 @@ bool initialize_editor(void *sdlWindow) noexcept {
   register_rendering_panel_cvars();
   register_thumbnail_cache_cvars();
   console_capture_initialize();
-  // A repeated initialization finds the command already registered.
-  static_cast<void>(register_screenshot_command());
-  static_cast<void>(register_recording_commands());
-  static_cast<void>(register_audio_preview_command());
+  register_editor_console_commands();
 
   // The bgfx ImGui backend owns its device objects; the platform
   // window handle is all SDL needs. A backend failure must release every

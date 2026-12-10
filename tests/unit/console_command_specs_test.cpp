@@ -3,8 +3,8 @@
 // - Every command the engine registers (core's built-ins, scripting's
 //   spawn, the runtime's pause, step, hash, scene, entity, capture, Audio
 //   Source and play recording commands, core's log_mark and log_since, the
-//   editor's screenshot, recording and audio preview commands) has a
-//   complete spec.
+//   editor's screenshot, recording, audio preview and import contents
+//   commands) has a complete spec.
 // - get returns the cvar's value typed as the cvar is, and set returns
 //   what it stored.
 // - Arguments that do not fit a spec are refused before the handler runs,
@@ -19,6 +19,7 @@
 #include "agent_commands.h"
 #include "console_commands.h"
 #include "editor_audio_preview.h"
+#include "editor_import_contents.h"
 #include "editor_play_recording.h"
 #include "editor_screenshot.h"
 
@@ -61,6 +62,8 @@ void check_engine_commands_are_described() noexcept {
          "the recording commands register");
   expect(engine::editor::register_audio_preview_command(),
          "audio_preview registers");
+  expect(engine::editor::register_import_contents_command(),
+         "import_contents registers");
   engine::runtime::register_agent_commands();
   constexpr const char *kExpected[] = {
       "help",     "set",      "get",   "spawn", "screenshot", "demorec",
@@ -68,7 +71,7 @@ void check_engine_commands_are_described() noexcept {
       "log_since", "record", "replay", "record_stop", "replay_report",
       "capture", "capture_report", "entities", "entity_get", "entity_create",
       "entity_set", "entity_delete", "scene_save", "scene_open",
-      "audio_source", "audio_preview"};
+      "audio_source", "audio_preview", "import_contents"};
   ConsoleCommandSpec specs[128] = {};
   const std::size_t count = engine::core::console_get_specs(specs, 128U);
   expect(count == std::size(kExpected), "exactly the engine's commands");

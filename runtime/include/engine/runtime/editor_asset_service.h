@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "engine/content/asset_metadata.h"
+#include "engine/content/source_contents.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/material.h"
@@ -77,6 +78,12 @@ core::AssetRef editor_asset_ref(std::uint64_t assetId) noexcept;
 /// it names none: what a picker shows for a field that saves only the
 /// reference.
 std::uint64_t editor_asset_id(const core::AssetRef &ref) noexcept;
+/// What the cook made of every primitive of the model source at OS path
+/// `sourceOsPath`, from the published catalog
+/// (content::read_source_contents_of); Missing when no service is
+/// published. Cold path: the import inspector reads it once a selection.
+bool editor_source_contents(const char *sourceOsPath,
+                            content::SourceContents *out) noexcept;
 
 /// Moves the catalog's tags for the asset at `virtualPath` from the labels
 /// `before` to `after`, as a label edit in the editor does: a label only in
