@@ -538,13 +538,6 @@ public:
                             PointLightComponent *outComponent) const noexcept;
   /// Returns whether has point light component.
   bool has_point_light_component(Entity entity) const noexcept;
-  /// Number of live point light components.
-  std::size_t point_light_count() const noexcept;
-  /// Dense-storage point light at `index` (0..count-1); nullptr out of range.
-  const PointLightComponent *point_light_at(std::size_t index) const noexcept;
-  /// Entity owning the dense point light slot at `index`; kInvalidEntity
-  /// when out of range.
-  Entity point_light_entity_at(std::size_t index) const noexcept;
 
   /// Adds or replaces the entity's spot light component. Requires the Input
   /// phase and a live entity; logs and returns false otherwise or when storage
@@ -562,13 +555,6 @@ public:
                            SpotLightComponent *outComponent) const noexcept;
   /// Returns whether has spot light component.
   bool has_spot_light_component(Entity entity) const noexcept;
-  /// Number of live spot light components.
-  std::size_t spot_light_count() const noexcept;
-  /// Dense-storage spot light at `index` (0..count-1); nullptr out of range.
-  const SpotLightComponent *spot_light_at(std::size_t index) const noexcept;
-  /// Entity owning the dense spot light slot at `index`; kInvalidEntity
-  /// when out of range.
-  Entity spot_light_entity_at(std::size_t index) const noexcept;
 
   /// Adds or replaces the entity's reflection probe. Requires the Input
   /// phase and a live entity; logs and returns false otherwise or when full.
@@ -676,13 +662,6 @@ public:
   bool get_nav_agent(Entity entity,
                      NavAgentComponent *outComponent) const noexcept;
   bool has_nav_agent(Entity entity) const noexcept;
-  /// Number of live navigation agents.
-  std::size_t nav_agent_count() const noexcept;
-  /// Dense-storage agent at `index` (0..count-1); nullptr out of range.
-  const NavAgentComponent *nav_agent_at(std::size_t index) const noexcept;
-  /// Entity owning the dense agent slot at `index`; kInvalidEntity out of
-  /// range.
-  Entity nav_agent_entity_at(std::size_t index) const noexcept;
 
   /// Adds or replaces the entity's script property overrides. Requires the
   /// Input phase and a live entity. A set script_properties_are_valid
