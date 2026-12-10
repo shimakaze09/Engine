@@ -131,23 +131,28 @@ bool find_controller_for_mesh(const char *meshPath, char *out,
   return found == 1U;
 }
 
-/// Captures a prefab into `record` by instantiating it once and reading
-/// every component back. The scratch instance is destroyed at once, so
-/// the world is left as it was and the history records the placement as
-/// one create.
-bool capture_prefab(runtime::World &world, const char *prefabPath,
-                    EntityDuplicateRecord *record) noexcept {
+/// Captures a prefab's whole instance, its root and every descendant, as
+/// a duplicate command by instantiating it once and reading it back. The
+/// scratch instance is destroyed at once, so the world is left as it was
+/// and the history records the placement as one create. Null, after
+/// logging why, when the prefab does not load or the command cannot be
+/// allocated.
+EntityDuplicateCommand *capture_prefab(runtime::World &world,
+                                       const char *prefabPath) noexcept {
   const runtime::Entity scratch =
       runtime::instantiate_prefab(world, prefabPath);
   if (scratch == runtime::kInvalidEntity) {
-    return false;
+    log_refusal(prefabPath, "the prefab did not load (see the error above)");
+    return nullptr;
   }
-  for (std::size_t i = 0U; i < kComponentEditTypeCount; ++i) {
-    record->present[i] = capture_component_snapshot(
-        static_cast<ComponentEditType>(i), scratch, &record->components);
-  }
+  EntityDuplicateCommand *const command =
+      build_entity_duplicate_command(scratch);
   static_cast<void>(world.destroy_entity(scratch));
-  return true;
+  if (command == nullptr) {
+    log_refusal(prefabPath,
+                "it could not be recorded for undo (out of memory)");
+  }
+  return command;
 }
 
 /// Fills `record` with a mesh entity: a name from the file, the mesh, and
@@ -172,6 +177,41 @@ bool capture_mesh(const char *meshPath,
                   controller);
   }
   return true;
+}
+
+/// A one-entity duplicate command for the mesh `path` names, or the mesh
+/// cooked from it when `path` is its source model. Null, after logging
+/// why, when there is no such mesh or no memory for the command.
+EntityDuplicateCommand *capture_mesh_command(const char *path,
+                                             bool isSource) noexcept {
+  char meshPath[512] = {};
+  if (!isSource) {
+    std::snprintf(meshPath, sizeof(meshPath), "%s", path);
+  } else if (!replace_suffix(path, ".mesh", meshPath, sizeof(meshPath)) ||
+             !core::vfs_file_exists(meshPath)) {
+    log_refusal(path, "the model has no cooked mesh beside it; cook it "
+                      "with the asset packer first");
+    return nullptr;
+  }
+  auto *command = allocate_command<EntityDuplicateCommand>();
+  if (command != nullptr) {
+    command->records.reset(new (std::nothrow) EntityDuplicateRecord[1]);
+    command->rootRecords.reset(new (std::nothrow) std::size_t[1]);
+  }
+  if ((command == nullptr) || (command->records == nullptr) ||
+      (command->rootRecords == nullptr)) {
+    delete command;
+    log_refusal(path, "it could not be recorded for undo (out of memory)");
+    return nullptr;
+  }
+  if (!capture_mesh(meshPath, &command->records[0])) {
+    delete command;
+    return nullptr;
+  }
+  command->recordCount = 1U;
+  command->rootRecords[0] = 0U;
+  command->rootCount = 1U;
+  return command;
 }
 
 } // namespace
@@ -238,44 +278,19 @@ execute_asset_instantiate(const AssetPlacePayload &asset,
   inspector_commit_pending_edit();
   gizmo_commit_gesture();
 
-  auto *command = allocate_command<EntityDuplicateCommand>();
-  if (command != nullptr) {
-    command->records.reset(new (std::nothrow) EntityDuplicateRecord[1]);
-    command->rootRecords.reset(new (std::nothrow) std::size_t[1]);
-  }
-  if ((command == nullptr) || (command->records == nullptr) ||
-      (command->rootRecords == nullptr)) {
-    delete command;
-    log_refusal(path, "it could not be recorded for undo (out of memory)");
-    return runtime::kInvalidEntity;
-  }
-  EntityDuplicateRecord &record = command->records[0];
-
-  bool captured = false;
+  EntityDuplicateCommand *command = nullptr;
   if (asset.kind == content::AssetTypeTag::Prefab) {
-    captured = capture_prefab(*world, path, &record);
-    if (!captured) {
-      log_refusal(path, "the prefab did not load (see the error above)");
-    }
+    command = capture_prefab(*world, path);
   } else if (asset.kind == content::AssetTypeTag::Mesh) {
     // A model places the mesh cooked from it, which the runtime loads.
-    char meshPath[512] = {};
-    if (!asset.isSource) {
-      std::snprintf(meshPath, sizeof(meshPath), "%s", path);
-    } else if (!replace_suffix(path, ".mesh", meshPath, sizeof(meshPath)) ||
-               !core::vfs_file_exists(meshPath)) {
-      log_refusal(path, "the model has no cooked mesh beside it; cook it "
-                        "with the asset packer first");
-      meshPath[0] = '\0';
-    }
-    captured = (meshPath[0] != '\0') && capture_mesh(meshPath, &record);
+    command = capture_mesh_command(path, asset.isSource);
   } else {
     log_refusal(path, "only prefabs, meshes and models can be placed");
   }
-  if (!captured) {
-    delete command;
+  if (command == nullptr) {
     return runtime::kInvalidEntity;
   }
+  EntityDuplicateRecord &record = command->records[command->rootRecords[0]];
 
   // A prefab keeps its own rotation and scale; only where it stands
   // changes. Under a parent it sits at the parent's origin, as the Create
@@ -293,16 +308,13 @@ execute_asset_instantiate(const AssetPlacePayload &asset,
     record.present[slot_of(ComponentEditType::Name)] = true;
     make_asset_spawn_name(path, &record.components.name);
   }
-  command->recordCount = 1U;
-  command->rootRecords[0] = 0U;
-  command->rootCount = 1U;
   if (!execute_duplicate_and_select(command)) {
     log_refusal(path, "the entity could not be created");
     return runtime::kInvalidEntity;
   }
   // A successful execute leaves the command in the history, which owns it
-  // from here; its record holds the id the instance was given.
-  return world->find_entity_by_persistent_id(command->records[0].persistentId);
+  // from here; its root record holds the id the instance was given.
+  return world->find_entity_by_persistent_id(record.persistentId);
 }
 
 } // namespace engine::editor

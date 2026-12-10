@@ -935,7 +935,13 @@ Scene view lands on what the cursor points at (the ground when nothing),
 and dropped on an entity in the Entities panel it becomes that entity's
 child; double-clicking one places it under the camera's focus. Each is
 one Undo step. A prefab instance keeps every component and its
-rotation and scale. A model places the mesh cooked from it, and a skinned
+rotation and scale. A prefab holds the entity it was saved from as its
+root and that entity's transform descendants, parents first, each naming
+its parent by position, so one saved from an entity with children places
+that whole hierarchy, under fresh persistent ids each time; a
+descendants array of any other shape is refused with nothing created
+(`engine_unit_prefab_hierarchy`). A model places the mesh cooked from it,
+and a skinned
 mesh plays the animation controller in its folder that drives its
 skeleton, when exactly one does (`engine_unit_editor_asset_place`).
 
