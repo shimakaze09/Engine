@@ -366,7 +366,9 @@ component it is given before it sets any, and refuses the whole object
 over one bad key or value. `scene_save assets/<name>.scene` writes the
 World, and `scene_open` loads a scene in its place, the next call waiting
 until it has. `engine_player_mcp_scene` builds two entities, saves them,
-deletes one, reopens the file and reads both back unchanged.
+deletes one, reopens the file and reads both back unchanged. `scenes`
+lists the scenes the project's document names, in its order, the startup
+scene marked `(startup)` (`engine_player_mcp_scenes`).
 
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`
