@@ -7,6 +7,8 @@
 //   wall, slides along it, climbs a step no higher than its step offset
 //   and not one higher, walks up a walkable ramp but not a steep one,
 //   stops under a ceiling, and never passes through a thin wall at speed;
+// - on heightfield terrain it stands on the cells, not the terrain's box,
+//   and walks up and down a slope on them every step (issue #1180);
 // - it is pushed out of a box it starts inside, stays on the ground
 //   walking down a ramp, and ignores triggers, colliders on layers the
 //   matrix keeps apart, and its own collider;
@@ -376,6 +378,77 @@ void check_ramps() {
         "down: walking down a ramp stays on the ground every step");
 }
 
+/// Terrain rising toward +x: a 9 by 9 heightfield, one metre a cell, whose
+/// height is 0.25 per metre (about 14 degrees) from 0 at x = -4. Its
+/// authored box reaches y = 2.5, above every sample, as a terrain's does.
+float slope_height(float x) noexcept { return 0.25F * (x + 4.0F); }
+
+void add_slope_terrain(World &world) {
+  const Entity terrain =
+      add_static(world, engine::runtime::ColliderShape::Heightfield,
+                 Vec3(0.0F, 0.0F, 0.0F), Vec3(4.0F, 2.5F, 4.0F));
+  engine::physics::HeightfieldData field{};
+  field.rows = 9U;
+  field.columns = 9U;
+  field.spacingX = 1.0F;
+  field.spacingZ = 1.0F;
+  field.minY = 0.0F;
+  field.maxY = 2.0F;
+  for (std::size_t row = 0U; row < field.rows; ++row) {
+    for (std::size_t column = 0U; column < field.columns; ++column) {
+      field.heights[(row * field.columns) + column] =
+          0.25F * static_cast<float>(column);
+    }
+  }
+  check(engine::runtime::set_heightfield_data(world, terrain, field),
+        "heightfield: the terrain's samples install");
+}
+
+void check_heightfield_slope() {
+  std::unique_ptr<World> world = make_world();
+  check(world != nullptr, "heightfield: world");
+  if (world == nullptr) {
+    return;
+  }
+  add_slope_terrain(*world);
+  // A capsule's rounded foot on a slope of angle a sits on the plane with
+  // its centre (radius + skin) / cos(a) above the surface under it, so the
+  // feet ride (radius + skin) / cos(a) - radius above the terrain. The
+  // move keeps that to 0.1 mm on every step; 1 mm leaves room for GJK's
+  // tolerance and is still far below the 2.5 m between the terrain and the
+  // box top a bounds-only query stood on.
+  const float cosine = 1.0F / std::sqrt(1.0F + (0.25F * 0.25F));
+  const float lift = ((kRadius + kSkin) / cosine) - kRadius;
+  Vec3 feet(-3.0F, slope_height(-3.0F) + 0.1F, 0.0F);
+  CharacterMoveResult r =
+      move(*world, feet, Vec3(0.0F, -0.5F, 0.0F), settings(false));
+  feet = engine::math::add(feet, r.translation);
+  check(r.grounded && near(feet.y, slope_height(feet.x) + lift, 0.001F),
+        "heightfield: a character settles on the terrain, not its bounds");
+
+  bool trackedUp = true;
+  for (int stepIndex = 0; stepIndex < 40; ++stepIndex) {
+    r = move(*world, feet, Vec3(0.1F, -0.02F, 0.0F), settings(true));
+    feet = engine::math::add(feet, r.translation);
+    trackedUp = trackedUp && r.grounded &&
+                near(feet.y, slope_height(feet.x) + lift, 0.001F);
+  }
+  // Sliding along the slope turns each 0.1 m step into about 0.09 m of
+  // travel in x, so forty of them cross more than 3.4 m of it.
+  check(trackedUp && (feet.x > 0.4F),
+        "heightfield: walking up the slope stays on it every step");
+
+  bool trackedDown = true;
+  for (int stepIndex = 0; stepIndex < 40; ++stepIndex) {
+    r = move(*world, feet, Vec3(-0.1F, 0.0F, 0.0F), settings(true));
+    feet = engine::math::add(feet, r.translation);
+    trackedDown = trackedDown && r.grounded &&
+                  near(feet.y, slope_height(feet.x) + lift, 0.001F);
+  }
+  check(trackedDown && (feet.x < -3.4F),
+        "heightfield: walking down the slope stays on it every step");
+}
+
 void check_depenetration_and_filters() {
   std::unique_ptr<World> world = make_world();
   check(world != nullptr, "filters: world");
@@ -581,6 +654,7 @@ int main() {
   check_floor_and_walls();
   check_steps();
   check_ramps();
+  check_heightfield_slope();
   check_depenetration_and_filters();
   check_determinism_and_refusals();
   check_runtime_move();

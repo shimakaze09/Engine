@@ -67,8 +67,25 @@ local_support_point(const ColliderWorldGeometry &geometry,
                     const math::Vec3 &localDirection) noexcept {
   switch (geometry.shape) {
   case math::ColliderShape::AABB:
-  case math::ColliderShape::Heightfield:
     return signed_extent(localDirection, geometry.halfExtents);
+  case math::ColliderShape::Heightfield: {
+    const HeightfieldData *const field = geometry.heightfield;
+    if ((field == nullptr) || (geometry.triangle >= field->triangle_count())) {
+      return signed_extent(localDirection, geometry.halfExtents);
+    }
+    std::size_t best = 0U;
+    float bestProjection =
+        math::dot(field->corner(geometry.triangle, 0U), localDirection);
+    for (std::size_t corner = 1U; corner < 3U; ++corner) {
+      const float projection =
+          math::dot(field->corner(geometry.triangle, corner), localDirection);
+      if (projection > bestProjection) {
+        bestProjection = projection;
+        best = corner;
+      }
+    }
+    return field->corner(geometry.triangle, best);
+  }
   case math::ColliderShape::TriMesh: {
     const TriMeshData *const mesh = geometry.triMesh;
     if ((mesh == nullptr) || (geometry.triangle >= mesh->triangle_count())) {
@@ -145,6 +162,39 @@ local_support_point(const ColliderWorldGeometry &geometry,
 }
 
 } // namespace
+
+std::size_t HeightfieldData::triangle_count() const noexcept {
+  if ((rows < 2U) || (columns < 2U)) {
+    return 0U;
+  }
+  return (rows - 1U) * (columns - 1U) * 2U;
+}
+
+math::Vec3 HeightfieldData::vertex(std::size_t column,
+                                   std::size_t row) const noexcept {
+  const float width = static_cast<float>(columns - 1U) * spacingX;
+  const float depth = static_cast<float>(rows - 1U) * spacingZ;
+  return math::Vec3((-width * 0.5F) + (static_cast<float>(column) * spacingX),
+                    heights[(row * columns) + column],
+                    (-depth * 0.5F) + (static_cast<float>(row) * spacingZ));
+}
+
+math::Vec3 HeightfieldData::corner(std::uint32_t triangle,
+                                   std::size_t k) const noexcept {
+  const std::size_t cell = triangle / 2U;
+  const std::size_t column = cell % (columns - 1U);
+  const std::size_t row = cell / (columns - 1U);
+  // Both halves share the diagonal (column + 1, row)-(column, row + 1):
+  // the first adds (column, row), the second (column + 1, row + 1).
+  if ((triangle % 2U) == 0U) {
+    return (k == 0U)   ? vertex(column, row)
+           : (k == 1U) ? vertex(column, row + 1U)
+                       : vertex(column + 1U, row);
+  }
+  return (k == 0U)   ? vertex(column + 1U, row)
+         : (k == 1U) ? vertex(column, row + 1U)
+                     : vertex(column + 1U, row + 1U);
+}
 
 bool make_collider_world_geometry(const math::Collider &collider,
                                   const math::Mat4 &entityWorldMatrix,

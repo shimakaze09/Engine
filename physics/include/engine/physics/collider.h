@@ -52,6 +52,23 @@ struct HeightfieldData final {
   float spacingZ = 1.0F;
   float minY = 0.0F;
   float maxY = 0.0F;
+
+  /// Triangles the grid collides as: two per cell, numbered row-major
+  /// from the -x, -z corner, so cell (column, row) holds triangles
+  /// 2 * (row * (columns - 1) + column) and the one after. Each cell is
+  /// split along its diagonal from (column + 1, row) to (column, row + 1).
+  /// 0 for a grid with fewer than two rows or columns.
+  [[nodiscard]] std::size_t triangle_count() const noexcept;
+  /// Sample (column, row) in the collider's local space: the grid is
+  /// centred on the origin in x and z, and y is the sample's height.
+  /// Both indices must be in range.
+  [[nodiscard]] math::Vec3 vertex(std::size_t column,
+                                  std::size_t row) const noexcept;
+  /// Corner `k` (0 to 2) of triangle `triangle` (below triangle_count) in
+  /// local space, ordered so (corner 1 - corner 0) x (corner 2 - corner 0)
+  /// points up (+y) when the cell is level.
+  [[nodiscard]] math::Vec3 corner(std::uint32_t triangle,
+                                  std::size_t k) const noexcept;
 };
 
 /// ColliderWorldGeometry::triangle for a geometry that stands for its whole
@@ -72,10 +89,14 @@ struct ColliderWorldGeometry final {
   /// mesh (`localCenter` and `halfExtents` in collider space), which bounds
   /// it; contact and queries use the triangles.
   const TriMeshData *triMesh = nullptr;
+  /// A Heightfield collider's samples, once installed. Its support mapping
+  /// is the authored box, which bounds it; contact and queries use the
+  /// triangles of its cells.
+  const HeightfieldData *heightfield = nullptr;
   math::Vec3 localCenter = math::Vec3(0.0F, 0.0F, 0.0F);
-  /// For a TriMesh, the one triangle this geometry stands for, a convex
-  /// piece whose support is that triangle's corners and whose bounds are
-  /// its own; kWholeShape for the whole mesh.
+  /// For a TriMesh or a Heightfield, the one triangle this geometry stands
+  /// for, a convex piece whose support is that triangle's corners and whose
+  /// bounds are its own; kWholeShape for the whole shape.
   std::uint32_t triangle = kWholeShape;
 };
 

@@ -738,9 +738,11 @@ upright, and the entity must be a transform root, scaled uniformly, with no
 rigid body or a kinematic one; `engine.get_character_controller(e)` and
 `engine.remove_character_controller(e)` read and remove it
 (`engine_unit_character_move`, `engine_integration_lua_character_controller`).
-It walks on a Mesh collider's triangles. Like the shape sweeps and
-overlaps, it meets a heightfield as its bounding box, so a character cannot
-yet walk heightfield terrain.
+It walks on a Mesh collider's triangles and on a heightfield's cells: the
+shape sweeps, overlaps, triggers and continuous collision meet terrain the
+same way, never by its bounding box (`engine_unit_character_move`,
+`engine_unit_physics_query`, `engine_unit_physics_trigger`,
+`engine_unit_ccd`).
 
 A Nav Mesh Surface (Add Component > Navigation) marks where agents walk, as
 Unity's NavMeshSurface does. Its box (Half Extents, around the entity's

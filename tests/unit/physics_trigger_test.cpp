@@ -3,8 +3,9 @@
 // event and no contact; which pairs report (a movable side, not two
 // triggers, the layer mask, not a body's own colliders); a sleeping body
 // stays inside; destroying or disabling reports the end; catch-up frames,
-// storage order and capacity overflow never change or invent events; and
-// queries, CCD and mass properties ignore triggers.
+// storage order and capacity overflow never change or invent events;
+// queries, CCD and mass properties ignore triggers; and a trigger meets
+// heightfield terrain's cells, not its box.
 
 #include "engine/math/component_types.h"
 #include "engine/math/vec3.h"
@@ -658,6 +659,51 @@ void check_overlaps_are_world_state() {
 
 } // namespace
 
+/// A trigger near heightfield terrain reports only when it reaches the
+/// cells (issue #1180). The terrain rises 0.25 per metre toward +x from 0
+/// at x = -4 under an authored box reaching y = 2.5; at x = -3 it is 0.25
+/// high. Two kinematic trigger spheres of radius 0.5 sit there: one at
+/// y = 1.5, inside the box but 1.21 from the slope, the other at y = 0.6,
+/// 0.34 from it.
+void check_trigger_meets_heightfield_cells() {
+  reset_recorder();
+  std::unique_ptr<World> world = make_world();
+  check(world != nullptr, "heightfield: world");
+  if (world == nullptr) {
+    return;
+  }
+  const Entity terrain = add_collider_entity(
+      *world, Vec3(0.0F, 0.0F, 0.0F), ColliderShape::Heightfield,
+      Vec3(4.0F, 2.5F, 4.0F), false, nullptr);
+  engine::physics::HeightfieldData field{};
+  field.rows = 9U;
+  field.columns = 9U;
+  field.minY = 0.0F;
+  field.maxY = 2.0F;
+  for (std::size_t row = 0U; row < field.rows; ++row) {
+    for (std::size_t column = 0U; column < field.columns; ++column) {
+      field.heights[(row * field.columns) + column] =
+          0.25F * static_cast<float>(column);
+    }
+  }
+  const BodyType kinematic = BodyType::Kinematic;
+  const Entity above = add_collider_entity(
+      *world, Vec3(-3.0F, 1.5F, 0.0F), ColliderShape::Sphere,
+      Vec3(0.5F, 0.5F, 0.5F), true, &kinematic);
+  const Entity touching = add_collider_entity(
+      *world, Vec3(-3.0F, 0.6F, 0.0F), ColliderShape::Sphere,
+      Vec3(0.5F, 0.5F, 0.5F), true, &kinematic);
+  check((terrain != kInvalidEntity) && (above != kInvalidEntity) &&
+            (touching != kInvalidEntity) &&
+            engine::runtime::set_heightfield_data(*world, terrain, field),
+        "heightfield: scene builds");
+  check(run_frames(*world, 2U), "heightfield: frames run");
+  check(g_eventCount == 1U,
+        "heightfield: only the trigger touching the cells reports");
+  check(event_is(0U, touching, terrain, true),
+        "heightfield: the touching trigger enters the terrain");
+}
+
 int main() {
   check_body_passes_through_with_enter_and_exit();
   check_which_pairs_report();
@@ -669,6 +715,7 @@ int main() {
   check_queries_and_ccd_ignore_triggers();
   check_trigger_has_no_mass_properties();
   check_overlaps_are_world_state();
+  check_trigger_meets_heightfield_cells();
   if (g_failures != 0) {
     std::fprintf(stderr, "%d trigger check(s) failed\n", g_failures);
     return 1;
