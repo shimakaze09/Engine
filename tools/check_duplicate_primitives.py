@@ -287,6 +287,19 @@ RULES: tuple[Rule, ...] = (
         remedy="declare an engine::core::McpLines and read it with "
         "mcp_lines_front and mcp_lines_pop",
     ),
+    Rule(
+        name="loopback sockets",
+        owner="core/include/engine/core/loopback_socket.h",
+        # Opening a raw TCP socket or starting Winsock is what a second
+        # socket layer looks like. The DAP server carried one beside the
+        # MCP transport's, with its own Winsock lifetime, blocking mode and
+        # no SIGPIPE guard; each OS file of the owner is where they belong.
+        pattern=r"\bsocket\s*\(\s*AF_INET|\bWSAStartup\s*\(",
+        remedy="include engine/core/loopback_socket.h and use loopback_listen, "
+        "loopback_accept, loopback_send and loopback_read",
+        allowed=("core/src/loopback_socket_posix.cpp",
+                 "core/src/loopback_socket_windows.cpp"),
+    ),
 )
 
 

@@ -935,7 +935,13 @@ Scene view lands on what the cursor points at (the ground when nothing),
 and dropped on an entity in the Entities panel it becomes that entity's
 child; double-clicking one places it under the camera's focus. Each is
 one Undo step. A prefab instance keeps every component and its
-rotation and scale. A model places the mesh cooked from it, and a skinned
+rotation and scale. A prefab holds the entity it was saved from as its
+root and that entity's transform descendants, parents first, each naming
+its parent by position, so one saved from an entity with children places
+that whole hierarchy, under fresh persistent ids each time; a
+descendants array of any other shape is refused with nothing created
+(`engine_unit_prefab_hierarchy`). A model places the mesh cooked from it,
+and a skinned
 mesh plays the animation controller in its folder that drives its
 skeleton, when exactly one does (`engine_unit_editor_asset_place`).
 
@@ -1019,10 +1025,19 @@ Tool behavior:
   every other primitive too, each to `<source>.<mesh>_<primitive>.mesh`
   beside the selected one as a sub-asset whose local id stays the same
   across cooks; turning it off retires them
-  (`engine_integration_asset_packer_all_primitives`). A prefab of the
-  file's node hierarchy is not made yet (#1109)
+  (`engine_integration_asset_packer_all_primitives`). It also writes
+  `<source>.prefab`, the model prefab: a root named after the file with
+  each node under it as an entity holding its name and local transform
+  (turned and scaled as the meshes are), a node's one primitive on the
+  node itself or one child per primitive, each naming its cooked mesh and
+  its glTF material's base colour, metallic, roughness and blended alpha;
+  skin joints are left out, since a skinned mesh animates through its
+  `.skel`. The prefab is a sub-asset of the source, identified by the cook
+  stamp rather than a sidecar (`engine_integration_asset_packer_model_prefab`,
+  `engine_unit_asset_catalog_cooked_documents`)
 - Writes `.mesh`, `.cookmeta`, `.cookstamp` and a collision `.hull`, plus
-  `.skel` and `<clip>.anim` for rigged input
+  `.skel` and `<clip>.anim` for rigged input and the model `.prefab` under
+  `importAllPrimitives`
 - Keys a cook to no host: the stamp reads `PLATFORM Any`, so a cook
   committed on one OS is up to date on every other, and
   `tools/check_asset_identity.py` fails a committed stamp keyed to a

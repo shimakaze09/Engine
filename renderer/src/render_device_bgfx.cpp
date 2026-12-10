@@ -1419,45 +1419,51 @@ DeviceDebugStats bgfx_debug_stats() noexcept {
   return device_context().stats;
 }
 
-/// Fills the device table with the bgfx backend entries and its honest
-/// capability set: instancing and cooked programs work; uniform blocks
-/// and timestamp queries do not exist in bgfx's model.
-void fill_bgfx_render_device(RenderDevice *device) noexcept {
-  *device = RenderDevice{};
-  std::snprintf(device->name, sizeof(device->name), "bgfx/%s",
-                bgfx::getRendererName(bgfx::getRendererType()));
-  device->caps.instancing = true;
-  device->caps.uniformBlocks = false;
-  device->caps.timestampQueries = false;
-  device->caps.cookedPrograms = true;
-  device->caps.textureArrays =
+/// Reads the live bgfx backend's honest capability set: instancing and
+/// cooked programs work; uniform blocks and timestamp queries do not exist
+/// in bgfx's model. Valid only after bgfx::init.
+void fill_bgfx_caps(DeviceCaps *caps) noexcept {
+  caps->instancing = true;
+  caps->uniformBlocks = false;
+  caps->timestampQueries = false;
+  caps->cookedPrograms = true;
+  caps->textureArrays =
       (bgfx::getCaps()->supported & BGFX_CAPS_TEXTURE_2D_ARRAY) != 0U;
   // Valid here: this fill runs after bgfx::init. WebGL2 reports its
   // 16-unit floor through this, gating the deferred pass off on web.
   {
     const std::size_t limit = bgfx::getCaps()->limits.maxTextures;
     const std::size_t table = kMaxDeviceTextures - 1U;
-    device->caps.maxTextures =
+    caps->maxTextures =
         static_cast<std::uint32_t>((limit < table) ? limit : table);
   }
-  device->caps.maxTextureSamplers = static_cast<std::uint16_t>(
+  caps->maxTextureSamplers = static_cast<std::uint16_t>(
       bgfx::getCaps()->limits.maxTextureSamplers);
   {
     const auto reported =
         static_cast<std::int32_t>(bgfx::getCaps()->limits.maxTextureSize);
     if (reported > 0) {
-      device->caps.maxTextureDimension = reported;
+      caps->maxTextureDimension = reported;
     }
   }
   // bgfx reports the live API's conventions: homogeneousDepth means the
   // GL [-1, 1] clip range; the engine's projection builders key off
   // these instead of assuming GL.
-  device->caps.depthZeroToOne = !bgfx::getCaps()->homogeneousDepth;
+  caps->depthZeroToOne = !bgfx::getCaps()->homogeneousDepth;
   // Not bgfx's originBottomLeft: that reports the normalized clip
   // convention (true even on Vulkan). Engine render-target row order
   // follows the API family — bottom-up on GL, top-down elsewhere —
   // which is the same split as the depth convention.
-  device->caps.textureOriginBottomLeft = bgfx::getCaps()->homogeneousDepth;
+  caps->textureOriginBottomLeft = bgfx::getCaps()->homogeneousDepth;
+}
+
+/// Fills the device table with the bgfx backend entries and its
+/// capabilities.
+void fill_bgfx_render_device(RenderDevice *device) noexcept {
+  *device = RenderDevice{};
+  std::snprintf(device->name, sizeof(device->name), "bgfx/%s",
+                bgfx::getRendererName(bgfx::getRendererType()));
+  fill_bgfx_caps(&device->caps);
 
   device->create_buffer = &bgfx_create_buffer;
   device->update_buffer = &bgfx_update_buffer;

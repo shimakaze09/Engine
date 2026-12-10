@@ -35,7 +35,7 @@ int refuse_pool_create(lua_State *state, const char *message) noexcept {
 // Lua-visible pool id layout: slot index in the low bits, the
 // creating world's content epoch above it, mirroring the entity-handle
 // scheme in entity_handle.cpp. reset_entity_pool_bindings() runs on
-// every scene transition (engine_pipeline's process_pending_scene_op) to
+// every scene transition (the runtime's process_pending_scene_op) to
 // reclaim pool slots; the epoch field is what keeps that reclaim safe — a
 // poolId a script held across the
 // transition decodes to the epoch it was created under, so it is rejected

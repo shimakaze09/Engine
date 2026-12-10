@@ -205,6 +205,26 @@ bool build_dependency_digests(const std::vector<std::string> &dependencyPaths,
   return true;
 }
 
+bool cooked_output_local_id(const char *sourcePath,
+                            const std::string &outputPath,
+                            std::uint64_t *outLocalId) {
+  if ((sourcePath == nullptr) || (outLocalId == nullptr)) {
+    return false;
+  }
+  const std::string sourceStem =
+      std::filesystem::path(sourcePath).stem().string();
+  const std::string outputName =
+      std::filesystem::path(outputPath).filename().string();
+  if ((outputName.size() <= (sourceStem.size() + 1U)) ||
+      (outputName.compare(0U, sourceStem.size(), sourceStem) != 0) ||
+      (outputName[sourceStem.size()] != '.')) {
+    return false;
+  }
+  *outLocalId = engine::content::asset_local_id(
+      outputName.substr(sourceStem.size() + 1U).c_str());
+  return true;
+}
+
 std::uint64_t hash_import_settings(const ImportSettings &settings) {
   std::uint64_t hash = engine::core::kFnv1a64Offset;
   auto feed = [&](const void *data, std::size_t size) {
@@ -219,9 +239,12 @@ std::uint64_t hash_import_settings(const ImportSettings &settings) {
   feed(&settings.upAxis, sizeof(settings.upAxis));
   feed(&settings.generateNormals, sizeof(settings.generateNormals));
   // Fed only when on, so the key of every cook that never set it, and
-  // the stamp certifying it, stays what it was.
+  // the stamp certifying it, stays what it was. With it comes the
+  // revision of what that cook writes beside the meshes (the model
+  // prefab), so a change there recooks only the cooks that write it.
   if (settings.importAllPrimitives) {
     feed(&settings.importAllPrimitives, sizeof(settings.importAllPrimitives));
+    feed(kAllPrimitivesOutputRevision, sizeof(kAllPrimitivesOutputRevision));
   }
   return hash;
 }
@@ -317,7 +340,6 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
       (sourcePath != nullptr) &&
       (engine::content::read_asset_sidecar(sourcePath, &sidecar) ==
        engine::content::SidecarReadResult::Ok);
-  std::string sourceStem{};
   if (haveSourceGuid) {
     char guidText[engine::content::kAssetGuidTextLength + 1U] = {};
     if (!engine::content::format_asset_guid(sidecar.guid, guidText,
@@ -327,7 +349,6 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     if (!append_stamp_line(&stamp, std::string("SOURCE_GUID ") + guidText)) {
       return false;
     }
-    sourceStem = std::filesystem::path(sourcePath).stem().string();
   }
   for (const DependencyDigest &dependency : dependencies) {
     // A dependency on another volume has no path relative to the stamp:
@@ -383,29 +404,24 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
       return false;
     }
 
-    // An output that is a runtime asset form gets its local id recorded
-    // beside it. Derived from the name here, at cook time, where the
-    // source is known for certain; the catalog never re-derives it.
-    if (!haveSourceGuid) {
+    // An output that is a runtime asset form -- a cooked mesh, a clip,
+    // or a document such as the model prefab -- gets its local id
+    // recorded beside it. Derived from the name here, at cook time, where
+    // the source is known for certain; the catalog never re-derives it.
+    // A dot-directory (the thumbnail cache) is never catalogued, so what
+    // lives there gets none.
+    if (!haveSourceGuid || relative.empty() || (relative.front() == '.') ||
+        (relative.find("/.") != std::string::npos) ||
+        !engine::content::asset_is_runtime_form(
+            engine::content::classify_asset_path(relative.c_str()))) {
       continue;
     }
-    const engine::content::AssetClassification outputKind =
-        engine::content::classify_asset_path(relative.c_str());
-    if ((outputKind.tag == engine::content::AssetTypeTag::Unknown) ||
-        outputKind.source) {
-      continue;
-    }
-    const std::string outputName =
-        std::filesystem::path(relative).filename().string();
-    if ((outputName.size() <= (sourceStem.size() + 1U)) ||
-        (outputName.compare(0U, sourceStem.size(), sourceStem) != 0) ||
-        (outputName[sourceStem.size()] != '.')) {
+    std::uint64_t localId = 0ULL;
+    if (!cooked_output_local_id(sourcePath, relative, &localId)) {
       continue;
     }
     char localText[17] = {};
-    format_hex_u64(engine::content::asset_local_id(
-                       outputName.substr(sourceStem.size() + 1U).c_str()),
-                   localText);
+    format_hex_u64(localId, localText);
     if (!append_stamp_line(&stamp, std::string("ASSET ") + localText + " " +
                                        relative)) {
       return false;

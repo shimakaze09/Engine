@@ -256,15 +256,23 @@ bool argument_token(const JsonParser &parser, const JsonValue &value,
   }
 }
 
+/// The console line a tool call runs, or the reason it could not be built.
+struct CallLine final {
+  char line[512] = {};
+  char error[160] = {};
+};
+
 /// Builds the console line for calling `spec` with the `arguments` object
-/// (null when absent). Arguments go in spec order, and an optional one may
-/// be left out only when every later one is too. False, with `error`
-/// filled, when an argument is missing, of the wrong JSON type, unknown or
-/// too long.
+/// (null when absent) into `out->line`. Arguments go in spec order, and an
+/// optional one may be left out only when every later one is too. False,
+/// with `out->error` filled, when an argument is missing, of the wrong
+/// JSON type, unknown or too long.
 bool build_line(const JsonParser &parser, const JsonValue *arguments,
-                const ConsoleCommandSpec &spec, char *line,
-                std::size_t capacity, char *error,
-                std::size_t errorCapacity) noexcept {
+                const ConsoleCommandSpec &spec, CallLine *out) noexcept {
+  char *const line = out->line;
+  const std::size_t capacity = sizeof(out->line);
+  char *const error = out->error;
+  const std::size_t errorCapacity = sizeof(out->error);
   std::size_t used = static_cast<std::size_t>(
       std::snprintf(line, capacity, "%s", spec.name));
   bool gap = false;
@@ -374,18 +382,17 @@ void call_tool(JsonWriter &out, const JsonParser &parser, const JsonValue &id,
                 "tools/call arguments must be an object");
     return;
   }
-  char line[512] = {};
-  char error[160] = {};
-  if (!build_line(parser, hasArguments ? &arguments : nullptr, *spec, line,
-                  sizeof(line), error, sizeof(error))) {
-    write_error(out, &parser, &id, kInvalidParams, error);
+  static CallLine call{};
+  call = CallLine{};
+  if (!build_line(parser, hasArguments ? &arguments : nullptr, *spec, &call)) {
+    write_error(out, &parser, &id, kInvalidParams, call.error);
     return;
   }
   static Capture capture{};
   capture = Capture{};
   const bool listening = log_register_sink(&capture_console, &capture);
   ConsoleResult result{};
-  static_cast<void>(console_execute(line, &result));
+  static_cast<void>(console_execute(call.line, &result));
   if (listening) {
     log_unregister_sink(&capture_console, &capture);
   }

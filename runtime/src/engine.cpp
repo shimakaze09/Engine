@@ -260,6 +260,55 @@ bool project_fields_consistent(const EngineConfig &config) noexcept {
   return false;
 }
 
+/// Mounts the project's assets, the engine's content and each package the
+/// configuration names; false, after logging which and why, when one will
+/// not mount. The engine's content must be there: without it no shader,
+/// font or bootstrap mesh loads, so a missing root refuses here rather
+/// than as a string of load failures later. `engineRootSearched` says the
+/// root was found by search rather than configured, which the message
+/// then explains.
+bool mount_configured_content(bool engineRootSearched) noexcept {
+  const EngineConfig &config = active_config_storage();
+  if (has_open_project() && !core::mount(config.assetMount, config.assetRoot)) {
+    core::log_message(core::LogLevel::Error, "engine",
+                      "failed to mount configured asset root");
+    return false;
+  }
+  if (!core::mount(config.engineMount, config.engineRoot) ||
+      !core::vfs_directory_exists(config.engineMount)) {
+    char message[kMaxConfigStringLength + 352U] = {};
+    static_cast<void>(std::snprintf(
+        message, sizeof(message),
+        "engine content root '%s' is not a directory; nothing the engine "
+        "ships (shaders, fonts) can load%s",
+        config.engineRoot,
+        engineRootSearched
+            ? ". The engine looks in ENGINE_ROOT, then for engine_assets "
+              "beside the executable (and beside a macOS .app bundle), "
+              "then in the working directory; "
+              "building the editor or the player puts engine_assets, with "
+              "its cooked shaders, beside it"
+            : ""));
+    core::log_message(core::LogLevel::Error, "engine", message);
+    return false;
+  }
+  for (std::size_t i = 0U; i < config.packageCount; ++i) {
+    const ContentMount &package = config.packages[i];
+    if (!core::mount(package.mount, package.root) ||
+        !core::vfs_directory_exists(package.mount)) {
+      char message[(2U * kMaxConfigStringLength) + 96U] = {};
+      static_cast<void>(std::snprintf(
+          message, sizeof(message),
+          "package '%s' could not be mounted from '%s', which is not a "
+          "directory",
+          package.mount, package.root));
+      core::log_message(core::LogLevel::Error, "engine", message);
+      return false;
+    }
+  }
+  return true;
+}
+
 } // namespace
 
 bool bootstrap() noexcept {
@@ -380,48 +429,10 @@ bool bootstrap(const EngineConfig &config) noexcept {
   static_cast<void>(physics::register_physics_cvars());
 
   // The mounts live and die with core, so they open no stage of their
-  // own. The engine's content must be there: without it no shader, font
-  // or bootstrap mesh loads, so a missing root refuses here rather than
-  // as a string of load failures later.
+  // own.
   if (consume_injected_failure(BootstrapStage::Mount) ||
-      (has_open_project() && !core::mount(active_config_storage().assetMount,
-                                          active_config_storage().assetRoot))) {
-    core::log_message(core::LogLevel::Error, "engine",
-                      "failed to mount configured asset root");
+      !mount_configured_content(engineRootSearched)) {
     return fail_bootstrap();
-  }
-  if (!core::mount(active_config_storage().engineMount,
-                   active_config_storage().engineRoot) ||
-      !core::vfs_directory_exists(active_config_storage().engineMount)) {
-    char message[kMaxConfigStringLength + 352U] = {};
-    static_cast<void>(std::snprintf(
-        message, sizeof(message),
-        "engine content root '%s' is not a directory; nothing the engine "
-        "ships (shaders, fonts) can load%s",
-        active_config_storage().engineRoot,
-        engineRootSearched
-            ? ". The engine looks in ENGINE_ROOT, then for engine_assets "
-              "beside the executable (and beside a macOS .app bundle), "
-              "then in the working directory; "
-              "building the editor or the player puts engine_assets, with "
-              "its cooked shaders, beside it"
-            : ""));
-    core::log_message(core::LogLevel::Error, "engine", message);
-    return fail_bootstrap();
-  }
-  for (std::size_t i = 0U; i < active_config_storage().packageCount; ++i) {
-    const ContentMount &package = active_config_storage().packages[i];
-    if (!core::mount(package.mount, package.root) ||
-        !core::vfs_directory_exists(package.mount)) {
-      char message[(2U * kMaxConfigStringLength) + 96U] = {};
-      static_cast<void>(std::snprintf(
-          message, sizeof(message),
-          "package '%s' could not be mounted from '%s', which is not a "
-          "directory",
-          package.mount, package.root));
-      core::log_message(core::LogLevel::Error, "engine", message);
-      return fail_bootstrap();
-    }
   }
   if (!renderer::set_shader_root_path(active_config_storage().shaderRootPath)) {
     return fail_bootstrap();

@@ -215,6 +215,22 @@ void debugger_capture_watch_values(lua_State *state) noexcept {
   }
 }
 
+/// The number of active call frames on `state`'s stack.
+int lua_stack_depth(lua_State *state) noexcept {
+  lua_Debug frame{};
+  int depth = 0;
+  while (lua_getstack(state, depth, &frame) != 0) {
+    ++depth;
+  }
+  return depth;
+}
+
+/// Whether a debugger front end is installed and has a client to stop for.
+bool stop_handler_listening() noexcept {
+  return (g_stopHandler.active != nullptr) &&
+         (g_stopHandler.onStopped != nullptr) && g_stopHandler.active();
+}
+
 /// Handles the Lua debug/profiler/sandbox hook callback.
 void scripting_debug_hook(lua_State *state, lua_Debug *ar) noexcept {
   if ((state == nullptr) || (ar == nullptr)) {
@@ -250,12 +266,7 @@ void scripting_debug_hook(lua_State *state, lua_Debug *ar) noexcept {
   }
 
   if ((g_dapStepMode == DebugStepMode::StepOut) && (ar->event == LUA_HOOKRET)) {
-    lua_Debug check{};
-    int depth = 0;
-    while (lua_getstack(state, depth, &check) != 0) {
-      ++depth;
-    }
-    if ((depth - 1) <= g_dapStepDepth) {
+    if ((lua_stack_depth(state) - 1) <= g_dapStepDepth) {
       g_dapStepMode = DebugStepMode::StepIn;
     }
     return;
@@ -279,12 +290,7 @@ void scripting_debug_hook(lua_State *state, lua_Debug *ar) noexcept {
     shouldStop = true;
     reason = "step";
   } else if (g_dapStepMode == DebugStepMode::Next) {
-    lua_Debug check{};
-    int depth = 0;
-    while (lua_getstack(state, depth, &check) != 0) {
-      ++depth;
-    }
-    if (depth <= g_dapStepDepth) {
+    if (lua_stack_depth(state) <= g_dapStepDepth) {
       shouldStop = true;
       reason = "step";
     }
@@ -311,13 +317,8 @@ void scripting_debug_hook(lua_State *state, lua_Debug *ar) noexcept {
   lua_pop(state, 1);
   debugger_capture_watch_values(state);
 
-  if ((g_stopHandler.active != nullptr) &&
-      (g_stopHandler.onStopped != nullptr) && g_stopHandler.active()) {
-    lua_Debug depthCheck{};
-    int currentDepth = 0;
-    while (lua_getstack(state, currentDepth, &depthCheck) != 0) {
-      ++currentDepth;
-    }
+  if (stop_handler_listening()) {
+    const int currentDepth = lua_stack_depth(state);
     g_dapStepMode =
         g_stopHandler.onStopped(state, source, ar->currentline, reason);
     g_dapStepDepth = currentDepth;

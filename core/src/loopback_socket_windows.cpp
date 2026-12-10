@@ -179,29 +179,30 @@ SocketRead loopback_read(SocketHandle socket, char *out, std::size_t capacity,
   return SocketRead::Closed;
 }
 
-bool loopback_write(SocketHandle socket, const char *bytes, std::size_t size,
-                    std::uint32_t timeoutMs) noexcept {
-  if ((socket == kNoSocket) || ((bytes == nullptr) && (size > 0U))) {
-    return false;
+SocketSend loopback_send(SocketHandle socket, const char *bytes,
+                         std::size_t size, std::size_t *outSent) noexcept {
+  if (outSent != nullptr) {
+    *outSent = 0U;
   }
-  const SOCKET connection = from_handle(socket);
-  std::size_t sent = 0U;
-  while (sent < size) {
-    const std::size_t left = size - sent;
-    const int ask =
-        (left > 0x7FFFFFFFU) ? 0x7FFFFFFF : static_cast<int>(left);
-    const int wrote = send(connection, bytes + sent, ask, 0);
-    if (wrote > 0) {
-      sent += static_cast<std::size_t>(wrote);
-      continue;
-    }
-    if ((wrote < 0) && (WSAGetLastError() == WSAEWOULDBLOCK) &&
-        wait_for(connection, POLLWRNORM, timeoutMs)) {
-      continue;
-    }
-    return false;
+  if ((socket == kNoSocket) || (bytes == nullptr) || (outSent == nullptr)) {
+    return SocketSend::Closed;
   }
-  return true;
+  const int ask = (size > 0x7FFFFFFFU) ? 0x7FFFFFFF : static_cast<int>(size);
+  const int wrote = send(from_handle(socket), bytes, ask, 0);
+  if (wrote > 0) {
+    *outSent = static_cast<std::size_t>(wrote);
+    return SocketSend::Sent;
+  }
+  if ((wrote < 0) && (WSAGetLastError() == WSAEWOULDBLOCK)) {
+    return SocketSend::Full;
+  }
+  return SocketSend::Closed;
+}
+
+bool loopback_wait_writable(SocketHandle socket,
+                            std::uint32_t timeoutMs) noexcept {
+  return (socket != kNoSocket) &&
+         wait_for(from_handle(socket), POLLWRNORM, timeoutMs);
 }
 
 bool loopback_wait_readable(SocketHandle socket,

@@ -395,6 +395,13 @@ engine_add_test_executable(engine_unit_asset_catalog
     engine_content
 )
 
+engine_add_test_executable(engine_unit_asset_catalog_cooked_documents
+    SOURCES
+    asset_catalog_cooked_documents_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_asset_type_query
     SOURCES
     asset_type_query_test.cpp
@@ -1839,6 +1846,13 @@ engine_add_test_executable(engine_unit_texture_loader_handles
 engine_add_test_executable(engine_unit_prefab
     SOURCES
     prefab_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_prefab_hierarchy
+    SOURCES
+    prefab_hierarchy_test.cpp
     PRIVATE_DEPS
     engine_runtime
 )

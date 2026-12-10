@@ -41,6 +41,35 @@
 
 namespace engine::renderer {
 
+namespace {
+
+/// Binds the tonemap pass's bloom input and says whether slot 1 was bound,
+/// for the caller to unbind after the draw. The program declares the bloom
+/// sampler whether or not bloom runs, and Metal rejects a draw that leaves
+/// a declared sampler unbound, so with bloom off it samples the fallback
+/// texture (which the shader skips).
+bool bind_tonemap_bloom(const RenderDevice *dev, BackendState &backend,
+                        bool bloomEnabled) noexcept {
+  const bool bindsSlot = bloomEnabled || backend.tonemapBloomTextureLoc.valid();
+  if (bindsSlot) {
+    dev->bind_texture_slot(1U, bloomEnabled ? backend.view().bloomMipTextures[0]
+                                            : backend.fallbackTexture2D);
+  }
+  if (backend.tonemapBloomTextureLoc.valid()) {
+    dev->set_param_i32(backend.tonemapBloomTextureLoc, 1);
+  }
+  if (bloomEnabled && backend.tonemapBloomIntensityLoc.valid()) {
+    dev->set_param_f32(backend.tonemapBloomIntensityLoc,
+                       backend.cvars.bloomIntensity.get_float());
+  }
+  if (backend.tonemapBloomEnabledLoc.valid()) {
+    dev->set_param_i32(backend.tonemapBloomEnabledLoc, bloomEnabled ? 1 : 0);
+  }
+  return bindsSlot;
+}
+
+} // namespace
+
 void flush_post_chain(FrameFlushContext &ctx) noexcept {
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
@@ -239,31 +268,7 @@ void flush_post_chain(FrameFlushContext &ctx) noexcept {
                          backend.cvars.tonemapOperator.get_int());
   }
 
-  // The program declares the bloom sampler whether or not bloom runs, and
-  // Metal rejects a draw that leaves a declared sampler unbound, so with
-  // bloom off it samples the fallback texture (which the shader skips).
-  const bool bindsBloomSlot =
-      bloomEnabled || backend.tonemapBloomTextureLoc.valid();
-  if (bindsBloomSlot) {
-    dev->bind_texture_slot(1U, bloomEnabled ? backend.view().bloomMipTextures[0]
-                                            : backend.fallbackTexture2D);
-  }
-  if (backend.tonemapBloomTextureLoc.valid()) {
-    dev->set_param_i32(backend.tonemapBloomTextureLoc, 1);
-  }
-  if (bloomEnabled) {
-    if (backend.tonemapBloomIntensityLoc.valid()) {
-      dev->set_param_f32(backend.tonemapBloomIntensityLoc,
-                             backend.cvars.bloomIntensity.get_float());
-    }
-    if (backend.tonemapBloomEnabledLoc.valid()) {
-      dev->set_param_i32(backend.tonemapBloomEnabledLoc, 1);
-    }
-  } else {
-    if (backend.tonemapBloomEnabledLoc.valid()) {
-      dev->set_param_i32(backend.tonemapBloomEnabledLoc, 0);
-    }
-  }
+  const bool bindsBloomSlot = bind_tonemap_bloom(dev, backend, bloomEnabled);
 
   dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
 

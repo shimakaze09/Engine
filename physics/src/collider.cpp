@@ -62,86 +62,104 @@ support_direction_local(const math::Mat4 &localToWorld,
                     direction.z >= 0.0F ? extent.z : -extent.z);
 }
 
+/// The farthest of `count` points along `direction`, the first on a tie.
+template <typename Point>
+[[nodiscard]] math::Vec3 farthest_point(std::size_t count, Point point,
+                                        const math::Vec3 &direction) noexcept {
+  std::size_t best = 0U;
+  float bestProjection = math::dot(point(0U), direction);
+  for (std::size_t index = 1U; index < count; ++index) {
+    const float projection = math::dot(point(index), direction);
+    if (projection > bestProjection) {
+      bestProjection = projection;
+      best = index;
+    }
+  }
+  return point(best);
+}
+
+[[nodiscard]] math::Vec3 sphere_support(float radius,
+                                        const math::Vec3 &direction) noexcept {
+  const float lengthSquared = math::dot(direction, direction);
+  if (!(lengthSquared > 0.0F) || !finite(lengthSquared)) {
+    return math::Vec3(0.0F, 0.0F, 0.0F);
+  }
+  return math::mul(direction, radius / std::sqrt(lengthSquared));
+}
+
+[[nodiscard]] math::Vec3 capsule_support(const math::Vec3 &halfExtents,
+                                         const math::Vec3 &direction) noexcept {
+  math::Vec3 point(
+      0.0F, direction.y >= 0.0F ? halfExtents.y : -halfExtents.y, 0.0F);
+  // Only a usable direction moves off the tip: adding a zero offset would
+  // turn a -0.0 tip into +0.0 and change the bits the step hashes.
+  const float lengthSquared = math::dot(direction, direction);
+  if ((lengthSquared > 0.0F) && finite(lengthSquared)) {
+    point = math::add(point, math::mul(direction, halfExtents.x /
+                                                      std::sqrt(lengthSquared)));
+  }
+  return point;
+}
+
+/// A whole TriMesh's support is the box around it; one triangle's is the
+/// farthest of its corners.
+[[nodiscard]] math::Vec3 tri_mesh_support(const ColliderWorldGeometry &geometry,
+                                          const math::Vec3 &direction) noexcept {
+  const TriMeshData *const mesh = geometry.triMesh;
+  if ((mesh == nullptr) || (geometry.triangle >= mesh->triangle_count())) {
+    return math::add(geometry.localCenter,
+                     signed_extent(direction, geometry.halfExtents));
+  }
+  return farthest_point(
+      3U,
+      [&](std::size_t k) noexcept { return mesh->corner(geometry.triangle, k); },
+      direction);
+}
+
+/// A whole heightfield's support is its authored box; one cell
+/// triangle's is the farthest of its corners.
+[[nodiscard]] math::Vec3
+heightfield_support(const ColliderWorldGeometry &geometry,
+                    const math::Vec3 &direction) noexcept {
+  const HeightfieldData *const field = geometry.heightfield;
+  if ((field == nullptr) || (geometry.triangle >= field->triangle_count())) {
+    return signed_extent(direction, geometry.halfExtents);
+  }
+  return farthest_point(
+      3U,
+      [&](std::size_t k) noexcept {
+        return field->corner(geometry.triangle, k);
+      },
+      direction);
+}
+
+[[nodiscard]] math::Vec3 hull_support(const ConvexHullData *hull,
+                                      const math::Vec3 &direction) noexcept {
+  if ((hull == nullptr) || (hull->vertexCount == 0U)) {
+    return math::Vec3(0.0F, 0.0F, 0.0F);
+  }
+  return farthest_point(
+      hull->vertexCount,
+      [&](std::size_t index) noexcept { return hull->vertices[index]; },
+      direction);
+}
+
 [[nodiscard]] math::Vec3
 local_support_point(const ColliderWorldGeometry &geometry,
                     const math::Vec3 &localDirection) noexcept {
   switch (geometry.shape) {
   case math::ColliderShape::AABB:
     return signed_extent(localDirection, geometry.halfExtents);
-  case math::ColliderShape::Heightfield: {
-    const HeightfieldData *const field = geometry.heightfield;
-    if ((field == nullptr) || (geometry.triangle >= field->triangle_count())) {
-      return signed_extent(localDirection, geometry.halfExtents);
-    }
-    std::size_t best = 0U;
-    float bestProjection =
-        math::dot(field->corner(geometry.triangle, 0U), localDirection);
-    for (std::size_t corner = 1U; corner < 3U; ++corner) {
-      const float projection =
-          math::dot(field->corner(geometry.triangle, corner), localDirection);
-      if (projection > bestProjection) {
-        bestProjection = projection;
-        best = corner;
-      }
-    }
-    return field->corner(geometry.triangle, best);
-  }
-  case math::ColliderShape::TriMesh: {
-    const TriMeshData *const mesh = geometry.triMesh;
-    if ((mesh == nullptr) || (geometry.triangle >= mesh->triangle_count())) {
-      return math::add(geometry.localCenter,
-                       signed_extent(localDirection, geometry.halfExtents));
-    }
-    std::size_t best = 0U;
-    float bestProjection =
-        math::dot(mesh->corner(geometry.triangle, 0U), localDirection);
-    for (std::size_t corner = 1U; corner < 3U; ++corner) {
-      const float projection =
-          math::dot(mesh->corner(geometry.triangle, corner), localDirection);
-      if (projection > bestProjection) {
-        bestProjection = projection;
-        best = corner;
-      }
-    }
-    return mesh->corner(geometry.triangle, best);
-  }
-  case math::ColliderShape::Sphere: {
-    const float lengthSquared = math::dot(localDirection, localDirection);
-    if (!(lengthSquared > 0.0F) || !finite(lengthSquared)) {
-      return math::Vec3(0.0F, 0.0F, 0.0F);
-    }
-    return math::mul(localDirection,
-                     geometry.halfExtents.x / std::sqrt(lengthSquared));
-  }
-  case math::ColliderShape::Capsule: {
-    math::Vec3 point(0.0F,
-                     localDirection.y >= 0.0F ? geometry.halfExtents.y
-                                              : -geometry.halfExtents.y,
-                     0.0F);
-    const float lengthSquared = math::dot(localDirection, localDirection);
-    if (lengthSquared > 0.0F && finite(lengthSquared)) {
-      point = math::add(
-          point, math::mul(localDirection,
-                           geometry.halfExtents.x / std::sqrt(lengthSquared)));
-    }
-    return point;
-  }
-  case math::ColliderShape::ConvexHull: {
-    const ConvexHullData *const hull = geometry.convexHull;
-    if (hull == nullptr || hull->vertexCount == 0U) {
-      return math::Vec3(0.0F, 0.0F, 0.0F);
-    }
-    std::size_t bestIndex = 0U;
-    float bestProjection = math::dot(hull->vertices[0], localDirection);
-    for (std::size_t index = 1U; index < hull->vertexCount; ++index) {
-      const float projection = math::dot(hull->vertices[index], localDirection);
-      if (projection > bestProjection) {
-        bestProjection = projection;
-        bestIndex = index;
-      }
-    }
-    return hull->vertices[bestIndex];
-  }
+  case math::ColliderShape::Heightfield:
+    return heightfield_support(geometry, localDirection);
+  case math::ColliderShape::TriMesh:
+    return tri_mesh_support(geometry, localDirection);
+  case math::ColliderShape::Sphere:
+    return sphere_support(geometry.halfExtents.x, localDirection);
+  case math::ColliderShape::Capsule:
+    return capsule_support(geometry.halfExtents, localDirection);
+  case math::ColliderShape::ConvexHull:
+    return hull_support(geometry.convexHull, localDirection);
   }
   // Geometry shape is validated at construction (valid_shape in
   // make_collider_world_geometry), so the switch is exhaustive.

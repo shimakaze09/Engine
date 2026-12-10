@@ -24,35 +24,17 @@
 namespace engine::content {
 namespace {
 
-/// A file is the runtime form of its type when the table says the type
-/// reaches the runtime in that form: cooked types by their cooked
-/// suffix, source types by their authored suffix, derived types by their
-/// produced suffix.
-bool is_runtime_form(const AssetClassification &classification) noexcept {
-  if (classification.tag == AssetTypeTag::Unknown) {
-    return false;
-  }
-  const AssetTypeDescriptor &descriptor =
-      asset_type_descriptor(classification.tag);
-  switch (descriptor.policy) {
-  case AssetSourcePolicy::Source:
-    return classification.source;
-  case AssetSourcePolicy::Cooked:
-  case AssetSourcePolicy::Derived:
-    return !classification.source;
-  }
-  return false;
-}
-
 /// The authored identity of a file the walk is about to catalogue.
 ///
-/// A source-policy asset carries its own sidecar, so it is the primary
-/// asset of its own GUID. A cooked or derived output has no sidecar —
-/// it is regenerable and belongs to the source that made it — so its
-/// identity is whatever the cook recorded for it. The relationship is
-/// never inferred from the filename: "hero.mesh" beside both
-/// "hero.gltf" and "hero.glb" has two equally plausible producers, and
-/// picking one silently binds every reference to the wrong asset.
+/// A file a cook stamp lists as its output has no sidecar -- it is
+/// regenerable and belongs to the source that made it -- so its identity
+/// is whatever the cook recorded for it, whatever its suffix: a model
+/// prefab is a ".prefab" a glTF cooked. Any other source-policy asset
+/// carries its own sidecar, so it is the primary asset of its own GUID.
+/// The relationship is never inferred from the filename: "hero.mesh"
+/// beside both "hero.gltf" and "hero.glb" has two equally plausible
+/// producers, and picking one silently binds every reference to the
+/// wrong asset.
 ///
 /// A source's sidecar also carries its labels, written to `*outLabels`;
 /// an output owns no sidecar and so no labels.
@@ -65,6 +47,11 @@ AssetRef resolve_authored_ref(const std::filesystem::path &osPath,
                               const ProvenanceIndex &provenance,
                               AssetLabels *outLabels,
                               const char **outWhy) noexcept {
+  const AssetRef fromCook =
+      provenance_for_output(provenance, relativePath.c_str());
+  if (asset_ref_is_valid(fromCook)) {
+    return fromCook;
+  }
   if (classification.source) {
     AssetSidecar sidecar{};
     switch (read_asset_sidecar(osPath.string().c_str(), &sidecar)) {
@@ -88,14 +75,10 @@ AssetRef resolve_authored_ref(const std::filesystem::path &osPath,
     return AssetRef{};
   }
 
-  const AssetRef fromCook =
-      provenance_for_output(provenance, relativePath.c_str());
-  if (!asset_ref_is_valid(fromCook)) {
-    *outWhy = "is a cooked output no cook stamp claims, so which source "
-              "produced it is unknown; recook it rather than guessing from "
-              "its filename";
-  }
-  return fromCook;
+  *outWhy = "is a cooked output no cook stamp claims, so which source "
+            "produced it is unknown; recook it rather than guessing from "
+            "its filename";
+  return AssetRef{};
 }
 
 /// Gives a cooked output the dependency edges its cook stamp recorded:
@@ -367,7 +350,7 @@ MountRegistration register_mounted_assets(AssetCatalog *catalog,
     const std::string generic = relative.generic_string();
     const AssetClassification classification =
         classify_asset_path(generic.c_str());
-    if (!is_runtime_form(classification)) {
+    if (!asset_is_runtime_form(classification)) {
       ++result.skipped;
       continue;
     }
@@ -403,9 +386,9 @@ MountRegistration register_mounted_assets(AssetCatalog *catalog,
       ++result.refused;
       continue;
     }
-    if (!classification.source) {
-      add_cook_dependencies(*provenance, generic, &metadata);
-    }
+    // Whatever a cook stamp claims carries the edges it recorded; an
+    // authored file has none, so the lookup finds nothing for it.
+    add_cook_dependencies(*provenance, generic, &metadata);
     const CatalogInsert insert =
         register_asset_metadata_if_absent(catalog, metadata);
     if (insert == CatalogInsert::AlreadyKnown) {

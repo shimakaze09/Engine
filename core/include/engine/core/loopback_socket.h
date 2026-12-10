@@ -45,10 +45,29 @@ SocketHandle loopback_connect(std::uint16_t port,
 SocketRead loopback_read(SocketHandle socket, char *out, std::size_t capacity,
                          std::size_t *outSize) noexcept;
 
+/// What one non-blocking send found.
+enum class SocketSend : std::uint8_t {
+  Sent,   ///< Some of the bytes were sent.
+  Full,   ///< The socket's buffer is full; wait for it to drain.
+  Closed, ///< The peer closed, or the connection failed.
+};
+
+/// Sends what the socket takes now of `size` bytes, without waiting, and
+/// sets `*outSent` to the bytes sent (0 unless Sent). For a writer that
+/// keeps its own time budget; loopback_write is the one that waits.
+SocketSend loopback_send(SocketHandle socket, const char *bytes,
+                         std::size_t size, std::size_t *outSent) noexcept;
+
+/// Waits until `socket` can take more bytes or closes, at most `timeoutMs`
+/// milliseconds; true when a send would not find it Full.
+bool loopback_wait_writable(SocketHandle socket,
+                            std::uint32_t timeoutMs) noexcept;
+
 /// Writes all `size` bytes, waiting for the peer to drain its side each
 /// time the socket's buffer is full, at most `timeoutMs` milliseconds per
 /// wait. False when the peer closed, the connection failed or a wait ran
-/// out; the caller then closes it.
+/// out; the caller then closes it. Portable: built on loopback_send and
+/// loopback_wait_writable (loopback_socket.cpp).
 bool loopback_write(SocketHandle socket, const char *bytes, std::size_t size,
                     std::uint32_t timeoutMs) noexcept;
 
