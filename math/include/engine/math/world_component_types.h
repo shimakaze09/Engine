@@ -321,4 +321,46 @@ inline bool nav_agent_is_valid(const NavAgentComponent &c) noexcept {
          (c.baseOffset >= -10.0F) && (c.baseOffset <= 10.0F);
 }
 
+/// Mixer buses an AudioSource can play into: audio::AudioBus's Master (0),
+/// Music (1) and Sfx (2), which this layer cannot name. A stored bus at or
+/// past this count is one this build does not know, and is refused.
+inline constexpr std::uint32_t kAudioSourceBusCount = 3U;
+
+/// An authored sound emitter (Unity's AudioSource, Godot's
+/// AudioStreamPlayer3D): the sound it plays and how. The voice playing it
+/// is runtime state the frame pipeline holds
+/// (engine/runtime/audio_sources.h), never serialized.
+struct AudioSourceComponent final {
+  /// The Sound asset it plays.
+  core::AssetRef soundRef{};
+  /// The bus it mixes into: 0 Master, 1 Music, 2 Sfx.
+  std::uint32_t bus = 2U;
+  /// Gain, from 0 to 4.
+  float volume = 1.0F;
+  /// Playback rate, from 0.1 to 4.
+  float pitch = 1.0F;
+  /// Distance within which a spatial source plays at full volume, in
+  /// metres, from 0.01 to 1000: audio's kDefaultMinAudibleDistance.
+  float minDistance = 8.0F;
+  /// How fast a spatial source falls off past minDistance, from 0 to 10;
+  /// 1 is the physical inverse law.
+  float rolloff = 1.0F;
+  /// A disabled source is silent and starts nothing.
+  bool enabled = true;
+  /// Whether play starts it.
+  bool playOnStart = true;
+  bool loop = false;
+  /// Whether it plays at its entity's position, else flat (2D).
+  bool spatial = true;
+};
+
+/// True when every setting is in its range and the bus is one this build
+/// knows. NaN fails every comparison, so it is refused too.
+inline bool audio_source_is_valid(const AudioSourceComponent &c) noexcept {
+  return (c.bus < kAudioSourceBusCount) && (c.volume >= 0.0F) &&
+         (c.volume <= 4.0F) && (c.pitch >= 0.1F) && (c.pitch <= 4.0F) &&
+         (c.minDistance >= 0.01F) && (c.minDistance <= 1000.0F) &&
+         (c.rolloff >= 0.0F) && (c.rolloff <= 10.0F);
+}
+
 } // namespace engine::math

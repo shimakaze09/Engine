@@ -863,6 +863,20 @@ count (`engine_unit_nav_agent`, `engine_integration_lua_nav_agent`). Agents
 do not yet steer around each other or around obstacles that are not baked
 into the mesh.
 
+An Audio Source (Add Component > Audio) plays a sound from its entity
+without a script, as Unity's AudioSource does: its Sound, chosen from the
+project's sound assets, plays into its Bus (Master, Music or SFX) at its
+Volume and Pitch, once or looping, from the entity's position, fading past
+Min Distance at its Rolloff, or flat when Spatial is off. During play an
+enabled source with Play On Start starts once; a spatial one follows its
+entity, and its voice stops when the source is disabled, removed or
+destroyed, its sound changes, or the scene is replaced. A sound that names
+no catalogued asset, or will not load, is named once in the log and the
+source stays silent. A one-shot that ended does not play again
+(`engine_unit_audio_source_runtime`; its scene and prefab fields:
+`engine_unit_audio_source_component`). Scripts cannot drive a source yet,
+and the editor previews no sound (#162).
+
 Entities carry gameplay tags, as Godot's groups and Unreal's actor Tags
 do, so scripts find what they act on without a unique name. Give tags in
 the Inspector's Tags row under the name, or from Lua:

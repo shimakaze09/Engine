@@ -82,7 +82,9 @@
   X(NavAgentComponent, kJsonKeyNavAgentComponent, get_nav_agent,               \
     add_nav_agent, remove_nav_agent)                                           \
   X(ScriptPropertiesComponent, kJsonKeyScriptPropertiesComponent,              \
-    get_script_properties, add_script_properties, remove_script_properties)
+    get_script_properties, add_script_properties, remove_script_properties)    \
+  X(AudioSourceComponent, kJsonKeyAudioSourceComponent, get_audio_source,      \
+    add_audio_source, remove_audio_source)
 
 namespace engine::runtime {
 

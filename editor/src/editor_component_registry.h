@@ -40,6 +40,7 @@ namespace engine::editor {
 #define ENGINE_ICR_ALIAS_NavMeshSurfaceComponent NavMeshSurface
 #define ENGINE_ICR_ALIAS_NavAgentComponent NavAgent
 #define ENGINE_ICR_ALIAS_ScriptPropertiesComponent ScriptProperties
+#define ENGINE_ICR_ALIAS_AudioSourceComponent AudioSource
 
 #define ENGINE_ICR_MEMBER(Type) ENGINE_ICR_MEMBER_##Type
 #define ENGINE_ICR_MEMBER_Transform transform
@@ -63,6 +64,7 @@ namespace engine::editor {
 #define ENGINE_ICR_MEMBER_NavMeshSurfaceComponent navMeshSurface
 #define ENGINE_ICR_MEMBER_NavAgentComponent navAgent
 #define ENGINE_ICR_MEMBER_ScriptPropertiesComponent scriptProperties
+#define ENGINE_ICR_MEMBER_AudioSourceComponent audioSource
 
 /// Enumerates component edit type values, one per persistent-component
 /// registry row (order follows the registry, not historical declaration

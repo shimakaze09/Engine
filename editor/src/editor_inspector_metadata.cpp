@@ -24,6 +24,8 @@ constexpr float kDegToRad = kPi / 180.0F;
 // less shape) -- matches the pre-existing custom combo's authorable count.
 constexpr const char *kColliderShapeLabels[] = {"Box", "Sphere", "Capsule"};
 constexpr const char *kLightTypeLabels[] = {"Directional", "Point"};
+/// audio::AudioBus's values in order: what an AudioSource's bus field holds.
+constexpr const char *kAudioBusLabels[] = {"Master", "Music", "SFX"};
 constexpr const char *kCameraProjectionLabels[] = {"Perspective",
                                                     "Orthographic"};
 // Indexed by math::BodyType.
@@ -231,6 +233,34 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
     {"engine::runtime::CharacterControllerComponent", "skinWidth", "Skin Width",
      "Character", "The gap kept between the capsule and what it touches.", "m",
      0.001F, 0.001F, 1.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::AudioSourceComponent", "bus", "Bus", "Audio",
+     "The mixer bus it plays into, whose volume applies to it.", nullptr,
+     0.0F, 0.0F, 0.0F, InspectorWidget::Enum, false, false, kAudioBusLabels,
+     3U},
+    {"engine::runtime::AudioSourceComponent", "volume", "Volume", "Audio",
+     "Gain on the sound, before the bus volume.", nullptr, 0.01F, 0.0F, 4.0F,
+     InspectorWidget::Slider, false, false},
+    {"engine::runtime::AudioSourceComponent", "pitch", "Pitch", "Audio",
+     "Playback rate: 2 plays an octave up and twice as fast.", nullptr, 0.01F,
+     0.1F, 4.0F, InspectorWidget::Slider, false, false},
+    {"engine::runtime::AudioSourceComponent", "minDistance", "Min Distance",
+     "Audio",
+     "Within this distance of the listener a spatial source plays at full "
+     "volume.",
+     "m", 0.1F, 0.01F, 1000.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::AudioSourceComponent", "rolloff", "Rolloff", "Audio",
+     "How fast a spatial source quiets past Min Distance; 1 is the physical "
+     "inverse law, 0 never quiets.",
+     nullptr, 0.01F, 0.0F, 10.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::AudioSourceComponent", "enabled", "Enabled", "Audio",
+     "A disabled source is silent and starts nothing."},
+    {"engine::runtime::AudioSourceComponent", "playOnStart", "Play On Start",
+     "Audio", "Starts the sound when play starts."},
+    {"engine::runtime::AudioSourceComponent", "loop", "Loop", "Audio",
+     "Plays the sound over and over until stopped."},
+    {"engine::runtime::AudioSourceComponent", "spatial", "Spatial", "Audio",
+     "Plays from this object's position, quieter with distance; off plays "
+     "it flat, as music and interface sounds are."},
     {"engine::runtime::NavAgentComponent", "speed", "Speed", "Agent",
      "The top speed it walks at.", "m/s", 0.05F, 0.01F, 100.0F,
      InspectorWidget::Drag, false, false},
@@ -309,6 +339,9 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
      "Where agents can walk: Bake samples the static colliders inside its "
      "box for an agent of its size and saves the mesh to a .navmesh file, "
      "which the scene loads."},
+    {"engine::runtime::AudioSourceComponent", "Audio Source", "Audio",
+     "Plays a sound from this object: once or looping, at its position or "
+     "flat, starting when play starts."},
     {"engine::runtime::NavAgentComponent", "Nav Agent", "Navigation",
      "Walks the scene's navigation meshes to a destination a script sets "
      "(engine.set_nav_destination), through this object's Character "

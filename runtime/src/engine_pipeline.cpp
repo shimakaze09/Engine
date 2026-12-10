@@ -61,6 +61,7 @@
 #include "engine/runtime/animation_system.h"
 #include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/collision_layers.h"
+#include "engine/runtime/audio_sources.h"
 #include "engine/runtime/content_catalog.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
@@ -425,6 +426,8 @@ struct EnginePipeline::Impl final {
   // The navigation agents' destinations and paths, stepped in
   // stage_scripting.
   runtime::NavAgents navAgents{};
+  /// The voices playing the World's AudioSource components during play.
+  runtime::AudioSources audioSources{};
   runtime::EngineRendererService rendererService{};
 
   // --- Run lifetime ---
@@ -995,6 +998,7 @@ void EnginePipeline::Impl::teardown() noexcept {
                                      nullptr);
   sceneNavigation.clear();
   navAgents.clear();
+  audioSources.clear();
   serviceRegistry.unregister_services();
 
   content::shutdown_asset_streaming(assetStreamingQueue.get());
@@ -1061,6 +1065,7 @@ void EnginePipeline::Impl::end_play_session() noexcept {
   // mode take theirs: only the session's scripts load sounds, and their
   // VM, which held the handles, has just gone. Otherwise a looping track
   // plays on in edit mode and each Play fills the registry further.
+  audioSources.clear();
   audio::unload_all_sounds();
   if (!scripting::initialize_scripting()) {
     core::log_message(core::LogLevel::Error, "scripting",
@@ -1395,7 +1400,12 @@ void EnginePipeline::Impl::stage_hot_reload() noexcept {
 // Stage: audio
 // ---------------------------------------------------------------------------
 
-void EnginePipeline::Impl::stage_audio() noexcept { audio::update_audio(); }
+void EnginePipeline::Impl::stage_audio() noexcept {
+  if (isPlaying && !isPaused) {
+    audioSources.update(*world, assetCatalog.get());
+  }
+  audio::update_audio();
+}
 
 // ---------------------------------------------------------------------------
 // Fault-injection seam: dbg_fail_frame_stage forces the named
