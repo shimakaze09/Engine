@@ -21,7 +21,7 @@
 #include "engine/math/mat4.h"
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/device_conventions.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"

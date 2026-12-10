@@ -23,11 +23,10 @@ extern "C" {
 #include <cstring>
 #include <limits>
 
-#include "engine/core/input.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/math/quat.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/world_services.h"
 
 namespace engine::scripting {
 
@@ -51,7 +50,7 @@ int lua_engine_spawn_entity(lua_State *state) noexcept {
   }
 
   const runtime::Entity entity =
-      runtime_binding().services->create_scene_object_op(
+      runtime_binding().worldServices->create_scene_object_op(
           runtime_binding().world, nullptr);
   if (entity == runtime::kInvalidEntity) {
     lua_pushnil(state);
@@ -132,7 +131,7 @@ int lua_engine_find_by_name(lua_State *state) noexcept {
   }
 
   const runtime::Entity found =
-      runtime_binding().services->find_entity_by_name(runtime_binding().world,
+      runtime_binding().worldServices->find_entity_by_name(runtime_binding().world,
                                                       searchName);
 
   if (found == runtime::kInvalidEntity) {
@@ -246,14 +245,14 @@ int lua_engine_get_tags(lua_State *state) noexcept {
 int lua_engine_find_entities_by_tag(lua_State *state) noexcept {
   const char *tag = read_tag_arg(state, 1);
   if (!runtime_bound() ||
-      (runtime_binding().services->find_entities_by_tag == nullptr) ||
+      (runtime_binding().worldServices->find_entities_by_tag == nullptr) ||
       (tag == nullptr)) {
     lua_createtable(state, 0, 0);
     lua_pushinteger(state, 0);
     return 2;
   }
   static runtime::Entity found[kMaxTagQueryResults] = {};
-  const std::size_t total = runtime_binding().services->find_entities_by_tag(
+  const std::size_t total = runtime_binding().worldServices->find_entities_by_tag(
       runtime_binding().world, tag, found, kMaxTagQueryResults);
   const std::size_t kept =
       (total < kMaxTagQueryResults) ? total : kMaxTagQueryResults;
@@ -268,7 +267,7 @@ int lua_engine_find_entities_by_tag(lua_State *state) noexcept {
 
 int lua_engine_clone_entity(lua_State *state) noexcept {
   if (!runtime_bound() ||
-      (runtime_binding().services->clone_entity_op == nullptr) ||
+      (runtime_binding().worldServices->clone_entity_op == nullptr) ||
       !can_create_entities_now()) {
     lua_pushnil(state);
     return 1;
@@ -280,7 +279,7 @@ int lua_engine_clone_entity(lua_State *state) noexcept {
     return 1;
   }
 
-  const runtime::Entity clone = runtime_binding().services->clone_entity_op(
+  const runtime::Entity clone = runtime_binding().worldServices->clone_entity_op(
       runtime_binding().world, source);
   if (clone == runtime::kInvalidEntity) {
     lua_pushnil(state);

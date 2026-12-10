@@ -59,7 +59,8 @@ extern "C" {
 #include "engine/core/thread_affinity.h"
 #include "engine/core/vfs.h"
 #include "engine/math/quat.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/audio_services.h"
+#include "engine/scripting/services/world_services.h"
 
 namespace engine::scripting {
 
@@ -429,7 +430,7 @@ int bindable_get_entity_count() noexcept {
     return 0;
   }
   return static_cast<int>(
-      runtime_binding().services->alive_entity_count(runtime_binding().world));
+      runtime_binding().worldServices->alive_entity_count(runtime_binding().world));
 }
 
 float bindable_get_action_value(const char *name) noexcept {
@@ -446,7 +447,7 @@ bool bindable_is_alive(std::uint64_t entity) noexcept {
   }
   runtime::Entity decoded{};
   return decode_entity_handle_value(entity, &decoded) &&
-         runtime_binding().services->is_alive(runtime_binding().world, decoded);
+         runtime_binding().worldServices->is_alive(runtime_binding().world, decoded);
 }
 
 bool bindable_has_light(std::uint64_t entity) noexcept {
@@ -455,24 +456,24 @@ bool bindable_has_light(std::uint64_t entity) noexcept {
   }
   runtime::Entity decoded{};
   if (!decode_entity_handle_value(entity, &decoded) ||
-      !runtime_binding().services->is_alive(runtime_binding().world, decoded)) {
+      !runtime_binding().worldServices->is_alive(runtime_binding().world, decoded)) {
     return false;
   }
-  return runtime_binding().services->has_light_component(
+  return runtime_binding().worldServices->has_light_component(
       runtime_binding().world, decoded);
 }
 
 void bindable_set_master_volume(float volume) noexcept {
   if ((runtime_binding().services != nullptr) &&
-      (runtime_binding().services->set_master_volume != nullptr)) {
-    runtime_binding().services->set_master_volume(volume);
+      (runtime_binding().audioServices->set_master_volume != nullptr)) {
+    runtime_binding().audioServices->set_master_volume(volume);
   }
 }
 
 void bindable_stop_all_sounds() noexcept {
   if ((runtime_binding().services != nullptr) &&
-      (runtime_binding().services->stop_all_sounds != nullptr)) {
-    runtime_binding().services->stop_all_sounds();
+      (runtime_binding().audioServices->stop_all_sounds != nullptr)) {
+    runtime_binding().audioServices->stop_all_sounds();
   }
 }
 

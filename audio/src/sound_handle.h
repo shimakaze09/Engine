@@ -1,8 +1,8 @@
-// Sound handle encoding shared by audio.cpp and its unit test: the
-// slot/generation split of the 32-bit SoundHandle and the generation
-// advance that skips the invalid encoding. Private to the audio module;
-// the test includes it to drive the generation counter through its wrap
-// without loading eight million sounds.
+// Slot handle encoding shared by audio.cpp and its unit test: the
+// slot/generation split of the 32-bit SoundHandle and VoiceHandle and the
+// generation advance that skips the invalid encoding. Private to the audio
+// module; the test includes it to drive the generation counter through its
+// wrap without loading eight million sounds.
 
 #pragma once
 
@@ -36,6 +36,27 @@ next_sound_generation(std::uint32_t generation) noexcept {
     generation = 1U;
   }
   return generation;
+}
+
+/// The id a handle to `slot` at `generation` carries: the generation above
+/// the slot's token (slot + 1), so no live slot encodes as 0.
+constexpr std::uint32_t encode_slot_handle(std::size_t slot,
+                                           std::uint32_t generation) noexcept {
+  return (generation << kSoundSlotBits) | static_cast<std::uint32_t>(slot + 1U);
+}
+
+/// Splits a handle id into its slot and generation; false for the invalid
+/// encoding, a zero generation, or a slot at or past `slotCount`.
+constexpr bool decode_slot_handle(std::uint32_t id, std::size_t slotCount,
+                                  std::size_t *slot,
+                                  std::uint32_t *generation) noexcept {
+  const std::uint32_t slotToken = id & kSoundSlotMask;
+  *generation = id >> kSoundSlotBits;
+  if ((slotToken == 0U) || (slotToken > slotCount) || (*generation == 0U)) {
+    return false;
+  }
+  *slot = slotToken - 1U;
+  return true;
 }
 
 } // namespace engine::audio

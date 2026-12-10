@@ -1,9 +1,12 @@
-// Implements console behavior for the Engine core engine.
+// Implements the developer console: the command registry with each
+// command's spec, the tokenizer, argument checking against the spec, the
+// typed result a handler returns, and the built-in help, set and get.
 
 #include "engine/core/console.h"
 
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
+#include "engine/core/text_parse.h"
 
 #include <array>
 #include <cstdint>
@@ -32,6 +35,13 @@ struct CommandEntry final {
   void *userData = nullptr;
   bool used = false;
   bool changesWorld = false;
+  /// From console_register; false for console_register_command, whose
+  /// arguments nothing describes or checks.
+  bool described = false;
+  const ConsoleArg *args = nullptr;
+  std::size_t argCount = 0U;
+  ConsoleValueType result = ConsoleValueType::None;
+  const char *resultDescription = nullptr;
 };
 
 // ---- ring buffer for output ----
@@ -56,9 +66,15 @@ struct CommandInfoSnapshot final {
 
 thread_local CommandInfoSnapshot g_commandInfoSnapshot{};
 
+/// The result the command running on this thread writes, or nullptr
+/// outside a handler. Saved and restored around each handler, so a handler
+/// that runs another command gets its own result back.
+thread_local ConsoleResult *t_runningResult = nullptr;
+
 bool register_command_unlocked(const char *name, ConsoleCommandFn fn,
                                void *userData, const char *description,
-                               bool changesWorld = false) noexcept {
+                               bool changesWorld = false,
+                               const ConsoleCommandSpec *spec = nullptr) noexcept {
   if ((name == nullptr) || (fn == nullptr) || (description == nullptr)) {
     return false;
   }
@@ -78,7 +94,92 @@ bool register_command_unlocked(const char *name, ConsoleCommandFn fn,
   entry.userData = userData;
   entry.used = true;
   entry.changesWorld = changesWorld;
+  if (spec != nullptr) {
+    entry.described = true;
+    entry.args = spec->args;
+    entry.argCount = spec->argCount;
+    entry.result = spec->result;
+    entry.resultDescription = spec->resultDescription;
+  }
   return true;
+}
+
+/// Writes "name <required> [optional]" for a described command.
+void format_usage(const CommandEntry &entry, char *out,
+                  std::size_t capacity) noexcept {
+  int used = std::snprintf(out, capacity, "%s", entry.name);
+  for (std::size_t i = 0U; (i < entry.argCount) && (used >= 0) &&
+                           (static_cast<std::size_t>(used) < capacity);
+       ++i) {
+    const ConsoleArg &arg = entry.args[i];
+    used += std::snprintf(out + used, capacity - static_cast<std::size_t>(used),
+                          arg.required ? " <%s>" : " [%s]", arg.name);
+  }
+}
+
+/// Reads `token` as an Integer or Number argument through the same strict
+/// parsers a cvar value goes through (text_parse.h); false when it is not
+/// one.
+bool parse_numeric_token(ConsoleValueType type, const char *token,
+                         double *out) noexcept {
+  if (type == ConsoleValueType::Integer) {
+    int parsed = 0;
+    const bool ok = parse_int_token(token, &parsed);
+    *out = static_cast<double>(parsed);
+    return ok;
+  }
+  float parsed = 0.0F;
+  const bool ok = parse_float_token(token, &parsed);
+  *out = static_cast<double>(parsed);
+  return ok;
+}
+
+/// True when `token` reads as a value of `type`, within the argument's
+/// range when it has one.
+bool token_fits(const ConsoleArg &arg, const char *token) noexcept {
+  switch (arg.type) {
+  case ConsoleValueType::Boolean: {
+    bool parsed = false;
+    return parse_bool_token(token, &parsed);
+  }
+  case ConsoleValueType::Integer:
+  case ConsoleValueType::Number: {
+    double value = 0.0;
+    return parse_numeric_token(arg.type, token, &value) &&
+           (!arg.hasRange ||
+            ((value >= arg.minimum) && (value <= arg.maximum)));
+  }
+  default:
+    return true;
+  }
+}
+
+/// The reason `args` does not fit a described command's spec, written to
+/// `reason`; false when they fit.
+bool argument_error(const CommandEntry &entry, const char *const *args,
+                    int argCount, char *reason, std::size_t capacity) noexcept {
+  char usage[kMaxLineLen] = {};
+  format_usage(entry, usage, sizeof(usage));
+  const std::size_t given = static_cast<std::size_t>(argCount - 1);
+  const bool takesRest =
+      (entry.argCount > 0U) &&
+      (entry.args[entry.argCount - 1U].type == ConsoleValueType::Text);
+  std::size_t required = 0U;
+  while ((required < entry.argCount) && entry.args[required].required) {
+    ++required;
+  }
+  if ((given < required) || ((given > entry.argCount) && !takesRest)) {
+    std::snprintf(reason, capacity, "Usage: %s", usage);
+    return true;
+  }
+  for (std::size_t i = 0U; (i < given) && (i < entry.argCount); ++i) {
+    if (!token_fits(entry.args[i], args[i + 1U])) {
+      std::snprintf(reason, capacity, "%s: '%.64s' is not a valid %s. Usage: %s",
+                    entry.name, args[i + 1U], entry.args[i].name, usage);
+      return true;
+    }
+  }
+  return false;
 }
 
 void print_unlocked(const char *text) noexcept {
@@ -112,11 +213,19 @@ void builtin_help(const char *const * /*args*/, int /*argCount*/,
 
   console_print("Registered commands:");
   for (std::size_t i = 0U; i < commandCount; ++i) {
+    char usage[kMaxLineLen] = {};
+    if (commands[i].described) {
+      format_usage(commands[i], usage, sizeof(usage));
+    } else {
+      std::snprintf(usage, sizeof(usage), "%.*s",
+                    static_cast<int>(kMaxNameLen - 1U), commands[i].name);
+    }
     char buf[kMaxLineLen] = {};
-    std::snprintf(buf, sizeof(buf), "  %-20.63s  %.127s", commands[i].name,
+    std::snprintf(buf, sizeof(buf), "  %-28.80s  %.127s", usage,
                   commands[i].desc);
     console_print(buf);
   }
+  console_return_integer(static_cast<std::int64_t>(commandCount));
 }
 
 /// The registered type of a cvar; false when no cvar has that name.
@@ -138,7 +247,7 @@ void builtin_set(const char *const *args, int argCount,
   constexpr const char *kUsage =
       "Usage: set <cvar_name> <value> (quote a value that holds spaces)";
   if (argCount < 3) {
-    console_print(kUsage);
+    console_fail(kUsage);
     return;
   }
   // A text cvar takes the rest of the line, so `set r_fog_color 0.2 0.3 0.4`
@@ -149,7 +258,7 @@ void builtin_set(const char *const *args, int argCount,
   if (argCount > 3) {
     CVarType type = CVarType::Bool;
     if (!find_cvar_type(args[1], &type) || (type != CVarType::String)) {
-      console_print(kUsage);
+      console_fail(kUsage);
       return;
     }
     std::size_t used = 0U;
@@ -158,7 +267,7 @@ void builtin_set(const char *const *args, int argCount,
                                         "%s%s", (i > 2) ? " " : "", args[i]);
       if ((written < 0) ||
           (static_cast<std::size_t>(written) >= sizeof(joined) - used)) {
-        console_print("set: the value is too long; nothing was changed.");
+        console_fail("set: the value is too long; nothing was changed.");
         return;
       }
       used += static_cast<std::size_t>(written);
@@ -169,59 +278,86 @@ void builtin_set(const char *const *args, int argCount,
     char buf[kMaxLineLen] = {};
     std::snprintf(buf, sizeof(buf), "CVar '%s' not found or type error.",
                   args[1]);
-    console_print(buf);
+    console_fail(buf);
     return;
   }
   char buf[kMaxLineLen] = {};
   std::snprintf(buf, sizeof(buf), "set %.63s = %.180s", args[1], value);
+  console_print(buf);
+  console_return_string(value);
+}
+
+/// Prints and returns one cvar's value, typed by the cvar.
+void report_cvar(const char *name, CVarType type) noexcept {
+  char buf[kMaxLineLen] = {};
+  switch (type) {
+  case CVarType::Bool:
+    std::snprintf(buf, sizeof(buf), "%s = %s (bool)", name,
+                  cvar_get_bool(name) ? "true" : "false");
+    console_return_boolean(cvar_get_bool(name));
+    break;
+  case CVarType::Int:
+    std::snprintf(buf, sizeof(buf), "%s = %d (int)", name, cvar_get_int(name));
+    console_return_integer(cvar_get_int(name));
+    break;
+  case CVarType::Float:
+    std::snprintf(buf, sizeof(buf), "%s = %g (float)", name,
+                  static_cast<double>(cvar_get_float(name)));
+    console_return_number(static_cast<double>(cvar_get_float(name)));
+    break;
+  case CVarType::String:
+    std::snprintf(buf, sizeof(buf), "%s = \"%s\" (string)", name,
+                  cvar_get_string(name));
+    console_return_string(cvar_get_string(name));
+    break;
+  default:
+    std::snprintf(buf, sizeof(buf), "%s = (unknown type)", name);
+    break;
+  }
   console_print(buf);
 }
 
 void builtin_get(const char *const *args, int argCount,
                  void * /*userData*/) noexcept {
   if (argCount < 2) {
-    console_print("Usage: get <cvar_name>");
+    console_fail("Usage: get <cvar_name>");
     return;
   }
-  // Try each type
-  CVarInfo info[1] = {};
-  const char *name = args[1];
-  // Gather all CVars and find matching type
-  constexpr std::size_t kMaxInfos = 256U;
-  CVarInfo infos[kMaxInfos] = {};
-  const std::size_t total = cvar_get_all(infos, kMaxInfos);
-  char buf[kMaxLineLen] = {};
-  for (std::size_t i = 0U; i < total; ++i) {
-    if (std::strcmp(infos[i].name, name) == 0) {
-      switch (infos[i].type) {
-      case CVarType::Bool:
-        std::snprintf(buf, sizeof(buf), "%s = %s (bool)", name,
-                      cvar_get_bool(name) ? "true" : "false");
-        break;
-      case CVarType::Int:
-        std::snprintf(buf, sizeof(buf), "%s = %d (int)", name,
-                      cvar_get_int(name));
-        break;
-      case CVarType::Float:
-        std::snprintf(buf, sizeof(buf), "%s = %g (float)", name,
-                      static_cast<double>(cvar_get_float(name)));
-        break;
-      case CVarType::String:
-        std::snprintf(buf, sizeof(buf), "%s = \"%s\" (string)", name,
-                      cvar_get_string(name));
-        break;
-      default:
-        std::snprintf(buf, sizeof(buf), "%s = (unknown type)", name);
-        break;
-      }
-      console_print(buf);
-      return;
-    }
+  CVarType type = CVarType::Bool;
+  if (!find_cvar_type(args[1], &type)) {
+    char buf[kMaxLineLen] = {};
+    std::snprintf(buf, sizeof(buf), "CVar '%s' not found.", args[1]);
+    console_fail(buf);
+    return;
   }
-  std::snprintf(buf, sizeof(buf), "CVar '%s' not found.", name);
-  console_print(buf);
-  static_cast<void>(info);
+  report_cvar(args[1], type);
 }
+
+/// The built-in commands' specs, static so registration can point at them.
+constexpr ConsoleArg kSetArgs[] = {
+    {"name", ConsoleValueType::String, true, "The cvar to set", false, 0.0,
+     0.0},
+    {"value", ConsoleValueType::Text, true,
+     "Its new value; a text cvar takes the rest of the line", false, 0.0, 0.0},
+};
+constexpr ConsoleArg kGetArgs[] = {
+    {"name", ConsoleValueType::String, true, "The cvar to read", false, 0.0,
+     0.0},
+};
+constexpr ConsoleCommandSpec kHelpSpec{
+    "help",  "List all registered commands", nullptr, 0U,
+    ConsoleValueType::Integer, "How many commands are registered", false};
+constexpr ConsoleCommandSpec kSetSpec{
+    "set",
+    "Set a cvar (quote a value with spaces)",
+    kSetArgs,
+    2U,
+    ConsoleValueType::String,
+    "The value stored",
+    false};
+constexpr ConsoleCommandSpec kGetSpec{
+    "get", "Read a cvar",          kGetArgs, 1U,
+    ConsoleValueType::Any, "The cvar's value, typed as the cvar is", false};
 
 // ---- tokenizer ----
 
@@ -304,13 +440,15 @@ bool initialize_console() noexcept {
   g_outputCount = 0U;
   g_initialized = true;
 
-  static_cast<void>(register_command_unlocked("help", builtin_help, nullptr,
-                                              "List all registered commands"));
   static_cast<void>(register_command_unlocked(
-      "set", builtin_set, nullptr,
-      "Set a CVar: set <name> <value> (quote a value with spaces)"));
-  static_cast<void>(register_command_unlocked("get", builtin_get, nullptr,
-                                              "Get a CVar value: get <name>"));
+      kHelpSpec.name, builtin_help, nullptr, kHelpSpec.summary, false,
+      &kHelpSpec));
+  static_cast<void>(register_command_unlocked(kSetSpec.name, builtin_set,
+                                              nullptr, kSetSpec.summary, false,
+                                              &kSetSpec));
+  static_cast<void>(register_command_unlocked(kGetSpec.name, builtin_get,
+                                              nullptr, kGetSpec.summary, false,
+                                              &kGetSpec));
   return true;
 }
 
@@ -364,29 +502,74 @@ bool console_line_changes_world(const char *line) noexcept {
   return false;
 }
 
+namespace {
+
+/// Records `reason` as the refusal of a line that never reached a handler.
+void refuse(ConsoleResult *result, const char *reason) noexcept {
+  console_print(reason);
+  std::snprintf(result->error, sizeof(result->error), "%s", reason);
+}
+
+/// Copies the registered command named `name` into `out`; false when none.
+bool find_command(const char *name, CommandEntry *out) noexcept {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  for (std::size_t i = 0U; i < g_commandCount; ++i) {
+    if (g_commands[i].used && (std::strcmp(g_commands[i].name, name) == 0)) {
+      *out = g_commands[i];
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Checks a found command's arguments, then runs it with `result` as the
+/// result its handler writes.
+void run_command(const CommandEntry &entry, const char *const *args,
+                 int argCount, ConsoleResult *result) noexcept {
+  char reason[kMaxLineLen] = {};
+  if (entry.described &&
+      argument_error(entry, args, argCount, reason, sizeof(reason))) {
+    refuse(result, reason);
+    return;
+  }
+  result->ran = true;
+  result->ok = true;
+  ConsoleResult *const outer = t_runningResult;
+  t_runningResult = result;
+  entry.fn(args, argCount, entry.userData);
+  t_runningResult = outer;
+}
+
+} // namespace
+
 bool console_execute(const char *line) noexcept {
+  ConsoleResult result{};
+  return console_execute(line, &result);
+}
+
+bool console_execute(const char *line, ConsoleResult *result) noexcept {
+  ConsoleResult scratch{};
+  ConsoleResult *const out = (result != nullptr) ? result : &scratch;
+  *out = ConsoleResult{};
   if (line == nullptr) {
     return false;
   }
-
   char echo[kMaxLineLen] = {};
   std::snprintf(echo, sizeof(echo), "> %s", line);
-
   // An over-long line or argument list is refused whole: running a command
   // on the part that fit would act on input the author did not write.
+  char reason[kMaxLineLen] = {};
   if (std::strlen(line) >= kMaxInputLen) {
     console_print(echo);
-    char refused[kMaxLineLen] = {};
-    std::snprintf(refused, sizeof(refused),
+    std::snprintf(reason, sizeof(reason),
                   "The command line is longer than %zu characters; nothing "
                   "was run.",
                   kMaxInputLen - 1U);
-    console_print(refused);
+    refuse(out, reason);
     return false;
   }
   char lineBuf[kMaxInputLen] = {};
   std::snprintf(lineBuf, sizeof(lineBuf), "%s", line);
-
   const char *argPtrs[kMaxArgs] = {};
   const Tokenized tokens =
       tokenize(lineBuf, argPtrs, static_cast<int>(kMaxArgs));
@@ -395,42 +578,139 @@ bool console_execute(const char *line) noexcept {
   }
   console_print(echo);
   if (tokens.error == TokenizeError::TooManyArgs) {
-    char refused[kMaxLineLen] = {};
-    std::snprintf(refused, sizeof(refused),
+    std::snprintf(reason, sizeof(reason),
                   "The command has more than %zu arguments; nothing was run.",
                   kMaxArgs);
-    console_print(refused);
+    refuse(out, reason);
     return false;
   }
   if (tokens.error == TokenizeError::UnterminatedQuote) {
-    console_print("The command line has an unclosed quote; nothing was run.");
+    refuse(out, "The command line has an unclosed quote; nothing was run.");
     return false;
   }
-  const char *const *args = argPtrs;
-  const int argCount = tokens.count;
+  CommandEntry entry{};
+  if (!find_command(argPtrs[0], &entry)) {
+    std::snprintf(reason, sizeof(reason), "Unknown command: '%s'", argPtrs[0]);
+    refuse(out, reason);
+    return false;
+  }
+  // Found is what the return value has always meant: a command whose
+  // arguments do not fit its spec printed its usage, as its handler did
+  // before specs existed. Whether it ran is in the result.
+  run_command(entry, argPtrs, tokens.count, out);
+  return true;
+}
 
-  ConsoleCommandFn fn = nullptr;
-  void *userData = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    for (std::size_t i = 0U; i < g_commandCount; ++i) {
-      if (g_commands[i].used && std::strcmp(g_commands[i].name, args[0]) == 0) {
-        fn = g_commands[i].fn;
-        userData = g_commands[i].userData;
-        break;
-      }
+bool console_register(const ConsoleCommandSpec &spec, ConsoleCommandFn fn,
+                      void *userData) noexcept {
+  if (!console_spec_is_complete(spec)) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return register_command_unlocked(spec.name, fn, userData, spec.summary,
+                                   spec.changesWorld, &spec);
+}
+
+bool console_spec_is_complete(const ConsoleCommandSpec &spec) noexcept {
+  const auto filled = [](const char *text) noexcept {
+    return (text != nullptr) && (text[0] != '\0');
+  };
+  if (!filled(spec.name) || !filled(spec.summary) ||
+      ((spec.argCount > 0U) && (spec.args == nullptr)) ||
+      (spec.result == ConsoleValueType::Text) ||
+      ((spec.result != ConsoleValueType::None) &&
+       !filled(spec.resultDescription))) {
+    return false;
+  }
+  bool optionalSeen = false;
+  for (std::size_t i = 0U; i < spec.argCount; ++i) {
+    const ConsoleArg &arg = spec.args[i];
+    const bool numeric = (arg.type == ConsoleValueType::Integer) ||
+                         (arg.type == ConsoleValueType::Number);
+    if (!filled(arg.name) || !filled(arg.description) ||
+        (arg.type == ConsoleValueType::None) ||
+        (arg.type == ConsoleValueType::Any) ||
+        ((arg.type == ConsoleValueType::Text) && (i + 1U != spec.argCount)) ||
+        (arg.required && optionalSeen) ||
+        (arg.hasRange && (!numeric || (arg.minimum > arg.maximum)))) {
+      return false;
     }
+    optionalSeen = optionalSeen || !arg.required;
   }
+  return true;
+}
 
-  if (fn != nullptr) {
-    fn(args, argCount, userData);
-    return true;
+std::size_t console_get_specs(ConsoleCommandSpec *out,
+                              std::size_t maxEntries) noexcept {
+  if (out == nullptr) {
+    return 0U;
   }
+  std::lock_guard<std::mutex> lock(g_mutex);
+  std::size_t written = 0U;
+  for (std::size_t i = 0U; (i < g_commandCount) && (written < maxEntries);
+       ++i) {
+    const CommandEntry &entry = g_commands[i];
+    if (!entry.used) {
+      continue;
+    }
+    std::snprintf(g_commandInfoSnapshot.names[written],
+                  sizeof(g_commandInfoSnapshot.names[written]), "%s",
+                  entry.name);
+    std::snprintf(g_commandInfoSnapshot.descriptions[written],
+                  sizeof(g_commandInfoSnapshot.descriptions[written]), "%s",
+                  entry.desc);
+    ConsoleCommandSpec spec{};
+    spec.name = g_commandInfoSnapshot.names[written];
+    spec.summary = g_commandInfoSnapshot.descriptions[written];
+    spec.args = entry.args;
+    spec.argCount = entry.argCount;
+    // An undescribed command's result is unknown, and with no description
+    // the completeness check refuses it: nothing says what it takes.
+    spec.result = entry.described ? entry.result : ConsoleValueType::Any;
+    spec.resultDescription = entry.resultDescription;
+    spec.changesWorld = entry.changesWorld;
+    out[written++] = spec;
+  }
+  return written;
+}
 
-  char notfound[kMaxLineLen] = {};
-  std::snprintf(notfound, sizeof(notfound), "Unknown command: '%s'", args[0]);
-  console_print(notfound);
-  return false;
+void console_return_boolean(bool value) noexcept {
+  if (t_runningResult != nullptr) {
+    t_runningResult->type = ConsoleValueType::Boolean;
+    t_runningResult->boolean = value;
+  }
+}
+
+void console_return_integer(std::int64_t value) noexcept {
+  if (t_runningResult != nullptr) {
+    t_runningResult->type = ConsoleValueType::Integer;
+    t_runningResult->integer = value;
+  }
+}
+
+void console_return_number(double value) noexcept {
+  if (t_runningResult != nullptr) {
+    t_runningResult->type = ConsoleValueType::Number;
+    t_runningResult->number = value;
+  }
+}
+
+void console_return_string(const char *value) noexcept {
+  if (t_runningResult != nullptr) {
+    t_runningResult->type = ConsoleValueType::String;
+    std::snprintf(t_runningResult->text, sizeof(t_runningResult->text), "%s",
+                  (value != nullptr) ? value : "");
+  }
+}
+
+void console_fail(const char *reason) noexcept {
+  const char *const text = (reason != nullptr) ? reason : "";
+  console_print(text);
+  if (t_runningResult != nullptr) {
+    t_runningResult->ok = false;
+    std::snprintf(t_runningResult->error, sizeof(t_runningResult->error), "%s",
+                  text);
+  }
 }
 
 void console_print(const char *text) noexcept {

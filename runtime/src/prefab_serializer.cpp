@@ -2,7 +2,9 @@
 
 #include "engine/runtime/prefab_serializer.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -51,15 +53,16 @@ bool decode_prefab_component(const core::JsonParser &parser,
                                   component_descriptor(descs, out), out)) {
       return false;
     }
-    // A prefab instance is always a scene root: a parentId in the document
-    // names an entity of whatever scene the prefab was captured from, and
-    // the same number in the target scene is an unrelated entity (or
-    // nothing), so honoring it would silently re-parent the instance.
+    // The document's structure places every member, so a parentId it
+    // carries -- an entity of the scene the prefab was captured from, and
+    // an unrelated one (or nothing) in the target -- is dropped rather than
+    // silently re-parenting the instance.
     if (out->parentId != core::kInvalidPersistentId) {
-      char message[160] = {};
+      char message[176] = {};
       std::snprintf(message, sizeof(message),
                     "instantiate_prefab: Transform parentId %u from the "
-                    "source scene is ignored; the instance is a root",
+                    "source scene is ignored; the prefab's own structure "
+                    "places the entity",
                     static_cast<unsigned>(out->parentId));
       core::log_message(core::LogLevel::Warning, "prefab", message);
       out->parentId = core::kInvalidPersistentId;
@@ -110,9 +113,10 @@ bool encode_prefab_component(core::JsonWriter &w, const char *key,
     write_script_component(w, key, component);
     return true;
   } else if constexpr (std::is_same_v<T, Transform>) {
-    // The template is a single entity, so its Transform row is written as
-    // a root: the source entity's parent link is a persistent id of the
-    // scene it was captured in and means nothing in any other scene.
+    // Every member's Transform row is written without its parent link: the
+    // link is a persistent id of the scene it was captured in and means
+    // nothing in any other scene, and the document's structure carries the
+    // hierarchy instead.
     Transform root = component;
     root.parentId = core::kInvalidPersistentId;
     return write_reflected_component(
@@ -156,144 +160,381 @@ constexpr const char *kPrefabLogChannel = "prefab";
 /// v5 names mesh and material assets by their persistent reference rather
 /// than by a hash of their path, matching scene v6.
 constexpr std::uint32_t kPrefabVersion = 5U;
+/// The root's transform descendants, parents first: an array of
+/// {"parent": N, "components": {...}}, where N names the root as 0 and the
+/// k-th descendant as k, always an earlier member. Omitted when the root
+/// has none, so a one-entity prefab is the file it always was.
+constexpr const char *kDescendantsKey = "descendants";
+constexpr const char *kParentKey = "parent";
+constexpr const char *kComponentsKey = "components";
 
-// File IO and vec/quat/foliage JSON helpers are shared with the scene
-// serializer via serialization_util.h.
+void log_prefab_error(const char *message) noexcept {
+  core::log_message(core::LogLevel::Error, kPrefabLogChannel, message);
+}
+
+/// One member of a saved prefab and its depth below the root.
+struct PrefabMember final {
+  Entity entity{};
+  std::uint32_t depth = 0U;
+};
+
+/// Parents before children: by depth below the root, then by entity
+/// index, the scene file's order, which a save and a load keep.
+bool member_before(const PrefabMember &a, const PrefabMember &b) noexcept {
+  return (a.depth != b.depth) ? (a.depth < b.depth)
+                              : (a.entity.index < b.entity.index);
+}
+
+/// The depth of `entity` below `root` through Transform parent links, or
+/// false when `root` is not among its ancestors within `bound` steps.
+bool depth_below(const World &world, Entity root, Entity entity,
+                 std::size_t bound, std::uint32_t *depth) noexcept {
+  Entity current = entity;
+  for (std::uint32_t steps = 0U; steps <= bound; ++steps) {
+    if (current == root) {
+      *depth = steps;
+      return true;
+    }
+    Transform transform{};
+    if (!world.get_transform(current, &transform) ||
+        (transform.parentId == core::kInvalidPersistentId)) {
+      return false;
+    }
+    current = world.find_entity_by_persistent_id(transform.parentId);
+    if (current == kInvalidEntity) {
+      return false;
+    }
+  }
+  return false;
+}
+
+/// Collects `root` and its transform descendants into `members`, parents
+/// first, the root at 0; false on allocation failure.
+bool collect_members(const World &world, Entity root,
+                     std::unique_ptr<PrefabMember[]> *members,
+                     std::size_t *count) noexcept {
+  std::size_t alive = 0U;
+  world.for_each_alive([&](Entity) noexcept { ++alive; });
+  members->reset(new (std::nothrow) PrefabMember[alive]);
+  if (*members == nullptr) {
+    return false;
+  }
+  PrefabMember *const out = members->get();
+  std::size_t found = 0U;
+  world.for_each_alive([&](Entity entity) noexcept {
+    std::uint32_t depth = 0U;
+    if ((found < alive) && depth_below(world, root, entity, alive, &depth)) {
+      out[found++] = PrefabMember{entity, depth};
+    }
+  });
+  std::sort(out, out + found, &member_before);
+  *count = found;
+  return (found > 0U) && (out[0].entity == root);
+}
+
+/// The document index of `member`'s parent among `members`: the member at
+/// one depth less whose persistent id the Transform names.
+std::uint32_t parent_index(const World &world, const PrefabMember *members,
+                           std::size_t count,
+                           const PrefabMember &member) noexcept {
+  Transform transform{};
+  static_cast<void>(world.get_transform(member.entity, &transform));
+  const Entity parent = world.find_entity_by_persistent_id(transform.parentId);
+  const PrefabMember key{parent, member.depth - 1U};
+  const PrefabMember *found =
+      std::lower_bound(members, members + count, key, &member_before);
+  return static_cast<std::uint32_t>(found - members);
+}
+
+/// Refuses, before the destination is touched, a member whose authored
+/// state has no prefab representation: heightfield samples and
+/// provenance-free custom hull payloads. Builder-provenance hulls rebuild
+/// from the serialized descriptor on instantiate and stay savable. Joints
+/// are world-level runtime state between two bodies, never part of a
+/// component template, so they do not block here.
+bool member_is_savable(const World &world, Entity entity) noexcept {
+  Collider collider{};
+  if (!world.get_collider(entity, &collider)) {
+    return true;
+  }
+  const physics::PhysicsContext &physicsContext = world.physics_context();
+  if ((collider.shape == ColliderShape::ConvexHull) &&
+      (collider.hullSource == math::HullSource::None) &&
+      (physics::get_convex_hull_data(physicsContext, entity) != nullptr)) {
+    log_prefab_error("save_prefab refused: the entity's custom convex-hull "
+                     "payload cannot be represented by the prefab format");
+    return false;
+  }
+  if ((collider.shape == ColliderShape::Heightfield) &&
+      (physics::get_heightfield_data(physicsContext, entity) != nullptr)) {
+    log_prefab_error("save_prefab refused: the entity's heightfield payload "
+                     "cannot be represented by the prefab format");
+    return false;
+  }
+  return true;
+}
+
+/// What reading every member shares: the parsed document and how its
+/// components decode.
+struct PrefabDocument final {
+  const core::JsonParser &parser;
+  const ReflectedComponentDescriptors &descs;
+  std::uint32_t version = kPrefabVersion;
+};
+
+// Each registry row expands to one call of these, so the functions that
+// expand the table stay as simple as one row however many rows it has.
+
+template <typename Type, typename Get>
+void write_component_row(core::JsonWriter &w, const char *key,
+                         const ReflectedComponentDescriptors &descs, Get get,
+                         bool *ok) noexcept {
+  Type component{};
+  if (*ok && get(&component) &&
+      !encode_prefab_component(w, key, descs, component)) {
+    char message[96] = {};
+    std::snprintf(message, sizeof(message), "save_prefab: failed to write %s",
+                  key);
+    log_prefab_error(message);
+    *ok = false;
+  }
+}
+
+/// Decodes the row's component when `components` holds it and adds it,
+/// a Transform hung under `parentId`.
+template <typename Type, typename Add>
+void read_component_row(const char *key, const PrefabDocument &document,
+                        const core::JsonValue &components,
+                        PersistentId parentId, Add add, bool *ok) noexcept {
+  core::JsonValue value{};
+  if (!*ok || !document.parser.get_object_field(components, key, &value)) {
+    return;
+  }
+  Type component{};
+  *ok = decode_prefab_component(document.parser, value, document.descs,
+                                document.version, &component);
+  if constexpr (std::is_same_v<Type, Transform>) {
+    component.parentId = parentId;
+  }
+  *ok = *ok && add(component);
+  if (!*ok) {
+    char message[96] = {};
+    std::snprintf(message, sizeof(message),
+                  "instantiate_prefab: failed to load %s", key);
+    log_prefab_error(message);
+  }
+}
+
+/// Writes every persistent component `entity` has as one components
+/// object, in registry order.
+bool write_member_components(core::JsonWriter &w, const World &world,
+                             Entity entity,
+                             const ReflectedComponentDescriptors &descs) noexcept {
+  w.write_key(kComponentsKey);
+  w.begin_object();
+  bool ok = true;
+#define ENGINE_PREFAB_WRITE_ROW(Type, Key, GetFn, AddFn, RemoveFn)             \
+  write_component_row<Type>(                                                   \
+      w, Key, descs,                                                           \
+      [&](Type *component) noexcept {                                          \
+        return world.GetFn(entity, component);                                 \
+      },                                                                       \
+      &ok);
+  ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_PREFAB_WRITE_ROW)
+#undef ENGINE_PREFAB_WRITE_ROW
+  w.end_object();
+  return ok;
+}
+
+/// Writes the root's components and, when it has any, its descendants.
+bool write_prefab_document(core::JsonWriter &w, const World &world,
+                           const PrefabMember *members, std::size_t count,
+                           const ReflectedComponentDescriptors &descs) noexcept {
+  w.begin_object();
+  w.write_uint(kSchemaVersionKey, kPrefabVersion);
+  if (!write_member_components(w, world, members[0].entity, descs)) {
+    return false;
+  }
+  if (count > 1U) {
+    w.begin_array(kDescendantsKey);
+    for (std::size_t i = 1U; i < count; ++i) {
+      w.begin_object();
+      w.write_uint(kParentKey, parent_index(world, members, count, members[i]));
+      if (!write_member_components(w, world, members[i].entity, descs)) {
+        return false;
+      }
+      w.end_object();
+    }
+    w.end_array();
+  }
+  w.end_object();
+  return !w.failed();
+}
+
+/// Decodes every component `components` holds onto `entity`, its
+/// Transform hung under `parentId`; false, after logging, on the first
+/// that will not decode or that the World refuses.
+bool add_member_components(World &world, Entity entity,
+                           const PrefabDocument &document,
+                           const core::JsonValue &components,
+                           PersistentId parentId) noexcept {
+  bool ok = true;
+#define ENGINE_PREFAB_READ_ROW(Type, Key, GetFn, AddFn, RemoveFn)              \
+  read_component_row<Type>(                                                    \
+      Key, document, components, parentId,                                     \
+      [&](const Type &component) noexcept {                                    \
+        return world.AddFn(entity, component);                                 \
+      },                                                                       \
+      &ok);
+  ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_PREFAB_READ_ROW)
+#undef ENGINE_PREFAB_READ_ROW
+  return ok;
+}
+
+/// Checks the descendants array before anything is created: each member
+/// an object naming the root or an earlier member as its parent, with a
+/// components object holding the Transform that hangs it there.
+bool check_descendants(const core::JsonParser &parser,
+                       const core::JsonValue &descendants,
+                       std::size_t *count) noexcept {
+  if (descendants.type != core::JsonValue::Type::Array) {
+    log_prefab_error("instantiate_prefab: 'descendants' must be an array");
+    return false;
+  }
+  *count = parser.array_size(descendants);
+  for (std::size_t i = 0U; i < *count; ++i) {
+    core::JsonValue member{};
+    core::JsonValue parent{};
+    core::JsonValue components{};
+    core::JsonValue transform{};
+    std::uint32_t parentIndex = 0U;
+    const bool shaped =
+        parser.get_array_element(descendants, i, &member) &&
+        (member.type == core::JsonValue::Type::Object) &&
+        parser.get_object_field(member, kParentKey, &parent) &&
+        parser.as_uint(parent, &parentIndex) && (parentIndex <= i) &&
+        parser.get_object_field(member, kComponentsKey, &components) &&
+        (components.type == core::JsonValue::Type::Object) &&
+        parser.get_object_field(components, "Transform", &transform);
+    if (!shaped) {
+      char message[224] = {};
+      std::snprintf(message, sizeof(message),
+                    "instantiate_prefab: descendant %zu must be an object "
+                    "whose 'parent' names the root (0) or an earlier "
+                    "descendant and whose components hold a Transform",
+                    i + 1U);
+      log_prefab_error(message);
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Creates the root's descendants under it, each under the member its
+/// "parent" names; false, after logging, when one cannot be made. What
+/// was made is left for the caller to destroy with the root.
+bool add_descendants(World &world, const PrefabDocument &document,
+                     const core::JsonValue &descendants, std::size_t count,
+                     Entity *members) noexcept {
+  const core::JsonParser &parser = document.parser;
+  for (std::size_t i = 0U; i < count; ++i) {
+    core::JsonValue member{};
+    core::JsonValue parent{};
+    core::JsonValue components{};
+    std::uint32_t parentIndex = 0U;
+    static_cast<void>(parser.get_array_element(descendants, i, &member));
+    static_cast<void>(parser.get_object_field(member, kParentKey, &parent));
+    static_cast<void>(parser.as_uint(parent, &parentIndex));
+    static_cast<void>(
+        parser.get_object_field(member, kComponentsKey, &components));
+    members[i + 1U] = world.create_scene_object();
+    if (members[i + 1U] == kInvalidEntity) {
+      log_prefab_error("instantiate_prefab: create_entity failed");
+      return false;
+    }
+    if (!add_member_components(world, members[i + 1U], document, components,
+                               world.persistent_id(members[parentIndex]))) {
+      static_cast<void>(world.destroy_entity(members[i + 1U]));
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Reads and parses a prefab document into `parser`, its read tracker
+/// attached; false, after logging, when it will not.
+bool read_prefab_document(const char *path, std::unique_ptr<char[]> *buf,
+                          core::JsonParser *parser,
+                          core::JsonReadTracker *readTracker,
+                          core::JsonValue *root) noexcept {
+  std::size_t size = 0U;
+  if (!read_text_file(path, buf, &size)) {
+    log_prefab_error("instantiate_prefab: failed to read file");
+    return false;
+  }
+  if (!parser->parse(buf->get(), size)) {
+    log_prefab_error("instantiate_prefab: JSON parse error");
+    return false;
+  }
+  if (readTracker->reset_for(buf->get(), size)) {
+    parser->set_read_tracker(readTracker);
+  }
+  const core::JsonValue *rootPtr = parser->root();
+  if ((rootPtr == nullptr) || (rootPtr->type != core::JsonValue::Type::Object)) {
+    log_prefab_error("instantiate_prefab: JSON root is not an object");
+    return false;
+  }
+  *root = *rootPtr;
+  return true;
+}
 
 } // namespace
 
-/// Saves the requested resource for prefab.
 bool save_prefab(const World &world, Entity entity, const char *path) noexcept {
   if (!world.is_alive(entity) || (path == nullptr)) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "save_prefab: invalid entity or null path");
+    log_prefab_error("save_prefab: invalid entity or null path");
     return false;
   }
-
-  // A save must not claim success while dropping live authored state:
-  // heightfield samples and provenance-free custom hull
-  // payloads have no prefab representation, so their save is refused
-  // before the destination is touched. Builder-provenance hulls rebuild
-  // from the serialized descriptor on instantiate and stay savable.
-  // Joints are world-level runtime state between two bodies, never part
-  // of a single-entity component template, so they do not block here.
-  Collider collider{};
-  const bool hasCollider = world.get_collider(entity, &collider);
-  const physics::PhysicsContext &physicsContext = world.physics_context();
-  if (hasCollider && (collider.shape == ColliderShape::ConvexHull) &&
-      (collider.hullSource == math::HullSource::None) &&
-      (physics::get_convex_hull_data(physicsContext, entity) != nullptr)) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "save_prefab refused: the entity's custom convex-hull "
-                      "payload cannot be represented by the prefab format");
+  std::unique_ptr<PrefabMember[]> members;
+  std::size_t count = 0U;
+  if (!collect_members(world, entity, &members, &count)) {
+    log_prefab_error("save_prefab: out of memory collecting the entity's "
+                     "descendants");
     return false;
   }
-  if (hasCollider && (collider.shape == ColliderShape::Heightfield) &&
-      (physics::get_heightfield_data(physicsContext, entity) != nullptr)) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "save_prefab refused: the entity's heightfield payload "
-                      "cannot be represented by the prefab format");
-    return false;
-  }
-
-  // The prefab format holds one entity, so children would be left out of
-  // the file while the save reported success. A parent is refused, as the
-  // payloads above are, naming how many children it has.
-  const PersistentId parentId = world.persistent_id(entity);
-  std::size_t childCount = 0U;
-  world.for_each_alive([&](Entity other) noexcept {
-    Transform transform{};
-    if ((other != entity) && world.get_transform(other, &transform) &&
-        (transform.parentId == parentId)) {
-      ++childCount;
+  for (std::size_t i = 0U; i < count; ++i) {
+    if (!member_is_savable(world, members[i].entity)) {
+      return false;
     }
-  });
-  if (childCount > 0U) {
-    char message[192] = {};
-    std::snprintf(message, sizeof(message),
-                  "save_prefab refused: the entity has %zu child "
-                  "entit%s, and a prefab holds a single entity",
-                  childCount, (childCount == 1U) ? "y" : "ies");
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel, message);
-    return false;
   }
-
   ReflectedComponentDescriptors descs{};
   if (!find_reflected_component_descriptors(&descs, kPrefabLogChannel)) {
     return false;
   }
-
   core::JsonWriter w{core::JsonLayout::Lines};
-  w.begin_object();
-  w.write_uint(kSchemaVersionKey, kPrefabVersion);
-  w.write_key("components");
-  w.begin_object();
-
-#define ENGINE_PREFAB_WRITE_ROW(Type, Key, GetFn, AddFn, RemoveFn)             \
-  {                                                                            \
-    Type component{};                                                          \
-    if (world.GetFn(entity, &component) &&                                     \
-        !encode_prefab_component(w, Key, descs, component)) {                  \
-      core::log_message(core::LogLevel::Error, kPrefabLogChannel,              \
-                        "save_prefab: failed to write " #Type);                \
-      return false;                                                            \
-    }                                                                          \
-  }
-  ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_PREFAB_WRITE_ROW)
-#undef ENGINE_PREFAB_WRITE_ROW
-
-  w.end_object();
-  w.end_object();
-
-  if (w.failed()) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "save_prefab: JSON serialization failed");
+  if (!write_prefab_document(w, world, members.get(), count, descs)) {
+    log_prefab_error("save_prefab: JSON serialization failed");
     return false;
   }
-
   if (!write_text_file(path, w.result(), w.result_size())) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "save_prefab: failed to write file");
+    log_prefab_error("save_prefab: failed to write file");
     return false;
   }
-
   return true;
 }
 
 Entity instantiate_prefab(World &world, const char *path) noexcept {
   if (path == nullptr) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "instantiate_prefab: null path");
+    log_prefab_error("instantiate_prefab: null path");
     return kInvalidEntity;
   }
-
   std::unique_ptr<char[]> buf;
-  std::size_t sz = 0U;
-  if (!read_text_file(path, &buf, &sz)) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "instantiate_prefab: failed to read file");
-    return kInvalidEntity;
-  }
-
   core::JsonParser parser{};
-  if (!parser.parse(buf.get(), sz)) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "instantiate_prefab: JSON parse error");
-    return kInvalidEntity;
-  }
   core::JsonReadTracker readTracker{};
-  if (readTracker.reset_for(buf.get(), sz)) {
-    parser.set_read_tracker(&readTracker);
-  }
-  const core::JsonValue *rootPtr = parser.root();
-  if ((rootPtr == nullptr) ||
-      (rootPtr->type != core::JsonValue::Type::Object)) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "instantiate_prefab: JSON root is not an object");
+  core::JsonValue root{};
+  if (!read_prefab_document(path, &buf, &parser, &readTracker, &root)) {
     return kInvalidEntity;
   }
-  const core::JsonValue root = *rootPtr;
-
   // The revision decides how everything below it is interpreted, so a
   // document this build cannot read is refused before an instance exists.
   std::uint32_t documentVersion = kPrefabVersion;
@@ -301,52 +542,44 @@ Entity instantiate_prefab(World &world, const char *path) noexcept {
                                 kPrefabLogChannel, &documentVersion)) {
     return kInvalidEntity;
   }
-
   core::JsonValue componentsVal{};
-  if (!parser.get_object_field(root, "components", &componentsVal) ||
+  if (!parser.get_object_field(root, kComponentsKey, &componentsVal) ||
       (componentsVal.type != core::JsonValue::Type::Object)) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "instantiate_prefab: missing 'components' key");
+    log_prefab_error("instantiate_prefab: missing 'components' key");
     return kInvalidEntity;
   }
-
+  core::JsonValue descendants{};
+  std::size_t descendantCount = 0U;
+  if (parser.get_object_field(root, kDescendantsKey, &descendants) &&
+      !check_descendants(parser, descendants, &descendantCount)) {
+    return kInvalidEntity;
+  }
   ReflectedComponentDescriptors descs{};
-  if (!find_reflected_component_descriptors(&descs, kPrefabLogChannel)) {
+  std::unique_ptr<Entity[]> members(new (std::nothrow)
+                                        Entity[descendantCount + 1U]);
+  if ((members == nullptr) ||
+      !find_reflected_component_descriptors(&descs, kPrefabLogChannel)) {
+    log_prefab_error("instantiate_prefab: out of memory or no descriptors");
     return kInvalidEntity;
   }
-
-  const Entity entity = world.create_scene_object();
-  if (entity == kInvalidEntity) {
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel,
-                      "instantiate_prefab: create_entity failed");
+  members[0] = world.create_scene_object();
+  if (members[0] == kInvalidEntity) {
+    log_prefab_error("instantiate_prefab: create_entity failed");
     return kInvalidEntity;
   }
-
-  auto failComponent = [&](const char *message) noexcept -> Entity {
-    world.destroy_entity(entity);
-    core::log_message(core::LogLevel::Error, kPrefabLogChannel, message);
+  // Every descendant hangs under the root, so destroying the root takes
+  // all of them: a document that fails part way leaves nothing behind.
+  const PrefabDocument document{parser, descs, documentVersion};
+  if (!add_member_components(world, members[0], document, componentsVal,
+                             core::kInvalidPersistentId) ||
+      !add_descendants(world, document, descendants, descendantCount,
+                       members.get())) {
+    static_cast<void>(world.destroy_entity(members[0]));
     return kInvalidEntity;
-  };
-
-
-#define ENGINE_PREFAB_READ_ROW(Type, Key, GetFn, AddFn, RemoveFn)              \
-  {                                                                            \
-    core::JsonValue value{};                                                   \
-    if (parser.get_object_field(componentsVal, Key, &value)) {                 \
-      Type component{};                                                        \
-      if (!decode_prefab_component(parser, value, descs, documentVersion,      \
-                                   &component) ||                              \
-          !world.AddFn(entity, component)) {                                   \
-        return failComponent("instantiate_prefab: failed to load " #Type);     \
-      }                                                                        \
-    }                                                                          \
   }
-  ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_PREFAB_READ_ROW)
-#undef ENGINE_PREFAB_READ_ROW
-
   static_cast<void>(report_unread_document_keys(
       root, readTracker, "prefab", path, kPrefabLogChannel, nullptr));
-  return entity;
+  return members[0];
 }
 
 } // namespace engine::runtime

@@ -18,8 +18,8 @@
 #include "engine/math/vec4.h"
 #include "engine/physics/collider.h"
 #include "engine/physics/convex_hull.h"
-#include "engine/physics/physics.h"
 #include "engine/physics/physics_material.h"
+#include "engine/physics/physics_types.h"
 #include "engine/physics/tri_mesh.h"
 #include "physics_internal.h"
 
@@ -214,15 +214,8 @@ engine::math::Vec3
 heightfield_vertex_world(const ColliderWorldGeometry &geometry,
                          const HeightfieldData &heightfield, std::size_t column,
                          std::size_t row) noexcept {
-  const float width =
-      static_cast<float>(heightfield.columns - 1U) * heightfield.spacingX;
-  const float depth =
-      static_cast<float>(heightfield.rows - 1U) * heightfield.spacingZ;
-  const engine::math::Vec3 local(
-      -width * 0.5F + static_cast<float>(column) * heightfield.spacingX,
-      heightfield.heights[row * heightfield.columns + column],
-      -depth * 0.5F + static_cast<float>(row) * heightfield.spacingZ);
-  return affine_transform_point(geometry.localToWorld, local);
+  return affine_transform_point(geometry.localToWorld,
+                                heightfield.vertex(column, row));
 }
 
 /// Resolves an arbitrary affine convex collider against transformed terrain.

@@ -5,8 +5,11 @@
 # pure translation TU. The null backend stays available for headless.
 engine_add_module_library(engine_renderer
     SOURCES
+    src/render_device.cpp
     src/render_device_bgfx.cpp
+    src/render_device_bgfx_capture.cpp
     src/render_device_bgfx_programs.cpp
+    src/render_device_bgfx_swapchain.cpp
     src/render_device_bgfx_translate.cpp
     src/texel_downsample.cpp
     src/asset_database.cpp
@@ -48,6 +51,7 @@ engine_add_module_library(engine_renderer
     src/render_settings_table.cpp
     src/render_device_null.cpp
     src/renderer_backend_select.cpp
+    src/renderer_lifetime.cpp
     src/screenshot_png.cpp
     src/screenshot_tga.cpp
     src/shader_system.cpp

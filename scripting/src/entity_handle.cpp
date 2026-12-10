@@ -3,6 +3,7 @@
 #include "entity_handle.h"
 
 #include "runtime_binding.h"
+#include "engine/scripting/services/world_services.h"
 
 #include <cstdio>
 #include <limits>
@@ -49,7 +50,7 @@ std::uint64_t bound_world_epoch() noexcept {
     return 0ULL;
   }
   const std::uint32_t epoch =
-      runtime_binding().services->content_epoch(runtime_binding().world);
+      runtime_binding().worldServices->content_epoch(runtime_binding().world);
   static bool warnedExhausted = false;
   if ((static_cast<std::uint64_t>(epoch) > kLuaEntityEpochMask) &&
       !warnedExhausted) {
@@ -77,7 +78,7 @@ bool encode_entity_handle_value(core::Entity entity,
     return false;
   }
   if (!runtime_bound() ||
-      !runtime_binding().services->is_alive(runtime_binding().world, entity)) {
+      !runtime_binding().worldServices->is_alive(runtime_binding().world, entity)) {
     return false;
   }
   *outHandle = (bound_world_epoch() << kLuaEntityEpochShift) |
@@ -235,7 +236,7 @@ bool read_entity(lua_State *state, int index,
 
   core::Entity decoded{};
   if (!decode_lua_entity_handle(state, index, &decoded) ||
-      !runtime_binding().services->is_alive(runtime_binding().world, decoded)) {
+      !runtime_binding().worldServices->is_alive(runtime_binding().world, decoded)) {
     report_entity_argument(state, index);
     return false;
   }

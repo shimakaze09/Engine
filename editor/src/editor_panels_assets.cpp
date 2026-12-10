@@ -147,6 +147,14 @@ void draw_mesh_import_settings(const char *path,
     changed |= ImGui::Combo("Up Axis", &upAxis, axisLabels, 3);
   }
   changed |= ImGui::Checkbox("Generate Normals", &edited.generateNormals);
+  changed |= ImGui::Checkbox("Import All Primitives",
+                             &edited.importAllPrimitives);
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("Cook every other mesh and primitive of the file too, "
+                      "each as a .mesh sub-asset beside the selected one, "
+                      "and a .prefab of its node hierarchy to place the "
+                      "whole model.");
+  }
 
   if (!changed) {
     return;

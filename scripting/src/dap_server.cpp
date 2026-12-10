@@ -1,11 +1,15 @@
 // DAP (Debug Adapter Protocol) server for Lua debugging.
-// Implements a subset of the DAP specification over TCP with JSON messages.
+// Implements a subset of the DAP specification with JSON messages over the
+// engine's loopback socket (engine/core/loopback_socket.h), so a debugger
+// reaches it on 127.0.0.1 only.
 // https://microsoft.github.io/debug-adapter-protocol/
 
-#include "dap_server_internal.h"
-#include "debug_bindings.h"
+#include "engine/scripting/dap_server.h"
 
-#include "engine/scripting/scripting.h"
+#include "debug_bindings.h"
+#include "debug_stop_handler.h"
+
+#include "engine/scripting/debugger.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -21,128 +25,7 @@ extern "C" {
 
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
-
-// ---------- Platform socket abstraction ----------
-
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-using SocketHandle = SOCKET;
-static constexpr SocketHandle kBadSocket = INVALID_SOCKET;
-
-/// Tracks process socket startup for the Windows DAP transport.
-struct PlatformSocketState final {
-  bool wsaInitialized = false;
-};
-
-/// Returns Windows socket startup state for the DAP transport.
-static PlatformSocketState &platform_socket_state() noexcept {
-  static PlatformSocketState state{};
-  return state;
-}
-
-static bool platform_init_sockets() noexcept {
-  PlatformSocketState &state = platform_socket_state();
-  if (state.wsaInitialized) {
-    return true;
-  }
-  WSADATA wsa{};
-  if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
-    return false;
-  }
-  state.wsaInitialized = true;
-  return true;
-}
-
-static void platform_shutdown_sockets() noexcept {
-  PlatformSocketState &state = platform_socket_state();
-  if (state.wsaInitialized) {
-    WSACleanup();
-    state.wsaInitialized = false;
-  }
-}
-
-static void platform_close_socket(SocketHandle s) noexcept {
-  if (s != kBadSocket) {
-    closesocket(s);
-  }
-}
-
-static bool platform_set_nonblocking(SocketHandle s) noexcept {
-  unsigned long mode = 1;
-  return ioctlsocket(s, static_cast<long>(FIONBIO), &mode) == 0;
-}
-
-static bool platform_set_blocking(SocketHandle s) noexcept {
-  unsigned long mode = 0;
-  return ioctlsocket(s, static_cast<long>(FIONBIO), &mode) == 0;
-}
-
-static bool platform_send_would_block() noexcept {
-  return WSAGetLastError() == WSAEWOULDBLOCK;
-}
-
-static bool platform_wait_writable(SocketHandle s, int timeoutMs) noexcept {
-  fd_set wfds;
-  FD_ZERO(&wfds);
-  FD_SET(s, &wfds);
-  timeval tv{};
-  tv.tv_sec = timeoutMs / 1000;
-  tv.tv_usec = (timeoutMs % 1000) * 1000;
-  return select(0, nullptr, &wfds, nullptr, &tv) > 0;
-}
-
-#else
-#include <errno.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
-using SocketHandle = int;
-static constexpr SocketHandle kBadSocket = -1;
-
-static bool platform_init_sockets() noexcept { return true; }
-static void platform_shutdown_sockets() noexcept {}
-
-static void platform_close_socket(SocketHandle s) noexcept {
-  if (s != kBadSocket) {
-    close(s);
-  }
-}
-
-static bool platform_set_nonblocking(SocketHandle s) noexcept {
-  const int flags = fcntl(s, F_GETFL, 0);
-  return fcntl(s, F_SETFL, flags | O_NONBLOCK) != -1;
-}
-
-static bool platform_set_blocking(SocketHandle s) noexcept {
-  const int flags = fcntl(s, F_GETFL, 0);
-  return fcntl(s, F_SETFL, flags & ~O_NONBLOCK) != -1;
-}
-
-static bool platform_send_would_block() noexcept {
-  return (errno == EAGAIN) || (errno == EWOULDBLOCK);
-}
-
-static bool platform_wait_writable(SocketHandle s, int timeoutMs) noexcept {
-  fd_set wfds;
-  FD_ZERO(&wfds);
-  FD_SET(s, &wfds);
-  timeval tv{};
-  tv.tv_sec = timeoutMs / 1000;
-  tv.tv_usec = (timeoutMs % 1000) * 1000;
-  return select(s + 1, nullptr, &wfds, nullptr, &tv) > 0;
-}
-
-#endif
+#include "engine/core/loopback_socket.h"
 
 namespace engine::scripting {
 
@@ -154,8 +37,8 @@ static constexpr std::size_t kRecvBufferSize = 64U * 1024U;
 
 /// Owns the active DAP transport session and buffered protocol state.
 struct DapServerState final {
-  SocketHandle listenSocket = kBadSocket;
-  SocketHandle clientSocket = kBadSocket;
+  core::SocketHandle listenSocket = core::kNoSocket;
+  core::SocketHandle clientSocket = core::kNoSocket;
   int seq = 1;
   char recvBuffer[kRecvBufferSize]{};
   std::size_t recvUsed = 0U;
@@ -181,18 +64,18 @@ void reset_recv_buffer(DapServerState &state) noexcept {
 
 /// Closes the current DAP client connection and clears session input.
 void close_dap_client(DapServerState &state) noexcept {
-  if (state.clientSocket != kBadSocket) {
-    platform_close_socket(state.clientSocket);
-    state.clientSocket = kBadSocket;
+  if (state.clientSocket != core::kNoSocket) {
+    core::loopback_close(state.clientSocket);
+    state.clientSocket = core::kNoSocket;
   }
   reset_recv_buffer(state);
 }
 
 /// Closes the current DAP listening socket.
 void close_dap_listener(DapServerState &state) noexcept {
-  if (state.listenSocket != kBadSocket) {
-    platform_close_socket(state.listenSocket);
-    state.listenSocket = kBadSocket;
+  if (state.listenSocket != core::kNoSocket) {
+    core::loopback_close(state.listenSocket);
+    state.listenSocket = core::kNoSocket;
   }
 }
 
@@ -235,6 +118,9 @@ void write_event_header(core::JsonWriter &w, const char *event) noexcept {
 // A stalled client is waited on within this budget per frame, then closed.
 constexpr int kSendBudgetMs = 1000;
 constexpr int kSendWaitSliceMs = 50;
+/// How long the stopped loop waits for the client at a time before it
+/// looks again; it waits for as long as the client takes.
+constexpr std::uint32_t kStoppedWaitMs = 100U;
 int g_injectedWouldBlocks = 0;
 // The injection fires only once a frame's first write has gone out, so
 // the forced short write lands mid-frame, where a torn frame would show.
@@ -242,28 +128,26 @@ bool g_injectionArmed = false;
 
 /// Sends every byte, waiting for the socket to drain while `budgetMs`
 /// lasts; false on a hard error or when the budget is spent.
-bool send_all_bounded(SocketHandle s, const char *data, std::size_t len,
+bool send_all_bounded(core::SocketHandle s, const char *data, std::size_t len,
                       int *budgetMs) noexcept {
   std::size_t sent = 0U;
   while (sent < len) {
-    if (g_injectionArmed && (g_injectedWouldBlocks > 0)) {
-      --g_injectedWouldBlocks;
-      if (*budgetMs <= 0) {
-        return false;
-      }
-      *budgetMs -= kSendWaitSliceMs;
-      static_cast<void>(platform_wait_writable(s, kSendWaitSliceMs));
-      continue;
-    }
-    const auto n = send(s, data + sent, static_cast<int>(len - sent), 0);
-    if (n > 0) {
-      sent += static_cast<std::size_t>(n);
+    // An injected would-block stands in for a full socket buffer.
+    std::size_t wrote = 0U;
+    const bool injected = g_injectionArmed && (g_injectedWouldBlocks > 0);
+    g_injectedWouldBlocks -= injected ? 1 : 0;
+    const core::SocketSend result =
+        injected ? core::SocketSend::Full
+                 : core::loopback_send(s, data + sent, len - sent, &wrote);
+    if (result == core::SocketSend::Sent) {
+      sent += wrote;
       g_injectionArmed = true;
       continue;
     }
-    if ((n < 0) && platform_send_would_block() && (*budgetMs > 0)) {
+    if ((result == core::SocketSend::Full) && (*budgetMs > 0)) {
       *budgetMs -= kSendWaitSliceMs;
-      static_cast<void>(platform_wait_writable(s, kSendWaitSliceMs));
+      static_cast<void>(core::loopback_wait_writable(
+          s, static_cast<std::uint32_t>(kSendWaitSliceMs)));
       continue;
     }
     return false;
@@ -273,7 +157,7 @@ bool send_all_bounded(SocketHandle s, const char *data, std::size_t len,
 
 bool send_dap_message(const char *json, std::size_t len) noexcept {
   DapServerState &state = dap_server_state();
-  if (state.clientSocket == kBadSocket) {
+  if (state.clientSocket == core::kNoSocket) {
     return false;
   }
   char header[64]{};
@@ -395,23 +279,34 @@ DapMessageExtractResult try_extract_message(const char **outBody,
   return DapMessageExtractResult::Complete;
 }
 
-// Receive data from the client into the recv buffer.
-// Returns false if the connection was closed.
-bool recv_into_buffer() noexcept {
+/// Reads what the client has sent into the receive buffer without
+/// waiting. Closed when there is no client, it has gone, or the buffer is
+/// full of a frame too large to answer.
+core::SocketRead recv_into_buffer() noexcept {
   DapServerState &state = dap_server_state();
-  if (state.clientSocket == kBadSocket) {
-    return false;
+  if ((state.clientSocket == core::kNoSocket) ||
+      (state.recvUsed >= kRecvBufferSize)) {
+    return core::SocketRead::Closed;
   }
-  if (state.recvUsed >= kRecvBufferSize) {
-    return false;
+  std::size_t got = 0U;
+  const core::SocketRead read = core::loopback_read(
+      state.clientSocket, state.recvBuffer + state.recvUsed,
+      kRecvBufferSize - state.recvUsed, &got);
+  state.recvUsed += got;
+  return read;
+}
+
+/// Waits, for as long as the client takes, until it sends more; false when
+/// it has gone. A script stopped at a breakpoint waits here.
+bool wait_for_client_bytes() noexcept {
+  for (;;) {
+    const core::SocketRead read = recv_into_buffer();
+    if (read != core::SocketRead::Empty) {
+      return read == core::SocketRead::Data;
+    }
+    static_cast<void>(core::loopback_wait_readable(
+        dap_server_state().clientSocket, kStoppedWaitMs));
   }
-  const auto n = recv(state.clientSocket, state.recvBuffer + state.recvUsed,
-                      static_cast<int>(kRecvBufferSize - state.recvUsed), 0);
-  if (n <= 0) {
-    return false;
-  }
-  state.recvUsed += static_cast<std::size_t>(n);
-  return true;
 }
 
 // Consume bytes from the front of the recv buffer.
@@ -861,19 +756,31 @@ void handle_disconnect(int requestSeq) noexcept {
   close_dap_client(dap_server_state());
 }
 
+/// Answers a step request with an empty success response and resumes the
+/// script in `mode`.
+DebugStepMode acknowledge_step(int requestSeq, const char *command,
+                               DebugStepMode mode, bool *outResume) noexcept {
+  core::JsonWriter w;
+  write_response_header(w, requestSeq, command, true);
+  w.end_object();
+  send_json_writer(w);
+  *outResume = true;
+  return mode;
+}
+
 // Process a single DAP message. Returns the step mode if a continue/step
 // command was received, or Continue with *outResume=false for other commands.
-DapStepMode process_message(const char *body, std::size_t bodyLen, lua_State *L,
-                            bool *outResume) noexcept {
+DebugStepMode process_message(const char *body, std::size_t bodyLen,
+                              lua_State *L, bool *outResume) noexcept {
   *outResume = false;
 
   core::JsonParser parser;
   if (!parser.parse(body, bodyLen)) {
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   }
   const core::JsonValue *root = parser.root();
   if (root == nullptr) {
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   }
 
   const core::JsonValue *cmdVal = parser.get_object_field(*root, "command");
@@ -882,13 +789,13 @@ DapStepMode process_message(const char *body, std::size_t bodyLen, lua_State *L,
   std::size_t cmdLen = 0U;
   if ((cmdVal == nullptr) ||
       !parser.as_string(*cmdVal, &cmdStr, &cmdLen) || (cmdLen == 0U)) {
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   }
 
   commandStorage.reset(new (std::nothrow) char[cmdLen + 1U]);
   if ((commandStorage == nullptr) ||
       !parser.copy_string(*cmdVal, commandStorage.get(), cmdLen + 1U)) {
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   }
   cmdStr = commandStorage.get();
 
@@ -952,117 +859,80 @@ DapStepMode process_message(const char *body, std::size_t bodyLen, lua_State *L,
     w.end_object();
     send_json_writer(w);
     *outResume = true;
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   } else if (cmd_eq("next")) {
-    core::JsonWriter w;
-    write_response_header(w, requestSeq, "next", true);
-    w.end_object();
-    send_json_writer(w);
-    *outResume = true;
-    return DapStepMode::Next;
+    return acknowledge_step(requestSeq, "next", DebugStepMode::Next, outResume);
   } else if (cmd_eq("stepIn")) {
-    core::JsonWriter w;
-    write_response_header(w, requestSeq, "stepIn", true);
-    w.end_object();
-    send_json_writer(w);
-    *outResume = true;
-    return DapStepMode::StepIn;
+    return acknowledge_step(requestSeq, "stepIn", DebugStepMode::StepIn,
+                            outResume);
   } else if (cmd_eq("stepOut")) {
-    core::JsonWriter w;
-    write_response_header(w, requestSeq, "stepOut", true);
-    w.end_object();
-    send_json_writer(w);
-    *outResume = true;
-    return DapStepMode::StepOut;
+    return acknowledge_step(requestSeq, "stepOut", DebugStepMode::StepOut,
+                            outResume);
   } else if (cmd_eq("disconnect")) {
     handle_disconnect(requestSeq);
     *outResume = true;
-    return DapStepMode::Continue;
+    return DebugStepMode::Continue;
   } else {
     send_error_response(requestSeq, cmdStr, "unsupported command");
   }
 
-  return DapStepMode::Continue;
+  return DebugStepMode::Continue;
 }
 
 } // namespace
 
 // ---------- Public API ----------
 
+/// Reports a stop to the attached client and blocks until it resumes;
+/// the debug hook reaches it through the stop handler dap_start installs.
+DebugStepMode dap_on_stopped(lua_State *L, const char *source, int line,
+                             const char *reason) noexcept;
+
+namespace {
+
+/// Routes the debug hook's stops to the attached client.
+void install_stop_handler() noexcept {
+  DebugStopHandler handler{};
+  handler.active = &dap_has_client;
+  handler.onStopped = &dap_on_stopped;
+  set_debug_stop_handler(handler);
+}
+
+} // namespace
+
 bool dap_start(std::uint16_t port) noexcept {
   DapServerState &state = dap_server_state();
-  if (state.listenSocket != kBadSocket) {
+  if (state.listenSocket != core::kNoSocket) {
     return true;
   }
   reset_dap_server_state(state);
-  if (!platform_init_sockets()) {
+  // The listener is loopback only, as a debugger's is; why it could not
+  // open is logged where it failed.
+  state.listenSocket = core::loopback_listen(port, nullptr);
+  if (state.listenSocket == core::kNoSocket) {
     core::log_message(core::LogLevel::Error, "dap",
-                      "failed to initialize sockets");
+                      "failed to open the DAP port");
     return false;
   }
-
-  state.listenSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-  if (state.listenSocket == kBadSocket) {
-    core::log_message(core::LogLevel::Error, "dap",
-                      "failed to create listen socket");
-    reset_dap_server_state(state);
-    platform_shutdown_sockets();
-    return false;
-  }
-
-  int optVal = 1;
-  setsockopt(state.listenSocket, SOL_SOCKET, SO_REUSEADDR,
-             reinterpret_cast<const char *>(&optVal),
-             static_cast<int>(sizeof(optVal)));
-
-  struct sockaddr_in addr{};
-  addr.sin_family = AF_INET;
-  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  addr.sin_port = htons(port);
-
-  if (bind(state.listenSocket, reinterpret_cast<struct sockaddr *>(&addr),
-           sizeof(addr)) != 0) {
-    core::log_message(core::LogLevel::Error, "dap",
-                      "failed to bind listen socket");
-    reset_dap_server_state(state);
-    platform_shutdown_sockets();
-    return false;
-  }
-
-  if (listen(state.listenSocket, 1) != 0) {
-    core::log_message(core::LogLevel::Error, "dap",
-                      "failed to listen on socket");
-    reset_dap_server_state(state);
-    platform_shutdown_sockets();
-    return false;
-  }
-
-  if (!platform_set_nonblocking(state.listenSocket)) {
-    core::log_message(core::LogLevel::Error, "dap",
-                      "failed to set non-blocking");
-    reset_dap_server_state(state);
-    platform_shutdown_sockets();
-    return false;
-  }
-
   char msg[64]{};
   std::snprintf(msg, sizeof(msg), "DAP server listening on port %u",
                 static_cast<unsigned>(port));
   core::log_message(core::LogLevel::Info, "dap", msg);
+  install_stop_handler();
   return true;
 }
 
 void dap_stop() noexcept {
+  set_debug_stop_handler(DebugStopHandler{});
   reset_dap_server_state(dap_server_state());
-  platform_shutdown_sockets();
 }
 
 bool dap_is_running() noexcept {
-  return dap_server_state().listenSocket != kBadSocket;
+  return dap_server_state().listenSocket != core::kNoSocket;
 }
 
 bool dap_has_client() noexcept {
-  return dap_server_state().clientSocket != kBadSocket;
+  return dap_server_state().clientSocket != core::kNoSocket;
 }
 
 void dap_inject_would_block(int count) noexcept {
@@ -1071,27 +941,25 @@ void dap_inject_would_block(int count) noexcept {
 
 void dap_poll() noexcept {
   DapServerState &state = dap_server_state();
-  if (state.listenSocket == kBadSocket) {
+  if (state.listenSocket == core::kNoSocket) {
     return;
   }
-  if (state.clientSocket == kBadSocket) {
-    state.clientSocket = accept(state.listenSocket, nullptr, nullptr);
-    if (state.clientSocket != kBadSocket) {
+  if (state.clientSocket == core::kNoSocket) {
+    state.clientSocket = core::loopback_accept(state.listenSocket);
+    if (state.clientSocket != core::kNoSocket) {
       core::log_message(core::LogLevel::Info, "dap", "DAP client connected");
       reset_recv_buffer(state);
-      // Client socket stays blocking for the message processing loop.
     }
   }
-  if (state.clientSocket != kBadSocket) {
-    platform_set_nonblocking(state.clientSocket);
-    recv_into_buffer();
+  if (state.clientSocket != core::kNoSocket) {
+    static_cast<void>(recv_into_buffer());
     // Every complete frame in the buffer is answered this poll, so a
     // handshake (initialize, setBreakpoints, configurationDone) does not
     // need one engine frame per message. Bounded so a client that
     // floods requests cannot hold the frame.
     constexpr int kMaxMessagesPerPoll = 64;
     for (int handled = 0; handled < kMaxMessagesPerPoll; ++handled) {
-      if (state.clientSocket == kBadSocket) {
+      if (state.clientSocket == core::kNoSocket) {
         break;
       }
       const char *body = nullptr;
@@ -1113,11 +981,11 @@ void dap_poll() noexcept {
   }
 }
 
-DapStepMode dap_on_stopped(lua_State *L, const char * /*source*/, int /*line*/,
-                           const char *reason) noexcept {
+DebugStepMode dap_on_stopped(lua_State *L, const char * /*source*/,
+                             int /*line*/, const char *reason) noexcept {
   DapServerState &state = dap_server_state();
-  if (state.clientSocket == kBadSocket) {
-    return DapStepMode::Continue;
+  if (state.clientSocket == core::kNoSocket) {
+    return DebugStepMode::Continue;
   }
 
   core::JsonWriter ev;
@@ -1131,9 +999,7 @@ DapStepMode dap_on_stopped(lua_State *L, const char * /*source*/, int /*line*/,
   ev.end_object();
   send_json_writer(ev);
 
-  platform_set_blocking(state.clientSocket);
-
-  DapStepMode mode = DapStepMode::Continue;
+  DebugStepMode mode = DebugStepMode::Continue;
   for (;;) {
       const char *body = nullptr;
     std::size_t bodyLen = 0U;
@@ -1155,7 +1021,7 @@ DapStepMode dap_on_stopped(lua_State *L, const char * /*source*/, int /*line*/,
       break;
     }
 
-    if (!recv_into_buffer()) {
+    if (!wait_for_client_bytes()) {
       close_dap_client(state);
       break;
     }

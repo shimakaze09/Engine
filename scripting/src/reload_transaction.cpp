@@ -11,10 +11,12 @@
 
 #include "deferred_mutations.h"
 #include "engine/core/logging.h"
-#include "engine/scripting/runtime_services.h"
-#include "engine/scripting/scripting.h"
+#include "engine/scripting/services/audio_services.h"
+#include "engine/scripting/services/physics_services.h"
+#include "engine/scripting/services/pool_services.h"
+#include "engine/scripting/services/world_services.h"
+#include "lua_timers.h"
 #include "runtime_binding.h"
-#include "timer_bindings.h"
 
 namespace engine::scripting {
 namespace {
@@ -74,7 +76,7 @@ ReloadStaging room(std::size_t count, std::size_t capacity) noexcept {
 /// Replays one held audio call through the bound services; false when the
 /// call reports failure.
 bool replay_audio(const StagedAudioOp &op) noexcept {
-  const RuntimeServices *services = runtime_binding().services;
+  const AudioServices *services = runtime_binding().audioServices;
   if (services == nullptr) {
     return false;
   }
@@ -129,8 +131,8 @@ bool apply_held(const HeldEffect &effect) noexcept {
   switch (effect.kind) {
   case HeldEffect::Kind::PoolRelease:
     return runtime_bound() &&
-           (binding.services->entity_pool_release != nullptr) &&
-           binding.services->entity_pool_release(
+           (binding.poolServices->entity_pool_release != nullptr) &&
+           binding.poolServices->entity_pool_release(
                binding.world, effect.pool.slot, effect.pool.entity);
   case HeldEffect::Kind::TimerCancel:
     cancel_lua_timer(effect.timerId);
@@ -157,7 +159,26 @@ void hold(const HeldEffect &effect) noexcept {
   ++g_transaction.heldCount;
 }
 
-void reset_transaction() noexcept { g_transaction = ReloadTransaction{}; }
+/// Opens the scope and holds the deferred queue, so every World write the
+/// chunk makes queues until the commit flushes it.
+void open_scope() noexcept {
+  g_transaction.open = true;
+  hold_world_mutations();
+}
+
+/// Closes an open scope and releases its hold on the deferred queue, so
+/// writes apply immediately again.
+void close_scope() noexcept {
+  if (g_transaction.open) {
+    g_transaction.open = false;
+    release_world_mutations();
+  }
+}
+
+void reset_transaction() noexcept {
+  close_scope();
+  g_transaction = ReloadTransaction{};
+}
 
 } // namespace
 
@@ -167,7 +188,7 @@ bool begin_reload_transaction() noexcept {
   }
   reset_transaction();
   g_transaction.deferredCountAtBegin = deferred_mutation_count();
-  g_transaction.open = true;
+  open_scope();
   return true;
 }
 
@@ -217,7 +238,7 @@ ReloadCommit commit_reload_transaction() noexcept {
   }
   // Closing the scope first lets the deferred flush and the held calls
   // apply immediately instead of being staged again.
-  g_transaction.open = false;
+  close_scope();
   std::size_t failures = 0U;
   std::size_t flushed = 0U;
   for (std::size_t i = 0U; i < g_transaction.heldCount; ++i) {
@@ -252,24 +273,24 @@ void rollback_reload_transaction() noexcept {
   if (!g_transaction.open) {
     return;
   }
-  g_transaction.open = false;
+  close_scope();
   truncate_deferred_mutations(g_transaction.deferredCountAtBegin);
   const ScriptingRuntimeBinding &binding = runtime_binding();
   if (runtime_bound()) {
-    if (binding.services->remove_joint != nullptr) {
+    if (binding.physicsServices->remove_joint != nullptr) {
       for (std::size_t i = g_transaction.jointsCreatedCount; i > 0U; --i) {
-        static_cast<void>(binding.services->remove_joint(
+        static_cast<void>(binding.physicsServices->remove_joint(
             binding.world, g_transaction.jointsCreated[i - 1U]));
       }
     }
     for (std::size_t i = g_transaction.createdCount; i > 0U; --i) {
-      static_cast<void>(binding.services->destroy_entity_op(
+      static_cast<void>(binding.worldServices->destroy_entity_op(
           binding.world, g_transaction.created[i - 1U]));
     }
-    if (binding.services->entity_pool_release != nullptr) {
+    if (binding.poolServices->entity_pool_release != nullptr) {
       for (std::size_t i = g_transaction.acquiredCount; i > 0U; --i) {
         const StagedPoolOp &op = g_transaction.acquired[i - 1U];
-        static_cast<void>(binding.services->entity_pool_release(
+        static_cast<void>(binding.poolServices->entity_pool_release(
             binding.world, op.slot, op.entity));
       }
     }

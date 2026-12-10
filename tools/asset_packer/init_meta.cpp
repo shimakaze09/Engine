@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "engine/content/asset_identity.h"
+#include "engine/content/asset_provenance.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_type_table.h"
 #include "engine/core/file_read.h"
@@ -193,6 +194,17 @@ int run_init_meta(int argc, char **argv) {
     return 1;
   }
 
+  // A file a cook stamp claims, such as a model prefab, is that cook's
+  // output: its identity is the stamp's, and a sidecar would give it a
+  // second one.
+  ct::ProvenanceIndex cooked{};
+  if (!ct::build_provenance_index(root, "init-meta", &cooked)) {
+    std::fprintf(stderr, "error: --init-meta: could not read the cook stamps "
+                         "under %s\n",
+                 root);
+    return 1;
+  }
+
   InitMetaResult result{};
   // Collected first and sorted, so two machines running the migration
   // over the same tree visit it in the same order and the diff of what
@@ -218,7 +230,10 @@ int run_init_meta(int argc, char **argv) {
     if (!it->is_regular_file(kindEc) || kindEc) {
       continue;
     }
-    if (!needs_identity(it->path())) {
+    if (!needs_identity(it->path()) ||
+        (ct::find_provenance_entry(cooked,
+                                   relative.generic_string().c_str()) !=
+         nullptr)) {
       ++result.skipped;
       continue;
     }

@@ -10,6 +10,7 @@
 // check drives the production functions the panels call, not a copy.
 
 #include "editor_commands.h"
+#include "editor_history.h"
 #include "editor_material_edit.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"

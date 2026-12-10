@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "audio_budgets.h"
 #include "audio_diagnostics.h"
 #include "engine/content/import_settings_resolve.h"
 #include "engine/core/cvar.h"
@@ -28,9 +29,6 @@ namespace engine::audio {
 
 namespace {
 
-/// A loaded sound: its PCM decoded once at load, and the sound playing it
-/// through a reference that allocates nothing. Every one-shot reads the
-/// same PCM through a reference of its own, so playback never decodes.
 /// A loaded sound: decoded PCM and nothing that plays. Every playback is
 /// a pooled voice pointed at these frames, so one sound can sound many
 /// times at once, each on its bus. Loaded once per path and shared, as
@@ -61,10 +59,14 @@ struct OneShotVoice final {
   ma_sound sound{};
 };
 
-/// One fire-and-forget playback slot. sourceSlot lets unload_sound stop
-/// a playback whose PCM is going away.
+/// One playback slot. sourceSlot lets unload_sound stop a playback whose
+/// PCM is going away; the generation, advanced each time the slot is
+/// freed, makes a VoiceHandle to an earlier playback stale. A paused
+/// voice is not playing but keeps its slot.
 struct OneShotInstance final {
   bool active = false;
+  bool paused = false;
+  std::uint32_t generation = 1U;
   std::size_t sourceSlot = 0U;
   OneShotVoice *playing = nullptr;
   OneShotVoice mono{};
@@ -108,113 +110,6 @@ void counted_free(void *block, void * /*userData*/) { std::free(block); }
 /// sounds: reset when they are all unloaded or audio shuts down.
 bool g_oneShotPoolWarned = false;
 
-// Input budgets, cvar-configurable and enforced before the bytes they
-// bound exist in memory: a sound file is read whole and decoded once at
-// load, parsing untrusted bytes, so the bytes read are capped by the
-// bounded VFS read on the handle it consumes, and the PCM a header claims
-// is capped from the decoder's reported length before the first frame
-// decodes. Streamed music never sits in memory whole, so it carries only
-// a file cap, and that cap is advisory: it is checked from metadata before
-// the stream opens, and a file that grows after the check streams on
-// (decision 0021).
-constexpr int kDefaultMaxSoundFileBytes = 32 * 1024 * 1024;
-constexpr int kDefaultMaxMusicFileBytes = 512 * 1024 * 1024;
-constexpr int kDefaultMaxDecodedPcmBytes = 256 * 1024 * 1024;
-constexpr const char *kMaxSoundFileBytesCvar = "audio.max_sound_file_bytes";
-constexpr const char *kMaxMusicFileBytesCvar = "audio.max_music_file_bytes";
-constexpr const char *kMaxDecodedPcmBytesCvar = "audio.max_decoded_pcm_bytes";
-
-/// Registers the budget cvars; a later initialize_audio finds them already
-/// present, which registration reports as false and is not a failure.
-void register_budget_cvars() noexcept {
-  static_cast<void>(core::cvar_register_int(
-      kMaxSoundFileBytesCvar, kDefaultMaxSoundFileBytes,
-      "Largest file load_sound accepts (bytes); a larger file is refused "
-      "before any of it is read"));
-  static_cast<void>(core::cvar_register_int(
-      kMaxMusicFileBytesCvar, kDefaultMaxMusicFileBytes,
-      "Largest file play_music opens (bytes), checked from its size before "
-      "the stream opens; advisory, since a file that grows while it streams "
-      "is not cut off"));
-  static_cast<void>(core::cvar_register_int(
-      kMaxDecodedPcmBytesCvar, kDefaultMaxDecodedPcmBytes,
-      "Largest decoded PCM a loaded sound's header may claim (bytes); a "
-      "larger sound is refused before decoding"));
-}
-
-/// Logs one audio diagnostic in the `<path>: <reason>` shape the editor
-/// console parses for its navigation actions.
-void log_path_error(const char *virtualPath, const char *reason) noexcept {
-  core::log_path_diagnostic(core::LogLevel::Error, core::LogChannel::Audio,
-                            virtualPath, reason);
-}
-
-/// The byte budget a cvar currently holds; a value below zero bounds
-/// nothing meaningful and is treated as zero.
-std::uint64_t budget_bytes(const char *cvarName, int fallback) noexcept {
-  const int budget = core::cvar_get_int(cvarName, fallback);
-  return (budget > 0) ? static_cast<std::uint64_t>(budget) : 0U;
-}
-
-/// Refuses a file larger than the named budget before any of it is read;
-/// the size comes from file metadata, so an oversized input costs no
-/// allocation. A missing or unreadable file is refused here as well. The
-/// streamed-music path uses this: its bytes are read by miniaudio's own
-/// file stream, never allocated whole, so metadata is the only bound
-/// available before the stream opens.
-bool file_within_budget(const char *virtualPath, const char *cvarName,
-                        int fallback) noexcept {
-  std::uint64_t fileBytes = 0U;
-  if (!core::vfs_file_size(virtualPath, &fileBytes)) {
-    log_path_error(virtualPath, "sound file not found or unreadable");
-    return false;
-  }
-  const std::uint64_t limit = budget_bytes(cvarName, fallback);
-  if (fileBytes > limit) {
-    char reason[192] = {};
-    std::snprintf(reason, sizeof(reason),
-                  "file of %llu bytes exceeds %s (%llu), an advisory cap "
-                  "checked before streaming",
-                  static_cast<unsigned long long>(fileBytes), cvarName,
-                  static_cast<unsigned long long>(limit));
-    log_path_error(virtualPath, reason);
-    return false;
-  }
-  return true;
-}
-
-/// Refuses a decoder whose header claims more PCM than the budget before
-/// the first frame decodes: frames times the decoder's output frame size.
-/// A source that cannot report a length passes, since nothing in its
-/// header bounds it; the file cap is what limits such inputs.
-bool decoded_pcm_within_budget(ma_decoder &decoder,
-                               const char *virtualPath) noexcept {
-  ma_uint64 frames = 0U;
-  if (ma_decoder_get_length_in_pcm_frames(&decoder, &frames) != MA_SUCCESS) {
-    return true;
-  }
-  const std::uint64_t bytesPerFrame = static_cast<std::uint64_t>(
-      ma_get_bytes_per_frame(decoder.outputFormat, decoder.outputChannels));
-  const std::uint64_t limit =
-      budget_bytes(kMaxDecodedPcmBytesCvar, kDefaultMaxDecodedPcmBytes);
-  // The comparison divides rather than multiplies so a header claiming
-  // any frame count stays overflow-free.
-  if ((bytesPerFrame == 0U) ||
-      (static_cast<std::uint64_t>(frames) > (limit / bytesPerFrame))) {
-    char reason[224] = {};
-    std::snprintf(reason, sizeof(reason),
-                  "header claims %llu PCM frames of %llu bytes, exceeding %s "
-                  "(%llu)",
-                  static_cast<unsigned long long>(frames),
-                  static_cast<unsigned long long>(bytesPerFrame),
-                  kMaxDecodedPcmBytesCvar,
-                  static_cast<unsigned long long>(limit));
-    log_path_error(virtualPath, reason);
-    return false;
-  }
-  return true;
-}
-
 /// Silent PCM a voice reads while no playback holds it, so it never
 /// points at a sound's freed PCM.
 constexpr float kSilentFrame[2] = {0.0F, 0.0F};
@@ -235,6 +130,8 @@ void reset_one_shot(OneShotInstance &instance) noexcept {
   static_cast<void>(ma_audio_buffer_ref_init(ma_format_f32, channels,
                                              kSilentFrame, 1U, &voice.source));
   instance.active = false;
+  instance.paused = false;
+  instance.generation = next_sound_generation(instance.generation);
   instance.playing = nullptr;
 }
 
@@ -339,33 +236,62 @@ void release_sound_pcm(SoundEntry &entry) noexcept {
   entry.pcm = nullptr;
 }
 
-/// Starts a pooled voice from the entry's decoded PCM; positional
-/// playback spatializes at `position`. A looping voice keeps its pool slot
-/// until stop_sound, stop_all or the sound's unload ends it.
-bool start_one_shot(SoundEntry *entry, std::size_t sourceSlot,
-                    const PlayParams &params, AudioBus bus, bool positional,
-                    const math::Vec3 &position, bool loop) noexcept {
-  if ((entry == nullptr) || (entry->pcm == nullptr)) {
-    return false;
-  }
-  if (!valid_play_params(params) || (positional && !finite_vec(position))) {
-    return false;
-  }
-
-  std::size_t slot = kMaxOneShotInstances;
+/// The first free slot of the pool, or kMaxOneShotInstances.
+std::size_t free_one_shot_slot() noexcept {
   for (std::size_t i = 0U; i < kMaxOneShotInstances; ++i) {
     if (!g_audio.oneShots[i].active) {
-      slot = i;
-      break;
+      return i;
     }
   }
+  return kMaxOneShotInstances;
+}
+
+/// Routes a voice to its bus and gives it the playback settings and, when
+/// positional, its place and attenuation.
+void configure_voice(ma_sound &sound, const VoiceDesc &desc) noexcept {
+  const PlayParams &params = desc.params;
+  ma_sound_set_spatialization_enabled(&sound,
+                                      desc.positional ? MA_TRUE : MA_FALSE);
+  ma_node_attach_output_bus(&sound, 0U, bus_node(desc.bus), 0U);
+  ma_sound_set_volume(&sound, params.volume);
+  ma_sound_set_pitch(&sound, params.pitch);
+  ma_sound_set_looping(&sound, params.loop ? MA_TRUE : MA_FALSE);
+  if (desc.positional) {
+    ma_sound_set_position(&sound, desc.position.x, desc.position.y,
+                          desc.position.z);
+    // Explicit attenuation: the mixer's own defaults hold full volume
+    // only within one metre, which silences everything a third-person
+    // camera hears.
+    ma_sound_set_attenuation_model(&sound, ma_attenuation_model_inverse);
+    ma_sound_set_min_distance(&sound, params.minDistance);
+    ma_sound_set_rolloff(&sound, params.rolloff);
+  }
+}
+
+/// Starts a pooled voice from the entry's decoded PCM, as `desc` says;
+/// positional playback spatializes at its position. A looping voice keeps
+/// its pool slot until stop_voice, stop_sound, stop_all or the sound's
+/// unload ends it. Returns the slot, or kMaxOneShotInstances when nothing
+/// started.
+std::size_t start_one_shot(SoundEntry *entry, std::size_t sourceSlot,
+                           const VoiceDesc &desc) noexcept {
+  const PlayParams &params = desc.params;
+  if ((entry == nullptr) || (entry->pcm == nullptr) || !bus_valid(desc.bus)) {
+    return kMaxOneShotInstances;
+  }
+  if (!valid_play_params(params) ||
+      (desc.positional && !finite_vec(desc.position))) {
+    return kMaxOneShotInstances;
+  }
+
+  const std::size_t slot = free_one_shot_slot();
   if (slot == kMaxOneShotInstances) {
     if (!g_oneShotPoolWarned) {
       g_oneShotPoolWarned = true;
       core::log_message(core::LogLevel::Warning, "audio",
                         "one-shot pool exhausted; sound dropped");
     }
-    return false;
+    return kMaxOneShotInstances;
   }
 
   // Loading brings every sound to one or two channels; a voice mixes no
@@ -373,7 +299,7 @@ bool start_one_shot(SoundEntry *entry, std::size_t sourceSlot,
   if ((entry->channels != 1U) && (entry->channels != 2U)) {
     core::log_message(core::LogLevel::Error, "audio",
                       "one-shots play mono or stereo sounds only");
-    return false;
+    return kMaxOneShotInstances;
   }
   OneShotInstance &instance = g_audio.oneShots[slot];
   OneShotVoice &voice =
@@ -381,7 +307,7 @@ bool start_one_shot(SoundEntry *entry, std::size_t sourceSlot,
   if (!voice.ready) {
     core::log_message(core::LogLevel::Error, "audio",
                       "no one-shot voice for this channel count");
-    return false;
+    return kMaxOneShotInstances;
   }
   // Re-pointing allocates nothing: the source only records where the
   // frames are, and the voice takes the sound's sample rate by rescaling
@@ -393,7 +319,7 @@ bool start_one_shot(SoundEntry *entry, std::size_t sourceSlot,
         ma_format_f32, entry->channels, kSilentFrame, 1U, &voice.source));
     core::log_message(core::LogLevel::Error, "audio",
                       "failed to start a one-shot instance");
-    return false;
+    return kMaxOneShotInstances;
   }
   voice.sound.engineNode.sampleRate = entry->sampleRate;
   voice.sound.engineNode.oldPitch = -1.0F;
@@ -401,26 +327,12 @@ bool start_one_shot(SoundEntry *entry, std::size_t sourceSlot,
   instance.sourceSlot = sourceSlot;
   instance.playing = &voice;
 
-  ma_sound_set_spatialization_enabled(&voice.sound,
-                                      positional ? MA_TRUE : MA_FALSE);
-  ma_node_attach_output_bus(&voice.sound, 0U, bus_node(bus), 0U);
-  ma_sound_set_volume(&voice.sound, params.volume);
-  ma_sound_set_pitch(&voice.sound, params.pitch);
-  ma_sound_set_looping(&voice.sound, loop ? MA_TRUE : MA_FALSE);
-  if (positional) {
-    ma_sound_set_position(&voice.sound, position.x, position.y, position.z);
-    // Explicit attenuation: the mixer's own defaults hold full volume
-    // only within one metre, which silences everything a third-person
-    // camera hears.
-    ma_sound_set_attenuation_model(&voice.sound, ma_attenuation_model_inverse);
-    ma_sound_set_min_distance(&voice.sound, params.minDistance);
-    ma_sound_set_rolloff(&voice.sound, params.rolloff);
-  }
+  configure_voice(voice.sound, desc);
   if (ma_sound_start(&voice.sound) != MA_SUCCESS) {
     reset_one_shot(instance);
-    return false;
+    return kMaxOneShotInstances;
   }
-  return true;
+  return slot;
 }
 
 /// Builds an externally visible handle for a live sound slot.
@@ -429,9 +341,7 @@ SoundHandle make_sound_handle(std::size_t slot) noexcept {
     return kInvalidSound;
   }
 
-  const SoundEntry &entry = g_audio.sounds[slot];
-  const std::uint32_t slotToken = static_cast<std::uint32_t>(slot + 1U);
-  return SoundHandle{(entry.generation << kSoundSlotBits) | slotToken};
+  return SoundHandle{encode_slot_handle(slot, g_audio.sounds[slot].generation)};
 }
 
 /// Decodes and validates a sound handle against the current slot generation.
@@ -440,13 +350,13 @@ SoundEntry *lookup_sound_entry(SoundHandle handle) noexcept {
     return nullptr;
   }
 
-  const std::uint32_t slotToken = handle.id & kSoundSlotMask;
-  const std::uint32_t generation = handle.id >> kSoundSlotBits;
-  if ((slotToken == 0U) || (slotToken > kMaxSounds) || (generation == 0U)) {
+  std::size_t slot = 0U;
+  std::uint32_t generation = 0U;
+  if (!decode_slot_handle(handle.id, kMaxSounds, &slot, &generation)) {
     return nullptr;
   }
 
-  SoundEntry &entry = g_audio.sounds[slotToken - 1U];
+  SoundEntry &entry = g_audio.sounds[slot];
   if (!entry.active || (entry.generation != generation)) {
     return nullptr;
   }
@@ -706,7 +616,7 @@ void update_audio() noexcept {
     return;
   }
   for (auto &instance : g_audio.oneShots) {
-    if (instance.active &&
+    if (instance.active && !instance.paused &&
         (ma_sound_is_playing(&instance.playing->sound) == MA_FALSE)) {
       reset_one_shot(instance);
     }
@@ -879,8 +789,9 @@ bool play_sound(SoundHandle handle, const PlayParams &params) noexcept {
   }
   const std::size_t sourceSlot =
       static_cast<std::size_t>(entry - &g_audio.sounds[0]);
-  return start_one_shot(entry, sourceSlot, params, AudioBus::Sfx, false,
-                        math::Vec3(0.0F, 0.0F, 0.0F), params.loop);
+  VoiceDesc desc{};
+  desc.params = params;
+  return start_one_shot(entry, sourceSlot, desc) != kMaxOneShotInstances;
 }
 
 void stop_sound(SoundHandle handle) noexcept {
@@ -1002,7 +913,9 @@ bool play_sound_at(SoundHandle handle, const math::Vec3 &position,
   }
   const std::size_t sourceSlot =
       static_cast<std::size_t>(entry - &g_audio.sounds[0]);
-  return start_one_shot(entry, sourceSlot, params, bus, true, position, false);
+  VoiceDesc desc{params, bus, true, position};
+  desc.params.loop = false;
+  return start_one_shot(entry, sourceSlot, desc) != kMaxOneShotInstances;
 }
 
 bool play_sound_oneshot(SoundHandle handle, const PlayParams &params,
@@ -1014,8 +927,95 @@ bool play_sound_oneshot(SoundHandle handle, const PlayParams &params,
   }
   const std::size_t sourceSlot =
       static_cast<std::size_t>(entry - &g_audio.sounds[0]);
-  return start_one_shot(entry, sourceSlot, params, bus, false,
-                        math::Vec3(0.0F, 0.0F, 0.0F), false);
+  VoiceDesc desc{params, bus, false, math::Vec3(0.0F, 0.0F, 0.0F)};
+  desc.params.loop = false;
+  return start_one_shot(entry, sourceSlot, desc) != kMaxOneShotInstances;
+}
+
+namespace {
+
+/// The live playback a voice handle names, or null when it is stale.
+OneShotInstance *lookup_voice(VoiceHandle voice) noexcept {
+  std::size_t slot = 0U;
+  std::uint32_t generation = 0U;
+  if (!g_audio.initialized ||
+      !decode_slot_handle(voice.id, kMaxOneShotInstances, &slot,
+                          &generation)) {
+    return nullptr;
+  }
+  OneShotInstance &instance = g_audio.oneShots[slot];
+  return (instance.active && (instance.generation == generation)) ? &instance
+                                                                  : nullptr;
+}
+
+} // namespace
+
+VoiceHandle play_voice(SoundHandle handle, const VoiceDesc &desc) noexcept {
+  ENGINE_ASSERT_MAIN_THREAD();
+  SoundEntry *entry = lookup_sound_entry(handle);
+  if (entry == nullptr) {
+    return kInvalidVoice;
+  }
+  const std::size_t slot = start_one_shot(
+      entry, static_cast<std::size_t>(entry - &g_audio.sounds[0]), desc);
+  if (slot == kMaxOneShotInstances) {
+    return kInvalidVoice;
+  }
+  return VoiceHandle{encode_slot_handle(slot, g_audio.oneShots[slot].generation)};
+}
+
+bool voice_active(VoiceHandle voice) noexcept {
+  const OneShotInstance *instance = lookup_voice(voice);
+  return (instance != nullptr) &&
+         (instance->paused ||
+          (ma_sound_is_playing(&instance->playing->sound) == MA_TRUE));
+}
+
+bool set_voice_position(VoiceHandle voice,
+                        const math::Vec3 &position) noexcept {
+  OneShotInstance *instance = lookup_voice(voice);
+  if ((instance == nullptr) || !finite_vec(position)) {
+    return false;
+  }
+  ma_sound_set_position(&instance->playing->sound, position.x, position.y,
+                        position.z);
+  return true;
+}
+
+bool set_voice_volume_pitch(VoiceHandle voice, float volume,
+                            float pitch) noexcept {
+  OneShotInstance *instance = lookup_voice(voice);
+  PlayParams params{};
+  params.volume = volume;
+  params.pitch = pitch;
+  if ((instance == nullptr) || !valid_play_params(params)) {
+    return false;
+  }
+  ma_sound_set_volume(&instance->playing->sound, volume);
+  ma_sound_set_pitch(&instance->playing->sound, pitch);
+  return true;
+}
+
+bool set_voice_paused(VoiceHandle voice, bool paused) noexcept {
+  OneShotInstance *instance = lookup_voice(voice);
+  if (instance == nullptr) {
+    return false;
+  }
+  if (paused && !instance->paused) {
+    // Stopping keeps the voice's cursor, so a resume continues from here.
+    ma_sound_stop(&instance->playing->sound);
+  } else if (!paused && instance->paused) {
+    static_cast<void>(ma_sound_start(&instance->playing->sound));
+  }
+  instance->paused = paused;
+  return true;
+}
+
+void stop_voice(VoiceHandle voice) noexcept {
+  OneShotInstance *instance = lookup_voice(voice);
+  if (instance != nullptr) {
+    reset_one_shot(*instance);
+  }
 }
 
 bool play_music(const char *virtualPath, float volume, bool loop) noexcept {

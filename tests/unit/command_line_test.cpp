@@ -9,6 +9,7 @@
 #include "engine/core/command_line.h"
 
 #include <array>
+#include <cstdint>
 #include <cstring>
 
 #include "../test_harness.h"
@@ -185,6 +186,73 @@ void test_option_tables(engine::tests::TestContext &t) {
           "each failure has a description");
 }
 
+/// --max-frames takes a positive count that fits 32 bits; everything else
+/// is refused and leaves the count as it was, never read as 0 (run until
+/// quit).
+void test_frame_counts(engine::tests::TestContext &t) {
+  std::uint32_t frames = 7U;
+  t.check(core::parse_frame_count("120", &frames) && (frames == 120U),
+          "a count parses");
+  t.check(core::parse_frame_count("4294967295", &frames) &&
+              (frames == 4294967295U),
+          "the largest 32-bit count parses");
+  frames = 7U;
+  const char *refused[] = {"0", "", "-1", "+5", "12a", " 3", "4294967296",
+                           "99999999999999999999"};
+  bool allRefused = true;
+  for (const char *text : refused) {
+    allRefused = !core::parse_frame_count(text, &frames) && allRefused;
+  }
+  t.check(allRefused && (frames == 7U),
+          "zero, signs, junk, spaces and overflow are refused untouched");
+  t.check(!core::parse_frame_count(nullptr, &frames) &&
+              !core::parse_frame_count("5", nullptr),
+          "no text and no destination are refused");
+}
+
+/// A launcher's argument reaches a Windows child whole: quoted, with the
+/// backslashes before a quote or the closing quote doubled, as the
+/// Microsoft C runtime's parsing rules read them back.
+void test_quoted_arguments(engine::tests::TestContext &t) {
+  struct Case final {
+    const char *arg;
+    const char *quoted;
+  };
+  const Case cases[] = {
+      {"--mcp", "\"--mcp\""},
+      {"", "\"\""},
+      {"C:\\Program Files\\Engine\\engine_player.exe",
+       "\"C:\\Program Files\\Engine\\engine_player.exe\""},
+      {"C:\\My Game\\", "\"C:\\My Game\\\\\""},
+      {"say \"hi\"", "\"say \\\"hi\\\"\""},
+      {"a\\\"b", "\"a\\\\\\\"b\""},
+      {"a\\\\b", "\"a\\\\b\""},
+  };
+  bool allMatch = true;
+  for (const Case &entry : cases) {
+    char out[128] = {};
+    allMatch = core::quote_command_line_argument(entry.arg, out, sizeof(out)) &&
+               (std::strcmp(out, entry.quoted) == 0) && allMatch;
+  }
+  t.check(allMatch, "each argument is quoted and escaped as the C runtime "
+                    "reads it back");
+
+  char exact[6] = {};
+  t.check(core::quote_command_line_argument("a b", exact, sizeof(exact)) &&
+              (std::strcmp(exact, "\"a b\"") == 0),
+          "a quoted argument that just fits with its terminator is written");
+  char tight[5] = {'x', 'x', 'x', 'x', 'x'};
+  t.check(!core::quote_command_line_argument("a b", tight, sizeof(tight)) &&
+              (tight[0] == '\0'),
+          "one byte short is refused, leaving the output empty");
+  char out[8] = {'x'};
+  t.check(!core::quote_command_line_argument(nullptr, out, sizeof(out)) &&
+              (out[0] == '\0') &&
+              !core::quote_command_line_argument("a", nullptr, 8U) &&
+              !core::quote_command_line_argument("a", out, 0U),
+          "no argument and no room are refused");
+}
+
 } // namespace
 
 int main() {
@@ -192,5 +260,7 @@ int main() {
   test_accepts(t);
   test_refusals(t);
   test_option_tables(t);
+  test_frame_counts(t);
+  test_quoted_arguments(t);
   return t.finish("command_line");
 }

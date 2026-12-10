@@ -5,7 +5,7 @@
 #include <cstdint>
 
 #include "engine/core/entity.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/service_types.h"
 
 struct lua_State;
 
@@ -25,7 +25,8 @@ struct EntityScriptBindingCallbacks final {
   EntityScriptFileMtimeFn fileMtime = nullptr;
 };
 
-/// Binds the Lua state and callback hooks used by entity script modules.
+/// Binds the Lua state and callback hooks used by entity script modules,
+/// and installs the deferred queue's destroy hook.
 void configure_entity_script_bindings(
     lua_State *state, const EntityScriptBindingCallbacks &callbacks) noexcept;
 
@@ -52,13 +53,10 @@ const char *running_hook_script(core::Entity entity) noexcept;
 /// Clears cached entity script modules and hot-reload state.
 void reset_entity_script_bindings() noexcept;
 
-/// True while an entity on_end_play callback is executing; world mutations
-/// must queue during dispatch so destruction cannot reenter mid-iteration.
-bool in_end_play_dispatch() noexcept;
-
 /// Fires on_end_play for the entity and its alive transform subtree
-/// (descendants first) for members that received begin_play; called before
-/// script-initiated immediate destroys.
+/// (descendants first) for members that received begin_play. Installed as
+/// the deferred queue's destroy hook while a VM is configured, so it runs
+/// before every script-initiated destroy, immediate or flushed.
 void dispatch_entity_subtree_end_play(runtime::World *world,
                                       runtime::Entity entity) noexcept;
 

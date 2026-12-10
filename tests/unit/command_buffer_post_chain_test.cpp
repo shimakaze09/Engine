@@ -8,6 +8,8 @@
 // elapsed time and r_auto_exposure_speed give, tonemap samples the one just
 // written, r_exposure applies as the compensation, and switching auto
 // exposure off restores the manual exposure and restarts the adaptation.
+// The back buffer is cleared and presented over the size the device
+// reports for it, not the window's.
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
@@ -19,6 +21,7 @@
 
 #include "../fake_render_device.h"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -63,6 +66,7 @@ constexpr ShaderParam kAdaptParams{22};
 constexpr ShaderParam kTonemapExposure{30};
 constexpr ShaderParam kTonemapExposureTexture{31};
 constexpr ShaderParam kTonemapAuto{32};
+constexpr ShaderParam kTonemapBloomTexture{33};
 float g_adaptParams[4] = {};
 float g_tonemapExposure = -1.0F;
 int g_tonemapAuto = -1;
@@ -118,6 +122,33 @@ void record_draw(DeviceGeometryHandle geometry, PrimitiveTopology topology,
 }
 
 /// Installs the fake device table and clears its record.
+/// The back buffer size the fake device reports, and the last viewport the
+/// flush set while the back buffer was bound.
+std::int32_t g_backBufferWidth = 0;
+std::int32_t g_backBufferHeight = 0;
+std::int32_t g_backBufferViewport[4] = {-1, -1, -1, -1};
+bool g_backBufferBound = false;
+
+void fake_back_buffer_size(std::int32_t *width, std::int32_t *height) noexcept {
+  *width = g_backBufferWidth;
+  *height = g_backBufferHeight;
+}
+
+void record_back_buffer_bind(RenderTargetHandle target) noexcept {
+  g_backBufferBound = (target.value == kBackBufferTarget.value);
+  record_bind_render_target(target);
+}
+
+void record_viewport(std::int32_t x, std::int32_t y, std::int32_t width,
+                     std::int32_t height) noexcept {
+  if (g_backBufferBound) {
+    g_backBufferViewport[0] = x;
+    g_backBufferViewport[1] = y;
+    g_backBufferViewport[2] = width;
+    g_backBufferViewport[3] = height;
+  }
+}
+
 void reset_fake_device() noexcept {
   g_hdrTextureCreates = 0;
   g_failHdrTextureCreate = false;
@@ -449,6 +480,70 @@ void test_auto_exposure_adapts_on_the_device() noexcept {
   engine::core::cvar_set_float("r_auto_exposure_speed", 1.5F);
 }
 
+/// EXPECTATION (#1297): the back buffer is cleared and presented over the
+/// size the device reports for it. The window runs a frame ahead of the
+/// back buffer after a resize; a viewport of the window's size put that
+/// frame's image in a corner of the old back buffer.
+void test_back_buffer_viewport_is_the_devices() noexcept {
+  reset_fake_device();
+  RenderDevice &device = engine::tests::fake_device();
+  device.back_buffer_size = &fake_back_buffer_size;
+  device.bind_render_target = &record_back_buffer_bind;
+  device.set_viewport = &record_viewport;
+  constexpr std::array<std::array<std::int32_t, 2>, 2> kSizes{
+      {{1280, 720}, {1, 1}}};
+  for (const auto &size : kSizes) {
+    g_backBufferWidth = size[0];
+    g_backBufferHeight = size[1];
+    g_backBufferViewport[2] = -1;
+    clear_back_buffer(&device);
+    CHECK((g_backBufferViewport[0] == 0) && (g_backBufferViewport[1] == 0) &&
+              (g_backBufferViewport[2] == size[0]) &&
+              (g_backBufferViewport[3] == size[1]),
+          "the back buffer viewport is the device's back buffer");
+  }
+  // A device reporting no size still gets a viewport it can apply.
+  g_backBufferWidth = 0;
+  g_backBufferHeight = -5;
+  clear_back_buffer(&device);
+  CHECK((g_backBufferViewport[2] == 1) && (g_backBufferViewport[3] == 1),
+        "an empty back buffer size clamps to one pixel");
+  reset_fake_device();
+}
+
+/// EXPECTATION (#1302): the tonemap draw has a texture on every sampler
+/// its program declares. With bloom off it used to leave the bloom unit
+/// empty, which Metal's validation reports ("missing sampler binding ...
+/// u_bloomTextureSampler"); it now binds the fallback texture there, and
+/// with bloom on, the bloom chain's first mip.
+void test_tonemap_binds_every_declared_sampler() noexcept {
+  CHECK(reset_post_chain_harness(), "pass resources initialize");
+  BackendState &backend = backend_state();
+  backend.tonemapBloomTextureLoc = kTonemapBloomTexture;
+  backend.fallbackTexture2D = DeviceTextureHandle{99U};
+  static const SceneLightData lights{};
+  const std::uint32_t finalTarget =
+      pass_resource_target(get_pass_resources().finalColor).value;
+
+  engine::core::cvar_set_bool("r_bloom", false);
+  g_drawCount = 0U;
+  FrameFlushContext offCtx = make_context(lights, 640, 480);
+  flush_post_chain(offCtx);
+  const DrawRecord *off = draw_on(finalTarget);
+  CHECK((off != nullptr) && (off->unit1 == 99U),
+        "with bloom off, tonemap samples the fallback on the bloom unit");
+
+  engine::core::cvar_set_bool("r_bloom", true);
+  g_drawCount = 0U;
+  FrameFlushContext onCtx = make_context(lights, 640, 480);
+  flush_post_chain(onCtx);
+  const DrawRecord *on = draw_on(finalTarget);
+  CHECK((on != nullptr) &&
+            (on->unit1 == backend.view().bloomMipTextures[0].value) &&
+            (on->unit1 != 0U),
+        "with bloom on, tonemap samples the bloom chain");
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -473,6 +568,8 @@ int main() {
   test_texture_failure_disables_post_chains();
   test_success_creates_chains_once_per_size();
   test_auto_exposure_adapts_on_the_device();
+  test_back_buffer_viewport_is_the_devices();
+  test_tonemap_binds_every_declared_sampler();
 
   engine::core::shutdown_cvars();
   std::printf("\n%s (%d failure(s))\n",

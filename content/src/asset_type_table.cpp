@@ -116,4 +116,18 @@ AssetClassification classify_asset_path(const char *path) noexcept {
   return best;
 }
 
+bool asset_is_runtime_form(const AssetClassification &classification) noexcept {
+  if (classification.tag == AssetTypeTag::Unknown) {
+    return false;
+  }
+  switch (asset_type_descriptor(classification.tag).policy) {
+  case AssetSourcePolicy::Source:
+    return classification.source;
+  case AssetSourcePolicy::Cooked:
+  case AssetSourcePolicy::Derived:
+    return !classification.source;
+  }
+  return false;
+}
+
 } // namespace engine::content

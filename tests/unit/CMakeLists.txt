@@ -65,6 +65,13 @@ engine_add_test_executable(engine_unit_logging_sink
     engine_core
 )
 
+engine_add_test_executable(engine_unit_logging_json
+    SOURCES
+    logging_json_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_job_handle_generation
     SOURCES
     job_handle_generation_test.cpp
@@ -384,6 +391,13 @@ engine_add_test_executable(engine_unit_asset_type_table
 engine_add_test_executable(engine_unit_asset_catalog
     SOURCES
     asset_catalog_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_asset_catalog_cooked_documents
+    SOURCES
+    asset_catalog_cooked_documents_test.cpp
     PRIVATE_DEPS
     engine_content
 )
@@ -1391,6 +1405,62 @@ engine_add_test_executable(engine_unit_editor_script_properties
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_sim_control
+    SOURCES
+    sim_control_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_log_journal
+    SOURCES
+    log_journal_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_loopback_socket
+    SOURCES
+    loopback_socket_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_mcp_socket
+    SOURCES
+    mcp_socket_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_mcp_protocol
+    SOURCES
+    mcp_protocol_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_mcp_lines
+    SOURCES
+    mcp_lines_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_console_command_specs
+    SOURCES
+    console_command_specs_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    ${CMAKE_SOURCE_DIR}/scripting/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_console_commands
     SOURCES
     editor_console_commands_test.cpp
@@ -1702,6 +1772,15 @@ engine_add_test_executable(engine_unit_audio
 set_tests_properties(engine_unit_audio PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_unit_audio_voice
+    SOURCES
+    audio_voice_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/audio/src
+    PRIVATE_DEPS
+    engine_audio
+)
+
 engine_add_test_executable(engine_unit_audio_formats
     SOURCES
     audio_formats_test.cpp
@@ -1767,6 +1846,13 @@ engine_add_test_executable(engine_unit_texture_loader_handles
 engine_add_test_executable(engine_unit_prefab
     SOURCES
     prefab_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_prefab_hierarchy
+    SOURCES
+    prefab_hierarchy_test.cpp
     PRIVATE_DEPS
     engine_runtime
 )
@@ -2318,6 +2404,7 @@ engine_add_test_executable(engine_unit_command_buffer_post_chain
     SOURCES
     command_buffer_post_chain_test.cpp
     ../fake_render_device.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_post.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
@@ -2355,7 +2442,9 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     SOURCES
     command_buffer_reload_contract_test.cpp
     ../fake_render_device.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/renderer_lifetime.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_core.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_environment.cpp
@@ -2691,6 +2780,15 @@ engine_add_test_executable(engine_unit_platform_window
     engine_core
 )
 
+engine_add_test_executable(engine_unit_platform_unattended
+    SOURCES
+    platform_unattended_test.cpp
+    PRIVATE_DEPS
+    # Sets and clears ENGINE_UNATTENDED through SDL's portable environment.
+    ${ENGINE_SDL_TARGET}
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_platform_cursor
     SOURCES
     platform_cursor_test.cpp
@@ -2725,6 +2823,13 @@ engine_add_test_executable(engine_unit_platform_caps
 engine_add_test_executable(engine_unit_platform_paths
     SOURCES
     platform_paths_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_app_content
+    SOURCES
+    app_content_test.cpp
     PRIVATE_DEPS
     engine_core
 )

@@ -2,16 +2,41 @@
 
 #pragma once
 
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/service_types.h"
 
 namespace engine::scripting {
 
 /// Returns whether script-driven world mutations may run immediately:
-/// the World is in its mutation phase and no hot-reload scope is staging.
+/// scripts may create entities now and nothing holds the queue.
 bool can_apply_mutations_now() noexcept;
-/// Returns whether scripts may create entities now: the phase check alone,
-/// because a hot-reload scope records creations instead of staging them.
+/// Returns whether scripts may create entities now: the World is in its
+/// mutation phase and no on_end_play dispatch is running. A hold does not
+/// stop creation, because a hot-reload scope records creations instead of
+/// staging them.
 bool can_create_entities_now() noexcept;
+/// Queues every world mutation instead of applying it until the matching
+/// release_world_mutations. Holds nest. The hot-reload scope holds the
+/// queue while it is open, and its commit flushes what was queued.
+void hold_world_mutations() noexcept;
+/// Ends one hold_world_mutations.
+void release_world_mutations() noexcept;
+/// Brackets an on_end_play dispatch, during which world mutations queue and
+/// no entity is created, so destruction cannot reenter mid-iteration.
+/// Nests.
+void enter_end_play_dispatch() noexcept;
+/// Ends one enter_end_play_dispatch.
+void leave_end_play_dispatch() noexcept;
+/// True while an on_end_play dispatch is running.
+bool in_end_play_dispatch() noexcept;
+/// Runs before the queue destroys an entity, whether the destroy applies
+/// now or at a flush, so the entity's and its subtree's scripts see
+/// on_end_play first.
+using EntityDestroyHook = void (*)(runtime::World *world,
+                                   runtime::Entity entity) noexcept;
+/// Installs the destroy hook, or with null removes it. The entity script
+/// bindings install theirs while a VM is configured; with none installed a
+/// destroy runs no script. Main thread only.
+void set_entity_destroy_hook(EntityDestroyHook hook) noexcept;
 /// Queued mutations not yet flushed; the hot-reload scope truncates back
 /// to this on rollback.
 std::size_t deferred_mutation_count() noexcept;

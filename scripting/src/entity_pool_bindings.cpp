@@ -7,6 +7,8 @@
 #include "entity_handle.h"
 #include "reload_transaction.h"
 #include "runtime_binding.h"
+#include "engine/scripting/services/pool_services.h"
+#include "engine/scripting/services/world_services.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -33,7 +35,7 @@ int refuse_pool_create(lua_State *state, const char *message) noexcept {
 // Lua-visible pool id layout: slot index in the low bits, the
 // creating world's content epoch above it, mirroring the entity-handle
 // scheme in entity_handle.cpp. reset_entity_pool_bindings() runs on
-// every scene transition (engine_pipeline's process_pending_scene_op) to
+// every scene transition (the runtime's process_pending_scene_op) to
 // reclaim pool slots; the epoch field is what keeps that reclaim safe — a
 // poolId a script held across the
 // transition decodes to the epoch it was created under, so it is rejected
@@ -51,7 +53,7 @@ bool encode_pool_id(std::size_t slot, lua_Integer *outId) noexcept {
     return false;
   }
   const auto epoch =
-      static_cast<std::uint64_t>(runtime_binding().services->content_epoch(
+      static_cast<std::uint64_t>(runtime_binding().worldServices->content_epoch(
           runtime_binding().world));
   const std::uint64_t encoded =
       (epoch << kPoolEpochShift) | (static_cast<std::uint64_t>(slot) + 1ULL);
@@ -70,7 +72,7 @@ bool decode_pool_id(lua_Integer rawId, std::size_t *outSlot) noexcept {
   const std::uint64_t encodedSlot = encoded & kPoolSlotMask;
   const std::uint64_t encodedEpoch = encoded >> kPoolEpochShift;
   const auto currentEpoch =
-      static_cast<std::uint64_t>(runtime_binding().services->content_epoch(
+      static_cast<std::uint64_t>(runtime_binding().worldServices->content_epoch(
           runtime_binding().world));
   if ((encodedSlot == 0ULL) || (encodedEpoch != currentEpoch)) {
     return false;
@@ -122,7 +124,7 @@ int lua_engine_pool_create(lua_State *state) noexcept {
   // pool Lua cannot address.
   lua_Integer poolId = 0;
   if (!encode_pool_id(g_entityPoolCount, &poolId) ||
-      !runtime_binding().services->entity_pool_init(
+      !runtime_binding().poolServices->entity_pool_init(
           runtime_binding().world, g_entityPoolCount,
           static_cast<std::size_t>(count))) {
     char message[96] = {};
@@ -151,7 +153,7 @@ int lua_engine_pool_spawn(lua_State *state) noexcept {
     return 1;
   }
 
-  const runtime::Entity entity = runtime_binding().services->entity_pool_acquire(
+  const runtime::Entity entity = runtime_binding().poolServices->entity_pool_acquire(
       runtime_binding().world, slot);
   if (entity == runtime::kInvalidEntity) {
     lua_pushnil(state);
@@ -185,7 +187,7 @@ int lua_engine_pool_release(lua_State *state) noexcept {
   bool ok = false;
   switch (reload_staging(ReloadEffect::PoolRelease)) {
   case ReloadStaging::None:
-    ok = runtime_binding().services->entity_pool_release(
+    ok = runtime_binding().poolServices->entity_pool_release(
         runtime_binding().world, slot, entity);
     break;
   case ReloadStaging::Staged:
@@ -212,8 +214,8 @@ void register_entity_pool_bindings(lua_State *state) noexcept {
 
 void reset_entity_pool_bindings() noexcept {
   if ((runtime_binding().services != nullptr) &&
-      (runtime_binding().services->entity_pool_reset_all != nullptr)) {
-    runtime_binding().services->entity_pool_reset_all();
+      (runtime_binding().poolServices->entity_pool_reset_all != nullptr)) {
+    runtime_binding().poolServices->entity_pool_reset_all();
   }
   g_entityPoolCount = 0U;
   g_poolsFullReported = false;

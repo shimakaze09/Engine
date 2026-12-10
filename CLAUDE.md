@@ -59,9 +59,12 @@ Calling a rule enforced without one of these three is prohibited.
   input, jobs. Fixed-size preallocated storage; no unordered containers,
   locks or virtual dispatch there without a profile and a budget.
 - **[CI]** Dependency flow is strictly downward, with no cycles or sideways
-  edges (`tools/check_module_deps.py`; the graph is in
+  edges, between modules (`tools/check_module_deps.py`; the graph is in
   `docs/architecture.md`, the tracked exceptions in the gate's
-  `KNOWN_VIOLATIONS`).
+  `KNOWN_VIOLATIONS`) and between the components inside one
+  (`tools/check_component_cycles.py`, decision 0026; its baseline holds
+  no cycle). Nothing low calls anything high except through a callback
+  the high side registers.
 - **[CI][REVIEW]** Public headers are self-contained and never leak SDL,
   bgfx, Lua, ImGui or ImGuizmo types. SDL includes stay in the platform
   layer (`tools/check_module_deps.py`); the rest is review. bgfx stays

@@ -2,6 +2,7 @@
 
 #include "engine/core/json.h"
 
+#include "engine/core/json_escape.h"
 #include "engine/core/logging.h"
 
 #include <cmath>
@@ -792,61 +793,15 @@ bool JsonWriter::append_cstr(const char *value) noexcept {
 }
 
 bool JsonWriter::append_escaped(const char *value) noexcept {
-  if (value == nullptr) {
-    value = "";
-  }
-
   if (!append_char('"')) {
     return false;
   }
-
-  for (const char *cursor = value; *cursor != '\0'; ++cursor) {
-    const unsigned char ch = static_cast<unsigned char>(*cursor);
-    switch (ch) {
-    case '"':
-      if (!append_cstr("\\\"")) {
-        return false;
-      }
-      break;
-    case '\\':
-      if (!append_cstr("\\\\")) {
-        return false;
-      }
-      break;
-    case '\n':
-      if (!append_cstr("\\n")) {
-        return false;
-      }
-      break;
-    case '\r':
-      if (!append_cstr("\\r")) {
-        return false;
-      }
-      break;
-    case '\t':
-      if (!append_cstr("\\t")) {
-        return false;
-      }
-      break;
-    default:
-      if (ch < 0x20U) {
-        char escapeBuffer[7] = {};
-        const int written = std::snprintf(escapeBuffer, sizeof(escapeBuffer),
-                                          "\\u%04X", static_cast<unsigned>(ch));
-        if ((written != 6) || !append_bytes(escapeBuffer, 6U)) {
-          m_failed = true;
-          return false;
-        }
-      } else {
-        if (!append_char(static_cast<char>(ch))) {
-          return false;
-        }
-      }
-      break;
-    }
-  }
-
-  return append_char('"');
+  // A captureless lambda defined here may call the private append_bytes.
+  const JsonEscapeSink sink = [](const char *bytes, std::size_t size,
+                                 void *user) noexcept -> bool {
+    return static_cast<JsonWriter *>(user)->append_bytes(bytes, size);
+  };
+  return json_escape(value, sink, this) && append_char('"');
 }
 
 bool JsonWriter::append_float(float value) noexcept {

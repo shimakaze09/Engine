@@ -4,6 +4,7 @@
 
 #include "binding_util.h"
 #include "runtime_binding.h"
+#include "engine/scripting/services/asset_services.h"
 
 #include "engine/core/logging.h"
 
@@ -33,8 +34,8 @@ int lua_engine_save_scene(lua_State *state) noexcept {
   }
   const bool ok =
       (runtime_binding().services != nullptr) &&
-              (runtime_binding().services->save_scene != nullptr)
-          ? runtime_binding().services->save_scene(runtime_binding().world,
+              (runtime_binding().assetServices->save_scene != nullptr)
+          ? runtime_binding().assetServices->save_scene(runtime_binding().world,
                                                    path)
           : false;
   lua_pushboolean(state, ok ? 1 : 0);

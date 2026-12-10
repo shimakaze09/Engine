@@ -5,8 +5,9 @@
 # metadata path and identity audits, the Lua binding generator, module
 # dependencies, dependency pins, shader variants, content attributes,
 # test timing, comment quality, error handling, portable fopen,
-# duplicate primitives, document references, array value-init and code
-# size. Run from ctest as engine_integration_tool_gates.
+# duplicate primitives, document references, array value-init,
+# component cycles and code size. Run from ctest as
+# engine_integration_tool_gates.
 
 import importlib.util
 import json
@@ -244,6 +245,56 @@ def test_module_dependency_gate():
             f.write("#if defined(ENGINE_PLATFORM_WEB)\n#endif\n")
         check(run([script, "--root", str(web_runtime)]) != 0,
               "module deps: a web-macro branch outside the platform fails")
+
+        # Scripting's service domains (issue #1316): a binding file calls
+        # World access and the domains listed for it; the aggregate is the
+        # binder's alone.
+        domains_ok = tmp / "domains_ok"
+        write_source(domains_ok, "scripting/src/audio_bindings.cpp",
+                     ["engine/scripting/services/audio_services.h",
+                      "engine/scripting/services/world_services.h"])
+        write_source(domains_ok, "scripting/src/runtime_binding.cpp",
+                     ["engine/scripting/runtime_services.h"])
+        write_source(domains_ok, "runtime/src/scripting_bridge.cpp",
+                     ["engine/scripting/runtime_services.h"])
+        check(run([script, "--root", str(domains_ok)]) == 0,
+              "module deps: listed domains, World and the binder pass")
+        domain_crossed = tmp / "domain_crossed"
+        write_source(domain_crossed, "scripting/src/audio_bindings.cpp",
+                     ["engine/scripting/services/physics_services.h"])
+        check(run([script, "--root", str(domain_crossed)]) != 0,
+              "module deps: a binding including another domain fails")
+        domain_unlisted = tmp / "domain_unlisted"
+        write_source(domain_unlisted, "scripting/src/new_bindings.cpp",
+                     ["engine/scripting/services/save_services.h"])
+        check(run([script, "--root", str(domain_unlisted)]) != 0,
+              "module deps: an unlisted file including a domain fails")
+        aggregate = tmp / "aggregate"
+        write_source(aggregate, "scripting/src/physics_bindings.cpp",
+                     ["engine/scripting/runtime_services.h"])
+        check(run([script, "--root", str(aggregate)]) != 0,
+              "module deps: a binding including every domain at once fails")
+
+        # Scripting's core reach (issue #1317): leaf utilities anywhere, a
+        # core system only in the files listed for it, and a core header in
+        # neither list refused until classified.
+        core_ok = tmp / "core_ok"
+        write_source(core_ok, "scripting/src/input_bindings.cpp",
+                     ["engine/core/input.h", "engine/core/logging.h"])
+        write_source(core_ok, "scripting/src/physics_bindings.cpp",
+                     ["engine/core/logging.h", "engine/core/string_util.h"])
+        check(run([script, "--root", str(core_ok)]) == 0,
+              "module deps: core input in the input bindings passes")
+        core_crossed = tmp / "core_crossed"
+        write_source(core_crossed, "scripting/src/physics_bindings.cpp",
+                     ["engine/core/input.h"])
+        check(run([script, "--root", str(core_crossed)]) != 0,
+              "module deps: core input in the physics bindings fails")
+        core_unclassified = tmp / "core_unclassified"
+        write_source(core_unclassified, "scripting/src/input_bindings.cpp",
+                     ["engine/core/cvar.h"])
+        check(run([script, "--root", str(core_unclassified)]) != 0,
+              "module deps: an unclassified core header in scripting fails")
 
         # Upward: the issue #309 class, a subsystem reaching into runtime.
         upward = tmp / "upward"
@@ -1557,6 +1608,23 @@ def test_duplicate_primitive_gate():
             "touch_wrap", "core/src/touch_input.cpp",
             "// Purpose.\nif (angleDelta > kPi) {\n")]) == 0,
               "duplicate primitives: core's touch gesture wrap is allowed")
+        framing = "// Purpose.\nchar bytes[kMaxMcpMessageBytes * 2U] = {};\n"
+        check(run([script, "--root", case(
+            "mcp_framing", "tools/mcp_relay/main.cpp", framing)]) != 0,
+              "duplicate primitives: a buffer of MCP messages outside "
+              "McpLines is a finding")
+        check(run([script, "--root", case(
+            "mcp_framing_owner", "core/include/engine/core/mcp_server.h",
+            framing)]) == 0,
+              "duplicate primitives: McpLines' own buffer is the owner")
+        sockets = "// Purpose.\nconst int fd = ::socket(AF_INET, SOCK_STREAM, 0);\n"
+        check(run([script, "--root", case(
+            "socket_copy", "scripting/src/dap_server.cpp", sockets)]) != 0,
+              "duplicate primitives: a raw socket outside the loopback layer "
+              "is a finding")
+        check(run([script, "--root", case(
+            "socket_owner", "core/src/loopback_socket_posix.cpp", sockets)]) == 0,
+              "duplicate primitives: the loopback layer's OS file opens sockets")
         check(run([script, "--root", case(
             "tests_exempt", "tests/integration/a.cpp",
             "// Purpose.\nauto h = 1099511628211ULL;\n")]) == 0,
@@ -1969,6 +2037,52 @@ def test_code_size_functions():
               "the baseline drops it")
 
 
+def test_component_cycle_gate():
+    """Two components that include each other are a cycle; a baseline that
+    holds the cycle lets it through, one that does not refuses it, a cycle
+    that grew past its baseline group is refused, and a baseline group the
+    tree no longer has is reported so the baseline keeps shrinking."""
+    gate = str(TOOLS / "check_component_cycles.py")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src = root / "core" / "src"
+        src.mkdir(parents=True)
+        (src / "a.h").write_text("#pragma once\n")
+        (src / "a.cpp").write_text('#include "a.h"\n#include "b.h"\n')
+        (src / "b.h").write_text("#pragma once\n")
+        (src / "b.cpp").write_text('#include "b.h"\n')
+        empty = root / "empty.json"
+        empty.write_text('{"cycles": []}\n')
+        check(run([gate, "--root", tmp, "--baseline", str(empty)]) == 0,
+              "component cycles: an acyclic tree passes")
+        (src / "b.cpp").write_text('#include "b.h"\n#include "a.h"\n')
+        code, out = run_captured([gate, "--root", tmp, "--baseline", str(empty)])
+        check(code == 1 and "core:a, core:b" in out and "src/b.cpp:2" in out,
+              "component cycles: a new cycle is refused with its include")
+        held = root / "held.json"
+        held.write_text('{"cycles": [["core:a", "core:b"]]}\n')
+        check(run([gate, "--root", tmp, "--baseline", str(held)]) == 0,
+              "component cycles: a cycle the baseline holds passes")
+        (src / "c.h").write_text('#pragma once\n#include "a.h"\n')
+        (src / "a.cpp").write_text('#include "a.h"\n#include "b.h"\n'
+                                   '#include "c.h"\n')
+        (src / "b.cpp").write_text('#include "b.h"\n#include "c.h"\n')
+        check(run([gate, "--root", tmp, "--baseline", str(held)]) == 1,
+              "component cycles: a cycle that grew past its group is refused")
+        check(run([gate, "--root", tmp, "--baseline", str(held),
+                   "--update-baseline"]) == 1,
+              "component cycles: a grown cycle is never recorded")
+        for name in ("a.cpp", "b.cpp"):
+            (src / name).write_text(f'#include "{name[0]}.h"\n')
+        code, out = run_captured([gate, "--root", tmp, "--baseline", str(held)])
+        check(code == 1 and "shrank or went" in out,
+              "component cycles: a fixed cycle still in the baseline is reported")
+        check(run([gate, "--root", tmp, "--baseline", str(held),
+                   "--update-baseline"]) == 0 and
+              json.loads(held.read_text()) == {"cycles": []},
+              "component cycles: recording the fix empties the baseline")
+
+
 def main():
     test_coverage_gate()
     test_perf_gate_evaluate()
@@ -1988,6 +2102,7 @@ def main():
     test_array_value_init_gate()
     test_code_size_files()
     test_code_size_functions()
+    test_component_cycle_gate()
     if failures:
         print(f"\nFAILED ({len(failures)} failure(s))")
         return 1

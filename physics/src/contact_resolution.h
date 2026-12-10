@@ -4,11 +4,11 @@
 
 #pragma once
 
+#include "contact_clip.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
-#include "engine/physics/physics.h"
+#include "engine/physics/physics_types.h"
 #include "engine/physics/physics_world_view.h"
-#include "contact_clip.h"
 
 namespace engine::physics {
 

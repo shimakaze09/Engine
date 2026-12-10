@@ -14,6 +14,7 @@
 #include "entity_handle.h"
 #include "entity_script_bindings.h"
 #include "runtime_binding.h"
+#include "engine/scripting/services/world_services.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -218,7 +219,7 @@ int lua_engine_get_property(lua_State *state) noexcept {
     lua_pushnil(state);
     return 1;
   }
-  const RuntimeServices &services = *runtime_binding().services;
+  const WorldServices &services = *runtime_binding().worldServices;
   runtime::World *world = runtime_binding().world;
   // Copied, since loading a module runs Lua that may edit the list.
   runtime::ScriptComponent script{};

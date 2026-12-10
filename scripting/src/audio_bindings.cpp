@@ -22,12 +22,11 @@ extern "C" {
 #include <cstring>
 #include <limits>
 
-#include "engine/core/input.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/audio_services.h"
 
 namespace engine::scripting {
 
@@ -48,12 +47,12 @@ int lua_engine_load_sound(lua_State *state) noexcept {
     lua_pushinteger(state, 0);
     return 1;
   }
-  if ((runtime_binding().services == nullptr) || (runtime_binding().services->load_sound == nullptr)) {
+  if ((runtime_binding().services == nullptr) || (runtime_binding().audioServices->load_sound == nullptr)) {
     lua_pushinteger(state, 0);
     return 1;
   }
   lua_pushinteger(state,
-                  static_cast<lua_Integer>(runtime_binding().services->load_sound(path)));
+                  static_cast<lua_Integer>(runtime_binding().audioServices->load_sound(path)));
   return 1;
 }
 
@@ -97,13 +96,13 @@ int lua_engine_unload_sound(lua_State *state) noexcept {
   if (!lua_isnumber(state, 1)) {
     return 0;
   }
-  if ((runtime_binding().services != nullptr) && (runtime_binding().services->unload_sound != nullptr)) {
+  if ((runtime_binding().services != nullptr) && (runtime_binding().audioServices->unload_sound != nullptr)) {
     const auto id = static_cast<std::uint32_t>(lua_tointeger(state, 1));
     StagedAudioOp staged{};
     staged.kind = StagedAudioOp::Kind::UnloadSound;
     staged.id = id;
     if (audio_call_runs_now(staged)) {
-      runtime_binding().services->unload_sound(id);
+      runtime_binding().audioServices->unload_sound(id);
     }
   }
   return 0;
@@ -114,7 +113,7 @@ int lua_engine_unload_sound(lua_State *state) noexcept {
 // play layers rather than restarting the first; a loop sounds until
 // engine.stop_sound(sound), which stops every voice of the sound.
 int lua_engine_play_sound(lua_State *state) noexcept {
-  if ((runtime_binding().services == nullptr) || (runtime_binding().services->play_sound == nullptr)) {
+  if ((runtime_binding().services == nullptr) || (runtime_binding().audioServices->play_sound == nullptr)) {
     lua_pushboolean(state, 0);
     return 1;
   }
@@ -141,7 +140,7 @@ int lua_engine_play_sound(lua_State *state) noexcept {
   staged.b = pitch;
   staged.flag = loop;
   const bool ok = audio_call_ok(staged, [&]() noexcept {
-    return runtime_binding().services->play_sound(id, volume, pitch, loop);
+    return runtime_binding().audioServices->play_sound(id, volume, pitch, loop);
   });
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
@@ -151,13 +150,13 @@ int lua_engine_stop_sound(lua_State *state) noexcept {
   if (!lua_isnumber(state, 1)) {
     return 0;
   }
-  if ((runtime_binding().services != nullptr) && (runtime_binding().services->stop_sound != nullptr)) {
+  if ((runtime_binding().services != nullptr) && (runtime_binding().audioServices->stop_sound != nullptr)) {
     const auto id = static_cast<std::uint32_t>(lua_tointeger(state, 1));
     StagedAudioOp staged{};
     staged.kind = StagedAudioOp::Kind::StopSound;
     staged.id = id;
     if (audio_call_runs_now(staged)) {
-      runtime_binding().services->stop_sound(id);
+      runtime_binding().audioServices->stop_sound(id);
     }
   }
   return 0;
@@ -176,7 +175,7 @@ int lua_engine_play_sound_at(lua_State *state) noexcept {
   }
   bool ok = false;
   if ((runtime_binding().services != nullptr) &&
-      (runtime_binding().services->play_sound_at != nullptr)) {
+      (runtime_binding().audioServices->play_sound_at != nullptr)) {
     const auto soundId = static_cast<std::uint32_t>(lua_tointeger(state, 1));
     StagedAudioOp staged{};
     staged.kind = StagedAudioOp::Kind::PlaySoundAt;
@@ -186,7 +185,7 @@ int lua_engine_play_sound_at(lua_State *state) noexcept {
     staged.c = position.z;
     staged.d = volume;
     ok = audio_call_ok(staged, [&]() noexcept {
-      return runtime_binding().services->play_sound_at(
+      return runtime_binding().audioServices->play_sound_at(
           soundId, position.x, position.y, position.z, volume);
     });
   }
@@ -210,13 +209,13 @@ int lua_engine_set_bus_volume(lua_State *state) noexcept {
     return 0;
   }
   if ((runtime_binding().services != nullptr) &&
-      (runtime_binding().services->set_bus_volume != nullptr)) {
+      (runtime_binding().audioServices->set_bus_volume != nullptr)) {
     StagedAudioOp staged{};
     staged.kind = StagedAudioOp::Kind::SetBusVolume;
     staged.id = bus;
     staged.a = volume;
     if (audio_call_runs_now(staged)) {
-      runtime_binding().services->set_bus_volume(bus, volume);
+      runtime_binding().audioServices->set_bus_volume(bus, volume);
     }
   }
   return 0;
@@ -240,7 +239,7 @@ int lua_engine_play_music(lua_State *state) noexcept {
   }
   bool ok = false;
   if ((runtime_binding().services != nullptr) &&
-      (runtime_binding().services->play_music != nullptr)) {
+      (runtime_binding().audioServices->play_music != nullptr)) {
     const bool loop = (lua_isboolean(state, 3) == 0) ||
                       (lua_toboolean(state, 3) != 0);
     StagedAudioOp staged{};
@@ -255,7 +254,7 @@ int lua_engine_play_music(lua_State *state) noexcept {
     } else {
       std::snprintf(staged.path, sizeof(staged.path), "%s", path);
       ok = audio_call_ok(staged, [&]() noexcept {
-        return runtime_binding().services->play_music(path, volume, loop);
+        return runtime_binding().audioServices->play_music(path, volume, loop);
       });
     }
   }
@@ -267,11 +266,11 @@ int lua_engine_play_music(lua_State *state) noexcept {
 int lua_engine_stop_music(lua_State *state) noexcept {
   static_cast<void>(state);
   if ((runtime_binding().services != nullptr) &&
-      (runtime_binding().services->stop_music != nullptr)) {
+      (runtime_binding().audioServices->stop_music != nullptr)) {
     StagedAudioOp staged{};
     staged.kind = StagedAudioOp::Kind::StopMusic;
     if (audio_call_runs_now(staged)) {
-      runtime_binding().services->stop_music();
+      runtime_binding().audioServices->stop_music();
     }
   }
   return 0;

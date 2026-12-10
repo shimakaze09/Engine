@@ -24,7 +24,6 @@
 #include "engine/core/cvar.h"
 #include "engine/core/debug_draw.h"
 #include "engine/core/logging.h"
-#include "engine/core/platform.h"
 #include "engine/math/mat4.h"
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
@@ -41,6 +40,35 @@
 #include "command_buffer_flush_internal.h"
 
 namespace engine::renderer {
+
+namespace {
+
+/// Binds the tonemap pass's bloom input and says whether slot 1 was bound,
+/// for the caller to unbind after the draw. The program declares the bloom
+/// sampler whether or not bloom runs, and Metal rejects a draw that leaves
+/// a declared sampler unbound, so with bloom off it samples the fallback
+/// texture (which the shader skips).
+bool bind_tonemap_bloom(const RenderDevice *dev, BackendState &backend,
+                        bool bloomEnabled) noexcept {
+  const bool bindsSlot = bloomEnabled || backend.tonemapBloomTextureLoc.valid();
+  if (bindsSlot) {
+    dev->bind_texture_slot(1U, bloomEnabled ? backend.view().bloomMipTextures[0]
+                                            : backend.fallbackTexture2D);
+  }
+  if (backend.tonemapBloomTextureLoc.valid()) {
+    dev->set_param_i32(backend.tonemapBloomTextureLoc, 1);
+  }
+  if (bloomEnabled && backend.tonemapBloomIntensityLoc.valid()) {
+    dev->set_param_f32(backend.tonemapBloomIntensityLoc,
+                       backend.cvars.bloomIntensity.get_float());
+  }
+  if (backend.tonemapBloomEnabledLoc.valid()) {
+    dev->set_param_i32(backend.tonemapBloomEnabledLoc, bloomEnabled ? 1 : 0);
+  }
+  return bindsSlot;
+}
+
+} // namespace
 
 void flush_post_chain(FrameFlushContext &ctx) noexcept {
   BackendState &backend = ctx.backend;
@@ -240,28 +268,12 @@ void flush_post_chain(FrameFlushContext &ctx) noexcept {
                          backend.cvars.tonemapOperator.get_int());
   }
 
-  if (bloomEnabled) {
-    dev->bind_texture_slot(1U, backend.view().bloomMipTextures[0]);
-    if (backend.tonemapBloomTextureLoc.valid()) {
-      dev->set_param_i32(backend.tonemapBloomTextureLoc, 1);
-    }
-    if (backend.tonemapBloomIntensityLoc.valid()) {
-      dev->set_param_f32(backend.tonemapBloomIntensityLoc,
-                             backend.cvars.bloomIntensity.get_float());
-    }
-    if (backend.tonemapBloomEnabledLoc.valid()) {
-      dev->set_param_i32(backend.tonemapBloomEnabledLoc, 1);
-    }
-  } else {
-    if (backend.tonemapBloomEnabledLoc.valid()) {
-      dev->set_param_i32(backend.tonemapBloomEnabledLoc, 0);
-    }
-  }
+  const bool bindsBloomSlot = bind_tonemap_bloom(dev, backend, bloomEnabled);
 
   dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
 
   dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-  if (bloomEnabled) {
+  if (bindsBloomSlot) {
     dev->bind_texture_slot(1U, kInvalidDeviceTexture);
   }
   if (backend.tonemapExposureTextureLoc.valid()) {
@@ -328,15 +340,16 @@ void flush_post_chain(FrameFlushContext &ctx) noexcept {
 }
 
 void clear_back_buffer(const RenderDevice *dev) noexcept {
-  // The back buffer is the window, whatever size a view was rendered at:
-  // a viewport of the view's size on the real back buffer would present
-  // one corner of the image, enlarged.
-  int windowWidth = 1;
-  int windowHeight = 1;
-  core::render_drawable_size(&windowWidth, &windowHeight);
+  // The viewport covers the back buffer, whatever size a view was rendered
+  // at: a viewport of the view's size would present one corner of the
+  // image, enlarged. It is the back buffer's size and not the window's,
+  // which runs a frame ahead of it after a resize: on that frame a
+  // window-sized viewport put the image in a corner of the old back buffer.
+  std::int32_t backBufferWidth = 1;
+  std::int32_t backBufferHeight = 1;
+  device_back_buffer_size(dev, &backBufferWidth, &backBufferHeight);
   dev->bind_render_target(kBackBufferTarget);
-  dev->set_viewport(0, 0, (windowWidth > 0) ? windowWidth : 1,
-                    (windowHeight > 0) ? windowHeight : 1);
+  dev->set_viewport(0, 0, backBufferWidth, backBufferHeight);
   dev->clear(ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
   dev->apply_render_state(
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});

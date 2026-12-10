@@ -14,7 +14,7 @@
 
 #include "engine/core/logging.h"
 #include "engine/math/vec3.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/navigation_services.h"
 
 namespace engine::scripting {
 
@@ -53,14 +53,14 @@ int lua_engine_find_path(lua_State *state) noexcept {
     return 2;
   }
   if (!runtime_bound() ||
-      (runtime_binding().services->find_path_op == nullptr)) {
+      (runtime_binding().navigationServices->find_path_op == nullptr)) {
     lua_pushnil(state);
     lua_pushstring(state, "off_mesh");
     return 2;
   }
   RuntimePathPoint corners[kMaxPathCorners];
   std::size_t count = 0U;
-  const RuntimePathResult result = runtime_binding().services->find_path_op(
+  const RuntimePathResult result = runtime_binding().navigationServices->find_path_op(
       runtime_binding().world, start.x, start.y, start.z, end.x, end.y,
       end.z, corners, kMaxPathCorners, &count);
   if (result != RuntimePathResult::Found) {
@@ -133,8 +133,8 @@ int lua_engine_set_nav_destination(lua_State *state) noexcept {
     return 1;
   }
   const bool sent =
-      (runtime_binding().services->set_nav_destination_op != nullptr) &&
-      runtime_binding().services->set_nav_destination_op(
+      (runtime_binding().navigationServices->set_nav_destination_op != nullptr) &&
+      runtime_binding().navigationServices->set_nav_destination_op(
           runtime_binding().world, entity, destination.x, destination.y,
           destination.z);
   lua_pushboolean(state, sent ? 1 : 0);
@@ -150,8 +150,8 @@ int lua_engine_stop_nav_agent(lua_State *state) noexcept {
     return 1;
   }
   const bool stopped =
-      (runtime_binding().services->stop_nav_agent_op != nullptr) &&
-      runtime_binding().services->stop_nav_agent_op(runtime_binding().world,
+      (runtime_binding().navigationServices->stop_nav_agent_op != nullptr) &&
+      runtime_binding().navigationServices->stop_nav_agent_op(runtime_binding().world,
                                                     entity);
   lua_pushboolean(state, stopped ? 1 : 0);
   return 1;
@@ -170,8 +170,8 @@ int lua_engine_nav_agent_status(lua_State *state) noexcept {
     return 2;
   }
   RuntimeNavAgentState agent{};
-  if ((runtime_binding().services->nav_agent_state_op == nullptr) ||
-      !runtime_binding().services->nav_agent_state_op(runtime_binding().world,
+  if ((runtime_binding().navigationServices->nav_agent_state_op == nullptr) ||
+      !runtime_binding().navigationServices->nav_agent_state_op(runtime_binding().world,
                                                       entity, &agent)) {
     lua_pushnil(state);
     lua_pushstring(state, "no_agent");

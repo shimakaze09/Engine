@@ -12,12 +12,14 @@
 #include <cstring>
 
 #include "engine/audio/audio.h"
+#include "engine/core/app_content.h"
 #include "engine/core/atomic_file.h"
 #include "engine/core/bootstrap.h"
 #include "engine/core/crash_report.h"
 #include "engine/core/cvar.h"
 #include "engine/core/fatal_exit.h"
 #include "engine/core/logging.h"
+#include "engine/core/mcp_server.h"
 #include "engine/core/platform.h"
 #include "engine/core/vfs.h"
 #include "engine/physics/physics.h"
@@ -30,13 +32,12 @@
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/scripting/dap_server.h"
 #include "engine/scripting/scripting.h"
+#include "engine_config_storage.h"
 #include "engine_config_strings.h"
 
 namespace engine {
 
 namespace {
-
-EngineConfig g_activeConfig{};
 
 /// Opens this run's log file under the per-user data directory
 /// (logs/editor.log, or logs/player.log in player mode), keeping the last
@@ -45,7 +46,7 @@ EngineConfig g_activeConfig{};
 /// it. A headless run (tests, tools) writes none. Failing to open one is
 /// said and not fatal: the run goes on with the in-app log and stdout.
 void open_run_log() noexcept {
-  if (g_activeConfig.core.platform.headless) {
+  if (active_config_storage().core.platform.headless) {
     return;
   }
   char saveDir[512] = {};
@@ -68,7 +69,7 @@ void open_run_log() noexcept {
                       "no log file");
     return;
   }
-  const char *name = g_activeConfig.playerMode ? "player" : "editor";
+  const char *name = active_config_storage().playerMode ? "player" : "editor";
   char path[640] = {};
   char previous[640] = {};
   std::snprintf(path, sizeof(path), "%s/%s.log", logDir, name);
@@ -144,7 +145,7 @@ void unwind_stages() noexcept {
 /// configuration returns to its defaults, so a retry starts clean.
 bool fail_bootstrap() noexcept {
   unwind_stages();
-  g_activeConfig = EngineConfig{};
+  active_config_storage() = EngineConfig{};
   g_stageOverflow = false;
   return false;
 }
@@ -220,17 +221,8 @@ const char *resolve_engine_root(char *out, std::size_t capacity) noexcept {
   if (core::non_empty_env("ENGINE_ROOT", out, capacity)) {
     return out;
   }
-  char appDir[kMaxConfigStringLength + 1U] = {};
-  if (core::platform_get_app_dir(appDir, sizeof(appDir))) {
-    const std::size_t length = std::strlen(appDir);
-    const bool slash = (length > 0U) && ((appDir[length - 1U] == '/') ||
-                                         (appDir[length - 1U] == '\\'));
-    const int written = std::snprintf(out, capacity, "%s%s%s", appDir,
-                                      slash ? "" : "/", kEngineDirectory);
-    if ((written > 0) && (static_cast<std::size_t>(written) < capacity) &&
-        core::os_directory_exists(out)) {
-      return out;
-    }
+  if (core::find_app_content_dir(kEngineDirectory, out, capacity)) {
+    return out;
   }
   std::snprintf(out, capacity, "%s", kEngineDirectory);
   return out;
@@ -266,6 +258,55 @@ bool project_fields_consistent(const EngineConfig &config) noexcept {
       "configuration names '%s' but no project (assetRoot is empty)", field));
   core::log_message(core::LogLevel::Error, "engine", message);
   return false;
+}
+
+/// Mounts the project's assets, the engine's content and each package the
+/// configuration names; false, after logging which and why, when one will
+/// not mount. The engine's content must be there: without it no shader,
+/// font or bootstrap mesh loads, so a missing root refuses here rather
+/// than as a string of load failures later. `engineRootSearched` says the
+/// root was found by search rather than configured, which the message
+/// then explains.
+bool mount_configured_content(bool engineRootSearched) noexcept {
+  const EngineConfig &config = active_config_storage();
+  if (has_open_project() && !core::mount(config.assetMount, config.assetRoot)) {
+    core::log_message(core::LogLevel::Error, "engine",
+                      "failed to mount configured asset root");
+    return false;
+  }
+  if (!core::mount(config.engineMount, config.engineRoot) ||
+      !core::vfs_directory_exists(config.engineMount)) {
+    char message[kMaxConfigStringLength + 352U] = {};
+    static_cast<void>(std::snprintf(
+        message, sizeof(message),
+        "engine content root '%s' is not a directory; nothing the engine "
+        "ships (shaders, fonts) can load%s",
+        config.engineRoot,
+        engineRootSearched
+            ? ". The engine looks in ENGINE_ROOT, then for engine_assets "
+              "beside the executable (and beside a macOS .app bundle), "
+              "then in the working directory; "
+              "building the editor or the player puts engine_assets, with "
+              "its cooked shaders, beside it"
+            : ""));
+    core::log_message(core::LogLevel::Error, "engine", message);
+    return false;
+  }
+  for (std::size_t i = 0U; i < config.packageCount; ++i) {
+    const ContentMount &package = config.packages[i];
+    if (!core::mount(package.mount, package.root) ||
+        !core::vfs_directory_exists(package.mount)) {
+      char message[(2U * kMaxConfigStringLength) + 96U] = {};
+      static_cast<void>(std::snprintf(
+          message, sizeof(message),
+          "package '%s' could not be mounted from '%s', which is not a "
+          "directory",
+          package.mount, package.root));
+      core::log_message(core::LogLevel::Error, "engine", message);
+      return false;
+    }
+  }
+  return true;
 }
 
 } // namespace
@@ -307,10 +348,10 @@ bool bootstrap(const EngineConfig &config) noexcept {
   // project has no per-project data.
   adopted.core.projectRoot =
       (adopted.assetRoot[0] != '\0') ? adopted.assetRoot : nullptr;
-  g_activeConfig = adopted;
+  active_config_storage() = adopted;
 
   if (consume_injected_failure(BootstrapStage::Core) ||
-      !core::initialize_core(g_activeConfig.core)) {
+      !core::initialize_core(active_config_storage().core)) {
     return fail_bootstrap();
   }
   open_stage(&close_core);
@@ -341,7 +382,7 @@ bool bootstrap(const EngineConfig &config) noexcept {
       "pipeline init and frame stages run headless (#196)"));
   // One authored intent: a headless platform has no GL, so the render
   // device must be the null backend.
-  if (g_activeConfig.core.platform.headless) {
+  if (active_config_storage().core.platform.headless) {
     static_cast<void>(core::cvar_set_bool("r_null_device", true));
   }
 
@@ -388,48 +429,12 @@ bool bootstrap(const EngineConfig &config) noexcept {
   static_cast<void>(physics::register_physics_cvars());
 
   // The mounts live and die with core, so they open no stage of their
-  // own. The engine's content must be there: without it no shader, font
-  // or bootstrap mesh loads, so a missing root refuses here rather than
-  // as a string of load failures later.
+  // own.
   if (consume_injected_failure(BootstrapStage::Mount) ||
-      (has_open_project() &&
-       !core::mount(g_activeConfig.assetMount, g_activeConfig.assetRoot))) {
-    core::log_message(core::LogLevel::Error, "engine",
-                      "failed to mount configured asset root");
+      !mount_configured_content(engineRootSearched)) {
     return fail_bootstrap();
   }
-  if (!core::mount(g_activeConfig.engineMount, g_activeConfig.engineRoot) ||
-      !core::vfs_directory_exists(g_activeConfig.engineMount)) {
-    char message[kMaxConfigStringLength + 320U] = {};
-    static_cast<void>(std::snprintf(
-        message, sizeof(message),
-        "engine content root '%s' is not a directory; nothing the engine "
-        "ships (shaders, fonts) can load%s",
-        g_activeConfig.engineRoot,
-        engineRootSearched
-            ? ". The engine looks in ENGINE_ROOT, then for engine_assets "
-              "beside the executable, then in the working directory; "
-              "building the editor or the player puts engine_assets, with "
-              "its cooked shaders, beside it"
-            : ""));
-    core::log_message(core::LogLevel::Error, "engine", message);
-    return fail_bootstrap();
-  }
-  for (std::size_t i = 0U; i < g_activeConfig.packageCount; ++i) {
-    const ContentMount &package = g_activeConfig.packages[i];
-    if (!core::mount(package.mount, package.root) ||
-        !core::vfs_directory_exists(package.mount)) {
-      char message[(2U * kMaxConfigStringLength) + 96U] = {};
-      static_cast<void>(std::snprintf(
-          message, sizeof(message),
-          "package '%s' could not be mounted from '%s', which is not a "
-          "directory",
-          package.mount, package.root));
-      core::log_message(core::LogLevel::Error, "engine", message);
-      return fail_bootstrap();
-    }
-  }
-  if (!renderer::set_shader_root_path(g_activeConfig.shaderRootPath)) {
+  if (!renderer::set_shader_root_path(active_config_storage().shaderRootPath)) {
     return fail_bootstrap();
   }
   // Opens the renderer lifetime this bootstrap owns. A process that
@@ -445,7 +450,7 @@ bool bootstrap(const EngineConfig &config) noexcept {
   // pipeline's later call is a no-op). Headless runs keep the pipeline's
   // lazy null-device initialization. The device closes with the renderer.
   if (consume_injected_failure(BootstrapStage::RenderDevice) ||
-      (!g_activeConfig.core.platform.headless &&
+      (!active_config_storage().core.platform.headless &&
        !renderer::initialize_render_device())) {
     core::log_message(core::LogLevel::Error, "renderer",
                       "render device initialization failed at bootstrap");
@@ -466,9 +471,9 @@ bool bootstrap(const EngineConfig &config) noexcept {
       "Boot straight into the gameplay loop with no editor (the web share "
       "page sets it through ENGINE_CVAR_app_player_mode)"));
   if (core::cvar_get_bool("app.player_mode", false)) {
-    g_activeConfig.playerMode = true;
+    active_config_storage().playerMode = true;
   }
-  if (g_activeConfig.playerMode) {
+  if (active_config_storage().playerMode) {
     g_displacedBridge = runtime::editor_bridge();
     g_bridgeDisplaced = true;
     runtime::set_editor_bridge(nullptr);
@@ -490,12 +495,15 @@ bool bootstrap(const EngineConfig &config) noexcept {
   // The limits persist across VMs, so every run sets its own before the
   // VM exists: the allocator enforces the byte cap from state creation,
   // and a previous run's project must not leak its limits into this one.
-  scripting::set_memory_limit(g_activeConfig.scriptMemoryLimitBytes);
-  scripting::set_instruction_limit(g_activeConfig.scriptInstructionLimit);
+  scripting::set_memory_limit(active_config_storage().scriptMemoryLimitBytes);
+  scripting::set_instruction_limit(
+      active_config_storage().scriptInstructionLimit);
   // Likewise the layers: the run's World and its scripts see this project's.
-  runtime::set_project_collision_layers(g_activeConfig.collisionLayers);
+  runtime::set_project_collision_layers(
+      active_config_storage().collisionLayers);
   // And the save limit, so a previous project's bound never applies here.
-  if (!runtime::set_save_slot_limit(g_activeConfig.saveSlotLimitBytes)) {
+  if (!runtime::set_save_slot_limit(
+          active_config_storage().saveSlotLimitBytes)) {
     core::log_message(core::LogLevel::Error, "save",
                       "the save slot limit is not from 1 byte to 256 MiB");
     return fail_bootstrap();
@@ -522,8 +530,8 @@ bool bootstrap(const EngineConfig &config) noexcept {
   }
 
   audio::AudioConfig audioConfig{};
-  audioConfig.nullDevice = g_activeConfig.audioNullDevice ||
-                           g_activeConfig.core.platform.headless;
+  audioConfig.nullDevice = active_config_storage().audioNullDevice ||
+                           active_config_storage().core.platform.headless;
   if (consume_injected_failure(BootstrapStage::Audio) ||
       !audio::initialize_audio(audioConfig)) {
     core::log_message(core::LogLevel::Error, "audio",
@@ -554,14 +562,6 @@ bool bootstrap(const EngineConfig &config) noexcept {
   return true;
 }
 
-/// Returns the active engine configuration for runtime/editor systems.
-const EngineConfig &active_config() noexcept { return g_activeConfig; }
-
-bool has_open_project() noexcept {
-  return (g_activeConfig.assetRoot != nullptr) &&
-         (g_activeConfig.assetRoot[0] != '\0');
-}
-
 bool is_bootstrapped() noexcept { return g_bootstrapped; }
 
 void inject_bootstrap_failure(BootstrapStage stage) noexcept {
@@ -581,6 +581,9 @@ struct RunState final {
 };
 
 bool run_frame(void *context) noexcept {
+  // Between frames: an agent's tool call runs before the next frame, never
+  // inside one (decision 0027).
+  core::mcp_pump();
   return static_cast<RunState *>(context)->pipeline.execute_frame();
 }
 

@@ -4,7 +4,7 @@
 // a bindings document reads and writes lives in input_map_document.cpp.
 
 #include "engine/core/input_map.h"
-#include "engine/core/input.h"
+#include "engine/core/input_state.h"
 #include "engine/core/logging.h"
 #include "input_map_registry.h"
 #include "input_steps_internal.h"

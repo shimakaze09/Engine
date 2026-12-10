@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/scene_lights.h"
 
 namespace engine::renderer {
 

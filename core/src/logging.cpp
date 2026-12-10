@@ -5,7 +5,8 @@
 #include "engine/core/logging.h"
 
 #include "engine/core/diagnostic.h"
-#include "engine/core/job_system.h"
+#include "engine/core/json_escape.h"
+#include "engine/core/thread_index.h"
 
 #include <array>
 #include <atomic>
@@ -27,6 +28,14 @@ namespace {
 
 std::atomic<bool> g_loggingInitialized{false};
 std::atomic<std::uint32_t> g_frameIndex{0U};
+std::atomic<LogFormat> g_format{LogFormat::Text};
+std::atomic<bool> g_consoleToStderr{false};
+
+/// The stream log lines are printed to: stdout, or stderr while stdout
+/// carries a protocol (log_set_console_stream).
+std::FILE *console_stream() noexcept {
+  return g_consoleToStderr.load(std::memory_order_relaxed) ? stderr : stdout;
+}
 
 /// The run's log file (log_open_file). Guarded by g_logFileMutex, which
 /// every writer takes for one line, so a line never interleaves another
@@ -149,16 +158,63 @@ void dispatch_to_sinks(LogLevel level, const char *channel,
   g_sinkQuiescent.notify_all();
 }
 
-/// Copies `text` into a fixed field, cutting it to fit.
-void copy_field(char *out, std::size_t capacity, const char *text) noexcept {
-  if (capacity == 0U) {
+/// The fields of one written line.
+struct LineFields final {
+  const char *timestamp = "";
+  const char *level = "";
+  const char *channel = "";
+  const char *text = "";
+  std::uint32_t frame = 0U;
+  std::uint32_t thread = 0U;
+};
+
+/// json_escape sink writing to the FILE in `user`.
+bool put_to_file(const char *bytes, std::size_t size, void *user) noexcept {
+  return std::fwrite(bytes, 1U, size, static_cast<std::FILE *>(user)) == size;
+}
+
+/// Holds a stream's lock for one line written in several calls, so a line
+/// another thread logs cannot land in the middle of it.
+class StreamLock final {
+public:
+  explicit StreamLock(std::FILE *stream) noexcept : m_stream(stream) {
+#if defined(_WIN32)
+    _lock_file(m_stream);
+#else
+    flockfile(m_stream);
+#endif
+  }
+  ~StreamLock() noexcept {
+#if defined(_WIN32)
+    _unlock_file(m_stream);
+#else
+    funlockfile(m_stream);
+#endif
+  }
+  StreamLock(const StreamLock &) = delete;
+  StreamLock &operator=(const StreamLock &) = delete;
+
+private:
+  std::FILE *m_stream;
+};
+
+/// Writes one line to `out` in `format`.
+void write_line(std::FILE *out, LogFormat format,
+                const LineFields &line) noexcept {
+  if (format == LogFormat::Text) {
+    std::fprintf(out, "[%s][%s][%s] %s\n", line.timestamp, line.level,
+                 line.channel, line.text);
     return;
   }
-  if (text == nullptr) {
-    out[0] = '\0';
-    return;
-  }
-  std::snprintf(out, capacity, "%s", text);
+  const StreamLock lock(out);
+  std::fprintf(out, "{\"time\":\"%s\",\"level\":\"%s\",\"channel\":\"",
+               line.timestamp, line.level);
+  static_cast<void>(json_escape(line.channel, &put_to_file, out));
+  std::fputs("\",\"message\":\"", out);
+  static_cast<void>(json_escape(line.text, &put_to_file, out));
+  std::fprintf(out, "\",\"frame\":%u,\"thread\":%u}\n",
+               static_cast<unsigned>(line.frame),
+               static_cast<unsigned>(line.thread));
 }
 
 /// Prints the text line and delivers it to every sink; `text` is the
@@ -188,13 +244,20 @@ void emit(LogLevel level, const char *channel, const char *text,
       tmInfo.tm_hour, tmInfo.tm_min, tmInfo.tm_sec,
       static_cast<int>(ms.count()));
 
-  std::printf("[%s][%s][%s] %s\n", timestamp, log_level_to_string(level),
-             channel, text);
+  LineFields line{};
+  line.timestamp = timestamp;
+  line.level = log_level_to_string(level);
+  line.channel = channel;
+  line.text = text;
+  line.frame = record.frame;
+  line.thread = record.thread;
+  const LogFormat format = g_format.load(std::memory_order_relaxed);
+  std::FILE *const console = console_stream();
+  write_line(console, format, line);
   {
     std::lock_guard<std::mutex> lock(g_logFileMutex);
     if (g_logFile != nullptr) {
-      std::fprintf(g_logFile, "[%s][%s][%s] %s\n", timestamp,
-                   log_level_to_string(level), channel, text);
+      write_line(g_logFile, format, line);
       if ((level == LogLevel::Error) || (level == LogLevel::Fatal)) {
         std::fflush(g_logFile);
       }
@@ -212,7 +275,7 @@ void emit(LogLevel level, const char *channel, const char *text,
   // Trace, Info and Warning stay buffered: they are the bulk of the
   // output, and flushing each one costs a syscall per line.
   if ((level == LogLevel::Error) || (level == LogLevel::Fatal)) {
-    std::fflush(stdout);
+    std::fflush(console);
   }
   if (level == LogLevel::Fatal) {
     std::abort();
@@ -261,32 +324,51 @@ void unregister_slot(LogSinkFn fn, DiagnosticSinkFn recordFn,
 
 } // namespace
 
-const char *log_level_to_string(LogLevel level) noexcept {
-  switch (level) {
-  case LogLevel::Trace:
-    return "Trace";
-  case LogLevel::Info:
-    return "Info";
-  case LogLevel::Warning:
-    return "Warning";
-  case LogLevel::Error:
-    return "Error";
-  case LogLevel::Fatal:
-    return "Fatal";
-  default:
-    return "Unknown";
-  }
-}
-
 /// Initializes the owning system for logging.
 bool initialize_logging() noexcept {
   g_loggingInitialized.store(true, std::memory_order_release);
   return true;
 }
 
+void log_set_format(LogFormat format) noexcept {
+  g_format.store(format, std::memory_order_relaxed);
+}
+
+void log_set_console_stream(LogConsoleStream stream) noexcept {
+  g_consoleToStderr.store(stream == LogConsoleStream::Stderr,
+                          std::memory_order_relaxed);
+}
+
+LogConsoleStream log_console_stream() noexcept {
+  return g_consoleToStderr.load(std::memory_order_relaxed)
+             ? LogConsoleStream::Stderr
+             : LogConsoleStream::Stdout;
+}
+
+LogFormat log_format() noexcept {
+  return g_format.load(std::memory_order_relaxed);
+}
+
+bool parse_log_format(const char *text, LogFormat *out) noexcept {
+  if ((text == nullptr) || (out == nullptr)) {
+    return false;
+  }
+  if (std::strcmp(text, "text") == 0) {
+    *out = LogFormat::Text;
+    return true;
+  }
+  if (std::strcmp(text, "json") == 0) {
+    *out = LogFormat::Json;
+    return true;
+  }
+  return false;
+}
+
 /// Shuts down the owning system for logging.
 void shutdown_logging() noexcept {
   g_loggingInitialized.store(false, std::memory_order_release);
+  g_format.store(LogFormat::Text, std::memory_order_relaxed);
+  g_consoleToStderr.store(false, std::memory_order_relaxed);
   log_close_file();
   // Drop any sink its owner failed to unregister so a dead sink is
   // never dispatched to after a later re-initialization. Teardown owes the
@@ -358,61 +440,6 @@ const char *log_file_path() noexcept {
   return g_logFilePath;
 }
 
-const char *log_channel_name(LogChannel channel) noexcept {
-  switch (channel) {
-  case LogChannel::Engine:
-    return "engine";
-  case LogChannel::Runtime:
-    return "runtime";
-  case LogChannel::World:
-    return "world";
-  case LogChannel::Renderer:
-    return "renderer";
-  case LogChannel::RenderDevice:
-    return "render_device";
-  case LogChannel::RenderPrep:
-    return "render_prep";
-  case LogChannel::Shader:
-    return "shader";
-  case LogChannel::Shadow:
-    return "shadow";
-  case LogChannel::ShadowMap:
-    return "shadow_map";
-  case LogChannel::PassResources:
-    return "pass_resources";
-  case LogChannel::Bgfx:
-    return "bgfx";
-  case LogChannel::Scripting:
-    return "scripting";
-  case LogChannel::Dap:
-    return "dap";
-  case LogChannel::Editor:
-    return "editor";
-  case LogChannel::Assets:
-    return "assets";
-  case LogChannel::AssetStreaming:
-    return "asset_streaming";
-  case LogChannel::Streaming:
-    return "streaming";
-  case LogChannel::Save:
-    return "save";
-  case LogChannel::Prefab:
-    return "prefab";
-  case LogChannel::Audio:
-    return "audio";
-  case LogChannel::Physics:
-    return "physics";
-  case LogChannel::Animation:
-    return "animation";
-  case LogChannel::EntityPool:
-    return "entity_pool";
-  case LogChannel::Jobs:
-    return "jobs";
-  case LogChannel::Slice:
-    return "slice";
-  }
-  return "engine";
-}
 
 void log_message(LogLevel level, LogChannel channel,
                  const char *message) noexcept {
@@ -424,37 +451,6 @@ void log_message(LogLevel level,
                  const char *message) noexcept {
   emit(level, channel, (message != nullptr) ? message : "",
        make_diagnostic(level, channel, message));
-}
-
-Diagnostic make_diagnostic(LogLevel level, const char *channel,
-                           const char *message) noexcept {
-  Diagnostic record{};
-  record.level = level;
-  copy_field(record.channel, sizeof(record.channel), channel);
-  if (message == nullptr) {
-    return record;
-  }
-  const std::size_t length = std::strlen(message);
-  if (length < sizeof(record.message)) {
-    std::memcpy(record.message, message, length + 1U);
-  } else {
-    constexpr char kCut[] = "...";
-    const std::size_t keep = sizeof(record.message) - sizeof(kCut);
-    std::memcpy(record.message, message, keep);
-    std::memcpy(record.message + keep, kCut, sizeof(kCut));
-  }
-  return record;
-}
-
-Diagnostic make_diagnostic(LogLevel level, LogChannel channel,
-                           const char *message) noexcept {
-  return make_diagnostic(level, log_channel_name(channel), message);
-}
-
-void diagnostic_set_path(Diagnostic *diagnostic, const char *path) noexcept {
-  if (diagnostic != nullptr) {
-    copy_field(diagnostic->path, sizeof(diagnostic->path), path);
-  }
 }
 
 void log_diagnostic(const Diagnostic &diagnostic) noexcept {

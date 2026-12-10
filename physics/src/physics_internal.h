@@ -15,6 +15,8 @@
 
 namespace engine::physics {
 
+class PhysicsWorldView;
+
 // The one pair filter every contact path applies (resolve, triggers and
 // CCD): each collider's layer must be in the other's mask, and some layer
 // bit of one must collide with some layer bit of the other in the world's

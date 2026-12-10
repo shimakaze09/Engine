@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -24,7 +25,7 @@
 #include <emscripten.h>
 #endif
 
-#include "engine/core/input.h"
+#include "engine/core/input_codes.h"
 #include "engine/core/logging.h"
 #include "engine/core/thread_affinity.h"
 #include "platform_internal.h"
@@ -146,6 +147,8 @@ bool g_platformRunning = false;
 int g_restoredWidth = 0;
 int g_restoredHeight = 0;
 int g_presentedFrames = 0;
+/// platform_set_unattended's setting; ENGINE_UNATTENDED is read on top.
+std::atomic<bool> g_unattended{false};
 bool g_windowRevealed = false;
 /// Whether the window holds input focus, followed through focus events.
 /// A window starts focused: a headless one never receives the event, and
@@ -597,6 +600,17 @@ bool is_platform_running() noexcept { return g_platformRunning; }
 
 void request_platform_quit() noexcept { g_platformRunning = false; }
 
+bool platform_push_key(int scancode, bool down) noexcept {
+  if ((scancode <= 0) || (scancode >= SDL_SCANCODE_COUNT)) {
+    return false;
+  }
+  SDL_Event event{};
+  event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+  event.key.scancode = static_cast<SDL_Scancode>(scancode);
+  event.key.down = down;
+  return SDL_PushEvent(&event);
+}
+
 void render_drawable_size(int *outWidth, int *outHeight) noexcept {
   if ((outWidth == nullptr) || (outHeight == nullptr)) {
     return;
@@ -757,6 +771,13 @@ bool platform_apply_window_geometry(const WindowGeometry &geometry) noexcept {
   if (fitted.maximized && !SDL_MaximizeWindow(g_window)) {
     log_sdl_error("failed to restore the maximized window");
   }
+  // X11 and Wayland apply a resize asynchronously, and Vulkan's swapchain
+  // takes the new size as soon as the server applies it, maybe before the
+  // engine has seen it. Waiting here means the next frame starts already
+  // at that size.
+  if (!SDL_SyncWindow(g_window)) {
+    log_sdl_error("the window system had not applied the geometry in time");
+  }
   return true;
 }
 
@@ -867,7 +888,23 @@ NativeWindow platform_native_window() noexcept {
   return native;
 }
 
+void platform_set_unattended(bool unattended) noexcept {
+  g_unattended.store(unattended, std::memory_order_relaxed);
+}
+
+bool platform_unattended() noexcept {
+  if (g_unattended.load(std::memory_order_relaxed)) {
+    return true;
+  }
+  char value[8] = {};
+  return non_empty_env("ENGINE_UNATTENDED", value, sizeof(value)) &&
+         (std::strcmp(value, "0") != 0);
+}
+
 void platform_show_error_box(const char *title, const char *message) noexcept {
+  if (platform_unattended()) {
+    return;
+  }
   static_cast<void>(SDL_ShowSimpleMessageBox(
       SDL_MESSAGEBOX_ERROR, (title != nullptr) ? title : "Error",
       (message != nullptr) ? message : "", nullptr));

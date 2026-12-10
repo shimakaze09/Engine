@@ -25,7 +25,7 @@ extern "C" {
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/save_services.h"
 
 namespace engine::scripting {
 namespace {
@@ -98,8 +98,8 @@ int refuse_document(lua_State *state, const char *slot, const char *status,
                 slot, reason);
   core::log_message(core::LogLevel::Error, "scripting", message);
   if ((runtime_binding().services != nullptr) &&
-      (runtime_binding().services->hold_game_save != nullptr)) {
-    runtime_binding().services->hold_game_save(slot);
+      (runtime_binding().saveServices->hold_game_save != nullptr)) {
+    runtime_binding().saveServices->hold_game_save(slot);
   }
   return push_load_failure(state, status);
 }
@@ -184,7 +184,7 @@ int lua_engine_save_data(lua_State *state) noexcept {
     lua_pushboolean(state, 0);
     return 1;
   }
-  const RuntimeServices *services = runtime_binding().services;
+  const SaveServices *services = runtime_binding().saveServices;
   if ((services == nullptr) || (services->save_game_data == nullptr) ||
       (services->game_save_limit == nullptr)) {
     lua_pushboolean(state, 0);
@@ -287,7 +287,7 @@ int lua_engine_save_data(lua_State *state) noexcept {
 int lua_engine_load_data(lua_State *state) noexcept {
   const char *slot = slot_argument(state, 1);
   if ((runtime_binding().services == nullptr) ||
-      (runtime_binding().services->load_game_data == nullptr)) {
+      (runtime_binding().saveServices->load_game_data == nullptr)) {
     return push_load_failure(state, "unreadable");
   }
 
@@ -296,7 +296,7 @@ int lua_engine_load_data(lua_State *state) noexcept {
   const char *buffer = nullptr;
   std::size_t length = 0U;
   const GameSaveRead read =
-      runtime_binding().services->load_game_data(slot, &buffer, &length);
+      runtime_binding().saveServices->load_game_data(slot, &buffer, &length);
   if (read == GameSaveRead::Absent) {
     return push_load_failure(state, "absent");
   }
@@ -413,14 +413,14 @@ int lua_engine_discard_save(lua_State *state) noexcept {
   const char *slot = slot_argument(state, 1);
   const bool discarded =
       (runtime_binding().services != nullptr) &&
-      (runtime_binding().services->discard_game_save != nullptr) &&
-      runtime_binding().services->discard_game_save(slot);
+      (runtime_binding().saveServices->discard_game_save != nullptr) &&
+      runtime_binding().saveServices->discard_game_save(slot);
   lua_pushboolean(state, discarded ? 1 : 0);
   return 1;
 }
 
 int lua_engine_list_saves(lua_State *state) noexcept {
-  const RuntimeServices *services = runtime_binding().services;
+  const SaveServices *services = runtime_binding().saveServices;
   lua_newtable(state);
   if ((services == nullptr) || (services->list_game_saves == nullptr)) {
     return 1;
@@ -463,7 +463,7 @@ int lua_engine_list_saves(lua_State *state) noexcept {
 }
 
 int lua_engine_get_save_limit(lua_State *state) noexcept {
-  const RuntimeServices *services = runtime_binding().services;
+  const SaveServices *services = runtime_binding().saveServices;
   const std::size_t limit =
       ((services != nullptr) && (services->game_save_limit != nullptr))
           ? services->game_save_limit()

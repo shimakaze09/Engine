@@ -60,6 +60,33 @@ std::size_t opaque_prefix_count(const CommandBufferView &view) noexcept {
   return count;
 }
 
+/// Readies the backend for one view's flush. The Game view's is the
+/// frame's first device work, so the device brings its swapchain to the
+/// window here, before any pass binds, and the GPU profiler's frame and
+/// any quality preset change start with it. A hot reload replaced device
+/// program objects, so every cached program handle and shader param is
+/// re-resolved before any pass binds one; last frame's bone palettes are
+/// forgotten.
+void begin_view_flush(BackendState &backend, const RenderDevice *dev,
+                      std::size_t viewIndex, bool gameView) noexcept {
+  backend.currentView = viewIndex;
+  if (gameView) {
+    device_begin_frame(dev);
+  }
+  const std::uint64_t reloadEpoch = shader_reload_epoch();
+  if (backend.programCacheEpoch != reloadEpoch) {
+    refresh_backend_program_state(backend, dev);
+    backend.programCacheEpoch = reloadEpoch;
+  }
+  backend.lastGbufferBonePalette = 0xFFFFFFFFU;
+  backend.lastShadowBonePalette = 0xFFFFFFFFU;
+  backend.lastShadowMaskedBonePalette = 0xFFFFFFFFU;
+  if (gameView) {
+    gpu_profiler_begin_frame();
+    apply_quality_preset_if_changed();
+  }
+}
+
 } // namespace
 
 const SceneLightData &
@@ -111,24 +138,8 @@ void flush_renderer_view(const RenderViewDesc &view,
 
   BackendState &backend = backend_state();
   const RenderDevice *dev = render_device();
-  backend.currentView = viewIndex;
-
-  // A hot reload replaced device program objects, so every cached program
-  // handle and shader param must be re-resolved before any pass binds one.
-  const std::uint64_t reloadEpoch = shader_reload_epoch();
-  if (backend.programCacheEpoch != reloadEpoch) {
-    refresh_backend_program_state(backend, dev);
-    backend.programCacheEpoch = reloadEpoch;
-  }
-
+  begin_view_flush(backend, dev, viewIndex, gameView);
   RendererFrameStats frameStats{};
-  backend.lastGbufferBonePalette = 0xFFFFFFFFU;
-  backend.lastShadowBonePalette = 0xFFFFFFFFU;
-  backend.lastShadowMaskedBonePalette = 0xFFFFFFFFU;
-  if (gameView) {
-    gpu_profiler_begin_frame();
-    apply_quality_preset_if_changed();
-  }
 
   int backbufferWidth = view.width;
   int backbufferHeight = view.height;

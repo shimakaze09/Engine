@@ -24,6 +24,7 @@ engine_add_module_library(engine_editor
     src/editor_frame_history.cpp
     src/editor_frame_selection.cpp
     src/editor_grid.cpp
+    src/editor_collider_gizmo.cpp
     src/editor_light_gizmos.cpp
     src/editor_scene_query.cpp
     src/editor_view_drag.cpp
@@ -32,6 +33,7 @@ engine_add_module_library(engine_editor
     src/editor_screenshot.cpp
     src/editor_project_files.cpp
     src/editor_play_recording.cpp
+    src/editor_play_recording_menu.cpp
     src/editor_fonts.cpp
     src/editor_component_registry.cpp
     src/editor_inspector_metadata.cpp
@@ -40,6 +42,7 @@ engine_add_module_library(engine_editor
     src/editor_live_edit.cpp
     src/editor_material_edit.cpp
     src/editor_multi_edit.cpp
+    src/editor_panels_inspector_multi.cpp
     src/editor_reference_pickers.cpp
     src/editor_panels_assets.cpp
     src/editor_panels_console.cpp
@@ -55,11 +58,14 @@ engine_add_module_library(engine_editor
     src/editor_panels_material.cpp
     src/editor_panels_viewport.cpp
     src/editor_scene_document.cpp
+    src/editor_startup_scene.cpp
     src/editor_recovery.cpp
     src/editor_scene_templates.cpp
     src/editor_recent_list.cpp
     src/editor_project_hub.cpp
     src/editor_session.cpp
+    src/editor_play_mode.cpp
+    src/editor_history.cpp
     src/editor_shortcuts.cpp
     src/editor_camera.cpp
     PUBLIC_INCLUDE_DIRS

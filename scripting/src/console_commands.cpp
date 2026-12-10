@@ -6,7 +6,10 @@
 
 #include "binding_util.h"
 #include "runtime_binding.h"
+#include "engine/scripting/services/asset_services.h"
+#include "engine/scripting/services/world_services.h"
 
+#include <cstdint>
 #include <cstdio>
 
 #include "engine/core/console.h"
@@ -23,59 +26,81 @@ namespace {
 void cmd_spawn(const char *const *args, int argCount,
                void * /*userData*/) noexcept {
   if ((argCount != 2) && (argCount != 5)) {
-    core::console_print("Usage: spawn <prefab> [x y z]");
+    core::console_fail("Usage: spawn <prefab> [x y z]");
     return;
   }
   math::Vec3 position{};
   if ((argCount == 5) && (!core::parse_float_token(args[2], &position.x) ||
                           !core::parse_float_token(args[3], &position.y) ||
                           !core::parse_float_token(args[4], &position.z))) {
-    core::console_print("Spawn refused: x, y and z must be finite numbers");
+    core::console_fail("Spawn refused: x, y and z must be finite numbers");
     return;
   }
   if (!script_path_in_jail(args[1], "spawn")) {
-    core::console_print("Spawn refused: the prefab path must stay inside the "
-                        "project (relative, no '..')");
+    core::console_fail("Spawn refused: the prefab path must stay inside the "
+                       "project (relative, no '..')");
     return;
   }
-  const RuntimeServices *const services = runtime_binding().services;
-  if (!runtime_bound() || (services->instantiate_prefab == nullptr) ||
-      (services->get_transform_op == nullptr) ||
-      (services->add_transform_op == nullptr) ||
-      (services->destroy_entity_op == nullptr)) {
-    core::console_print("Cannot spawn: world not ready");
+  const AssetServices *const assetOps = runtime_binding().assetServices;
+  const WorldServices *const worldOps = runtime_binding().worldServices;
+  if (!runtime_bound() || (assetOps->instantiate_prefab == nullptr) ||
+      (worldOps->get_transform_op == nullptr) ||
+      (worldOps->add_transform_op == nullptr) ||
+      (worldOps->destroy_entity_op == nullptr)) {
+    core::console_fail("Cannot spawn: world not ready");
     return;
   }
   runtime::World *const world = runtime_binding().world;
-  const runtime::Entity spawned = services->instantiate_prefab(world, args[1]);
+  const runtime::Entity spawned = assetOps->instantiate_prefab(world, args[1]);
   if (spawned == runtime::kInvalidEntity) {
-    core::console_print("Spawn failed (prefab not found?)");
+    core::console_fail("Spawn failed (prefab not found?)");
     return;
   }
   if (argCount == 5) {
     runtime::Transform transform{};
-    if (!services->get_transform_op(world, spawned, &transform)) {
+    if (!worldOps->get_transform_op(world, spawned, &transform)) {
       transform = runtime::Transform{};
     }
     transform.position = position;
-    if (!services->add_transform_op(world, spawned, transform)) {
-      static_cast<void>(services->destroy_entity_op(world, spawned));
-      core::console_print("Spawn failed: the instance could not be placed");
+    if (!worldOps->add_transform_op(world, spawned, transform)) {
+      static_cast<void>(worldOps->destroy_entity_op(world, spawned));
+      core::console_fail("Spawn failed: the instance could not be placed");
       return;
     }
   }
   char buffer[64] = {};
   std::snprintf(buffer, sizeof(buffer), "Spawned entity %u", spawned.index);
   core::console_print(buffer);
+  core::console_return_integer(static_cast<std::int64_t>(spawned.index));
 }
+
+/// spawn's arguments: x, y and z go together, which its handler checks.
+constexpr core::ConsoleArg kSpawnArgs[] = {
+    {"prefab", core::ConsoleValueType::String, true,
+     "The prefab's path inside the project", false, 0.0, 0.0},
+    {"x", core::ConsoleValueType::Number, false,
+     "World x of the instance; give x, y and z together", false, 0.0, 0.0},
+    {"y", core::ConsoleValueType::Number, false, "World y of the instance",
+     false, 0.0, 0.0},
+    {"z", core::ConsoleValueType::Number, false, "World z of the instance",
+     false, 0.0, 0.0},
+};
+
+constexpr core::ConsoleCommandSpec kSpawnSpec{
+    "spawn",
+    "Spawn a prefab, at x y z when given",
+    kSpawnArgs,
+    4U,
+    core::ConsoleValueType::Integer,
+    "The spawned entity's index",
+    true};
 
 } // namespace
 
 void register_console_commands() noexcept {
   // Changes the World outside any editor command, so an editor runs it in
   // Play only.
-  core::console_register_world_command("spawn", cmd_spawn, nullptr,
-                                       "Spawn a prefab: spawn <path> [x y z]");
+  static_cast<void>(core::console_register(kSpawnSpec, cmd_spawn, nullptr));
 }
 
 } // namespace engine::scripting

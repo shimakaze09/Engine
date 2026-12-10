@@ -17,7 +17,7 @@
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
-#include "engine/engine.h"
+#include "engine/engine_config.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/material_inheritance.h"
 #include "engine/renderer/material_loader.h"

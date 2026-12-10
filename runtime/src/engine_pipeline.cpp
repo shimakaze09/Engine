@@ -22,6 +22,7 @@
 #define __PRFCHWINTRIN_H // NOLINT(bugprone-reserved-identifier)
 #endif
 
+#include "agent_commands.h"
 #include "collider_mesh_resolution.h"
 #include "engine/audio/audio.h"
 #include "engine/content/asset_staleness.h"
@@ -41,7 +42,7 @@
 #include "engine/core/simulation_clock.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
-#include "engine/engine.h"
+#include "engine/engine_config.h"
 #include "engine/math/transform.h"
 #include "engine/physics/physics_context.h"
 #include "engine/renderer/asset_database.h"
@@ -71,6 +72,7 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/scripting_bridge.h"
 #include "engine/runtime/service_registry.h"
+#include "engine/runtime/sim_control.h"
 #include "engine/runtime/spring_arm_update.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/dap_server.h"
@@ -85,75 +87,6 @@
 #include "simulation_step.h"
 
 namespace engine {
-
-namespace runtime {
-
-/// Declared scene-transition reset order:
-/// (0) on_end_play — load_scene/reset_world call this back once the
-/// transition is guaranteed to commit but before it destructively touches
-/// the outgoing world, so every outgoing scripted entity still alive and
-/// callable receives on_end_play, matching editor Stop and pre-existing
-/// destroy-driven EndPlay; (1) commit the replacement world — staged
-/// load_scene or reset_world, which already resets the world-owned
-/// managers in their declared order; (2) clear the outgoing scene's coroutines,
-/// timer callback refs, entity pools, and per-entity script modules so no
-/// stale entity identity or Lua reference can act on the new world
-/// (globals persist by contract as the cross-scene handoff channel;
-/// #93a/#93b: the World-owned TimerManager was already reset in step 1,
-/// but only these scripting-side calls drop the Lua registry refs and pool
-/// slots that point at it); (3) clear the pending op. A failed load skips
-/// every reset, including step 0, and leaves the World and every scripting
-/// state unchanged; only the request itself is consumed (see
-/// process_pending_scene_op).
-static void dispatch_outgoing_scene_end_play() noexcept {
-  scripting::dispatch_entity_scripts_end_for_transition();
-}
-
-/// Processes a queued script scene operation, if one exists. A request is
-/// attempted exactly once: a load that fails is consumed with one
-/// diagnostic naming the path, because the request carries no new
-/// evidence from one frame to the next and retrying it every active frame
-/// would repeat the same file open, parse and error at frame rate. The
-/// live World stays as it was; a script (or the player boot) re-requests
-/// the load when it has reason to expect a different outcome.
-bool process_pending_scene_op(World &world) noexcept {
-  if (!scripting::has_pending_scene_op()) {
-    return true;
-  }
-
-  bool processed = false;
-  if (scripting::pending_scene_op_is_load()) {
-    const char *scenePath = scripting::get_pending_scene_path();
-    if ((scenePath != nullptr) &&
-        runtime::load_scene(world, scenePath,
-                            &dispatch_outgoing_scene_end_play)) {
-      processed = true;
-    } else {
-      char message[400] = {};
-      std::snprintf(message, sizeof(message),
-                    "failed to process pending scene load '%s'; the "
-                    "request is dropped and the current scene stays live",
-                    (scenePath != nullptr) ? scenePath : "");
-      core::log_message(core::LogLevel::Error, "engine", message);
-      scripting::clear_pending_scene_op();
-      return false;
-    }
-  } else if (scripting::pending_scene_op_is_new()) {
-    runtime::reset_world(world, &dispatch_outgoing_scene_end_play);
-    processed = true;
-  }
-
-  if (processed) {
-    scripting::clear_coroutines();
-    scripting::clear_timers();
-    scripting::clear_entity_pools();
-    scripting::clear_entity_script_modules();
-    scripting::clear_pending_scene_op();
-  }
-  return processed;
-}
-
-} // namespace runtime
 
 // ===========================================================================
 // Anonymous-namespace helpers (moved verbatim from engine.cpp)
@@ -415,6 +348,13 @@ const char *world_phase_to_string(runtime::WorldPhase phase) noexcept {
 // ---------------------------------------------------------------------------
 
 
+/// Whether a pending scene change commits this frame. It waits out an
+/// editor pause, as the simulation does; an agent's hold lets it commit,
+/// so a scene opens unstepped.
+bool scene_commit_allowed(bool isPaused, bool singleStepping) noexcept {
+  return !isPaused || singleStepping || runtime::simulation_held();
+}
+
 } // namespace
 
 // ===========================================================================
@@ -619,6 +559,10 @@ struct EnginePipeline::Impl final {
 
   // --- Stage methods ---
   bool initialize(std::uint32_t maxFrameCount) noexcept;
+  /// Binds this run's World to everything that reads it: the editor
+  /// bridge, the agent commands, scripting, navigation and the physics
+  /// dispatches.
+  void publish_world() noexcept;
   bool execute_frame() noexcept;
   void teardown() noexcept;
 
@@ -758,27 +702,7 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
   runId = ++s_lastRunId;
   s_publishingRunId = runId;
 
-  bridge = runtime::editor_bridge();
-  runtime::set_editor_asset_service(&assetDatabaseService);
-  runtime::set_editor_mesh_registry(meshRegistry.get());
-
-  runtime::bind_scripting_runtime(world.get(), serviceLocator);
-  // The run's game-binding state is pipeline-owned; the binding
-  // survives editor Stop's VM recycle because this Impl outlives it.
-  scripting::bind_game_state(&gameBindingState);
-  // Scripts' path queries run on this run's navigation meshes.
-  runtime::bind_scene_navigation(&sceneNavigation);
-  runtime::bind_nav_agents(&navAgents);
-  if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
-    bridge->set_world(world.get());
-  }
-
-  runtime::set_collision_dispatch(*world,
-                                  &scripting::dispatch_physics_callbacks);
-  runtime::set_trigger_dispatch(*world, &scripting::dispatch_trigger_callbacks);
-  // The project's layer matrix, kept like the dispatches through every
-  // scene load and editor Stop restore.
-  runtime::apply_project_collision_layers(*world);
+  publish_world();
 
   if (!load_bootstrap_meshes(assetManager.get(), assetDatabase.get(),
                              assetCatalog.get(), meshRegistry.get(),
@@ -876,6 +800,32 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
 // Impl::execute_frame
 // ---------------------------------------------------------------------------
 
+void EnginePipeline::Impl::publish_world() noexcept {
+  bridge = runtime::editor_bridge();
+  runtime::publish_simulation(world.get(), 0U);
+  runtime::register_agent_commands();
+  runtime::set_editor_asset_service(&assetDatabaseService);
+  runtime::set_editor_mesh_registry(meshRegistry.get());
+
+  runtime::bind_scripting_runtime(world.get(), serviceLocator);
+  // The run's game-binding state is pipeline-owned; the binding
+  // survives editor Stop's VM recycle because this Impl outlives it.
+  scripting::bind_game_state(&gameBindingState);
+  // Scripts' path queries run on this run's navigation meshes.
+  runtime::bind_scene_navigation(&sceneNavigation);
+  runtime::bind_nav_agents(&navAgents);
+  if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
+    bridge->set_world(world.get());
+  }
+
+  runtime::set_collision_dispatch(*world,
+                                  &scripting::dispatch_physics_callbacks);
+  runtime::set_trigger_dispatch(*world, &scripting::dispatch_trigger_callbacks);
+  // The project's layer matrix, kept like the dispatches through every
+  // scene load and editor Stop restore.
+  runtime::apply_project_collision_layers(*world);
+}
+
 bool EnginePipeline::Impl::execute_frame() noexcept {
   if (startupSceneFailed) {
     return false;
@@ -955,8 +905,7 @@ bool EnginePipeline::Impl::execute_frame() noexcept {
 
   RUN_STAGE(MeasureFrame, stage_measure_frame());
   RUN_STAGE(Render, stage_render());
-  // A pending scene change waits out a pause, as the simulation does.
-  if (!isPaused || singleStepping) {
+  if (scene_commit_allowed(isPaused, singleStepping)) {
     RUN_STAGE(SceneCommit, stage_scene_commit());
   }
   RUN_STAGE(Diagnostics, stage_diagnostics());
@@ -1006,6 +955,7 @@ void EnginePipeline::Impl::teardown() noexcept {
   // initialize that failed before the publish block) owns nothing here.
   if ((runId != 0U) && (s_publishingRunId == runId)) {
     s_publishingRunId = 0U;
+    runtime::publish_simulation(nullptr, 0U);
 
     if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
       bridge->set_world(nullptr);
@@ -1210,17 +1160,10 @@ void EnginePipeline::Impl::stage_play_transitions() noexcept {
 
   isPlaying = (playState == LoopPlayState::Playing);
   isPaused = (playState == LoopPlayState::Paused);
+  // A held simulation pauses play, and an editor or queued step makes a
+  // paused frame one fixed step in stage_timing (sim_control.h).
+  singleStepping = runtime::resolve_frame_hold(&isPlaying, &isPaused, bridge);
   runPhysics = isPlaying;
-
-  // A consumed editor single-step promotes this paused frame to a playing
-  // frame; stage_timing then simulates exactly one fixed step.
-  singleStepping = isPaused && (bridge != nullptr) &&
-                   (bridge->consume_step_request != nullptr) &&
-                   bridge->consume_step_request();
-  if (singleStepping) {
-    isPlaying = true;
-    runPhysics = true;
-  }
 
   if (isPlaying && enteredPlay && !singleStepping) {
     world->clear_world_transform_history();
@@ -1270,6 +1213,7 @@ void EnginePipeline::Impl::stage_timing() noexcept {
       static_cast<double>(clock.stepsThisFrame) * core::kFixedDeltaSeconds;
   clock.simulationSeconds += clock.deltaSeconds;
   clock.tickIndex += clock.stepsThisFrame;
+  runtime::publish_simulation(world.get(), clock.tickIndex);
   clock.renderAlpha = (isPlaying && !singleStepping)
                           ? accumulator / core::kFixedDeltaSeconds
                           : 1.0;

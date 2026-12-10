@@ -4,6 +4,7 @@
 
 #include "binding_util.h"
 #include "debug_bindings.h"
+#include "deferred_mutations.h"
 #include "physics_bindings.h"
 #include "scene_bindings.h"
 #include "script_reload.h"
@@ -22,6 +23,7 @@ extern "C" {
 #include "engine/core/logging.h"
 #include "engine/core/thread_affinity.h"
 #include "runtime_binding.h"
+#include "engine/scripting/services/world_services.h"
 
 namespace engine::scripting {
 namespace {
@@ -123,7 +125,6 @@ core::Entity g_hookEntity = core::kInvalidEntity;
 std::size_t g_hookModuleSlot = kInvalidModuleSlot;
 char g_moduleLoadStack[kMaxModuleLoadDepth][128]{};
 std::size_t g_moduleLoadDepth = 0U;
-int g_endPlayDispatchDepth = 0;
 core::Entity g_scriptDispatchOrder[kMaxScriptDispatchEntries]{};
 core::Entity g_reloadDispatchOrder[kMaxScriptDispatchEntries]{};
 core::Entity g_beginPlayOrder[kMaxScriptDispatchEntries]{};
@@ -235,10 +236,6 @@ void push_entity_handle(lua_State *state, core::Entity entity) noexcept {
   }
 }
 
-/// Snapshots the entities that carry a non-empty script path into the
-/// given array, in dense component order, so walk loops survive callbacks
-/// that destroy or create scripted entities mid-iteration (swap-and-pop
-/// invalidation); entities created after the snapshot are excluded.
 /// Bridge visitor state for snapshot_scripted_entities.
 struct ScriptedSnapshot final {
   core::Entity *out = nullptr;
@@ -258,14 +255,17 @@ void snapshot_scripted_visit(core::Entity entity,
   ++snapshot->count;
 }
 
+/// Snapshots the entities that carry a non-empty script path into the
+/// given array, in dense component order, so walk loops survive callbacks
+/// that destroy or create scripted entities mid-iteration (swap-and-pop
+/// invalidation); entities created after the snapshot are excluded.
 std::size_t snapshot_scripted_entities(
     core::Entity (&out)[kMaxScriptDispatchEntries]) noexcept {
   if (!runtime_bound()) {
     return 0U;
   }
-  ScriptedSnapshot snapshot{};
-  snapshot.out = out;
-  runtime_binding().services->for_each_scripted_entity(
+  ScriptedSnapshot snapshot{.out = out};
+  runtime_binding().worldServices->for_each_scripted_entity(
       runtime_binding().world, &snapshot_scripted_visit, &snapshot);
   return snapshot.count;
 }
@@ -282,11 +282,11 @@ bool snapshot_entity_behaviours(runtime::World *world, runtime::Entity entity,
                                 BehaviourSnapshot *out) noexcept {
   out->count = 0U;
   if (!runtime_bound() ||
-      (runtime_binding().services->find_script_component_op == nullptr)) {
+      (runtime_binding().worldServices->find_script_component_op == nullptr)) {
     return false;
   }
   const runtime::ScriptComponent *sc =
-      runtime_binding().services->find_script_component_op(world, entity);
+      runtime_binding().worldServices->find_script_component_op(world, entity);
   if (sc == nullptr) {
     return false;
   }
@@ -302,7 +302,7 @@ bool snapshot_entity_behaviours(runtime::World *world, runtime::Entity entity,
 /// True when `entity` is live in `world`; the bridge answers.
 bool world_entity_alive(runtime::World *world,
                         runtime::Entity entity) noexcept {
-  return runtime_bound() && runtime_binding().services->is_alive(world, entity);
+  return runtime_bound() && runtime_binding().worldServices->is_alive(world, entity);
 }
 
 /// Releases one saved-state registry reference.
@@ -1078,7 +1078,7 @@ bool begin_entity_behaviours(runtime::World *world,
     allLoaded = allLoaded && (refs[b] != LUA_NOREF);
   }
   if (allLoaded) {
-    runtime_binding().services->mark_begin_play_done(world, entity);
+    runtime_binding().worldServices->mark_begin_play_done(world, entity);
   }
   for (std::size_t b = 0U; b < list.count; ++b) {
     if ((refs[b] == LUA_NOREF) || !world_entity_alive(world, entity)) {
@@ -1098,9 +1098,9 @@ void dispatch_entity_end_play(runtime::World *world,
   if (!runtime_bound()) {
     return;
   }
-  ++g_endPlayDispatchDepth;
+  enter_end_play_dispatch();
   end_entity_behaviours(world, entity);
-  --g_endPlayDispatchDepth;
+  leave_end_play_dispatch();
 }
 
 /// Bridge visitor: fires on_end_play for one entity of the walked set.
@@ -1143,7 +1143,7 @@ bool has_behaviour_to_begin(runtime::World *world,
 void begin_play_snapshot_visit(core::Entity entity, void *context) noexcept {
   auto *snapshot = static_cast<BeginPlaySnapshot *>(context);
   if (!has_behaviour_to_begin(snapshot->world, entity)) {
-    runtime_binding().services->mark_begin_play_done(snapshot->world, entity);
+    runtime_binding().worldServices->mark_begin_play_done(snapshot->world, entity);
     return;
   }
   if ((entity.index >= kMaxFaultedEntities) ||
@@ -1160,7 +1160,7 @@ void begin_play_snapshot_visit(core::Entity entity, void *context) noexcept {
 /// that fails to load leaves the entity pending.
 void begin_play_entity(runtime::World *world, core::Entity entity) noexcept {
   if (!world_entity_alive(world, entity) ||
-      runtime_binding().services->has_begun_play(world, entity)) {
+      runtime_binding().worldServices->has_begun_play(world, entity)) {
     return;
   }
   static_cast<void>(begin_entity_behaviours(world, entity));
@@ -1172,9 +1172,11 @@ void configure_entity_script_bindings(
     lua_State *state, const EntityScriptBindingCallbacks &callbacks) noexcept {
   g_state = state;
   g_callbacks = callbacks;
+  set_entity_destroy_hook(&dispatch_entity_subtree_end_play);
 }
 
 void clear_entity_script_bindings() noexcept {
+  set_entity_destroy_hook(nullptr);
   g_state = nullptr;
   g_callbacks = {};
 }
@@ -1248,7 +1250,7 @@ void dispatch_entity_scripts_begin_play(runtime::World *world) noexcept {
   for (std::size_t pass = 0U; pass < kMaxBeginPlayPasses; ++pass) {
     BeginPlaySnapshot snapshot{};
     snapshot.world = world;
-    runtime_binding().services->for_each_needs_begin_play(
+    runtime_binding().worldServices->for_each_needs_begin_play(
         world, &begin_play_snapshot_visit, &snapshot);
     if (snapshot.count == 0U) {
       return;
@@ -1259,14 +1261,12 @@ void dispatch_entity_scripts_begin_play(runtime::World *world) noexcept {
   }
 }
 
-bool in_end_play_dispatch() noexcept { return g_endPlayDispatchDepth > 0; }
-
 void dispatch_entity_subtree_end_play(runtime::World *world,
                                       runtime::Entity entity) noexcept {
   if ((g_state == nullptr) || (world == nullptr) || !runtime_bound()) {
     return;
   }
-  runtime_binding().services->for_each_subtree_member(world, entity,
+  runtime_binding().worldServices->for_each_subtree_member(world, entity,
                                                       &end_play_visit, world);
 }
 
@@ -1276,7 +1276,7 @@ void dispatch_entity_scripts_end_play(runtime::World *world) noexcept {
   }
   ++g_modulePollSerial;
 
-  runtime_binding().services->for_each_pending_destroy(world, &end_play_visit,
+  runtime_binding().worldServices->for_each_pending_destroy(world, &end_play_visit,
                                                        world);
 }
 
@@ -1325,7 +1325,7 @@ void dispatch_entity_scripts_tick(const char *funcName,
         continue;
       }
       if (!behaviour_has(entity, slot, kBehaviourBegun) &&
-          runtime_binding().services->has_begun_play(world, entity)) {
+          runtime_binding().worldServices->has_begun_play(world, entity)) {
         begin_behaviour(g_entityScriptModules[slot].registryRef, slot, entity,
                         list);
         if (!world_entity_alive(world, entity) ||
@@ -1385,7 +1385,7 @@ void dispatch_entity_scripts_end_for_transition() noexcept {
   }
   ++g_modulePollSerial;
   // Both reentrancy holes are closed for the duration of this dispatch:
-  // g_endPlayDispatchDepth makes can_apply_mutations_now() defer (not
+  // the end-play bracket makes can_apply_mutations_now() defer (not
   // apply) any world mutation a handler triggers (spawn/destroy/etc.), and
   // the teardown-dispatch flag makes engine.load_scene/new_scene reject a
   // handler's own transition request instead of overwriting the one this
@@ -1395,9 +1395,9 @@ void dispatch_entity_scripts_end_for_transition() noexcept {
   // the next flush drop them instead of retargeting the new scene's
   // entities at the same indices.
   begin_scene_teardown_dispatch();
-  ++g_endPlayDispatchDepth;
+  enter_end_play_dispatch();
   dispatch_entity_scripts_end_impl(runtime_binding().world);
-  --g_endPlayDispatchDepth;
+  leave_end_play_dispatch();
   end_scene_teardown_dispatch();
 }
 

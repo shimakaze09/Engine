@@ -8,6 +8,7 @@
 // last frame a camera drew.
 
 #include "../gpu_scene_fixture.h"
+#include "engine/core/engine_stats.h"
 #include "engine/renderer/command_buffer.h"
 
 #include <cstdint>
@@ -31,6 +32,36 @@ std::uint8_t brightest(const CapturedFrame &frame) noexcept {
     }
   }
   return peak;
+}
+
+/// Says, for an intermittent black frame (#1234), what the engine thinks it
+/// drew: whether the Game view has an image, the last frame's draw calls
+/// and draw commands, the capture's size, and what a second capture a few
+/// frames later reads. A drawn second capture points at the capture's
+/// timing; a black one, with draws counted, at the present itself.
+void report_undrawn_frame(engine::EnginePipeline &pipeline,
+                          const CapturedFrame &seen) noexcept {
+  const engine::core::EngineStats stats = engine::core::get_engine_stats();
+  const bool viewImage =
+      engine::renderer::get_render_view_texture(
+          engine::renderer::RenderViewId::Game) !=
+      engine::renderer::kInvalidDeviceTexture;
+  std::fprintf(stderr,
+               "  the Game view %s an image; last frame: %u draw calls, %u "
+               "draw commands; the capture is %ux%u\n",
+               viewImage ? "has" : "has no", stats.drawCalls,
+               stats.drawCommands, seen.width, seen.height);
+  CapturedFrame later{};
+  if (engine::tests::settle_frames(pipeline) &&
+      engine::tests::capture_presented_frame(
+          pipeline, "game_camera_seen_again.tga", &later)) {
+    std::fprintf(stderr,
+                 "  a second capture a few frames later reads brightest "
+                 "byte %u\n",
+                 static_cast<unsigned>(brightest(later)));
+  } else {
+    std::fprintf(stderr, "  a second capture could not be taken\n");
+  }
 }
 
 int body(engine::EnginePipeline &pipeline, World &world) {
@@ -83,6 +114,7 @@ int body(engine::EnginePipeline &pipeline, World &world) {
                  "FAIL: with a Camera the scene was not drawn (brightest "
                  "byte %u)\n",
                  static_cast<unsigned>(brightest(seen)));
+    report_undrawn_frame(pipeline, seen);
     return 15;
   }
   if (engine::renderer::get_render_view_texture(game) ==

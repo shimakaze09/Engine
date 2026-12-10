@@ -10,9 +10,9 @@
 #include "engine/math/vec4.h"
 #include "engine/physics/collider.h"
 #include "engine/physics/convex_hull.h"
-#include "engine/physics/physics.h"
 #include "engine/physics/physics_context.h"
 #include "engine/physics/physics_material.h"
+#include "engine/physics/physics_payloads.h"
 #include "engine/physics/physics_world_view.h"
 #include "physics_internal.h"
 #include "tri_mesh_world.h"
@@ -415,17 +415,15 @@ CcdSweepResult bilateral_advance_ccd(const PhysicsWorldView &world,
       continue;
     }
 
-    if (other.shape == ColliderShape::TriMesh) {
-      // A mesh meets the sweep one triangle at a time: its bounds are no
-      // shape, and a triangle has no thickness, so any travel into one is
-      // travel this body's own half extent gates.
+    if (whole_triangle_shape(otherGeometry)) {
+      // A mesh or a terrain meets the sweep one triangle at a time: its
+      // bounds are no shape, and a triangle has no thickness, so any travel
+      // into one is travel this body's own half extent gates.
       std::uint32_t triangles[kMaxTriMeshCandidates] = {};
       const std::size_t found =
-          std::min(collect_tri_mesh_triangles(
-                       *otherGeometry.triMesh,
-                       world_box_into_mesh(otherGeometry,
-                                           math::AABB{sweepMin, sweepMax}),
-                       triangles, kMaxTriMeshCandidates),
+          std::min(collect_shape_triangles(otherGeometry,
+                                           math::AABB{sweepMin, sweepMax},
+                                           triangles, kMaxTriMeshCandidates),
                    kMaxTriMeshCandidates);
       const math::Vec3 motionDirection = math::div(relVel, relSpeed);
       for (std::size_t t = 0U; t < found; ++t) {

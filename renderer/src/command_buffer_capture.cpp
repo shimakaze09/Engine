@@ -8,7 +8,7 @@
 #include <algorithm>
 
 #include "engine/core/logging.h"
-#include "engine/renderer/command_buffer.h"
+#include "engine/renderer/scene_capture.h"
 
 namespace engine::renderer {
 

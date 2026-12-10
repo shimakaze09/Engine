@@ -29,7 +29,7 @@
 #include "editor_asset_index.h"
 #include "editor_console_capture.h"
 #include "editor_console_commands.h"
-#include "editor_scene_document.h"
+#include "editor_scene_document_state.h"
 #include "editor_view_drag.h"
 
 namespace engine::editor {
@@ -344,19 +344,9 @@ runtime::Entity selected_entity() noexcept;
 /// Drops selection entries whose entity died or whose world content epoch
 /// changed (scene load / world restore reset generations).
 void prune_entity_selection() noexcept;
-/// Undo/redo address one document at a time: the material editor's own
-/// history while its panel is the undo target (open and the last regular
-/// window focused), otherwise the scene history. Scene undo/redo run only
-/// while the world accepts edits (never during play, after a failed
-/// restore, or outside the Input phase); the material record is not the
-/// world, so its history follows the panel's own gating.
-bool editor_history_can_undo() noexcept;
-bool editor_history_can_redo() noexcept;
-/// Undoes the last command of the addressed document.
-void editor_history_undo() noexcept;
-/// Redoes the last undone command of the addressed document.
-void editor_history_redo() noexcept;
-
+/// True when retained selection handles may still be dereferenced: the
+/// world is attached and its content epoch matches the capture epoch.
+bool selection_epoch_valid() noexcept;
 /// Returns the configured editor scene path ("" when unset).
 const char *editor_scene_path() noexcept;
 /// Returns the configured editor asset browser root ("" when unset).
@@ -447,24 +437,4 @@ bool default_scene_file_exists() noexcept;
 void use_authoring_ids(runtime::World *world) noexcept;
 /// Serializes the current world so Stop can restore the pre-play state.
 bool capture_play_snapshot() noexcept;
-/// Enters play mode (captures the play snapshot first).
-void start_play_mode() noexcept;
-/// Toggles between Playing and Paused: pauses a playing session and
-/// resumes a paused one (recording Pause or Resume); no-op while stopped.
-void pause_play_mode() noexcept;
-/// Stops play mode: records the Stop and owes the restore of the captured
-/// pre-play world. The pipeline dispatches the session's end hooks for the
-/// Stop and then calls finish_play_stop, so on_end_play reads the world the
-/// session ended in, not the authored one.
-void stop_play_mode() noexcept;
-/// Restores the pre-play world a Stop owes and replays queued
-/// apply-to-authored edits; a no-op when no Stop is pending. Called by the
-/// pipeline after the end hooks, and directly by a host that runs no
-/// pipeline frame.
-void finish_play_stop() noexcept;
-/// Takes the oldest recorded play transition, or returns false when none
-/// is queued. The runtime drains this through the editor bridge; nothing
-/// in the editor reads it.
-bool consume_play_transition(runtime::PlayTransition *outTransition) noexcept;
-
 } // namespace engine::editor

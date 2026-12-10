@@ -84,15 +84,15 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         name="the draw sort key's bit layout",
-        owner="renderer/include/engine/renderer/command_buffer.h",
+        owner="renderer/include/engine/renderer/command_buffer_builder.h",
         # The shifts that place the key's fields. Render prep, the sort and
         # the flush each carried their own copy of these, so a field could
         # move in one and not the others and draws would silently sort
         # wrong. A copy is always a shift by one of the field offsets
         # applied to a 64-bit literal, which is what this matches.
         pattern=r"1ULL\s*<<\s*63U|<<\s*(?:56U|36U)(?![0-9])",
-        remedy="include engine/renderer/command_buffer.h and use the "
-        "kDrawKey* constants or the draw_key_* accessors",
+        remedy="include engine/renderer/command_buffer_builder.h and use "
+        "the kDrawKey* constants or the draw_key_* accessors",
     ),
     Rule(
         name="the per-draw forward uniform upload",
@@ -275,6 +275,30 @@ RULES: tuple[Rule, ...] = (
         # core sits below math in the dependency graph, so the touch
         # gesture's one-turn correction cannot call the owner.
         allowed=("core/src/touch_input.cpp",),
+    ),
+    Rule(
+        name="MCP message framing",
+        owner="core/include/engine/core/mcp_server.h",
+        # A buffer sized in MCP messages is what a framer looks like. The
+        # stdio and socket transports and the engine_mcp relay each need
+        # one, and a copy that skips the over-long-line or CRLF handling
+        # stalls on a line that never fits or forwards a stray CR.
+        pattern=r"\[\s*kMaxMcpMessageBytes\s*\*",
+        remedy="declare an engine::core::McpLines and read it with "
+        "mcp_lines_front and mcp_lines_pop",
+    ),
+    Rule(
+        name="loopback sockets",
+        owner="core/include/engine/core/loopback_socket.h",
+        # Opening a raw TCP socket or starting Winsock is what a second
+        # socket layer looks like. The DAP server carried one beside the
+        # MCP transport's, with its own Winsock lifetime, blocking mode and
+        # no SIGPIPE guard; each OS file of the owner is where they belong.
+        pattern=r"\bsocket\s*\(\s*AF_INET|\bWSAStartup\s*\(",
+        remedy="include engine/core/loopback_socket.h and use loopback_listen, "
+        "loopback_accept, loopback_send and loopback_read",
+        allowed=("core/src/loopback_socket_posix.cpp",
+                 "core/src/loopback_socket_windows.cpp"),
     ),
 )
 
