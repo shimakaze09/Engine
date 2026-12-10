@@ -417,6 +417,13 @@ const char *world_phase_to_string(runtime::WorldPhase phase) noexcept {
 // ---------------------------------------------------------------------------
 
 
+/// Whether a pending scene change commits this frame. It waits out an
+/// editor pause, as the simulation does; an agent's hold lets it commit,
+/// so a scene opens unstepped.
+bool scene_commit_allowed(bool isPaused, bool singleStepping) noexcept {
+  return !isPaused || singleStepping || runtime::simulation_held();
+}
+
 } // namespace
 
 // ===========================================================================
@@ -621,6 +628,10 @@ struct EnginePipeline::Impl final {
 
   // --- Stage methods ---
   bool initialize(std::uint32_t maxFrameCount) noexcept;
+  /// Binds this run's World to everything that reads it: the editor
+  /// bridge, the agent commands, scripting, navigation and the physics
+  /// dispatches.
+  void publish_world() noexcept;
   bool execute_frame() noexcept;
   void teardown() noexcept;
 
@@ -760,29 +771,7 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
   runId = ++s_lastRunId;
   s_publishingRunId = runId;
 
-  bridge = runtime::editor_bridge();
-  runtime::publish_simulation(world.get(), 0U);
-  runtime::register_agent_commands();
-  runtime::set_editor_asset_service(&assetDatabaseService);
-  runtime::set_editor_mesh_registry(meshRegistry.get());
-
-  runtime::bind_scripting_runtime(world.get(), serviceLocator);
-  // The run's game-binding state is pipeline-owned; the binding
-  // survives editor Stop's VM recycle because this Impl outlives it.
-  scripting::bind_game_state(&gameBindingState);
-  // Scripts' path queries run on this run's navigation meshes.
-  runtime::bind_scene_navigation(&sceneNavigation);
-  runtime::bind_nav_agents(&navAgents);
-  if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
-    bridge->set_world(world.get());
-  }
-
-  runtime::set_collision_dispatch(*world,
-                                  &scripting::dispatch_physics_callbacks);
-  runtime::set_trigger_dispatch(*world, &scripting::dispatch_trigger_callbacks);
-  // The project's layer matrix, kept like the dispatches through every
-  // scene load and editor Stop restore.
-  runtime::apply_project_collision_layers(*world);
+  publish_world();
 
   if (!load_bootstrap_meshes(assetManager.get(), assetDatabase.get(),
                              assetCatalog.get(), meshRegistry.get(),
@@ -880,6 +869,32 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
 // Impl::execute_frame
 // ---------------------------------------------------------------------------
 
+void EnginePipeline::Impl::publish_world() noexcept {
+  bridge = runtime::editor_bridge();
+  runtime::publish_simulation(world.get(), 0U);
+  runtime::register_agent_commands();
+  runtime::set_editor_asset_service(&assetDatabaseService);
+  runtime::set_editor_mesh_registry(meshRegistry.get());
+
+  runtime::bind_scripting_runtime(world.get(), serviceLocator);
+  // The run's game-binding state is pipeline-owned; the binding
+  // survives editor Stop's VM recycle because this Impl outlives it.
+  scripting::bind_game_state(&gameBindingState);
+  // Scripts' path queries run on this run's navigation meshes.
+  runtime::bind_scene_navigation(&sceneNavigation);
+  runtime::bind_nav_agents(&navAgents);
+  if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
+    bridge->set_world(world.get());
+  }
+
+  runtime::set_collision_dispatch(*world,
+                                  &scripting::dispatch_physics_callbacks);
+  runtime::set_trigger_dispatch(*world, &scripting::dispatch_trigger_callbacks);
+  // The project's layer matrix, kept like the dispatches through every
+  // scene load and editor Stop restore.
+  runtime::apply_project_collision_layers(*world);
+}
+
 bool EnginePipeline::Impl::execute_frame() noexcept {
   if (startupSceneFailed) {
     return false;
@@ -959,9 +974,7 @@ bool EnginePipeline::Impl::execute_frame() noexcept {
 
   RUN_STAGE(MeasureFrame, stage_measure_frame());
   RUN_STAGE(Render, stage_render());
-  // A pending scene change waits out an editor pause, as the simulation
-  // does; an agent's hold lets it commit, so a scene opens unstepped.
-  if (!isPaused || singleStepping || runtime::simulation_held()) {
+  if (scene_commit_allowed(isPaused, singleStepping)) {
     RUN_STAGE(SceneCommit, stage_scene_commit());
   }
   RUN_STAGE(Diagnostics, stage_diagnostics());
