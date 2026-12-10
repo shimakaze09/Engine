@@ -306,6 +306,26 @@ engine_add_test_executable(engine_integration_window_resize_present_gpu
 set_tests_properties(engine_integration_window_resize_present_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# The editor's UI through its own SDL and bgfx ImGui backends across a
+# window resize (#1311).
+engine_add_test_executable(engine_integration_editor_ui_resize_gpu
+    SOURCES
+    editor_ui_resize_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    engine_editor
+    engine_imgui
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_editor_ui_resize_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_srgb_texture_gpu
     SOURCES
     srgb_texture_gpu_test.cpp
