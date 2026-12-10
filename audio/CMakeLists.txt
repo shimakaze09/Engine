@@ -11,6 +11,7 @@ endif()
 engine_add_module_library(engine_audio
     SOURCES
     src/audio.cpp
+    src/audio_attenuation.cpp
     src/audio_budgets.cpp
     ${_ENGINE_AUDIO_DEVICE_START}
     src/miniaudio_impl.cpp

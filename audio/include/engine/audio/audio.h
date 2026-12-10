@@ -62,6 +62,11 @@ struct PlayParams final {
 /// The same model and numbers the mixer is configured with, so a caller
 /// can judge a sound's audibility before starting it.
 float distance_gain(float distance, const PlayParams &params) noexcept;
+/// The inverse of distance_gain: how far from the listener a positional
+/// sound under `params` has fallen to `gain`. minDistance for a gain of 1
+/// or more; infinity where it never falls that far, as with zero rolloff,
+/// a gain of 0 or less, or params distance_gain reads as unattenuated.
+float distance_at_gain(float gain, const PlayParams &params) noexcept;
 
 /// Audio start-up choices.
 struct AudioConfig final {

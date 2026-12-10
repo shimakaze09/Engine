@@ -879,19 +879,6 @@ void set_listener(const math::Vec3 &position, const math::Vec3 &forward,
   ma_engine_listener_set_world_up(&g_audio.engine, 0U, up.x, up.y, up.z);
 }
 
-float distance_gain(float distance, const PlayParams &params) noexcept {
-  if (!std::isfinite(distance) || (distance <= params.minDistance)) {
-    return 1.0F;
-  }
-  if (!std::isfinite(params.minDistance) || (params.minDistance <= 0.0F) ||
-      !std::isfinite(params.rolloff) || (params.rolloff < 0.0F)) {
-    return 1.0F;
-  }
-  return params.minDistance /
-         (params.minDistance +
-          (params.rolloff * (distance - params.minDistance)));
-}
-
 bool play_sound_at(SoundHandle handle, const math::Vec3 &position,
                    const PlayParams &params, AudioBus bus) noexcept {
   ENGINE_ASSERT_MAIN_THREAD();

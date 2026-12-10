@@ -495,6 +495,29 @@ void test_positional_attenuation() noexcept {
   g_tests.check(distance_gain(10.0F, broken) == 1.0F,
                 "an invalid minimum distance reports no attenuation");
 
+  // distance_at_gain inverts the same model: 8 + (8 / (1/3) - 8) / 1 = 24
+  // and 1 + (1 / 0.5 - 1) / 1 = 2, both exact in float.
+  g_tests.check(distance_at_gain(1.0F / 3.0F, params) == 24.0F,
+                "a third of the gain is three minimum distances away");
+  g_tests.check(distance_at_gain(0.5F, tight) == 2.0F,
+                "half the gain of a one-metre sound is two metres away");
+  g_tests.check((distance_at_gain(1.0F, params) == params.minDistance) &&
+                    (distance_at_gain(4.0F, params) == params.minDistance),
+                "full gain or more holds out to the minimum distance");
+  g_tests.check(std::isinf(distance_at_gain(0.1F, flat)) &&
+                    std::isinf(distance_at_gain(0.0F, params)) &&
+                    std::isinf(distance_at_gain(-1.0F, params)) &&
+                    std::isinf(distance_at_gain(0.1F, broken)),
+                "a gain the sound never falls to is infinitely far");
+  // Round trip through distance_gain: each way is four float operations,
+  // each rounding by at most half an ulp, so within 4 ulps of the gain.
+  for (const float gain : {0.9F, 0.25F, 0.1F, 1.0F / 512.0F}) {
+    const float back = distance_gain(distance_at_gain(gain, params), params);
+    g_tests.check(std::fabs(back - gain) <=
+                      (4.0F * std::numeric_limits<float>::epsilon() * gain),
+                  "distance_at_gain round-trips through distance_gain");
+  }
+
   // Out-of-range attenuation params are refused like the other play
   // params, before any instance exists.
   g_tests.check(!play_sound_at(kInvalidSound, engine::math::Vec3(0, 0, 0),
