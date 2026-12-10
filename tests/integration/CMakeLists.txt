@@ -1339,6 +1339,20 @@ engine_add_test_executable(engine_integration_lua_entity_argument_report
     integration
 )
 
+engine_add_test_executable(engine_integration_lua_component_views
+    SOURCES
+    lua_component_views_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    ${CMAKE_SOURCE_DIR}/scripting/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    engine_lua
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_lua_audio_source
     SOURCES
     lua_audio_source_test.cpp

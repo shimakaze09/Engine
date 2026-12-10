@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "engine/core/reflect.h"
 #include "engine/scripting/services/service_types.h"
 
 namespace engine::scripting {
@@ -189,6 +190,21 @@ struct WorldServices {
       const math::CharacterControllerComponent &component) noexcept = nullptr;
   bool (*remove_character_controller_op)(
       runtime::World *world, core::Entity entity) noexcept = nullptr;
+  // Component views: every persistent component type, generically. Types
+  // are numbered 0..component_type_count() in the scene file's row order.
+  std::size_t (*component_type_count)() noexcept = nullptr;
+  /// Type `index`'s scene key (the name scripts use, as a scene file does)
+  /// and its reflected descriptor, null for a type reflection does not
+  /// describe; false past the end.
+  bool (*component_type_at)(std::size_t index, const char **sceneKey,
+                            const core::TypeDescriptor **descriptor) noexcept =
+      nullptr;
+  /// Copies the entity's component of type `index` into `out`, which holds
+  /// `capacity` bytes, at least the descriptor's size; false when it has
+  /// none. Reads the World, not writes still queued.
+  bool (*read_component)(runtime::World *world, core::Entity entity,
+                         std::size_t index, void *out,
+                         std::size_t capacity) noexcept = nullptr;
 };
 
 } // namespace engine::scripting

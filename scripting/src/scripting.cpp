@@ -9,6 +9,7 @@
 #include "camera_bindings.h"
 #include "collision_bindings.h"
 #include "console_commands.h"
+#include "component_view_bindings.h"
 #include "coroutine_bindings.h"
 #include "debug_bindings.h"
 #include "deferred_mutations.h"
@@ -209,6 +210,7 @@ void register_engine_bindings(lua_State *state) noexcept {
   register_camera_bindings(state);
   register_audio_bindings(state);
   register_light_bindings(state);
+  register_component_view_bindings(state);
   register_random_bindings(state);
   register_scene_bindings(state);
   register_asset_bindings(state);

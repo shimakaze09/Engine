@@ -35,6 +35,7 @@
 #include "engine_runtime_streaming.h"
 #include "mesh_reference_resolution.h"
 #include "scripting_bridge_audio.h"
+#include "scripting_bridge_components.h"
 
 #include <cstring>
 #include <memory>
@@ -1568,6 +1569,7 @@ scripting::RuntimeServices make_scripting_runtime_services() noexcept {
   s.is_sleeping = &scripting_is_sleeping;
   static_cast<scripting::AudioServices &>(s) =
       runtime::make_scripting_audio_services();
+  runtime::fill_component_view_services(&s);
   s.save_game_data = &scripting_save_game_data;
   s.load_game_data = &scripting_load_game_data;
   s.hold_game_save = &scripting_hold_game_save;
