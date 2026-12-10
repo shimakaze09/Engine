@@ -33,6 +33,18 @@ bool local_corner(const ColliderWorldGeometry &geometry,
   return false;
 }
 
+/// Writes both triangles of the cell whose first triangle is `first`,
+/// counting them whether or not they fit `capacity`.
+void collect_cell(std::uint32_t first, std::uint32_t *out,
+                  std::size_t capacity, std::size_t *found) noexcept {
+  for (std::uint32_t half = 0U; half < 2U; ++half) {
+    if (*found < capacity) {
+      out[*found] = first + half;
+    }
+    ++*found;
+  }
+}
+
 /// The heightfield cells under `local` (the heightfield's local space),
 /// two triangles each, row by row; see collect_shape_triangles.
 std::size_t collect_heightfield_triangles(const HeightfieldData &field,
@@ -68,14 +80,9 @@ std::size_t collect_heightfield_triangles(const HeightfieldData &field,
   std::size_t found = 0U;
   for (std::size_t row = rowFirst; row <= rowLast; ++row) {
     for (std::size_t column = columnFirst; column <= columnLast; ++column) {
-      const auto first = static_cast<std::uint32_t>(
-          2U * ((row * (field.columns - 1U)) + column));
-      for (std::uint32_t half = 0U; half < 2U; ++half) {
-        if (found < capacity) {
-          out[found] = first + half;
-        }
-        ++found;
-      }
+      collect_cell(static_cast<std::uint32_t>(
+                       2U * ((row * (field.columns - 1U)) + column)),
+                   out, capacity, &found);
     }
   }
   return found;
