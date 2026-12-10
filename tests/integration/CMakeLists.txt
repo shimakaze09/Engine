@@ -2213,6 +2213,17 @@ engine_add_test_executable(engine_integration_pipeline_camera_step_cadence
     LABELS
     integration
 )
+
+engine_add_test_executable(engine_integration_pipeline_camera_publish
+    SOURCES
+    pipeline_camera_publish_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_core
+    LABELS
+    integration
+)
 set_tests_properties(engine_integration_pipeline_camera_step_cadence PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
