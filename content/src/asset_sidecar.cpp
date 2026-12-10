@@ -140,6 +140,51 @@ const char *settings_kind_key(ImportSettingsKind kind) noexcept {
   return nullptr;
 }
 
+/// Reads a mesh importSettings block's fields over `out`'s defaults.
+bool read_mesh_block(const core::JsonParser &parser,
+                     const core::JsonValue &block,
+                     MeshImportSettings *out) noexcept {
+  return read_int_field(parser, block, "meshIndex", &out->meshIndex) &&
+         read_int_field(parser, block, "primitiveIndex",
+                        &out->primitiveIndex) &&
+         read_int_field(parser, block, "upAxis", &out->upAxis) &&
+         read_float_field(parser, block, "scaleFactor", &out->scaleFactor) &&
+         read_bool_field(parser, block, "generateNormals",
+                         &out->generateNormals) &&
+         read_bool_field(parser, block, "importAllPrimitives",
+                         &out->importAllPrimitives);
+}
+
+/// Reads a texture importSettings block's fields over `out`'s defaults.
+bool read_texture_block(const core::JsonParser &parser,
+                        const core::JsonValue &block,
+                        TextureImportSettings *out) noexcept {
+  return read_enum_field(parser, block, "colorSpace", kColorSpaceNames,
+                         &out->colorSpace) &&
+         read_bool_field(parser, block, "generateMips", &out->generateMips) &&
+         read_enum_field(parser, block, "filter", kFilterNames,
+                         &out->filter) &&
+         read_enum_field(parser, block, "wrap", kWrapNames, &out->wrap);
+}
+
+/// Reads an audio importSettings block's fields over `out`'s defaults:
+/// a sample rate of 0 keeps the file's rate; anything else is a rate a
+/// sound can be resampled to.
+bool read_audio_block(const core::JsonParser &parser,
+                      const core::JsonValue &block,
+                      AudioImportSettings *out) noexcept {
+  std::int32_t sampleRate = 0;
+  const bool read =
+      read_int_field(parser, block, "sampleRate", &sampleRate) &&
+      read_bool_field(parser, block, "forceMono", &out->forceMono) &&
+      ((sampleRate == 0) ||
+       ((sampleRate >= static_cast<std::int32_t>(kMinAudioImportSampleRate)) &&
+        (sampleRate <= static_cast<std::int32_t>(kMaxAudioImportSampleRate))));
+  out->sampleRate =
+      static_cast<std::uint32_t>((sampleRate > 0) ? sampleRate : 0);
+  return read;
+}
+
 /// Reads one kind's settings block, the object `block`, into `*out`.
 /// Absent fields keep their defaults; false, logged against `path`, when a
 /// field will not read or the block's version is one this build does not.
@@ -167,45 +212,17 @@ bool read_settings_block(const char *path, const core::JsonParser &parser,
                               "no import settings");
     return false;
   case ImportSettingsKind::Mesh:
-    read = read_int_field(parser, block, "meshIndex", &out->mesh.meshIndex) &&
-           read_int_field(parser, block, "primitiveIndex",
-                          &out->mesh.primitiveIndex) &&
-           read_int_field(parser, block, "upAxis", &out->mesh.upAxis) &&
-           read_float_field(parser, block, "scaleFactor",
-                            &out->mesh.scaleFactor) &&
-           read_bool_field(parser, block, "generateNormals",
-                           &out->mesh.generateNormals) &&
-           read_bool_field(parser, block, "importAllPrimitives",
-                           &out->mesh.importAllPrimitives);
+    read = read_mesh_block(parser, block, &out->mesh);
     out->hasMesh = true;
     break;
   case ImportSettingsKind::Texture:
-    read =
-        read_enum_field(parser, block, "colorSpace", kColorSpaceNames,
-                        &out->texture.colorSpace) &&
-        read_bool_field(parser, block, "generateMips",
-                        &out->texture.generateMips) &&
-        read_enum_field(parser, block, "filter", kFilterNames,
-                        &out->texture.filter) &&
-        read_enum_field(parser, block, "wrap", kWrapNames, &out->texture.wrap);
+    read = read_texture_block(parser, block, &out->texture);
     out->hasTexture = true;
     break;
-  case ImportSettingsKind::Audio: {
-    std::int32_t sampleRate = 0;
-    read = read_int_field(parser, block, "sampleRate", &sampleRate) &&
-           read_bool_field(parser, block, "forceMono", &out->audio.forceMono) &&
-           // 0 keeps the file's rate; anything else is a rate a sound
-           // can be resampled to.
-           ((sampleRate == 0) ||
-            ((sampleRate >=
-              static_cast<std::int32_t>(kMinAudioImportSampleRate)) &&
-             (sampleRate <=
-              static_cast<std::int32_t>(kMaxAudioImportSampleRate))));
-    out->audio.sampleRate =
-        static_cast<std::uint32_t>((sampleRate > 0) ? sampleRate : 0);
+  case ImportSettingsKind::Audio:
+    read = read_audio_block(parser, block, &out->audio);
     out->hasAudio = true;
     break;
-  }
   }
   if (static_cast<std::uint32_t>(blockVersion) > newestVersion) {
     char problem[160] = {};
@@ -494,6 +511,151 @@ SidecarReadResult read_asset_sidecar(const char *assetOsPath,
   return result;
 }
 
+namespace {
+
+/// A sidecar document built one append at a time; `written` goes negative
+/// once anything fails to fit, and every later append does nothing.
+struct SidecarText final {
+  char *buffer = nullptr;
+  std::size_t capacity = 0U;
+  int written = 0;
+
+  template <typename... Args>
+  void append(const char *format, Args... args) noexcept {
+    if (written < 0) {
+      return;
+    }
+    const int more =
+        std::snprintf(buffer + written,
+                      capacity - static_cast<std::size_t>(written), format,
+                      args...);
+    if ((more < 0) ||
+        (static_cast<std::size_t>(written + more) >= capacity)) {
+      written = -1;
+      return;
+    }
+    written += more;
+  }
+};
+
+/// Writes the import settings blocks, one field per line, so a merge
+/// between two branches that each tuned one setting resolves to both
+/// edits rather than one winning. A folder's blocks nest one level
+/// deeper, under their type's key.
+void append_import_blocks(SidecarText &text,
+                          const AssetSidecar &sidecar) noexcept {
+  const char *const indent = sidecar.folder ? "      " : "    ";
+  const char *const close = sidecar.folder ? "\n    }" : "\n  }";
+  bool opened = false;
+  const auto open_block = [&](ImportSettingsKind blockKind) noexcept {
+    if (!sidecar.folder) {
+      text.append("%s", ",\n  \"importSettings\": {");
+      return;
+    }
+    text.append("%s\n    \"%s\": {",
+                opened ? "," : ",\n  \"importSettings\": {",
+                settings_kind_key(blockKind));
+    opened = true;
+  };
+  if (sidecar.hasMeshImport) {
+    const MeshImportSettings &mesh = sidecar.meshImport;
+    open_block(ImportSettingsKind::Mesh);
+    text.append("\n%s\"meshIndex\": %d,"
+                "\n%s\"primitiveIndex\": %d,"
+                "\n%s\"scaleFactor\": %.9g,"
+                "\n%s\"upAxis\": %d,"
+                "\n%s\"generateNormals\": %s",
+                indent, static_cast<int>(mesh.meshIndex), indent,
+                static_cast<int>(mesh.primitiveIndex), indent,
+                static_cast<double>(mesh.scaleFactor), indent,
+                static_cast<int>(mesh.upAxis), indent,
+                mesh.generateNormals ? "true" : "false");
+    // Written only when on: every sidecar from before the setting stays
+    // byte for byte what it was.
+    if (mesh.importAllPrimitives) {
+      text.append(",\n%s\"importAllPrimitives\": true", indent);
+    }
+    text.append("%s", close);
+  }
+  if (sidecar.hasTextureImport) {
+    const TextureImportSettings &texture = sidecar.textureImport;
+    open_block(ImportSettingsKind::Texture);
+    text.append("\n%s\"colorSpace\": \"%s\","
+                "\n%s\"generateMips\": %s,"
+                "\n%s\"filter\": \"%s\","
+                "\n%s\"wrap\": \"%s\"%s",
+                indent,
+                kColorSpaceNames[static_cast<std::size_t>(texture.colorSpace)],
+                indent, texture.generateMips ? "true" : "false", indent,
+                kFilterNames[static_cast<std::size_t>(texture.filter)], indent,
+                kWrapNames[static_cast<std::size_t>(texture.wrap)], close);
+  }
+  if (sidecar.hasAudioImport) {
+    open_block(ImportSettingsKind::Audio);
+    text.append("\n%s\"sampleRate\": %u,"
+                "\n%s\"forceMono\": %s%s",
+                indent, static_cast<unsigned>(sidecar.audioImport.sampleRate),
+                indent, sidecar.audioImport.forceMono ? "true" : "false",
+                close);
+  }
+  if (opened) {
+    text.append("%s", "\n  }");
+  }
+}
+
+/// Writes the labels, one per line, so labels two branches added both
+/// survive a merge. False, after logging, for a label that is not valid.
+bool append_labels(SidecarText &text, const AssetLabels &labels,
+                   const char *path) noexcept {
+  if (labels.count == 0U) {
+    return true;
+  }
+  text.append("%s", ",\n  \"labels\": [");
+  for (std::size_t i = 0U; i < labels.count; ++i) {
+    const char *label = labels.names[i].data();
+    if (!asset_label_is_valid(label)) {
+      log_sidecar_problem(path, "was not written: it carries a label that "
+                                "is not a valid label");
+      return false;
+    }
+    text.append("\n    \"%s\"%s", label,
+                (i + 1U < labels.count) ? "," : "");
+  }
+  text.append("%s", "\n  ]");
+  return true;
+}
+
+/// Carries the members of the sidecar on disk that this build does not
+/// read, so an older build relabelling an asset never erases what a
+/// newer one wrote there, as Unity keeps fields its types do not know.
+void append_carried_members(SidecarText &text, const char *path,
+                            ImportSettingsKind kind) noexcept {
+  static char previous[kMaxAssetSidecarBytes] = {};
+  std::size_t previousSize = 0U;
+  if (core::read_whole_file(path, previous, sizeof(previous), &previousSize) !=
+      core::FileReadResult::Ok) {
+    return;
+  }
+  core::JsonParser parser{};
+  core::JsonReadTracker tracker{};
+  AssetSidecar ignored{};
+  if (parse_sidecar(nullptr, kind, previous, previousSize, parser, &tracker,
+                    &ignored) != SidecarReadResult::Ok) {
+    return;
+  }
+  const auto carry = [](const char *key, std::size_t keyLength,
+                        const char *value, std::size_t valueLength,
+                        void *userData) noexcept {
+    static_cast<SidecarText *>(userData)->append(
+        ",\n  \"%.*s\": %.*s", static_cast<int>(keyLength), key,
+        static_cast<int>(valueLength), value);
+  };
+  static_cast<void>(core::json_visit_unread_top_level_members(
+      parser, *parser.root(), tracker, carry, &text));
+}
+
+} // namespace
+
 bool write_asset_sidecar(const char *assetOsPath,
                          const AssetSidecar &sidecar) noexcept {
   char path[1024] = {};
@@ -509,40 +671,6 @@ bool write_asset_sidecar(const char *assetOsPath,
   if (!format_asset_guid(sidecar.guid, guidText, sizeof(guidText))) {
     return false;
   }
-
-  // Hand-built rather than routed through JsonWriter: the whole point of
-  // the layout is one field per line, so a merge between two branches
-  // that both imported assets resolves per field.
-  // Room for a whole sidecar: every known field at its widest plus the
-  // members a newer build wrote, carried below. Static, as the reader's
-  // buffer is: sidecars are written on the editor's and packer's single
-  // thread.
-  static char document[kMaxAssetSidecarBytes] = {};
-  int written = std::snprintf(
-      document, sizeof(document),
-      "{\n  \"schemaVersion\": %u,\n  \"guid\": \"%s\"",
-      kAssetSidecarSchemaVersion, guidText);
-  if (written <= 0) {
-    return false;
-  }
-  auto append = [&](const char *format, auto... args) noexcept {
-    if (written < 0) {
-      return;
-    }
-    const int more =
-        std::snprintf(document + written,
-                      sizeof(document) - static_cast<std::size_t>(written),
-                      format, args...);
-    if ((more < 0) || (static_cast<std::size_t>(written + more) >=
-                       sizeof(document))) {
-      written = -1;
-      return;
-    }
-    written += more;
-  };
-  if (sidecar.folder) {
-    append("%s", ",\n  \"folder\": true");
-  }
   const ImportSettingsKind kind = settings_kind_of(assetOsPath);
   if (!sidecar.folder &&
       ((sidecar.hasMeshImport && (kind != ImportSettingsKind::Mesh)) ||
@@ -552,110 +680,32 @@ bool write_asset_sidecar(const char *assetOsPath,
                               "for another type of asset");
     return false;
   }
-  // One field per line here too: a merge between two branches that each
-  // tuned one setting resolves to both edits rather than one winning. A
-  // folder's blocks nest one level deeper, under their type's key.
-  const char *const indent = sidecar.folder ? "      " : "    ";
-  const char *const close = sidecar.folder ? "\n    }" : "\n  }";
-  bool opened = false;
-  const auto open_block = [&](ImportSettingsKind blockKind) noexcept {
-    if (!sidecar.folder) {
-      append("%s", ",\n  \"importSettings\": {");
-      return;
-    }
-    append("%s\n    \"%s\": {", opened ? "," : ",\n  \"importSettings\": {",
-           settings_kind_key(blockKind));
-    opened = true;
-  };
-  if (sidecar.hasMeshImport) {
-    open_block(ImportSettingsKind::Mesh);
-    append("\n%s\"meshIndex\": %d,"
-           "\n%s\"primitiveIndex\": %d,"
-           "\n%s\"scaleFactor\": %.9g,"
-           "\n%s\"upAxis\": %d,"
-           "\n%s\"generateNormals\": %s",
-           indent, static_cast<int>(sidecar.meshImport.meshIndex), indent,
-           static_cast<int>(sidecar.meshImport.primitiveIndex), indent,
-           static_cast<double>(sidecar.meshImport.scaleFactor), indent,
-           static_cast<int>(sidecar.meshImport.upAxis), indent,
-           sidecar.meshImport.generateNormals ? "true" : "false");
-    // Written only when on: every sidecar from before the setting stays
-    // byte for byte what it was.
-    if (sidecar.meshImport.importAllPrimitives) {
-      append(",\n%s\"importAllPrimitives\": true", indent);
-    }
-    append("%s", close);
+
+  // Hand-built rather than routed through JsonWriter: the whole point of
+  // the layout is one field per line, so a merge between two branches
+  // that both imported assets resolves per field. Static, as the reader's
+  // buffer is: sidecars are written on the editor's and packer's single
+  // thread.
+  static char document[kMaxAssetSidecarBytes] = {};
+  SidecarText text{document, sizeof(document), 0};
+  text.append("{\n  \"schemaVersion\": %u,\n  \"guid\": \"%s\"",
+              kAssetSidecarSchemaVersion, guidText);
+  if (sidecar.folder) {
+    text.append("%s", ",\n  \"folder\": true");
   }
-  if (sidecar.hasTextureImport) {
-    const TextureImportSettings &texture = sidecar.textureImport;
-    open_block(ImportSettingsKind::Texture);
-    append("\n%s\"colorSpace\": \"%s\","
-           "\n%s\"generateMips\": %s,"
-           "\n%s\"filter\": \"%s\","
-           "\n%s\"wrap\": \"%s\"%s",
-           indent,
-           kColorSpaceNames[static_cast<std::size_t>(texture.colorSpace)],
-           indent, texture.generateMips ? "true" : "false", indent,
-           kFilterNames[static_cast<std::size_t>(texture.filter)], indent,
-           kWrapNames[static_cast<std::size_t>(texture.wrap)], close);
+  append_import_blocks(text, sidecar);
+  if (!append_labels(text, sidecar.labels, path)) {
+    return false;
   }
-  if (sidecar.hasAudioImport) {
-    open_block(ImportSettingsKind::Audio);
-    append("\n%s\"sampleRate\": %u,"
-           "\n%s\"forceMono\": %s%s",
-           indent, static_cast<unsigned>(sidecar.audioImport.sampleRate),
-           indent, sidecar.audioImport.forceMono ? "true" : "false", close);
-  }
-  if (opened) {
-    append("%s", "\n  }");
-  }
-  if (sidecar.labels.count > 0U) {
-    // One label per line, so labels two branches added both survive a merge.
-    append("%s", ",\n  \"labels\": [");
-    for (std::size_t i = 0U; i < sidecar.labels.count; ++i) {
-      const char *label = sidecar.labels.names[i].data();
-      if (!asset_label_is_valid(label)) {
-        log_sidecar_problem(path, "was not written: it carries a label that "
-                                  "is not a valid label");
-        return false;
-      }
-      append("\n    \"%s\"%s", label,
-             (i + 1U < sidecar.labels.count) ? "," : "");
-    }
-    append("%s", "\n  ]");
-  }
-  // Members this build does not read are carried from the sidecar on
-  // disk, so an older build relabelling an asset never erases what a
-  // newer one wrote there, as Unity keeps fields its types do not know.
-  static char previous[kMaxAssetSidecarBytes] = {};
-  std::size_t previousSize = 0U;
-  if (core::read_whole_file(path, previous, sizeof(previous), &previousSize) ==
-      core::FileReadResult::Ok) {
-    core::JsonParser parser{};
-    core::JsonReadTracker tracker{};
-    AssetSidecar ignored{};
-    if (parse_sidecar(nullptr, kind, previous, previousSize, parser, &tracker,
-                      &ignored) == SidecarReadResult::Ok) {
-      const auto carry = [](const char *key, std::size_t keyLength,
-                            const char *value, std::size_t valueLength,
-                            void *userData) noexcept {
-        (*static_cast<decltype(append) *>(userData))(
-            ",\n  \"%.*s\": %.*s", static_cast<int>(keyLength), key,
-            static_cast<int>(valueLength), value);
-      };
-      static_cast<void>(core::json_visit_unread_top_level_members(
-          parser, *parser.root(), tracker, carry, &append));
-    }
-  }
-  append("%s", "\n}\n");
-  if (written <= 0) {
+  append_carried_members(text, path, kind);
+  text.append("%s", "\n}\n");
+  if (text.written <= 0) {
     log_sidecar_problem(path, "was not written: it would not fit in a "
                               "sidecar; the previous one is left as it was");
     return false;
   }
-
   if (!core::atomic_write_file(path, document,
-                               static_cast<std::size_t>(written))) {
+                               static_cast<std::size_t>(text.written))) {
     log_sidecar_problem(path, "could not be written; the previous identity is "
                               "left as it was");
     return false;
