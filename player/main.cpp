@@ -68,30 +68,40 @@ bool asks_for(int argc, char **argv, const char *name) noexcept {
   return false;
 }
 
-} // namespace
+/// What the command line asks of this run.
+struct PlayerOptions final {
+  bool headless = false;
+  bool mcp = false;
+  std::uint32_t maxFrames = 0U;
+  bool serveSocket = false;
+  std::uint16_t mcpPort = 0U;
+  /// The project to open, pointing into argv; null for none named.
+  const char *projectPath = nullptr;
+};
 
-/// Runs the player.
-int main(int argc, char **argv) {
-  static_cast<void>(engine::core::platform_attach_parent_console());
-  const bool headless = asks_for(argc, argv, "--headless");
-  const bool mcp = asks_for(argc, argv, "--mcp");
-  // A headless or frame-limited run is a test's, a server's or an agent's:
-  // no one is there to click an error box away.
-  if (headless || mcp || asks_for(argc, argv, "--max-frames")) {
+/// Sets the run up before anything can write: a headless, frame-limited
+/// or MCP run is a test's, a server's or an agent's, with no one there to
+/// click an error box away, and under MCP stdout belongs to the protocol
+/// from the first line, so bootstrap's log lines and any library's output
+/// go to stderr.
+void prepare_streams(int argc, char **argv,
+                     const PlayerOptions &options) noexcept {
+  if (options.headless || options.mcp ||
+      asks_for(argc, argv, "--max-frames")) {
     engine::core::platform_set_unattended(true);
   }
-  // Under MCP stdout belongs to the protocol from the first line: it is
-  // set aside before anything can write to it, so bootstrap's log lines
-  // and any library's output go to stderr.
-  if (mcp) {
+  if (options.mcp) {
     static_cast<void>(engine::core::mcp_stdio_claim_stdout());
     engine::core::log_set_console_stream(
         engine::core::LogConsoleStream::Stderr);
   }
+}
 
+/// Reads the command line into `options`; false, after saying which
+/// argument is wrong and why, when one will not read.
+bool read_options(int argc, char **argv, PlayerOptions *options) noexcept {
   const auto commandLine = engine::core::parse_command_line(
       argc, argv, kOptions, sizeof(kOptions) / sizeof(kOptions[0]), 1U);
-  std::uint32_t maxFrames = 0U;
   const char *badArgument = nullptr;
   const char *reason = nullptr;
   if (!commandLine.has_value()) {
@@ -101,15 +111,12 @@ int main(int argc, char **argv) {
     reason = engine::core::command_line_failure_text(failure.kind);
   } else if (commandLine->has("max-frames") &&
              !engine::core::parse_frame_count(commandLine->value("max-frames"),
-                                              &maxFrames)) {
+                                              &options->maxFrames)) {
     badArgument = "--max-frames";
     reason = "the frame count must be a positive whole number";
-  }
-  std::uint16_t mcpPort = 0U;
-  const bool serveSocket = commandLine.has_value() && commandLine->has("mcp-port");
-  if ((reason == nullptr) && serveSocket &&
-      !engine::core::parse_port_number(commandLine->value("mcp-port"),
-                                       &mcpPort)) {
+  } else if (commandLine->has("mcp-port") &&
+             !engine::core::parse_port_number(commandLine->value("mcp-port"),
+                                              &options->mcpPort)) {
     badArgument = "--mcp-port";
     reason = "the port must be a whole number from 0 to 65535";
   }
@@ -119,6 +126,73 @@ int main(int argc, char **argv) {
                   kUsage);
     std::fprintf(stderr, "%s\n", message);
     engine::core::platform_show_error_box("Engine Player", message);
+    return false;
+  }
+  options->serveSocket = commandLine->has("mcp-port");
+  options->projectPath = commandLine->positional(0U);
+  return true;
+}
+
+/// Opens the named project, or with none the sample bundled beside the
+/// player, into `project` and `config`, and sets the window title to its
+/// name. False, after saying why, when the project will not open.
+bool open_player_project(const char *projectPath,
+                         engine::ProjectStorage *project,
+                         engine::EngineConfig *config) noexcept {
+  char bundled[600] = {};
+  if ((projectPath == nullptr) &&
+      engine::find_bundled_sample_project(bundled, sizeof(bundled))) {
+    projectPath = bundled;
+  }
+  config->core.platform.title = "Engine Player";
+  if (projectPath == nullptr) {
+    return true;
+  }
+  const auto opened = engine::open_project(projectPath, project, config);
+  if (!opened.has_value()) {
+    char message[768] = {};
+    std::snprintf(message, sizeof(message),
+                  "The game could not be opened.\n\n%.400s: %s", projectPath,
+                  engine::project_open_failure_text(opened.error().kind));
+    static_cast<void>(fail_to_start("Engine Player", message));
+    return false;
+  }
+  config->core.platform.title = project->document.name;
+  return true;
+}
+
+/// Starts the MCP servers the run asked for, runs it and shuts it down;
+/// returns the exit code. A socket server an agent asked for and cannot
+/// have fails the start, rather than running a game nothing can reach.
+int serve_and_run(const PlayerOptions &options, const char *title) noexcept {
+  if (options.mcp) {
+    static_cast<void>(engine::core::mcp_stdio_start());
+    // The agent owns time: nothing simulates until it steps, so no step
+    // depends on how long the harness takes to send its first call.
+    engine::runtime::set_simulation_held(true);
+  }
+  if (options.serveSocket &&
+      !engine::core::mcp_socket_start(options.mcpPort)) {
+    engine::shutdown();
+    return fail_to_start(title, "The MCP port could not be opened.");
+  }
+  const engine::RunResult result = engine::run(options.maxFrames);
+  engine::core::mcp_socket_stop();
+  engine::core::mcp_stdio_stop();
+  engine::shutdown();
+  return engine::run_result_exit_code(result);
+}
+
+} // namespace
+
+/// Runs the player.
+int main(int argc, char **argv) {
+  static_cast<void>(engine::core::platform_attach_parent_console());
+  PlayerOptions options{};
+  options.headless = asks_for(argc, argv, "--headless");
+  options.mcp = asks_for(argc, argv, "--mcp");
+  prepare_streams(argc, argv, options);
+  if (!read_options(argc, argv, &options)) {
     return static_cast<int>(engine::ExitCode::BootstrapFailed);
   }
 
@@ -127,49 +201,16 @@ int main(int argc, char **argv) {
   static engine::ProjectStorage project{};
   engine::EngineConfig config{};
   config.playerMode = true;
-  config.core.platform.headless = headless;
-  char bundled[600] = {};
-  const char *projectPath = commandLine->positional(0U);
-  if ((projectPath == nullptr) &&
-      engine::find_bundled_sample_project(bundled, sizeof(bundled))) {
-    projectPath = bundled;
+  config.core.platform.headless = options.headless;
+  if (!open_player_project(options.projectPath, &project, &config)) {
+    return static_cast<int>(engine::ExitCode::BootstrapFailed);
   }
-  const char *title = "Engine Player";
-  if (projectPath != nullptr) {
-    const auto opened = engine::open_project(projectPath, &project, &config);
-    if (!opened.has_value()) {
-      char message[768] = {};
-      std::snprintf(message, sizeof(message),
-                    "The game could not be opened.\n\n%.400s: %s", projectPath,
-                    engine::project_open_failure_text(opened.error().kind));
-      return fail_to_start(title, message);
-    }
-    title = project.document.name;
-  }
-  config.core.platform.title = title;
-
+  const char *const title = config.core.platform.title;
   if (!engine::bootstrap(config)) {
     return fail_to_start(title, "The game could not start.");
   }
   char running[256] = {};
   std::snprintf(running, sizeof(running), "player: running '%s'", title);
   engine::core::log_message(engine::core::LogLevel::Info, "player", running);
-
-  if (mcp) {
-    static_cast<void>(engine::core::mcp_stdio_start());
-    // The agent owns time: nothing simulates until it steps, so no step
-    // depends on how long the harness takes to send its first call.
-    engine::runtime::set_simulation_held(true);
-  }
-  // A socket server an agent asked for and cannot have fails the start,
-  // rather than running a game nothing can reach.
-  if (serveSocket && !engine::core::mcp_socket_start(mcpPort)) {
-    engine::shutdown();
-    return fail_to_start(title, "The MCP port could not be opened.");
-  }
-  const engine::RunResult result = engine::run(maxFrames);
-  engine::core::mcp_socket_stop();
-  engine::core::mcp_stdio_stop();
-  engine::shutdown();
-  return engine::run_result_exit_code(result);
+  return serve_and_run(options, title);
 }

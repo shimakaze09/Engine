@@ -46,6 +46,21 @@ void apply_log_format_from_environment() noexcept {
   log_set_format(format);
 }
 
+/// Starts logging in the format ENGINE_LOG_FORMAT names; false when the
+/// log cannot start.
+bool start_logging() noexcept {
+  if (!initialize_logging()) {
+    return false;
+  }
+  apply_log_format_from_environment();
+  // Static REFLECT_TYPE blocks ran before any log existed; this is the
+  // first point their refused registrations can be reported. A dropped
+  // type or field is a programmer error in the schema's capacity, not a
+  // recoverable runtime condition, so initialization continues.
+  static_cast<void>(report_reflection_registration_drops());
+  return true;
+}
+
 } // namespace
 
 /// Initializes the owning system for core with explicit subsystem ownership.
@@ -71,18 +86,11 @@ bool initialize_core(const CoreConfig &config) noexcept {
   const char *failureMessage = nullptr;
 
   do {
-    if (!initialize_logging()) {
+    if (!start_logging()) {
       failureMessage = "failed to initialize logging";
       break;
     }
     loggingInitialized = true;
-    apply_log_format_from_environment();
-
-    // Static REFLECT_TYPE blocks ran before any log existed; this is the
-    // first point their refused registrations can be reported. A dropped
-    // type or field is a programmer error in the schema's capacity, not a
-    // recoverable runtime condition, so initialization continues.
-    static_cast<void>(report_reflection_registration_drops());
 
     // Core owns the cvar/console tables: production registration no
     // longer relies on the zero-initialized fallback, and shutdown_core

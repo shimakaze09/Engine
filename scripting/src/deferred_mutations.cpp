@@ -143,276 +143,143 @@ PendingRead find_pending_snapshot(runtime::Entity entity,
 
 } // namespace
 
-/// Reads the entity's transform through any pending queued write.
-bool latest_transform(runtime::Entity entity,
-                      runtime::Transform *outTransform) noexcept {
+/// Which queued writes a component's pending read looks for: the add or
+/// set that carries a value, and the remove that drops it when the
+/// component has one.
+struct PendingKinds final {
+  DeferredMutationType add;
+  DeferredMutationType remove;
+  bool removable;
+};
+
+/// Reads one component through any pending queued write: the value the
+/// latest queued add or set holds, nothing after a queued remove, else
+/// the World's own through `get`.
+template <typename T, typename Get>
+bool latest_component(runtime::Entity entity, PendingKinds kinds,
+                      T DeferredMutation::*pendingValue, Get get,
+                      T *out) noexcept {
   const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outTransform == nullptr)) {
+  if (!runtime_bound() || (out == nullptr)) {
     return false;
   }
   DeferredMutation pending{};
-  switch (find_pending_snapshot(entity, DeferredMutationType::SetTransform,
-                                DeferredMutationType::SetTransform, false,
-                                &pending)) {
+  switch (find_pending_snapshot(entity, kinds.add, kinds.remove,
+                                kinds.removable, &pending)) {
   case PendingRead::Value:
-    *outTransform = pending.transform;
+    *out = pending.*pendingValue;
     return true;
   case PendingRead::Removed:
     return false;
   case PendingRead::None:
     break;
   }
-  return binding.worldServices->get_transform_op(binding.world, entity, outTransform);
+  return (binding.worldServices->*get)(binding.world, entity, out);
+}
+
+/// Reads the entity's transform through any pending queued write.
+bool latest_transform(runtime::Entity entity,
+                      runtime::Transform *outTransform) noexcept {
+  return latest_component(entity, {DeferredMutationType::SetTransform,
+                           DeferredMutationType::SetTransform, false},
+                          &DeferredMutation::transform,
+                          &WorldServices::get_transform_op, outTransform);
 }
 
 /// Reads the entity's rigid body through any pending queued write.
 bool latest_rigid_body(runtime::Entity entity,
                        runtime::RigidBody *outRigidBody) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outRigidBody == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(entity, DeferredMutationType::AddRigidBody,
-                                DeferredMutationType::AddRigidBody, false,
-                                &pending)) {
-  case PendingRead::Value:
-    *outRigidBody = pending.rigidBody;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_rigid_body_op(binding.world, entity, outRigidBody);
+  return latest_component(entity, {DeferredMutationType::AddRigidBody,
+                           DeferredMutationType::AddRigidBody, false},
+                          &DeferredMutation::rigidBody,
+                          &WorldServices::get_rigid_body_op, outRigidBody);
 }
 
 /// Reads the entity's collider through any pending queued write.
 bool latest_collider(runtime::Entity entity,
                      runtime::Collider *outCollider) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outCollider == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(entity, DeferredMutationType::AddCollider,
-                                DeferredMutationType::AddCollider, false,
-                                &pending)) {
-  case PendingRead::Value:
-    *outCollider = pending.collider;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_collider_op(binding.world, entity, outCollider);
+  return latest_component(entity, {DeferredMutationType::AddCollider,
+                           DeferredMutationType::AddCollider, false},
+                          &DeferredMutation::collider,
+                          &WorldServices::get_collider_op, outCollider);
 }
 
 /// Reads the entity's mesh component through any pending queued write.
 bool latest_mesh_component(runtime::Entity entity,
                            runtime::MeshComponent *outComponent) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outComponent == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(entity,
-                                DeferredMutationType::AddMeshComponent,
-                                DeferredMutationType::AddMeshComponent, false,
-                                &pending)) {
-  case PendingRead::Value:
-    *outComponent = pending.meshComponent;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_mesh_component_op(binding.world, entity, outComponent);
+  return latest_component(entity, {DeferredMutationType::AddMeshComponent,
+                           DeferredMutationType::AddMeshComponent, false},
+                          &DeferredMutation::meshComponent,
+                          &WorldServices::get_mesh_component_op, outComponent);
 }
 
 bool latest_name_component(runtime::Entity entity,
                            runtime::NameComponent *outComponent) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outComponent == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(entity,
-                                DeferredMutationType::AddNameComponent,
-                                DeferredMutationType::AddNameComponent, false,
-                                &pending)) {
-  case PendingRead::Value:
-    *outComponent = pending.nameComponent;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_name_component_op(binding.world, entity,
-                                                 outComponent);
+  return latest_component(entity, {DeferredMutationType::AddNameComponent,
+                           DeferredMutationType::AddNameComponent, false},
+                          &DeferredMutation::nameComponent,
+                          &WorldServices::get_name_component_op, outComponent);
 }
 
 /// Reads the entity's light component through any pending queued write;
 /// a queued removal reports the component as absent.
 bool latest_light_component(runtime::Entity entity,
                             runtime::LightComponent *outComponent) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outComponent == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(entity,
-                                DeferredMutationType::AddLightComponent,
-                                DeferredMutationType::RemoveLightComponent,
-                                true, &pending)) {
-  case PendingRead::Value:
-    *outComponent = pending.lightComponent;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_light_component_op(binding.world, entity, outComponent);
+  return latest_component(entity, {DeferredMutationType::AddLightComponent,
+                           DeferredMutationType::RemoveLightComponent, true},
+                          &DeferredMutation::lightComponent,
+                          &WorldServices::get_light_component_op, outComponent);
 }
 
 bool latest_point_light_component(
     runtime::Entity entity,
     runtime::PointLightComponent *outComponent) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outComponent == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(entity,
-                                DeferredMutationType::AddPointLightComponent,
-                                DeferredMutationType::RemovePointLightComponent,
-                                true, &pending)) {
-  case PendingRead::Value:
-    *outComponent = pending.pointLightComponent;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_point_light_component_op(binding.world, entity, outComponent);
+  return latest_component(entity, {DeferredMutationType::AddPointLightComponent,
+                           DeferredMutationType::RemovePointLightComponent, true},
+                          &DeferredMutation::pointLightComponent,
+                          &WorldServices::get_point_light_component_op, outComponent);
 }
 
 bool latest_spot_light_component(
     runtime::Entity entity,
     runtime::SpotLightComponent *outComponent) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outComponent == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(entity,
-                                DeferredMutationType::AddSpotLightComponent,
-                                DeferredMutationType::RemoveSpotLightComponent,
-                                true, &pending)) {
-  case PendingRead::Value:
-    *outComponent = pending.spotLightComponent;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_spot_light_component_op(binding.world, entity, outComponent);
+  return latest_component(entity, {DeferredMutationType::AddSpotLightComponent,
+                           DeferredMutationType::RemoveSpotLightComponent, true},
+                          &DeferredMutation::spotLightComponent,
+                          &WorldServices::get_spot_light_component_op, outComponent);
 }
 
 bool latest_spring_arm(runtime::Entity entity,
                        math::SpringArmComponent *outComponent) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outComponent == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(entity, DeferredMutationType::AddSpringArm,
-                                DeferredMutationType::AddSpringArm, false,
-                                &pending)) {
-  case PendingRead::Value:
-    *outComponent = pending.springArm;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_spring_arm_op(binding.world, entity,
-                                             outComponent);
+  return latest_component(entity, {DeferredMutationType::AddSpringArm,
+                           DeferredMutationType::AddSpringArm, false},
+                          &DeferredMutation::springArm,
+                          &WorldServices::get_spring_arm_op, outComponent);
 }
 
 bool latest_camera_component(runtime::Entity entity,
                              math::CameraComponent *outComponent) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outComponent == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(entity,
-                                DeferredMutationType::AddCameraComponent,
-                                DeferredMutationType::RemoveCameraComponent,
-                                true, &pending)) {
-  case PendingRead::Value:
-    *outComponent = pending.cameraComponent;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_camera_component_op(binding.world, entity,
-                                                   outComponent);
+  return latest_component(entity, {DeferredMutationType::AddCameraComponent,
+                           DeferredMutationType::RemoveCameraComponent, true},
+                          &DeferredMutation::cameraComponent,
+                          &WorldServices::get_camera_component_op, outComponent);
 }
 
 bool latest_tag_set_component(runtime::Entity entity,
                               math::TagSetComponent *outComponent) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outComponent == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(
-      entity, DeferredMutationType::AddTagSetComponent,
-      DeferredMutationType::RemoveTagSetComponent, true, &pending)) {
-  case PendingRead::Value:
-    *outComponent = pending.tagSetComponent;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_tag_set_component_op(binding.world, entity,
-                                                    outComponent);
+  return latest_component(entity, {DeferredMutationType::AddTagSetComponent,
+                           DeferredMutationType::RemoveTagSetComponent, true},
+                          &DeferredMutation::tagSetComponent,
+                          &WorldServices::get_tag_set_component_op, outComponent);
 }
 
 bool latest_character_controller(
     runtime::Entity entity,
     math::CharacterControllerComponent *outComponent) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (outComponent == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(
-      entity, DeferredMutationType::AddCharacterController,
-      DeferredMutationType::RemoveCharacterController, true, &pending)) {
-  case PendingRead::Value:
-    *outComponent = pending.characterController;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return binding.worldServices->get_character_controller_op(binding.world, entity,
-                                                       outComponent);
+  return latest_component(entity, {DeferredMutationType::AddCharacterController,
+                           DeferredMutationType::RemoveCharacterController, true},
+                          &DeferredMutation::characterController,
+                          &WorldServices::get_character_controller_op, outComponent);
 }
 
 namespace {

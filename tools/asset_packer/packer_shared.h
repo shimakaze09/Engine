@@ -56,6 +56,11 @@ using engine::content::kMaxCookStampLineBytes;
 /// change; kCookToolVersion covers output format changes.
 inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-1";
 
+/// Revision of what a cook under importAllPrimitives writes beside the
+/// meshes, the model prefab, fed into the key of those cooks alone. Bump
+/// on a change to the prefab's content.
+inline constexpr char kAllPrimitivesOutputRevision[] = "model-prefab-1";
+
 #ifndef ENGINE_COOK_PLATFORM
 #define ENGINE_COOK_PLATFORM "Unknown"
 #endif
@@ -111,6 +116,15 @@ std::uint64_t cook_settings_key(std::uint64_t importSettingsHash,
                                 const char *logicRevision);
 /// Sorts digests by path for deterministic stamp layout.
 void sort_dependency_digests(std::vector<DependencyDigest> &digests);
+/// The sub-asset local id of `outputPath` among what `sourcePath` cooks
+/// to: content::asset_local_id of the output's file name after the
+/// source's stem and a dot, so "character.walk.anim" from
+/// "character.gltf" is "walk.anim". False, with nothing written, for an
+/// output not named that way, which has no local id. The cook stamp
+/// records exactly this id, and the catalog reads it from there.
+bool cooked_output_local_id(const char *sourcePath,
+                            const std::string &outputPath,
+                            std::uint64_t *outLocalId);
 /// Writes the cook stamp recording source/settings hashes, dependency
 /// digests, and the output manifest hashed from the committed files;
 /// an unreadable listed output fails the write so the stamp can never

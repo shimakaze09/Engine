@@ -151,7 +151,9 @@ void draw_mesh_import_settings(const char *path,
                              &edited.importAllPrimitives);
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip("Cook every other mesh and primitive of the file too, "
-                      "each as a .mesh sub-asset beside the selected one.");
+                      "each as a .mesh sub-asset beside the selected one, "
+                      "and a .prefab of its node hierarchy to place the "
+                      "whole model.");
   }
 
   if (!changed) {

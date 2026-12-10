@@ -100,6 +100,74 @@ int lua_engine_get_default_mesh_asset_id(lua_State *state) noexcept {
 // sits below its surface, so what stands on it rests on the ground drawn.
 // The collider is runtime::primitive_collider's, the same one the
 // editor's Create menu installs.
+/// A primitive a script can spawn by name, and its mesh.
+struct ShapeRow final {
+  const char *name;
+  math::PrimitiveShape shape;
+  std::uint64_t mesh;
+};
+
+/// The primitive named `name`, its mesh the one bound this session; false
+/// for a name that is none of them.
+bool find_shape_row(const char *name, ShapeRow *out) noexcept {
+  const ShapeRow rows[] = {
+      {"cube", math::PrimitiveShape::Cube, g_builtinCubeMesh},
+      {"sphere", math::PrimitiveShape::Sphere, g_builtinSphereMesh},
+      {"cylinder", math::PrimitiveShape::Cylinder, g_builtinCylinderMesh},
+      {"capsule", math::PrimitiveShape::Capsule, g_builtinCapsuleMesh},
+      {"pyramid", math::PrimitiveShape::Pyramid, g_builtinPyramidMesh},
+      {"plane", math::PrimitiveShape::Plane, g_builtinPlaneMesh},
+  };
+  for (const ShapeRow &candidate : rows) {
+    if (std::strcmp(name, candidate.name) == 0) {
+      *out = candidate;
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Gives a spawned primitive its body, collider and mesh, every insertion
+/// checked; returns the step that failed, for the caller to roll the
+/// entity back, or null.
+const char *attach_shape_components(runtime::World *world,
+                                    runtime::Entity entity,
+                                    runtime::Collider collider,
+                                    std::uint64_t meshId,
+                                    const math::Vec3 &albedo) noexcept {
+  const WorldServices &worldOps = *runtime_binding().worldServices;
+  runtime::RigidBody rigidBody{};
+  rigidBody.inverseMass = 1.0F;
+  if (!worldOps.add_rigid_body_op(world, entity, rigidBody)) {
+    return "rigid body";
+  }
+  const bool hasHull = (collider.shape == runtime::ColliderShape::ConvexHull);
+  if (!worldOps.add_collider_op(world, entity, collider)) {
+    return "collider";
+  }
+  if (hasHull && !worldOps.has_convex_hull_payload(world, entity)) {
+    // Documented fallback: hull slots exhausted degrades to the bounding
+    // box, but only if the replacement collider actually installs.
+    core::log_message(core::LogLevel::Warning, "scripting",
+                      "spawn_shape hull slots exhausted — using box collider");
+    collider.shape = runtime::ColliderShape::AABB;
+    collider.hullSource = runtime::HullSource::None;
+    if (!worldOps.add_collider_op(world, entity, collider)) {
+      return "fallback collider";
+    }
+  }
+  if (meshId == 0ULL) {
+    return nullptr;
+  }
+  runtime::MeshComponent meshComp{};
+  meshComp.meshAssetId = meshId;
+  meshComp.meshRef = catalogued_asset_ref(meshId);
+  meshComp.albedo = albedo;
+  return worldOps.add_mesh_component_op(world, entity, meshComp)
+             ? nullptr
+             : "mesh component";
+}
+
 int lua_engine_spawn_shape(lua_State *state) noexcept {
   if (!can_create_entities_now() || !lua_isstring(state, 1) ||
       (reload_staging(ReloadEffect::CreateEntity) == ReloadStaging::Refused)) {
@@ -124,103 +192,49 @@ int lua_engine_spawn_shape(lua_State *state) noexcept {
     albedo.z = static_cast<float>(lua_tonumber(state, vectorArg + 2));
   }
 
-  const char *shape = lua_tostring(state, 1);
-
   // The name picks the primitive and its mesh; the collider is the one
   // description the runtime tier gives every spawn path (the editor's
   // Create menu included), hull provenance and a plane's offset below its
   // surface with it, so a script spawn never describes one of its own.
-  struct ShapeRow final {
-    const char *name;
-    math::PrimitiveShape shape;
-    std::uint64_t mesh;
-  };
-  const ShapeRow rows[] = {
-      {"cube", math::PrimitiveShape::Cube, g_builtinCubeMesh},
-      {"sphere", math::PrimitiveShape::Sphere, g_builtinSphereMesh},
-      {"cylinder", math::PrimitiveShape::Cylinder, g_builtinCylinderMesh},
-      {"capsule", math::PrimitiveShape::Capsule, g_builtinCapsuleMesh},
-      {"pyramid", math::PrimitiveShape::Pyramid, g_builtinPyramidMesh},
-      {"plane", math::PrimitiveShape::Plane, g_builtinPlaneMesh},
-  };
-  const ShapeRow *row = nullptr;
-  for (const ShapeRow &candidate : rows) {
-    if (std::strcmp(shape, candidate.name) == 0) {
-      row = &candidate;
-    }
-  }
-  if (row == nullptr) {
-    // An unrecognized shape name previously fell through to the default cube
-    // mesh with a box collider, so a typo silently produced the wrong object.
+  ShapeRow row{};
+  if (!find_shape_row(lua_tostring(state, 1), &row)) {
+    // An unrecognized shape name would otherwise fall back to the default
+    // cube mesh with a box collider: a typo producing the wrong object.
     core::log_message(core::LogLevel::Warning, "scripting",
                       "spawn_shape rejected an unknown shape name");
     lua_pushnil(state);
     return 1;
   }
   const std::uint64_t meshId =
-      (row->mesh != 0ULL) ? row->mesh : g_defaultMeshAssetId;
+      (row.mesh != 0ULL) ? row.mesh : g_defaultMeshAssetId;
 
   // World::add_collider rebuilds a hull's payload from the provenance tag,
   // so a script spawn never builds or carries a physics hull of its own.
-  const PhysicsServices &physicsOps = *runtime_binding().physicsServices;
-  const WorldServices &worldOps = *runtime_binding().worldServices;
   runtime::World *const world = runtime_binding().world;
-  runtime::Collider collider = physicsOps.primitive_collider(row->shape);
-  const bool hasHull = (collider.shape == runtime::ColliderShape::ConvexHull);
-
+  const runtime::Collider collider =
+      runtime_binding().physicsServices->primitive_collider(row.shape);
   runtime::Transform transform{};
   transform.position = pos;
   const runtime::Entity entity =
-      worldOps.create_scene_object_op(world, &transform);
+      runtime_binding().worldServices->create_scene_object_op(world,
+                                                              &transform);
   if (entity == runtime::kInvalidEntity) {
     lua_pushnil(state);
     return 1;
   }
 
-  // Every insertion below is checked so a partially constructed entity is
-  // rolled back instead of leaking to Lua as a success.
-  const char *failedStep = nullptr;
-
-  runtime::RigidBody rigidBody{};
-  rigidBody.inverseMass = 1.0F;
-  if (!worldOps.add_rigid_body_op(world, entity, rigidBody)) {
-    failedStep = "rigid body";
-  }
-
-  if (failedStep == nullptr) {
-    if (!worldOps.add_collider_op(world, entity, collider)) {
-      failedStep = "collider";
-    } else if (hasHull && !worldOps.has_convex_hull_payload(world, entity)) {
-      // Documented fallback: hull slots exhausted degrades to the bounding
-      // box, but only if the replacement collider actually installs.
-      core::log_message(
-          core::LogLevel::Warning, "scripting",
-          "spawn_shape hull slots exhausted — using box collider");
-      collider.shape = runtime::ColliderShape::AABB;
-      collider.hullSource = runtime::HullSource::None;
-      if (!worldOps.add_collider_op(world, entity, collider)) {
-        failedStep = "fallback collider";
-      }
-    }
-  }
-
-  if ((failedStep == nullptr) && (meshId != 0ULL)) {
-    runtime::MeshComponent meshComp{};
-    meshComp.meshAssetId = meshId;
-    meshComp.meshRef = catalogued_asset_ref(meshId);
-    meshComp.albedo = albedo;
-    if (!worldOps.add_mesh_component_op(world, entity, meshComp)) {
-      failedStep = "mesh component";
-    }
-  }
-
+  // A partially constructed entity is rolled back instead of leaking to
+  // Lua as a success.
+  const char *const failedStep =
+      attach_shape_components(world, entity, collider, meshId, albedo);
   if (failedStep != nullptr) {
     char message[128] = {};
     std::snprintf(message, sizeof(message),
                   "spawn_shape %s insertion failed — spawn rolled back",
                   failedStep);
     core::log_message(core::LogLevel::Warning, "scripting", message);
-    static_cast<void>(worldOps.destroy_entity_op(world, entity));
+    static_cast<void>(
+        runtime_binding().worldServices->destroy_entity_op(world, entity));
     lua_pushnil(state);
     return 1;
   }

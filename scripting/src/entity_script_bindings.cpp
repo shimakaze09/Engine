@@ -2,10 +2,9 @@
 
 #include "entity_script_bindings.h"
 
-#include "deferred_mutations.h"
-
 #include "binding_util.h"
 #include "debug_bindings.h"
+#include "deferred_mutations.h"
 #include "physics_bindings.h"
 #include "scene_bindings.h"
 #include "script_reload.h"
@@ -237,10 +236,6 @@ void push_entity_handle(lua_State *state, core::Entity entity) noexcept {
   }
 }
 
-/// Snapshots the entities that carry a non-empty script path into the
-/// given array, in dense component order, so walk loops survive callbacks
-/// that destroy or create scripted entities mid-iteration (swap-and-pop
-/// invalidation); entities created after the snapshot are excluded.
 /// Bridge visitor state for snapshot_scripted_entities.
 struct ScriptedSnapshot final {
   core::Entity *out = nullptr;
@@ -260,13 +255,16 @@ void snapshot_scripted_visit(core::Entity entity,
   ++snapshot->count;
 }
 
+/// Snapshots the entities that carry a non-empty script path into the
+/// given array, in dense component order, so walk loops survive callbacks
+/// that destroy or create scripted entities mid-iteration (swap-and-pop
+/// invalidation); entities created after the snapshot are excluded.
 std::size_t snapshot_scripted_entities(
     core::Entity (&out)[kMaxScriptDispatchEntries]) noexcept {
   if (!runtime_bound()) {
     return 0U;
   }
-  ScriptedSnapshot snapshot{};
-  snapshot.out = out;
+  ScriptedSnapshot snapshot{.out = out};
   runtime_binding().worldServices->for_each_scripted_entity(
       runtime_binding().world, &snapshot_scripted_visit, &snapshot);
   return snapshot.count;

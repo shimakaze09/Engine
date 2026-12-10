@@ -7,6 +7,8 @@
 //   persistent id;
 // - a prefab dropped on an entity becomes that entity's child, at its
 //   origin, unless it holds a dynamic body, which must be a scene root;
+// - a prefab holding a hierarchy places its whole subtree, linked as the
+//   prefab holds it, as one undo step;
 // - a cooked mesh and the model it is cooked from become a mesh entity
 //   that plays the one animation controller driving the mesh's skeleton,
 //   and none when two controllers drive it;
@@ -107,6 +109,47 @@ bool author_prefab(World &world) {
   return ok;
 }
 
+/// Creates a named child of `parent` at `x, y, z` (a root when `parent` is
+/// kInvalidEntity).
+Entity make_named(World &world, const char *label, Entity parent, float x,
+                  float y, float z) {
+  engine::runtime::Transform transform{};
+  transform.position = engine::math::Vec3(x, y, z);
+  if (parent != kInvalidEntity) {
+    transform.parentId = world.persistent_id(parent);
+  }
+  const Entity entity = world.create_scene_object(transform);
+  engine::runtime::NameComponent name{};
+  std::snprintf(name.name, sizeof(name.name), "%s", label);
+  return ((entity != kInvalidEntity) && world.add_name_component(entity, name))
+             ? entity
+             : kInvalidEntity;
+}
+
+/// Authors assets/rig.prefab: Rig, its child Arm at (1,0,0), and Arm's
+/// child Hand at (0,1,0).
+bool author_hierarchy_prefab(World &world) {
+  const Entity rig = make_named(world, "Rig", kInvalidEntity, 0.0F, 0.0F, 0.0F);
+  const Entity arm = make_named(world, "Arm", rig, 1.0F, 0.0F, 0.0F);
+  const Entity hand = make_named(world, "Hand", arm, 0.0F, 1.0F, 0.0F);
+  const bool ok =
+      (hand != kInvalidEntity) &&
+      engine::runtime::save_prefab(world, rig, "assets/rig.prefab");
+  static_cast<void>(world.destroy_entity(rig));
+  return ok;
+}
+
+/// The one live child of `parent`, or kInvalidEntity.
+Entity only_child(World &world, Entity parent) {
+  Entity child = kInvalidEntity;
+  std::size_t count = 0U;
+  world.for_each_child(parent, [&](Entity entity) noexcept {
+    child = entity;
+    ++count;
+  });
+  return (count == 1U) ? child : kInvalidEntity;
+}
+
 /// A skinned mesh with its skeleton and the controller driving it, the
 /// glTF it is cooked from, and a model nobody cooked.
 bool author_mesh_kit() {
@@ -177,6 +220,38 @@ void check_prefab_under_parent(World &world) {
           (transform.position.z == 0.0F),
       "a prefab dropped on an entity becomes its child, at its "
       "origin");
+}
+
+void check_hierarchy_prefab(World &world) {
+  const std::size_t before = alive(world);
+  EntitySpawnPlacement placement{};
+  placement.hasPosition = true;
+  placement.position = engine::math::Vec3(4.0F, 0.0F, 4.0F);
+  const Entity placed = engine::editor::execute_asset_instantiate(
+      payload("assets/rig.prefab", AssetTypeTag::Prefab), placement);
+  const Entity arm =
+      (placed != kInvalidEntity) ? only_child(world, placed) : kInvalidEntity;
+  const Entity hand =
+      (arm != kInvalidEntity) ? only_child(world, arm) : kInvalidEntity;
+  g_tests.check(alive(world) == before + 3U,
+                "a hierarchy prefab places its three members and no more");
+  engine::runtime::Transform transform{};
+  g_tests.check((hand != kInvalidEntity) &&
+                    world.get_transform(arm, &transform) &&
+                    (transform.position.x == 1.0F) &&
+                    world.get_transform(hand, &transform) &&
+                    (transform.position.y == 1.0F),
+                "its descendants hang as the prefab holds them");
+  g_tests.check(world.get_transform(placed, &transform) &&
+                    (transform.position.x == 4.0F) &&
+                    (transform.position.z == 4.0F),
+                "its root stands at the drop point");
+  g_tests.check(editor_session().commandHistory.undo() &&
+                    (alive(world) == before),
+                "one Undo removes the whole placed subtree");
+  g_tests.check(editor_session().commandHistory.redo() &&
+                    (alive(world) == before + 3U),
+                "Redo restores the whole subtree");
 }
 
 void check_meshes(World &world) {
@@ -326,12 +401,13 @@ int main() {
   engine::editor::editor_set_world(world.get());
 
   const bool authored = author_prefab(*world) && author_static_prefab(*world) &&
-                        author_mesh_kit() &&
+                        author_hierarchy_prefab(*world) && author_mesh_kit() &&
                         engine::editor::rebuild_asset_index();
   g_tests.check(authored, "the asset tree is authored and indexed");
   if (authored) {
     check_prefab_at_point(*world);
     check_prefab_under_parent(*world);
+    check_hierarchy_prefab(*world);
     check_meshes(*world);
     check_refusals(*world);
     check_double_click(*world);

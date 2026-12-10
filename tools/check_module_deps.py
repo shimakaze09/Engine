@@ -823,6 +823,8 @@ SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
         "scripting/src/input_bindings.cpp": "the input bindings",
         "scripting/src/scripting.cpp": "the generated action and axis reads"},
     "input_map": {"scripting/src/input_bindings.cpp": "the input map bindings"},
+    "loopback_socket": {
+        "scripting/src/dap_server.cpp": "the debugger's loopback transport"},
     "project_data": {
         "scripting/src/input_bindings.cpp":
             "a named input config resolves under the project data folder"},

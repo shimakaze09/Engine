@@ -113,6 +113,7 @@ engine_add_module_library(engine_core
     src/log_journal.cpp
     src/log_level.cpp
     src/logging.cpp
+    src/loopback_socket.cpp
     src/mcp_lines.cpp
     src/mcp_protocol.cpp
     src/mcp_socket.cpp

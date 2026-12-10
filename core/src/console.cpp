@@ -117,6 +117,23 @@ void format_usage(const CommandEntry &entry, char *out,
   }
 }
 
+/// Reads `token` as an Integer or Number argument through the same strict
+/// parsers a cvar value goes through (text_parse.h); false when it is not
+/// one.
+bool parse_numeric_token(ConsoleValueType type, const char *token,
+                         double *out) noexcept {
+  if (type == ConsoleValueType::Integer) {
+    int parsed = 0;
+    const bool ok = parse_int_token(token, &parsed);
+    *out = static_cast<double>(parsed);
+    return ok;
+  }
+  float parsed = 0.0F;
+  const bool ok = parse_float_token(token, &parsed);
+  *out = static_cast<double>(parsed);
+  return ok;
+}
+
 /// True when `token` reads as a value of `type`, within the argument's
 /// range when it has one.
 bool token_fits(const ConsoleArg &arg, const char *token) noexcept {
@@ -127,22 +144,10 @@ bool token_fits(const ConsoleArg &arg, const char *token) noexcept {
   }
   case ConsoleValueType::Integer:
   case ConsoleValueType::Number: {
-    // The same strict parsers a cvar value goes through (text_parse.h).
     double value = 0.0;
-    if (arg.type == ConsoleValueType::Integer) {
-      int parsed = 0;
-      if (!parse_int_token(token, &parsed)) {
-        return false;
-      }
-      value = static_cast<double>(parsed);
-    } else {
-      float parsed = 0.0F;
-      if (!parse_float_token(token, &parsed)) {
-        return false;
-      }
-      value = static_cast<double>(parsed);
-    }
-    return !arg.hasRange || ((value >= arg.minimum) && (value <= arg.maximum));
+    return parse_numeric_token(arg.type, token, &value) &&
+           (!arg.hasRange ||
+            ((value >= arg.minimum) && (value <= arg.maximum)));
   }
   default:
     return true;

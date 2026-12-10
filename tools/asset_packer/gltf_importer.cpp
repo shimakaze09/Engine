@@ -1,12 +1,14 @@
 // Implements the glTF mesh importer: a .gltf or .glb source cooks to one
 // .mesh (the primitive its import settings select) with its .cookmeta,
 // convex hull and thumbnail, and under importAllPrimitives every other
-// primitive likewise as a sub-asset beside it, plus a .skel and one .anim
-// per clip when the source is skinned.
+// primitive likewise as a sub-asset beside it and a model prefab of its
+// node hierarchy, plus a .skel and one .anim per clip when the source is
+// skinned.
 
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -18,6 +20,7 @@
 #include "animation_import.h"
 #include "dependency_graph.h"
 #include "importer.h"
+#include "model_prefab.h"
 #include "packer_shared.h"
 #include "skeleton_import.h"
 
@@ -346,19 +349,21 @@ int cook_primitive(const PrimitiveCook &cook, const cgltf_primitive &primitive,
 }
 
 /// Under importSettings.importAllPrimitives, cooks every primitive but the
-/// selected one into "<base>.<mesh name>_<primitive>.mesh" beside the
-/// selected one's output; the stamp gives each a sub-asset local id from
-/// that name, so a recook keeps every id. A mesh with no name, or one
-/// whose sanitized name another mesh already took, is named "mesh<index>"
-/// instead. A primitive that cannot be read, or whose name still
-/// collides, is named on stderr as not imported and the rest still cook;
-/// a failed write fails the cook. `*outCount` is how many were cooked.
+/// selected one, `(*primitives)[0]`, into "<base>.<mesh name>_<primitive>.mesh"
+/// beside the selected one's output, appending each to `primitives`; the
+/// stamp gives each a sub-asset local id from that name, so a recook
+/// keeps every id. A mesh with no name, or one whose sanitized name
+/// another mesh already took, is named "mesh<index>" instead. A primitive
+/// that cannot be read, or whose name still collides, is named on stderr
+/// as not imported and the rest still cook; a failed write fails the
+/// cook.
 int cook_other_primitives(const PrimitiveCook &cook, const cgltf_data &data,
-                          cgltf_size selectedMesh, cgltf_size selectedPrimitive,
-                          const char *outputPath, const ImportSettings &cooked,
+                          const ImportSettings &cooked,
                           std::vector<std::string> *outputs,
-                          std::size_t *outCount) {
-  const std::string base = cooked_output_base(outputPath);
+                          std::vector<CookedPrimitive> *primitives) {
+  const cgltf_size selectedMesh = (*primitives)[0].mesh;
+  const cgltf_size selectedPrimitive = (*primitives)[0].primitive;
+  const std::string base = cooked_output_base((*primitives)[0].path.c_str());
   std::unordered_set<std::string> usedNames{};
   std::size_t index = 0U;
   for (cgltf_size m = 0U; m < data.meshes_count; ++m) {
@@ -405,10 +410,33 @@ int cook_other_primitives(const PrimitiveCook &cook, const cgltf_data &data,
       std::printf("cooked primitive: %s (mesh %zu '%s' primitive %zu)\n",
                   subPath.c_str(), static_cast<std::size_t>(m),
                   meshName.c_str(), static_cast<std::size_t>(p));
-      ++*outCount;
+      primitives->push_back(CookedPrimitive{m, p, subPath});
     }
   }
   return 0;
+}
+
+/// Everything a cook under importAllPrimitives writes beside the selected
+/// primitive: every other primitive, then the model prefab of the node
+/// hierarchy naming them all.
+int cook_all_primitives_outputs(const PrimitiveCook &cook,
+                                const cgltf_data &data,
+                                const ImportSettings &cooked,
+                                std::vector<std::string> *outputs,
+                                std::vector<CookedPrimitive> *primitives) {
+  const int exitCode =
+      cook_other_primitives(cook, data, cooked, outputs, primitives);
+  if (exitCode != 0) {
+    return exitCode;
+  }
+  ModelPrefabCook prefab{};
+  prefab.inputPath = cook.inputPath;
+  prefab.prefabPath = cooked_output_base((*primitives)[0].path.c_str()) +
+                      ".prefab";
+  prefab.rootName = std::filesystem::path(cook.inputPath).stem().string();
+  prefab.settings = cook.settings;
+  prefab.primitives = primitives;
+  return cook_model_prefab(data, prefab, outputs);
 }
 
 CookResult cook_gltf(const CookRequest &request) {
@@ -513,17 +541,18 @@ CookResult cook_gltf(const CookRequest &request) {
     cgltf_free(data);
     return failed(&result, primaryExitCode);
   }
-  std::size_t subAssets = 0U;
+  std::vector<CookedPrimitive> primitives{
+      CookedPrimitive{meshIdx, primIdx, outputPath}};
   if (importSettings.importAllPrimitives) {
-    const int subExitCode =
-        cook_other_primitives(cook, *data, meshIdx, primIdx, outputPath,
-                              cookedSettings, &cookedOutputs, &subAssets);
+    const int subExitCode = cook_all_primitives_outputs(
+        cook, *data, cookedSettings, &cookedOutputs, &primitives);
     if (subExitCode != 0) {
       cgltf_free(data);
       return failed(&result, subExitCode);
     }
   }
   cgltf_free(data);
+  const std::size_t subAssets = primitives.size() - 1U;
 
   char summary[320] = {};
   std::snprintf(summary, sizeof(summary),
