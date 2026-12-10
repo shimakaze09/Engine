@@ -112,7 +112,7 @@ int lua_engine_add_spring_arm(lua_State *state) noexcept {
   if (lua_isboolean(state, arg + 1)) {
     arm.collisionEnabled = (lua_toboolean(state, arg + 1) != 0);
   }
-  const bool ok = apply_or_queue_spring_arm(entity, arm);
+  const bool ok = apply_or_queue_component(entity, arm);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -130,7 +130,7 @@ int lua_engine_get_spring_arm(lua_State *state) noexcept {
     return 1;
   }
   runtime::SpringArmComponent arm{};
-  if (!latest_spring_arm(entity, &arm)) {
+  if (!latest_component(entity, &arm)) {
     lua_pushnil(state);
     return 1;
   }
@@ -207,7 +207,7 @@ int lua_engine_add_camera_component(lua_State *state) noexcept {
     camera.orthographicSize = static_cast<float>(lua_tonumber(state, 9));
   }
   const bool ok = camera_component_valid(camera) &&
-                  apply_or_queue_camera_component(entity, camera);
+                  apply_or_queue_component(entity, camera);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -225,7 +225,7 @@ int lua_engine_get_camera_component(lua_State *state) noexcept {
     return 1;
   }
   runtime::CameraComponent camera{};
-  if (!latest_camera_component(entity, &camera)) {
+  if (!latest_component(entity, &camera)) {
     lua_pushnil(state);
     return 1;
   }
@@ -253,7 +253,8 @@ int lua_engine_remove_camera_component(lua_State *state) noexcept {
     lua_pushboolean(state, 0);
     return 1;
   }
-  const bool ok = apply_or_queue_remove_camera_component(entity);
+  const bool ok =
+      apply_or_queue_remove_component<runtime::CameraComponent>(entity);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -270,12 +271,12 @@ bool set_camera_component_field(runtime::Entity entity,
     return false;
   }
   runtime::CameraComponent camera{};
-  if (!latest_camera_component(entity, &camera)) {
+  if (!latest_component(entity, &camera)) {
     return false;
   }
   apply(camera);
   return camera_component_valid(camera) &&
-         apply_or_queue_camera_component(entity, camera);
+         apply_or_queue_component(entity, camera);
 }
 
 // Engine.set_camera_component_active(entityIndex, active) -> bool

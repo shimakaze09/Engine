@@ -37,46 +37,6 @@ constexpr std::size_t kBytesOffset =
     (sizeof(ViewHeader) + alignof(std::max_align_t) - 1U) &
     ~(alignof(std::max_align_t) - 1U);
 
-/// Reads a component through any write still queued for it, for the types
-/// the queue holds; the others read the World.
-struct LatestRow final {
-  const char *reflectedName;
-  bool (*read)(runtime::Entity entity, void *out) noexcept;
-};
-
-template <typename T, bool (*Read)(runtime::Entity, T *) noexcept>
-bool latest_row(runtime::Entity entity, void *out) noexcept {
-  return Read(entity, static_cast<T *>(out));
-}
-
-constexpr LatestRow kLatestRows[] = {
-    {"engine::runtime::Transform",
-     &latest_row<runtime::Transform, &latest_transform>},
-    {"engine::runtime::RigidBody",
-     &latest_row<runtime::RigidBody, &latest_rigid_body>},
-    {"engine::runtime::Collider",
-     &latest_row<runtime::Collider, &latest_collider>},
-    {"engine::runtime::MeshComponent",
-     &latest_row<runtime::MeshComponent, &latest_mesh_component>},
-    {"engine::runtime::NameComponent",
-     &latest_row<runtime::NameComponent, &latest_name_component>},
-    {"engine::runtime::LightComponent",
-     &latest_row<runtime::LightComponent, &latest_light_component>},
-    {"engine::runtime::PointLightComponent",
-     &latest_row<runtime::PointLightComponent, &latest_point_light_component>},
-    {"engine::runtime::SpotLightComponent",
-     &latest_row<runtime::SpotLightComponent, &latest_spot_light_component>},
-    {"engine::runtime::SpringArmComponent",
-     &latest_row<math::SpringArmComponent, &latest_spring_arm>},
-    {"engine::runtime::CameraComponent",
-     &latest_row<math::CameraComponent, &latest_camera_component>},
-    {"engine::runtime::TagSetComponent",
-     &latest_row<math::TagSetComponent, &latest_tag_set_component>},
-    {"engine::runtime::CharacterControllerComponent",
-     &latest_row<math::CharacterControllerComponent,
-                 &latest_character_controller>},
-};
-
 /// The type whose scene key is `key`: its index, key and descriptor.
 bool find_type(const char *key, std::size_t *index, const char **sceneKey,
                const core::TypeDescriptor **descriptor) noexcept {
@@ -94,20 +54,6 @@ bool find_type(const char *key, std::size_t *index, const char **sceneKey,
     }
   }
   return false;
-}
-
-/// Copies the entity's component into `out`, through a queued write when
-/// the queue holds the type.
-bool read_latest(runtime::Entity entity, std::size_t index,
-                 const core::TypeDescriptor &descriptor, void *out) noexcept {
-  for (const LatestRow &row : kLatestRows) {
-    if (std::strcmp(row.reflectedName, descriptor.name) == 0) {
-      return row.read(entity, out);
-    }
-  }
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  return binding.worldServices->read_component(binding.world, entity, index,
-                                               out, descriptor.size);
 }
 
 // engine.get_component(entity, type) → view or nil: `type` is a scene
@@ -131,7 +77,7 @@ int lua_engine_get_component(lua_State *state) noexcept {
       lua_newuserdatauv(state, kBytesOffset + descriptor->size, 0));
   *header = ViewHeader{descriptor, sceneKey};
   void *bytes = reinterpret_cast<unsigned char *>(header) + kBytesOffset;
-  if (!read_latest(entity, index, *descriptor, bytes)) {
+  if (!latest_component_bytes(entity, index, bytes, descriptor->size)) {
     lua_pop(state, 1);
     lua_pushnil(state);
     return 1;

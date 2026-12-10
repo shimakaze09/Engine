@@ -169,8 +169,9 @@ int lua_engine_remove_script_component(lua_State *state) noexcept {
     return 1;
   }
 
-  lua_pushboolean(state,
-                  apply_or_queue_remove_script_component(entity) ? 1 : 0);
+  const bool removed =
+      apply_or_queue_remove_component<runtime::ScriptComponent>(entity);
+  lua_pushboolean(state, removed ? 1 : 0);
   return 1;
 }
 

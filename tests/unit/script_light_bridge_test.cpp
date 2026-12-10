@@ -12,6 +12,7 @@
 #include <memory>
 #include <new>
 
+#include "../scripting_component_rows.h"
 #include "../test_harness.h"
 #include "engine/core/service_locator.h"
 #include "engine/runtime/scripting_bridge.h"
@@ -163,11 +164,11 @@ void check_stale_handle_refused(engine::tests::TestContext &ctx,
 
   rt::PointLightComponent point{};
   point.intensity = 5.0F;
-  ctx.check(services->add_point_light_component_op(world, first, point),
+  ctx.check(engine::tests::write_component_row(services, world, first, "engine::runtime::PointLightComponent", point),
             "bridge adds a point light to a live entity");
   rt::SpotLightComponent spot{};
   spot.intensity = 6.0F;
-  ctx.check(services->add_spot_light_component_op(world, first, spot),
+  ctx.check(engine::tests::write_component_row(services, world, first, "engine::runtime::SpotLightComponent", spot),
             "bridge adds a spot light to a live entity");
 
   ctx.check(world->destroy_entity(first), "destroy first entity");
@@ -178,34 +179,34 @@ void check_stale_handle_refused(engine::tests::TestContext &ctx,
   ctx.check(second.generation != first.generation,
             "second entity carries a new generation");
 
-  ctx.check(!services->add_point_light_component_op(world, first, point),
+  ctx.check(!engine::tests::write_component_row(services, world, first, "engine::runtime::PointLightComponent", point),
             "stale handle cannot add a point light");
-  ctx.check(!services->add_spot_light_component_op(world, first, spot),
+  ctx.check(!engine::tests::write_component_row(services, world, first, "engine::runtime::SpotLightComponent", spot),
             "stale handle cannot add a spot light");
   ctx.check(!world->has_point_light_component(second),
             "index occupant gained no point light from the stale handle");
   ctx.check(!world->has_spot_light_component(second),
             "index occupant gained no spot light from the stale handle");
 
-  ctx.check(services->add_point_light_component_op(world, second, point),
+  ctx.check(engine::tests::write_component_row(services, world, second, "engine::runtime::PointLightComponent", point),
             "live handle adds a point light to the occupant");
-  ctx.check(services->add_spot_light_component_op(world, second, spot),
+  ctx.check(engine::tests::write_component_row(services, world, second, "engine::runtime::SpotLightComponent", spot),
             "live handle adds a spot light to the occupant");
-  ctx.check(!services->remove_point_light_component_op(world, first),
+  ctx.check(!engine::tests::remove_component_row(services, world, first, "engine::runtime::PointLightComponent"),
             "stale handle cannot remove the occupant's point light");
-  ctx.check(!services->remove_spot_light_component_op(world, first),
+  ctx.check(!engine::tests::remove_component_row(services, world, first, "engine::runtime::SpotLightComponent"),
             "stale handle cannot remove the occupant's spot light");
   ctx.check(world->has_point_light_component(second),
             "occupant keeps its point light");
   ctx.check(world->has_spot_light_component(second),
             "occupant keeps its spot light");
-  ctx.check(services->remove_point_light_component_op(world, second),
+  ctx.check(engine::tests::remove_component_row(services, world, second, "engine::runtime::PointLightComponent"),
             "live handle removes the point light");
-  ctx.check(services->remove_spot_light_component_op(world, second),
+  ctx.check(engine::tests::remove_component_row(services, world, second, "engine::runtime::SpotLightComponent"),
             "live handle removes the spot light");
-  ctx.check(!services->add_point_light_component_op(nullptr, second, point),
+  ctx.check(!engine::tests::write_component_row(services, nullptr, second, "engine::runtime::PointLightComponent", point),
             "null world is refused");
-  ctx.check(!services->remove_spot_light_component_op(nullptr, second),
+  ctx.check(!engine::tests::remove_component_row(services, nullptr, second, "engine::runtime::SpotLightComponent"),
             "null world is refused for removal");
 }
 
@@ -230,10 +231,12 @@ int main() {
   const auto *services = serviceLocator.get_service<sc::RuntimeServices>();
   ctx.check(services != nullptr, "runtime services published");
   if (services != nullptr) {
-    ctx.check((services->add_point_light_component_op != nullptr) &&
-                  (services->remove_point_light_component_op != nullptr) &&
-                  (services->add_spot_light_component_op != nullptr) &&
-                  (services->remove_spot_light_component_op != nullptr),
+    ctx.check((services->write_component != nullptr) &&
+                  (services->remove_component != nullptr) &&
+                  (engine::tests::component_row(services, "engine::runtime::PointLightComponent") !=
+                   engine::tests::kNoComponentRow) &&
+                  (engine::tests::component_row(services, "engine::runtime::SpotLightComponent") !=
+                   engine::tests::kNoComponentRow),
               "runtime publishes all four light ops");
     check_stale_handle_refused(ctx, world.get(), services);
   }

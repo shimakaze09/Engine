@@ -44,7 +44,7 @@ int lua_engine_add_light(lua_State *state) noexcept {
   } else {
     light.type = runtime::LightType::Directional;
   }
-  const bool ok = apply_or_queue_light_component(entity, light);
+  const bool ok = apply_or_queue_component(entity, light);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -55,7 +55,8 @@ int lua_engine_remove_light(lua_State *state) noexcept {
     lua_pushboolean(state, 0);
     return 1;
   }
-  const bool ok = apply_or_queue_remove_light_component(entity);
+  const bool ok =
+      apply_or_queue_remove_component<runtime::LightComponent>(entity);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -69,12 +70,12 @@ int lua_engine_set_light_color(lua_State *state) noexcept {
     return 1;
   }
   runtime::LightComponent light{};
-  if (!latest_light_component(entity, &light)) {
+  if (!latest_component(entity, &light)) {
     lua_pushboolean(state, 0);
     return 1;
   }
   light.color = color;
-  const bool ok = apply_or_queue_light_component(entity, light);
+  const bool ok = apply_or_queue_component(entity, light);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -88,7 +89,7 @@ int lua_engine_get_light_color(lua_State *state) noexcept {
     return 1;
   }
   runtime::LightComponent light{};
-  if (!latest_light_component(entity, &light)) {
+  if (!latest_component(entity, &light)) {
     lua_pushnil(state);
     return 1;
   }
@@ -105,12 +106,12 @@ int lua_engine_set_light_intensity(lua_State *state) noexcept {
     return 1;
   }
   runtime::LightComponent light{};
-  if (!latest_light_component(entity, &light)) {
+  if (!latest_component(entity, &light)) {
     lua_pushboolean(state, 0);
     return 1;
   }
   light.intensity = static_cast<float>(lua_tonumber(state, 2));
-  const bool ok = apply_or_queue_light_component(entity, light);
+  const bool ok = apply_or_queue_component(entity, light);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -122,7 +123,7 @@ int lua_engine_get_light_intensity(lua_State *state) noexcept {
     return 1;
   }
   runtime::LightComponent light{};
-  if (!latest_light_component(entity, &light)) {
+  if (!latest_component(entity, &light)) {
     lua_pushnil(state);
     return 1;
   }
@@ -139,12 +140,12 @@ int lua_engine_set_light_direction(lua_State *state) noexcept {
     return 1;
   }
   runtime::LightComponent light{};
-  if (!latest_light_component(entity, &light)) {
+  if (!latest_component(entity, &light)) {
     lua_pushboolean(state, 0);
     return 1;
   }
   light.direction = dir;
-  const bool ok = apply_or_queue_light_component(entity, light);
+  const bool ok = apply_or_queue_component(entity, light);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -168,7 +169,7 @@ static int lua_engine_add_point_light(lua_State *state) noexcept {
     return 1;
   }
   comp.castShadow = lua_toboolean(state, arg + 2) != 0;
-  const bool ok = apply_or_queue_point_light_component(entity, comp);
+  const bool ok = apply_or_queue_component(entity, comp);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -186,7 +187,7 @@ static int lua_engine_get_point_light(lua_State *state) noexcept {
     return 1;
   }
   runtime::PointLightComponent comp{};
-  if (!latest_point_light_component(entity, &comp)) {
+  if (!latest_component(entity, &comp)) {
     lua_pushnil(state);
     return 1;
   }
@@ -208,7 +209,7 @@ static int lua_engine_set_point_light(lua_State *state) noexcept {
     return 1;
   }
   runtime::PointLightComponent existing{};
-  if (!latest_point_light_component(entity, &existing)) {
+  if (!latest_component(entity, &existing)) {
     lua_pushboolean(state, 0);
     return 1;
   }
@@ -221,7 +222,7 @@ static int lua_engine_set_point_light(lua_State *state) noexcept {
     return 1;
   }
   comp.castShadow = lua_toboolean(state, arg + 2) != 0;
-  const bool ok = apply_or_queue_point_light_component(entity, comp);
+  const bool ok = apply_or_queue_component(entity, comp);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -237,7 +238,8 @@ static int lua_engine_remove_point_light(lua_State *state) noexcept {
     lua_pushboolean(state, 0);
     return 1;
   }
-  const bool ok = apply_or_queue_remove_point_light_component(entity);
+  const bool ok =
+      apply_or_queue_remove_component<runtime::PointLightComponent>(entity);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -264,7 +266,7 @@ static int lua_engine_add_spot_light(lua_State *state) noexcept {
     return 1;
   }
   comp.castShadow = lua_toboolean(state, arg + 4) != 0;
-  const bool ok = apply_or_queue_spot_light_component(entity, comp);
+  const bool ok = apply_or_queue_component(entity, comp);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -283,7 +285,7 @@ static int lua_engine_get_spot_light(lua_State *state) noexcept {
     return 1;
   }
   runtime::SpotLightComponent comp{};
-  if (!latest_spot_light_component(entity, &comp)) {
+  if (!latest_component(entity, &comp)) {
     lua_pushnil(state);
     return 1;
   }
@@ -310,7 +312,7 @@ static int lua_engine_set_spot_light(lua_State *state) noexcept {
     return 1;
   }
   runtime::SpotLightComponent existing{};
-  if (!latest_spot_light_component(entity, &existing)) {
+  if (!latest_component(entity, &existing)) {
     lua_pushboolean(state, 0);
     return 1;
   }
@@ -326,7 +328,7 @@ static int lua_engine_set_spot_light(lua_State *state) noexcept {
     return 1;
   }
   comp.castShadow = lua_toboolean(state, arg + 4) != 0;
-  const bool ok = apply_or_queue_spot_light_component(entity, comp);
+  const bool ok = apply_or_queue_component(entity, comp);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -342,7 +344,8 @@ static int lua_engine_remove_spot_light(lua_State *state) noexcept {
     lua_pushboolean(state, 0);
     return 1;
   }
-  const bool ok = apply_or_queue_remove_spot_light_component(entity);
+  const bool ok =
+      apply_or_queue_remove_component<runtime::SpotLightComponent>(entity);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }

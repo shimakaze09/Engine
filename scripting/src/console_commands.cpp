@@ -5,6 +5,7 @@
 #include "console_commands.h"
 
 #include "binding_util.h"
+#include "deferred_mutations.h"
 #include "runtime_binding.h"
 #include "engine/scripting/services/asset_services.h"
 #include "engine/scripting/services/world_services.h"
@@ -44,8 +45,6 @@ void cmd_spawn(const char *const *args, int argCount,
   const AssetServices *const assetOps = runtime_binding().assetServices;
   const WorldServices *const worldOps = runtime_binding().worldServices;
   if (!runtime_bound() || (assetOps->instantiate_prefab == nullptr) ||
-      (worldOps->get_transform_op == nullptr) ||
-      (worldOps->add_transform_op == nullptr) ||
       (worldOps->destroy_entity_op == nullptr)) {
     core::console_fail("Cannot spawn: world not ready");
     return;
@@ -58,11 +57,11 @@ void cmd_spawn(const char *const *args, int argCount,
   }
   if (argCount == 5) {
     runtime::Transform transform{};
-    if (!worldOps->get_transform_op(world, spawned, &transform)) {
+    if (!read_component_now(world, spawned, &transform)) {
       transform = runtime::Transform{};
     }
     transform.position = position;
-    if (!worldOps->add_transform_op(world, spawned, transform)) {
+    if (!write_component_now(world, spawned, transform)) {
       static_cast<void>(worldOps->destroy_entity_op(world, spawned));
       core::console_fail("Spawn failed: the instance could not be placed");
       return;
