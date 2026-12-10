@@ -289,6 +289,43 @@ set_property(TEST
     PROPERTY ENVIRONMENT
     "ENGINE_CVAR_r_fog_mode=off;ENGINE_CVAR_r_bloom=0;ENGINE_CVAR_r_ssao=0;ENGINE_CVAR_r_fxaa=0")
 
+# Resizes a settled window and checks every frame around it presents the
+# whole picture, on whichever backend the lane runs.
+engine_add_test_executable(engine_integration_window_resize_present_gpu
+    SOURCES
+    window_resize_present_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_window_resize_present_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+# The editor's UI through its own SDL and bgfx ImGui backends across a
+# window resize (#1311).
+engine_add_test_executable(engine_integration_editor_ui_resize_gpu
+    SOURCES
+    editor_ui_resize_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    engine_editor
+    engine_imgui
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_editor_ui_resize_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_srgb_texture_gpu
     SOURCES
     srgb_texture_gpu_test.cpp
@@ -2208,11 +2245,11 @@ if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
             "-DSAMPLE_SOURCE=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
             "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_executable_test"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/player_executable_test.cmake)
-    # A macOS bundle keeps no engine content inside it yet, so the player
-    # is pointed at the build's, as a packaged game would carry its own.
+    # No ENGINE_ROOT: the player finds the engine content and the sample
+    # the way a user's launch does, beside its executable or, on macOS,
+    # beside its .app bundle.
     set_tests_properties(engine_player_executable
-        PROPERTIES LABELS integration TIMEOUT 300
-        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+        PROPERTIES LABELS integration TIMEOUT 300)
 endif()
 
 # The player serving MCP over stdio, through the real binary: an agent's

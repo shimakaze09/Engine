@@ -2353,6 +2353,7 @@ engine_add_test_executable(engine_unit_command_buffer_post_chain
     SOURCES
     command_buffer_post_chain_test.cpp
     ../fake_render_device.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_post.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
@@ -2390,6 +2391,7 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     SOURCES
     command_buffer_reload_contract_test.cpp
     ../fake_render_device.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/renderer_lifetime.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
@@ -2770,6 +2772,13 @@ engine_add_test_executable(engine_unit_platform_caps
 engine_add_test_executable(engine_unit_platform_paths
     SOURCES
     platform_paths_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_app_content
+    SOURCES
+    app_content_test.cpp
     PRIVATE_DEPS
     engine_core
 )

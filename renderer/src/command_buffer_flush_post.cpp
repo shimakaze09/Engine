@@ -24,7 +24,6 @@
 #include "engine/core/cvar.h"
 #include "engine/core/debug_draw.h"
 #include "engine/core/logging.h"
-#include "engine/core/platform.h"
 #include "engine/math/mat4.h"
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
@@ -336,15 +335,16 @@ void flush_post_chain(FrameFlushContext &ctx) noexcept {
 }
 
 void clear_back_buffer(const RenderDevice *dev) noexcept {
-  // The back buffer is the window, whatever size a view was rendered at:
-  // a viewport of the view's size on the real back buffer would present
-  // one corner of the image, enlarged.
-  int windowWidth = 1;
-  int windowHeight = 1;
-  core::render_drawable_size(&windowWidth, &windowHeight);
+  // The viewport covers the back buffer, whatever size a view was rendered
+  // at: a viewport of the view's size would present one corner of the
+  // image, enlarged. It is the back buffer's size and not the window's,
+  // which runs a frame ahead of it after a resize: on that frame a
+  // window-sized viewport put the image in a corner of the old back buffer.
+  std::int32_t backBufferWidth = 1;
+  std::int32_t backBufferHeight = 1;
+  device_back_buffer_size(dev, &backBufferWidth, &backBufferHeight);
   dev->bind_render_target(kBackBufferTarget);
-  dev->set_viewport(0, 0, (windowWidth > 0) ? windowWidth : 1,
-                    (windowHeight > 0) ? windowHeight : 1);
+  dev->set_viewport(0, 0, backBufferWidth, backBufferHeight);
   dev->clear(ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
   dev->apply_render_state(
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
