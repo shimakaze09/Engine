@@ -8,6 +8,7 @@
 
 #include "engine/core/logging.h"
 #include "engine/core/reflect.h"
+#include "engine/core/string_util.h"
 #include "engine/scripting/deferred_mutations.h"
 #include "engine/scripting/services/physics_services.h"
 #include "engine/scripting/services/world_services.h"
@@ -103,13 +104,15 @@ const core::TypeDescriptor *component_descriptor(std::size_t index) noexcept {
   return descriptor;
 }
 
-/// The behaviour list holding only `scriptPath`, enabled.
-runtime::ScriptComponent single_script_component(
-    const char *scriptPath) noexcept {
-  runtime::ScriptComponent component{};
-  std::snprintf(component.behaviours[0].scriptPath,
-                sizeof(component.behaviours[0].scriptPath), "%s", scriptPath);
-  return component;
+/// Makes `out` the behaviour list holding only `scriptPath`, enabled;
+/// false when the path does not fit whole, since a cut path names
+/// another script.
+bool single_script_component(const char *scriptPath,
+                             runtime::ScriptComponent *out) noexcept {
+  *out = runtime::ScriptComponent{};
+  return core::copy_string_strict(out->behaviours[0].scriptPath,
+                                  sizeof(out->behaviours[0].scriptPath),
+                                  scriptPath);
 }
 
 /// Writes the component now, then wakes the entity's own rigid body after
@@ -131,9 +134,9 @@ bool apply_write(const ScriptingRuntimeBinding &binding,
 bool apply_set_script(const ScriptingRuntimeBinding &binding,
                       runtime::Entity entity, std::size_t index,
                       const char *scriptPath) noexcept {
-  const runtime::ScriptComponent component =
-      single_script_component(scriptPath);
-  return binding.worldServices->write_component(binding.world, entity, index,
+  runtime::ScriptComponent component{};
+  return single_script_component(scriptPath, &component) &&
+         binding.worldServices->write_component(binding.world, entity, index,
                                                 &component);
 }
 
@@ -328,8 +331,11 @@ bool latest_component_bytes(runtime::Entity entity, std::size_t index,
   switch (find_pending(entity, index, &pending)) {
   case PendingRead::Value:
     if (pending.type == DeferredMutationType::SetScript) {
-      const runtime::ScriptComponent component = single_script_component(
-          reinterpret_cast<const char *>(pending.bytes));
+      runtime::ScriptComponent component{};
+      if (!single_script_component(
+              reinterpret_cast<const char *>(pending.bytes), &component)) {
+        return false;
+      }
       std::memcpy(out, &component, sizeof(component));
     } else {
       std::memcpy(out, pending.bytes, descriptor->size);
