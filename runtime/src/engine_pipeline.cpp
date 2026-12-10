@@ -1362,6 +1362,7 @@ void EnginePipeline::Impl::stage_hot_reload() noexcept {
   frameHotReloadPolls = 1U;
   renderer::check_shader_reload();
   scripting::check_script_reload();
+  static_cast<void>(poll_sound_reloads(audioSources, assetCatalog.get()));
   // A reload drops the handles of the materials that use the texture; the
   // assets stage has already resolved this frame, so resolve again now or
   // render prep draws this frame without the texture.

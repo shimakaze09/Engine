@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "engine/math/vec3.h"
@@ -110,6 +111,41 @@ void unload_all_sounds() noexcept;
 /// Returns one reference; the last one stops the sound's playback and frees
 /// it, and the handle becomes stale.
 void unload_sound(SoundHandle handle) noexcept;
+
+/// Called around a reload's swap with the reloaded sound and its path.
+using SoundReloadFn = void (*)(SoundHandle sound, const char *virtualPath,
+                               void *context) noexcept;
+
+/// What a reload tells its caller. `beforeSwap` runs once the new file has
+/// decoded, while the voices playing the old sound still sound, so a
+/// caller can note which of its own were playing and start them again;
+/// nothing can fail after it. `afterSwap` runs once the new PCM is in
+/// place, where a reload is recorded. Either may be null.
+struct SoundReloadHooks final {
+  SoundReloadFn beforeSwap = nullptr;
+  SoundReloadFn afterSwap = nullptr;
+  void *context = nullptr;
+};
+
+/// Decodes the sound's file again, as its load did, and swaps the new PCM
+/// in under the same handle, so every holder keeps it. Every voice playing
+/// the old PCM stops, between the hooks. False, with the sound and its
+/// voices as they were and a diagnostic naming the path logged, for a
+/// stale handle or a file that no longer decodes. Main thread.
+bool reload_sound(SoundHandle handle, const SoundReloadHooks &hooks) noexcept;
+
+/// Loaded sounds one poll_sound_changes call checks.
+inline constexpr std::size_t kSoundReloadPollSlots = 16U;
+
+/// Checks the next kSoundReloadPollSlots loaded sounds, resuming where the
+/// last call stopped, and reloads each whose file time differs from the
+/// one recorded when it last decoded. One file-time read per sound
+/// checked, and only loaded sounds count, so every loaded sound is
+/// checked within ceil(loaded / kSoundReloadPollSlots) calls. A file that
+/// fails to decode keeps the old sound and is tried again at its next
+/// change. Returns how many reloaded. Main thread; for the editor, whose
+/// content changes under it.
+std::size_t poll_sound_changes(const SoundReloadHooks &hooks) noexcept;
 
 /// Plays the sound on the SFX bus, so the bus's volume applies, as a new
 /// voice from the same pool play_sound_oneshot uses: playing it again while

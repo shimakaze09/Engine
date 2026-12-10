@@ -225,8 +225,9 @@ std::size_t notify_asset_changed(const AssetCatalog *catalog, AssetId changed,
 // the asset's dependents with notify_asset_changed. Recording comes before
 // notifying so a dependent that looks sees the new generation. Nothing
 // observable happens before validation, and a commit happens exactly
-// once. Materials, textures, meshes, the main script and entity modules
-// follow it. Shader programs are not catalogued, so their reload keeps
+// once. Materials, textures, meshes, sounds, the main script and entity
+// modules follow it; a sound's only dependents holding its data are the
+// Audio Sources its reload restarts, so it notifies no catalogued one. Shader programs are not catalogued, so their reload keeps
 // its own counter (renderer::shader_reload_epoch) with the same rule.
 
 /// How many reloads of `id` have committed since it was catalogued: zero

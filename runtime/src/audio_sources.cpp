@@ -230,8 +230,55 @@ audio::VoiceHandle AudioSources::voice_of(Entity entity) const noexcept {
   return (entry != nullptr) ? entry->voice : audio::kInvalidVoice;
 }
 
+void AudioSources::sound_reloading(audio::SoundHandle sound) noexcept {
+  for (Entry &entry : m_entries) {
+    if (entry.used && (entry.sound == sound) &&
+        audio::voice_active(entry.voice)) {
+      // The swap stops the voice; Play's path starts it on the new sound.
+      entry.voice = audio::kInvalidVoice;
+      entry.playRequested = true;
+    }
+  }
+}
+
 void bind_audio_sources(AudioSources *sources) noexcept { g_bound = sources; }
 
 AudioSources *bound_audio_sources() noexcept { return g_bound; }
+
+namespace {
+
+/// What a sound reload reaches: the sources to restart, the catalog to
+/// record it in.
+struct SoundReloadTarget final {
+  AudioSources *sources;
+  content::AssetCatalog *catalog;
+};
+
+void before_sound_swap(audio::SoundHandle sound, const char *,
+                       void *context) noexcept {
+  static_cast<SoundReloadTarget *>(context)->sources->sound_reloading(sound);
+}
+
+void after_sound_swap(audio::SoundHandle, const char *virtualPath,
+                      void *context) noexcept {
+  content::AssetCatalog *catalog =
+      static_cast<SoundReloadTarget *>(context)->catalog;
+  const content::AssetMetadata *metadata =
+      (catalog != nullptr)
+          ? content::find_asset_metadata_by_path(catalog, virtualPath)
+          : nullptr;
+  if (metadata != nullptr) {
+    static_cast<void>(content::note_asset_reloaded(catalog, metadata->assetId));
+  }
+}
+
+} // namespace
+
+std::size_t poll_sound_reloads(AudioSources &sources,
+                               content::AssetCatalog *catalog) noexcept {
+  SoundReloadTarget target{&sources, catalog};
+  return audio::poll_sound_changes(
+      audio::SoundReloadHooks{&before_sound_swap, &after_sound_swap, &target});
+}
 
 } // namespace engine::runtime
