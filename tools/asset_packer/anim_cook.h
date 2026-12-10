@@ -19,9 +19,11 @@ namespace engine::tools {
 /// portable file names; empty names fall back to "clip<index>".
 std::string sanitize_clip_name(const std::string &name, std::size_t index);
 
-/// Derives the sanitized output name for clip `index` and records it in
-/// usedNames; false when it collides with an earlier clip's sanitized
-/// name, which would silently overwrite that clip's cooked output.
+/// Derives the sanitized output name for clip `index` (or for any other
+/// named sub-asset of a source, such as a primitive cooked beside the
+/// selected one) and records it in usedNames; false when it collides with
+/// an earlier sanitized name, which would silently overwrite that
+/// sub-asset's cooked output.
 bool derive_unique_clip_name(const std::string &clipName, std::size_t index,
                              std::unordered_set<std::string> *usedNames,
                              std::string *outName);

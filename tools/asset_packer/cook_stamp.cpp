@@ -218,6 +218,11 @@ std::uint64_t hash_import_settings(const ImportSettings &settings) {
   feed(&settings.scaleFactor, sizeof(settings.scaleFactor));
   feed(&settings.upAxis, sizeof(settings.upAxis));
   feed(&settings.generateNormals, sizeof(settings.generateNormals));
+  // Fed only when on, so the key of every cook that never set it, and
+  // the stamp certifying it, stays what it was.
+  if (settings.importAllPrimitives) {
+    feed(&settings.importAllPrimitives, sizeof(settings.importAllPrimitives));
+  }
   return hash;
 }
 
