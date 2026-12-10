@@ -111,4 +111,19 @@ const char *command_line_failure_text(CommandLineFailureKind kind) noexcept;
 /// so a bad count is refused rather than read as 0 (run until quit).
 bool parse_frame_count(const char *text, std::uint32_t *out) noexcept;
 
+/// Reads a --mcp-port value: a decimal from 0 (any free port) to 65535 and
+/// nothing else. False, with `out` unchanged, for anything that is not one.
+bool parse_port_number(const char *text, std::uint16_t *out) noexcept;
+
+/// Writes `arg` to `out` in double quotes, escaped so the Microsoft C
+/// runtime's command-line parser reads it back as the one argument it was:
+/// a quote becomes \", and the backslashes before a quote or before the
+/// closing quote are doubled; other backslashes stay as they are. Windows
+/// joins a child's arguments into one command line, so a launcher quotes
+/// each before passing it on. False, with `out` empty when it has room for
+/// that, when the quoted text does not fit `capacity` bytes with its
+/// terminator. Portable, so it is tested on every platform.
+bool quote_command_line_argument(const char *arg, char *out,
+                                 std::size_t capacity) noexcept;
+
 } // namespace engine::core

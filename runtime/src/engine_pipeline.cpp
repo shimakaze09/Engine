@@ -22,6 +22,7 @@
 #define __PRFCHWINTRIN_H // NOLINT(bugprone-reserved-identifier)
 #endif
 
+#include "agent_commands.h"
 #include "collider_mesh_resolution.h"
 #include "engine/audio/audio.h"
 #include "engine/content/asset_staleness.h"
@@ -71,6 +72,7 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/scripting_bridge.h"
 #include "engine/runtime/service_registry.h"
+#include "engine/runtime/sim_control.h"
 #include "engine/runtime/spring_arm_update.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/dap_server.h"
@@ -759,6 +761,8 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
   s_publishingRunId = runId;
 
   bridge = runtime::editor_bridge();
+  runtime::publish_simulation(world.get(), 0U);
+  runtime::register_agent_commands();
   runtime::set_editor_asset_service(&assetDatabaseService);
   runtime::set_editor_mesh_registry(meshRegistry.get());
 
@@ -955,8 +959,9 @@ bool EnginePipeline::Impl::execute_frame() noexcept {
 
   RUN_STAGE(MeasureFrame, stage_measure_frame());
   RUN_STAGE(Render, stage_render());
-  // A pending scene change waits out a pause, as the simulation does.
-  if (!isPaused || singleStepping) {
+  // A pending scene change waits out an editor pause, as the simulation
+  // does; an agent's hold lets it commit, so a scene opens unstepped.
+  if (!isPaused || singleStepping || runtime::simulation_held()) {
     RUN_STAGE(SceneCommit, stage_scene_commit());
   }
   RUN_STAGE(Diagnostics, stage_diagnostics());
@@ -1006,6 +1011,7 @@ void EnginePipeline::Impl::teardown() noexcept {
   // initialize that failed before the publish block) owns nothing here.
   if ((runId != 0U) && (s_publishingRunId == runId)) {
     s_publishingRunId = 0U;
+    runtime::publish_simulation(nullptr, 0U);
 
     if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
       bridge->set_world(nullptr);
@@ -1210,17 +1216,10 @@ void EnginePipeline::Impl::stage_play_transitions() noexcept {
 
   isPlaying = (playState == LoopPlayState::Playing);
   isPaused = (playState == LoopPlayState::Paused);
+  // A held simulation pauses play, and an editor or queued step makes a
+  // paused frame one fixed step in stage_timing (sim_control.h).
+  singleStepping = runtime::resolve_frame_hold(&isPlaying, &isPaused, bridge);
   runPhysics = isPlaying;
-
-  // A consumed editor single-step promotes this paused frame to a playing
-  // frame; stage_timing then simulates exactly one fixed step.
-  singleStepping = isPaused && (bridge != nullptr) &&
-                   (bridge->consume_step_request != nullptr) &&
-                   bridge->consume_step_request();
-  if (singleStepping) {
-    isPlaying = true;
-    runPhysics = true;
-  }
 
   if (isPlaying && enteredPlay && !singleStepping) {
     world->clear_world_transform_history();
@@ -1270,6 +1269,7 @@ void EnginePipeline::Impl::stage_timing() noexcept {
       static_cast<double>(clock.stepsThisFrame) * core::kFixedDeltaSeconds;
   clock.simulationSeconds += clock.deltaSeconds;
   clock.tickIndex += clock.stepsThisFrame;
+  runtime::publish_simulation(world.get(), clock.tickIndex);
   clock.renderAlpha = (isPlaying && !singleStepping)
                           ? accumulator / core::kFixedDeltaSeconds
                           : 1.0;

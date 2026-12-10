@@ -1,4 +1,4 @@
-// Implements the random-stream bindings over the runtime services table.
+// Implements the random-stream bindings over the random service table.
 // Every draw goes to the World's stream, so a script's randomness is part
 // of the simulation state a run is reproducible from, and math.random is
 // rebound to the same source rather than left on Lua's own generator.
@@ -6,6 +6,7 @@
 #include "random_bindings.h"
 
 #include "runtime_binding.h"
+#include "engine/scripting/services/random_services.h"
 
 #include "lauxlib.h"
 #include "lua.h"
@@ -20,14 +21,14 @@ namespace {
 /// a gameplay bug days later.
 bool random_available() noexcept {
   return runtime_bound() &&
-         (runtime_binding().services->random_double != nullptr) &&
-         (runtime_binding().services->random_range != nullptr) &&
-         (runtime_binding().services->seed_random != nullptr);
+         (runtime_binding().randomServices->random_double != nullptr) &&
+         (runtime_binding().randomServices->random_range != nullptr) &&
+         (runtime_binding().randomServices->seed_random != nullptr);
 }
 
 /// Draws the integer form, both bounds included.
 lua_Integer draw_range(lua_Integer minimum, lua_Integer maximum) noexcept {
-  return static_cast<lua_Integer>(runtime_binding().services->random_range(
+  return static_cast<lua_Integer>(runtime_binding().randomServices->random_range(
       runtime_binding().world, static_cast<std::int64_t>(minimum),
       static_cast<std::int64_t>(maximum)));
 }
@@ -44,7 +45,7 @@ int lua_engine_random(lua_State *state) noexcept {
   // float in [0, 1), one argument is [1, m], two are [m, n].
   if (arguments <= 0) {
     lua_pushnumber(state, static_cast<lua_Number>(
-                              runtime_binding().services->random_double(
+                              runtime_binding().randomServices->random_double(
                                   runtime_binding().world)));
     return 1;
   }
@@ -85,7 +86,7 @@ int lua_engine_set_seed(lua_State *state) noexcept {
   // Taken as an integer and reinterpreted, so every 64-bit value is
   // reachable from Lua including the negative half.
   const lua_Integer seed = luaL_checkinteger(state, 1);
-  runtime_binding().services->seed_random(
+  runtime_binding().randomServices->seed_random(
       runtime_binding().world, static_cast<std::uint64_t>(seed));
   return 0;
 }

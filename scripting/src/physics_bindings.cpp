@@ -23,11 +23,10 @@ extern "C" {
 #include <cstring>
 #include <limits>
 
-#include "engine/core/input.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/math/quat.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/physics_services.h"
 
 namespace engine::scripting {
 
@@ -365,10 +364,10 @@ int lua_engine_get_collision_mask(lua_State *state) noexcept {
 /// when it is not a string or names no layer; the caller raises.
 int project_layer_bit(lua_State *state, int index) noexcept {
   if ((lua_type(state, index) != LUA_TSTRING) || !runtime_bound() ||
-      (runtime_binding().services->collision_layer_bit == nullptr)) {
+      (runtime_binding().physicsServices->collision_layer_bit == nullptr)) {
     return -1;
   }
-  return runtime_binding().services->collision_layer_bit(
+  return runtime_binding().physicsServices->collision_layer_bit(
       lua_tostring(state, index));
 }
 
@@ -410,8 +409,8 @@ int lua_engine_layer_name(lua_State *state) noexcept {
   const lua_Integer bit = lua_tointegerx(state, 1, &isInteger);
   char name[64] = {};
   if ((isInteger == 0) || (bit < 0) || (bit > 31) || !runtime_bound() ||
-      (runtime_binding().services->collision_layer_name == nullptr) ||
-      !runtime_binding().services->collision_layer_name(
+      (runtime_binding().physicsServices->collision_layer_name == nullptr) ||
+      !runtime_binding().physicsServices->collision_layer_name(
           static_cast<std::uint32_t>(bit), name, sizeof(name))) {
     lua_pushnil(state);
     return 1;
@@ -501,8 +500,8 @@ int lua_engine_move_character(lua_State *state) noexcept {
     return 1;
   }
   RuntimeCharacterMove result{};
-  if ((runtime_binding().services->move_character_op == nullptr) ||
-      !runtime_binding().services->move_character_op(
+  if ((runtime_binding().physicsServices->move_character_op == nullptr) ||
+      !runtime_binding().physicsServices->move_character_op(
           runtime_binding().world, entity, displacement.x, displacement.y,
           displacement.z, &result)) {
     lua_pushnil(state);
@@ -583,9 +582,9 @@ int lua_engine_set_gravity(lua_State *state) noexcept {
     return 0;
   }
   if ((runtime_binding().services != nullptr) &&
-      (runtime_binding().services->set_gravity != nullptr) &&
+      (runtime_binding().physicsServices->set_gravity != nullptr) &&
       !reload_refuses("set_gravity")) {
-    runtime_binding().services->set_gravity(runtime_binding().world,
+    runtime_binding().physicsServices->set_gravity(runtime_binding().world,
                                             gravity.x, gravity.y, gravity.z);
   }
   return 0;
@@ -595,8 +594,8 @@ int lua_engine_get_gravity(lua_State *state) noexcept {
   float x = 0.0F;
   float y = 0.0F;
   float z = 0.0F;
-  if ((runtime_binding().services == nullptr) || (runtime_binding().services->get_gravity == nullptr) ||
-      !runtime_binding().services->get_gravity(runtime_binding().world, &x, &y, &z)) {
+  if ((runtime_binding().services == nullptr) || (runtime_binding().physicsServices->get_gravity == nullptr) ||
+      !runtime_binding().physicsServices->get_gravity(runtime_binding().world, &x, &y, &z)) {
     lua_pushnil(state);
     return 1;
   }
@@ -638,8 +637,8 @@ int lua_engine_raycast(lua_State *state) noexcept {
 
   RuntimeRaycastHit hit{};
   if ((runtime_binding().services == nullptr) ||
-      (runtime_binding().services->raycast == nullptr) ||
-      !runtime_binding().services->raycast(
+      (runtime_binding().physicsServices->raycast == nullptr) ||
+      !runtime_binding().physicsServices->raycast(
           runtime_binding().world, origin.x, origin.y, origin.z, direction.x,
           direction.y, direction.z, maxDist, &hit, skipEntity, mask)) {
     lua_pushnil(state);
@@ -660,7 +659,7 @@ int lua_engine_raycast(lua_State *state) noexcept {
 // → table of hits; skip_entity follows the raycast rule.
 int lua_engine_raycast_all(lua_State *state) noexcept {
   if (!runtime_bound() ||
-      (runtime_binding().services->raycast_all == nullptr)) {
+      (runtime_binding().physicsServices->raycast_all == nullptr)) {
     lua_newtable(state);
     return 1;
   }
@@ -687,7 +686,7 @@ int lua_engine_raycast_all(lua_State *state) noexcept {
 
   constexpr std::size_t kMaxHits = 32U;
   RuntimeRaycastHit hits[kMaxHits]{};
-  const std::size_t count = runtime_binding().services->raycast_all(
+  const std::size_t count = runtime_binding().physicsServices->raycast_all(
       runtime_binding().world, origin.x, origin.y, origin.z, direction.x,
       direction.y, direction.z, maxDist, hits, kMaxHits, mask, skipEntity);
 
@@ -718,7 +717,7 @@ int lua_engine_raycast_all(lua_State *state) noexcept {
 // engine.overlap_sphere(cx,cy,cz, radius [, mask]) → table of entity indices
 int lua_engine_overlap_sphere(lua_State *state) noexcept {
   if (!runtime_bound() ||
-      (runtime_binding().services->overlap_sphere == nullptr)) {
+      (runtime_binding().physicsServices->overlap_sphere == nullptr)) {
     lua_newtable(state);
     return 1;
   }
@@ -738,7 +737,7 @@ int lua_engine_overlap_sphere(lua_State *state) noexcept {
 
   constexpr std::size_t kMaxResults = 64U;
   runtime::Entity entities[kMaxResults]{};
-  const std::size_t count = runtime_binding().services->overlap_sphere(
+  const std::size_t count = runtime_binding().physicsServices->overlap_sphere(
       runtime_binding().world, center.x, center.y, center.z, radius, entities,
       kMaxResults, mask);
 
@@ -753,7 +752,7 @@ int lua_engine_overlap_sphere(lua_State *state) noexcept {
 // engine.overlap_box(cx,cy,cz, hx,hy,hz [, mask]) → table of entity indices
 int lua_engine_overlap_box(lua_State *state) noexcept {
   if (!runtime_bound() ||
-      (runtime_binding().services->overlap_box == nullptr)) {
+      (runtime_binding().physicsServices->overlap_box == nullptr)) {
     lua_newtable(state);
     return 1;
   }
@@ -773,7 +772,7 @@ int lua_engine_overlap_box(lua_State *state) noexcept {
 
   constexpr std::size_t kMaxResults = 64U;
   runtime::Entity entities[kMaxResults]{};
-  const std::size_t count = runtime_binding().services->overlap_box(
+  const std::size_t count = runtime_binding().physicsServices->overlap_box(
       runtime_binding().world, center.x, center.y, center.z, halfExtents.x,
       halfExtents.y, halfExtents.z, entities, kMaxResults, mask);
 
@@ -809,7 +808,7 @@ bool read_optional_skip_entity(lua_State *state, int index,
 // colliders it owns from the sweep.
 int lua_engine_sweep_sphere(lua_State *state) noexcept {
   if (!runtime_bound() ||
-      (runtime_binding().services->sweep_sphere == nullptr)) {
+      (runtime_binding().physicsServices->sweep_sphere == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -837,7 +836,7 @@ int lua_engine_sweep_sphere(lua_State *state) noexcept {
   }
 
   RuntimeRaycastHit hit{};
-  if (!runtime_binding().services->sweep_sphere(
+  if (!runtime_binding().physicsServices->sweep_sphere(
           runtime_binding().world, origin.x, origin.y, origin.z, radius,
           direction.x, direction.y, direction.z, maxDist, &hit, mask,
           skipEntity)) {
@@ -861,7 +860,7 @@ int lua_engine_sweep_sphere(lua_State *state) noexcept {
 // colliders it owns from the sweep.
 int lua_engine_sweep_box(lua_State *state) noexcept {
   if (!runtime_bound() ||
-      (runtime_binding().services->sweep_box == nullptr)) {
+      (runtime_binding().physicsServices->sweep_box == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -889,7 +888,7 @@ int lua_engine_sweep_box(lua_State *state) noexcept {
   }
 
   RuntimeRaycastHit hit{};
-  if (!runtime_binding().services->sweep_box(
+  if (!runtime_binding().physicsServices->sweep_box(
           runtime_binding().world, center.x, center.y, center.z,
           halfExtents.x, halfExtents.y, halfExtents.z, direction.x,
           direction.y, direction.z, maxDist, &hit, mask, skipEntity)) {
@@ -912,7 +911,7 @@ int lua_engine_sweep_box(lua_State *state) noexcept {
 // a and b are the hemisphere centers; returns what sweep_sphere returns.
 int lua_engine_sweep_capsule(lua_State *state) noexcept {
   if (!runtime_bound() ||
-      (runtime_binding().services->sweep_capsule == nullptr)) {
+      (runtime_binding().physicsServices->sweep_capsule == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -942,7 +941,7 @@ int lua_engine_sweep_capsule(lua_State *state) noexcept {
   }
 
   RuntimeRaycastHit hit{};
-  if (!runtime_binding().services->sweep_capsule(
+  if (!runtime_binding().physicsServices->sweep_capsule(
           runtime_binding().world, pointA.x, pointA.y, pointA.z, pointB.x,
           pointB.y, pointB.z, radius, direction.x, direction.y, direction.z,
           maxDist, &hit, mask, skipEntity)) {
@@ -991,7 +990,7 @@ int lua_engine_add_distance_joint(lua_State *state) noexcept {
   runtime::Entity entityA{};
   runtime::Entity entityB{};
   if (!read_entity(state, 1, &entityA) || !read_entity(state, 2, &entityB) ||
-      (runtime_binding().services == nullptr) || (runtime_binding().services->add_distance_joint == nullptr)) {
+      (runtime_binding().services == nullptr) || (runtime_binding().physicsServices->add_distance_joint == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -1004,7 +1003,7 @@ int lua_engine_add_distance_joint(lua_State *state) noexcept {
     lua_pushnil(state);
     return 1;
   }
-  const std::uint32_t id = runtime_binding().services->add_distance_joint(
+  const std::uint32_t id = runtime_binding().physicsServices->add_distance_joint(
       runtime_binding().world, entityA, entityB, dist);
   return push_joint_result(state, id);
 }
@@ -1012,12 +1011,12 @@ int lua_engine_add_distance_joint(lua_State *state) noexcept {
 // engine.remove_joint(jointId) → true | nil
 int lua_engine_remove_joint(lua_State *state) noexcept {
   if (!lua_isnumber(state, 1) || (runtime_binding().services == nullptr) ||
-      (runtime_binding().services->remove_joint == nullptr) ||
+      (runtime_binding().physicsServices->remove_joint == nullptr) ||
       reload_refuses("remove_joint")) {
     lua_pushnil(state);
     return 1;
   }
-  const bool ok = runtime_binding().services->remove_joint(
+  const bool ok = runtime_binding().physicsServices->remove_joint(
       runtime_binding().world, static_cast<std::uint32_t>(lua_tointeger(state, 1)));
   return push_joint_mutation_result(state, ok);
 }
@@ -1028,7 +1027,7 @@ int lua_engine_add_hinge_joint(lua_State *state) noexcept {
   runtime::Entity entityA{};
   runtime::Entity entityB{};
   if (!read_entity(state, 1, &entityA) || !read_entity(state, 2, &entityB) ||
-      (runtime_binding().services == nullptr) || (runtime_binding().services->add_hinge_joint == nullptr)) {
+      (runtime_binding().services == nullptr) || (runtime_binding().physicsServices->add_hinge_joint == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -1046,7 +1045,7 @@ int lua_engine_add_hinge_joint(lua_State *state) noexcept {
     lua_pushnil(state);
     return 1;
   }
-  const std::uint32_t id = runtime_binding().services->add_hinge_joint(
+  const std::uint32_t id = runtime_binding().physicsServices->add_hinge_joint(
       runtime_binding().world, entityA, entityB, pivot.x, pivot.y, pivot.z,
       axis.x, axis.y, axis.z);
   return push_joint_result(state, id);
@@ -1059,7 +1058,7 @@ int lua_engine_add_ball_socket_joint(lua_State *state) noexcept {
   runtime::Entity entityB{};
   if (!read_entity(state, 1, &entityA) || !read_entity(state, 2, &entityB) ||
       (runtime_binding().services == nullptr) ||
-      (runtime_binding().services->add_ball_socket_joint == nullptr)) {
+      (runtime_binding().physicsServices->add_ball_socket_joint == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -1074,7 +1073,7 @@ int lua_engine_add_ball_socket_joint(lua_State *state) noexcept {
     lua_pushnil(state);
     return 1;
   }
-  const std::uint32_t id = runtime_binding().services->add_ball_socket_joint(
+  const std::uint32_t id = runtime_binding().physicsServices->add_ball_socket_joint(
       runtime_binding().world, entityA, entityB, pivot.x, pivot.y, pivot.z);
   return push_joint_result(state, id);
 }
@@ -1085,7 +1084,7 @@ int lua_engine_add_slider_joint(lua_State *state) noexcept {
   runtime::Entity entityA{};
   runtime::Entity entityB{};
   if (!read_entity(state, 1, &entityA) || !read_entity(state, 2, &entityB) ||
-      (runtime_binding().services == nullptr) || (runtime_binding().services->add_slider_joint == nullptr)) {
+      (runtime_binding().services == nullptr) || (runtime_binding().physicsServices->add_slider_joint == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -1100,7 +1099,7 @@ int lua_engine_add_slider_joint(lua_State *state) noexcept {
     lua_pushnil(state);
     return 1;
   }
-  const std::uint32_t id = runtime_binding().services->add_slider_joint(
+  const std::uint32_t id = runtime_binding().physicsServices->add_slider_joint(
       runtime_binding().world, entityA, entityB, axis.x, axis.y, axis.z);
   return push_joint_result(state, id);
 }
@@ -1111,7 +1110,7 @@ int lua_engine_add_spring_joint(lua_State *state) noexcept {
   runtime::Entity entityA{};
   runtime::Entity entityB{};
   if (!read_entity(state, 1, &entityA) || !read_entity(state, 2, &entityB) ||
-      (runtime_binding().services == nullptr) || (runtime_binding().services->add_spring_joint == nullptr)) {
+      (runtime_binding().services == nullptr) || (runtime_binding().physicsServices->add_spring_joint == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -1128,7 +1127,7 @@ int lua_engine_add_spring_joint(lua_State *state) noexcept {
     lua_pushnil(state);
     return 1;
   }
-  const std::uint32_t id = runtime_binding().services->add_spring_joint(
+  const std::uint32_t id = runtime_binding().physicsServices->add_spring_joint(
       runtime_binding().world, entityA, entityB, rest, stiff, damp);
   return push_joint_result(state, id);
 }
@@ -1138,7 +1137,7 @@ int lua_engine_add_fixed_joint(lua_State *state) noexcept {
   runtime::Entity entityA{};
   runtime::Entity entityB{};
   if (!read_entity(state, 1, &entityA) || !read_entity(state, 2, &entityB) ||
-      (runtime_binding().services == nullptr) || (runtime_binding().services->add_fixed_joint == nullptr)) {
+      (runtime_binding().services == nullptr) || (runtime_binding().physicsServices->add_fixed_joint == nullptr)) {
     lua_pushnil(state);
     return 1;
   }
@@ -1147,14 +1146,14 @@ int lua_engine_add_fixed_joint(lua_State *state) noexcept {
     return 1;
   }
   const std::uint32_t id =
-      runtime_binding().services->add_fixed_joint(runtime_binding().world, entityA, entityB);
+      runtime_binding().physicsServices->add_fixed_joint(runtime_binding().world, entityA, entityB);
   return push_joint_result(state, id);
 }
 
 // engine.set_joint_limits(jointId, minLimit, maxLimit) → true | nil
 int lua_engine_set_joint_limits(lua_State *state) noexcept {
   if (!lua_isnumber(state, 1) || (runtime_binding().services == nullptr) ||
-      (runtime_binding().services->set_joint_limits == nullptr) ||
+      (runtime_binding().physicsServices->set_joint_limits == nullptr) ||
       reload_refuses("set_joint_limits")) {
     lua_pushnil(state);
     return 1;
@@ -1167,7 +1166,7 @@ int lua_engine_set_joint_limits(lua_State *state) noexcept {
     lua_pushnil(state);
     return 1;
   }
-  const bool ok = runtime_binding().services->set_joint_limits(
+  const bool ok = runtime_binding().physicsServices->set_joint_limits(
       runtime_binding().world, id, minL, maxL);
   return push_joint_mutation_result(state, ok);
 }

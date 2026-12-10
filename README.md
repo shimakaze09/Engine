@@ -308,6 +308,66 @@ the same declarations (`console_get_specs`) and gets a typed result back
 (`console_execute` with a `ConsoleResult`, so `get` returns the cvar's
 value as a bool, integer, number or string: `engine_unit_console_command_specs`).
 
+An agent harness (Claude Code, Codex, Cursor) drives the player through
+the Model Context Protocol: `engine_player --mcp --headless my_game`
+answers MCP requests on standard input, one JSON-RPC message per line, and
+writes each response as one line on standard output, with log lines on
+standard error. Each described console command is a tool whose input and
+output schemas come from its declaration; a call runs between frames, one
+at a time, and returns what the command printed and its typed result, or
+the reason it failed. The player stops when the harness closes its input
+(`engine_unit_mcp_protocol`, and `engine_player_mcp_stdio` through the real
+binary). A harness config names the binary and those arguments as the
+server's command. `--mcp-port <port>` on the player or the editor also
+serves MCP on that loopback port while it runs (0 picks a free one, named
+in the log and in `mcp-port` in the per-user data directory), one client
+at a time; a client that leaves ends only its connection, and the editor
+keeps the port across project switches (`engine_unit_mcp_socket`,
+`engine_player_mcp_port`).
+
+`engine_mcp`, built beside the player, is the server command a harness
+config names. It reads that port file and relays the harness's stdio to the
+running editor or player; when none is running it starts
+`engine_player --mcp --headless` in its place, with the project given as
+its argument. `--port` names a port instead, and a call that gets no answer
+within `--call-timeout` seconds (120 by default) gets an error so the
+harness is never left waiting. `quit` ends a player; the editor refuses it,
+since it closes through its own unsaved-changes check
+(`engine_mcp_relay`, and `engine_mcp_relay_editor` against the editor).
+
+Under `--mcp` the simulation starts held, so nothing advances until the
+agent says so and no result depends on how fast the harness is. `step`
+runs N fixed steps, one a frame, with the keys it names held down through
+the same input path a keyboard uses, and the agent's next call waits until
+they have run. `pause` holds the simulation or lets it play on the clock
+again, and `hash` returns `World::state_hash`. The same calls give the
+same hash on every run: `engine_player_mcp_coin_run` plays the coin run
+this way twice, collects every coin both times, and gets one hash.
+`log_mark` marks the log and `log_since` returns the lines logged after
+the mark, with their level and channel, and says how many a long gap
+dropped (`engine_unit_log_journal`). At tick 0 of a held run, `record
+path.demo` records the steps' input and state-hash checkpoints until
+`record_stop`; `replay path.demo` in a fresh run feeds that input back as
+it steps, and `replay_report` says how many checkpoints matched and the
+first tick and hash section that did not. The coin run test records the
+route and replays it with plain steps to the same hash. The sample's
+player reads its keys once a frame, which a recording cannot reproduce
+(#1333), so that test plays a copy reading them once a step. `capture
+frame.png` saves the next presented frame and holds the next call until
+it is written, and `capture_report` says whether it was; a headless player
+has no rendering device and refuses it (`engine_player_mcp_capture_gpu`
+runs it in a window).
+
+An agent edits the running World in the scene file's own JSON, naming each
+entity by the persistent id a saved scene keeps. `entities` lists them,
+`entity_get` prints one as a scene file writes it, and `entity_create`,
+`entity_set` and `entity_delete` change them: `entity_set` decodes every
+component it is given before it sets any, and refuses the whole object
+over one bad key or value. `scene_save assets/<name>.scene` writes the
+World, and `scene_open` loads a scene in its place, the next call waiting
+until it has. `engine_player_mcp_scene` builds two entities, saves them,
+deletes one, reopens the file and reads both back unchanged.
+
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`
 in the project's per-user data directory, as Unity keeps a `_Recovery`

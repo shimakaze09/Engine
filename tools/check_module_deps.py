@@ -8,7 +8,7 @@ TUs without tripping anything. This gate makes the target graph the
 enforced source of truth, in the shape of the existing comment audits:
 it reports findings and exits non-zero, and CI holds it at zero.
 
-Six checks, one root cause each:
+Nine checks, one root cause each:
 
   1. Declared-graph direction. Every `#include "engine/<module>/..."`
      — quoted or angle-bracketed — is validated against
@@ -57,6 +57,22 @@ Six checks, one root cause each:
      platform layer's own sources (core/src/platform*). Elsewhere what a
      platform does differently is a PlatformCaps field or a per-OS
      translation unit chosen in CMake (issue #312 item 10).
+
+  8. Scripting service domains. Scripting reaches the runtime through one
+     table per domain (engine/scripting/services/), and a scripting file
+     includes only the domains SCRIPTING_SERVICE_DOMAINS lists for it,
+     plus World access, which every binding builds on (issue #1316). The
+     aggregate RuntimeServices is the binder's alone. One table of 125
+     functions had every binding file seeing, and recompiling for, every
+     domain. An entry its file stopped using is a finding.
+
+  9. Scripting's core reach. Core is below scripting, so including it is
+     a legal edge, but a core system (input, touch, the console registry,
+     the VFS) is engine state a script reaches around the World tables.
+     Leaf utilities in SCRIPTING_OPEN_CORE are open to every scripting
+     file; each system in SCRIPTING_CORE_SYSTEMS only to the files listed
+     for it (issue #1317). Eight binding files included core input and
+     called none of it before this check.
 
 Today's known violations are listed in KNOWN_VIOLATIONS with the issue
 that tracks each. An entry that no longer matches anything is itself a
@@ -675,6 +691,204 @@ def check_public_dependency_visibility(root: pathlib.Path) -> list[Finding]:
     return findings
 
 
+# Check 8: a scripting file that sees a service domain it has no reason to.
+# Each domain's table has a header under engine/scripting/services/
+# (issue #1316): a change to one domain then recompiles and re-reviews only
+# the files that call it, and what a binding reaches is visible from its
+# includes. World access is every binding's base and open to all of them;
+# the aggregate RuntimeServices is the binder's alone, since it hands each
+# table out.
+SCRIPTING_SERVICE_RE = re.compile(r"^engine/scripting/services/(\w+)_services\.h$")
+SCRIPTING_AGGREGATE = "engine/scripting/runtime_services.h"
+SCRIPTING_AGGREGATE_USERS = frozenset({"scripting/src/runtime_binding.cpp"})
+SCRIPTING_OPEN_DOMAINS = frozenset({"world"})
+
+# The domains besides World each scripting file calls, with why. Part of
+# the rule, like SANCTIONED_SDL_USERS: a new domain in a file is an edit
+# here, which review sees; an entry its file stopped using is stale.
+SCRIPTING_SERVICE_DOMAINS: dict[str, dict[str, str]] = {
+    "scripting/src/asset_bindings.cpp": {"asset": "the asset bindings"},
+    "scripting/src/audio_bindings.cpp": {"audio": "the audio bindings"},
+    "scripting/src/body_bindings.cpp": {
+        "physics": "a body's gravity and sleep state"},
+    "scripting/src/camera_bindings.cpp": {"camera": "the camera bindings"},
+    "scripting/src/console_commands.cpp": {
+        "asset": "the spawn command instantiates a prefab"},
+    "scripting/src/deferred_mutations.cpp": {
+        "physics": "a body the queue moves is woken"},
+    "scripting/src/entity_pool_bindings.cpp": {"pool": "the pool bindings"},
+    "scripting/src/lua_timers.cpp": {"timer": "Lua's timer table"},
+    "scripting/src/mesh_material_bindings.cpp": {
+        "physics": "a spawned primitive gets its collider",
+        "asset": "a mesh resolves its asset's identity"},
+    "scripting/src/navigation_bindings.cpp": {
+        "navigation": "the navigation bindings"},
+    "scripting/src/persist_bindings.cpp": {"save": "the save bindings"},
+    "scripting/src/physics_bindings.cpp": {"physics": "the physics bindings"},
+    "scripting/src/random_bindings.cpp": {"random": "the random bindings"},
+    "scripting/src/reload_transaction.cpp": {
+        "physics": "a failed reload removes the joints it made",
+        "pool": "and returns the pooled entities it took",
+        "audio": "and stops or replays the sounds it changed"},
+    "scripting/src/scene_bindings.cpp": {"asset": "a scene is saved"},
+    "scripting/src/script_reload.cpp": {
+        "asset": "a reload is recorded on the catalog"},
+    "scripting/src/scripting.cpp": {
+        "audio": "shutdown silences what scripts played"},
+    "scripting/src/timer_bindings.cpp": {"timer": "the timer bindings"},
+}
+
+
+def scripting_service_scope(relative: str) -> bool:
+    """True for a scripting file the domain rule governs: everything in
+    scripting/ but the service headers that define the domains."""
+    return relative.startswith("scripting/") and not (
+        relative.startswith("scripting/include/engine/scripting/services/")
+        or relative == "scripting/include/" + SCRIPTING_AGGREGATE
+    )
+
+
+def check_scripting_service_domains(
+    root: pathlib.Path, used: set[tuple[str, str]]
+) -> list[Finding]:
+    """Flags a scripting file that includes the aggregate services table,
+    or a domain's table not listed for it."""
+    findings: list[Finding] = []
+    for path in audited_sources(root):
+        relative = path.relative_to(root).as_posix()
+        if not scripting_service_scope(relative):
+            continue
+        allowed = SCRIPTING_SERVICE_DOMAINS.get(relative, {})
+        for include in included_paths(path):
+            if include == SCRIPTING_AGGREGATE:
+                if relative not in SCRIPTING_AGGREGATE_USERS:
+                    findings.append(Finding(
+                        relative,
+                        f'includes "{include}", every domain at once: include '
+                        "only the engine/scripting/services/ tables this file "
+                        "calls (issue #1316)"))
+                continue
+            match = SCRIPTING_SERVICE_RE.match(include)
+            if match is None:
+                continue
+            domain = match.group(1)
+            if domain in SCRIPTING_OPEN_DOMAINS:
+                continue
+            if domain in allowed:
+                used.add((relative, domain))
+                continue
+            findings.append(Finding(
+                relative,
+                f'includes "{include}", a domain this file is not listed '
+                "for: call it from that domain's binding file, or add the "
+                "file and the reason to SCRIPTING_SERVICE_DOMAINS in "
+                "tools/check_module_deps.py (issue #1316)"))
+    return findings
+
+
+def check_stale_scripting_domains(used: set[tuple[str, str]]) -> list[Finding]:
+    """Flags a SCRIPTING_SERVICE_DOMAINS entry whose file stopped including
+    that domain."""
+    findings: list[Finding] = []
+    for source, domains in sorted(SCRIPTING_SERVICE_DOMAINS.items()):
+        for domain, reason in sorted(domains.items()):
+            if (source, domain) not in used:
+                findings.append(Finding(
+                    "tools/check_module_deps.py",
+                    f"stale scripting domain entry: {source} no longer "
+                    f"includes the {domain} services ({reason}) — delete "
+                    "the entry"))
+    return findings
+
+
+# Check 9: scripting reaching a core system from a file with no reason to.
+# Core sits below scripting, so any include of it is a legal edge; what
+# this holds is where scripts touch engine state outside the World tables
+# (issue #1317). Leaf utilities are open to every scripting file; each core
+# system is open only to the files listed for it, so the input, touch,
+# console and file reach of scripts is in named places. A core header in
+# neither list is a finding until someone decides which it is.
+SCRIPTING_OPEN_CORE = frozenset({
+    "asset_identity", "diagnostic", "entity", "hash", "json", "key_names",
+    "logging", "mem_tracker", "simulation_clock", "string_util",
+    "text_parse", "thread_affinity",
+})
+SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
+    "console": {
+        "scripting/src/console_commands.cpp":
+            "scripting's commands register in core's registry, as decision "
+            "0027 has every system do"},
+    "game_cursor": {"scripting/src/input_bindings.cpp": "the cursor bindings"},
+    "input": {
+        "scripting/src/input_bindings.cpp": "the input bindings",
+        "scripting/src/scripting.cpp": "the generated action and axis reads"},
+    "input_map": {"scripting/src/input_bindings.cpp": "the input map bindings"},
+    "project_data": {
+        "scripting/src/input_bindings.cpp":
+            "a named input config resolves under the project data folder"},
+    "service_locator": {
+        "scripting/src/runtime_binding.cpp":
+            "the binder registers the World and the service tables"},
+    "touch_input": {"scripting/src/touch_bindings.cpp": "the touch bindings"},
+    "vfs": {
+        "scripting/src/binding_util.cpp":
+            "the jail every script-supplied path goes through",
+        "scripting/src/scripting.cpp": "script chunks load through the VFS"},
+}
+CORE_INCLUDE_RE = re.compile(r"^engine/core/(\w+)\.h$")
+
+
+def check_scripting_core_reach(
+    root: pathlib.Path, used: set[tuple[str, str]]
+) -> list[Finding]:
+    """Flags a scripting file including a core system not listed for it,
+    or a core header neither list names."""
+    findings: list[Finding] = []
+    for path in audited_sources(root):
+        relative = path.relative_to(root).as_posix()
+        if not relative.startswith("scripting/"):
+            continue
+        for include in included_paths(path):
+            match = CORE_INCLUDE_RE.match(include)
+            if match is None or match.group(1) in SCRIPTING_OPEN_CORE:
+                continue
+            header = match.group(1)
+            users = SCRIPTING_CORE_SYSTEMS.get(header)
+            if users is None:
+                findings.append(Finding(
+                    relative,
+                    f'includes "{include}", a core header scripting has not '
+                    "classified: add it to SCRIPTING_OPEN_CORE if it holds no "
+                    "engine state, or to SCRIPTING_CORE_SYSTEMS with the "
+                    "files that may reach it (issue #1317)"))
+            elif relative in users:
+                used.add((header, relative))
+            else:
+                findings.append(Finding(
+                    relative,
+                    f'includes "{include}", a core system this file is not '
+                    "listed for: reach it from the binding file that owns it, "
+                    "or list this file and the reason in "
+                    "SCRIPTING_CORE_SYSTEMS (issue #1317)"))
+    return findings
+
+
+def check_stale_scripting_core_reach(
+    used: set[tuple[str, str]]
+) -> list[Finding]:
+    """Flags a SCRIPTING_CORE_SYSTEMS entry its file stopped using."""
+    findings: list[Finding] = []
+    for header, users in sorted(SCRIPTING_CORE_SYSTEMS.items()):
+        for source, reason in sorted(users.items()):
+            if (header, source) not in used:
+                findings.append(Finding(
+                    "tools/check_module_deps.py",
+                    f"stale scripting core entry: {source} no longer "
+                    f"includes engine/core/{header}.h ({reason}) — delete "
+                    "the entry"))
+    return findings
+
+
 def check_sdl_containment(
     root: pathlib.Path, used: set[str], allowlisted: bool
 ) -> list[Finding]:
@@ -784,6 +998,8 @@ def main() -> int:
     used_includes: set[tuple[str, str]] = set()
     used_grants: set[tuple[str, str, str]] = set()
     used_sdl: set[str] = set()
+    used_domains: set[tuple[str, str]] = set()
+    used_core: set[tuple[str, str]] = set()
 
     findings = check_include_edges(root, used_includes, allowlisted)
     findings += check_cmake_grants(root, used_grants, allowlisted)
@@ -791,9 +1007,13 @@ def main() -> int:
     findings += check_public_dependency_visibility(root)
     findings += check_sdl_containment(root, used_sdl, allowlisted)
     findings += check_web_platform_branches(root)
+    findings += check_scripting_service_domains(root, used_domains)
+    findings += check_scripting_core_reach(root, used_core)
     if allowlisted:
         findings += check_stale_allowlist(used_includes, used_grants)
         findings += check_stale_sdl_allowlist(used_sdl)
+        findings += check_stale_scripting_domains(used_domains)
+        findings += check_stale_scripting_core_reach(used_core)
 
     if findings:
         print("module dependency audit failed:")

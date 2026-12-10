@@ -12,10 +12,13 @@
 // filesystem to choose from: it runs once, on the content preloaded at
 // the engine's default paths. --max-frames stops the first run after that
 // many frames and shows no error box, for unattended runs such as CI's
-// check that the editor built alone carries its content.
+// check that the editor built alone carries its content. --mcp-port
+// serves the Model Context Protocol on a loopback port, kept open across
+// project switches, so an agent can drive the editor it opened.
 
 #include "engine/core/command_line.h"
 #include "engine/core/logging.h"
+#include "engine/core/mcp_server.h"
 #include "engine/core/platform.h"
 #include "engine/engine.h"
 #include "engine/project.h"
@@ -28,6 +31,7 @@ namespace {
 
 constexpr engine::core::CommandLineOption kOptions[] = {
     {"max-frames", engine::core::CommandLineOptionKind::Value},
+    {"mcp-port", engine::core::CommandLineOptionKind::Value},
 };
 
 /// Says `text` on the terminal it was started from, if any, and in an
@@ -94,6 +98,15 @@ int main(int argc, char **argv) {
     badArgument = "--max-frames";
     reason = "the frame count must be a positive whole number";
   }
+  std::uint16_t mcpPort = 0U;
+  const bool serveSocket =
+      commandLine.has_value() && commandLine->has("mcp-port");
+  if ((reason == nullptr) && serveSocket &&
+      !engine::core::parse_port_number(commandLine->value("mcp-port"),
+                                       &mcpPort)) {
+    badArgument = "--mcp-port";
+    reason = "the port must be a whole number from 0 to 65535";
+  }
   if (commandLine.has_value() && commandLine->has("max-frames")) {
     engine::core::platform_set_unattended(true);
   }
@@ -101,6 +114,7 @@ int main(int argc, char **argv) {
     char message[512] = {};
     std::snprintf(message, sizeof(message),
                   "%s: %s\n\nUsage: engine_editor_app [--max-frames <count>] "
+                  "[--mcp-port <port>] "
                   "[<project directory or .project file>]",
                   badArgument, reason);
     report(message);
@@ -153,7 +167,15 @@ int main(int argc, char **argv) {
     fromCommandLine = false;
 
     if (!engine::bootstrap(config)) {
+      engine::core::mcp_socket_stop();
       return fail_to_start("The editor could not start.");
+    }
+    // The agent's port stays open across project switches, so a relay
+    // keeps its connection while the editor reboots on another project.
+    if (serveSocket && (engine::core::mcp_socket_port() == 0U) &&
+        !engine::core::mcp_socket_start(mcpPort)) {
+      engine::shutdown();
+      return fail_to_start("The MCP port could not be opened.");
     }
     // A frame budget covers the first run; a project switch after it
     // runs until quit.

@@ -16,6 +16,7 @@ extern "C" {
 #include <cstddef>
 
 #include "runtime_binding.h"
+#include "engine/scripting/services/timer_services.h"
 
 namespace engine::scripting {
 namespace {
@@ -94,7 +95,7 @@ void lua_timer_callback(std::uint32_t id, void *userData) noexcept {
     return;
   }
 
-  const RuntimeServices &services = *runtime_binding().services;
+  const TimerServices &services = *runtime_binding().timerServices;
   runtime::World *const world = runtime_binding().world;
   const std::size_t slot = services.timer_slot_for_id(world, id);
   bool wasRepeating = false;
@@ -158,7 +159,7 @@ void cancel_lua_timer(std::uint32_t timerId) noexcept {
   if ((timerId == kInvalidTimerId) || !runtime_bound()) {
     return;
   }
-  const RuntimeServices &services = *runtime_binding().services;
+  const TimerServices &services = *runtime_binding().timerServices;
   runtime::World *const world = runtime_binding().world;
   const std::size_t slot = services.timer_slot_for_id(world, timerId);
   if (slot >= kMaxTimerRefs) {
@@ -182,7 +183,7 @@ void clear_lua_timer_bindings(lua_State *fallbackState) noexcept {
   }
 
   if (runtime_bound()) {
-    runtime_binding().services->timer_clear(runtime_binding().world);
+    runtime_binding().timerServices->timer_clear(runtime_binding().world);
   }
 }
 
@@ -202,7 +203,7 @@ void advance_lua_timers(lua_State *state, float deltaSeconds) noexcept {
     return;
   }
   ensure_timer_refs_init();
-  static_cast<void>(runtime_binding().services->timer_advance(
+  static_cast<void>(runtime_binding().timerServices->timer_advance(
       runtime_binding().world, deltaSeconds));
 }
 
@@ -213,7 +214,7 @@ void dispatch_lua_timers(lua_State *state) noexcept {
 
   ensure_timer_refs_init();
   static_cast<void>(
-      runtime_binding().services->timer_dispatch(runtime_binding().world));
+      runtime_binding().timerServices->timer_dispatch(runtime_binding().world));
 }
 
 } // namespace engine::scripting

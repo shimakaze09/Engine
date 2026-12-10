@@ -1398,6 +1398,48 @@ engine_add_test_executable(engine_unit_editor_script_properties
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_sim_control
+    SOURCES
+    sim_control_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_log_journal
+    SOURCES
+    log_journal_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_loopback_socket
+    SOURCES
+    loopback_socket_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_mcp_socket
+    SOURCES
+    mcp_socket_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_mcp_protocol
+    SOURCES
+    mcp_protocol_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_mcp_lines
+    SOURCES
+    mcp_lines_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_console_command_specs
     SOURCES
     console_command_specs_test.cpp

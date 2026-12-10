@@ -24,11 +24,11 @@ extern "C" {
 #include <cstring>
 #include <limits>
 
-#include "engine/core/input.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/math/quat.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/physics_services.h"
+#include "engine/scripting/services/world_services.h"
 
 namespace engine::scripting {
 
@@ -173,8 +173,8 @@ math::Vec3 current_world_gravity() noexcept {
   float gy = 0.0F;
   float gz = 0.0F;
   if ((runtime_binding().services != nullptr) &&
-      (runtime_binding().services->get_gravity != nullptr) &&
-      runtime_binding().services->get_gravity(runtime_binding().world, &gx,
+      (runtime_binding().physicsServices->get_gravity != nullptr) &&
+      runtime_binding().physicsServices->get_gravity(runtime_binding().world, &gx,
                                               &gy, &gz)) {
     return math::Vec3(gx, gy, gz);
   }
@@ -314,8 +314,8 @@ int lua_engine_wake_body(lua_State *state) noexcept {
   if (!read_entity(state, 1, &entity)) {
     return 0;
   }
-  if ((runtime_binding().services != nullptr) && (runtime_binding().services->wake_body != nullptr)) {
-    runtime_binding().services->wake_body(runtime_binding().world, entity);
+  if ((runtime_binding().services != nullptr) && (runtime_binding().physicsServices->wake_body != nullptr)) {
+    runtime_binding().physicsServices->wake_body(runtime_binding().world, entity);
   }
   return 0;
 }
@@ -326,11 +326,11 @@ int lua_engine_is_sleeping(lua_State *state) noexcept {
     lua_pushboolean(state, 0);
     return 1;
   }
-  if ((runtime_binding().services == nullptr) || (runtime_binding().services->is_sleeping == nullptr)) {
+  if ((runtime_binding().services == nullptr) || (runtime_binding().physicsServices->is_sleeping == nullptr)) {
     lua_pushboolean(state, 0);
     return 1;
   }
-  lua_pushboolean(state, runtime_binding().services->is_sleeping(runtime_binding().world, entity) ? 1 : 0);
+  lua_pushboolean(state, runtime_binding().physicsServices->is_sleeping(runtime_binding().world, entity) ? 1 : 0);
   return 1;
 }
 
@@ -598,7 +598,7 @@ int lua_engine_set_parent(lua_State *state) noexcept {
       lua_pushboolean(state, 0);
       return 1;
     }
-    parentId = runtime_binding().services->persistent_id(
+    parentId = runtime_binding().worldServices->persistent_id(
         runtime_binding().world, parent);
     if (parentId == runtime::kInvalidPersistentId) {
       lua_pushboolean(state, 0);
@@ -635,7 +635,7 @@ int lua_engine_get_parent(lua_State *state) noexcept {
   }
 
   push_entity_handle(state,
-                     runtime_binding().services->find_entity_by_persistent_id(
+                     runtime_binding().worldServices->find_entity_by_persistent_id(
                          runtime_binding().world, transform.parentId));
   return 1;
 }
@@ -666,7 +666,7 @@ int lua_engine_get_children(lua_State *state) noexcept {
   // in child-link order.
   ChildTableFill fill{};
   fill.state = state;
-  runtime_binding().services->for_each_child(runtime_binding().world, parent,
+  runtime_binding().worldServices->for_each_child(runtime_binding().world, parent,
                                              &child_table_visit, &fill);
   return 1;
 }

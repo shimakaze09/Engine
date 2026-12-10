@@ -6,6 +6,8 @@
 
 #include "binding_util.h"
 #include "runtime_binding.h"
+#include "engine/scripting/services/asset_services.h"
+#include "engine/scripting/services/world_services.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -39,28 +41,29 @@ void cmd_spawn(const char *const *args, int argCount,
                        "project (relative, no '..')");
     return;
   }
-  const RuntimeServices *const services = runtime_binding().services;
-  if (!runtime_bound() || (services->instantiate_prefab == nullptr) ||
-      (services->get_transform_op == nullptr) ||
-      (services->add_transform_op == nullptr) ||
-      (services->destroy_entity_op == nullptr)) {
+  const AssetServices *const assetOps = runtime_binding().assetServices;
+  const WorldServices *const worldOps = runtime_binding().worldServices;
+  if (!runtime_bound() || (assetOps->instantiate_prefab == nullptr) ||
+      (worldOps->get_transform_op == nullptr) ||
+      (worldOps->add_transform_op == nullptr) ||
+      (worldOps->destroy_entity_op == nullptr)) {
     core::console_fail("Cannot spawn: world not ready");
     return;
   }
   runtime::World *const world = runtime_binding().world;
-  const runtime::Entity spawned = services->instantiate_prefab(world, args[1]);
+  const runtime::Entity spawned = assetOps->instantiate_prefab(world, args[1]);
   if (spawned == runtime::kInvalidEntity) {
     core::console_fail("Spawn failed (prefab not found?)");
     return;
   }
   if (argCount == 5) {
     runtime::Transform transform{};
-    if (!services->get_transform_op(world, spawned, &transform)) {
+    if (!worldOps->get_transform_op(world, spawned, &transform)) {
       transform = runtime::Transform{};
     }
     transform.position = position;
-    if (!services->add_transform_op(world, spawned, transform)) {
-      static_cast<void>(services->destroy_entity_op(world, spawned));
+    if (!worldOps->add_transform_op(world, spawned, transform)) {
+      static_cast<void>(worldOps->destroy_entity_op(world, spawned));
       core::console_fail("Spawn failed: the instance could not be placed");
       return;
     }

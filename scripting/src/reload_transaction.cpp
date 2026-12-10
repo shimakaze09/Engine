@@ -11,7 +11,10 @@
 
 #include "deferred_mutations.h"
 #include "engine/core/logging.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/audio_services.h"
+#include "engine/scripting/services/physics_services.h"
+#include "engine/scripting/services/pool_services.h"
+#include "engine/scripting/services/world_services.h"
 #include "lua_timers.h"
 #include "runtime_binding.h"
 
@@ -73,7 +76,7 @@ ReloadStaging room(std::size_t count, std::size_t capacity) noexcept {
 /// Replays one held audio call through the bound services; false when the
 /// call reports failure.
 bool replay_audio(const StagedAudioOp &op) noexcept {
-  const RuntimeServices *services = runtime_binding().services;
+  const AudioServices *services = runtime_binding().audioServices;
   if (services == nullptr) {
     return false;
   }
@@ -128,8 +131,8 @@ bool apply_held(const HeldEffect &effect) noexcept {
   switch (effect.kind) {
   case HeldEffect::Kind::PoolRelease:
     return runtime_bound() &&
-           (binding.services->entity_pool_release != nullptr) &&
-           binding.services->entity_pool_release(
+           (binding.poolServices->entity_pool_release != nullptr) &&
+           binding.poolServices->entity_pool_release(
                binding.world, effect.pool.slot, effect.pool.entity);
   case HeldEffect::Kind::TimerCancel:
     cancel_lua_timer(effect.timerId);
@@ -274,20 +277,20 @@ void rollback_reload_transaction() noexcept {
   truncate_deferred_mutations(g_transaction.deferredCountAtBegin);
   const ScriptingRuntimeBinding &binding = runtime_binding();
   if (runtime_bound()) {
-    if (binding.services->remove_joint != nullptr) {
+    if (binding.physicsServices->remove_joint != nullptr) {
       for (std::size_t i = g_transaction.jointsCreatedCount; i > 0U; --i) {
-        static_cast<void>(binding.services->remove_joint(
+        static_cast<void>(binding.physicsServices->remove_joint(
             binding.world, g_transaction.jointsCreated[i - 1U]));
       }
     }
     for (std::size_t i = g_transaction.createdCount; i > 0U; --i) {
-      static_cast<void>(binding.services->destroy_entity_op(
+      static_cast<void>(binding.worldServices->destroy_entity_op(
           binding.world, g_transaction.created[i - 1U]));
     }
-    if (binding.services->entity_pool_release != nullptr) {
+    if (binding.poolServices->entity_pool_release != nullptr) {
       for (std::size_t i = g_transaction.acquiredCount; i > 0U; --i) {
         const StagedPoolOp &op = g_transaction.acquired[i - 1U];
-        static_cast<void>(binding.services->entity_pool_release(
+        static_cast<void>(binding.poolServices->entity_pool_release(
             binding.world, op.slot, op.entity));
       }
     }

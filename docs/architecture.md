@@ -417,6 +417,19 @@ usage; preserve traceback, sandbox and hot-reload behavior. Scripting
 consumes the engine only through sanctioned bridge APIs — never core or
 runtime internals.
 
+Scripting reaches the runtime through one function table per domain,
+each with its header under `engine/scripting/services/`: World access,
+camera, random, navigation, physics, timers, entity pools, audio, saves,
+and assets and scenes. The runtime fills them all as one
+`RuntimeServices` (`runtime/src/scripting_bridge.cpp`), and the binder
+hands each binding file only the tables it includes. World access is open
+to every binding; any other domain a file calls is listed for it in
+`tools/check_module_deps.py`, which rejects the rest. Core sits below
+scripting, so bindings call its input, touch and console APIs directly,
+but each such core system is open only to the files listed for it there
+(the input bindings, the touch bindings, scripting's console commands);
+leaf utilities such as logging and string handling are open to all.
+
 A call into script code goes through `traced_pcall`
 (`scripting/src/binding_util.h`), whose message handler appends the call
 stack while the failing frames still exist; a failed coroutine's trace is

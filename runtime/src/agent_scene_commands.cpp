@@ -1,0 +1,310 @@
+// Implements the console commands an agent reads and edits the running
+// World's scene with (decision 0027), each entity in the scene file's own
+// JSON (scene_entity_codec.h): entities lists them, entity_get shows one,
+// entity_create, entity_set and entity_delete change them, scene_save
+// writes the World as a scene, and scene_open loads one, holding the
+// agent's next call until it has replaced the World. An entity is named by
+// its persistent id, which a saved and reopened scene keeps.
+
+#include "agent_commands.h"
+
+#include "engine/core/console.h"
+#include "engine/core/json.h"
+#include "engine/runtime/scene_serializer.h"
+#include "engine/runtime/sim_control.h"
+#include "engine/runtime/world.h"
+#include "engine/scripting/scripting.h"
+#include "scene_entity_codec.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace engine::runtime {
+
+namespace {
+
+using core::ConsoleArg;
+using core::ConsoleCommandSpec;
+using core::ConsoleValueType;
+
+/// Most component keys one listing line names.
+constexpr std::size_t kMaxListedKeys = 32U;
+
+constexpr ConsoleArg kIdArgs[] = {
+    {"id", ConsoleValueType::Integer, true,
+     "The entity's persistent id, as entities lists it", true, 1.0,
+     4294967295.0},
+};
+constexpr ConsoleArg kCreateArgs[] = {
+    {"components", ConsoleValueType::Text, false,
+     "Its components as a scene file writes them, a JSON object such as "
+     "{\"name\":\"Crate\",\"Transform\":{\"position\":[0,1,0]}}",
+     false, 0.0, 0.0},
+};
+constexpr ConsoleArg kSetArgs[] = {
+    {"id", ConsoleValueType::Integer, true,
+     "The entity's persistent id, as entities lists it", true, 1.0,
+     4294967295.0},
+    {"components", ConsoleValueType::Text, true,
+     "The components to set, as a scene file writes them; each replaces "
+     "the entity's component of that type",
+     false, 0.0, 0.0},
+};
+constexpr ConsoleArg kSceneArgs[] = {
+    {"path", ConsoleValueType::String, true,
+     "The scene's path in the project, such as assets/level.scene", false,
+     0.0, 0.0},
+};
+
+constexpr ConsoleCommandSpec kListSpec{
+    "entities", "List the World's entities: id, name and components",
+    nullptr,    0U,
+    ConsoleValueType::Integer, "How many entities are alive", false};
+constexpr ConsoleCommandSpec kGetSpec{
+    "entity_get",
+    "Print an entity as a scene file writes it",
+    kIdArgs,
+    1U,
+    ConsoleValueType::Integer,
+    "The entity's persistent id",
+    false};
+constexpr ConsoleCommandSpec kCreateSpec{
+    "entity_create",
+    "Create an entity, with components as a scene file writes them",
+    kCreateArgs,
+    1U,
+    ConsoleValueType::Integer,
+    "The new entity's persistent id",
+    true};
+constexpr ConsoleCommandSpec kSetSpec{
+    "entity_set",
+    "Set an entity's components, as a scene file writes them; all or none",
+    kSetArgs,
+    2U,
+    ConsoleValueType::Boolean,
+    "True once every component is set",
+    true};
+constexpr ConsoleCommandSpec kDeleteSpec{
+    "entity_delete", "Delete an entity",
+    kIdArgs,         1U,
+    ConsoleValueType::Boolean, "True once it is deleted", true};
+constexpr ConsoleCommandSpec kSaveSpec{
+    "scene_save",
+    "Save the World as a scene file in the project",
+    kSceneArgs,
+    1U,
+    ConsoleValueType::Boolean,
+    "True once the file is written",
+    false};
+constexpr ConsoleCommandSpec kOpenSpec{
+    "scene_open",
+    "Open a scene from the project in place of the World; the next call "
+    "waits for it",
+    kSceneArgs,
+    1U,
+    ConsoleValueType::Boolean,
+    "True once the load is queued; entities shows what it loaded",
+    true};
+
+/// The running World, or null with the console told why.
+World *world_or_fail(const char *command) noexcept {
+  World *world = simulated_world();
+  if (world == nullptr) {
+    char text[96] = {};
+    std::snprintf(text, sizeof(text), "%s: no run is playing", command);
+    core::console_fail(text);
+  }
+  return world;
+}
+
+/// The live entity whose persistent id is `token`, or kInvalidEntity with
+/// the console told why.
+Entity entity_or_fail(const World &world, const char *command,
+                      const char *token) noexcept {
+  const auto id = static_cast<PersistentId>(std::strtoul(token, nullptr, 10));
+  const Entity entity = world.find_entity_by_persistent_id(id);
+  if (entity == kInvalidEntity) {
+    char text[96] = {};
+    std::snprintf(text, sizeof(text), "%s: no entity has id %s", command,
+                  token);
+    core::console_fail(text);
+  }
+  return entity;
+}
+
+/// Parses `text` as a JSON object and applies it to `entity`; false, with
+/// the console told why, when it is not one or is refused.
+bool apply_text(World &world, Entity entity, const char *command,
+                const char *text) noexcept {
+  static core::JsonParser parser;
+  char reason[160] = {};
+  if (!parser.parse(text, std::strlen(text)) || (parser.root() == nullptr)) {
+    std::snprintf(reason, sizeof(reason), "%s: the components are not JSON",
+                  command);
+    core::console_fail(reason);
+    return false;
+  }
+  char error[128] = {};
+  if (!apply_scene_components(world, entity, parser, *parser.root(), error,
+                              sizeof(error))) {
+    std::snprintf(reason, sizeof(reason), "%s refused: %s", command, error);
+    core::console_fail(reason);
+    return false;
+  }
+  return true;
+}
+
+/// Whether `path` names a scene file under the project's content: a
+/// relative path under assets/ ending in .scene, with no "..".
+bool scene_path_ok(const char *command, const char *path) noexcept {
+  const std::size_t length = std::strlen(path);
+  const bool ok = agent_path_stays_inside(path) &&
+                  (std::strncmp(path, "assets/", 7U) == 0) && (length > 13U) &&
+                  (std::strcmp(path + length - 6U, ".scene") == 0);
+  if (!ok) {
+    char text[128] = {};
+    std::snprintf(text, sizeof(text),
+                  "%s refused: the path must be assets/<name>.scene, with no "
+                  "'..'",
+                  command);
+    core::console_fail(text);
+  }
+  return ok;
+}
+
+void cmd_entities(const char *const *, int, void *) noexcept {
+  const World *world = world_or_fail("entities");
+  if (world == nullptr) {
+    return;
+  }
+  std::int64_t count = 0;
+  world->for_each_alive([&](Entity entity) {
+    NameComponent name{};
+    const bool named = world->get_name_component(entity, &name);
+    const char *keys[kMaxListedKeys] = {};
+    const std::size_t keyCount =
+        scene_entity_component_keys(*world, entity, keys, kMaxListedKeys);
+    char line[512] = {};
+    int used = std::snprintf(line, sizeof(line), "%u %s:",
+                             static_cast<unsigned>(world->persistent_id(entity)),
+                             named ? name.name : "-");
+    for (std::size_t i = 0U; (i < keyCount) && (i < kMaxListedKeys) &&
+                             (used > 0) &&
+                             (static_cast<std::size_t>(used) < sizeof(line));
+         ++i) {
+      used += std::snprintf(line + used, sizeof(line) - static_cast<std::size_t>(used),
+                            " %s", keys[i]);
+    }
+    core::console_print(line);
+    ++count;
+  });
+  core::console_return_integer(count);
+}
+
+void cmd_get(const char *const *args, int, void *) noexcept {
+  const World *world = world_or_fail("entity_get");
+  const Entity entity = (world != nullptr)
+                            ? entity_or_fail(*world, "entity_get", args[1])
+                            : kInvalidEntity;
+  if (entity == kInvalidEntity) {
+    return;
+  }
+  static core::JsonWriter writer;
+  writer.reset();
+  if (!write_scene_entity(*world, entity, writer) || !writer.ok()) {
+    core::console_fail("entity_get: the entity could not be written");
+    return;
+  }
+  core::console_print(writer.result());
+  core::console_return_integer(
+      static_cast<std::int64_t>(world->persistent_id(entity)));
+}
+
+void cmd_create(const char *const *args, int argCount, void *) noexcept {
+  World *world = world_or_fail("entity_create");
+  if (world == nullptr) {
+    return;
+  }
+  const Entity entity = world->create_scene_object();
+  if (entity == kInvalidEntity) {
+    core::console_fail("entity_create: the World has no room for another");
+    return;
+  }
+  if ((argCount > 1) && !apply_text(*world, entity, "entity_create", args[1])) {
+    static_cast<void>(world->destroy_entity(entity));
+    return;
+  }
+  core::console_return_integer(
+      static_cast<std::int64_t>(world->persistent_id(entity)));
+}
+
+void cmd_set(const char *const *args, int, void *) noexcept {
+  World *world = world_or_fail("entity_set");
+  const Entity entity = (world != nullptr)
+                            ? entity_or_fail(*world, "entity_set", args[1])
+                            : kInvalidEntity;
+  if ((entity != kInvalidEntity) &&
+      apply_text(*world, entity, "entity_set", args[2])) {
+    core::console_return_boolean(true);
+  }
+}
+
+void cmd_delete(const char *const *args, int, void *) noexcept {
+  World *world = world_or_fail("entity_delete");
+  const Entity entity = (world != nullptr)
+                            ? entity_or_fail(*world, "entity_delete", args[1])
+                            : kInvalidEntity;
+  if (entity == kInvalidEntity) {
+    return;
+  }
+  if (!world->destroy_entity(entity)) {
+    core::console_fail("entity_delete: the World refused");
+    return;
+  }
+  core::console_return_boolean(true);
+}
+
+void cmd_save(const char *const *args, int, void *) noexcept {
+  const World *world = world_or_fail("scene_save");
+  if ((world == nullptr) || !scene_path_ok("scene_save", args[1])) {
+    return;
+  }
+  if (!save_scene(*world, args[1])) {
+    core::console_fail("scene_save: the scene could not be written; the log "
+                       "says why");
+    return;
+  }
+  core::console_return_boolean(true);
+}
+
+void cmd_open(const char *const *args, int, void *) noexcept {
+  if ((world_or_fail("scene_open") == nullptr) ||
+      !scene_path_ok("scene_open", args[1])) {
+    return;
+  }
+  if (!scripting::request_scene_load(args[1])) {
+    core::console_fail("scene_open refused: another scene change is "
+                       "pending, or the path does not fit");
+    return;
+  }
+  core::console_return_boolean(true);
+}
+
+} // namespace
+
+bool agent_scene_change_pending() noexcept {
+  return scripting::has_pending_scene_op();
+}
+
+void register_agent_scene_commands() noexcept {
+  static_cast<void>(core::console_register(kListSpec, &cmd_entities, nullptr));
+  static_cast<void>(core::console_register(kGetSpec, &cmd_get, nullptr));
+  static_cast<void>(core::console_register(kCreateSpec, &cmd_create, nullptr));
+  static_cast<void>(core::console_register(kSetSpec, &cmd_set, nullptr));
+  static_cast<void>(core::console_register(kDeleteSpec, &cmd_delete, nullptr));
+  static_cast<void>(core::console_register(kSaveSpec, &cmd_save, nullptr));
+  static_cast<void>(core::console_register(kOpenSpec, &cmd_open, nullptr));
+}
+
+} // namespace engine::runtime

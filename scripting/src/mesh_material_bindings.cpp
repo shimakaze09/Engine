@@ -24,11 +24,12 @@ extern "C" {
 #include <cstring>
 #include <limits>
 
-#include "engine/core/input.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/math/quat.h"
-#include "engine/scripting/runtime_services.h"
+#include "engine/scripting/services/asset_services.h"
+#include "engine/scripting/services/physics_services.h"
+#include "engine/scripting/services/world_services.h"
 
 namespace engine::scripting {
 
@@ -47,7 +48,7 @@ std::uint64_t g_builtinPyramidMesh = 0ULL;
 /// only the id the bytes sit under this session. Nil when the runtime
 /// publishes no lookup or the asset carries no identity.
 core::AssetRef catalogued_asset_ref(std::uint64_t assetId) noexcept {
-  const RuntimeServices *services = runtime_binding().services;
+  const AssetServices *services = runtime_binding().assetServices;
   if ((services == nullptr) || (services->asset_ref_for_id == nullptr)) {
     return core::AssetRef{};
   }
@@ -161,15 +162,16 @@ int lua_engine_spawn_shape(lua_State *state) noexcept {
 
   // World::add_collider rebuilds a hull's payload from the provenance tag,
   // so a script spawn never builds or carries a physics hull of its own.
-  const RuntimeServices &services = *runtime_binding().services;
+  const PhysicsServices &physicsOps = *runtime_binding().physicsServices;
+  const WorldServices &worldOps = *runtime_binding().worldServices;
   runtime::World *const world = runtime_binding().world;
-  runtime::Collider collider = services.primitive_collider(row->shape);
+  runtime::Collider collider = physicsOps.primitive_collider(row->shape);
   const bool hasHull = (collider.shape == runtime::ColliderShape::ConvexHull);
 
   runtime::Transform transform{};
   transform.position = pos;
   const runtime::Entity entity =
-      services.create_scene_object_op(world, &transform);
+      worldOps.create_scene_object_op(world, &transform);
   if (entity == runtime::kInvalidEntity) {
     lua_pushnil(state);
     return 1;
@@ -181,14 +183,14 @@ int lua_engine_spawn_shape(lua_State *state) noexcept {
 
   runtime::RigidBody rigidBody{};
   rigidBody.inverseMass = 1.0F;
-  if (!services.add_rigid_body_op(world, entity, rigidBody)) {
+  if (!worldOps.add_rigid_body_op(world, entity, rigidBody)) {
     failedStep = "rigid body";
   }
 
   if (failedStep == nullptr) {
-    if (!services.add_collider_op(world, entity, collider)) {
+    if (!worldOps.add_collider_op(world, entity, collider)) {
       failedStep = "collider";
-    } else if (hasHull && !services.has_convex_hull_payload(world, entity)) {
+    } else if (hasHull && !worldOps.has_convex_hull_payload(world, entity)) {
       // Documented fallback: hull slots exhausted degrades to the bounding
       // box, but only if the replacement collider actually installs.
       core::log_message(
@@ -196,7 +198,7 @@ int lua_engine_spawn_shape(lua_State *state) noexcept {
           "spawn_shape hull slots exhausted — using box collider");
       collider.shape = runtime::ColliderShape::AABB;
       collider.hullSource = runtime::HullSource::None;
-      if (!services.add_collider_op(world, entity, collider)) {
+      if (!worldOps.add_collider_op(world, entity, collider)) {
         failedStep = "fallback collider";
       }
     }
@@ -207,7 +209,7 @@ int lua_engine_spawn_shape(lua_State *state) noexcept {
     meshComp.meshAssetId = meshId;
     meshComp.meshRef = catalogued_asset_ref(meshId);
     meshComp.albedo = albedo;
-    if (!services.add_mesh_component_op(world, entity, meshComp)) {
+    if (!worldOps.add_mesh_component_op(world, entity, meshComp)) {
       failedStep = "mesh component";
     }
   }
@@ -218,7 +220,7 @@ int lua_engine_spawn_shape(lua_State *state) noexcept {
                   "spawn_shape %s insertion failed — spawn rolled back",
                   failedStep);
     core::log_message(core::LogLevel::Warning, "scripting", message);
-    static_cast<void>(services.destroy_entity_op(world, entity));
+    static_cast<void>(worldOps.destroy_entity_op(world, entity));
     lua_pushnil(state);
     return 1;
   }
