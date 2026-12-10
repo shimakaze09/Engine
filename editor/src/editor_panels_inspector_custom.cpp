@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "editor_audio_preview.h"
 #include "editor_commands.h"
 #include "editor_inspector_metadata.h"
 #include "editor_inspector_widgets.h"
@@ -61,10 +62,19 @@ bool draw_sky_light_component_fields(runtime::SkyLightComponent &skyLight,
   return modified;
 }
 
-bool draw_audio_source_fields(runtime::AudioSourceComponent &source,
+bool draw_audio_source_fields(runtime::Entity entity,
+                              runtime::AudioSourceComponent &source,
                               bool editable, bool showAdvanced) noexcept {
   if (!editable) {
     ImGui::BeginDisabled();
+  }
+  // Auditioning is an edit-mode aid; during play the source itself sounds.
+  if (audio_preview_entity() == entity) {
+    if (ImGui::SmallButton("Stop##audio_preview")) {
+      stop_audio_preview();
+    }
+  } else if (ImGui::SmallButton("Preview##audio_preview")) {
+    static_cast<void>(start_audio_preview(entity, source));
   }
   // The component carries only the reference; the picker works in this
   // session's asset ids, so the id is looked up from it each draw.

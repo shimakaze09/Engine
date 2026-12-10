@@ -338,8 +338,9 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
   draw_component_section(
       entity, ComponentEditType::AudioSource, "Audio Source",
       &ComponentEditSnapshot::audioSource, authoredEditable, liveEditable,
-      true, [authoredEditable](runtime::AudioSourceComponent &c) {
-        return draw_audio_source_fields(c, authoredEditable, g_showAdvanced);
+      true, [entity, authoredEditable](runtime::AudioSourceComponent &c) {
+        return draw_audio_source_fields(entity, c, authoredEditable,
+                                        g_showAdvanced);
       });
 
   draw_component_section(entity, ComponentEditType::NavAgent, "Nav Agent",

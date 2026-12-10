@@ -885,8 +885,14 @@ waits for the reload to commit like any audio call
 (`engine_integration_lua_audio_source`,
 `engine_integration_hotreload_transaction`). An agent does the same with
 `audio_source <id> play|stop|pause|resume|status`, which returns
-`playing`, `paused` or `stopped` (`engine_player_mcp_audio_source`). The
-editor previews no sound yet (#162).
+`playing`, `paused` or `stopped` (`engine_player_mcp_audio_source`). In
+the editor, a selected source's Preview button auditions its sound, flat
+at its Volume, Pitch, Loop and Bus, until Stop, another selection or Play
+ends it (`engine_unit_editor_audio_preview`); an agent previews with
+`audio_preview <id> [true|false]`. The Scene view draws a spatial source's
+attenuation as two spheres: Min Distance, within which it plays at full
+volume, and the distance where it has fallen to a tenth of that, by the
+mixer's own model (`engine_unit_editor_audio_gizmo`).
 
 Entities carry gameplay tags, as Godot's groups and Unreal's actor Tags
 do, so scripts find what they act on without a unique name. Give tags in
