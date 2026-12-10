@@ -1617,6 +1617,14 @@ def test_duplicate_primitive_gate():
             "mcp_framing_owner", "core/include/engine/core/mcp_server.h",
             framing)]) == 0,
               "duplicate primitives: McpLines' own buffer is the owner")
+        sockets = "// Purpose.\nconst int fd = ::socket(AF_INET, SOCK_STREAM, 0);\n"
+        check(run([script, "--root", case(
+            "socket_copy", "scripting/src/dap_server.cpp", sockets)]) != 0,
+              "duplicate primitives: a raw socket outside the loopback layer "
+              "is a finding")
+        check(run([script, "--root", case(
+            "socket_owner", "core/src/loopback_socket_posix.cpp", sockets)]) == 0,
+              "duplicate primitives: the loopback layer's OS file opens sockets")
         check(run([script, "--root", case(
             "tests_exempt", "tests/integration/a.cpp",
             "// Purpose.\nauto h = 1099511628211ULL;\n")]) == 0,

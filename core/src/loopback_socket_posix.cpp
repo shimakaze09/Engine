@@ -38,8 +38,14 @@ SocketRead loopback_read(SocketHandle, char *, std::size_t,
   }
   return SocketRead::Closed;
 }
-bool loopback_write(SocketHandle, const char *, std::size_t,
-                    std::uint32_t) noexcept {
+SocketSend loopback_send(SocketHandle, const char *, std::size_t,
+                         std::size_t *outSent) noexcept {
+  if (outSent != nullptr) {
+    *outSent = 0U;
+  }
+  return SocketSend::Closed;
+}
+bool loopback_wait_writable(SocketHandle, std::uint32_t) noexcept {
   return false;
 }
 bool loopback_wait_readable(SocketHandle, std::uint32_t) noexcept {
@@ -207,29 +213,32 @@ SocketRead loopback_read(SocketHandle socket, char *out, std::size_t capacity,
   return SocketRead::Closed;
 }
 
-bool loopback_write(SocketHandle socket, const char *bytes, std::size_t size,
-                    std::uint32_t timeoutMs) noexcept {
-  if ((socket == kNoSocket) || ((bytes == nullptr) && (size > 0U))) {
-    return false;
+SocketSend loopback_send(SocketHandle socket, const char *bytes,
+                         std::size_t size, std::size_t *outSent) noexcept {
+  if (outSent != nullptr) {
+    *outSent = 0U;
   }
-  const int fd = static_cast<int>(socket);
-  std::size_t sent = 0U;
-  while (sent < size) {
-    const ssize_t wrote = ::send(fd, bytes + sent, size - sent, kSendFlags);
-    if (wrote > 0) {
-      sent += static_cast<std::size_t>(wrote);
-      continue;
-    }
-    if ((wrote < 0) && (errno == EINTR)) {
-      continue;
-    }
-    if ((wrote < 0) && ((errno == EAGAIN) || (errno == EWOULDBLOCK)) &&
-        wait_for(fd, POLLOUT, timeoutMs)) {
-      continue;
-    }
-    return false;
+  if ((socket == kNoSocket) || (bytes == nullptr) || (outSent == nullptr)) {
+    return SocketSend::Closed;
   }
-  return true;
+  ssize_t wrote = 0;
+  do {
+    wrote = ::send(static_cast<int>(socket), bytes, size, kSendFlags);
+  } while ((wrote < 0) && (errno == EINTR));
+  if (wrote > 0) {
+    *outSent = static_cast<std::size_t>(wrote);
+    return SocketSend::Sent;
+  }
+  if ((wrote < 0) && ((errno == EAGAIN) || (errno == EWOULDBLOCK))) {
+    return SocketSend::Full;
+  }
+  return SocketSend::Closed;
+}
+
+bool loopback_wait_writable(SocketHandle socket,
+                            std::uint32_t timeoutMs) noexcept {
+  return (socket != kNoSocket) &&
+         wait_for(static_cast<int>(socket), POLLOUT, timeoutMs);
 }
 
 bool loopback_wait_readable(SocketHandle socket,
