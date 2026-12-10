@@ -485,6 +485,11 @@ bool write_metadata_file(const char *inputPath, const char *outputPath,
   writer.write_float("scaleFactor", importSettings.scaleFactor);
   writer.write_int64("upAxis", importSettings.upAxis);
   writer.write_bool("generateNormals", importSettings.generateNormals);
+  // Only when on, as the sidecar writes it, so the .cookmeta of a cook
+  // that never set it is unchanged.
+  if (importSettings.importAllPrimitives) {
+    writer.write_bool("importAllPrimitives", true);
+  }
   // The layout write_mesh_file wrote: a skinned mesh is always v3, with
   // texcoords, joints and weights whether the source had UVs or not.
   const char *layout = data.hasSkin  ? "position_normal_texcoord_joints_weights"

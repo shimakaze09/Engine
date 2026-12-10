@@ -1,7 +1,8 @@
 // Implements the glTF mesh importer: a .gltf or .glb source cooks to one
 // .mesh (the primitive its import settings select) with its .cookmeta,
-// convex hull and thumbnail, plus a .skel and one .anim per clip when the
-// source is skinned.
+// convex hull and thumbnail, and under importAllPrimitives every other
+// primitive likewise as a sub-asset beside it, plus a .skel and one .anim
+// per clip when the source is skinned.
 
 #include <cstddef>
 #include <cstdint>
@@ -23,12 +24,13 @@
 namespace engine::tools {
 namespace {
 
-/// A .mesh holds one primitive, so a cook takes one mesh's one primitive
-/// and nothing else of the file. Says so, naming what it leaves behind
-/// and how to choose another, and says when a requested index is out of
-/// range and the first is cooked instead, so no part of a model goes
-/// missing without a word -- Unreal's importer reports what it skipped
-/// in the same way. At most kListed parts are named; the rest are
+/// A .mesh holds one primitive, so unless importAllPrimitives cooks the
+/// rest as sub-assets, a cook takes one mesh's one primitive and nothing
+/// else of the file. Says so, naming what it leaves behind and how to
+/// choose another or take them all, and says when a requested index is
+/// out of range and the first is cooked instead, so no part of a model
+/// goes missing without a word -- Unreal's importer reports what it
+/// skipped in the same way. At most kListed parts are named; the rest are
 /// counted.
 void report_uncooked_primitives(const cgltf_data &data,
                                 const ImportSettings &requested,
@@ -57,14 +59,17 @@ void report_uncooked_primitives(const cgltf_data &data,
   for (cgltf_size m = 0U; m < data.meshes_count; ++m) {
     total += static_cast<std::size_t>(data.meshes[m].primitives_count);
   }
-  if (total <= 1U) {
+  // Importing them all leaves none out; cook_other_primitives names any
+  // it cannot cook.
+  if ((total <= 1U) || requested.importAllPrimitives) {
     return;
   }
   std::fprintf(stderr,
                "warning: %s holds %zu meshes with %zu primitives; a .mesh "
                "holds one, so mesh %zu primitive %zu is cooked and the other "
                "%zu are not imported (choose one with importSettings.meshIndex "
-               "and primitiveIndex in %s.meta):\n",
+               "and primitiveIndex in %s.meta, or cook them all with "
+               "importSettings.importAllPrimitives):\n",
                inputPath, static_cast<std::size_t>(data.meshes_count), total,
                static_cast<std::size_t>(meshIdx),
                static_cast<std::size_t>(primIdx), total - 1U, inputPath);
@@ -244,6 +249,168 @@ void discover_gltf_dependencies(
   }
 }
 
+/// What every primitive cooked from one source shares.
+struct PrimitiveCook final {
+  const char *inputPath = nullptr;
+  std::uint64_t sourceHash = 0ULL;
+  const std::vector<DependencyDigest> *dependencies = nullptr;
+  std::uint64_t settingsKey = 0ULL;
+  /// The skeleton's joint order, or null for a source with no skin.
+  const std::vector<std::uint32_t> *jointRemap = nullptr;
+  const ImportSettings *settings = nullptr;
+};
+
+/// The exit code cook_primitive returns for a primitive it cannot read
+/// (not triangles, malformed, or skinned under an axis conversion), as
+/// distinct from a write that failed.
+constexpr int kPrimitiveUnreadable = 5;
+
+/// Cooks one primitive into `outputPath` with its .cookmeta, convex hull
+/// and thumbnail, appending each committed file to `outputs` and leaving
+/// the primitive in `outData`. `recorded` is what its .cookmeta says was
+/// cooked: the primitive's own mesh and primitive index. Returns 0, or
+/// the packer's exit code after explaining the failure on stderr.
+int cook_primitive(const PrimitiveCook &cook, const cgltf_primitive &primitive,
+                   const char *outputPath, const ImportSettings &recorded,
+                   std::vector<std::string> *outputs, PrimitiveData *outData) {
+  const ImportSettings &settings = *cook.settings;
+  PrimitiveData &primitiveData = *outData;
+  if (!extract_primitive(&primitive, &primitiveData, cook.jointRemap,
+                         settings.generateNormals)) {
+    return kPrimitiveUnreadable;
+  }
+  if (primitiveData.hasSkin && (settings.upAxis != 1)) {
+    // The skeleton's inverse binds are not rotated with the mesh, so an
+    // axis conversion would desync the two; reject rather than desync.
+    std::fprintf(stderr, "error: upAxis conversion is unsupported for skinned "
+                         "meshes — re-export the source Y-up\n");
+    return kPrimitiveUnreadable;
+  }
+  apply_up_axis_to_primitive(&primitiveData, settings.upAxis);
+  if (settings.generateNormals) {
+    generate_normals_for_primitive(&primitiveData);
+  }
+  apply_scale_to_primitive(&primitiveData, settings.scaleFactor);
+
+  if (!write_mesh_file(outputPath, primitiveData)) {
+    return 6;
+  }
+  outputs->emplace_back(outputPath);
+
+  if (!write_metadata_file(cook.inputPath, outputPath, primitiveData,
+                           cook.sourceHash, *cook.dependencies, recorded)) {
+    std::fprintf(stderr, "error: failed to write metadata sidecar\n");
+    return 12;
+  }
+  outputs->push_back(std::string(outputPath) + ".cookmeta");
+
+  // Hull-less geometry reports success; only a write failure blocks the
+  // stamp so a broken sidecar can never be certified complete.
+  if (!cook_and_write_convex_hull(outputPath, primitiveData)) {
+    std::fprintf(stderr, "error: failed to write convex hull sidecar\n");
+    return 17;
+  }
+  const std::string hullPath = std::string(outputPath) + ".hull";
+  if (file_exists(hullPath.c_str())) {
+    outputs->push_back(hullPath);
+  }
+
+  // The builders are fallible — an overlong destination refuses
+  // instead of redirecting into the working directory. With no buildable
+  // path there is nothing to retire or certify.
+  char thumbPath[512] = {};
+  char thumbChecksumPath[512] = {};
+  const bool thumbPathsOk =
+      build_thumbnail_path(outputPath, thumbPath, sizeof(thumbPath)) &&
+      build_thumbnail_checksum_path(thumbPath, thumbChecksumPath,
+                                    sizeof(thumbChecksumPath));
+  if (!thumbPathsOk ||
+      !generate_mesh_thumbnail(cook.inputPath, outputPath, primitiveData,
+                               cook.settingsKey)) {
+    std::fprintf(stderr, "warning: mesh thumbnail generation failed: %s\n",
+                 outputPath);
+    // A failed regeneration must not leave the previous generation's
+    // thumbnail behind for the fresh stamp to certify as current; a stale
+    // file that cannot be retired blocks the stamp entirely.
+    if (thumbPathsOk && !retire_stale_thumbnail(thumbPath, thumbChecksumPath)) {
+      return 20;
+    }
+  }
+  if (thumbPathsOk && file_exists(thumbPath)) {
+    outputs->emplace_back(thumbPath);
+    if (file_exists(thumbChecksumPath)) {
+      outputs->emplace_back(thumbChecksumPath);
+    }
+  }
+  return 0;
+}
+
+/// Under importSettings.importAllPrimitives, cooks every primitive but the
+/// selected one into "<base>.<mesh name>_<primitive>.mesh" beside the
+/// selected one's output; the stamp gives each a sub-asset local id from
+/// that name, so a recook keeps every id. A mesh with no name, or one
+/// whose sanitized name another mesh already took, is named "mesh<index>"
+/// instead. A primitive that cannot be read, or whose name still
+/// collides, is named on stderr as not imported and the rest still cook;
+/// a failed write fails the cook. `*outCount` is how many were cooked.
+int cook_other_primitives(const PrimitiveCook &cook, const cgltf_data &data,
+                          cgltf_size selectedMesh, cgltf_size selectedPrimitive,
+                          const char *outputPath, const ImportSettings &cooked,
+                          std::vector<std::string> *outputs,
+                          std::size_t *outCount) {
+  const std::string base = cooked_output_base(outputPath);
+  std::unordered_set<std::string> usedNames{};
+  std::size_t index = 0U;
+  for (cgltf_size m = 0U; m < data.meshes_count; ++m) {
+    const cgltf_mesh &mesh = data.meshes[m];
+    const std::string meshName = ((mesh.name != nullptr) && (mesh.name[0] != '\0'))
+                                     ? std::string(mesh.name)
+                                     : "mesh" + std::to_string(m);
+    for (cgltf_size p = 0U; p < mesh.primitives_count; ++p, ++index) {
+      if ((m == selectedMesh) && (p == selectedPrimitive)) {
+        continue;
+      }
+      const std::string suffix = "_" + std::to_string(p);
+      std::string name{};
+      if (!derive_unique_clip_name(meshName + suffix, index, &usedNames,
+                                   &name) &&
+          !derive_unique_clip_name("mesh" + std::to_string(m) + suffix, index,
+                                   &usedNames, &name)) {
+        std::fprintf(stderr,
+                     "warning: not imported: mesh %zu '%s' primitive %zu: its "
+                     "sub-asset name \"%s\" is taken by another primitive\n",
+                     static_cast<std::size_t>(m), meshName.c_str(),
+                     static_cast<std::size_t>(p), name.c_str());
+        continue;
+      }
+      const std::string subPath = base + "." + name + ".mesh";
+      ImportSettings recorded = cooked;
+      recorded.meshIndex = static_cast<std::int32_t>(m);
+      recorded.primitiveIndex = static_cast<std::int32_t>(p);
+      PrimitiveData primitiveData{};
+      const int exitCode = cook_primitive(cook, mesh.primitives[p],
+                                          subPath.c_str(), recorded, outputs,
+                                          &primitiveData);
+      if (exitCode == kPrimitiveUnreadable) {
+        std::fprintf(stderr,
+                     "warning: not imported: mesh %zu '%s' primitive %zu: it "
+                     "cannot be cooked (see the error above)\n",
+                     static_cast<std::size_t>(m), meshName.c_str(),
+                     static_cast<std::size_t>(p));
+        continue;
+      }
+      if (exitCode != 0) {
+        return exitCode;
+      }
+      std::printf("cooked primitive: %s (mesh %zu '%s' primitive %zu)\n",
+                  subPath.c_str(), static_cast<std::size_t>(m),
+                  meshName.c_str(), static_cast<std::size_t>(p));
+      ++*outCount;
+    }
+  }
+  return 0;
+}
+
 CookResult cook_gltf(const CookRequest &request) {
   const char *inputPath = request.inputPath;
   const char *outputPath = request.outputPath;
@@ -323,6 +490,10 @@ CookResult cook_gltf(const CookRequest &request) {
 
   report_uncooked_primitives(*data, importSettings, meshIdx, primIdx,
                              inputPath);
+  if ((importSettings.upAxis < 0) || (importSettings.upAxis > 2)) {
+    std::fprintf(stderr, "warning: unknown upAxis %d ignored (treated Y-up)\n",
+                 importSettings.upAxis);
+  }
 
   // What was cooked, which the sidecar records: an index out of range
   // falls back to the first, and the sidecar must not claim the request.
@@ -330,96 +501,41 @@ CookResult cook_gltf(const CookRequest &request) {
   cookedSettings.meshIndex = static_cast<std::int32_t>(meshIdx);
   cookedSettings.primitiveIndex = static_cast<std::int32_t>(primIdx);
 
-  const cgltf_primitive *primitive = &selectedMesh.primitives[primIdx];
+  const PrimitiveCook cook{inputPath, sourceHash, &dependencyDigests,
+                           importSettingsHash,
+                           jointRemap.empty() ? nullptr : &jointRemap,
+                           &importSettings};
   PrimitiveData primitiveData{};
-  if (!extract_primitive(primitive, &primitiveData,
-                         jointRemap.empty() ? nullptr : &jointRemap,
-                         importSettings.generateNormals)) {
+  const int primaryExitCode =
+      cook_primitive(cook, selectedMesh.primitives[primIdx], outputPath,
+                     cookedSettings, &cookedOutputs, &primitiveData);
+  if (primaryExitCode != 0) {
     cgltf_free(data);
-    return failed(&result, 5);
+    return failed(&result, primaryExitCode);
   }
-
-  if (primitiveData.hasSkin && (importSettings.upAxis != 1)) {
-    // The skeleton's inverse binds are not rotated with the mesh, so an
-    // axis conversion would desync the two; reject rather than desync.
-    std::fprintf(stderr, "error: upAxis conversion is unsupported for skinned "
-                         "meshes — re-export the source Y-up\n");
-    cgltf_free(data);
-    return failed(&result, 5);
+  std::size_t subAssets = 0U;
+  if (importSettings.importAllPrimitives) {
+    const int subExitCode =
+        cook_other_primitives(cook, *data, meshIdx, primIdx, outputPath,
+                              cookedSettings, &cookedOutputs, &subAssets);
+    if (subExitCode != 0) {
+      cgltf_free(data);
+      return failed(&result, subExitCode);
+    }
   }
-  if ((importSettings.upAxis < 0) || (importSettings.upAxis > 2)) {
-    std::fprintf(stderr, "warning: unknown upAxis %d ignored (treated Y-up)\n",
-                 importSettings.upAxis);
-  }
-  apply_up_axis_to_primitive(&primitiveData, importSettings.upAxis);
-  if (importSettings.generateNormals) {
-    generate_normals_for_primitive(&primitiveData);
-  }
-  apply_scale_to_primitive(&primitiveData, importSettings.scaleFactor);
-
-  const bool writeOk = write_mesh_file(outputPath, primitiveData);
   cgltf_free(data);
 
-  if (!writeOk) {
-    return failed(&result, 6);
-  }
-  cookedOutputs.emplace_back(outputPath);
-
-  if (!write_metadata_file(inputPath, outputPath, primitiveData, sourceHash,
-                           dependencyDigests, cookedSettings)) {
-    std::fprintf(stderr, "error: failed to write metadata sidecar\n");
-    return failed(&result, 12);
-  }
-  cookedOutputs.push_back(std::string(outputPath) + ".cookmeta");
-
-  // Hull-less geometry reports success; only a write failure blocks the
-  // stamp below so a broken sidecar can never be certified complete.
-  if (!cook_and_write_convex_hull(outputPath, primitiveData)) {
-    std::fprintf(stderr, "error: failed to write convex hull sidecar\n");
-    return failed(&result, 17);
-  }
-  const std::string hullPath = std::string(outputPath) + ".hull";
-  if (file_exists(hullPath.c_str())) {
-    cookedOutputs.push_back(hullPath);
-  }
-
-  // The builders are fallible — an overlong destination refuses
-  // instead of redirecting into the working directory. With no buildable
-  // path there is nothing to retire or certify.
-  char thumbPath[512] = {};
-  char thumbChecksumPath[512] = {};
-  const bool thumbPathsOk =
-      build_thumbnail_path(outputPath, thumbPath, sizeof(thumbPath)) &&
-      build_thumbnail_checksum_path(thumbPath, thumbChecksumPath,
-                                    sizeof(thumbChecksumPath));
-  if (!thumbPathsOk ||
-      !generate_mesh_thumbnail(inputPath, outputPath, primitiveData,
-                               importSettingsHash)) {
-    std::fprintf(stderr, "warning: mesh thumbnail generation failed: %s\n",
-                 outputPath);
-    // A failed regeneration must not leave the previous generation's
-    // thumbnail behind for the fresh stamp below to certify as current; a
-    // stale file that cannot be retired blocks the stamp entirely.
-    if (thumbPathsOk && !retire_stale_thumbnail(thumbPath, thumbChecksumPath)) {
-      return failed(&result, 20);
-    }
-  }
-  if (thumbPathsOk && file_exists(thumbPath)) {
-    cookedOutputs.emplace_back(thumbPath);
-    if (file_exists(thumbChecksumPath)) {
-      cookedOutputs.emplace_back(thumbChecksumPath);
-    }
-  }
-
-  char summary[256] = {};
+  char summary[320] = {};
   std::snprintf(summary, sizeof(summary),
                 "packed mesh: vertices=%zu indices=%zu uvs=%s skin=%s -> %s "
-                "(+ .cookmeta)",
+                "(+ .cookmeta)%s",
                 primitiveData.interleavedVertices.size() /
                     primitive_stride_floats(primitiveData),
                 primitiveData.indices.size(),
                 primitiveData.hasUVs ? "yes" : "no",
-                primitiveData.hasSkin ? "yes" : "no", outputPath);
+                primitiveData.hasSkin ? "yes" : "no", outputPath,
+                (subAssets > 0U) ? " and its other primitives as sub-assets"
+                                 : "");
   result.summary = summary;
   return result;
 }
