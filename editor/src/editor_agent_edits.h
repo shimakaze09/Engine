@@ -5,7 +5,7 @@
 // as an Inspector edit does. The runtime brackets each edit through the
 // editor bridge's begin_agent_edit and end_agent_edit, which these
 // implement; the edit itself stays the runtime's, in the scene file's own
-// JSON (#1337).
+// JSON.
 
 #pragma once
 
