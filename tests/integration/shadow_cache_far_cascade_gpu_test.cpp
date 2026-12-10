@@ -65,8 +65,8 @@ FirstRender g_firstRender = FirstRender::AfterBoot;
 /// the entries run side by side in one working directory.
 const char *g_firstRenderName = "after-boot";
 
-/// Whether the fixture's swapchain reset takes effect on the second frame.
-bool g_resetOnSecondFrame = true;
+/// Whether the fixture's first frame applies a swapchain reset.
+bool g_resetOnFirstFrame = true;
 
 /// Mean brightness of the (2r+1)^2 block centred on (cx, cy).
 double block_level(const CapturedFrame &frame, int cx, int cy, int r) noexcept {
@@ -149,9 +149,8 @@ bool read_faces(engine::EnginePipeline &pipeline, const char *what,
 bool reach_first_render_frame(engine::EnginePipeline &pipeline) noexcept {
   using engine::tests::checked;
   using engine::tests::settle_frames;
-  // The device resets its swapchain at the end of the frame on which
-  // r_vsync changed, so the frame after it is the first to run on the
-  // reset swapchain.
+  // The device resets its swapchain when a frame begins, so the first frame
+  // after r_vsync changed is the one that runs on the reset swapchain.
   switch (g_firstRender) {
   case FirstRender::AfterBoot:
     return true;
@@ -164,14 +163,14 @@ bool reach_first_render_frame(engine::EnginePipeline &pipeline) noexcept {
       return false;
     }
     checked(engine::core::cvar_set_int("r_vsync", 1), "r_vsync");
-    return settle_frames(pipeline, 1);
+    return true;
   case FirstRender::AfterVsyncOff:
     checked(engine::core::cvar_set_int("r_vsync", 1), "r_vsync");
     if (!settle_frames(pipeline, 8)) {
       return false;
     }
     checked(engine::core::cvar_set_int("r_vsync", 0), "r_vsync");
-    return settle_frames(pipeline, 1);
+    return true;
   }
   return false;
 }
@@ -300,7 +299,7 @@ int main(int argc, char **argv) {
     static constexpr struct {
       const char *name;
       FirstRender frame;
-      bool resetOnSecondFrame = true;
+      bool resetOnFirstFrame = true;
     } kFrames[] = {{"after-boot", FirstRender::AfterBoot},
                    {"after-boot-unchanged", FirstRender::AfterBoot, false},
                    {"third-frame", FirstRender::ThirdFrame},
@@ -312,7 +311,7 @@ int main(int argc, char **argv) {
       if (std::strcmp(argv[1], frame.name) == 0) {
         g_firstRender = frame.frame;
         g_firstRenderName = frame.name;
-        g_resetOnSecondFrame = frame.resetOnSecondFrame;
+        g_resetOnFirstFrame = frame.resetOnFirstFrame;
         known = true;
       }
     }
@@ -322,5 +321,5 @@ int main(int argc, char **argv) {
     }
   }
   return engine::tests::run_gpu_scene_test("shadow_cache_far_cascade_gpu_test",
-                                           &run, nullptr, g_resetOnSecondFrame);
+                                           &run, nullptr, g_resetOnFirstFrame);
 }
