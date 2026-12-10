@@ -301,6 +301,12 @@ write cvars; Tab completes, Up and Down recall), as Unreal's Output Log does. A
 quoted value is one argument, and a text cvar takes the rest of the line, so
 `set r_fog_color 0.2 0.3 0.4` sets all three numbers; a line that is too long
 or has an unclosed quote is refused with a message rather than run in part.
+Each command declares its arguments (name, type, whether required, range)
+and its result. `help` prints each command's usage, and arguments that do
+not fit are refused with that usage before the command runs. An agent reads
+the same declarations (`console_get_specs`) and gets a typed result back
+(`console_execute` with a `ConsoleResult`, so `get` returns the cvar's
+value as a bool, integer, number or string: `engine_unit_console_command_specs`).
 
 If the editor has to close on an internal error or a graphics-device failure
 (a driver reset, a lost GPU), it first saves the unsaved scene to `Recovery/`

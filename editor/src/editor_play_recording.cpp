@@ -51,29 +51,56 @@ bool start_play_for_log(const char *what) noexcept {
   return false;
 }
 
+// The console checks each command's arguments against its spec below
+// before the handler runs.
 void demorec_command(const char *const *args, int argCount, void *) noexcept {
-  if (argCount > 2) {
-    core::console_print("usage: demorec [name]");
-    return;
+  if (!start_recorded_play((argCount == 2) ? args[1] : nullptr)) {
+    core::console_fail("demorec: the recording did not start; the Log says "
+                       "why");
   }
-  static_cast<void>(start_recorded_play((argCount == 2) ? args[1] : nullptr));
 }
 
 void demoplay_command(const char *const *args, int argCount, void *) noexcept {
-  if (argCount > 2) {
-    core::console_print("usage: demoplay [name]");
-    return;
+  if (!start_replay((argCount == 2) ? args[1] : nullptr)) {
+    core::console_fail("demoplay: the replay did not start; the Log says why");
   }
-  static_cast<void>(start_replay((argCount == 2) ? args[1] : nullptr));
 }
 
 void demostop_command(const char *const *, int, void *) noexcept {
   if (editor_session().playState == PlayState::Stopped) {
-    core::console_print("demostop: nothing is playing");
+    core::console_fail("demostop: nothing is playing");
     return;
   }
   stop_play_mode();
 }
+
+constexpr core::ConsoleArg kRecordingNameArg[] = {
+    {"name", core::ConsoleValueType::String, false,
+     "The recording's name in the project's Recordings folder", false, 0.0,
+     0.0},
+};
+
+constexpr core::ConsoleCommandSpec kDemorecSpec{
+    "demorec",
+    "Play and record the session into the project's Recordings folder",
+    kRecordingNameArg,
+    1U,
+    core::ConsoleValueType::None,
+    nullptr,
+    false};
+constexpr core::ConsoleCommandSpec kDemoplaySpec{
+    "demoplay",
+    "Play a recording back and check it matches (the newest without a name)",
+    kRecordingNameArg,
+    1U,
+    core::ConsoleValueType::None,
+    nullptr,
+    false};
+constexpr core::ConsoleCommandSpec kDemostopSpec{
+    "demostop", "Stop the session, saving a recording or ending a replay",
+    nullptr,    0U,
+    core::ConsoleValueType::None, nullptr,
+    false};
 
 } // namespace
 
@@ -237,17 +264,12 @@ bool start_replay(const char *name) noexcept {
 }
 
 bool register_recording_commands() noexcept {
-  const bool rec = core::console_register_command(
-      "demorec", &demorec_command, nullptr,
-      "Play and record the session into the project's Recordings folder "
-      "(demorec [name])");
-  const bool play = core::console_register_command(
-      "demoplay", &demoplay_command, nullptr,
-      "Play a recording back and check it matches (demoplay [name]; the "
-      "newest without one)");
-  const bool stop = core::console_register_command(
-      "demostop", &demostop_command, nullptr,
-      "Stop the session, saving a recording or ending a replay");
+  const bool rec =
+      core::console_register(kDemorecSpec, &demorec_command, nullptr);
+  const bool play =
+      core::console_register(kDemoplaySpec, &demoplay_command, nullptr);
+  const bool stop =
+      core::console_register(kDemostopSpec, &demostop_command, nullptr);
   return rec && play && stop;
 }
 
