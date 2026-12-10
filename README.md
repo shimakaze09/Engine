@@ -863,6 +863,37 @@ count (`engine_unit_nav_agent`, `engine_integration_lua_nav_agent`). Agents
 do not yet steer around each other or around obstacles that are not baked
 into the mesh.
 
+An Audio Source (Add Component > Audio) plays a sound from its entity
+without a script, as Unity's AudioSource does: its Sound, chosen from the
+project's sound assets, plays into its Bus (Master, Music or SFX) at its
+Volume and Pitch, once or looping, from the entity's position, fading past
+Min Distance at its Rolloff, or flat when Spatial is off. During play an
+enabled source with Play On Start starts once; a spatial one follows its
+entity, and its voice stops when the source is disabled, removed or
+destroyed, its sound changes, or the scene is replaced. A sound that names
+no catalogued asset, or will not load, is named once in the log and the
+source stays silent. A one-shot that ended does not play again
+(`engine_unit_audio_source_runtime`; its scene and prefab fields:
+`engine_unit_audio_source_component`). Scripts drive a source by its
+entity: `engine.play_audio_source(e)` plays it from the beginning, whatever
+Play On Start says; `engine.stop_audio_source(e)` silences it until the
+next play; `engine.pause_audio_source(e)` holds it and
+`engine.pause_audio_source(e, false)` continues it; and
+`engine.is_audio_source_playing(e)` reads whether it is sounding. Each
+returns `false` for an entity with no source, and inside a hot reload each
+waits for the reload to commit like any audio call
+(`engine_integration_lua_audio_source`,
+`engine_integration_hotreload_transaction`). An agent does the same with
+`audio_source <id> play|stop|pause|resume|status`, which returns
+`playing`, `paused` or `stopped` (`engine_player_mcp_audio_source`). In
+the editor, a selected source's Preview button auditions its sound, flat
+at its Volume, Pitch, Loop and Bus, until Stop, another selection or Play
+ends it (`engine_unit_editor_audio_preview`); an agent previews with
+`audio_preview <id> [true|false]`. The Scene view draws a spatial source's
+attenuation as two spheres: Min Distance, within which it plays at full
+volume, and the distance where it has fallen to a tenth of that, by the
+mixer's own model (`engine_unit_editor_audio_gizmo`).
+
 Entities carry gameplay tags, as Godot's groups and Unreal's actor Tags
 do, so scripts find what they act on without a unique name. Give tags in
 the Inspector's Tags row under the name, or from Lua:

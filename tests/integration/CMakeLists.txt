@@ -1339,6 +1339,18 @@ engine_add_test_executable(engine_integration_lua_entity_argument_report
     integration
 )
 
+engine_add_test_executable(engine_integration_lua_audio_source
+    SOURCES
+    lua_audio_source_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    engine_audio
+    engine_content
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_script_table_capacity
     SOURCES
     script_table_capacity_test.cpp
@@ -2387,6 +2399,17 @@ if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
             "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_scene_test"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_scene_test.cmake)
     set_tests_properties(engine_player_mcp_scene
+        PROPERTIES LABELS integration TIMEOUT 600
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # An agent plays, pauses and stops an Audio Source through MCP
+    # (player_mcp_audio_source_test.cmake).
+    add_test(NAME engine_player_mcp_audio_source
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE_SOURCE=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_audio_source_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_audio_source_test.cmake)
+    set_tests_properties(engine_player_mcp_audio_source
         PROPERTIES LABELS integration TIMEOUT 600
         ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
     # An agent plays the coin run step by step through MCP, twice, and gets

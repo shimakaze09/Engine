@@ -579,6 +579,7 @@ ComponentEditSnapshot default_component_snapshot(
   case ComponentEditType::NavMeshSurface:
   case ComponentEditType::NavAgent:
   case ComponentEditType::ScriptProperties:
+  case ComponentEditType::AudioSource:
     break;
   }
   return snapshot;

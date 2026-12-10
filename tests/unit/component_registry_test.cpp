@@ -445,6 +445,30 @@ bool components_equal(const engine::runtime::NavAgentComponent &a,
          (a.baseOffset == b.baseOffset);
 }
 
+void make_test_value(engine::runtime::AudioSourceComponent *out) noexcept {
+  out->soundRef = engine::core::AssetRef{
+      engine::core::AssetGuid{0x5ead5ead5ead5eadULL, 0x0123456789abcdefULL},
+      0x77ULL};
+  out->bus = 1U;
+  out->volume = 0.75F;
+  out->pitch = 1.25F;
+  out->minDistance = 3.5F;
+  out->rolloff = 2.0F;
+  out->enabled = false;
+  out->playOnStart = false;
+  out->loop = true;
+  out->spatial = false;
+}
+
+bool components_equal(const engine::runtime::AudioSourceComponent &a,
+                      const engine::runtime::AudioSourceComponent &b) noexcept {
+  return (a.soundRef == b.soundRef) && (a.bus == b.bus) &&
+         (a.volume == b.volume) && (a.pitch == b.pitch) &&
+         (a.minDistance == b.minDistance) && (a.rolloff == b.rolloff) &&
+         (a.enabled == b.enabled) && (a.playOnStart == b.playOnStart) &&
+         (a.loop == b.loop) && (a.spatial == b.spatial);
+}
+
 void make_test_value(engine::runtime::TagSetComponent *out) noexcept {
   static_cast<void>(engine::runtime::tag_set_add(out, "coin"));
   static_cast<void>(engine::runtime::tag_set_add(out, "Pickup.Gold"));
@@ -669,7 +693,7 @@ int verify_prefab_mesh_reference_parity() {
 // Count tripwire: bumping this is an intentional act that accompanies a new
 // registry row, a World::PersistentComponentTypes entry, and the test-value/
 // comparator overloads above.
-static_assert(engine::runtime::kPersistentComponentTypeCount == 21U,
+static_assert(engine::runtime::kPersistentComponentTypeCount == 22U,
               "new persistent component type: extend the registry table, the "
               "World type list, and this suite's overloads together");
 

@@ -45,6 +45,8 @@ using engine::math::MeshComponent;
 using engine::math::NameComponent;
 using engine::math::nav_agent_is_valid;
 using engine::math::NavAgentComponent;
+using engine::math::AudioSourceCommand;
+using engine::math::AudioSourceComponent;
 using engine::math::find_script_behaviour;
 using engine::math::kMaxScriptBehaviours;
 using engine::math::PointLightComponent;

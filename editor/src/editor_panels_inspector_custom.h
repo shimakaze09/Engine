@@ -25,6 +25,14 @@ bool draw_mesh_component_fields(runtime::Entity entity,
 bool draw_sky_light_component_fields(runtime::SkyLightComponent &skyLight,
                                      bool editable) noexcept;
 
+/// Draws `entity`'s AudioSourceComponent: a Preview button (Stop while
+/// its preview sounds, editor_audio_preview.h), then its Sound picker,
+/// listing Sound assets, ahead of its reflected settings; returns true if
+/// a setting changed. While not `editable` all of it is disabled.
+bool draw_audio_source_fields(runtime::Entity entity,
+                              runtime::AudioSourceComponent &source,
+                              bool editable, bool showAdvanced) noexcept;
+
 /// Draws LightComponent's Type combo ahead of its generic reflected fields
 /// (color/direction/intensity); returns true if the type changed.
 bool draw_light_type_combo(runtime::LightComponent &light) noexcept;

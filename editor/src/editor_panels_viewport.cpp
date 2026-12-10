@@ -9,6 +9,7 @@
 #include "editor_commands.h"
 #include "editor_entity_menus.h"
 #include "editor_grid.h"
+#include "editor_audio_gizmo.h"
 #include "editor_light_gizmos.h"
 #include "editor_panels_diagnostics.h"
 #include "editor_play_recording.h"
@@ -567,6 +568,7 @@ void draw_scene_viewport_panel() noexcept {
     if (editor_session().world != nullptr) {
       draw_collider_gizmo(*editor_session().world, selectedEntity);
       draw_light_gizmos(*editor_session().world, selectedEntity);
+      draw_audio_source_gizmo(*editor_session().world, selectedEntity);
     }
     if (regionSize.y > 0.0F) {
       draw_selected_camera_frustum_overlay(selectedEntity,

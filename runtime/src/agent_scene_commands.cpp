@@ -107,32 +107,6 @@ constexpr ConsoleCommandSpec kOpenSpec{
     "True once the load is queued; entities shows what it loaded",
     true};
 
-/// The running World, or null with the console told why.
-World *world_or_fail(const char *command) noexcept {
-  World *world = simulated_world();
-  if (world == nullptr) {
-    char text[96] = {};
-    std::snprintf(text, sizeof(text), "%s: no run is playing", command);
-    core::console_fail(text);
-  }
-  return world;
-}
-
-/// The live entity whose persistent id is `token`, or kInvalidEntity with
-/// the console told why.
-Entity entity_or_fail(const World &world, const char *command,
-                      const char *token) noexcept {
-  const auto id = static_cast<PersistentId>(std::strtoul(token, nullptr, 10));
-  const Entity entity = world.find_entity_by_persistent_id(id);
-  if (entity == kInvalidEntity) {
-    char text[96] = {};
-    std::snprintf(text, sizeof(text), "%s: no entity has id %s", command,
-                  token);
-    core::console_fail(text);
-  }
-  return entity;
-}
-
 /// Parses `text` as a JSON object and applies it to `entity`; false, with
 /// the console told why, when it is not one or is refused.
 bool apply_text(World &world, Entity entity, const char *command,
@@ -174,7 +148,7 @@ bool scene_path_ok(const char *command, const char *path) noexcept {
 }
 
 void cmd_entities(const char *const *, int, void *) noexcept {
-  const World *world = world_or_fail("entities");
+  const World *world = agent_world_or_fail("entities");
   if (world == nullptr) {
     return;
   }
@@ -203,9 +177,9 @@ void cmd_entities(const char *const *, int, void *) noexcept {
 }
 
 void cmd_get(const char *const *args, int, void *) noexcept {
-  const World *world = world_or_fail("entity_get");
+  const World *world = agent_world_or_fail("entity_get");
   const Entity entity = (world != nullptr)
-                            ? entity_or_fail(*world, "entity_get", args[1])
+                            ? agent_entity_or_fail(*world, "entity_get", args[1])
                             : kInvalidEntity;
   if (entity == kInvalidEntity) {
     return;
@@ -222,7 +196,7 @@ void cmd_get(const char *const *args, int, void *) noexcept {
 }
 
 void cmd_create(const char *const *args, int argCount, void *) noexcept {
-  World *world = world_or_fail("entity_create");
+  World *world = agent_world_or_fail("entity_create");
   if (world == nullptr) {
     return;
   }
@@ -240,9 +214,9 @@ void cmd_create(const char *const *args, int argCount, void *) noexcept {
 }
 
 void cmd_set(const char *const *args, int, void *) noexcept {
-  World *world = world_or_fail("entity_set");
+  World *world = agent_world_or_fail("entity_set");
   const Entity entity = (world != nullptr)
-                            ? entity_or_fail(*world, "entity_set", args[1])
+                            ? agent_entity_or_fail(*world, "entity_set", args[1])
                             : kInvalidEntity;
   if ((entity != kInvalidEntity) &&
       apply_text(*world, entity, "entity_set", args[2])) {
@@ -251,9 +225,9 @@ void cmd_set(const char *const *args, int, void *) noexcept {
 }
 
 void cmd_delete(const char *const *args, int, void *) noexcept {
-  World *world = world_or_fail("entity_delete");
+  World *world = agent_world_or_fail("entity_delete");
   const Entity entity = (world != nullptr)
-                            ? entity_or_fail(*world, "entity_delete", args[1])
+                            ? agent_entity_or_fail(*world, "entity_delete", args[1])
                             : kInvalidEntity;
   if (entity == kInvalidEntity) {
     return;
@@ -266,7 +240,7 @@ void cmd_delete(const char *const *args, int, void *) noexcept {
 }
 
 void cmd_save(const char *const *args, int, void *) noexcept {
-  const World *world = world_or_fail("scene_save");
+  const World *world = agent_world_or_fail("scene_save");
   if ((world == nullptr) || !scene_path_ok("scene_save", args[1])) {
     return;
   }
@@ -279,7 +253,7 @@ void cmd_save(const char *const *args, int, void *) noexcept {
 }
 
 void cmd_open(const char *const *args, int, void *) noexcept {
-  if ((world_or_fail("scene_open") == nullptr) ||
+  if ((agent_world_or_fail("scene_open") == nullptr) ||
       !scene_path_ok("scene_open", args[1])) {
     return;
   }

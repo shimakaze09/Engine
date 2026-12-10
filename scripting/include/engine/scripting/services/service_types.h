@@ -21,6 +21,7 @@ using engine::core::Entity;
 using engine::core::kInvalidEntity;
 using engine::core::kInvalidPersistentId;
 using engine::core::PersistentId;
+using engine::math::AudioSourceCommand;
 using engine::math::CameraComponent;
 using engine::math::CameraProjection;
 using engine::math::CharacterControllerComponent;

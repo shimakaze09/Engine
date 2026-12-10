@@ -298,6 +298,8 @@ constexpr const char *kSpringArmTypeName =
 constexpr const char *kCharacterControllerTypeName =
     "engine::runtime::CharacterControllerComponent";
 constexpr const char *kNavAgentTypeName = "engine::runtime::NavAgentComponent";
+constexpr const char *kAudioSourceTypeName =
+    "engine::runtime::AudioSourceComponent";
 constexpr const char *kSceneCaptureTypeName =
     "engine::runtime::SceneCaptureComponent";
 constexpr const char *kCameraTypeName = "engine::runtime::CameraComponent";

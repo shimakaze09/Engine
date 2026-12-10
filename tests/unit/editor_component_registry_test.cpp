@@ -50,7 +50,7 @@ struct SessionWorldScope final {
 /// production World's persistent-component count (21 since script
 /// properties).
 int check_component_edit_type_count() noexcept {
-  if (engine::editor::kComponentEditTypeCount != 21U) {
+  if (engine::editor::kComponentEditTypeCount != 22U) {
     return 1;
   }
   return 0;

@@ -52,6 +52,7 @@
 
 #include <stb_image.h>
 
+#include "editor_audio_preview.h"
 #include "editor_autosave.h"
 #include "editor_commands.h"
 #include "editor_console_capture.h"
@@ -274,6 +275,7 @@ void apply_editor_style() noexcept {
 void register_editor_console_commands() noexcept {
   static_cast<void>(register_screenshot_command());
   static_cast<void>(register_recording_commands());
+  static_cast<void>(register_audio_preview_command());
   static_cast<void>(register_import_contents_command());
 }
 
@@ -393,6 +395,7 @@ void shutdown_editor() noexcept {
 
   // A camera drag in progress lets the mouse go before the editor does.
   cancel_view_drag(editor_session().sceneDrag);
+  stop_audio_preview();
   // Clean unless the run is ending on a fatal: the quit prompt has
   // already settled unsaved changes.
   autosave_end_session();
@@ -486,6 +489,8 @@ void editor_render(float frameMs, float utilizationPct) noexcept {
   }
 
   draw_editor_panels(frameMs, utilizationPct);
+  // A preview plays only for the selection, and only while editing.
+  update_audio_preview(selected_entity(), world_is_editable());
   // The frame's relative motion is spent, whether or not a drag read it.
   editor_session().sceneMouseDeltaX = 0.0F;
   editor_session().sceneMouseDeltaY = 0.0F;
@@ -529,6 +534,7 @@ void editor_set_world(runtime::World *world) noexcept {
   // none of them may survive a rebind (a retained snapshot would let Stop
   // restore world A's contents into world B).
   if (editor_session().world != world) {
+    stop_audio_preview();
     inspector_abandon_pending_edit();
     reset_material_editor();
     editor_session().commandHistory.clear();

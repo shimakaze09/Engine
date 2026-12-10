@@ -6,7 +6,8 @@
 // - hash reads World::state_hash, the value two runs of the same calls
 //   must agree on;
 // - quit stops a player, so a relay's session can end the engine it
-//   started.
+//   started;
+// and the World and entity lookups the other agent command files share.
 
 #include "agent_commands.h"
 
@@ -234,6 +235,29 @@ bool agent_path_stays_inside(const char *path) noexcept {
   return true;
 }
 
+World *agent_world_or_fail(const char *command) noexcept {
+  World *world = simulated_world();
+  if (world == nullptr) {
+    char text[96] = {};
+    std::snprintf(text, sizeof(text), "%s: no run is playing", command);
+    core::console_fail(text);
+  }
+  return world;
+}
+
+Entity agent_entity_or_fail(const World &world, const char *command,
+                            const char *token) noexcept {
+  const auto id = static_cast<PersistentId>(std::strtoul(token, nullptr, 10));
+  const Entity entity = world.find_entity_by_persistent_id(id);
+  if (entity == kInvalidEntity) {
+    char text[96] = {};
+    std::snprintf(text, sizeof(text), "%s: no entity has id %s", command,
+                  token);
+    core::console_fail(text);
+  }
+  return entity;
+}
+
 void register_agent_commands() noexcept {
   // A new run's input starts with every key up.
   std::memset(g_heldKeys, 0, sizeof(g_heldKeys));
@@ -245,6 +269,7 @@ void register_agent_commands() noexcept {
   register_agent_replay_commands();
   register_agent_capture_commands();
   register_agent_scene_commands();
+  register_agent_audio_commands();
   core::mcp_set_hold(&agent_work_running, nullptr);
 }
 

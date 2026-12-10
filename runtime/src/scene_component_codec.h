@@ -67,6 +67,8 @@ bool decode_scene_component(const core::JsonParser &parser,
     return read_light_component(parser, value, out);
   } else if constexpr (std::is_same_v<T, FoliagePatchComponent>) {
     return read_foliage_patch_component(parser, value, out);
+  } else if constexpr (std::is_same_v<T, AudioSourceComponent>) {
+    return read_audio_source_component(parser, value, descs, out);
   } else if constexpr (std::is_same_v<T, NameComponent>) {
     // Strict copy: an authored name that cannot round-trip through the
     // component's fixed field fails the load instead of silently losing
@@ -110,6 +112,9 @@ bool encode_scene_component(core::JsonWriter &writer, const char *key,
     return true;
   } else if constexpr (std::is_same_v<T, FoliagePatchComponent>) {
     write_foliage_patch_component(writer, component);
+    return true;
+  } else if constexpr (std::is_same_v<T, AudioSourceComponent>) {
+    write_audio_source_component(writer, component);
     return true;
   } else if constexpr (std::is_same_v<T, NameComponent>) {
     writer.write_string(key, component.name);

@@ -17,8 +17,10 @@ engine_add_module_library(engine_runtime
     src/animation_system.cpp
     src/frame_input.cpp
     src/frame_pacing.cpp
+    src/audio_sources.cpp
     src/engine_pipeline.cpp
     src/scene_transition.cpp
+    src/agent_audio_commands.cpp
     src/agent_capture_commands.cpp
     src/agent_commands.cpp
     src/agent_replay_commands.cpp
@@ -47,8 +49,10 @@ engine_add_module_library(engine_runtime
     src/scene_entity_codec.cpp
     src/scene_serializer.cpp
     src/scripting_bridge.cpp
+    src/scripting_bridge_audio.cpp
     src/simulation_step.cpp
     src/serialization_util.cpp
+    src/serialization_audio.cpp
     src/service_registry.cpp
     src/timer_manager.cpp
     src/world.cpp

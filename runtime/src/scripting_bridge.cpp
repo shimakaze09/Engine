@@ -5,7 +5,6 @@
 
 #include "engine/runtime/scripting_bridge.h"
 
-#include "engine/audio/audio.h"
 #include "engine/content/asset_streaming.h"
 #include "engine/core/logging.h"
 #include "engine/core/rng.h"
@@ -35,6 +34,7 @@
 #include "component_registry.h"
 #include "engine_runtime_streaming.h"
 #include "mesh_reference_resolution.h"
+#include "scripting_bridge_audio.h"
 
 #include <cstring>
 #include <memory>
@@ -531,55 +531,6 @@ bool scripting_is_sleeping(runtime::World *world,
   }
   return runtime::is_sleeping(*world, entity);
 }
-
-std::uint32_t scripting_load_sound(const char *path) noexcept {
-  return audio::load_sound(path).id;
-}
-
-void scripting_unload_sound(std::uint32_t soundId) noexcept {
-  audio::unload_sound(audio::SoundHandle{soundId});
-}
-
-bool scripting_play_sound(std::uint32_t soundId, float volume, float pitch,
-                          bool loop) noexcept {
-  audio::PlayParams params{};
-  params.volume = volume;
-  params.pitch = pitch;
-  params.loop = loop;
-  return audio::play_sound(audio::SoundHandle{soundId}, params);
-}
-
-void scripting_stop_sound(std::uint32_t soundId) noexcept {
-  audio::stop_sound(audio::SoundHandle{soundId});
-}
-
-void scripting_stop_all_sounds() noexcept { audio::stop_all(); }
-
-void scripting_set_master_volume(float volume) noexcept {
-  audio::set_master_volume(volume);
-}
-
-bool scripting_play_sound_at(std::uint32_t soundId, float x, float y, float z,
-                             float volume) noexcept {
-  audio::PlayParams params{};
-  params.volume = volume;
-  return audio::play_sound_at(audio::SoundHandle{soundId},
-                              math::Vec3(x, y, z), params,
-                              audio::AudioBus::Sfx);
-}
-
-void scripting_set_bus_volume(std::uint32_t bus, float volume) noexcept {
-  if (bus <= static_cast<std::uint32_t>(audio::AudioBus::Sfx)) {
-    audio::set_bus_volume(static_cast<audio::AudioBus>(bus), volume);
-  }
-}
-
-bool scripting_play_music(const char *path, float volume,
-                          bool loop) noexcept {
-  return audio::play_music(path, volume, loop);
-}
-
-void scripting_stop_music() noexcept { audio::stop_music(); }
 
 bool scripting_save_game_data(const char *slot, const char *payload,
                               std::size_t length) noexcept {
@@ -1615,16 +1566,8 @@ scripting::RuntimeServices make_scripting_runtime_services() noexcept {
   s.remove_joint = &scripting_remove_joint;
   s.wake_body = &scripting_wake_body;
   s.is_sleeping = &scripting_is_sleeping;
-  s.load_sound = &scripting_load_sound;
-  s.unload_sound = &scripting_unload_sound;
-  s.play_sound = &scripting_play_sound;
-  s.stop_sound = &scripting_stop_sound;
-  s.stop_all_sounds = &scripting_stop_all_sounds;
-  s.set_master_volume = &scripting_set_master_volume;
-  s.play_sound_at = &scripting_play_sound_at;
-  s.set_bus_volume = &scripting_set_bus_volume;
-  s.play_music = &scripting_play_music;
-  s.stop_music = &scripting_stop_music;
+  static_cast<scripting::AudioServices &>(s) =
+      runtime::make_scripting_audio_services();
   s.save_game_data = &scripting_save_game_data;
   s.load_game_data = &scripting_load_game_data;
   s.hold_game_save = &scripting_hold_game_save;

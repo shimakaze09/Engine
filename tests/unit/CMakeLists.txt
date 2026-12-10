@@ -1864,6 +1864,24 @@ engine_add_test_executable(engine_unit_prefab_hierarchy
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_audio_source_component
+    SOURCES
+    audio_source_component_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_audio_source_runtime
+    SOURCES
+    audio_source_runtime_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/audio/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_audio
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_component_registry
     SOURCES
     component_registry_test.cpp
@@ -3029,6 +3047,31 @@ engine_add_test_executable(engine_unit_editor_light_gizmos
     ${CMAKE_SOURCE_DIR}/editor/src
     PRIVATE_DEPS
     engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_audio_gizmo
+    SOURCES
+    editor_audio_gizmo_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_audio_preview
+    SOURCES
+    editor_audio_preview_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/audio/src
+    PRIVATE_DEPS
+    engine_editor
+    engine_audio
+    engine_content
     COMPILE_DEFINITIONS
     SDL_MAIN_HANDLED
 )

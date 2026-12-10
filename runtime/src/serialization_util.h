@@ -141,6 +141,7 @@ struct ReflectedComponentDescriptors final {
   const core::TypeDescriptor *camera = nullptr;
   const core::TypeDescriptor *characterController = nullptr;
   const core::TypeDescriptor *navAgent = nullptr;
+  const core::TypeDescriptor *audioSource = nullptr;
 };
 
 /// Reflection descriptor for a reflected component type (one overload per
@@ -173,6 +174,13 @@ inline const core::TypeDescriptor &
 component_descriptor(const ReflectedComponentDescriptors &descs,
                      const NavAgentComponent *) noexcept {
   return *descs.navAgent;
+}
+/// AudioSource descriptor selector: its reflected settings; the sound is
+/// written beside them (write_audio_source_component).
+inline const core::TypeDescriptor &
+component_descriptor(const ReflectedComponentDescriptors &descs,
+                     const AudioSourceComponent *) noexcept {
+  return *descs.audioSource;
 }
 /// ReflectionProbe descriptor selector.
 inline const core::TypeDescriptor &
@@ -351,6 +359,21 @@ void write_script_properties_component(
 bool read_script_properties_component(
     const core::JsonParser &parser, const core::JsonValue &value,
     ScriptPropertiesComponent *outComponent) noexcept;
+
+// --- AudioSourceComponent (serialization_audio.cpp) ------------------------
+
+/// Writes the sound emitter under kJsonKeyAudioSourceComponent: its sound
+/// as an AssetRef under "sound", then its reflected settings under their
+/// field names.
+void write_audio_source_component(core::JsonWriter &writer,
+                                  const AudioSourceComponent &component) noexcept;
+/// Reads a sound emitter. An absent field keeps its default; a malformed
+/// one, a setting out of range or a bus this build does not know refuses
+/// the whole component.
+bool read_audio_source_component(const core::JsonParser &parser,
+                                 const core::JsonValue &value,
+                                 const ReflectedComponentDescriptors &descs,
+                                 AudioSourceComponent *outComponent) noexcept;
 
 // --- AnimationComponent ----------------------------------------------------
 
