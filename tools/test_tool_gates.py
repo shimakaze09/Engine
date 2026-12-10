@@ -5,7 +5,8 @@
 # metadata path and identity audits, the Lua binding generator, module
 # dependencies, dependency pins, shader variants, content attributes,
 # test timing, comment quality, error handling, portable fopen,
-# duplicate primitives, document references and array value-init. Run
+# duplicate primitives, document references, array value-init and
+# component cycles. Run
 # from ctest as engine_integration_tool_gates.
 
 import importlib.util
@@ -1890,6 +1891,52 @@ def test_array_value_init_gate():
           "array value-init: this checkout has no braced large arrays")
 
 
+def test_component_cycle_gate():
+    """Two components that include each other are a cycle; a baseline that
+    holds the cycle lets it through, one that does not refuses it, a cycle
+    that grew past its baseline group is refused, and a baseline group the
+    tree no longer has is reported so the baseline keeps shrinking."""
+    gate = str(TOOLS / "check_component_cycles.py")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src = root / "core" / "src"
+        src.mkdir(parents=True)
+        (src / "a.h").write_text("#pragma once\n")
+        (src / "a.cpp").write_text('#include "a.h"\n#include "b.h"\n')
+        (src / "b.h").write_text("#pragma once\n")
+        (src / "b.cpp").write_text('#include "b.h"\n')
+        empty = root / "empty.json"
+        empty.write_text('{"cycles": []}\n')
+        check(run([gate, "--root", tmp, "--baseline", str(empty)]) == 0,
+              "component cycles: an acyclic tree passes")
+        (src / "b.cpp").write_text('#include "b.h"\n#include "a.h"\n')
+        code, out = run_captured([gate, "--root", tmp, "--baseline", str(empty)])
+        check(code == 1 and "core:a, core:b" in out and "src/b.cpp:2" in out,
+              "component cycles: a new cycle is refused with its include")
+        held = root / "held.json"
+        held.write_text('{"cycles": [["core:a", "core:b"]]}\n')
+        check(run([gate, "--root", tmp, "--baseline", str(held)]) == 0,
+              "component cycles: a cycle the baseline holds passes")
+        (src / "c.h").write_text('#pragma once\n#include "a.h"\n')
+        (src / "a.cpp").write_text('#include "a.h"\n#include "b.h"\n'
+                                   '#include "c.h"\n')
+        (src / "b.cpp").write_text('#include "b.h"\n#include "c.h"\n')
+        check(run([gate, "--root", tmp, "--baseline", str(held)]) == 1,
+              "component cycles: a cycle that grew past its group is refused")
+        check(run([gate, "--root", tmp, "--baseline", str(held),
+                   "--update-baseline"]) == 1,
+              "component cycles: a grown cycle is never recorded")
+        for name in ("a.cpp", "b.cpp"):
+            (src / name).write_text(f'#include "{name[0]}.h"\n')
+        code, out = run_captured([gate, "--root", tmp, "--baseline", str(held)])
+        check(code == 1 and "shrank or went" in out,
+              "component cycles: a fixed cycle still in the baseline is reported")
+        check(run([gate, "--root", tmp, "--baseline", str(held),
+                   "--update-baseline"]) == 0 and
+              json.loads(held.read_text()) == {"cycles": []},
+              "component cycles: recording the fix empties the baseline")
+
+
 def main():
     test_coverage_gate()
     test_perf_gate_evaluate()
@@ -1907,6 +1954,7 @@ def main():
     test_shader_variant_gate()
     test_doc_reference_gate()
     test_array_value_init_gate()
+    test_component_cycle_gate()
     if failures:
         print(f"\nFAILED ({len(failures)} failure(s))")
         return 1

@@ -13,6 +13,29 @@
 
 namespace engine::core {
 
+/// How log lines are written to stdout and to the log file. Sinks receive
+/// the same fields whichever format is set.
+enum class LogFormat : std::uint8_t {
+  /// `[time][level][channel] message`, for people reading a terminal.
+  Text,
+  /// One JSON object per line, for agents and CI steps that parse a run's
+  /// log:
+  /// `{"time":"hh:mm:ss.mmm","level":...,"channel":...,"message":...,`
+  /// `"frame":N,"thread":N}`. The time is local wall-clock time, as in Text.
+  /// `channel` and `message` are escaped with json_escape, so a message
+  /// with quotes, newlines or control characters stays on one line.
+  Json,
+};
+
+/// Sets the format of every line written after this call. Safe from any
+/// thread; shutdown_logging restores Text.
+void log_set_format(LogFormat format) noexcept;
+/// The format lines are written in (Text until log_set_format).
+LogFormat log_format() noexcept;
+/// Reads a format name as ENGINE_LOG_FORMAT spells it: "text" or "json",
+/// exactly. False, leaving `out` unchanged, for anything else or null.
+bool parse_log_format(const char *text, LogFormat *out) noexcept;
+
 /// Initializes the owning system for logging.
 bool initialize_logging() noexcept;
 /// Shuts down the owning system for logging, dropping every still-registered

@@ -273,24 +273,14 @@ bool ray_intersects_heightfield(const math::Ray &ray,
       !(heightfield.spacingX > 0.0F) || !(heightfield.spacingZ > 0.0F)) {
     return false;
   }
-  const float width =
-      static_cast<float>(heightfield.columns - 1U) * heightfield.spacingX;
-  const float depth =
-      static_cast<float>(heightfield.rows - 1U) * heightfield.spacingZ;
   float bestT = maxDistance + 1.0F;
   math::Vec3 bestNormal(0.0F, 1.0F, 0.0F);
   for (std::size_t row = 0U; row + 1U < heightfield.rows; ++row) {
     for (std::size_t column = 0U; column + 1U < heightfield.columns; ++column) {
-      const auto vertex = [&](std::size_t x, std::size_t z) noexcept {
-        return math::Vec3(
-            -width * 0.5F + static_cast<float>(x) * heightfield.spacingX,
-            heightfield.heights[z * heightfield.columns + x],
-            -depth * 0.5F + static_cast<float>(z) * heightfield.spacingZ);
-      };
-      const math::Vec3 v00 = vertex(column, row);
-      const math::Vec3 v10 = vertex(column + 1U, row);
-      const math::Vec3 v01 = vertex(column, row + 1U);
-      const math::Vec3 v11 = vertex(column + 1U, row + 1U);
+      const math::Vec3 v00 = heightfield.vertex(column, row);
+      const math::Vec3 v10 = heightfield.vertex(column + 1U, row);
+      const math::Vec3 v01 = heightfield.vertex(column, row + 1U);
+      const math::Vec3 v11 = heightfield.vertex(column + 1U, row + 1U);
       float candidate = 0.0F;
       math::Vec3 candidateNormal{};
       if (ray_intersects_triangle(ray, v00, v01, v10, bestT, &candidate,
@@ -581,30 +571,21 @@ bool query_geometry(ColliderShape shape, const math::Vec3 &center,
       nullptr, outGeometry);
 }
 
-/// Whether `geometry` is a whole TriMesh rather than one of its triangles.
-bool whole_tri_mesh(const ColliderWorldGeometry &geometry) noexcept {
-  return (geometry.shape == ColliderShape::TriMesh) &&
-         (geometry.triangle == kWholeShape);
-}
-
-/// Tests two convex affine geometries, using AABBs for heightfields only.
-/// A TriMesh overlaps when one of its triangles does; two meshes, having
-/// no volume, never do.
+/// Tests two affine geometries. A TriMesh or a Heightfield overlaps when
+/// one of its triangles does; two of them, having no volume, never do.
 bool geometries_overlap(const ColliderWorldGeometry &query,
                         const ColliderWorldGeometry &target) noexcept {
   if (!math::aabb_intersects(query.worldAabb, target.worldAabb)) {
     return false;
   }
-  if ((query.shape == ColliderShape::Heightfield) ||
-      (target.shape == ColliderShape::Heightfield)) {
-    return true;
-  }
-  if (whole_tri_mesh(query) && whole_tri_mesh(target)) {
+  const bool queryPieces = whole_triangle_shape(query);
+  const bool targetPieces = whole_triangle_shape(target);
+  if (queryPieces && targetPieces) {
     return false;
   }
-  if (whole_tri_mesh(query) || whole_tri_mesh(target)) {
-    const ColliderWorldGeometry &mesh = whole_tri_mesh(query) ? query : target;
-    const ColliderWorldGeometry &other = whole_tri_mesh(query) ? target : query;
+  if (queryPieces || targetPieces) {
+    const ColliderWorldGeometry &mesh = queryPieces ? query : target;
+    const ColliderWorldGeometry &other = queryPieces ? target : query;
     bool overlap = false;
     for_each_shape_piece(mesh, other.worldAabb,
                          [&](const ColliderWorldGeometry &piece) noexcept {
@@ -678,13 +659,13 @@ bool sweep_piece_conservative(const ColliderWorldGeometry &query,
 }
 
 /// sweep_piece_conservative against every convex piece of `target` (each
-/// triangle of a TriMesh near the sweep): the earliest hit, and the piece
-/// it met in `outPiece` when given.
+/// triangle of a TriMesh or a Heightfield near the sweep): the earliest
+/// hit, and the piece it met in `outPiece` when given.
 bool sweep_geometry_conservative(
     const ColliderWorldGeometry &query, const math::Vec3 &direction, float maxT,
     const ColliderWorldGeometry &target, float *outT,
     ColliderWorldGeometry *outPiece = nullptr) noexcept {
-  if (!whole_tri_mesh(target)) {
+  if (!whole_triangle_shape(target)) {
     if (outPiece != nullptr) {
       *outPiece = target;
     }
@@ -735,8 +716,8 @@ math::Vec3 sweep_contact_normal(const math::Vec3 &queryCenterAtHit,
   return math::mul(direction, -1.0F);
 }
 
-/// The unit face normal of a TriMesh triangle piece, turned against
-/// `direction`.
+/// The unit face normal of a TriMesh or Heightfield triangle piece, turned
+/// against `direction`.
 math::Vec3 triangle_face_normal(const ColliderWorldGeometry &piece,
                                 const math::Vec3 &direction) noexcept {
   WorldTriangle triangle{};

@@ -133,9 +133,15 @@ bool take_game_view_screenshot(
 }
 
 bool register_screenshot_command() noexcept {
-  return core::console_register_command(
-      "screenshot", &screenshot_command, nullptr,
-      "Save the Game view as a PNG in the project's Screenshots folder");
+  static constexpr core::ConsoleCommandSpec kSpec{
+      "screenshot",
+      "Save the Game view as a PNG in the project's Screenshots folder",
+      nullptr,
+      0U,
+      core::ConsoleValueType::None,
+      nullptr,
+      false};
+  return core::console_register(kSpec, &screenshot_command, nullptr);
 }
 
 } // namespace engine::editor
