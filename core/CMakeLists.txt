@@ -76,6 +76,7 @@ endif()
 
 engine_add_module_library(engine_core
     SOURCES
+    src/app_content.cpp
     src/asset_identity.cpp
     src/assertion.cpp
     src/bootstrap.cpp
