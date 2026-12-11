@@ -25,6 +25,7 @@
 
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
+#include "engine/renderer/render_device.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -379,14 +380,27 @@ ImVec4 running_tint() noexcept {
 /// The status bar's right group, the play state with the simulation speed
 /// and then the frame rate, against the bar's right edge. Returns its
 /// width.
+/// The graphics API the render device draws with, as the status bar names
+/// it: "Vulkan" for "bgfx/Vulkan", the device's own name otherwise, and
+/// nothing before the device is up.
+const char *graphics_api_name() noexcept {
+  const renderer::RenderDevice *device = renderer::render_device();
+  if (device == nullptr) {
+    return "";
+  }
+  const char *slash = std::strchr(device->name, '/');
+  return (slash != nullptr) ? slash + 1 : device->name;
+}
+
 float draw_status_right(float height, float pad) noexcept {
   const PlayState state = editor_session().playState;
   const char *stateName = (state == PlayState::Playing)  ? "Playing"
                           : (state == PlayState::Paused) ? "Paused"
                                                          : "Edit";
-  char right[64] = {};
-  std::snprintf(right, sizeof(right), "%s  %gx    %.0f fps", stateName,
+  char right[96] = {};
+  std::snprintf(right, sizeof(right), "%s  %gx    %s    %.0f fps", stateName,
                 static_cast<double>(core::cvar_get_float("sim.time_scale", 1.0F)),
+                graphics_api_name(),
                 static_cast<double>(core::get_engine_stats().fps));
   const float width = ImGui::CalcTextSize(right).x;
   ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - pad - width,
