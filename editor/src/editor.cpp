@@ -59,6 +59,7 @@
 #include "editor_console_capture.h"
 #include "editor_entity_rename.h"
 #include "editor_theme.h"
+#include "editor_chrome.h"
 #include "editor_fonts.h"
 #include "editor_frame_history.h"
 #include "editor_import_contents.h"
@@ -130,11 +131,10 @@ void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   }
   advance_thumbnail_frame();
 
-  draw_main_menu_bar();
+  draw_top_bar();
   // File > Open Project's refusals; the hub that shows them inline is not
   // drawn while a project is open.
   draw_project_open_error_popup();
-  draw_toolbar();
 
   const bool showStats = core::cvar_get_bool(kShowStatsCvar, false);
   const core::EngineStats stats = core::get_engine_stats();
@@ -147,13 +147,12 @@ void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
     return;
   }
 
-  const float menuBarHeight = ImGui::GetFrameHeight();
-  const float toolbarHeight = ImGui::GetFrameHeightWithSpacing();
-  const float topOffset = menuBarHeight + toolbarHeight;
-
-  ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x, viewport->Pos.y + topOffset));
-  ImGui::SetNextWindowSize(
-      ImVec2(viewport->Size.x, viewport->Size.y - topOffset));
+  // The work area this frame's bars leave: the top bar took its height
+  // off the viewport as it began.
+  const ImRect work =
+      static_cast<const ImGuiViewportP *>(viewport)->GetBuildWorkRect();
+  ImGui::SetNextWindowPos(work.Min);
+  ImGui::SetNextWindowSize(work.GetSize());
   ImGui::SetNextWindowViewport(viewport->ID);
 
   constexpr ImGuiWindowFlags kDockWindowFlags =

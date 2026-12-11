@@ -8,8 +8,9 @@ namespace engine::editor {
 /// Recording, and a Replay submenu listing the recordings.
 void draw_recording_menu_items() noexcept;
 
-/// Draws the toolbar's cue while a recording ("REC") or replay ("REPLAY")
-/// is open; draws nothing otherwise.
+/// Draws the top bar's cue while a recording ("REC") or replay ("REPLAY")
+/// is open, as text at the cursor the caller placed; draws nothing
+/// otherwise.
 void draw_recording_status() noexcept;
 
 } // namespace engine::editor

@@ -51,8 +51,6 @@ void draw_recording_status() noexcept {
   if (!recording && !runtime::play_replay_active()) {
     return;
   }
-  ImGui::SameLine();
-  ImGui::AlignTextToFramePadding();
   if (recording) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "REC");
     ImGui::SetItemTooltip("This session is being recorded; Stop saves it to "
