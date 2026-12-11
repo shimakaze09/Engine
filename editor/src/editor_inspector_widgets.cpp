@@ -370,15 +370,80 @@ bool inspector_drag_float(const char *label, float *value, float speed,
   return result;
 }
 
+namespace {
+
+/// The slider of a labelled row: ImGui's slider takes the input, drawn as
+/// Facet's thin track, filled in the accent to the knob. A scrub applies
+/// live; Ctrl+click types, committed when the edit ends.
+bool slider_track(float *value, float min, float max, float width) noexcept {
+  const ImGuiID id = ImGui::GetID("##track");
+  float draft = entry_start(id, value);
+  ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_SliderGrab, IM_COL32(0, 0, 0, 0));
+  ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, IM_COL32(0, 0, 0, 0));
+  ImGui::SetNextItemWidth(width);
+  const bool typing = ImGui::TempInputIsActive(id);
+  const bool changed =
+      ImGui::SliderFloat("##track", &draft, min, max, typing ? "%.3f" : "");
+  ImGui::PopStyleColor(5);
+  const bool result = entry_finish(id, ImGui::TempInputIsActive(id), changed,
+                                   draft, value);
+  if (ImGui::TempInputIsActive(id)) {
+    return result;
+  }
+  const ImVec2 lo = ImGui::GetItemRectMin();
+  const ImVec2 hi = ImGui::GetItemRectMax();
+  const float knob = std::round(ImGui::GetFrameHeight() * 0.3F);
+  const float left = lo.x + knob;
+  const float right = hi.x - knob;
+  const float t = (max > min) ? std::clamp((draft - min) / (max - min), 0.0F, 1.0F)
+                              : 0.0F;
+  const float x = left + ((right - left) * t);
+  const float y = (lo.y + hi.y) * 0.5F;
+  const float half = editor_px(2.0F);
+  const ThemeTokens &tokens = current_theme_tokens();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->AddRectFilled(ImVec2(left, y - half), ImVec2(right, y + half),
+                      theme_color_u32(tokens.track), half);
+  list->AddRectFilled(ImVec2(left, y - half), ImVec2(x, y + half),
+                      theme_color_u32(current_accent_colors().base), half);
+  list->AddCircleFilled(ImVec2(x, y), knob, IM_COL32_WHITE);
+  list->AddCircle(ImVec2(x, y), knob, theme_color_u32(tokens.hairlineStrong), 0,
+                  editor_px(1.0F));
+  return result;
+}
+
+} // namespace
+
 bool inspector_slider_float(const char *label, float *value, float min,
                             float max, const char *format) noexcept {
   begin_property(label);
-  const ImGuiID id = ImGui::GetID(kPropertyValueId);
-  float draft = entry_start(id, value);
-  const bool changed =
-      ImGui::SliderFloat(kPropertyValueId, &draft, min, max, format);
-  const bool result = entry_finish(id, ImGui::TempInputIsActive(id), changed,
-                                   draft, value);
+  // A labelled row is a track and a box holding the value, as the Facet
+  // mockup and macOS set a slider out; a segment of a lettered field has
+  // no room for both and stays one ImGui slider.
+  const bool labelled = ImGui::FindRenderedTextEnd(label) != label;
+  bool result = false;
+  if (labelled) {
+    const float width = ImGui::CalcItemWidth();
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+    const float box = std::min(editor_px(64.0F), width * 0.4F);
+    const bool slid = slider_track(value, min, max, width - box - gap);
+    ImGui::SameLine(0.0F, gap);
+    ImGui::SetNextItemWidth(box);
+    const bool typed = inspector_drag_float("##box", value,
+                                            (max - min) / 200.0F, min, max,
+                                            format);
+    result = slid || typed;
+  } else {
+    const ImGuiID id = ImGui::GetID(kPropertyValueId);
+    float draft = entry_start(id, value);
+    const bool changed =
+        ImGui::SliderFloat(kPropertyValueId, &draft, min, max, format);
+    result = entry_finish(id, ImGui::TempInputIsActive(id), changed, draft,
+                          value);
+  }
   end_property();
   return result;
 }
