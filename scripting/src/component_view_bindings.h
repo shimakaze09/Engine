@@ -1,9 +1,9 @@
 // Declares Lua's component views: engine.get_component(entity, type)
-// returns a read-only view of one of the entity's components whose fields
-// are the type's reflected fields, by their C++ names, and the Components
-// table names every type a view can show. Both come from the reflection
-// schema and the runtime's component registry, so a component that joins
-// them is reachable from Lua without binding code.
+// returns a view of one of the entity's components whose fields are the
+// type's reflected fields, read and written by their C++ names, and the
+// Components table names every type a view can show. Both come from the
+// reflection schema and the runtime's component registry, so a component
+// that joins them is reachable from Lua without binding code.
 
 #pragma once
 

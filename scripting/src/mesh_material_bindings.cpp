@@ -69,11 +69,11 @@ int lua_engine_set_mesh(lua_State *state) noexcept {
   }
 
   runtime::MeshComponent component{};
-  static_cast<void>(latest_mesh_component(entity, &component));
+  static_cast<void>(latest_component(entity, &component));
 
   component.meshAssetId = meshId;
   component.meshRef = catalogued_asset_ref(meshId);
-  const bool ok = apply_or_queue_mesh_component(entity, component);
+  const bool ok = apply_or_queue_component(entity, component);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -138,11 +138,11 @@ const char *attach_shape_components(runtime::World *world,
   const WorldServices &worldOps = *runtime_binding().worldServices;
   runtime::RigidBody rigidBody{};
   rigidBody.inverseMass = 1.0F;
-  if (!worldOps.add_rigid_body_op(world, entity, rigidBody)) {
+  if (!write_component_now(world, entity, rigidBody)) {
     return "rigid body";
   }
   const bool hasHull = (collider.shape == runtime::ColliderShape::ConvexHull);
-  if (!worldOps.add_collider_op(world, entity, collider)) {
+  if (!write_component_now(world, entity, collider)) {
     return "collider";
   }
   if (hasHull && !worldOps.has_convex_hull_payload(world, entity)) {
@@ -152,7 +152,7 @@ const char *attach_shape_components(runtime::World *world,
                       "spawn_shape hull slots exhausted — using box collider");
     collider.shape = runtime::ColliderShape::AABB;
     collider.hullSource = runtime::HullSource::None;
-    if (!worldOps.add_collider_op(world, entity, collider)) {
+    if (!write_component_now(world, entity, collider)) {
       return "fallback collider";
     }
   }
@@ -163,7 +163,7 @@ const char *attach_shape_components(runtime::World *world,
   meshComp.meshAssetId = meshId;
   meshComp.meshRef = catalogued_asset_ref(meshId);
   meshComp.albedo = albedo;
-  return worldOps.add_mesh_component_op(world, entity, meshComp)
+  return write_component_now(world, entity, meshComp)
              ? nullptr
              : "mesh component";
 }
@@ -254,10 +254,10 @@ int lua_engine_set_albedo(lua_State *state) noexcept {
   }
 
   runtime::MeshComponent component{};
-  static_cast<void>(latest_mesh_component(entity, &component));
+  static_cast<void>(latest_component(entity, &component));
 
   component.albedo = albedo;
-  const bool ok = apply_or_queue_mesh_component(entity, component);
+  const bool ok = apply_or_queue_component(entity, component);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -273,7 +273,7 @@ int lua_engine_get_albedo(lua_State *state) noexcept {
     return 1;
   }
   runtime::MeshComponent mesh{};
-  if (!latest_mesh_component(entity, &mesh)) {
+  if (!latest_component(entity, &mesh)) {
     lua_pushnil(state);
     return 1;
   }
@@ -290,7 +290,7 @@ int lua_engine_get_mesh(lua_State *state) noexcept {
     return 1;
   }
   runtime::MeshComponent mesh{};
-  if (!latest_mesh_component(entity, &mesh)) {
+  if (!latest_component(entity, &mesh)) {
     lua_pushnil(state);
     return 1;
   }
@@ -307,12 +307,12 @@ int lua_engine_set_roughness(lua_State *state) noexcept {
     return 1;
   }
   runtime::MeshComponent mesh{};
-  if (!latest_mesh_component(entity, &mesh)) {
+  if (!latest_component(entity, &mesh)) {
     lua_pushboolean(state, 0);
     return 1;
   }
   mesh.roughness = value;
-  lua_pushboolean(state, apply_or_queue_mesh_component(entity, mesh) ? 1 : 0);
+  lua_pushboolean(state, apply_or_queue_component(entity, mesh) ? 1 : 0);
   return 1;
 }
 
@@ -323,7 +323,7 @@ int lua_engine_get_roughness(lua_State *state) noexcept {
     return 1;
   }
   runtime::MeshComponent mesh{};
-  if (!latest_mesh_component(entity, &mesh)) {
+  if (!latest_component(entity, &mesh)) {
     lua_pushnil(state);
     return 1;
   }
@@ -340,12 +340,12 @@ int lua_engine_set_metallic(lua_State *state) noexcept {
     return 1;
   }
   runtime::MeshComponent mesh{};
-  if (!latest_mesh_component(entity, &mesh)) {
+  if (!latest_component(entity, &mesh)) {
     lua_pushboolean(state, 0);
     return 1;
   }
   mesh.metallic = value;
-  lua_pushboolean(state, apply_or_queue_mesh_component(entity, mesh) ? 1 : 0);
+  lua_pushboolean(state, apply_or_queue_component(entity, mesh) ? 1 : 0);
   return 1;
 }
 
@@ -356,7 +356,7 @@ int lua_engine_get_metallic(lua_State *state) noexcept {
     return 1;
   }
   runtime::MeshComponent mesh{};
-  if (!latest_mesh_component(entity, &mesh)) {
+  if (!latest_component(entity, &mesh)) {
     lua_pushnil(state);
     return 1;
   }
@@ -373,12 +373,12 @@ int lua_engine_set_opacity(lua_State *state) noexcept {
     return 1;
   }
   runtime::MeshComponent mesh{};
-  if (!latest_mesh_component(entity, &mesh)) {
+  if (!latest_component(entity, &mesh)) {
     lua_pushboolean(state, 0);
     return 1;
   }
   mesh.opacity = value;
-  lua_pushboolean(state, apply_or_queue_mesh_component(entity, mesh) ? 1 : 0);
+  lua_pushboolean(state, apply_or_queue_component(entity, mesh) ? 1 : 0);
   return 1;
 }
 
@@ -389,7 +389,7 @@ int lua_engine_get_opacity(lua_State *state) noexcept {
     return 1;
   }
   runtime::MeshComponent mesh{};
-  if (!latest_mesh_component(entity, &mesh)) {
+  if (!latest_component(entity, &mesh)) {
     lua_pushnil(state);
     return 1;
   }

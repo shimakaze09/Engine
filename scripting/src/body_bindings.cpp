@@ -49,7 +49,7 @@ int lua_engine_get_position(lua_State *state) noexcept {
   // that sets then immediately gets sees its own write, not stale
   // committed state.
   runtime::Transform transform{};
-  if (!latest_transform(entity, &transform)) {
+  if (!latest_component(entity, &transform)) {
     lua_pushnil(state);
     return 1;
   }
@@ -70,7 +70,7 @@ int lua_engine_set_position(lua_State *state) noexcept {
   }
 
   runtime::Transform transform{};
-  static_cast<void>(latest_transform(entity, &transform));
+  static_cast<void>(latest_component(entity, &transform));
   transform.position = position;
 
   const bool ok = apply_or_queue_transform(entity, transform, true);
@@ -86,7 +86,7 @@ int lua_engine_get_velocity(lua_State *state) noexcept {
   }
 
   runtime::RigidBody rigidBody{};
-  if (!latest_rigid_body(entity, &rigidBody)) {
+  if (!latest_component(entity, &rigidBody)) {
     lua_pushnil(state);
     return 1;
   }
@@ -114,7 +114,7 @@ int lua_engine_add_rigid_body(lua_State *state) noexcept {
     rigidBody.inverseMass = static_cast<float>(lua_tonumber(state, 2));
   }
 
-  const bool ok = apply_or_queue_rigid_body(entity, rigidBody);
+  const bool ok = apply_or_queue_component(entity, rigidBody);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -145,7 +145,7 @@ int lua_engine_set_velocity(lua_State *state) noexcept {
   }
 
   runtime::RigidBody rigidBody{};
-  if (!latest_rigid_body(entity, &rigidBody)) {
+  if (!latest_component(entity, &rigidBody)) {
     core::log_message(core::LogLevel::Warning, "scripting",
                       "set_velocity requires an existing RigidBody");
     lua_pushboolean(state, 0);
@@ -162,7 +162,7 @@ int lua_engine_set_velocity(lua_State *state) noexcept {
     rigidBody.sleepFrameCount = 0U;
   }
 
-  const bool ok = apply_or_queue_rigid_body(entity, rigidBody);
+  const bool ok = apply_or_queue_component(entity, rigidBody);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -210,7 +210,7 @@ int lua_engine_set_acceleration(lua_State *state) noexcept {
   }
 
   runtime::RigidBody rigidBody{};
-  if (!latest_rigid_body(entity, &rigidBody)) {
+  if (!latest_component(entity, &rigidBody)) {
     core::log_message(core::LogLevel::Warning, "scripting",
                       "set_acceleration requires an existing RigidBody");
     lua_pushboolean(state, 0);
@@ -221,7 +221,7 @@ int lua_engine_set_acceleration(lua_State *state) noexcept {
       math::clamp(math::sub(acceleration, current_world_gravity()),
                   -kMaxScriptAcceleration, kMaxScriptAcceleration));
 
-  const bool ok = apply_or_queue_rigid_body(entity, rigidBody);
+  const bool ok = apply_or_queue_component(entity, rigidBody);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -241,7 +241,7 @@ int lua_engine_set_additional_acceleration(lua_State *state) noexcept {
   }
 
   runtime::RigidBody rigidBody{};
-  if (!latest_rigid_body(entity, &rigidBody)) {
+  if (!latest_component(entity, &rigidBody)) {
     core::log_message(core::LogLevel::Warning, "scripting",
                       "set_additional_acceleration requires an existing "
                       "RigidBody");
@@ -252,7 +252,7 @@ int lua_engine_set_additional_acceleration(lua_State *state) noexcept {
       &rigidBody, math::clamp(additionalAcceleration, -kMaxScriptAcceleration,
                               kMaxScriptAcceleration));
 
-  const bool ok = apply_or_queue_rigid_body(entity, rigidBody);
+  const bool ok = apply_or_queue_component(entity, rigidBody);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -265,7 +265,7 @@ int lua_engine_get_angular_velocity(lua_State *state) noexcept {
   }
 
   runtime::RigidBody rigidBody{};
-  if (!latest_rigid_body(entity, &rigidBody)) {
+  if (!latest_component(entity, &rigidBody)) {
     lua_pushnil(state);
     return 1;
   }
@@ -286,7 +286,7 @@ int lua_engine_set_angular_velocity(lua_State *state) noexcept {
   }
 
   runtime::RigidBody rigidBody{};
-  if (!latest_rigid_body(entity, &rigidBody)) {
+  if (!latest_component(entity, &rigidBody)) {
     core::log_message(core::LogLevel::Warning, "scripting",
                       "set_angular_velocity requires an existing RigidBody");
     lua_pushboolean(state, 0);
@@ -304,7 +304,7 @@ int lua_engine_set_angular_velocity(lua_State *state) noexcept {
     rigidBody.sleepFrameCount = 0U;
   }
 
-  const bool ok = apply_or_queue_rigid_body(entity, rigidBody);
+  const bool ok = apply_or_queue_component(entity, rigidBody);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -341,7 +341,7 @@ int lua_engine_get_rotation(lua_State *state) noexcept {
     return 1;
   }
   runtime::Transform transform{};
-  if (!latest_transform(entity, &transform)) {
+  if (!latest_component(entity, &transform)) {
     lua_pushnil(state);
     return 1;
   }
@@ -359,7 +359,7 @@ int push_rotation_axis(lua_State *state,
   runtime::Entity entity{};
   runtime::Transform transform{};
   if (!read_entity(state, 1, &entity) ||
-      !latest_transform(entity, &transform)) {
+      !latest_component(entity, &transform)) {
     lua_pushnil(state);
     return 1;
   }
@@ -399,7 +399,7 @@ int lua_engine_set_rotation(lua_State *state) noexcept {
   }
 
   runtime::Transform transform{};
-  static_cast<void>(latest_transform(entity, &transform));
+  static_cast<void>(latest_component(entity, &transform));
   transform.rotation = rotation;
 
   const bool ok = apply_or_queue_transform(entity, transform, true);
@@ -424,7 +424,7 @@ int lua_engine_look_at(lua_State *state) noexcept {
   }
   runtime::Transform transform{};
   math::Quat rotation{};
-  if (!latest_transform(entity, &transform) ||
+  if (!latest_component(entity, &transform) ||
       !math::look_rotation(math::sub(point, transform.position),
                            math::Vec3(0.0F, 1.0F, 0.0F), &rotation)) {
     lua_pushboolean(state, 0);
@@ -443,7 +443,7 @@ int lua_engine_get_scale(lua_State *state) noexcept {
     return 1;
   }
   runtime::Transform transform{};
-  if (!latest_transform(entity, &transform)) {
+  if (!latest_component(entity, &transform)) {
     lua_pushnil(state);
     return 1;
   }
@@ -463,7 +463,7 @@ int lua_engine_set_scale(lua_State *state) noexcept {
   }
 
   runtime::Transform transform{};
-  static_cast<void>(latest_transform(entity, &transform));
+  static_cast<void>(latest_component(entity, &transform));
   transform.scale = scale;
 
   const bool ok = apply_or_queue_transform(entity, transform, true);
@@ -480,7 +480,7 @@ int lua_engine_get_inverse_mass(lua_State *state) noexcept {
     return 1;
   }
   runtime::RigidBody rigidBody{};
-  if (!latest_rigid_body(entity, &rigidBody)) {
+  if (!latest_component(entity, &rigidBody)) {
     lua_pushnil(state);
     return 1;
   }
@@ -495,7 +495,7 @@ int lua_engine_set_inverse_mass(lua_State *state) noexcept {
     return 1;
   }
   runtime::RigidBody rigidBody{};
-  if (!latest_rigid_body(entity, &rigidBody)) {
+  if (!latest_component(entity, &rigidBody)) {
     lua_pushboolean(state, 0);
     return 1;
   }
@@ -509,7 +509,7 @@ int lua_engine_set_inverse_mass(lua_State *state) noexcept {
     rigidBody.inverseInertia = math::mul(
         rigidBody.inverseInertia, rigidBody.inverseMass / previousInverseMass);
   }
-  const bool ok = apply_or_queue_rigid_body(entity, rigidBody);
+  const bool ok = apply_or_queue_component(entity, rigidBody);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -525,7 +525,7 @@ int lua_engine_get_body_type(lua_State *state) noexcept {
   runtime::Entity entity{};
   runtime::RigidBody rigidBody{};
   if (!read_entity(state, 1, &entity) ||
-      !latest_rigid_body(entity, &rigidBody)) {
+      !latest_component(entity, &rigidBody)) {
     lua_pushnil(state);
     return 1;
   }
@@ -565,7 +565,7 @@ int lua_engine_set_body_type(lua_State *state) noexcept {
     return 1;
   }
   runtime::RigidBody rigidBody{};
-  if (!latest_rigid_body(entity, &rigidBody)) {
+  if (!latest_component(entity, &rigidBody)) {
     core::log_message(core::LogLevel::Warning, "scripting",
                       "set_body_type requires an existing RigidBody");
     lua_pushboolean(state, 0);
@@ -574,7 +574,7 @@ int lua_engine_set_body_type(lua_State *state) noexcept {
   rigidBody.bodyType = type;
   rigidBody.sleeping = false;
   rigidBody.sleepFrameCount = 0U;
-  const bool ok = apply_or_queue_rigid_body(entity, rigidBody);
+  const bool ok = apply_or_queue_component(entity, rigidBody);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -607,7 +607,7 @@ int lua_engine_set_parent(lua_State *state) noexcept {
   }
 
   runtime::Transform transform{};
-  if (!latest_transform(child, &transform)) {
+  if (!latest_component(child, &transform)) {
     core::log_message(core::LogLevel::Warning, "scripting",
                       "set_parent requires the child to have a Transform");
     lua_pushboolean(state, 0);
@@ -628,7 +628,7 @@ int lua_engine_get_parent(lua_State *state) noexcept {
   }
 
   runtime::Transform transform{};
-  if (!latest_transform(child, &transform) ||
+  if (!latest_component(child, &transform) ||
       (transform.parentId == runtime::kInvalidPersistentId)) {
     lua_pushnil(state);
     return 1;
