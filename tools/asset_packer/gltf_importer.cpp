@@ -3,7 +3,8 @@
 // convex hull and thumbnail, and under importAllPrimitives every other
 // primitive likewise as a sub-asset beside it and a model prefab of its
 // node hierarchy, plus a .skel and one .anim per clip when the source is
-// skinned.
+// skinned. The primary's .cookmeta records what became of each primitive
+// of a source that holds more than one.
 
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +24,7 @@
 #include "model_prefab.h"
 #include "packer_shared.h"
 #include "skeleton_import.h"
+#include "source_contents_record.h"
 
 namespace engine::tools {
 namespace {
@@ -360,7 +362,8 @@ int cook_primitive(const PrimitiveCook &cook, const cgltf_primitive &primitive,
 int cook_other_primitives(const PrimitiveCook &cook, const cgltf_data &data,
                           const ImportSettings &cooked,
                           std::vector<std::string> *outputs,
-                          std::vector<CookedPrimitive> *primitives) {
+                          std::vector<CookedPrimitive> *primitives,
+                          SourceContentsRecord *record) {
   const cgltf_size selectedMesh = (*primitives)[0].mesh;
   const cgltf_size selectedPrimitive = (*primitives)[0].primitive;
   const std::string base = cooked_output_base((*primitives)[0].path.c_str());
@@ -386,6 +389,8 @@ int cook_other_primitives(const PrimitiveCook &cook, const cgltf_data &data,
                      "sub-asset name \"%s\" is taken by another primitive\n",
                      static_cast<std::size_t>(m), meshName.c_str(),
                      static_cast<std::size_t>(p), name.c_str());
+        mark_not_imported(record, m, p,
+                          "its sub-asset name is taken by another primitive");
         continue;
       }
       const std::string subPath = base + "." + name + ".mesh";
@@ -402,11 +407,14 @@ int cook_other_primitives(const PrimitiveCook &cook, const cgltf_data &data,
                      "cannot be cooked (see the error above)\n",
                      static_cast<std::size_t>(m), meshName.c_str(),
                      static_cast<std::size_t>(p));
+        mark_not_imported(record, m, p,
+                          "it cannot be cooked (the cook log says why)");
         continue;
       }
       if (exitCode != 0) {
         return exitCode;
       }
+      mark_cooked(record, m, p, subPath);
       std::printf("cooked primitive: %s (mesh %zu '%s' primitive %zu)\n",
                   subPath.c_str(), static_cast<std::size_t>(m),
                   meshName.c_str(), static_cast<std::size_t>(p));
@@ -423,9 +431,10 @@ int cook_all_primitives_outputs(const PrimitiveCook &cook,
                                 const cgltf_data &data,
                                 const ImportSettings &cooked,
                                 std::vector<std::string> *outputs,
-                                std::vector<CookedPrimitive> *primitives) {
+                                std::vector<CookedPrimitive> *primitives,
+                                SourceContentsRecord *record) {
   const int exitCode =
-      cook_other_primitives(cook, data, cooked, outputs, primitives);
+      cook_other_primitives(cook, data, cooked, outputs, primitives, record);
   if (exitCode != 0) {
     return exitCode;
   }
@@ -436,7 +445,34 @@ int cook_all_primitives_outputs(const PrimitiveCook &cook,
   prefab.rootName = std::filesystem::path(cook.inputPath).stem().string();
   prefab.settings = cook.settings;
   prefab.primitives = primitives;
-  return cook_model_prefab(data, prefab, outputs);
+  const int prefabExitCode = cook_model_prefab(data, prefab, outputs);
+  if (prefabExitCode == 0) {
+    record->modelPrefab = std::filesystem::path(prefab.prefabPath)
+                              .filename()
+                              .generic_string();
+  }
+  return prefabExitCode;
+}
+
+/// Rewrites the primary output's .cookmeta with what the cook made of
+/// every primitive, once the others are cooked. A source with one
+/// primitive records nothing, so its .cookmeta is as it always was.
+int record_source_contents(const PrimitiveCook &cook,
+                           const PrimitiveData &primary,
+                           const ImportSettings &cooked,
+                           const CookedPrimitive &selected,
+                           SourceContentsRecord *record) {
+  if ((record->entries.size() + record->omitted) <= 1U) {
+    return 0;
+  }
+  mark_cooked(record, selected.mesh, selected.primitive, selected.path);
+  if (!write_metadata_file(cook.inputPath, selected.path.c_str(), primary,
+                           cook.sourceHash, *cook.dependencies, cooked,
+                           record)) {
+    std::fprintf(stderr, "error: failed to write metadata sidecar\n");
+    return 12;
+  }
+  return 0;
 }
 
 CookResult cook_gltf(const CookRequest &request) {
@@ -543,15 +579,20 @@ CookResult cook_gltf(const CookRequest &request) {
   }
   std::vector<CookedPrimitive> primitives{
       CookedPrimitive{meshIdx, primIdx, outputPath}};
+  SourceContentsRecord record = begin_source_contents(*data);
+  int subExitCode = 0;
   if (importSettings.importAllPrimitives) {
-    const int subExitCode = cook_all_primitives_outputs(
-        cook, *data, cookedSettings, &cookedOutputs, &primitives);
-    if (subExitCode != 0) {
-      cgltf_free(data);
-      return failed(&result, subExitCode);
-    }
+    subExitCode = cook_all_primitives_outputs(
+        cook, *data, cookedSettings, &cookedOutputs, &primitives, &record);
+  }
+  if (subExitCode == 0) {
+    subExitCode = record_source_contents(cook, primitiveData, cookedSettings,
+                                         primitives[0], &record);
   }
   cgltf_free(data);
+  if (subExitCode != 0) {
+    return failed(&result, subExitCode);
+  }
   const std::size_t subAssets = primitives.size() - 1U;
 
   char summary[320] = {};

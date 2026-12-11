@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/core/entity.h"
 #include "engine/renderer/command_buffer.h"
 
 namespace engine::core {
@@ -82,6 +83,17 @@ struct EditorBridge final {
   // the Game view focused, no text field taking keys. A game's cursor mode
   // holds only then. Null means never.
   bool (*game_has_focus)() noexcept = nullptr;
+  // Bracket an agent's scene edit (entity_create, entity_set,
+  // entity_delete) so the editor records it as one undo step while it is
+  // not in Play. begin captures the entity `persistentId` names and its
+  // subtree (kInvalidPersistentId before a create) and returns whether the
+  // editor is recording; end records the change to the entity now named
+  // `persistentId` (a create's new id), or drops the capture when
+  // `applied` is false. Main thread; null means no recording.
+  bool (*begin_agent_edit)(core::PersistentId persistentId) noexcept =
+      nullptr;
+  void (*end_agent_edit)(core::PersistentId persistentId,
+                         bool applied) noexcept = nullptr;
 };
 
 /// Capacity a recovery copy's path is written into.

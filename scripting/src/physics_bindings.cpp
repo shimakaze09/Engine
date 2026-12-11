@@ -98,7 +98,7 @@ int lua_engine_add_capsule_collider(lua_State *state) noexcept {
   collider.shape = runtime::ColliderShape::Capsule;
   collider.halfExtents = math::Vec3(radius, halfHeight, radius);
 
-  const bool ok = apply_or_queue_collider(entity, collider);
+  const bool ok = apply_or_queue_component(entity, collider);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -116,7 +116,7 @@ int lua_engine_add_collider(lua_State *state) noexcept {
   runtime::Collider collider{};
   collider.halfExtents = halfExtents;
 
-  const bool ok = apply_or_queue_collider(entity, collider);
+  const bool ok = apply_or_queue_component(entity, collider);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -133,13 +133,13 @@ int lua_engine_set_restitution(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushboolean(state, 0);
     return 1;
   }
 
   collider.restitution = value;
-  const bool ok = apply_or_queue_collider(entity, collider);
+  const bool ok = apply_or_queue_component(entity, collider);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -158,14 +158,14 @@ int lua_engine_set_friction(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushboolean(state, 0);
     return 1;
   }
 
   collider.staticFriction = staticF;
   collider.dynamicFriction = dynamicF;
-  const bool ok = apply_or_queue_collider(entity, collider);
+  const bool ok = apply_or_queue_component(entity, collider);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -184,7 +184,7 @@ int lua_engine_set_lock_rotation(lua_State *state) noexcept {
   const bool locked = lua_toboolean(state, 2) != 0;
 
   runtime::RigidBody rigidBody{};
-  if (!latest_rigid_body(entity, &rigidBody)) {
+  if (!latest_component(entity, &rigidBody)) {
     core::log_message(core::LogLevel::Warning, "scripting",
                       "set_lock_rotation requires an existing RigidBody");
     lua_pushboolean(state, 0);
@@ -214,7 +214,7 @@ int lua_engine_set_lock_rotation(lua_State *state) noexcept {
     rigidBody.inertiaAuthored = false;
   }
 
-  const bool ok = apply_or_queue_rigid_body(entity, rigidBody);
+  const bool ok = apply_or_queue_component(entity, rigidBody);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -269,7 +269,7 @@ int lua_engine_set_collider_material(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushboolean(state, 0);
     return 1;
   }
@@ -284,7 +284,7 @@ int lua_engine_set_collider_material(lua_State *state) noexcept {
     return 1;
   }
 
-  const bool ok = apply_or_queue_collider(entity, collider);
+  const bool ok = apply_or_queue_component(entity, collider);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -302,12 +302,12 @@ int lua_engine_set_collision_layer(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushboolean(state, 0);
     return 1;
   }
   collider.collisionLayer = bits;
-  const bool ok = apply_or_queue_collider(entity, collider);
+  const bool ok = apply_or_queue_component(entity, collider);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -325,12 +325,12 @@ int lua_engine_set_collision_mask(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushboolean(state, 0);
     return 1;
   }
   collider.collisionMask = bits;
-  const bool ok = apply_or_queue_collider(entity, collider);
+  const bool ok = apply_or_queue_component(entity, collider);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -340,7 +340,7 @@ int lua_engine_set_collision_mask(lua_State *state) noexcept {
 int lua_engine_get_collision_layer(lua_State *state) noexcept {
   runtime::Entity entity{};
   runtime::Collider collider{};
-  if (!read_entity(state, 1, &entity) || !latest_collider(entity, &collider)) {
+  if (!read_entity(state, 1, &entity) || !latest_component(entity, &collider)) {
     lua_pushnil(state);
     return 1;
   }
@@ -352,7 +352,7 @@ int lua_engine_get_collision_layer(lua_State *state) noexcept {
 int lua_engine_get_collision_mask(lua_State *state) noexcept {
   runtime::Entity entity{};
   runtime::Collider collider{};
-  if (!read_entity(state, 1, &entity) || !latest_collider(entity, &collider)) {
+  if (!read_entity(state, 1, &entity) || !latest_component(entity, &collider)) {
     lua_pushnil(state);
     return 1;
   }
@@ -430,7 +430,7 @@ int lua_engine_add_character_controller(lua_State *state) noexcept {
     return 1;
   }
   math::CharacterControllerComponent controller{};
-  static_cast<void>(latest_character_controller(entity, &controller));
+  static_cast<void>(latest_component(entity, &controller));
   if (!read_optional_finite_number_arg(state, 2, controller.slopeLimit,
                                        &controller.slopeLimit) ||
       !read_optional_finite_number_arg(state, 3, controller.stepOffset,
@@ -445,7 +445,7 @@ int lua_engine_add_character_controller(lua_State *state) noexcept {
     return 1;
   }
   lua_pushboolean(
-      state, apply_or_queue_character_controller(entity, controller) ? 1 : 0);
+      state, apply_or_queue_component(entity, controller) ? 1 : 0);
   return 1;
 }
 
@@ -455,7 +455,7 @@ int lua_engine_get_character_controller(lua_State *state) noexcept {
   runtime::Entity entity{};
   math::CharacterControllerComponent controller{};
   if (!runtime_bound() || !read_entity(state, 1, &entity) ||
-      !latest_character_controller(entity, &controller)) {
+      !latest_component(entity, &controller)) {
     lua_pushnil(state);
     return 1;
   }
@@ -472,8 +472,9 @@ int lua_engine_remove_character_controller(lua_State *state) noexcept {
     lua_pushboolean(state, 0);
     return 1;
   }
-  lua_pushboolean(state,
-                  apply_or_queue_remove_character_controller(entity) ? 1 : 0);
+  const bool removed = apply_or_queue_remove_component<
+      runtime::CharacterControllerComponent>(entity);
+  lua_pushboolean(state, removed ? 1 : 0);
   return 1;
 }
 
@@ -523,7 +524,7 @@ int lua_engine_is_grounded(lua_State *state) noexcept {
   runtime::Entity entity{};
   math::CharacterControllerComponent controller{};
   lua_pushboolean(state, (runtime_bound() && read_entity(state, 1, &entity) &&
-                          latest_character_controller(entity, &controller) &&
+                          latest_component(entity, &controller) &&
                           controller.grounded)
                              ? 1
                              : 0);
@@ -543,12 +544,12 @@ int lua_engine_set_trigger(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushboolean(state, 0);
     return 1;
   }
   collider.isTrigger = lua_toboolean(state, 2) != 0;
-  const bool ok = apply_or_queue_collider(entity, collider);
+  const bool ok = apply_or_queue_component(entity, collider);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -561,7 +562,7 @@ int lua_engine_is_trigger(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushnil(state);
     return 1;
   }
@@ -1180,7 +1181,7 @@ int lua_engine_get_half_extents(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushnil(state);
     return 1;
   }
@@ -1200,12 +1201,12 @@ int lua_engine_set_half_extents(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushboolean(state, 0);
     return 1;
   }
   collider.halfExtents = halfExtents;
-  lua_pushboolean(state, apply_or_queue_collider(entity, collider) ? 1 : 0);
+  lua_pushboolean(state, apply_or_queue_component(entity, collider) ? 1 : 0);
   return 1;
 }
 
@@ -1216,7 +1217,7 @@ int lua_engine_get_restitution(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushnil(state);
     return 1;
   }
@@ -1231,7 +1232,7 @@ int lua_engine_get_friction(lua_State *state) noexcept {
     return 1;
   }
   runtime::Collider collider{};
-  if (!latest_collider(entity, &collider)) {
+  if (!latest_component(entity, &collider)) {
     lua_pushnil(state);
     return 1;
   }

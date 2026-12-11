@@ -2,23 +2,31 @@
 // World's scene with (decision 0027), each entity in the scene file's own
 // JSON (scene_entity_codec.h): entities lists them, entity_get shows one,
 // entity_create, entity_set and entity_delete change them, scene_save
-// writes the World as a scene, and scene_open loads one, holding the
-// agent's next call until it has replaced the World. An entity is named by
-// its persistent id, which a saved and reopened scene keeps.
+// writes the World as a scene, scene_open loads one, holding the agent's
+// next call until it has replaced the World, and scenes lists the ones the
+// project's document names. An entity is named by its persistent id, which
+// a saved and reopened scene keeps. An editor not in Play records each
+// create, set and delete as one undo step through the editor bridge.
 
 #include "agent_commands.h"
 
+#include "engine/content/project_document.h"
 #include "engine/core/console.h"
 #include "engine/core/json.h"
+#include "engine/engine_config.h"
+#include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/sim_control.h"
 #include "engine/runtime/world.h"
 #include "engine/scripting/scripting.h"
 #include "scene_entity_codec.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <new>
 
 namespace engine::runtime {
 
@@ -106,32 +114,15 @@ constexpr ConsoleCommandSpec kOpenSpec{
     ConsoleValueType::Boolean,
     "True once the load is queued; entities shows what it loaded",
     true};
-
-/// The running World, or null with the console told why.
-World *world_or_fail(const char *command) noexcept {
-  World *world = simulated_world();
-  if (world == nullptr) {
-    char text[96] = {};
-    std::snprintf(text, sizeof(text), "%s: no run is playing", command);
-    core::console_fail(text);
-  }
-  return world;
-}
-
-/// The live entity whose persistent id is `token`, or kInvalidEntity with
-/// the console told why.
-Entity entity_or_fail(const World &world, const char *command,
-                      const char *token) noexcept {
-  const auto id = static_cast<PersistentId>(std::strtoul(token, nullptr, 10));
-  const Entity entity = world.find_entity_by_persistent_id(id);
-  if (entity == kInvalidEntity) {
-    char text[96] = {};
-    std::snprintf(text, sizeof(text), "%s: no entity has id %s", command,
-                  token);
-    core::console_fail(text);
-  }
-  return entity;
-}
+constexpr ConsoleCommandSpec kScenesSpec{
+    "scenes",
+    "List the open project's scenes, a line each in its document's order, "
+    "the startup scene marked (startup)",
+    nullptr,
+    0U,
+    ConsoleValueType::Integer,
+    "How many scenes the project lists",
+    false};
 
 /// Parses `text` as a JSON object and applies it to `entity`; false, with
 /// the console told why, when it is not one or is refused.
@@ -174,7 +165,7 @@ bool scene_path_ok(const char *command, const char *path) noexcept {
 }
 
 void cmd_entities(const char *const *, int, void *) noexcept {
-  const World *world = world_or_fail("entities");
+  const World *world = agent_world_or_fail("entities");
   if (world == nullptr) {
     return;
   }
@@ -203,9 +194,9 @@ void cmd_entities(const char *const *, int, void *) noexcept {
 }
 
 void cmd_get(const char *const *args, int, void *) noexcept {
-  const World *world = world_or_fail("entity_get");
+  const World *world = agent_world_or_fail("entity_get");
   const Entity entity = (world != nullptr)
-                            ? entity_or_fail(*world, "entity_get", args[1])
+                            ? agent_entity_or_fail(*world, "entity_get", args[1])
                             : kInvalidEntity;
   if (entity == kInvalidEntity) {
     return;
@@ -221,44 +212,74 @@ void cmd_get(const char *const *args, int, void *) noexcept {
       static_cast<std::int64_t>(world->persistent_id(entity)));
 }
 
+/// Starts an edit of the entity `id` names that an editor not in Play
+/// records as one undo step; whether it is recording.
+bool begin_recorded(PersistentId id) noexcept {
+  const EditorBridge *bridge = editor_bridge();
+  return (bridge != nullptr) && (bridge->begin_agent_edit != nullptr) &&
+         (bridge->end_agent_edit != nullptr) && bridge->begin_agent_edit(id);
+}
+
+/// Ends the edit begin_recorded started, when it is recording.
+void end_recorded(bool recording, PersistentId id, bool applied) noexcept {
+  if (recording) {
+    editor_bridge()->end_agent_edit(id, applied);
+  }
+}
+
 void cmd_create(const char *const *args, int argCount, void *) noexcept {
-  World *world = world_or_fail("entity_create");
+  World *world = agent_world_or_fail("entity_create");
   if (world == nullptr) {
     return;
   }
+  const bool recording = begin_recorded(kInvalidPersistentId);
   const Entity entity = world->create_scene_object();
-  if (entity == kInvalidEntity) {
+  bool applied = (entity != kInvalidEntity);
+  if (!applied) {
     core::console_fail("entity_create: the World has no room for another");
-    return;
-  }
-  if ((argCount > 1) && !apply_text(*world, entity, "entity_create", args[1])) {
+  } else if ((argCount > 1) &&
+             !apply_text(*world, entity, "entity_create", args[1])) {
     static_cast<void>(world->destroy_entity(entity));
-    return;
+    applied = false;
   }
-  core::console_return_integer(
-      static_cast<std::int64_t>(world->persistent_id(entity)));
+  const PersistentId id = applied ? world->persistent_id(entity)
+                                  : kInvalidPersistentId;
+  end_recorded(recording, id, applied);
+  if (applied) {
+    core::console_return_integer(static_cast<std::int64_t>(id));
+  }
 }
 
 void cmd_set(const char *const *args, int, void *) noexcept {
-  World *world = world_or_fail("entity_set");
+  World *world = agent_world_or_fail("entity_set");
   const Entity entity = (world != nullptr)
-                            ? entity_or_fail(*world, "entity_set", args[1])
+                            ? agent_entity_or_fail(*world, "entity_set", args[1])
                             : kInvalidEntity;
-  if ((entity != kInvalidEntity) &&
-      apply_text(*world, entity, "entity_set", args[2])) {
+  if (entity == kInvalidEntity) {
+    return;
+  }
+  const PersistentId id = world->persistent_id(entity);
+  const bool recording = begin_recorded(id);
+  const bool applied = apply_text(*world, entity, "entity_set", args[2]);
+  end_recorded(recording, id, applied);
+  if (applied) {
     core::console_return_boolean(true);
   }
 }
 
 void cmd_delete(const char *const *args, int, void *) noexcept {
-  World *world = world_or_fail("entity_delete");
+  World *world = agent_world_or_fail("entity_delete");
   const Entity entity = (world != nullptr)
-                            ? entity_or_fail(*world, "entity_delete", args[1])
+                            ? agent_entity_or_fail(*world, "entity_delete", args[1])
                             : kInvalidEntity;
   if (entity == kInvalidEntity) {
     return;
   }
-  if (!world->destroy_entity(entity)) {
+  const PersistentId id = world->persistent_id(entity);
+  const bool recording = begin_recorded(id);
+  const bool applied = world->destroy_entity(entity);
+  end_recorded(recording, id, applied);
+  if (!applied) {
     core::console_fail("entity_delete: the World refused");
     return;
   }
@@ -266,7 +287,7 @@ void cmd_delete(const char *const *args, int, void *) noexcept {
 }
 
 void cmd_save(const char *const *args, int, void *) noexcept {
-  const World *world = world_or_fail("scene_save");
+  const World *world = agent_world_or_fail("scene_save");
   if ((world == nullptr) || !scene_path_ok("scene_save", args[1])) {
     return;
   }
@@ -279,7 +300,7 @@ void cmd_save(const char *const *args, int, void *) noexcept {
 }
 
 void cmd_open(const char *const *args, int, void *) noexcept {
-  if ((world_or_fail("scene_open") == nullptr) ||
+  if ((agent_world_or_fail("scene_open") == nullptr) ||
       !scene_path_ok("scene_open", args[1])) {
     return;
   }
@@ -289,6 +310,35 @@ void cmd_open(const char *const *args, int, void *) noexcept {
     return;
   }
   core::console_return_boolean(true);
+}
+
+/// The scenes the project's document lists, read from the document on
+/// disk, the list's one owner, rather than from a copy taken at open.
+void cmd_scenes(const char *const *, int, void *) noexcept {
+  const char *projectFile = active_config().projectFile;
+  if ((projectFile == nullptr) || (projectFile[0] == '\0')) {
+    core::console_fail("scenes: no project is open");
+    return;
+  }
+  std::unique_ptr<content::ProjectDocument> document(
+      new (std::nothrow) content::ProjectDocument());
+  if ((document == nullptr) ||
+      !content::read_project_document(projectFile, document.get())
+           .has_value()) {
+    core::console_fail("scenes: the project's document could not be read; "
+                       "the log says why");
+    return;
+  }
+  char line[content::kProjectPathCapacity + 16U] = {};
+  for (std::size_t index = 0U; index < document->sceneCount; ++index) {
+    const char *scene = document->scenes[index];
+    std::snprintf(line, sizeof(line), "%s%s", scene,
+                  (std::strcmp(scene, document->startupScene) == 0)
+                      ? " (startup)"
+                      : "");
+    core::console_print(line);
+  }
+  core::console_return_integer(static_cast<std::int64_t>(document->sceneCount));
 }
 
 } // namespace
@@ -305,6 +355,7 @@ void register_agent_scene_commands() noexcept {
   static_cast<void>(core::console_register(kDeleteSpec, &cmd_delete, nullptr));
   static_cast<void>(core::console_register(kSaveSpec, &cmd_save, nullptr));
   static_cast<void>(core::console_register(kOpenSpec, &cmd_open, nullptr));
+  static_cast<void>(core::console_register(kScenesSpec, &cmd_scenes, nullptr));
 }
 
 } // namespace engine::runtime

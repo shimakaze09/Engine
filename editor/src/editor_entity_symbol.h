@@ -1,0 +1,36 @@
+// Chooses the symbol that stands for an entity wherever the editor shows
+// one, the Entities panel rows and the Scene view's icons alike, from the
+// components it has, in one priority order: camera, light, mesh, script,
+// then a plain entity, as Unity's Hierarchy picks a GameObject's icon.
+
+#pragma once
+
+#include "editor_symbols.h"
+
+#include "engine/runtime/world.h"
+
+namespace engine::editor {
+
+/// The components that decide an entity's symbol.
+struct EntityTypeFacts final {
+  bool camera = false;
+  /// A Light component of the directional type.
+  bool directionalLight = false;
+  /// A Point Light component, or a Light component of the point type.
+  bool pointLight = false;
+  bool spotLight = false;
+  bool mesh = false;
+  bool script = false;
+};
+
+/// The symbol for an entity with `facts`: Camera, then the light's kind
+/// (Sun, Bulb, then Spot when it has more than one), Mesh, Script, and
+/// Entity for none of them. Pure; any thread.
+Symbol entity_type_symbol(const EntityTypeFacts &facts) noexcept;
+
+/// Reads `entity`'s facts from `world`; all false for a dead handle. Main
+/// thread, like every World read.
+EntityTypeFacts entity_type_facts(const runtime::World &world,
+                                  runtime::Entity entity) noexcept;
+
+} // namespace engine::editor

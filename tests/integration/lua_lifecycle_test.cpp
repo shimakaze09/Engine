@@ -368,7 +368,7 @@ function verify_demo_scripts()
         [engine.KEY_UP] = true,
         [engine.KEY_DOWN] = true,
     }
-    player.on_tick(42, 1.0 / 60.0)
+    player.on_fixed_tick(42, 1.0 / 60.0)
     expect_equal(captured_x, 0.0, "opposite horizontal input")
     expect_equal(captured_z, 0.0, "opposite vertical input")
 
@@ -376,7 +376,7 @@ function verify_demo_scripts()
         [engine.KEY_LEFT] = true,
         [engine.KEY_UP] = true,
     }
-    player.on_tick(42, 1.0 / 60.0)
+    player.on_fixed_tick(42, 1.0 / 60.0)
     local inverse_length = 1.0 / math.sqrt(2.0)
     local expected_diagonal = -1.0 * inverse_length * 5.0
     expect_equal(captured_x, expected_diagonal, "normalized diagonal x")
@@ -385,11 +385,11 @@ function verify_demo_scripts()
     keys = {}
     jump_pressed = true
     ray_hits = {{ entity = 42, ny = 1.0 }}
-    player.on_tick(42, 1.0 / 60.0)
+    player.on_fixed_tick(42, 1.0 / 60.0)
     expect_equal(captured_y, 0.0, "self hit must not ground player")
 
     ray_hits = {{ entity = 99, ny = 1.0 }}
-    player.on_tick(42, 1.0 / 60.0)
+    player.on_fixed_tick(42, 1.0 / 60.0)
     expect_equal(captured_y, 7.0, "grounded jump velocity")
 
     local spawned = 0
@@ -780,8 +780,10 @@ end
 }
 
 /// Verifies the shipped island player carries moving ground at the ground's
-/// true speed when the fixed-step count changes between frames, and that two
-/// players keep independent carry samples (#107, #101).
+/// true speed step after step, reading it in on_fixed_tick with the fixed
+/// delta so how the steps fall into frames cannot change it, and that two
+/// players keep independent carry samples (#107, #101). The player moved
+/// from on_tick to on_fixed_tick so a play recording replays it (#1333).
 bool verify_island_player_carry(engine::runtime::World *world) noexcept {
   if (!reset_world_for_island_tests(world)) {
     return false;
@@ -840,25 +842,18 @@ function island_setup_two_riders()
     end
 end
 
--- Moves each ground by its own speed over the simulated time the previous
--- dispatch reported, mirroring what the fixed steps would have produced.
-local function island_advance_grounds(sim_dt)
+-- Moves each ground by its own speed over one fixed step, as the step's
+-- physics would between two on_fixed_tick calls.
+function island_advance_grounds_one_step()
     local g1 = island_positions[island_ground1]
     local g2 = island_positions[island_ground2]
-    g1.x = g1.x + 1.5 * sim_dt
-    g2.x = g2.x + 0.5 * sim_dt
-end
-
-function island_advance_grounds_two_steps()
-    island_advance_grounds(2.0 / 60.0)
-end
-
-function island_advance_grounds_one_step()
-    island_advance_grounds(1.0 / 60.0)
+    g1.x = g1.x + 1.5 * (1.0 / 60.0)
+    g2.x = g2.x + 0.5 * (1.0 / 60.0)
 end
 
 -- 1e-4 separates the correct carry (1.5 / 0.5, reproduced to ~1e-7 across
--- the float dt round-trip) from the wrong-frame results (3.0 / 0.75).
+-- the float dt round-trip) from a carry divided by the wrong step's delta
+-- (3.0 / 0.75 for a step counted twice).
 local function check_carry(e, expected, label)
     local v = island_velocity[e]
     if v == nil then error(label .. ': no velocity write') end
@@ -886,30 +881,26 @@ end
 
   dispatch_begin_play_phase(world);
 
-  // Frame 1 simulates two fixed steps (dt 2/60), frame 2 one step (dt
-  // 1/60), frame 3 two steps again — the inherited speed must stay the
-  // ground's own speed through both catch-up transitions.
-  engine::scripting::dispatch_entity_scripts_update(2.0F / 60.0F);
+  // The first step has no earlier ground sample to carry from; every step
+  // after it carries the ground's own speed.
+  constexpr float kFixedStep = 1.0F / 60.0F;
+  engine::scripting::dispatch_entity_scripts_fixed_update(kFixedStep);
   if (!engine::scripting::call_script_function(
           "island_verify_first_tick_no_carry")) {
     return false;
   }
-
-  if (!engine::scripting::call_script_function(
-          "island_advance_grounds_two_steps")) {
-    return false;
+  for (int step = 0; step < 3; ++step) {
+    if (!engine::scripting::call_script_function(
+            "island_advance_grounds_one_step")) {
+      return false;
+    }
+    engine::scripting::dispatch_entity_scripts_fixed_update(kFixedStep);
+    if (!engine::scripting::call_script_function(
+            "island_verify_carry_speeds")) {
+      return false;
+    }
   }
-  engine::scripting::dispatch_entity_scripts_update(1.0F / 60.0F);
-  if (!engine::scripting::call_script_function("island_verify_carry_speeds")) {
-    return false;
-  }
-
-  if (!engine::scripting::call_script_function(
-          "island_advance_grounds_one_step")) {
-    return false;
-  }
-  engine::scripting::dispatch_entity_scripts_update(2.0F / 60.0F);
-  return engine::scripting::call_script_function("island_verify_carry_speeds");
+  return true;
 }
 
 /// Verifies the shipped Island Hopper controller keeps its effect sounds,

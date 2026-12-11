@@ -225,6 +225,21 @@ engine_add_test_executable(engine_integration_brdf_lut_values_gpu
 set_tests_properties(engine_integration_brdf_lut_values_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_shader_program_budget_gpu
+    SOURCES
+    shader_program_budget_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_shader_program_budget_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_brdf_lut_edge_gpu
     SOURCES
     brdf_lut_edge_gpu_test.cpp
@@ -1339,6 +1354,32 @@ engine_add_test_executable(engine_integration_lua_entity_argument_report
     integration
 )
 
+engine_add_test_executable(engine_integration_lua_component_views
+    SOURCES
+    lua_component_views_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    ${CMAKE_SOURCE_DIR}/scripting/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    engine_lua
+    LABELS
+    integration
+)
+
+engine_add_test_executable(engine_integration_lua_audio_source
+    SOURCES
+    lua_audio_source_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    engine_audio
+    engine_content
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_script_table_capacity
     SOURCES
     script_table_capacity_test.cpp
@@ -1632,6 +1673,20 @@ if(ENGINE_BUILD_TOOLS)
     )
     set_tests_properties(
         engine_integration_asset_packer_all_primitives
+        PROPERTIES LABELS integration
+    )
+
+    add_test(
+        NAME engine_integration_asset_packer_source_contents
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DMULTI_GLTF=${CMAKE_SOURCE_DIR}/tests/data/multi_primitive.gltf"
+            "-DSINGLE_GLTF=${CMAKE_SOURCE_DIR}/tests/data/hullless_triangle.gltf"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/source_contents_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_source_contents_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_source_contents
         PROPERTIES LABELS integration
     )
 
@@ -2373,6 +2428,39 @@ if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
             "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_scene_test"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_scene_test.cmake)
     set_tests_properties(engine_player_mcp_scene
+        PROPERTIES LABELS integration TIMEOUT 600
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # An agent edits, plays and checks, then repeats, through MCP
+    # (player_mcp_agent_loop_test.cmake).
+    add_test(NAME engine_player_mcp_agent_loop
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE_SOURCE=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_agent_loop_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_agent_loop_test.cmake)
+    set_tests_properties(engine_player_mcp_agent_loop
+        PROPERTIES LABELS integration TIMEOUT 600
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # An agent plays, pauses and stops an Audio Source through MCP
+    # (player_mcp_audio_source_test.cmake).
+    add_test(NAME engine_player_mcp_audio_source
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE_SOURCE=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_audio_source_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_audio_source_test.cmake)
+    set_tests_properties(engine_player_mcp_audio_source
+        PROPERTIES LABELS integration TIMEOUT 600
+        ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+    # An agent lists the project's scenes through MCP
+    # (player_mcp_scenes_test.cmake).
+    add_test(NAME engine_player_mcp_scenes
+        COMMAND ${CMAKE_COMMAND}
+            "-DPLAYER=$<TARGET_FILE:engine_player>"
+            "-DSAMPLE_SOURCE=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
+            "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/player_mcp_scenes_test"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/player_mcp_scenes_test.cmake)
+    set_tests_properties(engine_player_mcp_scenes
         PROPERTIES LABELS integration TIMEOUT 600
         ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
     # An agent plays the coin run step by step through MCP, twice, and gets

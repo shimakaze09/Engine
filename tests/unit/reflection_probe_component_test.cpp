@@ -6,6 +6,8 @@
 
 #include "engine/runtime/world.h"
 
+using engine::runtime::ReflectionProbeComponent;
+
 namespace {
 
 bool nearly_equal(float lhs, float rhs) noexcept {
@@ -39,7 +41,7 @@ int verify_reflection_probe_crud() {
   if (!world->has_reflection_probe_component(entity)) {
     return 4;
   }
-  if (world->reflection_probe_count() != 1U) {
+  if (world->component_count<ReflectionProbeComponent>() != 1U) {
     return 5;
   }
   if (world->reflection_probe_entity_at(0U) != entity) {
@@ -79,7 +81,7 @@ int verify_reflection_probe_crud() {
     return 12;
   }
   if (world->has_reflection_probe_component(entity) ||
-      (world->reflection_probe_count() != 0U)) {
+      (world->component_count<ReflectionProbeComponent>() != 0U)) {
     return 13;
   }
   if (world->get_reflection_probe_component(entity, &readBack)) {
@@ -132,7 +134,7 @@ int verify_reflection_probe_query_and_destroy() {
     return 25;
   }
   if (world->has_reflection_probe_component(first) ||
-      (world->reflection_probe_count() != 1U)) {
+      (world->component_count<ReflectionProbeComponent>() != 1U)) {
     return 26;
   }
 

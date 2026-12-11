@@ -188,15 +188,35 @@ RULES: tuple[Rule, ...] = (
         "a text size",
     ),
     Rule(
+        name="the theme's status text colours",
+        owner="editor/src/editor_theme.h",
+        # A literal colour handed to a text call, or kept in a named colour
+        # constant, is what a copy looks like: fifteen panels each picked
+        # their own red, amber or blue for problems and live state, and
+        # none of them could follow the light theme. A literal on the line
+        # after the call is not caught; review looks for that.
+        pattern=r"\bTextColored\s*\(\s*ImVec4\s*\("
+        r"|\bPushStyleColor\s*\(\s*ImGuiCol_Text\s*,\s*ImVec4\s*\("
+        r"|\bImVec4\s+k\w*Colou?r\s*[({]",
+        remedy="include editor_theme.h and use theme_tone_color, or a "
+        "theme token through theme_color_vec4",
+    ),
+    Rule(
         name="the ASCII case fold and case-insensitive search",
         owner="core/include/engine/core/string_util.h",
         # Folding case with the C library is what a copy looks like: the
         # reference pickers, the asset query, the Log filter and the Add
         # Component menu each carried a case-insensitive substring loop,
-        # and std::tolower answers by the C locale besides.
-        pattern=r"(?<![\w.])(?:std::)?to(?:lower|upper)\s*\(",
-        remedy="include engine/core/string_util.h and use core::ascii_lower "
-        "or core::contains_ignoring_case",
+        # and std::tolower answers by the C locale besides. The letter
+        # arithmetic is the other shape: the Windows path identity, the
+        # asset catalog's and identity's case-collision checks, the clip
+        # cooker and the script property labels each shifted 'A' to 'a'
+        # by hand.
+        pattern=r"(?<![\w.])(?:std::)?to(?:lower|upper)\s*\("
+        r"|-\s*'([Aa])'\s*\+\s*'(?!\1)[Aa]'"
+        r"|'([Aa])'\s*-\s*'(?!\2)[Aa]'",
+        remedy="include engine/core/string_util.h and use core::ascii_lower, "
+        "core::ascii_upper or core::contains_ignoring_case",
     ),
     Rule(
         name="the name-token rule",

@@ -10,6 +10,7 @@
 
 #include "editor_play_recording.h"
 #include "editor_shortcuts.h"
+#include "editor_theme.h"
 #include "engine/runtime/play_recording.h"
 
 namespace engine::editor {
@@ -50,14 +51,12 @@ void draw_recording_status() noexcept {
   if (!recording && !runtime::play_replay_active()) {
     return;
   }
-  ImGui::SameLine();
-  ImGui::AlignTextToFramePadding();
   if (recording) {
-    ImGui::TextColored(ImVec4(0.95F, 0.25F, 0.25F, 1.0F), "REC");
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "REC");
     ImGui::SetItemTooltip("This session is being recorded; Stop saves it to "
                           "the project's Recordings folder");
   } else {
-    ImGui::TextColored(ImVec4(0.35F, 0.8F, 0.95F, 1.0F), "REPLAY");
+    ImGui::TextColored(theme_tone_color(ThemeTone::Info), "REPLAY");
     ImGui::SetItemTooltip("This session replays a recording; the Log says "
                           "whether it matched");
   }

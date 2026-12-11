@@ -31,6 +31,8 @@ engine_add_executable_target(asset_packer
     dependency_graph.h
     skeleton_import.cpp
     skeleton_import.h
+    source_contents_record.cpp
+    source_contents_record.h
     thumbnail_resample.cpp
     thumbnail_resample.h
     PRIVATE_INCLUDE_DIRS

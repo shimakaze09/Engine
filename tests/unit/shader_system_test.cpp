@@ -8,9 +8,11 @@
 #include "engine/renderer/render_device.h"
 
 #include "../fake_render_device.h"
+#include "program_capacity.h"
 
 #include <cstdio>
 #include <cstring>
+#include <vector>
 #include <filesystem>
 #include <system_error>
 
@@ -313,6 +315,46 @@ static void test_stale_handle_rejected_after_slot_reuse() {
   ++g_passed;
 }
 
+/// The table holds every program the published shading-program limit
+/// admits (#848): the engine's own budget plus kMaxShadingPrograms in each
+/// variant. It used to hold 64, so the 65th program, around the 30th an
+/// author added, was refused. One past the capacity is still refused.
+static void test_capacity_holds_published_limit() {
+  using namespace engine::renderer;
+  TEST_ASSERT(setup_shader_files());
+  configure_fake_render_device();
+  TEST_ASSERT(initialize_shader_system());
+
+  const std::size_t needed =
+      kMaxEnginePrograms + (kMaxShadingPrograms * kProgramsPerShadingProgram);
+  TEST_ASSERT(shader_program_capacity() >= needed);
+  std::vector<ShaderProgramHandle> loaded;
+  loaded.reserve(shader_program_capacity());
+  for (std::size_t i = 0U; i < shader_program_capacity(); ++i) {
+    const ShaderProgramHandle program = load_shader_program(
+        "shader_test/_shader_a.vert", "shader_test/_shader_a.frag");
+    if (program == kInvalidShaderProgram) {
+      std::printf("  program %zu was refused\n", i + 1U);
+      break;
+    }
+    loaded.push_back(program);
+  }
+  TEST_ASSERT(loaded.size() == shader_program_capacity());
+  TEST_ASSERT(loaded_shader_program_count() == shader_program_capacity());
+  TEST_ASSERT(load_shader_program("shader_test/_shader_a.vert",
+                                  "shader_test/_shader_a.frag") ==
+              kInvalidShaderProgram);
+  TEST_ASSERT(loaded_shader_program_count() == shader_program_capacity());
+
+  for (const ShaderProgramHandle program : loaded) {
+    destroy_shader_program(program);
+  }
+  TEST_ASSERT(loaded_shader_program_count() == 0U);
+  shutdown_shader_system();
+  teardown_shader_files();
+  ++g_passed;
+}
+
 static void test_check_reload_without_init() {
   using namespace engine::renderer;
   // Should not crash when system is not initialized.
@@ -344,6 +386,8 @@ int main() {
   RUN_TEST(test_destroy_invalid_handle);
   int before_test_stale_handle_rejected_after_slot_reuse = g_failed;
   RUN_TEST(test_stale_handle_rejected_after_slot_reuse);
+  int before_test_capacity_holds_published_limit = g_failed;
+  RUN_TEST(test_capacity_holds_published_limit);
   int before_test_check_reload_without_init = g_failed;
   RUN_TEST(test_check_reload_without_init);
 

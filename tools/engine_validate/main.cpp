@@ -51,6 +51,8 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 
+using engine::runtime::NavMeshSurfaceComponent;
+
 namespace {
 
 constexpr engine::core::CommandLineOption kOptions[] = {
@@ -123,7 +125,7 @@ int process_nav_mesh_surfaces(engine::runtime::World &world, const char *scene,
   world.begin_transform_phase();
   world.end_frame_phase();
   int failures = 0;
-  const std::size_t count = world.nav_mesh_surface_count();
+  const std::size_t count = world.component_count<NavMeshSurfaceComponent>();
   for (std::size_t i = 0U; i < count; ++i) {
     const engine::runtime::Entity entity = world.nav_mesh_surface_entity_at(i);
     const engine::runtime::NavMeshSurfaceComponent *surface =

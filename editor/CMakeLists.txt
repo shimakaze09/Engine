@@ -26,6 +26,11 @@ engine_add_module_library(engine_editor
     src/editor_grid.cpp
     src/editor_collider_gizmo.cpp
     src/editor_light_gizmos.cpp
+    src/editor_agent_edits.cpp
+    src/editor_audio_gizmo.cpp
+    src/editor_audio_preview.cpp
+    src/editor_import_contents.cpp
+    src/editor_selection_commands.cpp
     src/editor_scene_query.cpp
     src/editor_view_drag.cpp
     src/editor_console_capture.cpp
@@ -48,6 +53,12 @@ engine_add_module_library(engine_editor
     src/editor_panels_console.cpp
     src/editor_panels_rendering.cpp
     src/editor_preferences.cpp
+    src/editor_symbols.cpp
+    src/editor_entity_symbol.cpp
+    src/editor_facet_controls.cpp
+    src/editor_chrome.cpp
+    src/editor_scene_toolbar.cpp
+    src/editor_theme.cpp
     src/editor_project_settings.cpp
     src/editor_panels_diagnostics.cpp
     src/editor_panels_inspector.cpp

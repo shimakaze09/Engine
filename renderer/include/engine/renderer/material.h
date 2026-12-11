@@ -41,7 +41,8 @@ inline constexpr std::size_t kShadingModelCount = 3U;
 /// program id in seven bits (`kDrawKeyShadingModelMask`), so this is the
 /// engine's published limit rather than an implementation detail, and a
 /// program past it is refused at registration rather than truncated into
-/// somebody else's id.
+/// somebody else's id. The program tables under it are sized to hold every
+/// one, in each variant a draw can need (renderer/src/program_capacity.h).
 inline constexpr std::size_t kMaxShadingPrograms = 128U;
 
 /// The program id a shipped shading model occupies. The presets register

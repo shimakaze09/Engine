@@ -56,7 +56,8 @@ namespace engine::runtime {
   X(CharacterControllerComponent, m_characterControllers)                      \
   X(NavMeshSurfaceComponent, m_navMeshSurfaces)                                \
   X(NavAgentComponent, m_navAgents)                                            \
-  X(ScriptPropertiesComponent, m_scriptProperties)
+  X(ScriptPropertiesComponent, m_scriptProperties)                             \
+  X(AudioSourceComponent, m_audioSources)
 
 #ifndef ENGINE_MAX_ENTITIES
 #define ENGINE_MAX_ENTITIES 65536U
@@ -170,6 +171,9 @@ public:
   /// Entities whose script properties differ from the script's defaults at
   /// once: every tuned platform, pickup and enemy of a level, about 7 MB.
   static constexpr std::size_t kMaxScriptPropertiesComponents = 4096U;
+  /// Authored sound emitters at once; more than the audio pool's 32
+  /// voices, since most are silent or out of earshot at any moment.
+  static constexpr std::size_t kMaxAudioSourceComponents = 1024U;
   static constexpr std::size_t kNameLookupCapacity = kMaxNameComponents * 2U;
   static constexpr std::size_t kStateBufferCount = 2U;
   static constexpr std::size_t kPersistentIndexCapacity = kMaxEntities * 2U;
@@ -186,7 +190,8 @@ public:
       SpotLightComponent, ReflectionProbeComponent, SceneCaptureComponent,
       FoliagePatchComponent, AnimationComponent, CameraComponent,
       SkyLightComponent, TagSetComponent, CharacterControllerComponent,
-      NavMeshSurfaceComponent, NavAgentComponent, ScriptPropertiesComponent>;
+      NavMeshSurfaceComponent, NavAgentComponent, ScriptPropertiesComponent,
+      AudioSourceComponent>;
   /// Number of persistent component types, derived from the list above.
   static constexpr std::size_t kPersistentComponentTypeCount =
       std::tuple_size_v<PersistentComponentTypes>;
@@ -433,11 +438,6 @@ public:
       Entity entity, FoliagePatchComponent *outComponent) const noexcept;
   /// Returns whether has foliage patch component.
   bool has_foliage_patch_component(Entity entity) const noexcept;
-  /// Number of live foliage patch components.
-  std::size_t foliage_patch_count() const noexcept;
-  /// Dense-storage foliage patch at `index` (0..count-1); nullptr out of range.
-  const FoliagePatchComponent *
-  foliage_patch_at(std::size_t index) const noexcept;
   /// Entity owning the dense foliage patch slot at `index`; kInvalidEntity
   /// when out of range.
   Entity foliage_patch_entity_at(std::size_t index) const noexcept;
@@ -514,8 +514,6 @@ public:
                            LightComponent *outComponent) const noexcept;
   /// Returns whether has light component.
   bool has_light_component(Entity entity) const noexcept;
-  /// Number of live light components.
-  std::size_t light_count() const noexcept;
   /// Dense-storage light at `index` (0..count-1); nullptr out of range.
   const LightComponent *light_at(std::size_t index) const noexcept;
   /// Entity owning the dense light slot at `index`; kInvalidEntity
@@ -570,8 +568,6 @@ public:
       Entity entity, ReflectionProbeComponent *outComponent) const noexcept;
   /// Returns whether has reflection probe component.
   bool has_reflection_probe_component(Entity entity) const noexcept;
-  /// Number of live reflection probe components.
-  std::size_t reflection_probe_count() const noexcept;
   /// Dense-storage reflection probe at `index` (0..count-1); nullptr out of
   /// range.
   const ReflectionProbeComponent *
@@ -603,8 +599,6 @@ public:
       Entity entity, SceneCaptureComponent *outComponent) const noexcept;
   /// Returns whether has scene capture component.
   bool has_scene_capture_component(Entity entity) const noexcept;
-  /// Number of live scene capture components.
-  std::size_t scene_capture_count() const noexcept;
   /// Dense-storage scene capture at `index` (0..count-1); nullptr out of range.
   const SceneCaptureComponent *
   scene_capture_at(std::size_t index) const noexcept;
@@ -645,8 +639,6 @@ public:
   get_nav_mesh_surface(Entity entity,
                        NavMeshSurfaceComponent *outComponent) const noexcept;
   bool has_nav_mesh_surface(Entity entity) const noexcept;
-  /// Number of live navigation surfaces.
-  std::size_t nav_mesh_surface_count() const noexcept;
   /// Dense-storage surface at `index` (0..count-1); nullptr out of range.
   const NavMeshSurfaceComponent *
   nav_mesh_surface_at(std::size_t index) const noexcept;
@@ -662,6 +654,15 @@ public:
   bool get_nav_agent(Entity entity,
                      NavAgentComponent *outComponent) const noexcept;
   bool has_nav_agent(Entity entity) const noexcept;
+
+  /// Adds or replaces the sound emitter; settings out of range or an
+  /// unknown bus are refused with a logged diagnostic and nothing changed.
+  bool add_audio_source(Entity entity,
+                        const AudioSourceComponent &component) noexcept;
+  bool remove_audio_source(Entity entity) noexcept;
+  bool get_audio_source(Entity entity,
+                        AudioSourceComponent *outComponent) const noexcept;
+  bool has_audio_source(Entity entity) const noexcept;
 
   /// Adds or replaces the entity's script property overrides. Requires the
   /// Input phase and a live entity. A set script_properties_are_valid
@@ -737,14 +738,6 @@ public:
   /// returns false for stale/dead entities or when absent.
   bool get_sky_light_component(
       Entity entity, SkyLightComponent *outComponent) const noexcept;
-  /// Returns whether has sky light component.
-  bool has_sky_light_component(Entity entity) const noexcept;
-  /// Number of live sky light components.
-  std::size_t sky_light_count() const noexcept;
-  /// Dense-storage sky light at `index` (0..count-1); nullptr out of
-  /// range.
-  const SkyLightComponent *
-  sky_light_at(std::size_t index) const noexcept;
   /// Entity owning the dense sky light slot at `index`; kInvalidEntity
   /// when out of range.
   Entity sky_light_entity_at(std::size_t index) const noexcept;
@@ -996,6 +989,27 @@ public:
     }
   }
 
+  /// How many components of `Component` are live; any persistent type,
+  /// Transform included.
+  template <typename Component> std::size_t component_count() const noexcept {
+    using C = std::remove_cv_t<Component>;
+    if constexpr (std::is_same_v<C, Transform>) {
+      return m_transforms.count();
+    }
+#define ENGINE_WUS_COUNT(Type, member)                                         \
+  else if constexpr (std::is_same_v<C, Type>) {                                \
+    return (member).count();                                                   \
+  }
+    ENGINE_WORLD_UNIFORM_STORAGE_TABLE(ENGINE_WUS_COUNT)
+#undef ENGINE_WUS_COUNT
+    else {
+      // A supported type without a storage row must fail here, not return 0
+      // (a silent 0 made every query treat the set as empty, drift rank 3).
+      static_assert(std::is_same_v<C, Transform>,
+                    "component type has no storage-table row");
+    }
+  }
+
 private:
   using TransformSet = core::SparseSet<Entity, Transform, kMaxEntities,
                                        kMaxTransforms, kStateBufferCount>;
@@ -1034,6 +1048,9 @@ private:
   using ScriptPropertiesSet =
       core::CompactSparseSet<Entity, ScriptPropertiesComponent, kMaxEntities,
                              kMaxScriptPropertiesComponents>;
+  using AudioSourceSet =
+      core::CompactSparseSet<Entity, AudioSourceComponent, kMaxEntities,
+                             kMaxAudioSourceComponents>;
   using PointLightSet =
       core::CompactSparseSet<Entity, PointLightComponent, kMaxEntities,
                              kMaxPointLightComponents>;
@@ -1240,26 +1257,6 @@ private:
   /// Rebuilds the lookup from live name components (clears tombstones).
   void rebuild_name_lookup() noexcept;
 
-  /// Live component count for the given component type.
-  template <typename Component> std::size_t component_count() const noexcept {
-    using C = std::remove_cv_t<Component>;
-    if constexpr (std::is_same_v<C, Transform>) {
-      return m_transforms.count();
-    }
-#define ENGINE_WUS_COUNT(Type, member)                                         \
-  else if constexpr (std::is_same_v<C, Type>) {                                \
-    return (member).count();                                                   \
-  }
-    ENGINE_WORLD_UNIFORM_STORAGE_TABLE(ENGINE_WUS_COUNT)
-#undef ENGINE_WUS_COUNT
-    else {
-      // A supported type without a storage row must fail here, not return 0
-      // (a silent 0 made every query treat the set as empty, drift rank 3).
-      static_assert(std::is_same_v<C, Transform>,
-                    "component type has no storage-table row");
-    }
-  }
-
   template <typename Component>
   /// Pointer to the entity's component in query state, or nullptr.
   const std::remove_cv_t<Component> *
@@ -1429,6 +1426,7 @@ private:
   NavMeshSurfaceSet m_navMeshSurfaces{};
   NavAgentSet m_navAgents{};
   ScriptPropertiesSet m_scriptProperties{};
+  AudioSourceSet m_audioSources{};
   PointLightSet m_pointLights{};
   SpotLightSet m_spotLights{};
   ReflectionProbeSet m_reflectionProbes{};

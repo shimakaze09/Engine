@@ -1563,6 +1563,20 @@ def test_duplicate_primitive_gate():
             "// Purpose.\nauto h = core::fnv1a_64(\"x\");\n")]) == 0,
               "duplicate primitives: using the primitive passes")
         check(run([script, "--root", case(
+            "text_colour", "editor/src/a.cpp",
+            "// Purpose.\nImGui::TextColored(ImVec4(1.0F, 0.5F, 0.2F, 1.0F), "
+            "\"x\");\n")]) != 0,
+              "duplicate primitives: a literal status text colour is a finding")
+        check(run([script, "--root", case(
+            "named_colour", "editor/src/a.cpp",
+            "// Purpose.\nconst ImVec4 kProblemColor(1.0F, 0.6F, 0.3F, 1.0F);\n")]) != 0,
+              "duplicate primitives: a named literal colour is a finding")
+        check(run([script, "--root", case(
+            "tone_colour", "editor/src/a.cpp",
+            "// Purpose.\nImGui::TextColored(theme_tone_color(ThemeTone::Danger), "
+            "\"x\");\n")]) == 0,
+              "duplicate primitives: a theme tone passes")
+        check(run([script, "--root", case(
             "float_copy", "scripting/src/a.cpp",
             "// Purpose.\nfloat x = std::atof(arg);\n")]) != 0,
               "duplicate primitives: parsing a float by hand is a finding")
@@ -1682,6 +1696,15 @@ def test_duplicate_primitive_gate():
             "case_fold", "editor/src/a.cpp", fold)]) != 0,
               "duplicate primitives: folding case with the C library is a "
               "finding")
+        check(run([script, "--root", case(
+            "case_shift", "content/src/a.cpp",
+            "// Purpose.\nch = static_cast<char>(ch - 'A' + 'a');\n")]) != 0,
+              "duplicate primitives: shifting a letter's case by hand is a "
+              "finding")
+        check(run([script, "--root", case(
+            "hex_digit", "core/src/a.cpp",
+            "// Purpose.\nreturn (value - 'A') + 10U;\n")]) == 0,
+              "duplicate primitives: a hex digit's value is not a case shift")
         check(run([script, "--root", case(
             "case_fold_owner", "core/include/engine/core/string_util.h",
             "// Purpose.\nconstexpr char ascii_lower(char c) noexcept;\n")]) == 0,

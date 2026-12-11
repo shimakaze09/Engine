@@ -58,7 +58,7 @@ void update_scene_environment(World *world, const content::AssetCatalog *catalog
     return;
   }
   SkyLightComponent *skyLight =
-      (world->sky_light_count() > 0U)
+      (world->component_count<SkyLightComponent>() > 0U)
           ? world->get_sky_light_component_ptr(world->sky_light_entity_at(0U))
           : nullptr;
   const core::AssetRef wanted =

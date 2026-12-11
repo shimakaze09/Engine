@@ -423,6 +423,13 @@ engine_add_test_executable(engine_unit_asset_sidecar
     engine_content
 )
 
+engine_add_test_executable(engine_unit_source_contents
+    SOURCES
+    source_contents_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_asset_references
     SOURCES
     asset_references_test.cpp
@@ -1772,6 +1779,17 @@ engine_add_test_executable(engine_unit_audio
 set_tests_properties(engine_unit_audio PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_unit_audio_sound_reload
+    SOURCES
+    audio_sound_reload_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/audio/src
+    PRIVATE_DEPS
+    engine_audio
+)
+set_tests_properties(engine_unit_audio_sound_reload PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_unit_audio_voice
     SOURCES
     audio_voice_test.cpp
@@ -1855,6 +1873,24 @@ engine_add_test_executable(engine_unit_prefab_hierarchy
     prefab_hierarchy_test.cpp
     PRIVATE_DEPS
     engine_runtime
+)
+
+engine_add_test_executable(engine_unit_audio_source_component
+    SOURCES
+    audio_source_component_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_audio_source_runtime
+    SOURCES
+    audio_source_runtime_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/audio/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_audio
+    engine_content
 )
 
 engine_add_test_executable(engine_unit_component_registry
@@ -2703,6 +2739,7 @@ if(ENGINE_BUILD_TOOLS)
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/thumbnail_generate.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/thumbnail_resample.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/mesh_cook.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/source_contents_record.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/gltf_bounds.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/dependency_graph.cpp
@@ -2750,6 +2787,7 @@ if(ENGINE_BUILD_TOOLS)
         SOURCES
         skinned_mesh_cook_test.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/mesh_cook.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/source_contents_record.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/gltf_bounds.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/dependency_graph.cpp
@@ -3024,9 +3062,91 @@ engine_add_test_executable(engine_unit_editor_light_gizmos
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_audio_gizmo
+    SOURCES
+    editor_audio_gizmo_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_audio_preview
+    SOURCES
+    editor_audio_preview_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/audio/src
+    PRIVATE_DEPS
+    engine_editor
+    engine_audio
+    engine_content
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_import_contents
+    SOURCES
+    editor_import_contents_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    engine_content
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_selection_commands
+    SOURCES
+    editor_selection_commands_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_agent_edits
+    SOURCES
+    editor_agent_edits_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_grid
     SOURCES
     editor_grid_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_symbols
+    SOURCES
+    editor_symbols_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_theme
+    SOURCES
+    editor_theme_test.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/editor/src
     PRIVATE_DEPS
@@ -3084,6 +3204,19 @@ engine_add_test_executable(engine_unit_editor_inspector_header
 engine_add_test_executable(engine_unit_editor_panel_menus
     SOURCES
     editor_panel_menus_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_chrome
+    SOURCES
+    editor_chrome_test.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/editor/include
     ${CMAKE_SOURCE_DIR}/editor/src

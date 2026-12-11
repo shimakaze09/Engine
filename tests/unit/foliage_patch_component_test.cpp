@@ -10,6 +10,8 @@
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 
+using engine::runtime::FoliagePatchComponent;
+
 namespace {
 
 bool nearly_equal(float lhs, float rhs) noexcept {
@@ -75,7 +77,7 @@ int verify_foliage_crud() {
   if (!world->has_foliage_patch_component(entity)) {
     return 4;
   }
-  if (world->foliage_patch_count() != 1U) {
+  if (world->component_count<FoliagePatchComponent>() != 1U) {
     return 5;
   }
   if (world->foliage_patch_entity_at(0U) != entity) {
@@ -121,7 +123,7 @@ int verify_foliage_crud() {
     return 12;
   }
   if (world->has_foliage_patch_component(entity) ||
-      (world->foliage_patch_count() != 0U)) {
+      (world->component_count<FoliagePatchComponent>() != 0U)) {
     return 13;
   }
 
@@ -165,7 +167,7 @@ int verify_foliage_scene_round_trip() {
   if (!engine::runtime::load_scene(*loaded, buffer.data(), size)) {
     return 26;
   }
-  if (loaded->foliage_patch_count() != 1U) {
+  if (loaded->component_count<FoliagePatchComponent>() != 1U) {
     return 27;
   }
 

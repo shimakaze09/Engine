@@ -81,6 +81,14 @@ void destroy_shader_program(ShaderProgramHandle handle) noexcept;
 // kInvalidDeviceProgram on invalid handle.
 DeviceProgramHandle shader_device_program(ShaderProgramHandle handle) noexcept;
 
+/// How many programs the shader system holds now. Main thread.
+std::size_t loaded_shader_program_count() noexcept;
+
+/// How many programs the shader system can hold: the engine's own plus
+/// every shading program kMaxShadingPrograms admits, in each variant a draw
+/// can need. A load past it is refused with a logged reason.
+std::size_t shader_program_capacity() noexcept;
+
 // Check all loaded programs for source-file changes and recompile as needed.
 // Call once per frame.
 void check_shader_reload() noexcept;

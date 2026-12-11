@@ -20,6 +20,7 @@
 #include "editor_reference_pickers.h"
 #include "editor_script_behaviours.h"
 #include "editor_session.h"
+#include "editor_theme.h"
 #include "engine/core/logging.h"
 #include "engine/renderer/command_buffer.h"
 
@@ -97,7 +98,7 @@ void draw_component_section(runtime::Entity entity, ComponentEditType type,
       ImGui::EndDisabled();
     }
     if (liveBudgetBlocked) {
-      ImGui::TextColored(ImVec4(1.0F, 0.6F, 0.3F, 1.0F),
+      ImGui::TextColored(theme_tone_color(ThemeTone::Warning),
                          "Live-edit budget full (%zu components): revert an "
                          "edit or Stop before editing more.",
                          live_edit_baseline_capacity());
@@ -335,6 +336,14 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
             g_showAdvanced);
       });
 
+  draw_component_section(
+      entity, ComponentEditType::AudioSource, "Audio Source",
+      &ComponentEditSnapshot::audioSource, authoredEditable, liveEditable,
+      true, [entity, authoredEditable](runtime::AudioSourceComponent &c) {
+        return draw_audio_source_fields(entity, c, authoredEditable,
+                                        g_showAdvanced);
+      });
+
   draw_component_section(entity, ComponentEditType::NavAgent, "Nav Agent",
                          &ComponentEditSnapshot::navAgent, authoredEditable,
                          liveEditable, true, [](runtime::NavAgentComponent &c) {
@@ -374,11 +383,11 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
           } else if (activeCam == entity) {
             if (tieCount > 0U) {
               ImGui::TextColored(
-                  ImVec4(1.0F, 0.8F, 0.2F, 1.0F),
+                  theme_tone_color(ThemeTone::Warning),
                   "Active game camera (priority tied with %u other%s)",
                   tieCount, (tieCount == 1U) ? "" : "s");
             } else {
-              ImGui::TextColored(ImVec4(0.3F, 0.9F, 0.3F, 1.0F),
+              ImGui::TextColored(theme_tone_color(ThemeTone::Success),
                                  "Active game camera");
             }
           } else {
@@ -407,10 +416,10 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
         return modified;
       });
 }
-// 17 sections above cover every registry row except Name, Tags,
+// 18 sections above cover every registry row except Name, Tags,
 // ScriptProperties and Transform; Name and Tags are rows under the entity
 // header, and the Script section draws the script's properties.
-static_assert(kComponentEditTypeCount == 21U,
+static_assert(kComponentEditTypeCount == 22U,
               "a new persistent-component registry row needs both a section "
               "in draw_component_sections and an entry in "
               "editor_inspector_metadata's ComponentMetadata table");
@@ -442,7 +451,7 @@ void draw_live_edit_row(runtime::Entity entity,
   if (!has_live_component_edit(entity, type)) {
     return;
   }
-  ImGui::TextColored(ImVec4(1.0F, 0.8F, 0.2F, 1.0F), "Live edit (transient)");
+  ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "Live edit (transient)");
   ImGui::SameLine();
   // Re-queueing an already-queued pair replaces in place and never
   // allocates, so only a first-time queue request is blocked by a full
@@ -471,7 +480,7 @@ void draw_live_edit_row(runtime::Entity entity,
     }
   }
   if (!canQueue) {
-    ImGui::TextColored(ImVec4(1.0F, 0.6F, 0.3F, 1.0F),
+    ImGui::TextColored(theme_tone_color(ThemeTone::Warning),
                        "Apply queue full (%zu): Stop to apply the queued "
                        "edits, or Cancel queued apply on one of them.",
                        pending_apply_to_authored_capacity());
@@ -485,7 +494,7 @@ void draw_inspector_panel() noexcept {
   }
 
   if (editor_session().worldRestoreFailed) {
-    ImGui::TextColored(ImVec4(1.0F, 0.5F, 0.2F, 1.0F),
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
                        "Scene restore failed on Stop.");
     ImGui::TextWrapped("The play world is kept. Use File > Save As to "
                        "export it, or File > New Scene or Open Scene to "
@@ -525,7 +534,7 @@ void draw_inspector_panel() noexcept {
   const bool liveEditable = !authoredEditable && live_edit_available();
   if (editor_session().playState != PlayState::Stopped) {
     const bool paused = editor_session().playState == PlayState::Paused;
-    ImGui::TextColored(ImVec4(0.4F, 0.8F, 1.0F, 1.0F), "%s -- runtime values",
+    ImGui::TextColored(theme_tone_color(ThemeTone::Info), "%s -- runtime values",
                        paused ? "PAUSED" : "PLAYING");
     ImGui::SameLine();
     ImGui::Checkbox("Live Edit", &editor_session().liveEditEnabled);

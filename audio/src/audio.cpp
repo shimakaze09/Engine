@@ -12,11 +12,11 @@
 
 #include "audio_budgets.h"
 #include "audio_diagnostics.h"
-#include "engine/content/import_settings_resolve.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/core/vfs.h"
+#include "sound_decode.h"
 #include "sound_handle.h"
 
 #include "audio_device_start.h"
@@ -44,6 +44,9 @@ struct SoundEntry final {
   ma_format format = ma_format_unknown;
   ma_uint32 channels = 0U;
   ma_uint32 sampleRate = 0U;
+  /// The file's modification time when it last decoded, which
+  /// poll_sound_changes compares to reload a sound edited since.
+  std::int64_t fileTime = 0;
 };
 
 constexpr std::size_t kMaxOneShotInstances = 32U;
@@ -90,7 +93,6 @@ struct AudioState final {
 AudioState g_audio{};
 
 /// Decoders opened since the process started; playback must open none.
-std::size_t g_decoderOpens = 0U;
 /// Heap allocations the mixer made, counted by its allocation callbacks.
 /// Atomic because miniaudio may allocate from its device thread.
 std::atomic<std::size_t> g_mixerAllocations{0U};
@@ -236,6 +238,15 @@ void release_sound_pcm(SoundEntry &entry) noexcept {
   entry.pcm = nullptr;
 }
 
+/// Gives the entry the decoded PCM, which it now owns.
+void adopt_decoded(SoundEntry &entry, const DecodedSound &decoded) noexcept {
+  entry.pcm = decoded.pcm;
+  entry.pcmFrames = decoded.frames;
+  entry.format = decoded.format;
+  entry.channels = decoded.channels;
+  entry.sampleRate = decoded.sampleRate;
+}
+
 /// The first free slot of the pool, or kMaxOneShotInstances.
 std::size_t free_one_shot_slot() noexcept {
   for (std::size_t i = 0U; i < kMaxOneShotInstances; ++i) {
@@ -371,23 +382,9 @@ void reset_sound_entry(SoundEntry &entry) noexcept {
   entry.generation = generation;
 }
 
-/// The import settings that apply to the sound at `virtualPath`: its own
-/// ".meta" block, else an enclosing folder's; the defaults when neither
-/// has one.
-content::AudioImportSettings
-sound_import_settings(const char *virtualPath) noexcept {
-  char osPath[1024] = {};
-  content::ResolvedImportSettings resolved{};
-  if (core::vfs_resolve_os_path(virtualPath, osPath, sizeof(osPath)) &&
-      content::resolve_import_settings(osPath, &resolved)) {
-    return resolved.audio;
-  }
-  return content::AudioImportSettings{};
-}
-
 } // namespace
 
-std::size_t audio_decoder_opens() noexcept { return g_decoderOpens; }
+std::size_t audio_decoder_opens() noexcept { return decoder_open_count(); }
 
 bool audio_sound_format(SoundHandle handle, std::uint32_t *channels,
                         std::uint32_t *sampleRate,
@@ -655,103 +652,13 @@ SoundHandle load_sound(const char *virtualPath) noexcept {
     return kInvalidSound;
   }
 
-  // The file cap is enforced by the read itself, on the size of the handle
-  // it consumes, so a file replaced or grown after a metadata check can
-  // never allocate past the budget.
-  void *fileData = nullptr;
-  std::size_t fileSize = 0U;
-  const std::uint64_t fileLimit =
-      budget_bytes(kMaxSoundFileBytesCvar, kDefaultMaxSoundFileBytes);
-  switch (core::vfs_read_binary_bounded(virtualPath, fileLimit, &fileData,
-                                        &fileSize)
-              .kind) {
-  case core::FailureKind::Ok:
-    break;
-  case core::FailureKind::CapacityExhausted: {
-    char reason[192] = {};
-    std::snprintf(reason, sizeof(reason),
-                  "file of %llu bytes exceeds %s (%llu)",
-                  static_cast<unsigned long long>(fileSize),
-                  kMaxSoundFileBytesCvar,
-                  static_cast<unsigned long long>(fileLimit));
-    log_path_error(virtualPath, reason);
+  DecodedSound decoded{};
+  if (!decode_sound_file(virtualPath, &decoded)) {
     return kInvalidSound;
   }
-  case core::FailureKind::NotFound:
-    log_path_error(virtualPath, "sound file not found or unreadable");
-    return kInvalidSound;
-  case core::FailureKind::IoFailed:
-  default:
-    log_path_error(virtualPath, "failed to read sound file via VFS");
-    return kInvalidSound;
-  }
-
   SoundEntry &entry = g_audio.sounds[slot];
-  ma_decoder decoder{};
-  ma_decoder_config decoderConfig = ma_decoder_config_init_default();
-  // The sound's import settings resample it and fold it to one channel as
-  // it decodes, so the PCM held is already what was asked for. They are
-  // read once, here: a sound already loaded keeps its decode until it is
-  // unloaded.
-  const content::AudioImportSettings settings =
-      sound_import_settings(virtualPath);
-  decoderConfig.sampleRate = settings.sampleRate;
-  if (settings.forceMono) {
-    decoderConfig.channels = 1U;
-  }
-  ++g_decoderOpens;
-  ma_result res =
-      ma_decoder_init_memory(fileData, fileSize, &decoderConfig, &decoder);
-  if ((res == MA_SUCCESS) && (decoder.outputChannels > 2U)) {
-    // One-shot voices mix one or two channels, so a sound with more is
-    // decoded down to stereo, once, here.
-    ma_decoder_uninit(&decoder);
-    decoderConfig.channels = 2U;
-    ++g_decoderOpens;
-    res = ma_decoder_init_memory(fileData, fileSize, &decoderConfig, &decoder);
-  }
-  if (res != MA_SUCCESS) {
-    core::vfs_free(fileData);
-    log_path_error(virtualPath, "failed to decode sound file");
-    return kInvalidSound;
-  }
-
-  // The header is parsed but no frame is decoded yet: a claimed length
-  // beyond the PCM budget is refused here, before any frame decodes.
-  if (!decoded_pcm_within_budget(decoder, virtualPath)) {
-    ma_decoder_uninit(&decoder);
-    core::vfs_free(fileData);
-    return kInvalidSound;
-  }
-
-  // Decoded once, here: every playback of this sound, one-shots included,
-  // reads these frames and never parses or allocates a decoder again.
-  ma_uint64 frames = 0U;
-  const ma_uint32 bytesPerFrame =
-      ma_get_bytes_per_frame(decoder.outputFormat, decoder.outputChannels);
-  void *pcm = nullptr;
-  if ((ma_decoder_get_length_in_pcm_frames(&decoder, &frames) == MA_SUCCESS) &&
-      (frames > 0U) && (bytesPerFrame > 0U)) {
-    pcm = std::malloc(static_cast<std::size_t>(frames) * bytesPerFrame);
-  }
-  ma_uint64 framesRead = 0U;
-  const bool decoded =
-      (pcm != nullptr) &&
-      (ma_decoder_read_pcm_frames(&decoder, pcm, frames, &framesRead) ==
-       MA_SUCCESS) &&
-      (framesRead > 0U);
-  entry.format = decoder.outputFormat;
-  entry.channels = decoder.outputChannels;
-  entry.sampleRate = decoder.outputSampleRate;
-  ma_decoder_uninit(&decoder);
-  core::vfs_free(fileData);
-  if (!decoded) {
-    std::free(pcm);
-    log_path_error(virtualPath, "failed to decode sound file");
-    return kInvalidSound;
-  }
-  entry.pcm = pcm;
-  entry.pcmFrames = framesRead;
+  adopt_decoded(entry, decoded);
+  entry.fileTime = core::vfs_file_mtime(virtualPath);
   std::memcpy(entry.path, virtualPath, std::strlen(virtualPath) + 1U);
   entry.references = 1U;
   entry.active = true;
@@ -779,6 +686,74 @@ void unload_sound(SoundHandle handle) noexcept {
 
   release_sound_pcm(*entry);
   reset_sound_entry(*entry);
+}
+
+namespace {
+
+/// Where the next poll_sound_changes resumes in the sound table.
+std::size_t g_soundPollCursor = 0U;
+
+/// Decodes the slot's file again and, when it decodes, swaps the new PCM
+/// in under the same handle, stopping every voice that read the old PCM
+/// first, between the two hooks. A failed decode leaves the sound as it
+/// was. Either way the file's time is recorded, so a bad edit is reported
+/// once rather than at every poll, and the next edit is tried again.
+bool reload_slot(std::size_t slot, const SoundReloadHooks &hooks) noexcept {
+  SoundEntry &entry = g_audio.sounds[slot];
+  entry.fileTime = core::vfs_file_mtime(entry.path);
+  DecodedSound decoded{};
+  if (!decode_sound_file(entry.path, &decoded)) {
+    return false;
+  }
+  const SoundHandle handle = make_sound_handle(slot);
+  if (hooks.beforeSwap != nullptr) {
+    hooks.beforeSwap(handle, entry.path, hooks.context);
+  }
+  for (auto &instance : g_audio.oneShots) {
+    if (instance.active && (instance.sourceSlot == slot)) {
+      reset_one_shot(instance);
+    }
+  }
+  release_sound_pcm(entry);
+  adopt_decoded(entry, decoded);
+  if (hooks.afterSwap != nullptr) {
+    hooks.afterSwap(handle, entry.path, hooks.context);
+  }
+  return true;
+}
+
+} // namespace
+
+bool reload_sound(SoundHandle handle, const SoundReloadHooks &hooks) noexcept {
+  ENGINE_ASSERT_MAIN_THREAD();
+  const SoundEntry *entry = lookup_sound_entry(handle);
+  return (entry != nullptr) &&
+         reload_slot(static_cast<std::size_t>(entry - &g_audio.sounds[0]),
+                     hooks);
+}
+
+std::size_t poll_sound_changes(const SoundReloadHooks &hooks) noexcept {
+  ENGINE_ASSERT_MAIN_THREAD();
+  if (!g_audio.initialized) {
+    return 0U;
+  }
+  std::size_t checked = 0U;
+  std::size_t reloaded = 0U;
+  for (std::size_t step = 0U;
+       (step < kMaxSounds) && (checked < kSoundReloadPollSlots); ++step) {
+    const std::size_t slot = g_soundPollCursor;
+    g_soundPollCursor = (g_soundPollCursor + 1U) % kMaxSounds;
+    const SoundEntry &entry = g_audio.sounds[slot];
+    if (!entry.active) {
+      continue;
+    }
+    ++checked;
+    if ((core::vfs_file_mtime(entry.path) != entry.fileTime) &&
+        reload_slot(slot, hooks)) {
+      ++reloaded;
+    }
+  }
+  return reloaded;
 }
 
 bool play_sound(SoundHandle handle, const PlayParams &params) noexcept {
@@ -877,19 +852,6 @@ void set_listener(const math::Vec3 &position, const math::Vec3 &forward,
   ma_engine_listener_set_direction(&g_audio.engine, 0U, forward.x, forward.y,
                                    forward.z);
   ma_engine_listener_set_world_up(&g_audio.engine, 0U, up.x, up.y, up.z);
-}
-
-float distance_gain(float distance, const PlayParams &params) noexcept {
-  if (!std::isfinite(distance) || (distance <= params.minDistance)) {
-    return 1.0F;
-  }
-  if (!std::isfinite(params.minDistance) || (params.minDistance <= 0.0F) ||
-      !std::isfinite(params.rolloff) || (params.rolloff < 0.0F)) {
-    return 1.0F;
-  }
-  return params.minDistance /
-         (params.minDistance +
-          (params.rolloff * (distance - params.minDistance)));
 }
 
 bool play_sound_at(SoundHandle handle, const math::Vec3 &position,

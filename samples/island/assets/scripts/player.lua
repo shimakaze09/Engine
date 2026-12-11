@@ -6,8 +6,10 @@
 --
 -- This script is a MODULE — it must return a table (M).
 -- The engine calls M.on_begin_play(self) once on Play and
--- M.on_tick(self, dt) once per rendered frame that advanced simulation
--- (not once per fixed step); dt is that frame's total simulated time.
+-- M.on_fixed_tick(self, dt) before each fixed physics step, with the
+-- fixed delta. Input is read there: each step sees its own keys, which a
+-- play recording stores and replays step for step, and movement does not
+-- depend on how many steps a rendered frame runs.
 -- 'self' is an opaque, generation-checked entity handle.
 local M = {}
 
@@ -45,8 +47,8 @@ function M.on_begin_play(self)
     engine.set_metallic(self, 0.0)
 end
 
--- Applies input-driven velocity once per rendered frame.
-function M.on_tick(self, _dt)
+-- Applies input-driven velocity before each fixed step.
+function M.on_fixed_tick(self, _dt)
     if not engine.is_alive(self) then
         return
     end

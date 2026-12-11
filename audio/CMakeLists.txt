@@ -11,9 +11,11 @@ endif()
 engine_add_module_library(engine_audio
     SOURCES
     src/audio.cpp
+    src/audio_attenuation.cpp
     src/audio_budgets.cpp
     ${_ENGINE_AUDIO_DEVICE_START}
     src/miniaudio_impl.cpp
+    src/sound_decode.cpp
     PUBLIC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     PUBLIC_DEPS

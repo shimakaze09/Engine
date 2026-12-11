@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/math/aabb.h"
 #include "engine/math/mat4.h"
 #include "engine/renderer/material.h"
 
@@ -122,6 +123,21 @@ struct DrawCommand final {
   std::uint16_t passMask = kPassCamera;
   math::Mat4 modelMatrix = math::Mat4();
 };
+
+/// A draw's world-space box: its mesh's local box (`localCenter`,
+/// `localHalf`) under `modelMatrix`, widened by the most foliage wind
+/// moves a vertex in world space; the vertex stages sway x by up to
+/// `windStrength` and z by 0.35 of it. Render prep culls by this box and
+/// the shadow passes do, so both see the same one. Conservative: it never
+/// excludes a vertex the draw can reach.
+inline void draw_world_bounds(const math::Mat4 &modelMatrix,
+                              const math::Vec3 &localCenter,
+                              const math::Vec3 &localHalf, float windStrength,
+                              math::Vec3 *center, math::Vec3 *half) noexcept {
+  math::transform_aabb(modelMatrix, localCenter, localHalf, center, half);
+  const float sway = (windStrength < 0.0F) ? -windStrength : windStrength;
+  *half = math::Vec3(half->x + sway, half->y, half->z + (0.35F * sway));
+}
 
 /// Read-only span over sorted draw commands.
 struct CommandBufferView final {

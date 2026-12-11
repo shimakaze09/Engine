@@ -24,6 +24,7 @@
 
 #include "agent_commands.h"
 #include "collider_mesh_resolution.h"
+#include "pipeline_production_loaders.h"
 #include "engine/audio/audio.h"
 #include "engine/content/asset_staleness.h"
 #include "engine/content/asset_streaming.h"
@@ -61,6 +62,7 @@
 #include "engine/runtime/animation_system.h"
 #include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/collision_layers.h"
+#include "engine/runtime/audio_sources.h"
 #include "engine/runtime/content_catalog.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
@@ -91,6 +93,10 @@ namespace engine {
 // ===========================================================================
 // Anonymous-namespace helpers (moved verbatim from engine.cpp)
 // ===========================================================================
+
+using runtime::load_material_texture_production;
+using runtime::load_scene_environment_production;
+using runtime::release_material_texture_production;
 
 namespace {
 
@@ -164,34 +170,6 @@ static_assert(kMaxUpdateStepsPerFrame <= physics::kMaxCollisionFrameSteps,
 // Render prep's World phase changes: render prep, render, and frame end.
 constexpr std::size_t kMaxPhaseJobs = 3U;
 constexpr std::uint32_t kSliceDiagnosticsPeriodFrames = 60U;
-
-/// Production MaterialTextureLoadFn: the same synchronous texture loader
-/// every other texture consumer (skybox, character textures) already calls.
-/// Only ever invoked from stage_assets, on the main thread that owns the
-/// render device.
-renderer::TextureHandle
-load_material_texture_production(const char *virtualPath,
-                                 renderer::TextureColorSpace space,
-                                 void * /*userData*/) noexcept {
-  return renderer::load_texture(virtualPath, space);
-}
-
-void release_material_texture_production(renderer::TextureHandle handle,
-                                         void * /*userData*/) noexcept {
-  renderer::unload_texture(handle);
-}
-
-/// Face size of the cubemap a scene's environment map loads to; the
-/// prefilter and irradiance bakes read from it.
-constexpr std::int32_t kSceneEnvironmentFaceSize = 256;
-
-/// Production EnvironmentLoadFn: the equirectangular .hdr becomes a cubemap.
-renderer::TextureHandle
-load_scene_environment_production(const char *virtualPath,
-                                  void * /*userData*/) noexcept {
-  return renderer::load_hdr_equirect_cubemap(virtualPath,
-                                             kSceneEnvironmentFaceSize);
-}
 
 // ---------------------------------------------------------------------------
 // Job data structures
@@ -425,6 +403,8 @@ struct EnginePipeline::Impl final {
   // The navigation agents' destinations and paths, stepped in
   // stage_scripting.
   runtime::NavAgents navAgents{};
+  /// The voices playing the World's AudioSource components during play.
+  runtime::AudioSources audioSources{};
   runtime::EngineRendererService rendererService{};
 
   // --- Run lifetime ---
@@ -819,6 +799,7 @@ void EnginePipeline::Impl::publish_world() noexcept {
   // Scripts' path queries run on this run's navigation meshes.
   runtime::bind_scene_navigation(&sceneNavigation);
   runtime::bind_nav_agents(&navAgents);
+  runtime::bind_audio_sources(&audioSources);
   if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
     bridge->set_world(world.get());
   }
@@ -985,6 +966,7 @@ void EnginePipeline::Impl::teardown() noexcept {
     scripting::bind_game_state(nullptr);
     runtime::bind_scene_navigation(nullptr);
     runtime::bind_nav_agents(nullptr);
+    runtime::bind_audio_sources(nullptr);
     runtime::unbind_scripting_runtime(serviceLocator);
   }
 
@@ -995,6 +977,7 @@ void EnginePipeline::Impl::teardown() noexcept {
                                      nullptr);
   sceneNavigation.clear();
   navAgents.clear();
+  audioSources.clear();
   serviceRegistry.unregister_services();
 
   content::shutdown_asset_streaming(assetStreamingQueue.get());
@@ -1061,6 +1044,7 @@ void EnginePipeline::Impl::end_play_session() noexcept {
   // mode take theirs: only the session's scripts load sounds, and their
   // VM, which held the handles, has just gone. Otherwise a looping track
   // plays on in edit mode and each Play fills the registry further.
+  audioSources.clear();
   audio::unload_all_sounds();
   if (!scripting::initialize_scripting()) {
     core::log_message(core::LogLevel::Error, "scripting",
@@ -1378,6 +1362,7 @@ void EnginePipeline::Impl::stage_hot_reload() noexcept {
   frameHotReloadPolls = 1U;
   renderer::check_shader_reload();
   scripting::check_script_reload();
+  static_cast<void>(poll_sound_reloads(audioSources, assetCatalog.get()));
   // A reload drops the handles of the materials that use the texture; the
   // assets stage has already resolved this frame, so resolve again now or
   // render prep draws this frame without the texture.
@@ -1395,7 +1380,14 @@ void EnginePipeline::Impl::stage_hot_reload() noexcept {
 // Stage: audio
 // ---------------------------------------------------------------------------
 
-void EnginePipeline::Impl::stage_audio() noexcept { audio::update_audio(); }
+void EnginePipeline::Impl::stage_audio() noexcept {
+  // isPlaying holds on every frame that steps the simulation, a held
+  // session's single steps included, as it does for physics.
+  if (isPlaying) {
+    audioSources.update(*world, assetCatalog.get());
+  }
+  audio::update_audio();
+}
 
 // ---------------------------------------------------------------------------
 // Fault-injection seam: dbg_fail_frame_stage forces the named

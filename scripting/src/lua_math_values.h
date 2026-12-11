@@ -25,8 +25,9 @@ void push_vec2_value(lua_State *state, const math::Vec2 &value) noexcept;
 void push_vec3_value(lua_State *state, const math::Vec3 &value) noexcept;
 void push_quat_value(lua_State *state, const math::Quat &value) noexcept;
 
-/// Reads the value at `index` when it is a vec3 (or quat), leaving `*out`
-/// untouched and returning false for anything else.
+/// Reads the value at `index` when it is a vec2, vec3 (or quat), leaving
+/// `*out` untouched and returning false for anything else.
+bool to_vec2_value(lua_State *state, int index, math::Vec2 *out) noexcept;
 bool to_vec3_value(lua_State *state, int index, math::Vec3 *out) noexcept;
 bool to_quat_value(lua_State *state, int index, math::Quat *out) noexcept;
 
