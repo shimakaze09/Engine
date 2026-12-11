@@ -236,7 +236,7 @@ void draw_bool_field(const char *label, bool *value, bool *modified) noexcept {
     return;
   }
   begin_property(label);
-  mark_modified(modified, ImGui::Checkbox(kPropertyValueId, value));
+  mark_modified(modified, toggle_switch(kPropertyValueId, value));
   end_property();
 }
 

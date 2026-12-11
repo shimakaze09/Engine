@@ -90,6 +90,7 @@ void draw_component_section(runtime::Entity entity, ComponentEditType type,
 
   bool modified = false;
   if (open) {
+    begin_card();
     if (!fieldsEditable) {
       ImGui::BeginDisabled();
     }
@@ -97,6 +98,7 @@ void draw_component_section(runtime::Entity entity, ComponentEditType type,
     if (!fieldsEditable) {
       ImGui::EndDisabled();
     }
+    end_card();
     if (liveBudgetBlocked) {
       ImGui::TextColored(theme_tone_color(ThemeTone::Warning),
                          "Live-edit budget full (%zu components): revert an "

@@ -151,7 +151,7 @@ bool draw_value(const ScriptPropertyDecl &decl,
                 ScriptPropertyValue *value) noexcept {
   switch (decl.defaultValue.type) {
   case ScriptPropertyType::Bool:
-    return ImGui::Checkbox(kPropertyValueId, &value->boolValue);
+    return toggle_switch(kPropertyValueId, &value->boolValue);
   case ScriptPropertyType::Integer:
     return draw_integer_value(decl, value);
   case ScriptPropertyType::Float:

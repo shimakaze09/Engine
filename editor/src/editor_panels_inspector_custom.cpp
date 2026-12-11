@@ -212,7 +212,7 @@ bool draw_animation_component_fields(
       sizeof(animation.controllerPath), ".animctrl");
   begin_property("Playing");
   mark_modified(&modified,
-                ImGui::Checkbox(kPropertyValueId, &animation.playing));
+                toggle_switch(kPropertyValueId, &animation.playing));
   end_property();
   mark_modified(&modified,
                 inspector_drag_float("Playback Speed",
@@ -507,8 +507,15 @@ void draw_add_component_menu(runtime::Entity entity, bool editable) noexcept {
   AddMenuEntry candidates[kComponentEditTypeCount];
   const std::size_t candidateCount = add_menu_entries(entity, candidates);
 
-  ImGui::Separator();
-  if (!ImGui::BeginCombo("##addcomp", "Add Component...")) {
+  ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
+  if (dashed_button("Add Component")) {
+    ImGui::OpenPopup("##addcomp");
+  }
+  // The menu hangs from the button, as wide as it is.
+  ImGui::SetNextWindowPos(
+      ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y));
+  ImGui::SetNextWindowSize(ImVec2(ImGui::GetItemRectSize().x, 0.0F));
+  if (!ImGui::BeginPopup("##addcomp")) {
     return;
   }
   char *filter = editor_session().inspector.addComponentFilter;
@@ -542,7 +549,7 @@ void draw_add_component_menu(runtime::Entity entity, bool editable) noexcept {
     }
   }
 
-  ImGui::EndCombo();
+  ImGui::EndPopup();
 }
 
 void draw_add_component_submenu(runtime::Entity entity,

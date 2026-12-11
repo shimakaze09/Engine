@@ -7,7 +7,9 @@
 // a field name reads as a label; a field's label names no unit; a
 // vector's and a colour's components are named by their letters, in one
 // joined field filling the row, under its label when the row is too
-// narrow to hold it beside; and every component the Inspector can
+// narrow to hold it beside; a card insets its rows from both edges; a
+// switch flips its value on a click and a dashed button reports its
+// click; and every component the Inspector can
 // show and every asset type the Assets panel lists has a symbol, a
 // component's the same one an entity with only that component shows.
 
@@ -307,6 +309,81 @@ void check_narrow_stacking() noexcept {
         "a wide row keeps its vector beside the label");
 }
 
+/// What one frame of a card holding a property row with a switch, and a
+/// dashed button under it, saw.
+struct CardFrame final {
+  float left = 0.0F;
+  float right = 0.0F;
+  ImVec2 switchMin{};
+  ImVec2 switchMax{};
+  bool switched = false;
+  ImVec2 buttonCenter{};
+  bool buttonClicked = false;
+};
+
+CardFrame card_frame(bool *value) noexcept {
+  CardFrame frame{};
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Card");
+  frame.left = ImGui::GetCursorScreenPos().x;
+  frame.right = frame.left + ImGui::GetContentRegionAvail().x;
+  begin_card();
+  begin_property("Loop");
+  frame.switched = toggle_switch(kPropertyValueId, value);
+  end_property();
+  frame.switchMin = ImGui::GetItemRectMin();
+  frame.switchMax = ImGui::GetItemRectMax();
+  end_card();
+  frame.buttonClicked = dashed_button("Add Component");
+  frame.buttonCenter = item_center();
+  ImGui::End();
+  ImGui::Render();
+  return frame;
+}
+
+/// Presses and releases at `at` over the card frame, reporting whether a
+/// frame saw the switch flip and the button clicked.
+void press_card(ImVec2 at, bool *value, bool *switched,
+                bool *clicked) noexcept {
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddMousePosEvent(at.x, at.y);
+  CardFrame frame = card_frame(value);
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  frame = card_frame(value);
+  *switched = *switched || frame.switched;
+  *clicked = *clicked || frame.buttonClicked;
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  frame = card_frame(value);
+  *switched = *switched || frame.switched;
+  *clicked = *clicked || frame.buttonClicked;
+  io.AddMousePosEvent(-100.0F, -100.0F);
+  static_cast<void>(card_frame(value));
+}
+
+void check_card_switch_and_button() noexcept {
+  bool value = false;
+  const CardFrame first = card_frame(&value);
+  check((first.switchMax.x < first.right) &&
+            (first.switchMax.x > first.right - 20.0F),
+        "a card's row ends inside the card, at its inset");
+  bool switched = false;
+  bool clicked = false;
+  press_card(ImVec2((first.switchMin.x + first.switchMax.x) * 0.5F,
+                    (first.switchMin.y + first.switchMax.y) * 0.5F),
+             &value, &switched, &clicked);
+  check(switched && value && !clicked, "a click flips the switch on");
+  switched = false;
+  press_card(ImVec2((first.switchMin.x + first.switchMax.x) * 0.5F,
+                    (first.switchMin.y + first.switchMax.y) * 0.5F),
+             &value, &switched, &clicked);
+  check(switched && !value, "a second click flips it off");
+  switched = false;
+  press_card(first.buttonCenter, &value, &switched, &clicked);
+  check(clicked && !switched && !value, "the dashed button reports its click");
+}
+
 void check_component_symbols() noexcept {
   bool everyNamed = true;
   for (std::size_t index = 0; index < kComponentEditTypeCount; ++index) {
@@ -381,6 +458,7 @@ int main() {
   check_unitless_labels();
   check_component_letters();
   check_narrow_stacking();
+  check_card_switch_and_button();
   check_component_symbols();
 
   ImGui::DestroyContext();

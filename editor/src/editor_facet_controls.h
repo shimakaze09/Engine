@@ -1,7 +1,9 @@
 // Facet's shared controls: the symbol button every toolbar is built from,
-// the raised capsule that groups a few of them, and the section header
-// every collapsible section uses, drawn from the theme's tokens so the
-// window chrome, the Scene view and the panels look alike.
+// the raised capsule that groups a few of them, the section header every
+// collapsible section uses, the card a section's rows sit in, the switch a
+// yes-or-no row uses and the dashed button that adds to a list, drawn from
+// the theme's tokens so the window chrome, the Scene view and the panels
+// look alike.
 
 #pragma once
 
@@ -124,6 +126,26 @@ void begin_property(const char *label, float minValueWidth = 0.0F) noexcept;
 
 /// Ends the row begin_property started.
 void end_property() noexcept;
+
+/// Starts a card: the rows drawn until end_card sit on one raised, rounded
+/// surface, inset from its edges, with a hairline between successive
+/// property rows, as Apple's grouped lists set settings out. A card inside
+/// a card is drawn as part of the outer one. Main thread, inside a window.
+void begin_card() noexcept;
+
+/// Ends the card begin_card started and draws its surface behind it.
+void end_card() noexcept;
+
+/// A switch for a yes-or-no value at the end of the row: a pill that
+/// fills with the accent and moves its knob over when on. Clicking it, or
+/// Space or Enter while it has keyboard focus, flips `*on` and returns
+/// true that frame. Main thread, inside a window.
+bool toggle_switch(const char *id, bool *on) noexcept;
+
+/// A button across the row with a dashed outline and the Plus symbol, the
+/// way to add another item to what is above it; true on the frame it is
+/// clicked. Main thread, inside a window.
+bool dashed_button(const char *label) noexcept;
 
 /// Writes `name`, a field or property name as code spells it, as a label
 /// reads: words split at an underscore and before a capital that starts

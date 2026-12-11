@@ -162,6 +162,23 @@ void draw_unsaved_material_prompt(const MaterialEditorState &state) noexcept {
   }
 }
 
+/// The Parameters and Textures sections, each in its card; true when a
+/// field changed.
+bool draw_material_sections(MaterialEditorState &state) noexcept {
+  bool changed = false;
+  if (section_header("Parameters", Symbol::Material)) {
+    begin_card();
+    changed |= draw_scalar_fields(state.buffer);
+    end_card();
+  }
+  if (section_header("Textures", Symbol::Texture)) {
+    begin_card();
+    changed |= draw_texture_slot_fields(state.textureSlots);
+    end_card();
+  }
+  return changed;
+}
+
 } // namespace
 
 void draw_material_editor_panel() noexcept {
@@ -202,12 +219,7 @@ void draw_material_editor_panel() noexcept {
         "Edits apply live to the viewport immediately; Save writes to disk.");
     ImGui::Separator();
 
-    if (section_header("Parameters", Symbol::Material)) {
-      changed |= draw_scalar_fields(state.buffer);
-    }
-    if (section_header("Textures", Symbol::Texture)) {
-      changed |= draw_texture_slot_fields(state.textureSlots);
-    }
+    changed |= draw_material_sections(state);
 
     ImGui::Separator();
     if (ImGui::Button("Save")) {

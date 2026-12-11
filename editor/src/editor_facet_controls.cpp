@@ -264,12 +264,215 @@ void end_rows() noexcept {
   ImGui::GetWindowDrawList()->ChannelsMerge();
 }
 
+namespace {
+
+/// The card being drawn: where it starts, the right edge it ends at, what
+/// its rows' right edge was before it narrowed them, and how many property
+/// rows it holds so far. Main thread only, like ImGui.
+struct CardState final {
+  int depth = 0;
+  ImVec2 min{};
+  float maxX = 0.0F;
+  float savedWorkMaxX = 0.0F;
+  float savedContentMaxX = 0.0F;
+  int rows = 0;
+};
+CardState g_card{};
+
+/// Its own splitter, as the Entities and Assets rows use the draw list's,
+/// so a card around such a list never nests one split inside the other.
+ImDrawListSplitter g_cardSplitter{};
+
+float card_inset() noexcept { return editor_px(10.0F); }
+
+float card_padding() noexcept { return editor_px(4.0F); }
+
+/// A hairline above every property row of a card but its first.
+void separate_card_row() noexcept {
+  if ((g_card.depth != 1) || (g_card.rows++ == 0)) {
+    return;
+  }
+  const float y = std::round(ImGui::GetCursorScreenPos().y -
+                             (ImGui::GetStyle().ItemSpacing.y * 0.5F));
+  ImGui::GetWindowDrawList()->AddLine(
+      ImVec2(g_card.min.x + card_inset(), y), ImVec2(g_card.maxX, y),
+      theme_color_u32(current_theme_tokens().hairline));
+}
+
+/// Draws a dashed line from `a` to `b`, `dash` on and `gap` off.
+void dashed_line(ImDrawList *list, ImVec2 a, ImVec2 b, ImU32 color,
+                 float dash, float gap) noexcept {
+  const float dx = b.x - a.x;
+  const float dy = b.y - a.y;
+  const float length = std::sqrt((dx * dx) + (dy * dy));
+  if (length <= 0.0F) {
+    return;
+  }
+  const float ux = dx / length;
+  const float uy = dy / length;
+  for (float t = 0.0F; t < length; t += dash + gap) {
+    const float end = std::min(t + dash, length);
+    list->AddLine(ImVec2(a.x + (ux * t), a.y + (uy * t)),
+                  ImVec2(a.x + (ux * end), a.y + (uy * end)), color,
+                  editor_px(1.0F));
+  }
+}
+
+/// A rounded rectangle outlined in dashes: dashed straight edges and
+/// solid quarter arcs at the corners.
+void dashed_rect(ImDrawList *list, ImVec2 min, ImVec2 max, ImU32 color,
+                 float rounding) noexcept {
+  const float dash = editor_px(4.0F);
+  const float gap = editor_px(3.0F);
+  dashed_line(list, ImVec2(min.x + rounding, min.y),
+              ImVec2(max.x - rounding, min.y), color, dash, gap);
+  dashed_line(list, ImVec2(min.x + rounding, max.y),
+              ImVec2(max.x - rounding, max.y), color, dash, gap);
+  dashed_line(list, ImVec2(min.x, min.y + rounding),
+              ImVec2(min.x, max.y - rounding), color, dash, gap);
+  dashed_line(list, ImVec2(max.x, min.y + rounding),
+              ImVec2(max.x, max.y - rounding), color, dash, gap);
+  constexpr float kQuarter = 1.5707964F;
+  const ImVec2 centres[4] = {
+      ImVec2(min.x + rounding, min.y + rounding),
+      ImVec2(max.x - rounding, min.y + rounding),
+      ImVec2(max.x - rounding, max.y - rounding),
+      ImVec2(min.x + rounding, max.y - rounding)};
+  for (int i = 0; i < 4; ++i) {
+    const float start = kQuarter * static_cast<float>(i + 2);
+    list->PathArcTo(centres[i], rounding, start, start + kQuarter);
+    list->PathStroke(color, 0, editor_px(1.0F));
+  }
+}
+
+} // namespace
+
+void begin_card() noexcept {
+  if (g_card.depth++ > 0) {
+    return;
+  }
+  ImGuiWindow *window = ImGui::GetCurrentWindow();
+  g_card.min = ImGui::GetCursorScreenPos();
+  g_card.maxX = g_card.min.x + ImGui::GetContentRegionAvail().x;
+  g_card.savedWorkMaxX = window->WorkRect.Max.x;
+  g_card.savedContentMaxX = window->ContentRegionRect.Max.x;
+  g_card.rows = 0;
+  g_cardSplitter.Split(window->DrawList, 2);
+  g_cardSplitter.SetCurrentChannel(window->DrawList, 1);
+  ImGui::Dummy(ImVec2(0.0F, card_padding()));
+  ImGui::Indent(card_inset());
+  // The rows' own right edge, so a row's value ends inside the card.
+  window->WorkRect.Max.x = g_card.maxX - card_inset();
+  window->ContentRegionRect.Max.x = g_card.maxX - card_inset();
+}
+
+void end_card() noexcept {
+  if ((g_card.depth == 0) || (--g_card.depth > 0)) {
+    return;
+  }
+  ImGuiWindow *window = ImGui::GetCurrentWindow();
+  ImGui::Unindent(card_inset());
+  window->WorkRect.Max.x = g_card.savedWorkMaxX;
+  window->ContentRegionRect.Max.x = g_card.savedContentMaxX;
+  const float spacing = ImGui::GetStyle().ItemSpacing.y;
+  const float bottom =
+      ImGui::GetCursorScreenPos().y - spacing + card_padding();
+  ImGui::Dummy(ImVec2(0.0F, std::max(0.0F, card_padding() - spacing)));
+  g_cardSplitter.SetCurrentChannel(window->DrawList, 0);
+  const ThemeTokens &tokens = current_theme_tokens();
+  const float rounding = editor_px(8.0F);
+  const ImVec2 max(g_card.maxX, bottom);
+  window->DrawList->AddRectFilled(g_card.min, max,
+                                  theme_color_u32(tokens.raised), rounding);
+  window->DrawList->AddRect(g_card.min, max, theme_color_u32(tokens.hairline),
+                            rounding);
+  g_cardSplitter.Merge(window->DrawList);
+}
+
+bool toggle_switch(const char *id, bool *on) noexcept {
+  const float frame = ImGui::GetFrameHeight();
+  const float height = std::round(frame * 0.72F);
+  const float width = std::round(height * 1.75F);
+  const float avail = ImGui::GetContentRegionAvail().x;
+  if (avail > width) {
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - width);
+  }
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const bool clicked = ImGui::InvisibleButton(id, ImVec2(width, frame));
+  if (clicked) {
+    *on = !*on;
+  }
+  ImGui::LogText("%s", *on ? "[x]" : "[ ]");
+  // The knob eases to its side over about a tenth of a second.
+  ImGuiStorage *storage = ImGui::GetStateStorage();
+  const ImGuiID key = ImGui::GetItemID();
+  const float target = *on ? 1.0F : 0.0F;
+  float t = storage->GetFloat(key, target);
+  const float step = ImGui::GetIO().DeltaTime * 10.0F;
+  t = (t < target) ? std::min(target, t + step) : std::max(target, t - step);
+  storage->SetFloat(key, t);
+
+  const ThemeTokens &tokens = current_theme_tokens();
+  const ImVec2 min(at.x, at.y + std::round((frame - height) * 0.5F));
+  const ImVec2 max(min.x + width, min.y + height);
+  const ImU32 track = ImGui::IsItemHovered()
+                          ? theme_color_u32(tokens.hairlineStrong)
+                          : theme_color_u32(tokens.track);
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->AddRectFilled(min, max, track, height * 0.5F);
+  if (t > 0.0F) {
+    const ImU32 accent = theme_color_u32(current_accent_colors().base);
+    list->AddRectFilled(min, max,
+                        (accent & ~IM_COL32_A_MASK) |
+                            (static_cast<ImU32>(255.0F * t)
+                             << IM_COL32_A_SHIFT),
+                        height * 0.5F);
+  }
+  const float inset = editor_px(2.0F);
+  const float radius = (height * 0.5F) - inset;
+  const float x = min.x + inset + radius + (t * (width - (2.0F * (inset + radius))));
+  list->AddCircleFilled(ImVec2(x, min.y + (height * 0.5F)), radius,
+                        IM_COL32_WHITE);
+  return clicked;
+}
+
+bool dashed_button(const char *label) noexcept {
+  const float width = ImGui::GetContentRegionAvail().x;
+  const float height = ImGui::GetFrameHeight() + editor_px(6.0F);
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  const bool clicked = ImGui::InvisibleButton(label, ImVec2(width, height));
+  const bool hovered = ImGui::IsItemHovered();
+  const ThemeTokens &tokens = current_theme_tokens();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const ImVec2 max(min.x + width, min.y + height);
+  const float rounding = editor_px(8.0F);
+  if (hovered) {
+    list->AddRectFilled(min, max, theme_color_u32(tokens.hover), rounding);
+  }
+  dashed_rect(list, ImVec2(min.x + 0.5F, min.y + 0.5F),
+              ImVec2(max.x - 0.5F, max.y - 0.5F),
+              theme_color_u32(tokens.hairlineStrong), rounding);
+  const char *end = ImGui::FindRenderedTextEnd(label);
+  const ImVec2 text = ImGui::CalcTextSize(label, end);
+  const float glyph = editor_px(14.0F);
+  const float gap = editor_px(6.0F);
+  const float startX = min.x + ((width - (glyph + gap + text.x)) * 0.5F);
+  const ImU32 ink = theme_color_u32(hovered ? tokens.text : tokens.textSecondary);
+  draw_symbol(list, Symbol::Plus,
+              ImVec2(startX, min.y + ((height - glyph) * 0.5F)), glyph, ink);
+  list->AddText(ImVec2(startX + glyph + gap, min.y + ((height - text.y) * 0.5F)),
+                ink, label, end);
+  ImGui::LogText("%.*s", static_cast<int>(end - label), label);
+  return clicked;
+}
+
 void begin_property(const char *label, float minValueWidth) noexcept {
   ImGui::PushID(label);
   const char *end = ImGui::FindRenderedTextEnd(label);
   if (end == label) {
     return;
   }
+  separate_card_row();
   const ImGuiStyle &style = ImGui::GetStyle();
   const float available = ImGui::GetContentRegionAvail().x;
   // Unity's Inspector gives its labels about two fifths of the row; the

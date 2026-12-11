@@ -384,6 +384,7 @@ void draw_appearance() noexcept {
   if (!section_header("Appearance", Symbol::Eye)) {
     return;
   }
+  begin_card();
   // The theme as one segmented control: the chosen one reads on.
   const EditorTheme theme = current_editor_theme();
   begin_property("Theme");
@@ -436,6 +437,7 @@ void draw_appearance() noexcept {
     ImGui::PopID();
   }
   end_property();
+  end_card();
 }
 
 /// The Font section: the CJK face in use, and the file to use next time.
@@ -443,6 +445,7 @@ void draw_font_section() noexcept {
   if (!section_header("Font", Symbol::Book)) {
     return;
   }
+  begin_card();
   ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
                      (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont : "none");
   begin_property("Font file");
@@ -464,6 +467,7 @@ void draw_font_section() noexcept {
     ImGui::MarkIniSettingsDirty();
   }
   ImGui::TextDisabled("Takes effect the next time the editor starts.");
+  end_card();
 }
 
 /// The Scene View section: the size of the light and camera icons.
@@ -471,6 +475,7 @@ void draw_scene_view_section() noexcept {
   if (!section_header("Scene View", Symbol::Camera)) {
     return;
   }
+  begin_card();
   begin_property("Icon Size");
   if (ImGui::SliderFloat(kPropertyValueId, &editor_session().iconScale,
                          kMinSceneIconScale, kMaxSceneIconScale, "%.2fx",
@@ -482,6 +487,7 @@ void draw_scene_view_section() noexcept {
                       "view, which are picked within what they draw");
   }
   end_property();
+  end_card();
 }
 
 /// The Autosave section: how often an unsaved scene is copied aside.
@@ -489,6 +495,7 @@ void draw_autosave_section() noexcept {
   if (!section_header("Autosave", Symbol::Clock)) {
     return;
   }
+  begin_card();
   int minutes = autosave_minutes();
   begin_property("Every");
   if (ImGui::SliderInt(kPropertyValueId, &minutes, 0, kMaxAutosaveMinutes,
@@ -503,6 +510,7 @@ void draw_autosave_section() noexcept {
                       "a crash the next launch offers the copy.");
   }
   end_property();
+  end_card();
 }
 
 } // namespace

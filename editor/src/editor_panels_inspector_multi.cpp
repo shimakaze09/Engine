@@ -134,6 +134,7 @@ void draw_multi_component_section(const MultiSectionDesc &desc) noexcept {
     static_cast<void>(apply_multi_component_remove(desc.type));
   }
   if (open) {
+    begin_card();
     for (std::size_t i = 0U; i < typeDesc->fieldCount; ++i) {
       const core::TypeField &field = typeDesc->fields[i];
       const bool mixed =
@@ -146,6 +147,7 @@ void draw_multi_component_section(const MultiSectionDesc &desc) noexcept {
                                                  field.size, representative));
       }
     }
+    end_card();
   }
   ImGui::PopID();
 }
