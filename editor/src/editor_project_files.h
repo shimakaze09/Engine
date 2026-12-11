@@ -18,9 +18,6 @@ using ProjectFileExistsFn = bool (*)(const char *path, void *userData) noexcept;
 /// The file-system test the editor passes as ProjectFileExistsFn.
 bool project_file_exists(const char *path, void *userData) noexcept;
 
-/// The local time now, for next_timestamped_path.
-std::tm local_time_now() noexcept;
-
 /// Writes `<directory>/<stem>-YYYYMMDD-HHMMSS<extension>` for `time` into
 /// `out`, or, when that file exists, the first free of `-2` to `-99`
 /// before the extension. False, with `out` emptied, when every name is

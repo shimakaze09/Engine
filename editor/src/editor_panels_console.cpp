@@ -19,6 +19,7 @@
 
 #include "engine/core/console.h"
 #include "engine/core/cvar.h"
+#include "engine/core/local_time.h"
 #include "engine/core/logging.h"
 #include "engine/runtime/world.h"
 
@@ -28,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <iterator>
 #include <string>
 
@@ -156,6 +158,16 @@ Symbol level_symbol(core::LogLevel level) noexcept {
   return (level == core::LogLevel::Warning) ? Symbol::Warn : Symbol::Info;
 }
 
+/// When `entry` was logged, on the computer's clock: "HH:MM:SS", as
+/// Unity's Console stamps its lines.
+void entry_clock(const ConsoleEntry &entry, char *out,
+                 std::size_t size) noexcept {
+  const std::tm local = core::local_time(
+      static_cast<std::time_t>(entry.wallTimeMs / 1000));
+  std::snprintf(out, size, "%02d:%02d:%02d", local.tm_hour, local.tm_min,
+                local.tm_sec);
+}
+
 /// The x where one line's parts start and where they must end.
 struct RowCursor final {
   float x = 0.0F;
@@ -203,8 +215,7 @@ void draw_entry_parts(const ConsoleEntry &entry, const char *message) noexcept {
               glyph, ImGui::GetColorU32(level_color(entry.level)));
   cursor.x += glyph + editor_px(10.0F);
   char time[24] = {};
-  std::snprintf(time, sizeof(time), "%.2fs",
-                static_cast<double>(entry.captureTimeMs) / 1000.0);
+  entry_clock(entry, time, sizeof(time));
   row_text(list, cursor, time, theme_color_u32(tokens.textTertiary),
            editor_px(10.0F));
   row_chip(list, cursor, entry.channel, theme_color_u32(tokens.control),
@@ -233,9 +244,10 @@ void draw_entry_parts(const ConsoleEntry &entry, const char *message) noexcept {
 /// the first line of `message`, and a repeat's count.
 void entry_text(const ConsoleEntry &entry, const char *message, char *out,
                 std::size_t size) noexcept {
-  char header[64] = {};
-  std::snprintf(header, sizeof(header), "%6.2fs [%-7s] %s",
-                static_cast<double>(entry.captureTimeMs) / 1000.0,
+  char time[24] = {};
+  entry_clock(entry, time, sizeof(time));
+  char header[sizeof(time) + kConsoleChannelCapacity + 16U] = {};
+  std::snprintf(header, sizeof(header), "%s [%-7s] %s", time,
                 core::log_level_to_string(entry.level), entry.channel);
   if (entry.repeatCount > 1U) {
     std::snprintf(out, size, "%s  %s  (x%u)", header, message,

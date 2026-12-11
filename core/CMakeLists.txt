@@ -112,6 +112,7 @@ engine_add_module_library(engine_core
     src/diagnostic.cpp
     src/log_journal.cpp
     src/log_level.cpp
+    src/local_time.cpp
     src/logging.cpp
     src/loopback_socket.cpp
     src/mcp_lines.cpp

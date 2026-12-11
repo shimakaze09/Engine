@@ -1590,6 +1590,10 @@ def test_duplicate_primitive_gate():
             "// Purpose.\nif (section_header(\"Physics\", Symbol::Physics)) {}\n")]) == 0,
               "duplicate primitives: the section header passes")
         check(run([script, "--root", case(
+            "local_time_copy", "editor/src/a.cpp",
+            "// Purpose.\nlocaltime_r(&now, &local);\n")]) != 0,
+              "duplicate primitives: a local time conversion is a finding")
+        check(run([script, "--root", case(
             "unlettered_vector", "editor/src/a.cpp",
             "// Purpose.\nImGui::DragFloat3(\"Offset\", v);\n")]) != 0,
               "duplicate primitives: an unlettered vector field is a finding")

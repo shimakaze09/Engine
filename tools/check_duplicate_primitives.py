@@ -212,6 +212,16 @@ RULES: tuple[Rule, ...] = (
         remedy="include editor_facet_controls.h and use label_pad_spaces",
     ),
     Rule(
+        name="the local calendar time",
+        owner="core/src/local_time.cpp",
+        # The platform's thread-safe conversion is what a copy looks like:
+        # the log's timestamp and the editor's dated file names each
+        # carried the localtime_s / localtime_r pair, and the Log panel's
+        # line times were about to be a third.
+        pattern=r"\blocaltime_[rs]\s*\(|\bstd::localtime\s*\(",
+        remedy="include engine/core/local_time.h and use local_time",
+    ),
+    Rule(
         name="the lettered multi-component field",
         owner="editor/src/editor_inspector_widgets.cpp",
         # ImGui's own two-, three- and four-component fields and its colour

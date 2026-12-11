@@ -8,6 +8,7 @@
 #include "editor_project_files.h"
 #include "editor_session.h"
 
+#include "engine/core/local_time.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
 
@@ -120,7 +121,7 @@ bool take_game_view_screenshot(
                       "directory is unavailable");
     return false;
   }
-  const std::tm local = local_time_now();
+  const std::tm local = core::local_time_now();
   char path[renderer::kMaxScreenshotPath] = {};
   if (!next_screenshot_path(directory, local, &project_file_exists, nullptr,
                             path, sizeof(path))) {

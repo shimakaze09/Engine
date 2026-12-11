@@ -6,6 +6,7 @@
 
 #include "engine/core/diagnostic.h"
 #include "engine/core/json_escape.h"
+#include "engine/core/local_time.h"
 #include "engine/core/thread_index.h"
 
 #include <array>
@@ -232,13 +233,8 @@ void emit(LogLevel level, const char *channel, const char *text,
   const auto now = std::chrono::system_clock::now();
   const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
       now.time_since_epoch()) % 1000;
-  const std::time_t t = std::chrono::system_clock::to_time_t(now);
-  std::tm tmInfo{};
-#if defined(_WIN32)
-  localtime_s(&tmInfo, &t);
-#else
-  localtime_r(&t, &tmInfo);
-#endif
+  const std::tm tmInfo =
+      local_time(std::chrono::system_clock::to_time_t(now));
   char timestamp[24] = {};
   std::snprintf(timestamp, sizeof(timestamp), "%02d:%02d:%02d.%03d",
       tmInfo.tm_hour, tmInfo.tm_min, tmInfo.tm_sec,

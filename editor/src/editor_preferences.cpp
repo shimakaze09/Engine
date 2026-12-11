@@ -464,14 +464,14 @@ void draw_appearance() noexcept {
     if (accent == current_editor_accent()) {
       // The chosen swatch carries a ring in the text colour, outside its
       // edge so the swatch itself stays the accent.
-      const float gap = editor_px(2.0F);
+      const float ring = editor_px(2.0F);
       ImGui::GetWindowDrawList()->AddRect(
-          ImVec2(ImGui::GetItemRectMin().x - gap,
-                 ImGui::GetItemRectMin().y - gap),
-          ImVec2(ImGui::GetItemRectMax().x + gap,
-                 ImGui::GetItemRectMax().y + gap),
+          ImVec2(ImGui::GetItemRectMin().x - ring,
+                 ImGui::GetItemRectMin().y - ring),
+          ImVec2(ImGui::GetItemRectMax().x + ring,
+                 ImGui::GetItemRectMax().y + ring),
           ImGui::GetColorU32(ImGuiCol_Text),
-          ImGui::GetStyle().FrameRounding + gap, 0, editor_px(1.5F));
+          ImGui::GetStyle().FrameRounding + ring, 0, editor_px(1.5F));
     }
     ImGui::PopID();
   }

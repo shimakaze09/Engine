@@ -6,8 +6,8 @@
 // and Pause symbols flip the Log's own toggles; the filter button opens the
 // channel and this-session filters; typing in the search field sets
 // the search text; a level segment shows how many lines it holds; and a
-// line reads as its time, channel and message, a repeated one with its
-// count.
+// line reads as its time on the computer's clock, its channel and its
+// message, a repeated one with its count.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -186,6 +186,19 @@ void check_counts_and_lines() noexcept {
             (text.find("a warning for the log") != std::string::npos) &&
             (text.find("(x2)") != std::string::npos),
         "a line reads as its channel and message, a repeat with its count");
+  // The line's time is the computer's clock, HH:MM:SS, not seconds since
+  // the editor started.
+  const std::size_t level = text.find(" [Warning");
+  bool clock = level != std::string::npos && level >= 8U;
+  if (clock) {
+    const std::string stamp = text.substr(level - 8U, 8U);
+    for (std::size_t i = 0U; i < stamp.size(); ++i) {
+      const bool colon = (i == 2U) || (i == 5U);
+      clock = clock && (colon ? (stamp[i] == ':')
+                              : ((stamp[i] >= '0') && (stamp[i] <= '9')));
+    }
+  }
+  check(clock, "a line's time reads HH:MM:SS on the computer's clock");
 }
 
 void check_search() noexcept {

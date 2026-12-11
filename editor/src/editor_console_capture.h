@@ -48,9 +48,11 @@ struct ConsoleEntry final {
   /// True when the message text was longer than the buffer and was
   /// truncated with an ellipsis marker (diagnostic presentation only).
   bool truncated = false;
-  /// Milliseconds since this capture session began (steady clock); always
-  /// available. Frame index is best-effort and 0 when never published.
-  std::uint64_t captureTimeMs = 0U;
+  /// When the line was logged on the computer's clock, in milliseconds
+  /// since the Unix epoch (system clock), as the Log shows it; a repeat
+  /// takes its latest time. Frame index is best-effort and 0 when never
+  /// published.
+  std::int64_t wallTimeMs = 0;
   std::uint32_t frameIndex = 0U;
   /// Monotonic ingest sequence number, used to order entries and to bound
   /// "current session" filtering to entries logged after the last

@@ -5,6 +5,7 @@
 
 #include <cstdio>
 
+#include "engine/core/local_time.h"
 #include "engine/core/atomic_file.h"
 #include "engine/core/logging.h"
 #include "engine/runtime/scene_serializer.h"
@@ -75,7 +76,7 @@ bool write_recovery_copy(char *outPath, std::size_t capacity) noexcept {
   char path[512] = {};
   if (!project_data_subdirectory(kRecoveryDirectory, directory,
                                  sizeof(directory)) ||
-      !next_timestamped_path(directory, stem, ".scene", local_time_now(),
+      !next_timestamped_path(directory, stem, ".scene", core::local_time_now(),
                              &project_file_exists, nullptr, path,
                              sizeof(path))) {
     core::log_message(core::LogLevel::Error, "editor",

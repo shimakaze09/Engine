@@ -22,8 +22,6 @@ namespace engine::editor {
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
 std::mutex g_captureMutex{};
 /// Retained entries, oldest first; a full ring drops its oldest entry so
 /// the newest diagnostics are always the ones kept. Guarded by
@@ -32,11 +30,6 @@ engine::core::FixedRing<ConsoleEntry, kMaxConsoleEntries> g_ring{};
 std::uint64_t g_nextSequence = 1U;
 std::uint64_t g_totalIngested = 0U;
 std::uint64_t g_sessionMarkerSeq = 0U;
-// The capture epoch, read lock-free by the sink from any logging thread
-// and written by console_capture_initialize under the mutex; atomic so
-// the two never race. Any value the sink reads is a valid epoch:
-// a re-initialize only re-bases later timestamps.
-std::atomic<Clock::rep> g_captureStartTicks{0};
 bool g_sinkRegistered = false;
 
 /// Lines the ring holds per level, each repeat of a collapsed line
@@ -107,7 +100,7 @@ void ingest_locked(ConsoleEntry candidate) noexcept {
       (std::strcmp(last->message, candidate.message) == 0)) {
     ++last->repeatCount;
     last->sequence = candidate.sequence;
-    last->captureTimeMs = candidate.captureTimeMs;
+    last->wallTimeMs = candidate.wallTimeMs;
     last->frameIndex = candidate.frameIndex;
     return; // collapsed; no new slot, no additional badge increment
   }
@@ -143,11 +136,9 @@ void console_capture_sink(const core::Diagnostic &record,
   copy_truncated(candidate.message, sizeof(candidate.message), record.message,
                 &candidate.truncated);
   candidate.frameIndex = record.frame;
-  const Clock::time_point captureStart{Clock::duration(
-      g_captureStartTicks.load(std::memory_order_relaxed))};
-  candidate.captureTimeMs = static_cast<std::uint64_t>(
+  candidate.wallTimeMs = static_cast<std::int64_t>(
       std::chrono::duration_cast<std::chrono::milliseconds>(
-          Clock::now() - captureStart)
+          std::chrono::system_clock::now().time_since_epoch())
           .count());
 
   static_assert(sizeof(candidate.referencePath) >= sizeof(record.path),
@@ -240,8 +231,6 @@ void console_capture_initialize() noexcept {
   {
     std::lock_guard<std::mutex> lock(g_captureMutex);
     reset_state_locked();
-    g_captureStartTicks.store(Clock::now().time_since_epoch().count(),
-                              std::memory_order_relaxed);
   }
 
   if (!g_sinkRegistered) {
