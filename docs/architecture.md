@@ -367,7 +367,13 @@ See the `serialization` skill for the procedure.
   shading models, so the model is a `Material` field and the draw sort
   key carries its shading-program id (7 bits, at most
   `kMaxShadingPrograms` = 128; the Pbr, Toon and Unlit presets are ids
-  0–2). Opaque draws group into one contiguous run per program; the
+  0–2). Every program table under that limit holds all 128: the shader
+  system and the device are sized from one budget, the engine's own
+  programs plus three per shading program (forward, instanced, skinned),
+  and bgfx is built for two shaders per program
+  (`renderer/src/program_capacity.h`; `engine_unit_shader_system`, and
+  `engine_integration_shader_program_budget_gpu` counts a booted
+  renderer's own programs against their budget). Opaque draws group into one contiguous run per program; the
   transparent half sorts back to front first, so a program recurs there
   wherever depth interleaves it (#669). A pass binds one program per run;
   scene captures and reflection-probe faces do too, so a capture shades a

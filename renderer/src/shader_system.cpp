@@ -15,6 +15,7 @@
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 #include "engine/renderer/material.h"
+#include "program_capacity.h"
 #include "engine/renderer/render_device.h"
 #include "engine/core/diagnostic.h"
 
@@ -22,7 +23,8 @@ namespace engine::renderer {
 
 namespace {
 
-constexpr std::size_t kMaxShaderPrograms = 64U;
+// Every program the renderer may hold goes through this table.
+constexpr std::size_t kMaxShaderPrograms = kMaxPrograms;
 constexpr std::size_t kMaxPathLength = 128U;
 constexpr std::size_t kMaxShaderVariants = kMaxShaderPrograms;
 constexpr std::size_t kMaxShaderDefines = 16U;
@@ -678,6 +680,14 @@ void destroy_shader_program(ShaderProgramHandle handle) noexcept {
   remove_variants_for_handle(handle);
   reset_shader_entry(handle.id - 1U);
 }
+
+std::size_t loaded_shader_program_count() noexcept {
+  return static_cast<std::size_t>(
+      std::count_if(std::begin(g_entries), std::end(g_entries),
+                    [](const ShaderEntry &entry) { return entry.active; }));
+}
+
+std::size_t shader_program_capacity() noexcept { return kMaxShaderPrograms; }
 
 DeviceProgramHandle shader_device_program(ShaderProgramHandle handle) noexcept {
   if (!is_current_handle(handle)) {
