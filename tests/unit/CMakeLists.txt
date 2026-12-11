@@ -3112,6 +3112,17 @@ engine_add_test_executable(engine_unit_editor_import_contents
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_selection_commands
+    SOURCES
+    editor_selection_commands_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_agent_edits
     SOURCES
     editor_agent_edits_test.cpp

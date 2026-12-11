@@ -63,6 +63,7 @@
 #include "editor_fonts.h"
 #include "editor_frame_history.h"
 #include "editor_import_contents.h"
+#include "editor_selection_commands.h"
 #include "editor_layout.h"
 #include "editor_material_edit.h"
 #include "editor_panels_assets.h"
@@ -208,6 +209,7 @@ void register_editor_console_commands() noexcept {
   static_cast<void>(register_recording_commands());
   static_cast<void>(register_audio_preview_command());
   static_cast<void>(register_import_contents_command());
+  static_cast<void>(register_selection_commands());
 }
 
 } // namespace
