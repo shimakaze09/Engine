@@ -67,10 +67,10 @@ void draw_texture_import_settings(
   const char *filterLabels[] = {"Linear", "Nearest (pixel art)"};
   const char *wrapLabels[] = {"Repeat", "Clamp"};
   bool changed = false;
-  changed |= ImGui::Combo("Color Space", &colorSpace, colorSpaceLabels, 3);
+  changed |= combo("Color Space", &colorSpace, colorSpaceLabels, 3);
   changed |= ImGui::Checkbox("Generate Mip Maps", &edited.generateMips);
-  changed |= ImGui::Combo("Filter", &filter, filterLabels, 2);
-  changed |= ImGui::Combo("Wrap", &wrap, wrapLabels, 2);
+  changed |= combo("Filter", &filter, filterLabels, 2);
+  changed |= combo("Wrap", &wrap, wrapLabels, 2);
   if (!changed) {
     return;
   }
@@ -102,7 +102,7 @@ void draw_audio_import_settings(const char *assetPath,
                   static_cast<unsigned>(edited.sampleRate));
   }
   bool changed = false;
-  if (ImGui::BeginCombo("Sample Rate", preview)) {
+  if (begin_combo("Sample Rate", preview)) {
     for (const std::uint32_t rate : kRates) {
       char label[48] = {};
       if (rate == 0U) {
@@ -148,7 +148,7 @@ void draw_mesh_import_settings(const char *path,
                               0.001F, 1000.0F, "%.6g");
   const char *axisLabels[] = {"X (0)", "Y (1)", "Z (2)"};
   if ((upAxis >= 0) && (upAxis <= 2)) {
-    changed |= ImGui::Combo("Up Axis", &upAxis, axisLabels, 3);
+    changed |= combo("Up Axis", &upAxis, axisLabels, 3);
   }
   changed |= ImGui::Checkbox("Generate Normals", &edited.generateNormals);
   changed |= ImGui::Checkbox("Import All Primitives",

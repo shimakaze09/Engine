@@ -55,7 +55,7 @@ void draw_time_scale_combo() noexcept {
   ImGui::SetNextItemWidth(ImGui::CalcTextSize("0.25x").x +
                           (ImGui::GetStyle().FramePadding.x * 2.0F) +
                           ImGui::GetFrameHeight());
-  if (ImGui::BeginCombo("##time_scale", preview)) {
+  if (begin_combo("##time_scale", preview)) {
     for (const float preset : kTimeScalePresets) {
       char label[16] = {};
       std::snprintf(label, sizeof(label), "%gx", static_cast<double>(preset));

@@ -5,6 +5,8 @@
 
 #include "editor_panels_rendering.h"
 
+#include "editor_facet_controls.h"
+
 #include <cstddef>
 #include <cstring>
 
@@ -45,8 +47,8 @@ void draw_setting(const renderer::RenderSettingEntry &entry) noexcept {
         selected = static_cast<int>(i);
       }
     }
-    if (ImGui::Combo(entry.label, &selected, entry.choices,
-                     static_cast<int>(entry.choiceCount)) &&
+    if (combo(entry.label, &selected, entry.choices,
+              static_cast<int>(entry.choiceCount)) &&
         (selected >= 0)) {
       static_cast<void>(core::cvar_set_string(
           entry.cvar, entry.choices[static_cast<std::size_t>(selected)]));

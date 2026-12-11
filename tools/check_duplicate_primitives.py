@@ -236,6 +236,16 @@ RULES: tuple[Rule, ...] = (
                 "inspector_linear_color3"),
     ),
     Rule(
+        name="the menu field",
+        owner="editor/src/editor_facet_controls.cpp",
+        # ImGui's own combo is what a copy looks like: it ends its frame in
+        # a filled arrow block, so the Inspector's menus, the top bar's
+        # speed and the import settings each read in a different hand from
+        # the chevron Facet draws.
+        pattern=r"\bImGui::(?:BeginCombo|Combo)\s*\(",
+        remedy="include editor_facet_controls.h and use begin_combo or combo",
+    ),
+    Rule(
         name="the editor's section header",
         owner="editor/src/editor_facet_controls.h",
         # ImGui's collapsing header is what a copy looks like: it paints its

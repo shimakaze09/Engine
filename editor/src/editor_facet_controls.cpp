@@ -702,4 +702,57 @@ bool section_header(const char *label, Symbol symbol,
   return open;
 }
 
+float combo_chevron_room() noexcept {
+  return (ImGui::GetFontSize() * 0.75F) +
+         (ImGui::GetStyle().FramePadding.x * 2.0F);
+}
+
+bool begin_combo(const char *id, const char *preview,
+                 ImGuiComboFlags flags) noexcept {
+  // The frame is measured before ImGui begins the menu, which would make
+  // the menu the current window; the face goes on the field's own window.
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  const ImVec2 max(min.x + ImGui::CalcItemWidth(),
+                   min.y + ImGui::GetFrameHeight());
+  const bool open =
+      ImGui::BeginCombo(id, "", flags | ImGuiComboFlags_NoArrowButton);
+  const float glyph = ImGui::GetFontSize() * 0.75F;
+  const float pad = ImGui::GetStyle().FramePadding.x;
+  const float chevron = max.x - pad - glyph;
+  draw_symbol(list, Symbol::ChevronDown,
+              ImVec2(chevron, min.y + ((max.y - min.y - glyph) * 0.5F)), glyph,
+              ImGui::GetColorU32(theme_color_u32(current_theme_tokens().icon)));
+  if (preview != nullptr) {
+    const float textMax = chevron - editor_px(4.0F);
+    ImGui::RenderTextEllipsis(
+        list, ImVec2(min.x + pad, min.y + ImGui::GetStyle().FramePadding.y),
+        ImVec2(textMax, max.y), textMax, preview, nullptr, nullptr);
+  }
+  return open;
+}
+
+bool combo(const char *id, int *index, const char *const *names,
+           int count) noexcept {
+  const bool valid = (*index >= 0) && (*index < count);
+  bool changed = false;
+  if (!begin_combo(id, valid ? names[*index] : "")) {
+    return false;
+  }
+  for (int i = 0; i < count; ++i) {
+    ImGui::PushID(i);
+    const bool chosen = i == *index;
+    if (ImGui::Selectable(names[i], chosen) && !chosen) {
+      *index = i;
+      changed = true;
+    }
+    if (chosen && ImGui::IsWindowAppearing()) {
+      ImGui::SetItemDefaultFocus();
+    }
+    ImGui::PopID();
+  }
+  ImGui::EndCombo();
+  return changed;
+}
+
 } // namespace engine::editor

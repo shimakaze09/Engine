@@ -160,6 +160,25 @@ bool toggle_switch(const char *id, bool *on) noexcept;
 /// clicked. Main thread, inside a window.
 bool dashed_button(const char *label) noexcept;
 
+/// Starts a menu field as ImGui::BeginCombo does, drawn in Facet's way:
+/// `preview` cut with "..." to the frame and a chevron at its end, in
+/// place of ImGui's arrow block. A nullptr `preview` leaves the frame's
+/// face to the caller, which keeps combo_chevron_room() clear at its
+/// right. True while its menu is open; close that with ImGui::EndCombo.
+/// Main thread, inside a window.
+bool begin_combo(const char *id, const char *preview,
+                 ImGuiComboFlags flags = ImGuiComboFlags_None) noexcept;
+
+/// The width at a combo frame's right end its chevron takes, at the
+/// current font. Main thread, inside a frame.
+float combo_chevron_room() noexcept;
+
+/// A menu field over the `count` choices in `names`, `*index` the chosen
+/// one, as ImGui::Combo is, drawn as begin_combo; true when a choice
+/// changed `*index`. Main thread, inside a window.
+bool combo(const char *id, int *index, const char *const *names,
+           int count) noexcept;
+
 /// Writes `name`, a field or property name as code spells it, as a label
 /// reads: words split at an underscore and before a capital that starts
 /// one ("halfExtents", "cast_shadows" and "HDRColor" become "Half
