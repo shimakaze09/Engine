@@ -22,6 +22,7 @@ using engine::core::copy_string;
 using engine::core::copy_string_strict;
 using engine::core::equals_ignoring_case;
 using engine::core::name_token_is_valid;
+using engine::core::starts_with_ignoring_case;
 
 static_assert(ascii_lower('A') == 'a' && ascii_lower('Z') == 'z' &&
                   ascii_lower('a') == 'a' && ascii_lower('@') == '@' &&
@@ -59,6 +60,26 @@ int check_contains_ignoring_case() {
                               "\xE5\xAD\x90") ||
       contains_ignoring_case("\xC3\x89", "\xC3\xA9")) {
     return 42;
+  }
+  return 0;
+}
+
+/// Matches only at the start, ignoring ASCII case; an empty or null prefix
+/// begins everything, a null text nothing else, and a prefix longer than
+/// the text does not begin it.
+int check_starts_with_ignoring_case() {
+  if (!starts_with_ignoring_case("Box Collider", "box") ||
+      !starts_with_ignoring_case("abc", "ABC") ||
+      !starts_with_ignoring_case("abc", "") ||
+      !starts_with_ignoring_case("abc", nullptr) ||
+      !starts_with_ignoring_case(nullptr, "")) {
+    return 50;
+  }
+  if (starts_with_ignoring_case("Box Collider", "collider") ||
+      starts_with_ignoring_case("ab", "abc") ||
+      starts_with_ignoring_case("", "a") ||
+      starts_with_ignoring_case(nullptr, "a")) {
+    return 51;
   }
   return 0;
 }
@@ -194,6 +215,7 @@ int main() {
       check_strict_bound(),           check_strict_unterminated_source(),
       check_strict_null_arguments(),  check_truncating_copy(),
       check_contains_ignoring_case(), check_name_tokens(),
+      check_starts_with_ignoring_case(),
   };
   for (const int result : results) {
     if (result != 0) {

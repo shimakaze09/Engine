@@ -11,11 +11,14 @@
 
 #include "imgui.h"
 
+#include <algorithm>
+#include <cfloat>
 #include <cstdio>
 #include <cstring>
 
 #include "editor_audio_preview.h"
 #include "editor_commands.h"
+#include "editor_entity_symbol.h"
 #include "editor_facet_controls.h"
 #include "editor_inspector_metadata.h"
 #include "editor_inspector_widgets.h"
@@ -500,13 +503,80 @@ static std::size_t add_menu_entries(runtime::Entity entity,
   return candidateCount;
 }
 
+/// How well `name` answers `query`, case aside: 3 when it starts with the
+/// query, 2 when one of its words does, 1 when it holds it elsewhere, 0
+/// when it does not hold it.
+int match_rank(const char *name, const char *query) noexcept {
+  if (!core::contains_ignoring_case(name, query)) {
+    return 0;
+  }
+  if (core::starts_with_ignoring_case(name, query)) {
+    return 3;
+  }
+  for (const char *word = std::strchr(name, ' '); word != nullptr;
+       word = std::strchr(word + 1, ' ')) {
+    if (core::starts_with_ignoring_case(word + 1, query)) {
+      return 2;
+    }
+  }
+  return 1;
+}
+
+/// Orders `candidates` for the search `query`, as Unity's Add Component
+/// lists a search: the ones that answer it first, the better match first
+/// and the shorter name first among equals. Returns how many answer it.
+std::size_t rank_for_search(AddMenuEntry *candidates, std::size_t count,
+                            const char *query) noexcept {
+  const auto before = [query](const AddMenuEntry &a,
+                              const AddMenuEntry &b) noexcept {
+    const int rankA = match_rank(a.displayName, query);
+    const int rankB = match_rank(b.displayName, query);
+    if (rankA != rankB) {
+      return rankA > rankB;
+    }
+    const std::size_t lengthA = std::strlen(a.displayName);
+    const std::size_t lengthB = std::strlen(b.displayName);
+    return (lengthA != lengthB) ? (lengthA < lengthB)
+                                : (std::strcmp(a.displayName, b.displayName) < 0);
+  };
+  std::stable_sort(candidates, candidates + count, before);
+  std::size_t matches = 0U;
+  while ((matches < count) &&
+         (match_rank(candidates[matches].displayName, query) > 0)) {
+    ++matches;
+  }
+  return matches;
+}
+
+/// The menu's rows: grouped under their categories with no search, the
+/// ranked matches flat while searching. Returns the entry chosen by a
+/// click, or nullptr.
+const AddMenuEntry *draw_add_component_rows(const AddMenuEntry *entries,
+                                            std::size_t count,
+                                            bool searching) noexcept {
+  const AddMenuEntry *chosen = nullptr;
+  const char *lastCategory = nullptr;
+  for (std::size_t i = 0U; i < count; ++i) {
+    const AddMenuEntry &entry = entries[i];
+    if (!searching && ((lastCategory == nullptr) ||
+                       (std::strcmp(lastCategory, entry.category) != 0))) {
+      ImGui::SeparatorText(entry.category);
+      lastCategory = entry.category;
+    }
+    if (menu_item(component_symbol(entry.type), entry.displayName)) {
+      chosen = &entry;
+    }
+    if ((entry.tooltip != nullptr) && ImGui::IsItemHovered()) {
+      ImGui::SetTooltip("%s", entry.tooltip);
+    }
+  }
+  return chosen;
+}
+
 void draw_add_component_menu(runtime::Entity entity, bool editable) noexcept {
   if (!editable || (editor_session().world == nullptr)) {
     return;
   }
-  AddMenuEntry candidates[kComponentEditTypeCount];
-  const std::size_t candidateCount = add_menu_entries(entity, candidates);
-
   ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
   if (dashed_button("Add Component")) {
     ImGui::OpenPopup("##addcomp");
@@ -519,36 +589,37 @@ void draw_add_component_menu(runtime::Entity entity, bool editable) noexcept {
     return;
   }
   char *filter = editor_session().inspector.addComponentFilter;
-  // A search starts empty each time the menu opens; the text of the
-  // last search would otherwise filter the next one before it is typed.
+  // A search starts empty, with the keyboard in it, each time the menu
+  // opens, so typing filters at once.
   if (ImGui::IsWindowAppearing()) {
     filter[0] = '\0';
+    ImGui::SetKeyboardFocusHere();
   }
-  ImGui::SetNextItemWidth(-1.0F);
-  ImGui::InputTextWithHint(
-      "##addcompfilter", "Search...", filter,
-      sizeof(InspectorPanelState::addComponentFilter));
-
-  const char *lastCategory = nullptr;
-  for (std::size_t i = 0U; i < candidateCount; ++i) {
-    const AddMenuEntry &entry = candidates[i];
-    if (!core::contains_ignoring_case(entry.displayName, filter)) {
-      continue;
-    }
-    if ((lastCategory == nullptr) ||
-        (std::strcmp(lastCategory, entry.category) != 0)) {
-      ImGui::SeparatorText(entry.category);
-      lastCategory = entry.category;
-    }
-    if (ImGui::Selectable(entry.displayName)) {
-      execute_component_add(entity, entry.type,
-                            default_component_snapshot(entity, entry.type));
-    }
-    if ((entry.tooltip != nullptr) && ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("%s", entry.tooltip);
-    }
+  static_cast<void>(search_field("##addcompfilter", "Search components",
+                                 filter,
+                                 sizeof(InspectorPanelState::addComponentFilter),
+                                 -FLT_MIN));
+  AddMenuEntry candidates[kComponentEditTypeCount];
+  std::size_t count = add_menu_entries(entity, candidates);
+  const bool searching = filter[0] != '\0';
+  if (searching) {
+    count = rank_for_search(candidates, count, filter);
   }
-
+  const AddMenuEntry *chosen =
+      draw_add_component_rows(candidates, count, searching);
+  // Enter takes the top match, as Unity's Add Component does.
+  if ((chosen == nullptr) && (count > 0U) &&
+      (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+       ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
+    chosen = &candidates[0];
+  }
+  if (chosen != nullptr) {
+    execute_component_add(entity, chosen->type,
+                          default_component_snapshot(entity, chosen->type));
+    ImGui::CloseCurrentPopup();
+  } else if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    ImGui::CloseCurrentPopup();
+  }
   ImGui::EndPopup();
 }
 

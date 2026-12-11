@@ -105,6 +105,26 @@ inline bool copy_string_strict(char *dst, std::size_t dstCapacity,
   return false;
 }
 
+/// True when `text` begins with `prefix` ignoring ASCII case. An empty or
+/// null prefix begins everything; a null text begins with nothing else.
+[[nodiscard]] inline bool starts_with_ignoring_case(const char *text,
+                                                    const char *prefix) noexcept {
+  if ((prefix == nullptr) || (prefix[0] == '\0')) {
+    return true;
+  }
+  if (text == nullptr) {
+    return false;
+  }
+  std::size_t i = 0U;
+  while ((prefix[i] != '\0') && (ascii_lower(text[i]) == ascii_lower(prefix[i]))) {
+    if (text[i] == '\0') {
+      return false;
+    }
+    ++i;
+  }
+  return prefix[i] == '\0';
+}
+
 /// True when `a` and `b` are the same text ignoring ASCII case. Null equals
 /// nothing, not even null.
 [[nodiscard]] inline bool equals_ignoring_case(const char *a,
