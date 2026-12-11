@@ -134,6 +134,71 @@ void draw_component_section(runtime::Entity entity, ComponentEditType type,
   }
 }
 
+/// The Collider section's Shape combo, as one property row: the analytic
+/// shapes, then Mesh, which takes the mesh the entity draws. Returns
+/// whether the shape changed.
+bool draw_collider_shape_combo(runtime::Entity entity,
+                               runtime::Collider &c) noexcept {
+  // The combo's analytic options come from metadata (the Enum widget
+  // kind), where each label's index is its shape; Mesh, a TriMesh of
+  // a mesh asset's triangles, follows them. The display-only names
+  // cover the two shapes a primitive spawn or import can produce but
+  // this combo cannot select into (a convex hull needs provenance
+  // only primitive spawns carry, and heightfields are not
+  // editor-authorable at all -- see the field's tooltip in
+  // editor_inspector_metadata), so an inspected cylinder/pyramid/
+  // imported collider still shows its real shape name instead of
+  // clamping to the first entry.
+  constexpr const char *kFallbackSelectable[] = {"Box", "Sphere",
+                                                  "Capsule"};
+  const FieldMetadata *meta =
+      find_field_metadata("engine::runtime::Collider", "shape");
+  const char *const *selectable =
+      (meta != nullptr) ? meta->enumLabels : kFallbackSelectable;
+  const int selectableCount =
+      (meta != nullptr) ? static_cast<int>(meta->enumLabelCount) : 3;
+
+  const int shapeIndex = static_cast<int>(c.shape);
+  const char *currentLabel = selectable[0];
+  if (c.shape == runtime::ColliderShape::TriMesh) {
+    currentLabel = "Mesh";
+  } else if (c.shape == runtime::ColliderShape::ConvexHull) {
+    currentLabel = "Convex Hull";
+  } else if (c.shape == runtime::ColliderShape::Heightfield) {
+    currentLabel = "Heightfield";
+  } else if ((shapeIndex >= 0) && (shapeIndex < selectableCount)) {
+    currentLabel = selectable[shapeIndex];
+  }
+  bool modified = false;
+  begin_property("Shape");
+  if (ImGui::BeginCombo(kPropertyValueId, currentLabel)) {
+    for (int i = 0; i < selectableCount; ++i) {
+      if (ImGui::Selectable(selectable[i], shapeIndex == i) &&
+          (shapeIndex != i)) {
+        c.shape = static_cast<runtime::ColliderShape>(i);
+        // Only a TriMesh names a mesh.
+        c.meshRef = core::AssetRef{};
+        modified = true;
+      }
+    }
+    const bool isMesh = (c.shape == runtime::ColliderShape::TriMesh);
+    if (ImGui::Selectable("Mesh", isMesh) && !isMesh) {
+      c.shape = runtime::ColliderShape::TriMesh;
+      // The mesh the entity draws, as Unity's MeshCollider takes its
+      // MeshFilter's: the usual collider for an imported level piece.
+      const runtime::MeshComponent *drawn =
+          (editor_session().world != nullptr)
+              ? editor_session().world->get_mesh_component_ptr(entity)
+              : nullptr;
+      c.meshRef = (drawn != nullptr) ? drawn->meshRef : core::AssetRef{};
+      modified = true;
+    }
+    ImGui::EndCombo();
+  }
+  end_property();
+  return modified;
+}
+
 /// Renders every non-identity persistent-component section. One row per
 /// registry entry except Name and Transform (drawn separately above as
 /// entity identity); the count assert below fails the build if a new
@@ -160,63 +225,7 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
       entity, ComponentEditType::Collider, "Collider",
       &ComponentEditSnapshot::collider, authoredEditable, liveEditable, true,
       [entity](runtime::Collider &c) {
-        // The combo's analytic options come from metadata (the Enum widget
-        // kind), where each label's index is its shape; Mesh, a TriMesh of
-        // a mesh asset's triangles, follows them. The display-only names
-        // cover the two shapes a primitive spawn or import can produce but
-        // this combo cannot select into (a convex hull needs provenance
-        // only primitive spawns carry, and heightfields are not
-        // editor-authorable at all -- see the field's tooltip in
-        // editor_inspector_metadata), so an inspected cylinder/pyramid/
-        // imported collider still shows its real shape name instead of
-        // clamping to the first entry.
-        constexpr const char *kFallbackSelectable[] = {"Box", "Sphere",
-                                                        "Capsule"};
-        const FieldMetadata *meta =
-            find_field_metadata("engine::runtime::Collider", "shape");
-        const char *const *selectable =
-            (meta != nullptr) ? meta->enumLabels : kFallbackSelectable;
-        const int selectableCount =
-            (meta != nullptr) ? static_cast<int>(meta->enumLabelCount) : 3;
-
-        const int shapeIndex = static_cast<int>(c.shape);
-        const char *currentLabel = selectable[0];
-        if (c.shape == runtime::ColliderShape::TriMesh) {
-          currentLabel = "Mesh";
-        } else if (c.shape == runtime::ColliderShape::ConvexHull) {
-          currentLabel = "Convex Hull";
-        } else if (c.shape == runtime::ColliderShape::Heightfield) {
-          currentLabel = "Heightfield";
-        } else if ((shapeIndex >= 0) && (shapeIndex < selectableCount)) {
-          currentLabel = selectable[shapeIndex];
-        }
-        bool modified = false;
-        begin_property("Shape");
-        if (ImGui::BeginCombo(kPropertyValueId, currentLabel)) {
-          for (int i = 0; i < selectableCount; ++i) {
-            if (ImGui::Selectable(selectable[i], shapeIndex == i) &&
-                (shapeIndex != i)) {
-              c.shape = static_cast<runtime::ColliderShape>(i);
-              // Only a TriMesh names a mesh.
-              c.meshRef = core::AssetRef{};
-              modified = true;
-            }
-          }
-          const bool isMesh = (c.shape == runtime::ColliderShape::TriMesh);
-          if (ImGui::Selectable("Mesh", isMesh) && !isMesh) {
-            c.shape = runtime::ColliderShape::TriMesh;
-            // The mesh the entity draws, as Unity's MeshCollider takes its
-            // MeshFilter's: the usual collider for an imported level piece.
-            const runtime::MeshComponent *drawn =
-                (editor_session().world != nullptr)
-                    ? editor_session().world->get_mesh_component_ptr(entity)
-                    : nullptr;
-            c.meshRef = (drawn != nullptr) ? drawn->meshRef : core::AssetRef{};
-            modified = true;
-          }
-          ImGui::EndCombo();
-        }
-        end_property();
+        bool modified = draw_collider_shape_combo(entity, c);
         if (c.shape == runtime::ColliderShape::TriMesh) {
           // The id is this session's answer for the reference; the picker
           // writes both, and the collider keeps the reference.
@@ -489,6 +498,114 @@ void draw_live_edit_row(runtime::Entity entity,
   }
 }
 
+namespace {
+
+/// The header's badge: the entity's symbol on a raised rounded square,
+/// `side` pixels, at the cursor.
+void draw_entity_badge(runtime::Entity entity, float side) noexcept {
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  ImGui::Dummy(ImVec2(side, side));
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const ThemeTokens &t = current_theme_tokens();
+  const float rounding = ImGui::GetStyle().FrameRounding;
+  const ImVec2 max(min.x + side, min.y + side);
+  list->AddRectFilled(min, max, theme_color_u32(t.raised), rounding);
+  list->AddRect(min, max, theme_color_u32(t.hairline), rounding);
+  const float glyph = side * 0.5F;
+  draw_symbol(list,
+              entity_type_symbol(
+                  entity_type_facts(*editor_session().world, entity)),
+              ImVec2(min.x + ((side - glyph) * 0.5F),
+                     min.y + ((side - glyph) * 0.5F)),
+              glyph, theme_color_u32(t.icon));
+}
+
+/// The name, in the title face, as a field that reads as text until it is
+/// hovered or typed in. The name is entity identity, not a removable
+/// behaviour: it can be edited but never deleted from the Inspector, and
+/// renaming stays authored-only, outside live edit. An entity with no name
+/// offers + Name.
+void draw_entity_name(runtime::Entity entity, float width,
+                      bool authoredEditable) noexcept {
+  runtime::NameComponent name{};
+  const bool hasName =
+      editor_session().world->get_name_component(entity, &name);
+  ImGui::BeginDisabled(!authoredEditable);
+  if (!hasName) {
+    if (ImGui::Button("+ Name", ImVec2(width, 0.0F)) && authoredEditable) {
+      execute_component_add(
+          entity, ComponentEditType::Name,
+          default_component_snapshot(entity, ComponentEditType::Name));
+    }
+    ImGui::EndDisabled();
+    return;
+  }
+  const runtime::NameComponent before = name;
+  push_title_font(1.15F);
+  ImGui::PushStyleColor(ImGuiCol_FrameBg, theme_color_vec4(0x00000000U));
+  ImGui::SetNextItemWidth(width);
+  const bool changed = ImGui::InputTextWithHint("##Name", "Name", name.name,
+                                                sizeof(name.name));
+  ImGui::PopStyleColor();
+  pop_title_font();
+  ImGui::EndDisabled();
+  if (authoredEditable && changed) {
+    ComponentEditSnapshot from{};
+    from.name = before;
+    ComponentEditSnapshot to{};
+    to.name = name;
+    static_cast<void>(inspector_stage_component_edit(
+        entity, ComponentEditType::Name, from, to));
+  }
+}
+
+/// What the header says under the name: the entity's persistent id and
+/// how many children it has.
+void draw_entity_subtitle(runtime::Entity entity) noexcept {
+  runtime::World &world = *editor_session().world;
+  std::size_t children = 0U;
+  world.for_each_child(entity,
+                       [&children](runtime::Entity) noexcept { ++children; });
+  const auto id = static_cast<unsigned>(world.persistent_id(entity));
+  if (children == 0U) {
+    ImGui::TextDisabled("Entity %u", id);
+  } else {
+    // The middle dot as its UTF-8 bytes, so every compiler reads it alike.
+    ImGui::TextDisabled("Entity %u  \xC2\xB7  %zu %s", id, children,
+                        (children == 1U) ? "child" : "children");
+  }
+}
+
+/// The Inspector's header, as Unity's opens with the object's icon and
+/// name: a badge with the entity's symbol, the name over the entity's id
+/// and children, and the Advanced toggle at the row's end.
+void draw_entity_header(runtime::Entity entity,
+                        bool authoredEditable) noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float frame = ImGui::GetFrameHeight();
+  draw_entity_badge(entity, (frame * 2.0F) - editor_px(4.0F));
+  ImGui::SameLine();
+  ImGui::BeginGroup();
+  const float width =
+      ImGui::GetContentRegionAvail().x - frame - style.ItemSpacing.x;
+  draw_entity_name(entity, width, authoredEditable);
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + style.FramePadding.x);
+  draw_entity_subtitle(entity);
+  ImGui::EndGroup();
+  SymbolButton advanced{};
+  advanced.id = "##advanced";
+  advanced.symbol = Symbol::Eye;
+  advanced.tooltip = "Advanced: show raw ids, paths and simulation state";
+  advanced.on = g_showAdvanced;
+  ImGui::SameLine();
+  if (symbol_button(advanced)) {
+    g_showAdvanced = !g_showAdvanced;
+  }
+  ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
+}
+
+} // namespace
+
 void draw_inspector_panel() noexcept {
   if (!ImGui::Begin(kInspectorWindow)) {
     ImGui::End();
@@ -553,73 +670,7 @@ void draw_inspector_panel() noexcept {
     ImGui::Separator();
   }
 
-  // The header row: the entity's symbol, its name across the row and the
-  // Advanced toggle, as Unity's Inspector opens with the object's icon and
-  // name.
-  const ImGuiStyle &style = ImGui::GetStyle();
-  const float frame = ImGui::GetFrameHeight();
-  symbol_item(entity_type_symbol(
-                  entity_type_facts(*editor_session().world, entity)),
-              frame, theme_color_u32(current_theme_tokens().icon));
-  ImGui::SameLine();
-  const float nameWidth =
-      ImGui::GetContentRegionAvail().x - frame - style.ItemSpacing.x;
-
-  runtime::NameComponent nameComponent{};
-  const bool hasNameComponent =
-      editor_session().world->get_name_component(entity, &nameComponent);
-  if (hasNameComponent) {
-    // The name is entity identity, not a removable behavior -- it can be
-    // edited but never deleted from the inspector. Renaming stays
-    // authored-only: it is not part live-edit scope.
-    const runtime::NameComponent nameBefore = nameComponent;
-    bool nameChanged = false;
-    if (!authoredEditable) {
-      ImGui::BeginDisabled();
-    }
-
-    ImGui::SetNextItemWidth(nameWidth);
-    nameChanged = ImGui::InputTextWithHint("##Name", "Name", nameComponent.name,
-                                           sizeof(nameComponent.name));
-
-    if (!authoredEditable) {
-      ImGui::EndDisabled();
-    }
-
-    if (authoredEditable && nameChanged) {
-      ComponentEditSnapshot before{};
-      before.name = nameBefore;
-      ComponentEditSnapshot after{};
-      after.name = nameComponent;
-      static_cast<void>(inspector_stage_component_edit(
-          entity, ComponentEditType::Name, before, after));
-    }
-  } else {
-    if (!authoredEditable) {
-      ImGui::BeginDisabled();
-    }
-
-    if (ImGui::Button("+ Name", ImVec2(nameWidth, 0.0F)) &&
-        authoredEditable) {
-      execute_component_add(entity, ComponentEditType::Name,
-                            default_component_snapshot(
-                                entity, ComponentEditType::Name));
-    }
-
-    if (!authoredEditable) {
-      ImGui::EndDisabled();
-    }
-  }
-  SymbolButton advanced{};
-  advanced.id = "##advanced";
-  advanced.symbol = Symbol::Eye;
-  advanced.tooltip = "Advanced: show raw ids, paths and simulation state";
-  advanced.on = g_showAdvanced;
-  ImGui::SameLine();
-  if (symbol_button(advanced)) {
-    g_showAdvanced = !g_showAdvanced;
-  }
-
+  draw_entity_header(entity, authoredEditable);
   draw_entity_tags_row(entity, authoredEditable);
 
   // Deleting is an edit of the scene, not of the entity's components, so
