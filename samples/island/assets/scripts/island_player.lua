@@ -146,8 +146,10 @@ function M.on_end_play(self)
     g_instances[self] = nil
 end
 
--- Movement, jump, animation parameters, and the follow camera per step.
-function M.on_tick(self, dt)
+-- Movement, jump and animation parameters before each fixed step, with
+-- the fixed delta: a step's input is the one a play recording stores and
+-- replays, and the ground carry samples once per simulated step.
+function M.on_fixed_tick(self, dt)
     if not engine.is_alive(self) then
         return
     end
@@ -224,10 +226,9 @@ function M.on_tick(self, dt)
     -- carried explicitly. The carry uses the ground's ACTUAL displacement
     -- (not its commanded velocity, which can overshoot when the ground's
     -- own corrective is clamped) so the rider tracks it without drifting
-    -- toward an edge. Scripts run BEFORE the frame's physics steps, so the
-    -- displacement observed now was simulated during the PREVIOUS tick's
-    -- dt — each sample stores its dt and the next delta divides by it,
-    -- keeping the inherited speed correct across catch-up frames.
+    -- toward an edge. This runs BEFORE its step's physics, so the
+    -- displacement observed now was simulated during the PREVIOUS step —
+    -- each sample stores its dt and the next delta divides by it.
     if grounded then
         local gx, _, gz = engine.get_position(ground)
         if gx ~= nil then
@@ -250,8 +251,14 @@ function M.on_tick(self, dt)
     -- platform velocity, so riders idle while standing still.
     local input_speed = math.sqrt(move_x * move_x + move_z * move_z)
     engine.set_anim_param(self, "speed", input_speed)
+end
 
-    follow_with_camera(self)
+-- The follow camera once per rendered frame, after the frame's steps, so
+-- it frames where the player was drawn.
+function M.on_tick(self, _dt)
+    if engine.is_alive(self) and g_instances[self] ~= nil then
+        follow_with_camera(self)
+    end
 end
 
 return M

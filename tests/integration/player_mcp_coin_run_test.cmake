@@ -11,8 +11,8 @@
 # replayed in a fresh run with plain steps, no keys: the replay must win
 # the same way, end on the same hash, and replay_report must find every
 # compared checkpoint equal. An input log replays what each fixed step
-# read, and the sample's player reads its keys once a frame (#1333), so
-# these two runs play a copy whose player reads them in on_fixed_tick.
+# read, which is what the sample's player reads its keys in: its
+# on_fixed_tick (#1333).
 #
 # Inputs: PLAYER (the executable), SAMPLE_SOURCE (the sample's source
 # tree, copied, never written), SCRATCH (a directory this test may
@@ -39,18 +39,6 @@ if(NOT project MATCHES "assets/coin_run.scene\"[^\n]*\n[^\n]*mainScript")
     message(FATAL_ERROR "the startup scene was not replaced:\n${project}")
 endif()
 file(WRITE "${game}/island.project" "${project}")
-
-# The same game with the player reading its keys once a step (#1333).
-set(per_step "${SCRATCH}/per_step")
-file(COPY "${game}/" DESTINATION "${per_step}")
-set(player_script "${per_step}/assets/scripts/island_player.lua")
-file(READ "${player_script}" script)
-string(REPLACE "function M.on_tick(self, dt)" "function M.on_fixed_tick(self, dt)"
-    per_step_script "${script}")
-if(per_step_script STREQUAL script)
-    message(FATAL_ERROR "the player's on_tick was not found to move")
-endif()
-file(WRITE "${player_script}" "${per_step_script}")
 
 # The route as steps. Each request macro appends to `requests`.
 set(requests "")
@@ -190,13 +178,13 @@ endfunction()
 
 play_route(first "${game}" "${SCRATCH}/play.jsonl" ${hash_id} first_hash)
 play_route(second "${game}" "${SCRATCH}/play.jsonl" ${hash_id} second_hash)
-play_route(recorded "${per_step}" "${SCRATCH}/record.jsonl" ${record_hash_id}
+play_route(recorded "${game}" "${SCRATCH}/record.jsonl" ${record_hash_id}
     recorded_hash)
 if(NOT EXISTS "${SCRATCH}/coin_run.demo" OR
    NOT EXISTS "${SCRATCH}/coin_run.input")
     message(FATAL_ERROR "the recorded play left no recording")
 endif()
-play_route(replayed "${per_step}" "${SCRATCH}/replay.jsonl" ${replay_hash_id}
+play_route(replayed "${game}" "${SCRATCH}/replay.jsonl" ${replay_hash_id}
     replay_hash)
 string(REGEX MATCH "{\"jsonrpc\":\"2.0\",\"id\":${report_id},[^\n]*"
     report "${last_output}")
