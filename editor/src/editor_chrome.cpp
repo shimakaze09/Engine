@@ -1,6 +1,7 @@
 // Implements the editor's top bar (editor_chrome.h): the Facet mark, the
-// menus, the centred play controls and the document, agent and
-// Preferences group on the right.
+// menus, the centred play controls and the document and Preferences group
+// on the right. Whether an agent is connected over MCP is the server's
+// business, not the chrome's, so the bar does not show it.
 
 #include "editor_chrome.h"
 
@@ -23,7 +24,6 @@
 
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
-#include "engine/core/mcp_server.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -220,8 +220,8 @@ void draw_transport(float menusEnd, float barHeight) noexcept {
 
 /// The right-hand group, laid out against the bar's right edge: unseen
 /// Log warnings and errors, a failed save's refusal (File > Save As opens
-/// no prompt, so this is where it is seen), the document chip, the agent
-/// link while an agent can connect, and Preferences.
+/// no prompt, so this is where it is seen), the document chip and
+/// Preferences.
 void draw_document_group(float barHeight) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
@@ -229,12 +229,9 @@ void draw_document_group(float barHeight) noexcept {
   const float side = ImGui::GetFrameHeight();
   const float gap = editor_px(10.0F);
   const float inner = editor_px(8.0F);
-  const float dot = editor_px(7.0F);
   const bool dirty = scene_document_is_dirty();
   const char *name = scene_document_display_name();
   const char *saveError = scene_document_last_error();
-  const std::uint16_t port = core::mcp_socket_port();
-  const bool agent = (port != 0U) || core::mcp_stdio_active();
 
   const float consoleWidth = console_status_indicator_width();
   const float errorWidth =
@@ -243,10 +240,7 @@ void draw_document_group(float barHeight) noexcept {
   const float editedWidth = ImGui::CalcTextSize("Edited").x;
   const float chipWidth =
       inner + nameWidth + (dirty ? (inner + editedWidth + inner + side) : inner);
-  const float agentWidth =
-      agent ? (dot + editor_px(6.0F) + ImGui::CalcTextSize("Agent").x + gap)
-            : 0.0F;
-  float width = chipWidth + gap + agentWidth + side;
+  float width = chipWidth + gap + side;
   width += (consoleWidth > 0.0F) ? (consoleWidth + gap) : 0.0F;
   width += (errorWidth > 0.0F) ? (errorWidth + gap) : 0.0F;
   const ImVec2 barPos = ImGui::GetWindowPos();
@@ -303,24 +297,6 @@ void draw_document_group(float barHeight) noexcept {
     cursor.advance(0.0F, gap);
   }
   end_capsule();
-
-  if (agent) {
-    const float centre = barPos.y + (barHeight * 0.5F);
-    ImGui::GetWindowDrawList()->AddCircleFilled(
-        ImVec2(cursor.x + (dot * 0.5F), centre), dot * 0.5F,
-        theme_color_u32(current_theme_tokens().success));
-    cursor.advance(dot, editor_px(6.0F));
-    cursor.place_text();
-    ImGui::TextUnformatted("Agent");
-    if (port != 0U) {
-      ImGui::SetItemTooltip("An agent can drive this editor over MCP on port %u",
-                            static_cast<unsigned>(port));
-    } else {
-      ImGui::SetItemTooltip("An agent drives this editor over MCP on its "
-                            "standard input");
-    }
-    cursor.advance(ImGui::CalcTextSize("Agent").x, gap);
-  }
 
   cursor.place(side);
   SymbolButton preferences{};
