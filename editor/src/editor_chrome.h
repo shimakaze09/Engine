@@ -1,7 +1,9 @@
 // The editor window's chrome in Facet: one top bar holding the menus, the
 // play controls centred in a capsule with the simulation speed, and the
 // document chip (its Save button shown only while there are unsaved
-// changes), the agent link and Preferences on the right.
+// changes), the agent link and Preferences on the right; and a status bar
+// along the bottom with the Log's latest warning or error, the play state
+// and the frame rate.
 
 #pragma once
 
@@ -12,5 +14,13 @@ namespace engine::editor {
 /// the dock space below starts under it. Once per frame while a project
 /// is open; main thread.
 void draw_top_bar() noexcept;
+
+/// Draws the status bar along the bottom of the main viewport: the Log's
+/// most recent warning or error in its tone, cut to fit (clicking it opens
+/// and focuses the Log), and on the right the play state with the
+/// simulation speed and the frame rate. Its height comes off the work
+/// area as the top bar's does. Once per frame while a project is open,
+/// before the dock space; main thread.
+void draw_status_bar() noexcept;
 
 } // namespace engine::editor

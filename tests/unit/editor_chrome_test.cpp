@@ -3,7 +3,10 @@
 // button while the scene is saved, and both once it has changes, Save
 // running the save action (a new scene's Save As dialog); the Play button
 // plays and, now reading Stop, stops; and the Preferences button toggles
-// the Preferences window.
+// the Preferences window. The status bar (#747) shows nothing on the left
+// while the Log holds no warning, then the latest warning or error, cut
+// to fit, which opens and focuses the Log when clicked; and it reads the
+// play state.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -20,6 +23,7 @@
 
 #include "../test_harness.h"
 #include "editor_chrome.h"
+#include "editor_console_capture.h"
 #include "editor_preferences.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
@@ -162,6 +166,81 @@ void check_preferences_button() noexcept {
         "the Preferences button toggles the window");
 }
 
+/// Draws one frame of the status bar and returns the text it rendered.
+std::string status_frame() noexcept {
+  ImGui::NewFrame();
+  ImGui::LogToBuffer();
+  draw_status_bar();
+  const std::string text = GImGui->LogBuffer.c_str();
+  ImGui::LogFinish();
+  ImGui::Render();
+  return text;
+}
+
+/// Where the status bar's item `id` is, found by hovering along its middle
+/// line; (-1, -1) when no point hovers it.
+ImVec2 find_in_status(const char *id) noexcept {
+  ImGuiWindow *bar = ImGui::FindWindowByName("##StatusBar");
+  if (bar == nullptr) {
+    return ImVec2(-1.0F, -1.0F);
+  }
+  const ImGuiID target = bar->GetID(id);
+  const float y = bar->Pos.y + (bar->Size.y * 0.5F);
+  for (float x = bar->Pos.x; x < bar->Pos.x + bar->Size.x; x += 6.0F) {
+    ImGui::GetIO().AddMousePosEvent(x, y);
+    static_cast<void>(status_frame());
+    if (GImGui->HoveredId == target) {
+      return ImVec2(x, y);
+    }
+  }
+  return ImVec2(-1.0F, -1.0F);
+}
+
+void check_status_bar() noexcept {
+  console_capture_clear();
+  const std::string empty = status_frame();
+  check(has(empty, "Edit") && (find_in_status("##last_problem").x < 0.0F),
+        "with no warning the status bar shows only the play state");
+
+  engine::core::log_message(engine::core::LogLevel::Info, "test",
+                            "Nothing to see");
+  check(find_in_status("##last_problem").x < 0.0F,
+        "an Info line is not shown");
+  engine::core::log_message(engine::core::LogLevel::Warning, "test",
+                            "Disk nearly full");
+  check(has(status_frame(), "Disk nearly full"),
+        "the latest warning is shown");
+  engine::core::log_message(engine::core::LogLevel::Error, "test",
+                            "Shader failed to compile");
+  engine::core::log_message(engine::core::LogLevel::Info, "test",
+                            "A later Info line");
+  const std::string error = status_frame();
+  check(has(error, "Shader failed to compile") &&
+            !has(error, "Disk nearly full"),
+        "a newer error replaces it, and Info after it does not");
+
+  static_cast<void>(engine::core::cvar_set_bool("editor.show_log", false));
+  editor_session().console.focusRequested = false;
+  const ImVec2 problem = find_in_status("##last_problem");
+  check(problem.x >= 0.0F, "the message is clickable");
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddMousePosEvent(problem.x, problem.y);
+  static_cast<void>(status_frame());
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  static_cast<void>(status_frame());
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  static_cast<void>(status_frame());
+  io.AddMousePosEvent(-100.0F, -100.0F);
+  check(engine::core::cvar_get_bool("editor.show_log", false) &&
+            editor_session().console.focusRequested,
+        "clicking the message opens and focuses the Log");
+
+  editor_session().playState = PlayState::Paused;
+  check(has(status_frame(), "Paused"), "the bar reads Paused");
+  editor_session().playState = PlayState::Stopped;
+  console_capture_clear();
+}
+
 } // namespace
 
 int main() {
@@ -182,6 +261,9 @@ int main() {
   io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
   register_editor_preferences();
   register_editor_theme();
+  static_cast<void>(engine::core::cvar_register_bool(
+      "editor.show_log", true, "Toggle the editor Log panel"));
+  console_capture_initialize();
   paint_editor_theme();
   engine::core::platform_set_scripted_file_dialogs(true);
 
@@ -194,9 +276,11 @@ int main() {
   check_document_chip(*world);
   check_play_button(*world);
   check_preferences_button();
+  check_status_bar();
 
   editor_set_world(nullptr);
   ImGui::DestroyContext();
+  console_capture_shutdown();
   engine::core::shutdown_cvars();
   engine::core::shutdown_logging();
   return g_tests.finish("editor_chrome");

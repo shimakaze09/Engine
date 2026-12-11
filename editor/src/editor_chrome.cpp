@@ -4,6 +4,7 @@
 
 #include "editor_chrome.h"
 
+#include "editor_console_capture.h"
 #include "editor_facet_controls.h"
 #include "editor_panels_console.h"
 #include "editor_panels_main.h"
@@ -16,9 +17,12 @@
 #include "editor_theme.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #include "engine/core/cvar.h"
+#include "engine/core/engine_stats.h"
 #include "engine/core/mcp_server.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -331,6 +335,76 @@ void draw_document_group(float barHeight) noexcept {
   ImGui::PopStyleVar();
 }
 
+/// The Log's most recent warning or worse, cached until the Log changes.
+struct LastProblem final {
+  std::uint64_t ingested = UINT64_MAX;
+  std::size_t count = SIZE_MAX;
+  bool found = false;
+  core::LogLevel level = core::LogLevel::Warning;
+  char message[kConsoleMessageCapacity] = {};
+};
+LastProblem g_lastProblem{};
+/// The entry being read; static, as an entry is larger than a stack frame
+/// wants and the status bar is drawn on the main thread only.
+ConsoleEntry g_scratchEntry{};
+
+/// The entries read back from the newest when looking for a problem: a
+/// burst of Info lines longer than this hides an older warning, which the
+/// Log still shows.
+constexpr std::size_t kProblemScan = 256U;
+
+const LastProblem &last_problem() noexcept {
+  const std::uint64_t ingested = console_capture_total_ingested();
+  const std::size_t count = console_capture_entry_count();
+  if ((ingested == g_lastProblem.ingested) && (count == g_lastProblem.count)) {
+    return g_lastProblem;
+  }
+  g_lastProblem.ingested = ingested;
+  g_lastProblem.count = count;
+  g_lastProblem.found = false;
+  for (std::size_t back = 0U; (back < count) && (back < kProblemScan);
+       ++back) {
+    if (!console_capture_get_entry(count - 1U - back, &g_scratchEntry)) {
+      break;
+    }
+    const core::LogLevel level = g_scratchEntry.level;
+    if ((level == core::LogLevel::Warning) || (level == core::LogLevel::Error) ||
+        (level == core::LogLevel::Fatal)) {
+      g_lastProblem.found = true;
+      g_lastProblem.level = level;
+      std::memcpy(g_lastProblem.message, g_scratchEntry.message,
+                  sizeof(g_lastProblem.message));
+      g_lastProblem.message[sizeof(g_lastProblem.message) - 1U] = '\0';
+      break;
+    }
+  }
+  return g_lastProblem;
+}
+
+/// Copies `text` into `out`, cut with "..." so it fits `width` pixels in
+/// the current font. The display only: the Log keeps the whole message.
+void fit_text(const char *text, float width, char *out,
+              std::size_t capacity) noexcept {
+  std::snprintf(out, capacity, "%s", text);
+  if (ImGui::CalcTextSize(out).x <= width) {
+    return;
+  }
+  // The longest prefix that fits with the ellipsis, found by halving.
+  std::size_t lo = 0U;
+  std::size_t hi = std::strlen(out);
+  while (lo < hi) {
+    const std::size_t mid = (lo + hi + 1U) / 2U;
+    char trial[kConsoleMessageCapacity + 4U] = {};
+    std::snprintf(trial, sizeof(trial), "%.*s...", static_cast<int>(mid), text);
+    if (ImGui::CalcTextSize(trial).x <= width) {
+      lo = mid;
+    } else {
+      hi = mid - 1U;
+    }
+  }
+  std::snprintf(out, capacity, "%.*s...", static_cast<int>(lo), text);
+}
+
 /// The canvas tinted toward the accent: the bar's colour while a session
 /// runs, the cue that edits made now are reverted on Stop.
 ImVec4 running_tint() noexcept {
@@ -369,6 +443,74 @@ void draw_top_bar() noexcept {
   draw_document_group(barHeight);
   ImGui::EndMainMenuBar();
   draw_document_prompts();
+}
+
+void draw_status_bar() noexcept {
+  ImGuiViewport *viewport = ImGui::GetMainViewport();
+  if (viewport == nullptr) {
+    return;
+  }
+  const float height = editor_px(26.0F);
+  const float pad = editor_px(12.0F);
+  ImGui::PushStyleColor(ImGuiCol_WindowBg,
+                        theme_color_vec4(current_theme_tokens().canvas));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, 0.0F));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
+  constexpr ImGuiWindowFlags kFlags =
+      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+      ImGuiWindowFlags_NoSavedSettings;
+  const bool open = ImGui::BeginViewportSideBar("##StatusBar", viewport,
+                                                ImGuiDir_Down, height, kFlags);
+  ImGui::PopStyleVar(3);
+  ImGui::PopStyleColor();
+  if (!open) {
+    ImGui::End();
+    return;
+  }
+  const float textY = (height - ImGui::GetFontSize()) * 0.5F;
+  const float width = ImGui::GetWindowWidth();
+
+  // The right group: the play state with the simulation speed, then the
+  // frame rate.
+  const PlayState state = editor_session().playState;
+  const char *stateName = (state == PlayState::Playing)  ? "Playing"
+                          : (state == PlayState::Paused) ? "Paused"
+                                                         : "Edit";
+  char right[64] = {};
+  std::snprintf(right, sizeof(right), "%s  %gx    %.0f fps", stateName,
+                static_cast<double>(core::cvar_get_float("sim.time_scale", 1.0F)),
+                static_cast<double>(core::get_engine_stats().fps));
+  const float rightWidth = ImGui::CalcTextSize(right).x;
+  ImGui::SetCursorPos(ImVec2(width - pad - rightWidth, textY));
+  ImGui::TextColored(theme_tone_color(ThemeTone::Secondary), "%s", right);
+
+  // The Log's latest warning or error, cut to the room left of the group.
+  const LastProblem &problem = last_problem();
+  const float glyph = editor_px(14.0F);
+  const float gap = editor_px(6.0F);
+  const float room = width - (pad * 2.0F) - rightWidth - editor_px(24.0F);
+  if (problem.found && (room > glyph + gap)) {
+    char shown[kConsoleMessageCapacity + 4U] = {};
+    fit_text(problem.message, room - glyph - gap, shown, sizeof(shown));
+    const float shownWidth = glyph + gap + ImGui::CalcTextSize(shown).x;
+    ImGui::SetCursorPos(ImVec2(pad, 0.0F));
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    if (ImGui::InvisibleButton("##last_problem", ImVec2(shownWidth, height))) {
+      static_cast<void>(core::cvar_set_bool("editor.show_log", true));
+      editor_session().console.focusRequested = true;
+    }
+    ImGui::SetItemTooltip("%s\nClick to open the Log", problem.message);
+    const bool error = problem.level != core::LogLevel::Warning;
+    const ThemeTone tone = error ? ThemeTone::Danger : ThemeTone::Warning;
+    draw_symbol(ImGui::GetWindowDrawList(),
+                error ? Symbol::Error : Symbol::Warn,
+                ImVec2(at.x, at.y + ((height - glyph) * 0.5F)), glyph,
+                ImGui::GetColorU32(theme_tone_color(tone)));
+    ImGui::SetCursorPos(ImVec2(pad + glyph + gap, textY));
+    ImGui::TextColored(theme_tone_color(tone), "%s", shown);
+  }
+  ImGui::End();
 }
 
 } // namespace engine::editor
