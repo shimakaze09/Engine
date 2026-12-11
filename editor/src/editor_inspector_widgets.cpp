@@ -451,7 +451,7 @@ bool inspector_slider_float(const char *label, float *value, float min,
 bool inspector_combo(const char *label, int *index, const char *const *names,
                      int count) noexcept {
   begin_property(label);
-  const bool changed = ImGui::Combo(kPropertyValueId, index, names, count);
+  const bool changed = combo(kPropertyValueId, index, names, count);
   end_property();
   return changed;
 }

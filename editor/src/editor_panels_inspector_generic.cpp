@@ -170,7 +170,7 @@ void draw_enum_combo_field(const char *label, std::uint32_t &value,
     preview = numericScratch;
   }
   begin_property(label);
-  if (ImGui::BeginCombo(kPropertyValueId, preview)) {
+  if (begin_combo(kPropertyValueId, preview)) {
     for (std::size_t i = 0U; i < meta.enumLabelCount; ++i) {
       const bool selected = (value == i);
       if (ImGui::Selectable(meta.enumLabels[i], selected) && !selected) {

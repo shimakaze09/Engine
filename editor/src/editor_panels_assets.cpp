@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "editor_facet_controls.h"
+#include "editor_symbols.h"
 #include "editor_import_settings.h"
 #include "engine/content/asset_import_settings.h"
 #include "engine/content/asset_metadata.h"
@@ -67,10 +68,10 @@ void draw_texture_import_settings(
   const char *filterLabels[] = {"Linear", "Nearest (pixel art)"};
   const char *wrapLabels[] = {"Repeat", "Clamp"};
   bool changed = false;
-  changed |= ImGui::Combo("Color Space", &colorSpace, colorSpaceLabels, 3);
+  changed |= combo("Color Space", &colorSpace, colorSpaceLabels, 3);
   changed |= ImGui::Checkbox("Generate Mip Maps", &edited.generateMips);
-  changed |= ImGui::Combo("Filter", &filter, filterLabels, 2);
-  changed |= ImGui::Combo("Wrap", &wrap, wrapLabels, 2);
+  changed |= combo("Filter", &filter, filterLabels, 2);
+  changed |= combo("Wrap", &wrap, wrapLabels, 2);
   if (!changed) {
     return;
   }
@@ -102,7 +103,7 @@ void draw_audio_import_settings(const char *assetPath,
                   static_cast<unsigned>(edited.sampleRate));
   }
   bool changed = false;
-  if (ImGui::BeginCombo("Sample Rate", preview)) {
+  if (begin_combo("Sample Rate", preview)) {
     for (const std::uint32_t rate : kRates) {
       char label[48] = {};
       if (rate == 0U) {
@@ -148,7 +149,7 @@ void draw_mesh_import_settings(const char *path,
                               0.001F, 1000.0F, "%.6g");
   const char *axisLabels[] = {"X (0)", "Y (1)", "Z (2)"};
   if ((upAxis >= 0) && (upAxis <= 2)) {
-    changed |= ImGui::Combo("Up Axis", &upAxis, axisLabels, 3);
+    changed |= combo("Up Axis", &upAxis, axisLabels, 3);
   }
   changed |= ImGui::Checkbox("Generate Normals", &edited.generateNormals);
   changed |= ImGui::Checkbox("Import All Primitives",
@@ -417,15 +418,23 @@ constexpr const char *kNewAssetPopup = "Create Asset";
 /// Draws the Create submenu's items; the one chosen asks for a name for a
 /// new asset of its kind in `folder` ("" is the asset root).
 void draw_create_menu(const char *folder) noexcept {
-  if (!ImGui::BeginMenu("Create")) {
+  if (!begin_menu(Symbol::Plus, "Create")) {
     return;
   }
-  for (const NewAssetKind kind :
-       {NewAssetKind::Folder, NewAssetKind::Material, NewAssetKind::Scene,
-        NewAssetKind::LuaScript}) {
+  constexpr struct {
+    NewAssetKind kind;
+    Symbol symbol;
+  } kKinds[] = {
+      {NewAssetKind::Folder, Symbol::Folder},
+      {NewAssetKind::Material, Symbol::Material},
+      {NewAssetKind::Scene, Symbol::Scene},
+      {NewAssetKind::LuaScript, Symbol::Script},
+  };
+  for (const auto &entry : kKinds) {
+    const NewAssetKind kind = entry.kind;
     char label[64] = {};
     std::snprintf(label, sizeof(label), "%s...", new_asset_label(kind));
-    if (ImGui::MenuItem(label)) {
+    if (menu_item(entry.symbol, label)) {
       g_newAsset.openRequested = true;
       g_newAsset.kind = kind;
       std::snprintf(g_newAsset.folder, sizeof(g_newAsset.folder), "%s",

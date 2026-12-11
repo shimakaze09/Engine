@@ -7,11 +7,14 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 #include <new>
 
+#include "editor_facet_controls.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 #include "engine/core/cvar.h"
@@ -107,98 +110,147 @@ void set_status(const char *text, bool isError) noexcept {
   g_window.statusIsError = isError;
 }
 
+/// What a section's action row asked for.
+enum class SectionAction : std::uint8_t {
+  None,
+  Apply,
+  Revert,
+  Restore,
+};
+
+/// A section's action row against the window's right edge: Restore
+/// `restoreLabel`, Revert while the draft differs from what is saved, and
+/// Apply, in the accent, while it differs and has no problem.
+SectionAction draw_section_actions(bool changed, bool valid,
+                                   const char *restoreLabel) noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float width = ImGui::CalcTextSize(restoreLabel).x +
+                      ImGui::CalcTextSize("Revert").x +
+                      ImGui::CalcTextSize("Apply").x +
+                      (style.FramePadding.x * 6.0F) +
+                      (style.ItemSpacing.x * 2.0F);
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
+                       std::max(0.0F, ImGui::GetContentRegionAvail().x - width));
+  SectionAction action = SectionAction::None;
+  if (ImGui::Button(restoreLabel)) {
+    action = SectionAction::Restore;
+  }
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!changed);
+  if (ImGui::Button("Revert")) {
+    action = SectionAction::Revert;
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!changed || !valid);
+  if (primary_button("Apply")) {
+    action = SectionAction::Apply;
+  }
+  ImGui::EndDisabled();
+  return action;
+}
+
+/// A whole-number row on a card: `label`, then the field without
+/// steppers, with `tooltip` on hover.
+void draw_int_row(const char *label, int *value, const char *tooltip) noexcept {
+  begin_property(label);
+  ImGui::InputInt(kPropertyValueId, value, 0, 0);
+  ImGui::SetItemTooltip("%s", tooltip);
+  end_property();
+}
+
+/// Records how an Apply went in the window's status line.
+void report_apply(bool saved) noexcept {
+  if (saved) {
+    set_status("Saved to the project and applied.", false);
+  } else {
+    set_status("Not saved; the Log says why.", true);
+  }
+}
+
 void draw_scripting_section() noexcept {
-  ImGui::SeparatorText("Scripting");
+  if (!section_header("Scripting", Symbol::Script)) {
+    return;
+  }
   ProjectSettingsDraft &draft = g_window.draft;
-  ImGui::SetNextItemWidth(editor_px(180.0F));
-  ImGui::InputInt("Instructions per frame", &draft.instructionLimit, 100000,
-                  1000000);
-  if (ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("Lua instructions all scripts share in one frame; a "
-                      "script that runs past it stops with an error "
-                      "instead of freezing the game. 0 is unlimited.");
-  }
-  ImGui::SetNextItemWidth(editor_px(180.0F));
-  ImGui::InputInt("Memory limit (MiB)", &draft.memoryLimitMiB, 16, 256);
-  if (ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("Memory the Lua scripts may hold; an allocation past "
-                      "it fails with an error. 0 is unlimited.");
-  }
+  begin_card();
+  draw_int_row("Instructions per frame", &draft.instructionLimit,
+               "Lua instructions all scripts share in one frame; a script "
+               "that runs past it stops with an error instead of freezing "
+               "the game. 0 is unlimited.");
+  draw_int_row("Memory limit (MiB)", &draft.memoryLimitMiB,
+               "Memory the Lua scripts may hold; an allocation past it "
+               "fails with an error. 0 is unlimited.");
+  end_card();
   const std::size_t used = scripting::get_memory_used();
   ImGui::TextDisabled("0 means unlimited. Scripts hold %.2f MiB now.",
                       static_cast<double>(used) /
                           static_cast<double>(kBytesPerMiB));
-
   const char *problem = project_settings_problem(draft, used);
   if (problem != nullptr) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", problem);
   }
-  const bool changed = !drafts_equal(draft, g_window.saved);
-  ImGui::BeginDisabled((problem != nullptr) || !changed);
-  if (ImGui::Button("Apply")) {
-    if (save_project_settings(g_window.projectFile, draft)) {
+  switch (draw_section_actions(!drafts_equal(draft, g_window.saved),
+                               problem == nullptr, "Restore Defaults")) {
+  case SectionAction::Apply: {
+    const bool saved = save_project_settings(g_window.projectFile, draft);
+    if (saved) {
       g_window.saved = draft;
-      set_status("Saved to the project and applied.", false);
-    } else {
-      set_status("Not saved; the Log says why.", true);
     }
+    report_apply(saved);
+    break;
   }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  ImGui::BeginDisabled(!changed);
-  if (ImGui::Button("Revert")) {
+  case SectionAction::Revert:
     draft = g_window.saved;
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button("Restore Defaults")) {
+    break;
+  case SectionAction::Restore:
     draft = default_project_settings_draft();
+    break;
+  case SectionAction::None:
+    break;
   }
   if (g_window.status[0] != '\0') {
-    if (g_window.statusIsError) {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s",
-                         g_window.status);
-    } else {
-      ImGui::TextDisabled("%s", g_window.status);
-    }
+    ImGui::TextColored(theme_tone_color(g_window.statusIsError
+                                            ? ThemeTone::Danger
+                                            : ThemeTone::Secondary),
+                       "%s", g_window.status);
   }
 }
 
 void draw_saves_section() noexcept {
-  ImGui::SeparatorText("Saves");
-  int &draft = g_window.draftSaveMiB;
-  ImGui::SetNextItemWidth(editor_px(180.0F));
-  ImGui::InputInt("Largest save (MiB)", &draft, 1, 16);
-  if (ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("The largest save slot engine.save_data writes; a "
-                      "larger save is refused and the previous one kept. "
-                      "Saves written before a lower limit still load.");
+  if (!section_header("Saves", Symbol::Save)) {
+    return;
   }
+  int &draft = g_window.draftSaveMiB;
+  begin_card();
+  draw_int_row("Largest save (MiB)", &draft,
+               "The largest save slot engine.save_data writes; a larger "
+               "save is refused and the previous one kept. Saves written "
+               "before a lower limit still load.");
+  end_card();
   const char *problem = project_saves_problem(draft);
   if (problem != nullptr) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", problem);
   }
-  const bool changed = draft != g_window.savedSaveMiB;
   ImGui::PushID("saves");
-  ImGui::BeginDisabled((problem != nullptr) || !changed);
-  if (ImGui::Button("Apply")) {
-    if (save_project_saves(g_window.projectFile, draft)) {
+  switch (draw_section_actions(draft != g_window.savedSaveMiB,
+                               problem == nullptr, "Restore Default")) {
+  case SectionAction::Apply: {
+    const bool saved = save_project_saves(g_window.projectFile, draft);
+    if (saved) {
       g_window.savedSaveMiB = draft;
-      set_status("Saved to the project and applied.", false);
-    } else {
-      set_status("Not saved; the Log says why.", true);
     }
+    report_apply(saved);
+    break;
   }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  ImGui::BeginDisabled(!changed);
-  if (ImGui::Button("Revert")) {
+  case SectionAction::Revert:
     draft = g_window.savedSaveMiB;
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button("Restore Default")) {
+    break;
+  case SectionAction::Restore:
     draft = project_saves_draft(content::ProjectSaveSettings{});
+    break;
+  case SectionAction::None:
+    break;
   }
   ImGui::PopID();
 }
@@ -276,60 +328,62 @@ void draw_layer_matrix(content::ProjectCollisionLayers &layers) noexcept {
   ImGui::EndTable();
 }
 
-void draw_physics_section() noexcept {
-  ImGui::SeparatorText("Physics");
-  content::ProjectCollisionLayers &layers = g_window.draftLayers;
-  if (ImGui::TreeNode("Layer Names")) {
-    ImGui::TextDisabled("Names label the 32 collision layer bits; a scene "
-                        "keeps its bits whatever they are called.");
-    for (std::uint32_t bit = 0U; bit < content::kMaxCollisionLayers; ++bit) {
-      if ((bit % 2U) != 0U) {
-        ImGui::SameLine(editor_px(260.0F));
-      }
-      ImGui::PushID(static_cast<int>(bit));
-      ImGui::AlignTextToFramePadding();
-      ImGui::Text("%2u", bit);
-      ImGui::SameLine();
-      ImGui::SetNextItemWidth(editor_px(200.0F));
-      ImGui::InputTextWithHint("##name", "unnamed", layers.names[bit],
-                               sizeof(layers.names[bit]));
-      ImGui::PopID();
+/// The 32 layer names, two to a row, each its bit's number and a field.
+void draw_layer_names(content::ProjectCollisionLayers &layers) noexcept {
+  ImGui::TextDisabled("Names label the 32 collision layer bits; a scene "
+                      "keeps its bits whatever they are called.");
+  for (std::uint32_t bit = 0U; bit < content::kMaxCollisionLayers; ++bit) {
+    if ((bit % 2U) != 0U) {
+      ImGui::SameLine(editor_px(260.0F));
     }
-    ImGui::TreePop();
+    ImGui::PushID(static_cast<int>(bit));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("%2u", bit);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(editor_px(200.0F));
+    ImGui::InputTextWithHint("##name", "unnamed", layers.names[bit],
+                             sizeof(layers.names[bit]));
+    ImGui::PopID();
   }
-  if (ImGui::TreeNode("Layer Collision Matrix")) {
-    draw_layer_matrix(layers);
-    ImGui::TreePop();
-  }
+}
 
+void draw_physics_section() noexcept {
+  if (!section_header("Physics", Symbol::Physics)) {
+    return;
+  }
+  content::ProjectCollisionLayers &layers = g_window.draftLayers;
+  if (section_header("Layer Names", Symbol::Variable, false)) {
+    draw_layer_names(layers);
+  }
+  if (section_header("Layer Collision Matrix", Symbol::Grid, false)) {
+    draw_layer_matrix(layers);
+  }
   char problem[160] = {};
   const bool hasProblem =
       project_physics_problem(layers, problem, sizeof(problem));
   if (hasProblem) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", problem);
   }
-  const bool changed = !layers_equal(layers, g_window.savedLayers);
   ImGui::PushID("physics");
-  ImGui::BeginDisabled(hasProblem || !changed);
-  if (ImGui::Button("Apply")) {
-    if (save_project_physics(g_window.projectFile, layers,
-                             editor_session().world)) {
+  switch (draw_section_actions(!layers_equal(layers, g_window.savedLayers),
+                               !hasProblem, "Restore Defaults")) {
+  case SectionAction::Apply: {
+    const bool saved = save_project_physics(g_window.projectFile, layers,
+                                            editor_session().world);
+    if (saved) {
       g_window.savedLayers = layers;
-      set_status("Saved to the project and applied.", false);
-    } else {
-      set_status("Not saved; the Log says why.", true);
     }
+    report_apply(saved);
+    break;
   }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  ImGui::BeginDisabled(!changed);
-  if (ImGui::Button("Revert")) {
+  case SectionAction::Revert:
     layers = g_window.savedLayers;
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button("Restore Defaults")) {
+    break;
+  case SectionAction::Restore:
     layers = content::ProjectCollisionLayers{};
+    break;
+  case SectionAction::None:
+    break;
   }
   ImGui::PopID();
 }
@@ -550,7 +604,9 @@ void draw_project_settings_window(const char *projectFile) noexcept {
                          "why.");
       ImGui::TextWrapped("%s", g_window.projectFile);
     } else {
+      push_title_font(1.2F);
       ImGui::Text("Project: %s", g_window.projectName);
+      pop_title_font();
       ImGui::PushStyleColor(ImGuiCol_Text,
                             ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
       ImGui::TextWrapped("Saved in %s, for everyone who opens the project.",

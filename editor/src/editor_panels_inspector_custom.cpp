@@ -115,7 +115,7 @@ bool draw_material_presets(runtime::Entity entity,
   };
   bool applied = false;
   begin_property("Preset");
-  if (ImGui::BeginCombo(kPropertyValueId, "Apply preset...")) {
+  if (begin_combo(kPropertyValueId, "Apply preset...")) {
     for (const auto &preset : kMaterialPresets) {
       if (ImGui::Selectable(preset.name)) {
         ComponentEditSnapshot after{};

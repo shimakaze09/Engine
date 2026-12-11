@@ -73,6 +73,7 @@
 #include "editor_panels_diagnostics.h"
 #include "editor_panels_inspector.h"
 #include "editor_panels_main.h"
+#include "editor_panel_frame.h"
 #include "editor_panels_material.h"
 #include "editor_panels_rendering.h"
 #include "editor_panels_viewport.h"
@@ -122,6 +123,52 @@ void setup_default_dock_layout(ImGuiID dockspaceId) noexcept {
   ImGui::DockBuilderFinish(dockspaceId);
 }
 
+/// The dock space the panels dock into, over the work area the bars
+/// leave, on the canvas with a gap of it around and between the panels so
+/// each reads as a card. Its id, or 0 with no main viewport.
+ImGuiID draw_dock_space() noexcept {
+  const ImGuiViewport *viewport = ImGui::GetMainViewport();
+  if (viewport == nullptr) {
+    return 0U;
+  }
+
+  // The work area this frame's bars leave: the top bar took its height
+  // off the viewport as it began.
+  const ImRect work =
+      static_cast<const ImGuiViewportP *>(viewport)->GetBuildWorkRect();
+  ImGui::SetNextWindowPos(work.Min);
+  ImGui::SetNextWindowSize(work.GetSize());
+  ImGui::SetNextWindowViewport(viewport->ID);
+
+  constexpr ImGuiWindowFlags kDockWindowFlags =
+      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
+      ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
+
+  const float gap = ImGui::GetStyle().DockingSeparatorSize;
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(gap, gap));
+  // The canvas fills the host and shows through the splitters between
+  // panels at rest, which ImGui paints in the border colour.
+  ImGui::PushStyleColor(ImGuiCol_WindowBg,
+                        theme_color_vec4(current_theme_tokens().canvas));
+  ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0F, 0.0F, 0.0F, 0.0F));
+  ImGui::Begin("##DockSpaceHost", nullptr, kDockWindowFlags);
+  ImGui::PopStyleVar(3);
+
+  const ImGuiID dockspaceId = ImGui::GetID("EditorDockSpace");
+
+  if (ImGui::DockBuilderGetNode(dockspaceId) == nullptr) {
+    setup_default_dock_layout(dockspaceId);
+  }
+
+  ImGui::DockSpace(dockspaceId, ImVec2(0.0F, 0.0F), ImGuiDockNodeFlags_None);
+  ImGui::PopStyleColor(2);
+  ImGui::End();
+  return dockspaceId;
+}
+
 void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   static_cast<void>(frameMs);
   static_cast<void>(utilizationPct);
@@ -146,39 +193,10 @@ void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   // frames that just ran.
   frame_history_push(stats);
 
-  const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  if (viewport == nullptr) {
+  const ImGuiID dockspace = draw_dock_space();
+  if (dockspace == 0U) {
     return;
   }
-
-  // The work area this frame's bars leave: the top bar took its height
-  // off the viewport as it began.
-  const ImRect work =
-      static_cast<const ImGuiViewportP *>(viewport)->GetBuildWorkRect();
-  ImGui::SetNextWindowPos(work.Min);
-  ImGui::SetNextWindowSize(work.GetSize());
-  ImGui::SetNextWindowViewport(viewport->ID);
-
-  constexpr ImGuiWindowFlags kDockWindowFlags =
-      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
-      ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
-      ImGuiWindowFlags_NoBackground;
-
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0F, 0.0F));
-  ImGui::Begin("##DockSpaceHost", nullptr, kDockWindowFlags);
-  ImGui::PopStyleVar(3);
-
-  const ImGuiID dockspaceId = ImGui::GetID("EditorDockSpace");
-
-  if (ImGui::DockBuilderGetNode(dockspaceId) == nullptr) {
-    setup_default_dock_layout(dockspaceId);
-  }
-
-  ImGui::DockSpace(dockspaceId, ImVec2(0.0F, 0.0F), ImGuiDockNodeFlags_None);
-  ImGui::End();
 
   draw_scene_viewport_panel();
   draw_game_view_panel();
@@ -202,6 +220,7 @@ void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   draw_rendering_panel();
   draw_editor_preferences_panel();
   draw_project_settings_panel();
+  round_docked_panels(dockspace);
 }
 
 /// Registers the editor's console commands. A repeated initialization

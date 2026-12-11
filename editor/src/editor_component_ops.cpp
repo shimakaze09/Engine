@@ -5,8 +5,10 @@
 #include "editor_component_ops.h"
 
 #include "editor_commands.h"
+#include "editor_facet_controls.h"
 #include "editor_multi_edit.h"
 #include "editor_session.h"
+#include "editor_symbols.h"
 
 #include "imgui.h"
 
@@ -164,24 +166,16 @@ bool execute_component_paste_as_new(const runtime::Entity *targets,
                                  &fill_paste_as_new, nullptr);
 }
 
-bool draw_component_header_menu(const runtime::Entity *targets,
-                                std::size_t count, ComponentEditType type,
-                                bool editable,
-                                const char *removeLabel) noexcept {
-  if ((targets == nullptr) || (count == 0U)) {
-    return false;
-  }
-  const bool headerRightClicked =
-      ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right);
-  const ImVec2 headerMin = ImGui::GetItemRectMin();
-  const ImVec2 headerMax = ImGui::GetItemRectMax();
-  const float side = headerMax.y - headerMin.y;
+namespace {
 
+/// The options button over the right end of the header from `headerMin`
+/// to `headerMax`, three dots drawn on a clear square; true when pressed.
+bool draw_component_options_button(ImVec2 headerMin, ImVec2 headerMax) noexcept {
+  const float side = headerMax.y - headerMin.y;
   ImGui::SameLine();
   ImGui::SetCursorScreenPos(ImVec2(headerMax.x - side, headerMin.y));
   ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0F, 0.0F, 0.0F, 0.0F));
-  const bool buttonPressed =
-      ImGui::Button("##component_options", ImVec2(side, side));
+  const bool pressed = ImGui::Button("##component_options", ImVec2(side, side));
   ImGui::PopStyleColor();
   // Three dots drawn rather than a glyph: the editor's Latin font has no
   // vertical ellipsis, and a missing glyph renders as '?'.
@@ -200,13 +194,14 @@ bool draw_component_header_menu(const runtime::Entity *targets,
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip("Component options");
   }
+  return pressed;
+}
 
-  if (buttonPressed || headerRightClicked) {
-    ImGui::OpenPopup("component_menu");
-  }
-  if (!ImGui::BeginPopup("component_menu")) {
-    return false;
-  }
+/// The component menu's Reset, Copy and Paste rows, each running on every
+/// target.
+void draw_component_menu_items(const runtime::Entity *targets,
+                               std::size_t count, ComponentEditType type,
+                               bool editable) noexcept {
   if (ImGui::MenuItem("Reset", nullptr, false,
                       editable && component_reset_available(type))) {
     static_cast<void>(execute_component_reset(targets, count, type));
@@ -230,10 +225,34 @@ bool draw_component_header_menu(const runtime::Entity *targets,
                       editable && someoneLacks)) {
     static_cast<void>(execute_component_paste_as_new(targets, count));
   }
+}
+
+} // namespace
+
+bool draw_component_header_menu(const runtime::Entity *targets,
+                                std::size_t count, ComponentEditType type,
+                                bool editable,
+                                const char *removeLabel) noexcept {
+  if ((targets == nullptr) || (count == 0U)) {
+    return false;
+  }
+  const bool headerRightClicked =
+      ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right);
+  const ImVec2 headerMin = ImGui::GetItemRectMin();
+  const ImVec2 headerMax = ImGui::GetItemRectMax();
+  if (draw_component_options_button(headerMin, headerMax) ||
+      headerRightClicked) {
+    ImGui::OpenPopup("component_menu");
+  }
+  if (!ImGui::BeginPopup("component_menu")) {
+    return false;
+  }
+  draw_component_menu_items(targets, count, type, editable);
   bool removeChosen = false;
   if (removeLabel != nullptr) {
     ImGui::Separator();
-    removeChosen = ImGui::MenuItem(removeLabel, nullptr, false, editable);
+    removeChosen = menu_item(Symbol::Trash, removeLabel, nullptr, false,
+                             editable);
   }
   ImGui::EndPopup();
   return removeChosen;

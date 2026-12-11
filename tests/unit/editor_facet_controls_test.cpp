@@ -384,6 +384,126 @@ void check_card_switch_and_button() noexcept {
   check(clicked && !switched && !value, "the dashed button reports its click");
 }
 
+/// One frame of a menu field over three kinds; what it logged, whether a
+/// choice changed `*index`, and the field's centre.
+struct ComboFrame final {
+  std::string text;
+  bool changed = false;
+  ImVec2 center{};
+};
+
+ComboFrame combo_frame(int *index) noexcept {
+  static const char *const kKinds[] = {"Point", "Spot", "Area"};
+  ComboFrame frame{};
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Combo");
+  ImGui::LogToBuffer();
+  ImGui::SetNextItemWidth(200.0F);
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  frame.changed = combo("##kind", index, kKinds, 3);
+  frame.center = ImVec2(at.x + 100.0F, at.y + (ImGui::GetFrameHeight() * 0.5F));
+  frame.text = GImGui->LogBuffer.c_str();
+  ImGui::LogFinish();
+  ImGui::End();
+  ImGui::Render();
+  return frame;
+}
+
+/// Clicks at `at` over menu-field frames; true when one reported a change.
+bool click_combo(ImVec2 at, int *index) noexcept {
+  ImGuiIO &io = ImGui::GetIO();
+  bool changed = false;
+  io.AddMousePosEvent(at.x, at.y);
+  changed = combo_frame(index).changed || changed;
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  changed = combo_frame(index).changed || changed;
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  changed = combo_frame(index).changed || changed;
+  return changed;
+}
+
+/// The menu field reads its choice, opens its menu on a click and takes
+/// a choice from it, as ImGui::Combo does.
+void check_combo() noexcept {
+  int index = 0;
+  const ComboFrame closed = combo_frame(&index);
+  check(closed.text.find("Point") != std::string::npos,
+        "a menu field reads its choice");
+  check(!click_combo(closed.center, &index), "a click opens the menu");
+  const ComboFrame open = combo_frame(&index);
+  const ImGuiWindow *menu = GImGui->OpenPopupStack.empty()
+                                ? nullptr
+                                : GImGui->OpenPopupStack.back().Window;
+  check((menu != nullptr) && (open.text.find("Area") != std::string::npos),
+        "the open menu lists the choices");
+  if (menu == nullptr) {
+    return;
+  }
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float row = ImGui::GetTextLineHeight() + style.ItemSpacing.y;
+  const ImVec2 third(menu->Pos.x + 40.0F,
+                     menu->Pos.y + style.WindowPadding.y + (row * 2.0F) +
+                         (ImGui::GetTextLineHeight() * 0.5F));
+  check(click_combo(third, &index) && (index == 2),
+        "choosing the third sets the index and reports the change");
+  ImGui::GetIO().AddMousePosEvent(-100.0F, -100.0F);
+  static_cast<void>(combo_frame(&index));
+}
+
+/// One frame of a popup holding a symbol row and a plain row; whether the
+/// symbol row reported a click, and where it is.
+struct MenuFrame final {
+  bool chosen = false;
+  ImVec2 center{};
+  std::string text;
+};
+
+MenuFrame menu_frame(bool open) noexcept {
+  MenuFrame frame{};
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Menu");
+  if (open) {
+    ImGui::OpenPopup("##probe_menu");
+  }
+  ImGui::SetNextWindowPos(ImVec2(40.0F, 40.0F));
+  if (ImGui::BeginPopup("##probe_menu")) {
+    ImGui::LogToBuffer();
+    frame.chosen = menu_item(Symbol::Camera, "Camera", "Ctrl+K");
+    frame.center = item_center();
+    static_cast<void>(ImGui::MenuItem("Paste"));
+    frame.text = GImGui->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::EndPopup();
+  }
+  ImGui::End();
+  ImGui::Render();
+  return frame;
+}
+
+/// A symbol row reads as its label and shortcut, and a click on it
+/// chooses it, as ImGui::MenuItem does.
+void check_menu_item() noexcept {
+  const MenuFrame shown = menu_frame(true);
+  static_cast<void>(menu_frame(false));
+  check((shown.text.find("Camera") != std::string::npos) &&
+            (shown.text.find("Ctrl+K") != std::string::npos),
+        "a menu row reads as its label and shortcut");
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddMousePosEvent(shown.center.x, shown.center.y);
+  static_cast<void>(menu_frame(false));
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  static_cast<void>(menu_frame(false));
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  const MenuFrame released = menu_frame(false);
+  check(released.chosen, "a click on a menu row chooses it");
+  io.AddMousePosEvent(-100.0F, -100.0F);
+  static_cast<void>(menu_frame(false));
+}
+
 void check_component_symbols() noexcept {
   bool everyNamed = true;
   for (std::size_t index = 0; index < kComponentEditTypeCount; ++index) {
@@ -460,6 +580,8 @@ int main() {
   check_narrow_stacking();
   check_card_switch_and_button();
   check_component_symbols();
+  check_combo();
+  check_menu_item();
 
   ImGui::DestroyContext();
   engine::core::shutdown_cvars();

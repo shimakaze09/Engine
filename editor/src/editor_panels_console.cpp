@@ -373,8 +373,35 @@ int command_line_callback(ImGuiInputTextCallbackData *data) noexcept {
   return 0;
 }
 
-/// The command line under the log: Enter runs the line through the
-/// console, whose output reaches the log above it.
+/// The command line's face over the field just drawn from `at`: the
+/// prompt's chevron in its leading room and, while it is empty and idle,
+/// the Tab key that completes, as a key cap at its end.
+void draw_command_face(ImVec2 at, float lead, bool idleEmpty) noexcept {
+  const ImVec2 max = ImGui::GetItemRectMax();
+  const float glyph = ImGui::GetFontSize() * 0.8F;
+  const float middle = (at.y + max.y) * 0.5F;
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const ThemeTokens &t = current_theme_tokens();
+  draw_symbol(list, Symbol::ChevronRight,
+              ImVec2(at.x + ((lead - glyph) * 0.5F), middle - (glyph * 0.5F)),
+              glyph, theme_color_u32(t.textTertiary));
+  if (!idleEmpty) {
+    return;
+  }
+  const ImVec2 size = ImGui::CalcTextSize("Tab");
+  const float inset = editor_px(5.0F);
+  const ImVec2 capMax(max.x - editor_px(6.0F), middle + (size.y * 0.5F) + 2.0F);
+  const ImVec2 capMin(capMax.x - size.x - (inset * 2.0F),
+                      middle - (size.y * 0.5F) - 2.0F);
+  list->AddRect(capMin, capMax, theme_color_u32(t.hairlineStrong),
+                editor_px(4.0F));
+  list->AddText(ImVec2(capMin.x + inset, middle - (size.y * 0.5F)),
+                theme_color_u32(t.textTertiary), "Tab");
+}
+
+/// The command line under the log, a prompt's chevron before it: Enter
+/// runs the line through the console, whose output reaches the log above
+/// it, and Tab completes the word typed.
 void draw_command_line(ConsolePanelState &console) noexcept {
   ImGui::Separator();
   if (console.focusCommandLine) {
@@ -386,10 +413,18 @@ void draw_command_line(ConsolePanelState &console) noexcept {
       ImGuiInputTextFlags_EnterReturnsTrue |
       ImGuiInputTextFlags_CallbackCompletion |
       ImGuiInputTextFlags_CallbackHistory;
-  if (!ImGui::InputTextWithHint(
-          "##ConsoleCommand", "Command (help lists them; Tab completes)",
-          console.commandLine, sizeof(console.commandLine), kFlags,
-          &command_line_callback, &console)) {
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const float lead = ImGui::GetFontSize() * 1.8F;
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                      ImVec2(lead, ImGui::GetStyle().FramePadding.y));
+  const bool entered = ImGui::InputTextWithHint(
+      "##ConsoleCommand", "Run a command (help lists them)",
+      console.commandLine, sizeof(console.commandLine), kFlags,
+      &command_line_callback, &console);
+  ImGui::PopStyleVar();
+  draw_command_face(at, lead,
+                    !ImGui::IsItemActive() && (console.commandLine[0] == '\0'));
+  if (!entered) {
     return;
   }
   if (console.commandLine[0] != '\0') {

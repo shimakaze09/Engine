@@ -160,6 +160,39 @@ bool toggle_switch(const char *id, bool *on) noexcept;
 /// clicked. Main thread, inside a window.
 bool dashed_button(const char *label) noexcept;
 
+/// Starts a menu field as ImGui::BeginCombo does, drawn in Facet's way:
+/// `preview` cut with "..." to the frame and a chevron at its end, in
+/// place of ImGui's arrow block. A nullptr `preview` leaves the frame's
+/// face to the caller, which keeps combo_chevron_room() clear at its
+/// right. True while its menu is open; close that with ImGui::EndCombo.
+/// Main thread, inside a window.
+bool begin_combo(const char *id, const char *preview,
+                 ImGuiComboFlags flags = ImGuiComboFlags_None) noexcept;
+
+/// The width at a combo frame's right end its chevron takes, at the
+/// current font. Main thread, inside a frame.
+float combo_chevron_room() noexcept;
+
+/// A menu row in Facet's form: `symbol` in the menu's symbol column before
+/// `label`, then `shortcut` (nullptr for none) at the row's end and a check
+/// while `checked`, as the mockup's menus read; otherwise ImGui::MenuItem,
+/// whose id `label` keeps. Rows without a symbol in the same menu keep the
+/// column's room, so labels line up. True on the click that chooses it.
+/// Main thread, inside a menu or popup.
+bool menu_item(Symbol symbol, const char *label, const char *shortcut = nullptr,
+               bool checked = false, bool enabled = true) noexcept;
+
+/// A submenu row with `symbol` in the menu's symbol column, as
+/// ImGui::BeginMenu: true while the submenu is open; close it with
+/// ImGui::EndMenu. Main thread, inside a menu or popup.
+bool begin_menu(Symbol symbol, const char *label, bool enabled = true) noexcept;
+
+/// A menu field over the `count` choices in `names`, `*index` the chosen
+/// one, as ImGui::Combo is, drawn as begin_combo; true when a choice
+/// changed `*index`. Main thread, inside a window.
+bool combo(const char *id, int *index, const char *const *names,
+           int count) noexcept;
+
 /// Writes `name`, a field or property name as code spells it, as a label
 /// reads: words split at an underscore and before a capital that starts
 /// one ("halfExtents", "cast_shadows" and "HDRColor" become "Half

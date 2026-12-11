@@ -221,9 +221,6 @@
    }
   },
   "editor/src/editor.cpp": {
-   "draw_editor_panels": {
-    "lines": [80]
-   },
    "initialize_editor": {
     "lines": [75]
    }
@@ -256,11 +253,6 @@
    "execute_reparent": {
     "cognitive": [26],
     "lines": [81]
-   }
-  },
-  "editor/src/editor_component_ops.cpp": {
-   "draw_component_header_menu": {
-    "lines": [70]
    }
   },
   "editor/src/editor_console_commands.cpp": {

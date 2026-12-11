@@ -702,4 +702,106 @@ bool section_header(const char *label, Symbol symbol,
   return open;
 }
 
+float combo_chevron_room() noexcept {
+  return (ImGui::GetFontSize() * 0.75F) +
+         (ImGui::GetStyle().FramePadding.x * 2.0F);
+}
+
+bool begin_combo(const char *id, const char *preview,
+                 ImGuiComboFlags flags) noexcept {
+  // The frame is measured before ImGui begins the menu, which would make
+  // the menu the current window; the face goes on the field's own window.
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  const ImVec2 max(min.x + ImGui::CalcItemWidth(),
+                   min.y + ImGui::GetFrameHeight());
+  const bool open =
+      ImGui::BeginCombo(id, "", flags | ImGuiComboFlags_NoArrowButton);
+  const float glyph = ImGui::GetFontSize() * 0.75F;
+  const float pad = ImGui::GetStyle().FramePadding.x;
+  const float chevron = max.x - pad - glyph;
+  draw_symbol(list, Symbol::ChevronDown,
+              ImVec2(chevron, min.y + ((max.y - min.y - glyph) * 0.5F)), glyph,
+              ImGui::GetColorU32(theme_color_u32(current_theme_tokens().icon)));
+  if (preview != nullptr) {
+    const float textMax = chevron - editor_px(4.0F);
+    ImGui::RenderTextEllipsis(
+        list, ImVec2(min.x + pad, min.y + ImGui::GetStyle().FramePadding.y),
+        ImVec2(textMax, max.y), textMax, preview, nullptr, nullptr);
+  }
+  return open;
+}
+
+bool combo(const char *id, int *index, const char *const *names,
+           int count) noexcept {
+  const bool valid = (*index >= 0) && (*index < count);
+  bool changed = false;
+  if (!begin_combo(id, valid ? names[*index] : "")) {
+    return false;
+  }
+  for (int i = 0; i < count; ++i) {
+    ImGui::PushID(i);
+    const bool chosen = i == *index;
+    if (ImGui::Selectable(names[i], chosen) && !chosen) {
+      *index = i;
+      changed = true;
+    }
+    if (chosen && ImGui::IsWindowAppearing()) {
+      ImGui::SetItemDefaultFocus();
+    }
+    ImGui::PopID();
+  }
+  ImGui::EndCombo();
+  return changed;
+}
+
+namespace {
+
+/// The run of spaces a menu row passes ImGui as its icon, so ImGui keeps a
+/// symbol column as wide as a symbol in every row of the menu.
+const char *menu_gutter() noexcept {
+  static char gutter[72] = {};
+  const int spaces = label_pad_spaces(ImGui::GetFontSize());
+  std::memset(gutter, ' ', static_cast<std::size_t>(spaces));
+  gutter[spaces] = '\0';
+  return gutter;
+}
+
+/// Draws `symbol` on `list` in the symbol column of the menu row that
+/// started at `row`, on the line its label is written on.
+void draw_menu_symbol(ImDrawList *list, Symbol symbol, ImVec2 row,
+                      float iconOffset, bool enabled) noexcept {
+  const float glyph = ImGui::GetFontSize() * 0.9F;
+  const ThemeTokens &t = current_theme_tokens();
+  draw_symbol(list, symbol,
+              ImVec2(row.x + iconOffset,
+                     row.y + ((ImGui::GetFontSize() - glyph) * 0.5F)),
+              glyph, theme_color_u32(enabled ? t.icon : t.textTertiary));
+}
+
+} // namespace
+
+bool menu_item(Symbol symbol, const char *label, const char *shortcut,
+               bool checked, bool enabled) noexcept {
+  ImGuiWindow *window = ImGui::GetCurrentWindow();
+  const ImVec2 row = window->DC.CursorPos;
+  const float iconOffset = static_cast<float>(window->DC.MenuColumns.OffsetIcon);
+  const bool clicked =
+      ImGui::MenuItemEx(label, menu_gutter(), shortcut, checked, enabled);
+  draw_menu_symbol(window->DrawList, symbol, row, iconOffset, enabled);
+  return clicked;
+}
+
+bool begin_menu(Symbol symbol, const char *label, bool enabled) noexcept {
+  // Measured, and drawn on the parent's list, before an open submenu
+  // makes its own window current.
+  ImGuiWindow *window = ImGui::GetCurrentWindow();
+  const ImVec2 row = window->DC.CursorPos;
+  const float iconOffset = static_cast<float>(window->DC.MenuColumns.OffsetIcon);
+  ImDrawList *list = window->DrawList;
+  const bool open = ImGui::BeginMenuEx(label, menu_gutter(), enabled);
+  draw_menu_symbol(list, symbol, row, iconOffset, enabled);
+  return open;
+}
+
 } // namespace engine::editor

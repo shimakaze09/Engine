@@ -173,7 +173,7 @@ bool draw_collider_shape_combo(runtime::Entity entity,
   }
   bool modified = false;
   begin_property("Shape");
-  if (ImGui::BeginCombo(kPropertyValueId, currentLabel)) {
+  if (begin_combo(kPropertyValueId, currentLabel)) {
     for (int i = 0; i < selectableCount; ++i) {
       if (ImGui::Selectable(selectable[i], shapeIndex == i) &&
           (shapeIndex != i)) {

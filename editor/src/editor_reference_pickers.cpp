@@ -102,7 +102,7 @@ void draw_reference_look(const ImRect &frame,
   const ThemeColor ink = look.empty
                              ? tokens.textTertiary
                              : (look.missing ? tokens.dangerText : tokens.text);
-  const float right = frame.Max.x - ImGui::GetFrameHeight() - pad;
+  const float right = frame.Max.x - combo_chevron_room();
   const ImVec2 size = ImGui::CalcTextSize(text);
   ImGui::PushStyleColor(ImGuiCol_Text, theme_color_vec4(ink));
   ImGui::RenderTextEllipsis(list, ImVec2(x, y), ImVec2(right, y + size.y),
@@ -243,7 +243,7 @@ bool draw_entity_reference_picker(
   look.empty = *value == runtime::kInvalidPersistentId;
   look.missing = !look.empty && !resolved;
   const ImRect frame = reference_frame();
-  if (ImGui::BeginCombo("##picker", "")) {
+  if (begin_combo("##picker", nullptr)) {
     changed = entity_choices(*world, query, kQuerySize, value, predicate) || changed;
     ImGui::EndCombo();
   }
@@ -296,7 +296,7 @@ bool draw_asset_reference_picker(const char *label,
   look.empty = *value == 0ULL;
   look.missing = !look.empty && !resolved;
   const ImRect frame = reference_frame();
-  if (ImGui::BeginCombo("##picker", "")) {
+  if (begin_combo("##picker", nullptr)) {
     changed = asset_choices(typeTag, query, kQuerySize, *value, assign) || changed;
     ImGui::EndCombo();
   }
@@ -501,7 +501,7 @@ bool draw_path_reference_picker(const char *label, char *pathBuffer,
   look.empty = !hasPath;
   look.missing = hasPath && !resolvesOnDisk;
   const ImRect frame = reference_frame();
-  if (ImGui::BeginCombo("##picker", "")) {
+  if (begin_combo("##picker", nullptr)) {
     changed = path_choices(extension, query, kQuerySize, pathBuffer, pathBufferSize) || changed;
     ImGui::EndCombo();
   }
