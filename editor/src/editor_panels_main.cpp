@@ -32,6 +32,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -51,6 +52,7 @@
 #include "engine/core/platform.h"
 #include "engine/core/profiler.h"
 #include "engine/core/reflect.h"
+#include "engine/core/string_util.h"
 #include "engine/editor/editor_camera.h"
 #include "engine/engine.h"
 #include "engine/math/interpolation.h"
@@ -648,18 +650,82 @@ static bool draw_entity_row(runtime::Entity entity, bool hasChildren,
   return open;
 }
 
-/// Draws every root entity as a tree, then applies the edit a row asked
-/// for.
+/// Whether `entity`'s name, or its "Entity [n]" stand-in, holds `filter`
+/// in any case.
+static bool entity_matches(runtime::Entity entity,
+                           const char *filter) noexcept {
+  runtime::NameComponent name{};
+  if (editor_session().world->get_name_component(entity, &name) &&
+      (name.name[0] != '\0')) {
+    return core::contains_ignoring_case(name.name, filter);
+  }
+  char standIn[32] = {};
+  std::snprintf(standIn, sizeof(standIn), "Entity [%u]", entity.index);
+  return core::contains_ignoring_case(standIn, filter);
+}
+
+/// The rows: every root entity as a tree, or, while the search holds
+/// text, every matching entity as one flat list.
+static void draw_entity_rows(PendingHierarchyEdit &pending) noexcept {
+  const char *filter = editor_session().entities.filter;
+  if (filter[0] == '\0') {
+    walk_entity_hierarchy(
+        *editor_session().world, kMaxHierarchyDrawDepth,
+        [&pending](runtime::Entity entity, std::size_t,
+                   bool hasChildren) noexcept {
+          return draw_entity_row(entity, hasChildren, pending);
+        },
+        [](runtime::Entity) noexcept { ImGui::TreePop(); });
+    return;
+  }
+  editor_session().world->for_each_alive(
+      [&pending, filter](runtime::Entity entity) noexcept {
+        if (entity_matches(entity, filter) &&
+            draw_entity_row(entity, false, pending)) {
+          ImGui::TreePop();
+        }
+      });
+}
+
+/// The scene's own row over its entities, as Unity's Hierarchy heads them
+/// with the scene: its symbol, its name and, while it has unsaved changes,
+/// a dot.
+static void draw_scene_root_row() noexcept {
+  const ThemeTokens &tokens = current_theme_tokens();
+  const float glyph = entity_row_symbol_side();
+  const float height = ImGui::GetFrameHeight();
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  draw_symbol(list, Symbol::Scene,
+              ImVec2(at.x + ImGui::GetStyle().FramePadding.x,
+                     at.y + ((height - glyph) * 0.5F)),
+              glyph, theme_color_u32(tokens.icon));
+  const char *name = scene_document_display_name();
+  push_title_font();
+  const ImVec2 text = ImGui::CalcTextSize(name);
+  const float textX =
+      at.x + ImGui::GetStyle().FramePadding.x + glyph + editor_px(6.0F);
+  list->AddText(ImVec2(textX, at.y + ((height - text.y) * 0.5F)),
+                theme_color_u32(tokens.text), name);
+  pop_title_font();
+  ImGui::LogText("%s", name);
+  if (scene_document_is_dirty()) {
+    list->AddCircleFilled(ImVec2(textX + text.x + editor_px(7.0F),
+                                 at.y + (height * 0.5F)),
+                          editor_px(3.0F),
+                          theme_color_u32(tokens.textSecondary));
+    ImGui::LogText(" (edited)");
+  }
+  ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, height));
+}
+
+/// Draws the scene's row and the entities under it, then applies the edit
+/// a row asked for.
 static void draw_entity_hierarchy() noexcept {
   PendingHierarchyEdit pending{};
+  draw_scene_root_row();
   begin_rows();
-  walk_entity_hierarchy(
-      *editor_session().world, kMaxHierarchyDrawDepth,
-      [&pending](runtime::Entity entity, std::size_t,
-                 bool hasChildren) noexcept {
-        return draw_entity_row(entity, hasChildren, pending);
-      },
-      [](runtime::Entity) noexcept { ImGui::TreePop(); });
+  draw_entity_rows(pending);
   end_rows();
 
   switch (pending.kind) {
@@ -697,19 +763,27 @@ void same_line_if_button_fits(const char *nextButtonLabel) noexcept {
   }
 }
 
-/// The Entities panel's one creation button, as Unity's Hierarchy has its
-/// "+": it opens the menu right-clicking the panel's empty space opens, so
-/// a newcomer finds creation without knowing to right-click.
-static void draw_create_button() noexcept {
-  ImGui::Separator();
-  ImGui::BeginDisabled(!world_is_editable());
-  if (ImGui::Button("+ Create")) {
+/// The Entities panel's toolbar: the search over entity names, and the
+/// one creation button, as Unity's Hierarchy has its "+", which opens the
+/// menu right-clicking the panel's empty space opens, so a newcomer finds
+/// creation without knowing to right-click.
+static void draw_entities_toolbar() noexcept {
+  const float side = ImGui::GetFrameHeight();
+  const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+  char *filter = editor_session().entities.filter;
+  static_cast<void>(search_field(
+      "##entities_search", "Search", filter,
+      sizeof(EntitiesPanelState::filter),
+      std::max(side, ImGui::GetContentRegionAvail().x - side - gap)));
+  ImGui::SameLine(0.0F, gap);
+  SymbolButton create{};
+  create.id = "##entities_create";
+  create.symbol = Symbol::Plus;
+  create.enabled = world_is_editable();
+  create.tooltip = "Create an entity (also on right-click in the panel's "
+                   "empty space)";
+  if (symbol_button(create)) {
     ImGui::OpenPopup("entities_create_menu");
-  }
-  ImGui::EndDisabled();
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-    ImGui::SetTooltip("Create an entity (also on right-click in the "
-                      "panel's empty space)");
   }
   if (ImGui::BeginPopup("entities_create_menu")) {
     const EntityMenuChoice choice = draw_empty_space_menu_items();
@@ -731,6 +805,7 @@ void draw_entities_panel() noexcept {
   }
 
   prune_entity_selection();
+  draw_entities_toolbar();
   draw_entity_hierarchy();
 
   // Right-clicking the panel's empty space, as in Unity's Hierarchy.
@@ -764,7 +839,6 @@ void draw_entities_panel() noexcept {
     ImGui::EndDragDropTarget();
   }
 
-  draw_create_button();
   ImGui::End();
 }
 

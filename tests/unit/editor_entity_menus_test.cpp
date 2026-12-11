@@ -12,7 +12,8 @@
 // name changes nothing, an unnamed entity gains a name, and switching
 // worlds ends a rename. Camera, on the empty-space menu, creates an active
 // "Main Camera" (then "Camera") up and back from its target, facing it, in
-// one undo step.
+// one undo step. The panel heads its rows with the scene's name, and its
+// search lists the entities whose names match, flat, until it is cleared.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -34,6 +35,7 @@
 #include "editor_entity_menus.h"
 #include "editor_entity_rename.h"
 #include "editor_panels_main.h"
+#include "editor_scene_document.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
 #include "engine/core/logging.h"
@@ -83,14 +85,38 @@ std::string click(ImVec2 at, ImGuiMouseButton button) noexcept {
   return entities_frame();
 }
 
-/// The first row's centre, from where the panel last began its content.
-ImVec2 first_row() noexcept {
-  const ImGuiWindow *const window = ImGui::FindWindowByName(kEntitiesWindow);
+/// Where the panel's item `id` is, found by hovering each row from `x`
+/// pixels in, `step` apart, top to bottom; (-1, -1) when no point hovers
+/// it. Layout-independent, so the panel's toolbar and scene row above the
+/// entities move no row a test clicks.
+ImVec2 find_in_panel(const char *id, float x, float step) noexcept {
+  ImGuiWindow *window = ImGui::FindWindowByName(kEntitiesWindow);
   if (window == nullptr) {
     return ImVec2(-1.0F, -1.0F);
   }
-  return ImVec2(window->DC.CursorStartPos.x + 60.0F,
-                window->DC.CursorStartPos.y + (ImGui::GetFontSize() * 0.5F));
+  const ImGuiID target = window->GetID(id);
+  ImGuiIO &io = ImGui::GetIO();
+  for (float y = window->Pos.y; y < window->Pos.y + window->Size.y;
+       y += 3.0F) {
+    for (float across = window->Pos.x + x;
+         across < window->Pos.x + window->Size.x; across += step) {
+      io.AddMousePosEvent(across, y);
+      static_cast<void>(entities_frame());
+      if (GImGui->HoveredId == target) {
+        io.AddMousePosEvent(-100.0F, -100.0F);
+        static_cast<void>(entities_frame());
+        return ImVec2(across, y);
+      }
+    }
+  }
+  return ImVec2(-1.0F, -1.0F);
+}
+
+/// The centre of `entity`'s row; the tests' first row is Alpha's.
+ImVec2 row_of(Entity entity) noexcept {
+  char id[32] = {};
+  std::snprintf(id, sizeof(id), "###entity_%u", entity.index);
+  return find_in_panel(id, 60.0F, 400.0F);
 }
 
 /// A point in the panel's empty space, below its rows and buttons.
@@ -163,7 +189,7 @@ void settle() noexcept {
 void check_menus(World &world, Entity alpha, Entity beta) noexcept {
   select_entity(beta, false);
   settle();
-  const std::string rowMenu = click(first_row(), ImGuiMouseButton_Right);
+  const std::string rowMenu = click(row_of(alpha), ImGuiMouseButton_Right);
   check(selected_entity() == alpha, "a right-click selects the row it is on");
   for (const char *item :
        {"Copy", "Paste As Child", "Duplicate", "Delete", "Rename",
@@ -191,7 +217,7 @@ void check_menus(World &world, Entity alpha, Entity beta) noexcept {
   // first, spawns under the right-clicked row even with another selected.
   select_entity(beta, false);
   settle();
-  static_cast<void>(click(first_row(), ImGuiMouseButton_Right));
+  static_cast<void>(click(row_of(alpha), ImGuiMouseButton_Right));
   const ImVec2 objectChild = menu_row(open_menu(), 0, false);
   ImGui::GetIO().AddMousePosEvent(objectChild.x, objectChild.y);
   for (int i = 0; i < 4; ++i) {
@@ -245,18 +271,32 @@ void check_menus(World &world, Entity alpha, Entity beta) noexcept {
   settle();
 }
 
-/// The centre of the panel's "+ Create" button, the last thing it draws:
-/// its line ends where the window's cursor stood after it.
+/// The panel names its scene over the rows, and its search narrows them to
+/// the matching names, any case, until it is cleared.
+void check_scene_row_and_search() noexcept {
+  settle();
+  const std::string all = entities_frame();
+  check((all.find(scene_document_display_name()) != std::string::npos) &&
+            (all.find("Alpha") != std::string::npos) &&
+            (all.find("Beta") != std::string::npos),
+        "the scene's name heads every entity row");
+  char *filter = editor_session().entities.filter;
+  std::snprintf(filter, sizeof(EntitiesPanelState::filter), "%s", "aLp");
+  const std::string matched = entities_frame();
+  check((matched.find("Alpha") != std::string::npos) &&
+            (matched.find("Beta") == std::string::npos),
+        "a search lists only the matching names, in any case");
+  filter[0] = '\0';
+  const std::string cleared = entities_frame();
+  check((cleared.find("Alpha") != std::string::npos) &&
+            (cleared.find("Beta") != std::string::npos),
+        "clearing the search lists every entity again");
+}
+
+/// The centre of the panel's create button, the "+" at the end of its
+/// toolbar.
 ImVec2 create_button() noexcept {
-  const ImGuiWindow *const window = ImGui::FindWindowByName(kEntitiesWindow);
-  if (window == nullptr) {
-    return ImVec2(-1.0F, -1.0F);
-  }
-  const ImGuiStyle &style = ImGui::GetStyle();
-  return ImVec2(window->DC.CursorPosPrevLine.x - style.FramePadding.x -
-                    (ImGui::CalcTextSize("+ Create").x * 0.5F),
-                window->DC.CursorPosPrevLine.y +
-                    (ImGui::GetFrameHeight() * 0.5F));
+  return find_in_panel("##entities_create", 200.0F, 6.0F);
 }
 
 /// The panel's one creation button opens the menu its empty space does,
@@ -265,12 +305,12 @@ ImVec2 create_button() noexcept {
 void check_create_button(World &world, Entity alpha, Entity beta) noexcept {
   settle();
   const std::string panel = entities_frame();
-  check(panel.find("+ Create") != std::string::npos,
-        "the panel shows its + Create button");
+  const ImVec2 create = create_button();
+  check(create.x >= 0.0F, "the panel shows its create button");
   check((panel.find("Create Entity") == std::string::npos) &&
             (panel.find("Add Primitive") == std::string::npos),
         "the two buttons the menus replace are gone");
-  const std::string menu = click(create_button(), ImGuiMouseButton_Left);
+  const std::string menu = click(create, ImGuiMouseButton_Left);
   check((menu.find("Create Empty") != std::string::npos) &&
             (menu.find("3D Object") != std::string::npos) &&
             (menu.find("Paste") != std::string::npos) &&
@@ -537,6 +577,7 @@ int main() {
 
   check_menus(*world, alpha, beta);
   check_create_button(*world, alpha, beta);
+  check_scene_row_and_search();
   check_placement(*world, alpha);
   check_camera_create(*world);
   check_rename_in_panel(*world, alpha);

@@ -112,6 +112,13 @@ struct InspectorPanelState final {
   char addComponentFilter[64] = {};
 };
 
+/// Entities panel view state: the search over entity names. While it
+/// holds text the panel lists every matching entity flat, as Unity's
+/// Hierarchy search does.
+struct EntitiesPanelState final {
+  char filter[64] = {};
+};
+
 /// Owns editor UI/session state for the currently attached runtime world.
 /// Selection stores full generation-checked entity handles plus the world
 /// content epoch they were captured under: scene loads commit by whole-world
@@ -272,6 +279,7 @@ struct EditorSession final {
   ReferencePickerState pickers{};
   ConsolePanelState console{};
   InspectorPanelState inspector{};
+  EntitiesPanelState entities{};
 };
 
 /// Returns every piece of session state that outlives a world to its
