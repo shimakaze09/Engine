@@ -6,6 +6,7 @@
 #include "editor_preferences.h"
 
 #include "editor_autosave.h"
+#include "editor_facet_controls.h"
 #include "editor_panels_diagnostics.h"
 
 #include "editor_scene_query.h"
@@ -289,7 +290,11 @@ ImGuiKey captured_key() noexcept {
 /// another action holds is refused and named.
 void draw_shortcut_bindings() noexcept {
   static char s_refusal[128] = {};
-  ImGui::SeparatorText("Shortcuts");
+  if (!section_header("Shortcuts", Symbol::Terminal)) {
+    // A capture never outlives the rows it was started from.
+    end_shortcut_capture();
+    return;
+  }
   const EditorAction capturing = shortcut_capture_target();
   if ((capturing != EditorAction::Count) &&
       !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
@@ -322,6 +327,7 @@ void draw_shortcut_bindings() noexcept {
       const EditorShortcut &row = editor_shortcut_at(i);
       ImGui::TableNextRow();
       ImGui::TableNextColumn();
+      ImGui::AlignTextToFramePadding();
       ImGui::TextUnformatted(row.label);
       ImGui::TableNextColumn();
       ImGui::PushID(row.id);
@@ -361,25 +367,35 @@ void draw_shortcut_bindings() noexcept {
 /// and the style repaints on the next frame (refresh_editor_theme), which
 /// also keeps the choice in the layout file.
 void draw_appearance() noexcept {
-  ImGui::SeparatorText("Appearance");
+  if (!section_header("Appearance", Symbol::Eye)) {
+    return;
+  }
+  // The theme as one segmented control: the chosen one reads on.
   const EditorTheme theme = current_editor_theme();
-  if (ImGui::RadioButton("Dark", theme == EditorTheme::Dark)) {
+  begin_property("Theme");
+  begin_capsule();
+  bool dark = theme == EditorTheme::Dark;
+  if (segment_toggle("Dark", &dark)) {
     static_cast<void>(core::cvar_set_string(
         "editor.theme", editor_theme_name(EditorTheme::Dark)));
   }
-  ImGui::SameLine();
-  if (ImGui::RadioButton("Light", theme == EditorTheme::Light)) {
+  ImGui::SameLine(0.0F, editor_px(2.0F));
+  bool light = theme == EditorTheme::Light;
+  if (segment_toggle("Light", &light)) {
     static_cast<void>(core::cvar_set_string(
         "editor.theme", editor_theme_name(EditorTheme::Light)));
   }
+  end_capsule();
+  end_property();
   constexpr const char *kAccentLabels[kEditorAccentCount] = {"Iris", "Ocean",
                                                              "Jade", "Ember"};
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Accent");
+  begin_property("Accent");
   const float swatch = ImGui::GetFrameHeight();
   for (std::uint8_t i = 0U; i < kEditorAccentCount; ++i) {
     const auto accent = static_cast<EditorAccent>(i);
-    ImGui::SameLine();
+    if (i > 0U) {
+      ImGui::SameLine();
+    }
     ImGui::PushID(i);
     if (ImGui::ColorButton(
             kAccentLabels[i],
@@ -404,6 +420,7 @@ void draw_appearance() noexcept {
     }
     ImGui::PopID();
   }
+  end_property();
 }
 
 } // namespace
@@ -458,48 +475,58 @@ void draw_editor_preferences_panel() noexcept {
   bool open = true;
   if (ImGui::Begin("Preferences", &open)) {
     draw_appearance();
-    ImGui::SeparatorText("Font");
-    ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
-                       (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont : "none");
-    ImGui::InputTextWithHint("Font file", "empty uses the bundled face",
-                             g_fontDraft, sizeof(g_fontDraft));
-    if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("A .ttf, .ttc or .otf file with the characters "
-                        "your project uses");
+    if (section_header("Font", Symbol::Book)) {
+      ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
+                         (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont
+                                                      : "none");
+      begin_property("Font file");
+      ImGui::InputTextWithHint(kPropertyValueId, "empty uses the bundled face",
+                               g_fontDraft, sizeof(g_fontDraft));
+      if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("A .ttf, .ttc or .otf file with the characters "
+                          "your project uses");
+      }
+      end_property();
+      if (ImGui::Button("Apply")) {
+        static_cast<void>(core::cvar_set_string(kCjkFontCvar, g_fontDraft));
+        ImGui::MarkIniSettingsDirty();
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("Use bundled")) {
+        g_fontDraft[0] = '\0';
+        static_cast<void>(core::cvar_set_string(kCjkFontCvar, ""));
+        ImGui::MarkIniSettingsDirty();
+      }
+      ImGui::TextDisabled("Takes effect the next time the editor starts.");
     }
-    if (ImGui::Button("Apply")) {
-      static_cast<void>(core::cvar_set_string(kCjkFontCvar, g_fontDraft));
-      ImGui::MarkIniSettingsDirty();
+    if (section_header("Scene View", Symbol::Camera)) {
+      begin_property("Icon Size");
+      if (ImGui::SliderFloat(kPropertyValueId, &editor_session().iconScale,
+                             kMinSceneIconScale, kMaxSceneIconScale, "%.2fx",
+                             ImGuiSliderFlags_AlwaysClamp)) {
+        ImGui::MarkIniSettingsDirty();
+      }
+      if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Size of the light and camera icons in the Scene "
+                          "view, which are picked within what they draw");
+      }
+      end_property();
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Use bundled")) {
-      g_fontDraft[0] = '\0';
-      static_cast<void>(core::cvar_set_string(kCjkFontCvar, ""));
-      ImGui::MarkIniSettingsDirty();
-    }
-    ImGui::TextDisabled("Takes effect the next time the editor starts.");
-    ImGui::SeparatorText("Scene View");
-    if (ImGui::SliderFloat("Icon Size", &editor_session().iconScale,
-                           kMinSceneIconScale, kMaxSceneIconScale, "%.2fx",
+    if (section_header("Autosave", Symbol::Clock)) {
+      int minutes = autosave_minutes();
+      begin_property("Every");
+      if (ImGui::SliderInt(kPropertyValueId, &minutes, 0, kMaxAutosaveMinutes,
+                           (minutes == 0) ? "off" : "%d min",
                            ImGuiSliderFlags_AlwaysClamp)) {
-      ImGui::MarkIniSettingsDirty();
-    }
-    if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("Size of the light and camera icons in the Scene "
-                        "view, which are picked within what they draw");
-    }
-    ImGui::SeparatorText("Autosave");
-    int minutes = autosave_minutes();
-    if (ImGui::SliderInt("Every", &minutes, 0, kMaxAutosaveMinutes,
-                         (minutes == 0) ? "off" : "%d min",
-                         ImGuiSliderFlags_AlwaysClamp)) {
-      set_autosave_minutes(minutes);
-      ImGui::MarkIniSettingsDirty();
-    }
-    if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("How often an unsaved scene is copied to the "
-                        "project's data folder, never over its file. After "
-                        "a crash the next launch offers the copy.");
+        set_autosave_minutes(minutes);
+        ImGui::MarkIniSettingsDirty();
+      }
+      if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("How often an unsaved scene is copied to the "
+                          "project's data folder, never over its file. After "
+                          "a crash the next launch offers the copy.");
+      }
+      end_property();
     }
     draw_shortcut_bindings();
   } else {
