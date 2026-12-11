@@ -323,9 +323,10 @@ void paint_surfaces(ImGuiStyle &style, const ThemeTokens &t) noexcept {
   set(ImGuiCol_FrameBg, t.control);
   set(ImGuiCol_FrameBgHovered, t.hover);
   set(ImGuiCol_FrameBgActive, t.segmentOn);
-  set(ImGuiCol_TitleBg, t.canvas);
-  set(ImGuiCol_TitleBgActive, t.canvas);
-  set(ImGuiCol_TitleBgCollapsed, t.canvas);
+  // A docked panel's tab row is part of its card.
+  set(ImGuiCol_TitleBg, t.panel);
+  set(ImGuiCol_TitleBgActive, t.panel);
+  set(ImGuiCol_TitleBgCollapsed, t.panel);
   set(ImGuiCol_MenuBarBg, t.canvas);
   set(ImGuiCol_ScrollbarBg, kClear);
   set(ImGuiCol_ScrollbarGrab, t.track);
@@ -363,10 +364,12 @@ void paint_controls(ImGuiStyle &style, const ThemeTokens &t,
   // carries the accent line.
   set(ImGuiCol_TabHovered, t.hover);
   set(ImGuiCol_Tab, kClear);
-  set(ImGuiCol_TabSelected, t.panel);
-  set(ImGuiCol_TabSelectedOverline, a.base);
+  // The shown tab sits on a control pill in its card's tab row, as a
+  // segmented control's chosen segment does.
+  set(ImGuiCol_TabSelected, t.control);
+  set(ImGuiCol_TabSelectedOverline, kClear);
   set(ImGuiCol_TabDimmed, kClear);
-  set(ImGuiCol_TabDimmedSelected, t.panel);
+  set(ImGuiCol_TabDimmedSelected, t.control);
   set(ImGuiCol_TabDimmedSelectedOverline, kClear);
 }
 
@@ -439,8 +442,10 @@ void apply_theme_metrics(ImGuiStyle &style) noexcept {
   style.GrabRounding = 6.0F;
   style.TabRounding = 6.0F;
   style.TabBorderSize = 0.0F;
-  style.TabBarBorderSize = 1.0F;
-  style.TabBarOverlineSize = 2.0F;
+  style.TabBarBorderSize = 0.0F;
+  style.TabBarOverlineSize = 0.0F;
+  // The canvas between docked panels, so each reads as a card.
+  style.DockingSeparatorSize = 6.0F;
 }
 
 void register_editor_theme() noexcept {

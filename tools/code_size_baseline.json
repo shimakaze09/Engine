@@ -221,9 +221,6 @@
    }
   },
   "editor/src/editor.cpp": {
-   "draw_editor_panels": {
-    "lines": [80]
-   },
    "initialize_editor": {
     "lines": [75]
    }
