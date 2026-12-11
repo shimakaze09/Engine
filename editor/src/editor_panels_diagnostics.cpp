@@ -4,8 +4,10 @@
 #include "editor_panels_diagnostics.h"
 
 #include "editor_commands.h"
+#include "editor_facet_controls.h"
 #include "editor_frame_history.h"
 #include "editor_session.h"
+#include "editor_symbols.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -306,17 +308,18 @@ void draw_profiler_panel(const core::EngineStats &stats) noexcept {
     return;
   }
 
-  ImGui::SeparatorText("Frames");
-  draw_frame_graphs();
-
-  ImGui::SeparatorText("This frame");
-  draw_frame_table(stats);
-
-  ImGui::SeparatorText("CPU");
-  draw_profiler_flame_graph();
-
-  ImGui::SeparatorText("Memory by Subsystem");
-  draw_memory_table();
+  if (section_header("Frames", Symbol::Stats)) {
+    draw_frame_graphs();
+  }
+  if (section_header("This frame", Symbol::Clock)) {
+    draw_frame_table(stats);
+  }
+  if (section_header("CPU", Symbol::Terminal)) {
+    draw_profiler_flame_graph();
+  }
+  if (section_header("Memory by Subsystem", Symbol::Variable)) {
+    draw_memory_table();
+  }
 
   ImGui::End();
 }
