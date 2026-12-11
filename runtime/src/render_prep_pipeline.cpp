@@ -401,15 +401,11 @@ void render_prep_chunk_job(void *userData) noexcept {
           math::compose_trs(instance.offset, math::Quat(),
                             math::Vec3(safeScale, safeScale, safeScale));
       const math::Mat4 model = math::mul(transforms[i].matrix, instanceLocal);
-      // The instance's mesh bounds under the patch transform, widened by
-      // the most the wind moves a vertex in world space (the gbuffer
-      // vertex stage sways x by up to the strength and z by 0.35 of it).
       math::Vec3 center{};
       math::Vec3 half{};
-      math::transform_aabb(model, mesh->boundsCenter, mesh->boundsHalfExtents,
-                           &center, &half);
-      const float sway = std::fabs(foliage->windStrength);
-      half = math::Vec3(half.x + sway, half.y, half.z + (0.35F * sway));
+      renderer::draw_world_bounds(model, mesh->boundsCenter,
+                                  mesh->boundsHalfExtents,
+                                  foliage->windStrength, &center, &half);
       const std::uint16_t passMask =
           math::frustum_excludes_box(frustum, center, half)
               ? auxiliary_pass_mask(auxiliary, frustum, center, half)

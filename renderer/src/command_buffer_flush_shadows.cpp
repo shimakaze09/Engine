@@ -24,10 +24,12 @@
 #include "engine/core/debug_draw.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/math/frustum.h"
 #include "engine/math/mat4.h"
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer.h"
+#include "engine/renderer/device_conventions.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
@@ -41,12 +43,75 @@
 
 namespace engine::renderer {
 
+bool shadow_caster_reaches(const math::Frustum &frustum, const GpuMesh &mesh,
+                           const DrawCommand &command) noexcept {
+  math::Vec3 center{};
+  math::Vec3 half{};
+  draw_world_bounds(command.modelMatrix, mesh.boundsCenter,
+                    mesh.boundsHalfExtents, command.foliageWindStrength,
+                    &center, &half);
+  return !math::frustum_excludes_box(frustum, center, half);
+}
+
+math::Frustum shadow_caster_frustum(const math::Mat4 &viewProjection) noexcept {
+  math::Frustum frustum = math::frustum_from_view_projection(
+      viewProjection, device_depth_zero_one());
+  // A plane no box falls behind.
+  const math::Plane inert{math::Vec3(0.0F, 0.0F, 0.0F), 1.0F};
+  for (const math::Plane &plane : frustum.planes) {
+    const math::Vec3 &n = plane.normal;
+    // A singular matrix (a light with no direction) bounds nothing, and
+    // culling by it would drop casters at random: the pass draws them all.
+    if (!(((n.x * n.x) + (n.y * n.y) + (n.z * n.z)) > 0.5F)) {
+      for (math::Plane &each : frustum.planes) {
+        each = inert;
+      }
+      return frustum;
+    }
+  }
+  return frustum;
+}
+
+math::Frustum cascade_caster_frustum(const math::Mat4 &lightVP) noexcept {
+  math::Frustum frustum = shadow_caster_frustum(lightVP);
+  // The near plane (index 4) is made one no box falls behind.
+  frustum.planes[4] = math::Plane{math::Vec3(0.0F, 0.0F, 0.0F), 1.0F};
+  return frustum;
+}
+
 namespace {
 // Nearest-caster selection entry: light index + squared camera distance.
 struct ShadowCandidate final {
   std::size_t lightIndex = 0U;
   float distSq = 0.0F;
 };
+
+/// The shadow-casting lights among the first `count`, nearest the camera
+/// first, ties broken on the light index so slot assignment is a function
+/// of the scene, not of creation order. Returns how many there are.
+template <typename Light, std::size_t N>
+std::size_t nearest_shadow_lights(const std::array<Light, N> &lights,
+                                  std::size_t count, const math::Vec3 &camPos,
+                                  std::array<ShadowCandidate, N> *out) noexcept {
+  std::size_t found = 0U;
+  for (std::size_t li = 0U; li < count; ++li) {
+    if (!lights[li].castShadow) {
+      continue;
+    }
+    const math::Vec3 &p = lights[li].position;
+    const float dx = p.x - camPos.x;
+    const float dy = p.y - camPos.y;
+    const float dz = p.z - camPos.z;
+    (*out)[found++] = {li, dx * dx + dy * dy + dz * dz};
+  }
+  std::sort(out->data(), out->data() + found,
+            [](const ShadowCandidate &a, const ShadowCandidate &b) noexcept {
+              return (a.distSq < b.distSq) ||
+                     ((a.distSq == b.distSq) && (a.lightIndex < b.lightIndex));
+            });
+  return found;
+}
+
 
 /// Operations the device has refused since it started, or 0 for a device
 /// that does not count them.
@@ -138,11 +203,13 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept {
         ShadowCasterPass pass{};
         pass.viewProjection = lightVP;
         pass.baseProgram = backend.shadowDepthProgram;
+        const math::Frustum casterFrustum = cascade_caster_frustum(lightVP);
         for_each_shadow_caster(ctx, [&](const DrawCommand &command) noexcept {
           const GpuMesh *mesh = lookup_gpu_mesh(registry, command.mesh);
           if ((mesh == nullptr) ||
               (mesh->geometry == kInvalidDeviceGeometry) ||
-              (mesh->vertexCount == 0U)) {
+              (mesh->vertexCount == 0U) ||
+              !shadow_caster_reaches(casterFrustum, *mesh, command)) {
             return;
           }
           frameStats.triangleCount +=
@@ -179,25 +246,9 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept {
     }
 
     std::array<ShadowCandidate, kMaxSpotLights> spotCandidates{};
-    std::size_t spotCandidateCount = 0U;
-    const math::Vec3 &camPos = ctx.backend.view().camera.position;
-    for (std::size_t li = 0U; li < lights.spotLightCount; ++li) {
-      if (!lights.spotLights[li].castShadow) {
-        continue;
-      }
-      const math::Vec3 &p = lights.spotLights[li].position;
-      const float dx = p.x - camPos.x;
-      const float dy = p.y - camPos.y;
-      const float dz = p.z - camPos.z;
-      spotCandidates[spotCandidateCount++] = {li, dx * dx + dy * dy + dz * dz};
-    }
-    std::sort(spotCandidates.data(), spotCandidates.data() + spotCandidateCount,
-              [](const ShadowCandidate &a, const ShadowCandidate &b) noexcept {
-                // Ties break on the light index so slot assignment is a function of
-                // the scene, not of creation order.
-                return (a.distSq < b.distSq) ||
-                       ((a.distSq == b.distSq) && (a.lightIndex < b.lightIndex));
-              });
+    const std::size_t spotCandidateCount = nearest_shadow_lights(
+        lights.spotLights, lights.spotLightCount,
+        ctx.backend.view().camera.position, &spotCandidates);
     if ((spotCandidateCount > kMaxSpotShadowLights) &&
         backend.cvars.shadowDebug.get_bool()) {
       core::log_message(core::LogLevel::Warning, "shadow",
@@ -231,12 +282,17 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept {
       ShadowCasterPass pass{};
       pass.viewProjection = slot.lightViewProjection;
       pass.baseProgram = backend.shadowDepthProgram;
+      const math::Frustum casterFrustum =
+          shadow_caster_frustum(slot.lightViewProjection);
       for_each_shadow_caster(ctx, [&](const DrawCommand &cmd) noexcept {
         const GpuMesh *mesh = lookup_gpu_mesh(registry, cmd.mesh);
-        if ((mesh == nullptr) || (mesh->geometry == kInvalidDeviceGeometry)) {
+        if ((mesh == nullptr) || (mesh->geometry == kInvalidDeviceGeometry) ||
+            !shadow_caster_reaches(casterFrustum, *mesh, cmd)) {
           return;
         }
-        static_cast<void>(draw_shadow_caster(backend, dev, *mesh, cmd, pass));
+        frameStats.triangleCount +=
+            draw_shadow_caster(backend, dev, *mesh, cmd, pass);
+        ++frameStats.drawCalls;
       });
     }
 
@@ -253,27 +309,9 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept {
     gpu_profiler_begin_pass(GpuPassId::PointShadowMap);
 
     std::array<ShadowCandidate, kMaxPointLights> pointCandidates{};
-    std::size_t pointCandidateCount = 0U;
-    const math::Vec3 &camPos = ctx.backend.view().camera.position;
-    for (std::size_t li = 0U; li < lights.pointLightCount; ++li) {
-      if (!lights.pointLights[li].castShadow) {
-        continue;
-      }
-      const math::Vec3 &p = lights.pointLights[li].position;
-      const float dx = p.x - camPos.x;
-      const float dy = p.y - camPos.y;
-      const float dz = p.z - camPos.z;
-      pointCandidates[pointCandidateCount++] = {li,
-                                                dx * dx + dy * dy + dz * dz};
-    }
-    std::sort(pointCandidates.data(),
-              pointCandidates.data() + pointCandidateCount,
-              [](const ShadowCandidate &a, const ShadowCandidate &b) noexcept {
-                // Ties break on the light index so slot assignment is a function of
-                // the scene, not of creation order.
-                return (a.distSq < b.distSq) ||
-                       ((a.distSq == b.distSq) && (a.lightIndex < b.lightIndex));
-              });
+    const std::size_t pointCandidateCount = nearest_shadow_lights(
+        lights.pointLights, lights.pointLightCount,
+        ctx.backend.view().camera.position, &pointCandidates);
     if ((pointCandidateCount > kMaxPointShadowLights) &&
         backend.cvars.shadowDebug.get_bool()) {
       core::log_message(core::LogLevel::Warning, "shadow",
@@ -320,13 +358,18 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept {
         pass.lightPosition = lightPos;
         pass.farPlane = slot.farPlane;
         pass.baseProgram = backend.shadowDepthPointProgram;
+        const math::Frustum casterFrustum =
+            shadow_caster_frustum(slot.faceViewProjections[face]);
         for_each_shadow_caster(ctx, [&](const DrawCommand &cmd) noexcept {
           const GpuMesh *mesh = lookup_gpu_mesh(registry, cmd.mesh);
           if ((mesh == nullptr) ||
-              (mesh->geometry == kInvalidDeviceGeometry)) {
+              (mesh->geometry == kInvalidDeviceGeometry) ||
+              !shadow_caster_reaches(casterFrustum, *mesh, cmd)) {
             return;
           }
-          static_cast<void>(draw_shadow_caster(backend, dev, *mesh, cmd, pass));
+          frameStats.triangleCount +=
+              draw_shadow_caster(backend, dev, *mesh, cmd, pass);
+          ++frameStats.drawCalls;
         });
       }
     }

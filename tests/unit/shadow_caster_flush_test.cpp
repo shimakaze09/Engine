@@ -12,11 +12,17 @@
 // The directional cascades are cached, and reused only while the casters'
 // resolved geometry and masks are unchanged, and never from a frame a
 // swapchain reset applies to or the device dropped an operation from.
+// Each pass draws only the casters whose box reaches its map, a cascade
+// keeping those between it and the light, and every shadow draw is counted
+// in the frame's stats (#920).
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "engine/core/cvar.h"
+#include "engine/math/quat.h"
+#include "engine/math/transform.h"
 #include "engine/renderer/command_buffer.h"
+#include "engine/renderer/device_conventions.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
@@ -736,12 +742,100 @@ void test_cascades_render_into_their_own_tiles() noexcept {
   }
 }
 
+/// A model matrix placing a caster at `position`.
+engine::math::Mat4 at(const engine::math::Vec3 &position) noexcept {
+  return engine::math::compose_trs(position, engine::math::Quat(),
+                                   engine::math::Vec3(1.0F, 1.0F, 1.0F));
+}
+
+/// EXPECTATION (#920): each pass draws only the casters whose box reaches
+/// its map, and counts every shadow draw in the frame's stats. A spot
+/// light at y = 5 aiming down draws the caster under it, not the one 50
+/// units off; a point light of radius 5 draws its near caster into some
+/// faces and never the far one.
+void test_casters_outside_a_pass_are_culled() noexcept {
+  const engine::math::Vec3 sceneBounds = g_mesh.boundsHalfExtents;
+  g_mesh.boundsHalfExtents = engine::math::Vec3(0.5F, 0.5F, 0.5F);
+  g_draws[0].modelMatrix = engine::math::Mat4();
+  g_draws[1].modelMatrix =
+      at(engine::math::Vec3(50.0F, 0.0F, 0.0F));
+
+  reset_backend();
+  reset_fake_device();
+  SceneLightData spot{};
+  spot.spotLightCount = 1U;
+  spot.spotLights[0].castShadow = true;
+  spot.spotLights[0].position = engine::math::Vec3(0.0F, 5.0F, 0.0F);
+  spot.spotLights[0].direction = engine::math::Vec3(0.0F, -1.0F, 0.0F);
+  spot.spotLights[0].radius = 10.0F;
+  FrameFlushContext spotCtx = make_context(spot);
+  flush_shadow_passes(spotCtx);
+  CHECK(g_log.drawsOnTargets == 1U,
+        "the spot map draws the caster in its cone and not the far one");
+  CHECK(spotCtx.frameStats.drawCalls == 1U,
+        "the spot draw is counted in the frame's stats");
+
+  reset_backend();
+  reset_fake_device();
+  g_draws[0].modelMatrix =
+      at(engine::math::Vec3(2.0F, 0.0F, 0.0F));
+  SceneLightData point{};
+  point.pointLightCount = 1U;
+  point.pointLights[0].castShadow = true;
+  point.pointLights[0].radius = 5.0F;
+  FrameFlushContext pointCtx = make_context(point);
+  flush_shadow_passes(pointCtx);
+  CHECK((g_log.drawsOnTargets >= 1U) && (g_log.drawsOnTargets < 6U),
+        "the near caster draws into the faces that see it, not all six");
+  CHECK(pointCtx.frameStats.drawCalls == g_log.drawsOnTargets,
+        "every point face draw is counted in the frame's stats");
+
+  g_draws[0].modelMatrix = engine::math::Mat4();
+  g_draws[1].modelMatrix = engine::math::Mat4();
+  g_mesh.boundsHalfExtents = sceneBounds;
+}
+
+/// EXPECTATION (#920): a cascade keeps a caster between the light and the
+/// cascade, which its near plane would cut, and drops one beside it. The
+/// light looks down -z from z = 0 over a 20-unit square, 10 units deep.
+void test_cascade_keeps_casters_toward_the_light() noexcept {
+  const engine::math::Mat4 lightVP =
+      device_depth_zero_one()
+          ? engine::math::ortho_zero_one(-10.0F, 10.0F, -10.0F, 10.0F, 0.0F,
+                                         10.0F)
+          : engine::math::ortho(-10.0F, 10.0F, -10.0F, 10.0F, 0.0F, 10.0F);
+  const engine::math::Frustum frustum = cascade_caster_frustum(lightVP);
+  GpuMesh box{};
+  box.boundsHalfExtents = engine::math::Vec3(0.5F, 0.5F, 0.5F);
+  DrawCommand command{};
+  command.modelMatrix =
+      at(engine::math::Vec3(0.0F, 0.0F, -5.0F));
+  CHECK(shadow_caster_reaches(frustum, box, command),
+        "a caster inside the cascade draws");
+  command.modelMatrix =
+      at(engine::math::Vec3(0.0F, 0.0F, 30.0F));
+  CHECK(shadow_caster_reaches(frustum, box, command),
+        "a caster between the light and the cascade still draws");
+  command.modelMatrix =
+      at(engine::math::Vec3(40.0F, 0.0F, -5.0F));
+  CHECK(!shadow_caster_reaches(frustum, box, command),
+        "a caster beside the cascade is culled");
+  command.foliageWindStrength = 40.0F;
+  CHECK(shadow_caster_reaches(frustum, box, command),
+        "a swaying caster reaches as far as its sway");
+}
+
 int main() {
   engine::core::cvar_register_bool("r_spot_shadows", true, "test");
   engine::core::cvar_register_bool("r_point_shadows", true, "test");
   g_mesh.geometry = DeviceGeometryHandle{7U};
   g_mesh.vertexCount = 3U;
   g_mesh.indexCount = 3U;
+  // A caster spanning the scene, so every pass's culling keeps it and the
+  // cases above see the passes they assert. A box of no size at the point
+  // light itself would sit inside every face's near plane, where the GPU
+  // clips it and the culling rightly drops it (#920).
+  g_mesh.boundsHalfExtents = engine::math::Vec3(1000.0F, 1000.0F, 1000.0F);
   g_draws[0].mesh = MeshHandle{1U};
   g_draws[1].mesh = MeshHandle{2U};
 
@@ -758,6 +852,8 @@ int main() {
   test_directional_cache_follows_what_casters_draw();
   test_directional_cache_keeps_only_landed_renders();
   test_cascades_render_into_their_own_tiles();
+  test_casters_outside_a_pass_are_culled();
+  test_cascade_keeps_casters_toward_the_light();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "shadow_caster_flush_test: %d failure(s)\n",
