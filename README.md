@@ -376,6 +376,10 @@ an editor that is not in Play, each `entity_create`, `entity_set` and
 `entity_delete` is one step in the editor's undo history: Undo restores the
 entities exactly, a deleted parent's children included, and the scene
 reads as modified until it is saved (`engine_unit_editor_agent_edits`).
+In the editor, `select 2 3` selects those entities, the last as the primary,
+refusing the whole list over one id no entity has, `select` alone clears the
+selection, and `selection` lists it by id and name
+(`engine_unit_editor_selection_commands`).
 `scenes`
 lists the scenes the project's document names, in its order, the startup
 scene marked `(startup)` (`engine_player_mcp_scenes`).
@@ -395,6 +399,12 @@ next opens a project after a crash, a kill or a fatal error, it offers the last
 copy before the startup scene loads: **Recover** opens it as the scene, unsaved,
 so Save replaces the file; **Inspect** opens it untitled; **Discard** opens the
 project as usual (`engine_unit_editor_autosave`).
+
+The editor's look is Facet: a dark or a light theme and an accent colour
+(Iris, Ocean, Jade or Ember), chosen under Edit > Preferences > Appearance, with
+`set editor.theme light` and `set editor.accent jade` at the console. The
+change applies on the next frame and is kept with the layout
+(`engine_unit_editor_theme`).
 
 F9, the Game view's Screenshot button, Edit > Take Screenshot or the
 `screenshot` console command saves what the Game view shows as a PNG under
@@ -542,22 +552,34 @@ the last scene load, or one naming a destroyed entity. The first such
 call from each script line logs a Warning naming the file, the line, the
 binding and the reason (`engine_integration_lua_entity_argument_report`).
 
-`engine.get_component(entity, Components.LightComponent)` returns a
-read-only view of one component, as Unity's `GetComponent` returns one.
-`Components` names each persistent component by its scene key
+`engine.get_component(entity, Components.LightComponent)` returns a view
+of one component, as Unity's `GetComponent` returns one. `Components`
+names each persistent component by its scene key
 (`Components.Transform`) and answers `nil` for any other name.
 
-- **Fields.** A view reads each reflected field by its C++ name
-  (`view.intensity`, `view.position`) as a number, an integer, a boolean,
-  a `vec2`, `vec3` or `quat`, or an `{x, y, z, w}` table for a four-wide
-  value.
+- **Fields.** A view reads and writes each reflected field by its C++
+  name (`view.intensity`, `view.position`) as a number, an integer, a
+  boolean, a `vec2`, `vec3` or `quat`, or an `{x, y, z, w}` table for a
+  four-wide value.
 - **Freshness.** A view is a copy taken when it is got, a change queued
   earlier in the same hook included; get it again to see a later one.
-- **Refusals.** An entity without the component gives `nil`, an unknown
-  type raises an error, and so does a write to a field: change a
-  component through its `engine.*` setter for now.
-- A test reads every reflected field of every persistent component from
-  Lua and compares it with C++ (`engine_integration_lua_component_views`).
+- **Writes.** Setting a field changes the view and gives the entity the
+  whole component, at once in the World's mutation phase or queued for
+  its next flush, as every `engine.*` setter does. A Transform write moves
+  the entity as `engine.set_position` does, waking its body.
+- **Refusals.** An entity without the component gives `nil`. Each of
+  these raises an error and leaves the view and the World unchanged: an
+  unknown type, a field the type does not reflect, a value of the wrong
+  kind or outside an integer field's range, a value the World refuses,
+  and a write to the script list, the script properties or a foliage
+  patch, which are too large for a script write.
+- **Evidence.** A test reads every reflected field of every persistent
+  component from Lua and compares it with C++. It writes every field the
+  World keeps whole through views and checks the flush leaves what the
+  World makes of each write. It also makes the same edits through
+  `engine.*` setters and through views, applied at once and queued, and
+  checks both leave the same state hash and components
+  (`engine_integration_lua_component_views`).
 
 An entity runs up to eight behaviours, each a script, as a Unity
 GameObject carries several MonoBehaviours. The Script section in the
@@ -1062,7 +1084,7 @@ The scripting surface is still evolving. Some APIs are generated from annotated 
 
 Selecting a model source in the Assets panel also lists its Contents: every mesh and primitive the file holds, with its material, and what the cook made of each, the cooked `.mesh` or why it made none, and the model prefab. The cook records this in the primary output's `.cookmeta` for a source of more than one primitive (`engine_integration_asset_packer_source_contents`, `engine_unit_source_contents`), since the editor cannot read a model format itself; it is read once per selection, and `import_contents <path>` prints it for an agent (`engine_unit_editor_import_contents`).
 
-Selecting a mesh, texture or sound source in the Assets panel shows its Import Settings, saved to the source's `.meta` as they are edited, as Unity's importer inspector does. A mesh's (mesh and primitive index, scale, up axis, generated normals, and Import All Primitives) are part of its cook. A texture's are applied when it loads: Color Space (Auto leaves it to the material slot, sRGB for base colour and emissive and linear for data maps; sRGB or Linear says what the file holds whatever samples it), Generate Mip Maps, Filter (Linear, or Nearest for pixel art) and Wrap (Repeat or Clamp). Editing them reloads the texture (`engine_unit_texture_loader_handles`, `engine_unit_editor_import_settings`). A sound's are applied when `load_sound` decodes it: Sample Rate (Preserve keeps the file's, or 8,000 to 192,000 Hz resamples it) and Force To Mono, each shrinking the memory the decoded sound holds; they take effect the next time the sound loads, and `play_music` streams the file as it is (`engine_unit_audio_import_settings`). Selecting a folder shows the settings it sets for every asset below it, one block per type (Set Mesh, Texture or Audio Settings); an asset with no block of its own takes the nearest enclosing folder's, up to the project root, and its Import Settings say which folder they come from. Editing them gives the asset its own block, whole, and Revert to Inherited drops it again. A folder edit reloads the textures, and recooks the meshes, it configures (`engine_unit_import_settings_resolve`, `engine_unit_editor_import_settings`, `engine_integration_asset_packer_folder_settings`). Other asset types have no import settings yet.
+Selecting a mesh, texture or sound source in the Assets panel shows its Import Settings, saved to the source's `.meta` as they are edited, as Unity's importer inspector does. A mesh's (mesh and primitive index, scale, up axis, generated normals, and Import All Primitives) are part of its cook. A texture's are applied when it loads: Color Space (Auto leaves it to the material slot, sRGB for base colour and emissive and linear for data maps; sRGB or Linear says what the file holds whatever samples it), Generate Mip Maps, Filter (Linear, or Nearest for pixel art) and Wrap (Repeat or Clamp). Editing them reloads the texture (`engine_unit_texture_loader_handles`, `engine_unit_editor_import_settings`). The `r_anisotropic_filtering` cvar, off by default, samples every mipmapped, non-nearest content texture anisotropically at the device's highest level, so a floor seen at a grazing angle stays sharp; it applies to textures loaded after it changes (`engine_unit_texture_loader_handles`, `engine_unit_render_device_bgfx`). A sound's are applied when `load_sound` decodes it: Sample Rate (Preserve keeps the file's, or 8,000 to 192,000 Hz resamples it) and Force To Mono, each shrinking the memory the decoded sound holds; they take effect the next time the sound loads, and `play_music` streams the file as it is (`engine_unit_audio_import_settings`). Selecting a folder shows the settings it sets for every asset below it, one block per type (Set Mesh, Texture or Audio Settings); an asset with no block of its own takes the nearest enclosing folder's, up to the project root, and its Import Settings say which folder they come from. Editing them gives the asset its own block, whole, and Revert to Inherited drops it again. A folder edit reloads the textures, and recooks the meshes, it configures (`engine_unit_import_settings_resolve`, `engine_unit_editor_import_settings`, `engine_integration_asset_packer_folder_settings`). Other asset types have no import settings yet.
 
 The runtime mounts the open project's content root at `assets/` and the engine's own content from `engine_assets/` at `engine/` (`EngineConfig::assetRoot` and `engineRoot`). `engine::open_project` sets the content root from the project document. A project's packages, the add-ons it depends on (Unity's packages, Godot's addons), are listed in its `.project` document as `"dependencies": [{"name": "ui_kit", "source": "packages/ui_kit"}]`; each lives in the project's `packages/<name>/` folder, is mounted at `packages/<name>/` and catalogued like the project's own content, so its assets are referenced and its scripts loaded by those paths (`engine_integration_project_open`). A package asset that claims another's identity is reported by path at startup (`engine_unit_asset_catalog`). The Assets panel does not list packages yet (#759). The engine's content is found through `ENGINE_ROOT`, then beside the executable (for a macOS `.app`, inside the bundle and then beside it; `engine_unit_app_content`), then in the working directory, unless the config names it; Building the editor or the player copies it, with its cooked shaders, and the sample project into the build output, so an IDE that builds only its launch target still gets them (`cmake_configure_engine_editor_app_builds_its_content`); bootstrap refuses an engine root that is not there and names where it looked.
 

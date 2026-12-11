@@ -8,6 +8,7 @@
 #include <memory>
 #include <new>
 
+#include "../scripting_component_rows.h"
 #include "engine/core/service_locator.h"
 #include "engine/runtime/scripting_bridge.h"
 #include "engine/runtime/world.h"
@@ -42,7 +43,7 @@ void run(rt::World *world, const sc::RuntimeServices *services) noexcept {
   check(first != rt::kInvalidEntity, "create first entity");
   rt::Transform transform{};
   transform.position = engine::math::Vec3(1.0F, 2.0F, 3.0F);
-  check(services->add_transform_op(world, first, transform),
+  check(engine::tests::write_component_row(services, world, first, "engine::runtime::Transform", transform),
         "live handle adds a transform");
   check(services->is_alive(world, first), "live handle is alive");
 
@@ -58,49 +59,49 @@ void run(rt::World *world, const sc::RuntimeServices *services) noexcept {
   check(services->persistent_id(world, first) == rt::kInvalidPersistentId,
         "stale handle has no persistent id");
   rt::Transform read{};
-  check(!services->get_transform_op(world, first, &read),
+  check(!engine::tests::read_component_row(services, world, first, "engine::runtime::Transform", &read),
         "stale handle reads no transform");
   rt::RigidBody body{};
-  check(!services->get_rigid_body_op(world, first, &body),
+  check(!engine::tests::read_component_row(services, world, first, "engine::runtime::RigidBody", &body),
         "stale handle reads no rigid body");
   rt::ScriptComponent script{};
-  check(!services->get_script_component_op(world, first, &script),
+  check(!engine::tests::read_component_row(services, world, first, "engine::runtime::ScriptComponent", &script),
         "stale handle reads no script component");
   engine::math::CameraComponent camera{};
-  check(!services->get_camera_component_op(world, first, &camera),
+  check(!engine::tests::read_component_row(services, world, first, "engine::runtime::CameraComponent", &camera),
         "stale handle reads no camera component");
   check(!services->has_begun_play(world, first),
         "stale handle has not begun play");
 
   // Mutations: none reaches the occupant.
   transform.position = engine::math::Vec3(9.0F, 9.0F, 9.0F);
-  check(!services->add_transform_op(world, first, transform),
+  check(!engine::tests::write_component_row(services, world, first, "engine::runtime::Transform", transform),
         "stale handle cannot add a transform");
   body.inverseMass = 2.0F;
-  check(!services->add_rigid_body_op(world, first, body),
+  check(!engine::tests::write_component_row(services, world, first, "engine::runtime::RigidBody", body),
         "stale handle cannot add a rigid body");
   rt::Collider collider{};
-  check(!services->add_collider_op(world, first, collider),
+  check(!engine::tests::write_component_row(services, world, first, "engine::runtime::Collider", collider),
         "stale handle cannot add a collider");
   rt::MeshComponent mesh{};
-  check(!services->add_mesh_component_op(world, first, mesh),
+  check(!engine::tests::write_component_row(services, world, first, "engine::runtime::MeshComponent", mesh),
         "stale handle cannot add a mesh component");
   rt::NameComponent name{};
   std::snprintf(name.name, sizeof(name.name), "%s", "ghost");
-  check(!services->add_name_component_op(world, first, name),
+  check(!engine::tests::write_component_row(services, world, first, "engine::runtime::NameComponent", name),
         "stale handle cannot add a name");
   std::snprintf(script.behaviours[0].scriptPath, sizeof(script.behaviours[0].scriptPath), "%s",
                 "assets/scripts/player.lua");
-  check(!services->add_script_component_op(world, first, script),
+  check(!engine::tests::write_component_row(services, world, first, "engine::runtime::ScriptComponent", script),
         "stale handle cannot add a script component");
-  check(!services->remove_script_component_op(world, first),
+  check(!engine::tests::remove_component_row(services, world, first, "engine::runtime::ScriptComponent"),
         "stale handle cannot remove a script component");
-  check(!services->add_camera_component_op(world, first, camera),
+  check(!engine::tests::write_component_row(services, world, first, "engine::runtime::CameraComponent", camera),
         "stale handle cannot add a camera component");
-  check(!services->remove_camera_component_op(world, first),
+  check(!engine::tests::remove_component_row(services, world, first, "engine::runtime::CameraComponent"),
         "stale handle cannot remove a camera component");
   engine::math::SpringArmComponent arm{};
-  check(!services->add_spring_arm_op(world, first, arm),
+  check(!engine::tests::write_component_row(services, world, first, "engine::runtime::SpringArmComponent", arm),
         "stale handle cannot add a spring arm");
   check(!services->is_sleeping(world, first),
         "stale handle is not a sleeping body");
@@ -129,12 +130,12 @@ void run(rt::World *world, const sc::RuntimeServices *services) noexcept {
         "occupant gained no script from the stale handle");
 
   // The live handle does the same work.
-  check(services->add_transform_op(world, second, transform),
+  check(engine::tests::write_component_row(services, world, second, "engine::runtime::Transform", transform),
         "live handle adds a transform");
-  check(services->get_transform_op(world, second, &read) &&
+  check(engine::tests::read_component_row(services, world, second, "engine::runtime::Transform", &read) &&
             (read.position.x == 9.0F),
         "live handle reads its transform");
-  check(services->add_name_component_op(world, second, name),
+  check(engine::tests::write_component_row(services, world, second, "engine::runtime::NameComponent", name),
         "live handle adds a name");
   check(services->persistent_id(world, second) != rt::kInvalidPersistentId,
         "live handle has a persistent id");

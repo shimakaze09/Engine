@@ -20,6 +20,8 @@
 #include "editor_shortcuts.h"
 #include "editor_transform_util.h"
 #include "editor_view_drag.h"
+#include "editor_entity_symbol.h"
+#include "editor_theme.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -159,38 +161,28 @@ void draw_scene_icons(const ImVec2 &imagePos,
   ImDrawList *drawList = ImGui::GetWindowDrawList();
   const SceneIconMetrics metrics =
       scene_icon_metrics(editor_session().uiScale, editor_session().iconScale);
-  // Every shape is a fraction of the icon's radius, so the whole glyph
-  // scales with it and stays within the radius it is picked by.
+  // The icon is the entity's symbol (the one its Entities row shows) on a
+  // dark disc of the icon's radius, so it reads over sky and ground alike
+  // and stays within the radius it is picked by.
   const float r = metrics.radius;
-  constexpr ImU32 kLightColor = IM_COL32(255, 220, 90, 230);
-  constexpr ImU32 kCameraColor = IM_COL32(150, 200, 255, 230);
-  constexpr ImU32 kOutline = IM_COL32(20, 20, 20, 200);
+  constexpr ImU32 kLightColor = IM_COL32(255, 226, 122, 255);
+  constexpr ImU32 kCameraColor = IM_COL32(236, 236, 239, 255);
+  constexpr ImU32 kBackdrop = IM_COL32(23, 24, 28, 170);
+  const float side = r * 1.4F;
   for (std::size_t i = 0U; i < count; ++i) {
     const ImVec2 c =
         ndc_to_image(icons[i].ndc.x, icons[i].ndc.y, imagePos, imageSize);
-    if (icons[i].kind == SceneIconKind::Light) {
-      // A sun: a disc with eight rays.
-      for (int ray = 0; ray < 8; ++ray) {
-        const float angle = 0.78539816F * static_cast<float>(ray);
-        const ImVec2 dir(std::cos(angle), std::sin(angle));
-        drawList->AddLine(
-            ImVec2(c.x + (dir.x * r * 0.66F), c.y + (dir.y * r * 0.66F)),
-            ImVec2(c.x + (dir.x * r * 0.95F), c.y + (dir.y * r * 0.95F)),
-            kLightColor, metrics.stroke);
-      }
-      drawList->AddCircleFilled(c, r * 0.5F, kLightColor);
-      drawList->AddCircle(c, r * 0.5F, kOutline, 0, metrics.stroke * 0.66F);
-    } else {
-      // A camera: a body with a lens to its right.
-      const ImVec2 bodyMin(c.x - (r * 0.8F), c.y - (r * 0.5F));
-      const ImVec2 bodyMax(c.x + (r * 0.3F), c.y + (r * 0.5F));
-      drawList->AddRectFilled(bodyMin, bodyMax, kCameraColor, r * 0.15F);
-      drawList->AddTriangleFilled(
-          ImVec2(bodyMax.x, c.y), ImVec2(c.x + (r * 0.9F), bodyMin.y),
-          ImVec2(c.x + (r * 0.9F), bodyMax.y), kCameraColor);
-      drawList->AddRect(bodyMin, bodyMax, kOutline, r * 0.15F, 0,
-                        metrics.stroke * 0.66F);
-    }
+    // A light's icon shows its light even on an entity that also holds a
+    // camera, which the Entities row would show first.
+    EntityTypeFacts facts =
+        entity_type_facts(*editor_session().world, icons[i].entity);
+    facts.camera = facts.camera && (icons[i].kind == SceneIconKind::Camera);
+    const Symbol symbol = entity_type_symbol(facts);
+    drawList->AddCircleFilled(c, r, kBackdrop);
+    draw_symbol(drawList, symbol,
+                ImVec2(c.x - (side * 0.5F), c.y - (side * 0.5F)), side,
+                (icons[i].kind == SceneIconKind::Light) ? kLightColor
+                                                        : kCameraColor);
     if (is_entity_selected(icons[i].entity) ||
         (selected_entity() == icons[i].entity)) {
       drawList->AddCircle(c, metrics.selectionRadius,
@@ -865,7 +857,7 @@ void draw_game_camera_notice(const char *notice, bool offerCreate,
   ImGui::SetCursorScreenPos(textPos);
   // The wrap position is in window coordinates, not screen ones.
   ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + textSize.x);
-  ImGui::TextColored(ImVec4(1.0F, 0.75F, 0.35F, 1.0F), "%s", notice);
+  ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "%s", notice);
   ImGui::PopTextWrapPos();
   if (!offerCreate) {
     return;

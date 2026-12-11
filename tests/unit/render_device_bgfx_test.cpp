@@ -993,6 +993,20 @@ void test_translation(TestContext &t) {
               (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
                BGFX_SAMPLER_W_CLAMP),
           "linear/clamp sampler flags exact");
+  t.check(bgfx_sampler_flags(TextureFilter::Anisotropic, TextureWrap::Repeat) ==
+              (BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC),
+          "anisotropic/repeat sampler flags exact (#850)");
+  t.check(bgfx_sampler_flags(TextureFilter::Anisotropic,
+                             TextureWrap::ClampEdge) ==
+              (BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC |
+               BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
+               BGFX_SAMPLER_W_CLAMP),
+          "anisotropic/clamp sampler flags exact");
+  t.check(bgfx_reset_flags(true) ==
+              (BGFX_RESET_VSYNC | BGFX_RESET_MAXANISOTROPY),
+          "reset flags carry vsync and the device's maximum anisotropy");
+  t.check(bgfx_reset_flags(false) == BGFX_RESET_MAXANISOTROPY,
+          "reset flags carry the maximum anisotropy without vsync");
 
   t.check(bgfx_clear_rgba(1.0f, 0.0f, 0.0f, 1.0f) == 0xFF0000FFU,
           "clear color packs 0xRRGGBBAA");

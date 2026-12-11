@@ -11,6 +11,7 @@
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 
 namespace engine::content {
@@ -48,15 +49,6 @@ std::size_t write_hex(char *out, std::size_t offset, std::uint64_t value,
 /// a hex digit.
 constexpr bool is_hyphen_position(std::size_t index) noexcept {
   return (index == 8U) || (index == 13U) || (index == 18U) || (index == 23U);
-}
-
-/// ASCII lowercase, for the case-collision comparison only. Deliberately
-/// not applied to a PathKey: identity must not depend on case folding.
-char lower_ascii_char(char ch) noexcept {
-  if ((ch >= 'A') && (ch <= 'Z')) {
-    return static_cast<char>(ch - 'A' + 'a');
-  }
-  return ch;
 }
 
 } // namespace
@@ -324,8 +316,10 @@ bool path_keys_collide_by_case(const char *virtualPathA,
   }
 
   for (std::size_t i = 0U;; ++i) {
-    const char left = lower_ascii_char(a[i]);
-    const char right = lower_ascii_char(b[i]);
+    // Folded for the case-collision comparison only; a PathKey itself is
+    // never folded, since identity must not depend on case.
+    const char left = core::ascii_lower(a[i]);
+    const char right = core::ascii_lower(b[i]);
     if (left != right) {
       return false;
     }

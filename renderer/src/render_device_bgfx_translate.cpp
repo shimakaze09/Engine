@@ -96,12 +96,19 @@ std::uint64_t bgfx_sampler_flags(TextureFilter filter,
   if (filter == TextureFilter::Nearest) {
     flags |= BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT |
              BGFX_SAMPLER_MIP_POINT;
+  } else if (filter == TextureFilter::Anisotropic) {
+    flags |= BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC;
   }
   if (wrap == TextureWrap::ClampEdge) {
     flags |= BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
              BGFX_SAMPLER_W_CLAMP;
   }
   return flags;
+}
+
+std::uint32_t bgfx_reset_flags(bool vsync) noexcept {
+  return (vsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE) |
+         BGFX_RESET_MAXANISOTROPY;
 }
 
 std::uint16_t bgfx_clear_flags(ClearFlags flags) noexcept {

@@ -45,7 +45,7 @@ void bgfx_begin_frame() noexcept {
   ctx.backBufferVsync = vsync;
   bgfx::reset(static_cast<std::uint32_t>(ctx.backBufferWidth),
               static_cast<std::uint32_t>(ctx.backBufferHeight),
-              vsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE);
+              bgfx_detail::bgfx_reset_flags(vsync));
   // What the frame applying a reset renders off screen has been seen not
   // to land on Direct3D 12, so the frame says so (frame_applies_reset) and
   // work that renders once and keeps its result renders again later.

@@ -829,6 +829,8 @@ SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
         "scripting/src/input_bindings.cpp":
             "a named input config resolves under the project data folder"},
     "reflect": {
+        "scripting/src/deferred_mutations.cpp":
+            "a queued write is sized and its type named by its descriptor",
         "scripting/include/engine/scripting/services/world_services.h":
             "the component view services hand out reflected descriptors",
         "scripting/src/component_view_bindings.cpp":

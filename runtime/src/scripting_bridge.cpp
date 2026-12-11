@@ -999,85 +999,9 @@ runtime::Entity scripting_clone_entity_op(runtime::World *world,
   return clone;
 }
 
-// Component reads. Each forwards the handle unchanged; the World's own
-// liveness check refuses a stale one.
-bool scripting_get_transform_op(runtime::World *world, runtime::Entity entity,
-                                runtime::Transform *outTransform) noexcept {
-  return (world != nullptr) && (outTransform != nullptr) &&
-         world->get_transform(entity, outTransform);
-}
-
-bool scripting_get_rigid_body_op(runtime::World *world, runtime::Entity entity,
-                                 runtime::RigidBody *outRigidBody) noexcept {
-  return (world != nullptr) && (outRigidBody != nullptr) &&
-         world->get_rigid_body(entity, outRigidBody);
-}
-
-bool scripting_get_mesh_component_op(
-    runtime::World *world, runtime::Entity entity,
-    runtime::MeshComponent *outComponent) noexcept {
-  return (world != nullptr) && (outComponent != nullptr) &&
-         world->get_mesh_component(entity, outComponent);
-}
-
-bool scripting_get_name_component_op(
-    runtime::World *world, runtime::Entity entity,
-    runtime::NameComponent *outComponent) noexcept {
-  return (world != nullptr) && (outComponent != nullptr) &&
-         world->get_name_component(entity, outComponent);
-}
-
-bool scripting_get_collider_op(runtime::World *world, runtime::Entity entity,
-                               runtime::Collider *outCollider) noexcept {
-  return (world != nullptr) && (outCollider != nullptr) &&
-         world->get_collider(entity, outCollider);
-}
-
-bool scripting_get_light_component_op(
-    runtime::World *world, runtime::Entity entity,
-    runtime::LightComponent *outComponent) noexcept {
-  return (world != nullptr) && (outComponent != nullptr) &&
-         world->get_light_component(entity, outComponent);
-}
-
 bool scripting_has_light_component(runtime::World *world,
                                    runtime::Entity entity) noexcept {
   return (world != nullptr) && world->has_light_component(entity);
-}
-
-bool scripting_get_point_light_component_op(
-    runtime::World *world, runtime::Entity entity,
-    runtime::PointLightComponent *outComponent) noexcept {
-  return (world != nullptr) && (outComponent != nullptr) &&
-         world->get_point_light_component(entity, outComponent);
-}
-
-bool scripting_get_spot_light_component_op(
-    runtime::World *world, runtime::Entity entity,
-    runtime::SpotLightComponent *outComponent) noexcept {
-  return (world != nullptr) && (outComponent != nullptr) &&
-         world->get_spot_light_component(entity, outComponent);
-}
-
-bool scripting_get_script_component_op(
-    runtime::World *world, runtime::Entity entity,
-    runtime::ScriptComponent *outComponent) noexcept {
-  return (world != nullptr) && (outComponent != nullptr) &&
-         world->get_script_component(entity, outComponent);
-}
-
-bool scripting_get_spring_arm_op(
-    runtime::World *world, runtime::Entity entity,
-    runtime::SpringArmComponent *outComponent) noexcept {
-  return (world != nullptr) && (outComponent != nullptr) &&
-         world->get_spring_arm(entity, outComponent);
-}
-
-bool scripting_get_camera_component_op(
-    runtime::World *world, runtime::Entity entity,
-    runtime::CameraComponent *outComponent) noexcept {
-  return (world != nullptr) && (outComponent != nullptr) &&
-         world->get_camera_component(entity, outComponent);
 }
 
 bool scripting_has_convex_hull_payload(runtime::World *world,
@@ -1089,107 +1013,6 @@ bool scripting_has_convex_hull_payload(runtime::World *world,
 bool scripting_destroy_entity_op(runtime::World *world,
                                  runtime::Entity entity) noexcept {
   return (world != nullptr) && world->destroy_entity(entity);
-}
-
-bool scripting_add_transform_op(runtime::World *world, runtime::Entity entity,
-                                const runtime::Transform &transform) noexcept {
-  return (world != nullptr) && world->add_transform(entity, transform);
-}
-
-bool scripting_add_rigid_body_op(runtime::World *world, runtime::Entity entity,
-                                 const runtime::RigidBody &rigidBody) noexcept {
-  return (world != nullptr) && world->add_rigid_body(entity, rigidBody);
-}
-
-bool scripting_add_collider_op(runtime::World *world, runtime::Entity entity,
-                               const runtime::Collider &collider) noexcept {
-  return (world != nullptr) && world->add_collider(entity, collider);
-}
-
-bool scripting_add_mesh_component_op(
-    runtime::World *world, runtime::Entity entity,
-    const runtime::MeshComponent &component) noexcept {
-  return (world != nullptr) && world->add_mesh_component(entity, component);
-}
-
-bool scripting_add_name_component_op(
-    runtime::World *world, runtime::Entity entity,
-    const runtime::NameComponent &component) noexcept {
-  return (world != nullptr) && world->add_name_component(entity, component);
-}
-
-bool scripting_add_light_component_op(
-    runtime::World *world, runtime::Entity entity,
-    const runtime::LightComponent &component) noexcept {
-  return (world != nullptr) && world->add_light_component(entity, component);
-}
-
-bool scripting_remove_light_component_op(runtime::World *world,
-                                         runtime::Entity entity) noexcept {
-  return (world != nullptr) && world->remove_light_component(entity);
-}
-
-bool scripting_add_point_light_component_op(
-    runtime::World *world, runtime::Entity entity,
-    const runtime::PointLightComponent &component) noexcept {
-  return (world != nullptr) &&
-         world->add_point_light_component(entity, component);
-}
-
-bool scripting_remove_point_light_component_op(
-    runtime::World *world, runtime::Entity entity) noexcept {
-  return (world != nullptr) && world->remove_point_light_component(entity);
-}
-
-bool scripting_add_spot_light_component_op(
-    runtime::World *world, runtime::Entity entity,
-    const runtime::SpotLightComponent &component) noexcept {
-  return (world != nullptr) &&
-         world->add_spot_light_component(entity, component);
-}
-
-bool scripting_remove_spot_light_component_op(
-    runtime::World *world, runtime::Entity entity) noexcept {
-  return (world != nullptr) && world->remove_spot_light_component(entity);
-}
-
-bool scripting_add_script_component_op(
-    runtime::World *world, runtime::Entity entity,
-    const runtime::ScriptComponent &component) noexcept {
-  return (world != nullptr) && world->add_script_component(entity, component);
-}
-
-bool scripting_remove_script_component_op(runtime::World *world,
-                                          runtime::Entity entity) noexcept {
-  return (world != nullptr) && world->remove_script_component(entity);
-}
-
-bool scripting_add_spring_arm_op(
-    runtime::World *world, runtime::Entity entity,
-    const runtime::SpringArmComponent &component) noexcept {
-  // A spring arm places a camera; without a Camera on the entity there
-  // is nothing for it to place, and it must not become one itself.
-  return (world != nullptr) && world->has_camera_component(entity) &&
-         world->add_spring_arm(entity, component);
-}
-
-bool scripting_add_camera_component_op(
-    runtime::World *world, runtime::Entity entity,
-    const runtime::CameraComponent &component) noexcept {
-  return (world != nullptr) && world->add_camera_component(entity, component);
-}
-
-bool scripting_remove_camera_component_op(runtime::World *world,
-                                          runtime::Entity entity) noexcept {
-  return (world != nullptr) && world->remove_camera_component(entity);
-}
-
-bool scripting_get_tag_set_component_op(
-    runtime::World *world, runtime::Entity entity,
-    runtime::TagSetComponent *outComponent) noexcept {
-  return (world != nullptr) && (outComponent != nullptr) &&
-         (world->get_tag_set_component_ptr(entity) != nullptr) &&
-         world->get_tag_set_component(entity, outComponent);
 }
 
 const runtime::ScriptComponent *
@@ -1204,31 +1027,6 @@ scripting_find_script_properties_op(runtime::World *world,
                                     runtime::Entity entity) noexcept {
   return (world != nullptr) ? world->get_script_properties_ptr(entity)
                             : nullptr;
-}
-
-bool scripting_add_tag_set_component_op(
-    runtime::World *world, runtime::Entity entity,
-    const runtime::TagSetComponent &component) noexcept {
-  return (world != nullptr) && world->add_tag_set_component(entity, component);
-}
-
-bool scripting_get_character_controller_op(
-    runtime::World *world, runtime::Entity entity,
-    runtime::CharacterControllerComponent *outComponent) noexcept {
-  return (world != nullptr) && world->has_character_controller(entity) &&
-         world->get_character_controller(entity, outComponent);
-}
-
-bool scripting_add_character_controller_op(
-    runtime::World *world, runtime::Entity entity,
-    const runtime::CharacterControllerComponent &component) noexcept {
-  return (world != nullptr) &&
-         world->add_character_controller(entity, component);
-}
-
-bool scripting_remove_character_controller_op(runtime::World *world,
-                                              runtime::Entity entity) noexcept {
-  return (world != nullptr) && world->remove_character_controller(entity);
 }
 
 // Scripting cannot see physics, so it spells the collision bits itself:
@@ -1353,11 +1151,6 @@ bool scripting_nav_agent_state_op(
   out->remainingDistance = info.remainingDistance;
   out->speed = info.speed;
   return true;
-}
-
-bool scripting_remove_tag_set_component_op(runtime::World *world,
-                                           runtime::Entity entity) noexcept {
-  return (world != nullptr) && world->remove_tag_set_component(entity);
 }
 
 std::size_t scripting_find_entities_by_tag(runtime::World *world,
@@ -1487,47 +1280,13 @@ scripting::RuntimeServices make_scripting_runtime_services() noexcept {
   s.for_each_scripted_entity = &scripting_for_each_scripted_entity;
   s.has_begun_play = &scripting_has_begun_play;
   s.mark_begin_play_done = &scripting_mark_begin_play_done;
-  s.get_transform_op = &scripting_get_transform_op;
-  s.get_rigid_body_op = &scripting_get_rigid_body_op;
-  s.get_mesh_component_op = &scripting_get_mesh_component_op;
-  s.get_name_component_op = &scripting_get_name_component_op;
-  s.get_collider_op = &scripting_get_collider_op;
-  s.get_light_component_op = &scripting_get_light_component_op;
   s.has_light_component = &scripting_has_light_component;
-  s.get_point_light_component_op = &scripting_get_point_light_component_op;
-  s.get_spot_light_component_op = &scripting_get_spot_light_component_op;
-  s.get_script_component_op = &scripting_get_script_component_op;
-  s.get_spring_arm_op = &scripting_get_spring_arm_op;
-  s.get_camera_component_op = &scripting_get_camera_component_op;
   s.has_convex_hull_payload = &scripting_has_convex_hull_payload;
   s.destroy_entity_op = &scripting_destroy_entity_op;
-  s.add_transform_op = &scripting_add_transform_op;
-  s.add_rigid_body_op = &scripting_add_rigid_body_op;
-  s.add_collider_op = &scripting_add_collider_op;
-  s.add_mesh_component_op = &scripting_add_mesh_component_op;
   s.asset_ref_for_id = &scripting_asset_ref_for_id;
   s.note_script_reloaded = &scripting_note_script_reloaded;
-  s.add_name_component_op = &scripting_add_name_component_op;
-  s.add_light_component_op = &scripting_add_light_component_op;
-  s.remove_light_component_op = &scripting_remove_light_component_op;
-  s.add_point_light_component_op = &scripting_add_point_light_component_op;
-  s.remove_point_light_component_op =
-      &scripting_remove_point_light_component_op;
-  s.add_spot_light_component_op = &scripting_add_spot_light_component_op;
-  s.remove_spot_light_component_op = &scripting_remove_spot_light_component_op;
-  s.add_script_component_op = &scripting_add_script_component_op;
-  s.remove_script_component_op = &scripting_remove_script_component_op;
-  s.add_spring_arm_op = &scripting_add_spring_arm_op;
-  s.add_camera_component_op = &scripting_add_camera_component_op;
-  s.remove_camera_component_op = &scripting_remove_camera_component_op;
-  s.get_tag_set_component_op = &scripting_get_tag_set_component_op;
   s.find_script_component_op = &scripting_find_script_component_op;
   s.find_script_properties_op = &scripting_find_script_properties_op;
-  s.add_tag_set_component_op = &scripting_add_tag_set_component_op;
-  s.remove_tag_set_component_op = &scripting_remove_tag_set_component_op;
-  s.get_character_controller_op = &scripting_get_character_controller_op;
-  s.add_character_controller_op = &scripting_add_character_controller_op;
-  s.remove_character_controller_op = &scripting_remove_character_controller_op;
   s.move_character_op = &scripting_move_character_op;
   s.find_path_op = &scripting_find_path_op;
   s.set_nav_destination_op = &scripting_set_nav_destination_op;
@@ -1569,7 +1328,7 @@ scripting::RuntimeServices make_scripting_runtime_services() noexcept {
   s.is_sleeping = &scripting_is_sleeping;
   static_cast<scripting::AudioServices &>(s) =
       runtime::make_scripting_audio_services();
-  runtime::fill_component_view_services(&s);
+  runtime::fill_component_services(&s);
   s.save_game_data = &scripting_save_game_data;
   s.load_game_data = &scripting_load_game_data;
   s.hold_game_save = &scripting_hold_game_save;
