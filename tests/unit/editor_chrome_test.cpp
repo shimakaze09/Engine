@@ -6,7 +6,8 @@
 // the Preferences window. The status bar (#747) shows nothing on the left
 // while the Log holds no warning, then the latest warning or error, cut
 // to fit, which opens and focuses the Log when clicked; and it reads the
-// play state.
+// play state. As the window's title bar, the top bar moves the window
+// from its empty stretches and from none of its menus or buttons.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -28,6 +29,7 @@
 #include "editor_scene_document.h"
 #include "editor_session.h"
 #include "editor_theme.h"
+#include "editor_window_frame.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
@@ -106,6 +108,46 @@ Entity add_named(World &world, const char *name) noexcept {
   std::snprintf(component.name, sizeof(component.name), "%s", name);
   return world.add_name_component(entity, component) ? entity
                                                      : kInvalidEntity;
+}
+
+/// What a press at the screen point `at` does with the bar as the
+/// window's title bar.
+engine::core::WindowHit caption_hit(ImVec2 at) noexcept {
+  const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+  const engine::core::WindowHitArea area{1280.0F, 720.0F, 0.0F, true};
+  return engine::core::classify_window_hit(at.x - origin.x, at.y - origin.y,
+                                           area, caption_layout());
+}
+
+void check_caption() noexcept {
+  static_cast<void>(frame());
+  ImGuiWindow *bar = ImGui::FindWindowByName("##MainMenuBar");
+  if (bar == nullptr) {
+    check(false, "the top bar is drawn");
+    return;
+  }
+  const engine::core::WindowFrameLayout &layout = caption_layout();
+  check((layout.caption.width == bar->Size.x) &&
+            (layout.caption.height == bar->Size.y),
+        "the caption is the whole bar");
+  const float y = bar->Pos.y + (bar->Size.y * 0.5F);
+  bool menusTake = false;
+  bool gapMoves = false;
+  for (float x = bar->Pos.x + 40.0F; x < bar->Pos.x + 400.0F; x += 4.0F) {
+    const engine::core::WindowHit hit = caption_hit(ImVec2(x, y));
+    menusTake = menusTake || (hit == engine::core::WindowHit::Client);
+    gapMoves = gapMoves || (menusTake && hit == engine::core::WindowHit::Caption);
+  }
+  check(menusTake && gapMoves,
+        "the menus take the mouse and the stretch after them moves the window");
+  const ImVec2 play = find_in_bar("##play_stop");
+  const ImVec2 preferences = find_in_bar("##preferences");
+  check((play.x >= 0.0F) &&
+            (caption_hit(play) == engine::core::WindowHit::Client),
+        "the play button takes the mouse");
+  check((preferences.x >= 0.0F) &&
+            (caption_hit(preferences) == engine::core::WindowHit::Client),
+        "Preferences takes the mouse");
 }
 
 void cancel_pending_dialog() noexcept {
@@ -276,6 +318,7 @@ int main() {
   check_document_chip(*world);
   check_play_button(*world);
   check_preferences_button();
+  check_caption();
   check_status_bar();
 
   editor_set_world(nullptr);

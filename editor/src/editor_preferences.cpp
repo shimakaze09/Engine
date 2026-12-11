@@ -13,6 +13,7 @@
 #include "editor_session.h"
 #include "editor_shortcuts.h"
 #include "editor_theme.h"
+#include "editor_window_frame.h"
 
 #include <algorithm>
 #include <cctype>
@@ -400,6 +401,7 @@ void draw_appearance() noexcept {
   }
   end_capsule();
   end_property();
+  draw_window_frame_preference();
   constexpr const char *kAccentLabels[kEditorAccentCount] = {"Iris", "Ocean",
                                                              "Jade", "Ember"};
   begin_property("Accent");

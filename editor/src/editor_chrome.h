@@ -1,7 +1,9 @@
 // The editor window's chrome in Facet: one top bar holding the menus, the
 // play controls centred in a capsule with the simulation speed, and the
 // document chip (its Save button shown only while there are unsaved
-// changes) and Preferences on the right; and a status bar
+// changes) and Preferences on the right, then, while the editor draws the
+// window's frame, the window's buttons, the bar being the title bar
+// (editor_window_frame.h); and a status bar
 // along the bottom with the Log's latest warning or error, the play state
 // and the frame rate.
 
@@ -9,8 +11,9 @@
 
 namespace engine::editor {
 
-/// Draws the top bar as ImGui's main menu bar, then the document prompts
-/// its menus open. Its height comes off the main viewport's work area, so
+/// Applies the window frame preference (editor_window_frame.h), then draws
+/// the top bar as ImGui's main menu bar, then the document prompts its
+/// menus open. Its height comes off the main viewport's work area, so
 /// the dock space below starts under it. Once per frame while a project
 /// is open; main thread.
 void draw_top_bar() noexcept;

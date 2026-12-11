@@ -57,6 +57,7 @@
 #include "editor_autosave.h"
 #include "editor_commands.h"
 #include "editor_transform_gizmo.h"
+#include "editor_window_frame.h"
 #include "editor_console_capture.h"
 #include "editor_entity_rename.h"
 #include "editor_theme.h"
@@ -128,6 +129,7 @@ void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   // With no project open the editor is the project hub, as Unity Hub and
   // Godot's project manager are: nothing else has content to show.
   if (!has_open_project()) {
+    draw_hub_title_bar();
     draw_project_hub();
     return;
   }
@@ -263,6 +265,7 @@ bool initialize_editor(void *sdlWindow) noexcept {
   register_stats_cvars();
   register_editor_preferences();
   register_editor_theme();
+  register_window_frame();
   register_project_settings();
   static_cast<void>(editor_layout_initialize());
   apply_stored_window_geometry();

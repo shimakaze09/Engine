@@ -85,6 +85,11 @@ enum class Symbol : std::uint8_t {
   Person,
   Stop,
   File,
+  /// The window's caption buttons.
+  Minimize,
+  Maximize,
+  Restore,
+  Close,
   Count,
 };
 

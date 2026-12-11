@@ -16,6 +16,7 @@
 #include "editor_shortcuts.h"
 #include "editor_symbols.h"
 #include "editor_theme.h"
+#include "editor_window_frame.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -200,6 +201,7 @@ void draw_transport(float menusEnd, float barHeight) noexcept {
   cursor.advance(comboWidth, editor_px(10.0F));
   cursor.place_text();
   draw_recording_status();
+  caption_control(x, barPos.y, x + groupWidth, barPos.y + barHeight);
 }
 
 /// The document chip: the scene's name, and while it has unsaved changes
@@ -263,8 +265,10 @@ void draw_document_group(float barHeight) noexcept {
   width += (consoleWidth > 0.0F) ? (consoleWidth + gap) : 0.0F;
   width += (errorWidth > 0.0F) ? (errorWidth + gap) : 0.0F;
   const ImVec2 barPos = ImGui::GetWindowPos();
-  const float right = barPos.x + ImGui::GetWindowWidth() - editor_px(10.0F);
+  const float right = barPos.x + ImGui::GetWindowWidth() -
+                      window_controls_width() - editor_px(10.0F);
   BarCursor cursor{right - width, barPos.y, barHeight};
+  caption_control(right - width, barPos.y, right, barPos.y + barHeight);
 
   if (consoleWidth > 0.0F) {
     cursor.place_text();
@@ -423,6 +427,7 @@ void draw_last_problem(float height, float pad, float room) noexcept {
 } // namespace
 
 void draw_top_bar() noexcept {
+  sync_window_frame();
   const bool running = editor_session().playState != PlayState::Stopped;
   if (running) {
     ImGui::PushStyleColor(ImGuiCol_MenuBarBg, running_tint());
@@ -440,11 +445,16 @@ void draw_top_bar() noexcept {
     return;
   }
   const float barHeight = ImGui::GetWindowHeight();
+  begin_caption();
   draw_mark(barHeight);
+  const float menusStart = ImGui::GetCursorScreenPos().x;
   draw_main_menus();
   const float menusEnd = ImGui::GetItemRectMax().x;
+  const float barTop = ImGui::GetWindowPos().y;
+  caption_control(menusStart, barTop, menusEnd, barTop + barHeight);
   draw_transport(menusEnd, barHeight);
   draw_document_group(barHeight);
+  end_caption_with_controls();
   ImGui::EndMainMenuBar();
   draw_document_prompts();
 }
