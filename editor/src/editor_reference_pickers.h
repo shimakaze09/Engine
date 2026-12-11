@@ -85,4 +85,15 @@ bool draw_path_reference_picker(const char *label, char *pathBuffer,
                                 std::size_t pathBufferSize,
                                 const char *extension) noexcept;
 
+/// The part of the virtual path `path` after its last '/', as a reference
+/// field names what it holds; `path` itself when it has none. Any thread.
+const char *path_leaf(const char *path) noexcept;
+
+/// The list draw_path_reference_picker opens, for a popup or combo the
+/// caller has open: a search, None, then the project's files ending in
+/// `extension` that match it, the one `pathBuffer` names selected. True
+/// when a choice wrote `pathBuffer` ("" for None). Main thread.
+bool draw_path_choices(const char *extension, char *pathBuffer,
+                       std::size_t pathBufferSize) noexcept;
+
 } // namespace engine::editor

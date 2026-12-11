@@ -382,12 +382,6 @@
     "lines": [79]
    }
   },
-  "editor/src/editor_script_behaviours.cpp": {
-   "draw_script_behaviour_list": {
-    "cognitive": [30],
-    "lines": [86]
-   }
-  },
   "editor/src/editor_script_properties.cpp": {
    "draw_script_property_fields": {
     "cognitive": [45],
