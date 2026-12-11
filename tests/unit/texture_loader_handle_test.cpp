@@ -4,6 +4,7 @@
 // that a texture's import settings, its own or its folder's, decide how it
 // is created.
 
+#include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 #include "engine/renderer/render_device.h"
@@ -607,6 +608,71 @@ int check_loader_fills_every_slot() {
   return 0;
 }
 
+/// With r_anisotropic_filtering on (#850), a mipmapped content texture is
+/// created anisotropic; with it off, LinearMipmap as before. Off is the
+/// default, and an image that asks for nearest filtering stays nearest
+/// either way.
+int check_anisotropic_filtering_opt_in() {
+  using engine::renderer::TextureColorSpace;
+  using engine::renderer::TextureFilter;
+  constexpr const char *kPath = "tex/texture_anisotropic.png";
+  constexpr const char *kNearestPath = "tex/texture_anisotropic_nearest.png";
+  constexpr const char kNearest[] =
+      "{\n  \"schemaVersion\": 1,\n  \"guid\": "
+      "\"33333333-4444-4555-8666-777777777779\",\n  \"importSettings\": {"
+      "\n    \"filter\": \"nearest\"\n  }\n}\n";
+  engine::renderer::reset_fake_device();
+  if (!engine::core::initialize_vfs() || !engine::core::mount("tex", ".") ||
+      !engine::core::vfs_write_binary(kPath, kGreyPng, sizeof(kGreyPng)) ||
+      !engine::core::vfs_write_binary(kNearestPath, kGreyPng,
+                                      sizeof(kGreyPng)) ||
+      !engine::core::vfs_write_binary("tex/texture_anisotropic_nearest.png.meta",
+                                      kNearest, sizeof(kNearest) - 1U) ||
+      !engine::renderer::initialize_texture_system()) {
+    engine::core::shutdown_vfs();
+    return 90;
+  }
+  const engine::renderer::TextureDesc &last =
+      engine::tests::fake_log().lastTexture;
+  int result = 0;
+  const bool defaultOff = !engine::core::cvar_get_bool("r_anisotropic_filtering",
+                                                      true);
+  static_cast<void>(engine::renderer::load_texture(kPath, TextureColorSpace::Srgb));
+  if (!defaultOff || (last.filter != TextureFilter::LinearMipmap)) {
+    result = 91;
+  }
+  engine::renderer::shutdown_texture_system();
+  if ((result == 0) &&
+      (!engine::core::cvar_set_bool("r_anisotropic_filtering", true) ||
+       !engine::renderer::initialize_texture_system())) {
+    result = 92;
+  }
+  if (result == 0) {
+    static_cast<void>(
+        engine::renderer::load_texture(kPath, TextureColorSpace::Srgb));
+    if (last.filter != TextureFilter::Anisotropic) {
+      result = 93;
+    }
+  }
+  if (result == 0) {
+    static_cast<void>(
+        engine::renderer::load_texture(kNearestPath, TextureColorSpace::Srgb));
+    if (last.filter != TextureFilter::Nearest) {
+      result = 94;
+    }
+  }
+  static_cast<void>(engine::core::cvar_set_bool("r_anisotropic_filtering", false));
+  engine::renderer::shutdown_texture_system();
+  engine::core::shutdown_vfs();
+  static_cast<void>(std::remove("texture_anisotropic.png"));
+  static_cast<void>(std::remove("texture_anisotropic_nearest.png"));
+  static_cast<void>(std::remove("texture_anisotropic_nearest.png.meta"));
+  if (result != 0) {
+    std::printf("anisotropic filtering opt-in failed at %d\n", result);
+  }
+  return result;
+}
+
 int main() {
   const int wrapResult = check_texture_generation_wrap();
   if (wrapResult != 0) {
@@ -641,6 +707,11 @@ int main() {
   const int settingsResult = check_import_settings_reach_the_device();
   if (settingsResult != 0) {
     return settingsResult;
+  }
+
+  const int anisotropicResult = check_anisotropic_filtering_opt_in();
+  if (anisotropicResult != 0) {
+    return anisotropicResult;
   }
 
   return check_texture_handle_generation();

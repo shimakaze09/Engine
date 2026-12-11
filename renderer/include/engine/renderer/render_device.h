@@ -150,6 +150,10 @@ enum class TextureFilter : std::uint8_t {
   Nearest = 0,
   Linear = 1,
   LinearMipmap = 2, // requires mips (generated or allocated)
+  /// LinearMipmap sampled anisotropically, up to the device's maximum
+  /// level, so a surface seen at a grazing angle stays sharp. Requires
+  /// mips; a device without anisotropy samples it as LinearMipmap.
+  Anisotropic = 3,
 };
 
 /// Texture coordinate wrap intent.

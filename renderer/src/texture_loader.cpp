@@ -13,6 +13,7 @@
 #include <new>
 
 #include "engine/content/import_settings_resolve.h"
+#include "engine/core/cvar.h"
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
@@ -68,6 +69,17 @@ constexpr std::size_t kMaxPathLen = 260U;
 constexpr std::int32_t kHdrCubemapChannels = 3;
 constexpr std::int32_t kMaxCubemapFaceSize = 4096;
 constexpr double kPi = 3.14159265358979323846264338327950288;
+
+/// Turns anisotropic sampling on for mipmapped content textures. Off by
+/// default: which quality tier turns it on is the quality tiers' call.
+constexpr const char *kAnisotropicFilteringCvar = "r_anisotropic_filtering";
+
+/// The filter a content texture with a mip chain samples by.
+TextureFilter mipmapped_filter() noexcept {
+  return core::cvar_get_bool(kAnisotropicFilteringCvar, false)
+             ? TextureFilter::Anisotropic
+             : TextureFilter::LinearMipmap;
+}
 
 /// Maps an stb channel count onto the engine 8-bit texel format.
 TextureFormat ldr_format_for_channels(int channels) noexcept {
@@ -444,6 +456,12 @@ bool initialize_texture_system() noexcept {
   if (g_texState.initialized) {
     return true;
   }
+  // Registered once; a later initialize finds it present, which is not a
+  // failure.
+  static_cast<void>(core::cvar_register_bool(
+      kAnisotropicFilteringCvar, false,
+      "Sample mipmapped content textures anisotropically (applies to "
+      "textures loaded after the change)"));
 
   g_texState.initialized = true;
   return true;
@@ -649,7 +667,7 @@ TextureHandle load_texture(const char *virtualPath,
       // A full generated chain unless the settings turn it off.
       desc.mipLevels = settings.generateMips ? 0 : 1;
       desc.filter = nearest                 ? TextureFilter::Nearest
-                    : settings.generateMips ? TextureFilter::LinearMipmap
+                    : settings.generateMips ? mipmapped_filter()
                                             : TextureFilter::Linear;
       desc.wrap = wrap;
       desc.pixelData = TexelData::U8;
