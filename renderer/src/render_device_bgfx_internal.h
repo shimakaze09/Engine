@@ -71,6 +71,11 @@ std::uint64_t bgfx_state_bits(const RenderState &state,
 std::uint64_t bgfx_sampler_flags(TextureFilter filter,
                                  TextureWrap wrap) noexcept;
 
+/// The reset flags every bgfx::init and bgfx::reset passes: vsync when
+/// asked, and always BGFX_RESET_MAXANISOTROPY, without which bgfx samples
+/// an anisotropic texture at level 1, as if it were not.
+std::uint32_t bgfx_reset_flags(bool vsync) noexcept;
+
 /// Translates engine clear flags to BGFX_CLEAR bits.
 std::uint16_t bgfx_clear_flags(ClearFlags flags) noexcept;
 

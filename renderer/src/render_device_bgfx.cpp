@@ -59,6 +59,7 @@ namespace engine::renderer {
 
 using bgfx_detail::bgfx_clear_flags;
 using bgfx_detail::bgfx_clear_rgba;
+using bgfx_detail::bgfx_reset_flags;
 using bgfx_detail::bgfx_sampler_flags;
 using bgfx_detail::bgfx_state_bits;
 using bgfx_detail::bgfx_stride_layout;
@@ -1610,8 +1611,7 @@ bool initialize_render_device() noexcept {
   ctx.backBufferVsync = (ctx.vsyncCvar.get_int(1) != 0);
   init.resolution.width = static_cast<std::uint32_t>(ctx.backBufferWidth);
   init.resolution.height = static_cast<std::uint32_t>(ctx.backBufferHeight);
-  init.resolution.reset =
-      ctx.backBufferVsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
+  init.resolution.reset = bgfx_reset_flags(ctx.backBufferVsync);
   // One frame of CPU run-ahead: without a bound, Vulkan's FIFO queue
   // lets several short CPU frames pile up before one long block at
   // acquire, which reads as unstable pacing (and >refresh FPS spikes)
