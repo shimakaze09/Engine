@@ -207,10 +207,16 @@ RULES: tuple[Rule, ...] = (
         # Folding case with the C library is what a copy looks like: the
         # reference pickers, the asset query, the Log filter and the Add
         # Component menu each carried a case-insensitive substring loop,
-        # and std::tolower answers by the C locale besides.
-        pattern=r"(?<![\w.])(?:std::)?to(?:lower|upper)\s*\(",
-        remedy="include engine/core/string_util.h and use core::ascii_lower "
-        "or core::contains_ignoring_case",
+        # and std::tolower answers by the C locale besides. The letter
+        # arithmetic is the other shape: the Windows path identity, the
+        # asset catalog's and identity's case-collision checks, the clip
+        # cooker and the script property labels each shifted 'A' to 'a'
+        # by hand.
+        pattern=r"(?<![\w.])(?:std::)?to(?:lower|upper)\s*\("
+        r"|-\s*'([Aa])'\s*\+\s*'(?!\1)[Aa]'"
+        r"|'([Aa])'\s*-\s*'(?!\2)[Aa]'",
+        remedy="include engine/core/string_util.h and use core::ascii_lower, "
+        "core::ascii_upper or core::contains_ignoring_case",
     ),
     Rule(
         name="the name-token rule",
