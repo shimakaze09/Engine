@@ -755,4 +755,53 @@ bool combo(const char *id, int *index, const char *const *names,
   return changed;
 }
 
+namespace {
+
+/// The run of spaces a menu row passes ImGui as its icon, so ImGui keeps a
+/// symbol column as wide as a symbol in every row of the menu.
+const char *menu_gutter() noexcept {
+  static char gutter[72] = {};
+  const int spaces = label_pad_spaces(ImGui::GetFontSize());
+  std::memset(gutter, ' ', static_cast<std::size_t>(spaces));
+  gutter[spaces] = '\0';
+  return gutter;
+}
+
+/// Draws `symbol` on `list` in the symbol column of the menu row that
+/// started at `row`, on the line its label is written on.
+void draw_menu_symbol(ImDrawList *list, Symbol symbol, ImVec2 row,
+                      float iconOffset, bool enabled) noexcept {
+  const float glyph = ImGui::GetFontSize() * 0.9F;
+  const ThemeTokens &t = current_theme_tokens();
+  draw_symbol(list, symbol,
+              ImVec2(row.x + iconOffset,
+                     row.y + ((ImGui::GetFontSize() - glyph) * 0.5F)),
+              glyph, theme_color_u32(enabled ? t.icon : t.textTertiary));
+}
+
+} // namespace
+
+bool menu_item(Symbol symbol, const char *label, const char *shortcut,
+               bool checked, bool enabled) noexcept {
+  ImGuiWindow *window = ImGui::GetCurrentWindow();
+  const ImVec2 row = window->DC.CursorPos;
+  const float iconOffset = static_cast<float>(window->DC.MenuColumns.OffsetIcon);
+  const bool clicked =
+      ImGui::MenuItemEx(label, menu_gutter(), shortcut, checked, enabled);
+  draw_menu_symbol(window->DrawList, symbol, row, iconOffset, enabled);
+  return clicked;
+}
+
+bool begin_menu(Symbol symbol, const char *label, bool enabled) noexcept {
+  // Measured, and drawn on the parent's list, before an open submenu
+  // makes its own window current.
+  ImGuiWindow *window = ImGui::GetCurrentWindow();
+  const ImVec2 row = window->DC.CursorPos;
+  const float iconOffset = static_cast<float>(window->DC.MenuColumns.OffsetIcon);
+  ImDrawList *list = window->DrawList;
+  const bool open = ImGui::BeginMenuEx(label, menu_gutter(), enabled);
+  draw_menu_symbol(list, symbol, row, iconOffset, enabled);
+  return open;
+}
+
 } // namespace engine::editor

@@ -173,6 +173,20 @@ bool begin_combo(const char *id, const char *preview,
 /// current font. Main thread, inside a frame.
 float combo_chevron_room() noexcept;
 
+/// A menu row in Facet's form: `symbol` in the menu's symbol column before
+/// `label`, then `shortcut` (nullptr for none) at the row's end and a check
+/// while `checked`, as the mockup's menus read; otherwise ImGui::MenuItem,
+/// whose id `label` keeps. Rows without a symbol in the same menu keep the
+/// column's room, so labels line up. True on the click that chooses it.
+/// Main thread, inside a menu or popup.
+bool menu_item(Symbol symbol, const char *label, const char *shortcut = nullptr,
+               bool checked = false, bool enabled = true) noexcept;
+
+/// A submenu row with `symbol` in the menu's symbol column, as
+/// ImGui::BeginMenu: true while the submenu is open; close it with
+/// ImGui::EndMenu. Main thread, inside a menu or popup.
+bool begin_menu(Symbol symbol, const char *label, bool enabled = true) noexcept;
+
 /// A menu field over the `count` choices in `names`, `*index` the chosen
 /// one, as ImGui::Combo is, drawn as begin_combo; true when a choice
 /// changed `*index`. Main thread, inside a window.

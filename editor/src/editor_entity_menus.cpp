@@ -6,7 +6,9 @@
 
 #include "imgui.h"
 
+#include "editor_facet_controls.h"
 #include "editor_session.h"
+#include "editor_symbols.h"
 
 namespace engine::editor {
 
@@ -25,9 +27,32 @@ constexpr struct {
     {"Plane", EditorPrimitive::Plane},
 };
 
-/// Draws an action's item; `choice` records it when clicked.
+/// The symbol an action's row shows in these menus; Symbol::Count for an
+/// action that has none.
+Symbol action_symbol(EditorAction action) noexcept {
+  switch (action) {
+  case EditorAction::Delete:
+    return Symbol::Trash;
+  case EditorAction::CreateEmptyChild:
+    return Symbol::Entity;
+  case EditorAction::FrameSelected:
+    return Symbol::Follow;
+  default:
+    return Symbol::Count;
+  }
+}
+
+/// Draws an action's item, with its symbol when it has one; `choice`
+/// records it when clicked.
 void action_item(EditorAction action, EntityMenuChoice *choice) noexcept {
-  if (editor_action_menu_item_clicked(action)) {
+  const Symbol symbol = action_symbol(action);
+  const bool clicked =
+      (symbol == Symbol::Count)
+          ? editor_action_menu_item_clicked(action)
+          : menu_item(symbol, editor_action_label(action),
+                      editor_shortcut_text(action), false,
+                      editor_action_enabled(action));
+  if (clicked) {
     choice->kind = EntityMenuChoice::Kind::Action;
     choice->action = action;
   }
@@ -35,7 +60,7 @@ void action_item(EditorAction action, EntityMenuChoice *choice) noexcept {
 
 /// Draws a submenu of primitives; `choice` records the one clicked.
 void primitive_submenu(const char *label, EntityMenuChoice *choice) noexcept {
-  if (!ImGui::BeginMenu(label, world_is_editable())) {
+  if (!begin_menu(Symbol::Mesh, label, world_is_editable())) {
     return;
   }
   const EntityMenuChoice picked = draw_primitive_menu_items();
@@ -51,7 +76,7 @@ EntityMenuChoice draw_primitive_menu_items() noexcept {
   EntityMenuChoice choice{};
   const bool editable = world_is_editable();
   for (const auto &item : kPrimitives) {
-    if (ImGui::MenuItem(item.label, nullptr, false, editable)) {
+    if (menu_item(Symbol::Mesh, item.label, nullptr, false, editable)) {
       choice.kind = EntityMenuChoice::Kind::CreatePrimitive;
       choice.primitive = item.primitive;
     }
@@ -60,7 +85,8 @@ EntityMenuChoice draw_primitive_menu_items() noexcept {
 }
 
 bool draw_camera_menu_item() noexcept {
-  return ImGui::MenuItem("Camera", nullptr, false, world_is_editable());
+  return menu_item(Symbol::Camera, "Camera", nullptr, false,
+                   world_is_editable());
 }
 
 EntityMenuChoice draw_entity_menu_items() noexcept {
@@ -83,9 +109,9 @@ EntityMenuChoice draw_empty_space_menu_items() noexcept {
   EntityMenuChoice choice{};
   // Create Empty is placed by the menu (at the cursor in the Scene view),
   // so it is a creation here, drawn as the action's row.
-  if (ImGui::MenuItem(editor_action_label(EditorAction::CreateEmpty),
-                      editor_shortcut_text(EditorAction::CreateEmpty), false,
-                      editor_action_enabled(EditorAction::CreateEmpty))) {
+  if (menu_item(Symbol::Entity, editor_action_label(EditorAction::CreateEmpty),
+                editor_shortcut_text(EditorAction::CreateEmpty), false,
+                editor_action_enabled(EditorAction::CreateEmpty))) {
     choice.kind = EntityMenuChoice::Kind::CreateEmpty;
   }
   primitive_submenu("3D Object", &choice);

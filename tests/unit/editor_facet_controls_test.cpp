@@ -452,6 +452,58 @@ void check_combo() noexcept {
   static_cast<void>(combo_frame(&index));
 }
 
+/// One frame of a popup holding a symbol row and a plain row; whether the
+/// symbol row reported a click, and where it is.
+struct MenuFrame final {
+  bool chosen = false;
+  ImVec2 center{};
+  std::string text;
+};
+
+MenuFrame menu_frame(bool open) noexcept {
+  MenuFrame frame{};
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Menu");
+  if (open) {
+    ImGui::OpenPopup("##probe_menu");
+  }
+  ImGui::SetNextWindowPos(ImVec2(40.0F, 40.0F));
+  if (ImGui::BeginPopup("##probe_menu")) {
+    ImGui::LogToBuffer();
+    frame.chosen = menu_item(Symbol::Camera, "Camera", "Ctrl+K");
+    frame.center = item_center();
+    static_cast<void>(ImGui::MenuItem("Paste"));
+    frame.text = GImGui->LogBuffer.c_str();
+    ImGui::LogFinish();
+    ImGui::EndPopup();
+  }
+  ImGui::End();
+  ImGui::Render();
+  return frame;
+}
+
+/// A symbol row reads as its label and shortcut, and a click on it
+/// chooses it, as ImGui::MenuItem does.
+void check_menu_item() noexcept {
+  const MenuFrame shown = menu_frame(true);
+  static_cast<void>(menu_frame(false));
+  check((shown.text.find("Camera") != std::string::npos) &&
+            (shown.text.find("Ctrl+K") != std::string::npos),
+        "a menu row reads as its label and shortcut");
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddMousePosEvent(shown.center.x, shown.center.y);
+  static_cast<void>(menu_frame(false));
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  static_cast<void>(menu_frame(false));
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  const MenuFrame released = menu_frame(false);
+  check(released.chosen, "a click on a menu row chooses it");
+  io.AddMousePosEvent(-100.0F, -100.0F);
+  static_cast<void>(menu_frame(false));
+}
+
 void check_component_symbols() noexcept {
   bool everyNamed = true;
   for (std::size_t index = 0; index < kComponentEditTypeCount; ++index) {
@@ -529,6 +581,7 @@ int main() {
   check_card_switch_and_button();
   check_component_symbols();
   check_combo();
+  check_menu_item();
 
   ImGui::DestroyContext();
   engine::core::shutdown_cvars();

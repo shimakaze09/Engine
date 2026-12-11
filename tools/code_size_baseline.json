@@ -255,11 +255,6 @@
     "lines": [81]
    }
   },
-  "editor/src/editor_component_ops.cpp": {
-   "draw_component_header_menu": {
-    "lines": [70]
-   }
-  },
   "editor/src/editor_console_commands.cpp": {
    "complete_console_line": {
     "lines": [71]
