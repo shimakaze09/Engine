@@ -16,6 +16,7 @@
 #include "editor_shortcuts.h"
 #include "editor_symbols.h"
 #include "editor_theme.h"
+#include "editor_window_frame.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -24,6 +25,7 @@
 
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
+#include "engine/renderer/render_device.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -95,46 +97,87 @@ struct BarCursor final {
   void advance(float width, float gap) noexcept { x += width + gap; }
 };
 
-/// Draws the Facet mark, an accent square with two facets, and leaves the
-/// cursor after it.
+/// Draws the Facet mark and leaves the cursor after it.
 void draw_mark(float barHeight) noexcept {
   const float side = editor_px(20.0F);
   const ImVec2 at = ImGui::GetCursorScreenPos();
-  const ImVec2 min(at.x + editor_px(4.0F),
-                   ImGui::GetWindowPos().y + ((barHeight - side) * 0.5F));
-  ImDrawList *list = ImGui::GetWindowDrawList();
-  const AccentColors a = current_accent_colors();
-  const ImVec2 max(min.x + side, min.y + side);
-  list->AddRectFilled(min, max, theme_color_u32(a.base), side * 0.3F);
-  const auto p = [&](float u, float v) noexcept {
-    return ImVec2(min.x + (u * side), min.y + (v * side));
-  };
-  list->AddTriangleFilled(p(0.225F, 0.225F), p(0.635F, 0.225F),
-                          p(0.225F, 0.635F), IM_COL32(255, 255, 255, 97));
-  list->AddTriangleFilled(p(0.775F, 0.775F), p(0.44F, 0.775F),
-                          p(0.775F, 0.44F), IM_COL32(255, 255, 255, 230));
+  draw_facet_mark(ImGui::GetWindowDrawList(),
+                  ImVec2(at.x + editor_px(4.0F),
+                         ImGui::GetWindowPos().y + ((barHeight - side) * 0.5F)),
+                  side);
   ImGui::Dummy(ImVec2(side + editor_px(12.0F), 0.0F));
+}
+
+/// One-shot automation hook: the editor.autoplay cvar enters play mode on
+/// the first eligible frame (scripted verification runs seed it with
+/// ENGINE_CVAR_editor_autoplay=1; interactive sessions never set it). The
+/// latch lives on the session so a later editor session in the same
+/// process re-arms.
+void run_autoplay_once() noexcept {
+  EditorSession &session = editor_session();
+  const bool canPlay = (session.world != nullptr) &&
+                       !session.worldRestoreFailed &&
+                       (session.playState == PlayState::Stopped);
+  if (session.autoplayConsumed || !canPlay) {
+    return;
+  }
+  session.autoplayConsumed = true;
+  if (core::cvar_get_bool("editor.autoplay", false)) {
+    start_play_mode();
+  }
+}
+
+/// A symbol button that runs `action`: enabled as the action is, its
+/// tooltip `purpose` with the action's chord, and clicking it runs the
+/// action, so the bar, the shortcut and the menu never disagree.
+void action_button(SymbolButton button, EditorAction action,
+                   const char *purpose) noexcept {
+  char tooltip[160] = {};
+  button.tooltip = action_tooltip(tooltip, sizeof(tooltip), purpose, action);
+  button.enabled = editor_action_enabled(action);
+  if (symbol_button(button)) {
+    static_cast<void>(run_editor_action(action));
+  }
+}
+
+/// Play, Pause and Step in their capsule. Play is one toggle that shows
+/// Stop while a session runs; Pause is on while it holds; Step works while
+/// playing too, pausing first.
+void draw_play_controls(BarCursor &cursor, float side, float spacing) noexcept {
+  const PlayState state = editor_session().playState;
+  cursor.place(side);
+  begin_capsule();
+  SymbolButton play{};
+  play.id = "##play_stop";
+  play.symbol = (state == PlayState::Stopped) ? Symbol::Play : Symbol::Stop;
+  play.on = state != PlayState::Stopped;
+  play.primary = true;
+  action_button(play, EditorAction::PlayStop,
+                (state == PlayState::Stopped)
+                    ? "Play"
+                    : "Stop; changes made while playing are reverted");
+  cursor.advance(side, spacing);
+  cursor.place(side);
+  SymbolButton pause{};
+  pause.id = "##pause";
+  pause.symbol = Symbol::Pause;
+  pause.on = state == PlayState::Paused;
+  action_button(pause, EditorAction::Pause,
+                (state == PlayState::Paused) ? "Resume" : "Pause");
+  cursor.advance(side, spacing);
+  cursor.place(side);
+  SymbolButton step{};
+  step.id = "##step";
+  step.symbol = Symbol::Step;
+  action_button(step, EditorAction::Step,
+                "Advance one fixed step, pausing first");
+  end_capsule();
 }
 
 /// The play controls in their capsule, then the simulation speed and the
 /// recording status, centred in the bar but never over the menus.
 void draw_transport(float menusEnd, float barHeight) noexcept {
-  const bool hasWorld = editor_session().world != nullptr;
-  const bool canPlay = hasWorld && !editor_session().worldRestoreFailed &&
-                       (editor_session().playState != PlayState::Playing);
-  // One-shot automation hook: the editor.autoplay cvar enters play mode on
-  // the first eligible frame (scripted verification runs seed it with
-  // ENGINE_CVAR_editor_autoplay=1; interactive sessions never set it). The
-  // latch lives on the session so a later editor session in the same
-  // process re-arms.
-  if (!editor_session().autoplayConsumed && canPlay &&
-      (editor_session().playState == PlayState::Stopped)) {
-    editor_session().autoplayConsumed = true;
-    if (core::cvar_get_bool("editor.autoplay", false)) {
-      start_play_mode();
-    }
-  }
-
+  run_autoplay_once();
   const ImGuiStyle &style = ImGui::GetStyle();
   const float side = ImGui::GetFontSize() + (editor_px(kControlPadding) * 2.0F);
   const float spacing = editor_px(2.0F);
@@ -148,67 +191,10 @@ void draw_transport(float menusEnd, float barHeight) noexcept {
                            menusEnd + editor_px(16.0F));
   BarCursor cursor{x, barPos.y, barHeight};
 
-  // The play controls run the same actions as their shortcuts and the
-  // Edit menu, so the three can never disagree. Play is one toggle that
-  // shows Stop while a session runs; Pause is on while it holds; Step works
-  // while playing too, pausing first.
-  const PlayState state = editor_session().playState;
-  const auto tip = [](char *out, std::size_t size, const char *purpose,
-                      EditorAction action) noexcept {
-    const char *chord = editor_shortcut_text(action);
-    if (chord[0] != '\0') {
-      std::snprintf(out, size, "%s (%s)", purpose, chord);
-    } else {
-      std::snprintf(out, size, "%s", purpose);
-    }
-    return out;
-  };
-  char tooltip[160] = {};
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                       ImVec2(style.FramePadding.x, editor_px(kControlPadding)));
   cursor.advance(editor_px(3.0F), 0.0F);
-  cursor.place(side);
-  begin_capsule();
-  SymbolButton play{};
-  play.id = "##play_stop";
-  play.symbol = (state == PlayState::Stopped) ? Symbol::Play : Symbol::Stop;
-  play.on = state != PlayState::Stopped;
-  play.primary = true;
-  play.enabled = editor_action_enabled(EditorAction::PlayStop);
-  play.tooltip =
-      tip(tooltip, sizeof(tooltip),
-          (state == PlayState::Stopped)
-              ? "Play"
-              : "Stop; changes made while playing are reverted",
-          EditorAction::PlayStop);
-  if (symbol_button(play)) {
-    static_cast<void>(run_editor_action(EditorAction::PlayStop));
-  }
-  cursor.advance(side, spacing);
-  cursor.place(side);
-  SymbolButton pause{};
-  pause.id = "##pause";
-  pause.symbol = Symbol::Pause;
-  pause.on = state == PlayState::Paused;
-  pause.enabled = editor_action_enabled(EditorAction::Pause);
-  pause.tooltip = tip(tooltip, sizeof(tooltip),
-                      (state == PlayState::Paused) ? "Resume" : "Pause",
-                      EditorAction::Pause);
-  if (symbol_button(pause)) {
-    static_cast<void>(run_editor_action(EditorAction::Pause));
-  }
-  cursor.advance(side, spacing);
-  cursor.place(side);
-  SymbolButton step{};
-  step.id = "##step";
-  step.symbol = Symbol::Step;
-  step.enabled = editor_action_enabled(EditorAction::Step);
-  step.tooltip = tip(tooltip, sizeof(tooltip),
-                     "Advance one fixed step, pausing first", EditorAction::Step);
-  if (symbol_button(step)) {
-    static_cast<void>(run_editor_action(EditorAction::Step));
-  }
-  end_capsule();
+  draw_play_controls(cursor, side, spacing);
   cursor.advance(side, editor_px(14.0F));
   cursor.place(side);
   draw_time_scale_combo();
@@ -216,6 +202,50 @@ void draw_transport(float menusEnd, float barHeight) noexcept {
   cursor.advance(comboWidth, editor_px(10.0F));
   cursor.place_text();
   draw_recording_status();
+  caption_control(x, barPos.y, x + groupWidth, barPos.y + barHeight);
+}
+
+/// The document chip: the scene's name, and while it has unsaved changes
+/// "Edited" and its Save button, so a saved scene shows no Save at all.
+/// The button is the chip's height, so the capsule hugs it.
+void draw_document_chip(BarCursor &cursor, float side, float gap) noexcept {
+  const float inner = editor_px(8.0F);
+  const char *name = scene_document_display_name();
+  cursor.place(side);
+  begin_capsule();
+  ImGui::Dummy(ImVec2(inner, side));
+  cursor.advance(inner, 0.0F);
+  cursor.place_text();
+  ImGui::TextUnformatted(name);
+  cursor.advance(ImGui::CalcTextSize(name).x, inner);
+  if (scene_document_is_dirty()) {
+    cursor.place_text();
+    ImGui::TextDisabled("Edited");
+    cursor.advance(ImGui::CalcTextSize("Edited").x, inner);
+    cursor.place(side);
+    SymbolButton save{};
+    save.id = "##save_scene";
+    save.symbol = Symbol::Save;
+    save.on = true;
+    action_button(save, EditorAction::SaveScene, "Save");
+    cursor.advance(side, gap);
+  } else {
+    // The trailing margin, so the capsule's edge clears the name.
+    cursor.place(side);
+    ImGui::Dummy(ImVec2(0.0F, side));
+    cursor.advance(0.0F, gap);
+  }
+  end_capsule();
+}
+
+/// The width draw_document_chip takes.
+float document_chip_width(float side) noexcept {
+  const float inner = editor_px(8.0F);
+  const float name = ImGui::CalcTextSize(scene_document_display_name()).x;
+  return inner + name +
+         (scene_document_is_dirty()
+              ? (inner + ImGui::CalcTextSize("Edited").x + inner + side)
+              : inner);
 }
 
 /// The right-hand group, laid out against the bar's right edge: unseen
@@ -228,24 +258,18 @@ void draw_document_group(float barHeight) noexcept {
                       ImVec2(style.FramePadding.x, editor_px(kControlPadding)));
   const float side = ImGui::GetFrameHeight();
   const float gap = editor_px(10.0F);
-  const float inner = editor_px(8.0F);
-  const bool dirty = scene_document_is_dirty();
-  const char *name = scene_document_display_name();
   const char *saveError = scene_document_last_error();
-
   const float consoleWidth = console_status_indicator_width();
   const float errorWidth =
       (saveError[0] != '\0') ? ImGui::CalcTextSize(saveError).x : 0.0F;
-  const float nameWidth = ImGui::CalcTextSize(name).x;
-  const float editedWidth = ImGui::CalcTextSize("Edited").x;
-  const float chipWidth =
-      inner + nameWidth + (dirty ? (inner + editedWidth + inner + side) : inner);
-  float width = chipWidth + gap + side;
+  float width = document_chip_width(side) + gap + side;
   width += (consoleWidth > 0.0F) ? (consoleWidth + gap) : 0.0F;
   width += (errorWidth > 0.0F) ? (errorWidth + gap) : 0.0F;
   const ImVec2 barPos = ImGui::GetWindowPos();
-  const float right = barPos.x + ImGui::GetWindowWidth() - editor_px(10.0F);
+  const float right = barPos.x + ImGui::GetWindowWidth() -
+                      window_controls_width() - editor_px(10.0F);
   BarCursor cursor{right - width, barPos.y, barHeight};
+  caption_control(right - width, barPos.y, right, barPos.y + barHeight);
 
   if (consoleWidth > 0.0F) {
     cursor.place_text();
@@ -257,46 +281,7 @@ void draw_document_group(float barHeight) noexcept {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", saveError);
     cursor.advance(errorWidth, gap);
   }
-
-  // The document chip: the scene's name, and while it has unsaved changes
-  // "Edited" and its Save button, so a saved scene shows no Save at all.
-  // The button is the chip's height, so the capsule hugs it.
-  cursor.place(side);
-  begin_capsule();
-  ImGui::Dummy(ImVec2(inner, side));
-  cursor.advance(inner, 0.0F);
-  cursor.place_text();
-  ImGui::TextUnformatted(name);
-  cursor.advance(nameWidth, inner);
-  if (dirty) {
-    cursor.place_text();
-    ImGui::TextDisabled("Edited");
-    cursor.advance(editedWidth, inner);
-    cursor.place(side);
-    SymbolButton save{};
-    save.id = "##save_scene";
-    save.symbol = Symbol::Save;
-    save.on = true;
-    save.enabled = editor_action_enabled(EditorAction::SaveScene);
-    char tooltip[96] = {};
-    const char *chord = editor_shortcut_text(EditorAction::SaveScene);
-    if (chord[0] != '\0') {
-      std::snprintf(tooltip, sizeof(tooltip), "Save (%s)", chord);
-    } else {
-      std::snprintf(tooltip, sizeof(tooltip), "Save");
-    }
-    save.tooltip = tooltip;
-    if (symbol_button(save)) {
-      static_cast<void>(run_editor_action(EditorAction::SaveScene));
-    }
-    cursor.advance(side, gap);
-  } else {
-    // The trailing margin, so the capsule's edge clears the name.
-    cursor.place(side);
-    ImGui::Dummy(ImVec2(0.0F, side));
-    cursor.advance(0.0F, gap);
-  }
-  end_capsule();
+  draw_document_chip(cursor, side, gap);
 
   cursor.place(side);
   SymbolButton preferences{};
@@ -392,9 +377,71 @@ ImVec4 running_tint() noexcept {
                 canvas.z + ((accent.z - canvas.z) * kTint), 1.0F);
 }
 
+/// The status bar's right group, the play state with the simulation speed
+/// and then the frame rate, against the bar's right edge. Returns its
+/// width.
+/// The graphics API the render device draws with, as the status bar names
+/// it: "Vulkan" for "bgfx/Vulkan", the device's own name otherwise, and
+/// nothing before the device is up.
+const char *graphics_api_name() noexcept {
+  const renderer::RenderDevice *device = renderer::render_device();
+  if (device == nullptr) {
+    return "";
+  }
+  const char *slash = std::strchr(device->name, '/');
+  return (slash != nullptr) ? slash + 1 : device->name;
+}
+
+float draw_status_right(float height, float pad) noexcept {
+  const PlayState state = editor_session().playState;
+  const char *stateName = (state == PlayState::Playing)  ? "Playing"
+                          : (state == PlayState::Paused) ? "Paused"
+                                                         : "Edit";
+  char right[96] = {};
+  std::snprintf(right, sizeof(right), "%s  %gx    %s    %.0f fps", stateName,
+                static_cast<double>(core::cvar_get_float("sim.time_scale", 1.0F)),
+                graphics_api_name(),
+                static_cast<double>(core::get_engine_stats().fps));
+  const float width = ImGui::CalcTextSize(right).x;
+  ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - pad - width,
+                             (height - ImGui::GetFontSize()) * 0.5F));
+  ImGui::TextColored(theme_tone_color(ThemeTone::Secondary), "%s", right);
+  return width;
+}
+
+/// The Log's latest warning or error at the bar's left, cut to `room`;
+/// clicking it opens and focuses the Log.
+void draw_last_problem(float height, float pad, float room) noexcept {
+  const LastProblem &problem = last_problem();
+  const float glyph = editor_px(14.0F);
+  const float gap = editor_px(6.0F);
+  if (!problem.found || (room <= glyph + gap)) {
+    return;
+  }
+  char shown[kConsoleMessageCapacity + 4U] = {};
+  fit_text(problem.message, room - glyph - gap, shown, sizeof(shown));
+  const float shownWidth = glyph + gap + ImGui::CalcTextSize(shown).x;
+  ImGui::SetCursorPos(ImVec2(pad, 0.0F));
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  if (ImGui::InvisibleButton("##last_problem", ImVec2(shownWidth, height))) {
+    static_cast<void>(core::cvar_set_bool("editor.show_log", true));
+    editor_session().console.focusRequested = true;
+  }
+  ImGui::SetItemTooltip("%s\nClick to open the Log", problem.message);
+  const bool error = problem.level != core::LogLevel::Warning;
+  const ThemeTone tone = error ? ThemeTone::Danger : ThemeTone::Warning;
+  draw_symbol(ImGui::GetWindowDrawList(), error ? Symbol::Error : Symbol::Warn,
+              ImVec2(at.x, at.y + ((height - glyph) * 0.5F)), glyph,
+              ImGui::GetColorU32(theme_tone_color(tone)));
+  ImGui::SetCursorPos(
+      ImVec2(pad + glyph + gap, (height - ImGui::GetFontSize()) * 0.5F));
+  ImGui::TextColored(theme_tone_color(tone), "%s", shown);
+}
+
 } // namespace
 
 void draw_top_bar() noexcept {
+  sync_window_frame();
   const bool running = editor_session().playState != PlayState::Stopped;
   if (running) {
     ImGui::PushStyleColor(ImGuiCol_MenuBarBg, running_tint());
@@ -412,11 +459,16 @@ void draw_top_bar() noexcept {
     return;
   }
   const float barHeight = ImGui::GetWindowHeight();
+  begin_caption();
   draw_mark(barHeight);
+  const float menusStart = ImGui::GetCursorScreenPos().x;
   draw_main_menus();
   const float menusEnd = ImGui::GetItemRectMax().x;
+  const float barTop = ImGui::GetWindowPos().y;
+  caption_control(menusStart, barTop, menusEnd, barTop + barHeight);
   draw_transport(menusEnd, barHeight);
   draw_document_group(barHeight);
+  end_caption_with_controls();
   ImGui::EndMainMenuBar();
   draw_document_prompts();
 }
@@ -440,51 +492,11 @@ void draw_status_bar() noexcept {
                                                 ImGuiDir_Down, height, kFlags);
   ImGui::PopStyleVar(3);
   ImGui::PopStyleColor();
-  if (!open) {
-    ImGui::End();
-    return;
-  }
-  const float textY = (height - ImGui::GetFontSize()) * 0.5F;
-  const float width = ImGui::GetWindowWidth();
-
-  // The right group: the play state with the simulation speed, then the
-  // frame rate.
-  const PlayState state = editor_session().playState;
-  const char *stateName = (state == PlayState::Playing)  ? "Playing"
-                          : (state == PlayState::Paused) ? "Paused"
-                                                         : "Edit";
-  char right[64] = {};
-  std::snprintf(right, sizeof(right), "%s  %gx    %.0f fps", stateName,
-                static_cast<double>(core::cvar_get_float("sim.time_scale", 1.0F)),
-                static_cast<double>(core::get_engine_stats().fps));
-  const float rightWidth = ImGui::CalcTextSize(right).x;
-  ImGui::SetCursorPos(ImVec2(width - pad - rightWidth, textY));
-  ImGui::TextColored(theme_tone_color(ThemeTone::Secondary), "%s", right);
-
-  // The Log's latest warning or error, cut to the room left of the group.
-  const LastProblem &problem = last_problem();
-  const float glyph = editor_px(14.0F);
-  const float gap = editor_px(6.0F);
-  const float room = width - (pad * 2.0F) - rightWidth - editor_px(24.0F);
-  if (problem.found && (room > glyph + gap)) {
-    char shown[kConsoleMessageCapacity + 4U] = {};
-    fit_text(problem.message, room - glyph - gap, shown, sizeof(shown));
-    const float shownWidth = glyph + gap + ImGui::CalcTextSize(shown).x;
-    ImGui::SetCursorPos(ImVec2(pad, 0.0F));
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    if (ImGui::InvisibleButton("##last_problem", ImVec2(shownWidth, height))) {
-      static_cast<void>(core::cvar_set_bool("editor.show_log", true));
-      editor_session().console.focusRequested = true;
-    }
-    ImGui::SetItemTooltip("%s\nClick to open the Log", problem.message);
-    const bool error = problem.level != core::LogLevel::Warning;
-    const ThemeTone tone = error ? ThemeTone::Danger : ThemeTone::Warning;
-    draw_symbol(ImGui::GetWindowDrawList(),
-                error ? Symbol::Error : Symbol::Warn,
-                ImVec2(at.x, at.y + ((height - glyph) * 0.5F)), glyph,
-                ImGui::GetColorU32(theme_tone_color(tone)));
-    ImGui::SetCursorPos(ImVec2(pad + glyph + gap, textY));
-    ImGui::TextColored(theme_tone_color(tone), "%s", shown);
+  if (open) {
+    const float rightWidth = draw_status_right(height, pad);
+    draw_last_problem(height, pad,
+                      ImGui::GetWindowWidth() - (pad * 2.0F) - rightWidth -
+                          editor_px(24.0F));
   }
   ImGui::End();
 }

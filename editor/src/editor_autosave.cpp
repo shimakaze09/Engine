@@ -10,6 +10,7 @@
 #include <memory>
 #include <system_error>
 
+#include "engine/core/local_time.h"
 #include "engine/core/atomic_file.h"
 #include "engine/core/file_read.h"
 #include "engine/core/json.h"
@@ -97,7 +98,7 @@ bool is_safe_copy_name(const char *file) noexcept {
 }
 
 void format_local_time(char *out, std::size_t capacity) noexcept {
-  const std::tm local = local_time_now();
+  const std::tm local = core::local_time_now();
   if (std::strftime(out, capacity, "%Y-%m-%d %H:%M:%S", &local) == 0U) {
     out[0] = '\0';
   }

@@ -22,6 +22,7 @@
 
 #include "../test_harness.h"
 #include "editor_component_ops.h"
+#include "editor_facet_controls.h"
 #include "editor_panels_inspector.h"
 #include "editor_session.h"
 #include "engine/core/logging.h"
@@ -79,8 +80,8 @@ HeaderFrame header_frame(Entity entity) noexcept {
   ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
   ImGui::Begin("Probe");
   ImGui::PushID("Rigid Body");
-  ImGui::CollapsingHeader("Rigid Body", ImGuiTreeNodeFlags_DefaultOpen |
-                                            ImGuiTreeNodeFlags_AllowOverlap);
+  static_cast<void>(engine::editor::section_header(
+      "Rigid Body", engine::editor::Symbol::Physics));
   frame.headerMin = ImGui::GetItemRectMin();
   frame.headerMax = ImGui::GetItemRectMax();
   const bool popupWasOpen = ImGui::IsPopupOpen("component_menu");

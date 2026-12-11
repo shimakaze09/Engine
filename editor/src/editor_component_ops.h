@@ -49,7 +49,7 @@ bool execute_component_paste_as_new(const runtime::Entity *targets,
                                     std::size_t count) noexcept;
 
 /// Draws the options button at the right edge of the component header
-/// just drawn (a CollapsingHeader drawn with ImGuiTreeNodeFlags_AllowOverlap),
+/// just drawn (a section_header, which allows overlap),
 /// and the menu that button or a right-click on the header opens: Reset,
 /// Copy Component, Paste Component Values and Paste Component As New over
 /// `targets`, the one entity or the selection the section edits, then

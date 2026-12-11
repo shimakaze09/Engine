@@ -1,7 +1,8 @@
 // Private declarations shared by the platform layer's translation units:
 // platform.cpp (SDL lifecycle, window, events), platform_cursor.cpp (mouse
 // capture and cursor modes), platform_file_dialogs.cpp (native and
-// scripted dialogs) and the per-OS platform_os_*.cpp files
+// scripted dialogs), platform_window_frame.cpp (the app-drawn frame) and
+// the per-OS platform_os_*.cpp files
 // (services that do not touch SDL). Only state and helpers that more than
 // one of them needs live here; everything else stays file-local. The header
 // names no SDL, bgfx, Lua or ImGui types, so the OS files include it without
@@ -41,6 +42,11 @@ void let_cursor_go() noexcept;
 /// let_cursor_go, then forgets which refusals were logged, so the next run
 /// logs its own first one. Called as the platform shuts down.
 void reset_cursor_state() noexcept;
+
+/// Forgets the app-drawn frame and its title bar layout with the window
+/// they belonged to. Called as the platform shuts down. Defined in
+/// platform_window_frame.cpp.
+void reset_window_frame_state() noexcept;
 
 /// Empties `outBuffer` and returns whether it can hold a result at all.
 bool validate_path_output(char *outBuffer, std::size_t bufferCapacity) noexcept;

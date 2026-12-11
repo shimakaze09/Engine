@@ -295,6 +295,8 @@ SANCTIONED_SDL_USERS: dict[str, str] = {
         "the platform layer's mouse capture and cursor modes",
     "core/src/platform_file_dialogs.cpp":
         "SDL's native dialogs and their filter and window types",
+    "core/src/platform_window_frame.cpp":
+        "SDL's borderless windows and hit testing for the app-drawn frame",
     "editor/src/editor.cpp": "the ImGui SDL3 backend's one driver",
 }
 

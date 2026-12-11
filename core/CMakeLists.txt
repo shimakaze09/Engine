@@ -112,6 +112,7 @@ engine_add_module_library(engine_core
     src/diagnostic.cpp
     src/log_journal.cpp
     src/log_level.cpp
+    src/local_time.cpp
     src/logging.cpp
     src/loopback_socket.cpp
     src/mcp_lines.cpp
@@ -122,6 +123,7 @@ engine_add_module_library(engine_core
     src/platform_cursor.cpp
     src/game_cursor.cpp
     src/platform_file_dialogs.cpp
+    src/platform_window_frame.cpp
     ${ENGINE_CORE_PLATFORM_OS_SOURCE}
     ${ENGINE_CORE_SOCKET_SOURCE}
     src/project_data.cpp

@@ -22,6 +22,7 @@
 *.mp3 binary
 *.flac binary
 *.ttf binary
+*.otf binary
 
 # Cooked outputs and their sidecars.
 *.mesh binary

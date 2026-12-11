@@ -15,6 +15,7 @@
 
 #include "imgui.h"
 
+#include "editor_facet_controls.h"
 #include "editor_inspector_widgets.h"
 #include "editor_material_edit.h"
 #include "editor_reference_pickers.h"
@@ -41,8 +42,8 @@ bool draw_scalar_fields(renderer::Material &params) noexcept {
   // First, because it decides which of the fields below the shading
   // actually reads: an unlit surface ignores roughness and metallic.
   int shadingModel = static_cast<int>(params.shadingModel);
-  if (ImGui::Combo("Shading Model", &shadingModel, kShadingModelNames,
-                   static_cast<int>(renderer::kShadingModelCount))) {
+  if (inspector_combo("Shading Model", &shadingModel, kShadingModelNames,
+                     static_cast<int>(renderer::kShadingModelCount))) {
     params.shadingModel = static_cast<renderer::ShadingModel>(shadingModel);
     changed = true;
   }
@@ -54,24 +55,28 @@ bool draw_scalar_fields(renderer::Material &params) noexcept {
   changed |= inspector_linear_color3("Emissive", &params.emissive.x,
                                      ImGuiColorEditFlags_HDR |
                                          ImGuiColorEditFlags_Float);
+  changed |= inspector_slider_float("Roughness", &params.roughness, 0.0F,
+                                    1.0F, "%.2f");
+  changed |= inspector_slider_float("Metallic", &params.metallic, 0.0F, 1.0F,
+                                    "%.2f");
   changed |=
-      ImGui::SliderFloat("Roughness", &params.roughness, 0.0F, 1.0F, "%.2f");
-  changed |=
-      ImGui::SliderFloat("Metallic", &params.metallic, 0.0F, 1.0F, "%.2f");
-  changed |= ImGui::SliderFloat("Opacity", &params.opacity, 0.0F, 1.0F, "%.2f");
+      inspector_slider_float("Opacity", &params.opacity, 0.0F, 1.0F, "%.2f");
 
   int alphaMode = static_cast<int>(params.alphaMode);
-  if (ImGui::Combo("Alpha Mode", &alphaMode, kAlphaModeNames, 3)) {
+  if (inspector_combo("Alpha Mode", &alphaMode, kAlphaModeNames, 3)) {
     params.alphaMode = static_cast<renderer::AlphaMode>(alphaMode);
     changed = true;
   }
   if (params.alphaMode == renderer::AlphaMode::Mask) {
-    changed |= ImGui::SliderFloat("Alpha Cutoff", &params.alphaCutoff, 0.0F,
-                                  1.0F, "%.2f");
+    changed |= inspector_slider_float("Alpha Cutoff", &params.alphaCutoff,
+                                      0.0F, 1.0F, "%.2f");
   }
 
-  changed |= ImGui::DragFloat2("UV Tiling", &params.uvTiling.x, 0.01F);
-  changed |= ImGui::DragFloat2("UV Offset", &params.uvOffset.x, 0.01F);
+  const DragRange uvRange{0.01F, 0.0F, 0.0F};
+  changed |= inspector_drag_floats("UV Tiling", &params.uvTiling.x, 2,
+                                   ComponentLetters::Uv, uvRange);
+  changed |= inspector_drag_floats("UV Offset", &params.uvOffset.x, 2,
+                                   ComponentLetters::Uv, uvRange);
   return changed;
 }
 
@@ -157,6 +162,23 @@ void draw_unsaved_material_prompt(const MaterialEditorState &state) noexcept {
   }
 }
 
+/// The Parameters and Textures sections, each in its card; true when a
+/// field changed.
+bool draw_material_sections(MaterialEditorState &state) noexcept {
+  bool changed = false;
+  if (section_header("Parameters", Symbol::Material)) {
+    begin_card();
+    changed |= draw_scalar_fields(state.buffer);
+    end_card();
+  }
+  if (section_header("Textures", Symbol::Texture)) {
+    begin_card();
+    changed |= draw_texture_slot_fields(state.textureSlots);
+    end_card();
+  }
+  return changed;
+}
+
 } // namespace
 
 void draw_material_editor_panel() noexcept {
@@ -197,12 +219,7 @@ void draw_material_editor_panel() noexcept {
         "Edits apply live to the viewport immediately; Save writes to disk.");
     ImGui::Separator();
 
-    if (ImGui::CollapsingHeader("Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= draw_scalar_fields(state.buffer);
-    }
-    if (ImGui::CollapsingHeader("Textures", ImGuiTreeNodeFlags_DefaultOpen)) {
-      changed |= draw_texture_slot_fields(state.textureSlots);
-    }
+    changed |= draw_material_sections(state);
 
     ImGui::Separator();
     if (ImGui::Button("Save")) {

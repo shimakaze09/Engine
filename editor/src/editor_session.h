@@ -70,6 +70,9 @@ struct ContentBrowserNavHistory final {
 /// EditorSession so panel draw code never owns per-frame filter state.
 struct ContentBrowserState final {
   AssetFilterState filter{};
+  /// Folders and assets as a grid of tiles, as Unity's Project window
+  /// shows them by default; off, as a list of rows.
+  bool gridView = true;
   AssetFilterCache filterCache{};
   AssetChildFolderCache childFolderCache{};
   ContentBrowserNavHistory navHistory{};
@@ -110,6 +113,13 @@ struct ConsolePanelState final {
 /// Inspector panel view state: the Add Component search text.
 struct InspectorPanelState final {
   char addComponentFilter[64] = {};
+};
+
+/// Entities panel view state: the search over entity names. While it
+/// holds text the panel lists every matching entity flat, as Unity's
+/// Hierarchy search does.
+struct EntitiesPanelState final {
+  char filter[64] = {};
 };
 
 /// Owns editor UI/session state for the currently attached runtime world.
@@ -272,6 +282,7 @@ struct EditorSession final {
   ReferencePickerState pickers{};
   ConsolePanelState console{};
   InspectorPanelState inspector{};
+  EntitiesPanelState entities{};
 };
 
 /// Returns every piece of session state that outlives a world to its

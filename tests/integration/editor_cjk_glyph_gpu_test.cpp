@@ -2,7 +2,7 @@
 // as real glyphs, through the editor's own fonts and ImGui renderer on a
 // real device.
 //
-// The test loads the editor's fonts exactly as the editor does (Roboto
+// The test loads the editor's fonts exactly as the editor does (Inter
 // with the bundled CJK face merged behind it), draws three CJK glyphs and
 // one codepoint no font has onto a black panel, presents through the
 // editor's bgfx renderer and reads the frame back. A glyph the fonts lack

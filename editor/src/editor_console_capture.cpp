@@ -10,6 +10,7 @@
 #include "engine/core/diagnostic.h"
 #include "engine/core/fixed_ring.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -21,8 +22,6 @@ namespace engine::editor {
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
-
 std::mutex g_captureMutex{};
 /// Retained entries, oldest first; a full ring drops its oldest entry so
 /// the newest diagnostics are always the ones kept. Guarded by
@@ -31,12 +30,11 @@ engine::core::FixedRing<ConsoleEntry, kMaxConsoleEntries> g_ring{};
 std::uint64_t g_nextSequence = 1U;
 std::uint64_t g_totalIngested = 0U;
 std::uint64_t g_sessionMarkerSeq = 0U;
-// The capture epoch, read lock-free by the sink from any logging thread
-// and written by console_capture_initialize under the mutex; atomic so
-// the two never race. Any value the sink reads is a valid epoch:
-// a re-initialize only re-bases later timestamps.
-std::atomic<Clock::rep> g_captureStartTicks{0};
 bool g_sinkRegistered = false;
+
+/// Lines the ring holds per level, each repeat of a collapsed line
+/// counted; guarded by g_captureMutex.
+std::uint32_t g_levelCounts[kConsoleLevelCount] = {};
 
 std::atomic<std::uint32_t> g_unseenErrors{0U};
 std::atomic<std::uint32_t> g_unseenWarnings{0U};
@@ -92,17 +90,30 @@ void ingest_locked(ConsoleEntry candidate) noexcept {
   ++g_totalIngested;
   candidate.sequence = g_nextSequence++;
 
+  const auto level = static_cast<std::size_t>(candidate.level);
+  if (level < kConsoleLevelCount) {
+    ++g_levelCounts[level];
+  }
   ConsoleEntry *last = g_ring.back();
   if ((last != nullptr) && (last->level == candidate.level) &&
       (std::strcmp(last->channel, candidate.channel) == 0) &&
       (std::strcmp(last->message, candidate.message) == 0)) {
     ++last->repeatCount;
     last->sequence = candidate.sequence;
-    last->captureTimeMs = candidate.captureTimeMs;
+    last->wallTimeMs = candidate.wallTimeMs;
     last->frameIndex = candidate.frameIndex;
     return; // collapsed; no new slot, no additional badge increment
   }
 
+  // The oldest line leaves the ring to make room: its count goes with it.
+  const ConsoleEntry *oldest = g_ring.full() ? g_ring.at(0U) : nullptr;
+  if (oldest != nullptr) {
+    const auto oldLevel = static_cast<std::size_t>(oldest->level);
+    if (oldLevel < kConsoleLevelCount) {
+      g_levelCounts[oldLevel] -=
+          std::min(g_levelCounts[oldLevel], oldest->repeatCount);
+    }
+  }
   static_cast<void>(g_ring.push_overwrite(candidate));
 
   if (candidate.level >= core::LogLevel::Error) {
@@ -125,11 +136,9 @@ void console_capture_sink(const core::Diagnostic &record,
   copy_truncated(candidate.message, sizeof(candidate.message), record.message,
                 &candidate.truncated);
   candidate.frameIndex = record.frame;
-  const Clock::time_point captureStart{Clock::duration(
-      g_captureStartTicks.load(std::memory_order_relaxed))};
-  candidate.captureTimeMs = static_cast<std::uint64_t>(
+  candidate.wallTimeMs = static_cast<std::int64_t>(
       std::chrono::duration_cast<std::chrono::milliseconds>(
-          Clock::now() - captureStart)
+          std::chrono::system_clock::now().time_since_epoch())
           .count());
 
   static_assert(sizeof(candidate.referencePath) >= sizeof(record.path),
@@ -167,6 +176,9 @@ void console_capture_sink(const core::Diagnostic &record,
 /// compiler elides.
 void reset_state_locked() noexcept {
   g_ring.clear();
+  for (std::uint32_t &count : g_levelCounts) {
+    count = 0U;
+  }
   g_nextSequence = 1U;
   g_totalIngested = 0U;
   g_sessionMarkerSeq = 0U;
@@ -219,8 +231,6 @@ void console_capture_initialize() noexcept {
   {
     std::lock_guard<std::mutex> lock(g_captureMutex);
     reset_state_locked();
-    g_captureStartTicks.store(Clock::now().time_since_epoch().count(),
-                              std::memory_order_relaxed);
   }
 
   if (!g_sinkRegistered) {
@@ -269,6 +279,12 @@ bool console_capture_get_entry(std::size_t index, ConsoleEntry *out) noexcept {
 std::uint64_t console_capture_total_ingested() noexcept {
   std::lock_guard<std::mutex> lock(g_captureMutex);
   return g_totalIngested;
+}
+
+std::uint32_t console_capture_level_count(core::LogLevel level) noexcept {
+  const auto index = static_cast<std::size_t>(level);
+  std::lock_guard<std::mutex> lock(g_captureMutex);
+  return (index < kConsoleLevelCount) ? g_levelCounts[index] : 0U;
 }
 
 std::uint32_t console_capture_unseen_error_count() noexcept {

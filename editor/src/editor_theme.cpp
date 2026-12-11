@@ -230,6 +230,7 @@ AccentColors accent_colors(EditorAccent accent, EditorTheme theme) noexcept {
       .text = dark ? mix_toward(base, 0xFFU, 0.4F)
                    : mix_toward(base, 0x00U, 0.2F),
       .soft = with_alpha(base, dark ? 0x38U : 0x24U),
+      .onBase = 0xFFFFFFFFU,
   };
 }
 
@@ -299,16 +300,18 @@ AccentColors current_accent_colors() noexcept {
   return accent_colors(g_applied.accent, g_applied.theme);
 }
 
-void apply_theme_colors(ImGuiStyle &style, EditorTheme theme,
-                        EditorAccent accent) noexcept {
-  // A new ImGui colour slot must be given a token here before this
-  // compiles, so no slot keeps ImGui's stock blue.
-  static_assert(ImGuiCol_COUNT == 62, "map the new ImGuiCol slot to a token");
-  const ThemeTokens &t = theme_tokens(theme);
-  const AccentColors a = accent_colors(accent, theme);
+namespace {
+
+/// Sets one ImGui colour slot from a token.
+void set_slot(ImGuiStyle &style, ImGuiCol slot, ThemeColor color) noexcept {
+  style.Colors[slot] = theme_color_vec4(color);
+}
+
+/// Text, windows, frames, title and menu bars and scrollbars.
+void paint_surfaces(ImGuiStyle &style, const ThemeTokens &t) noexcept {
   constexpr ThemeColor kClear = 0x00000000U;
   const auto set = [&style](ImGuiCol slot, ThemeColor color) noexcept {
-    style.Colors[slot] = theme_color_vec4(color);
+    set_slot(style, slot, color);
   };
   set(ImGuiCol_Text, t.text);
   set(ImGuiCol_TextDisabled, t.textTertiary);
@@ -328,6 +331,16 @@ void apply_theme_colors(ImGuiStyle &style, EditorTheme theme,
   set(ImGuiCol_ScrollbarGrab, t.track);
   set(ImGuiCol_ScrollbarGrabHovered, t.textTertiary);
   set(ImGuiCol_ScrollbarGrabActive, t.textSecondary);
+}
+
+/// Checks, sliders, buttons, the selection, separators, resize grips, the
+/// text cursor and the tabs.
+void paint_controls(ImGuiStyle &style, const ThemeTokens &t,
+                    const AccentColors &a) noexcept {
+  constexpr ThemeColor kClear = 0x00000000U;
+  const auto set = [&style](ImGuiCol slot, ThemeColor color) noexcept {
+    set_slot(style, slot, color);
+  };
   set(ImGuiCol_CheckMark, a.text);
   set(ImGuiCol_SliderGrab, a.base);
   set(ImGuiCol_SliderGrabActive, a.text);
@@ -355,6 +368,16 @@ void apply_theme_colors(ImGuiStyle &style, EditorTheme theme,
   set(ImGuiCol_TabDimmed, kClear);
   set(ImGuiCol_TabDimmedSelected, t.panel);
   set(ImGuiCol_TabDimmedSelectedOverline, kClear);
+}
+
+/// Docking, plots, tables, links, drag and drop, navigation and the
+/// modal dimming.
+void paint_overlays(ImGuiStyle &style, const ThemeTokens &t,
+                    const AccentColors &a) noexcept {
+  constexpr ThemeColor kClear = 0x00000000U;
+  const auto set = [&style](ImGuiCol slot, ThemeColor color) noexcept {
+    set_slot(style, slot, color);
+  };
   set(ImGuiCol_DockingPreview, with_alpha(a.base, 0x73U));
   set(ImGuiCol_DockingEmptyBg, t.canvas);
   set(ImGuiCol_PlotLines, t.textSecondary);
@@ -376,6 +399,20 @@ void apply_theme_colors(ImGuiStyle &style, EditorTheme theme,
   set(ImGuiCol_NavWindowingHighlight, with_alpha(t.text, 0xB3U));
   set(ImGuiCol_NavWindowingDimBg, 0x00000059U);
   set(ImGuiCol_ModalWindowDimBg, 0x00000073U);
+}
+
+} // namespace
+
+void apply_theme_colors(ImGuiStyle &style, EditorTheme theme,
+                        EditorAccent accent) noexcept {
+  // A new ImGui colour slot must be given a token in one of the three
+  // painters before this compiles, so no slot keeps ImGui's stock blue.
+  static_assert(ImGuiCol_COUNT == 62, "map the new ImGuiCol slot to a token");
+  const ThemeTokens &t = theme_tokens(theme);
+  const AccentColors a = accent_colors(accent, theme);
+  paint_surfaces(style, t);
+  paint_controls(style, t, a);
+  paint_overlays(style, t, a);
 }
 
 void apply_theme_metrics(ImGuiStyle &style) noexcept {

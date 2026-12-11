@@ -225,7 +225,7 @@
     "lines": [80]
    },
    "initialize_editor": {
-    "lines": [103]
+    "lines": [75]
    }
   },
   "editor/src/editor_asset_create.cpp": {
@@ -247,17 +247,6 @@
   "editor/src/editor_autosave.cpp": {
    "autosave_begin_session": {
     "lines": [62]
-   }
-  },
-  "editor/src/editor_chrome.cpp": {
-   "draw_document_group": {
-    "lines": [87]
-   },
-   "draw_status_bar": {
-    "lines": [66]
-   },
-   "draw_transport": {
-    "lines": [98]
    }
   },
   "editor/src/editor_commands.cpp": {
@@ -285,40 +274,23 @@
     "lines": [87]
    }
   },
-  "editor/src/editor_entity_tags.cpp": {
-   "draw_entity_tags_row": {
-    "lines": [69]
-   }
-  },
-  "editor/src/editor_fonts.cpp": {
-   "load_editor_fonts": {
-    "lines": [75]
-   }
-  },
   "editor/src/editor_multi_edit.cpp": {
    "multi_edit_stage_field": {
     "lines": [85]
    }
   },
   "editor/src/editor_panels_assets.cpp": {
-   "draw_asset_browser_panel": {
-    "lines": [72]
-   },
    "draw_folder_import_settings": {
-    "lines": [79]
+    "lines": [78]
    },
    "draw_import_settings_inspector": {
-    "lines": [79]
+    "lines": [78]
    }
   },
   "editor/src/editor_panels_console.cpp": {
    "draw_console_panel": {
-    "cognitive": [34],
-    "lines": [122]
-   },
-   "draw_entry_row": {
     "cognitive": [33],
-    "lines": [73]
+    "lines": [90]
    }
   },
   "editor/src/editor_panels_diagnostics.cpp": {
@@ -327,21 +299,17 @@
    }
   },
   "editor/src/editor_panels_inspector.cpp": {
-   "<lambda>": {
-    "cognitive": [27]
-   },
    "draw_component_section": {
     "lines": [69],
     "parameters": [8]
    },
    "draw_component_sections": {
-    "cognitive": [62],
-    "lines": [268],
+    "cognitive": [30],
+    "lines": [214],
     "nesting": [5]
    },
    "draw_inspector_panel": {
-    "cognitive": [32],
-    "lines": [154]
+    "lines": [107]
    }
   },
   "editor/src/editor_panels_inspector_custom.cpp": {
@@ -355,37 +323,21 @@
     "cognitive": [30],
     "lines": [119],
     "nesting": [5]
-   },
-   "draw_mesh_component_fields": {
-    "lines": [74],
-    "nesting": [5]
    }
   },
   "editor/src/editor_panels_inspector_generic.cpp": {
    "draw_field": {
-    "cognitive": [56],
-    "lines": [127],
+    "cognitive": [54],
+    "lines": [119],
     "nesting": [5]
    },
    "draw_layer_mask_field": {
     "nesting": [5]
    }
   },
-  "editor/src/editor_panels_main.cpp": {
-   "draw_entity_row": {
-    "cognitive": [28],
-    "lines": [107]
-   },
-   "draw_main_menus": {
-    "cognitive": [60],
-    "lines": [159],
-    "nesting": [5]
-   }
-  },
   "editor/src/editor_panels_material.cpp": {
    "draw_material_editor_panel": {
-    "cognitive": [26],
-    "lines": [78]
+    "lines": [73]
    }
   },
   "editor/src/editor_panels_rendering.cpp": {
@@ -395,19 +347,11 @@
   },
   "editor/src/editor_panels_viewport.cpp": {
    "draw_scene_viewport_panel": {
-    "cognitive": [81],
-    "lines": [268]
+    "cognitive": [79],
+    "lines": [258]
    }
   },
   "editor/src/editor_preferences.cpp": {
-   "draw_editor_preferences_panel": {
-    "lines": [65]
-   },
-   "draw_shortcut_bindings": {
-    "cognitive": [38],
-    "lines": [68],
-    "nesting": [5]
-   },
    "read_line": {
     "cognitive": [48],
     "lines": [127]
@@ -416,11 +360,6 @@
   "editor/src/editor_project_files.cpp": {
    "next_timestamped_path": {
     "parameters": [8]
-   }
-  },
-  "editor/src/editor_project_hub.cpp": {
-   "draw_recent_rows": {
-    "lines": [70]
    }
   },
   "editor/src/editor_recent_list.cpp": {
@@ -434,15 +373,6 @@
    }
   },
   "editor/src/editor_reference_pickers.cpp": {
-   "draw_asset_reference_picker": {
-    "lines": [71]
-   },
-   "draw_entity_reference_picker": {
-    "lines": [75]
-   },
-   "draw_path_reference_picker": {
-    "lines": [63]
-   },
    "scan_paths_by_extension": {
     "parameters": [7]
    }
@@ -452,11 +382,6 @@
     "lines": [82]
    }
   },
-  "editor/src/editor_scene_toolbar.cpp": {
-   "draw_scene_tool_strip": {
-    "lines": [124]
-   }
-  },
   "editor/src/editor_script_behaviours.cpp": {
    "draw_script_behaviour_list": {
     "cognitive": [30],
@@ -464,9 +389,6 @@
    }
   },
   "editor/src/editor_script_properties.cpp": {
-   "draw_field": {
-    "cognitive": [38]
-   },
    "draw_script_property_fields": {
     "cognitive": [45],
     "lines": [90]
@@ -486,24 +408,6 @@
    },
    "run_editor_action": {
     "lines": [89]
-   }
-  },
-  "editor/src/editor_symbols.cpp": {
-   "draw_symbol": {
-    "nesting": [5]
-   },
-   "parse_path": {
-    "cognitive": [50],
-    "lines": [146],
-    "nesting": [5]
-   },
-   "push_arc": {
-    "parameters": [8]
-   }
-  },
-  "editor/src/editor_theme.cpp": {
-   "apply_theme_colors": {
-    "lines": [76]
    }
   },
   "editor/src/editor_transform_util.h": {

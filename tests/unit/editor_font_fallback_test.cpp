@@ -84,7 +84,7 @@ void check_missing_font_takes_fallback() noexcept {
     return;
   }
   g_tests.check(
-      !std::filesystem::exists("engine_assets/fonts/Roboto-Medium.ttf", ec),
+      !std::filesystem::exists("engine_assets/fonts/Inter-Medium.otf", ec),
       "scratch working directory carries no editor font");
 
   g_tests.check(font_warnings_during_initialize() == 1U,

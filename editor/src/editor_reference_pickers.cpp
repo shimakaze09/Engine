@@ -9,6 +9,7 @@
 #endif
 
 #include "imgui.h"
+#include "imgui_internal.h"
 
 #include <cstdio>
 #include <cstring>
@@ -19,6 +20,8 @@
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
+#include "editor_entity_symbol.h"
+#include "editor_facet_controls.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
@@ -59,6 +62,143 @@ std::size_t filter_entities_by_name(
   return written;
 }
 
+namespace {
+
+/// What a reference field shows in its frame: the referenced thing's
+/// symbol and short name, with its whole name on hover; "None" faint when
+/// it is empty; "Missing" in the danger tone when it no longer resolves.
+struct ReferenceLook final {
+  Symbol symbol = Symbol::File;
+  const char *name = "";
+  const char *full = "";
+  bool empty = false;
+  bool missing = false;
+};
+
+/// The part of `path` after its last '/'.
+const char *path_leaf(const char *path) noexcept {
+  const char *slash = std::strrchr(path, '/');
+  return (slash != nullptr) ? slash + 1 : path;
+}
+
+/// Where the combo about to be drawn will put its frame.
+ImRect reference_frame() noexcept {
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  return ImRect(min, ImVec2(min.x + ImGui::CalcItemWidth(),
+                            min.y + ImGui::GetFrameHeight()));
+}
+
+/// Draws `look` in the combo's `frame`, clear of its arrow, as the Facet
+/// mockup's reference pills read: the symbol, then the name cut to fit.
+void draw_reference_look(const ImRect &frame,
+                         const ReferenceLook &look) noexcept {
+  const ThemeTokens &tokens = current_theme_tokens();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const float pad = ImGui::GetStyle().FramePadding.x;
+  const float glyph = ImGui::GetFontSize();
+  const float y = frame.Min.y + ((frame.GetHeight() - glyph) * 0.5F);
+  float x = frame.Min.x + pad;
+  if (!look.empty) {
+    draw_symbol(list, look.symbol, ImVec2(x, y), glyph,
+                theme_color_u32(look.missing ? tokens.dangerText : tokens.icon));
+    x += glyph + editor_px(6.0F);
+  }
+  const char *text = look.empty ? "None" : (look.missing ? "Missing" : look.name);
+  const ThemeColor ink = look.empty
+                             ? tokens.textTertiary
+                             : (look.missing ? tokens.dangerText : tokens.text);
+  const float right = frame.Max.x - ImGui::GetFrameHeight() - pad;
+  const ImVec2 size = ImGui::CalcTextSize(text);
+  ImGui::PushStyleColor(ImGuiCol_Text, theme_color_vec4(ink));
+  ImGui::RenderTextEllipsis(list, ImVec2(x, y), ImVec2(right, y + size.y),
+                            right, text, nullptr, &size);
+  ImGui::PopStyleColor();
+  ImGui::LogText("%s", text);
+  if (!look.empty && (look.full[0] != '\0') &&
+      ImGui::IsMouseHoveringRect(frame.Min, frame.Max) &&
+      ImGui::IsWindowHovered()) {
+    ImGui::SetTooltip("%s", look.full);
+  }
+}
+
+/// The entity picker's popup: a search, None, then the named entities
+/// that match it; true when one was chosen.
+bool entity_choices(runtime::World &world, char *query, std::size_t querySize,
+                    runtime::PersistentId *value,
+                    bool (*predicate)(const runtime::World &,
+                                      runtime::Entity) noexcept) noexcept {
+  bool changed = false;
+  if (ImGui::IsWindowAppearing()) {
+    query[0] = '\0';
+  }
+  ImGui::SetNextItemWidth(-1.0F);
+  ImGui::InputTextWithHint("##search", "Search...", query, querySize);
+
+  if (ImGui::Selectable("<none>", *value == runtime::kInvalidPersistentId)) {
+    *value = runtime::kInvalidPersistentId;
+    changed = true;
+  }
+
+  constexpr std::size_t kMaxHits = 64U;
+  EntityPickerResult hits[kMaxHits];
+  const std::size_t hitCount =
+      filter_entities_by_name(world, query, hits, kMaxHits, predicate);
+  for (std::size_t i = 0U; i < hitCount; ++i) {
+    ImGui::PushID(static_cast<int>(i));
+    const bool isSelected = (*value == hits[i].persistentId);
+    if (ImGui::Selectable(hits[i].name, isSelected)) {
+      *value = hits[i].persistentId;
+      changed = true;
+    }
+    ImGui::PopID();
+  }
+  if (hitCount == kMaxHits) {
+    ImGui::TextDisabled("More results than shown -- refine the search.");
+  }
+  return changed;
+}
+
+/// The asset picker's popup: a search, None, then the assets of the
+/// type that match it; true when one was chosen through `assign`.
+template <typename Assign>
+bool asset_choices(content::AssetTypeTag typeTag, char *query,
+                   std::size_t querySize, std::uint64_t value,
+                   Assign &assign) noexcept {
+  bool changed = false;
+  if (ImGui::IsWindowAppearing()) {
+    query[0] = '\0';
+  }
+  ImGui::SetNextItemWidth(-1.0F);
+  ImGui::InputTextWithHint("##search", "Search...", query, querySize);
+
+  if (ImGui::Selectable("<none>", value == 0ULL)) {
+    assign(content::kInvalidAssetId);
+    changed = true;
+  }
+
+  constexpr std::size_t kMaxHits = 64U;
+  runtime::EditorAssetSearchResult hits[kMaxHits];
+  std::size_t matchCount = 0U;
+  const std::size_t hitCount = runtime::editor_query_assets(
+      typeTag, query, hits, kMaxHits, &matchCount);
+  for (std::size_t i = 0U; i < hitCount; ++i) {
+    ImGui::PushID(static_cast<int>(i));
+    const bool isSelected = (value == hits[i].assetId);
+    if (ImGui::Selectable(hits[i].path, isSelected)) {
+      assign(hits[i].assetId);
+      changed = true;
+    }
+    ImGui::PopID();
+  }
+  if (matchCount > hitCount) {
+    ImGui::TextDisabled("Showing %zu of %zu -- refine the search.", hitCount,
+                        matchCount);
+  }
+  return changed;
+}
+
+} // namespace
+
 bool entity_reference_is_live(const runtime::World &world,
                               runtime::PersistentId persistentId) noexcept {
   if (persistentId == runtime::kInvalidPersistentId) {
@@ -80,20 +220,9 @@ bool draw_entity_reference_picker(
   }
 
   bool changed = false;
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
+  begin_property(label);
 
   const bool resolved = entity_reference_is_live(*world, *value);
-  if ((*value != runtime::kInvalidPersistentId) && !resolved) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
-                       "Missing entity (id %u)",
-                       static_cast<unsigned>(*value));
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Clear")) {
-      *value = runtime::kInvalidPersistentId;
-      changed = true;
-    }
-  }
 
   char previewText[runtime::NameComponent::kMaxNameLength + 1U] = "<none>";
   if (resolved) {
@@ -112,38 +241,30 @@ bool draw_entity_reference_picker(
 
   char *query = editor_session().pickers.entityQuery;
   constexpr std::size_t kQuerySize = sizeof(ReferencePickerState::entityQuery);
-  if (ImGui::BeginCombo("##picker", previewText)) {
-    if (ImGui::IsWindowAppearing()) {
-      query[0] = '\0';
-    }
-    ImGui::SetNextItemWidth(-1.0F);
-    ImGui::InputTextWithHint("##search", "Search...", query, kQuerySize);
+  ReferenceLook look{};
+  look.symbol = Symbol::Entity;
+  look.name = previewText;
+  look.full = previewText;
+  look.empty = *value == runtime::kInvalidPersistentId;
+  look.missing = !look.empty && !resolved;
+  const ImRect frame = reference_frame();
+  if (ImGui::BeginCombo("##picker", "")) {
+    changed = entity_choices(*world, query, kQuerySize, value, predicate) || changed;
+    ImGui::EndCombo();
+  }
+  draw_reference_look(frame, look);
 
-    if (ImGui::Selectable("<none>", *value == runtime::kInvalidPersistentId)) {
+  if ((*value != runtime::kInvalidPersistentId) && !resolved) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
+                       "Missing entity (id %u)",
+                       static_cast<unsigned>(*value));
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Clear")) {
       *value = runtime::kInvalidPersistentId;
       changed = true;
     }
-
-    constexpr std::size_t kMaxHits = 64U;
-    EntityPickerResult hits[kMaxHits];
-    const std::size_t hitCount =
-        filter_entities_by_name(*world, query, hits, kMaxHits, predicate);
-    for (std::size_t i = 0U; i < hitCount; ++i) {
-      ImGui::PushID(static_cast<int>(i));
-      const bool isSelected = (*value == hits[i].persistentId);
-      if (ImGui::Selectable(hits[i].name, isSelected)) {
-        *value = hits[i].persistentId;
-        changed = true;
-      }
-      ImGui::PopID();
-    }
-    if (hitCount == kMaxHits) {
-      ImGui::TextDisabled("More results than shown -- refine the search.");
-    }
-    ImGui::EndCombo();
   }
-
-  ImGui::PopID();
+  end_property();
   return changed;
 }
 
@@ -163,14 +284,29 @@ bool draw_asset_reference_picker(const char *label,
   };
 
   bool changed = false;
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
+  begin_property(label);
 
   char displayPath[260] = {};
   const bool resolved =
       (*value != 0ULL) &&
       runtime::editor_asset_display_path(*value, displayPath,
                                          sizeof(displayPath));
+
+  char *query = editor_session().pickers.assetQuery;
+  constexpr std::size_t kQuerySize = sizeof(ReferencePickerState::assetQuery);
+  ReferenceLook look{};
+  look.symbol = asset_type_symbol(typeTag);
+  look.name = path_leaf(displayPath);
+  look.full = displayPath;
+  look.empty = *value == 0ULL;
+  look.missing = !look.empty && !resolved;
+  const ImRect frame = reference_frame();
+  if (ImGui::BeginCombo("##picker", "")) {
+    changed = asset_choices(typeTag, query, kQuerySize, *value, assign) || changed;
+    ImGui::EndCombo();
+  }
+  draw_reference_look(frame, look);
+
   if ((*value != 0ULL) && !resolved) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
                        "Missing asset (id 0x%016llx)",
@@ -181,49 +317,33 @@ bool draw_asset_reference_picker(const char *label,
       changed = true;
     }
   }
-
-  char *query = editor_session().pickers.assetQuery;
-  constexpr std::size_t kQuerySize = sizeof(ReferencePickerState::assetQuery);
-  const char *previewText =
-      resolved ? displayPath : ((*value == 0ULL) ? "<none>" : "<missing>");
-  if (ImGui::BeginCombo("##picker", previewText)) {
-    if (ImGui::IsWindowAppearing()) {
-      query[0] = '\0';
-    }
-    ImGui::SetNextItemWidth(-1.0F);
-    ImGui::InputTextWithHint("##search", "Search...", query, kQuerySize);
-
-    if (ImGui::Selectable("<none>", *value == 0ULL)) {
-      assign(content::kInvalidAssetId);
-      changed = true;
-    }
-
-    constexpr std::size_t kMaxHits = 64U;
-    runtime::EditorAssetSearchResult hits[kMaxHits];
-    std::size_t matchCount = 0U;
-    const std::size_t hitCount = runtime::editor_query_assets(
-        typeTag, query, hits, kMaxHits, &matchCount);
-    for (std::size_t i = 0U; i < hitCount; ++i) {
-      ImGui::PushID(static_cast<int>(i));
-      const bool isSelected = (*value == hits[i].assetId);
-      if (ImGui::Selectable(hits[i].path, isSelected)) {
-        assign(hits[i].assetId);
-        changed = true;
-      }
-      ImGui::PopID();
-    }
-    if (matchCount > hitCount) {
-      ImGui::TextDisabled("Showing %zu of %zu -- refine the search.", hitCount,
-                          matchCount);
-    }
-    ImGui::EndCombo();
-  }
-
-  ImGui::PopID();
+  end_property();
   return changed;
 }
 
 namespace {
+
+/// The symbol of the files a path picker lists, by their extension.
+Symbol extension_symbol(const char *extension) noexcept {
+  if (extension == nullptr) {
+    return Symbol::File;
+  }
+  struct Row final {
+    const char *extension;
+    Symbol symbol;
+  };
+  constexpr Row kRows[] = {
+      {".lua", Symbol::Script},       {".animctrl", Symbol::State},
+      {".navmesh", Symbol::Navmesh},  {".scene", Symbol::Scene},
+      {".prefab", Symbol::Prefab},    {".mat", Symbol::Material},
+  };
+  for (const Row &row : kRows) {
+    if (std::strcmp(extension, row.extension) == 0) {
+      return row.symbol;
+    }
+  }
+  return Symbol::File;
+}
 
 /// Hard bound on the path picker's directory walk (mirrors the asset
 /// browser panel's kMaxAssetTreeDepth so both stay loop-free on the same
@@ -304,6 +424,42 @@ std::filesystem::path resolve_virtual_path(const char *virtualPath) noexcept {
         (virtualPath + mountLen + 1U);
 }
 
+/// The path picker's popup: a search, None, then the files with the
+/// extension that match it; true when one was chosen.
+bool path_choices(const char *extension, char *query, std::size_t querySize,
+                  char *pathBuffer, std::size_t pathBufferSize) noexcept {
+  bool changed = false;
+  if (ImGui::IsWindowAppearing()) {
+    query[0] = '\0';
+  }
+  ImGui::SetNextItemWidth(-1.0F);
+  ImGui::InputTextWithHint("##search", "Search...", query, querySize);
+
+  if (ImGui::Selectable("<none>", pathBuffer[0] == '\0')) {
+    pathBuffer[0] = '\0';
+    changed = true;
+  }
+
+  constexpr std::size_t kMaxHits = 64U;
+  // Scratch for this frame's hits only; nothing reads it across frames.
+  static char hits[kMaxHits][196];
+  const std::size_t hitCount = scan_paths_by_extension(
+      editor_asset_root(), 0U, extension, query, hits, kMaxHits, 0U);
+  for (std::size_t i = 0U; i < hitCount; ++i) {
+    ImGui::PushID(static_cast<int>(i));
+    const bool isSelected = (std::strcmp(pathBuffer, hits[i]) == 0);
+    if (ImGui::Selectable(hits[i], isSelected)) {
+      std::snprintf(pathBuffer, pathBufferSize, "%s", hits[i]);
+      changed = true;
+    }
+    ImGui::PopID();
+  }
+  if (hitCount == kMaxHits) {
+    ImGui::TextDisabled("More results than shown -- refine the search.");
+  }
+  return changed;
+}
+
 } // namespace
 
 bool draw_path_reference_picker(const char *label, char *pathBuffer,
@@ -315,8 +471,7 @@ bool draw_path_reference_picker(const char *label, char *pathBuffer,
   }
 
   bool changed = false;
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
+  begin_property(label);
 
   const bool hasPath = pathBuffer[0] != '\0';
   const std::filesystem::path resolvedOsPath =
@@ -324,6 +479,23 @@ bool draw_path_reference_picker(const char *label, char *pathBuffer,
   const bool resolvesOnDisk =
       hasPath && !resolvedOsPath.empty() &&
       std::filesystem::exists(resolvedOsPath);
+
+
+  char *query = editor_session().pickers.pathQuery;
+  constexpr std::size_t kQuerySize = sizeof(ReferencePickerState::pathQuery);
+  ReferenceLook look{};
+  look.symbol = extension_symbol(extension);
+  look.name = path_leaf(pathBuffer);
+  look.full = pathBuffer;
+  look.empty = !hasPath;
+  look.missing = hasPath && !resolvesOnDisk;
+  const ImRect frame = reference_frame();
+  if (ImGui::BeginCombo("##picker", "")) {
+    changed = path_choices(extension, query, kQuerySize, pathBuffer, pathBufferSize) || changed;
+    ImGui::EndCombo();
+  }
+  draw_reference_look(frame, look);
+
   if (hasPath && !resolvesOnDisk) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "Missing file: %s",
                        pathBuffer);
@@ -333,43 +505,7 @@ bool draw_path_reference_picker(const char *label, char *pathBuffer,
       changed = true;
     }
   }
-
-  char *query = editor_session().pickers.pathQuery;
-  constexpr std::size_t kQuerySize = sizeof(ReferencePickerState::pathQuery);
-  const char *previewText = hasPath ? pathBuffer : "<none>";
-  if (ImGui::BeginCombo("##picker", previewText)) {
-    if (ImGui::IsWindowAppearing()) {
-      query[0] = '\0';
-    }
-    ImGui::SetNextItemWidth(-1.0F);
-    ImGui::InputTextWithHint("##search", "Search...", query, kQuerySize);
-
-    if (ImGui::Selectable("<none>", !hasPath)) {
-      pathBuffer[0] = '\0';
-      changed = true;
-    }
-
-    constexpr std::size_t kMaxHits = 64U;
-    // Scratch for this frame's hits only; nothing reads it across frames.
-    static char hits[kMaxHits][196];
-    const std::size_t hitCount = scan_paths_by_extension(
-        editor_asset_root(), 0U, extension, query, hits, kMaxHits, 0U);
-    for (std::size_t i = 0U; i < hitCount; ++i) {
-      ImGui::PushID(static_cast<int>(i));
-      const bool isSelected = (std::strcmp(pathBuffer, hits[i]) == 0);
-      if (ImGui::Selectable(hits[i], isSelected)) {
-        std::snprintf(pathBuffer, pathBufferSize, "%s", hits[i]);
-        changed = true;
-      }
-      ImGui::PopID();
-    }
-    if (hitCount == kMaxHits) {
-      ImGui::TextDisabled("More results than shown -- refine the search.");
-    }
-    ImGui::EndCombo();
-  }
-
-  ImGui::PopID();
+  end_property();
   return changed;
 }
 

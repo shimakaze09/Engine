@@ -1,0 +1,468 @@
+// Verifies Facet's shared controls (editor/src/editor_facet_controls.h) on
+// headless ImGui frames: a symbol button reports a click only while it is
+// enabled; a section header starts in its default state, opens and closes
+// on a click, keeps that state per label, and still toggles with a label
+// too long to pad; a property row puts its label in the left column and
+// its value from there to the row's end, and a "##" row only the value;
+// a field name reads as a label; a field's label names no unit; a
+// vector's and a colour's components are named by their letters, in one
+// joined field filling the row, under its label when the row is too
+// narrow to hold it beside; a card insets its rows from both edges; a
+// switch flips its value on a click and a dashed button reports its
+// click; and every component the Inspector can
+// show and every asset type the Assets panel lists has a symbol, a
+// component's the same one an entity with only that component shows.
+
+#if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
+    !defined(__PRFCHWINTRIN_H)
+#define __PRFCHWINTRIN_H // NOLINT(bugprone-reserved-identifier)
+#endif
+
+#include "imgui.h"
+#include "imgui_internal.h"
+
+#include <cfloat>
+#include <cstddef>
+#include <cstring>
+#include <initializer_list>
+#include <string>
+
+#include "../test_harness.h"
+#include "editor_component_registry.h"
+#include "editor_entity_symbol.h"
+#include "editor_facet_controls.h"
+#include "editor_inspector_widgets.h"
+#include "editor_panels_inspector_generic.h"
+#include "editor_symbols.h"
+#include "editor_theme.h"
+#include "engine/core/cvar.h"
+#include "engine/core/logging.h"
+#include "engine/runtime/reflect_types.h"
+#include "engine/runtime/world.h"
+
+namespace {
+
+using namespace engine::editor;
+
+engine::tests::TestContext g_tests;
+
+void check(bool condition, const char *name) noexcept {
+  g_tests.check(condition, name);
+}
+
+/// What one frame of the probe window saw.
+struct ControlsFrame final {
+  bool buttonClicked = false;
+  ImVec2 buttonCenter{};
+  bool firstOpen = false;
+  ImVec2 firstCenter{};
+  bool secondOpen = false;
+  bool closedOpen = false;
+  bool longOpen = false;
+  ImVec2 longCenter{};
+};
+
+struct ProbeOptions final {
+  bool buttonEnabled = true;
+  const char *longLabel = "";
+};
+
+ImVec2 item_center() noexcept {
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const ImVec2 max = ImGui::GetItemRectMax();
+  return ImVec2((min.x + max.x) * 0.5F, (min.y + max.y) * 0.5F);
+}
+
+ControlsFrame probe_frame(const ProbeOptions &options) noexcept {
+  ControlsFrame frame{};
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Probe");
+  SymbolButton button{};
+  button.id = "##probe_button";
+  button.symbol = Symbol::Gear;
+  button.enabled = options.buttonEnabled;
+  frame.buttonClicked = symbol_button(button);
+  frame.buttonCenter = item_center();
+  frame.firstOpen = section_header("Physics", Symbol::Physics);
+  frame.firstCenter = item_center();
+  frame.secondOpen = section_header("Audio", Symbol::Audio);
+  frame.closedOpen = section_header("Advanced", Symbol::Gear, false);
+  frame.longOpen = section_header(options.longLabel, Symbol::Entity);
+  frame.longCenter = item_center();
+  ImGui::End();
+  ImGui::Render();
+  return frame;
+}
+
+/// Presses and releases the left button at `at`, returning whether any of
+/// the frames saw the probe button clicked, and the last frame in `last`.
+bool click(ImVec2 at, const ProbeOptions &options,
+           ControlsFrame *last) noexcept {
+  ImGuiIO &io = ImGui::GetIO();
+  bool clicked = false;
+  io.AddMousePosEvent(at.x, at.y);
+  *last = probe_frame(options);
+  clicked = clicked || last->buttonClicked;
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  *last = probe_frame(options);
+  clicked = clicked || last->buttonClicked;
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  *last = probe_frame(options);
+  clicked = clicked || last->buttonClicked;
+  io.AddMousePosEvent(-100.0F, -100.0F);
+  *last = probe_frame(options);
+  return clicked;
+}
+
+void check_controls() noexcept {
+  // Longer than the header's padded label holds, so it is shown unpadded.
+  std::string longLabel(300U, 'x');
+  ProbeOptions options{};
+  options.longLabel = longLabel.c_str();
+  ControlsFrame frame = probe_frame(options);
+  frame = probe_frame(options);
+
+  check(click(frame.buttonCenter, options, &frame),
+        "an enabled symbol button reports its click");
+  ProbeOptions disabled = options;
+  disabled.buttonEnabled = false;
+  check(!click(frame.buttonCenter, disabled, &frame),
+        "a disabled symbol button never reports a click");
+
+  check(frame.firstOpen && frame.secondOpen,
+        "a section opens by default");
+  check(!frame.closedOpen, "a section asked to start closed is closed");
+  click(frame.firstCenter, options, &frame);
+  check(!frame.firstOpen, "clicking an open section's header closes it");
+  check(frame.secondOpen, "the other sections keep their own state");
+  click(frame.firstCenter, options, &frame);
+  check(frame.firstOpen, "clicking it again opens it");
+
+  check(frame.longOpen, "a section with a long label opens by default");
+  click(frame.longCenter, options, &frame);
+  check(!frame.longOpen, "a section with a long label still toggles");
+}
+
+std::string nice(const char *name) {
+  char out[64] = {};
+  nice_label(name, out, sizeof(out));
+  return out;
+}
+
+void check_labels() noexcept {
+  check(nice("halfExtents") == "Half Extents", "camel case splits");
+  check(nice("cast_shadows") == "Cast Shadows", "snake case splits");
+  check(nice("HDRColor") == "HDR Color", "an acronym ends before a word");
+  check(nice("jumpVY") == "Jump VY", "a trailing acronym stays whole");
+  check(nice("speed2D") == "Speed 2D", "a number starts a word");
+  check(nice("_hidden") == "Hidden", "a leading underscore is dropped");
+  check(nice("direction") == "Direction", "one word is capitalised");
+  char small[6] = {};
+  nice_label("halfExtents", small, sizeof(small));
+  check(std::strcmp(small, "Half ") == 0, "a short buffer is cut, terminated");
+}
+
+void check_property_rows() noexcept {
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Rows");
+  const float left = ImGui::GetCursorScreenPos().x;
+  const float right = left + ImGui::GetContentRegionAvail().x;
+  float value = 1.0F;
+  begin_property("Mass");
+  ImGui::InputFloat(kPropertyValueId, &value);
+  end_property();
+  const ImVec2 labelledMin = ImGui::GetItemRectMin();
+  const ImVec2 labelledMax = ImGui::GetItemRectMax();
+  begin_property("##bare");
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  ImGui::InputFloat(kPropertyValueId, &value);
+  end_property();
+  const ImVec2 bareMin = ImGui::GetItemRectMin();
+  ImGui::End();
+  ImGui::Render();
+  check((labelledMin.x > left + 60.0F) && (labelledMax.x == right),
+        "a row's value starts past its label and fills to the row's end");
+  check(bareMin.x == left, "a \"##\" row draws only its value");
+}
+
+/// What the Inspector's rows for `typeName` at `instance` put in ImGui's
+/// log, advanced fields included.
+std::string logged_fields(const char *typeName, void *instance) noexcept {
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 700.0F));
+  ImGui::Begin("Fields");
+  ImGui::LogToBuffer();
+  static_cast<void>(
+      draw_reflected_component_fields(typeName, instance, true));
+  std::string logged = ImGui::GetCurrentContext()->LogBuffer.c_str();
+  ImGui::LogFinish();
+  ImGui::End();
+  ImGui::Render();
+  return logged;
+}
+
+/// A value is the number it is: a field's label names no unit, since a
+/// scene's scale is the author's to choose.
+void check_unitless_labels() noexcept {
+  engine::runtime::ensure_runtime_reflection_registered();
+  engine::runtime::Transform transform{};
+  const std::string transformRows =
+      logged_fields("engine::runtime::Transform", &transform);
+  check((transformRows.find("Position") != std::string::npos) &&
+            (transformRows.find("Rotation") != std::string::npos),
+        "the Transform rows are labelled");
+  engine::runtime::RigidBody body{};
+  const std::string bodyRows =
+      logged_fields("engine::runtime::RigidBody", &body);
+  check(bodyRows.find("Angular Velocity") != std::string::npos,
+        "the Rigid Body rows are labelled");
+  const std::string all = transformRows + bodyRows;
+  check((all.find("(m)") == std::string::npos) &&
+            (all.find("(deg)") == std::string::npos) &&
+            (all.find("m/s") == std::string::npos) &&
+            (all.find("kg") == std::string::npos),
+        "no label names a unit");
+}
+
+/// Whether `text` holds each of `parts` in order, from `from` on.
+bool in_order(const std::string &text, std::size_t from,
+              std::initializer_list<const char *> parts) noexcept {
+  std::size_t at = from;
+  for (const char *part : parts) {
+    at = text.find(part, at);
+    if (at == std::string::npos) {
+      return false;
+    }
+    at += std::strlen(part);
+  }
+  return true;
+}
+
+/// A component reads by its letter, not its colour alone: which axis is
+/// depth is the project's to choose, and red and green are one colour to
+/// many readers.
+void check_component_letters() noexcept {
+  engine::runtime::Transform transform{};
+  const std::string rows =
+      logged_fields("engine::runtime::Transform", &transform);
+  check(in_order(rows, 0U, {"Position", "X ", "Y ", "Z ", "Rotation", "X ",
+                            "Y ", "Z ", "Scale", "X ", "Y ", "Z "}),
+        "position, rotation and scale name X, Y and Z");
+  engine::runtime::LightComponent light{};
+  const std::string lightRows =
+      logged_fields("engine::runtime::LightComponent", &light);
+  check(in_order(lightRows, lightRows.find("Color"), {"R ", "G ", "B "}),
+        "a colour names R, G and B");
+
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Letters");
+  const float right =
+      ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+  float values[4] = {};
+  static_cast<void>(inspector_drag_float3("Offset", values, 0.1F, 0.0F, 0.0F));
+  const ImVec2 threeMin = ImGui::GetItemRectMin();
+  const ImVec2 threeMax = ImGui::GetItemRectMax();
+  static_cast<void>(
+      inspector_input_floats("Plane", values, 4, ComponentLetters::Xyzw));
+  const ImVec2 fourMax = ImGui::GetItemRectMax();
+  ImGui::End();
+  ImGui::Render();
+  // Equal segments are cut from the row's width rounded down, so the
+  // field ends at most one pixel per segment short of the row's end.
+  check((threeMin.x > 60.0F) && (threeMax.x <= right) &&
+            (threeMax.x > right - 3.0F) && (fourMax.x <= right) &&
+            (fourMax.x > right - 4.0F),
+        "a lettered field fills its row's value column");
+}
+
+/// Where a Position row's field starts in a window `width` wide.
+ImVec2 vector_field_origin(float width) noexcept {
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(width, 400.0F));
+  ImGui::Begin("Stacking");
+  const ImVec2 row = ImGui::GetCursorScreenPos();
+  float values[3] = {};
+  static_cast<void>(
+      inspector_drag_float3("Position", values, 0.1F, 0.0F, 0.0F));
+  const ImVec2 field = ImGui::GetItemRectMin();
+  ImGui::End();
+  ImGui::Render();
+  return ImVec2(field.x - row.x, field.y - row.y);
+}
+
+/// A field that cannot show its letters and numbers beside its label goes
+/// under it, as Unity's Inspector stacks a vector in a narrow panel.
+void check_narrow_stacking() noexcept {
+  const ImVec2 narrow = vector_field_origin(220.0F);
+  const ImVec2 wide = vector_field_origin(640.0F);
+  check((narrow.y > 0.0F) && (narrow.x < 30.0F),
+        "a narrow row puts its vector under the label");
+  check((wide.y == 0.0F) && (wide.x > 60.0F),
+        "a wide row keeps its vector beside the label");
+}
+
+/// What one frame of a card holding a property row with a switch, and a
+/// dashed button under it, saw.
+struct CardFrame final {
+  float left = 0.0F;
+  float right = 0.0F;
+  ImVec2 switchMin{};
+  ImVec2 switchMax{};
+  bool switched = false;
+  ImVec2 buttonCenter{};
+  bool buttonClicked = false;
+};
+
+CardFrame card_frame(bool *value) noexcept {
+  CardFrame frame{};
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Card");
+  frame.left = ImGui::GetCursorScreenPos().x;
+  frame.right = frame.left + ImGui::GetContentRegionAvail().x;
+  begin_card();
+  begin_property("Loop");
+  frame.switched = toggle_switch(kPropertyValueId, value);
+  end_property();
+  frame.switchMin = ImGui::GetItemRectMin();
+  frame.switchMax = ImGui::GetItemRectMax();
+  end_card();
+  frame.buttonClicked = dashed_button("Add Component");
+  frame.buttonCenter = item_center();
+  ImGui::End();
+  ImGui::Render();
+  return frame;
+}
+
+/// Presses and releases at `at` over the card frame, reporting whether a
+/// frame saw the switch flip and the button clicked.
+void press_card(ImVec2 at, bool *value, bool *switched,
+                bool *clicked) noexcept {
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddMousePosEvent(at.x, at.y);
+  CardFrame frame = card_frame(value);
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  frame = card_frame(value);
+  *switched = *switched || frame.switched;
+  *clicked = *clicked || frame.buttonClicked;
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  frame = card_frame(value);
+  *switched = *switched || frame.switched;
+  *clicked = *clicked || frame.buttonClicked;
+  io.AddMousePosEvent(-100.0F, -100.0F);
+  static_cast<void>(card_frame(value));
+}
+
+void check_card_switch_and_button() noexcept {
+  bool value = false;
+  const CardFrame first = card_frame(&value);
+  check((first.switchMax.x < first.right) &&
+            (first.switchMax.x > first.right - 20.0F),
+        "a card's row ends inside the card, at its inset");
+  bool switched = false;
+  bool clicked = false;
+  press_card(ImVec2((first.switchMin.x + first.switchMax.x) * 0.5F,
+                    (first.switchMin.y + first.switchMax.y) * 0.5F),
+             &value, &switched, &clicked);
+  check(switched && value && !clicked, "a click flips the switch on");
+  switched = false;
+  press_card(ImVec2((first.switchMin.x + first.switchMax.x) * 0.5F,
+                    (first.switchMin.y + first.switchMax.y) * 0.5F),
+             &value, &switched, &clicked);
+  check(switched && !value, "a second click flips it off");
+  switched = false;
+  press_card(first.buttonCenter, &value, &switched, &clicked);
+  check(clicked && !switched && !value, "the dashed button reports its click");
+}
+
+void check_component_symbols() noexcept {
+  bool everyNamed = true;
+  for (std::size_t index = 0; index < kComponentEditTypeCount; ++index) {
+    const Symbol symbol =
+        component_symbol(static_cast<ComponentEditType>(index));
+    const char *name = symbol_name(symbol);
+    everyNamed = everyNamed && (name != nullptr) && (std::strlen(name) > 0U);
+  }
+  check(everyNamed, "every component has a named symbol");
+  bool everyAsset = true;
+  for (std::size_t index = 0; index < engine::content::kAssetTypeCount;
+       ++index) {
+    const char *name = symbol_name(
+        asset_type_symbol(static_cast<engine::content::AssetTypeTag>(index)));
+    everyAsset = everyAsset && (name != nullptr) && (std::strlen(name) > 0U);
+  }
+  check(everyAsset, "every asset type has a named symbol");
+  check(asset_type_symbol(engine::content::AssetTypeTag::Mesh) ==
+            component_symbol(ComponentEditType::Mesh),
+        "a mesh asset shows the Mesh component's symbol");
+
+  EntityTypeFacts camera{};
+  camera.camera = true;
+  EntityTypeFacts point{};
+  point.pointLight = true;
+  EntityTypeFacts spot{};
+  spot.spotLight = true;
+  EntityTypeFacts mesh{};
+  mesh.mesh = true;
+  EntityTypeFacts script{};
+  script.script = true;
+  check(component_symbol(ComponentEditType::Camera) ==
+            entity_type_symbol(camera),
+        "a Camera section shows the camera entity's symbol");
+  check(component_symbol(ComponentEditType::PointLight) ==
+            entity_type_symbol(point),
+        "a Point Light section shows the point light entity's symbol");
+  check(component_symbol(ComponentEditType::SpotLight) ==
+            entity_type_symbol(spot),
+        "a Spot Light section shows the spot light entity's symbol");
+  check(component_symbol(ComponentEditType::Mesh) == entity_type_symbol(mesh),
+        "a Mesh section shows the mesh entity's symbol");
+  check(component_symbol(ComponentEditType::Script) ==
+            entity_type_symbol(script),
+        "a Script section shows the scripted entity's symbol");
+}
+
+} // namespace
+
+int main() {
+  static_cast<void>(engine::core::initialize_logging());
+  if (!engine::core::initialize_cvars()) {
+    return 96;
+  }
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGuiIO &io = ImGui::GetIO();
+  io.DisplaySize = ImVec2(1280.0F, 720.0F);
+  io.DeltaTime = 1.0F / 60.0F;
+  io.IniFilename = nullptr;
+  io.ConfigInputTrickleEventQueue = false;
+  unsigned char *pixels = nullptr;
+  int width = 0;
+  int height = 0;
+  io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+  register_editor_theme();
+  paint_editor_theme();
+
+  check_controls();
+  check_labels();
+  check_property_rows();
+  check_unitless_labels();
+  check_component_letters();
+  check_narrow_stacking();
+  check_card_switch_and_button();
+  check_component_symbols();
+
+  ImGui::DestroyContext();
+  engine::core::shutdown_cvars();
+  engine::core::shutdown_logging();
+  return g_tests.finish("editor_facet_controls");
+}

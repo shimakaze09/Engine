@@ -9,6 +9,7 @@
 #include <memory>
 #include <new>
 
+#include "editor_facet_controls.h"
 #include "engine/content/cook_contract.h"
 #include "engine/core/console.h"
 #include "engine/runtime/editor_asset_service.h"
@@ -139,8 +140,7 @@ void invalidate_source_contents_cache() noexcept { g_cache.valid = false; }
 
 void draw_source_contents(const char *sourcePath) noexcept {
   const content::SourceContents *record = source_contents_for_asset(sourcePath);
-  if ((record == nullptr) ||
-      !ImGui::CollapsingHeader("Contents", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if ((record == nullptr) || !section_header("Contents", Symbol::Scene)) {
     return;
   }
   const char *note = state_note(record->state);

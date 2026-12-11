@@ -202,6 +202,50 @@ RULES: tuple[Rule, ...] = (
         "theme token through theme_color_vec4",
     ),
     Rule(
+        name="the label padding that clears a row's symbol",
+        owner="editor/src/editor_facet_controls.cpp",
+        # One space measured alone is what a copy looks like: ImGui rounds
+        # a text width up, so a narrow face's space reads a pixel wide and
+        # the padding came up short, the label running into the symbol in
+        # the section headers, the Entities rows and the Assets rows.
+        pattern=r"CalcTextSize\(\s*\" \"\s*\)",
+        remedy="include editor_facet_controls.h and use label_pad_spaces",
+    ),
+    Rule(
+        name="the local calendar time",
+        owner="core/src/local_time.cpp",
+        # The platform's thread-safe conversion is what a copy looks like:
+        # the log's timestamp and the editor's dated file names each
+        # carried the localtime_s / localtime_r pair, and the Log panel's
+        # line times were about to be a third.
+        pattern=r"\blocaltime_[rs]\s*\(|\bstd::localtime\s*\(",
+        remedy="include engine/core/local_time.h and use local_time",
+    ),
+    Rule(
+        name="the lettered multi-component field",
+        owner="editor/src/editor_inspector_widgets.cpp",
+        # ImGui's own two-, three- and four-component fields and its colour
+        # edit are what a copy looks like: they name no component, so a
+        # value reads by position or colour alone, which tells a reader who
+        # cannot tell red from green nothing and leaves which axis is depth
+        # to a guess.
+        pattern=(r"\bImGui::(?:(?:Drag|Input|Slider)(?:Float|Int)[234]"
+                 r"|ColorEdit[34])\s*\("),
+        remedy=("include editor_inspector_widgets.h and use "
+                "inspector_drag_floats, inspector_input_floats or "
+                "inspector_linear_color3"),
+    ),
+    Rule(
+        name="the editor's section header",
+        owner="editor/src/editor_facet_controls.h",
+        # ImGui's collapsing header is what a copy looks like: it paints its
+        # frame in the selection colour, so the Inspector's components, the
+        # import settings and the material's groups each read as selected
+        # rows, and each opened from its own flag set.
+        pattern=r"\bImGui::CollapsingHeader\s*\(",
+        remedy="include editor_facet_controls.h and use section_header",
+    ),
+    Rule(
         name="the ASCII case fold and case-insensitive search",
         owner="core/include/engine/core/string_util.h",
         # Folding case with the C library is what a copy looks like: the

@@ -70,13 +70,15 @@ struct ThemeTokens final {
   ThemeColor audio;
 };
 
-/// The accent as a theme draws it: base fills selection and switches
-/// (white text on it), text is the accent as a text colour on the theme's
-/// surfaces, soft is a translucent fill for hover and focus rings.
+/// The accent as a theme draws it: base fills selection and switches,
+/// onBase is drawn on it, text is the accent as a text colour on the
+/// theme's surfaces, soft is a translucent fill for hover and focus rings.
 struct AccentColors final {
   ThemeColor base;
   ThemeColor text;
   ThemeColor soft;
+  /// Text and symbols drawn on base, such as a selected row's.
+  ThemeColor onBase;
 };
 
 /// A status text tone, resolved against the current theme.

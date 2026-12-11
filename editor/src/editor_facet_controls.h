@@ -1,10 +1,16 @@
-// Facet's shared controls: the symbol button every toolbar is built from
-// and the raised capsule that groups a few of them, drawn from the theme's
-// tokens so the window chrome, the Scene view and the panels look alike.
+// Facet's shared controls: the symbol button every toolbar is built from,
+// the raised capsule that groups a few of them, the section header every
+// collapsible section uses, the card a section's rows sit in, the switch a
+// yes-or-no row uses and the dashed button that adds to a list, drawn from
+// the theme's tokens so the window chrome, the Scene view and the panels
+// look alike.
 
 #pragma once
 
 #include "editor_symbols.h"
+#include "editor_theme.h"
+
+#include <cstddef>
 
 #include "imgui.h"
 
@@ -30,6 +36,23 @@ struct SymbolButton final {
 /// window.
 bool symbol_button(const SymbolButton &button) noexcept;
 
+/// Pushes the title face (Inter SemiBold) at `scale` times the body size,
+/// or only the size when the title face did not load. Pair with
+/// pop_title_font. Main thread, inside a frame.
+void push_title_font(float scale = 1.0F) noexcept;
+
+/// Pops what push_title_font pushed.
+void pop_title_font() noexcept;
+
+/// Draws the Facet mark, an accent square with two facets, `side` pixels
+/// square with its corner at `min`. Main thread, inside a frame.
+void draw_facet_mark(ImDrawList *list, ImVec2 min, float side) noexcept;
+
+/// A button in the accent, for the one action a screen leads with (New
+/// Project, Create): the accent's base fill and its on-colour text.
+/// Returns whether it was clicked. Main thread, inside a window.
+bool primary_button(const char *label) noexcept;
+
 /// Starts a capsule: the items until end_capsule are drawn on a raised,
 /// hairline-edged rounded rectangle that grows to fit them. Capsules do
 /// not nest, and nothing inside may split the window's draw channels.
@@ -42,5 +65,108 @@ void end_capsule() noexcept;
 /// A thin vertical rule between groups on a toolbar row, the height of
 /// the frame.
 void toolbar_rule() noexcept;
+
+/// One text segment of a segmented control: `label` on a frame-high row
+/// that fills with the soft accent and reads in the accent's text colour
+/// while `*on`, then `count`, when given, in the tertiary text colour, as
+/// a filter shows how many it holds. A click flips `*on` and returns true.
+/// The label alone is the id, so a changing count never changes it, and a
+/// "##" suffix may tell two apart. Main thread, inside a window; usually
+/// between begin_capsule and end_capsule.
+bool segment_toggle(const char *label, bool *on,
+                    const char *count = nullptr) noexcept;
+
+/// The width segment_toggle takes for `label` and `count` at the current
+/// font.
+float segment_width(const char *label, const char *count = nullptr) noexcept;
+
+/// A search field: the Search symbol, then `hint` until something is
+/// typed, at `width`. Returns whether the text changed this frame. Main
+/// thread, inside a window.
+bool search_field(const char *id, const char *hint, char *text,
+                  std::size_t capacity, float width) noexcept;
+
+/// Starts a list whose rows draw a pill under the selected and the hovered
+/// one, as the Entities and Assets panels do: ImGui's own row fill is
+/// cleared and the window's draw list split, so a pill lands under its
+/// row's text. Nothing before end_rows may split the list again (no
+/// capsule). Main thread, inside a window.
+void begin_rows() noexcept;
+
+/// Draws the pill under the row just drawn, the last item, across the
+/// window's width and inset from its edges: the accent under a selected
+/// row, the hover tone under a hovered one, nothing otherwise.
+void row_pill(bool selected) noexcept;
+
+/// The colour a row's text and symbol take: the accent's on-colour on a
+/// selected row, `rest` otherwise.
+ImU32 row_ink(bool selected, ThemeColor rest) noexcept;
+
+/// Ends the list begin_rows started.
+void end_rows() noexcept;
+
+/// How many spaces a label opens with so its text starts at least `width`
+/// pixels in, at the current font: a row's symbol is drawn in that room
+/// while the label, its hit area and its keyboard navigation stay ImGui's.
+/// Measured over a run of spaces, since one space's width is rounded up.
+/// At most 64. Main thread, inside a frame.
+int label_pad_spaces(float width) noexcept;
+
+/// The id a property row's value widget takes inside begin_property's
+/// scope; every row has its own scope, so the ids never collide.
+inline constexpr const char *kPropertyValueId = "##value";
+
+/// Starts a property row in the Inspector's two columns. A `label` that
+/// shows text is drawn at the left in the secondary text colour, cut with
+/// "..." to the label column and shown whole on hover, and the cursor is
+/// left at the value column with the next item's width filling the row; a
+/// "##" label draws nothing and leaves the next item's width as it was.
+/// A value that needs more than `minValueWidth` pixels the value column
+/// cannot give goes on the line under its label, indented, filling the
+/// row, as Unity's Inspector stacks a vector field in a narrow panel.
+/// Either way `label` becomes the id scope, which end_property closes.
+/// Main thread, inside a window.
+void begin_property(const char *label, float minValueWidth = 0.0F) noexcept;
+
+/// Ends the row begin_property started.
+void end_property() noexcept;
+
+/// Starts a card: the rows drawn until end_card sit on one raised, rounded
+/// surface, inset from its edges, with a hairline between successive
+/// property rows, as Apple's grouped lists set settings out. A card inside
+/// a card is drawn as part of the outer one. Main thread, inside a window.
+void begin_card() noexcept;
+
+/// Ends the card begin_card started and draws its surface behind it.
+void end_card() noexcept;
+
+/// A switch for a yes-or-no value at the end of the row: a pill that
+/// fills with the accent and moves its knob over when on. Clicking it, or
+/// Space or Enter while it has keyboard focus, flips `*on` and returns
+/// true that frame. Main thread, inside a window.
+bool toggle_switch(const char *id, bool *on) noexcept;
+
+/// A button across the row with a dashed outline and the Plus symbol, the
+/// way to add another item to what is above it; true on the frame it is
+/// clicked. Main thread, inside a window.
+bool dashed_button(const char *label) noexcept;
+
+/// Writes `name`, a field or property name as code spells it, as a label
+/// reads: words split at an underscore and before a capital that starts
+/// one ("halfExtents", "cast_shadows" and "HDRColor" become "Half
+/// Extents", "Cast Shadows" and "HDR Color"), the first letter capital,
+/// as Unity's Inspector shows a field. Cut to `capacity`; `out` is
+/// always terminated.
+void nice_label(const char *name, char *out, std::size_t capacity) noexcept;
+
+/// A section header in Facet's form: a chevron, the section's symbol and
+/// its label on a full-width row that fills only on hover, with a hairline
+/// above it. Clicking it opens or closes the section; the state is kept in
+/// the window's storage under the label's id, `defaultOpen` until first
+/// toggled. Returns whether the section is open. The header is the last
+/// item, overlap allowed, so a caller may draw a button over its right end
+/// (draw_component_header_menu). Main thread, inside a window.
+bool section_header(const char *label, Symbol symbol,
+                    bool defaultOpen = true) noexcept;
 
 } // namespace engine::editor

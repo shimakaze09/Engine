@@ -15,6 +15,7 @@
 
 #include "imgui.h"
 
+#include "engine/core/local_time.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
@@ -214,7 +215,7 @@ bool start_recorded_play(const char *name) noexcept {
           ? recording_path_for_name(directory, name, path, sizeof(path))
           : next_timestamped_path(directory, "Recording",
                                   runtime::kPlayRecordingExtension,
-                                  local_time_now(), &project_file_exists,
+                                  core::local_time_now(), &project_file_exists,
                                   nullptr, path, sizeof(path));
   if (!named) {
     log_refusal(kWhat, "no recording path fits under the project's "

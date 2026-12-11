@@ -16,8 +16,13 @@ namespace engine::editor {
 
 namespace {
 
-/// The Latin face that ships with the engine, under the engine mount.
-constexpr const char *kLatinFontPath = "engine/fonts/Roboto-Medium.ttf";
+/// The Latin faces that ship with the engine, under the engine mount:
+/// the body's weight and the titles'.
+constexpr const char *kLatinFontPath = "engine/fonts/Inter-Medium.otf";
+constexpr const char *kTitleFontPath = "engine/fonts/Inter-SemiBold.otf";
+
+/// The title face, once loaded.
+ImFont *g_titleFont = nullptr;
 
 #if defined(_WIN32)
 constexpr const char *kCjkCandidates[] = {
@@ -89,6 +94,79 @@ bool resolve_bundled_font(const char *virtualPath, char *outPath,
   return core::vfs_resolve_os_path(virtualPath, outPath, capacity);
 }
 
+/// Adds the bundled Latin face at `virtualPath` as a new font; null when
+/// it is missing or ImGui refuses it.
+ImFont *add_latin_font(ImFontAtlas *atlas, const char *virtualPath,
+                       float sizePixels) noexcept {
+  // Read here and handed over as memory: ImGui's own path-based loader
+  // asserts on an unreadable file in assert-enabled builds, which would
+  // turn a missing asset into an abort instead of the fallback.
+  int bytes = 0;
+  char path[512] = {};
+  void *data = resolve_bundled_font(virtualPath, path, sizeof(path))
+                   ? read_font(path, &bytes)
+                   : nullptr;
+  return (data != nullptr)
+             ? atlas->AddFontFromMemoryTTF(data, bytes, sizePixels)
+             : nullptr;
+}
+
+/// Merges the first CJK face that loads into the atlas's last font: the
+/// author's, the bundled one, then the system's. Records which in
+/// `result` and its OS path in `osPath`, so a second font can merge the
+/// same face.
+void merge_cjk_chain(ImFontAtlas *atlas, float sizePixels,
+                     const char *cjkOverride, EditorFontResult *result,
+                     char *osPath, std::size_t osPathCapacity) noexcept {
+  const auto chosen = [&](const char *shown, const char *path) noexcept {
+    result->cjk = true;
+    std::snprintf(result->cjkPath, sizeof(result->cjkPath), "%s", shown);
+    std::snprintf(osPath, osPathCapacity, "%s", path);
+  };
+  const bool hasOverride = (cjkOverride != nullptr) && (cjkOverride[0] != '\0');
+  if (hasOverride && merge_font(atlas, cjkOverride, sizePixels)) {
+    chosen(cjkOverride, cjkOverride);
+    return;
+  }
+  if (hasOverride) {
+    char message[640] = {};
+    std::snprintf(message, sizeof(message),
+                  "editor.cjk_font could not be loaded; using the bundled "
+                  "face: %s",
+                  cjkOverride);
+    core::log_message(core::LogLevel::Warning, "editor", message);
+  }
+  char bundledPath[512] = {};
+  if (resolve_bundled_font(kBundledCjkFontPath, bundledPath,
+                           sizeof(bundledPath)) &&
+      merge_font(atlas, bundledPath, sizePixels)) {
+    chosen(kBundledCjkFontPath, bundledPath);
+    return;
+  }
+  for (const char *candidate : kCjkCandidates) {
+    if (merge_font(atlas, candidate, sizePixels)) {
+      chosen(candidate, candidate);
+      return;
+    }
+  }
+}
+
+/// Logs which CJK face the editor uses, or that it has none.
+void log_cjk_result(const EditorFontResult &result) noexcept {
+  if (result.cjk) {
+    char message[640] = {};
+    std::snprintf(message, sizeof(message), "editor CJK font: %s",
+                  result.cjkPath);
+    core::log_message(core::LogLevel::Info, "editor", message);
+    return;
+  }
+  core::log_message(core::LogLevel::Warning, "editor",
+                    "no CJK font found (the bundled face is missing too); "
+                    "Chinese and Japanese text will draw as boxes. Choose a "
+                    ".ttf/.ttc/.otf file that has them in Edit > "
+                    "Preferences");
+}
+
 } // namespace
 
 const char *const *editor_cjk_font_candidates(std::size_t *outCount) noexcept {
@@ -101,23 +179,11 @@ const char *const *editor_cjk_font_candidates(std::size_t *outCount) noexcept {
 EditorFontResult load_editor_fonts(ImFontAtlas *atlas, float sizePixels,
                                    const char *cjkOverride) noexcept {
   EditorFontResult result{};
+  g_titleFont = nullptr;
   if (atlas == nullptr) {
     return result;
   }
-
-  // Read here and handed over as memory: ImGui's own path-based loader
-  // asserts on an unreadable file in assert-enabled builds, which would
-  // turn a missing asset into an abort instead of the fallback below.
-  int latinBytes = 0;
-  char latinPath[512] = {};
-  void *latin =
-      resolve_bundled_font(kLatinFontPath, latinPath, sizeof(latinPath))
-          ? read_font(latinPath, &latinBytes)
-          : nullptr;
-  if (latin != nullptr) {
-    result.latin =
-        atlas->AddFontFromMemoryTTF(latin, latinBytes, sizePixels) != nullptr;
-  }
+  result.latin = add_latin_font(atlas, kLatinFontPath, sizePixels) != nullptr;
   if (!result.latin) {
     core::log_message(core::LogLevel::Warning, "editor",
                       "editor font missing; using ImGui default");
@@ -127,53 +193,20 @@ EditorFontResult load_editor_fonts(ImFontAtlas *atlas, float sizePixels,
     fallback.SizePixels = sizePixels;
     atlas->AddFontDefault(&fallback);
   }
+  char cjkOsPath[512] = {};
+  merge_cjk_chain(atlas, sizePixels, cjkOverride, &result, cjkOsPath,
+                  sizeof(cjkOsPath));
+  log_cjk_result(result);
 
-  const bool hasOverride = (cjkOverride != nullptr) && (cjkOverride[0] != '\0');
-  if (hasOverride && merge_font(atlas, cjkOverride, sizePixels)) {
-    result.cjk = true;
-    std::snprintf(result.cjkPath, sizeof(result.cjkPath), "%s", cjkOverride);
-  } else {
-    if (hasOverride) {
-      char message[640] = {};
-      std::snprintf(message, sizeof(message),
-                    "editor.cjk_font could not be loaded; using the bundled "
-                    "face: %s",
-                    cjkOverride);
-      core::log_message(core::LogLevel::Warning, "editor", message);
-    }
-    char bundledPath[512] = {};
-    if (resolve_bundled_font(kBundledCjkFontPath, bundledPath,
-                             sizeof(bundledPath)) &&
-        merge_font(atlas, bundledPath, sizePixels)) {
-      result.cjk = true;
-      std::snprintf(result.cjkPath, sizeof(result.cjkPath), "%s",
-                    kBundledCjkFontPath);
-    }
-    for (const char *candidate : kCjkCandidates) {
-      if (result.cjk) {
-        break;
-      }
-      if (merge_font(atlas, candidate, sizePixels)) {
-        result.cjk = true;
-        std::snprintf(result.cjkPath, sizeof(result.cjkPath), "%s", candidate);
-        break;
-      }
-    }
+  // The title face, with the same CJK face behind it, so a Chinese name
+  // reads in a title as it does in a row.
+  result.title = add_latin_font(atlas, kTitleFontPath, sizePixels);
+  if ((result.title != nullptr) && result.cjk) {
+    static_cast<void>(merge_font(atlas, cjkOsPath, sizePixels));
   }
-
-  if (result.cjk) {
-    char message[640] = {};
-    std::snprintf(message, sizeof(message), "editor CJK font: %s",
-                  result.cjkPath);
-    core::log_message(core::LogLevel::Info, "editor", message);
-  } else {
-    core::log_message(core::LogLevel::Warning, "editor",
-                      "no CJK font found (the bundled face is missing too); "
-                      "Chinese and Japanese text will draw as boxes. Choose a "
-                      ".ttf/.ttc/.otf file that has them in Edit > "
-                      "Preferences");
-  }
+  g_titleFont = result.title;
   return result;
 }
 
+ImFont *editor_title_font() noexcept { return g_titleFont; }
 } // namespace engine::editor

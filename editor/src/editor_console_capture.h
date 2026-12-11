@@ -48,9 +48,11 @@ struct ConsoleEntry final {
   /// True when the message text was longer than the buffer and was
   /// truncated with an ellipsis marker (diagnostic presentation only).
   bool truncated = false;
-  /// Milliseconds since this capture session began (steady clock); always
-  /// available. Frame index is best-effort and 0 when never published.
-  std::uint64_t captureTimeMs = 0U;
+  /// When the line was logged on the computer's clock, in milliseconds
+  /// since the Unix epoch (system clock), as the Log shows it; a repeat
+  /// takes its latest time. Frame index is best-effort and 0 when never
+  /// published.
+  std::int64_t wallTimeMs = 0;
   std::uint32_t frameIndex = 0U;
   /// Monotonic ingest sequence number, used to order entries and to bound
   /// "current session" filtering to entries logged after the last
@@ -102,6 +104,14 @@ bool console_capture_get_entry(std::size_t index, ConsoleEntry *out) noexcept;
 /// Total entries ever ingested (pre-collapse, pre-overflow-drop); lets
 /// tests and the UI distinguish "ring wrapped" from "nothing logged yet."
 std::uint64_t console_capture_total_ingested() noexcept;
+
+/// How many log levels there are: Trace, Info, Warning, Error, Fatal.
+inline constexpr std::size_t kConsoleLevelCount = 5U;
+
+/// The lines at `level` the capture holds now, a collapsed line's repeats
+/// each counted, as the Log's level filter shows them; lines the ring
+/// dropped to make room are not. Any thread.
+std::uint32_t console_capture_level_count(core::LogLevel level) noexcept;
 
 /// Badge counters for surfacing severity while the panel is closed.
 /// Counts entries at or

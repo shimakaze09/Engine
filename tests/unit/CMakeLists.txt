@@ -1520,6 +1520,53 @@ engine_add_test_executable(engine_unit_editor_linear_color
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_reference_look
+    SOURCES
+    editor_reference_look_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_preferences_panel
+    SOURCES
+    editor_preferences_panel_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_orientation_gizmo
+    SOURCES
+    editor_orientation_gizmo_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_transform_gizmo
+    SOURCES
+    editor_transform_gizmo_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_gizmo_step
     SOURCES
     editor_gizmo_step_test.cpp
@@ -1705,6 +1752,19 @@ engine_add_test_executable(engine_unit_editor_asset_index
 engine_add_test_executable(engine_unit_editor_asset_create
     SOURCES
     editor_asset_create_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_assets_panel
+    SOURCES
+    editor_assets_panel_test.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/editor/include
     ${CMAKE_SOURCE_DIR}/editor/src
@@ -2851,6 +2911,33 @@ engine_add_test_executable(engine_unit_platform_cursor_window
 set_tests_properties(engine_unit_platform_cursor_window PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_unit_local_time
+    SOURCES
+    local_time_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_platform_window_frame
+    SOURCES
+    platform_window_frame_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_platform_window_frame_window
+    SOURCES
+    platform_window_frame_window_test.cpp
+    PRIVATE_DEPS
+    # Reads SDL's borderless flag to check what the platform set.
+    ${ENGINE_SDL_TARGET}
+    engine_core
+    LABELS
+    window
+)
+set_tests_properties(engine_unit_platform_window_frame_window PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_unit_platform_caps
     SOURCES
     platform_caps_test.cpp
@@ -3206,6 +3293,31 @@ engine_add_test_executable(engine_unit_editor_panel_menus
     editor_panel_menus_test.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_log_toolbar
+    SOURCES
+    editor_log_toolbar_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_facet_controls
+    SOURCES
+    editor_facet_controls_test.cpp
+    PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/editor/src
     ${CMAKE_SOURCE_DIR}/runtime/src
     PRIVATE_DEPS

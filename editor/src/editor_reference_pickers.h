@@ -42,9 +42,10 @@ std::size_t filter_entities_by_name(
 bool entity_reference_is_live(const runtime::World &world,
                               runtime::PersistentId persistentId) noexcept;
 
-/// Draws a searchable combo box for a PersistentId entity reference field.
-/// Shows the referenced entity's live name, or a broken-reference warning
-/// with a Clear button when the id no longer resolves. Returns true when the
+/// Draws a searchable combo box for a PersistentId entity reference field
+/// on its property row (begin_property). Shows the referenced entity's
+/// live name, and under the row a broken-reference warning with a Clear
+/// button when the id no longer resolves. Returns true when the
 /// caller should treat *value as changed (the caller stages/commits the
 /// edit through the usual gesture path so it stays undoable). `predicate`
 /// restricts the searchable candidate list (e.g. "only SceneCapture
@@ -55,8 +56,9 @@ bool draw_entity_reference_picker(
         nullptr) noexcept;
 
 /// Draws a searchable combo box for an AssetId reference field of the given
-/// type. Shows the referenced asset's registered path, or a broken-
-/// reference warning with a Clear button when the id is unregistered.
+/// type on its property row. Shows the referenced asset's registered path,
+/// and under the row a broken-reference warning with a Clear button when
+/// the id is unregistered.
 /// Returns true when the caller should treat *value as changed.
 ///
 /// `outRef` is where the picked asset's persistent identity goes, for a
@@ -74,8 +76,9 @@ bool draw_asset_reference_picker(const char *label,
 /// animation-controller fields, which are addressed by path rather than by
 /// asset-database id). Scans the editor asset root under the configured
 /// mount for files ending in `extension` ("" disables the extension
-/// filter). Shows a broken-reference warning with a Clear button when
-/// pathBuffer is non-empty but does not resolve to a file on disk. Returns
+/// filter). Draws on its property row, and under it a broken-reference
+/// warning with a Clear button when pathBuffer is non-empty but does not
+/// resolve to a file on disk. Returns
 /// true when pathBuffer changed this call; the caller stages the change
 /// through the usual gesture path.
 bool draw_path_reference_picker(const char *label, char *pathBuffer,

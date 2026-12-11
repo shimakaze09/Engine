@@ -57,7 +57,8 @@ engine_add_module_library(engine_editor
     src/editor_entity_symbol.cpp
     src/editor_facet_controls.cpp
     src/editor_chrome.cpp
-    src/editor_scene_toolbar.cpp
+    src/editor_scene_overlays.cpp
+    src/editor_orientation_gizmo.cpp
     src/editor_theme.cpp
     src/editor_project_settings.cpp
     src/editor_panels_diagnostics.cpp
@@ -68,6 +69,8 @@ engine_add_module_library(engine_editor
     src/editor_panels_main.cpp
     src/editor_panels_material.cpp
     src/editor_panels_viewport.cpp
+    src/editor_transform_gizmo.cpp
+    src/editor_window_frame.cpp
     src/editor_scene_document.cpp
     src/editor_startup_scene.cpp
     src/editor_recovery.cpp

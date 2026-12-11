@@ -6,12 +6,14 @@
 #include "editor_preferences.h"
 
 #include "editor_autosave.h"
+#include "editor_facet_controls.h"
 #include "editor_panels_diagnostics.h"
 
 #include "editor_scene_query.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
 #include "editor_theme.h"
+#include "editor_window_frame.h"
 
 #include <algorithm>
 #include <cctype>
@@ -21,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <system_error>
 
 #include "engine/core/cvar.h"
@@ -282,6 +285,69 @@ ImGuiKey captured_key() noexcept {
   return ImGuiKey_None;
 }
 
+/// Ends a chord capture the window no longer has focus for, or binds the
+/// chord just pressed; a chord another action holds, or a key that cannot
+/// be bound, is refused and named in `refusal`.
+void take_captured_chord(char *refusal, std::size_t size) noexcept {
+  const EditorAction capturing = shortcut_capture_target();
+  if (capturing == EditorAction::Count) {
+    return;
+  }
+  if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+    end_shortcut_capture();
+    return;
+  }
+  const ImGuiKey key = captured_key();
+  if (key == ImGuiKey_None) {
+    return;
+  }
+  if (key != ImGuiKey_Escape) {
+    const ImGuiKeyChord chord =
+        static_cast<ImGuiKeyChord>(ImGui::GetIO().KeyMods) | key;
+    EditorAction conflict = EditorAction::Count;
+    if (rebind_editor_action(capturing, chord, &conflict)) {
+      refusal[0] = '\0';
+      ImGui::MarkIniSettingsDirty();
+    } else if (conflict != EditorAction::Count) {
+      std::snprintf(refusal, size, "That chord is %s's.",
+                    editor_shortcut(conflict).label);
+    } else {
+      std::snprintf(refusal, size, "That key cannot be bound.");
+    }
+  }
+  end_shortcut_capture();
+}
+
+/// One action's row: its label, and its chord as a button that starts or
+/// ends a capture, with Remove Shortcut on its context menu.
+void draw_shortcut_row(const EditorShortcut &row, char *refusal) noexcept {
+  ImGui::TableNextRow();
+  ImGui::TableNextColumn();
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(row.label);
+  ImGui::TableNextColumn();
+  ImGui::PushID(row.id);
+  const bool capturing = shortcut_capture_target() == row.action;
+  const char *shown =
+      capturing ? "Press a chord..." : editor_shortcut_text(row.action);
+  if (ImGui::Button((shown[0] != '\0') ? shown : "(none)")) {
+    if (capturing) {
+      end_shortcut_capture();
+    } else {
+      begin_shortcut_capture(row.action);
+    }
+    refusal[0] = '\0';
+  }
+  if (ImGui::BeginPopupContextItem("binding_menu")) {
+    if (ImGui::MenuItem("Remove Shortcut", nullptr, false, row.chord != 0) &&
+        rebind_editor_action(row.action, 0, nullptr)) {
+      ImGui::MarkIniSettingsDirty();
+    }
+    ImGui::EndPopup();
+  }
+  ImGui::PopID();
+}
+
 /// The Shortcuts section: every action's chord, rebound by clicking it and
 /// pressing the new one, or removed from its context menu. Escape,
 /// clicking it again or leaving the window cancels, so a capture never
@@ -289,62 +355,13 @@ ImGuiKey captured_key() noexcept {
 /// another action holds is refused and named.
 void draw_shortcut_bindings() noexcept {
   static char s_refusal[128] = {};
-  ImGui::SeparatorText("Shortcuts");
-  const EditorAction capturing = shortcut_capture_target();
-  if ((capturing != EditorAction::Count) &&
-      !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-    end_shortcut_capture();
-  } else if (capturing != EditorAction::Count) {
-    const ImGuiKey key = captured_key();
-    if (key == ImGuiKey_Escape) {
-      end_shortcut_capture();
-    } else if (key != ImGuiKey_None) {
-      const ImGuiKeyChord chord =
-          static_cast<ImGuiKeyChord>(ImGui::GetIO().KeyMods) | key;
-      EditorAction conflict = EditorAction::Count;
-      if (rebind_editor_action(capturing, chord, &conflict)) {
-        s_refusal[0] = '\0';
-        ImGui::MarkIniSettingsDirty();
-      } else if (conflict != EditorAction::Count) {
-        std::snprintf(s_refusal, sizeof(s_refusal), "That chord is %s's.",
-                      editor_shortcut(conflict).label);
-      } else {
-        std::snprintf(s_refusal, sizeof(s_refusal),
-                      "That key cannot be bound.");
-      }
-      end_shortcut_capture();
-    }
-  }
+  take_captured_chord(s_refusal, sizeof(s_refusal));
+  begin_card();
   if (ImGui::BeginTable("shortcuts", 2,
                         ImGuiTableFlags_RowBg |
                             ImGuiTableFlags_SizingFixedFit)) {
     for (std::size_t i = 0U; i < editor_shortcut_count(); ++i) {
-      const EditorShortcut &row = editor_shortcut_at(i);
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::TextUnformatted(row.label);
-      ImGui::TableNextColumn();
-      ImGui::PushID(row.id);
-      const char *shown = (shortcut_capture_target() == row.action)
-                              ? "Press a chord..."
-                              : editor_shortcut_text(row.action);
-      if (ImGui::Button((shown[0] != '\0') ? shown : "(none)")) {
-        if (shortcut_capture_target() == row.action) {
-          end_shortcut_capture();
-        } else {
-          begin_shortcut_capture(row.action);
-        }
-        s_refusal[0] = '\0';
-      }
-      if (ImGui::BeginPopupContextItem("binding_menu")) {
-        if (ImGui::MenuItem("Remove Shortcut", nullptr, false,
-                            row.chord != 0) &&
-            rebind_editor_action(row.action, 0, nullptr)) {
-          ImGui::MarkIniSettingsDirty();
-        }
-        ImGui::EndPopup();
-      }
-      ImGui::PopID();
+      draw_shortcut_row(editor_shortcut_at(i), s_refusal);
     }
     ImGui::EndTable();
   }
@@ -355,31 +372,85 @@ void draw_shortcut_bindings() noexcept {
     reset_editor_shortcuts();
     ImGui::MarkIniSettingsDirty();
   }
+  end_card();
 }
 
-/// The Appearance section: the theme and the accent. Each sets its cvar,
-/// and the style repaints on the next frame (refresh_editor_theme), which
-/// also keeps the choice in the layout file.
+/// A theme as a card with a small picture of the editor in its colours,
+/// outlined in the accent while it is the theme in use; true on a click.
+bool theme_card(const char *label, EditorTheme theme, float width) noexcept {
+  const ThemeTokens &shown = theme_tokens(theme);
+  const ThemeTokens &now = current_theme_tokens();
+  const float pad = editor_px(8.0F);
+  const float pictureHeight = std::round((width - (pad * 2.0F)) * 0.5F);
+  const float height = pad + pictureHeight + editor_px(6.0F) +
+                       ImGui::GetFontSize() + pad;
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  const bool clicked = ImGui::InvisibleButton(label, ImVec2(width, height));
+  const bool selected = current_editor_theme() == theme;
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const ImVec2 max(min.x + width, min.y + height);
+  const float rounding = editor_px(10.0F);
+  list->AddRectFilled(min, max,
+                      theme_color_u32(ImGui::IsItemHovered() ? now.hover
+                                                             : now.raised),
+                      rounding);
+  list->AddRect(min, max,
+                theme_color_u32(selected ? current_accent_colors().base
+                                         : now.hairline),
+                rounding, 0, selected ? editor_px(2.0F) : editor_px(1.0F));
+  // The picture: the canvas, the two side panels and the view between.
+  const ImVec2 p(min.x + pad, min.y + pad);
+  const float w = width - (pad * 2.0F);
+  const float h = pictureHeight;
+  const auto rect = [&](float x0, float y0, float x1, float y1, ThemeColor c,
+                        float r) noexcept {
+    list->AddRectFilled(ImVec2(p.x + (w * x0), p.y + (h * y0)),
+                        ImVec2(p.x + (w * x1), p.y + (h * y1)),
+                        theme_color_u32(c), r);
+  };
+  rect(0.0F, 0.0F, 1.0F, 1.0F, shown.canvas, editor_px(6.0F));
+  rect(0.03F, 0.08F, 0.24F, 0.92F, shown.panel, editor_px(3.0F));
+  rect(0.76F, 0.08F, 0.97F, 0.92F, shown.panel, editor_px(3.0F));
+  rect(0.27F, 0.08F, 0.73F, 0.92F, accent_colors(current_editor_accent(), theme).base,
+       editor_px(3.0F));
+  rect(0.06F, 0.2F, 0.2F, 0.28F, shown.text, 0.0F);
+  const ImVec2 text = ImGui::CalcTextSize(label);
+  list->AddText(ImVec2(min.x + ((width - text.x) * 0.5F),
+                       p.y + h + editor_px(6.0F)),
+                theme_color_u32(now.text), label);
+  ImGui::LogText(" %s", label);
+  return clicked;
+}
+
+/// The Appearance page: the theme as cards, then the window frame and the
+/// accent. Each sets its cvar, and the style repaints on the next frame
+/// (refresh_editor_theme), which also keeps the choice in the layout file.
 void draw_appearance() noexcept {
-  ImGui::SeparatorText("Appearance");
   const EditorTheme theme = current_editor_theme();
-  if (ImGui::RadioButton("Dark", theme == EditorTheme::Dark)) {
+  const float gap = editor_px(10.0F);
+  const float cardWidth =
+      std::min(editor_px(220.0F), (ImGui::GetContentRegionAvail().x - gap) * 0.5F);
+  if (theme_card("Dark", EditorTheme::Dark, cardWidth)) {
     static_cast<void>(core::cvar_set_string(
         "editor.theme", editor_theme_name(EditorTheme::Dark)));
   }
-  ImGui::SameLine();
-  if (ImGui::RadioButton("Light", theme == EditorTheme::Light)) {
+  ImGui::SameLine(0.0F, gap);
+  if (theme_card("Light", EditorTheme::Light, cardWidth)) {
     static_cast<void>(core::cvar_set_string(
         "editor.theme", editor_theme_name(EditorTheme::Light)));
   }
+  ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
+  begin_card();
+  draw_window_frame_preference();
   constexpr const char *kAccentLabels[kEditorAccentCount] = {"Iris", "Ocean",
                                                              "Jade", "Ember"};
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Accent");
+  begin_property("Accent");
   const float swatch = ImGui::GetFrameHeight();
   for (std::uint8_t i = 0U; i < kEditorAccentCount; ++i) {
     const auto accent = static_cast<EditorAccent>(i);
-    ImGui::SameLine();
+    if (i > 0U) {
+      ImGui::SameLine();
+    }
     ImGui::PushID(i);
     if (ImGui::ColorButton(
             kAccentLabels[i],
@@ -393,17 +464,156 @@ void draw_appearance() noexcept {
     if (accent == current_editor_accent()) {
       // The chosen swatch carries a ring in the text colour, outside its
       // edge so the swatch itself stays the accent.
-      const float gap = editor_px(2.0F);
+      const float ring = editor_px(2.0F);
       ImGui::GetWindowDrawList()->AddRect(
-          ImVec2(ImGui::GetItemRectMin().x - gap,
-                 ImGui::GetItemRectMin().y - gap),
-          ImVec2(ImGui::GetItemRectMax().x + gap,
-                 ImGui::GetItemRectMax().y + gap),
+          ImVec2(ImGui::GetItemRectMin().x - ring,
+                 ImGui::GetItemRectMin().y - ring),
+          ImVec2(ImGui::GetItemRectMax().x + ring,
+                 ImGui::GetItemRectMax().y + ring),
           ImGui::GetColorU32(ImGuiCol_Text),
-          ImGui::GetStyle().FrameRounding + gap, 0, editor_px(1.5F));
+          ImGui::GetStyle().FrameRounding + ring, 0, editor_px(1.5F));
     }
     ImGui::PopID();
   }
+  end_property();
+  end_card();
+}
+
+/// The Font page: the CJK face in use, and the file to use next time.
+void draw_font_section() noexcept {
+  begin_card();
+  ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
+                     (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont : "none");
+  begin_property("Font file");
+  ImGui::InputTextWithHint(kPropertyValueId, "empty uses the bundled face",
+                           g_fontDraft, sizeof(g_fontDraft));
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("A .ttf, .ttc or .otf file with the characters "
+                      "your project uses");
+  }
+  end_property();
+  if (ImGui::Button("Apply")) {
+    static_cast<void>(core::cvar_set_string(kCjkFontCvar, g_fontDraft));
+    ImGui::MarkIniSettingsDirty();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Use bundled")) {
+    g_fontDraft[0] = '\0';
+    static_cast<void>(core::cvar_set_string(kCjkFontCvar, ""));
+    ImGui::MarkIniSettingsDirty();
+  }
+  ImGui::TextDisabled("Takes effect the next time the editor starts.");
+  end_card();
+}
+
+/// The Scene View page: the size of the light and camera icons.
+void draw_scene_view_section() noexcept {
+  begin_card();
+  begin_property("Icon Size");
+  if (ImGui::SliderFloat(kPropertyValueId, &editor_session().iconScale,
+                         kMinSceneIconScale, kMaxSceneIconScale, "%.2fx",
+                         ImGuiSliderFlags_AlwaysClamp)) {
+    ImGui::MarkIniSettingsDirty();
+  }
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("Size of the light and camera icons in the Scene "
+                      "view, which are picked within what they draw");
+  }
+  end_property();
+  end_card();
+}
+
+/// The Autosave page: how often an unsaved scene is copied aside.
+void draw_autosave_section() noexcept {
+  begin_card();
+  int minutes = autosave_minutes();
+  begin_property("Every");
+  if (ImGui::SliderInt(kPropertyValueId, &minutes, 0, kMaxAutosaveMinutes,
+                       (minutes == 0) ? "off" : "%d min",
+                       ImGuiSliderFlags_AlwaysClamp)) {
+    set_autosave_minutes(minutes);
+    ImGui::MarkIniSettingsDirty();
+  }
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("How often an unsaved scene is copied to the "
+                      "project's data folder, never over its file. After "
+                      "a crash the next launch offers the copy.");
+  }
+  end_property();
+  end_card();
+}
+
+/// One page of the Preferences window.
+struct PreferencesPage final {
+  const char *label;
+  Symbol symbol;
+  void (*draw)() noexcept;
+};
+
+constexpr PreferencesPage kPages[] = {
+    {"Appearance", Symbol::Eye, &draw_appearance},
+    {"Font", Symbol::Book, &draw_font_section},
+    {"Scene View", Symbol::Camera, &draw_scene_view_section},
+    {"Autosave", Symbol::Clock, &draw_autosave_section},
+    {"Keyboard", Symbol::Terminal, &draw_shortcut_bindings},
+};
+constexpr std::size_t kPageCount = std::size(kPages);
+constexpr std::size_t kKeyboardPage = 4U;
+
+/// The page shown, kept while the editor runs.
+std::size_t g_page = 0U;
+
+/// The pages down the window's left side, the shown one on the accent
+/// pill, as macOS's System Settings lists its panes.
+void draw_pages_nav() noexcept {
+  ImGui::BeginChild("##preferences_pages", ImVec2(editor_px(180.0F), 0.0F));
+  const float glyph = ImGui::GetFontSize();
+  const int pad = label_pad_spaces(editor_px(6.0F) + glyph + editor_px(8.0F));
+  // Room above the first row, so its pill is not cut by the child's edge.
+  ImGui::Dummy(ImVec2(0.0F, editor_px(2.0F)));
+  begin_rows();
+  for (std::size_t i = 0U; i < kPageCount; ++i) {
+    const bool selected = i == g_page;
+    // The page's name is its id, whatever padding clears its symbol.
+    char label[96] = {};
+    std::snprintf(label, sizeof(label), "%*s%s###page_%s", pad, "",
+                  kPages[i].label, kPages[i].label);
+    if (selected) {
+      ImGui::PushStyleColor(ImGuiCol_Text,
+                            theme_color_vec4(current_accent_colors().onBase));
+    }
+    if (ImGui::Selectable(label, selected,
+                          ImGuiSelectableFlags_None,
+                          ImVec2(0.0F, ImGui::GetFrameHeight()))) {
+      g_page = i;
+    }
+    if (selected) {
+      ImGui::PopStyleColor();
+    }
+    row_pill(selected);
+    const ImVec2 min = ImGui::GetItemRectMin();
+    draw_symbol(ImGui::GetWindowDrawList(), kPages[i].symbol,
+                ImVec2(min.x + editor_px(6.0F),
+                       min.y + ((ImGui::GetItemRectSize().y - glyph) * 0.5F)),
+                glyph, row_ink(selected, current_theme_tokens().icon));
+  }
+  end_rows();
+  ImGui::EndChild();
+}
+
+/// The shown page: its title, then its body. A shortcut capture never
+/// outlives the Keyboard page it was started from.
+void draw_current_page() noexcept {
+  if (g_page != kKeyboardPage) {
+    end_shortcut_capture();
+  }
+  ImGui::BeginChild("##preferences_page");
+  push_title_font(1.4F);
+  ImGui::TextUnformatted(kPages[g_page].label);
+  pop_title_font();
+  ImGui::Dummy(ImVec2(0.0F, editor_px(6.0F)));
+  kPages[g_page].draw();
+  ImGui::EndChild();
 }
 
 } // namespace
@@ -456,52 +666,12 @@ void draw_editor_preferences_panel() noexcept {
     g_draftSeeded = true;
   }
   bool open = true;
+  ImGui::SetNextWindowSize(ImVec2(editor_px(760.0F), editor_px(520.0F)),
+                           ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Preferences", &open)) {
-    draw_appearance();
-    ImGui::SeparatorText("Font");
-    ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
-                       (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont : "none");
-    ImGui::InputTextWithHint("Font file", "empty uses the bundled face",
-                             g_fontDraft, sizeof(g_fontDraft));
-    if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("A .ttf, .ttc or .otf file with the characters "
-                        "your project uses");
-    }
-    if (ImGui::Button("Apply")) {
-      static_cast<void>(core::cvar_set_string(kCjkFontCvar, g_fontDraft));
-      ImGui::MarkIniSettingsDirty();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Use bundled")) {
-      g_fontDraft[0] = '\0';
-      static_cast<void>(core::cvar_set_string(kCjkFontCvar, ""));
-      ImGui::MarkIniSettingsDirty();
-    }
-    ImGui::TextDisabled("Takes effect the next time the editor starts.");
-    ImGui::SeparatorText("Scene View");
-    if (ImGui::SliderFloat("Icon Size", &editor_session().iconScale,
-                           kMinSceneIconScale, kMaxSceneIconScale, "%.2fx",
-                           ImGuiSliderFlags_AlwaysClamp)) {
-      ImGui::MarkIniSettingsDirty();
-    }
-    if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("Size of the light and camera icons in the Scene "
-                        "view, which are picked within what they draw");
-    }
-    ImGui::SeparatorText("Autosave");
-    int minutes = autosave_minutes();
-    if (ImGui::SliderInt("Every", &minutes, 0, kMaxAutosaveMinutes,
-                         (minutes == 0) ? "off" : "%d min",
-                         ImGuiSliderFlags_AlwaysClamp)) {
-      set_autosave_minutes(minutes);
-      ImGui::MarkIniSettingsDirty();
-    }
-    if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip("How often an unsaved scene is copied to the "
-                        "project's data folder, never over its file. After "
-                        "a crash the next launch offers the copy.");
-    }
-    draw_shortcut_bindings();
+    draw_pages_nav();
+    ImGui::SameLine(0.0F, editor_px(16.0F));
+    draw_current_page();
   } else {
     end_shortcut_capture(); // collapsed
   }

@@ -1577,6 +1577,35 @@ def test_duplicate_primitive_gate():
             "\"x\");\n")]) == 0,
               "duplicate primitives: a theme tone passes")
         check(run([script, "--root", case(
+            "space_pad", "editor/src/a.cpp",
+            "// Purpose.\nconst float w = ImGui::CalcTextSize(\" \").x;\n")]) != 0,
+              "duplicate primitives: measuring one space for padding is a "
+              "finding")
+        check(run([script, "--root", case(
+            "collapsing_header", "editor/src/a.cpp",
+            "// Purpose.\nif (ImGui::CollapsingHeader(\"Physics\")) {}\n")]) != 0,
+              "duplicate primitives: a collapsing header is a finding")
+        check(run([script, "--root", case(
+            "section_header", "editor/src/a.cpp",
+            "// Purpose.\nif (section_header(\"Physics\", Symbol::Physics)) {}\n")]) == 0,
+              "duplicate primitives: the section header passes")
+        check(run([script, "--root", case(
+            "local_time_copy", "editor/src/a.cpp",
+            "// Purpose.\nlocaltime_r(&now, &local);\n")]) != 0,
+              "duplicate primitives: a local time conversion is a finding")
+        check(run([script, "--root", case(
+            "unlettered_vector", "editor/src/a.cpp",
+            "// Purpose.\nImGui::DragFloat3(\"Offset\", v);\n")]) != 0,
+              "duplicate primitives: an unlettered vector field is a finding")
+        check(run([script, "--root", case(
+            "unlettered_color", "editor/src/a.cpp",
+            "// Purpose.\nImGui::ColorEdit3(\"Tint\", c);\n")]) != 0,
+              "duplicate primitives: an unlettered colour field is a finding")
+        check(run([script, "--root", case(
+            "lettered_vector", "editor/src/a.cpp",
+            "// Purpose.\ninspector_drag_float3(\"Offset\", v, 0.1F, 0.0F, 0.0F);\n")]) == 0,
+              "duplicate primitives: the lettered field passes")
+        check(run([script, "--root", case(
             "float_copy", "scripting/src/a.cpp",
             "// Purpose.\nfloat x = std::atof(arg);\n")]) != 0,
               "duplicate primitives: parsing a float by hand is a finding")

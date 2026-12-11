@@ -10,11 +10,13 @@
 
 #include "imgui.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 
 #include "editor_inspector_metadata.h"
+#include "editor_facet_controls.h"
 #include "editor_inspector_widgets.h"
 #include "editor_session.h"
 #include "engine/core/reflect.h"
@@ -37,22 +39,15 @@ void mark_modified(bool *modified, bool changed) noexcept {
 
 /// Resolves the label the widget should show: the field name unless
 /// metadata supplies a friendlier display name.
+/// The field's metadata name, or its C++ name as a label reads, written
+/// into `scratch`.
 const char *display_label(const core::TypeField &field,
-                          const FieldMetadata *meta) noexcept {
+                          const FieldMetadata *meta, char *scratch,
+                          std::size_t scratchSize) noexcept {
   if ((meta != nullptr) && (meta->displayName != nullptr)) {
     return meta->displayName;
   }
-  return field.name;
-}
-
-/// Appends " (units)" to a label into a caller-owned scratch buffer when
-/// metadata supplies units; returns the label unchanged otherwise.
-const char *label_with_units(const char *label, const FieldMetadata *meta,
-                             char *scratch, std::size_t scratchSize) noexcept {
-  if ((meta == nullptr) || (meta->units == nullptr)) {
-    return label;
-  }
-  std::snprintf(scratch, scratchSize, "%s (%s)", label, meta->units);
+  nice_label(field.name, scratch, scratchSize);
   return scratch;
 }
 
@@ -68,6 +63,14 @@ const char *label_with_suffix(const char *label, const char *suffix,
   return scratch;
 }
 
+/// The category a field is listed under: its metadata's, or "General".
+const char *field_category(const core::TypeDescriptor &desc,
+                           const core::TypeField &field) noexcept {
+  const FieldMetadata *meta = find_field_metadata(desc.name, field.name);
+  return ((meta != nullptr) && (meta->category != nullptr)) ? meta->category
+                                                            : "General";
+}
+
 void draw_tooltip(const FieldMetadata *meta) noexcept {
   if ((meta != nullptr) && (meta->tooltip != nullptr) &&
       ImGui::IsItemHovered()) {
@@ -75,90 +78,28 @@ void draw_tooltip(const FieldMetadata *meta) noexcept {
   }
 }
 
-/// Width of each of `count` component fields drawn on the label's row:
-/// the row's remaining width shared equally, so a widened Inspector
-/// shows more digits instead of the same three.
-float component_field_width(int count) noexcept {
-  const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-  const float available = ImGui::GetContentRegionAvail().x -
-                          (spacing * static_cast<float>(count - 1));
-  const float each = std::floor(available / static_cast<float>(count));
-  return (each < 48.0F) ? 48.0F : each;
-}
-
 void draw_vec2_field(const char *label, math::Vec2 &value,
                      bool *modified) noexcept {
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
-  ImGui::SameLine();
-  const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-  const float width = component_field_width(2);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##x", &value.x));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##y", &value.y));
-  ImGui::PopID();
+  mark_modified(modified, inspector_input_floats(label, &value.x, 2,
+                                                 ComponentLetters::Xyzw));
 }
 
 void draw_vec3_field(const char *label, math::Vec3 &value,
                      bool *modified) noexcept {
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
-  ImGui::SameLine();
-  const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-  const float width = component_field_width(3);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##x", &value.x));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##y", &value.y));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##z", &value.z));
-  ImGui::PopID();
+  mark_modified(modified, inspector_input_floats(label, &value.x, 3,
+                                                 ComponentLetters::Xyzw));
 }
 
 void draw_vec4_field(const char *label, math::Vec4 &value,
                      bool *modified) noexcept {
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
-  ImGui::SameLine();
-  const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-  const float width = component_field_width(4);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##x", &value.x));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##y", &value.y));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##z", &value.z));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##w", &value.w));
-  ImGui::PopID();
+  mark_modified(modified, inspector_input_floats(label, &value.x, 4,
+                                                 ComponentLetters::Xyzw));
 }
 
 void draw_quat_raw_field(const char *label, math::Quat &value,
                          bool *modified) noexcept {
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
-  ImGui::SameLine();
-  const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-  const float width = component_field_width(4);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##x", &value.x));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##y", &value.y));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##z", &value.z));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##w", &value.w));
-  ImGui::PopID();
+  mark_modified(modified, inspector_input_floats(label, &value.x, 4,
+                                                 ComponentLetters::Xyzw));
 }
 
 /// Draws a Vec3 as three Drag/Slider floats (metadata-opted widgets) rather
@@ -166,21 +107,16 @@ void draw_quat_raw_field(const char *label, math::Quat &value,
 void draw_vec3_ranged_field(const char *label, math::Vec3 &value,
                             const FieldMetadata &meta,
                             bool *modified) noexcept {
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
-  ImGui::SameLine();
   const float speed = (meta.speed > 0.0F) ? meta.speed : 0.1F;
   const bool ranged = meta.max > meta.min;
-  ImGui::SetNextItemWidth(editor_px(180.0F));
   bool changed = false;
   if (meta.widget == InspectorWidget::Slider && ranged) {
-    changed = inspector_slider_float3("##v", &value.x, meta.min, meta.max);
+    changed = inspector_slider_float3(label, &value.x, meta.min, meta.max);
   } else {
-    changed = inspector_drag_float3("##v", &value.x, speed, meta.min,
-                                    meta.max);
+    changed =
+        inspector_drag_float3(label, &value.x, speed, meta.min, meta.max);
   }
   mark_modified(modified, changed);
-  ImGui::PopID();
 }
 
 /// Draws one radian-valued float field in degrees (SpotLight cone angles,
@@ -211,17 +147,12 @@ void draw_angle_degrees_field(const char *label, float &radians,
 void draw_euler_degrees_field(const char *label, math::Quat &value,
                               bool *modified) noexcept {
   math::Vec3 degrees = euler_degrees_from_quat(value);
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(editor_px(180.0F));
-  const bool changed = inspector_drag_float3("##euler", &degrees.x, 1.0F,
-                                             0.0F, 0.0F, "%.1f");
+  const bool changed =
+      inspector_drag_float3(label, &degrees.x, 1.0F, 0.0F, 0.0F, "%.1f");
   if (changed) {
     value = quat_from_euler_degrees(degrees);
   }
   mark_modified(modified, changed);
-  ImGui::PopID();
 }
 
 /// Draws a Uint32 enum-backed field as a named combo from metadata
@@ -238,7 +169,8 @@ void draw_enum_combo_field(const char *label, std::uint32_t &value,
     std::snprintf(numericScratch, sizeof(numericScratch), "%u", value);
     preview = numericScratch;
   }
-  if (ImGui::BeginCombo(label, preview)) {
+  begin_property(label);
+  if (ImGui::BeginCombo(kPropertyValueId, preview)) {
     for (std::size_t i = 0U; i < meta.enumLabelCount; ++i) {
       const bool selected = (value == i);
       if (ImGui::Selectable(meta.enumLabels[i], selected) && !selected) {
@@ -248,6 +180,7 @@ void draw_enum_combo_field(const char *label, std::uint32_t &value,
     }
     ImGui::EndCombo();
   }
+  end_property();
 }
 
 /// Draws a Uint32 bitmask field as per-bit checkboxes labelled with the
@@ -281,6 +214,32 @@ void draw_layer_mask_field(const char *label, std::uint32_t &mask,
   ImGui::PopID();
 }
 
+/// The scratch a field's label is built in.
+struct FieldLabel final {
+  char name[64] = {};
+  char withSuffix[112] = {};
+};
+
+/// A field's label: its display name, then `suffix` (the multi
+/// Inspector's " (mixed)"), built in `scratch`. No unit is named: a value
+/// reads as the number it is, as the owner set (2026-12-11).
+const char *field_label(const core::TypeField &field, const FieldMetadata *meta,
+                        const char *suffix, FieldLabel *scratch) noexcept {
+  return label_with_suffix(
+      display_label(field, meta, scratch->name, sizeof(scratch->name)), suffix,
+      scratch->withSuffix, sizeof(scratch->withSuffix));
+}
+
+/// A bool field as a checkbox on its property row.
+void draw_bool_field(const char *label, bool *value, bool *modified) noexcept {
+  if (value == nullptr) {
+    return;
+  }
+  begin_property(label);
+  mark_modified(modified, toggle_switch(kPropertyValueId, value));
+  end_property();
+}
+
 void draw_field(const core::TypeDescriptor &desc, void *instance,
                 const core::TypeField &field, bool showAdvanced,
                 bool *modified, const char *labelSuffix = nullptr) noexcept {
@@ -297,13 +256,8 @@ void draw_field(const core::TypeDescriptor &desc, void *instance,
     ImGui::BeginDisabled();
   }
 
-  char labelScratch[96] = {};
-  const char *labelWithUnits =
-      label_with_units(display_label(field, meta), meta, labelScratch,
-                       sizeof(labelScratch));
-  char labelScratch2[112] = {};
-  const char *label = label_with_suffix(labelWithUnits, labelSuffix,
-                                        labelScratch2, sizeof(labelScratch2));
+  FieldLabel scratch{};
+  const char *label = field_label(field, meta, labelSuffix, &scratch);
 
   switch (field.kind) {
   case core::TypeField::Kind::Float: {
@@ -356,10 +310,7 @@ void draw_field(const core::TypeDescriptor &desc, void *instance,
     break;
   }
   case core::TypeField::Kind::Bool: {
-    bool *value = desc.field_ptr<bool>(instance, field);
-    if (value != nullptr) {
-      mark_modified(modified, ImGui::Checkbox(label, value));
-    }
+    draw_bool_field(label, desc.field_ptr<bool>(instance, field), modified);
     break;
   }
   case core::TypeField::Kind::Vec2: {
@@ -426,14 +377,36 @@ bool draw_reflected_component_fields(const char *typeName, void *instance,
     return false;
   }
 
+  // The section header already names the component, so a heading earns
+  // its place only where the shown fields fall into two or more named
+  // categories; one named category, with or without uncategorised
+  // fields beside it, is just the component again.
+  bool severalCategories = false;
+  const char *firstCategory = nullptr;
+  for (std::size_t i = 0U; i < desc->fieldCount; ++i) {
+    const FieldMetadata *meta =
+        find_field_metadata(desc->name, desc->fields[i].name);
+    if ((meta != nullptr) && meta->advanced && !showAdvanced) {
+      continue;
+    }
+    const char *category = field_category(*desc, desc->fields[i]);
+    if (std::strcmp(category, "General") == 0) {
+      continue;
+    }
+    if (firstCategory == nullptr) {
+      firstCategory = category;
+    } else if (std::strcmp(firstCategory, category) != 0) {
+      severalCategories = true;
+      break;
+    }
+  }
   bool modified = false;
   const char *lastCategory = nullptr;
   for (std::size_t i = 0U; i < desc->fieldCount; ++i) {
     const core::TypeField &field = desc->fields[i];
-    const FieldMetadata *meta = find_field_metadata(desc->name, field.name);
-    const char *category = (meta != nullptr) ? meta->category : "General";
+    const char *category = field_category(*desc, field);
     if ((lastCategory == nullptr) || (std::strcmp(lastCategory, category) != 0)) {
-      if (std::strcmp(category, "General") != 0) {
+      if (severalCategories && (std::strcmp(category, "General") != 0)) {
         ImGui::SeparatorText(category);
       }
       lastCategory = category;

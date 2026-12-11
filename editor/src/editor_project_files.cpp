@@ -27,17 +27,6 @@ bool project_file_exists(const char *path, void *) noexcept {
   return std::filesystem::exists(std::filesystem::path(path), ec);
 }
 
-std::tm local_time_now() noexcept {
-  const std::time_t now = std::time(nullptr);
-  std::tm local{};
-#if defined(_WIN32)
-  localtime_s(&local, &now);
-#else
-  localtime_r(&now, &local);
-#endif
-  return local;
-}
-
 bool next_timestamped_path(const char *directory, const char *stem,
                            const char *extension, const std::tm &time,
                            ProjectFileExistsFn exists, void *userData,

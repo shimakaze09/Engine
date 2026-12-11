@@ -63,6 +63,9 @@ bool rebuild_asset_index() noexcept;
 /// outside the root or does not fit whole.
 bool asset_virtual_path(const char *osPath, char *out,
                         std::size_t capacity) noexcept;
+/// The folder the index walked, as a generic path; "" before the first
+/// rebuild. Every folder the index lists lies under it.
+const char *asset_index_root_folder() noexcept;
 /// Number of currently indexed entries.
 std::size_t asset_index_count() noexcept;
 /// Entry at `index`, or nullptr when out of range.
@@ -122,8 +125,10 @@ bool refresh_asset_filter_cache(const AssetFilterState &filter,
 bool asset_entry_matches_filter(const AssetIndexEntry &entry,
                                 const AssetFilterState &filter) noexcept;
 
-/// Cached listing of one folder's immediate child folder OS paths, sorted,
-/// an empty folder included, as Unity's Project window and Godot's
+/// Cached listing of one folder's immediate child folder OS paths, sorted
+/// and spelled with '/' as AssetIndexEntry::folder is, so a child opened
+/// from the listing filters by the string its assets carry; an empty
+/// folder included, as Unity's Project window and Godot's
 /// FileSystem dock list one; recomputed only when the requested folder or the
 /// index generation differs from what produced the cached children —
 /// mirrors AssetFilterCache so folder-view draw code never re-walks the

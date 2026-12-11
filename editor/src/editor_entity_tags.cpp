@@ -4,11 +4,13 @@
 #include "editor_entity_tags.h"
 
 #include "editor_commands.h"
+#include "editor_facet_controls.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
 #include "imgui.h"
 
+#include <cfloat>
 #include <cstdio>
 
 namespace engine::editor {
@@ -71,6 +73,66 @@ const char *apply_typed_tag(const runtime::TagSetComponent &current,
   return nullptr;
 }
 
+namespace {
+
+/// The entity's tags, each after the last on the row: a button that
+/// removes it while `editable`, its text otherwise. Returns whether any
+/// was drawn.
+bool draw_tag_chips(runtime::Entity entity,
+                    const runtime::TagSetComponent &tags,
+                    bool editable) noexcept {
+  for (std::size_t i = 0U; i < tags.count; ++i) {
+    if (i > 0U) {
+      ImGui::SameLine();
+    }
+    if (!editable) {
+      ImGui::TextUnformatted(tags.tags[i]);
+      continue;
+    }
+    char button[runtime::TagSetComponent::kMaxTagLength + 8U] = {};
+    std::snprintf(button, sizeof(button), "%s  x", tags.tags[i]);
+    ImGui::PushID(static_cast<int>(i));
+    const bool removed = ImGui::SmallButton(button);
+    if (!removed && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+      ImGui::SetTooltip("Remove the tag; scripts find tagged entities with "
+                        "engine.find_entities_by_tag(\"%s\")",
+                        tags.tags[i]);
+    }
+    ImGui::PopID();
+    if (removed) {
+      runtime::TagSetComponent edited = tags;
+      static_cast<void>(runtime::tag_set_remove(&edited, tags.tags[i]));
+      commit_entity_tags(entity, &tags, edited);
+      return true; // the set just changed; the next frame draws it
+    }
+  }
+  return tags.count > 0U;
+}
+
+/// The field that adds a typed tag on Enter, keeping the keyboard so the
+/// next one goes straight in; a refused tag is named under the row.
+void draw_add_tag_field(runtime::Entity entity,
+                        const runtime::TagSetComponent &tags,
+                        bool hasTags) noexcept {
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  if (!ImGui::InputTextWithHint("##AddTag", "Add tag", g_edit.typed,
+                                sizeof(g_edit.typed),
+                                ImGuiInputTextFlags_EnterReturnsTrue)) {
+    return;
+  }
+  runtime::TagSetComponent edited{};
+  g_edit.problem = apply_typed_tag(tags, g_edit.typed, &edited);
+  if (g_edit.problem == nullptr) {
+    if (edited.count != tags.count) {
+      commit_entity_tags(entity, hasTags ? &tags : nullptr, edited);
+    }
+    g_edit.typed[0] = '\0';
+  }
+  ImGui::SetKeyboardFocusHere(-1);
+}
+
+} // namespace
+
 void draw_entity_tags_row(runtime::Entity entity, bool editable) noexcept {
   runtime::World *world = editor_session().world;
   if (world == nullptr) {
@@ -85,59 +147,24 @@ void draw_entity_tags_row(runtime::Entity entity, bool editable) noexcept {
   if (hasTags) {
     static_cast<void>(world->get_tag_set_component(entity, &tags));
   }
-
   ImGui::PushID("EntityTags");
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Tags:");
-  for (std::size_t i = 0U; i < tags.count; ++i) {
-    ImGui::SameLine();
-    if (!editable) {
-      ImGui::TextUnformatted(tags.tags[i]);
-      continue;
-    }
-    char button[runtime::TagSetComponent::kMaxTagLength + 8U] = {};
-    std::snprintf(button, sizeof(button), "%s  x", tags.tags[i]);
-    ImGui::PushID(static_cast<int>(i));
-    if (ImGui::SmallButton(button)) {
-      runtime::TagSetComponent edited = tags;
-      static_cast<void>(runtime::tag_set_remove(&edited, tags.tags[i]));
-      commit_entity_tags(entity, &tags, edited);
-      ImGui::PopID();
-      break; // the set just changed; the next frame draws it
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-      ImGui::SetTooltip("Remove the tag; scripts find tagged entities with "
-                        "engine.find_entities_by_tag(\"%s\")",
-                        tags.tags[i]);
-    }
-    ImGui::PopID();
-  }
-  if (!editable) {
-    if (tags.count == 0U) {
+  // A property row: the label, then the tags and the field that adds one,
+  // each after the last on the row.
+  begin_property("Tags");
+  const bool any = draw_tag_chips(entity, tags, editable);
+  if (editable) {
+    if (any) {
       ImGui::SameLine();
-      ImGui::TextDisabled("none");
     }
-    ImGui::PopID();
-    return;
+    draw_add_tag_field(entity, tags, hasTags);
+  } else if (!any) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("none");
   }
-
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(editor_px(140.0F));
-  if (ImGui::InputTextWithHint("##AddTag", "Add tag", g_edit.typed,
-                               sizeof(g_edit.typed),
-                               ImGuiInputTextFlags_EnterReturnsTrue)) {
-    runtime::TagSetComponent edited{};
-    g_edit.problem = apply_typed_tag(tags, g_edit.typed, &edited);
-    if (g_edit.problem == nullptr) {
-      if (edited.count != tags.count) {
-        commit_entity_tags(entity, hasTags ? &tags : nullptr, edited);
-      }
-      g_edit.typed[0] = '\0';
-    }
-    ImGui::SetKeyboardFocusHere(-1);
-  }
-  if (g_edit.problem != nullptr) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", g_edit.problem);
+  end_property();
+  if (editable && (g_edit.problem != nullptr)) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s",
+                       g_edit.problem);
   }
   ImGui::PopID();
 }

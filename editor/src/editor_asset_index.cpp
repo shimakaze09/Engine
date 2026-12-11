@@ -26,8 +26,10 @@ constexpr const char *kLogChannel = "editor.asset_index";
 constexpr std::size_t kMaxAssetTreeDepth = 32U;
 
 std::vector<AssetIndexEntry> g_index{};
-// Every folder the walk entered, as its OS path, so a folder shows in the
-// browser whether or not it holds an asset yet.
+// Every folder the walk entered, as its OS path in the generic '/'
+// spelling AssetIndexEntry::folder and the root use, so a folder opened
+// from its row filters by the string its assets carry on every platform;
+// kept whether or not it holds an asset yet.
 std::vector<std::string> g_folders{};
 std::uint64_t g_generation = 0ULL;
 bool g_built = false;
@@ -133,7 +135,7 @@ void walk_directory(const std::filesystem::path &dir,
     if (entry.is_directory(kindEc) && !kindEc) {
       // Never descend into the generated thumbnail cache directories.
       if (entry.path().filename() != ".thumbnails") {
-        g_folders.push_back(entry.path().string());
+        g_folders.push_back(entry.path().generic_string());
         walk_directory(entry.path(), root, depth + 1U);
       }
       continue;
@@ -314,6 +316,8 @@ bool asset_virtual_path(const char *osPath, char *out,
              capacity) &&
          (out[0] != '\0');
 }
+
+const char *asset_index_root_folder() noexcept { return g_rootOsPath.c_str(); }
 
 std::size_t asset_index_count() noexcept { return g_index.size(); }
 

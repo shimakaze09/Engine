@@ -1,5 +1,6 @@
 // Verifies the editor Console's log capture, filtering, duplicate collapse,
-// bounded overflow, and source/entity navigation metadata (issue #155).
+// bounded overflow, the per-level line counts the Log's level filter shows,
+// and source/entity navigation metadata (issue #155).
 // Exercises the production path: real core::log_message and
 // core::log_diagnostic calls through the registered sink, not a copied
 // capture model; navigation comes from the record's fields, never from
@@ -151,6 +152,35 @@ void check_bounded_overflow() noexcept {
                total - kMaxConsoleEntries);
   check(std::strcmp(oldest.message, expectedOldest) == 0,
        "oldest surviving entry is the first one not dropped");
+}
+
+/// The level counts hold every line the ring keeps, a collapsed line's
+/// repeats each counted, drop what the ring drops, and clear with it.
+void check_level_counts() noexcept {
+  console_capture_clear();
+  log_message(LogLevel::Warning, "assets", "same warning");
+  log_message(LogLevel::Warning, "assets", "same warning");
+  log_message(LogLevel::Warning, "assets", "another warning");
+  log_message(LogLevel::Error, "script", "an error");
+  check((console_capture_level_count(LogLevel::Warning) == 3U) &&
+            (console_capture_level_count(LogLevel::Error) == 1U) &&
+            (console_capture_level_count(LogLevel::Info) == 0U),
+        "each level counts its lines, a repeat included");
+
+  // Filling the ring with Info pushes the four out, and their counts go.
+  for (std::size_t i = 0U; i < kMaxConsoleEntries; ++i) {
+    char message[64] = {};
+    std::snprintf(message, sizeof(message), "count probe %zu", i);
+    log_message(LogLevel::Info, "assets", message);
+  }
+  check((console_capture_level_count(LogLevel::Warning) == 0U) &&
+            (console_capture_level_count(LogLevel::Error) == 0U) &&
+            (console_capture_level_count(LogLevel::Info) ==
+             kMaxConsoleEntries),
+        "a line the ring drops leaves its level's count");
+  console_capture_clear();
+  check(console_capture_level_count(LogLevel::Info) == 0U,
+        "clearing the log clears the counts");
 }
 
 /// EXPECTATION: severity, channel, search-text, and session-scope filters
@@ -532,6 +562,7 @@ int main() {
   check_duplicate_collapse();
   check_collapse_groups_interleaved_lines();
   check_bounded_overflow();
+  check_level_counts();
   check_filtering();
   check_default_filter_hides_trace();
   check_console_status_text();

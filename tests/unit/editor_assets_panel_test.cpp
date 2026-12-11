@@ -1,0 +1,265 @@
+// Verifies the Assets panel's Facet toolbar and rows on a scratch project,
+// through the production panel on headless ImGui frames: a folder lists
+// its subfolders and assets by name, each with its symbol rather than a
+// "[Folder]" or "[Mesh]" prefix; the path reads "Assets / props" inside a
+// folder and its "Assets" button goes back to the root; Back and Forward
+// retrace the history and are disabled where there is none; the type
+// filter button opens the type list; a search lists a match from any
+// folder with the folder it lives in; and the grid's tiles, its default
+// view, select on a click and open a folder on a double-click, while the
+// view button switches to the list and back.
+
+#if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
+    !defined(__PRFCHWINTRIN_H)
+#define __PRFCHWINTRIN_H // NOLINT(bugprone-reserved-identifier)
+#endif
+
+#include "imgui.h"
+#include "imgui_internal.h"
+
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+
+#include "../test_harness.h"
+#include "editor_asset_index.h"
+#include "editor_panels_assets.h"
+#include "editor_session.h"
+#include "editor_theme.h"
+#include "engine/core/cvar.h"
+#include "engine/core/logging.h"
+#include "engine/core/vfs.h"
+
+namespace {
+
+namespace fs = std::filesystem;
+using namespace engine::editor;
+
+engine::tests::TestContext g_tests;
+
+void check(bool condition, const char *name) noexcept {
+  g_tests.check(condition, name);
+}
+
+/// Draws one frame of the panel and returns the text it rendered.
+std::string frame() noexcept {
+  ImGui::NewFrame();
+  ImGui::LogToBuffer();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(760.0F, 400.0F));
+  draw_asset_browser_panel();
+  const std::string text = GImGui->LogBuffer.c_str();
+  ImGui::LogFinish();
+  ImGui::Render();
+  return text;
+}
+
+bool has(const std::string &text, const char *item) noexcept {
+  return text.find(item) != std::string::npos;
+}
+
+/// Where the toolbar's item `id` is, found by hovering along the toolbar
+/// row's middle; (-1, -1) when no point hovers it.
+ImVec2 find_on_toolbar(const char *id) noexcept {
+  ImGuiWindow *window = ImGui::FindWindowByName(kAssetsWindow);
+  if (window == nullptr) {
+    return ImVec2(-1.0F, -1.0F);
+  }
+  const ImGuiID target = ImGui::GetIDWithSeed(id, nullptr, window->ID);
+  const float y =
+      window->ContentRegionRect.Min.y + (ImGui::GetFrameHeight() * 0.5F);
+  for (float x = window->Pos.x; x < window->Pos.x + window->Size.x;
+       x += 4.0F) {
+    ImGui::GetIO().AddMousePosEvent(x, y);
+    static_cast<void>(frame());
+    if (GImGui->HoveredId == target) {
+      return ImVec2(x, y);
+    }
+  }
+  return ImVec2(-1.0F, -1.0F);
+}
+
+void click(ImVec2 at) noexcept {
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddMousePosEvent(at.x, at.y);
+  static_cast<void>(frame());
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  static_cast<void>(frame());
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  static_cast<void>(frame());
+  io.AddMousePosEvent(-100.0F, -100.0F);
+  static_cast<void>(frame());
+}
+
+bool write_file(const fs::path &path) {
+  std::ofstream out(path, std::ios::binary);
+  out << "{}";
+  return static_cast<bool>(out);
+}
+
+const char *folder() noexcept {
+  return editor_session().contentBrowser.filter.folder;
+}
+
+void check_rows() noexcept {
+  const std::string root = frame();
+  check(has(root, "props") && !has(root, "[Folder]"),
+        "a folder row shows its name, its symbol standing for the kind");
+  const std::string props =
+      (fs::path(asset_index_root_folder()) / "props").generic_string();
+  content_browser_navigate(props.c_str());
+  const std::string inside = frame();
+  check(has(inside, "rock.gltf") && !has(inside, "[Mesh]"),
+        "an asset row shows its name without a type prefix");
+  check(has(inside, "Assets") && has(inside, "props"),
+        "inside a folder the path reads Assets / props");
+}
+
+void check_navigation() noexcept {
+  const ImVec2 assets = find_on_toolbar("Assets");
+  check(assets.x >= 0.0F, "the path's Assets button is on the toolbar");
+  click(assets);
+  check(folder()[0] == '\0', "the Assets button goes back to the root");
+  click(find_on_toolbar("##back"));
+  check(std::strstr(folder(), "props") != nullptr,
+        "Back returns to the folder before");
+  click(find_on_toolbar("##forward"));
+  check(folder()[0] == '\0', "Forward goes where Back came from");
+  static_cast<void>(frame());
+  ImGui::GetIO().AddMousePosEvent(find_on_toolbar("##forward").x,
+                                  find_on_toolbar("##forward").y);
+  static_cast<void>(frame());
+  check(GImGui->HoveredIdIsDisabled,
+        "Forward is disabled at the end of the history");
+}
+
+void check_filter() noexcept {
+  click(find_on_toolbar("##type_filter"));
+  static_cast<void>(frame());
+  check(ImGui::IsPopupOpen("asset_type_filter", ImGuiPopupFlags_AnyPopupId),
+        "the filter button opens the asset type list");
+  ImGui::ClosePopupsExceptModals();
+  static_cast<void>(frame());
+}
+
+/// Where the item `id`, pushed under `scope`, lies in the panel, found by
+/// hovering every point a few pixels apart; (-1, -1) when none hovers it.
+ImVec2 find_in_panel(const char *scope, const char *id) noexcept {
+  ImGuiWindow *window = ImGui::FindWindowByName(kAssetsWindow);
+  if (window == nullptr) {
+    return ImVec2(-1.0F, -1.0F);
+  }
+  const ImGuiID target = ImGui::GetIDWithSeed(
+      id, nullptr, ImGui::GetIDWithSeed(scope, nullptr, window->ID));
+  for (float y = window->ContentRegionRect.Min.y;
+       y < window->Pos.y + window->Size.y; y += 8.0F) {
+    for (float x = window->Pos.x; x < window->Pos.x + window->Size.x;
+         x += 24.0F) {
+      ImGui::GetIO().AddMousePosEvent(x, y);
+      static_cast<void>(frame());
+      if (GImGui->HoveredId == target) {
+        return ImVec2(x, y);
+      }
+    }
+  }
+  return ImVec2(-1.0F, -1.0F);
+}
+
+void check_grid() noexcept {
+  ContentBrowserState &browser = editor_session().contentBrowser;
+  browser.filter.folder[0] = '\0';
+  check(browser.gridView, "the grid is the default view");
+  static_cast<void>(frame());
+  // The folder as the panel keeps it, whose spelling is the platform's.
+  std::string props;
+  for (const std::string &child : browser.childFolderCache.children) {
+    if (fs::path(child).filename() == "props") {
+      props = child;
+    }
+  }
+  const ImVec2 tile = find_in_panel(props.c_str(), "##tile");
+  check(tile.x >= 0.0F, "a folder is a tile in the grid");
+  click(tile);
+  check(std::strcmp(editor_session().selectedAssetPath, props.c_str()) == 0,
+        "a click on a tile selects it");
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddMousePosEvent(tile.x, tile.y);
+  static_cast<void>(frame());
+  for (int press = 0; press < 2; ++press) {
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    static_cast<void>(frame());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    static_cast<void>(frame());
+  }
+  check(std::strstr(folder(), "props") != nullptr,
+        "a double-click on a folder's tile opens it");
+  const std::string inside = frame();
+  check(has(inside, "rock.gltf"), "the folder's tiles name its assets");
+  click(find_on_toolbar("##grid_view"));
+  check(!browser.gridView && has(frame(), "rock.gltf"),
+        "the view button switches to the list, which names them too");
+  click(find_on_toolbar("##grid_view"));
+  check(browser.gridView, "and back to the grid");
+}
+
+void check_search() noexcept {
+  ContentBrowserState &browser = editor_session().contentBrowser;
+  std::snprintf(browser.filter.query, sizeof(browser.filter.query), "rock");
+  const std::string found = frame();
+  check(has(found, "rock.gltf") && has(found, "in "),
+        "a search lists a match with the folder it lives in");
+  browser.filter.query[0] = '\0';
+}
+
+} // namespace
+
+int main() {
+  constexpr const char *kWorkDir = "engine_assets_panel_test_wd";
+  std::error_code ec{};
+  const fs::path previous = fs::current_path(ec);
+  fs::remove_all(kWorkDir, ec);
+  fs::create_directories(fs::path(kWorkDir) / "assets" / "props", ec);
+  fs::current_path(kWorkDir, ec);
+  if (ec || !write_file(fs::path("assets") / "props" / "rock.gltf") ||
+      !write_file(fs::path("assets") / "ground.mat") ||
+      !engine::core::initialize_logging() ||
+      !engine::core::initialize_cvars() ||
+      !engine::core::initialize_vfs() ||
+      !engine::core::mount("assets", "assets")) {
+    return 2;
+  }
+
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGuiIO &io = ImGui::GetIO();
+  io.DisplaySize = ImVec2(1280.0F, 720.0F);
+  io.DeltaTime = 1.0F / 60.0F;
+  io.IniFilename = nullptr;
+  io.ConfigInputTrickleEventQueue = false;
+  unsigned char *pixels = nullptr;
+  int width = 0;
+  int height = 0;
+  io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+  register_editor_theme();
+  paint_editor_theme();
+  static_cast<void>(rebuild_asset_index());
+  static_cast<void>(frame());
+
+  check_rows();
+  check_navigation();
+  check_filter();
+  check_search();
+  check_grid();
+
+  ImGui::DestroyContext();
+  asset_index_reset();
+  engine::core::shutdown_vfs();
+  engine::core::shutdown_cvars();
+  engine::core::shutdown_logging();
+  fs::current_path(previous, ec);
+  fs::remove_all(kWorkDir, ec);
+  return g_tests.finish("editor_assets_panel");
+}

@@ -2,12 +2,19 @@
 
 #include "editor_facet_controls.h"
 
+#include "editor_fonts.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
 #include "imgui_internal.h"
 
+#include "engine/core/string_util.h"
+
 #include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
 
 namespace engine::editor {
 
@@ -59,6 +66,42 @@ bool symbol_button(const SymbolButton &button) noexcept {
     ImGui::SetItemTooltip("%s", button.tooltip);
   }
   return clicked && button.enabled;
+}
+
+void push_title_font(float scale) noexcept {
+  ImGui::PushFont(editor_title_font(), ImGui::GetStyle().FontSizeBase * scale);
+}
+
+void pop_title_font() noexcept { ImGui::PopFont(); }
+
+void draw_facet_mark(ImDrawList *list, ImVec2 min, float side) noexcept {
+  const ImVec2 max(min.x + side, min.y + side);
+  list->AddRectFilled(min, max, theme_color_u32(current_accent_colors().base),
+                      side * 0.3F);
+  const auto p = [&](float u, float v) noexcept {
+    return ImVec2(min.x + (u * side), min.y + (v * side));
+  };
+  // The two facets in the accent's on-colour, the far one fainter.
+  const ImU32 on = theme_color_u32(current_accent_colors().onBase);
+  const ImU32 faint = (on & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 97);
+  list->AddTriangleFilled(p(0.225F, 0.225F), p(0.635F, 0.225F),
+                          p(0.225F, 0.635F), faint);
+  list->AddTriangleFilled(p(0.775F, 0.775F), p(0.44F, 0.775F),
+                          p(0.775F, 0.44F),
+                          (on & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 230));
+}
+
+bool primary_button(const char *label) noexcept {
+  const AccentColors a = current_accent_colors();
+  ImVec4 hovered = theme_color_vec4(a.base);
+  hovered.w *= 0.86F;
+  ImGui::PushStyleColor(ImGuiCol_Button, theme_color_vec4(a.base));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hovered);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_color_vec4(a.base));
+  ImGui::PushStyleColor(ImGuiCol_Text, theme_color_vec4(a.onBase));
+  const bool clicked = ImGui::Button(label);
+  ImGui::PopStyleColor(4);
+  return clicked;
 }
 
 namespace {
@@ -113,6 +156,510 @@ void toolbar_rule() noexcept {
   ImGui::GetWindowDrawList()->AddLine(
       ImVec2(x, at.y + (height * 0.25F)), ImVec2(x, at.y + (height * 0.75F)),
       theme_color_u32(current_theme_tokens().hairlineStrong), editor_px(1.0F));
+}
+
+namespace {
+
+/// The room between a segment's label and its count.
+float count_gap() noexcept { return editor_px(5.0F); }
+
+} // namespace
+
+bool segment_toggle(const char *label, bool *on, const char *count) noexcept {
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  const ImVec2 size(segment_width(label, count), ImGui::GetFrameHeight());
+  const bool clicked = ImGui::InvisibleButton(label, size);
+  const bool hovered = ImGui::IsItemHovered();
+  const bool held = ImGui::IsItemActive();
+  if (clicked) {
+    *on = !*on;
+  }
+  const ThemeTokens &t = current_theme_tokens();
+  const AccentColors a = current_accent_colors();
+  ThemeColor fill = 0x00000000U;
+  if (held) {
+    fill = t.segmentOn;
+  } else if (*on) {
+    fill = a.soft;
+  } else if (hovered) {
+    fill = t.hover;
+  }
+  const ImGuiStyle &style = ImGui::GetStyle();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  if ((fill & 0xFFU) != 0U) {
+    list->AddRectFilled(min, ImVec2(min.x + size.x, min.y + size.y),
+                        theme_color_u32(fill), style.FrameRounding);
+  }
+  const char *labelEnd = ImGui::FindRenderedTextEnd(label);
+  list->AddText(
+      ImVec2(min.x + style.FramePadding.x, min.y + style.FramePadding.y),
+      theme_color_u32(*on ? a.text : t.textSecondary), label, labelEnd);
+  ImGui::LogText(" %.*s", static_cast<int>(labelEnd - label), label);
+  if ((count != nullptr) && (count[0] != '\0')) {
+    list->AddText(ImVec2(min.x + style.FramePadding.x +
+                             ImGui::CalcTextSize(label, labelEnd).x +
+                             count_gap(),
+                         min.y + style.FramePadding.y),
+                  theme_color_u32(t.textTertiary), count);
+    ImGui::LogText(" %s", count);
+  }
+  return clicked;
+}
+
+float segment_width(const char *label, const char *count) noexcept {
+  float width = ImGui::CalcTextSize(label, nullptr, true).x +
+                (ImGui::GetStyle().FramePadding.x * 2.0F);
+  if ((count != nullptr) && (count[0] != '\0')) {
+    width += count_gap() + ImGui::CalcTextSize(count).x;
+  }
+  return width;
+}
+
+bool search_field(const char *id, const char *hint, char *text,
+                  std::size_t capacity, float width) noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float glyph = editor_px(14.0F);
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  // ImGui pads a field's text the same on both sides, so the room the
+  // symbol takes on the left is also left free on the right.
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                      ImVec2(style.FramePadding.x + glyph + editor_px(4.0F),
+                             style.FramePadding.y));
+  ImGui::SetNextItemWidth(width);
+  const bool changed = ImGui::InputTextWithHint(id, hint, text, capacity);
+  ImGui::PopStyleVar();
+  const float height = ImGui::GetItemRectSize().y;
+  draw_symbol(ImGui::GetWindowDrawList(), Symbol::Search,
+              ImVec2(min.x + style.FramePadding.x,
+                     min.y + ((height - glyph) * 0.5F)),
+              glyph, theme_color_u32(current_theme_tokens().textTertiary));
+  return changed;
+}
+
+int label_pad_spaces(float width) noexcept {
+  constexpr int kRun = 64;
+  static constexpr char kSpaces[kRun + 1] =
+      "                                                                ";
+  const float each = ImGui::CalcTextSize(kSpaces).x / static_cast<float>(kRun);
+  if ((each <= 0.0F) || (width <= 0.0F)) {
+    return 0;
+  }
+  return std::min(kRun, static_cast<int>(std::ceil(width / each)));
+}
+
+void begin_rows() noexcept {
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->ChannelsSplit(2);
+  list->ChannelsSetCurrent(1);
+  const ImVec4 clear = theme_color_vec4(0x00000000U);
+  ImGui::PushStyleColor(ImGuiCol_Header, clear);
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, clear);
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive, clear);
+}
+
+void row_pill(bool selected) noexcept {
+  if (!selected && !ImGui::IsItemHovered()) {
+    return;
+  }
+  const ImVec2 rowMin = ImGui::GetItemRectMin();
+  const ImVec2 rowMax = ImGui::GetItemRectMax();
+  const ImRect work = ImGui::GetCurrentWindow()->WorkRect;
+  const float inset = editor_px(2.0F);
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->ChannelsSetCurrent(0);
+  list->AddRectFilled(ImVec2(work.Min.x + inset, rowMin.y),
+                      ImVec2(work.Max.x - inset, rowMax.y),
+                      theme_color_u32(selected ? current_accent_colors().base
+                                               : current_theme_tokens().hover),
+                      ImGui::GetStyle().FrameRounding);
+  list->ChannelsSetCurrent(1);
+}
+
+ImU32 row_ink(bool selected, ThemeColor rest) noexcept {
+  return theme_color_u32(selected ? current_accent_colors().onBase : rest);
+}
+
+void end_rows() noexcept {
+  ImGui::PopStyleColor(3);
+  ImGui::GetWindowDrawList()->ChannelsMerge();
+}
+
+namespace {
+
+/// The card being drawn: where it starts, the right edge it ends at, what
+/// its rows' right edge was before it narrowed them, and how many property
+/// rows it holds so far. Main thread only, like ImGui.
+struct CardState final {
+  int depth = 0;
+  ImVec2 min{};
+  float maxX = 0.0F;
+  float savedWorkMaxX = 0.0F;
+  float savedContentMaxX = 0.0F;
+  int rows = 0;
+};
+CardState g_card{};
+
+/// Its own splitter, as the Entities and Assets rows use the draw list's,
+/// so a card around such a list never nests one split inside the other.
+ImDrawListSplitter g_cardSplitter{};
+
+float card_inset() noexcept { return editor_px(10.0F); }
+
+float card_padding() noexcept { return editor_px(4.0F); }
+
+/// A hairline above every property row of a card but its first.
+void separate_card_row() noexcept {
+  if ((g_card.depth != 1) || (g_card.rows++ == 0)) {
+    return;
+  }
+  const float y = std::round(ImGui::GetCursorScreenPos().y -
+                             (ImGui::GetStyle().ItemSpacing.y * 0.5F));
+  ImGui::GetWindowDrawList()->AddLine(
+      ImVec2(g_card.min.x + card_inset(), y), ImVec2(g_card.maxX, y),
+      theme_color_u32(current_theme_tokens().hairline));
+}
+
+/// Draws a dashed line from `a` to `b`, `dash` on and `gap` off.
+void dashed_line(ImDrawList *list, ImVec2 a, ImVec2 b, ImU32 color,
+                 float dash, float gap) noexcept {
+  const float dx = b.x - a.x;
+  const float dy = b.y - a.y;
+  const float length = std::sqrt((dx * dx) + (dy * dy));
+  if (length <= 0.0F) {
+    return;
+  }
+  const float ux = dx / length;
+  const float uy = dy / length;
+  for (float t = 0.0F; t < length; t += dash + gap) {
+    const float end = std::min(t + dash, length);
+    list->AddLine(ImVec2(a.x + (ux * t), a.y + (uy * t)),
+                  ImVec2(a.x + (ux * end), a.y + (uy * end)), color,
+                  editor_px(1.0F));
+  }
+}
+
+/// A rounded rectangle outlined in dashes: dashed straight edges and
+/// solid quarter arcs at the corners.
+void dashed_rect(ImDrawList *list, ImVec2 min, ImVec2 max, ImU32 color,
+                 float rounding) noexcept {
+  const float dash = editor_px(4.0F);
+  const float gap = editor_px(3.0F);
+  dashed_line(list, ImVec2(min.x + rounding, min.y),
+              ImVec2(max.x - rounding, min.y), color, dash, gap);
+  dashed_line(list, ImVec2(min.x + rounding, max.y),
+              ImVec2(max.x - rounding, max.y), color, dash, gap);
+  dashed_line(list, ImVec2(min.x, min.y + rounding),
+              ImVec2(min.x, max.y - rounding), color, dash, gap);
+  dashed_line(list, ImVec2(max.x, min.y + rounding),
+              ImVec2(max.x, max.y - rounding), color, dash, gap);
+  constexpr float kQuarter = 1.5707964F;
+  const ImVec2 centres[4] = {
+      ImVec2(min.x + rounding, min.y + rounding),
+      ImVec2(max.x - rounding, min.y + rounding),
+      ImVec2(max.x - rounding, max.y - rounding),
+      ImVec2(min.x + rounding, max.y - rounding)};
+  for (int i = 0; i < 4; ++i) {
+    const float start = kQuarter * static_cast<float>(i + 2);
+    list->PathArcTo(centres[i], rounding, start, start + kQuarter);
+    list->PathStroke(color, 0, editor_px(1.0F));
+  }
+}
+
+} // namespace
+
+void begin_card() noexcept {
+  if (g_card.depth++ > 0) {
+    return;
+  }
+  ImGuiWindow *window = ImGui::GetCurrentWindow();
+  g_card.min = ImGui::GetCursorScreenPos();
+  g_card.maxX = g_card.min.x + ImGui::GetContentRegionAvail().x;
+  g_card.savedWorkMaxX = window->WorkRect.Max.x;
+  g_card.savedContentMaxX = window->ContentRegionRect.Max.x;
+  g_card.rows = 0;
+  g_cardSplitter.Split(window->DrawList, 2);
+  g_cardSplitter.SetCurrentChannel(window->DrawList, 1);
+  ImGui::Dummy(ImVec2(0.0F, card_padding()));
+  ImGui::Indent(card_inset());
+  // The rows' own right edge, so a row's value ends inside the card.
+  window->WorkRect.Max.x = g_card.maxX - card_inset();
+  window->ContentRegionRect.Max.x = g_card.maxX - card_inset();
+}
+
+void end_card() noexcept {
+  if ((g_card.depth == 0) || (--g_card.depth > 0)) {
+    return;
+  }
+  ImGuiWindow *window = ImGui::GetCurrentWindow();
+  ImGui::Unindent(card_inset());
+  window->WorkRect.Max.x = g_card.savedWorkMaxX;
+  window->ContentRegionRect.Max.x = g_card.savedContentMaxX;
+  const float spacing = ImGui::GetStyle().ItemSpacing.y;
+  const float bottom =
+      ImGui::GetCursorScreenPos().y - spacing + card_padding();
+  ImGui::Dummy(ImVec2(0.0F, std::max(0.0F, card_padding() - spacing)));
+  g_cardSplitter.SetCurrentChannel(window->DrawList, 0);
+  const ThemeTokens &tokens = current_theme_tokens();
+  const float rounding = editor_px(8.0F);
+  const ImVec2 max(g_card.maxX, bottom);
+  window->DrawList->AddRectFilled(g_card.min, max,
+                                  theme_color_u32(tokens.raised), rounding);
+  window->DrawList->AddRect(g_card.min, max, theme_color_u32(tokens.hairline),
+                            rounding);
+  g_cardSplitter.Merge(window->DrawList);
+}
+
+bool toggle_switch(const char *id, bool *on) noexcept {
+  const float frame = ImGui::GetFrameHeight();
+  const float height = std::round(frame * 0.72F);
+  const float width = std::round(height * 1.75F);
+  const float avail = ImGui::GetContentRegionAvail().x;
+  if (avail > width) {
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - width);
+  }
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const bool clicked = ImGui::InvisibleButton(id, ImVec2(width, frame));
+  if (clicked) {
+    *on = !*on;
+  }
+  ImGui::LogText("%s", *on ? "[x]" : "[ ]");
+  // The knob eases to its side over about a tenth of a second.
+  ImGuiStorage *storage = ImGui::GetStateStorage();
+  const ImGuiID key = ImGui::GetItemID();
+  const float target = *on ? 1.0F : 0.0F;
+  float t = storage->GetFloat(key, target);
+  const float step = ImGui::GetIO().DeltaTime * 10.0F;
+  t = (t < target) ? std::min(target, t + step) : std::max(target, t - step);
+  storage->SetFloat(key, t);
+
+  const ThemeTokens &tokens = current_theme_tokens();
+  const ImVec2 min(at.x, at.y + std::round((frame - height) * 0.5F));
+  const ImVec2 max(min.x + width, min.y + height);
+  const ImU32 track = ImGui::IsItemHovered()
+                          ? theme_color_u32(tokens.hairlineStrong)
+                          : theme_color_u32(tokens.track);
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->AddRectFilled(min, max, track, height * 0.5F);
+  if (t > 0.0F) {
+    const ImU32 accent = theme_color_u32(current_accent_colors().base);
+    list->AddRectFilled(min, max,
+                        (accent & ~IM_COL32_A_MASK) |
+                            (static_cast<ImU32>(255.0F * t)
+                             << IM_COL32_A_SHIFT),
+                        height * 0.5F);
+  }
+  const float inset = editor_px(2.0F);
+  const float radius = (height * 0.5F) - inset;
+  const float x = min.x + inset + radius + (t * (width - (2.0F * (inset + radius))));
+  list->AddCircleFilled(ImVec2(x, min.y + (height * 0.5F)), radius,
+                        IM_COL32_WHITE);
+  return clicked;
+}
+
+bool dashed_button(const char *label) noexcept {
+  const float width = ImGui::GetContentRegionAvail().x;
+  const float height = ImGui::GetFrameHeight() + editor_px(6.0F);
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  const bool clicked = ImGui::InvisibleButton(label, ImVec2(width, height));
+  const bool hovered = ImGui::IsItemHovered();
+  const ThemeTokens &tokens = current_theme_tokens();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const ImVec2 max(min.x + width, min.y + height);
+  const float rounding = editor_px(8.0F);
+  if (hovered) {
+    list->AddRectFilled(min, max, theme_color_u32(tokens.hover), rounding);
+  }
+  dashed_rect(list, ImVec2(min.x + 0.5F, min.y + 0.5F),
+              ImVec2(max.x - 0.5F, max.y - 0.5F),
+              theme_color_u32(tokens.hairlineStrong), rounding);
+  const char *end = ImGui::FindRenderedTextEnd(label);
+  const ImVec2 text = ImGui::CalcTextSize(label, end);
+  const float glyph = editor_px(14.0F);
+  const float gap = editor_px(6.0F);
+  const float startX = min.x + ((width - (glyph + gap + text.x)) * 0.5F);
+  const ImU32 ink = theme_color_u32(hovered ? tokens.text : tokens.textSecondary);
+  draw_symbol(list, Symbol::Plus,
+              ImVec2(startX, min.y + ((height - glyph) * 0.5F)), glyph, ink);
+  list->AddText(ImVec2(startX + glyph + gap, min.y + ((height - text.y) * 0.5F)),
+                ink, label, end);
+  ImGui::LogText("%.*s", static_cast<int>(end - label), label);
+  return clicked;
+}
+
+void begin_property(const char *label, float minValueWidth) noexcept {
+  ImGui::PushID(label);
+  const char *end = ImGui::FindRenderedTextEnd(label);
+  if (end == label) {
+    return;
+  }
+  separate_card_row();
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float available = ImGui::GetContentRegionAvail().x;
+  // Unity's Inspector gives its labels about two fifths of the row; the
+  // bounds keep a narrow panel's values usable and a wide one's labels
+  // from drifting away from them.
+  const float twoColumn =
+      std::clamp(available * 0.4F, editor_px(84.0F), editor_px(160.0F));
+  const bool stacked = (available - twoColumn) < minValueWidth;
+  const float column = stacked ? available : twoColumn;
+  const float height = ImGui::GetFrameHeight();
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  ImGui::Dummy(ImVec2(column, height));
+  const bool hovered = ImGui::IsItemHovered();
+  const float textMax = min.x + column - style.ItemSpacing.x;
+  const ImVec2 size = ImGui::CalcTextSize(label, end);
+  ImGui::PushStyleColor(ImGuiCol_Text,
+                        theme_color_vec4(current_theme_tokens().textSecondary));
+  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(),
+                            ImVec2(min.x, min.y + style.FramePadding.y),
+                            ImVec2(textMax, min.y + height), textMax, label,
+                            end, &size);
+  ImGui::PopStyleColor();
+  if (hovered && ((min.x + size.x) > textMax)) {
+    ImGui::SetTooltip("%.*s", static_cast<int>(end - label), label);
+  }
+  if (stacked) {
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + editor_px(12.0F));
+  } else {
+    ImGui::SameLine(0.0F, 0.0F);
+  }
+  ImGui::SetNextItemWidth(-FLT_MIN);
+}
+
+void end_property() noexcept { ImGui::PopID(); }
+
+void nice_label(const char *name, char *out, std::size_t capacity) noexcept {
+  if ((out == nullptr) || (capacity == 0U)) {
+    return;
+  }
+  out[0] = '\0';
+  if (name == nullptr) {
+    return;
+  }
+  const auto upper = [](char c) noexcept { return (c >= 'A') && (c <= 'Z'); };
+  const auto lower = [](char c) noexcept { return (c >= 'a') && (c <= 'z'); };
+  const auto digit = [](char c) noexcept { return (c >= '0') && (c <= '9'); };
+  std::size_t length = 0U;
+  const auto put = [&](char c) noexcept {
+    if ((length + 1U) < capacity) {
+      out[length++] = c;
+    }
+  };
+  bool wordStart = true;
+  char previous = '\0';
+  for (const char *at = name; *at != '\0'; ++at) {
+    const char c = *at;
+    if (c == '_') {
+      wordStart = length > 0U;
+      previous = c;
+      continue;
+    }
+    // A capital starts a word after a lower-case letter, and ends an
+    // acronym when a lower-case letter follows it; a number starts one
+    // after a letter, and keeps a capital after it ("speed2D" reads
+    // "Speed 2D").
+    const bool capitalBreak =
+        upper(c) && (lower(previous) || (upper(previous) && lower(at[1])));
+    const bool numberBreak = digit(c) && (lower(previous) || upper(previous));
+    if ((length > 0U) && (wordStart || capitalBreak || numberBreak)) {
+      put(' ');
+    }
+    put(((length == 0U) || wordStart) ? core::ascii_upper(c) : c);
+    wordStart = false;
+    previous = c;
+  }
+  out[length] = '\0';
+}
+
+namespace {
+
+/// The glyph a section header's symbol is drawn at.
+float header_glyph() noexcept { return editor_px(16.0F); }
+
+/// The label a section header shows: spaces that clear its chevron and
+/// symbol, then `label`, then "###" and `label` again, so the padding never
+/// changes which state is read. A label too long for `out` is shown
+/// unpadded rather than cut, since a cut label would read another
+/// section's state.
+const char *padded_header_label(const char *label, char *out,
+                                std::size_t size) noexcept {
+  // A framed leaf draws its label from the frame's padding, where an arrow
+  // would be; the chevron takes that slot, the symbol follows a padding
+  // later, and the label's leading spaces clear both.
+  const float labelOffset = ImGui::GetFontSize() +
+                            ImGui::GetStyle().FramePadding.x + header_glyph() +
+                            editor_px(6.0F);
+  const int pad = label_pad_spaces(labelOffset);
+  const int written =
+      std::snprintf(out, size, "%*s%s###%s", pad, "", label, label);
+  return ((written >= 0) && (static_cast<std::size_t>(written) < size))
+             ? out
+             : label;
+}
+
+/// Draws the header just drawn's hairline, its chevron and its symbol,
+/// from the cursor x the header started at.
+void draw_header_marks(float cursorX, Symbol symbol, bool open) noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const ThemeTokens &t = current_theme_tokens();
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const ImVec2 max = ImGui::GetItemRectMax();
+  const float height = max.y - min.y;
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->AddLine(ImVec2(min.x, min.y), ImVec2(max.x, min.y),
+                theme_color_u32(t.hairline));
+  const float chevronSlot = ImGui::GetFontSize();
+  const float chevronX = cursorX + style.FramePadding.x;
+  const float chevron = chevronSlot * 0.75F;
+  draw_symbol(list, open ? Symbol::ChevronDown : Symbol::ChevronRight,
+              ImVec2(chevronX + ((chevronSlot - chevron) * 0.5F),
+                     min.y + ((height - chevron) * 0.5F)),
+              chevron, theme_color_u32(t.textTertiary));
+  const float glyph = header_glyph();
+  draw_symbol(list, symbol,
+              ImVec2(chevronX + chevronSlot + style.FramePadding.x,
+                     min.y + ((height - glyph) * 0.5F)),
+              glyph, theme_color_u32(t.icon));
+}
+
+} // namespace
+
+bool section_header(const char *label, Symbol symbol,
+                    bool defaultOpen) noexcept {
+  // The label in the title face, measured in it too, so its padding clears
+  // the symbol exactly.
+  push_title_font();
+  char shown[256] = {};
+  const char *text = padded_header_label(label, shown, sizeof(shown));
+  ImGuiStorage *storage = ImGui::GetStateStorage();
+  const ImGuiID id = ImGui::GetID(text);
+  bool open = storage->GetBool(id, defaultOpen);
+
+  const ThemeTokens &t = current_theme_tokens();
+  ImGui::PushStyleColor(ImGuiCol_Header, theme_color_vec4(0x00000000U));
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, theme_color_vec4(t.hover));
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive,
+                        theme_color_vec4(t.segmentOn));
+  // A framed leaf: ImGui draws the row and the label, and opening is ours.
+  // The label is placed from the cursor, while the frame reaches a little
+  // past it.
+  const float cursorX = ImGui::GetCursorScreenPos().x;
+  static_cast<void>(ImGui::TreeNodeEx(
+      text, ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_Leaf |
+                 ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                 ImGuiTreeNodeFlags_SpanAvailWidth |
+                 ImGuiTreeNodeFlags_AllowOverlap));
+  pop_title_font();
+  ImGui::PopStyleColor(3);
+  if (ImGui::IsItemClicked(ImGuiMouseButton_Left) ||
+      (ImGui::IsItemFocused() &&
+       (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+        ImGui::IsKeyPressed(ImGuiKey_Space, false)))) {
+    open = !open;
+    storage->SetBool(id, open);
+  }
+  draw_header_marks(cursorX, symbol, open);
+  return open;
 }
 
 } // namespace engine::editor

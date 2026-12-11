@@ -16,6 +16,7 @@
 
 #include "editor_audio_preview.h"
 #include "editor_commands.h"
+#include "editor_facet_controls.h"
 #include "editor_inspector_metadata.h"
 #include "editor_inspector_widgets.h"
 #include "editor_material_edit.h"
@@ -90,6 +91,51 @@ bool draw_audio_source_fields(runtime::Entity entity,
   return modified;
 }
 
+namespace {
+
+/// Blockout material presets: named albedo, roughness, metallic and
+/// opacity sets, one chosen applied to `mesh` as one undoable edit through
+/// the history. Returns whether one was applied.
+bool draw_material_presets(runtime::Entity entity,
+                           const runtime::MeshComponent &mesh) noexcept {
+  static const struct {
+    const char *name;
+    math::Vec3 albedo;
+    float roughness;
+    float metallic;
+    float opacity;
+  } kMaterialPresets[] = {
+      {"Grass", math::Vec3(0.22F, 0.55F, 0.21F), 0.90F, 0.0F, 1.0F},
+      {"Stone", math::Vec3(0.45F, 0.45F, 0.47F), 0.85F, 0.0F, 1.0F},
+      {"Sand", math::Vec3(0.83F, 0.75F, 0.55F), 0.95F, 0.0F, 1.0F},
+      {"Wood", math::Vec3(0.48F, 0.33F, 0.19F), 0.80F, 0.0F, 1.0F},
+      {"Snow", math::Vec3(0.92F, 0.94F, 0.97F), 0.70F, 0.0F, 1.0F},
+      {"Metal", math::Vec3(0.75F, 0.77F, 0.80F), 0.30F, 1.0F, 1.0F},
+      {"Water", math::Vec3(0.12F, 0.35F, 0.55F), 0.15F, 0.0F, 0.75F},
+  };
+  bool applied = false;
+  begin_property("Preset");
+  if (ImGui::BeginCombo(kPropertyValueId, "Apply preset...")) {
+    for (const auto &preset : kMaterialPresets) {
+      if (ImGui::Selectable(preset.name)) {
+        ComponentEditSnapshot after{};
+        after.mesh = mesh;
+        after.mesh.albedo = preset.albedo;
+        after.mesh.roughness = preset.roughness;
+        after.mesh.metallic = preset.metallic;
+        after.mesh.opacity = preset.opacity;
+        execute_component_add(entity, ComponentEditType::Mesh, after);
+        applied = true;
+      }
+    }
+    ImGui::EndCombo();
+  }
+  end_property();
+  return applied;
+}
+
+} // namespace
+
 bool draw_mesh_component_fields(runtime::Entity entity,
                                 runtime::MeshComponent &mesh,
                                 bool editable) noexcept {
@@ -125,41 +171,10 @@ bool draw_mesh_component_fields(runtime::Entity entity,
                               "Capture Source", &mesh.sceneCaptureSourceId,
                               entity_has_scene_capture));
 
-  if (editable) {
-    // Blockout material presets: named albedo/roughness/metallic/opacity
-    // sets applied as one undoable edit through the history (the caller's
-    // direct apply is suppressed for that frame).
-    static const struct {
-      const char *name;
-      math::Vec3 albedo;
-      float roughness;
-      float metallic;
-      float opacity;
-    } kMaterialPresets[] = {
-        {"Grass", math::Vec3(0.22F, 0.55F, 0.21F), 0.90F, 0.0F, 1.0F},
-        {"Stone", math::Vec3(0.45F, 0.45F, 0.47F), 0.85F, 0.0F, 1.0F},
-        {"Sand", math::Vec3(0.83F, 0.75F, 0.55F), 0.95F, 0.0F, 1.0F},
-        {"Wood", math::Vec3(0.48F, 0.33F, 0.19F), 0.80F, 0.0F, 1.0F},
-        {"Snow", math::Vec3(0.92F, 0.94F, 0.97F), 0.70F, 0.0F, 1.0F},
-        {"Metal", math::Vec3(0.75F, 0.77F, 0.80F), 0.30F, 1.0F, 1.0F},
-        {"Water", math::Vec3(0.12F, 0.35F, 0.55F), 0.15F, 0.0F, 0.75F},
-    };
-    if (ImGui::BeginCombo("Preset", "Apply preset...")) {
-      for (const auto &preset : kMaterialPresets) {
-        if (ImGui::Selectable(preset.name)) {
-          ComponentEditSnapshot after{};
-          after.mesh = mesh;
-          after.mesh.albedo = preset.albedo;
-          after.mesh.roughness = preset.roughness;
-          after.mesh.metallic = preset.metallic;
-          after.mesh.opacity = preset.opacity;
-          execute_component_add(entity, ComponentEditType::Mesh,
-                                after);
-          modifiedValue = false;
-        }
-      }
-      ImGui::EndCombo();
-    }
+  if (editable && draw_material_presets(entity, mesh)) {
+    // The preset is applied through the history; the caller's direct apply
+    // is suppressed for that frame.
+    modifiedValue = false;
   }
 
   if (!editable) {
@@ -183,11 +198,11 @@ bool draw_light_type_combo(runtime::LightComponent &light) noexcept {
                         : 2;
 
   int currentType = static_cast<int>(light.type);
-  if (ImGui::Combo("Type", &currentType, names, count)) {
+  const bool changed = inspector_combo("Type", &currentType, names, count);
+  if (changed) {
     light.type = static_cast<runtime::LightType>(currentType);
-    return true;
   }
-  return false;
+  return changed;
 }
 
 bool draw_animation_component_fields(
@@ -195,7 +210,10 @@ bool draw_animation_component_fields(
   bool modified = draw_path_reference_picker(
       "Controller Path", animation.controllerPath,
       sizeof(animation.controllerPath), ".animctrl");
-  mark_modified(&modified, ImGui::Checkbox("Playing", &animation.playing));
+  begin_property("Playing");
+  mark_modified(&modified,
+                toggle_switch(kPropertyValueId, &animation.playing));
+  end_property();
   mark_modified(&modified,
                 inspector_drag_float("Playback Speed",
                                      &animation.playbackSpeed, 0.01F, 0.0F,
@@ -220,7 +238,7 @@ bool draw_nav_mesh_surface_fields(runtime::Entity entity,
                                                 0.01F, 0.0F, 10.0F));
   mark_modified(&modified,
                 inspector_drag_float("Max Slope", &surface.maxSlopeDegrees,
-                                     0.5F, 0.0F, 89.0F, "%.1f deg"));
+                                     0.5F, 0.0F, 89.0F, "%.1f"));
   mark_modified(&modified, draw_path_reference_picker(
                                "Nav Mesh File", surface.navMeshPath,
                                sizeof(surface.navMeshPath), ".navmesh"));
@@ -489,8 +507,15 @@ void draw_add_component_menu(runtime::Entity entity, bool editable) noexcept {
   AddMenuEntry candidates[kComponentEditTypeCount];
   const std::size_t candidateCount = add_menu_entries(entity, candidates);
 
-  ImGui::Separator();
-  if (!ImGui::BeginCombo("##addcomp", "Add Component...")) {
+  ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
+  if (dashed_button("Add Component")) {
+    ImGui::OpenPopup("##addcomp");
+  }
+  // The menu hangs from the button, as wide as it is.
+  ImGui::SetNextWindowPos(
+      ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y));
+  ImGui::SetNextWindowSize(ImVec2(ImGui::GetItemRectSize().x, 0.0F));
+  if (!ImGui::BeginPopup("##addcomp")) {
     return;
   }
   char *filter = editor_session().inspector.addComponentFilter;
@@ -524,7 +549,7 @@ void draw_add_component_menu(runtime::Entity entity, bool editable) noexcept {
     }
   }
 
-  ImGui::EndCombo();
+  ImGui::EndPopup();
 }
 
 void draw_add_component_submenu(runtime::Entity entity,
