@@ -38,6 +38,8 @@ python tools/check_asset_identity.py
 python tools/check_shader_variants.py
 python tools/check_doc_references.py
 python tools/check_array_value_init.py
+python tools/check_code_size.py files
+python tools/check_code_size.py functions -p build --clang-tidy clang-tidy-19  # clang-tidy 19+
 python tools/test_tool_gates.py                             # the gates' own tests
 ```
 

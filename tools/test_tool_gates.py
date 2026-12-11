@@ -5,9 +5,9 @@
 # metadata path and identity audits, the Lua binding generator, module
 # dependencies, dependency pins, shader variants, content attributes,
 # test timing, comment quality, error handling, portable fopen,
-# duplicate primitives, document references, array value-init and
-# component cycles. Run
-# from ctest as engine_integration_tool_gates.
+# duplicate primitives, document references, array value-init,
+# component cycles and code size. Run from ctest as
+# engine_integration_tool_gates.
 
 import importlib.util
 import json
@@ -1981,6 +1981,114 @@ def test_array_value_init_gate():
           "array value-init: this checkout has no braced large arrays")
 
 
+def code_size_fixture(root, lines, baseline=None):
+    """Plants one engine source of `lines` lines and, if given, a baseline;
+    returns the fixture root."""
+    source = root / "core" / "src" / "big.cpp"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("int x;\n" * lines, encoding="utf-8")
+    if baseline is not None:
+        (root / "tools").mkdir(exist_ok=True)
+        (root / "tools" / "code_size_baseline.json").write_text(
+            json.dumps(baseline), encoding="utf-8")
+    return root
+
+
+def tidy_output(root, entries):
+    """Builds clang-tidy size diagnostics for (path, name, line, cognitive,
+    notes) entries under `root`; notes are the note texts to follow."""
+    text = []
+    for path, name, line, cognitive, notes in entries:
+        where = f"{root}/{path}:{line}:6"
+        subject = "lambda" if name is None else f"function '{name}'"
+        if cognitive:
+            text.append(f"{where}: warning: {subject} has cognitive "
+                        f"complexity of {cognitive} (threshold 25) "
+                        "[readability-function-cognitive-complexity]")
+        if notes:
+            text.append(f"{where}: warning: {subject} exceeds recommended "
+                        "size/complexity thresholds [readability-function-size]")
+            text += [f"{where}: note: {note}" for note in notes]
+    return "\n".join(text) + "\n"
+
+
+def test_code_size_files():
+    """The file half of the size gate (decision 0025): a file over 1,000
+    lines fails unless the baseline holds it at no more than its recorded
+    size; a shrink fails until --update-baseline records it, and that
+    option refuses to record a new or grown violation."""
+    script = str(TOOLS / "check_code_size.py")
+    recorded = {"files": {"core/src/big.cpp": 1200}, "functions": {}}
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        check(run([script, "files", "--root", str(code_size_fixture(
+            tmp / "ok", 1000))]) == 0, "size: a 1,000-line file passes")
+        check(run([script, "files", "--root", str(code_size_fixture(
+            tmp / "new", 1001))]) != 0, "size: a new 1,001-line file fails")
+        check(run([script, "files", "--root", str(code_size_fixture(
+            tmp / "held", 1200, recorded))]) == 0,
+              "size: a file at its recorded size passes")
+        check(run([script, "files", "--root", str(code_size_fixture(
+            tmp / "grew", 1201, recorded))]) != 0,
+              "size: a recorded file that grew fails")
+        shrunk = code_size_fixture(tmp / "shrank", 1100, recorded)
+        check(run([script, "files", "--root", str(shrunk)]) != 0,
+              "size: a shrink fails until the baseline records it")
+        check(run([script, "files", "--root", str(shrunk),
+                   "--update-baseline"]) == 0
+              and run([script, "files", "--root", str(shrunk)]) == 0,
+              "size: --update-baseline records a shrink")
+        grown = code_size_fixture(tmp / "refuse", 1300, recorded)
+        run([script, "files", "--root", str(grown), "--update-baseline"])
+        check(run([script, "files", "--root", str(grown)]) != 0,
+              "size: --update-baseline refuses to record growth")
+    check_checkout([script, "files"],
+                   "size: this checkout's engine files pass the gate")
+
+
+def test_code_size_functions():
+    """The function half of the size gate, fed saved clang-tidy output: a
+    header function reported by several translation units counts once,
+    the deepest nesting is the measure, violations match by name rather
+    than by line, and lambdas are held largest to largest."""
+    script = str(TOOLS / "check_code_size.py")
+    big = ("core/src/a.cpp", "big", 10, 40,
+           ["90 lines including whitespace and comments (threshold 60)",
+            "nesting level 5 starts here (threshold 4)",
+            "nesting level 6 starts here (threshold 4)"])
+    lam = ("core/src/a.cpp", None, 30, 30, [])
+    header = ("core/include/engine/core/h.h", "inl", 3, 0,
+              ["8 parameters (threshold 6)"])
+    recorded = {"files": {}, "functions": {
+        "core/src/a.cpp": {
+            "big": {"cognitive": [40], "lines": [90], "nesting": [6]},
+            "<lambda>": {"cognitive": [30]}},
+        "core/include/engine/core/h.h": {"inl": {"parameters": [8]}}}}
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        root = code_size_fixture(tmp / "fn", 10, recorded)
+        saved = tmp / "tidy.txt"
+
+        def verdict(entries):
+            saved.write_text(tidy_output(root, entries), encoding="utf-8")
+            return run([script, "functions", "--root", str(root),
+                        "--from-output", str(saved)])
+
+        check(verdict([big, lam, header, header]) == 0,
+              "size: recorded functions pass; a header counts once")
+        moved = ("core/src/a.cpp", "big", 500) + big[3:]
+        check(verdict([moved, lam, header]) == 0,
+              "size: moving a function inside its file changes nothing")
+        check(verdict([big, lam, header,
+                       ("core/src/a.cpp", "fresh", 80, 26, [])]) != 0,
+              "size: a new over-limit function fails")
+        check(verdict([big, ("core/src/a.cpp", None, 30, 31, []), header])
+              != 0, "size: a recorded lambda that grew fails")
+        check(verdict([big, lam]) != 0,
+              "size: a recorded violation that disappeared fails until "
+              "the baseline drops it")
+
+
 def test_component_cycle_gate():
     """Two components that include each other are a cycle; a baseline that
     holds the cycle lets it through, one that does not refuses it, a cycle
@@ -2044,6 +2152,8 @@ def main():
     test_shader_variant_gate()
     test_doc_reference_gate()
     test_array_value_init_gate()
+    test_code_size_files()
+    test_code_size_functions()
     test_component_cycle_gate()
     if failures:
         print(f"\nFAILED ({len(failures)} failure(s))")
