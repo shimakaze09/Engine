@@ -2875,6 +2875,26 @@ engine_add_test_executable(engine_unit_platform_cursor_window
 set_tests_properties(engine_unit_platform_cursor_window PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_unit_platform_window_frame
+    SOURCES
+    platform_window_frame_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_platform_window_frame_window
+    SOURCES
+    platform_window_frame_window_test.cpp
+    PRIVATE_DEPS
+    # Reads SDL's borderless flag to check what the platform set.
+    ${ENGINE_SDL_TARGET}
+    engine_core
+    LABELS
+    window
+)
+set_tests_properties(engine_unit_platform_window_frame_window PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_unit_platform_caps
     SOURCES
     platform_caps_test.cpp

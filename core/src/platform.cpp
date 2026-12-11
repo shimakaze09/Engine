@@ -184,6 +184,7 @@ constexpr char kDefaultApplicationName[] = "Engine";
 /// Shuts down the owning system for platform resources.
 void shutdown_platform_resources() noexcept {
   platform_detail::reset_cursor_state();
+  platform_detail::reset_window_frame_state();
   if (g_window != nullptr) {
     SDL_DestroyWindow(g_window);
     g_window = nullptr;
