@@ -202,6 +202,16 @@ RULES: tuple[Rule, ...] = (
         "theme token through theme_color_vec4",
     ),
     Rule(
+        name="the editor's section header",
+        owner="editor/src/editor_facet_controls.h",
+        # ImGui's collapsing header is what a copy looks like: it paints its
+        # frame in the selection colour, so the Inspector's components, the
+        # import settings and the material's groups each read as selected
+        # rows, and each opened from its own flag set.
+        pattern=r"\bImGui::CollapsingHeader\s*\(",
+        remedy="include editor_facet_controls.h and use section_header",
+    ),
+    Rule(
         name="the ASCII case fold and case-insensitive search",
         owner="core/include/engine/core/string_util.h",
         # Folding case with the C library is what a copy looks like: the

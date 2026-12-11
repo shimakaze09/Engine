@@ -21,6 +21,8 @@
 #include "editor_script_behaviours.h"
 #include "editor_session.h"
 #include "editor_theme.h"
+#include "editor_facet_controls.h"
+#include "editor_entity_symbol.h"
 #include "engine/core/logging.h"
 #include "engine/renderer/command_buffer.h"
 
@@ -81,9 +83,7 @@ void draw_component_section(runtime::Entity entity, ComponentEditType type,
       authoredEditable || (liveEditable && !liveBudgetBlocked);
 
   ImGui::PushID(sectionLabel);
-  const bool open = ImGui::CollapsingHeader(
-      sectionLabel,
-      ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+  const bool open = section_header(sectionLabel, component_symbol(type));
   const bool removePressed =
       draw_component_header_menu(&entity, 1U, type, authoredEditable,
                                  removable ? "Remove Component" : nullptr);

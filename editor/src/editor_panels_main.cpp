@@ -529,16 +529,42 @@ static bool draw_entity_row(runtime::Entity entity, bool hasChildren,
     draw_rename_field();
     return open;
   }
+  const bool selected = (flags & ImGuiTreeNodeFlags_Selected) != 0;
+  const AccentColors accent = current_accent_colors();
+  if (selected) {
+    ImGui::PushStyleColor(ImGuiCol_Text, theme_color_vec4(accent.onBase));
+  }
   const bool open = ImGui::TreeNodeEx(label, flags);
+  if (selected) {
+    ImGui::PopStyleColor();
+  }
   {
     const ImVec2 rowMin = ImGui::GetItemRectMin();
-    const float rowHeight = ImGui::GetItemRectSize().y;
+    const ImVec2 rowMax = ImGui::GetItemRectMax();
+    const float rowHeight = rowMax.y - rowMin.y;
+    ImDrawList *list = ImGui::GetWindowDrawList();
+    // The selection is a pill in the accent across the row, inset from the
+    // panel's edges; hover is a pill in the hover tone.
+    if (selected || ImGui::IsItemHovered()) {
+      const ImRect work = ImGui::GetCurrentWindow()->WorkRect;
+      const float inset = editor_px(2.0F);
+      list->ChannelsSetCurrent(0);
+      list->AddRectFilled(
+          ImVec2(work.Min.x + inset, rowMin.y),
+          ImVec2(work.Max.x - inset, rowMax.y),
+          theme_color_u32(selected ? accent.base
+                                   : current_theme_tokens().hover),
+          ImGui::GetStyle().FrameRounding);
+      list->ChannelsSetCurrent(1);
+    }
     const Symbol symbol = entity_type_symbol(
         entity_type_facts(*editor_session().world, entity));
-    draw_symbol(ImGui::GetWindowDrawList(), symbol,
+    draw_symbol(list, symbol,
                 ImVec2(rowMin.x + ImGui::GetTreeNodeToLabelSpacing(),
                        rowMin.y + ((rowHeight - symbolSide) * 0.5F)),
-                symbolSide, ImGui::GetColorU32(ImGuiCol_Text, 0.85F));
+                symbolSide,
+                selected ? theme_color_u32(accent.onBase)
+                         : theme_color_u32(current_theme_tokens().icon));
   }
   if (ImGui::IsItemClicked(ImGuiMouseButton_Left) &&
       !ImGui::IsItemToggledOpen()) {
@@ -603,6 +629,16 @@ static bool draw_entity_row(runtime::Entity entity, bool hasChildren,
 /// for.
 static void draw_entity_hierarchy() noexcept {
   PendingHierarchyEdit pending{};
+  // Rows draw on the upper channel and their selection and hover pills on
+  // the lower one, so a pill sits under the row's text; ImGui's own row
+  // fill is cleared, as the pill replaces it.
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->ChannelsSplit(2);
+  list->ChannelsSetCurrent(1);
+  const ImVec4 clear = theme_color_vec4(0x00000000U);
+  ImGui::PushStyleColor(ImGuiCol_Header, clear);
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, clear);
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive, clear);
   walk_entity_hierarchy(
       *editor_session().world, kMaxHierarchyDrawDepth,
       [&pending](runtime::Entity entity, std::size_t,
@@ -610,6 +646,8 @@ static void draw_entity_hierarchy() noexcept {
         return draw_entity_row(entity, hasChildren, pending);
       },
       [](runtime::Entity) noexcept { ImGui::TreePop(); });
+  ImGui::PopStyleColor(3);
+  list->ChannelsMerge();
 
   switch (pending.kind) {
   case PendingHierarchyEdit::Kind::Action:

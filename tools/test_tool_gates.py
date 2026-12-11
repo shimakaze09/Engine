@@ -1577,6 +1577,14 @@ def test_duplicate_primitive_gate():
             "\"x\");\n")]) == 0,
               "duplicate primitives: a theme tone passes")
         check(run([script, "--root", case(
+            "collapsing_header", "editor/src/a.cpp",
+            "// Purpose.\nif (ImGui::CollapsingHeader(\"Physics\")) {}\n")]) != 0,
+              "duplicate primitives: a collapsing header is a finding")
+        check(run([script, "--root", case(
+            "section_header", "editor/src/a.cpp",
+            "// Purpose.\nif (section_header(\"Physics\", Symbol::Physics)) {}\n")]) == 0,
+              "duplicate primitives: the section header passes")
+        check(run([script, "--root", case(
             "float_copy", "scripting/src/a.cpp",
             "// Purpose.\nfloat x = std::atof(arg);\n")]) != 0,
               "duplicate primitives: parsing a float by hand is a finding")

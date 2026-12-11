@@ -1,0 +1,198 @@
+// Verifies Facet's shared controls (editor/src/editor_facet_controls.h) on
+// headless ImGui frames: a symbol button reports a click only while it is
+// enabled; a section header starts in its default state, opens and closes
+// on a click, keeps that state per label, and still toggles with a label
+// too long to pad; and every component the Inspector can show has a
+// symbol, the same one an entity with only that component shows.
+
+#if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
+    !defined(__PRFCHWINTRIN_H)
+#define __PRFCHWINTRIN_H // NOLINT(bugprone-reserved-identifier)
+#endif
+
+#include "imgui.h"
+#include "imgui_internal.h"
+
+#include <cstddef>
+#include <cstring>
+#include <string>
+
+#include "../test_harness.h"
+#include "editor_component_registry.h"
+#include "editor_entity_symbol.h"
+#include "editor_facet_controls.h"
+#include "editor_symbols.h"
+#include "editor_theme.h"
+#include "engine/core/cvar.h"
+#include "engine/core/logging.h"
+
+namespace {
+
+using namespace engine::editor;
+
+engine::tests::TestContext g_tests;
+
+void check(bool condition, const char *name) noexcept {
+  g_tests.check(condition, name);
+}
+
+/// What one frame of the probe window saw.
+struct ControlsFrame final {
+  bool buttonClicked = false;
+  ImVec2 buttonCenter{};
+  bool firstOpen = false;
+  ImVec2 firstCenter{};
+  bool secondOpen = false;
+  bool closedOpen = false;
+  bool longOpen = false;
+  ImVec2 longCenter{};
+};
+
+struct ProbeOptions final {
+  bool buttonEnabled = true;
+  const char *longLabel = "";
+};
+
+ImVec2 item_center() noexcept {
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const ImVec2 max = ImGui::GetItemRectMax();
+  return ImVec2((min.x + max.x) * 0.5F, (min.y + max.y) * 0.5F);
+}
+
+ControlsFrame probe_frame(const ProbeOptions &options) noexcept {
+  ControlsFrame frame{};
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Probe");
+  SymbolButton button{};
+  button.id = "##probe_button";
+  button.symbol = Symbol::Gear;
+  button.enabled = options.buttonEnabled;
+  frame.buttonClicked = symbol_button(button);
+  frame.buttonCenter = item_center();
+  frame.firstOpen = section_header("Physics", Symbol::Physics);
+  frame.firstCenter = item_center();
+  frame.secondOpen = section_header("Audio", Symbol::Audio);
+  frame.closedOpen = section_header("Advanced", Symbol::Gear, false);
+  frame.longOpen = section_header(options.longLabel, Symbol::Entity);
+  frame.longCenter = item_center();
+  ImGui::End();
+  ImGui::Render();
+  return frame;
+}
+
+/// Presses and releases the left button at `at`, returning whether any of
+/// the frames saw the probe button clicked, and the last frame in `last`.
+bool click(ImVec2 at, const ProbeOptions &options,
+           ControlsFrame *last) noexcept {
+  ImGuiIO &io = ImGui::GetIO();
+  bool clicked = false;
+  io.AddMousePosEvent(at.x, at.y);
+  *last = probe_frame(options);
+  clicked = clicked || last->buttonClicked;
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  *last = probe_frame(options);
+  clicked = clicked || last->buttonClicked;
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  *last = probe_frame(options);
+  clicked = clicked || last->buttonClicked;
+  io.AddMousePosEvent(-100.0F, -100.0F);
+  *last = probe_frame(options);
+  return clicked;
+}
+
+void check_controls() noexcept {
+  // Longer than the header's padded label holds, so it is shown unpadded.
+  std::string longLabel(300U, 'x');
+  ProbeOptions options{};
+  options.longLabel = longLabel.c_str();
+  ControlsFrame frame = probe_frame(options);
+  frame = probe_frame(options);
+
+  check(click(frame.buttonCenter, options, &frame),
+        "an enabled symbol button reports its click");
+  ProbeOptions disabled = options;
+  disabled.buttonEnabled = false;
+  check(!click(frame.buttonCenter, disabled, &frame),
+        "a disabled symbol button never reports a click");
+
+  check(frame.firstOpen && frame.secondOpen,
+        "a section opens by default");
+  check(!frame.closedOpen, "a section asked to start closed is closed");
+  click(frame.firstCenter, options, &frame);
+  check(!frame.firstOpen, "clicking an open section's header closes it");
+  check(frame.secondOpen, "the other sections keep their own state");
+  click(frame.firstCenter, options, &frame);
+  check(frame.firstOpen, "clicking it again opens it");
+
+  check(frame.longOpen, "a section with a long label opens by default");
+  click(frame.longCenter, options, &frame);
+  check(!frame.longOpen, "a section with a long label still toggles");
+}
+
+void check_component_symbols() noexcept {
+  bool everyNamed = true;
+  for (std::size_t index = 0; index < kComponentEditTypeCount; ++index) {
+    const Symbol symbol =
+        component_symbol(static_cast<ComponentEditType>(index));
+    const char *name = symbol_name(symbol);
+    everyNamed = everyNamed && (name != nullptr) && (std::strlen(name) > 0U);
+  }
+  check(everyNamed, "every component has a named symbol");
+
+  EntityTypeFacts camera{};
+  camera.camera = true;
+  EntityTypeFacts point{};
+  point.pointLight = true;
+  EntityTypeFacts spot{};
+  spot.spotLight = true;
+  EntityTypeFacts mesh{};
+  mesh.mesh = true;
+  EntityTypeFacts script{};
+  script.script = true;
+  check(component_symbol(ComponentEditType::Camera) ==
+            entity_type_symbol(camera),
+        "a Camera section shows the camera entity's symbol");
+  check(component_symbol(ComponentEditType::PointLight) ==
+            entity_type_symbol(point),
+        "a Point Light section shows the point light entity's symbol");
+  check(component_symbol(ComponentEditType::SpotLight) ==
+            entity_type_symbol(spot),
+        "a Spot Light section shows the spot light entity's symbol");
+  check(component_symbol(ComponentEditType::Mesh) == entity_type_symbol(mesh),
+        "a Mesh section shows the mesh entity's symbol");
+  check(component_symbol(ComponentEditType::Script) ==
+            entity_type_symbol(script),
+        "a Script section shows the scripted entity's symbol");
+}
+
+} // namespace
+
+int main() {
+  static_cast<void>(engine::core::initialize_logging());
+  if (!engine::core::initialize_cvars()) {
+    return 96;
+  }
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  ImGuiIO &io = ImGui::GetIO();
+  io.DisplaySize = ImVec2(1280.0F, 720.0F);
+  io.DeltaTime = 1.0F / 60.0F;
+  io.IniFilename = nullptr;
+  io.ConfigInputTrickleEventQueue = false;
+  unsigned char *pixels = nullptr;
+  int width = 0;
+  int height = 0;
+  io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+  register_editor_theme();
+  paint_editor_theme();
+
+  check_controls();
+  check_component_symbols();
+
+  ImGui::DestroyContext();
+  engine::core::shutdown_cvars();
+  engine::core::shutdown_logging();
+  return g_tests.finish("editor_facet_controls");
+}

@@ -1,6 +1,7 @@
-// Facet's shared controls: the symbol button every toolbar is built from
-// and the raised capsule that groups a few of them, drawn from the theme's
-// tokens so the window chrome, the Scene view and the panels look alike.
+// Facet's shared controls: the symbol button every toolbar is built from,
+// the raised capsule that groups a few of them, and the section header
+// every collapsible section uses, drawn from the theme's tokens so the
+// window chrome, the Scene view and the panels look alike.
 
 #pragma once
 
@@ -42,5 +43,15 @@ void end_capsule() noexcept;
 /// A thin vertical rule between groups on a toolbar row, the height of
 /// the frame.
 void toolbar_rule() noexcept;
+
+/// A section header in Facet's form: a chevron, the section's symbol and
+/// its label on a full-width row that fills only on hover, with a hairline
+/// above it. Clicking it opens or closes the section; the state is kept in
+/// the window's storage under the label's id, `defaultOpen` until first
+/// toggled. Returns whether the section is open. The header is the last
+/// item, overlap allowed, so a caller may draw a button over its right end
+/// (draw_component_header_menu). Main thread, inside a window.
+bool section_header(const char *label, Symbol symbol,
+                    bool defaultOpen = true) noexcept;
 
 } // namespace engine::editor

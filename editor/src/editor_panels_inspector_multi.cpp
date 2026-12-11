@@ -16,6 +16,8 @@
 #include "editor_multi_edit.h"
 #include "editor_panels_inspector_generic.h"
 #include "editor_session.h"
+#include "editor_facet_controls.h"
+#include "editor_entity_symbol.h"
 #include "engine/core/reflect.h"
 #include "engine/runtime/world.h"
 
@@ -123,9 +125,7 @@ void draw_multi_component_section(const MultiSectionDesc &desc) noexcept {
   }
 
   ImGui::PushID(desc.label);
-  const bool open =
-      ImGui::CollapsingHeader(desc.label, ImGuiTreeNodeFlags_DefaultOpen |
-                                              ImGuiTreeNodeFlags_AllowOverlap);
+  const bool open = section_header(desc.label, component_symbol(desc.type));
   const EditorSession &session = editor_session();
   const bool removePressed = draw_component_header_menu(
       session.selectedEntities.data(), session.selectedEntityCount, desc.type,

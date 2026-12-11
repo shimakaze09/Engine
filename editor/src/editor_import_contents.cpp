@@ -2,6 +2,7 @@
 // declared in editor_import_contents.h.
 
 #include "editor_import_contents.h"
+#include "editor_facet_controls.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -139,8 +140,7 @@ void invalidate_source_contents_cache() noexcept { g_cache.valid = false; }
 
 void draw_source_contents(const char *sourcePath) noexcept {
   const content::SourceContents *record = source_contents_for_asset(sourcePath);
-  if ((record == nullptr) ||
-      !ImGui::CollapsingHeader("Contents", ImGuiTreeNodeFlags_DefaultOpen)) {
+  if ((record == nullptr) || !section_header("Contents", Symbol::Scene)) {
     return;
   }
   const char *note = state_note(record->state);

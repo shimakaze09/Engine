@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "editor_import_settings.h"
+#include "editor_facet_controls.h"
 #include "engine/content/asset_import_settings.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/core/atomic_file.h"
@@ -194,8 +195,7 @@ void draw_folder_import_settings(const char *folderPath) noexcept {
     return;
   }
   ImGui::Separator();
-  if (!ImGui::CollapsingHeader("Folder Import Settings",
-                               ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (!section_header("Folder Import Settings", Symbol::Folder)) {
     return;
   }
   switch (doc->state) {
@@ -317,8 +317,7 @@ void draw_import_settings_inspector(const char *assetPath) noexcept {
   }
 
   ImGui::Separator();
-  if (!ImGui::CollapsingHeader("Import Settings",
-                               ImGuiTreeNodeFlags_DefaultOpen)) {
+  if (!section_header("Import Settings", Symbol::Gear)) {
     return;
   }
   // Copied: a save below invalidates the document this frame.

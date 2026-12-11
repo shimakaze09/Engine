@@ -230,6 +230,7 @@ AccentColors accent_colors(EditorAccent accent, EditorTheme theme) noexcept {
       .text = dark ? mix_toward(base, 0xFFU, 0.4F)
                    : mix_toward(base, 0x00U, 0.2F),
       .soft = with_alpha(base, dark ? 0x38U : 0x24U),
+      .onBase = 0xFFFFFFFFU,
   };
 }
 

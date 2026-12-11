@@ -97,6 +97,8 @@ void check_token_contrast(engine::tests::TestContext &t) noexcept {
               engine::editor::editor_accent_name(accent));
       t.check(worst_contrast(a.text, theme_tokens(theme)) >= 4.5F,
               engine::editor::editor_accent_name(accent));
+      t.check(contrast_ratio(a.onBase, a.base) >= 4.5F,
+              "what is drawn on the accent reads at 4.5:1");
       t.check((a.soft & 0xFFU) < 0xFFU, "the soft accent is translucent");
       t.check((a.soft & 0xFFFFFF00U) == (a.base & 0xFFFFFF00U),
               "the soft accent is the base colour");

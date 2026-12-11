@@ -20,6 +20,7 @@
 #include "editor_reference_pickers.h"
 #include "editor_session.h"
 #include "editor_theme.h"
+#include "editor_facet_controls.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/renderer/material.h"
 
@@ -197,10 +198,10 @@ void draw_material_editor_panel() noexcept {
         "Edits apply live to the viewport immediately; Save writes to disk.");
     ImGui::Separator();
 
-    if (ImGui::CollapsingHeader("Parameters", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (section_header("Parameters", Symbol::Material)) {
       changed |= draw_scalar_fields(state.buffer);
     }
-    if (ImGui::CollapsingHeader("Textures", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (section_header("Textures", Symbol::Texture)) {
       changed |= draw_texture_slot_fields(state.textureSlots);
     }
 

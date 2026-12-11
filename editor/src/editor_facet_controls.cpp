@@ -8,6 +8,9 @@
 #include "imgui_internal.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
 
 namespace engine::editor {
 
@@ -113,6 +116,77 @@ void toolbar_rule() noexcept {
   ImGui::GetWindowDrawList()->AddLine(
       ImVec2(x, at.y + (height * 0.25F)), ImVec2(x, at.y + (height * 0.75F)),
       theme_color_u32(current_theme_tokens().hairlineStrong), editor_px(1.0F));
+}
+
+bool section_header(const char *label, Symbol symbol,
+                    bool defaultOpen) noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float glyph = editor_px(16.0F);
+  // A framed leaf draws its label from the frame's padding, where an arrow
+  // would be; the chevron takes that slot, the symbol follows a padding
+  // later, and the label's leading spaces clear both.
+  const float chevronSlot = ImGui::GetFontSize();
+  const float labelOffset =
+      chevronSlot + style.FramePadding.x + glyph + editor_px(6.0F);
+  const float spaceWidth = ImGui::CalcTextSize(" ").x;
+  const int pad = (spaceWidth > 0.0F)
+                      ? static_cast<int>(std::ceil(labelOffset / spaceWidth))
+                      : 0;
+  // The label opens with spaces that clear the symbol; "###" keeps the id
+  // the label's alone, so the padding never changes which state is read. A
+  // label too long for that is shown unpadded rather than cut, since a cut
+  // label would read another section's state.
+  char shown[256] = {};
+  const int written = std::snprintf(shown, sizeof(shown), "%*s%s###%s", pad,
+                                    "", label, label);
+  const char *text = (written >= 0 && static_cast<std::size_t>(written) <
+                                          sizeof(shown))
+                         ? shown
+                         : label;
+  ImGuiStorage *storage = ImGui::GetStateStorage();
+  const ImGuiID id = ImGui::GetID(text);
+  bool open = storage->GetBool(id, defaultOpen);
+
+  const ThemeTokens &t = current_theme_tokens();
+  ImGui::PushStyleColor(ImGuiCol_Header, theme_color_vec4(0x00000000U));
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, theme_color_vec4(t.hover));
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive,
+                        theme_color_vec4(t.segmentOn));
+  // A framed leaf: ImGui draws the row and the label, and opening is ours.
+  // The label is placed from the cursor, while the frame reaches a little
+  // past it.
+  const float cursorX = ImGui::GetCursorScreenPos().x;
+  static_cast<void>(ImGui::TreeNodeEx(
+      text, ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_Leaf |
+                 ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                 ImGuiTreeNodeFlags_SpanAvailWidth |
+                 ImGuiTreeNodeFlags_AllowOverlap));
+  ImGui::PopStyleColor(3);
+  if (ImGui::IsItemClicked(ImGuiMouseButton_Left) ||
+      (ImGui::IsItemFocused() &&
+       (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+        ImGui::IsKeyPressed(ImGuiKey_Space, false)))) {
+    open = !open;
+    storage->SetBool(id, open);
+  }
+
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const ImVec2 max = ImGui::GetItemRectMax();
+  const float height = max.y - min.y;
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->AddLine(ImVec2(min.x, min.y), ImVec2(max.x, min.y),
+                theme_color_u32(t.hairline));
+  const float chevronX = cursorX + style.FramePadding.x;
+  const float chevron = chevronSlot * 0.75F;
+  draw_symbol(list, open ? Symbol::ChevronDown : Symbol::ChevronRight,
+              ImVec2(chevronX + ((chevronSlot - chevron) * 0.5F),
+                     min.y + ((height - chevron) * 0.5F)),
+              chevron, theme_color_u32(t.textTertiary));
+  draw_symbol(list, symbol,
+              ImVec2(chevronX + chevronSlot + style.FramePadding.x,
+                     min.y + ((height - glyph) * 0.5F)),
+              glyph, theme_color_u32(t.icon));
+  return open;
 }
 
 } // namespace engine::editor
