@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "command_buffer_context.h"
+#include "engine/math/frustum.h"
 #include "engine/math/mat4.h"
 #include "engine/math/vec3.h"
 #include "engine/math/vec4.h"
@@ -103,6 +104,25 @@ struct FrameFlushContext final {
 
 /// Binds the window's back buffer at its full size and clears it.
 void clear_back_buffer(const RenderDevice *dev) noexcept;
+
+/// Whether a caster's world box (its mesh's bounds under its model
+/// matrix, widened for foliage sway) can reach a shadow map whose casters
+/// cull by `frustum`. Conservative: false only when the box lies wholly
+/// outside one plane, so culling never takes a shadow away.
+bool shadow_caster_reaches(const math::Frustum &frustum, const GpuMesh &mesh,
+                           const DrawCommand &command) noexcept;
+
+/// The frustum a spot map or a point face culls its casters by: its
+/// view-projection's. Planes are unit-length from any invertible matrix;
+/// when one is not (a light with no direction), no plane excludes anything
+/// and the pass draws every caster, as it would with no culling.
+math::Frustum shadow_caster_frustum(const math::Mat4 &viewProjection) noexcept;
+
+/// The frustum a directional cascade culls its casters by: `lightVP`'s,
+/// with the near plane made inert, since a caster between the light and
+/// the cascade still shadows it. Spot maps and point faces cull by their
+/// whole frustum.
+math::Frustum cascade_caster_frustum(const math::Mat4 &lightVP) noexcept;
 
 /// Visits every opaque shadow caster of the frame: the camera-visible
 /// opaque range, then the auxiliary opaque commands flagged as casters.
