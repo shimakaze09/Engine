@@ -12,12 +12,12 @@
 #include <cstring>
 
 #include "editor_component_ops.h"
+#include "editor_entity_symbol.h"
+#include "editor_facet_controls.h"
 #include "editor_inspector_metadata.h"
 #include "editor_multi_edit.h"
 #include "editor_panels_inspector_generic.h"
 #include "editor_session.h"
-#include "editor_facet_controls.h"
-#include "editor_entity_symbol.h"
 #include "engine/core/reflect.h"
 #include "engine/runtime/world.h"
 

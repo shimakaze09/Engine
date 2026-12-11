@@ -16,6 +16,7 @@
 
 #include "editor_audio_preview.h"
 #include "editor_commands.h"
+#include "editor_facet_controls.h"
 #include "editor_inspector_metadata.h"
 #include "editor_inspector_widgets.h"
 #include "editor_material_edit.h"
@@ -144,7 +145,8 @@ bool draw_mesh_component_fields(runtime::Entity entity,
         {"Metal", math::Vec3(0.75F, 0.77F, 0.80F), 0.30F, 1.0F, 1.0F},
         {"Water", math::Vec3(0.12F, 0.35F, 0.55F), 0.15F, 0.0F, 0.75F},
     };
-    if (ImGui::BeginCombo("Preset", "Apply preset...")) {
+    begin_property("Preset");
+    if (ImGui::BeginCombo(kPropertyValueId, "Apply preset...")) {
       for (const auto &preset : kMaterialPresets) {
         if (ImGui::Selectable(preset.name)) {
           ComponentEditSnapshot after{};
@@ -160,6 +162,7 @@ bool draw_mesh_component_fields(runtime::Entity entity,
       }
       ImGui::EndCombo();
     }
+    end_property();
   }
 
   if (!editable) {
@@ -183,11 +186,14 @@ bool draw_light_type_combo(runtime::LightComponent &light) noexcept {
                         : 2;
 
   int currentType = static_cast<int>(light.type);
-  if (ImGui::Combo("Type", &currentType, names, count)) {
+  begin_property("Type");
+  const bool changed =
+      ImGui::Combo(kPropertyValueId, &currentType, names, count);
+  end_property();
+  if (changed) {
     light.type = static_cast<runtime::LightType>(currentType);
-    return true;
   }
-  return false;
+  return changed;
 }
 
 bool draw_animation_component_fields(
@@ -195,7 +201,10 @@ bool draw_animation_component_fields(
   bool modified = draw_path_reference_picker(
       "Controller Path", animation.controllerPath,
       sizeof(animation.controllerPath), ".animctrl");
-  mark_modified(&modified, ImGui::Checkbox("Playing", &animation.playing));
+  begin_property("Playing");
+  mark_modified(&modified,
+                ImGui::Checkbox(kPropertyValueId, &animation.playing));
+  end_property();
   mark_modified(&modified,
                 inspector_drag_float("Playback Speed",
                                      &animation.playbackSpeed, 0.01F, 0.0F,

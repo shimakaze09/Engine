@@ -10,7 +10,9 @@
 
 #include "editor_commands.h"
 #include "editor_component_ops.h"
+#include "editor_entity_symbol.h"
 #include "editor_entity_tags.h"
+#include "editor_facet_controls.h"
 #include "editor_inspector_metadata.h"
 #include "editor_live_edit.h"
 #include "editor_multi_edit.h"
@@ -21,8 +23,6 @@
 #include "editor_script_behaviours.h"
 #include "editor_session.h"
 #include "editor_theme.h"
-#include "editor_facet_controls.h"
-#include "editor_entity_symbol.h"
 #include "engine/core/logging.h"
 #include "engine/renderer/command_buffer.h"
 
@@ -191,7 +191,8 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
           currentLabel = selectable[shapeIndex];
         }
         bool modified = false;
-        if (ImGui::BeginCombo("Shape", currentLabel)) {
+        begin_property("Shape");
+        if (ImGui::BeginCombo(kPropertyValueId, currentLabel)) {
           for (int i = 0; i < selectableCount; ++i) {
             if (ImGui::Selectable(selectable[i], shapeIndex == i) &&
                 (shapeIndex != i)) {
@@ -215,6 +216,7 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
           }
           ImGui::EndCombo();
         }
+        end_property();
         if (c.shape == runtime::ColliderShape::TriMesh) {
           // The id is this session's answer for the reference; the picker
           // writes both, and the collider keeps the reference.
@@ -551,9 +553,17 @@ void draw_inspector_panel() noexcept {
     ImGui::Separator();
   }
 
-  ImGui::Checkbox("Advanced", &g_showAdvanced);
+  // The header row: the entity's symbol, its name across the row and the
+  // Advanced toggle, as Unity's Inspector opens with the object's icon and
+  // name.
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float frame = ImGui::GetFrameHeight();
+  symbol_item(entity_type_symbol(
+                  entity_type_facts(*editor_session().world, entity)),
+              frame, theme_color_u32(current_theme_tokens().icon));
   ImGui::SameLine();
-  ImGui::TextDisabled("(raw ids/paths and simulation state)");
+  const float nameWidth =
+      ImGui::GetContentRegionAvail().x - frame - style.ItemSpacing.x;
 
   runtime::NameComponent nameComponent{};
   const bool hasNameComponent =
@@ -568,8 +578,9 @@ void draw_inspector_panel() noexcept {
       ImGui::BeginDisabled();
     }
 
-    nameChanged = ImGui::InputText("Name", nameComponent.name,
-                                   sizeof(nameComponent.name));
+    ImGui::SetNextItemWidth(nameWidth);
+    nameChanged = ImGui::InputTextWithHint("##Name", "Name", nameComponent.name,
+                                           sizeof(nameComponent.name));
 
     if (!authoredEditable) {
       ImGui::EndDisabled();
@@ -588,7 +599,8 @@ void draw_inspector_panel() noexcept {
       ImGui::BeginDisabled();
     }
 
-    if (ImGui::SmallButton("+ Name") && authoredEditable) {
+    if (ImGui::Button("+ Name", ImVec2(nameWidth, 0.0F)) &&
+        authoredEditable) {
       execute_component_add(entity, ComponentEditType::Name,
                             default_component_snapshot(
                                 entity, ComponentEditType::Name));
@@ -597,6 +609,15 @@ void draw_inspector_panel() noexcept {
     if (!authoredEditable) {
       ImGui::EndDisabled();
     }
+  }
+  SymbolButton advanced{};
+  advanced.id = "##advanced";
+  advanced.symbol = Symbol::Eye;
+  advanced.tooltip = "Advanced: show raw ids, paths and simulation state";
+  advanced.on = g_showAdvanced;
+  ImGui::SameLine();
+  if (symbol_button(advanced)) {
+    g_showAdvanced = !g_showAdvanced;
   }
 
   draw_entity_tags_row(entity, authoredEditable);

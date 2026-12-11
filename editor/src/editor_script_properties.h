@@ -17,12 +17,6 @@ namespace engine::editor {
 const scripting::ScriptPropertySchema *
 script_property_schema(const char *scriptPath) noexcept;
 
-/// The label a property name is shown with: words split at '_' and at a
-/// lower-to-upper case change, each capitalized ("move_speed" and
-/// "moveSpeed" both read "Move Speed"), as Unity labels a field.
-void script_property_label(const char *name, char *out,
-                           std::size_t capacity) noexcept;
-
 /// The override set `current` becomes when behaviour `behaviour`'s
 /// property `name`, whose script default is `defaultValue`, is set to
 /// `value`: a value equal to the default clears the override, so only

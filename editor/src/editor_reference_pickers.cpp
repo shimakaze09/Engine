@@ -19,6 +19,7 @@
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
+#include "editor_facet_controls.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
@@ -80,20 +81,9 @@ bool draw_entity_reference_picker(
   }
 
   bool changed = false;
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
+  begin_property(label);
 
   const bool resolved = entity_reference_is_live(*world, *value);
-  if ((*value != runtime::kInvalidPersistentId) && !resolved) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
-                       "Missing entity (id %u)",
-                       static_cast<unsigned>(*value));
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Clear")) {
-      *value = runtime::kInvalidPersistentId;
-      changed = true;
-    }
-  }
 
   char previewText[runtime::NameComponent::kMaxNameLength + 1U] = "<none>";
   if (resolved) {
@@ -143,7 +133,19 @@ bool draw_entity_reference_picker(
     ImGui::EndCombo();
   }
 
-  ImGui::PopID();
+  // A reference that no longer resolves says so under its row, with
+  // Clear.
+  if ((*value != runtime::kInvalidPersistentId) && !resolved) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
+                       "Missing entity (id %u)",
+                       static_cast<unsigned>(*value));
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Clear")) {
+      *value = runtime::kInvalidPersistentId;
+      changed = true;
+    }
+  }
+  end_property();
   return changed;
 }
 
@@ -163,24 +165,13 @@ bool draw_asset_reference_picker(const char *label,
   };
 
   bool changed = false;
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
+  begin_property(label);
 
   char displayPath[260] = {};
   const bool resolved =
       (*value != 0ULL) &&
       runtime::editor_asset_display_path(*value, displayPath,
                                          sizeof(displayPath));
-  if ((*value != 0ULL) && !resolved) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
-                       "Missing asset (id 0x%016llx)",
-                       static_cast<unsigned long long>(*value));
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Clear")) {
-      assign(content::kInvalidAssetId);
-      changed = true;
-    }
-  }
 
   char *query = editor_session().pickers.assetQuery;
   constexpr std::size_t kQuerySize = sizeof(ReferencePickerState::assetQuery);
@@ -219,7 +210,17 @@ bool draw_asset_reference_picker(const char *label,
     ImGui::EndCombo();
   }
 
-  ImGui::PopID();
+  if ((*value != 0ULL) && !resolved) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
+                       "Missing asset (id 0x%016llx)",
+                       static_cast<unsigned long long>(*value));
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Clear")) {
+      assign(content::kInvalidAssetId);
+      changed = true;
+    }
+  }
+  end_property();
   return changed;
 }
 
@@ -315,8 +316,7 @@ bool draw_path_reference_picker(const char *label, char *pathBuffer,
   }
 
   bool changed = false;
-  ImGui::PushID(label);
-  ImGui::TextUnformatted(label);
+  begin_property(label);
 
   const bool hasPath = pathBuffer[0] != '\0';
   const std::filesystem::path resolvedOsPath =
@@ -324,15 +324,7 @@ bool draw_path_reference_picker(const char *label, char *pathBuffer,
   const bool resolvesOnDisk =
       hasPath && !resolvedOsPath.empty() &&
       std::filesystem::exists(resolvedOsPath);
-  if (hasPath && !resolvesOnDisk) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "Missing file: %s",
-                       pathBuffer);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Clear")) {
-      pathBuffer[0] = '\0';
-      changed = true;
-    }
-  }
+
 
   char *query = editor_session().pickers.pathQuery;
   constexpr std::size_t kQuerySize = sizeof(ReferencePickerState::pathQuery);
@@ -369,7 +361,16 @@ bool draw_path_reference_picker(const char *label, char *pathBuffer,
     ImGui::EndCombo();
   }
 
-  ImGui::PopID();
+  if (hasPath && !resolvesOnDisk) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "Missing file: %s",
+                       pathBuffer);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Clear")) {
+      pathBuffer[0] = '\0';
+      changed = true;
+    }
+  }
+  end_property();
   return changed;
 }
 

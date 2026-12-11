@@ -15,6 +15,8 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include "editor_facet_controls.h"
+
 #include "engine/math/color_space.h"
 
 #include <cmath>
@@ -75,12 +77,13 @@ bool entry_finish(ImGuiID id, bool typing, bool changed, T draft,
   return changed;
 }
 
-/// Draws three of one widget across the current item width, each under
-/// its own id so its text session and draft are its own.
+/// Draws three of one widget across the current item width on `label`'s
+/// property row, each under its own id so its text session and draft are
+/// its own.
 template <typename DrawFn>
 bool draw_three(const char *label, float *values, DrawFn draw) noexcept {
+  begin_property(label);
   ImGui::BeginGroup();
-  ImGui::PushID(label);
   const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
   const float width = std::floor((ImGui::CalcItemWidth() - (2.0F * spacing)) /
                                  3.0F);
@@ -94,50 +97,72 @@ bool draw_three(const char *label, float *values, DrawFn draw) noexcept {
     changed = draw("##component", &values[i]) || changed;
     ImGui::PopID();
   }
-  ImGui::PopID();
   ImGui::EndGroup();
+  end_property();
   return changed;
 }
 
 } // namespace
 
 bool inspector_input_float(const char *label, float *value) noexcept {
-  const ImGuiID id = ImGui::GetID(label);
+  begin_property(label);
+  const ImGuiID id = ImGui::GetID(kPropertyValueId);
   float draft = entry_start(id, value);
-  const bool changed = ImGui::InputFloat(label, &draft);
-  return entry_finish(id, ImGui::IsItemActive(), changed, draft, value);
+  const bool changed = ImGui::InputFloat(kPropertyValueId, &draft);
+  const bool result =
+      entry_finish(id, ImGui::IsItemActive(), changed, draft, value);
+  end_property();
+  return result;
 }
 
 bool inspector_input_int(const char *label, std::int32_t *value) noexcept {
-  const ImGuiID id = ImGui::GetID(label);
+  begin_property(label);
+  const ImGuiID id = ImGui::GetID(kPropertyValueId);
   std::int32_t draft = entry_start(id, value);
-  const bool changed = ImGui::InputScalar(label, ImGuiDataType_S32, &draft);
-  return entry_finish(id, ImGui::IsItemActive(), changed, draft, value);
+  const bool changed =
+      ImGui::InputScalar(kPropertyValueId, ImGuiDataType_S32, &draft);
+  const bool result =
+      entry_finish(id, ImGui::IsItemActive(), changed, draft, value);
+  end_property();
+  return result;
 }
 
 bool inspector_input_uint(const char *label, std::uint32_t *value) noexcept {
-  const ImGuiID id = ImGui::GetID(label);
+  begin_property(label);
+  const ImGuiID id = ImGui::GetID(kPropertyValueId);
   std::uint32_t draft = entry_start(id, value);
-  const bool changed = ImGui::InputScalar(label, ImGuiDataType_U32, &draft);
-  return entry_finish(id, ImGui::IsItemActive(), changed, draft, value);
+  const bool changed =
+      ImGui::InputScalar(kPropertyValueId, ImGuiDataType_U32, &draft);
+  const bool result =
+      entry_finish(id, ImGui::IsItemActive(), changed, draft, value);
+  end_property();
+  return result;
 }
 
 bool inspector_drag_float(const char *label, float *value, float speed,
                           float min, float max, const char *format) noexcept {
-  const ImGuiID id = ImGui::GetID(label);
+  begin_property(label);
+  const ImGuiID id = ImGui::GetID(kPropertyValueId);
   float draft = entry_start(id, value);
-  const bool changed = ImGui::DragFloat(label, &draft, speed, min, max, format);
-  return entry_finish(id, ImGui::TempInputIsActive(id), changed, draft,
-                      value);
+  const bool changed =
+      ImGui::DragFloat(kPropertyValueId, &draft, speed, min, max, format);
+  const bool result = entry_finish(id, ImGui::TempInputIsActive(id), changed,
+                                   draft, value);
+  end_property();
+  return result;
 }
 
 bool inspector_slider_float(const char *label, float *value, float min,
                             float max, const char *format) noexcept {
-  const ImGuiID id = ImGui::GetID(label);
+  begin_property(label);
+  const ImGuiID id = ImGui::GetID(kPropertyValueId);
   float draft = entry_start(id, value);
-  const bool changed = ImGui::SliderFloat(label, &draft, min, max, format);
-  return entry_finish(id, ImGui::TempInputIsActive(id), changed, draft,
-                      value);
+  const bool changed =
+      ImGui::SliderFloat(kPropertyValueId, &draft, min, max, format);
+  const bool result = entry_finish(id, ImGui::TempInputIsActive(id), changed,
+                                   draft, value);
+  end_property();
+  return result;
 }
 
 bool inspector_drag_float3(const char *label, float *values, float speed,
@@ -164,7 +189,10 @@ bool inspector_linear_color3(const char *label, float *linear,
     shown[i] = math::linear_to_srgb(linear[i]);
   }
   const float before[3] = {shown[0], shown[1], shown[2]};
-  if (!ImGui::ColorEdit3(label, shown, flags)) {
+  begin_property(label);
+  const bool edited = ImGui::ColorEdit3(kPropertyValueId, shown, flags);
+  end_property();
+  if (!edited) {
     return false;
   }
   bool changed = false;

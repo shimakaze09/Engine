@@ -7,7 +7,10 @@
 
 #include "imgui_internal.h"
 
+#include "engine/core/string_util.h"
+
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -174,6 +177,84 @@ bool search_field(const char *id, const char *hint, char *text,
                      min.y + ((height - glyph) * 0.5F)),
               glyph, theme_color_u32(current_theme_tokens().textTertiary));
   return changed;
+}
+
+void begin_property(const char *label) noexcept {
+  ImGui::PushID(label);
+  const char *end = ImGui::FindRenderedTextEnd(label);
+  if (end == label) {
+    return;
+  }
+  const ImGuiStyle &style = ImGui::GetStyle();
+  // Unity's Inspector gives its labels about two fifths of the row; the
+  // bounds keep a narrow panel's values usable and a wide one's labels
+  // from drifting away from them.
+  const float column =
+      std::clamp(ImGui::GetContentRegionAvail().x * 0.4F, editor_px(84.0F),
+                 editor_px(160.0F));
+  const float height = ImGui::GetFrameHeight();
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  ImGui::Dummy(ImVec2(column, height));
+  const bool hovered = ImGui::IsItemHovered();
+  const float textMax = min.x + column - style.ItemSpacing.x;
+  const ImVec2 size = ImGui::CalcTextSize(label, end);
+  ImGui::PushStyleColor(ImGuiCol_Text,
+                        theme_color_vec4(current_theme_tokens().textSecondary));
+  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(),
+                            ImVec2(min.x, min.y + style.FramePadding.y),
+                            ImVec2(textMax, min.y + height), textMax, label,
+                            end, &size);
+  ImGui::PopStyleColor();
+  if (hovered && ((min.x + size.x) > textMax)) {
+    ImGui::SetTooltip("%.*s", static_cast<int>(end - label), label);
+  }
+  ImGui::SameLine(0.0F, 0.0F);
+  ImGui::SetNextItemWidth(-FLT_MIN);
+}
+
+void end_property() noexcept { ImGui::PopID(); }
+
+void nice_label(const char *name, char *out, std::size_t capacity) noexcept {
+  if ((out == nullptr) || (capacity == 0U)) {
+    return;
+  }
+  out[0] = '\0';
+  if (name == nullptr) {
+    return;
+  }
+  const auto upper = [](char c) noexcept { return (c >= 'A') && (c <= 'Z'); };
+  const auto lower = [](char c) noexcept { return (c >= 'a') && (c <= 'z'); };
+  const auto digit = [](char c) noexcept { return (c >= '0') && (c <= '9'); };
+  std::size_t length = 0U;
+  const auto put = [&](char c) noexcept {
+    if ((length + 1U) < capacity) {
+      out[length++] = c;
+    }
+  };
+  bool wordStart = true;
+  char previous = '\0';
+  for (const char *at = name; *at != '\0'; ++at) {
+    const char c = *at;
+    if (c == '_') {
+      wordStart = length > 0U;
+      previous = c;
+      continue;
+    }
+    // A capital starts a word after a lower-case letter, and ends an
+    // acronym when a lower-case letter follows it; a number starts one
+    // after a letter, and keeps a capital after it ("speed2D" reads
+    // "Speed 2D").
+    const bool capitalBreak =
+        upper(c) && (lower(previous) || (upper(previous) && lower(at[1])));
+    const bool numberBreak = digit(c) && (lower(previous) || upper(previous));
+    if ((length > 0U) && (wordStart || capitalBreak || numberBreak)) {
+      put(' ');
+    }
+    put(((length == 0U) || wordStart) ? core::ascii_upper(c) : c);
+    wordStart = false;
+    previous = c;
+  }
+  out[length] = '\0';
 }
 
 bool section_header(const char *label, Symbol symbol,

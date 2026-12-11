@@ -11,7 +11,10 @@
 // still applies continuously. Each returns true on the frame the value
 // changed, the way the ImGui call it wraps does for a scrub. The colour
 // field edits a colour stored in linear light, the way the renderer reads
-// it, through its sRGB encoding, so the swatch shows what is drawn.
+// it, through its sRGB encoding, so the swatch shows what is drawn. Each
+// draws as a property row (begin_property): its label in the column at
+// the left and the field filling the rest; a "##" label draws only the
+// field.
 
 #pragma once
 

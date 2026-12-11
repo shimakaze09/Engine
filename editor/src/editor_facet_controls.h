@@ -62,6 +62,30 @@ float segment_width(const char *label) noexcept;
 bool search_field(const char *id, const char *hint, char *text,
                   std::size_t capacity, float width) noexcept;
 
+/// The id a property row's value widget takes inside begin_property's
+/// scope; every row has its own scope, so the ids never collide.
+inline constexpr const char *kPropertyValueId = "##value";
+
+/// Starts a property row in the Inspector's two columns. A `label` that
+/// shows text is drawn at the left in the secondary text colour, cut with
+/// "..." to the label column and shown whole on hover, and the cursor is
+/// left at the value column with the next item's width filling the row; a
+/// "##" label draws nothing and leaves the next item's width as it was.
+/// Either way `label` becomes the id scope, which end_property closes.
+/// Main thread, inside a window.
+void begin_property(const char *label) noexcept;
+
+/// Ends the row begin_property started.
+void end_property() noexcept;
+
+/// Writes `name`, a field or property name as code spells it, as a label
+/// reads: words split at an underscore and before a capital that starts
+/// one ("halfExtents", "cast_shadows" and "HDRColor" become "Half
+/// Extents", "Cast Shadows" and "HDR Color"), the first letter capital,
+/// as Unity's Inspector shows a field. Cut to `capacity`; `out` is
+/// always terminated.
+void nice_label(const char *name, char *out, std::size_t capacity) noexcept;
+
 /// A section header in Facet's form: a chevron, the section's symbol and
 /// its label on a full-width row that fills only on hover, with a hairline
 /// above it. Clicking it opens or closes the section; the state is kept in

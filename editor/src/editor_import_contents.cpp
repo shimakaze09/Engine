@@ -2,7 +2,6 @@
 // declared in editor_import_contents.h.
 
 #include "editor_import_contents.h"
-#include "editor_facet_controls.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -10,6 +9,7 @@
 #include <memory>
 #include <new>
 
+#include "editor_facet_controls.h"
 #include "engine/content/cook_contract.h"
 #include "engine/core/console.h"
 #include "engine/runtime/editor_asset_service.h"

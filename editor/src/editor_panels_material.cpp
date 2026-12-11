@@ -15,12 +15,12 @@
 
 #include "imgui.h"
 
+#include "editor_facet_controls.h"
 #include "editor_inspector_widgets.h"
 #include "editor_material_edit.h"
 #include "editor_reference_pickers.h"
 #include "editor_session.h"
 #include "editor_theme.h"
-#include "editor_facet_controls.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/renderer/material.h"
 

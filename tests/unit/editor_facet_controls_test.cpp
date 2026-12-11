@@ -2,8 +2,11 @@
 // headless ImGui frames: a symbol button reports a click only while it is
 // enabled; a section header starts in its default state, opens and closes
 // on a click, keeps that state per label, and still toggles with a label
-// too long to pad; and every component the Inspector can show has a
-// symbol, the same one an entity with only that component shows.
+// too long to pad; a property row puts its label in the left column and
+// its value from there to the row's end, and a "##" row only the value;
+// a field name reads as a label; and every component the Inspector can
+// show has a symbol, the same one an entity with only that component
+// shows.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -13,6 +16,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include <cfloat>
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -131,6 +135,50 @@ void check_controls() noexcept {
   check(!frame.longOpen, "a section with a long label still toggles");
 }
 
+std::string nice(const char *name) {
+  char out[64] = {};
+  nice_label(name, out, sizeof(out));
+  return out;
+}
+
+void check_labels() noexcept {
+  check(nice("halfExtents") == "Half Extents", "camel case splits");
+  check(nice("cast_shadows") == "Cast Shadows", "snake case splits");
+  check(nice("HDRColor") == "HDR Color", "an acronym ends before a word");
+  check(nice("jumpVY") == "Jump VY", "a trailing acronym stays whole");
+  check(nice("speed2D") == "Speed 2D", "a number starts a word");
+  check(nice("_hidden") == "Hidden", "a leading underscore is dropped");
+  check(nice("direction") == "Direction", "one word is capitalised");
+  char small[6] = {};
+  nice_label("halfExtents", small, sizeof(small));
+  check(std::strcmp(small, "Half ") == 0, "a short buffer is cut, terminated");
+}
+
+void check_property_rows() noexcept {
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Rows");
+  const float left = ImGui::GetCursorScreenPos().x;
+  const float right = left + ImGui::GetContentRegionAvail().x;
+  float value = 1.0F;
+  begin_property("Mass");
+  ImGui::InputFloat(kPropertyValueId, &value);
+  end_property();
+  const ImVec2 labelledMin = ImGui::GetItemRectMin();
+  const ImVec2 labelledMax = ImGui::GetItemRectMax();
+  begin_property("##bare");
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  ImGui::InputFloat(kPropertyValueId, &value);
+  end_property();
+  const ImVec2 bareMin = ImGui::GetItemRectMin();
+  ImGui::End();
+  ImGui::Render();
+  check((labelledMin.x > left + 60.0F) && (labelledMax.x == right),
+        "a row's value starts past its label and fills to the row's end");
+  check(bareMin.x == left, "a \"##\" row draws only its value");
+}
+
 void check_component_symbols() noexcept {
   bool everyNamed = true;
   for (std::size_t index = 0; index < kComponentEditTypeCount; ++index) {
@@ -189,6 +237,8 @@ int main() {
   paint_editor_theme();
 
   check_controls();
+  check_labels();
+  check_property_rows();
   check_component_symbols();
 
   ImGui::DestroyContext();

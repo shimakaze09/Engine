@@ -4,11 +4,13 @@
 #include "editor_entity_tags.h"
 
 #include "editor_commands.h"
+#include "editor_facet_controls.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
 #include "imgui.h"
 
+#include <cfloat>
 #include <cstdio>
 
 namespace engine::editor {
@@ -87,10 +89,18 @@ void draw_entity_tags_row(runtime::Entity entity, bool editable) noexcept {
   }
 
   ImGui::PushID("EntityTags");
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Tags:");
+  // A property row: the label, then the tags and the field that adds one,
+  // each after the last on the row.
+  begin_property("Tags");
+  bool first = true;
+  const auto next_on_row = [&first]() noexcept {
+    if (!first) {
+      ImGui::SameLine();
+    }
+    first = false;
+  };
   for (std::size_t i = 0U; i < tags.count; ++i) {
-    ImGui::SameLine();
+    next_on_row();
     if (!editable) {
       ImGui::TextUnformatted(tags.tags[i]);
       continue;
@@ -114,15 +124,17 @@ void draw_entity_tags_row(runtime::Entity entity, bool editable) noexcept {
   }
   if (!editable) {
     if (tags.count == 0U) {
-      ImGui::SameLine();
+      next_on_row();
+      ImGui::AlignTextToFramePadding();
       ImGui::TextDisabled("none");
     }
+    end_property();
     ImGui::PopID();
     return;
   }
 
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(editor_px(140.0F));
+  next_on_row();
+  ImGui::SetNextItemWidth(-FLT_MIN);
   if (ImGui::InputTextWithHint("##AddTag", "Add tag", g_edit.typed,
                                sizeof(g_edit.typed),
                                ImGuiInputTextFlags_EnterReturnsTrue)) {
@@ -136,6 +148,7 @@ void draw_entity_tags_row(runtime::Entity entity, bool editable) noexcept {
     }
     ImGui::SetKeyboardFocusHere(-1);
   }
+  end_property();
   if (g_edit.problem != nullptr) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", g_edit.problem);
   }

@@ -6,6 +6,7 @@
 #include "editor_script_properties.h"
 
 #include "editor_commands.h"
+#include "editor_facet_controls.h"
 #include "editor_inspector_widgets.h"
 #include "editor_session.h"
 #include "editor_theme.h"
@@ -16,7 +17,6 @@
 #include <cstdio>
 #include <cstring>
 
-#include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 
 namespace engine::editor {
@@ -99,10 +99,11 @@ void stage_overrides(runtime::Entity entity,
       entity, ComponentEditType::ScriptProperties, from, to));
 }
 
-/// Draws the typed field for one declared property; true, with `*value`
-/// updated, when the author changed it.
-bool draw_field(const char *label, const ScriptPropertyDecl &decl,
+/// Draws the typed value widget for one declared property in the current
+/// property row; true, with `*value` updated, when the author changed it.
+bool draw_value(const ScriptPropertyDecl &decl,
                 ScriptPropertyValue *value) noexcept {
+  const char *label = kPropertyValueId;
   switch (decl.defaultValue.type) {
   case ScriptPropertyType::Bool:
     return ImGui::Checkbox(label, &value->boolValue);
@@ -162,6 +163,15 @@ bool draw_field(const char *label, const ScriptPropertyDecl &decl,
   }
   }
   return false;
+}
+
+/// Draws one declared property as a row: `label`, then its typed field.
+bool draw_field(const char *label, const ScriptPropertyDecl &decl,
+                ScriptPropertyValue *value) noexcept {
+  begin_property(label);
+  const bool changed = draw_value(decl, value);
+  end_property();
+  return changed;
 }
 
 /// Lists the values the entity keeps for properties its script does not
@@ -243,38 +253,6 @@ script_property_schema(const char *scriptPath) noexcept {
   return slot->readable ? &slot->schema : nullptr;
 }
 
-void script_property_label(const char *name, char *out,
-                           std::size_t capacity) noexcept {
-  if ((out == nullptr) || (capacity == 0U)) {
-    return;
-  }
-  std::size_t written = 0U;
-  bool startWord = true;
-  char previous = '\0';
-  for (const char *c = name; (c != nullptr) && (*c != '\0'); ++c) {
-    if (*c == '_') {
-      startWord = true;
-      previous = *c;
-      continue;
-    }
-    const bool upper = (*c >= 'A') && (*c <= 'Z');
-    const bool lowerBefore = (previous >= 'a') && (previous <= 'z');
-    if ((upper && lowerBefore) || (startWord && (written > 0U))) {
-      if (written + 1U < capacity) {
-        out[written++] = ' ';
-      }
-    }
-    const char shown =
-        (startWord || (upper && lowerBefore)) ? core::ascii_upper(*c) : *c;
-    if (written + 1U < capacity) {
-      out[written++] = shown;
-    }
-    startWord = false;
-    previous = *c;
-  }
-  out[written] = '\0';
-}
-
 bool script_properties_with_value(const ScriptPropertiesComponent &current,
                                   std::size_t behaviour, const char *name,
                                   const ScriptPropertyValue &value,
@@ -320,7 +298,7 @@ void draw_script_property_fields(runtime::Entity entity, std::size_t behaviour,
       ScriptPropertyValue value = overridden ? entry->value : decl.defaultValue;
 
       char label[64] = {};
-      script_property_label(decl.name, label, sizeof(label));
+      nice_label(decl.name, label, sizeof(label));
       ImGui::PushID(decl.name);
       if (overridden) {
         ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Info));

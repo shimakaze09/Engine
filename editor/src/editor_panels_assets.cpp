@@ -33,8 +33,8 @@
 #include <limits>
 #include <vector>
 
-#include "editor_import_settings.h"
 #include "editor_facet_controls.h"
+#include "editor_import_settings.h"
 #include "engine/content/asset_import_settings.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/core/atomic_file.h"
