@@ -459,6 +459,37 @@ void type_and_press(const char *text, ImGuiKey key) noexcept {
   static_cast<void>(entities_frame());
 }
 
+/// While a search lists only the matches, as Unity's Hierarchy does, a
+/// listed row is still the entity: a click selects it and Rename renames
+/// it in place, and clearing the search keeps both.
+void check_search_rows_work(World &world, Entity alpha) noexcept {
+  auto &history = editor_session().commandHistory;
+  history.clear();
+  settle();
+  select_entity(kInvalidEntity, false);
+  char *filter = editor_session().entities.filter;
+  std::snprintf(filter, sizeof(EntitiesPanelState::filter), "%s", "alp");
+  static_cast<void>(entities_frame());
+  const ImVec2 row = row_of(alpha);
+  check(row.x >= 0.0F, "the match has a row");
+  static_cast<void>(click(row, ImGuiMouseButton_Left));
+  check(selected_entity() == alpha, "a click on a matching row selects it");
+  check(run_editor_action(EditorAction::Rename) &&
+            entity_rename_active_for(alpha),
+        "Rename starts on the match");
+  static_cast<void>(entities_frame());
+  static_cast<void>(entities_frame());
+  type_and_press("Alpine", ImGuiKey_Enter);
+  check(name_of(world, alpha) == "Alpine",
+        "the match renames in place while the search lists it");
+  filter[0] = '\0';
+  static_cast<void>(entities_frame());
+  check((selected_entity() == alpha) && history.undo() &&
+            (name_of(world, alpha) == "Alpha"),
+        "clearing the search keeps the selection, and the rename undoes");
+  settle();
+}
+
 /// F2's Rename edits the row in place: Enter commits one undoable edit,
 /// Escape leaves the name.
 void check_rename_in_panel(World &world, Entity alpha) noexcept {
@@ -578,6 +609,7 @@ int main() {
   check_menus(*world, alpha, beta);
   check_create_button(*world, alpha, beta);
   check_scene_row_and_search();
+  check_search_rows_work(*world, alpha);
   check_placement(*world, alpha);
   check_camera_create(*world);
   check_rename_in_panel(*world, alpha);
