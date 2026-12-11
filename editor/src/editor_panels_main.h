@@ -1,4 +1,5 @@
-// Declares the editor main menu bar, play toolbar, and entity hierarchy panel.
+// Declares the editor's main menus, its document prompts and the entity
+// hierarchy panel.
 // Split out of editor.cpp (REVIEW_FINDINGS A3).
 
 #pragma once
@@ -7,10 +8,13 @@
 
 namespace engine::editor {
 
-/// Draws the scene/edit/panels menu bar.
-void draw_main_menu_bar() noexcept;
-/// Draws the play/pause/stop toolbar.
-void draw_toolbar() noexcept;
+/// Draws the File, Edit, Entity, Window and Help menus into the menu bar
+/// being built (editor_chrome.h's top bar), with the About popup.
+void draw_main_menus() noexcept;
+/// Draws the document prompts the menus and shortcuts open: unsaved
+/// changes, a scene changed on disk, and crash recovery. Once per frame,
+/// after the top bar.
+void draw_document_prompts() noexcept;
 /// Draws the entity hierarchy panel.
 void draw_entities_panel() noexcept;
 

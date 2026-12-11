@@ -160,4 +160,13 @@ ImVec4 theme_tone_color(ThemeTone tone) noexcept;
 /// A token as an ImGui colour.
 ImVec4 theme_color_vec4(ThemeColor color) noexcept;
 
+/// A token as a packed ImGui colour, for draw-list calls.
+ImU32 theme_color_u32(ThemeColor color) noexcept;
+
+/// The tokens of the theme last painted. Main thread.
+const ThemeTokens &current_theme_tokens() noexcept;
+
+/// The accent last painted, on the theme last painted. Main thread.
+AccentColors current_accent_colors() noexcept;
+
 } // namespace engine::editor

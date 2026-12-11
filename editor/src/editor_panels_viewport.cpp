@@ -22,6 +22,7 @@
 #include "editor_view_drag.h"
 #include "editor_entity_symbol.h"
 #include "editor_theme.h"
+#include "editor_scene_toolbar.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -519,6 +520,8 @@ void draw_scene_viewport_panel() noexcept {
     return;
   }
 
+  // The tools first; the view is what is left under them.
+  draw_scene_tool_strip();
   const ImVec2 regionSize = ImGui::GetContentRegionAvail();
   const ImVec2 cursorScreenPos = ImGui::GetCursorScreenPos();
 

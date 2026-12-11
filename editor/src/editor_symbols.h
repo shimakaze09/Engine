@@ -83,6 +83,7 @@ enum class Symbol : std::uint8_t {
   Brush,
   FolderOpen,
   Person,
+  Stop,
   Count,
 };
 

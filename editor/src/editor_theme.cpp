@@ -286,6 +286,19 @@ ImVec4 theme_color_vec4(ThemeColor color) noexcept {
                 static_cast<float>(channel(color, 0U)) * kScale);
 }
 
+ImU32 theme_color_u32(ThemeColor color) noexcept {
+  return IM_COL32(channel(color, 24U), channel(color, 16U), channel(color, 8U),
+                  channel(color, 0U));
+}
+
+const ThemeTokens &current_theme_tokens() noexcept {
+  return theme_tokens(g_applied.theme);
+}
+
+AccentColors current_accent_colors() noexcept {
+  return accent_colors(g_applied.accent, g_applied.theme);
+}
+
 void apply_theme_colors(ImGuiStyle &style, EditorTheme theme,
                         EditorAccent accent) noexcept {
   // A new ImGui colour slot must be given a token here before this
