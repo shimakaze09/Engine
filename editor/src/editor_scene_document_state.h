@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 
 namespace engine::editor {
 
@@ -79,6 +80,9 @@ struct SceneDocumentState final {
                           &recent_scenes_directory};
 
   char lastSaveError[kMaxDocumentPathLength + 64U] = {};
+  // When this session last saved the document, on the wall clock; 0 while
+  // it has not been saved since it was opened or created.
+  std::time_t savedAt = 0;
 
   // What the document's file held when it was opened or last saved. A Save
   // compares the file with it first, so a file changed on disk since --

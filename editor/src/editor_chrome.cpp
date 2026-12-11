@@ -19,12 +19,15 @@
 #include "editor_window_frame.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
+#include "engine/core/local_time.h"
 #include "engine/renderer/render_device.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -377,9 +380,6 @@ ImVec4 running_tint() noexcept {
                 canvas.z + ((accent.z - canvas.z) * kTint), 1.0F);
 }
 
-/// The status bar's right group, the play state with the simulation speed
-/// and then the frame rate, against the bar's right edge. Returns its
-/// width.
 /// The graphics API the render device draws with, as the status bar names
 /// it: "Vulkan" for "bgfx/Vulkan", the device's own name otherwise, and
 /// nothing before the device is up.
@@ -392,16 +392,36 @@ const char *graphics_api_name() noexcept {
   return (slash != nullptr) ? slash + 1 : device->name;
 }
 
+/// "    Saved 12:05" on the computer's clock once this session has saved
+/// the scene, as Google Docs and Figma say when work last reached disk;
+/// "" before then.
+void saved_label(char *out, std::size_t size) noexcept {
+  const std::time_t savedAt = scene_document_saved_at();
+  if (savedAt == 0) {
+    out[0] = '\0';
+    return;
+  }
+  const std::tm local = core::local_time(savedAt);
+  std::snprintf(out, size, "    Saved %02d:%02d", local.tm_hour,
+                local.tm_min);
+}
+
+/// The status bar's right group, the play state with the simulation speed,
+/// the graphics API, the frame rate and when the scene was last saved,
+/// against the bar's right edge. Returns its width.
 float draw_status_right(float height, float pad) noexcept {
   const PlayState state = editor_session().playState;
   const char *stateName = (state == PlayState::Playing)  ? "Playing"
                           : (state == PlayState::Paused) ? "Paused"
                                                          : "Edit";
-  char right[96] = {};
-  std::snprintf(right, sizeof(right), "%s  %gx    %s    %.0f fps", stateName,
+  char saved[32] = {};
+  saved_label(saved, sizeof(saved));
+  char right[128] = {};
+  std::snprintf(right, sizeof(right), "%s  %gx    %s    %.0f fps%s",
+                stateName,
                 static_cast<double>(core::cvar_get_float("sim.time_scale", 1.0F)),
                 graphics_api_name(),
-                static_cast<double>(core::get_engine_stats().fps));
+                static_cast<double>(core::get_engine_stats().fps), saved);
   const float width = ImGui::CalcTextSize(right).x;
   ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - pad - width,
                              (height - ImGui::GetFontSize()) * 0.5F));

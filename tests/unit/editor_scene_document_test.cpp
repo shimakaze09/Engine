@@ -21,6 +21,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -216,6 +217,36 @@ int check_save_without_path_fails_cleanly() {
 
   editor_set_world(nullptr);
   return 0;
+}
+
+/// EXPECTATION: a save stamps the document with its time, which the
+/// status bar reads as "Saved HH:MM"; a refused save leaves the stamp, and
+/// opening or creating a scene clears it, since that scene has not been
+/// saved in this session.
+int check_save_records_its_time() {
+  char scenePath[512] = {};
+  if (!ensure_scratch_root() ||
+      !make_scratch_path("saved_at.json", scenePath, sizeof(scenePath))) {
+    return 1;
+  }
+  static_cast<void>(std::remove(scenePath));
+  std::unique_ptr<World> world(new (std::nothrow) World());
+  if (world == nullptr) {
+    return 2;
+  }
+  editor_set_world(world.get());
+  bool ok = perform_scene_new() && (scene_document_saved_at() == 0);
+  ok = ok && perform_scene_save_as(scenePath) &&
+       (scene_document_saved_at() != 0);
+  const std::time_t saved = scene_document_saved_at();
+  editor_session().playState = PlayState::Playing;
+  ok = ok && !perform_scene_save() && (scene_document_saved_at() == saved);
+  editor_session().playState = PlayState::Stopped;
+  ok = ok && perform_scene_open(scenePath) && (scene_document_saved_at() == 0);
+  ok = ok && perform_scene_save() && (scene_document_saved_at() != 0);
+  ok = ok && perform_scene_new() && (scene_document_saved_at() == 0);
+  editor_set_world(nullptr);
+  return ok ? 0 : 3;
 }
 
 /// EXPECTATION: perform_scene_new resets identity to untitled/clean and
@@ -1157,6 +1188,7 @@ int main() {
       {"check_save_as_establishes_scene_identity",
        &check_save_as_establishes_scene_identity},
       {"check_save_failures_log_an_error", &check_save_failures_log_an_error},
+      {"check_save_records_its_time", &check_save_records_its_time},
       {"check_recent_scenes_persist_and_prune",
        &check_recent_scenes_persist_and_prune},
       {"check_recent_scenes_unreadable_file_never_overwritten",

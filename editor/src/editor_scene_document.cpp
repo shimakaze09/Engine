@@ -11,6 +11,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -48,6 +49,7 @@ void reset_document_identity(SceneDocumentState &doc) noexcept {
   doc.pendingAction = PendingSceneAction::None;
   doc.pendingOpenPath[0] = '\0';
   doc.lastSaveError[0] = '\0';
+  doc.savedAt = 0;
   doc.diskFingerprint = core::FileFingerprint{};
   doc.diskConflictOpen = false;
   doc.overwriteDiskConflict = false;
@@ -60,6 +62,20 @@ void record_disk_fingerprint(SceneDocumentState &doc) noexcept {
       runtime::document_fingerprint(doc.path, &doc.diskFingerprint));
   doc.diskConflictOpen = false;
   doc.overwriteDiskConflict = false;
+}
+
+/// Records a save that reached the document's file: clean at the history's
+/// current position, no error, the file's new fingerprint, and the time.
+void mark_document_saved(EditorSession &session) noexcept {
+  SceneDocumentState &doc = session.document;
+  doc.savedHistoryToken = session.commandHistory.current_token();
+  doc.unrecordedEdit = false;
+  doc.lastSaveError[0] = '\0';
+  // std::time reports a clock it cannot read as -1; the bar then shows
+  // no time rather than one the clock never gave.
+  const std::time_t now = std::time(nullptr);
+  doc.savedAt = (now == static_cast<std::time_t>(-1)) ? 0 : now;
+  record_disk_fingerprint(doc);
 }
 
 void set_display_name_from_path(SceneDocumentState &doc,
@@ -183,6 +199,10 @@ bool scene_document_has_path() noexcept {
   return editor_session().document.hasPath;
 }
 
+std::time_t scene_document_saved_at() noexcept {
+  return editor_session().document.savedAt;
+}
+
 bool scene_document_is_dirty() noexcept {
   const EditorSession &session = editor_session();
   // After a failed Stop restore the world is the preserved play world,
@@ -247,6 +267,7 @@ bool perform_scene_open(const char *path) noexcept {
   session.document.pendingAction = PendingSceneAction::None;
   session.document.pendingOpenPath[0] = '\0';
   session.document.lastSaveError[0] = '\0';
+  session.document.savedAt = 0;
   record_disk_fingerprint(session.document);
   recent_scenes_add(path);
   return true;
@@ -361,10 +382,7 @@ bool perform_scene_save() noexcept {
     set_save_failure_message(session, session.document.path);
     return report_save_failure(session);
   }
-  session.document.savedHistoryToken = session.commandHistory.current_token();
-  session.document.unrecordedEdit = false;
-  session.document.lastSaveError[0] = '\0';
-  record_disk_fingerprint(session.document);
+  mark_document_saved(session);
   return true;
 }
 
@@ -476,10 +494,7 @@ bool perform_scene_save_as(const char *path) noexcept {
                 path);
   session.document.hasPath = true;
   set_display_name_from_path(session.document, path);
-  session.document.savedHistoryToken = session.commandHistory.current_token();
-  session.document.unrecordedEdit = false;
-  session.document.lastSaveError[0] = '\0';
-  record_disk_fingerprint(session.document);
+  mark_document_saved(session);
   recent_scenes_add(path);
   // What the scene references, as written, is what the catalog answers
   // dependency queries with.
