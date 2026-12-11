@@ -1,5 +1,5 @@
 // Declares the editor's semantic Inspector metadata: per-field display
-// hints (name, category, tooltip, range/units, widget kind) and per-
+// hints (name, category, tooltip, range, widget kind) and per-
 // component display metadata, plus the pure Euler<->quaternion and layer-
 // name helpers the metadata-driven widgets use. Presentation only: nothing
 // here changes reflected field offsets/kinds or persisted storage layout.
@@ -30,7 +30,7 @@ enum class InspectorWidget : std::uint8_t {
 /// Semantic metadata for one reflected field of one component type. Looked
 /// up by (typeName, fieldName) against core::TypeDescriptor's own strings so
 /// the table stays keyed to the same identity the reflected-field loop
-/// already walks; a miss falls back to Auto/no-range/no-units defaults, so
+/// already walks; a miss falls back to Auto/no-range defaults, so
 /// omitting a row never hides a field, only leaves it looking raw.
 struct FieldMetadata final {
   const char *typeName = nullptr;
@@ -38,7 +38,6 @@ struct FieldMetadata final {
   const char *displayName = nullptr;
   const char *category = "General";
   const char *tooltip = nullptr;
-  const char *units = nullptr;
   float speed = 0.0F; // 0 => widget's own default drag/slider speed
   float min = 0.0F;
   float max = 0.0F; // min == max == 0 => unranged

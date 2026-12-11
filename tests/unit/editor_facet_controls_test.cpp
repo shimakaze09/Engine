@@ -4,7 +4,10 @@
 // on a click, keeps that state per label, and still toggles with a label
 // too long to pad; a property row puts its label in the left column and
 // its value from there to the row's end, and a "##" row only the value;
-// a field name reads as a label; and every component the Inspector can
+// a field name reads as a label; a field's label names no unit; a
+// vector's and a colour's components are named by their letters, in one
+// joined field filling the row, under its label when the row is too
+// narrow to hold it beside; and every component the Inspector can
 // show and every asset type the Assets panel lists has a symbol, a
 // component's the same one an entity with only that component shows.
 
@@ -19,16 +22,21 @@
 #include <cfloat>
 #include <cstddef>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 
 #include "../test_harness.h"
 #include "editor_component_registry.h"
 #include "editor_entity_symbol.h"
 #include "editor_facet_controls.h"
+#include "editor_inspector_widgets.h"
+#include "editor_panels_inspector_generic.h"
 #include "editor_symbols.h"
 #include "editor_theme.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
+#include "engine/runtime/reflect_types.h"
+#include "engine/runtime/world.h"
 
 namespace {
 
@@ -179,6 +187,126 @@ void check_property_rows() noexcept {
   check(bareMin.x == left, "a \"##\" row draws only its value");
 }
 
+/// What the Inspector's rows for `typeName` at `instance` put in ImGui's
+/// log, advanced fields included.
+std::string logged_fields(const char *typeName, void *instance) noexcept {
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 700.0F));
+  ImGui::Begin("Fields");
+  ImGui::LogToBuffer();
+  static_cast<void>(
+      draw_reflected_component_fields(typeName, instance, true));
+  std::string logged = ImGui::GetCurrentContext()->LogBuffer.c_str();
+  ImGui::LogFinish();
+  ImGui::End();
+  ImGui::Render();
+  return logged;
+}
+
+/// A value is the number it is: a field's label names no unit, since a
+/// scene's scale is the author's to choose.
+void check_unitless_labels() noexcept {
+  engine::runtime::ensure_runtime_reflection_registered();
+  engine::runtime::Transform transform{};
+  const std::string transformRows =
+      logged_fields("engine::runtime::Transform", &transform);
+  check((transformRows.find("Position") != std::string::npos) &&
+            (transformRows.find("Rotation") != std::string::npos),
+        "the Transform rows are labelled");
+  engine::runtime::RigidBody body{};
+  const std::string bodyRows =
+      logged_fields("engine::runtime::RigidBody", &body);
+  check(bodyRows.find("Angular Velocity") != std::string::npos,
+        "the Rigid Body rows are labelled");
+  const std::string all = transformRows + bodyRows;
+  check((all.find("(m)") == std::string::npos) &&
+            (all.find("(deg)") == std::string::npos) &&
+            (all.find("m/s") == std::string::npos) &&
+            (all.find("kg") == std::string::npos),
+        "no label names a unit");
+}
+
+/// Whether `text` holds each of `parts` in order, from `from` on.
+bool in_order(const std::string &text, std::size_t from,
+              std::initializer_list<const char *> parts) noexcept {
+  std::size_t at = from;
+  for (const char *part : parts) {
+    at = text.find(part, at);
+    if (at == std::string::npos) {
+      return false;
+    }
+    at += std::strlen(part);
+  }
+  return true;
+}
+
+/// A component reads by its letter, not its colour alone: which axis is
+/// depth is the project's to choose, and red and green are one colour to
+/// many readers.
+void check_component_letters() noexcept {
+  engine::runtime::Transform transform{};
+  const std::string rows =
+      logged_fields("engine::runtime::Transform", &transform);
+  check(in_order(rows, 0U, {"Position", "X ", "Y ", "Z ", "Rotation", "X ",
+                            "Y ", "Z ", "Scale", "X ", "Y ", "Z "}),
+        "position, rotation and scale name X, Y and Z");
+  engine::runtime::LightComponent light{};
+  const std::string lightRows =
+      logged_fields("engine::runtime::LightComponent", &light);
+  check(in_order(lightRows, lightRows.find("Color"), {"R ", "G ", "B "}),
+        "a colour names R, G and B");
+
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
+  ImGui::Begin("Letters");
+  const float right =
+      ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+  float values[4] = {};
+  static_cast<void>(inspector_drag_float3("Offset", values, 0.1F, 0.0F, 0.0F));
+  const ImVec2 threeMin = ImGui::GetItemRectMin();
+  const ImVec2 threeMax = ImGui::GetItemRectMax();
+  static_cast<void>(
+      inspector_input_floats("Plane", values, 4, ComponentLetters::Xyzw));
+  const ImVec2 fourMax = ImGui::GetItemRectMax();
+  ImGui::End();
+  ImGui::Render();
+  // Equal segments are cut from the row's width rounded down, so the
+  // field ends at most one pixel per segment short of the row's end.
+  check((threeMin.x > 60.0F) && (threeMax.x <= right) &&
+            (threeMax.x > right - 3.0F) && (fourMax.x <= right) &&
+            (fourMax.x > right - 4.0F),
+        "a lettered field fills its row's value column");
+}
+
+/// Where a Position row's field starts in a window `width` wide.
+ImVec2 vector_field_origin(float width) noexcept {
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(width, 400.0F));
+  ImGui::Begin("Stacking");
+  const ImVec2 row = ImGui::GetCursorScreenPos();
+  float values[3] = {};
+  static_cast<void>(
+      inspector_drag_float3("Position", values, 0.1F, 0.0F, 0.0F));
+  const ImVec2 field = ImGui::GetItemRectMin();
+  ImGui::End();
+  ImGui::Render();
+  return ImVec2(field.x - row.x, field.y - row.y);
+}
+
+/// A field that cannot show its letters and numbers beside its label goes
+/// under it, as Unity's Inspector stacks a vector in a narrow panel.
+void check_narrow_stacking() noexcept {
+  const ImVec2 narrow = vector_field_origin(220.0F);
+  const ImVec2 wide = vector_field_origin(640.0F);
+  check((narrow.y > 0.0F) && (narrow.x < 30.0F),
+        "a narrow row puts its vector under the label");
+  check((wide.y == 0.0F) && (wide.x > 60.0F),
+        "a wide row keeps its vector beside the label");
+}
+
 void check_component_symbols() noexcept {
   bool everyNamed = true;
   for (std::size_t index = 0; index < kComponentEditTypeCount; ++index) {
@@ -250,6 +378,9 @@ int main() {
   check_controls();
   check_labels();
   check_property_rows();
+  check_unitless_labels();
+  check_component_letters();
+  check_narrow_stacking();
   check_component_symbols();
 
   ImGui::DestroyContext();

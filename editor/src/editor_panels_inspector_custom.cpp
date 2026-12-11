@@ -198,10 +198,7 @@ bool draw_light_type_combo(runtime::LightComponent &light) noexcept {
                         : 2;
 
   int currentType = static_cast<int>(light.type);
-  begin_property("Type");
-  const bool changed =
-      ImGui::Combo(kPropertyValueId, &currentType, names, count);
-  end_property();
+  const bool changed = inspector_combo("Type", &currentType, names, count);
   if (changed) {
     light.type = static_cast<runtime::LightType>(currentType);
   }
@@ -241,7 +238,7 @@ bool draw_nav_mesh_surface_fields(runtime::Entity entity,
                                                 0.01F, 0.0F, 10.0F));
   mark_modified(&modified,
                 inspector_drag_float("Max Slope", &surface.maxSlopeDegrees,
-                                     0.5F, 0.0F, 89.0F, "%.1f deg"));
+                                     0.5F, 0.0F, 89.0F, "%.1f"));
   mark_modified(&modified, draw_path_reference_picker(
                                "Nav Mesh File", surface.navMeshPath,
                                sizeof(surface.navMeshPath), ".navmesh"));

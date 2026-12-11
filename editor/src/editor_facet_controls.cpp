@@ -264,19 +264,21 @@ void end_rows() noexcept {
   ImGui::GetWindowDrawList()->ChannelsMerge();
 }
 
-void begin_property(const char *label) noexcept {
+void begin_property(const char *label, float minValueWidth) noexcept {
   ImGui::PushID(label);
   const char *end = ImGui::FindRenderedTextEnd(label);
   if (end == label) {
     return;
   }
   const ImGuiStyle &style = ImGui::GetStyle();
+  const float available = ImGui::GetContentRegionAvail().x;
   // Unity's Inspector gives its labels about two fifths of the row; the
   // bounds keep a narrow panel's values usable and a wide one's labels
   // from drifting away from them.
-  const float column =
-      std::clamp(ImGui::GetContentRegionAvail().x * 0.4F, editor_px(84.0F),
-                 editor_px(160.0F));
+  const float twoColumn =
+      std::clamp(available * 0.4F, editor_px(84.0F), editor_px(160.0F));
+  const bool stacked = (available - twoColumn) < minValueWidth;
+  const float column = stacked ? available : twoColumn;
   const float height = ImGui::GetFrameHeight();
   const ImVec2 min = ImGui::GetCursorScreenPos();
   ImGui::Dummy(ImVec2(column, height));
@@ -293,7 +295,11 @@ void begin_property(const char *label) noexcept {
   if (hovered && ((min.x + size.x) > textMax)) {
     ImGui::SetTooltip("%.*s", static_cast<int>(end - label), label);
   }
-  ImGui::SameLine(0.0F, 0.0F);
+  if (stacked) {
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + editor_px(12.0F));
+  } else {
+    ImGui::SameLine(0.0F, 0.0F);
+  }
   ImGui::SetNextItemWidth(-FLT_MIN);
 }
 

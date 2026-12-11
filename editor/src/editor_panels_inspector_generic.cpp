@@ -51,17 +51,6 @@ const char *display_label(const core::TypeField &field,
   return scratch;
 }
 
-/// Appends " (units)" to a label into a caller-owned scratch buffer when
-/// metadata supplies units; returns the label unchanged otherwise.
-const char *label_with_units(const char *label, const FieldMetadata *meta,
-                             char *scratch, std::size_t scratchSize) noexcept {
-  if ((meta == nullptr) || (meta->units == nullptr)) {
-    return label;
-  }
-  std::snprintf(scratch, scratchSize, "%s (%s)", label, meta->units);
-  return scratch;
-}
-
 /// Appends an arbitrary caller-supplied suffix (the multi Inspector's
 /// " (mixed)") to a label into a caller-owned scratch buffer; returns the
 /// label unchanged when there is no suffix.
@@ -89,84 +78,28 @@ void draw_tooltip(const FieldMetadata *meta) noexcept {
   }
 }
 
-/// Width of each of `count` component fields drawn on the label's row:
-/// the row's remaining width shared equally, so a widened Inspector
-/// shows more digits instead of the same three.
-float component_field_width(int count) noexcept {
-  const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-  const float available = ImGui::GetContentRegionAvail().x -
-                          (spacing * static_cast<float>(count - 1));
-  const float each = std::floor(available / static_cast<float>(count));
-  // A floor that keeps a digit or two readable; only a panel narrower than
-  // any Inspector is drawn at runs the row past its edge.
-  return std::max(each, editor_px(24.0F));
-}
-
 void draw_vec2_field(const char *label, math::Vec2 &value,
                      bool *modified) noexcept {
-  begin_property(label);
-  const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-  const float width = component_field_width(2);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##x", &value.x));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##y", &value.y));
-  end_property();
+  mark_modified(modified, inspector_input_floats(label, &value.x, 2,
+                                                 ComponentLetters::Xyzw));
 }
 
 void draw_vec3_field(const char *label, math::Vec3 &value,
                      bool *modified) noexcept {
-  begin_property(label);
-  const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-  const float width = component_field_width(3);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##x", &value.x));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##y", &value.y));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##z", &value.z));
-  end_property();
+  mark_modified(modified, inspector_input_floats(label, &value.x, 3,
+                                                 ComponentLetters::Xyzw));
 }
 
 void draw_vec4_field(const char *label, math::Vec4 &value,
                      bool *modified) noexcept {
-  begin_property(label);
-  const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-  const float width = component_field_width(4);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##x", &value.x));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##y", &value.y));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##z", &value.z));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##w", &value.w));
-  end_property();
+  mark_modified(modified, inspector_input_floats(label, &value.x, 4,
+                                                 ComponentLetters::Xyzw));
 }
 
 void draw_quat_raw_field(const char *label, math::Quat &value,
                          bool *modified) noexcept {
-  begin_property(label);
-  const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-  const float width = component_field_width(4);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##x", &value.x));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##y", &value.y));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##z", &value.z));
-  ImGui::SameLine(0.0F, spacing);
-  ImGui::SetNextItemWidth(width);
-  mark_modified(modified, inspector_input_float("##w", &value.w));
-  end_property();
+  mark_modified(modified, inspector_input_floats(label, &value.x, 4,
+                                                 ComponentLetters::Xyzw));
 }
 
 /// Draws a Vec3 as three Drag/Slider floats (metadata-opted widgets) rather
@@ -174,18 +107,16 @@ void draw_quat_raw_field(const char *label, math::Quat &value,
 void draw_vec3_ranged_field(const char *label, math::Vec3 &value,
                             const FieldMetadata &meta,
                             bool *modified) noexcept {
-  begin_property(label);
   const float speed = (meta.speed > 0.0F) ? meta.speed : 0.1F;
   const bool ranged = meta.max > meta.min;
   bool changed = false;
   if (meta.widget == InspectorWidget::Slider && ranged) {
-    changed = inspector_slider_float3("##v", &value.x, meta.min, meta.max);
+    changed = inspector_slider_float3(label, &value.x, meta.min, meta.max);
   } else {
-    changed = inspector_drag_float3("##v", &value.x, speed, meta.min,
-                                    meta.max);
+    changed =
+        inspector_drag_float3(label, &value.x, speed, meta.min, meta.max);
   }
   mark_modified(modified, changed);
-  end_property();
 }
 
 /// Draws one radian-valued float field in degrees (SpotLight cone angles,
@@ -216,14 +147,12 @@ void draw_angle_degrees_field(const char *label, float &radians,
 void draw_euler_degrees_field(const char *label, math::Quat &value,
                               bool *modified) noexcept {
   math::Vec3 degrees = euler_degrees_from_quat(value);
-  begin_property(label);
-  const bool changed = inspector_drag_float3("##euler", &degrees.x, 1.0F,
-                                             0.0F, 0.0F, "%.1f");
+  const bool changed =
+      inspector_drag_float3(label, &degrees.x, 1.0F, 0.0F, 0.0F, "%.1f");
   if (changed) {
     value = quat_from_euler_degrees(degrees);
   }
   mark_modified(modified, changed);
-  end_property();
 }
 
 /// Draws a Uint32 enum-backed field as a named combo from metadata
@@ -288,19 +217,17 @@ void draw_layer_mask_field(const char *label, std::uint32_t &mask,
 /// The scratch a field's label is built in.
 struct FieldLabel final {
   char name[64] = {};
-  char withUnits[96] = {};
   char withSuffix[112] = {};
 };
 
-/// A field's label: its display name, its units in brackets, then
-/// `suffix` (the multi Inspector's " (mixed)"), built in `scratch`.
+/// A field's label: its display name, then `suffix` (the multi
+/// Inspector's " (mixed)"), built in `scratch`. No unit is named: a value
+/// reads as the number it is, as the owner set (2026-12-11).
 const char *field_label(const core::TypeField &field, const FieldMetadata *meta,
                         const char *suffix, FieldLabel *scratch) noexcept {
-  const char *withUnits = label_with_units(
-      display_label(field, meta, scratch->name, sizeof(scratch->name)), meta,
-      scratch->withUnits, sizeof(scratch->withUnits));
-  return label_with_suffix(withUnits, suffix, scratch->withSuffix,
-                           sizeof(scratch->withSuffix));
+  return label_with_suffix(
+      display_label(field, meta, scratch->name, sizeof(scratch->name)), suffix,
+      scratch->withSuffix, sizeof(scratch->withSuffix));
 }
 
 /// A bool field as a checkbox on its property row.

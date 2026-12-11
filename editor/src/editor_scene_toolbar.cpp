@@ -97,10 +97,10 @@ void draw_grid_and_snap() noexcept {
               false);
   ImGui::SameLine();
   const float framePadding = ImGui::GetStyle().FramePadding.x * 2.0F;
-  ImGui::SetNextItemWidth(ImGui::CalcTextSize("90 deg").x + framePadding);
+  ImGui::SetNextItemWidth(ImGui::CalcTextSize("10.00").x + framePadding);
   if (editor_session().gizmoOp == ImGuizmo::ROTATE) {
     ImGui::DragFloat("##SnapStep", &editor_session().snapAngleDegrees, 1.0F,
-                     1.0F, 90.0F, "%.0f deg");
+                     1.0F, 90.0F, "%.0f");
   } else {
     ImGui::DragFloat("##SnapStep", &editor_session().snapStep, 0.05F, 0.05F,
                      10.0F, "%.2f");
@@ -125,7 +125,7 @@ void draw_stats_toggle() noexcept {
 void draw_fly_speed(float right) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
   const float speedWidth =
-      ImGui::CalcTextSize("100.00 m/s").x + (style.FramePadding.x * 2.0F);
+      ImGui::CalcTextSize("100.00").x + (style.FramePadding.x * 2.0F);
   const float glyph = editor_px(16.0F);
   const float speedX = right - speedWidth - glyph - style.ItemInnerSpacing.x;
   if (speedX > ImGui::GetCursorScreenPos().x) {
@@ -142,7 +142,7 @@ void draw_fly_speed(float right) noexcept {
   float &flySpeed = editor_session().editorCamera.flySpeed;
   if (ImGui::DragFloat(
           "##FlySpeed", &flySpeed, 0.05F, EditorCamera::kMinFlySpeed,
-          EditorCamera::kMaxFlySpeed, "%.2f m/s",
+          EditorCamera::kMaxFlySpeed, "%.2f",
           ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic)) {
     ImGui::MarkIniSettingsDirty();
   }

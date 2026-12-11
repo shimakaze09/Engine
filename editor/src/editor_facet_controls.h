@@ -115,9 +115,12 @@ inline constexpr const char *kPropertyValueId = "##value";
 /// "..." to the label column and shown whole on hover, and the cursor is
 /// left at the value column with the next item's width filling the row; a
 /// "##" label draws nothing and leaves the next item's width as it was.
+/// A value that needs more than `minValueWidth` pixels the value column
+/// cannot give goes on the line under its label, indented, filling the
+/// row, as Unity's Inspector stacks a vector field in a narrow panel.
 /// Either way `label` becomes the id scope, which end_property closes.
 /// Main thread, inside a window.
-void begin_property(const char *label) noexcept;
+void begin_property(const char *label, float minValueWidth = 0.0F) noexcept;
 
 /// Ends the row begin_property started.
 void end_property() noexcept;

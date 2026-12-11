@@ -34,7 +34,7 @@ bool nearly_equal(float a, float b, float tolerance) noexcept {
 }
 
 /// A known annotated field (Transform.rotation) resolves to the expected
-/// widget kind and units; an unannotated/unknown lookup misses cleanly.
+/// widget kind; an unannotated/unknown lookup misses cleanly.
 int check_field_metadata_lookup() noexcept {
   const FieldMetadata *rotation = engine::editor::find_field_metadata(
       "engine::runtime::Transform", "rotation");
@@ -44,10 +44,6 @@ int check_field_metadata_lookup() noexcept {
   if (rotation->widget != InspectorWidget::EulerDegrees) {
     return 2;
   }
-  if ((rotation->units == nullptr) || (std::strcmp(rotation->units, "deg") != 0)) {
-    return 3;
-  }
-
   const FieldMetadata *layer = engine::editor::find_field_metadata(
       "engine::runtime::Collider", "collisionLayer");
   if ((layer == nullptr) || (layer->widget != InspectorWidget::LayerMask)) {

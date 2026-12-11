@@ -1590,6 +1590,18 @@ def test_duplicate_primitive_gate():
             "// Purpose.\nif (section_header(\"Physics\", Symbol::Physics)) {}\n")]) == 0,
               "duplicate primitives: the section header passes")
         check(run([script, "--root", case(
+            "unlettered_vector", "editor/src/a.cpp",
+            "// Purpose.\nImGui::DragFloat3(\"Offset\", v);\n")]) != 0,
+              "duplicate primitives: an unlettered vector field is a finding")
+        check(run([script, "--root", case(
+            "unlettered_color", "editor/src/a.cpp",
+            "// Purpose.\nImGui::ColorEdit3(\"Tint\", c);\n")]) != 0,
+              "duplicate primitives: an unlettered colour field is a finding")
+        check(run([script, "--root", case(
+            "lettered_vector", "editor/src/a.cpp",
+            "// Purpose.\ninspector_drag_float3(\"Offset\", v, 0.1F, 0.0F, 0.0F);\n")]) == 0,
+              "duplicate primitives: the lettered field passes")
+        check(run([script, "--root", case(
             "float_copy", "scripting/src/a.cpp",
             "// Purpose.\nfloat x = std::atof(arg);\n")]) != 0,
               "duplicate primitives: parsing a float by hand is a finding")

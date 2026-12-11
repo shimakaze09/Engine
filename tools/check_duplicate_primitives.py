@@ -212,6 +212,20 @@ RULES: tuple[Rule, ...] = (
         remedy="include editor_facet_controls.h and use label_pad_spaces",
     ),
     Rule(
+        name="the lettered multi-component field",
+        owner="editor/src/editor_inspector_widgets.cpp",
+        # ImGui's own two-, three- and four-component fields and its colour
+        # edit are what a copy looks like: they name no component, so a
+        # value reads by position or colour alone, which tells a reader who
+        # cannot tell red from green nothing and leaves which axis is depth
+        # to a guess.
+        pattern=(r"\bImGui::(?:(?:Drag|Input|Slider)(?:Float|Int)[234]"
+                 r"|ColorEdit[34])\s*\("),
+        remedy=("include editor_inspector_widgets.h and use "
+                "inspector_drag_floats, inspector_input_floats or "
+                "inspector_linear_color3"),
+    ),
+    Rule(
         name="the editor's section header",
         owner="editor/src/editor_facet_controls.h",
         # ImGui's collapsing header is what a copy looks like: it paints its
