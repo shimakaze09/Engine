@@ -25,6 +25,7 @@
 #include "editor_play_mode.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
+#include "editor_theme.h"
 
 namespace engine::editor {
 
@@ -182,7 +183,7 @@ void draw_recent_rows() noexcept {
     }
     ImGui::TableNextColumn();
     if (missing) {
-      ImGui::TextColored(ImVec4(0.9F, 0.6F, 0.3F, 1.0F), "Missing: %s", path);
+      ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "Missing: %s", path);
       ImGui::SetItemTooltip("Nothing is at this path now: the project was "
                             "moved or deleted, or is on a drive that is not "
                             "connected. Remove drops it from this list.");
@@ -241,7 +242,7 @@ void draw_new_project_popup() noexcept {
     ImGui::TextDisabled("Creates %s/%s", g_hub.newLocation, g_hub.newName);
   }
   if (g_hub.error[0] != '\0') {
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95F, 0.45F, 0.4F, 1.0F));
+    ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
     ImGui::TextWrapped("%s", g_hub.error);
     ImGui::PopStyleColor();
   }
@@ -458,7 +459,7 @@ void draw_project_hub() noexcept {
     ImGui::EndDisabled();
     ImGui::Separator();
     if ((g_hub.error[0] != '\0') && !ImGui::IsPopupOpen(kNewProjectPopup)) {
-      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95F, 0.45F, 0.4F, 1.0F));
+      ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
       ImGui::TextWrapped("%s", g_hub.error);
       ImGui::PopStyleColor();
     }

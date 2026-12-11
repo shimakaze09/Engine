@@ -13,6 +13,7 @@
 #include <new>
 
 #include "editor_session.h"
+#include "editor_theme.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/engine.h"
@@ -130,7 +131,7 @@ void draw_scripting_section() noexcept {
 
   const char *problem = project_settings_problem(draft, used);
   if (problem != nullptr) {
-    ImGui::TextColored(ImVec4(1.0F, 0.55F, 0.35F, 1.0F), "%s", problem);
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", problem);
   }
   const bool changed = !drafts_equal(draft, g_window.saved);
   ImGui::BeginDisabled((problem != nullptr) || !changed);
@@ -155,7 +156,7 @@ void draw_scripting_section() noexcept {
   }
   if (g_window.status[0] != '\0') {
     if (g_window.statusIsError) {
-      ImGui::TextColored(ImVec4(1.0F, 0.55F, 0.35F, 1.0F), "%s",
+      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s",
                          g_window.status);
     } else {
       ImGui::TextDisabled("%s", g_window.status);
@@ -175,7 +176,7 @@ void draw_saves_section() noexcept {
   }
   const char *problem = project_saves_problem(draft);
   if (problem != nullptr) {
-    ImGui::TextColored(ImVec4(1.0F, 0.55F, 0.35F, 1.0F), "%s", problem);
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", problem);
   }
   const bool changed = draft != g_window.savedSaveMiB;
   ImGui::PushID("saves");
@@ -305,7 +306,7 @@ void draw_physics_section() noexcept {
   const bool hasProblem =
       project_physics_problem(layers, problem, sizeof(problem));
   if (hasProblem) {
-    ImGui::TextColored(ImVec4(1.0F, 0.55F, 0.35F, 1.0F), "%s", problem);
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", problem);
   }
   const bool changed = !layers_equal(layers, g_window.savedLayers);
   ImGui::PushID("physics");
@@ -544,7 +545,7 @@ void draw_project_settings_window(const char *projectFile) noexcept {
                            ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Project Settings", &open)) {
     if (g_window.readFailed) {
-      ImGui::TextColored(ImVec4(1.0F, 0.55F, 0.35F, 1.0F),
+      ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
                          "The project document will not read; the Log says "
                          "why.");
       ImGui::TextWrapped("%s", g_window.projectFile);

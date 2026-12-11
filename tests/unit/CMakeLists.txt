@@ -3133,6 +3133,17 @@ engine_add_test_executable(engine_unit_editor_symbols
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_theme
+    SOURCES
+    editor_theme_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_hierarchy_walk
     SOURCES
     editor_hierarchy_walk_test.cpp

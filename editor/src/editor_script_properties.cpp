@@ -8,6 +8,7 @@
 #include "editor_commands.h"
 #include "editor_inspector_widgets.h"
 #include "editor_session.h"
+#include "editor_theme.h"
 
 #include "imgui.h"
 
@@ -46,8 +47,6 @@ struct SchemaCacheEntry final {
 SchemaCacheEntry g_schemas[kSchemaCacheSize] = {};
 std::uint64_t g_useClock = 0U;
 
-const ImVec4 kOverriddenColor(0.45F, 0.75F, 1.0F, 1.0F);
-const ImVec4 kProblemColor(1.0F, 0.6F, 0.3F, 1.0F);
 
 /// Reads and scans the script into `entry`.
 void scan_into(SchemaCacheEntry &entry, const char *path,
@@ -179,7 +178,7 @@ void draw_kept_values(runtime::Entity entity, std::size_t behaviour,
       continue;
     }
     if (!header) {
-      ImGui::TextColored(kProblemColor,
+      ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
                          "Kept values the script does not declare:");
       header = true;
     }
@@ -310,7 +309,7 @@ void draw_script_property_fields(runtime::Entity entity, std::size_t behaviour,
 
   ImGui::PushID("ScriptProperties");
   if (schema == nullptr) {
-    ImGui::TextColored(kProblemColor, "Script not found or unreadable: %s",
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "Script not found or unreadable: %s",
                        scriptPath);
   } else {
     for (std::size_t i = 0U; i < schema->count; ++i) {
@@ -326,7 +325,7 @@ void draw_script_property_fields(runtime::Entity entity, std::size_t behaviour,
       script_property_label(decl.name, label, sizeof(label));
       ImGui::PushID(decl.name);
       if (overridden) {
-        ImGui::PushStyleColor(ImGuiCol_Text, kOverriddenColor);
+        ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Info));
       }
       const bool changed = draw_field(label, decl, &value);
       if (overridden) {
@@ -351,7 +350,7 @@ void draw_script_property_fields(runtime::Entity entity, std::size_t behaviour,
       }
       if (stale) {
         ImGui::TextColored(
-            kProblemColor,
+            theme_tone_color(ThemeTone::Danger),
             "The stored value is a %s; the script now declares "
             "a %s.",
             scripting::script_property_type_name(entry->value.type),
@@ -375,12 +374,12 @@ void draw_script_property_fields(runtime::Entity entity, std::size_t behaviour,
       ImGui::PopID();
     }
     for (std::size_t i = 0U; i < schema->diagnosticCount; ++i) {
-      ImGui::TextColored(kProblemColor, "%s line %u: %s", scriptPath,
+      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s line %u: %s", scriptPath,
                          static_cast<unsigned>(schema->diagnostics[i].line),
                          schema->diagnostics[i].message);
     }
     if (schema->droppedDiagnostics > 0U) {
-      ImGui::TextColored(kProblemColor, "%zu more problems in %s",
+      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%zu more problems in %s",
                          schema->droppedDiagnostics, scriptPath);
     }
   }

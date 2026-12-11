@@ -21,6 +21,7 @@
 #include "editor_transform_util.h"
 #include "editor_view_drag.h"
 #include "editor_entity_symbol.h"
+#include "editor_theme.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -856,7 +857,7 @@ void draw_game_camera_notice(const char *notice, bool offerCreate,
   ImGui::SetCursorScreenPos(textPos);
   // The wrap position is in window coordinates, not screen ones.
   ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + textSize.x);
-  ImGui::TextColored(ImVec4(1.0F, 0.75F, 0.35F, 1.0F), "%s", notice);
+  ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "%s", notice);
   ImGui::PopTextWrapPos();
   if (!offerCreate) {
     return;

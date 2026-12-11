@@ -54,6 +54,7 @@ engine_add_module_library(engine_editor
     src/editor_preferences.cpp
     src/editor_symbols.cpp
     src/editor_entity_symbol.cpp
+    src/editor_theme.cpp
     src/editor_project_settings.cpp
     src/editor_panels_diagnostics.cpp
     src/editor_panels_inspector.cpp
