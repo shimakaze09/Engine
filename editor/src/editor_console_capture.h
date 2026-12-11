@@ -103,6 +103,14 @@ bool console_capture_get_entry(std::size_t index, ConsoleEntry *out) noexcept;
 /// tests and the UI distinguish "ring wrapped" from "nothing logged yet."
 std::uint64_t console_capture_total_ingested() noexcept;
 
+/// How many log levels there are: Trace, Info, Warning, Error, Fatal.
+inline constexpr std::size_t kConsoleLevelCount = 5U;
+
+/// The lines at `level` the capture holds now, a collapsed line's repeats
+/// each counted, as the Log's level filter shows them; lines the ring
+/// dropped to make room are not. Any thread.
+std::uint32_t console_capture_level_count(core::LogLevel level) noexcept;
+
 /// Badge counters for surfacing severity while the panel is closed.
 /// Counts entries at or
 /// above the given level ingested since the last console_capture_mark_seen

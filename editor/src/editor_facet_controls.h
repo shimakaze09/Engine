@@ -68,13 +68,17 @@ void toolbar_rule() noexcept;
 
 /// One text segment of a segmented control: `label` on a frame-high row
 /// that fills with the soft accent and reads in the accent's text colour
-/// while `*on`. A click flips `*on` and returns true. The label doubles as
-/// the id, so a "##" suffix may tell two apart. Main thread, inside a
-/// window; usually between begin_capsule and end_capsule.
-bool segment_toggle(const char *label, bool *on) noexcept;
+/// while `*on`, then `count`, when given, in the tertiary text colour, as
+/// a filter shows how many it holds. A click flips `*on` and returns true.
+/// The label alone is the id, so a changing count never changes it, and a
+/// "##" suffix may tell two apart. Main thread, inside a window; usually
+/// between begin_capsule and end_capsule.
+bool segment_toggle(const char *label, bool *on,
+                    const char *count = nullptr) noexcept;
 
-/// The width segment_toggle takes for `label` at the current font.
-float segment_width(const char *label) noexcept;
+/// The width segment_toggle takes for `label` and `count` at the current
+/// font.
+float segment_width(const char *label, const char *count = nullptr) noexcept;
 
 /// A search field: the Search symbol, then `hint` until something is
 /// typed, at `width`. Returns whether the text changed this frame. Main

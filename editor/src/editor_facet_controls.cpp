@@ -158,9 +158,16 @@ void toolbar_rule() noexcept {
       theme_color_u32(current_theme_tokens().hairlineStrong), editor_px(1.0F));
 }
 
-bool segment_toggle(const char *label, bool *on) noexcept {
+namespace {
+
+/// The room between a segment's label and its count.
+float count_gap() noexcept { return editor_px(5.0F); }
+
+} // namespace
+
+bool segment_toggle(const char *label, bool *on, const char *count) noexcept {
   const ImVec2 min = ImGui::GetCursorScreenPos();
-  const ImVec2 size(segment_width(label), ImGui::GetFrameHeight());
+  const ImVec2 size(segment_width(label, count), ImGui::GetFrameHeight());
   const bool clicked = ImGui::InvisibleButton(label, size);
   const bool hovered = ImGui::IsItemHovered();
   const bool held = ImGui::IsItemActive();
@@ -183,16 +190,29 @@ bool segment_toggle(const char *label, bool *on) noexcept {
     list->AddRectFilled(min, ImVec2(min.x + size.x, min.y + size.y),
                         theme_color_u32(fill), style.FrameRounding);
   }
+  const char *labelEnd = ImGui::FindRenderedTextEnd(label);
   list->AddText(
       ImVec2(min.x + style.FramePadding.x, min.y + style.FramePadding.y),
-      theme_color_u32(*on ? a.text : t.textSecondary), label,
-      ImGui::FindRenderedTextEnd(label));
+      theme_color_u32(*on ? a.text : t.textSecondary), label, labelEnd);
+  ImGui::LogText(" %.*s", static_cast<int>(labelEnd - label), label);
+  if ((count != nullptr) && (count[0] != '\0')) {
+    list->AddText(ImVec2(min.x + style.FramePadding.x +
+                             ImGui::CalcTextSize(label, labelEnd).x +
+                             count_gap(),
+                         min.y + style.FramePadding.y),
+                  theme_color_u32(t.textTertiary), count);
+    ImGui::LogText(" %s", count);
+  }
   return clicked;
 }
 
-float segment_width(const char *label) noexcept {
-  return ImGui::CalcTextSize(label, nullptr, true).x +
-         (ImGui::GetStyle().FramePadding.x * 2.0F);
+float segment_width(const char *label, const char *count) noexcept {
+  float width = ImGui::CalcTextSize(label, nullptr, true).x +
+                (ImGui::GetStyle().FramePadding.x * 2.0F);
+  if ((count != nullptr) && (count[0] != '\0')) {
+    width += count_gap() + ImGui::CalcTextSize(count).x;
+  }
+  return width;
 }
 
 bool search_field(const char *id, const char *hint, char *text,

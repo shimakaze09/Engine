@@ -4,8 +4,10 @@
 // them off; a
 // level segment hides and shows its level's lines; the Collapse, Autoscroll
 // and Pause symbols flip the Log's own toggles; the filter button opens the
-// channel and this-session filters; and typing in the search field sets
-// the search text.
+// channel and this-session filters; typing in the search field sets
+// the search text; a level segment shows how many lines it holds; and a
+// line reads as its time, channel and message, a repeated one with its
+// count.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -153,6 +155,39 @@ void check_filters() noexcept {
   frame();
 }
 
+/// One frame's text, as ImGui's log reads it.
+std::string logged_frame() noexcept {
+  ImGui::NewFrame();
+  ImGui::LogToBuffer();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(g_panelWidth, 500.0F));
+  draw_console_panel();
+  const std::string text = GImGui->LogBuffer.c_str();
+  ImGui::LogFinish();
+  ImGui::Render();
+  return text;
+}
+
+void check_counts_and_lines() noexcept {
+  // The search the test before typed would hide the lines.
+  editor_session().console.filter.searchText[0] = '\0';
+  console_capture_clear();
+  engine::core::log_message(engine::core::LogLevel::Warning, "test",
+                            "a warning for the log");
+  engine::core::log_message(engine::core::LogLevel::Warning, "test",
+                            "a warning for the log");
+  const std::string text = logged_frame();
+  check(text.find("Warn 2") != std::string::npos,
+        "the Warn segment counts its two lines");
+  check(text.find("Error 1") == std::string::npos &&
+            text.find(" Error") != std::string::npos,
+        "a level with no lines shows no count");
+  check((text.find("test") != std::string::npos) &&
+            (text.find("a warning for the log") != std::string::npos) &&
+            (text.find("(x2)") != std::string::npos),
+        "a line reads as its channel and message, a repeat with its count");
+}
+
 void check_search() noexcept {
   ConsoleFilter &filter = editor_session().console.filter;
   click(find_on_toolbar("##ConsoleSearch"));
@@ -205,6 +240,7 @@ int main() {
   check_toggles();
   check_filters();
   check_search();
+  check_counts_and_lines();
 
   editor_set_world(nullptr);
   ImGui::DestroyContext();
