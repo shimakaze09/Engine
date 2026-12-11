@@ -4,8 +4,10 @@
 // "[Folder]" or "[Mesh]" prefix; the path reads "Assets / props" inside a
 // folder and its "Assets" button goes back to the root; Back and Forward
 // retrace the history and are disabled where there is none; the type
-// filter button opens the type list; and a search lists a match from any
-// folder with the folder it lives in.
+// filter button opens the type list; a search lists a match from any
+// folder with the folder it lives in; and the grid's tiles, its default
+// view, select on a click and open a folder on a double-click, while the
+// view button switches to the list and back.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -143,6 +145,60 @@ void check_filter() noexcept {
   static_cast<void>(frame());
 }
 
+/// Where the item `id`, pushed under `scope`, lies in the panel, found by
+/// hovering every point a few pixels apart; (-1, -1) when none hovers it.
+ImVec2 find_in_panel(const char *scope, const char *id) noexcept {
+  ImGuiWindow *window = ImGui::FindWindowByName(kAssetsWindow);
+  if (window == nullptr) {
+    return ImVec2(-1.0F, -1.0F);
+  }
+  const ImGuiID target = ImGui::GetIDWithSeed(
+      id, nullptr, ImGui::GetIDWithSeed(scope, nullptr, window->ID));
+  for (float y = window->ContentRegionRect.Min.y;
+       y < window->Pos.y + window->Size.y; y += 8.0F) {
+    for (float x = window->Pos.x; x < window->Pos.x + window->Size.x;
+         x += 24.0F) {
+      ImGui::GetIO().AddMousePosEvent(x, y);
+      static_cast<void>(frame());
+      if (GImGui->HoveredId == target) {
+        return ImVec2(x, y);
+      }
+    }
+  }
+  return ImVec2(-1.0F, -1.0F);
+}
+
+void check_grid() noexcept {
+  ContentBrowserState &browser = editor_session().contentBrowser;
+  browser.filter.folder[0] = '\0';
+  check(browser.gridView, "the grid is the default view");
+  const std::string props =
+      (fs::path(asset_index_root_folder()) / "props").generic_string();
+  const ImVec2 tile = find_in_panel(props.c_str(), "##tile");
+  check(tile.x >= 0.0F, "a folder is a tile in the grid");
+  click(tile);
+  check(std::strcmp(editor_session().selectedAssetPath, props.c_str()) == 0,
+        "a click on a tile selects it");
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddMousePosEvent(tile.x, tile.y);
+  static_cast<void>(frame());
+  for (int press = 0; press < 2; ++press) {
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    static_cast<void>(frame());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    static_cast<void>(frame());
+  }
+  check(std::strstr(folder(), "props") != nullptr,
+        "a double-click on a folder's tile opens it");
+  const std::string inside = frame();
+  check(has(inside, "rock.gltf"), "the folder's tiles name its assets");
+  click(find_on_toolbar("##grid_view"));
+  check(!browser.gridView && has(frame(), "rock.gltf"),
+        "the view button switches to the list, which names them too");
+  click(find_on_toolbar("##grid_view"));
+  check(browser.gridView, "and back to the grid");
+}
+
 void check_search() noexcept {
   ContentBrowserState &browser = editor_session().contentBrowser;
   std::snprintf(browser.filter.query, sizeof(browser.filter.query), "rock");
@@ -190,6 +246,7 @@ int main() {
   check_navigation();
   check_filter();
   check_search();
+  check_grid();
 
   ImGui::DestroyContext();
   asset_index_reset();

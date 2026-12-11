@@ -26,6 +26,7 @@
 #include "imgui_internal.h"
 
 #include <array>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -535,6 +536,83 @@ bool list_row(const char *text, bool selected) noexcept {
   return clicked;
 }
 
+/// What one folder or asset shows: its symbol, or a thumbnail texture
+/// when it has one (0 for none).
+struct ItemLook final {
+  Symbol symbol = Symbol::File;
+  std::uint64_t thumbnail = 0U;
+};
+
+/// Draws `look` filling `rect`, in `ink` when it is a symbol.
+void draw_item_look(const ItemLook &look, ImRect rect, ImU32 ink) noexcept {
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  if (look.thumbnail != 0U) {
+    list->AddImageRounded(static_cast<ImTextureID>(look.thumbnail), rect.Min,
+                          rect.Max, ImVec2(0.0F, 0.0F), ImVec2(1.0F, 1.0F),
+                          IM_COL32_WHITE, editor_px(3.0F));
+  } else {
+    draw_symbol(list, look.symbol, rect.Min, rect.GetWidth(), ink);
+  }
+}
+
+/// A grid tile's width and its symbol's side.
+float tile_width() noexcept { return editor_px(84.0F); }
+float tile_symbol() noexcept { return editor_px(34.0F); }
+
+/// Draws a grid tile: a rounded square holding the symbol or thumbnail,
+/// filled with the accent's soft colour when selected and the hover colour
+/// under the mouse, and the name under it cut to fit. Returns true when
+/// it was clicked; the tile is the last item. Wraps to the next line when
+/// the panel has no room for the tile beside the one before.
+bool grid_tile(const char *name, bool selected, const ItemLook &look,
+               bool first) noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float width = tile_width();
+  if (!first && ((ImGui::GetItemRectMax().x + style.ItemSpacing.x + width) <=
+                 (ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x))) {
+    ImGui::SameLine();
+  }
+  const float square = width - editor_px(16.0F);
+  const float height = square + editor_px(6.0F) + ImGui::GetFontSize();
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  const bool clicked = ImGui::InvisibleButton("##tile", ImVec2(width, height));
+  const bool hovered = ImGui::IsItemHovered();
+  const ThemeTokens &tokens = current_theme_tokens();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  if (selected || hovered) {
+    list->AddRectFilled(
+        min, ImVec2(min.x + width, min.y + height),
+        theme_color_u32(selected ? current_accent_colors().soft : tokens.hover),
+        editor_px(8.0F));
+  }
+  const ImVec2 squareMin(min.x + ((width - square) * 0.5F), min.y + editor_px(2.0F));
+  list->AddRectFilled(squareMin, ImVec2(squareMin.x + square, squareMin.y + square),
+                      theme_color_u32(tokens.raised), editor_px(8.0F));
+  const float side = (look.thumbnail != 0U) ? square : tile_symbol();
+  const ImVec2 lookMin(squareMin.x + ((square - side) * 0.5F),
+                       squareMin.y + ((square - side) * 0.5F));
+  draw_item_look(look, ImRect(lookMin, ImVec2(lookMin.x + side, lookMin.y + side)),
+                 theme_color_u32(tokens.icon));
+  const ImVec2 size = ImGui::CalcTextSize(name);
+  const float textY = squareMin.y + square + editor_px(4.0F);
+  const float left = min.x + editor_px(4.0F);
+  const float right = min.x + width - editor_px(4.0F);
+  const float textX = std::max(left, min.x + ((width - size.x) * 0.5F));
+  ImGui::RenderTextEllipsis(list, ImVec2(textX, textY),
+                            ImVec2(right, textY + size.y), right, name, nullptr,
+                            &size);
+  ImGui::LogRenderedText(&min, name);
+  if (hovered && (size.x > (right - left))) {
+    ImGui::SetTooltip("%s", name);
+  }
+  return clicked;
+}
+
+/// Draws a folder or asset as a list row or, in the grid view, a tile;
+/// true when clicked. A double-click is the caller's to read.
+bool browser_item(const char *name, bool selected, const ItemLook &look,
+                  bool grid, bool first) noexcept;
+
 /// The square a row's symbol or thumbnail fills, inset at the row's left
 /// so it sits inside the row's pill.
 ImRect row_symbol_rect() noexcept {
@@ -545,30 +623,47 @@ ImRect row_symbol_rect() noexcept {
   return ImRect(at, ImVec2(at.x + side, at.y + side));
 }
 
+bool browser_item(const char *name, bool selected, const ItemLook &look,
+                  bool grid, bool first) noexcept {
+  if (grid) {
+    return grid_tile(name, selected, look, first);
+  }
+  const bool clicked = list_row(name, selected);
+  const ImU32 ink =
+      (look.thumbnail != 0U) ? IM_COL32_WHITE
+                             : row_ink(selected, current_theme_tokens().icon);
+  draw_item_look(look, row_symbol_rect(), ink);
+  return clicked;
+}
+
+/// Whether the item just drawn was double-clicked.
+bool item_double_clicked() noexcept {
+  return ImGui::IsItemHovered() &&
+         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+}
+
 /// Draws one folder row in the folder-scoped view; a click selects it, so
 /// its import settings show below, double-click navigates into it
 /// (recorded in the back/forward history), and its menu opens it or
 /// creates inside it.
-void draw_folder_row(const char *folderOsPath) noexcept {
+void draw_folder_row(const char *folderOsPath, bool grid, bool first) noexcept {
   const std::filesystem::path path(folderOsPath);
   const std::string name = path.filename().string();
 
   ImGui::PushID(folderOsPath);
   const bool selected =
       std::strcmp(editor_session().selectedAssetPath, folderOsPath) == 0;
-  if (list_row(name.c_str(), selected)) {
-    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-      content_browser_navigate(folderOsPath);
-    } else {
-      // Selected, as an asset is, so the panel shows its import settings.
-      std::snprintf(editor_session().selectedAssetPath,
-                    sizeof(editor_session().selectedAssetPath), "%s",
-                    folderOsPath);
-    }
+  ItemLook look{};
+  look.symbol = Symbol::Folder;
+  const bool clicked = browser_item(name.c_str(), selected, look, grid, first);
+  if (item_double_clicked()) {
+    content_browser_navigate(folderOsPath);
+  } else if (clicked) {
+    // Selected, as an asset is, so the panel shows its import settings.
+    std::snprintf(editor_session().selectedAssetPath,
+                  sizeof(editor_session().selectedAssetPath), "%s",
+                  folderOsPath);
   }
-  const ImRect icon = row_symbol_rect();
-  draw_symbol(ImGui::GetWindowDrawList(), Symbol::Folder, icon.Min,
-              icon.GetWidth(), row_ink(selected, current_theme_tokens().icon));
   if (ImGui::BeginPopupContextItem()) {
     if (ImGui::MenuItem("Open")) {
       content_browser_navigate(folderOsPath);
@@ -585,54 +680,58 @@ void draw_folder_row(const char *folderOsPath) noexcept {
 /// double-click typed Open, and the context menu. A search result also
 /// names the folder it lives in, quieter, since results come from every
 /// folder at once.
-void draw_asset_row(const AssetIndexEntry &entry, bool showFolder) noexcept {
+/// A search result's folder after its row's name, quieter, or on a
+/// tile's hover; logged either way, so ImGui's log and its copy capture
+/// carry where it lives.
+void draw_result_folder(const AssetIndexEntry &entry, bool selected,
+                        bool grid) noexcept {
+  const char *slash = std::strrchr(entry.virtualPath, '/');
+  if (slash == nullptr) {
+    return;
+  }
+  char where[300] = {};
+  std::snprintf(where, sizeof(where), "in %.*s",
+                static_cast<int>(slash - entry.virtualPath),
+                entry.virtualPath);
+  ImGui::LogText("  %s", where);
+  if (grid) {
+    ImGui::SetItemTooltip("%s\n%s", entry.name, where);
+    return;
+  }
+  const ImRect icon = row_symbol_rect();
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const float nameEnd = icon.Max.x + row_inset() +
+                        ImGui::CalcTextSize(entry.name).x +
+                        ImGui::CalcTextSize("  ").x;
+  ImGui::GetWindowDrawList()->AddText(
+      ImVec2(nameEnd,
+             min.y + ((ImGui::GetItemRectSize().y - ImGui::GetFontSize()) *
+                      0.5F)),
+      row_ink(selected, current_theme_tokens().textTertiary), where);
+}
+
+void draw_asset_row(const AssetIndexEntry &entry, bool showFolder, bool grid,
+                    bool first) noexcept {
   ImGui::PushID(entry.osPath);
   const bool isSelected =
       std::strcmp(editor_session().selectedAssetPath, entry.osPath) == 0;
-  // Display only: an overlong name truncates; the row keeps its identity
+  ItemLook look{};
+  look.symbol = asset_type_symbol(entry.kind);
+  look.thumbnail = entry.hasThumbnail
+                       ? imgui_texture_id(load_thumbnail_texture(entry.osPath))
+                       : 0U;
+  // Display only: an overlong name truncates; the item keeps its identity
   // through entry.osPath.
-  if (list_row(entry.name, isSelected)) {
-    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-      static_cast<void>(execute_asset_open(entry));
-    } else {
-      std::snprintf(editor_session().selectedAssetPath,
-                    sizeof(editor_session().selectedAssetPath), "%s",
-                    entry.osPath);
-    }
+  const bool clicked = browser_item(entry.name, isSelected, look, grid, first);
+  if (item_double_clicked()) {
+    static_cast<void>(execute_asset_open(entry));
+  } else if (clicked) {
+    std::snprintf(editor_session().selectedAssetPath,
+                  sizeof(editor_session().selectedAssetPath), "%s",
+                  entry.osPath);
   }
-  const ImRect icon = row_symbol_rect();
-  ImDrawList *list = ImGui::GetWindowDrawList();
-  const std::uint64_t imguiTex =
-      entry.hasThumbnail
-          ? imgui_texture_id(load_thumbnail_texture(entry.osPath))
-          : 0U;
-  if (imguiTex != 0U) {
-    list->AddImageRounded(static_cast<ImTextureID>(imguiTex), icon.Min,
-                          icon.Max, ImVec2(0.0F, 0.0F), ImVec2(1.0F, 1.0F),
-                          IM_COL32_WHITE, editor_px(3.0F));
-  } else {
-    draw_symbol(list, asset_type_symbol(entry.kind), icon.Min,
-                icon.GetWidth(),
-                row_ink(isSelected, current_theme_tokens().icon));
-  }
-  const char *slash = std::strrchr(entry.virtualPath, '/');
-  if (showFolder && (slash != nullptr)) {
-    char where[300] = {};
-    std::snprintf(where, sizeof(where), "in %.*s",
-                  static_cast<int>(slash - entry.virtualPath),
-                  entry.virtualPath);
-    const ImVec2 min = ImGui::GetItemRectMin();
-    const float nameEnd = icon.Max.x + row_inset() +
-                          ImGui::CalcTextSize(entry.name).x +
-                          ImGui::CalcTextSize("  ").x;
-    list->AddText(ImVec2(nameEnd, min.y + ((ImGui::GetItemRectSize().y -
-                                            ImGui::GetFontSize()) *
-                                           0.5F)),
-                  row_ink(isSelected, current_theme_tokens().textTertiary),
-                  where);
-    // Drawn text is not item text: logged too, so ImGui's log and its
-    // copy-to-clipboard capture carry what the row shows.
-    ImGui::LogText("  %s", where);
+  if (showFolder) {
+    draw_result_folder(entry, isSelected, grid);
   }
 
   // A prefab, mesh or model drags into the Scene view or the Entities
@@ -742,6 +841,15 @@ void draw_filter_and_refresh(ContentBrowserState &browser) noexcept {
     draw_type_filters(browser);
     ImGui::EndPopup();
   }
+  SymbolButton view{};
+  view.id = "##grid_view";
+  view.symbol = Symbol::Grid;
+  view.on = browser.gridView;
+  view.tooltip = "Show folders and assets as tiles; off, as a list";
+  ImGui::SameLine(0.0F, editor_px(2.0F));
+  if (symbol_button(view)) {
+    browser.gridView = !browser.gridView;
+  }
   SymbolButton refresh{};
   refresh.id = "##refresh";
   refresh.symbol = Symbol::Loop;
@@ -762,7 +870,7 @@ void draw_toolbar(ContentBrowserState &browser) noexcept {
   ImGui::AlignTextToFramePadding();
   draw_breadcrumb(browser);
   const float tail = ImGui::GetStyle().ItemSpacing.x +
-                     (ImGui::GetFrameHeight() * 2.0F) + editor_px(2.0F);
+                     (ImGui::GetFrameHeight() * 3.0F) + editor_px(4.0F);
   ImGui::SameLine();
   if (ImGui::GetContentRegionAvail().x < (editor_px(140.0F) + tail)) {
     ImGui::NewLine();
@@ -784,24 +892,32 @@ void draw_toolbar(ContentBrowserState &browser) noexcept {
 void draw_asset_rows(ContentBrowserState &browser) noexcept {
   refresh_asset_filter_cache(browser.filter, &browser.filterCache);
   const bool searching = browser.filter.query[0] != '\0';
-  begin_rows();
+  const bool grid = browser.gridView;
+  if (!grid) {
+    begin_rows();
+  }
+  bool first = true;
   if (!searching) {
     refresh_child_folder_cache(browser.filter.folder,
                                &browser.childFolderCache);
     for (const std::string &child : browser.childFolderCache.children) {
-      draw_folder_row(child.c_str());
+      draw_folder_row(child.c_str(), grid, first);
+      first = false;
     }
-    if (!browser.childFolderCache.children.empty()) {
+    if (!grid && !browser.childFolderCache.children.empty()) {
       ImGui::Separator();
     }
   }
   for (const std::size_t matchIndex : browser.filterCache.matches) {
     const AssetIndexEntry *entry = asset_index_entry(matchIndex);
     if (entry != nullptr) {
-      draw_asset_row(*entry, searching);
+      draw_asset_row(*entry, searching, grid, first);
+      first = false;
     }
   }
-  end_rows();
+  if (!grid) {
+    end_rows();
+  }
   if (searching && browser.filterCache.matches.empty()) {
     ImGui::TextDisabled("No assets match \"%s\"", browser.filter.query);
   }

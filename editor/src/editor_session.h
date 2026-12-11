@@ -70,6 +70,9 @@ struct ContentBrowserNavHistory final {
 /// EditorSession so panel draw code never owns per-frame filter state.
 struct ContentBrowserState final {
   AssetFilterState filter{};
+  /// Folders and assets as a grid of tiles, as Unity's Project window
+  /// shows them by default; off, as a list of rows.
+  bool gridView = true;
   AssetFilterCache filterCache{};
   AssetChildFolderCache childFolderCache{};
   ContentBrowserNavHistory navHistory{};
