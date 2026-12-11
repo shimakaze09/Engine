@@ -56,6 +56,7 @@
 #include "editor_audio_preview.h"
 #include "editor_autosave.h"
 #include "editor_commands.h"
+#include "editor_transform_gizmo.h"
 #include "editor_console_capture.h"
 #include "editor_entity_rename.h"
 #include "editor_theme.h"
@@ -235,24 +236,7 @@ void apply_editor_look(ImGuiIO &io, float uiScale) noexcept {
   apply_theme_metrics(ImGui::GetStyle());
   paint_editor_theme();
   ImGui::GetStyle().ScaleAllSizes(uiScale);
-  // ImGuizmo's line widths and handle sizes are pixels too; its overall
-  // extent is a fraction of the view (SetGizmoSizeClipSpace), so it
-  // already follows the viewport and is left as is.
-  const ImGuizmo::Style gizmoDefaults{};
-  ImGuizmo::Style &gizmoStyle = ImGuizmo::GetStyle();
-  gizmoStyle.TranslationLineThickness =
-      gizmoDefaults.TranslationLineThickness * uiScale;
-  gizmoStyle.TranslationLineArrowSize =
-      gizmoDefaults.TranslationLineArrowSize * uiScale;
-  gizmoStyle.RotationLineThickness =
-      gizmoDefaults.RotationLineThickness * uiScale;
-  gizmoStyle.RotationOuterLineThickness =
-      gizmoDefaults.RotationOuterLineThickness * uiScale;
-  gizmoStyle.ScaleLineThickness = gizmoDefaults.ScaleLineThickness * uiScale;
-  gizmoStyle.ScaleLineCircleSize = gizmoDefaults.ScaleLineCircleSize * uiScale;
-  gizmoStyle.HatchedAxisLineThickness =
-      gizmoDefaults.HatchedAxisLineThickness * uiScale;
-  gizmoStyle.CenterCircleSize = gizmoDefaults.CenterCircleSize * uiScale;
+  configure_transform_gizmo(uiScale);
 }
 
 } // namespace
