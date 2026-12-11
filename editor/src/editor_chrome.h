@@ -1,7 +1,7 @@
 // The editor window's chrome in Facet: one top bar holding the menus, the
 // play controls centred in a capsule with the simulation speed, and the
 // document chip (its Save button shown only while there are unsaved
-// changes), the agent link and Preferences on the right; and a status bar
+// changes) and Preferences on the right; and a status bar
 // along the bottom with the Log's latest warning or error, the play state
 // and the frame rate.
 
