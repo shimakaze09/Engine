@@ -616,6 +616,16 @@ void push_quat_value(lua_State *state, const math::Quat &value) noexcept {
   luaL_setmetatable(state, kQuatType);
 }
 
+bool to_vec2_value(lua_State *state, int index, math::Vec2 *out) noexcept {
+  const auto *data =
+      static_cast<const Vec2Data *>(luaL_testudata(state, index, kVec2Type));
+  if ((data == nullptr) || (out == nullptr)) {
+    return false;
+  }
+  *out = math::Vec2(data->x, data->y);
+  return true;
+}
+
 bool to_vec3_value(lua_State *state, int index, math::Vec3 *out) noexcept {
   const auto *data =
       static_cast<const Vec3Data *>(luaL_testudata(state, index, kVec3Type));

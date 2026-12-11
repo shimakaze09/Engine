@@ -552,22 +552,34 @@ the last scene load, or one naming a destroyed entity. The first such
 call from each script line logs a Warning naming the file, the line, the
 binding and the reason (`engine_integration_lua_entity_argument_report`).
 
-`engine.get_component(entity, Components.LightComponent)` returns a
-read-only view of one component, as Unity's `GetComponent` returns one.
-`Components` names each persistent component by its scene key
+`engine.get_component(entity, Components.LightComponent)` returns a view
+of one component, as Unity's `GetComponent` returns one. `Components`
+names each persistent component by its scene key
 (`Components.Transform`) and answers `nil` for any other name.
 
-- **Fields.** A view reads each reflected field by its C++ name
-  (`view.intensity`, `view.position`) as a number, an integer, a boolean,
-  a `vec2`, `vec3` or `quat`, or an `{x, y, z, w}` table for a four-wide
-  value.
+- **Fields.** A view reads and writes each reflected field by its C++
+  name (`view.intensity`, `view.position`) as a number, an integer, a
+  boolean, a `vec2`, `vec3` or `quat`, or an `{x, y, z, w}` table for a
+  four-wide value.
 - **Freshness.** A view is a copy taken when it is got, a change queued
   earlier in the same hook included; get it again to see a later one.
-- **Refusals.** An entity without the component gives `nil`, an unknown
-  type raises an error, and so does a write to a field: change a
-  component through its `engine.*` setter for now.
-- A test reads every reflected field of every persistent component from
-  Lua and compares it with C++ (`engine_integration_lua_component_views`).
+- **Writes.** Setting a field changes the view and gives the entity the
+  whole component, at once in the World's mutation phase or queued for
+  its next flush, as every `engine.*` setter does. A Transform write moves
+  the entity as `engine.set_position` does, waking its body.
+- **Refusals.** An entity without the component gives `nil`. Each of
+  these raises an error and leaves the view and the World unchanged: an
+  unknown type, a field the type does not reflect, a value of the wrong
+  kind or outside an integer field's range, a value the World refuses,
+  and a write to the script list, the script properties or a foliage
+  patch, which are too large for a script write.
+- **Evidence.** A test reads every reflected field of every persistent
+  component from Lua and compares it with C++. It writes every field the
+  World keeps whole through views and checks the flush leaves what the
+  World makes of each write. It also makes the same edits through
+  `engine.*` setters and through views, applied at once and queued, and
+  checks both leave the same state hash and components
+  (`engine_integration_lua_component_views`).
 
 An entity runs up to eight behaviours, each a script, as a Unity
 GameObject carries several MonoBehaviours. The Script section in the

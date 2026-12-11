@@ -428,8 +428,8 @@ each with its header under `engine/scripting/services/`: World access,
 camera, random, navigation, physics, timers, entity pools, audio, saves,
 and assets and scenes. The runtime fills them all as one
 `RuntimeServices` (`runtime/src/scripting_bridge.cpp`, its audio table
-from `scripting_bridge_audio.cpp`, the World table's component views from
-`scripting_bridge_components.cpp`, generated from the component
+from `scripting_bridge_audio.cpp`, the World table's component access
+from `scripting_bridge_components.cpp`, generated from the component
 registry), and the binder
 hands each binding file only the tables it includes. World access is open
 to every binding; any other domain a file calls is listed for it in
@@ -437,8 +437,18 @@ to every binding; any other domain a file calls is listed for it in
 scripting, so bindings call its input, touch and console APIs directly,
 but each such core system is open only to the files listed for it there
 (the input bindings, the touch bindings, scripting's console commands,
-the component views' use of the reflection schema);
+the component views' and the deferred queue's use of the reflection
+schema);
 leaf utilities such as logging and string handling are open to all.
+
+Scripts reach components by registry row, never by a per-type entry:
+the World table's `read_component`, `write_component` and
+`remove_component` take a row the reflected name resolves to, and the
+deferred queue (`scripting/src/deferred_mutations.h`) carries one record
+shape for every type. A write applies at once in the World's mutation
+phase and otherwise queues for its next flush; a read sees the newest
+queued write. A component type that joins the registry is reachable from
+every setter, view and queued write with no code of its own.
 
 A call into script code goes through `traced_pcall`
 (`scripting/src/binding_util.h`), whose message handler appends the call

@@ -97,7 +97,7 @@ int lua_engine_set_name(lua_State *state) noexcept {
   std::snprintf(component.name, sizeof(component.name), "%s", name);
   component.name[sizeof(component.name) - 1U] = '\0';
 
-  const bool ok = apply_or_queue_name_component(entity, component);
+  const bool ok = apply_or_queue_component(entity, component);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -110,7 +110,7 @@ int lua_engine_get_name(lua_State *state) noexcept {
   }
 
   runtime::NameComponent component{};
-  if (!latest_name_component(entity, &component)) {
+  if (!latest_component(entity, &component)) {
     lua_pushnil(state);
     return 1;
   }
@@ -164,7 +164,7 @@ int lua_engine_add_tag(lua_State *state) noexcept {
     return 2;
   }
   math::TagSetComponent tags{};
-  static_cast<void>(latest_tag_set_component(entity, &tags));
+  static_cast<void>(latest_component(entity, &tags));
   switch (math::tag_set_add(&tags, tag)) {
   case math::TagSetAdd::AlreadyPresent:
     lua_pushboolean(state, 1);
@@ -181,7 +181,7 @@ int lua_engine_add_tag(lua_State *state) noexcept {
   case math::TagSetAdd::Added:
     break;
   }
-  if (!apply_or_queue_tag_set_component(entity, tags)) {
+  if (!apply_or_queue_component(entity, tags)) {
     lua_pushboolean(state, 0);
     lua_pushliteral(state, "the entity cannot take tags (the Log says why)");
     return 2;
@@ -197,14 +197,15 @@ int lua_engine_remove_tag(lua_State *state) noexcept {
   const char *tag = read_tag_arg(state, 2);
   math::TagSetComponent tags{};
   if (!read_entity(state, 1, &entity) || (tag == nullptr) ||
-      !latest_tag_set_component(entity, &tags) ||
+      !latest_component(entity, &tags) ||
       !math::tag_set_remove(&tags, tag)) {
     lua_pushboolean(state, 0);
     return 1;
   }
-  const bool ok = (tags.count == 0U)
-                      ? apply_or_queue_remove_tag_set_component(entity)
-                      : apply_or_queue_tag_set_component(entity, tags);
+  const bool ok =
+      (tags.count == 0U)
+          ? apply_or_queue_remove_component<runtime::TagSetComponent>(entity)
+          : apply_or_queue_component(entity, tags);
   lua_pushboolean(state, ok ? 1 : 0);
   return 1;
 }
@@ -215,7 +216,7 @@ int lua_engine_has_tag(lua_State *state) noexcept {
   const char *tag = read_tag_arg(state, 2);
   math::TagSetComponent tags{};
   const bool has = read_entity(state, 1, &entity) && (tag != nullptr) &&
-                   latest_tag_set_component(entity, &tags) &&
+                   latest_component(entity, &tags) &&
                    math::tag_set_has(tags, tag);
   lua_pushboolean(state, has ? 1 : 0);
   return 1;
@@ -230,7 +231,7 @@ int lua_engine_get_tags(lua_State *state) noexcept {
     return 1;
   }
   math::TagSetComponent tags{};
-  static_cast<void>(latest_tag_set_component(entity, &tags));
+  static_cast<void>(latest_component(entity, &tags));
   lua_createtable(state, static_cast<int>(tags.count), 0);
   for (std::uint32_t i = 0U; i < tags.count; ++i) {
     lua_pushstring(state, tags.tags[i]);

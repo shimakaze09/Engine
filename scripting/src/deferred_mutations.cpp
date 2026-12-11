@@ -1,8 +1,14 @@
-// Owns deferred world-mutation queueing for the scripting module.
+// Owns deferred world-mutation queueing for the scripting module: every
+// script write, removal and destruction, applied now in the World's
+// mutation phase or queued for its next flush point. Components are
+// addressed by their registry row, so one record shape carries every
+// persistent type and no type has a path of its own.
 
 #include "deferred_mutations.h"
 
 #include "engine/core/logging.h"
+#include "engine/core/reflect.h"
+#include "engine/core/string_util.h"
 #include "engine/scripting/deferred_mutations.h"
 #include "engine/scripting/services/physics_services.h"
 #include "engine/scripting/services/world_services.h"
@@ -17,49 +23,24 @@
 namespace engine::scripting {
 namespace {
 
-/// Enumerates deferred mutation type values used by the engine.
+/// What a queued record does.
 enum class DeferredMutationType : std::uint8_t {
   DestroyEntity,
-  SetTransform,
-  AddRigidBody,
-  AddCollider,
-  AddMeshComponent,
-  AddNameComponent,
-  AddLightComponent,
-  RemoveLightComponent,
-  AddScriptComponent,
-  RemoveScriptComponent,
-  AddPointLightComponent,
-  RemovePointLightComponent,
-  AddSpotLightComponent,
-  RemoveSpotLightComponent,
-  AddSpringArm,
-  AddCameraComponent,
-  RemoveCameraComponent,
-  AddTagSetComponent,
-  RemoveTagSetComponent,
-  AddCharacterController,
-  RemoveCharacterController,
+  WriteComponent,
+  RemoveComponent,
+  // The one script add_script_component sets, carried as its path: the
+  // whole behaviour list is twice what a record holds.
+  SetScript,
 };
+
+static_assert(math::ScriptBehaviour::kMaxPathLength < kMaxQueuedComponentBytes,
+              "a queued script path must fit a record's bytes");
 
 struct DeferredMutation final {
   DeferredMutationType type = DeferredMutationType::DestroyEntity;
   runtime::Entity entity{};
-  runtime::Transform transform{};
-  runtime::RigidBody rigidBody{};
-  runtime::Collider collider{};
-  runtime::MeshComponent meshComponent{};
-  runtime::NameComponent nameComponent{};
-  runtime::LightComponent lightComponent{};
-  // The one script add_script_component sets; a whole behaviour list would
-  // grow every queued record by a kilobyte.
-  char scriptPath[math::ScriptBehaviour::kMaxPathLength + 1U] = {};
-  runtime::PointLightComponent pointLightComponent{};
-  runtime::SpotLightComponent spotLightComponent{};
-  math::SpringArmComponent springArm{};
-  math::CameraComponent cameraComponent{};
-  math::TagSetComponent tagSetComponent{};
-  math::CharacterControllerComponent characterController{};
+  /// The registry row a write or removal addresses.
+  std::size_t component = kNoComponentType;
   // A script transform write is a teleport: the moved body wakes, so a
   // sleeper taken somewhere new never hangs there asleep.
   bool wakeBody = false;
@@ -69,6 +50,8 @@ struct DeferredMutation final {
   // and is_alive alone cannot tell it from the queued target; the epoch
   // is the identity that changes.
   std::uint32_t contentEpoch = 0U;
+  /// A write's component, or SetScript's NUL-terminated path.
+  alignas(std::max_align_t) std::byte bytes[kMaxQueuedComponentBytes] = {};
 };
 
 constexpr std::size_t kMaxDeferredMutations = 2048U;
@@ -108,20 +91,66 @@ bool is_deferred_entity_current(runtime::World *world,
          runtime_binding().worldServices->is_alive(world, entity);
 }
 
-/// Pending-read outcome: nothing queued, a queued snapshot, or a queued
-/// removal/destruction that invalidates the component.
+/// Type `index`'s descriptor, or null when no runtime is bound or the row
+/// is unknown.
+const core::TypeDescriptor *component_descriptor(std::size_t index) noexcept {
+  const WorldServices *services = runtime_binding().worldServices;
+  const char *sceneKey = nullptr;
+  const core::TypeDescriptor *descriptor = nullptr;
+  if (!runtime_bound() || (services->component_type_at == nullptr) ||
+      !services->component_type_at(index, &sceneKey, &descriptor)) {
+    return nullptr;
+  }
+  return descriptor;
+}
+
+/// Makes `out` the behaviour list holding only `scriptPath`, enabled;
+/// false when the path does not fit whole, since a cut path names
+/// another script.
+bool single_script_component(const char *scriptPath,
+                             runtime::ScriptComponent *out) noexcept {
+  *out = runtime::ScriptComponent{};
+  return core::copy_string_strict(out->behaviours[0].scriptPath,
+                                  sizeof(out->behaviours[0].scriptPath),
+                                  scriptPath);
+}
+
+/// Writes the component now, then wakes the entity's own rigid body after
+/// a teleport that landed.
+bool apply_write(const ScriptingRuntimeBinding &binding,
+                 runtime::Entity entity, std::size_t index, const void *bytes,
+                 bool wakeBody) noexcept {
+  if (!binding.worldServices->write_component(binding.world, entity, index,
+                                              bytes)) {
+    return false;
+  }
+  if (wakeBody && (binding.physicsServices->wake_body != nullptr)) {
+    binding.physicsServices->wake_body(binding.world, entity);
+  }
+  return true;
+}
+
+/// Gives the entity the one script at `scriptPath` now.
+bool apply_set_script(const ScriptingRuntimeBinding &binding,
+                      runtime::Entity entity, std::size_t index,
+                      const char *scriptPath) noexcept {
+  runtime::ScriptComponent component{};
+  return single_script_component(scriptPath, &component) &&
+         binding.worldServices->write_component(binding.world, entity, index,
+                                                &component);
+}
+
+/// Pending-read outcome: nothing queued, a queued value, or a queued
+/// removal or destruction that invalidates the component.
 enum class PendingRead : std::uint8_t { None, Value, Removed };
 
-/// Finds the newest queued mutation affecting entity's component of the
-/// given snapshot type; a queued destroy (or matching remove) wins over
-/// older snapshots so setters cannot resurrect the component.
-/// Entries queued against an earlier content epoch belong to a replaced
-/// scene and are invisible here, exactly as the flush will drop them.
-PendingRead find_pending_snapshot(runtime::Entity entity,
-                                  DeferredMutationType snapshotType,
-                                  DeferredMutationType removeType,
-                                  bool hasRemoveType,
-                                  DeferredMutation *out) noexcept {
+/// Finds the newest queued record deciding the entity's component of type
+/// `index`; a queued destroy or removal wins over older writes so setters
+/// cannot resurrect the component. Records queued against an earlier
+/// content epoch belong to a replaced scene and are invisible here,
+/// exactly as the flush will drop them.
+PendingRead find_pending(runtime::Entity entity, std::size_t index,
+                         DeferredMutation *out) noexcept {
   const std::uint32_t liveEpoch = bound_world_content_epoch();
   std::lock_guard<std::mutex> lock(g_deferredMutationMutex);
   for (std::size_t i = g_deferredMutationCount; i > 0U; --i) {
@@ -129,160 +158,20 @@ PendingRead find_pending_snapshot(runtime::Entity entity,
     if (!(mutation.entity == entity) || (mutation.contentEpoch != liveEpoch)) {
       continue;
     }
-    if ((mutation.type == DeferredMutationType::DestroyEntity) ||
-        (hasRemoveType && (mutation.type == removeType))) {
+    if (mutation.type == DeferredMutationType::DestroyEntity) {
       return PendingRead::Removed;
     }
-    if (mutation.type == snapshotType) {
-      *out = mutation;
-      return PendingRead::Value;
+    if (mutation.component != index) {
+      continue;
     }
+    if (mutation.type == DeferredMutationType::RemoveComponent) {
+      return PendingRead::Removed;
+    }
+    *out = mutation;
+    return PendingRead::Value;
   }
   return PendingRead::None;
 }
-
-} // namespace
-
-/// Which queued writes a component's pending read looks for: the add or
-/// set that carries a value, and the remove that drops it when the
-/// component has one.
-struct PendingKinds final {
-  DeferredMutationType add;
-  DeferredMutationType remove;
-  bool removable;
-};
-
-/// Reads one component through any pending queued write: the value the
-/// latest queued add or set holds, nothing after a queued remove, else
-/// the World's own through `get`.
-template <typename T, typename Get>
-bool latest_component(runtime::Entity entity, PendingKinds kinds,
-                      T DeferredMutation::*pendingValue, Get get,
-                      T *out) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound() || (out == nullptr)) {
-    return false;
-  }
-  DeferredMutation pending{};
-  switch (find_pending_snapshot(entity, kinds.add, kinds.remove,
-                                kinds.removable, &pending)) {
-  case PendingRead::Value:
-    *out = pending.*pendingValue;
-    return true;
-  case PendingRead::Removed:
-    return false;
-  case PendingRead::None:
-    break;
-  }
-  return (binding.worldServices->*get)(binding.world, entity, out);
-}
-
-/// Reads the entity's transform through any pending queued write.
-bool latest_transform(runtime::Entity entity,
-                      runtime::Transform *outTransform) noexcept {
-  return latest_component(entity, {DeferredMutationType::SetTransform,
-                           DeferredMutationType::SetTransform, false},
-                          &DeferredMutation::transform,
-                          &WorldServices::get_transform_op, outTransform);
-}
-
-/// Reads the entity's rigid body through any pending queued write.
-bool latest_rigid_body(runtime::Entity entity,
-                       runtime::RigidBody *outRigidBody) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddRigidBody,
-                           DeferredMutationType::AddRigidBody, false},
-                          &DeferredMutation::rigidBody,
-                          &WorldServices::get_rigid_body_op, outRigidBody);
-}
-
-/// Reads the entity's collider through any pending queued write.
-bool latest_collider(runtime::Entity entity,
-                     runtime::Collider *outCollider) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddCollider,
-                           DeferredMutationType::AddCollider, false},
-                          &DeferredMutation::collider,
-                          &WorldServices::get_collider_op, outCollider);
-}
-
-/// Reads the entity's mesh component through any pending queued write.
-bool latest_mesh_component(runtime::Entity entity,
-                           runtime::MeshComponent *outComponent) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddMeshComponent,
-                           DeferredMutationType::AddMeshComponent, false},
-                          &DeferredMutation::meshComponent,
-                          &WorldServices::get_mesh_component_op, outComponent);
-}
-
-bool latest_name_component(runtime::Entity entity,
-                           runtime::NameComponent *outComponent) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddNameComponent,
-                           DeferredMutationType::AddNameComponent, false},
-                          &DeferredMutation::nameComponent,
-                          &WorldServices::get_name_component_op, outComponent);
-}
-
-/// Reads the entity's light component through any pending queued write;
-/// a queued removal reports the component as absent.
-bool latest_light_component(runtime::Entity entity,
-                            runtime::LightComponent *outComponent) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddLightComponent,
-                           DeferredMutationType::RemoveLightComponent, true},
-                          &DeferredMutation::lightComponent,
-                          &WorldServices::get_light_component_op, outComponent);
-}
-
-bool latest_point_light_component(
-    runtime::Entity entity,
-    runtime::PointLightComponent *outComponent) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddPointLightComponent,
-                           DeferredMutationType::RemovePointLightComponent, true},
-                          &DeferredMutation::pointLightComponent,
-                          &WorldServices::get_point_light_component_op, outComponent);
-}
-
-bool latest_spot_light_component(
-    runtime::Entity entity,
-    runtime::SpotLightComponent *outComponent) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddSpotLightComponent,
-                           DeferredMutationType::RemoveSpotLightComponent, true},
-                          &DeferredMutation::spotLightComponent,
-                          &WorldServices::get_spot_light_component_op, outComponent);
-}
-
-bool latest_spring_arm(runtime::Entity entity,
-                       math::SpringArmComponent *outComponent) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddSpringArm,
-                           DeferredMutationType::AddSpringArm, false},
-                          &DeferredMutation::springArm,
-                          &WorldServices::get_spring_arm_op, outComponent);
-}
-
-bool latest_camera_component(runtime::Entity entity,
-                             math::CameraComponent *outComponent) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddCameraComponent,
-                           DeferredMutationType::RemoveCameraComponent, true},
-                          &DeferredMutation::cameraComponent,
-                          &WorldServices::get_camera_component_op, outComponent);
-}
-
-bool latest_tag_set_component(runtime::Entity entity,
-                              math::TagSetComponent *outComponent) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddTagSetComponent,
-                           DeferredMutationType::RemoveTagSetComponent, true},
-                          &DeferredMutation::tagSetComponent,
-                          &WorldServices::get_tag_set_component_op, outComponent);
-}
-
-bool latest_character_controller(
-    runtime::Entity entity,
-    math::CharacterControllerComponent *outComponent) noexcept {
-  return latest_component(entity, {DeferredMutationType::AddCharacterController,
-                           DeferredMutationType::RemoveCharacterController, true},
-                          &DeferredMutation::characterController,
-                          &WorldServices::get_character_controller_op, outComponent);
-}
-
-namespace {
 
 /// Holders currently queuing every mutation (hold_world_mutations).
 int g_mutationHolds = 0;
@@ -344,11 +233,27 @@ void truncate_deferred_mutations(std::size_t count) noexcept {
   }
 }
 
-/// Applies or queues entity destruction based on the current World phase.
+std::size_t component_type_index(const char *reflectedName) noexcept {
+  const WorldServices *services = runtime_binding().worldServices;
+  if ((reflectedName == nullptr) || !runtime_bound() ||
+      (services->component_type_count == nullptr)) {
+    return kNoComponentType;
+  }
+  const std::size_t count = services->component_type_count();
+  for (std::size_t i = 0U; i < count; ++i) {
+    const core::TypeDescriptor *descriptor = component_descriptor(i);
+    if ((descriptor != nullptr) && (descriptor->name != nullptr) &&
+        (std::strcmp(descriptor->name, reflectedName) == 0)) {
+      return i;
+    }
+  }
+  return kNoComponentType;
+}
+
 /// Immediate destroys fire on_end_play for the subtree first.
 bool apply_or_queue_destroy_entity(runtime::Entity entity) noexcept {
   const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
+  if (!runtime_bound()) {
     return false;
   }
 
@@ -363,421 +268,109 @@ bool apply_or_queue_destroy_entity(runtime::Entity entity) noexcept {
   return queue_deferred_mutation(mutation);
 }
 
-/// Applies or queues a transform update based on the current World phase.
-namespace {
-
-// Wakes the entity's own rigid body, when it has one, after a teleport.
-void wake_moved_body(const ScriptingRuntimeBinding &binding,
-                     runtime::Entity entity) noexcept {
-  if (binding.physicsServices->wake_body != nullptr) {
-    binding.physicsServices->wake_body(binding.world, entity);
-  }
-}
-
-} // namespace
-
-/// Applies or queues a transform update based on the current World phase.
-bool apply_or_queue_transform(runtime::Entity entity,
-                              const runtime::Transform &transform,
-                              bool wakeBody) noexcept {
+bool apply_or_queue_component_bytes(runtime::Entity entity, std::size_t index,
+                                    const void *bytes,
+                                    bool wakeBody) noexcept {
   const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
+  const core::TypeDescriptor *descriptor = component_descriptor(index);
+  if ((descriptor == nullptr) || (bytes == nullptr)) {
+    return false;
+  }
+  // Refused whatever the phase, so a write never works in one hook and
+  // fails in another.
+  if (descriptor->size > kMaxQueuedComponentBytes) {
+    char message[160] = {};
+    std::snprintf(message, sizeof(message),
+                  "%s is %zu bytes, more than a script write carries (%zu)",
+                  descriptor->name, descriptor->size, kMaxQueuedComponentBytes);
+    core::log_message(core::LogLevel::Error, "scripting", message);
     return false;
   }
 
   if (can_apply_mutations_now()) {
-    if (!binding.worldServices->add_transform_op(binding.world, entity, transform)) {
-      return false;
-    }
-    if (wakeBody) {
-      wake_moved_body(binding, entity);
+    return apply_write(binding, entity, index, bytes, wakeBody);
+  }
+
+  DeferredMutation mutation{};
+  mutation.type = DeferredMutationType::WriteComponent;
+  mutation.entity = entity;
+  mutation.component = index;
+  mutation.wakeBody = wakeBody;
+  std::memcpy(mutation.bytes, bytes, descriptor->size);
+  return queue_deferred_mutation(mutation);
+}
+
+bool apply_or_queue_remove_component_at(runtime::Entity entity,
+                                        std::size_t index) noexcept {
+  const ScriptingRuntimeBinding &binding = runtime_binding();
+  if (component_descriptor(index) == nullptr) {
+    return false;
+  }
+
+  if (can_apply_mutations_now()) {
+    return binding.worldServices->remove_component(binding.world, entity,
+                                                   index);
+  }
+
+  DeferredMutation mutation{};
+  mutation.type = DeferredMutationType::RemoveComponent;
+  mutation.entity = entity;
+  mutation.component = index;
+  return queue_deferred_mutation(mutation);
+}
+
+bool latest_component_bytes(runtime::Entity entity, std::size_t index,
+                            void *out, std::size_t capacity) noexcept {
+  const ScriptingRuntimeBinding &binding = runtime_binding();
+  const core::TypeDescriptor *descriptor = component_descriptor(index);
+  if ((descriptor == nullptr) || (out == nullptr) ||
+      (capacity < descriptor->size)) {
+    return false;
+  }
+  DeferredMutation pending{};
+  switch (find_pending(entity, index, &pending)) {
+  case PendingRead::Value:
+    if (pending.type == DeferredMutationType::SetScript) {
+      runtime::ScriptComponent component{};
+      if (!single_script_component(
+              reinterpret_cast<const char *>(pending.bytes), &component)) {
+        return false;
+      }
+      std::memcpy(out, &component, sizeof(component));
+    } else {
+      std::memcpy(out, pending.bytes, descriptor->size);
     }
     return true;
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::SetTransform;
-  mutation.entity = entity;
-  mutation.transform = transform;
-  mutation.wakeBody = wakeBody;
-  return queue_deferred_mutation(mutation);
-}
-
-/// Applies or queues a rigid body update based on the current World phase.
-bool apply_or_queue_rigid_body(runtime::Entity entity,
-                               const runtime::RigidBody &rigidBody) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
+  case PendingRead::Removed:
     return false;
+  case PendingRead::None:
+    break;
   }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_rigid_body_op(binding.world, entity,
-                                               rigidBody);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddRigidBody;
-  mutation.entity = entity;
-  mutation.rigidBody = rigidBody;
-  return queue_deferred_mutation(mutation);
+  return binding.worldServices->read_component(binding.world, entity, index,
+                                               out, capacity);
 }
 
-/// Applies or queues a collider update based on the current World phase.
-bool apply_or_queue_collider(runtime::Entity entity,
-                             const runtime::Collider &collider) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_collider_op(binding.world, entity,
-                                             collider);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddCollider;
-  mutation.entity = entity;
-  mutation.collider = collider;
-  return queue_deferred_mutation(mutation);
-}
-
-/// Applies or queues a mesh component update based on the current World phase.
-bool apply_or_queue_mesh_component(
-    runtime::Entity entity, const runtime::MeshComponent &component) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_mesh_component_op(binding.world, entity,
-                                                   component);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddMeshComponent;
-  mutation.entity = entity;
-  mutation.meshComponent = component;
-  return queue_deferred_mutation(mutation);
-}
-
-/// Applies or queues a name component update based on the current World phase.
-bool apply_or_queue_name_component(
-    runtime::Entity entity, const runtime::NameComponent &component) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_name_component_op(binding.world, entity,
-                                                   component);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddNameComponent;
-  mutation.entity = entity;
-  mutation.nameComponent = component;
-  return queue_deferred_mutation(mutation);
-}
-
-/// Applies or queues a light component update based on the current World phase.
-bool apply_or_queue_light_component(
-    runtime::Entity entity, const runtime::LightComponent &component) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_light_component_op(binding.world, entity,
-                                                    component);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddLightComponent;
-  mutation.entity = entity;
-  mutation.lightComponent = component;
-  return queue_deferred_mutation(mutation);
-}
-
-/// Applies or queues light component removal based on the current World phase.
-bool apply_or_queue_remove_light_component(runtime::Entity entity) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->remove_light_component_op(binding.world,
-                                                       entity);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::RemoveLightComponent;
-  mutation.entity = entity;
-  return queue_deferred_mutation(mutation);
-}
-
-namespace {
-
-/// The behaviour list holding only `scriptPath`, enabled.
-runtime::ScriptComponent single_script_component(
-    const char *scriptPath) noexcept {
-  runtime::ScriptComponent component{};
-  std::snprintf(component.behaviours[0].scriptPath,
-                sizeof(component.behaviours[0].scriptPath), "%s", scriptPath);
-  return component;
-}
-
-} // namespace
-
-/// Applies or queues a script component update based on the current World phase.
 bool apply_or_queue_script_component(runtime::Entity entity,
                                      const char *scriptPath) noexcept {
   const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr) ||
-      (scriptPath == nullptr) ||
-      (std::strlen(scriptPath) > math::ScriptBehaviour::kMaxPathLength)) {
+  const std::size_t index = component_type_index_of<runtime::ScriptComponent>();
+  if ((index == kNoComponentType) || (scriptPath == nullptr)) {
+    return false;
+  }
+  const std::size_t length = std::strlen(scriptPath);
+  if (length > math::ScriptBehaviour::kMaxPathLength) {
     return false;
   }
 
   if (can_apply_mutations_now()) {
-    return binding.worldServices->add_script_component_op(
-        binding.world, entity, single_script_component(scriptPath));
+    return apply_set_script(binding, entity, index, scriptPath);
   }
 
   DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddScriptComponent;
+  mutation.type = DeferredMutationType::SetScript;
   mutation.entity = entity;
-  std::memcpy(mutation.scriptPath, scriptPath, std::strlen(scriptPath));
-  return queue_deferred_mutation(mutation);
-}
-
-/// Applies or queues script component removal based on the current World phase.
-bool apply_or_queue_remove_script_component(runtime::Entity entity) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->remove_script_component_op(binding.world,
-                                                        entity);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::RemoveScriptComponent;
-  mutation.entity = entity;
-  return queue_deferred_mutation(mutation);
-}
-
-/// Applies or queues a point light update based on the current World phase.
-bool apply_or_queue_point_light_component(
-    runtime::Entity entity,
-    const runtime::PointLightComponent &component) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_point_light_component_op(binding.world,
-                                                          entity, component);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddPointLightComponent;
-  mutation.entity = entity;
-  mutation.pointLightComponent = component;
-  return queue_deferred_mutation(mutation);
-}
-
-/// Applies or queues point light removal based on the current World phase.
-bool apply_or_queue_remove_point_light_component(
-    runtime::Entity entity) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->remove_point_light_component_op(binding.world,
-                                                             entity);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::RemovePointLightComponent;
-  mutation.entity = entity;
-  return queue_deferred_mutation(mutation);
-}
-
-/// Applies or queues a spot light update based on the current World phase.
-bool apply_or_queue_spot_light_component(
-    runtime::Entity entity,
-    const runtime::SpotLightComponent &component) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_spot_light_component_op(binding.world,
-                                                         entity, component);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddSpotLightComponent;
-  mutation.entity = entity;
-  mutation.spotLightComponent = component;
-  return queue_deferred_mutation(mutation);
-}
-
-/// Applies or queues spot light removal based on the current World phase.
-bool apply_or_queue_remove_spot_light_component(
-    runtime::Entity entity) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr)) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->remove_spot_light_component_op(binding.world,
-                                                            entity);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::RemoveSpotLightComponent;
-  mutation.entity = entity;
-  return queue_deferred_mutation(mutation);
-}
-
-bool apply_or_queue_spring_arm(runtime::Entity entity,
-                               const math::SpringArmComponent &component) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound()) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_spring_arm_op(binding.world, entity,
-                                               component);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddSpringArm;
-  mutation.entity = entity;
-  mutation.springArm = component;
-  return queue_deferred_mutation(mutation);
-}
-
-bool apply_or_queue_camera_component(
-    runtime::Entity entity, const math::CameraComponent &component) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound()) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_camera_component_op(binding.world, entity,
-                                                     component);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddCameraComponent;
-  mutation.entity = entity;
-  mutation.cameraComponent = component;
-  return queue_deferred_mutation(mutation);
-}
-
-bool apply_or_queue_tag_set_component(
-    runtime::Entity entity, const math::TagSetComponent &component) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound()) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_tag_set_component_op(binding.world, entity,
-                                                      component);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddTagSetComponent;
-  mutation.entity = entity;
-  mutation.tagSetComponent = component;
-  return queue_deferred_mutation(mutation);
-}
-
-bool apply_or_queue_remove_tag_set_component(runtime::Entity entity) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound()) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->remove_tag_set_component_op(binding.world, entity);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::RemoveTagSetComponent;
-  mutation.entity = entity;
-  return queue_deferred_mutation(mutation);
-}
-
-bool apply_or_queue_character_controller(
-    runtime::Entity entity,
-    const math::CharacterControllerComponent &component) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound()) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->add_character_controller_op(binding.world, entity,
-                                                         component);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::AddCharacterController;
-  mutation.entity = entity;
-  mutation.characterController = component;
-  return queue_deferred_mutation(mutation);
-}
-
-bool apply_or_queue_remove_character_controller(
-    runtime::Entity entity) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound()) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->remove_character_controller_op(binding.world,
-                                                            entity);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::RemoveCharacterController;
-  mutation.entity = entity;
-  return queue_deferred_mutation(mutation);
-}
-
-bool apply_or_queue_remove_camera_component(runtime::Entity entity) noexcept {
-  const ScriptingRuntimeBinding &binding = runtime_binding();
-  if (!runtime_bound()) {
-    return false;
-  }
-
-  if (can_apply_mutations_now()) {
-    return binding.worldServices->remove_camera_component_op(binding.world, entity);
-  }
-
-  DeferredMutation mutation{};
-  mutation.type = DeferredMutationType::RemoveCameraComponent;
-  mutation.entity = entity;
+  mutation.component = index;
+  std::memcpy(mutation.bytes, scriptPath, length);
   return queue_deferred_mutation(mutation);
 }
 
@@ -794,10 +387,34 @@ void flush_deferred_mutations() noexcept {
   static_cast<void>(flush_deferred_mutations_prefix(kMaxDeferredMutations));
 }
 
+namespace {
+
+/// Applies one queued record now; false when the World refused it.
+bool apply_queued(const ScriptingRuntimeBinding &binding,
+                  const DeferredMutation &mutation) noexcept {
+  switch (mutation.type) {
+  case DeferredMutationType::DestroyEntity:
+    before_destroy(binding.world, mutation.entity);
+    return binding.worldServices->destroy_entity_op(binding.world,
+                                                    mutation.entity);
+  case DeferredMutationType::WriteComponent:
+    return apply_write(binding, mutation.entity, mutation.component,
+                       mutation.bytes, mutation.wakeBody);
+  case DeferredMutationType::RemoveComponent:
+    return binding.worldServices->remove_component(
+        binding.world, mutation.entity, mutation.component);
+  case DeferredMutationType::SetScript:
+    return apply_set_script(binding, mutation.entity, mutation.component,
+                            reinterpret_cast<const char *>(mutation.bytes));
+  }
+  return false;
+}
+
+} // namespace
+
 std::size_t flush_deferred_mutations_prefix(std::size_t limit) noexcept {
   const ScriptingRuntimeBinding &binding = runtime_binding();
-  if ((binding.world == nullptr) || (binding.services == nullptr) ||
-      !can_apply_mutations_now()) {
+  if (!runtime_bound() || !can_apply_mutations_now()) {
     return 0U;
   }
 
@@ -814,12 +431,6 @@ std::size_t flush_deferred_mutations_prefix(std::size_t limit) noexcept {
   std::size_t failedApplies = 0U;
   std::size_t deadTargets = 0U;
   std::size_t staleEpochTargets = 0U;
-  const auto note = [&failedApplies](bool applied) noexcept {
-    if (!applied) {
-      ++failedApplies;
-    }
-  };
-
   for (std::size_t i = 0U; i < count; ++i) {
     DeferredMutation mutation{};
     {
@@ -828,108 +439,10 @@ std::size_t flush_deferred_mutations_prefix(std::size_t limit) noexcept {
     }
     if (mutation.contentEpoch != liveEpoch) {
       ++staleEpochTargets;
-      continue;
-    }
-    if (!is_deferred_entity_current(binding.world, mutation.entity)) {
+    } else if (!is_deferred_entity_current(binding.world, mutation.entity)) {
       ++deadTargets;
-      continue;
-    }
-    switch (mutation.type) {
-    case DeferredMutationType::DestroyEntity:
-      before_destroy(binding.world, mutation.entity);
-      note(binding.worldServices->destroy_entity_op(binding.world,
-                                               mutation.entity));
-      break;
-    case DeferredMutationType::SetTransform: {
-      const bool transformUpdated = binding.worldServices->add_transform_op(
-          binding.world, mutation.entity, mutation.transform);
-      note(transformUpdated);
-      if (transformUpdated && mutation.wakeBody) {
-        wake_moved_body(binding, mutation.entity);
-      }
-      break;
-    }
-    case DeferredMutationType::AddRigidBody:
-      note(binding.worldServices->add_rigid_body_op(binding.world, mutation.entity,
-                                               mutation.rigidBody));
-      break;
-    case DeferredMutationType::AddCollider:
-      note(binding.worldServices->add_collider_op(binding.world,
-                                             mutation.entity,
-                                             mutation.collider));
-      break;
-    case DeferredMutationType::AddMeshComponent:
-      note(binding.worldServices->add_mesh_component_op(binding.world,
-                                                   mutation.entity,
-                                                   mutation.meshComponent));
-      break;
-    case DeferredMutationType::AddNameComponent:
-      note(binding.worldServices->add_name_component_op(binding.world,
-                                                   mutation.entity,
-                                                   mutation.nameComponent));
-      break;
-    case DeferredMutationType::AddLightComponent:
-      note(binding.worldServices->add_light_component_op(binding.world,
-                                                    mutation.entity,
-                                                    mutation.lightComponent));
-      break;
-    case DeferredMutationType::RemoveLightComponent:
-      note(binding.worldServices->remove_light_component_op(binding.world,
-                                                       mutation.entity));
-      break;
-    case DeferredMutationType::AddScriptComponent:
-      note(binding.worldServices->add_script_component_op(
-          binding.world, mutation.entity,
-          single_script_component(mutation.scriptPath)));
-      break;
-    case DeferredMutationType::RemoveScriptComponent:
-      note(binding.worldServices->remove_script_component_op(
-          binding.world, mutation.entity));
-      break;
-    case DeferredMutationType::AddPointLightComponent:
-      note(binding.worldServices->add_point_light_component_op(
-          binding.world, mutation.entity, mutation.pointLightComponent));
-      break;
-    case DeferredMutationType::RemovePointLightComponent:
-      note(binding.worldServices->remove_point_light_component_op(
-          binding.world, mutation.entity));
-      break;
-    case DeferredMutationType::AddSpotLightComponent:
-      note(binding.worldServices->add_spot_light_component_op(
-          binding.world, mutation.entity, mutation.spotLightComponent));
-      break;
-    case DeferredMutationType::RemoveSpotLightComponent:
-      note(binding.worldServices->remove_spot_light_component_op(
-          binding.world, mutation.entity));
-      break;
-    case DeferredMutationType::AddSpringArm:
-      note(binding.worldServices->add_spring_arm_op(binding.world, mutation.entity,
-                                               mutation.springArm));
-      break;
-    case DeferredMutationType::AddCameraComponent:
-      note(binding.worldServices->add_camera_component_op(
-          binding.world, mutation.entity, mutation.cameraComponent));
-      break;
-    case DeferredMutationType::RemoveCameraComponent:
-      note(binding.worldServices->remove_camera_component_op(binding.world,
-                                                        mutation.entity));
-      break;
-    case DeferredMutationType::AddTagSetComponent:
-      note(binding.worldServices->add_tag_set_component_op(
-          binding.world, mutation.entity, mutation.tagSetComponent));
-      break;
-    case DeferredMutationType::RemoveTagSetComponent:
-      note(binding.worldServices->remove_tag_set_component_op(binding.world,
-                                                         mutation.entity));
-      break;
-    case DeferredMutationType::AddCharacterController:
-      note(binding.worldServices->add_character_controller_op(
-          binding.world, mutation.entity, mutation.characterController));
-      break;
-    case DeferredMutationType::RemoveCharacterController:
-      note(binding.worldServices->remove_character_controller_op(binding.world,
-                                                            mutation.entity));
-      break;
+    } else if (!apply_queued(binding, mutation)) {
+      ++failedApplies;
     }
   }
 

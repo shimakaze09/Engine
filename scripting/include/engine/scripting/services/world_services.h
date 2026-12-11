@@ -74,43 +74,8 @@ struct WorldServices {
   void (*mark_begin_play_done)(runtime::World *world,
                                core::Entity entity) noexcept = nullptr;
 
-  // Component reads.
-  bool (*get_transform_op)(runtime::World *world, core::Entity entity,
-                           runtime::Transform *outTransform) noexcept = nullptr;
-  bool (*get_rigid_body_op)(runtime::World *world, core::Entity entity,
-                            runtime::RigidBody *outRigidBody) noexcept =
-      nullptr;
-  bool (*get_mesh_component_op)(
-      runtime::World *world, core::Entity entity,
-      runtime::MeshComponent *outComponent) noexcept = nullptr;
-  bool (*get_name_component_op)(
-      runtime::World *world, core::Entity entity,
-      runtime::NameComponent *outComponent) noexcept = nullptr;
-  bool (*get_collider_op)(runtime::World *world, core::Entity entity,
-                          runtime::Collider *outCollider) noexcept = nullptr;
-  bool (*get_light_component_op)(
-      runtime::World *world, core::Entity entity,
-      runtime::LightComponent *outComponent) noexcept = nullptr;
   bool (*has_light_component)(runtime::World *world,
                               core::Entity entity) noexcept = nullptr;
-  bool (*get_point_light_component_op)(
-      runtime::World *world, core::Entity entity,
-      runtime::PointLightComponent *outComponent) noexcept = nullptr;
-  bool (*get_spot_light_component_op)(
-      runtime::World *world, core::Entity entity,
-      runtime::SpotLightComponent *outComponent) noexcept = nullptr;
-  bool (*get_script_component_op)(
-      runtime::World *world, core::Entity entity,
-      runtime::ScriptComponent *outComponent) noexcept = nullptr;
-  bool (*get_spring_arm_op)(runtime::World *world, core::Entity entity,
-                            math::SpringArmComponent *outComponent) noexcept =
-      nullptr;
-  bool (*get_camera_component_op)(
-      runtime::World *world, core::Entity entity,
-      math::CameraComponent *outComponent) noexcept = nullptr;
-  bool (*get_tag_set_component_op)(
-      runtime::World *world, core::Entity entity,
-      math::TagSetComponent *outComponent) noexcept = nullptr;
 
   /// The entity's behaviour list, or null when it has none or the handle
   /// is stale; valid until the World is next mutated.
@@ -121,9 +86,6 @@ struct WorldServices {
   /// the handle is stale; valid until the World is next mutated.
   const math::ScriptPropertiesComponent *(*find_script_properties_op)(
       runtime::World *world, core::Entity entity) noexcept = nullptr;
-  bool (*get_character_controller_op)(
-      runtime::World *world, core::Entity entity,
-      math::CharacterControllerComponent *outComponent) noexcept = nullptr;
 
   /// World::find_entities_by_tag: up to `capacity` entities carrying `tag`
   /// in ascending entity index; returns how many carry it.
@@ -135,63 +97,14 @@ struct WorldServices {
   bool (*has_convex_hull_payload)(runtime::World *world,
                                   core::Entity entity) noexcept = nullptr;
 
-  // World mutation operations (also called from the deferred queue).
+  /// Destroys the entity; false for a stale handle. Main thread, mutation
+  /// phase: the deferred queue applies it.
   bool (*destroy_entity_op)(runtime::World *world,
                             core::Entity entity) noexcept = nullptr;
-  bool (*add_transform_op)(runtime::World *world, core::Entity entity,
-                           const runtime::Transform &transform) noexcept =
-      nullptr;
-  bool (*add_rigid_body_op)(runtime::World *world, core::Entity entity,
-                            const runtime::RigidBody &rigidBody) noexcept =
-      nullptr;
-  bool (*add_collider_op)(runtime::World *world, core::Entity entity,
-                          const runtime::Collider &collider) noexcept = nullptr;
-  bool (*add_mesh_component_op)(
-      runtime::World *world, core::Entity entity,
-      const runtime::MeshComponent &component) noexcept = nullptr;
-  bool (*add_name_component_op)(
-      runtime::World *world, core::Entity entity,
-      const runtime::NameComponent &component) noexcept = nullptr;
-  bool (*add_light_component_op)(
-      runtime::World *world, core::Entity entity,
-      const runtime::LightComponent &component) noexcept = nullptr;
-  bool (*remove_light_component_op)(runtime::World *world,
-                                    core::Entity entity) noexcept = nullptr;
-  bool (*add_point_light_component_op)(
-      runtime::World *world, core::Entity entity,
-      const runtime::PointLightComponent &component) noexcept = nullptr;
-  bool (*remove_point_light_component_op)(
-      runtime::World *world, core::Entity entity) noexcept = nullptr;
-  bool (*add_spot_light_component_op)(
-      runtime::World *world, core::Entity entity,
-      const runtime::SpotLightComponent &component) noexcept = nullptr;
-  bool (*remove_spot_light_component_op)(
-      runtime::World *world, core::Entity entity) noexcept = nullptr;
-  bool (*add_script_component_op)(
-      runtime::World *world, core::Entity entity,
-      const runtime::ScriptComponent &component) noexcept = nullptr;
-  bool (*remove_script_component_op)(runtime::World *world,
-                                     core::Entity entity) noexcept = nullptr;
-  bool (*add_spring_arm_op)(
-      runtime::World *world, core::Entity entity,
-      const math::SpringArmComponent &component) noexcept = nullptr;
-  bool (*add_camera_component_op)(
-      runtime::World *world, core::Entity entity,
-      const math::CameraComponent &component) noexcept = nullptr;
-  bool (*remove_camera_component_op)(runtime::World *world,
-                                     core::Entity entity) noexcept = nullptr;
-  bool (*add_tag_set_component_op)(
-      runtime::World *world, core::Entity entity,
-      const math::TagSetComponent &component) noexcept = nullptr;
-  bool (*remove_tag_set_component_op)(runtime::World *world,
-                                      core::Entity entity) noexcept = nullptr;
-  bool (*add_character_controller_op)(
-      runtime::World *world, core::Entity entity,
-      const math::CharacterControllerComponent &component) noexcept = nullptr;
-  bool (*remove_character_controller_op)(
-      runtime::World *world, core::Entity entity) noexcept = nullptr;
-  // Component views: every persistent component type, generically. Types
-  // are numbered 0..component_type_count() in the scene file's row order.
+
+  // Components: every persistent component type, by registry row. Types
+  // are numbered 0..component_type_count() in the scene file's row order;
+  // scripts reach each one through these, never a per-type entry.
   std::size_t (*component_type_count)() noexcept = nullptr;
   /// Type `index`'s scene key (the name scripts use, as a scene file does)
   /// and its reflected descriptor, null for a type reflection does not
@@ -205,6 +118,17 @@ struct WorldServices {
   bool (*read_component)(runtime::World *world, core::Entity entity,
                          std::size_t index, void *out,
                          std::size_t capacity) noexcept = nullptr;
+  /// Gives the entity the component of type `index` held in `bytes`, the
+  /// descriptor's size, replacing any it has, as the World's add does;
+  /// false when the World refuses it (a stale handle, an invalid value, a
+  /// spring arm on an entity with no Camera). Main thread, mutation phase.
+  bool (*write_component)(runtime::World *world, core::Entity entity,
+                          std::size_t index,
+                          const void *bytes) noexcept = nullptr;
+  /// Removes the entity's component of type `index`; false when it has
+  /// none or the handle is stale. Main thread, mutation phase.
+  bool (*remove_component)(runtime::World *world, core::Entity entity,
+                           std::size_t index) noexcept = nullptr;
 };
 
 } // namespace engine::scripting
