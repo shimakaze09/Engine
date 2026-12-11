@@ -13,6 +13,7 @@
 #include "editor_asset_place.h"
 #include "editor_asset_usages.h"
 #include "editor_commands.h"
+#include "editor_entity_symbol.h"
 #include "editor_import_contents.h"
 #include "editor_session.h"
 
@@ -25,6 +26,7 @@
 #include "imgui_internal.h"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -510,6 +512,44 @@ void draw_context_menu(const AssetIndexEntry &entry) noexcept {
   ImGui::EndPopup();
 }
 
+/// The room on each side of a row's symbol.
+float row_inset() noexcept { return editor_px(6.0F); }
+
+/// Lays out a list row: a selectable as wide as the panel whose label
+/// leaves room for a symbol at its left, in the row's ink. Returns what
+/// the Selectable returns; the row is the last item.
+bool list_row(const char *text, bool selected) noexcept {
+  const float symbol = ImGui::GetFontSize();
+  const float space = ImGui::CalcTextSize(" ").x;
+  const int pad = (space > 0.0F)
+                      ? static_cast<int>(std::ceil(
+                            (row_inset() + symbol + row_inset()) / space))
+                      : 0;
+  char label[600] = {};
+  std::snprintf(label, sizeof(label), "%*s%s", pad, "", text);
+  if (selected) {
+    ImGui::PushStyleColor(ImGuiCol_Text,
+                          theme_color_vec4(current_accent_colors().onBase));
+  }
+  const bool clicked = ImGui::Selectable(
+      label, selected, ImGuiSelectableFlags_AllowDoubleClick);
+  if (selected) {
+    ImGui::PopStyleColor();
+  }
+  row_pill(selected);
+  return clicked;
+}
+
+/// The square a row's symbol or thumbnail fills, inset at the row's left
+/// so it sits inside the row's pill.
+ImRect row_symbol_rect() noexcept {
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const float height = ImGui::GetItemRectSize().y;
+  const float side = ImGui::GetFontSize();
+  const ImVec2 at(min.x + row_inset(), min.y + ((height - side) * 0.5F));
+  return ImRect(at, ImVec2(at.x + side, at.y + side));
+}
+
 /// Draws one folder row in the folder-scoped view; a click selects it, so
 /// its import settings show below, double-click navigates into it
 /// (recorded in the back/forward history), and its menu opens it or
@@ -517,14 +557,11 @@ void draw_context_menu(const AssetIndexEntry &entry) noexcept {
 void draw_folder_row(const char *folderOsPath) noexcept {
   const std::filesystem::path path(folderOsPath);
   const std::string name = path.filename().string();
-  char label[300] = {};
-  std::snprintf(label, sizeof(label), "[Folder] %s", name.c_str());
 
   ImGui::PushID(folderOsPath);
   const bool selected =
       std::strcmp(editor_session().selectedAssetPath, folderOsPath) == 0;
-  if (ImGui::Selectable(label, selected,
-                        ImGuiSelectableFlags_AllowDoubleClick)) {
+  if (list_row(name.c_str(), selected)) {
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
       content_browser_navigate(folderOsPath);
     } else {
@@ -534,6 +571,9 @@ void draw_folder_row(const char *folderOsPath) noexcept {
                     folderOsPath);
     }
   }
+  const ImRect icon = row_symbol_rect();
+  draw_symbol(ImGui::GetWindowDrawList(), Symbol::Folder, icon.Min,
+              icon.GetWidth(), row_ink(selected, current_theme_tokens().icon));
   if (ImGui::BeginPopupContextItem()) {
     if (ImGui::MenuItem("Open")) {
       content_browser_navigate(folderOsPath);
@@ -544,43 +584,19 @@ void draw_folder_row(const char *folderOsPath) noexcept {
   ImGui::PopID();
 }
 
-/// Draws one asset row: thumbnail (when cooked), name, drag source for
-/// meshes (preserving the pinned ASSET_VIRTUAL_PATH viewport-drop
-/// contract), single-click select, double-click typed Open, and the
-/// context menu. A search result also names the folder it lives in, since
-/// results come from every folder at once.
+/// Draws one asset row: its type's symbol, or its thumbnail when cooked,
+/// then its name, a drag source for meshes (preserving the pinned
+/// ASSET_VIRTUAL_PATH viewport-drop contract), single-click select,
+/// double-click typed Open, and the context menu. A search result also
+/// names the folder it lives in, quieter, since results come from every
+/// folder at once.
 void draw_asset_row(const AssetIndexEntry &entry, bool showFolder) noexcept {
   ImGui::PushID(entry.osPath);
-
-  if (entry.hasThumbnail) {
-    const renderer::DeviceTextureHandle tex =
-        load_thumbnail_texture(entry.osPath);
-    const std::uint64_t imguiTex = imgui_texture_id(tex);
-    if (imguiTex != 0U) {
-      ImGui::Image(static_cast<ImTextureID>(imguiTex),
-                   ImVec2(editor_px(20.0F), editor_px(20.0F)));
-      ImGui::SameLine();
-    }
-  }
-
-  // Display only: an overlong label truncates, the row keeps its identity
-  // through entry.osPath.
-  char label[512] = {};
-  const char *slash = std::strrchr(entry.virtualPath, '/');
-  if (showFolder && (slash != nullptr)) {
-    std::snprintf(label, sizeof(label), "[%s] %s   in %.*s",
-                  content::asset_type_label(entry.kind), entry.name,
-                  static_cast<int>(slash - entry.virtualPath),
-                  entry.virtualPath);
-  } else {
-    std::snprintf(label, sizeof(label), "[%s] %s",
-                  content::asset_type_label(entry.kind), entry.name);
-  }
   const bool isSelected =
       std::strcmp(editor_session().selectedAssetPath, entry.osPath) == 0;
-
-  if (ImGui::Selectable(label, isSelected,
-                        ImGuiSelectableFlags_AllowDoubleClick)) {
+  // Display only: an overlong name truncates; the row keeps its identity
+  // through entry.osPath.
+  if (list_row(entry.name, isSelected)) {
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
       static_cast<void>(execute_asset_open(entry));
     } else {
@@ -588,6 +604,40 @@ void draw_asset_row(const AssetIndexEntry &entry, bool showFolder) noexcept {
                     sizeof(editor_session().selectedAssetPath), "%s",
                     entry.osPath);
     }
+  }
+  const ImRect icon = row_symbol_rect();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const std::uint64_t imguiTex =
+      entry.hasThumbnail
+          ? imgui_texture_id(load_thumbnail_texture(entry.osPath))
+          : 0U;
+  if (imguiTex != 0U) {
+    list->AddImageRounded(static_cast<ImTextureID>(imguiTex), icon.Min,
+                          icon.Max, ImVec2(0.0F, 0.0F), ImVec2(1.0F, 1.0F),
+                          IM_COL32_WHITE, editor_px(3.0F));
+  } else {
+    draw_symbol(list, asset_type_symbol(entry.kind), icon.Min,
+                icon.GetWidth(),
+                row_ink(isSelected, current_theme_tokens().icon));
+  }
+  const char *slash = std::strrchr(entry.virtualPath, '/');
+  if (showFolder && (slash != nullptr)) {
+    char where[300] = {};
+    std::snprintf(where, sizeof(where), "in %.*s",
+                  static_cast<int>(slash - entry.virtualPath),
+                  entry.virtualPath);
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const float nameEnd = icon.Max.x + row_inset() +
+                          ImGui::CalcTextSize(entry.name).x +
+                          ImGui::CalcTextSize("  ").x;
+    list->AddText(ImVec2(nameEnd, min.y + ((ImGui::GetItemRectSize().y -
+                                            ImGui::GetFontSize()) *
+                                           0.5F)),
+                  row_ink(isSelected, current_theme_tokens().textTertiary),
+                  where);
+    // Drawn text is not item text: logged too, so ImGui's log and its
+    // copy-to-clipboard capture carry what the row shows.
+    ImGui::LogText("  %s", where);
   }
 
   // A prefab, mesh or model drags into the Scene view or the Entities
@@ -598,17 +648,23 @@ void draw_asset_row(const AssetIndexEntry &entry, bool showFolder) noexcept {
   ImGui::PopID();
 }
 
-/// Type-filter checkbox row; toggling a box mutates and persists the
-/// session's browser filter mask (an infrequent user action, not a
-/// per-frame write).
+/// The type filter's popup: a checkbox per asset type, and All. Toggling
+/// one mutates and persists the session's browser filter mask (an
+/// infrequent user action, not a per-frame write).
 void draw_type_filters(ContentBrowserState &browser) noexcept {
+  bool all = browser.filter.typeMask == kAssetKindMaskAll;
+  if (ImGui::Checkbox("All types", &all) && all) {
+    browser.filter.typeMask = kAssetKindMaskAll;
+    content_browser_state_persist();
+  }
+  ImGui::Separator();
   for (std::size_t i = 0U; i < std::size(kFilterKinds); ++i) {
-    if (i != 0U) {
-      ImGui::SameLine();
-    }
     const content::AssetTypeTag kind = kFilterKinds[i];
     bool enabled = (browser.filter.typeMask & asset_kind_bit(kind)) != 0U;
     ImGui::PushID(static_cast<int>(i));
+    symbol_item(asset_type_symbol(kind), ImGui::GetFontSize(),
+                theme_color_u32(current_theme_tokens().icon));
+    ImGui::SameLine();
     if (ImGui::Checkbox(content::asset_type_label(kind), &enabled)) {
       if (enabled) {
         browser.filter.typeMask |= asset_kind_bit(kind);
@@ -621,42 +677,104 @@ void draw_type_filters(ContentBrowserState &browser) noexcept {
   }
 }
 
-/// Navigation/rescan/search toolbar shared by the folder and flat-search
-/// views.
+/// The folder being listed as a path of buttons from the asset root, each
+/// navigating to its folder, as Unity's Project window and Finder show
+/// where you are.
+void draw_breadcrumb(const ContentBrowserState &browser) noexcept {
+  const std::filesystem::path root(asset_index_root_folder());
+  const std::filesystem::path folder(browser.filter.folder);
+  const std::filesystem::path relative =
+      (browser.filter.folder[0] != '\0') ? folder.lexically_relative(root)
+                                          : std::filesystem::path();
+  ImGui::PushStyleColor(ImGuiCol_Button, theme_color_vec4(0x00000000U));
+  if (ImGui::SmallButton("Assets")) {
+    content_browser_navigate("");
+  }
+  std::filesystem::path walked = root;
+  int index = 0;
+  for (const std::filesystem::path &part : relative) {
+    if (part.empty() || (part == ".")) {
+      continue;
+    }
+    walked /= part;
+    ImGui::SameLine(0.0F, 0.0F);
+    ImGui::TextDisabled("/");
+    ImGui::SameLine(0.0F, 0.0F);
+    ImGui::PushID(index++);
+    if (ImGui::SmallButton(part.string().c_str())) {
+      content_browser_navigate(walked.generic_string().c_str());
+    }
+    ImGui::PopID();
+  }
+  ImGui::PopStyleColor();
+}
+
+/// The panel's toolbar row: back and forward, where you are, the search
+/// field filling what the row leaves, the type filter and Refresh.
 void draw_toolbar(ContentBrowserState &browser) noexcept {
-  ImGui::BeginDisabled(!content_browser_can_go_back());
-  if (ImGui::Button("<")) {
+  const float frame = ImGui::GetFrameHeight();
+  const float spacing = ImGui::GetStyle().ItemSpacing.x;
+  const float gap = editor_px(2.0F);
+  SymbolButton back{};
+  back.id = "##back";
+  back.symbol = Symbol::Back;
+  back.tooltip = "Back";
+  back.enabled = content_browser_can_go_back();
+  if (symbol_button(back)) {
     content_browser_go_back();
   }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  ImGui::BeginDisabled(!content_browser_can_go_forward());
-  if (ImGui::Button(">")) {
+  SymbolButton forward{};
+  forward.id = "##forward";
+  forward.symbol = Symbol::ChevronRight;
+  forward.tooltip = "Forward";
+  forward.enabled = content_browser_can_go_forward();
+  ImGui::SameLine(0.0F, gap);
+  if (symbol_button(forward)) {
     content_browser_go_forward();
   }
-  ImGui::EndDisabled();
-  // The index notices no change made outside the editor, so Refresh stays
-  // a visible button as well as a menu item, named as the menu names it.
-  same_line_if_button_fits("Refresh");
-  if (ImGui::Button("Refresh")) {
-    static_cast<void>(rebuild_asset_index());
-  }
   ImGui::SameLine();
-  const char *shownFolder =
-      (browser.filter.folder[0] != '\0') ? browser.filter.folder : "/";
-  ImGui::TextDisabled("%s", shownFolder);
+  ImGui::AlignTextToFramePadding();
+  draw_breadcrumb(browser);
 
+  // The search, the filter and Refresh share the row's end; on a row too
+  // narrow for them after the path they take the next line.
+  const float searchMin = editor_px(140.0F);
+  const float tail = spacing + frame + gap + frame;
+  ImGui::SameLine();
+  if (ImGui::GetContentRegionAvail().x < (searchMin + tail)) {
+    ImGui::NewLine();
+  }
   char query[sizeof(browser.filter.query)] = {};
   std::snprintf(query, sizeof(query), "%s", browser.filter.query);
-  ImGui::SetNextItemWidth(-1.0F);
-  if (ImGui::InputTextWithHint("##content_browser_search",
-                               "Search the whole project (l:label)...", query,
-                               sizeof(query))) {
+  if (search_field("##content_browser_search",
+                   "Search the project (l:label)", query, sizeof(query),
+                   ImGui::GetContentRegionAvail().x - tail)) {
     std::snprintf(browser.filter.query, sizeof(browser.filter.query), "%s",
-                 query);
+                  query);
   }
-
-  draw_type_filters(browser);
+  SymbolButton filter{};
+  filter.id = "##type_filter";
+  filter.symbol = Symbol::Filter;
+  filter.tooltip = "Asset types";
+  filter.on = browser.filter.typeMask != kAssetKindMaskAll;
+  ImGui::SameLine();
+  if (symbol_button(filter)) {
+    ImGui::OpenPopup("asset_type_filter");
+  }
+  if (ImGui::BeginPopup("asset_type_filter")) {
+    draw_type_filters(browser);
+    ImGui::EndPopup();
+  }
+  // The index notices no change made outside the editor, so Refresh stays
+  // a visible button as well as a menu item.
+  SymbolButton refresh{};
+  refresh.id = "##refresh";
+  refresh.symbol = Symbol::Loop;
+  refresh.tooltip = "Refresh: index the project's files again";
+  ImGui::SameLine(0.0F, gap);
+  if (symbol_button(refresh)) {
+    static_cast<void>(rebuild_asset_index());
+  }
 }
 
 } // namespace
@@ -683,6 +801,7 @@ void draw_asset_browser_panel() noexcept {
   refresh_asset_filter_cache(browser.filter, &browser.filterCache);
 
   const bool searching = browser.filter.query[0] != '\0';
+  begin_rows();
   if (!searching) {
     refresh_child_folder_cache(browser.filter.folder,
                                &browser.childFolderCache);
@@ -700,6 +819,7 @@ void draw_asset_browser_panel() noexcept {
       draw_asset_row(*entry, searching);
     }
   }
+  end_rows();
   if (searching && browser.filterCache.matches.empty()) {
     ImGui::TextDisabled("No assets match \"%s\"", browser.filter.query);
   }

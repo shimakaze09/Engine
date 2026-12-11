@@ -6,6 +6,7 @@
 #pragma once
 
 #include "editor_symbols.h"
+#include "editor_theme.h"
 
 #include <cstddef>
 
@@ -61,6 +62,25 @@ float segment_width(const char *label) noexcept;
 /// thread, inside a window.
 bool search_field(const char *id, const char *hint, char *text,
                   std::size_t capacity, float width) noexcept;
+
+/// Starts a list whose rows draw a pill under the selected and the hovered
+/// one, as the Entities and Assets panels do: ImGui's own row fill is
+/// cleared and the window's draw list split, so a pill lands under its
+/// row's text. Nothing before end_rows may split the list again (no
+/// capsule). Main thread, inside a window.
+void begin_rows() noexcept;
+
+/// Draws the pill under the row just drawn, the last item, across the
+/// window's width and inset from its edges: the accent under a selected
+/// row, the hover tone under a hovered one, nothing otherwise.
+void row_pill(bool selected) noexcept;
+
+/// The colour a row's text and symbol take: the accent's on-colour on a
+/// selected row, `rest` otherwise.
+ImU32 row_ink(bool selected, ThemeColor rest) noexcept;
+
+/// Ends the list begin_rows started.
+void end_rows() noexcept;
 
 /// The id a property row's value widget takes inside begin_property's
 /// scope; every row has its own scope, so the ids never collide.

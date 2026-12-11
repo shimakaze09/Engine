@@ -28,7 +28,7 @@ struct SymbolDefinition final {
   std::uint8_t count;
 };
 
-inline constexpr SymbolElement kSymbolElements[189] = {
+inline constexpr SymbolElement kSymbolElements[192] = {
     {SymbolPaint::Fill, 255U, "M5 3.4v9.2c0 .5.5.8.9.5l7-4.6a.6.6 0 0 0 0-1l-7-4.6a.6.6 0 0 0-.9.5z"},
     {SymbolPaint::Fill, 255U, "M5 3.5H5.8A1 1 0 0 1 6.8 4.5V11.5A1 1 0 0 1 5.8 12.5H5A1 1 0 0 1 4 11.5V4.5A1 1 0 0 1 5 3.5Z"},
     {SymbolPaint::Fill, 255U, "M10.2 3.5H11A1 1 0 0 1 12 4.5V11.5A1 1 0 0 1 11 12.5H10.2A1 1 0 0 1 9.2 11.5V4.5A1 1 0 0 1 10.2 3.5Z"},
@@ -218,10 +218,13 @@ inline constexpr SymbolElement kSymbolElements[189] = {
     {SymbolPaint::Stroke, 255U, "M5.4 5A2.6 2.6 0 1 0 10.6 5A2.6 2.6 0 1 0 5.4 5Z"},
     {SymbolPaint::Stroke, 255U, "M3 14c.4-3 2.4-4.6 5-4.6s4.6 1.6 5 4.6"},
     {SymbolPaint::Fill, 255U, "M5.6 4H10.4A1.6 1.6 0 0 1 12 5.6V10.4A1.6 1.6 0 0 1 10.4 12H5.6A1.6 1.6 0 0 1 4 10.4V5.6A1.6 1.6 0 0 1 5.6 4Z"},
+    {SymbolPaint::Fill, 61U, "M3.5 2.5a1 1 0 0 1 1-1h5l3 3v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1z"},
+    {SymbolPaint::Stroke, 255U, "M3.5 2.5a1 1 0 0 1 1-1h5l3 3v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1z"},
+    {SymbolPaint::Stroke, 255U, "M9.5 1.5v3h3M5.8 8.5h4.4M5.8 11h2.8"},
 };
 
 /// In Symbol order (editor_symbols.h).
-inline constexpr SymbolDefinition kSymbolDefinitions[69] = {
+inline constexpr SymbolDefinition kSymbolDefinitions[70] = {
     {"play", 0U, 1U},
     {"pause", 1U, 2U},
     {"step", 3U, 2U},
@@ -291,6 +294,7 @@ inline constexpr SymbolDefinition kSymbolDefinitions[69] = {
     {"folder-open", 182U, 3U},
     {"person", 185U, 3U},
     {"stop", 188U, 1U},
+    {"file", 189U, 3U},
 };
 
 } // namespace engine::editor::symbol_data

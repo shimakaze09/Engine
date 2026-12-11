@@ -179,6 +179,43 @@ bool search_field(const char *id, const char *hint, char *text,
   return changed;
 }
 
+void begin_rows() noexcept {
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->ChannelsSplit(2);
+  list->ChannelsSetCurrent(1);
+  const ImVec4 clear = theme_color_vec4(0x00000000U);
+  ImGui::PushStyleColor(ImGuiCol_Header, clear);
+  ImGui::PushStyleColor(ImGuiCol_HeaderHovered, clear);
+  ImGui::PushStyleColor(ImGuiCol_HeaderActive, clear);
+}
+
+void row_pill(bool selected) noexcept {
+  if (!selected && !ImGui::IsItemHovered()) {
+    return;
+  }
+  const ImVec2 rowMin = ImGui::GetItemRectMin();
+  const ImVec2 rowMax = ImGui::GetItemRectMax();
+  const ImRect work = ImGui::GetCurrentWindow()->WorkRect;
+  const float inset = editor_px(2.0F);
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->ChannelsSetCurrent(0);
+  list->AddRectFilled(ImVec2(work.Min.x + inset, rowMin.y),
+                      ImVec2(work.Max.x - inset, rowMax.y),
+                      theme_color_u32(selected ? current_accent_colors().base
+                                               : current_theme_tokens().hover),
+                      ImGui::GetStyle().FrameRounding);
+  list->ChannelsSetCurrent(1);
+}
+
+ImU32 row_ink(bool selected, ThemeColor rest) noexcept {
+  return theme_color_u32(selected ? current_accent_colors().onBase : rest);
+}
+
+void end_rows() noexcept {
+  ImGui::PopStyleColor(3);
+  ImGui::GetWindowDrawList()->ChannelsMerge();
+}
+
 void begin_property(const char *label) noexcept {
   ImGui::PushID(label);
   const char *end = ImGui::FindRenderedTextEnd(label);

@@ -5,8 +5,8 @@
 // too long to pad; a property row puts its label in the left column and
 // its value from there to the row's end, and a "##" row only the value;
 // a field name reads as a label; and every component the Inspector can
-// show has a symbol, the same one an entity with only that component
-// shows.
+// show and every asset type the Assets panel lists has a symbol, a
+// component's the same one an entity with only that component shows.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -188,6 +188,17 @@ void check_component_symbols() noexcept {
     everyNamed = everyNamed && (name != nullptr) && (std::strlen(name) > 0U);
   }
   check(everyNamed, "every component has a named symbol");
+  bool everyAsset = true;
+  for (std::size_t index = 0; index < engine::content::kAssetTypeCount;
+       ++index) {
+    const char *name = symbol_name(
+        asset_type_symbol(static_cast<engine::content::AssetTypeTag>(index)));
+    everyAsset = everyAsset && (name != nullptr) && (std::strlen(name) > 0U);
+  }
+  check(everyAsset, "every asset type has a named symbol");
+  check(asset_type_symbol(engine::content::AssetTypeTag::Mesh) ==
+            component_symbol(ComponentEditType::Mesh),
+        "a mesh asset shows the Mesh component's symbol");
 
   EntityTypeFacts camera{};
   camera.camera = true;

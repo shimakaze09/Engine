@@ -78,6 +78,39 @@ Symbol component_symbol(ComponentEditType type) noexcept {
   return Symbol::Entity;
 }
 
+Symbol asset_type_symbol(content::AssetTypeTag type) noexcept {
+  // No default: -Wswitch under -Werror refuses an asset type left out.
+  switch (type) {
+  case content::AssetTypeTag::Mesh:
+    return Symbol::Mesh;
+  case content::AssetTypeTag::Texture:
+    return Symbol::Texture;
+  case content::AssetTypeTag::Material:
+    return Symbol::Material;
+  case content::AssetTypeTag::Script:
+    return Symbol::Script;
+  case content::AssetTypeTag::Scene:
+    return Symbol::Scene;
+  case content::AssetTypeTag::Animation:
+    return Symbol::Keyframe;
+  case content::AssetTypeTag::AnimationController:
+    return Symbol::State;
+  case content::AssetTypeTag::Audio:
+    return Symbol::Audio;
+  case content::AssetTypeTag::Prefab:
+    return Symbol::Prefab;
+  case content::AssetTypeTag::Shader:
+    return Symbol::Paint;
+  case content::AssetTypeTag::Environment:
+    return Symbol::World;
+  case content::AssetTypeTag::NavMesh:
+    return Symbol::Navmesh;
+  case content::AssetTypeTag::Unknown:
+    return Symbol::File;
+  }
+  return Symbol::File;
+}
+
 EntityTypeFacts entity_type_facts(const runtime::World &world,
                                   runtime::Entity entity) noexcept {
   EntityTypeFacts facts{};

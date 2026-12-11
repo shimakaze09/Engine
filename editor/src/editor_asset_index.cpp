@@ -315,6 +315,8 @@ bool asset_virtual_path(const char *osPath, char *out,
          (out[0] != '\0');
 }
 
+const char *asset_index_root_folder() noexcept { return g_rootOsPath.c_str(); }
+
 std::size_t asset_index_count() noexcept { return g_index.size(); }
 
 void asset_index_reset() noexcept {

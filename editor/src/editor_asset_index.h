@@ -63,6 +63,9 @@ bool rebuild_asset_index() noexcept;
 /// outside the root or does not fit whole.
 bool asset_virtual_path(const char *osPath, char *out,
                         std::size_t capacity) noexcept;
+/// The folder the index walked, as a generic path; "" before the first
+/// rebuild. Every folder the index lists lies under it.
+const char *asset_index_root_folder() noexcept;
 /// Number of currently indexed entries.
 std::size_t asset_index_count() noexcept;
 /// Entry at `index`, or nullptr when out of range.
