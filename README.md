@@ -396,6 +396,12 @@ copy before the startup scene loads: **Recover** opens it as the scene, unsaved,
 so Save replaces the file; **Inspect** opens it untitled; **Discard** opens the
 project as usual (`engine_unit_editor_autosave`).
 
+The editor's look is Facet: a dark or a light theme and an accent colour
+(Iris, Ocean, Jade or Ember), chosen under Edit > Preferences > Appearance, with
+`set editor.theme light` and `set editor.accent jade` at the console. The
+change applies on the next frame and is kept with the layout
+(`engine_unit_editor_theme`).
+
 F9, the Game view's Screenshot button, Edit > Take Screenshot or the
 `screenshot` console command saves what the Game view shows as a PNG under
 `Screenshots/` in the project's per-user data directory, as Unreal's F9 saves

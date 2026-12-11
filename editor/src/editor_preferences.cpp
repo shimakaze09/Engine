@@ -11,11 +11,13 @@
 #include "editor_scene_query.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
+#include "editor_theme.h"
 
 #include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -347,11 +349,60 @@ void draw_shortcut_bindings() noexcept {
     ImGui::EndTable();
   }
   if (s_refusal[0] != '\0') {
-    ImGui::TextColored(ImVec4(0.9F, 0.35F, 0.35F, 1.0F), "%s", s_refusal);
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", s_refusal);
   }
   if (ImGui::Button("Restore defaults")) {
     reset_editor_shortcuts();
     ImGui::MarkIniSettingsDirty();
+  }
+}
+
+/// The Appearance section: the theme and the accent. Each sets its cvar,
+/// and the style repaints on the next frame (refresh_editor_theme), which
+/// also keeps the choice in the layout file.
+void draw_appearance() noexcept {
+  ImGui::SeparatorText("Appearance");
+  const EditorTheme theme = current_editor_theme();
+  if (ImGui::RadioButton("Dark", theme == EditorTheme::Dark)) {
+    static_cast<void>(core::cvar_set_string(
+        "editor.theme", editor_theme_name(EditorTheme::Dark)));
+  }
+  ImGui::SameLine();
+  if (ImGui::RadioButton("Light", theme == EditorTheme::Light)) {
+    static_cast<void>(core::cvar_set_string(
+        "editor.theme", editor_theme_name(EditorTheme::Light)));
+  }
+  constexpr const char *kAccentLabels[kEditorAccentCount] = {"Iris", "Ocean",
+                                                             "Jade", "Ember"};
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted("Accent");
+  const float swatch = ImGui::GetFrameHeight();
+  for (std::uint8_t i = 0U; i < kEditorAccentCount; ++i) {
+    const auto accent = static_cast<EditorAccent>(i);
+    ImGui::SameLine();
+    ImGui::PushID(i);
+    if (ImGui::ColorButton(
+            kAccentLabels[i],
+            theme_color_vec4(accent_colors(accent, theme).base),
+            ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop,
+            ImVec2(swatch, swatch))) {
+      static_cast<void>(
+          core::cvar_set_string("editor.accent", editor_accent_name(accent)));
+    }
+    ImGui::SetItemTooltip("%s", kAccentLabels[i]);
+    if (accent == current_editor_accent()) {
+      // The chosen swatch carries a ring in the text colour, outside its
+      // edge so the swatch itself stays the accent.
+      const float gap = editor_px(2.0F);
+      ImGui::GetWindowDrawList()->AddRect(
+          ImVec2(ImGui::GetItemRectMin().x - gap,
+                 ImGui::GetItemRectMin().y - gap),
+          ImVec2(ImGui::GetItemRectMax().x + gap,
+                 ImGui::GetItemRectMax().y + gap),
+          ImGui::GetColorU32(ImGuiCol_Text),
+          ImGui::GetStyle().FrameRounding + gap, 0, editor_px(1.5F));
+    }
+    ImGui::PopID();
   }
 }
 
@@ -406,6 +457,7 @@ void draw_editor_preferences_panel() noexcept {
   }
   bool open = true;
   if (ImGui::Begin("Preferences", &open)) {
+    draw_appearance();
     ImGui::SeparatorText("Font");
     ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
                        (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont : "none");

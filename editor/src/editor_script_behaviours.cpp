@@ -9,6 +9,7 @@
 #include "editor_reference_pickers.h"
 #include "editor_script_properties.h"
 #include "editor_session.h"
+#include "editor_theme.h"
 #include "engine/core/logging.h"
 #include "imgui.h"
 
@@ -19,7 +20,6 @@ namespace {
 using runtime::ScriptComponent;
 using runtime::ScriptPropertiesComponent;
 
-const ImVec4 kProblemColor(1.0F, 0.6F, 0.3F, 1.0F);
 
 // The path being chosen for a new behaviour; cleared once it is added.
 char g_addPath[runtime::ScriptBehaviour::kMaxPathLength + 1U] = {};
@@ -48,7 +48,7 @@ void draw_orphaned_values(runtime::Entity entity, const ScriptComponent &script,
   if (!any) {
     return;
   }
-  ImGui::TextColored(kProblemColor,
+  ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
                      "Kept values for behaviours this entity no longer has:");
   for (std::size_t i = 0U; i < properties.count; ++i) {
     const ScriptPropertiesComponent::Override &entry = properties.overrides[i];

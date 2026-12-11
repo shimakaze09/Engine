@@ -20,6 +20,7 @@
 #include "editor_scene_templates.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
+#include "editor_theme.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -108,7 +109,7 @@ static void draw_unsaved_changes_prompt() noexcept {
     }
     const char *error = scene_document_last_error();
     if (error[0] != '\0') {
-      ImGui::TextColored(ImVec4(0.9F, 0.35F, 0.35F, 1.0F), "%s", error);
+      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", error);
     }
 
     if (ImGui::Button("Save")) {
@@ -162,7 +163,7 @@ static void draw_recovery_prompt() noexcept {
     ImGui::TextDisabled("Copy: %s", record->file);
     const char *error = autosave_recovery_error();
     if (error[0] != '\0') {
-      ImGui::TextColored(ImVec4(0.9F, 0.35F, 0.35F, 1.0F), "%s", error);
+      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", error);
     }
     if (ImGui::Button("Recover")) {
       static_cast<void>(autosave_choose_recovery(RecoveryChoice::Recover));
@@ -495,7 +496,7 @@ void draw_main_menu_bar() noexcept {
     ImGui::SameLine(0.0F, gap);
   }
   if (saveError[0] != '\0') {
-    ImGui::TextColored(ImVec4(0.9F, 0.35F, 0.35F, 1.0F), "%s", saveError);
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", saveError);
     ImGui::SameLine(0.0F, gap);
   }
   ImGui::TextUnformatted(status);
