@@ -19,6 +19,7 @@
 #include "editor_material_edit.h"
 #include "editor_reference_pickers.h"
 #include "editor_session.h"
+#include "editor_theme.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/renderer/material.h"
 
@@ -131,7 +132,7 @@ void draw_unsaved_material_prompt(const MaterialEditorState &state) noexcept {
     ImGui::Text("Save changes to material \"%s\" before continuing?",
                 state.virtualPath);
     if (state.lastSaveError[0] != '\0') {
-      ImGui::TextColored(ImVec4(0.9F, 0.35F, 0.35F, 1.0F), "%s",
+      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s",
                          state.lastSaveError);
     }
 
@@ -171,7 +172,7 @@ void draw_material_editor_panel() noexcept {
   update_undo_target(state);
 
   if (visible && !state.found) {
-    ImGui::TextColored(ImVec4(0.9F, 0.4F, 0.3F, 1.0F),
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
                        "Failed to load material: %s", state.virtualPath);
   }
 
@@ -190,7 +191,7 @@ void draw_material_editor_panel() noexcept {
     }
     if (material_editor_is_dirty()) {
       ImGui::SameLine();
-      ImGui::TextColored(ImVec4(0.9F, 0.75F, 0.2F, 1.0F), "(unsaved)");
+      ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "(unsaved)");
     }
     ImGui::TextDisabled(
         "Edits apply live to the viewport immediately; Save writes to disk.");
@@ -218,7 +219,7 @@ void draw_material_editor_panel() noexcept {
       }
     }
     if (state.lastSaveError[0] != '\0') {
-      ImGui::TextColored(ImVec4(0.9F, 0.35F, 0.35F, 1.0F), "%s",
+      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s",
                          state.lastSaveError);
     }
 

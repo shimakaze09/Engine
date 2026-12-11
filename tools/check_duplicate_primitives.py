@@ -188,6 +188,20 @@ RULES: tuple[Rule, ...] = (
         "a text size",
     ),
     Rule(
+        name="the theme's status text colours",
+        owner="editor/src/editor_theme.h",
+        # A literal colour handed to a text call, or kept in a named colour
+        # constant, is what a copy looks like: fifteen panels each picked
+        # their own red, amber or blue for problems and live state, and
+        # none of them could follow the light theme. A literal on the line
+        # after the call is not caught; review looks for that.
+        pattern=r"\bTextColored\s*\(\s*ImVec4\s*\("
+        r"|\bPushStyleColor\s*\(\s*ImGuiCol_Text\s*,\s*ImVec4\s*\("
+        r"|\bImVec4\s+k\w*Colou?r\s*[({]",
+        remedy="include editor_theme.h and use theme_tone_color, or a "
+        "theme token through theme_color_vec4",
+    ),
+    Rule(
         name="the ASCII case fold and case-insensitive search",
         owner="core/include/engine/core/string_util.h",
         # Folding case with the C library is what a copy looks like: the

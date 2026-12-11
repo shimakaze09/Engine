@@ -20,6 +20,7 @@
 #include "engine/runtime/editor_bridge.h"
 
 #include "editor_session.h"
+#include "editor_theme.h"
 
 namespace engine::editor {
 
@@ -84,7 +85,7 @@ bool draw_entity_reference_picker(
 
   const bool resolved = entity_reference_is_live(*world, *value);
   if ((*value != runtime::kInvalidPersistentId) && !resolved) {
-    ImGui::TextColored(ImVec4(1.0F, 0.55F, 0.2F, 1.0F),
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
                        "Missing entity (id %u)",
                        static_cast<unsigned>(*value));
     ImGui::SameLine();
@@ -171,7 +172,7 @@ bool draw_asset_reference_picker(const char *label,
       runtime::editor_asset_display_path(*value, displayPath,
                                          sizeof(displayPath));
   if ((*value != 0ULL) && !resolved) {
-    ImGui::TextColored(ImVec4(1.0F, 0.55F, 0.2F, 1.0F),
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
                        "Missing asset (id 0x%016llx)",
                        static_cast<unsigned long long>(*value));
     ImGui::SameLine();
@@ -324,7 +325,7 @@ bool draw_path_reference_picker(const char *label, char *pathBuffer,
       hasPath && !resolvedOsPath.empty() &&
       std::filesystem::exists(resolvedOsPath);
   if (hasPath && !resolvesOnDisk) {
-    ImGui::TextColored(ImVec4(1.0F, 0.55F, 0.2F, 1.0F), "Missing file: %s",
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "Missing file: %s",
                        pathBuffer);
     ImGui::SameLine();
     if (ImGui::SmallButton("Clear")) {
