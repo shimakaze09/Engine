@@ -27,8 +27,9 @@ constexpr std::size_t kMaxAssetTreeDepth = 32U;
 
 std::vector<AssetIndexEntry> g_index{};
 // Every folder the walk entered, as its OS path in the generic '/'
-// spelling, so a folder shows in the browser whether or not it holds an
-// asset yet.
+// spelling AssetIndexEntry::folder and the root use, so a folder opened
+// from its row filters by the string its assets carry on every platform;
+// kept whether or not it holds an asset yet.
 std::vector<std::string> g_folders{};
 std::uint64_t g_generation = 0ULL;
 bool g_built = false;
@@ -134,9 +135,6 @@ void walk_directory(const std::filesystem::path &dir,
     if (entry.is_directory(kindEc) && !kindEc) {
       // Never descend into the generated thumbnail cache directories.
       if (entry.path().filename() != ".thumbnails") {
-        // Spelled as the assets' folders and the root are, with '/', so
-        // a folder opened from its row filters by the same string the
-        // index compares against on every platform.
         g_folders.push_back(entry.path().generic_string());
         walk_directory(entry.path(), root, depth + 1U);
       }
