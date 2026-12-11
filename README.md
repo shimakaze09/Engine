@@ -376,6 +376,10 @@ an editor that is not in Play, each `entity_create`, `entity_set` and
 `entity_delete` is one step in the editor's undo history: Undo restores the
 entities exactly, a deleted parent's children included, and the scene
 reads as modified until it is saved (`engine_unit_editor_agent_edits`).
+In the editor, `select 2 3` selects those entities, the last as the primary,
+refusing the whole list over one id no entity has, `select` alone clears the
+selection, and `selection` lists it by id and name
+(`engine_unit_editor_selection_commands`).
 `scenes`
 lists the scenes the project's document names, in its order, the startup
 scene marked `(startup)` (`engine_player_mcp_scenes`).
