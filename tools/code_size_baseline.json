@@ -1,6 +1,6 @@
 {
  "files": {
-  "audio/src/audio.cpp": 1070,
+  "audio/src/audio.cpp": 1032,
   "content/src/project_document.cpp": 1155,
   "core/src/json.cpp": 1911,
   "physics/src/convex_hull.cpp": 1108,
@@ -10,22 +10,19 @@
   "renderer/src/command_buffer_flush_deferred.cpp": 1089,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
   "renderer/src/render_device_bgfx.cpp": 1828,
-  "runtime/include/engine/runtime/world.h": 1463,
-  "runtime/src/engine_pipeline.cpp": 2258,
-  "runtime/src/scripting_bridge.cpp": 1690,
+  "runtime/include/engine/runtime/world.h": 1461,
+  "runtime/src/engine_pipeline.cpp": 2250,
+  "runtime/src/scripting_bridge.cpp": 1394,
   "runtime/src/serialization_util.cpp": 1634,
-  "runtime/src/world_components.cpp": 1610,
+  "runtime/src/world_components.cpp": 1593,
   "scripting/src/dap_server.cpp": 1033,
   "scripting/src/entity_script_bindings.cpp": 1432,
-  "scripting/src/physics_bindings.cpp": 1349
+  "scripting/src/physics_bindings.cpp": 1350
  },
  "functions": {
   "audio/src/audio.cpp": {
    "initialize_audio": {
     "lines": [75]
-   },
-   "load_sound": {
-    "lines": [132]
    }
   },
   "content/src/asset_catalog.cpp": {
@@ -224,14 +221,11 @@
    }
   },
   "editor/src/editor.cpp": {
-   "apply_editor_style": {
-    "lines": [67]
-   },
    "draw_editor_panels": {
-    "lines": [81]
+    "lines": [80]
    },
    "initialize_editor": {
-    "lines": [101]
+    "lines": [103]
    }
   },
   "editor/src/editor_asset_create.cpp": {
@@ -255,7 +249,21 @@
     "lines": [62]
    }
   },
+  "editor/src/editor_chrome.cpp": {
+   "draw_document_group": {
+    "lines": [87]
+   },
+   "draw_status_bar": {
+    "lines": [66]
+   },
+   "draw_transport": {
+    "lines": [98]
+   }
+  },
   "editor/src/editor_commands.cpp": {
+   "default_component_snapshot": {
+    "lines": [61]
+   },
    "execute_reparent": {
     "cognitive": [26],
     "lines": [81]
@@ -294,7 +302,7 @@
   },
   "editor/src/editor_panels_assets.cpp": {
    "draw_asset_browser_panel": {
-    "lines": [73]
+    "lines": [72]
    },
    "draw_folder_import_settings": {
     "lines": [79]
@@ -328,7 +336,7 @@
    },
    "draw_component_sections": {
     "cognitive": [62],
-    "lines": [260],
+    "lines": [268],
     "nesting": [5]
    },
    "draw_inspector_panel": {
@@ -338,7 +346,7 @@
   },
   "editor/src/editor_panels_inspector_custom.cpp": {
    "add_component_menu_candidates": {
-    "cognitive": [63]
+    "cognitive": [66]
    },
    "draw_add_component_submenu": {
     "nesting": [5]
@@ -365,16 +373,13 @@
   },
   "editor/src/editor_panels_main.cpp": {
    "draw_entity_row": {
-    "cognitive": [27],
-    "lines": [88]
+    "cognitive": [28],
+    "lines": [107]
    },
-   "draw_main_menu_bar": {
-    "cognitive": [67],
-    "lines": [199],
+   "draw_main_menus": {
+    "cognitive": [60],
+    "lines": [159],
     "nesting": [5]
-   },
-   "draw_toolbar": {
-    "lines": [161]
    }
   },
   "editor/src/editor_panels_material.cpp": {
@@ -391,12 +396,12 @@
   "editor/src/editor_panels_viewport.cpp": {
    "draw_scene_viewport_panel": {
     "cognitive": [81],
-    "lines": [265]
+    "lines": [268]
    }
   },
   "editor/src/editor_preferences.cpp": {
    "draw_editor_preferences_panel": {
-    "lines": [64]
+    "lines": [65]
    },
    "draw_shortcut_bindings": {
     "cognitive": [38],
@@ -447,6 +452,11 @@
     "lines": [82]
    }
   },
+  "editor/src/editor_scene_toolbar.cpp": {
+   "draw_scene_tool_strip": {
+    "lines": [124]
+   }
+  },
   "editor/src/editor_script_behaviours.cpp": {
    "draw_script_behaviour_list": {
     "cognitive": [30],
@@ -476,6 +486,24 @@
    },
    "run_editor_action": {
     "lines": [89]
+   }
+  },
+  "editor/src/editor_symbols.cpp": {
+   "draw_symbol": {
+    "nesting": [5]
+   },
+   "parse_path": {
+    "cognitive": [50],
+    "lines": [146],
+    "nesting": [5]
+   },
+   "push_arc": {
+    "parameters": [8]
+   }
+  },
+  "editor/src/editor_theme.cpp": {
+   "apply_theme_colors": {
+    "lines": [76]
    }
   },
   "editor/src/editor_transform_util.h": {
@@ -849,8 +877,8 @@
   },
   "renderer/src/command_buffer_flush_shadows.cpp": {
    "flush_shadow_passes": {
-    "cognitive": [81],
-    "lines": [279],
+    "cognitive": [67],
+    "lines": [257],
     "nesting": [5]
    }
   },
@@ -1001,7 +1029,7 @@
     "lines": [142]
    },
    "initialize_render_device": {
-    "lines": [126]
+    "lines": [125]
    },
    "screenShot": {
     "parameters": [8]
@@ -1080,7 +1108,7 @@
   },
   "runtime/include/engine/runtime/world.h": {
    "for_each_primary": {
-    "cognitive": [67]
+    "cognitive": [70]
    }
   },
   "runtime/src/animation_assets.cpp": {
@@ -1229,7 +1257,7 @@
    },
    "render_prep_chunk_job": {
     "cognitive": [112],
-    "lines": [232],
+    "lines": [228],
     "nesting": [5]
    }
   },
@@ -1256,16 +1284,16 @@
   },
   "runtime/src/scene_serializer.cpp": {
    "<lambda>": {
-    "cognitive": [43]
+    "cognitive": [45]
    },
    "check_asset_reference": {
     "parameters": [7]
    },
    "copy_world_contents": {
-    "cognitive": [28]
+    "cognitive": [29]
    },
    "deserialize_scene_entities": {
-    "cognitive": [233],
+    "cognitive": [243],
     "lines": [65],
     "nesting": [5]
    },
@@ -1273,19 +1301,19 @@
     "lines": [140]
    },
    "serialize_scene_to_writer": {
-    "cognitive": [74],
+    "cognitive": [77],
     "lines": [96]
    }
   },
   "runtime/src/scripting_bridge.cpp": {
    "make_scripting_runtime_services": {
-    "lines": [126]
+    "lines": [85]
    },
    "scripting_add_hinge_joint": {
     "parameters": [9]
    },
    "scripting_clone_entity_op": {
-    "cognitive": [28]
+    "cognitive": [29]
    },
    "scripting_find_path_op": {
     "parameters": [10]
@@ -1427,12 +1455,6 @@
     "nesting": [5]
    }
   },
-  "scripting/src/deferred_mutations.cpp": {
-   "flush_deferred_mutations_prefix": {
-    "lines": [159],
-    "nesting": [5]
-   }
-  },
   "scripting/src/entity_script_bindings.cpp": {
    "call_module_function": {
     "parameters": [7]
@@ -1514,11 +1536,6 @@
    "snapshot_globals_trampoline": {
     "lines": [86],
     "nesting": [5]
-   }
-  },
-  "scripting/src/scripting.cpp": {
-   "register_engine_bindings": {
-    "lines": [111]
    }
   }
  }
