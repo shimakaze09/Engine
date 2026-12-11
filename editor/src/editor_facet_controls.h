@@ -7,6 +7,8 @@
 
 #include "editor_symbols.h"
 
+#include <cstddef>
+
 #include "imgui.h"
 
 namespace engine::editor {
@@ -43,6 +45,22 @@ void end_capsule() noexcept;
 /// A thin vertical rule between groups on a toolbar row, the height of
 /// the frame.
 void toolbar_rule() noexcept;
+
+/// One text segment of a segmented control: `label` on a frame-high row
+/// that fills with the soft accent and reads in the accent's text colour
+/// while `*on`. A click flips `*on` and returns true. The label doubles as
+/// the id, so a "##" suffix may tell two apart. Main thread, inside a
+/// window; usually between begin_capsule and end_capsule.
+bool segment_toggle(const char *label, bool *on) noexcept;
+
+/// The width segment_toggle takes for `label` at the current font.
+float segment_width(const char *label) noexcept;
+
+/// A search field: the Search symbol, then `hint` until something is
+/// typed, at `width`. Returns whether the text changed this frame. Main
+/// thread, inside a window.
+bool search_field(const char *id, const char *hint, char *text,
+                  std::size_t capacity, float width) noexcept;
 
 /// A section header in Facet's form: a chevron, the section's symbol and
 /// its label on a full-width row that fills only on hover, with a hairline

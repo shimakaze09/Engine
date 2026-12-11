@@ -5,6 +5,7 @@
 
 #include "editor_console_capture.h"
 #include "editor_console_commands.h"
+#include "editor_facet_controls.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
@@ -25,6 +26,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <string>
 
 namespace engine::editor {
@@ -278,6 +280,113 @@ void draw_command_line(ConsolePanelState &console) noexcept {
   ImGui::SetKeyboardFocusHere(-1);
 }
 
+/// The Log's toolbar row: Clear, the search field, which grows into what
+/// the row leaves, then the level filter as one segmented control and the
+/// view toggles as symbols, as Unity's Console keeps its toolbar. A panel
+/// too narrow for that moves the filters and toggles to a second row
+/// rather than past its edge. The channel and this-session filters are
+/// behind the filter button, which reads on while either narrows the log.
+void draw_log_toolbar(ConsolePanelState &console) noexcept {
+  ConsoleFilter &filter = console.filter;
+  struct Level final {
+    const char *label;
+    bool *shown;
+  };
+  const Level levels[] = {{"Trace", &filter.showTrace},
+                          {"Info", &filter.showInfo},
+                          {"Warn", &filter.showWarning},
+                          {"Error", &filter.showError},
+                          {"Fatal", &filter.showFatal}};
+  const float gap = editor_px(2.0F);
+  const float spacing = ImGui::GetStyle().ItemSpacing.x;
+  float levelsWidth = 0.0F;
+  for (const Level &level : levels) {
+    levelsWidth += segment_width(level.label) + gap;
+  }
+  levelsWidth -= gap;
+  // The capsule's backing reaches past its segments on both sides.
+  const float capsuleInset = editor_px(3.0F);
+  const float frame = ImGui::GetFrameHeight();
+  const float rightWidth = (capsuleInset * 2.0F) + levelsWidth + spacing +
+                           editor_px(9.0F) + spacing + (frame * 4.0F) +
+                           (gap * 3.0F);
+
+  // Clear stays on the toolbar, as in Unity's Console, being the Log's
+  // most frequent action; Copy All is in every right-click menu.
+  if (ImGui::Button("Clear")) {
+    console_capture_clear();
+  }
+  ImGui::SameLine();
+  const float avail = ImGui::GetContentRegionAvail().x;
+  const bool wraps = (avail - rightWidth - spacing) < editor_px(120.0F);
+  const float searchWidth = wraps ? avail : (avail - rightWidth - spacing);
+  static_cast<void>(search_field("##ConsoleSearch", "Search",
+                                 filter.searchText, sizeof(filter.searchText),
+                                 searchWidth));
+  if (wraps) {
+    // The capsule's backing reaches above its segments too.
+    ImGui::Dummy(ImVec2(0.0F, capsuleInset));
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + capsuleInset);
+  } else {
+    ImGui::SameLine(0.0F, spacing + capsuleInset);
+  }
+  begin_capsule();
+  for (std::size_t i = 0U; i < std::size(levels); ++i) {
+    if (i > 0U) {
+      ImGui::SameLine(0.0F, gap);
+    }
+    static_cast<void>(segment_toggle(levels[i].label, levels[i].shown));
+  }
+  end_capsule();
+  ImGui::SameLine(0.0F, spacing + capsuleInset);
+  toolbar_rule();
+
+  SymbolButton collapse{};
+  collapse.id = "##log_collapse";
+  collapse.symbol = Symbol::Collapse;
+  collapse.tooltip = "Collapse identical lines";
+  collapse.on = console.collapseView;
+  ImGui::SameLine(0.0F, spacing);
+  if (symbol_button(collapse)) {
+    console.collapseView = !console.collapseView;
+  }
+  SymbolButton follow{};
+  follow.id = "##log_autoscroll";
+  follow.symbol = Symbol::Follow;
+  follow.tooltip = "Autoscroll to new lines";
+  follow.on = console.autoScroll;
+  ImGui::SameLine(0.0F, gap);
+  if (symbol_button(follow)) {
+    console.autoScroll = !console.autoScroll;
+  }
+  SymbolButton pause{};
+  pause.id = "##log_pause";
+  pause.symbol = Symbol::Pause;
+  pause.tooltip = "Pause: hold the lines shown";
+  pause.on = console.paused;
+  ImGui::SameLine(0.0F, gap);
+  if (symbol_button(pause)) {
+    console.paused = !console.paused;
+  }
+  SymbolButton filters{};
+  filters.id = "##log_filters";
+  filters.symbol = Symbol::Filter;
+  filters.tooltip = "Channel and this-session filters";
+  filters.on = (filter.channelFilter[0] != '\0') || filter.sessionOnly;
+  ImGui::SameLine(0.0F, gap);
+  if (symbol_button(filters)) {
+    ImGui::OpenPopup("log_filters");
+  }
+  if (ImGui::BeginPopup("log_filters")) {
+    ImGui::SetNextItemWidth(editor_px(180.0F));
+    ImGui::InputTextWithHint("##ConsoleChannel", "Channel (exact)",
+                             filter.channelFilter,
+                             sizeof(filter.channelFilter));
+    ImGui::Checkbox("This Session", &filter.sessionOnly);
+    ImGui::EndPopup();
+  }
+}
+
 } // namespace
 
 void draw_console_panel() noexcept {
@@ -309,39 +418,7 @@ void draw_console_panel() noexcept {
   }
   console_capture_mark_seen();
 
-  // Clear stays on the toolbar, as in Unity's Console, being the Log's
-  // most frequent action; Copy All is in every right-click menu.
-  if (ImGui::Button("Clear")) {
-    console_capture_clear();
-  }
-  ImGui::SameLine();
-  ImGui::Checkbox("Pause", &paused);
-  ImGui::SameLine();
-  ImGui::Checkbox("Autoscroll", &autoScroll);
-  ImGui::SameLine();
-  ImGui::Checkbox("Collapse", &collapseView);
-  ImGui::SameLine();
-  ImGui::Checkbox("This Session", &filter.sessionOnly);
-
-  ImGui::SetNextItemWidth(editor_px(220.0F));
-  ImGui::InputTextWithHint("##ConsoleSearch", "Search text...",
-                           filter.searchText, sizeof(filter.searchText));
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(editor_px(140.0F));
-  ImGui::InputTextWithHint("##ConsoleChannel", "Channel (exact)...",
-                           filter.channelFilter, sizeof(filter.channelFilter));
-
-  ImGui::SameLine();
-  ImGui::Checkbox("Trace", &filter.showTrace);
-  ImGui::SameLine();
-  ImGui::Checkbox("Info", &filter.showInfo);
-  ImGui::SameLine();
-  ImGui::Checkbox("Warn", &filter.showWarning);
-  ImGui::SameLine();
-  ImGui::Checkbox("Error", &filter.showError);
-  ImGui::SameLine();
-  ImGui::Checkbox("Fatal", &filter.showFatal);
-
+  draw_log_toolbar(console);
   ImGui::Separator();
 
   const std::size_t liveCount = console_capture_entry_count();

@@ -118,6 +118,64 @@ void toolbar_rule() noexcept {
       theme_color_u32(current_theme_tokens().hairlineStrong), editor_px(1.0F));
 }
 
+bool segment_toggle(const char *label, bool *on) noexcept {
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  const ImVec2 size(segment_width(label), ImGui::GetFrameHeight());
+  const bool clicked = ImGui::InvisibleButton(label, size);
+  const bool hovered = ImGui::IsItemHovered();
+  const bool held = ImGui::IsItemActive();
+  if (clicked) {
+    *on = !*on;
+  }
+  const ThemeTokens &t = current_theme_tokens();
+  const AccentColors a = current_accent_colors();
+  ThemeColor fill = 0x00000000U;
+  if (held) {
+    fill = t.segmentOn;
+  } else if (*on) {
+    fill = a.soft;
+  } else if (hovered) {
+    fill = t.hover;
+  }
+  const ImGuiStyle &style = ImGui::GetStyle();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  if ((fill & 0xFFU) != 0U) {
+    list->AddRectFilled(min, ImVec2(min.x + size.x, min.y + size.y),
+                        theme_color_u32(fill), style.FrameRounding);
+  }
+  list->AddText(
+      ImVec2(min.x + style.FramePadding.x, min.y + style.FramePadding.y),
+      theme_color_u32(*on ? a.text : t.textSecondary), label,
+      ImGui::FindRenderedTextEnd(label));
+  return clicked;
+}
+
+float segment_width(const char *label) noexcept {
+  return ImGui::CalcTextSize(label, nullptr, true).x +
+         (ImGui::GetStyle().FramePadding.x * 2.0F);
+}
+
+bool search_field(const char *id, const char *hint, char *text,
+                  std::size_t capacity, float width) noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float glyph = editor_px(14.0F);
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  // ImGui pads a field's text the same on both sides, so the room the
+  // symbol takes on the left is also left free on the right.
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                      ImVec2(style.FramePadding.x + glyph + editor_px(4.0F),
+                             style.FramePadding.y));
+  ImGui::SetNextItemWidth(width);
+  const bool changed = ImGui::InputTextWithHint(id, hint, text, capacity);
+  ImGui::PopStyleVar();
+  const float height = ImGui::GetItemRectSize().y;
+  draw_symbol(ImGui::GetWindowDrawList(), Symbol::Search,
+              ImVec2(min.x + style.FramePadding.x,
+                     min.y + ((height - glyph) * 0.5F)),
+              glyph, theme_color_u32(current_theme_tokens().textTertiary));
+  return changed;
+}
+
 bool section_header(const char *label, Symbol symbol,
                     bool defaultOpen) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
