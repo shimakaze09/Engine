@@ -105,6 +105,15 @@ ImU32 row_ink(bool selected, ThemeColor rest) noexcept;
 /// Ends the list begin_rows started.
 void end_rows() noexcept;
 
+/// One row of a navigation list between begin_rows and end_rows, as the
+/// Preferences window's pages and the project hub's sidebar are listed:
+/// `symbol` then `label`, a frame high, with `trailing` (a count; nullptr
+/// for none) quiet at its right end, the shown page on the accent pill.
+/// `label` is the row's id under "###page_". True on the click that
+/// chooses it. Main thread, inside a window.
+bool nav_row(Symbol symbol, const char *label, bool selected,
+             const char *trailing) noexcept;
+
 /// How many spaces a label opens with so its text starts at least `width`
 /// pixels in, at the current font: a row's symbol is drawn in that room
 /// while the label, its hit area and its keyboard navigation stay ImGui's.

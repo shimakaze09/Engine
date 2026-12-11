@@ -77,6 +77,7 @@ engine_add_module_library(engine_editor
     src/editor_scene_templates.cpp
     src/editor_recent_list.cpp
     src/editor_project_hub.cpp
+    src/editor_hub_gallery.cpp
     src/editor_session.cpp
     src/editor_play_mode.cpp
     src/editor_history.cpp

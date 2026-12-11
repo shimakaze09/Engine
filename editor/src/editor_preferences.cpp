@@ -567,35 +567,13 @@ std::size_t g_page = 0U;
 /// pill, as macOS's System Settings lists its panes.
 void draw_pages_nav() noexcept {
   ImGui::BeginChild("##preferences_pages", ImVec2(editor_px(180.0F), 0.0F));
-  const float glyph = ImGui::GetFontSize();
-  const int pad = label_pad_spaces(editor_px(6.0F) + glyph + editor_px(8.0F));
   // Room above the first row, so its pill is not cut by the child's edge.
   ImGui::Dummy(ImVec2(0.0F, editor_px(2.0F)));
   begin_rows();
   for (std::size_t i = 0U; i < kPageCount; ++i) {
-    const bool selected = i == g_page;
-    // The page's name is its id, whatever padding clears its symbol.
-    char label[96] = {};
-    std::snprintf(label, sizeof(label), "%*s%s###page_%s", pad, "",
-                  kPages[i].label, kPages[i].label);
-    if (selected) {
-      ImGui::PushStyleColor(ImGuiCol_Text,
-                            theme_color_vec4(current_accent_colors().onBase));
-    }
-    if (ImGui::Selectable(label, selected,
-                          ImGuiSelectableFlags_None,
-                          ImVec2(0.0F, ImGui::GetFrameHeight()))) {
+    if (nav_row(kPages[i].symbol, kPages[i].label, i == g_page, nullptr)) {
       g_page = i;
     }
-    if (selected) {
-      ImGui::PopStyleColor();
-    }
-    row_pill(selected);
-    const ImVec2 min = ImGui::GetItemRectMin();
-    draw_symbol(ImGui::GetWindowDrawList(), kPages[i].symbol,
-                ImVec2(min.x + editor_px(6.0F),
-                       min.y + ((ImGui::GetItemRectSize().y - glyph) * 0.5F)),
-                glyph, row_ink(selected, current_theme_tokens().icon));
   }
   end_rows();
   ImGui::EndChild();

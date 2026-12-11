@@ -76,6 +76,79 @@ std::string error_popup_frame() {
   return text;
 }
 
+/// Where the hub's item `id`, in its child window named from `child`, is,
+/// found by hovering across the child; (-1, -1) when nothing there hovers
+/// it.
+ImVec2 find_in_hub(const char *child, const char *id) {
+  const std::string prefix = std::string(kProjectHubWindow) + "/" + child;
+  for (ImGuiWindow *window : GImGui->Windows) {
+    if (std::strncmp(window->Name, prefix.c_str(), prefix.size()) != 0) {
+      continue;
+    }
+    const ImGuiID target = window->GetID(id);
+    for (float y = window->Pos.y; y < window->Pos.y + window->Size.y;
+         y += 6.0F) {
+      for (float x = window->Pos.x; x < window->Pos.x + window->Size.x;
+           x += 12.0F) {
+        ImGui::GetIO().AddMousePosEvent(x, y);
+        static_cast<void>(hub_frame());
+        if (GImGui->HoveredId == target) {
+          return ImVec2(x, y);
+        }
+      }
+    }
+  }
+  return ImVec2(-1.0F, -1.0F);
+}
+
+/// Clicks at `at` and returns what the hub draws after it.
+std::string click_hub(ImVec2 at) {
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddMousePosEvent(at.x, at.y);
+  static_cast<void>(hub_frame());
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  static_cast<void>(hub_frame());
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  static_cast<void>(hub_frame());
+  io.AddMousePosEvent(-100.0F, -100.0F);
+  return hub_frame();
+}
+
+/// The sidebar's pages: New Project shows the templates and a form that
+/// suggests a name free in the last project's folder, and its Create
+/// Project makes the project from the chosen template and switches to it;
+/// Samples shows the sample beside the executable, or says there is none.
+void check_pages(const std::string &location) {
+  ImGui::GetIO().ConfigInputTrickleEventQueue = false;
+  static_cast<void>(hub_frame());
+  const ImVec2 newPage = find_in_hub("##hub_sidebar", "###page_New Project");
+  g_tests.check(newPage.x >= 0.0F, "the sidebar lists New Project");
+  const std::string form = click_hub(newPage);
+  g_tests.check((form.find("Empty 3D") != std::string::npos) &&
+                    (form.find("/My Project with a My Project.project file "
+                               "inside.") != std::string::npos),
+                "New Project shows the templates and suggests a free name");
+  const ImVec2 create = find_in_hub("##hub_page", "Create Project");
+  static_cast<void>(click_hub(create));
+  g_tests.check(
+      (create.x >= 0.0F) &&
+          (take_switch() ==
+           (fs::path(location) / "My Project" / "My Project.project")
+               .generic_string()),
+      "Create Project makes it from the template and switches to it");
+
+  const ImVec2 samples = find_in_hub("##hub_sidebar", "###page_Samples");
+  const std::string page = click_hub(samples);
+  char sample[engine::kProjectOsPathCapacity] = {};
+  const bool installed =
+      engine::find_bundled_sample_project(sample, sizeof(sample));
+  g_tests.check(
+      installed ? (page.find("Open Sample") != std::string::npos)
+                : (page.find("No samples were installed") != std::string::npos),
+      "Samples offers the sample beside the executable, or says there is "
+      "none");
+}
+
 } // namespace
 
 int main() {
@@ -256,6 +329,7 @@ int main() {
   g_tests.check((recent_list_count(&recent_projects()) == 1U) &&
                     (gameFile == recent_list_at(&recent_projects(), 0U)),
                 "Remove drops it for good");
+  check_pages(location);
   ImGui::DestroyContext();
 
   project_hub_reset();
