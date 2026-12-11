@@ -21,7 +21,7 @@
 #include "editor_transform_util.h"
 #include "editor_view_drag.h"
 #include "editor_theme.h"
-#include "editor_scene_toolbar.h"
+#include "editor_scene_overlays.h"
 #include "editor_entity_symbol.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
@@ -540,8 +540,6 @@ void draw_scene_viewport_panel() noexcept {
     return;
   }
 
-  // The tools first; the view is what is left under them.
-  draw_scene_tool_strip();
   const ImVec2 regionSize = ImGui::GetContentRegionAvail();
   const ImVec2 cursorScreenPos = ImGui::GetCursorScreenPos();
 
@@ -669,14 +667,17 @@ void draw_scene_viewport_panel() noexcept {
 
   }
 
+  draw_scene_overlays(cursorScreenPos, regionSize);
   // A left click picks, as in Unity's Scene view: pressed over the image
-  // (not on the gizmo, not with Alt, which orbits) and released within a
-  // few pixels of where it went down; a drag is a marquee instead.
+  // (not on the gizmo or an overlay, not with Alt, which orbits) and
+  // released within a few pixels of where it went down; a drag is a
+  // marquee instead.
   {
     EditorSession &clickSession = editor_session();
     const ImGuiIO &io = ImGui::GetIO();
     const bool overGizmo =
-        gizmoDrawn && (ImGuizmo::IsOver() || ImGuizmo::IsUsing());
+        (gizmoDrawn && (ImGuizmo::IsOver() || ImGuizmo::IsUsing())) ||
+        scene_overlay_contains(io.MousePos);
     if (ImGui::IsWindowHovered() &&
         ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt &&
         (clickSession.sceneDrag.kind == ViewDragKind::None) && !overGizmo &&
@@ -729,7 +730,8 @@ void draw_scene_viewport_panel() noexcept {
   EditorSession &flySession = editor_session();
   const ImGuiIO &io = ImGui::GetIO();
   ViewDragInput dragInput{};
-  dragInput.canStart = ImGui::IsWindowHovered() && !ImGuizmo::IsUsing();
+  dragInput.canStart = ImGui::IsWindowHovered() && !ImGuizmo::IsUsing() &&
+                       !scene_overlay_contains(io.MousePos);
   dragInput.overImage = point_in_rect(io.MousePos, cursorScreenPos, regionSize);
   dragInput.altHeld = io.KeyAlt;
   dragInput.rightPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Right);

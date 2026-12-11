@@ -1520,6 +1520,18 @@ engine_add_test_executable(engine_unit_editor_linear_color
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_orientation_gizmo
+    SOURCES
+    editor_orientation_gizmo_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_transform_gizmo
     SOURCES
     editor_transform_gizmo_test.cpp
