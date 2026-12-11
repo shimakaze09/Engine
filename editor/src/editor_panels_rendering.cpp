@@ -1,11 +1,14 @@
-// Implements the editor's Rendering panel: one control per entry of the
-// renderer's settings table, reading and writing the cvar the entry
-// names, so a setting the renderer adds appears here with no editor
-// change.
+// Implements the editor's Rendering panel: one property row per entry of
+// the renderer's settings table, each section on a card under its header,
+// reading and writing the cvar the entry names, so a setting the renderer
+// adds appears here with no editor change.
 
 #include "editor_panels_rendering.h"
 
 #include "editor_facet_controls.h"
+#include "editor_inspector_widgets.h"
+#include "editor_session.h"
+#include "editor_symbols.h"
 
 #include <cstddef>
 #include <cstring>
@@ -20,21 +23,45 @@ namespace {
 
 constexpr const char *kShowRenderingCvar = "editor.show_rendering";
 
-/// Draws one setting's control, writing its cvar when the author changes
-/// it, with the entry's tooltip on hover.
+/// The symbol a section of the renderer's settings is headed by; a
+/// section the editor has no symbol for takes the settings gear.
+Symbol section_symbol(const char *section) noexcept {
+  struct SectionSymbol final {
+    const char *section;
+    Symbol symbol;
+  };
+  constexpr SectionSymbol kSymbols[] = {
+      {"Fog", Symbol::Smooth},
+      {"Exposure", Symbol::Sun},
+      {"Post", Symbol::Eye},
+      {"Lighting", Symbol::Bulb},
+  };
+  for (const SectionSymbol &entry : kSymbols) {
+    if (std::strcmp(entry.section, section) == 0) {
+      return entry.symbol;
+    }
+  }
+  return Symbol::Gear;
+}
+
+/// Draws one setting as a property row, writing its cvar when the author
+/// changes it, with the entry's tooltip on hover: a toggle as a switch, a
+/// slider as a track and a value box, a choice as a menu.
 void draw_setting(const renderer::RenderSettingEntry &entry) noexcept {
   switch (entry.kind) {
   case renderer::RenderSettingKind::Toggle: {
     bool value = core::cvar_get_bool(entry.cvar, false);
-    if (ImGui::Checkbox(entry.label, &value)) {
+    begin_property(entry.label);
+    if (toggle_switch(kPropertyValueId, &value)) {
       static_cast<void>(core::cvar_set_bool(entry.cvar, value));
     }
+    end_property();
     break;
   }
   case renderer::RenderSettingKind::Slider: {
     float value = core::cvar_get_float(entry.cvar, entry.minValue);
-    if (ImGui::SliderFloat(entry.label, &value, entry.minValue, entry.maxValue,
-                           "%.3f")) {
+    if (inspector_slider_float(entry.label, &value, entry.minValue,
+                               entry.maxValue, "%.3f")) {
       static_cast<void>(core::cvar_set_float(entry.cvar, value));
     }
     break;
@@ -47,8 +74,8 @@ void draw_setting(const renderer::RenderSettingEntry &entry) noexcept {
         selected = static_cast<int>(i);
       }
     }
-    if (combo(entry.label, &selected, entry.choices,
-              static_cast<int>(entry.choiceCount)) &&
+    if (inspector_combo(entry.label, &selected, entry.choices,
+                        static_cast<int>(entry.choiceCount)) &&
         (selected >= 0)) {
       static_cast<void>(core::cvar_set_string(
           entry.cvar, entry.choices[static_cast<std::size_t>(selected)]));
@@ -59,6 +86,25 @@ void draw_setting(const renderer::RenderSettingEntry &entry) noexcept {
   if ((entry.tooltip[0] != '\0') && ImGui::IsItemHovered()) {
     ImGui::SetTooltip("%s", entry.tooltip);
   }
+}
+
+/// The settings from `first` that share its section, on one card under
+/// the section's header; returns the index after them.
+std::size_t draw_section(const renderer::RenderSettingEntry *entries,
+                         std::size_t count, std::size_t first) noexcept {
+  const char *section = entries[first].section;
+  std::size_t end = first;
+  while ((end < count) && (std::strcmp(entries[end].section, section) == 0)) {
+    ++end;
+  }
+  if (section_header(section, section_symbol(section))) {
+    begin_card();
+    for (std::size_t i = first; i < end; ++i) {
+      draw_setting(entries[i]);
+    }
+    end_card();
+  }
+  return end;
 }
 
 } // namespace
@@ -74,18 +120,14 @@ void draw_rendering_panel() noexcept {
     return;
   }
   bool open = true;
+  ImGui::SetNextWindowSize(ImVec2(editor_px(380.0F), editor_px(520.0F)),
+                           ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Rendering", &open)) {
     std::size_t count = 0U;
     const renderer::RenderSettingEntry *entries =
         renderer::render_setting_entries(&count);
-    const char *section = nullptr;
-    for (std::size_t i = 0U; i < count; ++i) {
-      if ((section == nullptr) ||
-          (std::strcmp(section, entries[i].section) != 0)) {
-        section = entries[i].section;
-        ImGui::SeparatorText(section);
-      }
-      draw_setting(entries[i]);
+    for (std::size_t i = 0U; i < count;) {
+      i = draw_section(entries, count, i);
     }
   }
   ImGui::End();
