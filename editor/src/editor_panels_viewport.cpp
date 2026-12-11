@@ -39,18 +39,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <filesystem>
-#include <limits>
-#include <memory>
-#include <vector>
 
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
-#include "engine/core/json.h"
 #include "engine/core/logging.h"
-#include "engine/core/mem_tracker.h"
 #include "engine/core/profiler.h"
-#include "engine/core/reflect.h"
 #include "engine/editor/editor_camera.h"
 #include "engine/engine.h"
 #include "engine/math/frustum.h"
@@ -64,7 +57,6 @@
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/physics_bridge.h"
-#include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 
 #include "ImGuizmo.h"

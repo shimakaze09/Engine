@@ -1,0 +1,1542 @@
+{
+ "files": {
+  "audio/src/audio.cpp": 1032,
+  "content/src/project_document.cpp": 1155,
+  "core/src/json.cpp": 1911,
+  "physics/src/convex_hull.cpp": 1108,
+  "physics/src/narrow_phase.cpp": 1064,
+  "physics/src/physics.cpp": 1123,
+  "physics/src/physics_query.cpp": 1260,
+  "renderer/src/command_buffer_flush_deferred.cpp": 1089,
+  "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
+  "renderer/src/render_device_bgfx.cpp": 1828,
+  "runtime/include/engine/runtime/world.h": 1461,
+  "runtime/src/engine_pipeline.cpp": 2250,
+  "runtime/src/scripting_bridge.cpp": 1394,
+  "runtime/src/serialization_util.cpp": 1634,
+  "runtime/src/world_components.cpp": 1593,
+  "scripting/src/dap_server.cpp": 1033,
+  "scripting/src/entity_script_bindings.cpp": 1432,
+  "scripting/src/physics_bindings.cpp": 1350
+ },
+ "functions": {
+  "audio/src/audio.cpp": {
+   "initialize_audio": {
+    "lines": [75]
+   }
+  },
+  "content/src/asset_catalog.cpp": {
+   "register_mounted_assets": {
+    "cognitive": [35],
+    "lines": [154]
+   }
+  },
+  "content/src/asset_references.cpp": {
+   "collect_asset_closure": {
+    "cognitive": [35],
+    "lines": [67],
+    "nesting": [5]
+   },
+   "scan_value": {
+    "nesting": [5]
+   }
+  },
+  "content/src/asset_sidecar.cpp": {
+   "parse_sidecar": {
+    "cognitive": [50],
+    "lines": [149],
+    "nesting": [5],
+    "parameters": [7]
+   }
+  },
+  "content/src/asset_stale_check.cpp": {
+   "find_changed_dependency": {
+    "cognitive": [29],
+    "lines": [61]
+   },
+   "find_or_insert": {
+    "nesting": [5]
+   },
+   "read_meta_source_record": {
+    "lines": [68]
+   },
+   "validate_stamp_outputs": {
+    "cognitive": [57],
+    "lines": [187]
+   }
+  },
+  "content/src/asset_streaming.cpp": {
+   "load_asset_async": {
+    "lines": [61]
+   },
+   "streaming_worker_main": {
+    "nesting": [5]
+   },
+   "update_asset_streaming": {
+    "lines": [95]
+   }
+  },
+  "content/src/asset_type_table.cpp": {
+   "consider": {
+    "parameters": [7]
+   }
+  },
+  "content/src/import_settings_resolve.cpp": {
+   "resolve_import_settings": {
+    "lines": [68]
+   }
+  },
+  "content/src/project_document.cpp": {
+   "format_project_document": {
+    "cognitive": [66],
+    "lines": [138],
+    "nesting": [5]
+   },
+   "parse_project_document": {
+    "cognitive": [70],
+    "lines": [237]
+   },
+   "read_physics": {
+    "cognitive": [59],
+    "lines": [101],
+    "nesting": [5]
+   },
+   "validate_collision_layers": {
+    "nesting": [5]
+   },
+   "validate_project_document": {
+    "cognitive": [44],
+    "lines": [104]
+   }
+  },
+  "core/src/bootstrap.cpp": {
+   "initialize_core": {
+    "cognitive": [44],
+    "lines": [163]
+   }
+  },
+  "core/src/command_line.cpp": {
+   "parse_command_line": {
+    "cognitive": [37],
+    "lines": [70],
+    "nesting": [5]
+   }
+  },
+  "core/src/console.cpp": {
+   "tokenize": {
+    "cognitive": [32],
+    "nesting": [5]
+   }
+  },
+  "core/src/durable_replace.cpp": {
+   "durable_create_directories": {
+    "cognitive": [45],
+    "lines": [100],
+    "nesting": [5]
+   },
+   "parent_directory_of": {
+    "lines": [67]
+   }
+  },
+  "core/src/input_map.cpp": {
+   "input_mapper_end_frame": {
+    "cognitive": [31]
+   }
+  },
+  "core/src/job_system.cpp": {
+   "validate_graph_acyclic": {
+    "nesting": [5]
+   }
+  },
+  "core/src/json.cpp": {
+   "copy_string": {
+    "cognitive": [102],
+    "lines": [130],
+    "nesting": [5]
+   },
+   "get_array_element": {
+    "cognitive": [40],
+    "lines": [83],
+    "nesting": [5]
+   },
+   "parse_number_token": {
+    "cognitive": [33]
+   },
+   "parse_object": {
+    "lines": [63]
+   },
+   "parse_string_token": {
+    "cognitive": [27],
+    "nesting": [5]
+   },
+   "parse_value": {
+    "lines": [68]
+   }
+  },
+  "core/src/json_edit.cpp": {
+   "json_replace_top_level_field": {
+    "cognitive": [41],
+    "lines": [162],
+    "parameters": [7]
+   },
+   "json_value_end": {
+    "nesting": [5]
+   }
+  },
+  "core/src/platform.cpp": {
+   "initialize_platform_impl": {
+    "lines": [84]
+   },
+   "translate_event": {
+    "lines": [104]
+   }
+  },
+  "core/src/platform_file_dialogs.cpp": {
+   "platform_request_file_dialog": {
+    "lines": [63]
+   }
+  },
+  "core/src/reflect.cpp": {
+   "add_field": {
+    "parameters": [7]
+   }
+  },
+  "core/src/touch_input.cpp": {
+   "touch_process_event": {
+    "cognitive": [47],
+    "lines": [156],
+    "nesting": [5]
+   }
+  },
+  "core/src/vfs.cpp": {
+   "canonical_virtual_path": {
+    "cognitive": [41],
+    "lines": [96]
+   },
+   "resolve": {
+    "lines": [68]
+   },
+   "vfs_read_binary_bounded": {
+    "lines": [67]
+   }
+  },
+  "editor/src/editor.cpp": {
+   "draw_editor_panels": {
+    "lines": [80]
+   },
+   "initialize_editor": {
+    "lines": [103]
+   }
+  },
+  "editor/src/editor_asset_create.cpp": {
+   "create_new_asset": {
+    "lines": [64]
+   }
+  },
+  "editor/src/editor_asset_index.cpp": {
+   "walk_directory": {
+    "cognitive": [27],
+    "lines": [75]
+   }
+  },
+  "editor/src/editor_asset_labels.cpp": {
+   "draw_asset_labels_row": {
+    "lines": [68]
+   }
+  },
+  "editor/src/editor_autosave.cpp": {
+   "autosave_begin_session": {
+    "lines": [62]
+   }
+  },
+  "editor/src/editor_chrome.cpp": {
+   "draw_document_group": {
+    "lines": [87]
+   },
+   "draw_status_bar": {
+    "lines": [66]
+   },
+   "draw_transport": {
+    "lines": [98]
+   }
+  },
+  "editor/src/editor_commands.cpp": {
+   "default_component_snapshot": {
+    "lines": [61]
+   },
+   "execute_reparent": {
+    "cognitive": [26],
+    "lines": [81]
+   }
+  },
+  "editor/src/editor_component_ops.cpp": {
+   "draw_component_header_menu": {
+    "lines": [70]
+   }
+  },
+  "editor/src/editor_console_commands.cpp": {
+   "complete_console_line": {
+    "lines": [71]
+   }
+  },
+  "editor/src/editor_entity_commands.cpp": {
+   "execute": {
+    "cognitive": [41],
+    "lines": [87]
+   }
+  },
+  "editor/src/editor_entity_tags.cpp": {
+   "draw_entity_tags_row": {
+    "lines": [69]
+   }
+  },
+  "editor/src/editor_fonts.cpp": {
+   "load_editor_fonts": {
+    "lines": [75]
+   }
+  },
+  "editor/src/editor_multi_edit.cpp": {
+   "multi_edit_stage_field": {
+    "lines": [85]
+   }
+  },
+  "editor/src/editor_panels_assets.cpp": {
+   "draw_asset_browser_panel": {
+    "lines": [72]
+   },
+   "draw_folder_import_settings": {
+    "lines": [79]
+   },
+   "draw_import_settings_inspector": {
+    "lines": [79]
+   }
+  },
+  "editor/src/editor_panels_console.cpp": {
+   "draw_console_panel": {
+    "cognitive": [34],
+    "lines": [122]
+   },
+   "draw_entry_row": {
+    "cognitive": [33],
+    "lines": [73]
+   }
+  },
+  "editor/src/editor_panels_diagnostics.cpp": {
+   "draw_profiler_flame_graph": {
+    "lines": [62]
+   }
+  },
+  "editor/src/editor_panels_inspector.cpp": {
+   "<lambda>": {
+    "cognitive": [27]
+   },
+   "draw_component_section": {
+    "lines": [69],
+    "parameters": [8]
+   },
+   "draw_component_sections": {
+    "cognitive": [62],
+    "lines": [268],
+    "nesting": [5]
+   },
+   "draw_inspector_panel": {
+    "cognitive": [32],
+    "lines": [154]
+   }
+  },
+  "editor/src/editor_panels_inspector_custom.cpp": {
+   "add_component_menu_candidates": {
+    "cognitive": [66]
+   },
+   "draw_add_component_submenu": {
+    "nesting": [5]
+   },
+   "draw_foliage_patch_fields": {
+    "cognitive": [30],
+    "lines": [119],
+    "nesting": [5]
+   },
+   "draw_mesh_component_fields": {
+    "lines": [74],
+    "nesting": [5]
+   }
+  },
+  "editor/src/editor_panels_inspector_generic.cpp": {
+   "draw_field": {
+    "cognitive": [56],
+    "lines": [127],
+    "nesting": [5]
+   },
+   "draw_layer_mask_field": {
+    "nesting": [5]
+   }
+  },
+  "editor/src/editor_panels_main.cpp": {
+   "draw_entity_row": {
+    "cognitive": [28],
+    "lines": [107]
+   },
+   "draw_main_menus": {
+    "cognitive": [60],
+    "lines": [159],
+    "nesting": [5]
+   }
+  },
+  "editor/src/editor_panels_material.cpp": {
+   "draw_material_editor_panel": {
+    "cognitive": [26],
+    "lines": [78]
+   }
+  },
+  "editor/src/editor_panels_rendering.cpp": {
+   "draw_setting": {
+    "nesting": [5]
+   }
+  },
+  "editor/src/editor_panels_viewport.cpp": {
+   "draw_scene_viewport_panel": {
+    "cognitive": [81],
+    "lines": [268]
+   }
+  },
+  "editor/src/editor_preferences.cpp": {
+   "draw_editor_preferences_panel": {
+    "lines": [65]
+   },
+   "draw_shortcut_bindings": {
+    "cognitive": [38],
+    "lines": [68],
+    "nesting": [5]
+   },
+   "read_line": {
+    "cognitive": [48],
+    "lines": [127]
+   }
+  },
+  "editor/src/editor_project_files.cpp": {
+   "next_timestamped_path": {
+    "parameters": [8]
+   }
+  },
+  "editor/src/editor_project_hub.cpp": {
+   "draw_recent_rows": {
+    "lines": [70]
+   }
+  },
+  "editor/src/editor_recent_list.cpp": {
+   "recent_list_load_once": {
+    "lines": [72]
+   }
+  },
+  "editor/src/editor_recovery.cpp": {
+   "write_recovery_copy": {
+    "lines": [62]
+   }
+  },
+  "editor/src/editor_reference_pickers.cpp": {
+   "draw_asset_reference_picker": {
+    "lines": [71]
+   },
+   "draw_entity_reference_picker": {
+    "lines": [75]
+   },
+   "draw_path_reference_picker": {
+    "lines": [63]
+   },
+   "scan_paths_by_extension": {
+    "parameters": [7]
+   }
+  },
+  "editor/src/editor_scene_document.cpp": {
+   "perform_scene_save_as": {
+    "lines": [82]
+   }
+  },
+  "editor/src/editor_scene_toolbar.cpp": {
+   "draw_scene_tool_strip": {
+    "lines": [124]
+   }
+  },
+  "editor/src/editor_script_behaviours.cpp": {
+   "draw_script_behaviour_list": {
+    "cognitive": [30],
+    "lines": [86]
+   }
+  },
+  "editor/src/editor_script_properties.cpp": {
+   "draw_field": {
+    "cognitive": [38]
+   },
+   "draw_script_property_fields": {
+    "cognitive": [45],
+    "lines": [90]
+   }
+  },
+  "editor/src/editor_session.cpp": {
+   "content_browser_state_load_once": {
+    "lines": [87]
+   },
+   "load_thumbnail_texture": {
+    "lines": [108]
+   }
+  },
+  "editor/src/editor_shortcuts.cpp": {
+   "commit_stored_shortcuts": {
+    "nesting": [5]
+   },
+   "run_editor_action": {
+    "lines": [89]
+   }
+  },
+  "editor/src/editor_symbols.cpp": {
+   "draw_symbol": {
+    "nesting": [5]
+   },
+   "parse_path": {
+    "cognitive": [50],
+    "lines": [146],
+    "nesting": [5]
+   },
+   "push_arc": {
+    "parameters": [8]
+   }
+  },
+  "editor/src/editor_theme.cpp": {
+   "apply_theme_colors": {
+    "lines": [76]
+   }
+  },
+  "editor/src/editor_transform_util.h": {
+   "gizmo_step_to_local": {
+    "nesting": [5],
+    "parameters": [7]
+   }
+  },
+  "editor/src/imgui_impl_bgfx.cpp": {
+   "ImGui_ImplBgfx_RenderDrawData": {
+    "cognitive": [38],
+    "lines": [104]
+   }
+  },
+  "math/include/engine/math/mat4.h": {
+   "inverse": {
+    "cognitive": [52],
+    "lines": [133]
+   }
+  },
+  "navigation/src/nav_bake.cpp": {
+   "<lambda>": {
+    "cognitive": [29]
+   },
+   "bake_nav_mesh": {
+    "cognitive": [153],
+    "lines": [286],
+    "nesting": [5]
+   },
+   "erode": {
+    "cognitive": [50],
+    "lines": [88],
+    "nesting": [5]
+   },
+   "link_surfaces": {
+    "cognitive": [33],
+    "nesting": [5]
+   }
+  },
+  "navigation/src/nav_mesh_file.cpp": {
+   "read_nav_mesh": {
+    "cognitive": [39],
+    "lines": [138]
+   },
+   "write_nav_mesh": {
+    "lines": [79]
+   }
+  },
+  "navigation/src/nav_query.cpp": {
+   "find_path": {
+    "cognitive": [68],
+    "lines": [179],
+    "nesting": [5]
+   },
+   "locate": {
+    "nesting": [5]
+   }
+  },
+  "physics/src/blocked_body_diagnostic.cpp": {
+   "report_blocked_bodies": {
+    "lines": [88]
+   }
+  },
+  "physics/src/ccd.cpp": {
+   "advance_to_contact": {
+    "parameters": [11]
+   },
+   "bilateral_advance_ccd": {
+    "cognitive": [84],
+    "lines": [306],
+    "nesting": [5]
+   }
+  },
+  "physics/src/character_move.cpp": {
+   "move_character": {
+    "cognitive": [46],
+    "lines": [133]
+   },
+   "segment_convex_distance": {
+    "lines": [80]
+   },
+   "sweep": {
+    "cognitive": [29],
+    "lines": [81],
+    "nesting": [5]
+   }
+  },
+  "physics/src/collider.cpp": {
+   "make_collider_world_geometry": {
+    "cognitive": [28],
+    "lines": [94],
+    "nesting": [5]
+   }
+  },
+  "physics/src/constraint_solver.cpp": {
+   "solve_constraints": {
+    "cognitive": [59],
+    "lines": [149],
+    "nesting": [5]
+   }
+  },
+  "physics/src/contact_clip.cpp": {
+   "clip_contact_manifold": {
+    "lines": [83]
+   },
+   "reduce_points": {
+    "lines": [78]
+   }
+  },
+  "physics/src/contact_manifold.cpp": {
+   "manifold_add_contact": {
+    "parameters": [9]
+   },
+   "reduce_manifold": {
+    "cognitive": [26],
+    "lines": [84]
+   }
+  },
+  "physics/src/contact_resolution.cpp": {
+   "apply_velocity_impulse": {
+    "cognitive": [74],
+    "lines": [124],
+    "nesting": [5],
+    "parameters": [13]
+   },
+   "record_single_point_contact_cache": {
+    "parameters": [10]
+   },
+   "relax_one_manifold": {
+    "cognitive": [60],
+    "lines": [140],
+    "nesting": [5]
+   },
+   "resolve_contact": {
+    "parameters": [20]
+   },
+   "resolve_manifold_contact": {
+    "cognitive": [150],
+    "lines": [291],
+    "nesting": [5],
+    "parameters": [19]
+   },
+   "resolve_speculative_contact": {
+    "parameters": [8]
+   }
+  },
+  "physics/src/convex_hull.cpp": {
+   "build_convex_hull": {
+    "cognitive": [104],
+    "lines": [230],
+    "nesting": [5]
+   },
+   "epa": {
+    "cognitive": [78],
+    "lines": [139],
+    "nesting": [5],
+    "parameters": [7]
+   },
+   "resolve_degenerate_simplex": {
+    "cognitive": [34],
+    "lines": [105],
+    "parameters": [7]
+   },
+   "seed_from_segment": {
+    "parameters": [10]
+   },
+   "seed_from_triangle": {
+    "parameters": [11]
+   },
+   "support": {
+    "parameters": [7]
+   }
+  },
+  "physics/src/joints/hinge_joint.cpp": {
+   "solve_hinge_joint": {
+    "cognitive": [27],
+    "lines": [77]
+   }
+  },
+  "physics/src/joints/joint_projection.cpp": {
+   "eigen_symmetric3": {
+    "cognitive": [31],
+    "nesting": [5]
+   }
+  },
+  "physics/src/joints/slider_joint.cpp": {
+   "solve_slider_joint": {
+    "lines": [71]
+   }
+  },
+  "physics/src/narrow_phase.cpp": {
+   "narrow_phase_aabb_aabb": {
+    "lines": [112]
+   },
+   "narrow_phase_aabb_sphere": {
+    "cognitive": [42],
+    "lines": [115]
+   },
+   "narrow_phase_affine_heightfield": {
+    "cognitive": [38],
+    "lines": [129],
+    "nesting": [5]
+   },
+   "narrow_phase_capsule_aabb": {
+    "lines": [81]
+   },
+   "narrow_phase_heightfield": {
+    "cognitive": [68],
+    "lines": [170],
+    "nesting": [5]
+   },
+   "narrow_phase_sphere_sphere": {
+    "lines": [66]
+   }
+  },
+  "physics/src/narrow_phase_tri_mesh.cpp": {
+   "convex_contact": {
+    "cognitive": [26]
+   },
+   "narrow_phase_tri_mesh": {
+    "cognitive": [37],
+    "lines": [106]
+   }
+  },
+  "physics/src/physics.cpp": {
+   "<lambda>": {
+    "cognitive": [37]
+   },
+   "note_trigger_overlap": {
+    "parameters": [9]
+   },
+   "resolve_collisions": {
+    "cognitive": [244],
+    "lines": [598],
+    "nesting": [5]
+   }
+  },
+  "physics/src/physics_query.cpp": {
+   "ray_intersects_capsule": {
+    "cognitive": [26],
+    "lines": [70],
+    "nesting": [5]
+   },
+   "ray_intersects_geometry": {
+    "parameters": [7]
+   },
+   "ray_intersects_triangle": {
+    "parameters": [7]
+   },
+   "raycast": {
+    "parameters": [7]
+   },
+   "raycast_all": {
+    "cognitive": [40],
+    "lines": [85],
+    "nesting": [5],
+    "parameters": [8]
+   },
+   "sweep_box": {
+    "parameters": [8]
+   },
+   "sweep_capsule": {
+    "parameters": [9]
+   },
+   "sweep_query_shape": {
+    "cognitive": [28],
+    "lines": [76],
+    "nesting": [5],
+    "parameters": [10]
+   },
+   "sweep_sphere": {
+    "parameters": [8]
+   }
+  },
+  "physics/src/physics_step.cpp": {
+   "step_physics_range": {
+    "cognitive": [98],
+    "lines": [172],
+    "nesting": [5]
+   }
+  },
+  "physics/src/tri_mesh.cpp": {
+   "build_tri_mesh": {
+    "lines": [101]
+   },
+   "collect_tri_mesh_triangles": {
+    "nesting": [5]
+   },
+   "ray_triangle_intersect": {
+    "parameters": [7]
+   },
+   "raycast_tri_mesh": {
+    "nesting": [5]
+   }
+  },
+  "renderer/src/asset_database.cpp": {
+   "evict_mesh_assets_over_budget": {
+    "cognitive": [26],
+    "lines": [64]
+   }
+  },
+  "renderer/src/asset_manager.cpp": {
+   "process_load_like_request": {
+    "cognitive": [31],
+    "lines": [130]
+   },
+   "sync_requested_residency": {
+    "cognitive": [27],
+    "nesting": [5]
+   }
+  },
+  "renderer/src/command_buffer.cpp": {
+   "destroy_backend_resources": {
+    "cognitive": [48],
+    "lines": [228]
+   },
+   "refresh_backend_program_state": {
+    "cognitive": [29],
+    "lines": [150]
+   }
+  },
+  "renderer/src/command_buffer_capture.cpp": {
+   "ensure_scene_capture_target": {
+    "lines": [68]
+   }
+  },
+  "renderer/src/command_buffer_flush.cpp": {
+   "flush_renderer_view": {
+    "cognitive": [38],
+    "lines": [228]
+   }
+  },
+  "renderer/src/command_buffer_flush_captures.cpp": {
+   "draw_offscreen_scene": {
+    "cognitive": [38],
+    "lines": [122],
+    "nesting": [5]
+   }
+  },
+  "renderer/src/command_buffer_flush_deferred.cpp": {
+   "<lambda>": {
+    "cognitive": [70]
+   },
+   "flush_deferred_path": {
+    "cognitive": [399],
+    "lines": [1016],
+    "nesting": [5]
+   }
+  },
+  "renderer/src/command_buffer_flush_forward.cpp": {
+   "<lambda>": {
+    "cognitive": [33]
+   },
+   "flush_debug_overlay": {
+    "cognitive": [36],
+    "lines": [93],
+    "nesting": [5]
+   },
+   "flush_forward_path": {
+    "cognitive": [67],
+    "lines": [264],
+    "nesting": [5]
+   }
+  },
+  "renderer/src/command_buffer_flush_post.cpp": {
+   "flush_post_chain": {
+    "cognitive": [67],
+    "lines": [267],
+    "nesting": [5]
+   }
+  },
+  "renderer/src/command_buffer_flush_shadows.cpp": {
+   "flush_shadow_passes": {
+    "cognitive": [67],
+    "lines": [257],
+    "nesting": [5]
+   }
+  },
+  "renderer/src/command_buffer_flush_uniforms.cpp": {
+   "bind_pbr_shadow_uniforms": {
+    "cognitive": [31],
+    "lines": [97]
+   },
+   "draw_forward_command": {
+    "parameters": [8]
+   },
+   "upload_forward_light_selection": {
+    "lines": [68]
+   }
+  },
+  "renderer/src/command_buffer_ibl.cpp": {
+   "ensure_irradiance_environment": {
+    "lines": [84]
+   },
+   "ensure_prefiltered_environment": {
+    "lines": [104]
+   }
+  },
+  "renderer/src/command_buffer_init_core.cpp": {
+   "init_backend_core": {
+    "cognitive": [44],
+    "lines": [293]
+   },
+   "resolve_pbr_program_state": {
+    "lines": [104]
+   }
+  },
+  "renderer/src/command_buffer_init_environment.cpp": {
+   "init_backend_environment": {
+    "cognitive": [35],
+    "lines": [141]
+   }
+  },
+  "renderer/src/command_buffer_init_lighting.cpp": {
+   "init_backend_lighting": {
+    "cognitive": [80],
+    "lines": [278],
+    "nesting": [5]
+   },
+   "resolve_deferred_light_program_state": {
+    "lines": [99]
+   },
+   "resolve_gbuffer_skinned_program_state": {
+    "lines": [65]
+   }
+  },
+  "renderer/src/command_buffer_init_post.cpp": {
+   "init_backend_post": {
+    "cognitive": [39],
+    "lines": [189],
+    "nesting": [5]
+   }
+  },
+  "renderer/src/command_buffer_reflection_probes.cpp": {
+   "bake_probe": {
+    "parameters": [7]
+   },
+   "capture_faces": {
+    "lines": [77]
+   }
+  },
+  "renderer/src/command_buffer_skinning.cpp": {
+   "upload_skinned_gbuffer_uniforms": {
+    "lines": [79],
+    "parameters": [10]
+   }
+  },
+  "renderer/src/gpu_profiler.cpp": {
+   "shutdown_gpu_profiler": {
+    "nesting": [5]
+   }
+  },
+  "renderer/src/light_culling.cpp": {
+   "cull_lights_tiled": {
+    "cognitive": [35],
+    "lines": [108],
+    "nesting": [5],
+    "parameters": [7]
+   },
+   "tile_frustum": {
+    "parameters": [9]
+   }
+  },
+  "renderer/src/material_loader.cpp": {
+   "load_material_recursive": {
+    "parameters": [7]
+   },
+   "parse_material_text": {
+    "cognitive": [59],
+    "lines": [170],
+    "parameters": [10]
+   },
+   "read_optional_texture_ref": {
+    "parameters": [8]
+   },
+   "resolve_one_texture_slot": {
+    "lines": [83],
+    "parameters": [7]
+   }
+  },
+  "renderer/src/material_writer.cpp": {
+   "save_material_asset": {
+    "cognitive": [41],
+    "lines": [80]
+   }
+  },
+  "renderer/src/mesh_loader.cpp": {
+   "load_mesh_data_from_file": {
+    "cognitive": [36],
+    "lines": [157]
+   },
+   "mesh_data_valid": {
+    "cognitive": [26],
+    "nesting": [5]
+   },
+   "upload_mesh_streams": {
+    "parameters": [10]
+   }
+  },
+  "renderer/src/mesh_primitives.cpp": {
+   "build_capsule_mesh": {
+    "lines": [63]
+   },
+   "build_cylinder_mesh": {
+    "lines": [95]
+   }
+  },
+  "renderer/src/pass_resources.cpp": {
+   "create_gpu_resources": {
+    "lines": [156]
+   }
+  },
+  "renderer/src/render_device_bgfx.cpp": {
+   "bgfx_create_buffer": {
+    "lines": [63]
+   },
+   "bgfx_create_render_target": {
+    "cognitive": [36],
+    "lines": [105]
+   },
+   "bgfx_create_texture": {
+    "cognitive": [47],
+    "lines": [142]
+   },
+   "initialize_render_device": {
+    "lines": [125]
+   },
+   "screenShot": {
+    "parameters": [8]
+   },
+   "stage_texel_chain": {
+    "lines": [72],
+    "nesting": [5],
+    "parameters": [8]
+   }
+  },
+  "renderer/src/render_device_bgfx_programs.cpp": {
+   "bgfx_create_program_binary_introspected": {
+    "parameters": [8]
+   }
+  },
+  "renderer/src/render_device_null.cpp": {
+   "fill_null_render_device": {
+    "lines": [67]
+   },
+   "null_create_program_binary_introspected": {
+    "parameters": [8]
+   }
+  },
+  "renderer/src/screenshot_png.cpp": {
+   "write_bgra_png": {
+    "lines": [78],
+    "parameters": [7]
+   }
+  },
+  "renderer/src/shader_system.cpp": {
+   "read_cooked_stage": {
+    "parameters": [8]
+   },
+   "try_cooked_program": {
+    "lines": [72]
+   }
+  },
+  "renderer/src/shadow_caster_draw.cpp": {
+   "directional_shadow_cache_key": {
+    "parameters": [8]
+   },
+   "draw_shadow_caster": {
+    "lines": [68]
+   }
+  },
+  "renderer/src/shadow_map.cpp": {
+   "compute_cascade_matrix": {
+    "lines": [117],
+    "parameters": [8]
+   }
+  },
+  "renderer/src/shadow_masked_programs.cpp": {
+   "load_masked_program": {
+    "parameters": [7]
+   }
+  },
+  "renderer/src/texel_downsample.cpp": {
+   "downsample": {
+    "nesting": [5]
+   },
+   "downsample_srgb": {
+    "nesting": [5]
+   },
+   "downsample_texels": {
+    "parameters": [7]
+   }
+  },
+  "renderer/src/texture_loader.cpp": {
+   "load_hdr_equirect_cubemap": {
+    "lines": [120]
+   },
+   "load_texture": {
+    "cognitive": [45],
+    "lines": [147]
+   }
+  },
+  "runtime/include/engine/runtime/world.h": {
+   "for_each_primary": {
+    "cognitive": [70]
+   }
+  },
+  "runtime/src/animation_assets.cpp": {
+   "load_animation_clip_asset": {
+    "cognitive": [41],
+    "lines": [101],
+    "nesting": [5]
+   }
+  },
+  "runtime/src/animation_system.cpp": {
+   "fire_clip_events": {
+    "parameters": [8]
+   },
+   "parse_controller": {
+    "nesting": [5]
+   },
+   "update_animations": {
+    "cognitive": [40],
+    "lines": [138],
+    "nesting": [5]
+   }
+  },
+  "runtime/src/camera_manager.cpp": {
+   "evaluate": {
+    "lines": [89]
+   }
+  },
+  "runtime/src/character_controller.cpp": {
+   "move_character": {
+    "lines": [90]
+   }
+  },
+  "runtime/src/collider_mesh_resolution.cpp": {
+   "install_collider_meshes": {
+    "cognitive": [29],
+    "lines": [71]
+   }
+  },
+  "runtime/src/engine.cpp": {
+   "bootstrap": {
+    "cognitive": [37],
+    "lines": [241]
+   }
+  },
+  "runtime/src/engine_bootstrap_content.cpp": {
+   "load_bootstrap_meshes": {
+    "lines": [91]
+   }
+  },
+  "runtime/src/engine_config_strings.cpp": {
+   "adopt_config_strings": {
+    "lines": [78]
+   }
+  },
+  "runtime/src/engine_frame_collect.cpp": {
+   "collect_reflection_probes": {
+    "lines": [67]
+   },
+   "collect_scene_lights": {
+    "lines": [67]
+   }
+  },
+  "runtime/src/engine_pipeline.cpp": {
+   "execute_frame": {
+    "lines": [92]
+   },
+   "initialize": {
+    "lines": [174]
+   },
+   "stage_assets": {
+    "lines": [63]
+   },
+   "stage_diagnostics": {
+    "lines": [120]
+   },
+   "stage_play_transitions": {
+    "lines": [91]
+   },
+   "stage_render": {
+    "lines": [86]
+   },
+   "stage_render_prep_graph": {
+    "cognitive": [30],
+    "lines": [144]
+   }
+  },
+  "runtime/src/mesh_reference_resolution.cpp": {
+   "bind_reference": {
+    "parameters": [7]
+   }
+  },
+  "runtime/src/nav_agent.cpp": {
+   "step_agent": {
+    "cognitive": [28],
+    "lines": [102]
+   },
+   "walk_nav_agent_path": {
+    "parameters": [7]
+   }
+  },
+  "runtime/src/nav_mesh_surface_file.cpp": {
+   "bake_and_encode": {
+    "parameters": [7]
+   }
+  },
+  "runtime/src/physics_bridge.cpp": {
+   "raycast": {
+    "parameters": [7]
+   },
+   "raycast_all": {
+    "parameters": [8]
+   },
+   "sweep_box": {
+    "parameters": [8]
+   },
+   "sweep_capsule": {
+    "parameters": [9]
+   },
+   "sweep_sphere": {
+    "parameters": [8]
+   }
+  },
+  "runtime/src/play_recording.cpp": {
+   "begin_play_replay": {
+    "lines": [61]
+   },
+   "parse_manifest": {
+    "cognitive": [26]
+   }
+  },
+  "runtime/src/project.cpp": {
+   "open_project": {
+    "cognitive": [45],
+    "lines": [151]
+   }
+  },
+  "runtime/src/project_create.cpp": {
+   "create_project": {
+    "lines": [100]
+   }
+  },
+  "runtime/src/render_prep_pipeline.cpp": {
+   "enqueue_render_prep_pipeline": {
+    "lines": [97],
+    "parameters": [16]
+   },
+   "render_prep_chunk_job": {
+    "cognitive": [112],
+    "lines": [228],
+    "nesting": [5]
+   }
+  },
+  "runtime/src/save_data.cpp": {
+   "list_game_saves_in": {
+    "cognitive": [50],
+    "lines": [99],
+    "nesting": [5]
+   },
+   "parse_header": {
+    "lines": [78]
+   },
+   "read_game_data_from": {
+    "lines": [80]
+   },
+   "save_game_data_to": {
+    "lines": [78]
+   }
+  },
+  "runtime/src/scene_environment.cpp": {
+   "update_scene_environment": {
+    "lines": [62]
+   }
+  },
+  "runtime/src/scene_serializer.cpp": {
+   "<lambda>": {
+    "cognitive": [45]
+   },
+   "check_asset_reference": {
+    "parameters": [7]
+   },
+   "copy_world_contents": {
+    "cognitive": [29]
+   },
+   "deserialize_scene_entities": {
+    "cognitive": [243],
+    "lines": [65],
+    "nesting": [5]
+   },
+   "load_scene_document": {
+    "lines": [140]
+   },
+   "serialize_scene_to_writer": {
+    "cognitive": [77],
+    "lines": [96]
+   }
+  },
+  "runtime/src/scripting_bridge.cpp": {
+   "make_scripting_runtime_services": {
+    "lines": [85]
+   },
+   "scripting_add_hinge_joint": {
+    "parameters": [9]
+   },
+   "scripting_clone_entity_op": {
+    "cognitive": [29]
+   },
+   "scripting_find_path_op": {
+    "parameters": [10]
+   },
+   "scripting_get_active_camera": {
+    "parameters": [8]
+   },
+   "scripting_load_asset_async": {
+    "lines": [85]
+   },
+   "scripting_overlap_box": {
+    "parameters": [10]
+   },
+   "scripting_overlap_sphere": {
+    "parameters": [8]
+   },
+   "scripting_raycast": {
+    "parameters": [11]
+   },
+   "scripting_raycast_all": {
+    "parameters": [12]
+   },
+   "scripting_sweep_box": {
+    "parameters": [14]
+   },
+   "scripting_sweep_capsule": {
+    "parameters": [15]
+   },
+   "scripting_sweep_sphere": {
+    "parameters": [12]
+   }
+  },
+  "runtime/src/serialization_util.cpp": {
+   "read_behaviour_property_object": {
+    "cognitive": [35],
+    "nesting": [5]
+   },
+   "read_collider_component": {
+    "cognitive": [33],
+    "lines": [73]
+   },
+   "read_foliage_patch_component": {
+    "cognitive": [65],
+    "lines": [131]
+   },
+   "read_reflected_component": {
+    "cognitive": [47],
+    "lines": [88],
+    "nesting": [5]
+   },
+   "write_behaviour_property_members": {
+    "nesting": [5]
+   },
+   "write_reflected_component": {
+    "cognitive": [33],
+    "lines": [99],
+    "nesting": [5]
+   }
+  },
+  "runtime/src/service_registry.cpp": {
+   "register_engine_subsystem_services": {
+    "lines": [139],
+    "parameters": [7]
+   }
+  },
+  "runtime/src/spring_arm_update.cpp": {
+   "update_spring_arm_cameras": {
+    "lines": [87]
+   }
+  },
+  "runtime/src/world.cpp": {
+   "build_physics_transform": {
+    "lines": [74]
+   },
+   "propagate_world_transforms": {
+    "cognitive": [76],
+    "lines": [245],
+    "nesting": [5]
+   }
+  },
+  "runtime/src/world_components.cpp": {
+   "add_rigid_body": {
+    "lines": [66]
+   },
+   "add_transform": {
+    "lines": [91]
+   },
+   "find_entity_by_name": {
+    "nesting": [5]
+   }
+  },
+  "runtime/src/world_lifecycle.cpp": {
+   "create_entity_with_persistent_id": {
+    "cognitive": [37],
+    "lines": [105],
+    "nesting": [5]
+   },
+   "link_transform_node": {
+    "cognitive": [34],
+    "lines": [72]
+   },
+   "rebuild_hierarchy_links": {
+    "lines": [62]
+   }
+  },
+  "runtime/src/world_state_hash.cpp": {
+   "state_hash": {
+    "lines": [104]
+   }
+  },
+  "scripting/src/coroutine_bindings.cpp": {
+   "start_lua_coroutine": {
+    "lines": [72]
+   }
+  },
+  "scripting/src/dap_server.cpp": {
+   "handle_variables": {
+    "cognitive": [37],
+    "lines": [100],
+    "nesting": [5]
+   },
+   "process_message": {
+    "cognitive": [34],
+    "lines": [106]
+   },
+   "try_extract_message": {
+    "cognitive": [27],
+    "lines": [85]
+   }
+  },
+  "scripting/src/debug_bindings.cpp": {
+   "debugger_capture_watch_values": {
+    "cognitive": [34],
+    "lines": [62]
+   },
+   "scripting_debug_hook": {
+    "cognitive": [37],
+    "lines": [92],
+    "nesting": [5]
+   }
+  },
+  "scripting/src/entity_script_bindings.cpp": {
+   "call_module_function": {
+    "parameters": [7]
+   },
+   "dispatch_entity_scripts_tick": {
+    "cognitive": [30],
+    "nesting": [5]
+   },
+   "dispatch_pending_entity_reloads": {
+    "nesting": [5]
+   },
+   "get_or_load_entity_script_module": {
+    "cognitive": [36],
+    "lines": [124],
+    "nesting": [5]
+   }
+  },
+  "scripting/src/input_bindings.cpp": {
+   "read_bounded_field": {
+    "parameters": [8]
+   }
+  },
+  "scripting/src/lua_math_values.cpp": {
+   "install_math_values": {
+    "lines": [83]
+   },
+   "install_type": {
+    "parameters": [9]
+   }
+  },
+  "scripting/src/mesh_material_bindings.cpp": {
+   "lua_engine_spawn_shape": {
+    "lines": [74]
+   }
+  },
+  "scripting/src/persist_bindings.cpp": {
+   "lua_engine_load_data": {
+    "cognitive": [46],
+    "lines": [123]
+   },
+   "lua_engine_save_data": {
+    "cognitive": [37],
+    "lines": [104],
+    "nesting": [5]
+   }
+  },
+  "scripting/src/physics_bindings.cpp": {
+   "register_physics_bindings": {
+    "lines": [92]
+   }
+  },
+  "scripting/src/script_property_bindings.cpp": {
+   "lua_engine_get_property": {
+    "lines": [80]
+   }
+  },
+  "scripting/src/script_property_scan.cpp": {
+   "read_table_form": {
+    "cognitive": [38],
+    "lines": [82],
+    "nesting": [5]
+   },
+   "scan": {
+    "cognitive": [36],
+    "nesting": [5]
+   },
+   "skip_space_and_comments": {
+    "cognitive": [27],
+    "nesting": [5]
+   }
+  },
+  "scripting/src/script_reload.cpp": {
+   "deep_snapshot_table": {
+    "lines": [69]
+   },
+   "restore_globals_trampoline": {
+    "lines": [85]
+   },
+   "snapshot_globals_trampoline": {
+    "lines": [86],
+    "nesting": [5]
+   }
+  }
+ }
+}

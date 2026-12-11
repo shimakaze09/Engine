@@ -99,9 +99,22 @@ Calling a rule enforced without one of these three is prohibited.
   migration is approved, and the change proves the new contract and
   preserves a legacy mode where content compatibility requires it. Never
   weaken, skip, disable or delete a test to make a change pass.
-- **[REVIEW]** One responsibility per translation unit; ~1,000 lines is the
-  review trigger for engine sources. Split growing tests into focused
-  suites, preserving test names.
+- **[CI][REVIEW]** Small units
+  ([0025](docs/decisions/0025-small-units-and-loose-coupling.md)). An
+  engine function body stays within 60 lines (aim for 40), takes at most
+  6 parameters, nests at most 4 levels and has a cognitive complexity of
+  at most 25; an engine source file stays within 1,000 lines and holds
+  one responsibility (`tools/check_code_size.py`). Its baseline of older
+  code only shrinks: a change that improves a recorded function records
+  it with `--update-baseline` in the same commit. Split a function by
+  step, not by line count; group a long parameter list into a struct.
+  Split growing tests into focused suites, preserving test names.
+- **[CI][REVIEW]** Minimal coupling. A module depends only on the modules
+  below it, and only through their `include/` headers
+  (`tools/check_module_deps.py`). Code receives what it uses as
+  parameters or owned members: no new mutable globals, service-locator
+  lookups or global setters (today's are #818, #813 and #849). A type
+  exposes the smallest interface its callers need.
 - **[OWNER]** No new third-party dependencies, and never ones requiring
   exceptions or RTTI in engine code.
 - **[CI]** Third-party code is content-addressed: every FetchContent git
