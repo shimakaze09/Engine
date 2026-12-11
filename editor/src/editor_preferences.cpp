@@ -283,6 +283,69 @@ ImGuiKey captured_key() noexcept {
   return ImGuiKey_None;
 }
 
+/// Ends a chord capture the window no longer has focus for, or binds the
+/// chord just pressed; a chord another action holds, or a key that cannot
+/// be bound, is refused and named in `refusal`.
+void take_captured_chord(char *refusal, std::size_t size) noexcept {
+  const EditorAction capturing = shortcut_capture_target();
+  if (capturing == EditorAction::Count) {
+    return;
+  }
+  if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+    end_shortcut_capture();
+    return;
+  }
+  const ImGuiKey key = captured_key();
+  if (key == ImGuiKey_None) {
+    return;
+  }
+  if (key != ImGuiKey_Escape) {
+    const ImGuiKeyChord chord =
+        static_cast<ImGuiKeyChord>(ImGui::GetIO().KeyMods) | key;
+    EditorAction conflict = EditorAction::Count;
+    if (rebind_editor_action(capturing, chord, &conflict)) {
+      refusal[0] = '\0';
+      ImGui::MarkIniSettingsDirty();
+    } else if (conflict != EditorAction::Count) {
+      std::snprintf(refusal, size, "That chord is %s's.",
+                    editor_shortcut(conflict).label);
+    } else {
+      std::snprintf(refusal, size, "That key cannot be bound.");
+    }
+  }
+  end_shortcut_capture();
+}
+
+/// One action's row: its label, and its chord as a button that starts or
+/// ends a capture, with Remove Shortcut on its context menu.
+void draw_shortcut_row(const EditorShortcut &row, char *refusal) noexcept {
+  ImGui::TableNextRow();
+  ImGui::TableNextColumn();
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextUnformatted(row.label);
+  ImGui::TableNextColumn();
+  ImGui::PushID(row.id);
+  const bool capturing = shortcut_capture_target() == row.action;
+  const char *shown =
+      capturing ? "Press a chord..." : editor_shortcut_text(row.action);
+  if (ImGui::Button((shown[0] != '\0') ? shown : "(none)")) {
+    if (capturing) {
+      end_shortcut_capture();
+    } else {
+      begin_shortcut_capture(row.action);
+    }
+    refusal[0] = '\0';
+  }
+  if (ImGui::BeginPopupContextItem("binding_menu")) {
+    if (ImGui::MenuItem("Remove Shortcut", nullptr, false, row.chord != 0) &&
+        rebind_editor_action(row.action, 0, nullptr)) {
+      ImGui::MarkIniSettingsDirty();
+    }
+    ImGui::EndPopup();
+  }
+  ImGui::PopID();
+}
+
 /// The Shortcuts section: every action's chord, rebound by clicking it and
 /// pressing the new one, or removed from its context menu. Escape,
 /// clicking it again or leaving the window cancels, so a capture never
@@ -295,62 +358,12 @@ void draw_shortcut_bindings() noexcept {
     end_shortcut_capture();
     return;
   }
-  const EditorAction capturing = shortcut_capture_target();
-  if ((capturing != EditorAction::Count) &&
-      !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-    end_shortcut_capture();
-  } else if (capturing != EditorAction::Count) {
-    const ImGuiKey key = captured_key();
-    if (key == ImGuiKey_Escape) {
-      end_shortcut_capture();
-    } else if (key != ImGuiKey_None) {
-      const ImGuiKeyChord chord =
-          static_cast<ImGuiKeyChord>(ImGui::GetIO().KeyMods) | key;
-      EditorAction conflict = EditorAction::Count;
-      if (rebind_editor_action(capturing, chord, &conflict)) {
-        s_refusal[0] = '\0';
-        ImGui::MarkIniSettingsDirty();
-      } else if (conflict != EditorAction::Count) {
-        std::snprintf(s_refusal, sizeof(s_refusal), "That chord is %s's.",
-                      editor_shortcut(conflict).label);
-      } else {
-        std::snprintf(s_refusal, sizeof(s_refusal),
-                      "That key cannot be bound.");
-      }
-      end_shortcut_capture();
-    }
-  }
+  take_captured_chord(s_refusal, sizeof(s_refusal));
   if (ImGui::BeginTable("shortcuts", 2,
                         ImGuiTableFlags_RowBg |
                             ImGuiTableFlags_SizingFixedFit)) {
     for (std::size_t i = 0U; i < editor_shortcut_count(); ++i) {
-      const EditorShortcut &row = editor_shortcut_at(i);
-      ImGui::TableNextRow();
-      ImGui::TableNextColumn();
-      ImGui::AlignTextToFramePadding();
-      ImGui::TextUnformatted(row.label);
-      ImGui::TableNextColumn();
-      ImGui::PushID(row.id);
-      const char *shown = (shortcut_capture_target() == row.action)
-                              ? "Press a chord..."
-                              : editor_shortcut_text(row.action);
-      if (ImGui::Button((shown[0] != '\0') ? shown : "(none)")) {
-        if (shortcut_capture_target() == row.action) {
-          end_shortcut_capture();
-        } else {
-          begin_shortcut_capture(row.action);
-        }
-        s_refusal[0] = '\0';
-      }
-      if (ImGui::BeginPopupContextItem("binding_menu")) {
-        if (ImGui::MenuItem("Remove Shortcut", nullptr, false,
-                            row.chord != 0) &&
-            rebind_editor_action(row.action, 0, nullptr)) {
-          ImGui::MarkIniSettingsDirty();
-        }
-        ImGui::EndPopup();
-      }
-      ImGui::PopID();
+      draw_shortcut_row(editor_shortcut_at(i), s_refusal);
     }
     ImGui::EndTable();
   }
@@ -423,6 +436,73 @@ void draw_appearance() noexcept {
   end_property();
 }
 
+/// The Font section: the CJK face in use, and the file to use next time.
+void draw_font_section() noexcept {
+  if (!section_header("Font", Symbol::Book)) {
+    return;
+  }
+  ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
+                     (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont : "none");
+  begin_property("Font file");
+  ImGui::InputTextWithHint(kPropertyValueId, "empty uses the bundled face",
+                           g_fontDraft, sizeof(g_fontDraft));
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("A .ttf, .ttc or .otf file with the characters "
+                      "your project uses");
+  }
+  end_property();
+  if (ImGui::Button("Apply")) {
+    static_cast<void>(core::cvar_set_string(kCjkFontCvar, g_fontDraft));
+    ImGui::MarkIniSettingsDirty();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Use bundled")) {
+    g_fontDraft[0] = '\0';
+    static_cast<void>(core::cvar_set_string(kCjkFontCvar, ""));
+    ImGui::MarkIniSettingsDirty();
+  }
+  ImGui::TextDisabled("Takes effect the next time the editor starts.");
+}
+
+/// The Scene View section: the size of the light and camera icons.
+void draw_scene_view_section() noexcept {
+  if (!section_header("Scene View", Symbol::Camera)) {
+    return;
+  }
+  begin_property("Icon Size");
+  if (ImGui::SliderFloat(kPropertyValueId, &editor_session().iconScale,
+                         kMinSceneIconScale, kMaxSceneIconScale, "%.2fx",
+                         ImGuiSliderFlags_AlwaysClamp)) {
+    ImGui::MarkIniSettingsDirty();
+  }
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("Size of the light and camera icons in the Scene "
+                      "view, which are picked within what they draw");
+  }
+  end_property();
+}
+
+/// The Autosave section: how often an unsaved scene is copied aside.
+void draw_autosave_section() noexcept {
+  if (!section_header("Autosave", Symbol::Clock)) {
+    return;
+  }
+  int minutes = autosave_minutes();
+  begin_property("Every");
+  if (ImGui::SliderInt(kPropertyValueId, &minutes, 0, kMaxAutosaveMinutes,
+                       (minutes == 0) ? "off" : "%d min",
+                       ImGuiSliderFlags_AlwaysClamp)) {
+    set_autosave_minutes(minutes);
+    ImGui::MarkIniSettingsDirty();
+  }
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("How often an unsaved scene is copied to the "
+                      "project's data folder, never over its file. After "
+                      "a crash the next launch offers the copy.");
+  }
+  end_property();
+}
+
 } // namespace
 
 void register_editor_preferences() noexcept {
@@ -475,59 +555,9 @@ void draw_editor_preferences_panel() noexcept {
   bool open = true;
   if (ImGui::Begin("Preferences", &open)) {
     draw_appearance();
-    if (section_header("Font", Symbol::Book)) {
-      ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
-                         (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont
-                                                      : "none");
-      begin_property("Font file");
-      ImGui::InputTextWithHint(kPropertyValueId, "empty uses the bundled face",
-                               g_fontDraft, sizeof(g_fontDraft));
-      if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("A .ttf, .ttc or .otf file with the characters "
-                          "your project uses");
-      }
-      end_property();
-      if (ImGui::Button("Apply")) {
-        static_cast<void>(core::cvar_set_string(kCjkFontCvar, g_fontDraft));
-        ImGui::MarkIniSettingsDirty();
-      }
-      ImGui::SameLine();
-      if (ImGui::Button("Use bundled")) {
-        g_fontDraft[0] = '\0';
-        static_cast<void>(core::cvar_set_string(kCjkFontCvar, ""));
-        ImGui::MarkIniSettingsDirty();
-      }
-      ImGui::TextDisabled("Takes effect the next time the editor starts.");
-    }
-    if (section_header("Scene View", Symbol::Camera)) {
-      begin_property("Icon Size");
-      if (ImGui::SliderFloat(kPropertyValueId, &editor_session().iconScale,
-                             kMinSceneIconScale, kMaxSceneIconScale, "%.2fx",
-                             ImGuiSliderFlags_AlwaysClamp)) {
-        ImGui::MarkIniSettingsDirty();
-      }
-      if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Size of the light and camera icons in the Scene "
-                          "view, which are picked within what they draw");
-      }
-      end_property();
-    }
-    if (section_header("Autosave", Symbol::Clock)) {
-      int minutes = autosave_minutes();
-      begin_property("Every");
-      if (ImGui::SliderInt(kPropertyValueId, &minutes, 0, kMaxAutosaveMinutes,
-                           (minutes == 0) ? "off" : "%d min",
-                           ImGuiSliderFlags_AlwaysClamp)) {
-        set_autosave_minutes(minutes);
-        ImGui::MarkIniSettingsDirty();
-      }
-      if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("How often an unsaved scene is copied to the "
-                          "project's data folder, never over its file. After "
-                          "a crash the next launch offers the copy.");
-      }
-      end_property();
-    }
+    draw_font_section();
+    draw_scene_view_section();
+    draw_autosave_section();
     draw_shortcut_bindings();
   } else {
     end_shortcut_capture(); // collapsed

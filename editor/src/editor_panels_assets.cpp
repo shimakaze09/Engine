@@ -704,12 +704,8 @@ void draw_breadcrumb(const ContentBrowserState &browser) noexcept {
   ImGui::PopStyleColor();
 }
 
-/// The panel's toolbar row: back and forward, where you are, the search
-/// field filling what the row leaves, the type filter and Refresh.
-void draw_toolbar(ContentBrowserState &browser) noexcept {
-  const float frame = ImGui::GetFrameHeight();
-  const float spacing = ImGui::GetStyle().ItemSpacing.x;
-  const float gap = editor_px(2.0F);
+/// Back and Forward, each disabled where the history has no step.
+void draw_history_buttons() noexcept {
   SymbolButton back{};
   back.id = "##back";
   back.symbol = Symbol::Back;
@@ -723,30 +719,16 @@ void draw_toolbar(ContentBrowserState &browser) noexcept {
   forward.symbol = Symbol::ChevronRight;
   forward.tooltip = "Forward";
   forward.enabled = content_browser_can_go_forward();
-  ImGui::SameLine(0.0F, gap);
+  ImGui::SameLine(0.0F, editor_px(2.0F));
   if (symbol_button(forward)) {
     content_browser_go_forward();
   }
-  ImGui::SameLine();
-  ImGui::AlignTextToFramePadding();
-  draw_breadcrumb(browser);
+}
 
-  // The search, the filter and Refresh share the row's end; on a row too
-  // narrow for them after the path they take the next line.
-  const float searchMin = editor_px(140.0F);
-  const float tail = spacing + frame + gap + frame;
-  ImGui::SameLine();
-  if (ImGui::GetContentRegionAvail().x < (searchMin + tail)) {
-    ImGui::NewLine();
-  }
-  char query[sizeof(browser.filter.query)] = {};
-  std::snprintf(query, sizeof(query), "%s", browser.filter.query);
-  if (search_field("##content_browser_search",
-                   "Search the project (l:label)", query, sizeof(query),
-                   ImGui::GetContentRegionAvail().x - tail)) {
-    std::snprintf(browser.filter.query, sizeof(browser.filter.query), "%s",
-                  query);
-  }
+/// The type filter button over the asset type list, on while a type is
+/// hidden, then Refresh. The index notices no change made outside the
+/// editor, so Refresh stays a visible button as well as a menu item.
+void draw_filter_and_refresh(ContentBrowserState &browser) noexcept {
   SymbolButton filter{};
   filter.id = "##type_filter";
   filter.symbol = Symbol::Filter;
@@ -760,41 +742,47 @@ void draw_toolbar(ContentBrowserState &browser) noexcept {
     draw_type_filters(browser);
     ImGui::EndPopup();
   }
-  // The index notices no change made outside the editor, so Refresh stays
-  // a visible button as well as a menu item.
   SymbolButton refresh{};
   refresh.id = "##refresh";
   refresh.symbol = Symbol::Loop;
   refresh.tooltip = "Refresh: index the project's files again";
-  ImGui::SameLine(0.0F, gap);
+  ImGui::SameLine(0.0F, editor_px(2.0F));
   if (symbol_button(refresh)) {
     static_cast<void>(rebuild_asset_index());
   }
 }
 
-} // namespace
-
-void draw_asset_browser_panel() noexcept {
-  if (!ImGui::Begin(kAssetsWindow)) {
-    ImGui::End();
-    return;
+/// The panel's toolbar row: back and forward, where you are, the search
+/// field filling what the row leaves, the type filter and Refresh. On a
+/// row too narrow for the search after the path, the search and the rest
+/// take the next line.
+void draw_toolbar(ContentBrowserState &browser) noexcept {
+  draw_history_buttons();
+  ImGui::SameLine();
+  ImGui::AlignTextToFramePadding();
+  draw_breadcrumb(browser);
+  const float tail = ImGui::GetStyle().ItemSpacing.x +
+                     (ImGui::GetFrameHeight() * 2.0F) + editor_px(2.0F);
+  ImGui::SameLine();
+  if (ImGui::GetContentRegionAvail().x < (editor_px(140.0F) + tail)) {
+    ImGui::NewLine();
   }
-
-  // Cold: only runs once per process (or on the explicit Refresh button),
-  // never per frame.
-  if (!asset_index_built()) {
-    static_cast<void>(rebuild_asset_index());
+  char query[sizeof(browser.filter.query)] = {};
+  std::snprintf(query, sizeof(query), "%s", browser.filter.query);
+  if (search_field("##content_browser_search",
+                   "Search the project (l:label)", query, sizeof(query),
+                   ImGui::GetContentRegionAvail().x - tail)) {
+    std::snprintf(browser.filter.query, sizeof(browser.filter.query), "%s",
+                  query);
   }
-  content_browser_state_load_once();
+  draw_filter_and_refresh(browser);
+}
 
-  ContentBrowserState &browser = editor_session().contentBrowser;
-  draw_toolbar(browser);
-  ImGui::Separator();
-
-  // Change-driven: both caches only recompute when the filter/folder or
-  // the index generation actually changed since their last apply.
+/// The folder's subfolders, then its assets, or a search's matches from
+/// every folder. Both caches recompute only when the filter, the folder
+/// or the index generation changed since their last apply.
+void draw_asset_rows(ContentBrowserState &browser) noexcept {
   refresh_asset_filter_cache(browser.filter, &browser.filterCache);
-
   const bool searching = browser.filter.query[0] != '\0';
   begin_rows();
   if (!searching) {
@@ -807,7 +795,6 @@ void draw_asset_browser_panel() noexcept {
       ImGui::Separator();
     }
   }
-
   for (const std::size_t matchIndex : browser.filterCache.matches) {
     const AssetIndexEntry *entry = asset_index_entry(matchIndex);
     if (entry != nullptr) {
@@ -818,8 +805,11 @@ void draw_asset_browser_panel() noexcept {
   if (searching && browser.filterCache.matches.empty()) {
     ImGui::TextDisabled("No assets match \"%s\"", browser.filter.query);
   }
+}
 
-  // Right-clicking the empty space, as in Unity's Project window.
+/// The menu a right-click on the panel's empty space opens, as in Unity's
+/// Project window: Create, then Refresh.
+void draw_assets_space_menu(const ContentBrowserState &browser) noexcept {
   if (ImGui::BeginPopupContextWindow("assets_space_menu",
                                      ImGuiPopupFlags_MouseButtonRight |
                                          ImGuiPopupFlags_NoOpenOverItems)) {
@@ -830,23 +820,46 @@ void draw_asset_browser_panel() noexcept {
     }
     ImGui::EndPopup();
   }
+}
+
+/// The selected asset's path, thumbnail and details under the list.
+void draw_selected_asset_footer() noexcept {
+  const char *selected = editor_session().selectedAssetPath;
+  if (selected[0] == '\0') {
+    return;
+  }
+  ImGui::Separator();
+  ImGui::TextWrapped("Selected: %s", selected);
+  const std::uint64_t thumbTex =
+      imgui_texture_id(load_thumbnail_texture(selected));
+  if (thumbTex != 0U) {
+    ImGui::Image(static_cast<ImTextureID>(thumbTex),
+                 ImVec2(editor_px(64.0F), editor_px(64.0F)));
+  }
+  draw_selected_asset_details(selected);
+}
+
+} // namespace
+
+void draw_asset_browser_panel() noexcept {
+  if (!ImGui::Begin(kAssetsWindow)) {
+    ImGui::End();
+    return;
+  }
+  // Cold: only runs once per process (or on the explicit Refresh button),
+  // never per frame.
+  if (!asset_index_built()) {
+    static_cast<void>(rebuild_asset_index());
+  }
+  content_browser_state_load_once();
+  ContentBrowserState &browser = editor_session().contentBrowser;
+  draw_toolbar(browser);
+  ImGui::Separator();
+  draw_asset_rows(browser);
+  draw_assets_space_menu(browser);
   draw_new_asset_prompt();
   draw_find_usages_popup();
-
-  if (editor_session().selectedAssetPath[0] != '\0') {
-    ImGui::Separator();
-    ImGui::TextWrapped("Selected: %s", editor_session().selectedAssetPath);
-
-    const std::uint64_t thumbTex = imgui_texture_id(
-        load_thumbnail_texture(editor_session().selectedAssetPath));
-    if (thumbTex != 0U) {
-      ImGui::Image(static_cast<ImTextureID>(thumbTex),
-                   ImVec2(editor_px(64.0F), editor_px(64.0F)));
-    }
-
-    draw_selected_asset_details(editor_session().selectedAssetPath);
-  }
-
+  draw_selected_asset_footer();
   ImGui::End();
 }
 

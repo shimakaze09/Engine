@@ -37,6 +37,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -274,155 +275,174 @@ static void draw_about_popup() noexcept {
   ImGui::EndPopup();
 }
 
+/// File > New Scene from Template: the built-in template, then the
+/// project's own. Read only while the menu is open, so a template added on
+/// disk shows the next time it opens.
+static void draw_template_menu() noexcept {
+  if (!ImGui::BeginMenu("New Scene from Template", world_can_load_scene())) {
+    return;
+  }
+  static SceneTemplate templates[kMaxSceneTemplates];
+  const std::size_t count = list_scene_templates(templates, kMaxSceneTemplates);
+  bool projectHeading = false;
+  for (std::size_t i = 0U; i < count; ++i) {
+    if (!templates[i].builtIn && !projectHeading) {
+      ImGui::SeparatorText("This project's templates");
+      projectHeading = true;
+    }
+    ImGui::PushID(static_cast<int>(i));
+    if (ImGui::MenuItem(templates[i].label)) {
+      request_scene_new_from_template(templates[i].path);
+    }
+    ImGui::SetItemTooltip("%s",
+                          templates[i].builtIn
+                              ? "A camera and a light, as a new project starts"
+                              : templates[i].path);
+    ImGui::PopID();
+  }
+  if (!projectHeading) {
+    ImGui::Separator();
+    ImGui::TextDisabled("Save a scene in %s/ under the project's "
+                        "content to list it here",
+                        kProjectSceneTemplatesFolder);
+  }
+  ImGui::EndMenu();
+}
+
+/// File > Recent Scenes: the open project's. An entry is the scene's path
+/// in the project ("scenes/main.scene"), so two scenes of one name stay
+/// apart; the ID is the row's, so equal labels could never share one.
+static void draw_recent_scenes_menu() noexcept {
+  const std::size_t recentCount = recent_scene_count();
+  if (!ImGui::BeginMenu("Recent Scenes",
+                        world_can_load_scene() && (recentCount > 0U))) {
+    return;
+  }
+  for (std::size_t i = 0U; i < recentCount; ++i) {
+    const char *entry = recent_scene_at(i);
+    char path[kMaxDocumentPathLength] = {};
+    const bool resolved = recent_scene_os_path(entry, path, sizeof(path));
+    ImGui::PushID(static_cast<int>(i));
+    if (ImGui::MenuItem(entry, nullptr, false, resolved)) {
+      request_scene_open(path);
+    }
+    if (resolved && ImGui::IsItemHovered()) {
+      ImGui::SetTooltip("%s", path);
+    }
+    ImGui::PopID();
+  }
+  ImGui::EndMenu();
+}
+
+/// The File menu. Every item's label, chord and enabled state come from
+/// the action table. Replacing or exporting the world stays available
+/// after a failed Stop restore; only saving in place needs the editable
+/// world.
+static void draw_file_menu() noexcept {
+  if (!ImGui::BeginMenu("File")) {
+    return;
+  }
+  editor_action_menu_item(EditorAction::NewScene);
+  draw_template_menu();
+  editor_action_menu_item(EditorAction::OpenScene);
+  draw_recent_scenes_menu();
+  ImGui::Separator();
+  editor_action_menu_item(EditorAction::SaveScene);
+  editor_action_menu_item(EditorAction::SaveSceneAs);
+  ImGui::Separator();
+  // Leaving the project ends this run: the executable opens the next
+  // one, or the hub, once any unsaved document is resolved.
+  if (ImGui::MenuItem("Open Project...")) {
+    project_hub_request_open_dialog();
+  }
+  if (ImGui::MenuItem("Close Project")) {
+    project_hub_close_project();
+  }
+  ImGui::SetItemTooltip("Back to the project list");
+  ImGui::Separator();
+  editor_action_menu_item(EditorAction::Exit);
+  ImGui::EndMenu();
+}
+
+/// A menu item that shows the window a bool cvar names, checked while it
+/// shows, and toggles it.
+static void window_toggle_item(const char *label, const char *cvar,
+                               bool fallback, bool enabled = true) noexcept {
+  const bool shown = core::cvar_get_bool(cvar, fallback);
+  if (ImGui::MenuItem(label, nullptr, shown, enabled)) {
+    static_cast<void>(core::cvar_set_bool(cvar, !shown));
+  }
+}
+
+/// The Edit menu: history, clipboard and selection edits, play, recording
+/// and the screenshot, then Project Settings and Preferences, which sit
+/// under Edit as in Unity; no reference editor has a top-level Settings
+/// menu.
+static void draw_edit_menu() noexcept {
+  if (!ImGui::BeginMenu("Edit")) {
+    return;
+  }
+  editor_action_menu_item(EditorAction::Undo);
+  editor_action_menu_item(EditorAction::Redo);
+  ImGui::Separator();
+  for (const EditorAction action :
+       {EditorAction::Copy, EditorAction::Paste, EditorAction::PasteAsChild,
+        EditorAction::Duplicate, EditorAction::Delete}) {
+    editor_edit_menu_item(action);
+  }
+  ImGui::Separator();
+  editor_edit_menu_item(EditorAction::FrameSelected);
+  ImGui::Separator();
+  // The play item reads Play or Stop; Pause is checked while it holds.
+  editor_action_menu_item(EditorAction::PlayStop);
+  editor_action_menu_item(EditorAction::Pause,
+                          editor_session().playState == PlayState::Paused);
+  editor_action_menu_item(EditorAction::Step);
+  ImGui::Separator();
+  draw_recording_menu_items();
+  ImGui::Separator();
+  editor_action_menu_item(EditorAction::Screenshot);
+  ImGui::Separator();
+  window_toggle_item("Project Settings...", "editor.show_project_settings",
+                     false, has_open_project());
+  window_toggle_item("Preferences...", "editor.show_preferences", false);
+  ImGui::EndMenu();
+}
+
+/// Unity's GameObject menu: what the Entities panel's + Create offers.
+static void draw_entity_menu() noexcept {
+  if (!ImGui::BeginMenu("Entity")) {
+    return;
+  }
+  editor_action_menu_item(EditorAction::CreateEmpty);
+  if (ImGui::BeginMenu("3D Object", world_is_editable())) {
+    draw_primitive_menu_items_and_spawn();
+    ImGui::EndMenu();
+  }
+  if (draw_camera_menu_item()) {
+    EntityMenuChoice choice{};
+    choice.kind = EntityMenuChoice::Kind::CreateCamera;
+    static_cast<void>(run_entity_menu_choice(choice, EntitySpawnPlacement{}));
+  }
+  ImGui::EndMenu();
+}
+
+/// The Window menu: the panels that can be hidden.
+static void draw_window_menu() noexcept {
+  if (!ImGui::BeginMenu("Window")) {
+    return;
+  }
+  window_toggle_item("Log", "editor.show_log", true);
+  window_toggle_item("Rendering", "editor.show_rendering", false);
+  window_toggle_item("Profiler", kShowProfilerCvar, false);
+  ImGui::EndMenu();
+}
+
 void draw_main_menus() noexcept {
-  if (ImGui::BeginMenu("File")) {
-    // Every item's label, chord and enabled state come from the action
-    // table. Replacing or exporting the world stays available after a
-    // failed Stop restore; only saving in place needs the editable world.
-    editor_action_menu_item(EditorAction::NewScene);
-    if (ImGui::BeginMenu("New Scene from Template", world_can_load_scene())) {
-      // Read only while the menu is open; a template added on disk shows
-      // the next time it opens.
-      static SceneTemplate templates[kMaxSceneTemplates];
-      const std::size_t count =
-          list_scene_templates(templates, kMaxSceneTemplates);
-      bool projectHeading = false;
-      for (std::size_t i = 0U; i < count; ++i) {
-        if (!templates[i].builtIn && !projectHeading) {
-          ImGui::SeparatorText("This project's templates");
-          projectHeading = true;
-        }
-        ImGui::PushID(static_cast<int>(i));
-        if (ImGui::MenuItem(templates[i].label)) {
-          request_scene_new_from_template(templates[i].path);
-        }
-        ImGui::SetItemTooltip(
-            "%s", templates[i].builtIn
-                      ? "A camera and a light, as a new project starts"
-                      : templates[i].path);
-        ImGui::PopID();
-      }
-      if (!projectHeading) {
-        ImGui::Separator();
-        ImGui::TextDisabled("Save a scene in %s/ under the project's "
-                            "content to list it here",
-                            kProjectSceneTemplatesFolder);
-      }
-      ImGui::EndMenu();
-    }
-    editor_action_menu_item(EditorAction::OpenScene);
-
-    const std::size_t recentCount = recent_scene_count();
-    if (ImGui::BeginMenu("Recent Scenes",
-                         world_can_load_scene() && (recentCount > 0U))) {
-      for (std::size_t i = 0U; i < recentCount; ++i) {
-        // The entry is the scene's path in the project ("scenes/main.scene"),
-        // so two scenes of one name stay apart; the ID is the row's, so
-        // equal labels could never share one.
-        const char *entry = recent_scene_at(i);
-        char path[kMaxDocumentPathLength] = {};
-        const bool resolved = recent_scene_os_path(entry, path, sizeof(path));
-        ImGui::PushID(static_cast<int>(i));
-        if (ImGui::MenuItem(entry, nullptr, false, resolved)) {
-          request_scene_open(path);
-        }
-        if (resolved && ImGui::IsItemHovered()) {
-          ImGui::SetTooltip("%s", path);
-        }
-        ImGui::PopID();
-      }
-      ImGui::EndMenu();
-    }
-
-    ImGui::Separator();
-    editor_action_menu_item(EditorAction::SaveScene);
-    editor_action_menu_item(EditorAction::SaveSceneAs);
-    ImGui::Separator();
-    // Leaving the project ends this run: the executable opens the next
-    // one, or the hub, once any unsaved document is resolved.
-    if (ImGui::MenuItem("Open Project...")) {
-      project_hub_request_open_dialog();
-    }
-    if (ImGui::MenuItem("Close Project")) {
-      project_hub_close_project();
-    }
-    ImGui::SetItemTooltip("Back to the project list");
-    ImGui::Separator();
-    editor_action_menu_item(EditorAction::Exit);
-
-    ImGui::EndMenu();
-  }
-
-  if (ImGui::BeginMenu("Edit")) {
-    editor_action_menu_item(EditorAction::Undo);
-    editor_action_menu_item(EditorAction::Redo);
-    ImGui::Separator();
-    editor_edit_menu_item(EditorAction::Copy);
-    editor_edit_menu_item(EditorAction::Paste);
-    editor_edit_menu_item(EditorAction::PasteAsChild);
-    editor_edit_menu_item(EditorAction::Duplicate);
-    editor_edit_menu_item(EditorAction::Delete);
-    ImGui::Separator();
-    editor_edit_menu_item(EditorAction::FrameSelected);
-    ImGui::Separator();
-    // The play item reads Play or Stop; Pause is checked while it holds.
-    const PlayState state = editor_session().playState;
-    editor_action_menu_item(EditorAction::PlayStop);
-    editor_action_menu_item(EditorAction::Pause, state == PlayState::Paused);
-    editor_action_menu_item(EditorAction::Step);
-    ImGui::Separator();
-    draw_recording_menu_items();
-    ImGui::Separator();
-    editor_action_menu_item(EditorAction::Screenshot);
-    ImGui::Separator();
-    // Project Settings and Preferences sit under Edit, as in Unity; no
-    // reference editor has a top-level Settings menu.
-    const bool showProjectSettings =
-        core::cvar_get_bool("editor.show_project_settings", false);
-    if (ImGui::MenuItem("Project Settings...", nullptr, showProjectSettings,
-                        has_open_project())) {
-      core::cvar_set_bool("editor.show_project_settings", !showProjectSettings);
-    }
-    const bool showPreferences =
-        core::cvar_get_bool("editor.show_preferences", false);
-    if (ImGui::MenuItem("Preferences...", nullptr, showPreferences)) {
-      core::cvar_set_bool("editor.show_preferences", !showPreferences);
-    }
-    ImGui::EndMenu();
-  }
-
-  // Unity's GameObject menu: what the Entities panel's buttons create.
-  if (ImGui::BeginMenu("Entity")) {
-    editor_action_menu_item(EditorAction::CreateEmpty);
-    if (ImGui::BeginMenu("3D Object", world_is_editable())) {
-      draw_primitive_menu_items_and_spawn();
-      ImGui::EndMenu();
-    }
-    if (draw_camera_menu_item()) {
-      EntityMenuChoice choice{};
-      choice.kind = EntityMenuChoice::Kind::CreateCamera;
-      static_cast<void>(run_entity_menu_choice(choice, EntitySpawnPlacement{}));
-    }
-    ImGui::EndMenu();
-  }
-
-  if (ImGui::BeginMenu("Window")) {
-    bool showLog = core::cvar_get_bool("editor.show_log", true);
-    if (ImGui::MenuItem("Log", nullptr, showLog)) {
-      core::cvar_set_bool("editor.show_log", !showLog);
-    }
-    const bool showRendering =
-        core::cvar_get_bool("editor.show_rendering", false);
-    if (ImGui::MenuItem("Rendering", nullptr, showRendering)) {
-      core::cvar_set_bool("editor.show_rendering", !showRendering);
-    }
-    const bool showProfiler = core::cvar_get_bool(kShowProfilerCvar, false);
-    if (ImGui::MenuItem("Profiler", nullptr, showProfiler)) {
-      core::cvar_set_bool(kShowProfilerCvar, !showProfiler);
-    }
-    ImGui::EndMenu();
-  }
-
+  draw_file_menu();
+  draw_edit_menu();
+  draw_entity_menu();
+  draw_window_menu();
   bool openAbout = false;
   if (ImGui::BeginMenu("Help")) {
     openAbout = ImGui::MenuItem("About");
@@ -432,7 +452,6 @@ void draw_main_menus() noexcept {
     ImGui::OpenPopup(kAboutPopupId);
   }
   draw_about_popup();
-
 }
 
 void draw_document_prompts() noexcept {
@@ -487,36 +506,113 @@ static void draw_rename_field() noexcept {
   }
 }
 
+/// The symbol an Entities row draws at its label's start.
+static float entity_row_symbol_side() noexcept { return editor_px(16.0F); }
+
+/// The row's label: spaces enough to clear its symbol, so the name, its
+/// hit area and its keyboard navigation stay ImGui's own, then the name or
+/// "Entity [n]", and the entity's index as the id.
+static void entity_row_label(runtime::Entity entity, char *out,
+                             std::size_t size) noexcept {
+  const int pad =
+      label_pad_spaces(entity_row_symbol_side() + editor_px(5.0F));
+  runtime::NameComponent name{};
+  if (editor_session().world->get_name_component(entity, &name) &&
+      (name.name[0] != '\0')) {
+    std::snprintf(out, size, "%*s%s###entity_%u", pad, "", name.name,
+                  entity.index);
+  } else {
+    std::snprintf(out, size, "%*sEntity [%u]###entity_%u", pad, "",
+                  entity.index, entity.index);
+  }
+}
+
+/// The entity's symbol at the start of the row just drawn, in the row's
+/// ink.
+static void draw_entity_row_symbol(runtime::Entity entity,
+                                   bool selected) noexcept {
+  const float side = entity_row_symbol_side();
+  const ImVec2 rowMin = ImGui::GetItemRectMin();
+  const float rowHeight = ImGui::GetItemRectSize().y;
+  draw_symbol(ImGui::GetWindowDrawList(),
+              entity_type_symbol(
+                  entity_type_facts(*editor_session().world, entity)),
+              ImVec2(rowMin.x + ImGui::GetTreeNodeToLabelSpacing(),
+                     rowMin.y + ((rowHeight - side) * 0.5F)),
+              side, row_ink(selected, current_theme_tokens().icon));
+}
+
+/// The row's right-click menu. A right-click selects the row first, so the
+/// actions and the Edit menu's act on the same entity: each acts on the
+/// selection, and a child is created under this row.
+static void draw_entity_row_menu(runtime::Entity entity, const char *label,
+                                 PendingHierarchyEdit &pending) noexcept {
+  if (!ImGui::BeginPopupContextItem(label)) {
+    return;
+  }
+  if (!is_entity_selected(entity) && (selected_entity() != entity)) {
+    select_entity(entity, false);
+  }
+  const EntityMenuChoice choice = draw_entity_menu_items();
+  if (choice.kind != EntityMenuChoice::Kind::None) {
+    pending.kind = PendingHierarchyEdit::Kind::Menu;
+    pending.menu = choice;
+    pending.placement.parent = entity;
+  }
+  ImGui::EndPopup();
+}
+
+/// The row as a drag source, and as a target for another row (reparent)
+/// or a dragged asset (placed under it).
+static void draw_entity_row_drag(runtime::Entity entity, const char *label,
+                                 PendingHierarchyEdit &pending) noexcept {
+  if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) {
+    ImGui::SetDragDropPayload("ENTITY_INDEX", &entity.index,
+                              sizeof(entity.index));
+    ImGui::TextUnformatted(label);
+    ImGui::EndDragDropSource();
+  }
+  if (!ImGui::BeginDragDropTarget()) {
+    return;
+  }
+  if (const ImGuiPayload *payload =
+          ImGui::AcceptDragDropPayload("ENTITY_INDEX")) {
+    const std::uint32_t droppedIndex =
+        *static_cast<const std::uint32_t *>(payload->Data);
+    const runtime::Entity dropped =
+        editor_session().world->find_entity_by_index(droppedIndex);
+    if ((dropped != runtime::kInvalidEntity) && (dropped != entity) &&
+        world_is_editable()) {
+      pending.kind = PendingHierarchyEdit::Kind::Reparent;
+      pending.target = dropped;
+      pending.newParent = entity;
+    }
+  }
+  if (accept_asset_place_payload(&pending.asset)) {
+    pending.kind = PendingHierarchyEdit::Kind::PlaceAsset;
+    pending.placement = EntitySpawnPlacement{};
+    pending.placement.parent = entity;
+  }
+  ImGui::EndDragDropTarget();
+}
+
 /// Draws one hierarchy row with selection, its context menu and drag-drop
 /// reparenting; returns whether its tree node is open.
 static bool draw_entity_row(runtime::Entity entity, bool hasChildren,
                             PendingHierarchyEdit &pending) noexcept {
-  // The row's symbol sits where the label starts; the label opens with
-  // enough spaces to clear it, so the name, its hit area and its keyboard
-  // navigation stay ImGui's own.
-  const float symbolSide = editor_px(16.0F);
-  const int pad = label_pad_spaces(symbolSide + editor_px(5.0F));
   char label[192] = {};
-  runtime::NameComponent name{};
-  if (editor_session().world->get_name_component(entity, &name) &&
-      (name.name[0] != '\0')) {
-    std::snprintf(label, sizeof(label), "%*s%s###entity_%u", pad, "",
-                  name.name, entity.index);
-  } else {
-    std::snprintf(label, sizeof(label), "%*sEntity [%u]###entity_%u", pad, "",
-                  entity.index, entity.index);
-  }
-
+  entity_row_label(entity, label, sizeof(label));
   ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow |
                              ImGuiTreeNodeFlags_SpanAvailWidth |
                              ImGuiTreeNodeFlags_DefaultOpen;
   if (!hasChildren) {
     flags |= ImGuiTreeNodeFlags_Leaf;
   }
-  if (is_entity_selected(entity) || (selected_entity() == entity)) {
+  const bool selected =
+      is_entity_selected(entity) || (selected_entity() == entity);
+  if (selected) {
     flags |= ImGuiTreeNodeFlags_Selected;
   }
-
   // A row being renamed keeps its node, so its children still draw, with
   // the name field in place of the label taking all of the row's input.
   if (entity_rename_active_for(entity)) {
@@ -525,7 +621,6 @@ static bool draw_entity_row(runtime::Entity entity, bool hasChildren,
     draw_rename_field();
     return open;
   }
-  const bool selected = (flags & ImGuiTreeNodeFlags_Selected) != 0;
   if (selected) {
     ImGui::PushStyleColor(ImGuiCol_Text,
                           theme_color_vec4(current_accent_colors().onBase));
@@ -535,16 +630,7 @@ static bool draw_entity_row(runtime::Entity entity, bool hasChildren,
     ImGui::PopStyleColor();
   }
   row_pill(selected);
-  {
-    const ImVec2 rowMin = ImGui::GetItemRectMin();
-    const float rowHeight = ImGui::GetItemRectSize().y;
-    const Symbol symbol = entity_type_symbol(
-        entity_type_facts(*editor_session().world, entity));
-    draw_symbol(ImGui::GetWindowDrawList(), symbol,
-                ImVec2(rowMin.x + ImGui::GetTreeNodeToLabelSpacing(),
-                       rowMin.y + ((rowHeight - symbolSide) * 0.5F)),
-                symbolSide, row_ink(selected, current_theme_tokens().icon));
-  }
+  draw_entity_row_symbol(entity, selected);
   if (ImGui::IsItemClicked(ImGuiMouseButton_Left) &&
       !ImGui::IsItemToggledOpen()) {
     select_entity(entity, ImGui::GetIO().KeyCtrl);
@@ -557,50 +643,8 @@ static bool draw_entity_row(runtime::Entity entity, bool hasChildren,
     pending.kind = PendingHierarchyEdit::Kind::Action;
     pending.action = EditorAction::FrameSelected;
   }
-
-  if (ImGui::BeginPopupContextItem(label)) {
-    // A right-click selects the row first, so the actions below and the
-    // Edit menu's act on the same entity: each acts on the selection, and
-    // a child is created under this row.
-    if (!is_entity_selected(entity) && (selected_entity() != entity)) {
-      select_entity(entity, false);
-    }
-    const EntityMenuChoice choice = draw_entity_menu_items();
-    if (choice.kind != EntityMenuChoice::Kind::None) {
-      pending.kind = PendingHierarchyEdit::Kind::Menu;
-      pending.menu = choice;
-      pending.placement.parent = entity;
-    }
-    ImGui::EndPopup();
-  }
-
-  if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) {
-    ImGui::SetDragDropPayload("ENTITY_INDEX", &entity.index,
-                              sizeof(entity.index));
-    ImGui::TextUnformatted(label);
-    ImGui::EndDragDropSource();
-  }
-  if (ImGui::BeginDragDropTarget()) {
-    if (const ImGuiPayload *payload =
-            ImGui::AcceptDragDropPayload("ENTITY_INDEX")) {
-      const std::uint32_t droppedIndex =
-          *static_cast<const std::uint32_t *>(payload->Data);
-      const runtime::Entity dropped =
-          editor_session().world->find_entity_by_index(droppedIndex);
-      if ((dropped != runtime::kInvalidEntity) && (dropped != entity) &&
-          world_is_editable()) {
-        pending.kind = PendingHierarchyEdit::Kind::Reparent;
-        pending.target = dropped;
-        pending.newParent = entity;
-      }
-    }
-    if (accept_asset_place_payload(&pending.asset)) {
-      pending.kind = PendingHierarchyEdit::Kind::PlaceAsset;
-      pending.placement = EntitySpawnPlacement{};
-      pending.placement.parent = entity;
-    }
-    ImGui::EndDragDropTarget();
-  }
+  draw_entity_row_menu(entity, label, pending);
+  draw_entity_row_drag(entity, label, pending);
   return open;
 }
 

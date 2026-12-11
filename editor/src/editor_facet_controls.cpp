@@ -342,31 +342,66 @@ void nice_label(const char *name, char *out, std::size_t capacity) noexcept {
   out[length] = '\0';
 }
 
+namespace {
+
+/// The glyph a section header's symbol is drawn at.
+float header_glyph() noexcept { return editor_px(16.0F); }
+
+/// The label a section header shows: spaces that clear its chevron and
+/// symbol, then `label`, then "###" and `label` again, so the padding never
+/// changes which state is read. A label too long for `out` is shown
+/// unpadded rather than cut, since a cut label would read another
+/// section's state.
+const char *padded_header_label(const char *label, char *out,
+                                std::size_t size) noexcept {
+  // A framed leaf draws its label from the frame's padding, where an arrow
+  // would be; the chevron takes that slot, the symbol follows a padding
+  // later, and the label's leading spaces clear both.
+  const float labelOffset = ImGui::GetFontSize() +
+                            ImGui::GetStyle().FramePadding.x + header_glyph() +
+                            editor_px(6.0F);
+  const int pad = label_pad_spaces(labelOffset);
+  const int written =
+      std::snprintf(out, size, "%*s%s###%s", pad, "", label, label);
+  return ((written >= 0) && (static_cast<std::size_t>(written) < size))
+             ? out
+             : label;
+}
+
+/// Draws the header just drawn's hairline, its chevron and its symbol,
+/// from the cursor x the header started at.
+void draw_header_marks(float cursorX, Symbol symbol, bool open) noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const ThemeTokens &t = current_theme_tokens();
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const ImVec2 max = ImGui::GetItemRectMax();
+  const float height = max.y - min.y;
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->AddLine(ImVec2(min.x, min.y), ImVec2(max.x, min.y),
+                theme_color_u32(t.hairline));
+  const float chevronSlot = ImGui::GetFontSize();
+  const float chevronX = cursorX + style.FramePadding.x;
+  const float chevron = chevronSlot * 0.75F;
+  draw_symbol(list, open ? Symbol::ChevronDown : Symbol::ChevronRight,
+              ImVec2(chevronX + ((chevronSlot - chevron) * 0.5F),
+                     min.y + ((height - chevron) * 0.5F)),
+              chevron, theme_color_u32(t.textTertiary));
+  const float glyph = header_glyph();
+  draw_symbol(list, symbol,
+              ImVec2(chevronX + chevronSlot + style.FramePadding.x,
+                     min.y + ((height - glyph) * 0.5F)),
+              glyph, theme_color_u32(t.icon));
+}
+
+} // namespace
+
 bool section_header(const char *label, Symbol symbol,
                     bool defaultOpen) noexcept {
   // The label in the title face, measured in it too, so its padding clears
   // the symbol exactly.
   push_title_font();
-  const ImGuiStyle &style = ImGui::GetStyle();
-  const float glyph = editor_px(16.0F);
-  // A framed leaf draws its label from the frame's padding, where an arrow
-  // would be; the chevron takes that slot, the symbol follows a padding
-  // later, and the label's leading spaces clear both.
-  const float chevronSlot = ImGui::GetFontSize();
-  const float labelOffset =
-      chevronSlot + style.FramePadding.x + glyph + editor_px(6.0F);
-  const int pad = label_pad_spaces(labelOffset);
-  // The label opens with spaces that clear the symbol; "###" keeps the id
-  // the label's alone, so the padding never changes which state is read. A
-  // label too long for that is shown unpadded rather than cut, since a cut
-  // label would read another section's state.
   char shown[256] = {};
-  const int written = std::snprintf(shown, sizeof(shown), "%*s%s###%s", pad,
-                                    "", label, label);
-  const char *text = (written >= 0 && static_cast<std::size_t>(written) <
-                                          sizeof(shown))
-                         ? shown
-                         : label;
+  const char *text = padded_header_label(label, shown, sizeof(shown));
   ImGuiStorage *storage = ImGui::GetStateStorage();
   const ImGuiID id = ImGui::GetID(text);
   bool open = storage->GetBool(id, defaultOpen);
@@ -394,23 +429,7 @@ bool section_header(const char *label, Symbol symbol,
     open = !open;
     storage->SetBool(id, open);
   }
-
-  const ImVec2 min = ImGui::GetItemRectMin();
-  const ImVec2 max = ImGui::GetItemRectMax();
-  const float height = max.y - min.y;
-  ImDrawList *list = ImGui::GetWindowDrawList();
-  list->AddLine(ImVec2(min.x, min.y), ImVec2(max.x, min.y),
-                theme_color_u32(t.hairline));
-  const float chevronX = cursorX + style.FramePadding.x;
-  const float chevron = chevronSlot * 0.75F;
-  draw_symbol(list, open ? Symbol::ChevronDown : Symbol::ChevronRight,
-              ImVec2(chevronX + ((chevronSlot - chevron) * 0.5F),
-                     min.y + ((height - chevron) * 0.5F)),
-              chevron, theme_color_u32(t.textTertiary));
-  draw_symbol(list, symbol,
-              ImVec2(chevronX + chevronSlot + style.FramePadding.x,
-                     min.y + ((height - glyph) * 0.5F)),
-              glyph, theme_color_u32(t.icon));
+  draw_header_marks(cursorX, symbol, open);
   return open;
 }
 

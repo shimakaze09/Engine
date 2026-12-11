@@ -143,10 +143,110 @@ bool take_dialog(core::FileDialogTicket *ticket, char *out,
   return true;
 }
 
+/// A recent project's row: what it needs to draw and what it chose.
+struct RecentRow final {
+  const char *path = "";
+  bool missing = false;
+  float height = 0.0F;
+  float padding = 0.0F;
+};
+
+/// The badge at a row's left: the project's folder symbol on a soft
+/// accent square, quiet for a project that is gone.
+void draw_project_badge(const RecentRow &row, ImVec2 rowMin) noexcept {
+  const ThemeTokens &t = current_theme_tokens();
+  const AccentColors accent = current_accent_colors();
+  const float badge = ImGui::GetTextLineHeight() * 1.6F;
+  const ImVec2 min(rowMin.x + row.padding,
+                   rowMin.y + ((row.height - badge) * 0.5F));
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->AddRectFilled(min, ImVec2(min.x + badge, min.y + badge),
+                      theme_color_u32(row.missing ? t.control : accent.soft),
+                      ImGui::GetStyle().FrameRounding);
+  const float glyph = badge * 0.6F;
+  draw_symbol(list, Symbol::Folder,
+              ImVec2(min.x + ((badge - glyph) * 0.5F),
+                     min.y + ((badge - glyph) * 0.5F)),
+              glyph,
+              theme_color_u32(row.missing ? t.textTertiary : accent.text));
+}
+
+/// The project's name over its location, as items so they read and log as
+/// text; "Missing:" and the path for a project that is gone.
+void draw_project_text(const RecentRow &row, ImVec2 rowMin) noexcept {
+  char name[content::kProjectNameCapacity] = {};
+  if (!project_display_name(row.path, name, sizeof(name))) {
+    std::snprintf(name, sizeof(name), "(unnamed)");
+  }
+  const float line = ImGui::GetTextLineHeight();
+  const float textX = rowMin.x + row.padding + (line * 1.6F) + row.padding;
+  ImGui::SetCursorScreenPos(ImVec2(textX, rowMin.y + row.padding));
+  ImGui::TextUnformatted(name);
+  ImGui::SetCursorScreenPos(ImVec2(
+      textX, rowMin.y + row.padding + line + ImGui::GetStyle().ItemSpacing.y));
+  if (row.missing) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "Missing: %s",
+                       row.path);
+    ImGui::SetItemTooltip("Nothing is at this path now: the project was "
+                          "moved or deleted, or is on a drive that is not "
+                          "connected. Remove drops it from this list.");
+  } else {
+    ImGui::TextDisabled("%s", row.path);
+  }
+}
+
+/// Open and Remove at the row's end, centred on it. Returns which was
+/// clicked: 1 Open, 2 Remove, 0 neither.
+int draw_project_actions(const RecentRow &row, ImVec2 rowMin,
+                         float rowWidth) noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float buttons = ImGui::CalcTextSize("Open").x +
+                        ImGui::CalcTextSize("Remove").x +
+                        (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
+  ImGui::SetCursorScreenPos(
+      ImVec2(rowMin.x + rowWidth - buttons - row.padding,
+             rowMin.y + ((row.height - ImGui::GetFrameHeight()) * 0.5F)));
+  int chosen = 0;
+  ImGui::BeginDisabled(row.missing);
+  if (ImGui::Button("Open")) {
+    chosen = 1;
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  if (ImGui::Button("Remove")) {
+    chosen = 2;
+  }
+  ImGui::SetItemTooltip("Remove from this list; the project stays on disk");
+  return chosen;
+}
+
+/// One recent project's row; returns 1 to open it, 2 to remove it, 0 for
+/// neither. A double-click opens a project that is there.
+int draw_recent_row(const RecentRow &row) noexcept {
+  const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+  const float rowWidth = ImGui::GetContentRegionAvail().x;
+  int chosen = 0;
+  if (ImGui::Selectable("##project", false,
+                        ImGuiSelectableFlags_AllowOverlap |
+                            ImGuiSelectableFlags_AllowDoubleClick,
+                        ImVec2(rowWidth, row.height)) &&
+      ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !row.missing) {
+    chosen = 1;
+  }
+  row_pill(false);
+  draw_project_badge(row, rowMin);
+  draw_project_text(row, rowMin);
+  const int action = draw_project_actions(row, rowMin, rowWidth);
+  // The row's own extent, laid out again so the next row starts under it
+  // rather than after the last thing drawn on it.
+  ImGui::SetCursorScreenPos(rowMin);
+  ImGui::Dummy(ImVec2(rowWidth, row.height));
+  return (action != 0) ? action : chosen;
+}
+
 /// The recent projects, a two-line row each: the project's symbol, its
 /// name and, under it, its location, or "Missing:" and the path for one
-/// that is gone; Open and Remove at the row's end. A double-click opens a
-/// project that is there.
+/// that is gone; Open and Remove at the row's end.
 void draw_recent_rows() noexcept {
   const std::size_t count = recent_list_count(&g_recentProjects);
   if (count == 0U) {
@@ -155,97 +255,29 @@ void draw_recent_rows() noexcept {
     return;
   }
   refresh_missing(count);
-  const ImGuiStyle &style = ImGui::GetStyle();
-  const float line = ImGui::GetTextLineHeight();
-  const float padding = editor_px(8.0F);
-  const float rowHeight = (line * 2.0F) + style.ItemSpacing.y + (padding * 2.0F);
-  const float badge = line * 1.6F;
-  const ThemeTokens &t = current_theme_tokens();
-  const AccentColors accent = current_accent_colors();
+  RecentRow row{};
+  row.padding = editor_px(8.0F);
+  row.height = (ImGui::GetTextLineHeight() * 2.0F) +
+               ImGui::GetStyle().ItemSpacing.y + (row.padding * 2.0F);
   // A copy of the path: Open or Remove below changes the list.
   char chosen[kMaxRecentPathLength] = {};
-  bool open = false;
-  bool remove = false;
+  int action = 0;
   begin_rows();
   for (std::size_t i = 0U; i < count; ++i) {
-    const char *path = recent_list_at(&g_recentProjects, i);
-    char name[content::kProjectNameCapacity] = {};
-    if (!project_display_name(path, name, sizeof(name))) {
-      std::snprintf(name, sizeof(name), "(unnamed)");
-    }
-    const bool missing = g_missing.missing[i];
+    row.path = recent_list_at(&g_recentProjects, i);
+    row.missing = g_missing.missing[i];
     ImGui::PushID(static_cast<int>(i));
-    const ImVec2 rowMin = ImGui::GetCursorScreenPos();
-    const float rowWidth = ImGui::GetContentRegionAvail().x;
-    if (ImGui::Selectable("##project", false,
-                          ImGuiSelectableFlags_AllowOverlap |
-                              ImGuiSelectableFlags_AllowDoubleClick,
-                          ImVec2(rowWidth, rowHeight)) &&
-        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !missing) {
-      std::snprintf(chosen, sizeof(chosen), "%s", path);
-      open = true;
+    const int clicked = draw_recent_row(row);
+    if (clicked != 0) {
+      action = clicked;
+      std::snprintf(chosen, sizeof(chosen), "%s", row.path);
     }
-    row_pill(false);
-
-    // The badge: the project's symbol on a soft accent square.
-    ImDrawList *list = ImGui::GetWindowDrawList();
-    const ImVec2 badgeMin(rowMin.x + padding,
-                          rowMin.y + ((rowHeight - badge) * 0.5F));
-    list->AddRectFilled(badgeMin,
-                        ImVec2(badgeMin.x + badge, badgeMin.y + badge),
-                        theme_color_u32(missing ? t.control : accent.soft),
-                        style.FrameRounding);
-    const float glyph = badge * 0.6F;
-    draw_symbol(list, Symbol::Folder,
-                ImVec2(badgeMin.x + ((badge - glyph) * 0.5F),
-                       badgeMin.y + ((badge - glyph) * 0.5F)),
-                glyph, theme_color_u32(missing ? t.textTertiary : accent.text));
-
-    // The name over the location, as items so they read and log as text.
-    const float textX = badgeMin.x + badge + padding;
-    ImGui::SetCursorScreenPos(ImVec2(textX, rowMin.y + padding));
-    ImGui::TextUnformatted(name);
-    ImGui::SetCursorScreenPos(
-        ImVec2(textX, rowMin.y + padding + line + style.ItemSpacing.y));
-    if (missing) {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "Missing: %s",
-                         path);
-      ImGui::SetItemTooltip("Nothing is at this path now: the project was "
-                            "moved or deleted, or is on a drive that is not "
-                            "connected. Remove drops it from this list.");
-    } else {
-      ImGui::TextDisabled("%s", path);
-    }
-
-    // Open and Remove at the row's end, centred on it.
-    const float buttons = ImGui::CalcTextSize("Open").x +
-                          ImGui::CalcTextSize("Remove").x +
-                          (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
-    ImGui::SetCursorScreenPos(
-        ImVec2(rowMin.x + rowWidth - buttons - padding,
-               rowMin.y + ((rowHeight - ImGui::GetFrameHeight()) * 0.5F)));
-    ImGui::BeginDisabled(missing);
-    if (ImGui::Button("Open")) {
-      std::snprintf(chosen, sizeof(chosen), "%s", path);
-      open = true;
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button("Remove")) {
-      std::snprintf(chosen, sizeof(chosen), "%s", path);
-      remove = true;
-    }
-    ImGui::SetItemTooltip("Remove from this list; the project stays on disk");
-    // The row's own extent, laid out again so the next row starts under
-    // it rather than after the last thing drawn on it.
-    ImGui::SetCursorScreenPos(rowMin);
-    ImGui::Dummy(ImVec2(rowWidth, rowHeight));
     ImGui::PopID();
   }
   end_rows();
-  if (open) {
+  if (action == 1) {
     static_cast<void>(project_hub_open(chosen));
-  } else if (remove) {
+  } else if (action == 2) {
     recent_list_remove(&g_recentProjects, chosen);
   }
 }
@@ -306,6 +338,54 @@ void draw_new_project_popup() noexcept {
     ImGui::CloseCurrentPopup();
   }
   ImGui::EndPopup();
+}
+
+/// The hub's header across `width`: the Facet mark and Projects, then
+/// Open and New Project, the accent button, at its end.
+void draw_hub_header(float width) noexcept {
+  const float markSide = editor_px(32.0F);
+  const ImVec2 markAt = ImGui::GetCursorScreenPos();
+  draw_facet_mark(ImGui::GetWindowDrawList(), markAt, markSide);
+  ImGui::Dummy(ImVec2(markSide, markSide));
+  ImGui::SameLine(0.0F, editor_px(12.0F));
+  push_title_font(1.5F);
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() +
+                       ((markSide - ImGui::GetTextLineHeight()) * 0.5F));
+  ImGui::TextUnformatted("Projects");
+  pop_title_font();
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float buttons = ImGui::CalcTextSize("New Project...").x +
+                        ImGui::CalcTextSize("Open...").x +
+                        (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
+  ImGui::SetCursorScreenPos(
+      ImVec2(markAt.x + width - buttons,
+             markAt.y + ((markSide - ImGui::GetFrameHeight()) * 0.5F)));
+  ImGui::BeginDisabled(g_hub.openDialog != core::kNoFileDialog);
+  if (ImGui::Button("Open...")) {
+    project_hub_request_open_dialog();
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  if (primary_button("New Project...")) {
+    set_error("");
+    suggest_location();
+    g_hub.openNewProjectPopup = true;
+  }
+  ImGui::SetCursorScreenPos(ImVec2(markAt.x, markAt.y + markSide));
+  ImGui::Dummy(ImVec2(width, editor_px(16.0F)));
+}
+
+/// The last open or create failure, wrapped to `width`, while the New
+/// Project form is not showing it.
+void draw_hub_error(float width) noexcept {
+  if ((g_hub.error[0] == '\0') || ImGui::IsPopupOpen(kNewProjectPopup)) {
+    return;
+  }
+  ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+  ImGui::TextWrapped("%s", g_hub.error);
+  ImGui::PopTextWrapPos();
+  ImGui::PopStyleColor();
 }
 
 } // namespace
@@ -494,46 +574,10 @@ void draw_project_hub() noexcept {
     if (avail > maxWidth) {
       ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ((avail - maxWidth) * 0.5F));
     }
-    ImGui::BeginGroup();
     const float width = std::min(avail, maxWidth);
-    const float markSide = editor_px(32.0F);
-    const ImVec2 markAt = ImGui::GetCursorScreenPos();
-    draw_facet_mark(ImGui::GetWindowDrawList(), markAt, markSide);
-    ImGui::Dummy(ImVec2(markSide, markSide));
-    ImGui::SameLine(0.0F, editor_px(12.0F));
-    push_title_font(1.5F);
-    const float titleHeight = ImGui::GetTextLineHeight();
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() +
-                         ((markSide - titleHeight) * 0.5F));
-    ImGui::TextUnformatted("Projects");
-    pop_title_font();
-    const ImGuiStyle &style = ImGui::GetStyle();
-    const float buttons = ImGui::CalcTextSize("New Project...").x +
-                          ImGui::CalcTextSize("Open...").x +
-                          (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
-    ImGui::SetCursorScreenPos(
-        ImVec2(markAt.x + width - buttons,
-               markAt.y + ((markSide - ImGui::GetFrameHeight()) * 0.5F)));
-    ImGui::BeginDisabled(g_hub.openDialog != core::kNoFileDialog);
-    if (ImGui::Button("Open...")) {
-      project_hub_request_open_dialog();
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (primary_button("New Project...")) {
-      set_error("");
-      suggest_location();
-      g_hub.openNewProjectPopup = true;
-    }
-    ImGui::SetCursorScreenPos(ImVec2(markAt.x, markAt.y + markSide));
-    ImGui::Dummy(ImVec2(width, editor_px(16.0F)));
-    if ((g_hub.error[0] != '\0') && !ImGui::IsPopupOpen(kNewProjectPopup)) {
-      ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
-      ImGui::PushTextWrapPos(markAt.x - ImGui::GetWindowPos().x + width);
-      ImGui::TextWrapped("%s", g_hub.error);
-      ImGui::PopTextWrapPos();
-      ImGui::PopStyleColor();
-    }
+    ImGui::BeginGroup();
+    draw_hub_header(width);
+    draw_hub_error(width);
     ImGui::TextDisabled("Recent");
     ImGui::BeginChild("##recent", ImVec2(width, 0.0F), ImGuiChildFlags_None,
                       ImGuiWindowFlags_None);

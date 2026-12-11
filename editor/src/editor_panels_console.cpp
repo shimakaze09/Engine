@@ -22,6 +22,7 @@
 #include "engine/core/logging.h"
 #include "engine/runtime/world.h"
 
+#include <array>
 #include <cfloat>
 #include <cstddef>
 #include <cstdio>
@@ -280,100 +281,75 @@ void draw_command_line(ConsolePanelState &console) noexcept {
   ImGui::SetKeyboardFocusHere(-1);
 }
 
-/// The Log's toolbar row: Clear, the search field, which grows into what
-/// the row leaves, then the level filter as one segmented control and the
-/// view toggles as symbols, as Unity's Console keeps its toolbar. A panel
-/// too narrow for that moves the filters and toggles to a second row
-/// rather than past its edge. The channel and this-session filters are
-/// behind the filter button, which reads on while either narrows the log.
-void draw_log_toolbar(ConsolePanelState &console) noexcept {
-  ConsoleFilter &filter = console.filter;
-  struct Level final {
-    const char *label;
-    bool *shown;
-  };
-  const Level levels[] = {{"Trace", &filter.showTrace},
-                          {"Info", &filter.showInfo},
-                          {"Warn", &filter.showWarning},
-                          {"Error", &filter.showError},
-                          {"Fatal", &filter.showFatal}};
-  const float gap = editor_px(2.0F);
-  const float spacing = ImGui::GetStyle().ItemSpacing.x;
-  float levelsWidth = 0.0F;
-  for (const Level &level : levels) {
-    levelsWidth += segment_width(level.label) + gap;
-  }
-  levelsWidth -= gap;
-  // The capsule's backing reaches past its segments on both sides.
-  const float capsuleInset = editor_px(3.0F);
-  const float frame = ImGui::GetFrameHeight();
-  const float rightWidth = (capsuleInset * 2.0F) + levelsWidth + spacing +
-                           editor_px(9.0F) + spacing + (frame * 4.0F) +
-                           (gap * 3.0F);
+/// One level the filter can show or hide.
+struct LogLevelSegment final {
+  const char *label;
+  bool *shown;
+};
 
-  // Clear stays on the toolbar, as in Unity's Console, being the Log's
-  // most frequent action; Copy All is in every right-click menu.
-  if (ImGui::Button("Clear")) {
-    console_capture_clear();
+/// The level filter's segments, over `filter`.
+std::array<LogLevelSegment, 5> level_segments(ConsoleFilter &filter) noexcept {
+  return {{{"Trace", &filter.showTrace},
+           {"Info", &filter.showInfo},
+           {"Warn", &filter.showWarning},
+           {"Error", &filter.showError},
+           {"Fatal", &filter.showFatal}}};
+}
+
+/// The gap between segments and between symbol buttons.
+float toolbar_gap() noexcept { return editor_px(2.0F); }
+
+/// The room the filters and toggles take at the row's end: the level
+/// capsule, whose backing reaches past its segments, a rule and four
+/// symbol buttons.
+float log_tail_width(ConsoleFilter &filter, float capsuleInset) noexcept {
+  const float gap = toolbar_gap();
+  const float spacing = ImGui::GetStyle().ItemSpacing.x;
+  float levels = -gap;
+  for (const LogLevelSegment &level : level_segments(filter)) {
+    levels += segment_width(level.label) + gap;
   }
-  ImGui::SameLine();
-  const float avail = ImGui::GetContentRegionAvail().x;
-  const bool wraps = (avail - rightWidth - spacing) < editor_px(120.0F);
-  const float searchWidth = wraps ? avail : (avail - rightWidth - spacing);
-  static_cast<void>(search_field("##ConsoleSearch", "Search",
-                                 filter.searchText, sizeof(filter.searchText),
-                                 searchWidth));
-  if (wraps) {
-    // The capsule's backing reaches above its segments too.
-    ImGui::Dummy(ImVec2(0.0F, capsuleInset));
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + capsuleInset);
-  } else {
-    ImGui::SameLine(0.0F, spacing + capsuleInset);
-  }
+  return (capsuleInset * 2.0F) + levels + spacing + editor_px(9.0F) +
+         (ImGui::GetFrameHeight() * 4.0F) + (gap * 4.0F);
+}
+
+/// The level filter as one segmented control.
+void draw_level_filter(ConsoleFilter &filter) noexcept {
   begin_capsule();
-  for (std::size_t i = 0U; i < std::size(levels); ++i) {
-    if (i > 0U) {
-      ImGui::SameLine(0.0F, gap);
+  bool first = true;
+  for (const LogLevelSegment &level : level_segments(filter)) {
+    if (!first) {
+      ImGui::SameLine(0.0F, toolbar_gap());
     }
-    static_cast<void>(segment_toggle(levels[i].label, levels[i].shown));
+    first = false;
+    static_cast<void>(segment_toggle(level.label, level.shown));
   }
   end_capsule();
-  ImGui::SameLine(0.0F, spacing + capsuleInset);
-  toolbar_rule();
+}
 
-  SymbolButton collapse{};
-  collapse.id = "##log_collapse";
-  collapse.symbol = Symbol::Collapse;
-  collapse.tooltip = "Collapse identical lines";
-  collapse.on = console.collapseView;
-  ImGui::SameLine(0.0F, spacing);
-  if (symbol_button(collapse)) {
-    console.collapseView = !console.collapseView;
+/// A symbol toggle over one of the Log's view settings.
+void log_toggle(const char *id, Symbol symbol, const char *tooltip,
+                bool *value) noexcept {
+  SymbolButton button{};
+  button.id = id;
+  button.symbol = symbol;
+  button.tooltip = tooltip;
+  button.on = *value;
+  ImGui::SameLine(0.0F, toolbar_gap());
+  if (symbol_button(button)) {
+    *value = !*value;
   }
-  SymbolButton follow{};
-  follow.id = "##log_autoscroll";
-  follow.symbol = Symbol::Follow;
-  follow.tooltip = "Autoscroll to new lines";
-  follow.on = console.autoScroll;
-  ImGui::SameLine(0.0F, gap);
-  if (symbol_button(follow)) {
-    console.autoScroll = !console.autoScroll;
-  }
-  SymbolButton pause{};
-  pause.id = "##log_pause";
-  pause.symbol = Symbol::Pause;
-  pause.tooltip = "Pause: hold the lines shown";
-  pause.on = console.paused;
-  ImGui::SameLine(0.0F, gap);
-  if (symbol_button(pause)) {
-    console.paused = !console.paused;
-  }
+}
+
+/// The filter button and the channel and this-session filters behind it;
+/// the button reads on while either narrows the log.
+void draw_log_filters(ConsoleFilter &filter) noexcept {
   SymbolButton filters{};
   filters.id = "##log_filters";
   filters.symbol = Symbol::Filter;
   filters.tooltip = "Channel and this-session filters";
   filters.on = (filter.channelFilter[0] != '\0') || filter.sessionOnly;
-  ImGui::SameLine(0.0F, gap);
+  ImGui::SameLine(0.0F, toolbar_gap());
   if (symbol_button(filters)) {
     ImGui::OpenPopup("log_filters");
   }
@@ -385,6 +361,46 @@ void draw_log_toolbar(ConsolePanelState &console) noexcept {
     ImGui::Checkbox("This Session", &filter.sessionOnly);
     ImGui::EndPopup();
   }
+}
+
+/// The Log's toolbar row: Clear, the search field, which grows into what
+/// the row leaves, then the level filter as one segmented control and the
+/// view toggles as symbols, as Unity's Console keeps its toolbar. A panel
+/// too narrow for that moves the filters and toggles to a second row
+/// rather than past its edge.
+void draw_log_toolbar(ConsolePanelState &console) noexcept {
+  ConsoleFilter &filter = console.filter;
+  const float spacing = ImGui::GetStyle().ItemSpacing.x;
+  const float capsuleInset = editor_px(3.0F);
+  const float tail = log_tail_width(filter, capsuleInset);
+  // Clear stays on the toolbar, as in Unity's Console, being the Log's
+  // most frequent action; Copy All is in every right-click menu.
+  if (ImGui::Button("Clear")) {
+    console_capture_clear();
+  }
+  ImGui::SameLine();
+  const float avail = ImGui::GetContentRegionAvail().x;
+  const bool wraps = (avail - tail - spacing) < editor_px(120.0F);
+  static_cast<void>(search_field("##ConsoleSearch", "Search",
+                                 filter.searchText, sizeof(filter.searchText),
+                                 wraps ? avail : (avail - tail - spacing)));
+  if (wraps) {
+    // The capsule's backing reaches above its segments too.
+    ImGui::Dummy(ImVec2(0.0F, capsuleInset));
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + capsuleInset);
+  } else {
+    ImGui::SameLine(0.0F, spacing + capsuleInset);
+  }
+  draw_level_filter(filter);
+  ImGui::SameLine(0.0F, spacing + capsuleInset);
+  toolbar_rule();
+  log_toggle("##log_collapse", Symbol::Collapse, "Collapse identical lines",
+             &console.collapseView);
+  log_toggle("##log_autoscroll", Symbol::Follow, "Autoscroll to new lines",
+             &console.autoScroll);
+  log_toggle("##log_pause", Symbol::Pause, "Pause: hold the lines shown",
+             &console.paused);
+  draw_log_filters(filter);
 }
 
 } // namespace

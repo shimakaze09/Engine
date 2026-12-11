@@ -101,6 +101,12 @@ const char *editor_action_label(EditorAction action) noexcept;
 /// stays valid until the table's chords change.
 const char *editor_shortcut_text(EditorAction action) noexcept;
 
+/// Writes a tooltip for a control that runs `action`: `purpose`, then the
+/// action's chord in brackets when it has one ("Save (Ctrl+S)"). Returns
+/// `out`, cut to `size` and always terminated.
+const char *action_tooltip(char *out, std::size_t size, const char *purpose,
+                           EditorAction action) noexcept;
+
 /// True while no shortcut may fire: a text field has the keyboard, or a
 /// popup or the unsaved-changes prompt is open. While the game has the
 /// keyboard only rows marked whileGameHasKeyboard fire.

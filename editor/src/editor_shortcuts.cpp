@@ -484,6 +484,20 @@ const char *editor_shortcut_text(EditorAction action) noexcept {
   return (index < g_chordText.size()) ? g_chordText[index].data() : "";
 }
 
+const char *action_tooltip(char *out, std::size_t size, const char *purpose,
+                           EditorAction action) noexcept {
+  if ((out == nullptr) || (size == 0U)) {
+    return "";
+  }
+  const char *chord = editor_shortcut_text(action);
+  if (chord[0] != '\0') {
+    std::snprintf(out, size, "%s (%s)", purpose, chord);
+  } else {
+    std::snprintf(out, size, "%s", purpose);
+  }
+  return out;
+}
+
 bool format_key_chord(ImGuiKeyChord chord, char *out,
                       std::size_t capacity) noexcept {
   if ((out == nullptr) || (capacity == 0U)) {

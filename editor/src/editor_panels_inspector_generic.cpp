@@ -285,6 +285,34 @@ void draw_layer_mask_field(const char *label, std::uint32_t &mask,
   ImGui::PopID();
 }
 
+/// The scratch a field's label is built in.
+struct FieldLabel final {
+  char name[64] = {};
+  char withUnits[96] = {};
+  char withSuffix[112] = {};
+};
+
+/// A field's label: its display name, its units in brackets, then
+/// `suffix` (the multi Inspector's " (mixed)"), built in `scratch`.
+const char *field_label(const core::TypeField &field, const FieldMetadata *meta,
+                        const char *suffix, FieldLabel *scratch) noexcept {
+  const char *withUnits = label_with_units(
+      display_label(field, meta, scratch->name, sizeof(scratch->name)), meta,
+      scratch->withUnits, sizeof(scratch->withUnits));
+  return label_with_suffix(withUnits, suffix, scratch->withSuffix,
+                           sizeof(scratch->withSuffix));
+}
+
+/// A bool field as a checkbox on its property row.
+void draw_bool_field(const char *label, bool *value, bool *modified) noexcept {
+  if (value == nullptr) {
+    return;
+  }
+  begin_property(label);
+  mark_modified(modified, ImGui::Checkbox(kPropertyValueId, value));
+  end_property();
+}
+
 void draw_field(const core::TypeDescriptor &desc, void *instance,
                 const core::TypeField &field, bool showAdvanced,
                 bool *modified, const char *labelSuffix = nullptr) noexcept {
@@ -301,14 +329,8 @@ void draw_field(const core::TypeDescriptor &desc, void *instance,
     ImGui::BeginDisabled();
   }
 
-  char nameScratch[64] = {};
-  char labelScratch[96] = {};
-  const char *labelWithUnits = label_with_units(
-      display_label(field, meta, nameScratch, sizeof(nameScratch)), meta,
-      labelScratch, sizeof(labelScratch));
-  char labelScratch2[112] = {};
-  const char *label = label_with_suffix(labelWithUnits, labelSuffix,
-                                        labelScratch2, sizeof(labelScratch2));
+  FieldLabel scratch{};
+  const char *label = field_label(field, meta, labelSuffix, &scratch);
 
   switch (field.kind) {
   case core::TypeField::Kind::Float: {
@@ -361,12 +383,7 @@ void draw_field(const core::TypeDescriptor &desc, void *instance,
     break;
   }
   case core::TypeField::Kind::Bool: {
-    bool *value = desc.field_ptr<bool>(instance, field);
-    if (value != nullptr) {
-      begin_property(label);
-      mark_modified(modified, ImGui::Checkbox(kPropertyValueId, value));
-      end_property();
-    }
+    draw_bool_field(label, desc.field_ptr<bool>(instance, field), modified);
     break;
   }
   case core::TypeField::Kind::Vec2: {

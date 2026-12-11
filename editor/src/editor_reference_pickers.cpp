@@ -133,8 +133,6 @@ bool draw_entity_reference_picker(
     ImGui::EndCombo();
   }
 
-  // A reference that no longer resolves says so under its row, with
-  // Clear.
   if ((*value != runtime::kInvalidPersistentId) && !resolved) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
                        "Missing entity (id %u)",

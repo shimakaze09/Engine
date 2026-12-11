@@ -99,61 +99,69 @@ void stage_overrides(runtime::Entity entity,
       entity, ComponentEditType::ScriptProperties, from, to));
 }
 
+/// An integer property's drag field, kept inside its declared range.
+bool draw_integer_value(const ScriptPropertyDecl &decl,
+                        ScriptPropertyValue *value) noexcept {
+  const std::int64_t minValue =
+      decl.hasMin ? static_cast<std::int64_t>(decl.minValue) : 0;
+  const std::int64_t maxValue =
+      decl.hasMax ? static_cast<std::int64_t>(decl.maxValue) : 0;
+  const bool ranged = decl.hasMin && decl.hasMax;
+  std::int64_t edited = value->integerValue;
+  if (!ImGui::DragScalar(kPropertyValueId, ImGuiDataType_S64, &edited, 0.25F,
+                         ranged ? &minValue : nullptr,
+                         ranged ? &maxValue : nullptr)) {
+    return false;
+  }
+  if (decl.hasMin && (edited < minValue)) {
+    edited = minValue;
+  }
+  if (decl.hasMax && (edited > maxValue)) {
+    edited = maxValue;
+  }
+  value->integerValue = edited;
+  return true;
+}
+
+/// A float property's drag field, kept inside its declared range.
+bool draw_float_value(const ScriptPropertyDecl &decl,
+                      ScriptPropertyValue *value) noexcept {
+  const float minValue = decl.hasMin ? static_cast<float>(decl.minValue) : 0.0F;
+  const float maxValue = decl.hasMax ? static_cast<float>(decl.maxValue) : 0.0F;
+  const bool ranged = decl.hasMin && decl.hasMax;
+  float edited = value->floatValue;
+  if (!inspector_drag_float(kPropertyValueId, &edited, 0.01F,
+                            ranged ? minValue : 0.0F,
+                            ranged ? maxValue : 0.0F)) {
+    return false;
+  }
+  if (decl.hasMin && (edited < minValue)) {
+    edited = minValue;
+  }
+  if (decl.hasMax && (edited > maxValue)) {
+    edited = maxValue;
+  }
+  value->floatValue = edited;
+  return true;
+}
+
 /// Draws the typed value widget for one declared property in the current
 /// property row; true, with `*value` updated, when the author changed it.
 bool draw_value(const ScriptPropertyDecl &decl,
                 ScriptPropertyValue *value) noexcept {
-  const char *label = kPropertyValueId;
   switch (decl.defaultValue.type) {
   case ScriptPropertyType::Bool:
-    return ImGui::Checkbox(label, &value->boolValue);
-  case ScriptPropertyType::Integer: {
-    const std::int64_t minValue =
-        decl.hasMin ? static_cast<std::int64_t>(decl.minValue) : 0;
-    const std::int64_t maxValue =
-        decl.hasMax ? static_cast<std::int64_t>(decl.maxValue) : 0;
-    const bool ranged = decl.hasMin && decl.hasMax;
-    std::int64_t edited = value->integerValue;
-    if (!ImGui::DragScalar(label, ImGuiDataType_S64, &edited, 0.25F,
-                           ranged ? &minValue : nullptr,
-                           ranged ? &maxValue : nullptr)) {
-      return false;
-    }
-    if (decl.hasMin && (edited < minValue)) {
-      edited = minValue;
-    }
-    if (decl.hasMax && (edited > maxValue)) {
-      edited = maxValue;
-    }
-    value->integerValue = edited;
-    return true;
-  }
-  case ScriptPropertyType::Float: {
-    const float minValue =
-        decl.hasMin ? static_cast<float>(decl.minValue) : 0.0F;
-    const float maxValue =
-        decl.hasMax ? static_cast<float>(decl.maxValue) : 0.0F;
-    const bool ranged = decl.hasMin && decl.hasMax;
-    float edited = value->floatValue;
-    if (!inspector_drag_float(label, &edited, 0.01F, ranged ? minValue : 0.0F,
-                              ranged ? maxValue : 0.0F)) {
-      return false;
-    }
-    if (decl.hasMin && (edited < minValue)) {
-      edited = minValue;
-    }
-    if (decl.hasMax && (edited > maxValue)) {
-      edited = maxValue;
-    }
-    value->floatValue = edited;
-    return true;
-  }
+    return ImGui::Checkbox(kPropertyValueId, &value->boolValue);
+  case ScriptPropertyType::Integer:
+    return draw_integer_value(decl, value);
+  case ScriptPropertyType::Float:
+    return draw_float_value(decl, value);
   case ScriptPropertyType::String: {
     // ImGui keeps the text being typed while the field is active; the
     // value is taken once, when the edit ends.
     char text[ScriptPropertyValue::kMaxTextLength + 1U] = {};
     std::memcpy(text, value->text, sizeof(text));
-    ImGui::InputText(label, text, sizeof(text));
+    ImGui::InputText(kPropertyValueId, text, sizeof(text));
     if (!ImGui::IsItemDeactivatedAfterEdit() ||
         (std::strcmp(text, value->text) == 0)) {
       return false;

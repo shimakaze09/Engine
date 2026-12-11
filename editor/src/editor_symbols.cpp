@@ -162,187 +162,209 @@ bool push(Parsed &parsed, const Op &op) noexcept {
   return true;
 }
 
-/// Converts an SVG arc from (x1, y1) to (x2, y2) with radius r into a
-/// centre and angles (SVG 1.1 implementation notes F.6.5, circular case),
-/// growing a radius too small to span the chord as SVG does. A zero-length
-/// arc adds nothing; a zero radius is a line.
-bool push_arc(Parsed &parsed, float x1, float y1, float r, bool largeArc,
-              bool sweep, float x2, float y2) noexcept {
-  if ((x1 == x2) && (y1 == y2)) {
+/// One SVG arc segment in absolute symbol units: from one point to
+/// another on a circle of radius r, with SVG's large-arc and sweep flags.
+struct ArcSpec final {
+  float x1 = 0.0F;
+  float y1 = 0.0F;
+  float x2 = 0.0F;
+  float y2 = 0.0F;
+  float r = 0.0F;
+  bool largeArc = false;
+  bool sweep = false;
+};
+
+/// Converts `arc` into a centre and angles (SVG 1.1 implementation notes
+/// F.6.5, circular case), growing a radius too small to span the chord as
+/// SVG does. A zero-length arc adds nothing; a zero radius is a line.
+bool push_arc(Parsed &parsed, const ArcSpec &arc) noexcept {
+  if ((arc.x1 == arc.x2) && (arc.y1 == arc.y2)) {
     return true;
   }
-  r = std::fabs(r);
+  float r = std::fabs(arc.r);
   if (r == 0.0F) {
-    return push(parsed, Op{OpKind::Line, x2, y2});
+    return push(parsed, Op{OpKind::Line, arc.x2, arc.y2});
   }
-  const float hx = (x1 - x2) * 0.5F;
-  const float hy = (y1 - y2) * 0.5F;
+  const float hx = (arc.x1 - arc.x2) * 0.5F;
+  const float hy = (arc.y1 - arc.y2) * 0.5F;
   const float half2 = (hx * hx) + (hy * hy);
   if (half2 > r * r) {
     r = std::sqrt(half2);
   }
-  const float sign = (largeArc != sweep) ? 1.0F : -1.0F;
+  const float sign = (arc.largeArc != arc.sweep) ? 1.0F : -1.0F;
   const float coef =
       sign * std::sqrt(std::fmax(0.0F, ((r * r) - half2) / half2));
   const float cxp = coef * hy;
   const float cyp = -coef * hx;
-  const float cx = cxp + ((x1 + x2) * 0.5F);
-  const float cy = cyp + ((y1 + y2) * 0.5F);
+  const float cx = cxp + ((arc.x1 + arc.x2) * 0.5F);
+  const float cy = cyp + ((arc.y1 + arc.y2) * 0.5F);
   const float start = std::atan2((hy - cyp) / r, (hx - cxp) / r);
   float delta = std::atan2((-hy - cyp) / r, (-hx - cxp) / r) - start;
-  if (!sweep && (delta > 0.0F)) {
+  if (!arc.sweep && (delta > 0.0F)) {
     delta -= 2.0F * kPi;
-  } else if (sweep && (delta < 0.0F)) {
+  } else if (arc.sweep && (delta < 0.0F)) {
     delta += 2.0F * kPi;
   }
   return push(parsed, Op{OpKind::Arc, cx, cy, r, start, start + delta});
+}
+
+/// Where a path's reading stands: the current point, the open subpath's
+/// start, the last cubic's second control point (which S reflects), and
+/// the command being read and the one before it.
+struct PathState final {
+  float x = 0.0F;
+  float y = 0.0F;
+  float startX = 0.0F;
+  float startY = 0.0F;
+  float lastC2x = 0.0F;
+  float lastC2y = 0.0F;
+  char previous = '\0';
+  char current = '\0';
+  /// The origin relative coordinates of the current command add to.
+  float ox = 0.0F;
+  float oy = 0.0F;
+};
+
+/// M, L, H and V: a move or a straight line to the next point.
+bool parse_point(Parsed &parsed, PathReader &reader,
+                 PathState &state) noexcept {
+  const char upper = static_cast<char>(state.current & ~0x20);
+  float px = (upper == 'V') ? state.x - state.ox : 0.0F;
+  float py = (upper == 'H') ? state.y - state.oy : 0.0F;
+  bool ok = true;
+  if (upper != 'V') {
+    ok = reader.number(&px);
+  }
+  if (upper != 'H') {
+    ok = ok && reader.number(&py);
+  }
+  state.x = state.ox + px;
+  state.y = state.oy + py;
+  if (upper == 'M') {
+    state.startX = state.x;
+    state.startY = state.y;
+  }
+  return ok && push(parsed, Op{(upper == 'M') ? OpKind::Move : OpKind::Line,
+                               state.x, state.y});
+}
+
+/// C and S: a cubic, S taking its first control point as the reflection
+/// of the last cubic's second, or the current point after anything else.
+bool parse_cubic(Parsed &parsed, PathReader &reader,
+                 PathState &state) noexcept {
+  float c1x = state.x;
+  float c1y = state.y;
+  bool ok = true;
+  if ((state.current == 'C') || (state.current == 'c')) {
+    ok = reader.number(&c1x) && reader.number(&c1y);
+    c1x += state.ox;
+    c1y += state.oy;
+  } else if (std::strchr("CcSs", state.previous) != nullptr) {
+    c1x = (2.0F * state.x) - state.lastC2x;
+    c1y = (2.0F * state.y) - state.lastC2y;
+  }
+  float c2x = 0.0F;
+  float c2y = 0.0F;
+  float ex = 0.0F;
+  float ey = 0.0F;
+  ok = ok && reader.number(&c2x) && reader.number(&c2y) &&
+       reader.number(&ex) && reader.number(&ey);
+  state.lastC2x = state.ox + c2x;
+  state.lastC2y = state.oy + c2y;
+  state.x = state.ox + ex;
+  state.y = state.oy + ey;
+  return ok && push(parsed, Op{OpKind::Cubic, c1x, c1y, state.lastC2x,
+                               state.lastC2y, state.x, state.y});
+}
+
+/// A: a circular arc; symbols draw no ellipses, so unequal radii are a
+/// table error.
+bool parse_arc(Parsed &parsed, PathReader &reader, PathState &state) noexcept {
+  float ry = 0.0F;
+  float rotation = 0.0F;
+  float ex = 0.0F;
+  float ey = 0.0F;
+  ArcSpec arc{};
+  arc.x1 = state.x;
+  arc.y1 = state.y;
+  const bool ok = reader.number(&arc.r) && reader.number(&ry) &&
+                  reader.number(&rotation) && reader.flag(&arc.largeArc) &&
+                  reader.flag(&arc.sweep) && reader.number(&ex) &&
+                  reader.number(&ey) && (arc.r == ry);
+  arc.x2 = state.ox + ex;
+  arc.y2 = state.oy + ey;
+  state.x = arc.x2;
+  state.y = arc.y2;
+  return ok && push_arc(parsed, arc);
+}
+
+/// Reads one command's arguments and appends its operations.
+bool parse_command(Parsed &parsed, PathReader &reader,
+                   PathState &state) noexcept {
+  switch (static_cast<char>(state.current & ~0x20)) {
+  case 'M':
+  case 'L':
+  case 'H':
+  case 'V':
+    return parse_point(parsed, reader, state);
+  case 'C':
+  case 'S':
+    return parse_cubic(parsed, reader, state);
+  case 'A':
+    return parse_arc(parsed, reader, state);
+  case 'Z':
+    state.x = state.startX;
+    state.y = state.startY;
+    return push(parsed, Op{OpKind::Close});
+  default:
+    return false;
+  }
+}
+
+/// Takes the next command, or repeats the last one for a run of numbers
+/// (lines after a move). False for numbers with no command before them.
+bool next_command(PathReader &reader, PathState &state) noexcept {
+  const char next = reader.command();
+  if (next != static_cast<char>(0x01)) {
+    state.current = next;
+    return true;
+  }
+  const char c = state.current;
+  state.current = (c == 'M') ? 'L' : ((c == 'm') ? 'l' : c);
+  return c != '\0';
 }
 
 /// Parses one element's path into operations. False on malformed data or
 /// full storage; the element's partial operations are then discarded.
 bool parse_path(Parsed &parsed, const char *text) noexcept {
   PathReader reader(text);
-  float x = 0.0F;
-  float y = 0.0F;
-  float startX = 0.0F;
-  float startY = 0.0F;
-  // The second control point of the last cubic, reflected by S.
-  float lastC2x = 0.0F;
-  float lastC2y = 0.0F;
-  char previous = '\0';
-  char current = '\0';
+  PathState state{};
   bool moved = false;
   bool afterClose = false;
   while (!reader.at_end()) {
-    const char next = reader.command();
-    if (next == static_cast<char>(0x01)) {
-      // Numbers after a command repeat it; after M they are lines.
-      if (current == '\0') {
-        return false;
-      }
-      current = (current == 'M') ? 'L' : ((current == 'm') ? 'l' : current);
-    } else {
-      current = next;
-    }
-    const bool isMove = (current == 'M') || (current == 'm');
-    if (!isMove && !moved) {
-      // Path data starts with a move; the table is malformed otherwise.
+    if (!next_command(reader, state)) {
       return false;
     }
-    if (!isMove && afterClose && !push(parsed, Op{OpKind::Move, x, y})) {
-      // Drawing on after a close starts again from the subpath's start.
+    const bool isMove = (state.current == 'M') || (state.current == 'm');
+    // Path data starts with a move, and drawing on after a close starts
+    // again from the subpath's start.
+    if ((!isMove && !moved) ||
+        (!isMove && afterClose &&
+         !push(parsed, Op{OpKind::Move, state.x, state.y}))) {
       return false;
     }
-    afterClose = false;
     moved = true;
-    const bool relative = (current >= 'a') && (current <= 'z');
-    const float ox = relative ? x : 0.0F;
-    const float oy = relative ? y : 0.0F;
-    bool ok = true;
-    switch (current) {
-    case 'M':
-    case 'm': {
-      float px = 0.0F;
-      float py = 0.0F;
-      ok = reader.number(&px) && reader.number(&py);
-      x = ox + px;
-      y = oy + py;
-      startX = x;
-      startY = y;
-      ok = ok && push(parsed, Op{OpKind::Move, x, y});
-      break;
-    }
-    case 'L':
-    case 'l': {
-      float px = 0.0F;
-      float py = 0.0F;
-      ok = reader.number(&px) && reader.number(&py);
-      x = ox + px;
-      y = oy + py;
-      ok = ok && push(parsed, Op{OpKind::Line, x, y});
-      break;
-    }
-    case 'H':
-    case 'h': {
-      float px = 0.0F;
-      ok = reader.number(&px);
-      x = ox + px;
-      ok = ok && push(parsed, Op{OpKind::Line, x, y});
-      break;
-    }
-    case 'V':
-    case 'v': {
-      float py = 0.0F;
-      ok = reader.number(&py);
-      y = oy + py;
-      ok = ok && push(parsed, Op{OpKind::Line, x, y});
-      break;
-    }
-    case 'C':
-    case 'c':
-    case 'S':
-    case 's': {
-      float c1x = x;
-      float c1y = y;
-      if ((current == 'C') || (current == 'c')) {
-        ok = reader.number(&c1x) && reader.number(&c1y);
-        c1x += ox;
-        c1y += oy;
-      } else if (std::strchr("CcSs", previous) != nullptr) {
-        c1x = (2.0F * x) - lastC2x;
-        c1y = (2.0F * y) - lastC2y;
-      }
-      float c2x = 0.0F;
-      float c2y = 0.0F;
-      float ex = 0.0F;
-      float ey = 0.0F;
-      ok = ok && reader.number(&c2x) && reader.number(&c2y) &&
-           reader.number(&ex) && reader.number(&ey);
-      lastC2x = ox + c2x;
-      lastC2y = oy + c2y;
-      x = ox + ex;
-      y = oy + ey;
-      ok = ok && push(parsed, Op{OpKind::Cubic, c1x, c1y, lastC2x, lastC2y,
-                                 x, y});
-      break;
-    }
-    case 'A':
-    case 'a': {
-      float rx = 0.0F;
-      float ry = 0.0F;
-      float rotation = 0.0F;
-      bool largeArc = false;
-      bool sweep = false;
-      float ex = 0.0F;
-      float ey = 0.0F;
-      ok = reader.number(&rx) && reader.number(&ry) &&
-           reader.number(&rotation) && reader.flag(&largeArc) &&
-           reader.flag(&sweep) && reader.number(&ex) && reader.number(&ey);
-      // Symbols draw circular arcs only; an ellipse is a table error.
-      ok = ok && (rx == ry);
-      ok = ok && push_arc(parsed, x, y, rx, largeArc, sweep, ox + ex, oy + ey);
-      x = ox + ex;
-      y = oy + ey;
-      break;
-    }
-    case 'Z':
-    case 'z':
-      ok = push(parsed, Op{OpKind::Close});
-      x = startX;
-      y = startY;
-      afterClose = true;
-      break;
-    default:
-      ok = false;
-      break;
-    }
-    if (!ok) {
+    const bool relative = (state.current >= 'a') && (state.current <= 'z');
+    state.ox = relative ? state.x : 0.0F;
+    state.oy = relative ? state.y : 0.0F;
+    if (!parse_command(parsed, reader, state)) {
       return false;
     }
-    previous = current;
-    if ((current == 'Z') || (current == 'z')) {
+    afterClose = (state.current == 'Z') || (state.current == 'z');
+    state.previous = state.current;
+    if (afterClose) {
       // A command must follow a close; numbers cannot repeat it.
-      current = '\0';
+      state.current = '\0';
     }
   }
   return true;
@@ -492,6 +514,58 @@ void finish_subpath(ImDrawList *list, SymbolPaint paint, bool closed,
   stroke_rounded(list, count, closed, color, thickness);
 }
 
+/// How one element is drawn: where, at what scale, and in what paint.
+struct ElementPen final {
+  ImDrawList *list = nullptr;
+  ImVec2 min{};
+  float scale = 1.0F;
+  float thickness = 1.0F;
+  SymbolPaint paint = SymbolPaint::Stroke;
+  ImU32 color = 0U;
+
+  ImVec2 at(float px, float py) const noexcept {
+    return ImVec2(min.x + (px * scale), min.y + (py * scale));
+  }
+};
+
+/// Replays element `e`'s operations into the pen's draw list, finishing
+/// each subpath, open or closed, as its paint says.
+void draw_element(const ElementPen &pen, const Parsed &parsed,
+                  std::size_t e) noexcept {
+  ImDrawList *list = pen.list;
+  list->PathClear();
+  bool open = false;
+  const std::size_t end =
+      static_cast<std::size_t>(parsed.first[e]) + parsed.count[e];
+  for (std::size_t o = parsed.first[e]; o < end; ++o) {
+    const Op &op = parsed.ops[o];
+    if ((op.kind == OpKind::Move) && open) {
+      finish_subpath(list, pen.paint, false, pen.color, pen.thickness);
+    }
+    switch (op.kind) {
+    case OpKind::Move:
+    case OpKind::Line:
+      list->PathLineTo(pen.at(op.a, op.b));
+      break;
+    case OpKind::Cubic:
+      list->PathBezierCubicCurveTo(pen.at(op.a, op.b), pen.at(op.c, op.d),
+                                   pen.at(op.e, op.f));
+      break;
+    case OpKind::Arc:
+      list->PathArcTo(pen.at(op.a, op.b), op.c * pen.scale, op.d, op.e);
+      break;
+    case OpKind::Close:
+      finish_subpath(list, pen.paint, true, pen.color, pen.thickness);
+      break;
+    }
+    open = (op.kind != OpKind::Close);
+  }
+  if (open) {
+    finish_subpath(list, pen.paint, false, pen.color, pen.thickness);
+  }
+  list->PathClear();
+}
+
 } // namespace
 
 const char *symbol_name(Symbol symbol) noexcept {
@@ -519,11 +593,11 @@ void draw_symbol(ImDrawList *list, Symbol symbol, ImVec2 min, float size,
     return;
   }
   const Parsed &parsed = parsed_table();
-  const float scale = size / kGrid;
-  const float thickness = std::fmax(1.0F, kStrokeUnits * scale);
-  const auto at = [&](float px, float py) noexcept {
-    return ImVec2(min.x + (px * scale), min.y + (py * scale));
-  };
+  ElementPen pen{};
+  pen.list = list;
+  pen.min = min;
+  pen.scale = size / kGrid;
+  pen.thickness = std::fmax(1.0F, kStrokeUnits * pen.scale);
   const symbol_data::SymbolDefinition &definition = kSymbolDefinitions[index];
   const ImU32 alpha = (color >> IM_COL32_A_SHIFT) & 0xFFU;
   for (std::size_t e = definition.first;
@@ -531,42 +605,10 @@ void draw_symbol(ImDrawList *list, Symbol symbol, ImVec2 min, float size,
        ++e) {
     const symbol_data::SymbolElement &element = kSymbolElements[e];
     const ImU32 scaledAlpha = (alpha * element.opacity + 127U) / 255U;
-    const ImU32 elementColor = (color & ~IM_COL32_A_MASK) |
-                               (scaledAlpha << IM_COL32_A_SHIFT);
-    list->PathClear();
-    bool open = false;
-    for (std::size_t o = parsed.first[e];
-         o < static_cast<std::size_t>(parsed.first[e]) + parsed.count[e];
-         ++o) {
-      const Op &op = parsed.ops[o];
-      switch (op.kind) {
-      case OpKind::Move:
-        if (open) {
-          finish_subpath(list, element.paint, false, elementColor, thickness);
-        }
-        list->PathLineTo(at(op.a, op.b));
-        open = true;
-        break;
-      case OpKind::Line:
-        list->PathLineTo(at(op.a, op.b));
-        break;
-      case OpKind::Cubic:
-        list->PathBezierCubicCurveTo(at(op.a, op.b), at(op.c, op.d),
-                                     at(op.e, op.f));
-        break;
-      case OpKind::Arc:
-        list->PathArcTo(at(op.a, op.b), op.c * scale, op.d, op.e);
-        break;
-      case OpKind::Close:
-        finish_subpath(list, element.paint, true, elementColor, thickness);
-        open = false;
-        break;
-      }
-    }
-    if (open) {
-      finish_subpath(list, element.paint, false, elementColor, thickness);
-    }
-    list->PathClear();
+    pen.paint = element.paint;
+    pen.color =
+        (color & ~IM_COL32_A_MASK) | (scaledAlpha << IM_COL32_A_SHIFT);
+    draw_element(pen, parsed, e);
   }
 }
 

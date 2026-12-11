@@ -218,6 +218,45 @@ void editor_set_initialize_failure_for_tests(bool fail) noexcept {
   g_forceInitializeFailureForTests = fail;
 }
 
+namespace {
+
+/// The editor's look at `uiScale`: its fonts, Facet's geometry and the
+/// colours of the stored theme and accent, and ImGuizmo's pixel sizes.
+void apply_editor_look(ImGuiIO &io, float uiScale) noexcept {
+  // Proper UI font (the 13px bitmap default reads as a debug tool), with a
+  // CJK face merged behind it; see editor_fonts.h. The preference that
+  // names it was restored with the layout above.
+  const EditorFontResult fonts = load_editor_fonts(
+      io.Fonts, 15.0F * uiScale, core::cvar_get_string("editor.cjk_font", ""));
+  set_loaded_cjk_font(fonts.cjkPath);
+
+  // Facet's geometry at scale 1, then the colours the stored theme and
+  // accent name (restored with the layout above), then the UI scale.
+  apply_theme_metrics(ImGui::GetStyle());
+  paint_editor_theme();
+  ImGui::GetStyle().ScaleAllSizes(uiScale);
+  // ImGuizmo's line widths and handle sizes are pixels too; its overall
+  // extent is a fraction of the view (SetGizmoSizeClipSpace), so it
+  // already follows the viewport and is left as is.
+  const ImGuizmo::Style gizmoDefaults{};
+  ImGuizmo::Style &gizmoStyle = ImGuizmo::GetStyle();
+  gizmoStyle.TranslationLineThickness =
+      gizmoDefaults.TranslationLineThickness * uiScale;
+  gizmoStyle.TranslationLineArrowSize =
+      gizmoDefaults.TranslationLineArrowSize * uiScale;
+  gizmoStyle.RotationLineThickness =
+      gizmoDefaults.RotationLineThickness * uiScale;
+  gizmoStyle.RotationOuterLineThickness =
+      gizmoDefaults.RotationOuterLineThickness * uiScale;
+  gizmoStyle.ScaleLineThickness = gizmoDefaults.ScaleLineThickness * uiScale;
+  gizmoStyle.ScaleLineCircleSize = gizmoDefaults.ScaleLineCircleSize * uiScale;
+  gizmoStyle.HatchedAxisLineThickness =
+      gizmoDefaults.HatchedAxisLineThickness * uiScale;
+  gizmoStyle.CenterCircleSize = gizmoDefaults.CenterCircleSize * uiScale;
+}
+
+} // namespace
+
 /// Initializes the owning system for editor.
 bool initialize_editor(void *sdlWindow) noexcept {
   if (editor_session().initialized) {
@@ -257,36 +296,7 @@ bool initialize_editor(void *sdlWindow) noexcept {
                         core::cvar_get_float("editor.ui_scale", 1.0F);
   editor_session().uiScale = uiScale;
 
-  // Proper UI font (the 13px bitmap default reads as a debug tool), with a
-  // CJK face merged behind it; see editor_fonts.h. The preference that
-  // names it was restored with the layout above.
-  const EditorFontResult fonts = load_editor_fonts(
-      io.Fonts, 15.0F * uiScale, core::cvar_get_string("editor.cjk_font", ""));
-  set_loaded_cjk_font(fonts.cjkPath);
-
-  // Facet's geometry at scale 1, then the colours the stored theme and
-  // accent name (restored with the layout above), then the UI scale.
-  apply_theme_metrics(ImGui::GetStyle());
-  paint_editor_theme();
-  ImGui::GetStyle().ScaleAllSizes(uiScale);
-  // ImGuizmo's line widths and handle sizes are pixels too; its overall
-  // extent is a fraction of the view (SetGizmoSizeClipSpace), so it
-  // already follows the viewport and is left as is.
-  const ImGuizmo::Style gizmoDefaults{};
-  ImGuizmo::Style &gizmoStyle = ImGuizmo::GetStyle();
-  gizmoStyle.TranslationLineThickness =
-      gizmoDefaults.TranslationLineThickness * uiScale;
-  gizmoStyle.TranslationLineArrowSize =
-      gizmoDefaults.TranslationLineArrowSize * uiScale;
-  gizmoStyle.RotationLineThickness =
-      gizmoDefaults.RotationLineThickness * uiScale;
-  gizmoStyle.RotationOuterLineThickness =
-      gizmoDefaults.RotationOuterLineThickness * uiScale;
-  gizmoStyle.ScaleLineThickness = gizmoDefaults.ScaleLineThickness * uiScale;
-  gizmoStyle.ScaleLineCircleSize = gizmoDefaults.ScaleLineCircleSize * uiScale;
-  gizmoStyle.HatchedAxisLineThickness =
-      gizmoDefaults.HatchedAxisLineThickness * uiScale;
-  gizmoStyle.CenterCircleSize = gizmoDefaults.CenterCircleSize * uiScale;
+  apply_editor_look(io, uiScale);
 
   static_cast<void>(core::cvar_register_bool(
       "editor.show_log", true, "Toggle the editor Log panel (Window menu)"));
