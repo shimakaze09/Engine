@@ -3125,6 +3125,9 @@ engine_add_test_executable(engine_unit_editor_grid
 engine_add_test_executable(engine_unit_editor_symbols
     SOURCES
     editor_symbols_test.cpp
+engine_add_test_executable(engine_unit_editor_theme
+    SOURCES
+    editor_theme_test.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/editor/src
     PRIVATE_DEPS

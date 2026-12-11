@@ -1563,6 +1563,20 @@ def test_duplicate_primitive_gate():
             "// Purpose.\nauto h = core::fnv1a_64(\"x\");\n")]) == 0,
               "duplicate primitives: using the primitive passes")
         check(run([script, "--root", case(
+            "text_colour", "editor/src/a.cpp",
+            "// Purpose.\nImGui::TextColored(ImVec4(1.0F, 0.5F, 0.2F, 1.0F), "
+            "\"x\");\n")]) != 0,
+              "duplicate primitives: a literal status text colour is a finding")
+        check(run([script, "--root", case(
+            "named_colour", "editor/src/a.cpp",
+            "// Purpose.\nconst ImVec4 kProblemColor(1.0F, 0.6F, 0.3F, 1.0F);\n")]) != 0,
+              "duplicate primitives: a named literal colour is a finding")
+        check(run([script, "--root", case(
+            "tone_colour", "editor/src/a.cpp",
+            "// Purpose.\nImGui::TextColored(theme_tone_color(ThemeTone::Danger), "
+            "\"x\");\n")]) == 0,
+              "duplicate primitives: a theme tone passes")
+        check(run([script, "--root", case(
             "float_copy", "scripting/src/a.cpp",
             "// Purpose.\nfloat x = std::atof(arg);\n")]) != 0,
               "duplicate primitives: parsing a float by hand is a finding")

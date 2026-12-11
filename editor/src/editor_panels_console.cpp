@@ -6,6 +6,7 @@
 #include "editor_console_capture.h"
 #include "editor_console_commands.h"
 #include "editor_session.h"
+#include "editor_theme.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -35,17 +36,16 @@ namespace {
 ImVec4 level_color(core::LogLevel level) noexcept {
   switch (level) {
   case core::LogLevel::Trace:
-    return ImVec4(0.55F, 0.55F, 0.58F, 1.0F);
+    return theme_tone_color(ThemeTone::Tertiary);
   case core::LogLevel::Info:
-    return ImVec4(0.75F, 0.78F, 0.82F, 1.0F);
+    return theme_tone_color(ThemeTone::Secondary);
   case core::LogLevel::Warning:
-    return ImVec4(0.95F, 0.72F, 0.25F, 1.0F);
+    return theme_tone_color(ThemeTone::Warning);
   case core::LogLevel::Error:
-    return ImVec4(0.92F, 0.35F, 0.32F, 1.0F);
   case core::LogLevel::Fatal:
-    return ImVec4(1.0F, 0.15F, 0.15F, 1.0F);
+    return theme_tone_color(ThemeTone::Danger);
   default:
-    return ImVec4(1.0F, 1.0F, 1.0F, 1.0F);
+    return ImGui::GetStyleColorVec4(ImGuiCol_Text);
   }
 }
 

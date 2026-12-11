@@ -5,6 +5,7 @@
 
 #include "editor_asset_index.h"
 #include "editor_session.h"
+#include "editor_theme.h"
 
 #include "imgui.h"
 
@@ -143,7 +144,7 @@ void draw_asset_labels_row(const char *assetOsPath) noexcept {
     ImGui::SetKeyboardFocusHere(-1);
   }
   if (g_edit.problem != nullptr) {
-    ImGui::TextColored(ImVec4(1.0F, 0.55F, 0.35F, 1.0F), "%s", g_edit.problem);
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", g_edit.problem);
   }
   ImGui::PopID();
 }
