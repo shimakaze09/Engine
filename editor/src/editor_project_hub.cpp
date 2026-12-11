@@ -1,6 +1,7 @@
 // Implements the project hub: the recent-projects list, opening a
-// project by its document, creating one from the empty-project template,
-// and the full-viewport screen that offers them.
+// project by its document, creating one from a template, and the
+// full-viewport screen that offers them, a sidebar of its pages
+// (Projects, New Project, Samples) beside the page shown.
 
 #include "editor_project_hub.h"
 
@@ -12,9 +13,12 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cfloat>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <system_error>
 
@@ -24,6 +28,7 @@
 #include "engine/project.h"
 
 #include "editor_facet_controls.h"
+#include "editor_hub_gallery.h"
 #include "editor_play_mode.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
@@ -36,9 +41,12 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr const char *kNewProjectPopup = "New Project";
-/// The engine content's empty-project template, under the engine root.
-constexpr const char *kEmptyProjectTemplate = "templates~/empty_project";
+/// The page the hub shows beside its sidebar.
+enum class HubPage : std::uint8_t {
+  Projects,
+  NewProject,
+  Samples,
+};
 
 /// The hub's per-session state.
 struct HubState final {
@@ -46,11 +54,17 @@ struct HubState final {
   /// A failed open the author has not acknowledged: drawn as a modal
   /// while a project is open, where the hub and its inline error are not.
   bool openErrorPending = false;
+  HubPage page = HubPage::Projects;
+  /// The template the New Project page has chosen, into project_templates().
+  std::size_t templateIndex = 0U;
   char newName[content::kProjectNameCapacity] = {};
   char newLocation[kProjectOsPathCapacity] = {};
-  bool openNewProjectPopup = false;
   core::FileDialogTicket openDialog = core::kNoFileDialog;
   core::FileDialogTicket folderDialog = core::kNoFileDialog;
+  /// The sample beside the executable, looked for once a session rather
+  /// than every frame the Samples page draws; "" when there is none.
+  bool samplesChecked = false;
+  char samplePath[kMaxRecentPathLength] = {};
 };
 
 HubState g_hub{};
@@ -283,103 +297,51 @@ void draw_recent_rows() noexcept {
   }
 }
 
-void draw_new_project_popup() noexcept {
-  if (g_hub.openNewProjectPopup) {
-    ImGui::OpenPopup(kNewProjectPopup);
-    g_hub.openNewProjectPopup = false;
-  }
-  if (!ImGui::BeginPopupModal(kNewProjectPopup, nullptr,
-                              ImGuiWindowFlags_AlwaysAutoResize)) {
+/// The name a new project is suggested under, as Unity Hub suggests "My
+/// project": "My Project", numbered past any already in the location.
+void suggest_name() noexcept {
+  if (g_hub.newName[0] != '\0') {
     return;
   }
-  static_cast<void>(take_dialog(&g_hub.folderDialog, g_hub.newLocation,
-                                sizeof(g_hub.newLocation)));
-  const float fieldWidth = ImGui::GetFontSize() * 34.0F;
-  ImGui::TextUnformatted("Template: Empty 3D (camera, light, main script)");
-  ImGui::Dummy(ImVec2(fieldWidth, editor_px(4.0F)));
-  begin_property("Name");
-  ImGui::InputText(kPropertyValueId, g_hub.newName, sizeof(g_hub.newName));
-  end_property();
-  const float browse = ImGui::CalcTextSize("Browse...").x +
-                       (ImGui::GetStyle().FramePadding.x * 2.0F) +
-                       ImGui::GetStyle().ItemSpacing.x;
-  begin_property("Location");
-  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - browse);
-  ImGui::InputText(kPropertyValueId, g_hub.newLocation,
-                   sizeof(g_hub.newLocation));
-  end_property();
-  ImGui::SameLine();
-  ImGui::BeginDisabled(g_hub.folderDialog != core::kNoFileDialog);
-  if (ImGui::Button("Browse...")) {
-    g_hub.folderDialog = core::platform_request_file_dialog(
-        core::FileDialogKind::Folder, nullptr, 0,
-        (g_hub.newLocation[0] != '\0') ? g_hub.newLocation : nullptr);
-  }
-  ImGui::EndDisabled();
-  if ((g_hub.newName[0] != '\0') && (g_hub.newLocation[0] != '\0')) {
-    ImGui::TextDisabled("Creates %s/%s", g_hub.newLocation, g_hub.newName);
-  }
-  if (g_hub.error[0] != '\0') {
-    ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
-    ImGui::TextWrapped("%s", g_hub.error);
-    ImGui::PopStyleColor();
-  }
-  ImGui::Separator();
-  ImGui::BeginDisabled((g_hub.newName[0] == '\0') ||
-                       (g_hub.newLocation[0] == '\0'));
-  if (primary_button("Create")) {
-    if (project_hub_create(g_hub.newLocation, g_hub.newName)) {
-      ImGui::CloseCurrentPopup();
+  constexpr int kTries = 100;
+  for (int n = 1; n <= kTries; ++n) {
+    char name[sizeof(g_hub.newName)] = "My Project";
+    if (n > 1) {
+      std::snprintf(name, sizeof(name), "My Project %d", n);
+    }
+    std::error_code ec{};
+    if ((g_hub.newLocation[0] == '\0') ||
+        !fs::exists(fs::path(g_hub.newLocation) / name, ec)) {
+      std::memcpy(g_hub.newName, name, sizeof(name));
+      return;
     }
   }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button("Cancel")) {
-    set_error("");
-    ImGui::CloseCurrentPopup();
-  }
-  ImGui::EndPopup();
 }
 
-/// The hub's header across `width`: the Facet mark and Projects, then
-/// Open and New Project, the accent button, at its end.
-void draw_hub_header(float width) noexcept {
-  const float markSide = editor_px(32.0F);
-  const ImVec2 markAt = ImGui::GetCursorScreenPos();
-  draw_facet_mark(ImGui::GetWindowDrawList(), markAt, markSide);
-  ImGui::Dummy(ImVec2(markSide, markSide));
-  ImGui::SameLine(0.0F, editor_px(12.0F));
+/// Shows the New Project page, its location suggested where the last
+/// project is, a name not yet taken there, and no earlier failure carried
+/// onto it.
+void open_new_project_page() noexcept {
+  set_error("");
+  suggest_location();
+  suggest_name();
+  g_hub.page = HubPage::NewProject;
+}
+
+/// A page's title over its one-line description.
+void draw_page_title(const char *title, const char *subtitle) noexcept {
   push_title_font(1.5F);
-  ImGui::SetCursorPosY(ImGui::GetCursorPosY() +
-                       ((markSide - ImGui::GetTextLineHeight()) * 0.5F));
-  ImGui::TextUnformatted("Projects");
+  ImGui::TextUnformatted(title);
   pop_title_font();
-  const ImGuiStyle &style = ImGui::GetStyle();
-  const float buttons = ImGui::CalcTextSize("New Project...").x +
-                        ImGui::CalcTextSize("Open...").x +
-                        (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
-  ImGui::SetCursorScreenPos(
-      ImVec2(markAt.x + width - buttons,
-             markAt.y + ((markSide - ImGui::GetFrameHeight()) * 0.5F)));
-  ImGui::BeginDisabled(g_hub.openDialog != core::kNoFileDialog);
-  if (ImGui::Button("Open...")) {
-    project_hub_request_open_dialog();
+  if (subtitle != nullptr) {
+    ImGui::TextDisabled("%s", subtitle);
   }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (primary_button("New Project...")) {
-    set_error("");
-    suggest_location();
-    g_hub.openNewProjectPopup = true;
-  }
-  ImGui::SetCursorScreenPos(ImVec2(markAt.x, markAt.y + markSide));
-  ImGui::Dummy(ImVec2(width, editor_px(16.0F)));
+  ImGui::Dummy(ImVec2(0.0F, editor_px(8.0F)));
 }
 
-/// The last open or create failure, wrapped to `width`, while the New
-/// Project form is not showing it.
+/// The last open or create failure, wrapped to `width`.
 void draw_hub_error(float width) noexcept {
-  if ((g_hub.error[0] == '\0') || ImGui::IsPopupOpen(kNewProjectPopup)) {
+  if (g_hub.error[0] == '\0') {
     return;
   }
   ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
@@ -387,6 +349,325 @@ void draw_hub_error(float width) noexcept {
   ImGui::TextWrapped("%s", g_hub.error);
   ImGui::PopTextWrapPos();
   ImGui::PopStyleColor();
+}
+
+/// The Projects page: its title with Open and New Project, the accent
+/// button, at its end, then the recent projects.
+void draw_projects_page() noexcept {
+  const float width = ImGui::GetContentRegionAvail().x;
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  draw_page_title("Projects", nullptr);
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float buttons = ImGui::CalcTextSize("New Project...").x +
+                        ImGui::CalcTextSize("Open...").x +
+                        (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
+  const ImVec2 after = ImGui::GetCursorScreenPos();
+  ImGui::SetCursorScreenPos(ImVec2(at.x + width - buttons, at.y));
+  ImGui::BeginDisabled(g_hub.openDialog != core::kNoFileDialog);
+  if (ImGui::Button("Open...")) {
+    project_hub_request_open_dialog();
+  }
+  ImGui::EndDisabled();
+  ImGui::SameLine();
+  if (primary_button("New Project...")) {
+    open_new_project_page();
+  }
+  ImGui::SetCursorScreenPos(after);
+  draw_hub_error(width);
+  ImGui::BeginChild("##recent", ImVec2(width, 0.0F), ImGuiChildFlags_None,
+                    ImGuiWindowFlags_None);
+  draw_recent_rows();
+  ImGui::EndChild();
+}
+
+/// How many cards of at least `minimum` fit `width` with `gap` between,
+/// and how wide each then is.
+struct CardGrid final {
+  int columns = 1;
+  float cardWidth = 0.0F;
+  float gap = 0.0F;
+};
+
+CardGrid card_grid(float width) noexcept {
+  CardGrid grid{};
+  grid.gap = editor_px(12.0F);
+  const float minimum = editor_px(200.0F);
+  grid.columns = std::max(1, static_cast<int>((width + grid.gap) /
+                                              (minimum + grid.gap)));
+  grid.cardWidth =
+      (width - (grid.gap * static_cast<float>(grid.columns - 1))) /
+      static_cast<float>(grid.columns);
+  return grid;
+}
+
+/// Starts card `index` of a grid: beside the one before it, or on a new
+/// row once the row is full.
+void place_card(const CardGrid &grid, std::size_t index) noexcept {
+  if ((index % static_cast<std::size_t>(grid.columns)) != 0U) {
+    ImGui::SameLine(0.0F, grid.gap);
+  } else if (index != 0U) {
+    ImGui::Dummy(ImVec2(0.0F, grid.gap - ImGui::GetStyle().ItemSpacing.y));
+  }
+}
+
+/// The templates as a grid of cards; a click chooses one, a double-click
+/// creates the project from it.
+void draw_template_cards() noexcept {
+  const std::span<const ProjectTemplate> templates = project_templates();
+  const CardGrid grid = card_grid(ImGui::GetContentRegionAvail().x);
+  for (std::size_t i = 0U; i < templates.size(); ++i) {
+    place_card(grid, i);
+    char id[32] = {};
+    std::snprintf(id, sizeof(id), "##template_%zu", i);
+    const GalleryCard card{id, templates[i].name, templates[i].summary,
+                           templates[i].tag, templates[i].picture,
+                           i == g_hub.templateIndex};
+    const CardClick click = gallery_card(card, grid.cardWidth);
+    if (click != CardClick::None) {
+      g_hub.templateIndex = i;
+    }
+    if ((click == CardClick::Activate) && (g_hub.newName[0] != '\0') &&
+        (g_hub.newLocation[0] != '\0')) {
+      static_cast<void>(project_hub_create(g_hub.newLocation, g_hub.newName));
+    }
+  }
+}
+
+/// What the chosen template puts in the project, a row each: its symbol,
+/// its name and what it is.
+void draw_template_items(const ProjectTemplate &chosen) noexcept {
+  const float glyph = ImGui::GetFontSize();
+  const float indent = glyph + editor_px(10.0F);
+  for (const TemplateItem &item : chosen.items) {
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    draw_symbol(ImGui::GetWindowDrawList(), item.symbol,
+                ImVec2(at.x, at.y + editor_px(1.0F)), glyph,
+                theme_color_u32(current_theme_tokens().icon));
+    ImGui::SetCursorScreenPos(ImVec2(at.x + indent, at.y));
+    ImGui::BeginGroup();
+    ImGui::TextUnformatted(item.title);
+    ImGui::PushTextWrapPos(0.0F);
+    ImGui::TextDisabled("%s", item.detail);
+    ImGui::PopTextWrapPos();
+    ImGui::EndGroup();
+    ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
+  }
+}
+
+/// The new project's name and location, the folder button choosing the
+/// location, and where the project will be made.
+void draw_new_project_fields() noexcept {
+  static_cast<void>(take_dialog(&g_hub.folderDialog, g_hub.newLocation,
+                                sizeof(g_hub.newLocation)));
+  ImGui::TextUnformatted("Name");
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  ImGui::InputText("##project_name", g_hub.newName, sizeof(g_hub.newName));
+  ImGui::TextUnformatted("Location");
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x -
+                          ImGui::GetFrameHeight() -
+                          ImGui::GetStyle().ItemSpacing.x);
+  ImGui::InputText("##project_location", g_hub.newLocation,
+                   sizeof(g_hub.newLocation));
+  ImGui::SameLine();
+  SymbolButton browse{};
+  browse.id = "##project_browse";
+  browse.symbol = Symbol::FolderOpen;
+  browse.tooltip = "Choose the folder";
+  browse.enabled = g_hub.folderDialog == core::kNoFileDialog;
+  if (symbol_button(browse)) {
+    g_hub.folderDialog = core::platform_request_file_dialog(
+        core::FileDialogKind::Folder, nullptr, 0,
+        (g_hub.newLocation[0] != '\0') ? g_hub.newLocation : nullptr);
+  }
+  if ((g_hub.newName[0] != '\0') && (g_hub.newLocation[0] != '\0')) {
+    ImGui::PushTextWrapPos(0.0F);
+    ImGui::TextDisabled("Creates %s/%s with a %s.project file inside.",
+                        g_hub.newLocation, g_hub.newName, g_hub.newName);
+    ImGui::PopTextWrapPos();
+  }
+}
+
+/// Cancel and Create Project at the bottom right of the detail.
+void draw_new_project_buttons(float width) noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float buttons = ImGui::CalcTextSize("Cancel").x +
+                        ImGui::CalcTextSize("Create Project").x +
+                        (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
+  ImGui::SetCursorPos(
+      ImVec2(ImGui::GetCursorPosX() + width - buttons,
+             std::max(ImGui::GetCursorPosY(),
+                      ImGui::GetWindowHeight() - ImGui::GetFrameHeight() -
+                          style.WindowPadding.y)));
+  if (ImGui::Button("Cancel")) {
+    set_error("");
+    g_hub.page = HubPage::Projects;
+  }
+  ImGui::SameLine();
+  ImGui::BeginDisabled((g_hub.newName[0] == '\0') ||
+                       (g_hub.newLocation[0] == '\0'));
+  if (primary_button("Create Project")) {
+    static_cast<void>(project_hub_create(g_hub.newLocation, g_hub.newName));
+  }
+  ImGui::EndDisabled();
+}
+
+/// The chosen template's picture, name, description and contents, then
+/// the form that creates the project from it.
+void draw_template_detail() noexcept {
+  const std::span<const ProjectTemplate> templates = project_templates();
+  const ProjectTemplate &chosen =
+      templates[std::min(g_hub.templateIndex, templates.size() - 1U)];
+  const float width = ImGui::GetContentRegionAvail().x;
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const float tall = width * 0.5F;
+  draw_hub_picture(ImGui::GetWindowDrawList(), chosen.picture, at,
+                   ImVec2(at.x + width, at.y + tall), editor_px(10.0F),
+                   ImDrawFlags_RoundCornersAll);
+  ImGui::Dummy(ImVec2(width, tall + editor_px(8.0F)));
+  push_title_font(1.2F);
+  ImGui::TextUnformatted(chosen.name);
+  pop_title_font();
+  ImGui::PushTextWrapPos(0.0F);
+  ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Secondary));
+  ImGui::TextWrapped("%s", chosen.description);
+  ImGui::PopStyleColor();
+  ImGui::PopTextWrapPos();
+  ImGui::Dummy(ImVec2(0.0F, editor_px(6.0F)));
+  draw_template_items(chosen);
+  ImGui::Separator();
+  draw_new_project_fields();
+  draw_hub_error(width);
+  draw_new_project_buttons(width);
+}
+
+/// The New Project page: the templates as cards, and beside them the
+/// chosen one's detail with the form, as Unity Hub's New project screen
+/// is laid out.
+void draw_new_project_page() noexcept {
+  const float detail = editor_px(320.0F);
+  const float gap = editor_px(24.0F);
+  const float avail = ImGui::GetContentRegionAvail().x;
+  ImGui::BeginChild("##templates", ImVec2(std::max(avail - detail - gap,
+                                                   editor_px(200.0F)),
+                                          0.0F));
+  draw_page_title("New Project", "Start from a template. Everything it adds "
+                                 "is ordinary project content you can "
+                                 "change.");
+  draw_template_cards();
+  ImGui::EndChild();
+  ImGui::SameLine(0.0F, gap);
+  ImGui::BeginChild("##template_detail", ImVec2(0.0F, 0.0F));
+  draw_template_detail();
+  ImGui::EndChild();
+}
+
+/// The Samples page: each sample that came with the editor as a card,
+/// opened by Open or a double-click.
+void draw_samples_page() noexcept {
+  if (!g_hub.samplesChecked) {
+    g_hub.samplesChecked = true;
+    if (!find_bundled_sample_project(g_hub.samplePath,
+                                     sizeof(g_hub.samplePath))) {
+      g_hub.samplePath[0] = '\0';
+    }
+  }
+  draw_page_title("Samples", "Projects that come with the editor, ready to "
+                             "open and look around in.");
+  draw_hub_error(ImGui::GetContentRegionAvail().x);
+  if (g_hub.samplePath[0] == '\0') {
+    ImGui::TextDisabled("No samples were installed with the editor.");
+    return;
+  }
+  const CardGrid grid = card_grid(ImGui::GetContentRegionAvail().x);
+  const GalleryCard card{"##sample_island", "Island",
+                         "The lit island scene, with a character, audio "
+                         "and scripts.",
+                         "Sample", HubPicture::Island, true};
+  const CardClick click = gallery_card(card, grid.cardWidth);
+  ImGui::Dummy(ImVec2(0.0F, editor_px(6.0F)));
+  if (primary_button("Open Sample") || (click == CardClick::Activate)) {
+    static_cast<void>(project_hub_open(g_hub.samplePath));
+  }
+}
+
+/// The Facet mark beside "Engine" over "Project hub", heading the sidebar.
+void draw_hub_brand() noexcept {
+  const float side = editor_px(28.0F);
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  draw_facet_mark(ImGui::GetWindowDrawList(), at, side);
+  ImGui::SetCursorScreenPos(ImVec2(at.x + side + editor_px(10.0F),
+                                   at.y + (side * 0.5F) -
+                                       ImGui::GetTextLineHeight()));
+  ImGui::BeginGroup();
+  push_title_font();
+  ImGui::TextUnformatted("Engine");
+  pop_title_font();
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y);
+  ImGui::TextDisabled("Project hub");
+  ImGui::EndGroup();
+  ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + side));
+  ImGui::Dummy(ImVec2(0.0F, editor_px(16.0F)));
+}
+
+/// The sidebar: the brand, then the pages as rows, the shown one on the
+/// accent pill and Projects with its count, as Unity Hub's sidebar lists
+/// its sections.
+void draw_hub_sidebar() noexcept {
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                      ImVec2(editor_px(14.0F), editor_px(16.0F)));
+  ImGui::BeginChild("##hub_sidebar", ImVec2(editor_px(240.0F), 0.0F),
+                    ImGuiChildFlags_AlwaysUseWindowPadding);
+  ImGui::PopStyleVar();
+  draw_hub_brand();
+  char count[16] = {};
+  std::snprintf(count, sizeof(count), "%zu",
+                recent_list_count(&g_recentProjects));
+  begin_rows();
+  if (nav_row(Symbol::Folder, "Projects", g_hub.page == HubPage::Projects,
+              count)) {
+    g_hub.page = HubPage::Projects;
+  }
+  if (nav_row(Symbol::Template, "New Project",
+              g_hub.page == HubPage::NewProject, nullptr) &&
+      (g_hub.page != HubPage::NewProject)) {
+    open_new_project_page();
+  }
+  if (nav_row(Symbol::Book, "Samples", g_hub.page == HubPage::Samples,
+              nullptr)) {
+    g_hub.page = HubPage::Samples;
+  }
+  end_rows();
+  ImGui::EndChild();
+}
+
+/// The shown page on the raised panel beside the sidebar.
+void draw_hub_page() noexcept {
+  const float margin = editor_px(12.0F);
+  ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX(),
+                             ImGui::GetCursorPosY() + margin));
+  ImGui::PushStyleColor(ImGuiCol_ChildBg,
+                        theme_color_vec4(current_theme_tokens().panel));
+  ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, editor_px(12.0F));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                      ImVec2(editor_px(24.0F), editor_px(22.0F)));
+  ImGui::BeginChild("##hub_page",
+                    ImVec2(-margin, ImGui::GetContentRegionAvail().y - margin),
+                    ImGuiChildFlags_AlwaysUseWindowPadding);
+  ImGui::PopStyleVar(2);
+  ImGui::PopStyleColor();
+  switch (g_hub.page) {
+  case HubPage::NewProject:
+    draw_new_project_page();
+    break;
+  case HubPage::Samples:
+    draw_samples_page();
+    break;
+  case HubPage::Projects:
+  default:
+    draw_projects_page();
+    break;
+  }
+  ImGui::EndChild();
 }
 
 } // namespace
@@ -471,8 +752,11 @@ bool project_hub_open(const char *path) noexcept {
 }
 
 bool project_hub_create(const char *location, const char *name) noexcept {
+  const std::span<const ProjectTemplate> templates = project_templates();
+  const ProjectTemplate &chosen =
+      templates[std::min(g_hub.templateIndex, templates.size() - 1U)];
   const std::string templateDir =
-      (fs::path(active_config().engineRoot) / kEmptyProjectTemplate).string();
+      (fs::path(active_config().engineRoot) / chosen.directory).string();
   char projectFile[kProjectOsPathCapacity] = {};
   const auto created = create_project(location, name, templateDir.c_str(),
                                       projectFile, sizeof(projectFile));
@@ -565,30 +849,18 @@ void draw_project_hub() noexcept {
       ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
       ImGuiWindowFlags_NoBringToFrontOnFocus;
-  // Room around the content, as a launcher screen has, rather than a
-  // panel's tight padding.
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-                      ImVec2(editor_px(40.0F), editor_px(32.0F)));
+  // The sidebar and the page panel lay out their own padding.
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0F, 0.0F));
+  // The sidebar sits on the canvas, under the page's raised panel.
+  ImGui::PushStyleColor(ImGuiCol_WindowBg,
+                        theme_color_vec4(current_theme_tokens().canvas));
   const bool shown = ImGui::Begin(kProjectHubWindow, nullptr, kFlags);
+  ImGui::PopStyleColor();
   ImGui::PopStyleVar();
   if (shown) {
-    // The content keeps a readable width, centred on a wide screen.
-    const float maxWidth = editor_px(880.0F);
-    const float avail = ImGui::GetContentRegionAvail().x;
-    if (avail > maxWidth) {
-      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ((avail - maxWidth) * 0.5F));
-    }
-    const float width = std::min(avail, maxWidth);
-    ImGui::BeginGroup();
-    draw_hub_header(width);
-    draw_hub_error(width);
-    ImGui::TextDisabled("Recent");
-    ImGui::BeginChild("##recent", ImVec2(width, 0.0F), ImGuiChildFlags_None,
-                      ImGuiWindowFlags_None);
-    draw_recent_rows();
-    ImGui::EndChild();
-    ImGui::EndGroup();
-    draw_new_project_popup();
+    draw_hub_sidebar();
+    ImGui::SameLine(0.0F, 0.0F);
+    draw_hub_page();
   }
   ImGui::End();
 }

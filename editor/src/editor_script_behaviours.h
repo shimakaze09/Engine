@@ -1,6 +1,6 @@
 // Declares the Script section's behaviour list: each behaviour the entity
-// runs with its enabled toggle, script path and property fields, controls
-// to add, remove and reorder behaviours, and the undoable command that
+// runs with its source, enabled switch and property fields, the menu
+// that adds, removes and reorders behaviours, and the undoable command that
 // changes the list and the property overrides together, so a removal or
 // reorder is one undo step and every override stays with its script.
 
@@ -46,13 +46,15 @@ bool execute_script_behaviours_edit(
     runtime::Entity entity, const runtime::ScriptComponent &script,
     const runtime::ScriptPropertiesComponent &properties) noexcept;
 
-/// Draws the entity's behaviours in `script`: per behaviour an enabled
-/// checkbox, its script path, move and remove buttons and its property
-/// fields, then a picker that adds a behaviour. An enabled toggle or a
-/// path change edits `script` and returns true, staged by the section like
-/// any field; add, remove and reorder run as one ScriptBehavioursCommand
-/// each and return false. Overrides naming a behaviour the list no longer
-/// has are listed with Remove.
+/// Draws the entity's behaviours in `script`: per behaviour its script as
+/// a Source reference, an Enabled switch and its property fields, each
+/// headed, when there is more than one, by its script's name and a menu
+/// that moves or removes it; then Add Behaviour, whose menu lists the
+/// project's scripts. An enabled toggle or a source change edits `script`
+/// and returns true, staged by the section like any field; add, remove
+/// and reorder run as one ScriptBehavioursCommand each and return false.
+/// Overrides naming a behaviour the list no longer has are listed with
+/// Remove.
 bool draw_script_behaviour_list(runtime::Entity entity,
                                 runtime::ScriptComponent &script) noexcept;
 

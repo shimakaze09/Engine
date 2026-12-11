@@ -284,6 +284,46 @@ void end_rows() noexcept {
   ImGui::GetWindowDrawList()->ChannelsMerge();
 }
 
+bool nav_row(Symbol symbol, const char *label, bool selected,
+             const char *trailing) noexcept {
+  const float glyph = ImGui::GetFontSize();
+  const float inset = editor_px(6.0F);
+  const int pad = label_pad_spaces(inset + glyph + editor_px(8.0F));
+  char id[128] = {};
+  std::snprintf(id, sizeof(id), "%*s%s###page_%s", pad, "", label, label);
+  if (selected) {
+    ImGui::PushStyleColor(ImGuiCol_Text,
+                          theme_color_vec4(current_accent_colors().onBase));
+  }
+  // A row taller than its text keeps the text on its middle line.
+  ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0F, 0.5F));
+  const bool clicked =
+      ImGui::Selectable(id, selected, ImGuiSelectableFlags_None,
+                        ImVec2(0.0F, ImGui::GetFrameHeight()));
+  ImGui::PopStyleVar();
+  if (selected) {
+    ImGui::PopStyleColor();
+  }
+  row_pill(selected);
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const ImVec2 max = ImGui::GetItemRectMax();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  draw_symbol(list, symbol,
+              ImVec2(min.x + inset, min.y + ((max.y - min.y - glyph) * 0.5F)),
+              glyph, row_ink(selected, current_theme_tokens().icon));
+  if ((trailing != nullptr) && (trailing[0] != '\0')) {
+    // Inside the pill, which row_pill draws to the work area's edge.
+    const float right = ImGui::GetCurrentWindow()->WorkRect.Max.x - inset -
+                        editor_px(4.0F);
+    const ImVec2 size = ImGui::CalcTextSize(trailing);
+    list->AddText(ImVec2(right - size.x,
+                         min.y + ((max.y - min.y - size.y) * 0.5F)),
+                  row_ink(selected, current_theme_tokens().textTertiary),
+                  trailing);
+  }
+  return clicked;
+}
+
 namespace {
 
 /// The card being drawn: where it starts, the right edge it ends at, what

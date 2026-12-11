@@ -75,11 +75,6 @@ struct ReferenceLook final {
   bool missing = false;
 };
 
-/// The part of `path` after its last '/'.
-const char *path_leaf(const char *path) noexcept {
-  const char *slash = std::strrchr(path, '/');
-  return (slash != nullptr) ? slash + 1 : path;
-}
 
 /// Where the combo about to be drawn will put its frame.
 ImRect reference_frame() noexcept {
@@ -461,6 +456,22 @@ bool path_choices(const char *extension, char *query, std::size_t querySize,
 }
 
 } // namespace
+
+const char *path_leaf(const char *path) noexcept {
+  const char *slash = std::strrchr(path, '/');
+  return (slash != nullptr) ? slash + 1 : path;
+}
+
+bool draw_path_choices(const char *extension, char *pathBuffer,
+                       std::size_t pathBufferSize) noexcept {
+  if ((extension == nullptr) || (pathBuffer == nullptr) ||
+      (pathBufferSize == 0U)) {
+    return false;
+  }
+  return path_choices(extension, editor_session().pickers.pathQuery,
+                      sizeof(ReferencePickerState::pathQuery), pathBuffer,
+                      pathBufferSize);
+}
 
 bool draw_path_reference_picker(const char *label, char *pathBuffer,
                                 std::size_t pathBufferSize,

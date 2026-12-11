@@ -379,13 +379,7 @@
   },
   "editor/src/editor_scene_document.cpp": {
    "perform_scene_save_as": {
-    "lines": [82]
-   }
-  },
-  "editor/src/editor_script_behaviours.cpp": {
-   "draw_script_behaviour_list": {
-    "cognitive": [30],
-    "lines": [86]
+    "lines": [79]
    }
   },
   "editor/src/editor_script_properties.cpp": {

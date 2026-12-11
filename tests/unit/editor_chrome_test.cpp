@@ -18,6 +18,7 @@
 #include "imgui_internal.h"
 
 #include <cstdio>
+#include <ctime>
 #include <memory>
 #include <new>
 #include <string>
@@ -31,6 +32,7 @@
 #include "editor_theme.h"
 #include "editor_window_frame.h"
 #include "engine/core/cvar.h"
+#include "engine/core/local_time.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/editor/editor.h"
@@ -283,6 +285,21 @@ void check_status_bar() noexcept {
   console_capture_clear();
 }
 
+/// Once the scene has been saved the bar names the time on the local
+/// clock, to the minute.
+void check_saved_time() noexcept {
+  editor_session().document.savedAt = 0;
+  check(!has(status_frame(), "Saved"), "an unsaved scene shows no time");
+  constexpr std::time_t kSavedAt = 1765454700;
+  const std::tm local = engine::core::local_time(kSavedAt);
+  char expected[32] = {};
+  std::snprintf(expected, sizeof(expected), "Saved %02d:%02d", local.tm_hour,
+                local.tm_min);
+  editor_session().document.savedAt = kSavedAt;
+  check(has(status_frame(), expected), "a saved scene shows its time");
+  editor_session().document.savedAt = 0;
+}
+
 } // namespace
 
 int main() {
@@ -320,6 +337,7 @@ int main() {
   check_preferences_button();
   check_caption();
   check_status_bar();
+  check_saved_time();
 
   editor_set_world(nullptr);
   ImGui::DestroyContext();

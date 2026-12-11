@@ -1,8 +1,9 @@
 // Declares the project hub: the screen the editor shows when it runs with
 // no project open, as Unity Hub and Godot's project manager do. It lists
 // the projects opened recently (kept per user), opens one by its
-// .project document, and creates one from the engine's empty-project
-// template in a folder the user picks. Choosing a project hands it to the
+// .project document, creates one from a template the editor ships
+// (editor_hub_gallery.h) in a folder the user picks, and opens the sample
+// beside the executable. Choosing a project hands it to the
 // executable through engine::request_project_switch; the editor itself
 // never swaps projects inside a run.
 
@@ -41,9 +42,10 @@ void project_hub_seed_bundled_sample() noexcept;
 /// hub and for draw_project_open_error_popup.
 bool project_hub_open(const char *path) noexcept;
 
-/// Creates the project `name` in `location` from the engine's
-/// empty-project template and opens it. False, with the reason shown in
-/// the New Project window, when it cannot be created.
+/// Creates the project `name` in `location` from the template the New
+/// Project page has chosen (the first of project_templates() until another
+/// is) and opens it. False, with the reason shown on the New Project
+/// page, when it cannot be created.
 bool project_hub_create(const char *location, const char *name) noexcept;
 
 /// Shows the Open Project dialog (a .project document); the choice is

@@ -21,9 +21,9 @@ void draw_top_bar() noexcept;
 /// Draws the status bar along the bottom of the main viewport: the Log's
 /// most recent warning or error in its tone, cut to fit (clicking it opens
 /// and focuses the Log), and on the right the play state with the
-/// simulation speed, the graphics API and the frame rate. Its height
-/// comes off the work
-/// area as the top bar's does. Once per frame while a project is open,
+/// simulation speed, the graphics API, the frame rate and, once this
+/// session has saved the scene, "Saved HH:MM" on the computer's clock. Its
+/// height comes off the work area as the top bar's does. Once per frame while a project is open,
 /// before the dock space; main thread.
 void draw_status_bar() noexcept;
 

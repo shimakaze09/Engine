@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 
 namespace engine::editor {
 
@@ -18,6 +19,10 @@ const char *scene_document_display_name() noexcept;
 const char *scene_document_path() noexcept;
 /// True once the document has been saved to or opened from a path.
 bool scene_document_has_path() noexcept;
+/// When this session last saved the document, on the wall clock, as the
+/// status bar's "Saved 12:05" reads it; 0 while it has not been saved
+/// since it was opened or created.
+std::time_t scene_document_saved_at() noexcept;
 /// True when the command-history position has moved since the last save
 /// (or the saved position was evicted by history growth), or while a
 /// failed Stop restore has left the preserved play world in place.
