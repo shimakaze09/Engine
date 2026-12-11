@@ -20,6 +20,7 @@
 #include "editor_scene_templates.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
+#include "editor_entity_symbol.h"
 #include "editor_theme.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
@@ -33,6 +34,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -755,15 +757,24 @@ static void draw_rename_field() noexcept {
 /// reparenting; returns whether its tree node is open.
 static bool draw_entity_row(runtime::Entity entity, bool hasChildren,
                             PendingHierarchyEdit &pending) noexcept {
-  char label[160] = {};
+  // The row's symbol sits where the label starts; the label opens with
+  // enough spaces to clear it, so the name, its hit area and its keyboard
+  // navigation stay ImGui's own.
+  const float symbolSide = editor_px(16.0F);
+  const float spaceWidth = ImGui::CalcTextSize(" ").x;
+  const int pad = (spaceWidth > 0.0F)
+                      ? static_cast<int>(std::ceil(
+                            (symbolSide + editor_px(5.0F)) / spaceWidth))
+                      : 0;
+  char label[192] = {};
   runtime::NameComponent name{};
   if (editor_session().world->get_name_component(entity, &name) &&
       (name.name[0] != '\0')) {
-    std::snprintf(label, sizeof(label), "%s###entity_%u", name.name,
-                  entity.index);
+    std::snprintf(label, sizeof(label), "%*s%s###entity_%u", pad, "",
+                  name.name, entity.index);
   } else {
-    std::snprintf(label, sizeof(label), "Entity [%u]###entity_%u", entity.index,
-                  entity.index);
+    std::snprintf(label, sizeof(label), "%*sEntity [%u]###entity_%u", pad, "",
+                  entity.index, entity.index);
   }
 
   ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow |
@@ -785,6 +796,16 @@ static bool draw_entity_row(runtime::Entity entity, bool hasChildren,
     return open;
   }
   const bool open = ImGui::TreeNodeEx(label, flags);
+  {
+    const ImVec2 rowMin = ImGui::GetItemRectMin();
+    const float rowHeight = ImGui::GetItemRectSize().y;
+    const Symbol symbol = entity_type_symbol(
+        entity_type_facts(*editor_session().world, entity));
+    draw_symbol(ImGui::GetWindowDrawList(), symbol,
+                ImVec2(rowMin.x + ImGui::GetTreeNodeToLabelSpacing(),
+                       rowMin.y + ((rowHeight - symbolSide) * 0.5F)),
+                symbolSide, ImGui::GetColorU32(ImGuiCol_Text, 0.85F));
+  }
   if (ImGui::IsItemClicked(ImGuiMouseButton_Left) &&
       !ImGui::IsItemToggledOpen()) {
     select_entity(entity, ImGui::GetIO().KeyCtrl);
