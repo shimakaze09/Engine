@@ -172,8 +172,14 @@ void check_grid() noexcept {
   ContentBrowserState &browser = editor_session().contentBrowser;
   browser.filter.folder[0] = '\0';
   check(browser.gridView, "the grid is the default view");
-  const std::string props =
-      (fs::path(asset_index_root_folder()) / "props").generic_string();
+  static_cast<void>(frame());
+  // The folder as the panel keeps it, whose spelling is the platform's.
+  std::string props;
+  for (const std::string &child : browser.childFolderCache.children) {
+    if (fs::path(child).filename() == "props") {
+      props = child;
+    }
+  }
   const ImVec2 tile = find_in_panel(props.c_str(), "##tile");
   check(tile.x >= 0.0F, "a folder is a tile in the grid");
   click(tile);
