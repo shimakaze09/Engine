@@ -129,7 +129,6 @@ void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   // With no project open the editor is the project hub, as Unity Hub and
   // Godot's project manager are: nothing else has content to show.
   if (!has_open_project()) {
-    draw_hub_title_bar();
     draw_project_hub();
     return;
   }

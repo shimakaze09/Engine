@@ -28,6 +28,7 @@
 #include "editor_scene_document.h"
 #include "editor_session.h"
 #include "editor_theme.h"
+#include "editor_window_frame.h"
 
 namespace engine::editor {
 
@@ -550,6 +551,9 @@ void draw_project_open_error_popup() noexcept {
 }
 
 void draw_project_hub() noexcept {
+  // The window's own title bar first, when the editor draws its frame; the
+  // hub fills what it leaves.
+  draw_hub_title_bar();
   const ImGuiViewport *viewport = ImGui::GetMainViewport();
   if (viewport == nullptr) {
     return;

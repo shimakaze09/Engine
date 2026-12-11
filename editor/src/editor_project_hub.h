@@ -74,7 +74,8 @@ void project_hub_acknowledge_error() noexcept;
 /// drawn: File > Open Project there has no other place to say why.
 void draw_project_open_error_popup() noexcept;
 
-/// Draws the hub over the whole viewport.
+/// Draws the hub over the whole viewport, under the window's own title
+/// bar while the editor draws the window's frame (editor_window_frame.h).
 void draw_project_hub() noexcept;
 
 /// Forgets the hub's per-session state (open dialogs, typed fields, the
