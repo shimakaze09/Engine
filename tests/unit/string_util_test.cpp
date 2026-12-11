@@ -3,9 +3,9 @@
 // refusing copy_string_strict copies only a string that fits whole, leaves
 // the destination empty otherwise, and never reads past the destination's
 // capacity in the source (so an unterminated same-sized array is refused,
-// not scanned). Also the ASCII case fold, which leaves non-letters and
-// UTF-8 bytes alone, and the case-insensitive substring test every search
-// field shares.
+// not scanned). Also the ASCII case fold and its upper-case pair, which
+// leave non-letters and UTF-8 bytes alone, and the case-insensitive
+// substring test every search field shares.
 
 #include "engine/core/string_util.h"
 
@@ -16,6 +16,7 @@
 namespace {
 
 using engine::core::ascii_lower;
+using engine::core::ascii_upper;
 using engine::core::contains_ignoring_case;
 using engine::core::copy_string;
 using engine::core::copy_string_strict;
@@ -28,6 +29,12 @@ static_assert(ascii_lower('A') == 'a' && ascii_lower('Z') == 'z' &&
                   ascii_lower(static_cast<char>(0xC3)) ==
                       static_cast<char>(0xC3),
               "only ASCII letters fold");
+static_assert(ascii_upper('a') == 'A' && ascii_upper('z') == 'Z' &&
+                  ascii_upper('A') == 'A' && ascii_upper('`') == '`' &&
+                  ascii_upper('{') == '{' &&
+                  ascii_upper(static_cast<char>(0xE3)) ==
+                      static_cast<char>(0xE3),
+              "only ASCII letters raise");
 
 /// Matches anywhere, ignoring ASCII case; an empty or null needle matches
 /// everything, a null haystack only that, and a needle longer than the

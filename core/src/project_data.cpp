@@ -14,6 +14,7 @@
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/core/string_util.h"
 
 namespace engine::core {
 
@@ -44,11 +45,7 @@ bool resolve_identity(const char *path, char *out,
     return false;
   }
   for (char *c = out; *c != '\0'; ++c) {
-    if (*c == '\\') {
-      *c = '/';
-    } else if ((*c >= 'A') && (*c <= 'Z')) {
-      *c = static_cast<char>(*c - 'A' + 'a');
-    }
+    *c = (*c == '\\') ? '/' : ascii_lower(*c);
   }
   return true;
 #else

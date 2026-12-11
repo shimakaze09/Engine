@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 
 namespace engine::editor {
@@ -263,11 +264,8 @@ void script_property_label(const char *name, char *out,
         out[written++] = ' ';
       }
     }
-    char shown = *c;
-    if ((startWord || (upper && lowerBefore)) && (shown >= 'a') &&
-        (shown <= 'z')) {
-      shown = static_cast<char>(shown - 'a' + 'A');
-    }
+    const char shown =
+        (startWord || (upper && lowerBefore)) ? core::ascii_upper(*c) : *c;
     if (written + 1U < capacity) {
       out[written++] = shown;
     }
