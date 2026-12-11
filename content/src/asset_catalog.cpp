@@ -20,6 +20,7 @@
 #include "engine/content/asset_type_table.h"
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
+#include "engine/core/string_util.h"
 
 namespace engine::content {
 namespace {
@@ -245,9 +246,7 @@ report_case_collisions(const std::vector<RegisteredEntry> &entries) {
   for (std::size_t i = 0U; i < entries.size(); ++i) {
     folded[i] = entries[i].virtualPath;
     for (char &ch : folded[i]) {
-      if ((ch >= 'A') && (ch <= 'Z')) {
-        ch = static_cast<char>(ch - 'A' + 'a');
-      }
+      ch = core::ascii_lower(ch);
     }
   }
   const std::vector<std::size_t> order = sorted_indices(

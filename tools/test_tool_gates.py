@@ -1705,6 +1705,15 @@ def test_duplicate_primitive_gate():
               "duplicate primitives: folding case with the C library is a "
               "finding")
         check(run([script, "--root", case(
+            "case_shift", "content/src/a.cpp",
+            "// Purpose.\nch = static_cast<char>(ch - 'A' + 'a');\n")]) != 0,
+              "duplicate primitives: shifting a letter's case by hand is a "
+              "finding")
+        check(run([script, "--root", case(
+            "hex_digit", "core/src/a.cpp",
+            "// Purpose.\nreturn (value - 'A') + 10U;\n")]) == 0,
+              "duplicate primitives: a hex digit's value is not a case shift")
+        check(run([script, "--root", case(
             "case_fold_owner", "core/include/engine/core/string_util.h",
             "// Purpose.\nconstexpr char ascii_lower(char c) noexcept;\n")]) == 0,
               "duplicate primitives: the core helper itself is not a finding")
