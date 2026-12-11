@@ -11,6 +11,7 @@
 
 #include "imgui.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -22,6 +23,7 @@
 #include "engine/engine.h"
 #include "engine/project.h"
 
+#include "editor_facet_controls.h"
 #include "editor_play_mode.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
@@ -141,6 +143,10 @@ bool take_dialog(core::FileDialogTicket *ticket, char *out,
   return true;
 }
 
+/// The recent projects, a two-line row each: the project's symbol, its
+/// name and, under it, its location, or "Missing:" and the path for one
+/// that is gone; Open and Remove at the row's end. A double-click opens a
+/// project that is there.
 void draw_recent_rows() noexcept {
   const std::size_t count = recent_list_count(&g_recentProjects);
   if (count == 0U) {
@@ -148,21 +154,19 @@ void draw_recent_rows() noexcept {
                         "disk.");
     return;
   }
-  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_RowBg |
-                                     ImGuiTableFlags_BordersInnerH |
-                                     ImGuiTableFlags_SizingStretchProp;
-  if (!ImGui::BeginTable("##recent_projects", 3, kFlags)) {
-    return;
-  }
-  ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1.0F);
-  ImGui::TableSetupColumn("Location", ImGuiTableColumnFlags_WidthStretch, 2.5F);
-  ImGui::TableSetupColumn("##actions", ImGuiTableColumnFlags_WidthFixed);
-  ImGui::TableHeadersRow();
   refresh_missing(count);
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float line = ImGui::GetTextLineHeight();
+  const float padding = editor_px(8.0F);
+  const float rowHeight = (line * 2.0F) + style.ItemSpacing.y + (padding * 2.0F);
+  const float badge = line * 1.6F;
+  const ThemeTokens &t = current_theme_tokens();
+  const AccentColors accent = current_accent_colors();
   // A copy of the path: Open or Remove below changes the list.
   char chosen[kMaxRecentPathLength] = {};
   bool open = false;
   bool remove = false;
+  begin_rows();
   for (std::size_t i = 0U; i < count; ++i) {
     const char *path = recent_list_at(&g_recentProjects, i);
     char name[content::kProjectNameCapacity] = {};
@@ -171,41 +175,74 @@ void draw_recent_rows() noexcept {
     }
     const bool missing = g_missing.missing[i];
     ImGui::PushID(static_cast<int>(i));
-    ImGui::TableNextRow();
-    ImGui::TableNextColumn();
-    if (ImGui::Selectable(name, false,
-                          ImGuiSelectableFlags_SpanAllColumns |
-                              ImGuiSelectableFlags_AllowOverlap |
-                              ImGuiSelectableFlags_AllowDoubleClick) &&
+    const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+    const float rowWidth = ImGui::GetContentRegionAvail().x;
+    if (ImGui::Selectable("##project", false,
+                          ImGuiSelectableFlags_AllowOverlap |
+                              ImGuiSelectableFlags_AllowDoubleClick,
+                          ImVec2(rowWidth, rowHeight)) &&
         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !missing) {
       std::snprintf(chosen, sizeof(chosen), "%s", path);
       open = true;
     }
-    ImGui::TableNextColumn();
+    row_pill(false);
+
+    // The badge: the project's symbol on a soft accent square.
+    ImDrawList *list = ImGui::GetWindowDrawList();
+    const ImVec2 badgeMin(rowMin.x + padding,
+                          rowMin.y + ((rowHeight - badge) * 0.5F));
+    list->AddRectFilled(badgeMin,
+                        ImVec2(badgeMin.x + badge, badgeMin.y + badge),
+                        theme_color_u32(missing ? t.control : accent.soft),
+                        style.FrameRounding);
+    const float glyph = badge * 0.6F;
+    draw_symbol(list, Symbol::Folder,
+                ImVec2(badgeMin.x + ((badge - glyph) * 0.5F),
+                       badgeMin.y + ((badge - glyph) * 0.5F)),
+                glyph, theme_color_u32(missing ? t.textTertiary : accent.text));
+
+    // The name over the location, as items so they read and log as text.
+    const float textX = badgeMin.x + badge + padding;
+    ImGui::SetCursorScreenPos(ImVec2(textX, rowMin.y + padding));
+    ImGui::TextUnformatted(name);
+    ImGui::SetCursorScreenPos(
+        ImVec2(textX, rowMin.y + padding + line + style.ItemSpacing.y));
     if (missing) {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "Missing: %s", path);
+      ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "Missing: %s",
+                         path);
       ImGui::SetItemTooltip("Nothing is at this path now: the project was "
                             "moved or deleted, or is on a drive that is not "
                             "connected. Remove drops it from this list.");
     } else {
       ImGui::TextDisabled("%s", path);
     }
-    ImGui::TableNextColumn();
+
+    // Open and Remove at the row's end, centred on it.
+    const float buttons = ImGui::CalcTextSize("Open").x +
+                          ImGui::CalcTextSize("Remove").x +
+                          (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
+    ImGui::SetCursorScreenPos(
+        ImVec2(rowMin.x + rowWidth - buttons - padding,
+               rowMin.y + ((rowHeight - ImGui::GetFrameHeight()) * 0.5F)));
     ImGui::BeginDisabled(missing);
-    if (ImGui::SmallButton("Open")) {
+    if (ImGui::Button("Open")) {
       std::snprintf(chosen, sizeof(chosen), "%s", path);
       open = true;
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::SmallButton("Remove")) {
+    if (ImGui::Button("Remove")) {
       std::snprintf(chosen, sizeof(chosen), "%s", path);
       remove = true;
     }
     ImGui::SetItemTooltip("Remove from this list; the project stays on disk");
+    // The row's own extent, laid out again so the next row starts under
+    // it rather than after the last thing drawn on it.
+    ImGui::SetCursorScreenPos(rowMin);
+    ImGui::Dummy(ImVec2(rowWidth, rowHeight));
     ImGui::PopID();
   }
-  ImGui::EndTable();
+  end_rows();
   if (open) {
     static_cast<void>(project_hub_open(chosen));
   } else if (remove) {
@@ -224,12 +261,20 @@ void draw_new_project_popup() noexcept {
   }
   static_cast<void>(take_dialog(&g_hub.folderDialog, g_hub.newLocation,
                                 sizeof(g_hub.newLocation)));
-  const float fieldWidth = ImGui::GetFontSize() * 28.0F;
+  const float fieldWidth = ImGui::GetFontSize() * 34.0F;
   ImGui::TextUnformatted("Template: Empty 3D (camera, light, main script)");
-  ImGui::SetNextItemWidth(fieldWidth);
-  ImGui::InputText("Name", g_hub.newName, sizeof(g_hub.newName));
-  ImGui::SetNextItemWidth(fieldWidth);
-  ImGui::InputText("Location", g_hub.newLocation, sizeof(g_hub.newLocation));
+  ImGui::Dummy(ImVec2(fieldWidth, editor_px(4.0F)));
+  begin_property("Name");
+  ImGui::InputText(kPropertyValueId, g_hub.newName, sizeof(g_hub.newName));
+  end_property();
+  const float browse = ImGui::CalcTextSize("Browse...").x +
+                       (ImGui::GetStyle().FramePadding.x * 2.0F) +
+                       ImGui::GetStyle().ItemSpacing.x;
+  begin_property("Location");
+  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - browse);
+  ImGui::InputText(kPropertyValueId, g_hub.newLocation,
+                   sizeof(g_hub.newLocation));
+  end_property();
   ImGui::SameLine();
   ImGui::BeginDisabled(g_hub.folderDialog != core::kNoFileDialog);
   if (ImGui::Button("Browse...")) {
@@ -249,7 +294,7 @@ void draw_new_project_popup() noexcept {
   ImGui::Separator();
   ImGui::BeginDisabled((g_hub.newName[0] == '\0') ||
                        (g_hub.newLocation[0] == '\0'));
-  if (ImGui::Button("Create")) {
+  if (primary_button("Create")) {
     if (project_hub_create(g_hub.newLocation, g_hub.newName)) {
       ImGui::CloseCurrentPopup();
     }
@@ -436,34 +481,65 @@ void draw_project_hub() noexcept {
       ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
       ImGuiWindowFlags_NoBringToFrontOnFocus;
-  if (ImGui::Begin(kProjectHubWindow, nullptr, kFlags)) {
-    ImGui::SetWindowFontScale(1.4F);
+  // Room around the content, as a launcher screen has, rather than a
+  // panel's tight padding.
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                      ImVec2(editor_px(40.0F), editor_px(32.0F)));
+  const bool shown = ImGui::Begin(kProjectHubWindow, nullptr, kFlags);
+  ImGui::PopStyleVar();
+  if (shown) {
+    // The content keeps a readable width, centred on a wide screen.
+    const float maxWidth = editor_px(880.0F);
+    const float avail = ImGui::GetContentRegionAvail().x;
+    if (avail > maxWidth) {
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ((avail - maxWidth) * 0.5F));
+    }
+    ImGui::BeginGroup();
+    const float width = std::min(avail, maxWidth);
+    const float markSide = editor_px(32.0F);
+    const ImVec2 markAt = ImGui::GetCursorScreenPos();
+    draw_facet_mark(ImGui::GetWindowDrawList(), markAt, markSide);
+    ImGui::Dummy(ImVec2(markSide, markSide));
+    ImGui::SameLine(0.0F, editor_px(12.0F));
+    ImGui::SetWindowFontScale(1.5F);
+    const float titleHeight = ImGui::GetTextLineHeight();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() +
+                         ((markSide - titleHeight) * 0.5F));
     ImGui::TextUnformatted("Projects");
     ImGui::SetWindowFontScale(1.0F);
-    ImGui::SameLine();
+    const ImGuiStyle &style = ImGui::GetStyle();
     const float buttons = ImGui::CalcTextSize("New Project...").x +
                           ImGui::CalcTextSize("Open...").x +
-                          (ImGui::GetStyle().FramePadding.x * 4.0F) +
-                          ImGui::GetStyle().ItemSpacing.x;
-    ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - buttons);
-    if (ImGui::Button("New Project...")) {
-      set_error("");
-      suggest_location();
-      g_hub.openNewProjectPopup = true;
-    }
-    ImGui::SameLine();
+                          (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
+    ImGui::SetCursorScreenPos(
+        ImVec2(markAt.x + width - buttons,
+               markAt.y + ((markSide - ImGui::GetFrameHeight()) * 0.5F)));
     ImGui::BeginDisabled(g_hub.openDialog != core::kNoFileDialog);
     if (ImGui::Button("Open...")) {
       project_hub_request_open_dialog();
     }
     ImGui::EndDisabled();
-    ImGui::Separator();
+    ImGui::SameLine();
+    if (primary_button("New Project...")) {
+      set_error("");
+      suggest_location();
+      g_hub.openNewProjectPopup = true;
+    }
+    ImGui::SetCursorScreenPos(ImVec2(markAt.x, markAt.y + markSide));
+    ImGui::Dummy(ImVec2(width, editor_px(16.0F)));
     if ((g_hub.error[0] != '\0') && !ImGui::IsPopupOpen(kNewProjectPopup)) {
       ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
+      ImGui::PushTextWrapPos(markAt.x - ImGui::GetWindowPos().x + width);
       ImGui::TextWrapped("%s", g_hub.error);
+      ImGui::PopTextWrapPos();
       ImGui::PopStyleColor();
     }
+    ImGui::TextDisabled("Recent");
+    ImGui::BeginChild("##recent", ImVec2(width, 0.0F), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_None);
     draw_recent_rows();
+    ImGui::EndChild();
+    ImGui::EndGroup();
     draw_new_project_popup();
   }
   ImGui::End();

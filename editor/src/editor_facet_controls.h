@@ -34,6 +34,15 @@ struct SymbolButton final {
 /// window.
 bool symbol_button(const SymbolButton &button) noexcept;
 
+/// Draws the Facet mark, an accent square with two facets, `side` pixels
+/// square with its corner at `min`. Main thread, inside a frame.
+void draw_facet_mark(ImDrawList *list, ImVec2 min, float side) noexcept;
+
+/// A button in the accent, for the one action a screen leads with (New
+/// Project, Create): the accent's base fill and its on-colour text.
+/// Returns whether it was clicked. Main thread, inside a window.
+bool primary_button(const char *label) noexcept;
+
 /// Starts a capsule: the items until end_capsule are drawn on a raised,
 /// hairline-edged rounded rectangle that grows to fit them. Capsules do
 /// not nest, and nothing inside may split the window's draw channels.

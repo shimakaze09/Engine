@@ -95,24 +95,14 @@ struct BarCursor final {
   void advance(float width, float gap) noexcept { x += width + gap; }
 };
 
-/// Draws the Facet mark, an accent square with two facets, and leaves the
-/// cursor after it.
+/// Draws the Facet mark and leaves the cursor after it.
 void draw_mark(float barHeight) noexcept {
   const float side = editor_px(20.0F);
   const ImVec2 at = ImGui::GetCursorScreenPos();
-  const ImVec2 min(at.x + editor_px(4.0F),
-                   ImGui::GetWindowPos().y + ((barHeight - side) * 0.5F));
-  ImDrawList *list = ImGui::GetWindowDrawList();
-  const AccentColors a = current_accent_colors();
-  const ImVec2 max(min.x + side, min.y + side);
-  list->AddRectFilled(min, max, theme_color_u32(a.base), side * 0.3F);
-  const auto p = [&](float u, float v) noexcept {
-    return ImVec2(min.x + (u * side), min.y + (v * side));
-  };
-  list->AddTriangleFilled(p(0.225F, 0.225F), p(0.635F, 0.225F),
-                          p(0.225F, 0.635F), IM_COL32(255, 255, 255, 97));
-  list->AddTriangleFilled(p(0.775F, 0.775F), p(0.44F, 0.775F),
-                          p(0.775F, 0.44F), IM_COL32(255, 255, 255, 230));
+  draw_facet_mark(ImGui::GetWindowDrawList(),
+                  ImVec2(at.x + editor_px(4.0F),
+                         ImGui::GetWindowPos().y + ((barHeight - side) * 0.5F)),
+                  side);
   ImGui::Dummy(ImVec2(side + editor_px(12.0F), 0.0F));
 }
 

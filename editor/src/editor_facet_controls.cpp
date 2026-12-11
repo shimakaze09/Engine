@@ -67,6 +67,36 @@ bool symbol_button(const SymbolButton &button) noexcept {
   return clicked && button.enabled;
 }
 
+void draw_facet_mark(ImDrawList *list, ImVec2 min, float side) noexcept {
+  const ImVec2 max(min.x + side, min.y + side);
+  list->AddRectFilled(min, max, theme_color_u32(current_accent_colors().base),
+                      side * 0.3F);
+  const auto p = [&](float u, float v) noexcept {
+    return ImVec2(min.x + (u * side), min.y + (v * side));
+  };
+  // The two facets in the accent's on-colour, the far one fainter.
+  const ImU32 on = theme_color_u32(current_accent_colors().onBase);
+  const ImU32 faint = (on & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 97);
+  list->AddTriangleFilled(p(0.225F, 0.225F), p(0.635F, 0.225F),
+                          p(0.225F, 0.635F), faint);
+  list->AddTriangleFilled(p(0.775F, 0.775F), p(0.44F, 0.775F),
+                          p(0.775F, 0.44F),
+                          (on & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 230));
+}
+
+bool primary_button(const char *label) noexcept {
+  const AccentColors a = current_accent_colors();
+  ImVec4 hovered = theme_color_vec4(a.base);
+  hovered.w *= 0.86F;
+  ImGui::PushStyleColor(ImGuiCol_Button, theme_color_vec4(a.base));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hovered);
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, theme_color_vec4(a.base));
+  ImGui::PushStyleColor(ImGuiCol_Text, theme_color_vec4(a.onBase));
+  const bool clicked = ImGui::Button(label);
+  ImGui::PopStyleColor(4);
+  return clicked;
+}
+
 namespace {
 
 /// The capsule being drawn: its draw list, split so its backing lands
