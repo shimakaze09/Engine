@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <system_error>
 
 #include "engine/core/cvar.h"
@@ -354,12 +355,8 @@ void draw_shortcut_row(const EditorShortcut &row, char *refusal) noexcept {
 /// another action holds is refused and named.
 void draw_shortcut_bindings() noexcept {
   static char s_refusal[128] = {};
-  if (!section_header("Shortcuts", Symbol::Terminal)) {
-    // A capture never outlives the rows it was started from.
-    end_shortcut_capture();
-    return;
-  }
   take_captured_chord(s_refusal, sizeof(s_refusal));
+  begin_card();
   if (ImGui::BeginTable("shortcuts", 2,
                         ImGuiTableFlags_RowBg |
                             ImGuiTableFlags_SizingFixedFit)) {
@@ -375,33 +372,75 @@ void draw_shortcut_bindings() noexcept {
     reset_editor_shortcuts();
     ImGui::MarkIniSettingsDirty();
   }
+  end_card();
 }
 
-/// The Appearance section: the theme and the accent. Each sets its cvar,
-/// and the style repaints on the next frame (refresh_editor_theme), which
-/// also keeps the choice in the layout file.
+/// A theme as a card with a small picture of the editor in its colours,
+/// outlined in the accent while it is the theme in use; true on a click.
+bool theme_card(const char *label, EditorTheme theme, float width) noexcept {
+  const ThemeTokens &shown = theme_tokens(theme);
+  const ThemeTokens &now = current_theme_tokens();
+  const float pad = editor_px(8.0F);
+  const float pictureHeight = std::round((width - (pad * 2.0F)) * 0.5F);
+  const float height = pad + pictureHeight + editor_px(6.0F) +
+                       ImGui::GetFontSize() + pad;
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  const bool clicked = ImGui::InvisibleButton(label, ImVec2(width, height));
+  const bool selected = current_editor_theme() == theme;
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const ImVec2 max(min.x + width, min.y + height);
+  const float rounding = editor_px(10.0F);
+  list->AddRectFilled(min, max,
+                      theme_color_u32(ImGui::IsItemHovered() ? now.hover
+                                                             : now.raised),
+                      rounding);
+  list->AddRect(min, max,
+                theme_color_u32(selected ? current_accent_colors().base
+                                         : now.hairline),
+                rounding, 0, selected ? editor_px(2.0F) : editor_px(1.0F));
+  // The picture: the canvas, the two side panels and the view between.
+  const ImVec2 p(min.x + pad, min.y + pad);
+  const float w = width - (pad * 2.0F);
+  const float h = pictureHeight;
+  const auto rect = [&](float x0, float y0, float x1, float y1, ThemeColor c,
+                        float r) noexcept {
+    list->AddRectFilled(ImVec2(p.x + (w * x0), p.y + (h * y0)),
+                        ImVec2(p.x + (w * x1), p.y + (h * y1)),
+                        theme_color_u32(c), r);
+  };
+  rect(0.0F, 0.0F, 1.0F, 1.0F, shown.canvas, editor_px(6.0F));
+  rect(0.03F, 0.08F, 0.24F, 0.92F, shown.panel, editor_px(3.0F));
+  rect(0.76F, 0.08F, 0.97F, 0.92F, shown.panel, editor_px(3.0F));
+  rect(0.27F, 0.08F, 0.73F, 0.92F, accent_colors(current_editor_accent(), theme).base,
+       editor_px(3.0F));
+  rect(0.06F, 0.2F, 0.2F, 0.28F, shown.text, 0.0F);
+  const ImVec2 text = ImGui::CalcTextSize(label);
+  list->AddText(ImVec2(min.x + ((width - text.x) * 0.5F),
+                       p.y + h + editor_px(6.0F)),
+                theme_color_u32(now.text), label);
+  ImGui::LogText(" %s", label);
+  return clicked;
+}
+
+/// The Appearance page: the theme as cards, then the window frame and the
+/// accent. Each sets its cvar, and the style repaints on the next frame
+/// (refresh_editor_theme), which also keeps the choice in the layout file.
 void draw_appearance() noexcept {
-  if (!section_header("Appearance", Symbol::Eye)) {
-    return;
-  }
-  begin_card();
-  // The theme as one segmented control: the chosen one reads on.
   const EditorTheme theme = current_editor_theme();
-  begin_property("Theme");
-  begin_capsule();
-  bool dark = theme == EditorTheme::Dark;
-  if (segment_toggle("Dark", &dark)) {
+  const float gap = editor_px(10.0F);
+  const float cardWidth =
+      std::min(editor_px(220.0F), (ImGui::GetContentRegionAvail().x - gap) * 0.5F);
+  if (theme_card("Dark", EditorTheme::Dark, cardWidth)) {
     static_cast<void>(core::cvar_set_string(
         "editor.theme", editor_theme_name(EditorTheme::Dark)));
   }
-  ImGui::SameLine(0.0F, editor_px(2.0F));
-  bool light = theme == EditorTheme::Light;
-  if (segment_toggle("Light", &light)) {
+  ImGui::SameLine(0.0F, gap);
+  if (theme_card("Light", EditorTheme::Light, cardWidth)) {
     static_cast<void>(core::cvar_set_string(
         "editor.theme", editor_theme_name(EditorTheme::Light)));
   }
-  end_capsule();
-  end_property();
+  ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
+  begin_card();
   draw_window_frame_preference();
   constexpr const char *kAccentLabels[kEditorAccentCount] = {"Iris", "Ocean",
                                                              "Jade", "Ember"};
@@ -440,11 +479,8 @@ void draw_appearance() noexcept {
   end_card();
 }
 
-/// The Font section: the CJK face in use, and the file to use next time.
+/// The Font page: the CJK face in use, and the file to use next time.
 void draw_font_section() noexcept {
-  if (!section_header("Font", Symbol::Book)) {
-    return;
-  }
   begin_card();
   ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
                      (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont : "none");
@@ -470,11 +506,8 @@ void draw_font_section() noexcept {
   end_card();
 }
 
-/// The Scene View section: the size of the light and camera icons.
+/// The Scene View page: the size of the light and camera icons.
 void draw_scene_view_section() noexcept {
-  if (!section_header("Scene View", Symbol::Camera)) {
-    return;
-  }
   begin_card();
   begin_property("Icon Size");
   if (ImGui::SliderFloat(kPropertyValueId, &editor_session().iconScale,
@@ -490,11 +523,8 @@ void draw_scene_view_section() noexcept {
   end_card();
 }
 
-/// The Autosave section: how often an unsaved scene is copied aside.
+/// The Autosave page: how often an unsaved scene is copied aside.
 void draw_autosave_section() noexcept {
-  if (!section_header("Autosave", Symbol::Clock)) {
-    return;
-  }
   begin_card();
   int minutes = autosave_minutes();
   begin_property("Every");
@@ -511,6 +541,79 @@ void draw_autosave_section() noexcept {
   }
   end_property();
   end_card();
+}
+
+/// One page of the Preferences window.
+struct PreferencesPage final {
+  const char *label;
+  Symbol symbol;
+  void (*draw)() noexcept;
+};
+
+constexpr PreferencesPage kPages[] = {
+    {"Appearance", Symbol::Eye, &draw_appearance},
+    {"Font", Symbol::Book, &draw_font_section},
+    {"Scene View", Symbol::Camera, &draw_scene_view_section},
+    {"Autosave", Symbol::Clock, &draw_autosave_section},
+    {"Keyboard", Symbol::Terminal, &draw_shortcut_bindings},
+};
+constexpr std::size_t kPageCount = std::size(kPages);
+constexpr std::size_t kKeyboardPage = 4U;
+
+/// The page shown, kept while the editor runs.
+std::size_t g_page = 0U;
+
+/// The pages down the window's left side, the shown one on the accent
+/// pill, as macOS's System Settings lists its panes.
+void draw_pages_nav() noexcept {
+  ImGui::BeginChild("##preferences_pages", ImVec2(editor_px(180.0F), 0.0F));
+  const float glyph = ImGui::GetFontSize();
+  const int pad = label_pad_spaces(editor_px(6.0F) + glyph + editor_px(8.0F));
+  // Room above the first row, so its pill is not cut by the child's edge.
+  ImGui::Dummy(ImVec2(0.0F, editor_px(2.0F)));
+  begin_rows();
+  for (std::size_t i = 0U; i < kPageCount; ++i) {
+    const bool selected = i == g_page;
+    // The page's name is its id, whatever padding clears its symbol.
+    char label[96] = {};
+    std::snprintf(label, sizeof(label), "%*s%s###page_%s", pad, "",
+                  kPages[i].label, kPages[i].label);
+    if (selected) {
+      ImGui::PushStyleColor(ImGuiCol_Text,
+                            theme_color_vec4(current_accent_colors().onBase));
+    }
+    if (ImGui::Selectable(label, selected,
+                          ImGuiSelectableFlags_None,
+                          ImVec2(0.0F, ImGui::GetFrameHeight()))) {
+      g_page = i;
+    }
+    if (selected) {
+      ImGui::PopStyleColor();
+    }
+    row_pill(selected);
+    const ImVec2 min = ImGui::GetItemRectMin();
+    draw_symbol(ImGui::GetWindowDrawList(), kPages[i].symbol,
+                ImVec2(min.x + editor_px(6.0F),
+                       min.y + ((ImGui::GetItemRectSize().y - glyph) * 0.5F)),
+                glyph, row_ink(selected, current_theme_tokens().icon));
+  }
+  end_rows();
+  ImGui::EndChild();
+}
+
+/// The shown page: its title, then its body. A shortcut capture never
+/// outlives the Keyboard page it was started from.
+void draw_current_page() noexcept {
+  if (g_page != kKeyboardPage) {
+    end_shortcut_capture();
+  }
+  ImGui::BeginChild("##preferences_page");
+  push_title_font(1.4F);
+  ImGui::TextUnformatted(kPages[g_page].label);
+  pop_title_font();
+  ImGui::Dummy(ImVec2(0.0F, editor_px(6.0F)));
+  kPages[g_page].draw();
+  ImGui::EndChild();
 }
 
 } // namespace
@@ -563,12 +666,12 @@ void draw_editor_preferences_panel() noexcept {
     g_draftSeeded = true;
   }
   bool open = true;
+  ImGui::SetNextWindowSize(ImVec2(editor_px(760.0F), editor_px(520.0F)),
+                           ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Preferences", &open)) {
-    draw_appearance();
-    draw_font_section();
-    draw_scene_view_section();
-    draw_autosave_section();
-    draw_shortcut_bindings();
+    draw_pages_nav();
+    ImGui::SameLine(0.0F, editor_px(16.0F));
+    draw_current_page();
   } else {
     end_shortcut_capture(); // collapsed
   }
