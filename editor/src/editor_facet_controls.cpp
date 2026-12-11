@@ -2,6 +2,7 @@
 
 #include "editor_facet_controls.h"
 
+#include "editor_fonts.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
@@ -66,6 +67,12 @@ bool symbol_button(const SymbolButton &button) noexcept {
   }
   return clicked && button.enabled;
 }
+
+void push_title_font(float scale) noexcept {
+  ImGui::PushFont(editor_title_font(), ImGui::GetStyle().FontSizeBase * scale);
+}
+
+void pop_title_font() noexcept { ImGui::PopFont(); }
 
 void draw_facet_mark(ImDrawList *list, ImVec2 min, float side) noexcept {
   const ImVec2 max(min.x + side, min.y + side);
@@ -209,6 +216,17 @@ bool search_field(const char *id, const char *hint, char *text,
   return changed;
 }
 
+int label_pad_spaces(float width) noexcept {
+  constexpr int kRun = 64;
+  static constexpr char kSpaces[kRun + 1] =
+      "                                                                ";
+  const float each = ImGui::CalcTextSize(kSpaces).x / static_cast<float>(kRun);
+  if ((each <= 0.0F) || (width <= 0.0F)) {
+    return 0;
+  }
+  return std::min(kRun, static_cast<int>(std::ceil(width / each)));
+}
+
 void begin_rows() noexcept {
   ImDrawList *list = ImGui::GetWindowDrawList();
   list->ChannelsSplit(2);
@@ -326,6 +344,9 @@ void nice_label(const char *name, char *out, std::size_t capacity) noexcept {
 
 bool section_header(const char *label, Symbol symbol,
                     bool defaultOpen) noexcept {
+  // The label in the title face, measured in it too, so its padding clears
+  // the symbol exactly.
+  push_title_font();
   const ImGuiStyle &style = ImGui::GetStyle();
   const float glyph = editor_px(16.0F);
   // A framed leaf draws its label from the frame's padding, where an arrow
@@ -334,10 +355,7 @@ bool section_header(const char *label, Symbol symbol,
   const float chevronSlot = ImGui::GetFontSize();
   const float labelOffset =
       chevronSlot + style.FramePadding.x + glyph + editor_px(6.0F);
-  const float spaceWidth = ImGui::CalcTextSize(" ").x;
-  const int pad = (spaceWidth > 0.0F)
-                      ? static_cast<int>(std::ceil(labelOffset / spaceWidth))
-                      : 0;
+  const int pad = label_pad_spaces(labelOffset);
   // The label opens with spaces that clear the symbol; "###" keeps the id
   // the label's alone, so the padding never changes which state is read. A
   // label too long for that is shown unpadded rather than cut, since a cut
@@ -367,6 +385,7 @@ bool section_header(const char *label, Symbol symbol,
                  ImGuiTreeNodeFlags_NoTreePushOnOpen |
                  ImGuiTreeNodeFlags_SpanAvailWidth |
                  ImGuiTreeNodeFlags_AllowOverlap));
+  pop_title_font();
   ImGui::PopStyleColor(3);
   if (ImGui::IsItemClicked(ImGuiMouseButton_Left) ||
       (ImGui::IsItemFocused() &&

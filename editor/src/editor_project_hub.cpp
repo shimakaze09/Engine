@@ -501,12 +501,12 @@ void draw_project_hub() noexcept {
     draw_facet_mark(ImGui::GetWindowDrawList(), markAt, markSide);
     ImGui::Dummy(ImVec2(markSide, markSide));
     ImGui::SameLine(0.0F, editor_px(12.0F));
-    ImGui::SetWindowFontScale(1.5F);
+    push_title_font(1.5F);
     const float titleHeight = ImGui::GetTextLineHeight();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() +
                          ((markSide - titleHeight) * 0.5F));
     ImGui::TextUnformatted("Projects");
-    ImGui::SetWindowFontScale(1.0F);
+    pop_title_font();
     const ImGuiStyle &style = ImGui::GetStyle();
     const float buttons = ImGui::CalcTextSize("New Project...").x +
                           ImGui::CalcTextSize("Open...").x +

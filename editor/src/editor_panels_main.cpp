@@ -35,7 +35,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -496,11 +495,7 @@ static bool draw_entity_row(runtime::Entity entity, bool hasChildren,
   // enough spaces to clear it, so the name, its hit area and its keyboard
   // navigation stay ImGui's own.
   const float symbolSide = editor_px(16.0F);
-  const float spaceWidth = ImGui::CalcTextSize(" ").x;
-  const int pad = (spaceWidth > 0.0F)
-                      ? static_cast<int>(std::ceil(
-                            (symbolSide + editor_px(5.0F)) / spaceWidth))
-                      : 0;
+  const int pad = label_pad_spaces(symbolSide + editor_px(5.0F));
   char label[192] = {};
   runtime::NameComponent name{};
   if (editor_session().world->get_name_component(entity, &name) &&

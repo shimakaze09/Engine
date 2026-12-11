@@ -130,7 +130,7 @@ int main() {
           "engine/ is mounted");
     CHECK(engine::core::vfs_file_exists("engine/shaders/bgfx/shaders.manifest"),
           "the shader manifest resolves under engine/");
-    CHECK(engine::core::vfs_file_exists("engine/fonts/Roboto-Medium.ttf"),
+    CHECK(engine::core::vfs_file_exists("engine/fonts/Inter-Medium.otf"),
           "the editor font resolves under engine/");
     CHECK(engine::core::vfs_file_exists("engine/triangle.mesh"),
           "the bootstrap mesh resolves under engine/");

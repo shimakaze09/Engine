@@ -261,7 +261,7 @@ bool initialize_editor(void *sdlWindow) noexcept {
   // CJK face merged behind it; see editor_fonts.h. The preference that
   // names it was restored with the layout above.
   const EditorFontResult fonts = load_editor_fonts(
-      io.Fonts, 17.0F * uiScale, core::cvar_get_string("editor.cjk_font", ""));
+      io.Fonts, 15.0F * uiScale, core::cvar_get_string("editor.cjk_font", ""));
   set_loaded_cjk_font(fonts.cjkPath);
 
   // Facet's geometry at scale 1, then the colours the stored theme and

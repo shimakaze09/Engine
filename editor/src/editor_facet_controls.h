@@ -34,6 +34,14 @@ struct SymbolButton final {
 /// window.
 bool symbol_button(const SymbolButton &button) noexcept;
 
+/// Pushes the title face (Inter SemiBold) at `scale` times the body size,
+/// or only the size when the title face did not load. Pair with
+/// pop_title_font. Main thread, inside a frame.
+void push_title_font(float scale = 1.0F) noexcept;
+
+/// Pops what push_title_font pushed.
+void pop_title_font() noexcept;
+
 /// Draws the Facet mark, an accent square with two facets, `side` pixels
 /// square with its corner at `min`. Main thread, inside a frame.
 void draw_facet_mark(ImDrawList *list, ImVec2 min, float side) noexcept;
@@ -90,6 +98,13 @@ ImU32 row_ink(bool selected, ThemeColor rest) noexcept;
 
 /// Ends the list begin_rows started.
 void end_rows() noexcept;
+
+/// How many spaces a label opens with so its text starts at least `width`
+/// pixels in, at the current font: a row's symbol is drawn in that room
+/// while the label, its hit area and its keyboard navigation stay ImGui's.
+/// Measured over a run of spaces, since one space's width is rounded up.
+/// At most 64. Main thread, inside a frame.
+int label_pad_spaces(float width) noexcept;
 
 /// The id a property row's value widget takes inside begin_property's
 /// scope; every row has its own scope, so the ids never collide.

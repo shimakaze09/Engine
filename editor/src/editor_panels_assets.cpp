@@ -26,7 +26,6 @@
 #include "imgui_internal.h"
 
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -520,11 +519,7 @@ float row_inset() noexcept { return editor_px(6.0F); }
 /// the Selectable returns; the row is the last item.
 bool list_row(const char *text, bool selected) noexcept {
   const float symbol = ImGui::GetFontSize();
-  const float space = ImGui::CalcTextSize(" ").x;
-  const int pad = (space > 0.0F)
-                      ? static_cast<int>(std::ceil(
-                            (row_inset() + symbol + row_inset()) / space))
-                      : 0;
+  const int pad = label_pad_spaces(row_inset() + symbol + row_inset());
   char label[600] = {};
   std::snprintf(label, sizeof(label), "%*s%s", pad, "", text);
   if (selected) {

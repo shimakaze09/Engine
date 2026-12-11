@@ -1,6 +1,7 @@
-// The editor's font chain (#610): Roboto for Latin text with a CJK face
+// The editor's font chain (#610): Inter for Latin text with a CJK face
 // merged behind it, so a Chinese or Japanese entity name, folder or field
-// renders instead of drawing as missing-glyph boxes. The face is the
+// renders instead of drawing as missing-glyph boxes, in the body font and
+// in the SemiBold title face alike. The face is the
 // author's chosen file, else the Noto Sans SC that ships in the engine's
 // content (engine/fonts), else a system font; so the glyph checks run on
 // every machine, fonts or not. The chosen file persists as a preference in the
@@ -69,7 +70,7 @@ int main() {
   // The engine mount as bootstrap makes it: the bundled faces load through
   // it.
   const std::string engineRoot = engine::tests::engine_root_path();
-  const std::string roboto = engineRoot + "/fonts/Roboto-Medium.ttf";
+  const std::string interFace = engineRoot + "/fonts/Inter-Medium.otf";
   t.check(engine::core::mount("engine", engineRoot.c_str()),
           "mount the engine content");
   t.check(engine::core::initialize_logging(), "initialize logging");
@@ -86,13 +87,28 @@ int main() {
                         font->IsGlyphInFont(0x306E) &&
                         font->IsGlyphInFont(0x30A2);
       });
-  t.check(system.latin, "Roboto loads for Latin text");
+  t.check(system.latin, "Inter loads for Latin text");
   t.check(system.cjk && (std::strcmp(system.cjkPath,
                                      engine::editor::kBundledCjkFontPath) == 0),
           "the bundled CJK face is merged when no font is chosen");
   t.check(glyphsResolve,
           "Chinese and Japanese characters resolve to glyphs in the editor "
           "font");
+
+  // --- The title face: Inter SemiBold beside the body font, with the same
+  // CJK face behind it.
+  bool titleBeside = false;
+  bool titleGlyphs = false;
+  const EditorFontResult titled =
+      with_fonts("", [&titleBeside, &titleGlyphs](ImFont *body) {
+        ImFont *title = engine::editor::editor_title_font();
+        titleBeside = (title != nullptr) && (title != body);
+        titleGlyphs = (title != nullptr) && title->IsGlyphInFont('A') &&
+                      title->IsGlyphInFont(0x4E3B);
+      });
+  t.check((titled.title != nullptr) && titleBeside,
+          "Inter SemiBold loads as the title face, beside the body font");
+  t.check(titleGlyphs, "a Chinese title resolves to glyphs as a row does");
 
   // --- An override that cannot be read is reported and does not stop the
   // chain.
@@ -131,8 +147,8 @@ int main() {
   }
 
   // --- A readable override comes first. Any font file proves the order.
-  const EditorFontResult chosen = with_fonts(roboto.c_str(), [](ImFont *) {});
-  t.check(chosen.cjk && (std::strcmp(chosen.cjkPath, roboto.c_str()) == 0),
+  const EditorFontResult chosen = with_fonts(interFace.c_str(), [](ImFont *) {});
+  t.check(chosen.cjk && (std::strcmp(chosen.cjkPath, interFace.c_str()) == 0),
           "editor.cjk_font is tried before the bundled and system fonts");
 
   // --- The chosen file persists with the layout: the preferences section

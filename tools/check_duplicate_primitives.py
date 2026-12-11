@@ -202,6 +202,16 @@ RULES: tuple[Rule, ...] = (
         "theme token through theme_color_vec4",
     ),
     Rule(
+        name="the label padding that clears a row's symbol",
+        owner="editor/src/editor_facet_controls.cpp",
+        # One space measured alone is what a copy looks like: ImGui rounds
+        # a text width up, so a narrow face's space reads a pixel wide and
+        # the padding came up short, the label running into the symbol in
+        # the section headers, the Entities rows and the Assets rows.
+        pattern=r"CalcTextSize\(\s*\" \"\s*\)",
+        remedy="include editor_facet_controls.h and use label_pad_spaces",
+    ),
+    Rule(
         name="the editor's section header",
         owner="editor/src/editor_facet_controls.h",
         # ImGui's collapsing header is what a copy looks like: it paints its

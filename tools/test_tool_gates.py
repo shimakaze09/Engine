@@ -1577,6 +1577,11 @@ def test_duplicate_primitive_gate():
             "\"x\");\n")]) == 0,
               "duplicate primitives: a theme tone passes")
         check(run([script, "--root", case(
+            "space_pad", "editor/src/a.cpp",
+            "// Purpose.\nconst float w = ImGui::CalcTextSize(\" \").x;\n")]) != 0,
+              "duplicate primitives: measuring one space for padding is a "
+              "finding")
+        check(run([script, "--root", case(
             "collapsing_header", "editor/src/a.cpp",
             "// Purpose.\nif (ImGui::CollapsingHeader(\"Physics\")) {}\n")]) != 0,
               "duplicate primitives: a collapsing header is a finding")
