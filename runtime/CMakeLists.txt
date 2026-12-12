@@ -20,6 +20,7 @@ engine_add_module_library(engine_runtime
     src/audio_sources.cpp
     src/particle_emitters.cpp
     src/particle_simulation.cpp
+    src/json_document.cpp
     src/particle_system.cpp
     src/engine_pipeline.cpp
     src/pipeline_production_loaders.cpp
