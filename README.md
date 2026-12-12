@@ -380,6 +380,22 @@ In the editor, `select 2 3` selects those entities, the last as the primary,
 refusing the whole list over one id no entity has, `select` alone clears the
 selection, and `selection` lists it by id and name
 (`engine_unit_editor_selection_commands`).
+
+The editor's menus are also reachable as commands
+(`engine_unit_editor_action_commands`):
+
+- `create cube` makes what GameObject > 3D Object > Cube makes: a mesh, a
+  collider and a name, at the Scene camera's focus, selected, as one undo
+  step. It returns the new entity's id. `create` also takes `empty`,
+  `camera` and every other primitive.
+- `action edit.undo` runs an action by the stable id its row has in the
+  action table, as the menu item does. `actions` lists the ids and whether
+  each can run now.
+- An action that would wait on a person is refused, and the refusal names
+  the command an agent runs instead where there is one: Open Scene and
+  Save As (`scene_open`, `scene_save`), Rename (`entity_set`), a Save
+  with no file yet, and New Scene over unsaved changes. Exit is refused
+  too, as `quit` is in the editor.
 `scenes`
 lists the scenes the project's document names, in its order, the startup
 scene marked `(startup)` (`engine_player_mcp_scenes`).
