@@ -9,6 +9,7 @@
 #include "debug_bindings.h"
 #include "reload_transaction.h"
 #include "runtime_binding.h"
+#include "script_namespaces.h"
 #include "engine/scripting/services/asset_services.h"
 #include "scene_bindings.h"
 
@@ -32,11 +33,11 @@ struct GlobalsSnapshotArgs final {
   int ref = LUA_NOREF;
 };
 
-// Rollback covers tables reachable
-// from _G through table fields down to this depth, plus the
-// upvalue cells of every Lua closure met during that walk; deeper tables,
-// C-closure upvalues, userdata, and registry-only state stay shared and
-// are not rolled back. Upvalue restore is cell-identity based: Lua joins
+// Rollback covers tables reachable from the reloading chunk's namespace
+// through table fields down to this depth, plus the upvalue cells of
+// every Lua closure met during that walk; deeper tables, C-closure
+// upvalues, userdata, and registry-only state stay shared and are not
+// rolled back. Upvalue restore is cell-identity based: Lua joins
 // upvalues across closures created by the same enclosing function into
 // one shared cell (lua_upvalueid names it), so each cell is snapshotted
 // and restored exactly once through any one holder — lua_setupvalue
@@ -44,77 +45,123 @@ struct GlobalsSnapshotArgs final {
 // aliasing relationships the script depends on.
 constexpr std::size_t kMaxReloadSnapshotDepth = 8U;
 
-/// Replaces the table on top of the stack with its snapshot copy,
-/// recording orig->copy in memo and copy->orig in rev; cycles reuse the
-/// memoized copy, and depth/stack limits fall back to a shared reference.
-/// Also records the table's metatable identity in metaIndex and
-/// walks into it the same way, so a failed reload that swaps, clears, or
-/// mutates a metatable (a common OOP class-table pattern) rolls back too.
-/// Lua closures met along the walk are collected into closuresIndex
-/// (fn -> true) for the upvalue snapshot pass.
-void deep_snapshot_table(lua_State *state, int memoIndex, int revIndex,
-                         int metaIndex, int closuresIndex,
-                         std::size_t depth) noexcept {
-  const int origIndex = lua_absindex(state, -1);
+/// The working tables of one snapshot, by absolute stack index: memo
+/// (orig -> copy), rev (copy -> orig), meta (table -> its metatable),
+/// closures (each reachable Lua closure, deduplicated), cells (upvalue
+/// id -> value) and holders (one {fn, upvalue, id} per upvalue met).
+struct SnapshotTables final {
+  int memo = 0;
+  int rev = 0;
+  int meta = 0;
+  int closures = 0;
+  int cells = 0;
+  int holders = 0;
+};
+
+/// Replaces the table at `origIndex` with its memoized copy when it was
+/// already snapshotted, so a cycle or a shared table copies once.
+bool replace_with_memoized_copy(lua_State *state, int origIndex,
+                                int memoIndex) noexcept {
   lua_pushvalue(state, origIndex);
   lua_rawget(state, memoIndex);
   if (!lua_isnil(state, -1)) {
     lua_replace(state, origIndex);
-    return;
+    return true;
   }
   lua_pop(state, 1);
+  return false;
+}
 
+/// Pushes an empty copy for the table at `origIndex`, recorded both ways
+/// in memo and rev before any field is walked, and returns its index.
+int push_recorded_copy(lua_State *state, int origIndex,
+                       const SnapshotTables &tables) noexcept {
   lua_newtable(state);
   const int copyIndex = lua_absindex(state, -1);
   lua_pushvalue(state, origIndex);
   lua_pushvalue(state, copyIndex);
-  lua_rawset(state, memoIndex);
+  lua_rawset(state, tables.memo);
   lua_pushvalue(state, copyIndex);
   lua_pushvalue(state, origIndex);
-  lua_rawset(state, revIndex);
+  lua_rawset(state, tables.rev);
+  return copyIndex;
+}
 
-  if (((depth + 1U) < kMaxReloadSnapshotDepth) &&
-      (lua_checkstack(state, 8) != 0) &&
-      (lua_getmetatable(state, origIndex) != 0)) {
-    // Record the ORIGINAL metatable's identity before recursing — the
-    // recursive call replaces this stack slot with the metatable's own
-    // snapshot copy, which restore never needs directly (its fields
-    // restore through its own memo entry; only the identity link back to
-    // origIndex needs to survive here).
-    lua_pushvalue(state, origIndex);
-    lua_pushvalue(state, -2);
-    lua_rawset(state, metaIndex);
-    deep_snapshot_table(state, memoIndex, revIndex, metaIndex, closuresIndex,
-                        depth + 1U);
-    lua_pop(state, 1);
+/// Records the Lua closure on top of the stack in closures, once: dedup
+/// in the hash part, order in the array part, since the upvalue pass
+/// appends while iterating and so no lua_next runs over a growing table.
+/// C closures stay owned by their bindings and are not recorded.
+void remember_closure(lua_State *state, int closuresIndex) noexcept {
+  if ((lua_isfunction(state, -1) == 0) || (lua_iscfunction(state, -1) != 0)) {
+    return;
   }
+  lua_pushvalue(state, -1);
+  lua_rawget(state, closuresIndex);
+  const bool closureKnown = !lua_isnil(state, -1);
+  lua_pop(state, 1);
+  if (closureKnown) {
+    return;
+  }
+  lua_pushvalue(state, -1);
+  lua_pushboolean(state, 1);
+  lua_rawset(state, closuresIndex);
+  lua_pushvalue(state, -1);
+  lua_rawseti(state, closuresIndex,
+              static_cast<lua_Integer>(lua_rawlen(state, closuresIndex)) + 1);
+}
+
+void deep_snapshot_table(lua_State *state, const SnapshotTables &tables,
+                         std::size_t depth) noexcept;
+
+/// Records the metatable of the table at `origIndex` in meta and
+/// snapshots it, so a failed reload that swaps, clears or mutates a
+/// metatable (a common OOP class-table pattern) rolls back too.
+void snapshot_metatable(lua_State *state, int origIndex,
+                        const SnapshotTables &tables,
+                        std::size_t depth) noexcept {
+  if (((depth + 1U) >= kMaxReloadSnapshotDepth) ||
+      (lua_checkstack(state, 8) == 0) ||
+      (lua_getmetatable(state, origIndex) == 0)) {
+    return;
+  }
+  // Record the ORIGINAL metatable's identity before recursing -- the
+  // recursive call replaces this stack slot with the metatable's own
+  // snapshot copy, which restore never needs directly (its fields
+  // restore through its own memo entry; only the identity link back to
+  // origIndex needs to survive here).
+  lua_pushvalue(state, origIndex);
+  lua_pushvalue(state, -2);
+  lua_rawset(state, tables.meta);
+  deep_snapshot_table(state, tables, depth + 1U);
+  lua_pop(state, 1);
+}
+
+/// Replaces the table on top of the stack with its snapshot copy,
+/// recording orig->copy in memo and copy->orig in rev; cycles reuse the
+/// memoized copy, and depth/stack limits fall back to a shared reference.
+/// Walks the table's metatable the same way, and collects the Lua
+/// closures met along the walk for the upvalue pass.
+void deep_snapshot_table(lua_State *state, const SnapshotTables &tables,
+                         std::size_t depth) noexcept {
+  const int origIndex = lua_absindex(state, -1);
+  // A read-only table (the shared API, a namespace's metatable) cannot
+  // change, so it stays a shared reference: restoring it would be a
+  // write the VM refuses.
+  if ((lua_isreadonly(state, origIndex) != 0) ||
+      replace_with_memoized_copy(state, origIndex, tables.memo)) {
+    return;
+  }
+  const int copyIndex = push_recorded_copy(state, origIndex, tables);
+  snapshot_metatable(state, origIndex, tables, depth);
 
   lua_pushnil(state);
   while (lua_next(state, origIndex) != 0) {
     if ((lua_istable(state, -1) != 0) &&
         ((depth + 1U) < kMaxReloadSnapshotDepth) &&
         (lua_checkstack(state, 8) != 0)) {
-      deep_snapshot_table(state, memoIndex, revIndex, metaIndex, closuresIndex,
-                          depth + 1U);
-    } else if ((lua_isfunction(state, -1) != 0) &&
-               (lua_iscfunction(state, -1) == 0)) {
-      // Remember every reachable Lua closure (dedup in the hash
-      // part, ordered in the array part — the upvalue pass appends while
-      // iterating, so no lua_next runs over a growing table); C closures
-      // stay owned by their bindings.
-      lua_pushvalue(state, -1);
-      lua_rawget(state, closuresIndex);
-      const bool closureKnown = !lua_isnil(state, -1);
-      lua_pop(state, 1);
-      if (!closureKnown) {
-        lua_pushvalue(state, -1);
-        lua_pushboolean(state, 1);
-        lua_rawset(state, closuresIndex);
-        lua_pushvalue(state, -1);
-        lua_rawseti(state, closuresIndex,
-                    static_cast<lua_Integer>(lua_rawlen(state, closuresIndex)) +
-                        1);
-      }
+      deep_snapshot_table(state, tables, depth + 1U);
+    } else {
+      remember_closure(state, tables.closures);
     }
     lua_pushvalue(state, -2);
     lua_pushvalue(state, -2);
@@ -125,104 +172,115 @@ void deep_snapshot_table(lua_State *state, int memoIndex, int revIndex,
   lua_replace(state, origIndex);
 }
 
-/// Protected trampoline: deep-copies the globals table (and every nested
-/// table within the depth cap) into a memoized snapshot refed into the
-/// registry, so allocation failure while snapshotting stays catchable.
-int snapshot_globals_trampoline(lua_State *state) noexcept {
-  auto *args = static_cast<GlobalsSnapshotArgs *>(lua_touserdata(state, 1));
-  lua_createtable(state, 5, 0);
-  const int containerIndex = lua_absindex(state, -1);
-  lua_newtable(state);
-  const int memoIndex = lua_absindex(state, -1);
-  lua_newtable(state);
-  const int revIndex = lua_absindex(state, -1);
-  lua_newtable(state);
-  const int metaIndex = lua_absindex(state, -1);
-  lua_newtable(state);
-  const int closuresIndex = lua_absindex(state, -1);
-  lua_newtable(state);
-  const int cellsIndex = lua_absindex(state, -1);
-  lua_newtable(state);
-  const int holdersIndex = lua_absindex(state, -1);
-
-  lua_pushglobaltable(state);
-  deep_snapshot_table(state, memoIndex, revIndex, metaIndex, closuresIndex, 0U);
+/// Snapshots the upvalue on top of the stack (upvalue `upvalue` of the
+/// closure at `fnIndex`) into cells once per cell, keyed by
+/// lua_upvalueid identity so a cell shared across closures is recorded
+/// and later restored exactly once; a table-valued cell is also deep-
+/// snapshotted so its contents roll back in place. Every holder is
+/// appended to holders, since restore needs one live closure per cell to
+/// write through.
+void snapshot_upvalue_cell(lua_State *state, int fnIndex, int upvalue,
+                           const SnapshotTables &tables,
+                           lua_Integer *holderCount) noexcept {
+  void *cellId = lua_upvalueid(state, fnIndex, upvalue);
+  lua_pushlightuserdata(state, cellId);
+  lua_rawget(state, tables.cells);
+  const bool cellKnown = !lua_isnil(state, -1);
   lua_pop(state, 1);
+  if (!cellKnown) {
+    if (lua_istable(state, -1) != 0) {
+      lua_pushvalue(state, -1);
+      deep_snapshot_table(state, tables, 0U);
+      lua_pop(state, 1);
+    }
+    lua_pushlightuserdata(state, cellId);
+    lua_pushvalue(state, -2);
+    lua_rawset(state, tables.cells);
+  }
 
-  // Snapshot every collected closure's upvalue cells. Cells are
-  // keyed by lua_upvalueid identity so a cell shared across closures is
-  // recorded (and later restored) exactly once; a table-valued cell is
-  // additionally deep-snapshotted so its contents roll back in place.
+  lua_createtable(state, 3, 0);
+  lua_pushvalue(state, fnIndex);
+  lua_rawseti(state, -2, 1);
+  lua_pushinteger(state, upvalue);
+  lua_rawseti(state, -2, 2);
+  lua_pushlightuserdata(state, cellId);
+  lua_rawseti(state, -2, 3);
+  lua_rawseti(state, tables.holders, ++*holderCount);
+}
+
+/// Snapshots the upvalue cells of every collected closure, including the
+/// closures that walk itself discovers.
+void snapshot_closure_upvalues(lua_State *state,
+                               const SnapshotTables &tables) noexcept {
   lua_Integer holderCount = 0;
   for (lua_Integer closure = 1;
-       closure <= static_cast<lua_Integer>(lua_rawlen(state, closuresIndex));
+       closure <= static_cast<lua_Integer>(lua_rawlen(state, tables.closures));
        ++closure) {
-    lua_rawgeti(state, closuresIndex, closure);
+    lua_rawgeti(state, tables.closures, closure);
     const int fnIndex = lua_absindex(state, -1);
-    for (int upvalue = 1;; ++upvalue) {
-      if (lua_checkstack(state, 10) == 0) {
+    for (int upvalue = 1; lua_checkstack(state, 10) != 0; ++upvalue) {
+      if (lua_getupvalue(state, fnIndex, upvalue) == nullptr) {
         break;
       }
-      const char *name = lua_getupvalue(state, fnIndex, upvalue);
-      if (name == nullptr) {
-        break;
-      }
-      void *cellId = lua_upvalueid(state, fnIndex, upvalue);
-
-      lua_pushlightuserdata(state, cellId);
-      lua_rawget(state, cellsIndex);
-      const bool cellKnown = !lua_isnil(state, -1);
-      lua_pop(state, 1);
-      if (!cellKnown) {
-        if (lua_istable(state, -1) != 0) {
-          lua_pushvalue(state, -1);
-          deep_snapshot_table(state, memoIndex, revIndex, metaIndex,
-                              closuresIndex, 0U);
-          lua_pop(state, 1);
-        }
-        lua_pushlightuserdata(state, cellId);
-        lua_pushvalue(state, -2);
-        lua_rawset(state, cellsIndex);
-      }
-
-      // holders[n] = {fn, upvalueIndex, cellId}: restore needs one live
-      // closure per cell to write through.
-      lua_createtable(state, 3, 0);
-      lua_pushvalue(state, fnIndex);
-      lua_rawseti(state, -2, 1);
-      lua_pushinteger(state, upvalue);
-      lua_rawseti(state, -2, 2);
-      lua_pushlightuserdata(state, cellId);
-      lua_rawseti(state, -2, 3);
-      lua_rawseti(state, holdersIndex, ++holderCount);
-
+      snapshot_upvalue_cell(state, fnIndex, upvalue, tables, &holderCount);
       lua_pop(state, 1);
     }
     lua_pop(state, 1);
   }
+}
 
-  lua_pushvalue(state, memoIndex);
-  lua_rawseti(state, containerIndex, 1);
-  lua_pushvalue(state, revIndex);
-  lua_rawseti(state, containerIndex, 2);
-  lua_pushvalue(state, metaIndex);
-  lua_rawseti(state, containerIndex, 3);
-  lua_pushvalue(state, cellsIndex);
-  lua_rawseti(state, containerIndex, 4);
-  lua_pushvalue(state, holdersIndex);
-  lua_rawseti(state, containerIndex, 5);
+/// Pushes a new table and returns its absolute index.
+int push_new_table(lua_State *state) noexcept {
+  lua_newtable(state);
+  return lua_absindex(state, -1);
+}
+
+/// Protected trampoline: deep-copies the reloading chunk's namespace
+/// (argument 2, with every nested table within the depth cap) into a
+/// memoized snapshot refed into the registry, so allocation failure while
+/// snapshotting stays catchable. The namespace is the root because its
+/// own definitions are all a chunk's top level can rebind.
+int snapshot_globals_trampoline(lua_State *state) noexcept {
+  auto *args = static_cast<GlobalsSnapshotArgs *>(lua_touserdata(state, 1));
+  lua_createtable(state, 5, 0);
+  const int containerIndex = lua_absindex(state, -1);
+  SnapshotTables tables{};
+  tables.memo = push_new_table(state);
+  tables.rev = push_new_table(state);
+  tables.meta = push_new_table(state);
+  tables.closures = push_new_table(state);
+  tables.cells = push_new_table(state);
+  tables.holders = push_new_table(state);
+
+  lua_pushvalue(state, 2);
+  deep_snapshot_table(state, tables, 0U);
+  lua_pop(state, 1);
+  snapshot_closure_upvalues(state, tables);
+
+  const int kept[] = {tables.memo, tables.rev, tables.meta, tables.cells,
+                      tables.holders};
+  lua_Integer slot = 0;
+  for (const int index : kept) {
+    lua_pushvalue(state, index);
+    lua_rawseti(state, containerIndex, ++slot);
+  }
   lua_pop(state, 6);
   args->ref = luaL_ref(state, LUA_REGISTRYINDEX);
   return 0;
 }
 
-/// Captures globals (nested tables included, up to the depth cap) for
-/// rollback after a failed reload; false (with the error logged) when
-/// snapshotting itself fails.
+/// Captures the namespace the chunk on top of the stack runs in (nested
+/// tables included, up to the depth cap) for rollback after a failed
+/// reload; false (with the error logged) when snapshotting itself fails.
 bool snapshot_global_bindings(lua_State *state, int *outReference) noexcept {
   GlobalsSnapshotArgs args{};
-  if (!protected_c_operation(state, &snapshot_globals_trampoline, &args, 0,
-                             "hot_reload globals snapshot")) {
+  push_function_namespace(state, -1);
+  lua_pushcfunction(state, &snapshot_globals_trampoline);
+  lua_insert(state, -2);
+  lua_pushlightuserdata(state, &args);
+  lua_insert(state, -2);
+  if (!traced_pcall(state, 2, 0)) {
+    log_lua_error(state, "hot_reload globals snapshot");
     return false;
   }
   *outReference = args.ref;

@@ -85,12 +85,12 @@ bool verify_circular_reload_guard() noexcept {
   }
 
   const char *driver =
-      "function load_circular()\n"
+      "function shared.load_circular()\n"
       "    if engine.require('lua_lifecycle_circular.lua') == nil then\n"
       "        error('initial load failed')\n"
       "    end\n"
       "end\n"
-      "function reload_circular()\n"
+      "function shared.reload_circular()\n"
       "    if engine.require('lua_lifecycle_circular.lua') == nil then\n"
       "        error('reload failed')\n"
       "    end\n"
@@ -184,7 +184,7 @@ bool verify_entity_module_hot_reload(engine::runtime::World *world) noexcept {
       "function M.on_tick(self, dt)\n"
       "    error('intentional recovered-generation fault')\n"
       "end\n"
-      "function verify_fault_recovery()\n"
+      "function shared.verify_fault_recovery()\n"
       "    if not reload_completed then error('fault did not recover') end\n"
       "end\n"
       "return M\n";
@@ -238,7 +238,7 @@ bool verify_entity_module_hot_reload(engine::runtime::World *world) noexcept {
       "    tick_count = tick_count + 1\n"
       "    tick_after_reload = reload_count == 1\n"
       "end\n"
-      "function verify_entity_reload()\n"
+      "function shared.verify_entity_reload()\n"
       "    if reload_count ~= 1 then error('reload count') end\n"
       "    if begin_play_count ~= 0 then error('begin play repeated') end\n"
       "    if tick_count ~= 1 then error('tick count') end\n"
@@ -1087,7 +1087,7 @@ bool verify_lua_scene_object_defaults(engine::runtime::World *world) noexcept {
 
   const std::size_t aliveBefore = world->alive_entity_count();
   const char *script =
-      "function verify_scene_object_defaults()\n"
+      "function shared.verify_scene_object_defaults()\n"
       "    local count_before = engine.get_entity_count()\n"
       "    local entity = engine.spawn_entity()\n"
       "    if entity == nil then error('spawn_entity returned nil') end\n"
@@ -1148,63 +1148,63 @@ int main() {
       "    end_play_count = end_play_count + 1\n"
       "end\n"
       "\n"
-      "function verify_tick_count(expected)\n"
+      "function shared.verify_tick_count(expected)\n"
       "    if tick_count ~= expected then\n"
       "        error('tick_count ' .. tostring(tick_count) .. ' expected ' ..\n"
       "              tostring(expected))\n"
       "    end\n"
       "end\n"
       "\n"
-      "function verify_last_dt(expected)\n"
+      "function shared.verify_last_dt(expected)\n"
       "    if last_dt ~= expected then\n"
       "        error('last_dt ' .. tostring(last_dt) .. ' expected ' ..\n"
       "              tostring(expected))\n"
       "    end\n"
       "end\n"
       "\n"
-      "function reset_tick_tracking()\n"
+      "function shared.reset_tick_tracking()\n"
       "    tick_count = 0\n"
       "    last_dt = 0.0\n"
       "end\n"
       "\n"
-      "function spawn_scripted_pair()\n"
-      "    destroy_root = engine.spawn_entity()\n"
-      "    destroy_kid = engine.spawn_entity()\n"
-      "    if destroy_root == nil or destroy_kid == nil then\n"
+      "function shared.spawn_scripted_pair()\n"
+      "    shared.destroy_root = engine.spawn_entity()\n"
+      "    shared.destroy_kid = engine.spawn_entity()\n"
+      "    if shared.destroy_root == nil or shared.destroy_kid == nil then\n"
       "        error('spawn failed')\n"
       "    end\n"
-      "    if not engine.set_parent(destroy_kid, destroy_root) then\n"
+      "    if not engine.set_parent(shared.destroy_kid, shared.destroy_root) then\n"
       "        error('set_parent failed')\n"
       "    end\n"
-      "    if not engine.add_script_component(destroy_root,\n"
+      "    if not engine.add_script_component(shared.destroy_root,\n"
       "                                       'lua_lifecycle_test.lua') then\n"
       "        error('root script failed')\n"
       "    end\n"
-      "    if not engine.add_script_component(destroy_kid,\n"
+      "    if not engine.add_script_component(shared.destroy_kid,\n"
       "                                       'lua_lifecycle_test.lua') then\n"
       "        error('kid script failed')\n"
       "    end\n"
       "end\n"
       "\n"
-      "function destroy_scripted_root()\n"
-      "    if not engine.destroy_entity(destroy_root) then\n"
+      "function shared.destroy_scripted_root()\n"
+      "    if not engine.destroy_entity(shared.destroy_root) then\n"
       "        error('destroy failed')\n"
       "    end\n"
-      "    if engine.is_alive(destroy_root) then\n"
+      "    if engine.is_alive(shared.destroy_root) then\n"
       "        error('root alive after destroy')\n"
       "    end\n"
-      "    if engine.is_alive(destroy_kid) then\n"
+      "    if engine.is_alive(shared.destroy_kid) then\n"
       "        error('kid alive after destroy')\n"
       "    end\n"
       "end\n"
       "\n"
-      "function verify_end_play_count_one()\n"
+      "function shared.verify_end_play_count_one()\n"
       "    if end_play_count ~= 1 then\n"
       "        error('end_play_count ' .. tostring(end_play_count))\n"
       "    end\n"
       "end\n"
       "\n"
-      "function verify_end_play_count_three()\n"
+      "function shared.verify_end_play_count_three()\n"
       "    if end_play_count ~= 3 then\n"
       "        error('end_play_count ' .. tostring(end_play_count))\n"
       "    end\n"
@@ -1220,6 +1220,15 @@ int main() {
 
   if (!engine::scripting::initialize_scripting()) {
     std::fprintf(stderr, "FAIL: initialize_scripting\n");
+    remove_script_file();
+    return 1;
+  }
+  // The island and demo cases stub engine functions from Lua for the
+  // sample modules they load; scripts cannot write the engine's API, so
+  // this suite asks for the test seam's writable copy.
+  if (!engine::scripting::allow_engine_stubs_for_tests()) {
+    std::fprintf(stderr, "FAIL: allow_engine_stubs_for_tests\n");
+    engine::scripting::shutdown_scripting();
     remove_script_file();
     return 1;
   }

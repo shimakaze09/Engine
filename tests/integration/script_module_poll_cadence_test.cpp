@@ -89,13 +89,13 @@ void check_mounted_module_reloads(engine::tests::TestContext &ctx,
             "the mounted path names nothing relative to the cwd");
 
   ctx.check(write_file(fileText.c_str(), "local M = {}\n"
-                                         "g_mounted = 1\n"
+                                         "shared.g_mounted = 1\n"
                                          "function M.on_tick(self, dt) end\n"
                                          "return M\n"),
             "write the mounted module");
   ctx.check(write_file(kDriverScript,
                        "function check_mounted_two()\n"
-                       "    if g_mounted ~= 2 then error('stale') end\n"
+                       "    if shared.g_mounted ~= 2 then error('stale') end\n"
                        "end\n") &&
                 sc::load_script(kDriverScript),
             "load the mounted-module driver");
@@ -107,7 +107,7 @@ void check_mounted_module_reloads(engine::tests::TestContext &ctx,
   const auto mtime = std::filesystem::last_write_time(file, error);
   ctx.check(!error && write_file(fileText.c_str(),
                                  "local M = {}\n"
-                                 "g_mounted = 2\n"
+                                 "shared.g_mounted = 2\n"
                                  "function M.on_tick(self, dt) end\n"
                                  "return M\n"),
             "write the mounted module's second generation");
@@ -144,13 +144,13 @@ int main() {
   engine::tests::TestContext ctx;
 
   const char *versionOne = "local M = {}\n"
-                           "g_generation = 1\n"
+                           "shared.g_generation = 1\n"
                            "function M.on_tick(self, dt) end\n"
                            "return M\n";
   ctx.check(write_file(kSharedScript, versionOne), "write shared script");
   ctx.check(write_file(kDriverScript,
                        "function check_generation_two()\n"
-                       "    if g_generation ~= 2 then error('stale') end\n"
+                       "    if shared.g_generation ~= 2 then error('stale') end\n"
                        "end\n") &&
                 sc::load_script(kDriverScript),
             "load the driver script");
@@ -179,7 +179,7 @@ int main() {
 
   // A changed file is still seen on the next dispatch.
   const char *versionTwo = "local M = {}\n"
-                           "g_generation = 2\n"
+                           "shared.g_generation = 2\n"
                            "function M.on_tick(self, dt) end\n"
                            "return M\n";
   std::error_code error{};

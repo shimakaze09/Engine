@@ -74,7 +74,7 @@ std::string traced_behaviour(const char *tag, const char *extraProperties) {
                      "M.properties = { speed = 1.0";
   text += extraProperties;
   text += " }\n"
-          "local function log(s) trace = (trace or '') .. s .. ';' end\n"
+          "local function log(s) shared.trace = (shared.trace or '') .. s .. ';' end\n"
           "function M.on_begin_play(self) log('";
   text += tag;
   text += ".begin') end\n"
@@ -90,14 +90,14 @@ std::string traced_behaviour(const char *tag, const char *extraProperties) {
 
 constexpr const char *kFaultyScript =
     "local M = {}\n"
-    "local function log(s) trace = (trace or '') .. s .. ';' end\n"
+    "local function log(s) shared.trace = (shared.trace or '') .. s .. ';' end\n"
     "function M.on_begin_play(self) log('f.begin') end\n"
     "function M.on_tick(self, dt) log('f.tick') error('faulty tick') end\n"
     "return M\n";
 
 constexpr const char *kProbeScript =
     "local M = {}\n"
-    "local function log(s) trace = (trace or '') .. s .. ';' end\n"
+    "local function log(s) shared.trace = (shared.trace or '') .. s .. ';' end\n"
     "function M.on_tick(self, dt)\n"
     "  local host = engine.find_entity_by_name('Host')\n"
     "  log('p:' .. tostring(engine.get_property(host, 'speed')) .. ':' ..\n"
@@ -123,8 +123,8 @@ void remove_fixtures() noexcept {
 /// trace is cleared either way.
 bool trace_is(const char *expected) noexcept {
   std::string verify = "function verify_trace()\n"
-                       "  local got = trace or ''\n"
-                       "  trace = ''\n"
+                       "  local got = shared.trace or ''\n"
+                       "  shared.trace = ''\n"
                        "  if got ~= '";
   verify += expected;
   verify += "' then print('trace: ' .. got) error('trace ' .. got) end\n"
@@ -287,7 +287,7 @@ void test_reload_reaches_its_behaviour(engine::tests::TestContext &ctx,
   const std::string reloaded =
       "local M = {}\n"
       "M.properties = { speed = 1.0, only_beta = 5 }\n"
-      "local function log(s) trace = (trace or '') .. s .. ';' end\n"
+      "local function log(s) shared.trace = (shared.trace or '') .. s .. ';' end\n"
       "function M.on_reload(self, state) log('b.reload') end\n"
       "function M.on_tick(self, dt) log('b2.tick') end\n"
       "return M\n";

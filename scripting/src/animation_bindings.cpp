@@ -8,6 +8,7 @@
 #include "binding_util.h"
 #include "entity_handle.h"
 #include "lua_state.h"
+#include "script_namespaces.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -44,7 +45,7 @@ int anim_event_call_trampoline(lua_State *state) noexcept {
   if (args->handlerRef != LUA_NOREF) {
     lua_rawgeti(state, LUA_REGISTRYINDEX, args->handlerRef);
   } else {
-    lua_getglobal(state, "on_anim_event");
+    push_host_global(state, "on_anim_event");
   }
   if (lua_isfunction(state, -1) == 0) {
     return 0;

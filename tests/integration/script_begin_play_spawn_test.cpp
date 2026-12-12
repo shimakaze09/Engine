@@ -30,9 +30,9 @@ constexpr const char *kDriverPath = "bp_spawn_driver.lua";
 constexpr const char *kChainScript =
     "local M = {}\n"
     "function M.on_begin_play(self)\n"
-    "    chain_fired = chain_fired + 1\n"
-    "    if chain_fired < chain_target then\n"
-    "        local e = engine.spawn_shape('cube', chain_fired, 0, 0)\n"
+    "    shared.chain_fired = shared.chain_fired + 1\n"
+    "    if shared.chain_fired < shared.chain_target then\n"
+    "        local e = engine.spawn_shape('cube', shared.chain_fired, 0, 0)\n"
     "        if e == nil then error('spawn refused in on_begin_play') end\n"
     "        if not engine.add_script_component(e, 'bp_spawn_chain.lua') then\n"
     "            error('attach refused in on_begin_play')\n"
@@ -58,7 +58,7 @@ bool write_file_at(const char *path, const char *contents) noexcept {
   return (std::fclose(file) == 0) && ok;
 }
 
-/// Runs a Lua chunk in the global environment.
+/// Runs a Lua chunk as a host script, in its own namespace.
 bool run_lua(const char *code) noexcept {
   return write_file_at(kDriverPath, code) && sc::load_script(kDriverPath);
 }
@@ -66,7 +66,7 @@ bool run_lua(const char *code) noexcept {
 /// Resets the chain's Lua counters for a chain of `target` links.
 bool start_chain(int target) noexcept {
   char code[128] = {};
-  std::snprintf(code, sizeof(code), "chain_fired = 0\nchain_target = %d\n",
+  std::snprintf(code, sizeof(code), "shared.chain_fired = 0\nshared.chain_target = %d\n",
                 target);
   return run_lua(code);
 }
@@ -75,8 +75,8 @@ bool start_chain(int target) noexcept {
 bool chain_fired_is(int expected) noexcept {
   char code[192] = {};
   std::snprintf(code, sizeof(code),
-                "if chain_fired ~= %d then\n"
-                "    error('chain_fired ' .. tostring(chain_fired))\n"
+                "if shared.chain_fired ~= %d then\n"
+                "    error('shared.chain_fired ' .. tostring(shared.chain_fired))\n"
                 "end\n",
                 expected);
   return run_lua(code);

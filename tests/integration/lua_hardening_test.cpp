@@ -153,7 +153,7 @@ bool test_budget_resets_at_next_dispatch() noexcept {
     return false;
   }
 
-  const char *stillWedged = "hardening_marker = 1\n";
+  const char *stillWedged = "shared.hardening_marker = 1\n";
   if (!write_script(stillWedged) ||
       engine::scripting::load_script(kTempScript)) {
     remove_script();
@@ -162,10 +162,10 @@ bool test_budget_resets_at_next_dispatch() noexcept {
 
   engine::tests::publish_frame_index(1U);
 
-  const char *sane = "hardening_marker = 41\n"
-                     "hardening_marker = hardening_marker + 1\n"
-                     "function verify_marker()\n"
-                     "  if hardening_marker ~= 42 then error('marker') end\n"
+  const char *sane = "shared.hardening_marker = 41\n"
+                     "shared.hardening_marker = shared.hardening_marker + 1\n"
+                     "function shared.verify_marker()\n"
+                     "  if shared.hardening_marker ~= 42 then error('marker') end\n"
                      "end\n";
   if (!write_script(sane)) {
     return false;
@@ -180,10 +180,10 @@ bool test_budget_resets_at_next_dispatch() noexcept {
 /// an undefined global, then defines a sanity probe for later dispatches.
 bool install_hostile_global_metatable() noexcept {
   const char *code =
-      "boom_count = 0\n"
+      "shared.boom_count = 0\n"
       "setmetatable(_G, { __index = function() error('boom') end })\n"
-      "function probe_after_boom()\n"
-      "  boom_count = boom_count + 1\n"
+      "function shared.probe_after_boom()\n"
+      "  shared.boom_count = shared.boom_count + 1\n"
       "end\n";
   return write_script(code) && engine::scripting::load_script(kTempScript) &&
          engine::scripting::call_script_function("probe_after_boom");
@@ -268,7 +268,7 @@ bool test_tick_dispatch_survives_hostile_module_metatable() noexcept {
   engine::scripting::dispatch_entity_scripts_update(1.0F / 60.0F);
   remove_script();
 
-  const char *sane = "function verify_alive_after_module_boom()\n"
+  const char *sane = "function shared.verify_alive_after_module_boom()\n"
                      "end\n";
   return write_script(sane) && engine::scripting::load_script(kTempScript) &&
          engine::scripting::call_script_function(
@@ -306,53 +306,53 @@ bool test_tick_destroy_no_skipped_ticks() noexcept {
 
   const char *victim = "local M = {}\n"
                        "function M.on_begin_play(self)\n"
-                       "  victim_handle = self\n"
+                       "  shared.victim_handle = self\n"
                        "end\n"
                        "function M.on_tick(self, dt)\n"
-                       "  victim_ticks = victim_ticks + 1\n"
+                       "  shared.victim_ticks = shared.victim_ticks + 1\n"
                        "end\n"
                        "return M\n";
   const char *killer = "local M = {}\n"
                        "function M.on_tick(self, dt)\n"
-                       "  killer_ticks = killer_ticks + 1\n"
-                       "  if victim_handle ~= nil then\n"
-                       "    engine.destroy_entity(victim_handle)\n"
-                       "    victim_handle = nil\n"
+                       "  shared.killer_ticks = shared.killer_ticks + 1\n"
+                       "  if shared.victim_handle ~= nil then\n"
+                       "    engine.destroy_entity(shared.victim_handle)\n"
+                       "    shared.victim_handle = nil\n"
                        "  end\n"
                        "end\n"
                        "return M\n";
   const char *counterA = "local M = {}\n"
                          "function M.on_tick(self, dt)\n"
-                         "  a_ticks = a_ticks + 1\n"
+                         "  shared.a_ticks = shared.a_ticks + 1\n"
                          "end\n"
                          "return M\n";
   const char *counterB = "local M = {}\n"
                          "function M.on_tick(self, dt)\n"
-                         "  b_ticks = b_ticks + 1\n"
+                         "  shared.b_ticks = shared.b_ticks + 1\n"
                          "end\n"
                          "return M\n";
   const char *prelude =
-      "victim_ticks = 0\n"
-      "killer_ticks = 0\n"
-      "a_ticks = 0\n"
-      "b_ticks = 0\n"
-      "function verify_first_frame()\n"
-      "  if victim_ticks ~= 1 then error('victim ' .. victim_ticks) end\n"
-      "  if killer_ticks ~= 1 then error('killer ' .. killer_ticks) end\n"
-      "  if a_ticks ~= 1 then error('a ' .. a_ticks) end\n"
-      "  if b_ticks ~= 1 then error('b ' .. b_ticks) end\n"
+      "shared.victim_ticks = 0\n"
+      "shared.killer_ticks = 0\n"
+      "shared.a_ticks = 0\n"
+      "shared.b_ticks = 0\n"
+      "function shared.verify_first_frame()\n"
+      "  if shared.victim_ticks ~= 1 then error('victim ' .. shared.victim_ticks) end\n"
+      "  if shared.killer_ticks ~= 1 then error('killer ' .. shared.killer_ticks) end\n"
+      "  if shared.a_ticks ~= 1 then error('a ' .. shared.a_ticks) end\n"
+      "  if shared.b_ticks ~= 1 then error('b ' .. shared.b_ticks) end\n"
       "end\n"
-      "function verify_second_frame()\n"
-      "  if victim_ticks ~= 1 then error('victim2 ' .. victim_ticks) end\n"
-      "  if killer_ticks ~= 2 then error('killer2 ' .. killer_ticks) end\n"
-      "  if a_ticks ~= 2 then error('a2 ' .. a_ticks) end\n"
-      "  if b_ticks ~= 2 then error('b2 ' .. b_ticks) end\n"
+      "function shared.verify_second_frame()\n"
+      "  if shared.victim_ticks ~= 1 then error('victim2 ' .. shared.victim_ticks) end\n"
+      "  if shared.killer_ticks ~= 2 then error('killer2 ' .. shared.killer_ticks) end\n"
+      "  if shared.a_ticks ~= 2 then error('a2 ' .. shared.a_ticks) end\n"
+      "  if shared.b_ticks ~= 2 then error('b2 ' .. shared.b_ticks) end\n"
       "end\n"
-      "function verify_reversed_frame()\n"
-      "  if victim_ticks ~= 0 then error('victimR ' .. victim_ticks) end\n"
-      "  if killer_ticks ~= 1 then error('killerR ' .. killer_ticks) end\n"
-      "  if a_ticks ~= 1 then error('aR ' .. a_ticks) end\n"
-      "  if b_ticks ~= 1 then error('bR ' .. b_ticks) end\n"
+      "function shared.verify_reversed_frame()\n"
+      "  if shared.victim_ticks ~= 0 then error('victimR ' .. shared.victim_ticks) end\n"
+      "  if shared.killer_ticks ~= 1 then error('killerR ' .. shared.killer_ticks) end\n"
+      "  if shared.a_ticks ~= 1 then error('aR ' .. shared.a_ticks) end\n"
+      "  if shared.b_ticks ~= 1 then error('bR ' .. shared.b_ticks) end\n"
       "end\n";
 
   if (!write_file_at("hardening_victim.lua", victim) ||
@@ -437,25 +437,25 @@ bool test_budget_overrun_faults_only_the_spender() noexcept {
 
   const char *runaway = "local M = {}\n"
                         "function M.on_tick(self, dt)\n"
-                        "  runaway_ticks = runaway_ticks + 1\n"
+                        "  shared.runaway_ticks = shared.runaway_ticks + 1\n"
                         "  while true do end\n"
                         "end\n"
                         "return M\n";
   const char *innocent = "local M = {}\n"
                          "function M.on_tick(self, dt)\n"
-                         "  innocent_ticks = innocent_ticks + 1\n"
+                         "  shared.innocent_ticks = shared.innocent_ticks + 1\n"
                          "end\n"
                          "return M\n";
   const char *prelude =
-      "runaway_ticks = 0\n"
-      "innocent_ticks = 0\n"
-      "function verify_overrun_frame()\n"
-      "  if runaway_ticks ~= 1 then error('runaway ' .. runaway_ticks) end\n"
-      "  if innocent_ticks ~= 0 then error('innocent ' .. innocent_ticks) end\n"
+      "shared.runaway_ticks = 0\n"
+      "shared.innocent_ticks = 0\n"
+      "function shared.verify_overrun_frame()\n"
+      "  if shared.runaway_ticks ~= 1 then error('runaway ' .. shared.runaway_ticks) end\n"
+      "  if shared.innocent_ticks ~= 0 then error('innocent ' .. shared.innocent_ticks) end\n"
       "end\n"
-      "function verify_later_frames()\n"
-      "  if runaway_ticks ~= 1 then error('runaway2 ' .. runaway_ticks) end\n"
-      "  if innocent_ticks ~= 2 then error('innocent2 ' .. innocent_ticks) "
+      "function shared.verify_later_frames()\n"
+      "  if shared.runaway_ticks ~= 1 then error('runaway2 ' .. shared.runaway_ticks) end\n"
+      "  if shared.innocent_ticks ~= 2 then error('innocent2 ' .. shared.innocent_ticks) "
       "end\n"
       "end\n";
   bool ok = write_file_at("hardening_runaway.lua", runaway) &&
@@ -505,11 +505,11 @@ bool test_module_load_survives_memory_exhaustion() noexcept {
     return false;
   }
 
-  const char *prelude = "memcap_ticks = 0\n"
-                        "function verify_alive_after_memcap() end\n";
+  const char *prelude = "shared.memcap_ticks = 0\n"
+                        "function shared.verify_alive_after_memcap() end\n";
   const char *mod = "local M = {}\n"
                     "function M.on_tick(self, dt)\n"
-                    "  memcap_ticks = memcap_ticks + 1\n"
+                    "  shared.memcap_ticks = shared.memcap_ticks + 1\n"
                     "end\n"
                     "return M\n";
   if (!write_script(prelude) || !engine::scripting::load_script(kTempScript) ||
@@ -531,9 +531,9 @@ bool test_module_load_survives_memory_exhaustion() noexcept {
 
   if (ok) {
     engine::scripting::dispatch_entity_scripts_update(1.0F / 60.0F);
-    const char *verify = "function verify_memcap_recovered()\n"
-                         "  if memcap_ticks ~= 1 then\n"
-                         "    error('ticks ' .. memcap_ticks)\n"
+    const char *verify = "function shared.verify_memcap_recovered()\n"
+                         "  if shared.memcap_ticks ~= 1 then\n"
+                         "    error('ticks ' .. shared.memcap_ticks)\n"
                          "  end\n"
                          "end\n";
     ok = write_script(verify) && engine::scripting::load_script(kTempScript) &&
@@ -556,11 +556,11 @@ bool test_module_reload_survives_memory_exhaustion() noexcept {
     return false;
   }
 
-  const char *prelude = "reload_memcap_marker = 0\n"
-                        "function verify_alive_after_reload_memcap() end\n";
+  const char *prelude = "shared.reload_memcap_marker = 0\n"
+                        "function shared.verify_alive_after_reload_memcap() end\n";
   const char *v1 = "local M = {}\n"
                    "function M.on_tick(self, dt)\n"
-                   "  reload_memcap_marker = 1\n"
+                   "  shared.reload_memcap_marker = 1\n"
                    "end\n"
                    "return M\n";
   if (!write_script(prelude) || !engine::scripting::load_script(kTempScript) ||
@@ -580,7 +580,7 @@ bool test_module_reload_survives_memory_exhaustion() noexcept {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const char *v2 = "local M = {}\n"
                      "function M.on_tick(self, dt)\n"
-                     "  reload_memcap_marker = 2\n"
+                     "  shared.reload_memcap_marker = 2\n"
                      "end\n"
                      "return M\n";
     ok = write_file_at("hardening_reload_memcap.lua", v2);
@@ -598,15 +598,15 @@ bool test_module_reload_survives_memory_exhaustion() noexcept {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const char *v3 = "local M = {}\n"
                      "function M.on_tick(self, dt)\n"
-                     "  reload_memcap_marker = 3\n"
+                     "  shared.reload_memcap_marker = 3\n"
                      "end\n"
                      "return M\n";
     ok = write_file_at("hardening_reload_memcap.lua", v3);
     engine::scripting::dispatch_entity_scripts_update(1.0F / 60.0F);
     engine::scripting::dispatch_entity_scripts_update(1.0F / 60.0F);
-    const char *verify = "function verify_reload_recovered()\n"
-                         "  if reload_memcap_marker ~= 3 then\n"
-                         "    error('marker ' .. reload_memcap_marker)\n"
+    const char *verify = "function shared.verify_reload_recovered()\n"
+                         "  if shared.reload_memcap_marker ~= 3 then\n"
+                         "    error('marker ' .. shared.reload_memcap_marker)\n"
                          "  end\n"
                          "end\n";
     ok = ok && write_script(verify) &&
@@ -635,13 +635,13 @@ bool test_reload_hook_destroy_delivers_exactly_once() noexcept {
     return false;
   }
 
-  const char *prelude = "reload_counts = {}\n"
-                        "spawn_order = {}\n"
-                        "reload_total = 0\n"
-                        "reload_killed = false\n";
+  const char *prelude = "shared.reload_counts = {}\n"
+                        "shared.spawn_order = {}\n"
+                        "shared.reload_total = 0\n"
+                        "shared.reload_killed = false\n";
   const char *v1 = "local M = {}\n"
                    "function M.on_begin_play(self)\n"
-                   "  spawn_order[#spawn_order + 1] = self\n"
+                   "  shared.spawn_order[#shared.spawn_order + 1] = self\n"
                    "end\n"
                    "function M.on_tick(self, dt) end\n"
                    "return M\n";
@@ -667,11 +667,11 @@ bool test_reload_hook_destroy_delivers_exactly_once() noexcept {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     const char *v2 = "local M = {}\n"
                      "function M.on_reload(self, state)\n"
-                     "  reload_total = reload_total + 1\n"
-                     "  reload_counts[self] = (reload_counts[self] or 0) + 1\n"
-                     "  if self == spawn_order[2] and not reload_killed then\n"
-                     "    reload_killed = true\n"
-                     "    engine.destroy_entity(spawn_order[1])\n"
+                     "  shared.reload_total = shared.reload_total + 1\n"
+                     "  shared.reload_counts[self] = (shared.reload_counts[self] or 0) + 1\n"
+                     "  if self == shared.spawn_order[2] and not shared.reload_killed then\n"
+                     "    shared.reload_killed = true\n"
+                     "    engine.destroy_entity(shared.spawn_order[1])\n"
                      "  end\n"
                      "end\n"
                      "function M.on_tick(self, dt) end\n"
@@ -682,11 +682,11 @@ bool test_reload_hook_destroy_delivers_exactly_once() noexcept {
   if (ok) {
     engine::scripting::dispatch_entity_scripts_update(1.0F / 60.0F);
     const char *verify =
-        "function verify_reload_walk()\n"
-        "  if reload_total ~= 4 then error('total ' .. reload_total) end\n"
+        "function shared.verify_reload_walk()\n"
+        "  if shared.reload_total ~= 4 then error('total ' .. shared.reload_total) end\n"
         "  for i = 1, 4 do\n"
         "    local expected = 1\n"
-        "    local got = reload_counts[spawn_order[i]] or 0\n"
+        "    local got = shared.reload_counts[shared.spawn_order[i]] or 0\n"
         "    if got ~= expected then\n"
         "      error('entity ' .. i .. ' delivered ' .. got)\n"
         "    end\n"
@@ -713,19 +713,19 @@ bool test_save_state_capture_survives_destroy() noexcept {
     return false;
   }
 
-  const char *prelude = "cap_order = {}\n"
-                        "saves_total = 0\n"
-                        "save_killed = false\n"
-                        "states_received = 0\n";
+  const char *prelude = "shared.cap_order = {}\n"
+                        "shared.saves_total = 0\n"
+                        "shared.save_killed = false\n"
+                        "shared.states_received = 0\n";
   const char *v1 = "local M = {}\n"
                    "function M.on_begin_play(self)\n"
-                   "  cap_order[#cap_order + 1] = self\n"
+                   "  shared.cap_order[#shared.cap_order + 1] = self\n"
                    "end\n"
                    "function M.on_save_state(self)\n"
-                   "  saves_total = saves_total + 1\n"
-                   "  if self == cap_order[2] and not save_killed then\n"
-                   "    save_killed = true\n"
-                   "    engine.destroy_entity(cap_order[1])\n"
+                   "  shared.saves_total = shared.saves_total + 1\n"
+                   "  if self == shared.cap_order[2] and not shared.save_killed then\n"
+                   "    shared.save_killed = true\n"
+                   "    engine.destroy_entity(shared.cap_order[1])\n"
                    "  end\n"
                    "  return { marker = true }\n"
                    "end\n"
@@ -754,7 +754,7 @@ bool test_save_state_capture_survives_destroy() noexcept {
     const char *v2 = "local M = {}\n"
                      "function M.on_reload(self, state)\n"
                      "  if state ~= nil and state.marker == true then\n"
-                     "    states_received = states_received + 1\n"
+                     "    shared.states_received = shared.states_received + 1\n"
                      "  end\n"
                      "end\n"
                      "function M.on_tick(self, dt) end\n"
@@ -765,10 +765,10 @@ bool test_save_state_capture_survives_destroy() noexcept {
   if (ok) {
     engine::scripting::dispatch_entity_scripts_update(1.0F / 60.0F);
     const char *verify =
-        "function verify_capture_walk()\n"
-        "  if saves_total ~= 4 then error('saves ' .. saves_total) end\n"
-        "  if states_received ~= 3 then\n"
-        "    error('states ' .. states_received)\n"
+        "function shared.verify_capture_walk()\n"
+        "  if shared.saves_total ~= 4 then error('saves ' .. shared.saves_total) end\n"
+        "  if shared.states_received ~= 3 then\n"
+        "    error('states ' .. shared.states_received)\n"
         "  end\n"
         "end\n";
     ok = write_script(verify) && engine::scripting::load_script(kTempScript) &&
@@ -806,15 +806,15 @@ bool test_failed_reload_does_not_retry_every_frame() noexcept {
     return false;
   }
 
-  const char *prelude = "storm_saves = 0\n"
-                        "storm_marker = 0\n";
+  const char *prelude = "shared.storm_saves = 0\n"
+                        "shared.storm_marker = 0\n";
   const char *v1 = "local M = {}\n"
                    "function M.on_save_state(self)\n"
-                   "  storm_saves = storm_saves + 1\n"
+                   "  shared.storm_saves = shared.storm_saves + 1\n"
                    "  return { ok = true }\n"
                    "end\n"
                    "function M.on_tick(self, dt)\n"
-                   "  storm_marker = 1\n"
+                   "  shared.storm_marker = 1\n"
                    "end\n"
                    "return M\n";
   if (!write_script(prelude) || !engine::scripting::load_script(kTempScript) ||
@@ -857,8 +857,8 @@ bool test_failed_reload_does_not_retry_every_frame() noexcept {
       ok = false;
     }
     const char *verifyNoSave =
-        "function verify_single_attempt()\n"
-        "  if storm_saves ~= 0 then error('saves ' .. storm_saves) end\n"
+        "function shared.verify_single_attempt()\n"
+        "  if shared.storm_saves ~= 0 then error('saves ' .. shared.storm_saves) end\n"
         "end\n";
     ok = ok && write_script(verifyNoSave) &&
          engine::scripting::load_script(kTempScript) &&
@@ -870,7 +870,7 @@ bool test_failed_reload_does_not_retry_every_frame() noexcept {
     const char *v2 = "local M = {}\n"
                      "function M.on_reload(self, state)\n"
                      "  if state ~= nil and state.ok == true then\n"
-                     "    storm_marker = 2\n"
+                     "    shared.storm_marker = 2\n"
                      "  end\n"
                      "end\n"
                      "function M.on_tick(self, dt) end\n"
@@ -878,9 +878,9 @@ bool test_failed_reload_does_not_retry_every_frame() noexcept {
     ok = write_file_at("hardening_reload_storm.lua", v2);
     engine::scripting::dispatch_entity_scripts_update(1.0F / 60.0F);
     const char *verifyRecovered =
-        "function verify_storm_recovered()\n"
-        "  if storm_saves ~= 1 then error('saves2 ' .. storm_saves) end\n"
-        "  if storm_marker ~= 2 then error('marker ' .. storm_marker) end\n"
+        "function shared.verify_storm_recovered()\n"
+        "  if shared.storm_saves ~= 1 then error('saves2 ' .. shared.storm_saves) end\n"
+        "  if shared.storm_marker ~= 2 then error('marker ' .. shared.storm_marker) end\n"
         "end\n";
     ok = ok && write_script(verifyRecovered) &&
          engine::scripting::load_script(kTempScript) &&
@@ -902,9 +902,9 @@ bool test_failed_module_reload_leaves_no_trace() noexcept {
     return false;
   }
   const char *v1 = "local M = {}\n"
-                   "function M.on_tick(self, dt) tick_version = 1 end\n"
+                   "function M.on_tick(self, dt) shared.tick_version = 1 end\n"
                    "return M\n";
-  if (!write_script("tick_version = 0\n") ||
+  if (!write_script("shared.tick_version = 0\n") ||
       !engine::scripting::load_script(kTempScript) ||
       !write_file_at("hardening_module_trace.lua", v1)) {
     remove_script();
@@ -920,7 +920,7 @@ bool test_failed_module_reload_leaves_no_trace() noexcept {
 
   if (ok) {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    const char *broken = "leaked_global = 42\n"
+    const char *broken = "shared.leaked_global = 42\n"
                          "engine.spawn_entity()\n"
                          "error('module reload failure')\n";
     ok = write_file_at("hardening_module_trace.lua", broken);
@@ -934,9 +934,9 @@ bool test_failed_module_reload_leaves_no_trace() noexcept {
   }
   if (ok) {
     const char *verifyNoTrace =
-        "function verify_no_trace()\n"
-        "  if leaked_global ~= nil then error('global leaked') end\n"
-        "  if tick_version ~= 1 then error('old module lost') end\n"
+        "function shared.verify_no_trace()\n"
+        "  if shared.leaked_global ~= nil then error('global leaked') end\n"
+        "  if shared.tick_version ~= 1 then error('old module lost') end\n"
         "end\n";
     ok = write_script(verifyNoTrace) &&
          engine::scripting::load_script(kTempScript) &&
@@ -945,10 +945,10 @@ bool test_failed_module_reload_leaves_no_trace() noexcept {
 
   if (ok) {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    const char *v2 = "landed_global = 7\n"
+    const char *v2 = "shared.landed_global = 7\n"
                      "engine.spawn_entity()\n"
                      "local M = {}\n"
-                     "function M.on_tick(self, dt) tick_version = 2 end\n"
+                     "function M.on_tick(self, dt) shared.tick_version = 2 end\n"
                      "return M\n";
     ok = write_file_at("hardening_module_trace.lua", v2);
     engine::scripting::dispatch_entity_scripts_update(1.0F / 60.0F);
@@ -962,9 +962,9 @@ bool test_failed_module_reload_leaves_no_trace() noexcept {
   }
   if (ok) {
     const char *verifyLanded =
-        "function verify_landed()\n"
-        "  if landed_global ~= 7 then error('global missing') end\n"
-        "  if tick_version ~= 2 then error('new module not serving') end\n"
+        "function shared.verify_landed()\n"
+        "  if shared.landed_global ~= 7 then error('global missing') end\n"
+        "  if shared.tick_version ~= 2 then error('new module not serving') end\n"
         "end\n";
     ok = write_script(verifyLanded) &&
          engine::scripting::load_script(kTempScript) &&

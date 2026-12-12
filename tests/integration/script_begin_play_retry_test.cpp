@@ -62,7 +62,7 @@ void run_begin_play_phase(rt::World *world) noexcept {
 /// Clears the Lua counters shared by the per-test module files.
 bool reset_lua_counters() noexcept {
   constexpr const char *kResetPath = "bp_retry_reset.lua";
-  if (!write_file_at(kResetPath, "bp_fired = nil\nchunk_runs = nil\n")) {
+  if (!write_file_at(kResetPath, "shared.bp_fired = nil\nshared.chunk_runs = nil\n")) {
     return false;
   }
   const bool ok = sc::load_script(kResetPath);
@@ -86,20 +86,20 @@ constexpr const char *kMissingPath = "bp_retry_missing.lua";
 constexpr const char *kBrokenPath = "bp_retry_broken.lua";
 constexpr const char *kSharedPath = "bp_retry_shared.lua";
 constexpr const char *kModuleBody =
-    "chunk_runs = (chunk_runs or 0) + 1\n"
+    "shared.chunk_runs = (shared.chunk_runs or 0) + 1\n"
     "local M = {}\n"
     "function M.on_begin_play(self)\n"
-    "    bp_fired = (bp_fired or 0) + 1\n"
+    "    shared.bp_fired = (shared.bp_fired or 0) + 1\n"
     "end\n"
-    "function verify_fired_once()\n"
-    "    if bp_fired ~= 1 then error('bp_fired ' .. tostring(bp_fired)) end\n"
+    "function shared.verify_fired_once()\n"
+    "    if shared.bp_fired ~= 1 then error('shared.bp_fired ' .. tostring(shared.bp_fired)) end\n"
     "end\n"
-    "function verify_fired_three()\n"
-    "    if bp_fired ~= 3 then error('bp_fired ' .. tostring(bp_fired)) end\n"
+    "function shared.verify_fired_three()\n"
+    "    if shared.bp_fired ~= 3 then error('shared.bp_fired ' .. tostring(shared.bp_fired)) end\n"
     "end\n"
-    "function verify_single_chunk_run()\n"
-    "    if chunk_runs ~= 1 then\n"
-    "        error('chunk_runs ' .. tostring(chunk_runs))\n"
+    "function shared.verify_single_chunk_run()\n"
+    "    if shared.chunk_runs ~= 1 then\n"
+    "        error('shared.chunk_runs ' .. tostring(shared.chunk_runs))\n"
     "    end\n"
     "end\n"
     "return M\n";

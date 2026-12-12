@@ -101,7 +101,7 @@ constexpr const char *kScript =
     "    end\n"
     "end\n"
     "function verify_begin_play_completed()\n"
-    "    if bp_completed ~= true then\n"
+    "    if shared.bp_completed ~= true then\n"
     "        error('on_begin_play did not run to completion')\n"
     "    end\n"
     "end\n";
@@ -137,7 +137,7 @@ constexpr const char *kModule =
     "    if engine.get_spot_light(self) ~= nil then\n"
     "        error('get_spot_light must read the queued removal')\n"
     "    end\n"
-    "    bp_completed = true\n"
+    "    shared.bp_completed = true\n"
     "end\n"
     "return M\n";
 
