@@ -6,7 +6,10 @@ point 5.
 
 **Status:** Step 1 in progress: shading-program ids and the
 `kMaxShadingPrograms` limit of 128 exist, while materials and the draw
-key still select by `ShadingModel`.
+key still select by `ShadingModel`. Step 2 (#644) has its shape: a
+program is a wrapped surface fragment, and the three presets are already
+fragments behind that contract (`engine_assets/shaders/bgfx/surface.sh`);
+authored fragments are not yet catalogued or cooked.
 
 ## Context
 
