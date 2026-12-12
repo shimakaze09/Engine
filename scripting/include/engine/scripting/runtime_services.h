@@ -11,6 +11,7 @@
 #include "engine/scripting/services/asset_services.h"
 #include "engine/scripting/services/audio_services.h"
 #include "engine/scripting/services/camera_services.h"
+#include "engine/scripting/services/effects_services.h"
 #include "engine/scripting/services/navigation_services.h"
 #include "engine/scripting/services/physics_services.h"
 #include "engine/scripting/services/pool_services.h"
@@ -37,6 +38,7 @@ struct RuntimeServices final : WorldServices,
                                TimerServices,
                                PoolServices,
                                AudioServices,
+                               EffectsServices,
                                SaveServices,
                                AssetServices {};
 

@@ -1004,8 +1004,7 @@ A Particle Emitter (Add Component > Effects) plays a Particle System asset
 component does. Its particles are simulated on the CPU in the fixed step,
 after the step's scripts and nav agents, so a replay repeats them, and
 drawn in the Game and Scene views as camera-facing billboards after the
-scene's surfaces and before post-processing (#618 tracks the editor and
-scripts).
+scene's surfaces and before post-processing (#618 tracks the editor).
 
 - **The asset.** Emission rate, up to eight bursts a cycle and the cycle's
   duration and looping; the spawn shape (point, sphere, cone or box);
@@ -1031,6 +1030,17 @@ scripts).
   particle fades over its asset's Softness where it meets opaque geometry;
   the forward path draws it with a hard edge
   (`engine_integration_particles_gpu`).
+- **Scripts and agents.** `engine.play_particle_emitter(e)` starts the
+  emission cycle again at the next fixed step, whatever Play On Start
+  says; `engine.stop_particle_emitter(e)` emits no more and lets the
+  living particles live out their lives; `engine.clear_particle_emitter(e)`
+  removes them; and `engine.particle_emitter_count(e)` reads how many are
+  alive as of the last fixed step. Each command returns `false` for an
+  entity with no emitter, and inside a hot reload each waits for the
+  reload to commit (`engine_integration_lua_particle_emitter`,
+  `engine_integration_hotreload_transaction`). An agent does the same with
+  `particle_emitter <id> play|stop|clear|status`, which returns the count
+  (`engine_player_mcp_particle_emitter`).
 
 Entities carry gameplay tags, as Godot's groups and Unreal's actor Tags
 do, so scripts find what they act on without a unique name. Give tags in

@@ -28,6 +28,7 @@ engine_add_module_library(engine_scripting
     src/animation_bindings.cpp
     src/asset_bindings.cpp
     src/audio_bindings.cpp
+    src/effects_bindings.cpp
     src/binding_util.cpp
     src/body_bindings.cpp
     src/camera_bindings.cpp

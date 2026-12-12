@@ -20,12 +20,10 @@
 #include "engine/runtime/character_controller.h"
 #include "engine/runtime/collision_layers.h"
 #include "engine/runtime/entity_pool.h"
-#include "engine/runtime/nav_agent.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/prefab_serializer.h"
 #include "engine/runtime/primitive_collider.h"
 #include "engine/runtime/save_data.h"
-#include "engine/runtime/scene_navigation.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/service_registry.h"
 #include "engine/runtime/world.h"
@@ -36,6 +34,8 @@
 #include "mesh_reference_resolution.h"
 #include "scripting_bridge_audio.h"
 #include "scripting_bridge_components.h"
+#include "scripting_bridge_effects.h"
+#include "scripting_bridge_navigation.h"
 
 #include <cstring>
 #include <memory>
@@ -1052,103 +1052,6 @@ bool scripting_move_character_op(
   return true;
 }
 
-// Scripting cannot see navigation, so it spells the path results itself.
-static_assert(
-    (static_cast<int>(scripting::RuntimePathResult::Found) ==
-     static_cast<int>(navigation::NavPathResult::Found)) &&
-        (static_cast<int>(scripting::RuntimePathResult::OffMesh) ==
-         static_cast<int>(navigation::NavPathResult::OffMesh)) &&
-        (static_cast<int>(scripting::RuntimePathResult::Unreachable) ==
-         static_cast<int>(navigation::NavPathResult::Unreachable)) &&
-        (static_cast<int>(scripting::RuntimePathResult::TooLong) ==
-         static_cast<int>(navigation::NavPathResult::TooLong)),
-    "the scripting path results mirror the navigation ones");
-
-scripting::RuntimePathResult
-scripting_find_path_op(runtime::World *, float sx, float sy, float sz, float ex,
-                       float ey, float ez, scripting::RuntimePathPoint *out,
-                       std::size_t capacity, std::size_t *outCount) noexcept {
-  // The corners a script can be handed at once; the binding's own buffer
-  // is this size.
-  constexpr std::size_t kMaxCorners = 256U;
-  runtime::SceneNavigation *navigation = runtime::bound_scene_navigation();
-  if ((navigation == nullptr) || (out == nullptr) || (outCount == nullptr)) {
-    return scripting::RuntimePathResult::OffMesh;
-  }
-  math::Vec3 corners[kMaxCorners];
-  std::size_t count = 0U;
-  const navigation::NavPathResult result = navigation->find_path(
-      math::Vec3(sx, sy, sz), math::Vec3(ex, ey, ez), corners,
-      (capacity < kMaxCorners) ? capacity : kMaxCorners, &count);
-  *outCount = 0U;
-  if (result == navigation::NavPathResult::Found) {
-    for (std::size_t i = 0U; i < count; ++i) {
-      out[i] =
-          scripting::RuntimePathPoint{corners[i].x, corners[i].y, corners[i].z};
-    }
-    *outCount = count;
-  }
-  return static_cast<scripting::RuntimePathResult>(result);
-}
-
-// Scripting cannot see the runtime's agent types, so it spells them
-// itself.
-static_assert(
-    (static_cast<int>(scripting::RuntimeNavAgentStatus::Idle) ==
-     static_cast<int>(runtime::NavAgentStatus::Idle)) &&
-        (static_cast<int>(scripting::RuntimeNavAgentStatus::Pending) ==
-         static_cast<int>(runtime::NavAgentStatus::Pending)) &&
-        (static_cast<int>(scripting::RuntimeNavAgentStatus::Moving) ==
-         static_cast<int>(runtime::NavAgentStatus::Moving)) &&
-        (static_cast<int>(scripting::RuntimeNavAgentStatus::Arrived) ==
-         static_cast<int>(runtime::NavAgentStatus::Arrived)) &&
-        (static_cast<int>(scripting::RuntimeNavAgentStatus::Failed) ==
-         static_cast<int>(runtime::NavAgentStatus::Failed)),
-    "the scripting agent statuses mirror the runtime ones");
-static_assert(
-    (static_cast<int>(scripting::RuntimeNavAgentFailure::None) ==
-     static_cast<int>(runtime::NavAgentFailure::None)) &&
-        (static_cast<int>(scripting::RuntimeNavAgentFailure::OffMesh) ==
-         static_cast<int>(runtime::NavAgentFailure::OffMesh)) &&
-        (static_cast<int>(scripting::RuntimeNavAgentFailure::Unreachable) ==
-         static_cast<int>(runtime::NavAgentFailure::Unreachable)) &&
-        (static_cast<int>(scripting::RuntimeNavAgentFailure::TooLong) ==
-         static_cast<int>(runtime::NavAgentFailure::TooLong)) &&
-        (static_cast<int>(scripting::RuntimeNavAgentFailure::CannotMove) ==
-         static_cast<int>(runtime::NavAgentFailure::CannotMove)),
-    "the scripting agent failures mirror the runtime ones");
-
-bool scripting_set_nav_destination_op(runtime::World *world,
-                                      runtime::Entity entity, float x, float y,
-                                      float z) noexcept {
-  runtime::NavAgents *agents = runtime::bound_nav_agents();
-  return (world != nullptr) && (agents != nullptr) &&
-         agents->set_destination(*world, entity, math::Vec3(x, y, z));
-}
-
-bool scripting_stop_nav_agent_op(runtime::World *world,
-                                 runtime::Entity entity) noexcept {
-  runtime::NavAgents *agents = runtime::bound_nav_agents();
-  return (world != nullptr) && (agents != nullptr) &&
-         agents->stop(*world, entity);
-}
-
-bool scripting_nav_agent_state_op(
-    runtime::World *world, runtime::Entity entity,
-    scripting::RuntimeNavAgentState *out) noexcept {
-  runtime::NavAgents *agents = runtime::bound_nav_agents();
-  runtime::NavAgentInfo info{};
-  if ((world == nullptr) || (agents == nullptr) || (out == nullptr) ||
-      !agents->info(*world, entity, &info)) {
-    return false;
-  }
-  out->status = static_cast<scripting::RuntimeNavAgentStatus>(info.status);
-  out->failure = static_cast<scripting::RuntimeNavAgentFailure>(info.failure);
-  out->remainingDistance = info.remainingDistance;
-  out->speed = info.speed;
-  return true;
-}
-
 std::size_t scripting_find_entities_by_tag(runtime::World *world,
                                            const char *tag,
                                            runtime::Entity *out,
@@ -1284,10 +1187,8 @@ scripting::RuntimeServices make_scripting_runtime_services() noexcept {
   s.find_script_component_op = &scripting_find_script_component_op;
   s.find_script_properties_op = &scripting_find_script_properties_op;
   s.move_character_op = &scripting_move_character_op;
-  s.find_path_op = &scripting_find_path_op;
-  s.set_nav_destination_op = &scripting_set_nav_destination_op;
-  s.stop_nav_agent_op = &scripting_stop_nav_agent_op;
-  s.nav_agent_state_op = &scripting_nav_agent_state_op;
+  static_cast<scripting::NavigationServices &>(s) =
+      runtime::make_scripting_navigation_services();
   s.find_entities_by_tag = &scripting_find_entities_by_tag;
   s.primitive_collider = &scripting_primitive_collider;
   s.timer_set = &scripting_timer_set;
@@ -1346,13 +1247,25 @@ const scripting::RuntimeServices kScriptingRuntimeServices =
 
 namespace runtime {
 
-/// Binds scripting runtime pointers into an explicit service locator.
+scripting::RuntimeServices
+scripting_runtime_services(ParticleEmitters *particleEmitters) noexcept {
+  scripting::RuntimeServices services = kScriptingRuntimeServices;
+  static_cast<scripting::EffectsServices &>(services) =
+      make_scripting_effects_services(particleEmitters);
+  return services;
+}
+
 void bind_scripting_runtime(World *world,
                             core::ServiceLocator &locator) noexcept {
+  bind_scripting_runtime(world, locator, kScriptingRuntimeServices);
+}
+
+void bind_scripting_runtime(World *world, core::ServiceLocator &locator,
+                            const scripting::RuntimeServices &services) noexcept {
   scripting::bind_runtime_world(world, locator);
   g_scriptingAssetDatabaseService =
       locator.get_service<runtime::EngineAssetDatabaseService>();
-  scripting::bind_runtime_services(&kScriptingRuntimeServices, locator);
+  scripting::bind_runtime_services(&services, locator);
 
   scripting::AnimationScriptBridge animationBridge{};
   animationBridge.queueParam = [](core::Entity entity, const char *name,

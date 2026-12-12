@@ -381,6 +381,50 @@ int check_camera_state() {
   return 0;
 }
 
+/// Verifies blend_camera_states: the ends are the two samples, the middle
+/// is the linear blend, the projection kind and clip planes are the
+/// current sample's, and the orthographic size blends only between two
+/// samples of one kind.
+int check_camera_blend() {
+  using engine::math::Vec3;
+  engine::renderer::CameraState previous{};
+  previous.position = Vec3(0.0F, 0.0F, 0.0F);
+  previous.target = Vec3(0.0F, 0.0F, -4.0F);
+  previous.fovRadians = 1.0F;
+  previous.orthographicSize = 2.0F;
+  previous.nearPlane = 0.5F;
+  engine::renderer::CameraState current = previous;
+  current.position = Vec3(4.0F, 2.0F, 0.0F);
+  current.target = Vec3(4.0F, 2.0F, -4.0F);
+  current.fovRadians = 0.5F;
+  current.orthographicSize = 4.0F;
+  current.nearPlane = 1.0F;
+  const engine::renderer::CameraState start =
+      engine::renderer::blend_camera_states(previous, current, 0.0F);
+  const engine::renderer::CameraState end =
+      engine::renderer::blend_camera_states(previous, current, 1.0F);
+  if ((start.position.x != 0.0F) || (end.position.x != 4.0F) ||
+      (end.target.y != 2.0F) || (start.nearPlane != 1.0F)) {
+    return 450;
+  }
+  // Powers of two, so the midpoint is exact.
+  const engine::renderer::CameraState middle =
+      engine::renderer::blend_camera_states(previous, current, 0.5F);
+  if ((middle.position.x != 2.0F) || (middle.position.y != 1.0F) ||
+      (middle.fovRadians != 0.75F) || (middle.orthographicSize != 3.0F) ||
+      (middle.up.y != 1.0F)) {
+    return 451;
+  }
+  current.projection = engine::renderer::CameraState::kProjectionOrthographic;
+  const engine::renderer::CameraState crossing =
+      engine::renderer::blend_camera_states(previous, current, 0.5F);
+  if ((crossing.orthographicSize != 4.0F) ||
+      (crossing.projection != current.projection)) {
+    return 452;
+  }
+  return 0;
+}
+
 /// Verifies renderer shutdown clears public singleton state even when cold.
 int check_shutdown_resets_public_renderer_state() {
   engine::renderer::CameraState camera{};
@@ -1125,6 +1169,10 @@ int main() {
     return result;
   }
   result = check_camera_state();
+  if (result != 0) {
+    return result;
+  }
+  result = check_camera_blend();
   if (result != 0) {
     return result;
   }

@@ -50,6 +50,17 @@ CameraDepthRange camera_depth_range(const CameraState &camera) noexcept;
 math::Mat4 camera_projection_matrix(const CameraState &camera,
                                     float aspect) noexcept;
 
+/// `previous` moved toward `current` by `alpha` (0 is previous, 1 is
+/// current), as a frame between two fixed-step camera samples shows them:
+/// position, target, up (renormalized) and field of view blend linearly;
+/// the orthographic half-height blends only when both samples have the
+/// same projection kind, since no matrix lies between a perspective and
+/// an orthographic one; the projection kind and clip planes are the
+/// current sample's. Cannot fail; allocates nothing.
+CameraState blend_camera_states(const CameraState &previous,
+                                const CameraState &current,
+                                float alpha) noexcept;
+
 /// Sets the requested value for active camera.
 void       set_active_camera(const CameraState &camera) noexcept;
 /// The camera state the renderer will use this frame.

@@ -718,6 +718,7 @@ SCRIPTING_SERVICE_DOMAINS: dict[str, dict[str, str]] = {
         "asset": "the spawn command instantiates a prefab"},
     "scripting/src/deferred_mutations.cpp": {
         "physics": "a body the queue moves is woken"},
+    "scripting/src/effects_bindings.cpp": {"effects": "the effects bindings"},
     "scripting/src/entity_pool_bindings.cpp": {"pool": "the pool bindings"},
     "scripting/src/lua_timers.cpp": {"timer": "Lua's timer table"},
     "scripting/src/mesh_material_bindings.cpp": {
@@ -731,7 +732,8 @@ SCRIPTING_SERVICE_DOMAINS: dict[str, dict[str, str]] = {
     "scripting/src/reload_transaction.cpp": {
         "physics": "a failed reload removes the joints it made",
         "pool": "and returns the pooled entities it took",
-        "audio": "and stops or replays the sounds it changed"},
+        "audio": "and stops or replays the sounds it changed",
+        "effects": "and replays the particle commands it held"},
     "scripting/src/scene_bindings.cpp": {"asset": "a scene is saved"},
     "scripting/src/script_reload.cpp": {
         "asset": "a reload is recorded on the catalog"},

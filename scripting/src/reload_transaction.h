@@ -10,7 +10,8 @@
 //
 // Supported effect set. Recorded: entities created (spawn, spawn_shape,
 // clone, instantiate), pool entities acquired, timers set, joints added.
-// Held: pool releases, timer cancels, audio calls. Queued: World
+// Held: pool releases, timer cancels, audio calls, particle emitter
+// commands. Queued: World
 // component writes and destroys, through the deferred buffer, which a
 // read of the same component sees before commit (read-your-writes);
 // entity liveness and name lookup read the committed World. Refused
@@ -66,6 +67,7 @@ enum class ReloadEffect : std::uint8_t {
   PoolRelease,
   TimerCancel,
   Audio,
+  ParticleCommand,
 };
 
 /// What a binding does with one effect right now.
@@ -139,5 +141,10 @@ void reload_hold_pool_release(std::size_t slot, core::Entity entity) noexcept;
 void reload_hold_timer_cancel(std::uint32_t timerId) noexcept;
 /// Holds an audio call until commit.
 void reload_hold_audio(const StagedAudioOp &op) noexcept;
+
+/// Holds one Particle Emitter command (runtime::ParticleEmitterCommand) on
+/// `entity`, applied on commit through the bound effects services.
+void reload_hold_particle_command(core::Entity entity,
+                                  std::uint8_t command) noexcept;
 
 } // namespace engine::scripting

@@ -105,6 +105,23 @@ bool console_register_world_command(const char *name, ConsoleCommandFn fn,
 bool console_register(const ConsoleCommandSpec &spec, ConsoleCommandFn fn,
                       void *userData) noexcept;
 
+/// Registers a described command as console_register does, except that a
+/// command of the same name registered with the same `fn` is handed
+/// `userData` in place of its own: the last registration wins. A host that
+/// registers a command on state it owns per run hands it to each newer run
+/// this way, and takes it back with console_unregister, which leaves a
+/// newer run's registration alone. False as console_register is otherwise,
+/// and for a name another `fn` holds. Any thread.
+bool console_register_replacing(const ConsoleCommandSpec &spec,
+                                ConsoleCommandFn fn, void *userData) noexcept;
+
+/// Removes the command named `name` that was registered with `userData`,
+/// so a host that registered a command on an object it owns takes it back
+/// before the object goes, and can register it again later. False, changing
+/// nothing, when no command of that name holds that `userData`. A command
+/// already running finishes with what it was given. Any thread.
+bool console_unregister(const char *name, const void *userData) noexcept;
+
 /// True when `spec` describes its command completely: a name and summary,
 /// every argument named, typed and described, a required argument never
 /// after an optional one, Text only last, a range only on Integer and
@@ -113,7 +130,9 @@ bool console_register(const ConsoleCommandSpec &spec, ConsoleCommandFn fn,
 bool console_spec_is_complete(const ConsoleCommandSpec &spec) noexcept;
 
 /// Writes up to `maxEntries` registered commands' specs to `out`, in
-/// registration order, and returns how many were written. A command
+/// registration order (a command registered again after console_unregister
+/// takes the place of the first one removed), and returns how many were
+/// written. A command
 /// registered with console_register_command has no arguments, an Any
 /// result and a null resultDescription, so console_spec_is_complete
 /// refuses it. Names and

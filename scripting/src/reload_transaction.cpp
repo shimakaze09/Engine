@@ -12,6 +12,7 @@
 #include "deferred_mutations.h"
 #include "engine/core/logging.h"
 #include "engine/scripting/services/audio_services.h"
+#include "engine/scripting/services/effects_services.h"
 #include "engine/scripting/services/physics_services.h"
 #include "engine/scripting/services/pool_services.h"
 #include "engine/scripting/services/world_services.h"
@@ -29,12 +30,20 @@ struct StagedPoolOp final {
 
 /// One effect held until commit, with its place among the queued writes.
 struct HeldEffect final {
-  enum class Kind : std::uint8_t { PoolRelease, TimerCancel, Audio };
+  enum class Kind : std::uint8_t {
+    PoolRelease,
+    TimerCancel,
+    Audio,
+    ParticleCommand
+  };
   Kind kind = Kind::Audio;
   std::size_t deferredCountBefore = 0U;
   StagedPoolOp pool{};
   std::uint32_t timerId = 0U;
   StagedAudioOp audio{};
+  /// A ParticleCommand's entity and runtime::ParticleEmitterCommand.
+  core::Entity particleEntity{};
+  std::uint8_t particleCommand = 0U;
 };
 
 struct ReloadTransaction final {
@@ -130,6 +139,19 @@ bool replay_audio(const StagedAudioOp &op) noexcept {
   return false;
 }
 
+/// Replays one held Particle Emitter command; false when it reports
+/// failure.
+bool replay_particle_command(const HeldEffect &effect) noexcept {
+  const EffectsServices *services = runtime_binding().effectsServices;
+  return (services != nullptr) &&
+         (services->command_particle_emitter_op != nullptr) &&
+         services->command_particle_emitter_op(
+             services->particleEmitters, runtime_binding().world,
+             effect.particleEntity,
+             static_cast<runtime::ParticleEmitterCommand>(
+                 effect.particleCommand));
+}
+
 /// Applies one held effect; false when it reports failure.
 bool apply_held(const HeldEffect &effect) noexcept {
   const ScriptingRuntimeBinding &binding = runtime_binding();
@@ -144,6 +166,8 @@ bool apply_held(const HeldEffect &effect) noexcept {
     return true;
   case HeldEffect::Kind::Audio:
     return replay_audio(effect.audio);
+  case HeldEffect::Kind::ParticleCommand:
+    return replay_particle_command(effect);
   }
   return false;
 }
@@ -215,6 +239,7 @@ ReloadStaging reload_staging(ReloadEffect effect) noexcept {
   case ReloadEffect::PoolRelease:
   case ReloadEffect::TimerCancel:
   case ReloadEffect::Audio:
+  case ReloadEffect::ParticleCommand:
     return room(g_transaction.heldCount, kMaxHeldEffects);
   }
   return ReloadStaging::Refused;
@@ -384,6 +409,15 @@ void reload_hold_audio(const StagedAudioOp &op) noexcept {
   HeldEffect effect{};
   effect.kind = HeldEffect::Kind::Audio;
   effect.audio = op;
+  hold(effect);
+}
+
+void reload_hold_particle_command(core::Entity entity,
+                                  std::uint8_t command) noexcept {
+  HeldEffect effect{};
+  effect.kind = HeldEffect::Kind::ParticleCommand;
+  effect.particleEntity = entity;
+  effect.particleCommand = command;
   hold(effect);
 }
 

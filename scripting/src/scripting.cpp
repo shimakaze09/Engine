@@ -17,6 +17,7 @@
 #include "engine/scripting/bindable_api.h"
 #include "engine/scripting/dap_server.h"
 #include "engine/scripting/script_limits.h"
+#include "effects_bindings.h"
 #include "entity_handle.h"
 #include "entity_lifecycle_bindings.h"
 #include "entity_pool_bindings.h"
@@ -212,6 +213,7 @@ void register_engine_bindings(lua_State *state) noexcept {
   register_input_bindings(state);
   register_camera_bindings(state);
   register_audio_bindings(state);
+  register_effects_bindings(state);
   register_light_bindings(state);
   register_component_view_bindings(state);
   register_random_bindings(state);

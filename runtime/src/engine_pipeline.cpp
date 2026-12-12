@@ -194,55 +194,12 @@ struct FrameContext final {
 // Utility helpers
 // ---------------------------------------------------------------------------
 
-/// Blends two fixed-step camera samples for smooth presentation; the
-/// clip planes stay at the newer sample's values.
-renderer::CameraState interpolate_camera_state(
-    const renderer::CameraState &previous, const renderer::CameraState &current,
-    float alpha) noexcept {
-  renderer::CameraState out = current;
-  out.position = math::add(
-      previous.position,
-      math::mul(math::sub(current.position, previous.position), alpha));
-  out.target = math::add(
-      previous.target,
-      math::mul(math::sub(current.target, previous.target), alpha));
-  out.up = math::normalize(math::add(
-      previous.up, math::mul(math::sub(current.up, previous.up), alpha)));
-  out.fovRadians =
-      previous.fovRadians + ((current.fovRadians - previous.fovRadians) * alpha);
-  // The ortho half-height lerps like fov, its perspective analogue, only
-  // when the kind is stable across the pair; the projection kind itself
-  // snaps with `out = current` (near/far precedent above) — there is no
-  // meaningful blend between perspective and orthographic matrices.
-  if (previous.projection == current.projection) {
-    out.orthographicSize =
-        previous.orthographicSize +
-        ((current.orthographicSize - previous.orthographicSize) * alpha);
-  }
-  return out;
-}
-
-/// Begins the requested operation or profiling range for render prep phase job.
-void begin_render_prep_phase_job(void *userData) noexcept {
+/// A frame-graph job that moves the World into the phase `Phase` begins.
+template <void (runtime::World::*Phase)() noexcept>
+void world_phase_job(void *userData) noexcept {
   auto *jobData = static_cast<WorldPhaseJobData *>(userData);
   if ((jobData != nullptr) && (jobData->world != nullptr)) {
-    jobData->world->begin_render_prep_phase();
-  }
-}
-
-/// Begins the requested operation or profiling range for render phase job.
-void begin_render_phase_job(void *userData) noexcept {
-  auto *jobData = static_cast<WorldPhaseJobData *>(userData);
-  if ((jobData != nullptr) && (jobData->world != nullptr)) {
-    jobData->world->begin_render_phase();
-  }
-}
-
-/// Ends the requested operation or profiling range for frame phase job.
-void end_frame_phase_job(void *userData) noexcept {
-  auto *jobData = static_cast<WorldPhaseJobData *>(userData);
-  if ((jobData != nullptr) && (jobData->world != nullptr)) {
-    jobData->world->end_frame_phase();
+    (jobData->world->*Phase)();
   }
 }
 
@@ -410,6 +367,10 @@ struct EnginePipeline::Impl final {
   /// stepped in run_fixed_tick_scripts; its pools free with this Impl.
   runtime::ParticleEmitters particleEmitters{
       runtime::production_particle_textures()};
+  /// The tables scripting reaches this run through, whose effects act on
+  /// particleEmitters; bound while the run publishes.
+  scripting::RuntimeServices scriptingServices =
+      runtime::scripting_runtime_services(&particleEmitters);
   runtime::EngineRendererService rendererService{};
 
   // --- Run lifetime ---
@@ -549,6 +510,7 @@ struct EnginePipeline::Impl final {
   /// dispatches.
   void publish_world() noexcept;
   bool execute_frame() noexcept;
+  void release_published_state() noexcept;
   void teardown() noexcept;
 
   void stage_input() noexcept;
@@ -787,10 +749,13 @@ void EnginePipeline::Impl::publish_world() noexcept {
   bridge = runtime::editor_bridge();
   runtime::publish_simulation(world.get(), 0U);
   runtime::register_agent_commands();
+  static_cast<void>(
+      runtime::register_agent_particle_commands(particleEmitters));
   runtime::set_editor_asset_service(&assetDatabaseService);
   runtime::set_editor_mesh_registry(meshRegistry.get());
 
-  runtime::bind_scripting_runtime(world.get(), serviceLocator);
+  runtime::bind_scripting_runtime(world.get(), serviceLocator,
+                                  scriptingServices);
   // The run's game-binding state is pipeline-owned; the binding
   // survives editor Stop's VM recycle because this Impl outlives it.
   scripting::bind_game_state(&gameBindingState);
@@ -922,6 +887,39 @@ void end_input_log() noexcept {
 
 } // namespace
 
+// Releases the process-wide state this run published, from the run that
+// owns the alias slots.
+void EnginePipeline::Impl::release_published_state() noexcept {
+  s_publishingRunId = 0U;
+  runtime::publish_simulation(nullptr, 0U);
+
+  if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
+    bridge->set_world(nullptr);
+  }
+
+  // Run-scoped residue must not leak into a later pipeline run: the
+  // scripting run state and the animation controller registry are reset
+  // while the VM and bindings are still alive, before anything unbinds,
+  // then the engine-tier subsystems drop their run-scoped content (script
+  // input bindings, scene audio, per-run renderer state).
+  scripting::reset_run_state();
+  runtime::reset_anim_controllers();
+  core::clear_gameplay_bindings();
+  core::release_game_cursor();
+  end_input_log();
+  audio::unload_all_sounds();
+  renderer::reset_renderer_public_state();
+  content::reset_cooked_asset_stale_warnings();
+
+  runtime::set_editor_asset_service(nullptr);
+  runtime::set_editor_mesh_registry(nullptr);
+  scripting::bind_game_state(nullptr);
+  runtime::bind_scene_navigation(nullptr);
+  runtime::bind_nav_agents(nullptr);
+  runtime::bind_audio_sources(nullptr);
+  runtime::unbind_scripting_runtime(serviceLocator);
+}
+
 void EnginePipeline::Impl::teardown() noexcept {
   if (tornDown) {
     return;
@@ -932,44 +930,19 @@ void EnginePipeline::Impl::teardown() noexcept {
   // be reported against whichever stage happened to run last.
   core::set_crash_stage(kStageBetweenFrames);
 
-  // The steps below reach process-wide state, so they belong to whichever
-  // run currently owns the alias slots. A run closing while a newer one owns
-  // them would otherwise clear the newer run's world alias, input bindings
-  // and game state out from under it; a run that never published (an
-  // initialize that failed before the publish block) owns nothing here.
+  // Process-wide state belongs to whichever run currently owns the alias
+  // slots. A run closing while a newer one owns them would otherwise clear
+  // the newer run's world alias, input bindings and game state out from
+  // under it; a run that never published (an initialize that failed before
+  // the publish block) owns nothing there.
   if ((runId != 0U) && (s_publishingRunId == runId)) {
-    s_publishingRunId = 0U;
-    runtime::publish_simulation(nullptr, 0U);
-
-    if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
-      bridge->set_world(nullptr);
-    }
-
-    // Run-scoped residue must not leak into a later pipeline run: the
-    // scripting run state and the animation controller registry are reset
-    // while the VM and bindings are still alive, before anything unbinds,
-    // then the engine-tier subsystems drop their run-scoped content (script
-    // input bindings, scene audio, per-run renderer state).
-    scripting::reset_run_state();
-    runtime::reset_anim_controllers();
-    core::clear_gameplay_bindings();
-    core::release_game_cursor();
-    end_input_log();
-    audio::unload_all_sounds();
-    renderer::reset_renderer_public_state();
-    content::reset_cooked_asset_stale_warnings();
-
-    runtime::set_editor_asset_service(nullptr);
-    runtime::set_editor_mesh_registry(nullptr);
-    scripting::bind_game_state(nullptr);
-    runtime::bind_scene_navigation(nullptr);
-    runtime::bind_nav_agents(nullptr);
-    runtime::bind_audio_sources(nullptr);
-    runtime::unbind_scripting_runtime(serviceLocator);
+    release_published_state();
   }
 
   // The rest is this Impl's own storage, released whichever run holds the
-  // alias slots.
+  // alias slots. The agent command on its emitters goes first; a newer
+  // run's registration is left alone.
+  runtime::unregister_agent_particle_commands(particleEmitters);
   runtime::release_scene_environment(&sceneEnvironment,
                                      &release_material_texture_production,
                                      nullptr);
@@ -1050,7 +1023,8 @@ void EnginePipeline::Impl::end_play_session() noexcept {
     core::log_message(core::LogLevel::Error, "scripting",
                       "failed to reinitialize scripting on stop");
   } else {
-    runtime::bind_scripting_runtime(world.get(), serviceLocator);
+    runtime::bind_scripting_runtime(world.get(), serviceLocator,
+                                    scriptingServices);
     scripting::set_default_mesh_asset_id(
         (meshIds.cube != content::kInvalidAssetId) ? meshIds.cube
                                                    : meshIds.bootstrap);
@@ -1577,16 +1551,16 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
   std::size_t phaseJobCursor = 0U;
   bool graphFailed = false;
 
-  core::JobHandle renderPrepPhaseHandle =
-      submit_world_phase_job(frameContext.get(), world.get(), &phaseJobCursor,
-                             &begin_render_prep_phase_job);
+  core::JobHandle renderPrepPhaseHandle = submit_world_phase_job(
+      frameContext.get(), world.get(), &phaseJobCursor,
+      &world_phase_job<&runtime::World::begin_render_prep_phase>);
   if (!core::is_valid_handle(renderPrepPhaseHandle)) {
     graphFailed = true;
   }
 
-  core::JobHandle renderPhaseHandle =
-      submit_world_phase_job(frameContext.get(), world.get(), &phaseJobCursor,
-                             &begin_render_phase_job);
+  core::JobHandle renderPhaseHandle = submit_world_phase_job(
+      frameContext.get(), world.get(), &phaseJobCursor,
+      &world_phase_job<&runtime::World::begin_render_phase>);
   if (!core::is_valid_handle(renderPhaseHandle)) {
     graphFailed = true;
   }
@@ -1651,11 +1625,10 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
   }
 
   core::JobHandle endFrameHandle = submit_world_phase_job(
-      frameContext.get(), world.get(), &phaseJobCursor, &end_frame_phase_job);
-  if (!core::is_valid_handle(endFrameHandle)) {
-    graphFailed = true;
-  }
-
+      frameContext.get(), world.get(), &phaseJobCursor,
+      &world_phase_job<&runtime::World::end_frame_phase>);
+  // link_dependency refuses an invalid handle, so this also catches an end
+  // phase that could not be submitted.
   if (!graphFailed && !link_dependency(mergeHandle, endFrameHandle)) {
     graphFailed = true;
   }
@@ -1844,7 +1817,7 @@ void EnginePipeline::Impl::stage_render() noexcept {
   const bool interpolateCamera =
       isPlaying && cameraSampleValid && (clock.renderAlpha < 1.0);
   if (interpolateCamera) {
-    renderer::set_active_camera(interpolate_camera_state(
+    renderer::set_active_camera(renderer::blend_camera_states(
         previousCameraSample, currentCameraSample,
         static_cast<float>(clock.renderAlpha)));
   }

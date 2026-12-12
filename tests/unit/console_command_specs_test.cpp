@@ -2,7 +2,8 @@
 // results, so an agent can discover and call them (decision 0027).
 // - Every command the engine registers (core's built-ins, scripting's
 //   spawn, the runtime's pause, step, hash, scene, entity, capture, Audio
-//   Source and play recording commands, core's log_mark and log_since, the
+//   Source, Particle Emitter and play recording commands, core's log_mark
+//   and log_since, the
 //   editor's screenshot, recording, audio preview, import contents and
 //   selection commands) has a complete spec.
 // - get returns the cvar's value typed as the cvar is, and set returns
@@ -15,6 +16,7 @@
 
 #include "engine/core/console.h"
 #include "engine/core/cvar.h"
+#include "engine/runtime/particle_emitters.h"
 
 #include "agent_commands.h"
 #include "console_commands.h"
@@ -28,6 +30,8 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <memory>
+#include <new>
 
 namespace {
 
@@ -68,14 +72,20 @@ void check_engine_commands_are_described() noexcept {
   expect(engine::editor::register_selection_commands(),
          "selection and select register");
   engine::runtime::register_agent_commands();
+  // A run registers particle_emitter on its own emitters.
+  std::unique_ptr<engine::runtime::ParticleEmitters> emitters(
+      new (std::nothrow) engine::runtime::ParticleEmitters());
+  expect((emitters != nullptr) &&
+             engine::runtime::register_agent_particle_commands(*emitters),
+         "particle_emitter registers");
   constexpr const char *kExpected[] = {
       "help",     "set",      "get",   "spawn", "screenshot", "demorec",
       "demoplay", "demostop", "pause", "step",  "hash", "quit", "log_mark",
       "log_since", "record", "replay", "record_stop", "replay_report",
       "capture", "capture_report", "entities", "entity_get", "entity_create",
       "entity_set", "entity_delete", "scene_save", "scene_open",
-      "audio_source", "audio_preview", "import_contents", "scenes",
-      "selection", "select"};
+      "audio_source", "particle_emitter", "audio_preview",
+      "import_contents", "scenes", "selection", "select"};
   ConsoleCommandSpec specs[128] = {};
   const std::size_t count = engine::core::console_get_specs(specs, 128U);
   expect(count == std::size(kExpected), "exactly the engine's commands");
@@ -105,6 +115,9 @@ void check_engine_commands_are_described() noexcept {
   expect(help.ran && help.ok && (help.type == ConsoleValueType::Integer) &&
              (help.integer == static_cast<std::int64_t>(count)),
          "help returns how many commands there are");
+  if (emitters != nullptr) {
+    engine::runtime::unregister_agent_particle_commands(*emitters);
+  }
 }
 
 void check_get_and_set_are_typed() noexcept {

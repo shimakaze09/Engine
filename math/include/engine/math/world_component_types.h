@@ -401,4 +401,7 @@ enum class ParticleEmitterCommand : std::uint8_t {
   Clear, ///< Remove every living particle.
 };
 
+/// How many ParticleEmitterCommand values this build knows.
+inline constexpr std::uint32_t kParticleEmitterCommandCount = 3U;
+
 } // namespace engine::math

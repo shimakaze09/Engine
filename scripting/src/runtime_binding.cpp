@@ -47,6 +47,7 @@ void set_domain_tables(ScriptingRuntimeBinding &binding,
   binding.timerServices = services;
   binding.poolServices = services;
   binding.audioServices = services;
+  binding.effectsServices = services;
   binding.saveServices = services;
   binding.assetServices = services;
 }

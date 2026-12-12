@@ -25,6 +25,7 @@ engine_add_module_library(engine_runtime
     src/pipeline_production_loaders.cpp
     src/scene_transition.cpp
     src/agent_audio_commands.cpp
+    src/agent_particle_commands.cpp
     src/agent_capture_commands.cpp
     src/agent_commands.cpp
     src/agent_replay_commands.cpp
@@ -54,6 +55,8 @@ engine_add_module_library(engine_runtime
     src/scene_serializer.cpp
     src/scripting_bridge.cpp
     src/scripting_bridge_audio.cpp
+    src/scripting_bridge_effects.cpp
+    src/scripting_bridge_navigation.cpp
     src/scripting_bridge_components.cpp
     src/simulation_step.cpp
     src/stage_failure_injector.cpp

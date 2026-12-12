@@ -11,8 +11,8 @@
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
   "renderer/src/render_device_bgfx.cpp": 1397,
   "runtime/include/engine/runtime/world.h": 1446,
-  "runtime/src/engine_pipeline.cpp": 2183,
-  "runtime/src/scripting_bridge.cpp": 1390,
+  "runtime/src/engine_pipeline.cpp": 2156,
+  "runtime/src/scripting_bridge.cpp": 1303,
   "runtime/src/serialization_util.cpp": 1582,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
@@ -1053,8 +1053,8 @@
     "lines": [69]
    },
    "stage_render_prep_graph": {
-    "cognitive": [30],
-    "lines": [143]
+    "cognitive": [29],
+    "lines": [142]
    }
   },
   "runtime/src/mesh_reference_resolution.cpp": {
@@ -1157,13 +1157,10 @@
   },
   "runtime/src/scripting_bridge.cpp": {
    "make_scripting_runtime_services": {
-    "lines": [85]
+    "lines": [83]
    },
    "scripting_add_hinge_joint": {
     "parameters": [9]
-   },
-   "scripting_find_path_op": {
-    "parameters": [10]
    },
    "scripting_get_active_camera": {
     "parameters": [8]
