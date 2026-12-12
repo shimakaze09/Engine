@@ -29,6 +29,7 @@
     { "source": "ssao.fs.sc", "type": "fragment", "output": "ssao.frag", "variants": [[]] },
     { "source": "ssao_blur.fs.sc", "type": "fragment", "output": "ssao_blur.frag", "variants": [[]] },
     { "source": "fxaa.fs.sc", "type": "fragment", "output": "fxaa.frag", "variants": [[]] },
+    { "source": "taa.fs.sc", "type": "fragment", "output": "taa.frag", "variants": [[]] },
     { "source": "skybox.vs.sc", "type": "vertex", "output": "skybox.vert", "variants": [[]] },
     { "source": "skybox.fs.sc", "type": "fragment", "output": "skybox.frag", "variants": [[]] },
     { "source": "preetham_sky.fs.sc", "type": "fragment", "output": "preetham_sky.frag", "variants": [[]] },

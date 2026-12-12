@@ -101,6 +101,21 @@ struct FrameFlushContext final {
   std::size_t auxiliaryOpaqueCount = 0U;
   // Whether this view clears and presents the back buffer (the Game view).
   bool ownsBackBuffer = true;
+  // Whether the frame drew the deferred path, whose opaque depth is the
+  // G-buffer's.
+  bool deferred = false;
+  // Whether the deferred path carried its opaque depth into the scene
+  // target this frame (for the sky, forward runs or transparents), which
+  // then holds every surface's depth; otherwise the scene depth is stale
+  // and only the G-buffer's is current. A forward frame always draws
+  // into the scene depth.
+  bool sceneDepthSeeded = false;
+  // The view-projection without this frame's sub-pixel jitter (equal to
+  // viewProjection while temporal AA is off).
+  math::Mat4 unjitteredViewProjection{};
+  // What the post chain reads in place of sceneColor: the temporal
+  // resolve while it runs; invalid reads sceneColor.
+  DeviceTextureHandle postInput{};
 };
 
 /// Binds the window's back buffer at its full size and clears it.

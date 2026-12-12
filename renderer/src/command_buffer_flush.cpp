@@ -13,6 +13,7 @@
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
 #include "particle_pass.h"
+#include "taa_pass.h"
 
 #include <algorithm>
 #include <array>
@@ -48,6 +49,35 @@
 namespace engine::renderer {
 
 namespace {
+
+/// One view's camera matrices for a frame: its projection carries the
+/// frame's temporal AA jitter while that runs, and the unjittered
+/// view-projection is kept beside it for the resolve's reprojection.
+struct ViewMatrices final {
+  math::Mat4 view{};
+  math::Mat4 projection{};
+  math::Mat4 viewProjection{};
+  math::Mat4 unjitteredViewProjection{};
+  float nearPlane = 0.1F;
+  float farPlane = 100.0F;
+};
+
+ViewMatrices view_matrices(const BackendState &backend,
+                           const CameraState &camera, float aspect,
+                           int drawableWidth, int drawableHeight) noexcept {
+  ViewMatrices m{};
+  m.view = math::look_at(camera.position, camera.target, camera.up);
+  const CameraDepthRange depthRange = camera_depth_range(camera);
+  m.nearPlane = depthRange.nearPlane;
+  m.farPlane = depthRange.farPlane;
+  const math::Mat4 projection = camera_projection_matrix(camera, aspect);
+  m.unjitteredViewProjection = math::mul(projection, m.view);
+  m.projection = jitter_projection(
+      projection,
+      current_view_jitter(backend, drawableWidth, drawableHeight));
+  m.viewProjection = math::mul(m.projection, m.view);
+  return m;
+}
 
 /// Length of the opaque run a sorted draw list starts with.
 std::size_t opaque_prefix_count(const CommandBufferView &view) noexcept {
@@ -263,13 +293,8 @@ void flush_renderer_view(const RenderViewDesc &view,
   const float aspect = static_cast<float>(backbufferWidth) /
                        static_cast<float>(backbufferHeight);
   const CameraState &camera = view.camera;
-  const math::Mat4 viewMat =
-      math::look_at(camera.position, camera.target, camera.up);
-  const CameraDepthRange depthRange = camera_depth_range(camera);
-  const float nearP = depthRange.nearPlane;
-  const float farP = depthRange.farPlane;
-  const math::Mat4 projMat = camera_projection_matrix(camera, aspect);
-  const math::Mat4 viewProjection = math::mul(projMat, viewMat);
+  const ViewMatrices matrices = view_matrices(backend, camera, aspect,
+                                              drawableWidth, drawableHeight);
 
   if ((commandBufferView.count > 0U) && (commandBufferView.data == nullptr)) {
     core::log_message(core::LogLevel::Error, "renderer",
@@ -330,11 +355,11 @@ void flush_renderer_view(const RenderViewDesc &view,
                         heightFogSettings,
                         envSkyboxTexture,
                         viewIbl,
-                        viewMat,
-                        projMat,
-                        viewProjection,
-                        nearP,
-                        farP,
+                        matrices.view,
+                        matrices.projection,
+                        matrices.viewProjection,
+                        matrices.nearPlane,
+                        matrices.farPlane,
                         opaqueCount,
                         totalCount,
                         opaqueBatchCount,
@@ -342,6 +367,8 @@ void flush_renderer_view(const RenderViewDesc &view,
   ctx.backbufferWidth = backbufferWidth;
   ctx.backbufferHeight = backbufferHeight;
   ctx.ownsBackBuffer = gameView;
+  ctx.deferred = useDeferred;
+  ctx.unjitteredViewProjection = matrices.unjitteredViewProjection;
   ctx.frameStats = frameStats;
   if ((auxiliaryView.data != nullptr) && (auxiliaryView.count > 0U)) {
     ctx.auxiliaryView = auxiliaryView;
@@ -361,6 +388,7 @@ void flush_renderer_view(const RenderViewDesc &view,
   if (view.drawOverlays) {
     flush_debug_overlay(ctx);
   }
+  ctx.postInput = flush_taa_pass(ctx);
   flush_post_chain(ctx, view.post);
 
   // The deferred path reports its own G-buffer/lighting/SSAO timings into
