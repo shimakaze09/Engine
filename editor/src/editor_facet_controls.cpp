@@ -533,11 +533,14 @@ bool dashed_button(const char *label) noexcept {
 
 namespace {
 
-/// The widest property label `window` drew last frame, after counting
-/// `labelWidth` into this frame's: the column every row of the window
-/// lines its value up behind, as Unity's Inspector lines up every
-/// component's values behind one label width.
-float shared_label_column(ImGuiWindow *window, float labelWidth) noexcept {
+/// The widest property label `window` drew last frame that fitted beside
+/// its value, after counting `labelWidth` into this frame's when it is no
+/// wider than `limit`: the column every row of the window lines its value
+/// up behind, as Unity's Inspector lines up every component's values
+/// behind one label width. A label past the limit sits above its value
+/// and leaves the column to the rest.
+float shared_label_column(ImGuiWindow *window, float labelWidth,
+                          float limit) noexcept {
   ImGuiStorage &storage = window->StateStorage;
   const ImGuiID frameKey = ImHashStr("##facet_label_frame", 0U, window->ID);
   const ImGuiID widestKey = ImHashStr("##facet_label_widest", 0U, window->ID);
@@ -548,8 +551,10 @@ float shared_label_column(ImGuiWindow *window, float labelWidth) noexcept {
     storage.SetFloat(columnKey, storage.GetFloat(widestKey, 0.0F));
     storage.SetFloat(widestKey, 0.0F);
   }
-  storage.SetFloat(widestKey,
-                   std::max(storage.GetFloat(widestKey, 0.0F), labelWidth));
+  if (labelWidth <= limit) {
+    storage.SetFloat(widestKey,
+                     std::max(storage.GetFloat(widestKey, 0.0F), labelWidth));
+  }
   return storage.GetFloat(columnKey, 0.0F);
 }
 
@@ -572,10 +577,10 @@ void begin_property(const char *label, float minValueWidth) noexcept {
   // value sits above it instead, as a narrow panel's vectors do.
   const float preferred =
       std::clamp(available * 0.4F, editor_px(84.0F), editor_px(160.0F));
+  const float limit = std::max(preferred, available * 0.5F);
   const float shared =
-      shared_label_column(ImGui::GetCurrentWindow(), labelWidth);
-  const float twoColumn = std::max(
-      preferred, std::min(shared, std::max(preferred, available * 0.5F)));
+      shared_label_column(ImGui::GetCurrentWindow(), labelWidth, limit);
+  const float twoColumn = std::max(preferred, std::min(shared, limit));
   const bool stacked = (labelWidth > twoColumn) ||
                        ((available - twoColumn) < minValueWidth);
   const float column = stacked ? available : twoColumn;

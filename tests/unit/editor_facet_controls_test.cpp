@@ -247,6 +247,9 @@ void check_label_column() noexcept {
   check((narrow.shortValue.x - narrow.rowStart.x) <=
             (narrow.available * 0.5F) + 1.0F,
         "the shared column never takes more than half the row");
+  check((narrow.shortValue.x - narrow.rowStart.x) <
+            (narrow.available * 0.5F) - 1.0F,
+        "a label that sits above its value leaves the column to the rest");
 }
 
 /// What the Inspector's rows for `typeName` at `instance` put in ImGui's

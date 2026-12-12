@@ -130,7 +130,7 @@ inline constexpr const char *kPropertyValueId = "##value";
 /// cursor is left at the value column with the next item's width filling
 /// the row; a "##" label draws nothing and leaves the next item's width as
 /// it was. The label column is two fifths of the row, widened to the
-/// widest label the window drew last frame up to half the row, so every
+/// widest label up to half the row the window drew last frame, so every
 /// row's value lines up and no label is cut short. A label wider than
 /// that, or a value that needs more than `minValueWidth` pixels the value
 /// column cannot give, puts the value on the line under its label,
