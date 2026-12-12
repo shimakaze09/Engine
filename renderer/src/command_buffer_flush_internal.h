@@ -118,6 +118,15 @@ struct FrameFlushContext final {
   DeviceTextureHandle postInput{};
 };
 
+/// The scene depth that holds every surface the frame drew: the scene
+/// target's, unless the deferred path left it stale (sceneDepthSeeded
+/// false), when only its G-buffer's is current.
+inline PassResourceId
+current_scene_depth(const FrameFlushContext &ctx) noexcept {
+  return (ctx.deferred && !ctx.sceneDepthSeeded) ? ctx.passRes.gbufferDepth
+                                                 : ctx.passRes.sceneDepth;
+}
+
 /// Binds the window's back buffer at its full size and clears it.
 void clear_back_buffer(const RenderDevice *dev) noexcept;
 

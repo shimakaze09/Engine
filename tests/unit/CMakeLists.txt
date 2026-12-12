@@ -2662,6 +2662,8 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/particle_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/taa_jitter.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/taa_pass.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/dof_pass.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/view_post.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_sky.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp

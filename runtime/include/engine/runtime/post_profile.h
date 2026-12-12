@@ -27,7 +27,8 @@ inline constexpr float kMinPostExposure = 0.0001F;
 inline constexpr float kMaxPostExposure = 10000.0F;
 
 /// A Post Profile asset. A default one finishes an image as a camera with
-/// no profile does under the default cvars: ACES, exposure 1, no grade.
+/// no profile does under the default cvars: ACES, exposure 1, no grade,
+/// no depth of field.
 struct PostProfile final {
   renderer::TonemapOperator tonemap = renderer::TonemapOperator::Aces;
   /// Multiplies scene radiance before the display transform; the
@@ -39,6 +40,10 @@ struct PostProfile final {
   core::AssetRef gradingLut{};
   /// How much of the grade replaces the ungraded colour, in [0, 1].
   float gradingStrength = 1.0F;
+  /// The lens blur, in renderer::DepthOfField's ranges; off by default.
+  /// The document holds it as the "depthOfField" object, absent while it
+  /// is the default.
+  renderer::DepthOfField depthOfField{};
 
   friend bool operator==(const PostProfile &, const PostProfile &) = default;
 };

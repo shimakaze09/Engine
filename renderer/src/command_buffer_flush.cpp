@@ -13,6 +13,7 @@
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
 #include "particle_pass.h"
+#include "dof_pass.h"
 #include "taa_pass.h"
 
 #include <algorithm>
@@ -388,7 +389,7 @@ void flush_renderer_view(const RenderViewDesc &view,
   if (view.drawOverlays) {
     flush_debug_overlay(ctx);
   }
-  ctx.postInput = flush_taa_pass(ctx);
+  ctx.postInput = flush_dof_pass(ctx, view.post, flush_taa_pass(ctx));
   flush_post_chain(ctx, view.post);
 
   // The deferred path reports its own G-buffer/lighting/SSAO timings into

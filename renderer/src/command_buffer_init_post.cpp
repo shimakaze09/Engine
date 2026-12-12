@@ -7,6 +7,7 @@
 #include "command_buffer_post_resources.h"
 #include "command_buffer_sky.h"
 #include "particle_pass.h"
+#include "dof_pass.h"
 #include "taa_pass.h"
 
 #include <algorithm>
@@ -268,6 +269,15 @@ void init_debug_line_pass(BackendState &backend,
   }
 }
 
+/// The passes with modules of their own: particles, temporal
+/// anti-aliasing and depth of field, each soft-failing alone.
+void init_post_passes(BackendState &backend,
+                      const RenderDevice *dev) noexcept {
+  init_particle_pass(backend.particles, dev);
+  init_taa_pass(backend.taa, dev);
+  init_dof_pass(backend.dof, dev);
+}
+
 /// Auto-exposure luminance and adaptation shaders and their cvars
 /// (soft-fail: manual exposure). Off by default, so a scene looks the same
 /// until its author opts in; r_exposure then compensates the adapted
@@ -425,8 +435,7 @@ void init_backend_post(BackendState &backend,
 
   init_auto_exposure(backend, dev);
 
-  init_particle_pass(backend.particles, dev);
-  init_taa_pass(backend.taa, dev);
+  init_post_passes(backend, dev);
   initialize_post_process_stack();
 
   static_cast<void>(initialize_gpu_profiler());
