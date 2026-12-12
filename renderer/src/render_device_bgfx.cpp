@@ -2,7 +2,9 @@
 // render state, and draws over the engine RenderDevice table, with
 // generational slot tables, stale-handle detection, and
 // dropped-operation diagnostics (the program and shader-parameter path
-// lives in render_device_bgfx_programs.cpp; shared records in
+// lives in render_device_bgfx_programs.cpp, textures in
+// render_device_bgfx_textures.cpp, compute in
+// render_device_bgfx_compute.cpp; shared records in
 // render_device_bgfx_context.h). bgfx runs single-threaded —
 // windowed against the platform's native handles with the renderer from
 // r_bgfx_renderer, headless on Noop. Vertex data stages CPU-side until
@@ -26,24 +28,6 @@
 #include "renderer_backend_select.h"
 #include "screenshot_png.h"
 #include "screenshot_tga.h"
-#include "texel_downsample.h"
-
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wpedantic"
-#pragma GCC diagnostic ignored "-Wunused-parameter"
-#pragma GCC diagnostic ignored "-Wshadow"
-#endif
-#if defined(_MSC_VER)
-#pragma warning(push, 3)
-#endif
-#include <bx/math.h>
-#if defined(_MSC_VER)
-#pragma warning(pop)
-#endif
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
 
 #include <algorithm>
 #include <cstdarg>
@@ -51,22 +35,16 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <memory>
 #include <mutex>
-#include <new>
 
 namespace engine::renderer {
 
 using bgfx_detail::bgfx_clear_flags;
 using bgfx_detail::bgfx_clear_rgba;
 using bgfx_detail::bgfx_reset_flags;
-using bgfx_detail::bgfx_sampler_flags;
 using bgfx_detail::bgfx_state_bits;
 using bgfx_detail::bgfx_stride_layout;
-using bgfx_detail::bgfx_texel_upload;
 using bgfx_detail::bgfx_vertex_layout;
-using bgfx_detail::BgfxTexelUpload;
-using bgfx_detail::TexelStagingOp;
 
 namespace bgfx_backend {
 
@@ -85,6 +63,24 @@ void drop_operation(const char *what) noexcept {
                   what);
     core::log_message(core::LogLevel::Error, "render_device", msg);
   }
+}
+
+bool claim_sequential_view(bgfx::FrameBufferHandle frameBuffer,
+                           std::uint16_t *outView) noexcept {
+  BgfxDeviceContext &ctx = device_context();
+  if (ctx.viewsUsed >= 255U) {
+    drop_operation("per-frame view budget exhausted");
+    return false;
+  }
+  const std::uint16_t view = ctx.viewsUsed;
+  ++ctx.viewsUsed;
+  bgfx::setViewFrameBuffer(view, frameBuffer);
+  bgfx::setViewMode(view, bgfx::ViewMode::Sequential);
+  // View state persists per id across frames: a view keeping an earlier
+  // frame's (or the startup IBL cook's) clear would wipe its own input.
+  bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
+  *outView = view;
+  return true;
 }
 
 } // namespace bgfx_backend
@@ -235,6 +231,7 @@ void reset_views() noexcept {
   bgfx::setViewClear(0U, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
   ctx.currentView = 0U;
   ctx.viewsUsed = 1U;
+  leave_compute_pass();
 }
 
 // --- Vertex staging ---
@@ -257,151 +254,6 @@ void staging_free(void *block) noexcept {
     std::free(block);
     --g_liveStagingBlocks;
   }
-}
-
-// --- Texel staging ---
-
-/// Row stride handed to bgfx for staged texels. stage_texels packs rows
-/// tightly, and this sentinel tells every backend to derive the stride
-/// from the rect's own width in 32-bit arithmetic. A stride computed here
-/// would be a 16-bit value that cannot represent a 65536-byte row (RGBA8
-/// at 16384 or RGBA16F at 8192 wide): it wraps to zero and the backend
-/// reads every row from the same offset.
-constexpr std::uint16_t kTightlyPackedPitch = UINT16_MAX;
-
-/// Writes one rectangle of client texels to `dst` in the bgfx layout,
-/// applying the format's staging operation (half packing / RGBA
-/// widening). `dst` holds width * height * dstBytesPerPixel bytes.
-void stage_texels_into(const BgfxTexelUpload &shape, std::int32_t width,
-                       std::int32_t height, const void *pixels,
-                       std::uint8_t *dst) noexcept {
-  const std::uint64_t pixelCount =
-      static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height);
-  if (shape.op == TexelStagingOp::Copy) {
-    std::memcpy(
-        dst, pixels,
-        static_cast<std::size_t>(
-            pixelCount * static_cast<std::uint64_t>(shape.dstBytesPerPixel)));
-    return;
-  }
-  const float *src = static_cast<const float *>(pixels);
-  std::uint16_t *out = reinterpret_cast<std::uint16_t *>(dst);
-  constexpr std::uint16_t kOneHalf = 0x3C00U;
-  for (std::uint64_t i = 0U; i < pixelCount; ++i) {
-    for (std::int32_t c = 0; c < shape.components; ++c) {
-      *out++ = bx::halfFromFloat(*src++);
-    }
-    if (shape.op == TexelStagingOp::WidenPackHalf) {
-      *out++ = kOneHalf;
-    }
-  }
-}
-
-/// Stages one rectangle of client texels into bgfx-owned memory. Returns
-/// nullptr when the size overflows bgfx's 32-bit allocation limit.
-const bgfx::Memory *stage_texels(const BgfxTexelUpload &shape,
-                                 std::int32_t width, std::int32_t height,
-                                 const void *pixels) noexcept {
-  const std::uint64_t dstBytes =
-      static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) *
-      static_cast<std::uint64_t>(shape.dstBytesPerPixel);
-  if ((dstBytes == 0U) || (dstBytes > 0x7FFFFFFFU)) {
-    return nullptr;
-  }
-  const bgfx::Memory *mem = bgfx::alloc(static_cast<std::uint32_t>(dstBytes));
-  stage_texels_into(shape, width, height, pixels, mem->data);
-  return mem;
-}
-
-/// Stages a texture's whole contents for its creation: for each face in
-/// turn (one for a 2D texture, six for a cube), level 0 from the client
-/// texels and every level below it down to 1x1, each box-filtered on the
-/// CPU from the level above, tightly packed. That is the order bgfx reads
-/// a created texture's data in. A face with no texels stays zero.
-///
-/// The chain goes to bgfx with the texture's creation, its own path for
-/// a texture's initial data on every backend, rather than as one update
-/// per level, so a texture is never sampled with levels still unwritten.
-///
-/// Returns nullptr, with a log line, when the contents overflow bgfx's
-/// 32-bit allocation limit or a level's scratch allocation fails.
-const bgfx::Memory *stage_texel_chain(const BgfxTexelUpload &shape,
-                                      TexelData data, bool srgb,
-                                      std::int32_t width, std::int32_t height,
-                                      std::int32_t levels,
-                                      const void *const *facePixels,
-                                      std::int32_t faceCount) noexcept {
-  std::uint64_t faceBytes = 0U;
-  for (std::int32_t level = 0; level < levels; ++level) {
-    faceBytes += static_cast<std::uint64_t>(mip_extent(width, level)) *
-                 static_cast<std::uint64_t>(mip_extent(height, level)) *
-                 static_cast<std::uint64_t>(shape.dstBytesPerPixel);
-  }
-  const std::uint64_t totalBytes =
-      faceBytes * static_cast<std::uint64_t>(faceCount);
-  if ((totalBytes == 0U) || (totalBytes > 0x7FFFFFFFU)) {
-    core::log_message(core::LogLevel::Error, "render_device",
-                      "bgfx backend: a texture's contents exceed the 2 GiB "
-                      "staging limit");
-    return nullptr;
-  }
-  const std::int32_t components = (data == TexelData::F32)
-                                      ? (shape.srcBytesPerPixel / 4)
-                                      : shape.srcBytesPerPixel;
-  const std::size_t texelBytes = client_texel_bytes(data, components);
-  // Staged into engine memory that bgfx frees through the reference's
-  // release callback once uploaded, so a failure part-way frees it here.
-  std::unique_ptr<std::uint8_t[]> staged(
-      new (std::nothrow) std::uint8_t[static_cast<std::size_t>(totalBytes)]);
-  if (staged == nullptr) {
-    core::log_message(core::LogLevel::Error, "render_device",
-                      "bgfx backend: out of memory staging a texture; it is "
-                      "not created");
-    return nullptr;
-  }
-  std::uint8_t *out = staged.get();
-  for (std::int32_t face = 0; face < faceCount; ++face) {
-    const void *pixels = facePixels[face];
-    if (pixels == nullptr) {
-      std::memset(out, 0, static_cast<std::size_t>(faceBytes));
-      out += faceBytes;
-      continue;
-    }
-    std::unique_ptr<std::uint8_t[]> above{};
-    const void *source = pixels;
-    std::int32_t sourceWidth = width;
-    std::int32_t sourceHeight = height;
-    for (std::int32_t level = 0; level < levels; ++level) {
-      const std::int32_t levelWidth = mip_extent(width, level);
-      const std::int32_t levelHeight = mip_extent(height, level);
-      if (level > 0) {
-        std::unique_ptr<std::uint8_t[]> texels(new (
-            std::nothrow) std::uint8_t[static_cast<std::size_t>(levelWidth) *
-                                       static_cast<std::size_t>(levelHeight) *
-                                       texelBytes]);
-        if ((texels == nullptr) ||
-            !downsample_texels(data, components, source, sourceWidth,
-                               sourceHeight, texels.get(), srgb)) {
-          core::log_message(core::LogLevel::Error, "render_device",
-                            "bgfx backend: out of memory generating a mip "
-                            "chain; the texture is not created");
-          return nullptr;
-        }
-        above = std::move(texels);
-        source = above.get();
-        sourceWidth = levelWidth;
-        sourceHeight = levelHeight;
-      }
-      stage_texels_into(shape, levelWidth, levelHeight, source, out);
-      out += static_cast<std::size_t>(levelWidth) *
-             static_cast<std::size_t>(levelHeight) *
-             static_cast<std::size_t>(shape.dstBytesPerPixel);
-    }
-  }
-  return bgfx::makeRef(staged.release(), static_cast<std::uint32_t>(totalBytes),
-                       [](void *block, void *) noexcept {
-                         delete[] static_cast<std::uint8_t *>(block);
-                       });
 }
 
 // --- Buffers ---
@@ -616,260 +468,6 @@ void bgfx_bind_uniform_buffer_slot(std::uint32_t,
   drop_operation("bind_uniform_buffer_slot: caps.uniformBlocks is false");
 }
 
-// --- Textures ---
-
-/// Whether the device can sample `desc` as sRGB: U8 RGBA8 texels in a
-/// format the device lists with sRGB support. A texture it cannot is
-/// created linear, with one warning, so it still draws (lighter than
-/// authored) rather than not at all.
-bool srgb_texture_supported(const TextureDesc &desc) noexcept {
-  const std::uint32_t formatCaps =
-      bgfx::getCaps()->formats[bgfx::TextureFormat::RGBA8];
-  const std::uint32_t needed = (desc.kind == TextureKind::Cube)
-                                   ? BGFX_CAPS_FORMAT_TEXTURE_CUBE_SRGB
-                                   : BGFX_CAPS_FORMAT_TEXTURE_2D_SRGB;
-  if ((desc.format == TextureFormat::RGBA8) &&
-      (desc.pixelData == TexelData::U8) && ((formatCaps & needed) != 0U)) {
-    return true;
-  }
-  static bool warned = false;
-  if (!warned) {
-    warned = true;
-    core::log_message(core::LogLevel::Warning, "render_device",
-                      "bgfx backend: this device cannot sample the texture "
-                      "as sRGB; colour textures are read as linear and look "
-                      "lighter than authored");
-  }
-  return false;
-}
-
-/// Textures create can still make: the room left in the engine's table and
-/// in bgfx's own, whichever is smaller.
-std::uint32_t bgfx_texture_slots_free() noexcept {
-  const std::size_t tableFree = device_context().textures.free_count();
-  const bgfx::Caps *caps = bgfx::getCaps();
-  const bgfx::Stats *stats = bgfx::getStats();
-  std::size_t bgfxFree = tableFree;
-  if ((caps != nullptr) && (stats != nullptr)) {
-    const std::size_t limit = caps->limits.maxTextures;
-    const std::size_t live = stats->numTextures;
-    bgfxFree = (live < limit) ? (limit - live) : 0U;
-  }
-  return static_cast<std::uint32_t>((tableFree < bgfxFree) ? tableFree
-                                                           : bgfxFree);
-}
-
-DeviceTextureHandle bgfx_create_texture(const TextureDesc &desc) noexcept {
-  const bool hasPixels = (desc.kind == TextureKind::Cube)
-                             ? (desc.facePixels != nullptr)
-                             : (desc.pixels != nullptr);
-  const BgfxTexelUpload shape =
-      bgfx_texel_upload(desc.format, desc.pixelData);
-  // The texel-encoding pairing only constrains actual uploads; empty
-  // (render-target) creation just needs the format mapping.
-  if ((hasPixels && !shape.valid) ||
-      (shape.format == bgfx::TextureFormat::Count) || (desc.width <= 0) ||
-      ((desc.kind != TextureKind::Cube) && (desc.height <= 0)) ||
-      (desc.mipLevels < 0)) {
-    drop_operation("create_texture: invalid descriptor");
-    return kInvalidDeviceTexture;
-  }
-  if (desc.kind == TextureKind::Tex2DArray) {
-    // Arrays are layered render targets (the shadow arrays); a client
-    // upload has no per-layer shape in the descriptor, so it is
-    // rejected rather than silently landing in layer 0.
-    if ((desc.layers <= 0) || (desc.layers > 0xFFFF) || hasPixels) {
-      drop_operation("create_texture: invalid array descriptor");
-      return kInvalidDeviceTexture;
-    }
-    // bgfx validates this itself, but a debug bgfx asserts rather than
-    // returning an invalid handle, so the refusal happens here.
-    if ((bgfx::getCaps()->supported & BGFX_CAPS_TEXTURE_2D_ARRAY) == 0U) {
-      drop_operation("create_texture: the device has no texture arrays");
-      return kInvalidDeviceTexture;
-    }
-  }
-  // Refused before bgfx creates it, so a full table costs no upload.
-  if (bgfx_texture_slots_free() == 0U) {
-    drop_operation("create_texture: table full");
-    return kInvalidDeviceTexture;
-  }
-  if (desc.cpuUpdatable && ((desc.kind != TextureKind::Tex2D) || hasPixels)) {
-    // cpuUpdatable means "created empty, filled through update_texture":
-    // initial pixels would make the bgfx texture immutable and every
-    // later update a silent no-op.
-    drop_operation("create_texture: invalid cpu-updatable descriptor");
-    return kInvalidDeviceTexture;
-  }
-  // Device dimension cap: an oversized request must soft-fail here (the
-  // callers all have a fallback) instead of reaching the backend API —
-  // D3D rejects >16384 with E_INVALIDARG and bgfx's own guard lets a
-  // single oversized axis through (found on a 4K fullscreen drawable
-  // by the one-row-per-tile culling texture).
-  {
-    const auto maxDim =
-        static_cast<std::int32_t>(bgfx::getCaps()->limits.maxTextureSize);
-    if ((maxDim > 0) && ((desc.width > maxDim) || (desc.height > maxDim))) {
-      drop_operation("create_texture: dimensions exceed device limit");
-      return kInvalidDeviceTexture;
-    }
-  }
-  if ((desc.format == TextureFormat::Depth24) && hasPixels) {
-    drop_operation("create_texture: depth formats take no client texels");
-    return kInvalidDeviceTexture;
-  }
-
-  BgfxTextureRecord record{};
-  record.kind = desc.kind;
-  record.format = desc.format;
-  record.texel = desc.pixelData;
-  record.width = desc.width;
-  record.height =
-      (desc.kind == TextureKind::Cube) ? desc.width : desc.height;
-  record.layers = (desc.kind == TextureKind::Tex2DArray) ? desc.layers : 1;
-  // Empty creation ("null for an empty target" per the contract) is the
-  // render-target signal — bgfx requires RT/blit intent at creation
-  // while the engine descriptor carries none — unless the descriptor
-  // opts into the cpu-updatable usage, whose textures are created empty
-  // precisely so bgfx keeps them mutable for update_texture.
-  record.renderTarget = !hasPixels && !desc.cpuUpdatable;
-  record.immutable = hasPixels;
-  std::uint64_t flags = bgfx_sampler_flags(desc.filter, desc.wrap);
-  const bool srgb = desc.srgb && srgb_texture_supported(desc);
-  if (srgb) {
-    flags |= BGFX_TEXTURE_SRGB;
-  }
-  if (record.renderTarget) {
-    flags |= BGFX_TEXTURE_RT;
-    if (desc.format == TextureFormat::Depth24) {
-      flags |= BGFX_TEXTURE_BLIT_DST;
-    }
-  }
-  // mipLevels 0 asks for a generated chain. bgfx cannot generate one on
-  // the device, so the levels below 0 are built from the client texels
-  // and go to bgfx with the creation (stage_texel_chain).
-  const bool hasMips = (desc.mipLevels != 1);
-  // bgfx allocates the whole chain down to 1x1 whenever mips are
-  // requested, and creation data must fill all of it; the record keeps
-  // the count the caller may address, so an attachment past the last
-  // level is refused here rather than by the backend.
-  std::int32_t fullChain = 1;
-  for (std::int32_t extent = std::max(record.width, record.height); extent > 1;
-       extent /= 2) {
-    ++fullChain;
-  }
-  record.mipLevels =
-      hasMips ? ((desc.mipLevels == 0) ? fullChain
-                                       : std::min(desc.mipLevels, fullChain))
-              : 1;
-  const bgfx::Memory *contents = nullptr;
-  if (hasPixels) {
-    const bool cube = (desc.kind == TextureKind::Cube);
-    const void *const single[1] = {desc.pixels};
-    contents = stage_texel_chain(shape, desc.pixelData, srgb, desc.width,
-                                 record.height, hasMips ? fullChain : 1,
-                                 cube ? desc.facePixels : single, cube ? 6 : 1);
-    if (contents == nullptr) {
-      return kInvalidDeviceTexture;
-    }
-  }
-  if (desc.kind == TextureKind::Cube) {
-    record.handle =
-        bgfx::createTextureCube(static_cast<std::uint16_t>(desc.width), hasMips,
-                                1U, shape.format, flags, contents);
-  } else {
-    // Tex2D and Tex2DArray share the creation entry point; the layer
-    // count is the only difference.
-    record.handle =
-        bgfx::createTexture2D(static_cast<std::uint16_t>(desc.width),
-                              static_cast<std::uint16_t>(desc.height), hasMips,
-                              (desc.kind == TextureKind::Tex2DArray)
-                                  ? static_cast<std::uint16_t>(desc.layers)
-                                  : 1U,
-                              shape.format, flags, contents);
-  }
-  if (!bgfx::isValid(record.handle)) {
-    core::log_message(core::LogLevel::Error, "render_device",
-                      "bgfx backend: texture creation failed");
-    return kInvalidDeviceTexture;
-  }
-
-  const std::uint32_t value = device_context().textures.allocate(record);
-  if (value == 0U) {
-    bgfx::destroy(record.handle);
-    drop_operation("create_texture: table full");
-    return kInvalidDeviceTexture;
-  }
-  return DeviceTextureHandle{value};
-}
-
-void bgfx_update_texture(DeviceTextureHandle texture, const void *pixels,
-                         std::int32_t width, std::int32_t height) noexcept {
-  BgfxTextureRecord *record =
-      device_context().textures.resolve(texture.value);
-  if ((record == nullptr) || (pixels == nullptr) || (width <= 0) ||
-      (height <= 0) || (width > record->width) ||
-      (height > record->height)) {
-    drop_operation("update_texture: stale handle or invalid rectangle");
-    return;
-  }
-  if (record->renderTarget || (record->kind != TextureKind::Tex2D)) {
-    drop_operation("update_texture: target or cube texture");
-    return;
-  }
-  if (record->immutable) {
-    // bgfx marks mem-created textures immutable and silently discards
-    // their updates; dropping here makes the misuse visible — per-frame
-    // data must be created cpuUpdatable instead.
-    drop_operation("update_texture: immutable (created with pixels)");
-    return;
-  }
-  const BgfxTexelUpload shape =
-      bgfx_texel_upload(record->format, record->texel);
-  const bgfx::Memory *mem = stage_texels(shape, width, height, pixels);
-  if (mem == nullptr) {
-    drop_operation("update_texture: staging overflow");
-    return;
-  }
-  bgfx::updateTexture2D(
-      record->handle, 0U, 0U, 0U, 0U, static_cast<std::uint16_t>(width),
-      static_cast<std::uint16_t>(height), mem, kTightlyPackedPitch);
-}
-
-void bgfx_destroy_texture(DeviceTextureHandle texture) noexcept {
-  if (texture.value == 0U) {
-    return;
-  }
-  BgfxTextureRecord *record =
-      device_context().textures.resolve(texture.value);
-  if (record == nullptr) {
-    return; // idempotent destroy
-  }
-  bgfx::destroy(record->handle);
-  device_context().textures.release(texture.value);
-}
-
-void bgfx_bind_texture_slot(std::uint32_t slot,
-                            DeviceTextureHandle texture) noexcept {
-  BgfxDeviceContext &ctx = device_context();
-  if (slot >= kMaxTextureSlots) {
-    drop_operation("bind_texture_slot: slot out of range");
-    return;
-  }
-  if (texture.value == 0U) {
-    ctx.boundTextures[slot] = 0U;
-    return;
-  }
-  if (ctx.textures.resolve(texture.value) == nullptr) {
-    drop_operation("bind_texture_slot: stale texture");
-    return;
-  }
-  // bgfx attaches textures per submit through the bound program's
-  // sampler uniforms (apply_program_samplers); the slot contents are
-  // recorded here.
-  ctx.boundTextures[slot] = texture.value;
-}
-
 // --- Geometry and draws ---
 
 DeviceGeometryHandle bgfx_create_geometry(const GeometryDesc &desc) noexcept {
@@ -1014,14 +612,12 @@ bool bgfx_apply_geometry(const BgfxGeometryRecord &record,
   return true;
 }
 
-/// Submits the prepared draw with the bound program's samplers applied;
-/// no bound program records the drop (programs exist only from the
-/// shaderc cook, caps.cookedPrograms).
+/// Submits the prepared draw with the program's samplers and storage
+/// units applied; draw_program_record says which program may draw.
 void bgfx_submit_draw(std::uint64_t stateBits) noexcept {
   BgfxDeviceContext &ctx = device_context();
-  BgfxProgramRecord *program = current_program_record();
-  if (program == nullptr) {
-    drop_operation("draw: no program bound (cooked programs only)");
+  BgfxProgramRecord *program = draw_program_record();
+  if ((program == nullptr) || !apply_storage_bindings(*program)) {
     bgfx::discard();
     return;
   }
@@ -1151,13 +747,10 @@ namespace {
 void clear_new_render_target(bgfx::FrameBufferHandle frameBuffer,
                              std::int32_t width, std::int32_t height,
                              bool hasColor, bool hasDepth) noexcept {
-  BgfxDeviceContext &ctx = device_context();
-  if (ctx.viewsUsed >= 255U) {
-    drop_operation("create_render_target: no view left to clear it in");
+  std::uint16_t view = 0U;
+  if (!claim_sequential_view(frameBuffer, &view)) {
     return;
   }
-  const std::uint16_t view = ctx.viewsUsed;
-  ++ctx.viewsUsed;
   std::uint16_t flags = BGFX_CLEAR_NONE;
   if (hasColor) {
     flags = static_cast<std::uint16_t>(flags | BGFX_CLEAR_COLOR);
@@ -1165,8 +758,6 @@ void clear_new_render_target(bgfx::FrameBufferHandle frameBuffer,
   if (hasDepth) {
     flags = static_cast<std::uint16_t>(flags | BGFX_CLEAR_DEPTH);
   }
-  bgfx::setViewFrameBuffer(view, frameBuffer);
-  bgfx::setViewMode(view, bgfx::ViewMode::Sequential);
   bgfx::setViewRect(view, 0U, 0U, static_cast<std::uint16_t>(width),
                     static_cast<std::uint16_t>(height));
   bgfx::setViewClear(view, flags, 0x00000000U, 1.0F, 0U);
@@ -1307,20 +898,14 @@ void bgfx_bind_render_target(RenderTargetHandle target) noexcept {
     frameBuffer = record->handle;
   }
   // Each bind claims a fresh sequential view so pass order matches
-  // submission order (the command buffer flushes passes sequentially).
-  if (ctx.viewsUsed >= 255U) {
-    drop_operation("bind_render_target: per-frame view budget exhausted");
+  // submission order (the command buffer flushes passes sequentially),
+  // and leaves any compute pass.
+  std::uint16_t view = 0U;
+  if (!claim_sequential_view(frameBuffer, &view)) {
     return;
   }
-  const std::uint16_t view = ctx.viewsUsed;
-  ++ctx.viewsUsed;
-  bgfx::setViewFrameBuffer(view, frameBuffer);
-  bgfx::setViewMode(view, bgfx::ViewMode::Sequential);
-  // View state persists per id across frames in bgfx; a pass that never
-  // clears would otherwise inherit whatever clear an earlier frame (or
-  // startup IBL cook) configured on this id and wipe its own input.
-  bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
-  // The rect persists the same way, and inheriting one is worse than
+  leave_compute_pass();
+  // The rect persists per id as the clear does, and inheriting one is worse than
   // inheriting a clear: a pass whose view carries another pass's rect
   // draws somewhere other than where it meant to, or off the target
   // entirely, and nothing reports it. Which id a pass lands on is not
@@ -1389,6 +974,9 @@ void bgfx_set_viewport(std::int32_t x, std::int32_t y, std::int32_t w,
 void bgfx_clear(ClearFlags flags, float r, float g, float b,
                 float a) noexcept {
   BgfxDeviceContext &ctx = device_context();
+  if (!view_accepts_draws("clear")) {
+    return;
+  }
   bgfx::setViewClear(ctx.currentView, bgfx_clear_flags(flags),
                      bgfx_clear_rgba(r, g, b, a), 1.0f, 0U);
   bgfx::touch(ctx.currentView);
@@ -1471,29 +1059,9 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
   device->update_buffer_range = &bgfx_update_buffer_range;
   device->destroy_buffer = &bgfx_destroy_buffer;
   device->bind_uniform_buffer_slot = &bgfx_bind_uniform_buffer_slot;
-  device->create_texture = &bgfx_create_texture;
-  device->update_texture = &bgfx_update_texture;
-  device->destroy_texture = &bgfx_destroy_texture;
-  device->texture_slots_free = &bgfx_texture_slots_free;
-  device->bind_texture_slot = &bgfx_bind_texture_slot;
-  device->create_program_binary = &bgfx_backend::bgfx_create_program_binary;
-  device->create_program_binary_introspected =
-      &bgfx_backend::bgfx_create_program_binary_introspected;
-  device->cooked_program_profile = &bgfx_backend::bgfx_cooked_program_profile;
-  device->destroy_program = &bgfx_backend::bgfx_destroy_program;
-  device->bind_program = &bgfx_backend::bgfx_bind_program;
-  device->shader_param = &bgfx_backend::bgfx_shader_param;
-  device->set_param_mat4 = &bgfx_backend::bgfx_set_param_mat4;
-  device->set_param_mat3 = &bgfx_backend::bgfx_set_param_mat3;
-  device->set_param_f32 = &bgfx_backend::bgfx_set_param_f32;
-  device->set_param_i32 = &bgfx_backend::bgfx_set_param_i32;
-  device->set_param_vec2 = &bgfx_backend::bgfx_set_param_vec2;
-  device->set_param_vec3 = &bgfx_backend::bgfx_set_param_vec3;
-  device->set_param_vec4 = &bgfx_backend::bgfx_set_param_vec4;
-  device->set_param_vec4_array = &bgfx_backend::bgfx_set_param_vec4_array;
-  device->set_param_mat4_array = &bgfx_backend::bgfx_set_param_mat4_array;
-  device->bind_program_uniform_block =
-      &bgfx_backend::bgfx_bind_program_uniform_block;
+  fill_bgfx_texture_entries(device);
+  fill_bgfx_program_entries(device);
+  fill_bgfx_compute_entries(device);
   device->create_geometry = &bgfx_create_geometry;
   device->destroy_geometry = &bgfx_destroy_geometry;
   device->set_geometry_instance_stream = &bgfx_set_geometry_instance_stream;
@@ -1666,6 +1234,7 @@ void shutdown_render_device() noexcept {
   ctx.programs.clear();
   ctx.geometries.clear();
   ctx.targets.clear();
+  release_storage_buffers();
   ctx.stats = DeviceDebugStats{};
   ctx.frameAppliesReset = false;
   ctx.currentState = RenderState{};

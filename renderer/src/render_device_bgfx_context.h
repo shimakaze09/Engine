@@ -2,8 +2,11 @@
 // resource records, generational slot tables, and device context used by
 // the backend's translation units (render_device_bgfx.cpp for resources,
 // views, and draws; render_device_bgfx_programs.cpp for cooked program
-// linking, shader parameters, and sampler application). Engine code
-// above the backend never includes this header.
+// linking, shader parameters, and sampler application;
+// render_device_bgfx_textures.cpp for textures;
+// render_device_bgfx_compute.cpp for compute programs, storage resources
+// and dispatch). Engine code above the backend never includes this
+// header.
 
 #pragma once
 
@@ -31,6 +34,10 @@ static_assert(kMaxPrograms <= kMaxDevicePrograms,
               "the device must hold every program the shader system can");
 inline constexpr std::size_t kMaxDeviceGeometries = 4352U;
 inline constexpr std::size_t kMaxDeviceTargets = 256U;
+// Storage buffers live at once. Each is a whole simulation's state (a
+// particle pool, a cluster list), so a few hundred is far past any
+// scene's need, and well inside bgfx's dynamic vertex buffer table.
+inline constexpr std::size_t kMaxDeviceStorageBuffers = 256U;
 // Matches BGFX_CONFIG_MAX_TEXTURE_SAMPLERS=16 set by the build: bgfx's
 // D3D11 backend hands that count straight to *SetSamplers (hard 16-slot
 // API), so the config must never exceed 16 — and the engine unit map
@@ -87,6 +94,32 @@ struct BgfxTextureRecord final {
   std::int32_t mipLevels = 1;
   bool renderTarget = false;
   bool immutable = false; // created with pixels: bgfx rejects updates
+  bool storage = false;   // created compute-writable (TextureDesc::storage)
+};
+
+/// bgfx buffer behind one engine storage buffer handle: a dynamic vertex
+/// buffer of vec4 float elements, compute-readable, and compute-writable
+/// for a GpuWritten buffer (bgfx forbids CPU writes to those).
+struct BgfxStorageBufferRecord final {
+  bgfx::DynamicVertexBufferHandle handle = BGFX_INVALID_HANDLE;
+  std::uint32_t elementCount = 0U;
+  StorageBufferUse use = StorageBufferUse::CpuWritten;
+};
+
+/// What one storage unit holds for the next dispatch or draw.
+enum class BgfxStorageKind : std::uint8_t {
+  None = 0,
+  Buffer = 1,
+  Image = 2,
+};
+
+/// One storage unit's binding: the engine handle value (a storage buffer
+/// or a texture, by kind), the image mip and the access.
+struct BgfxStorageBinding final {
+  BgfxStorageKind kind = BgfxStorageKind::None;
+  std::uint32_t value = 0U;
+  std::uint8_t mip = 0U;
+  StorageAccess access = StorageAccess::Read;
 };
 
 /// Geometry: referenced engine buffer handles, resolved per draw for
@@ -149,6 +182,8 @@ struct BgfxGlobalUniform final {
 /// registry.
 struct BgfxProgramRecord final {
   bgfx::ProgramHandle handle = BGFX_INVALID_HANDLE;
+  // Linked from a compute stage: only dispatch may submit it.
+  bool compute = false;
   std::uint16_t paramCount = 0U;
   std::uint16_t paramIndices[kMaxProgramParams] = {};
 };
@@ -175,6 +210,9 @@ struct BgfxDeviceContext final {
       geometries{};
   device_slot_detail::DeviceSlotTable<BgfxTargetRecord, kMaxDeviceTargets>
       targets{};
+  device_slot_detail::DeviceSlotTable<BgfxStorageBufferRecord,
+                                      kMaxDeviceStorageBuffers>
+      storageBuffers{};
   // Global uniform registry (see BgfxGlobalUniform) with the dirty list
   // applied once per submit; both reset with the device.
   BgfxGlobalUniform uniforms[kMaxGlobalUniforms] = {};
@@ -187,6 +225,10 @@ struct BgfxDeviceContext final {
   std::uint16_t currentView = 0U;
   std::uint16_t viewsUsed = 0U;
   std::uint32_t boundTextures[kMaxTextureSlots] = {};
+  BgfxStorageBinding boundStorage[kMaxTextureSlots] = {};
+  // True while the current view is a compute pass (opened by a dispatch,
+  // closed by the next bind_render_target).
+  bool computePass = false;
   // Swapchain reset tracking: the frame hook
   // re-resets bgfx when the drawable size or vsync intent changes.
   std::int32_t backBufferWidth = 0;
@@ -229,6 +271,56 @@ void apply_staged_uniforms() noexcept;
 /// called from device shutdown.
 void reset_global_uniforms() noexcept;
 
+/// Claims the frame's next view for `frameBuffer` (invalid for the back
+/// buffer, or for a compute pass), in sequential mode with no clear;
+/// false, with the drop recorded, when the frame's 255 views are spent.
+bool claim_sequential_view(bgfx::FrameBufferHandle frameBuffer,
+                           std::uint16_t *outView) noexcept;
+
+/// Whether the current view takes draws and clears: false, with the drop
+/// recorded under `what`, inside a compute pass.
+bool view_accepts_draws(const char *what) noexcept;
+
+/// The program a draw may submit: the bound program when it is a draw
+/// program and the current view is not a compute pass; nullptr, with the
+/// drop recorded, otherwise.
+BgfxProgramRecord *draw_program_record() noexcept;
+
+/// Applies the bound storage units for the next submit of `program`;
+/// false, with the drop recorded, when a unit is stale or collides with
+/// one of the program's samplers, and the submit must be discarded.
+bool apply_storage_bindings(const BgfxProgramRecord &program) noexcept;
+
+/// Ends any compute pass and unbinds every storage unit; a render-target
+/// bind and the frame's view reset call it.
+void leave_compute_pass() noexcept;
+
+/// Compute device entries (render_device_bgfx_compute.cpp): fills
+/// `device`'s compute entries and caps.compute. Valid only after
+/// bgfx::init.
+void fill_bgfx_compute_entries(RenderDevice *device) noexcept;
+
+/// Texture device entries (render_device_bgfx_textures.cpp): fills
+/// `device`'s texture entries.
+void fill_bgfx_texture_entries(RenderDevice *device) noexcept;
+
+/// Textures create_texture can still make: the room left in the engine's
+/// table and in bgfx's own, whichever is smaller.
+std::uint32_t bgfx_texture_slots_free() noexcept;
+
+/// Program and parameter device entries
+/// (render_device_bgfx_programs.cpp): fills `device`'s program entries.
+void fill_bgfx_program_entries(RenderDevice *device) noexcept;
+
+/// Whether a texture shaped by `desc`, of bgfx format `format`, may be
+/// created as a storage image on this device; false logs why.
+bool storage_texture_allowed(const TextureDesc &desc,
+                             bgfx::TextureFormat::Enum format) noexcept;
+
+/// Destroys every live storage buffer and clears the storage units;
+/// called from device shutdown before bgfx shuts down.
+void release_storage_buffers() noexcept;
+
 // Program/parameter device entries implemented in
 // render_device_bgfx_programs.cpp and wired by fill_bgfx_render_device.
 DeviceProgramHandle bgfx_create_program_binary(
@@ -240,6 +332,9 @@ DeviceProgramHandle bgfx_create_program_binary_introspected(
     const void *fragmentData, std::ptrdiff_t fragmentSize,
     const void *vertexMeta, std::ptrdiff_t vertexMetaSize,
     const void *fragmentMeta, std::ptrdiff_t fragmentMetaSize) noexcept;
+DeviceProgramHandle bgfx_create_compute_program_binary(
+    const void *data, std::ptrdiff_t size, const void *meta,
+    std::ptrdiff_t metaSize) noexcept;
 void bgfx_destroy_program(DeviceProgramHandle program) noexcept;
 void bgfx_bind_program(DeviceProgramHandle program) noexcept;
 ShaderParam bgfx_shader_param(DeviceProgramHandle program,

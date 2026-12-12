@@ -210,6 +210,43 @@ engine_add_test_executable(engine_integration_post_edge_wrap_gpu
 set_tests_properties(engine_integration_post_edge_wrap_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# The compute contract test cooks its own shaders (tests/gpu_shaders) with
+# the production packer into this build tree, so the engine's content
+# carries no test shader. Only a tree that cooks the engine's shaders has
+# the packer and shaderc to do it.
+if(TARGET bgfx_shader_cook)
+    set(_engine_test_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/cooked_test_shaders")
+    add_custom_target(engine_test_shader_cook
+        COMMAND $<TARGET_FILE:asset_packer>
+            --shader-manifest "${CMAKE_SOURCE_DIR}/tests/gpu_shaders/shaders.manifest"
+            --shader-out "${_engine_test_shader_dir}"
+            --shaderc $<TARGET_FILE:shaderc>
+            --shader-include "${bgfx_SOURCE_DIR}/bgfx/src"
+            --profiles "${_ENGINE_SHADER_PROFILES}"
+        COMMENT "Cooking the gpu tests' shaders"
+    )
+    add_dependencies(engine_test_shader_cook asset_packer shaderc)
+
+    engine_add_test_executable(engine_integration_compute_dispatch_gpu
+        SOURCES
+        compute_dispatch_gpu_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/renderer/src
+        PRIVATE_DEPS
+        engine_runtime
+        engine_renderer
+        engine_content
+        LABELS
+        gpu;integration
+    )
+    target_compile_definitions(engine_integration_compute_dispatch_gpu PRIVATE
+        ENGINE_TEST_COMPUTE_SHADER_DIR="${_engine_test_shader_dir}")
+    add_dependencies(engine_integration_compute_dispatch_gpu
+        engine_test_shader_cook)
+    set_tests_properties(engine_integration_compute_dispatch_gpu PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIPPED:")
+endif()
+
 engine_add_test_executable(engine_integration_brdf_lut_values_gpu
     SOURCES
     brdf_lut_values_gpu_test.cpp

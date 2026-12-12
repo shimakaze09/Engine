@@ -41,34 +41,64 @@ namespace {
 // future bumps, so the bump is a review obligation ([REVIEW]).
 constexpr const char *kCookLogicRevision = "cook-logic-2";
 
-/// One engine profile tag with its shaderc platform/profile arguments.
+/// One engine profile tag with its shaderc platform/profile arguments, and
+/// whether the API behind it has a compute stage.
 struct ShaderProfile final {
   const char *tag;
   const char *platform;
   const char *profile;
+  bool compute;
 };
 
 constexpr ShaderProfile kKnownProfiles[] = {
-    {"glsl", "linux", "440"},
-    {"essl", "android", "300_es"},
-    {"spirv", "linux", "spirv"},
-    {"metal", "osx", "metal"},
+    {"glsl", "linux", "440", true},
+    // OpenGL ES 3.0, WebGL2's API, has no compute stage, so compute
+    // entries cook no essl binary and the web device reports no compute.
+    {"essl", "android", "300_es", false},
+    {"spirv", "linux", "spirv", true},
+    {"metal", "osx", "metal", true},
     // dx11 cooks only on a Windows host: shaderc's DXBC backend needs
     // d3dcompiler. The shadow-array unit map fits DXBC's
     // 16-sampler cap, so Windows builds cook it by default.
-    {"dx11", "windows", "s_5_0"},
+    {"dx11", "windows", "s_5_0", true},
     // DXIL for Direct3D 12, through DXC, which ships with shaderc on
     // Windows and Linux hosts (not macOS). Like DXBC it drops samplers
     // read only through texelFetch from its uniform table, so the runtime
     // links it with spirv sidecars.
-    {"dxil", "windows", "s_6_0"},
+    {"dxil", "windows", "s_6_0", true},
 };
+
+/// The pipeline stage a manifest entry cooks for.
+enum class ShaderStage : std::uint8_t {
+  Vertex,
+  Fragment,
+  Compute,
+};
+
+/// shaderc's --type letter for `stage`.
+const char *shaderc_stage_letter(ShaderStage stage) {
+  switch (stage) {
+  case ShaderStage::Vertex:
+    return "v";
+  case ShaderStage::Compute:
+    return "c";
+  case ShaderStage::Fragment:
+  default:
+    return "f";
+  }
+}
+
+/// Whether `profile` cooks entries of `stage`: every profile cooks the
+/// draw stages, and only those whose API has one cook compute.
+bool profile_cooks_stage(const ShaderProfile &profile, ShaderStage stage) {
+  return (stage != ShaderStage::Compute) || profile.compute;
+}
 
 /// One manifest entry: a .sc source, its stage, the runtime output stem,
 /// and its variant define sets.
 struct ShaderEntry final {
   std::string source{};
-  bool isVertex = false;
+  ShaderStage stage = ShaderStage::Fragment;
   std::string output{};
   std::vector<std::vector<std::string>> variants{};
 };
@@ -228,12 +258,14 @@ bool read_manifest(const char *manifestPath,
       return false;
     }
     if (std::strcmp(buffer, "vertex") == 0) {
-      shader.isVertex = true;
+      shader.stage = ShaderStage::Vertex;
     } else if (std::strcmp(buffer, "fragment") == 0) {
-      shader.isVertex = false;
+      shader.stage = ShaderStage::Fragment;
+    } else if (std::strcmp(buffer, "compute") == 0) {
+      shader.stage = ShaderStage::Compute;
     } else {
-      std::fprintf(stderr, "shader cook: entry %zu type must be vertex or "
-                           "fragment\n",
+      std::fprintf(stderr, "shader cook: entry %zu type must be vertex, "
+                           "fragment or compute\n",
                    i);
       return false;
     }
@@ -378,14 +410,14 @@ constexpr bool kDiscardShadercDiagnostics = true;
 std::vector<std::string> build_shaderc_arguments(
     const std::string &sourcePath, const std::string &stagedPath,
     const std::string &varyingPath, const std::string &includeDir,
-    bool isVertex, const std::vector<std::string> &defines,
+    ShaderStage stage, const std::vector<std::string> &defines,
     const ShaderProfile &profile) {
   std::vector<std::string> arguments{"-f",
                                      sourcePath,
                                      "-o",
                                      stagedPath,
                                      "--type",
-                                     isVertex ? "v" : "f",
+                                     shaderc_stage_letter(stage),
                                      "--platform",
                                      profile.platform,
                                      "-p",
@@ -419,12 +451,12 @@ std::vector<std::string> build_shaderc_arguments(
 /// commits every output together once all of them have compiled.
 bool cook_one(const std::string &shadercPath, const std::string &sourcePath,
               const std::string &varyingPath, const std::string &includeDir,
-              bool isVertex, const std::vector<std::string> &defines,
+              ShaderStage stage, const std::vector<std::string> &defines,
               const ShaderProfile &profile, const std::string &finalPath,
               std::vector<char> *outBytes) {
   const std::string stagedPath = finalPath + ".cooking";
   const std::vector<std::string> arguments = build_shaderc_arguments(
-      sourcePath, stagedPath, varyingPath, includeDir, isVertex, defines,
+      sourcePath, stagedPath, varyingPath, includeDir, stage, defines,
       profile);
   const ProcessResult run =
       run_process(shadercPath, arguments, kDiscardShadercDiagnostics);
@@ -460,7 +492,7 @@ bool cook_one(const std::string &shadercPath, const std::string &sourcePath,
   // GL-flavor binaries embed source; spirv/metal are untouched bytecode.
   const bool glFlavor = (std::strcmp(profile.tag, "glsl") == 0) ||
                         (std::strcmp(profile.tag, "essl") == 0);
-  if (!isVertex && glFlavor) {
+  if ((stage == ShaderStage::Fragment) && glFlavor) {
     shrink_frag_data_declaration(bytes);
   }
   if (std::strcmp(profile.tag, "essl") == 0) {
@@ -689,6 +721,9 @@ int run_shader_cook(int argc, char **argv) {
   for (const ShaderEntry &entry : entries) {
     for (const std::vector<std::string> &variant : entry.variants) {
       for (const ShaderProfile &profile : profiles) {
+        if (!profile_cooks_stage(profile, entry.stage)) {
+          continue;
+        }
         outputs.push_back((std::filesystem::path(outDir) /
                            (entry.output + "." + variant_key(variant) +
                             "." + profile.tag + ".bin"))
@@ -717,11 +752,14 @@ int run_shader_cook(int argc, char **argv) {
   for (const ShaderEntry &entry : entries) {
     for (const std::vector<std::string> &variant : entry.variants) {
       for (const ShaderProfile &profile : profiles) {
+        if (!profile_cooks_stage(profile, entry.stage)) {
+          continue;
+        }
         const std::string &finalPath = outputs[outputIndex];
         ++outputIndex;
         std::vector<char> bytes;
         if (!cook_one(shadercPath, (manifestDir / entry.source).string(),
-                      varyingPath, includeDir, entry.isVertex, variant, profile,
+                      varyingPath, includeDir, entry.stage, variant, profile,
                       finalPath, &bytes)) {
           // Nothing was written: the previous set and the stamp that
           // certifies it are exactly as they were.

@@ -109,6 +109,26 @@ void null_set_viewport(std::int32_t, std::int32_t, std::int32_t,
                        std::int32_t) noexcept {}
 void null_clear(ClearFlags, float, float, float, float) noexcept {}
 
+DeviceProgramHandle null_create_compute_program_binary(const void *,
+                                                       std::ptrdiff_t,
+                                                       const void *,
+                                                       std::ptrdiff_t) noexcept {
+  return DeviceProgramHandle{next_handle()};
+}
+DeviceStorageBufferHandle null_create_storage_buffer(std::uint32_t,
+                                                     StorageBufferUse,
+                                                     const float *) noexcept {
+  return DeviceStorageBufferHandle{next_handle()};
+}
+void null_update_storage_buffer(DeviceStorageBufferHandle, std::uint32_t,
+                                const float *, std::uint32_t) noexcept {}
+void null_destroy_storage_buffer(DeviceStorageBufferHandle) noexcept {}
+void null_bind_storage_buffer(std::uint32_t, DeviceStorageBufferHandle,
+                              StorageAccess) noexcept {}
+void null_bind_storage_image(std::uint32_t, DeviceTextureHandle, std::int32_t,
+                             StorageAccess) noexcept {}
+void null_dispatch(std::uint32_t, std::uint32_t, std::uint32_t) noexcept {}
+
 DeviceQueryHandle null_create_timestamp_query() noexcept {
   return DeviceQueryHandle{next_handle()};
 }
@@ -124,6 +144,36 @@ std::uint64_t null_native_texture_id(DeviceTextureHandle) noexcept {
 DeviceDebugStats null_debug_stats() noexcept { return DeviceDebugStats{}; }
 
 bool null_frame_applies_reset() noexcept { return false; }
+
+void fill_null_program_entries(RenderDevice *device) noexcept {
+  device->create_program_binary = &null_create_program_binary;
+  device->create_program_binary_introspected =
+      &null_create_program_binary_introspected;
+  device->cooked_program_profile = &null_cooked_program_profile;
+  device->destroy_program = &null_destroy_program;
+  device->bind_program = &null_bind_program;
+  device->shader_param = &null_shader_param;
+  device->set_param_mat4 = &null_set_param_mat4;
+  device->set_param_mat3 = &null_set_param_mat3;
+  device->set_param_f32 = &null_set_param_f32;
+  device->set_param_i32 = &null_set_param_i32;
+  device->set_param_vec2 = &null_set_param_vec2;
+  device->set_param_vec3 = &null_set_param_vec3;
+  device->set_param_vec4 = &null_set_param_vec4;
+  device->set_param_vec4_array = &null_set_param_vec4_array;
+  device->set_param_mat4_array = &null_set_param_mat4_array;
+  device->bind_program_uniform_block = &null_bind_program_uniform_block;
+}
+
+void fill_null_compute_entries(RenderDevice *device) noexcept {
+  device->create_compute_program_binary = &null_create_compute_program_binary;
+  device->create_storage_buffer = &null_create_storage_buffer;
+  device->update_storage_buffer = &null_update_storage_buffer;
+  device->destroy_storage_buffer = &null_destroy_storage_buffer;
+  device->bind_storage_buffer = &null_bind_storage_buffer;
+  device->bind_storage_image = &null_bind_storage_image;
+  device->dispatch = &null_dispatch;
+}
 
 } // namespace
 
@@ -146,6 +196,10 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   // The desktop floor, so headless runs lay tables out the way a D3D
   // device would.
   device->caps.maxTextureDimension = 16384;
+  // The compute entries below accept every call, but a dispatch computes
+  // nothing, so the device reports none: a caller with a CPU path takes
+  // it headless rather than reading results no dispatch wrote.
+  device->caps.compute = false;
 
   device->create_buffer = &null_create_buffer;
   device->update_buffer = &null_update_buffer;
@@ -156,23 +210,7 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   device->update_texture = &null_update_texture;
   device->destroy_texture = &null_destroy_texture;
   device->bind_texture_slot = &null_bind_texture_slot;
-  device->create_program_binary = &null_create_program_binary;
-  device->create_program_binary_introspected =
-      &null_create_program_binary_introspected;
-  device->cooked_program_profile = &null_cooked_program_profile;
-  device->destroy_program = &null_destroy_program;
-  device->bind_program = &null_bind_program;
-  device->shader_param = &null_shader_param;
-  device->set_param_mat4 = &null_set_param_mat4;
-  device->set_param_mat3 = &null_set_param_mat3;
-  device->set_param_f32 = &null_set_param_f32;
-  device->set_param_i32 = &null_set_param_i32;
-  device->set_param_vec2 = &null_set_param_vec2;
-  device->set_param_vec3 = &null_set_param_vec3;
-  device->set_param_vec4 = &null_set_param_vec4;
-  device->set_param_vec4_array = &null_set_param_vec4_array;
-  device->set_param_mat4_array = &null_set_param_mat4_array;
-  device->bind_program_uniform_block = &null_bind_program_uniform_block;
+  fill_null_program_entries(device);
   device->create_geometry = &null_create_geometry;
   device->destroy_geometry = &null_destroy_geometry;
   device->set_geometry_instance_stream = &null_set_geometry_instance_stream;
@@ -186,6 +224,7 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   device->apply_render_state = &null_apply_render_state;
   device->set_viewport = &null_set_viewport;
   device->clear = &null_clear;
+  fill_null_compute_entries(device);
   device->create_timestamp_query = &null_create_timestamp_query;
   device->destroy_timestamp_query = &null_destroy_timestamp_query;
   device->write_timestamp = &null_write_timestamp;
