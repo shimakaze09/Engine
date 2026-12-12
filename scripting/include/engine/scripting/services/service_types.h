@@ -32,6 +32,7 @@ using engine::math::LightComponent;
 using engine::math::LightType;
 using engine::math::MeshComponent;
 using engine::math::NameComponent;
+using engine::math::ParticleEmitterCommand;
 using engine::math::PointLightComponent;
 using engine::math::RigidBody;
 using engine::math::ScriptComponent;
