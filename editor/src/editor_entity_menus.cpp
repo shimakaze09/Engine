@@ -9,6 +9,7 @@
 #include "editor_facet_controls.h"
 #include "editor_session.h"
 #include "editor_symbols.h"
+#include "engine/core/string_util.h"
 
 namespace engine::editor {
 
@@ -121,6 +122,30 @@ EntityMenuChoice draw_empty_space_menu_items() noexcept {
   ImGui::Separator();
   action_item(EditorAction::Paste, &choice);
   return choice;
+}
+
+bool find_entity_menu_creation(const char *name,
+                               EntityMenuChoice *out) noexcept {
+  if ((name == nullptr) || (out == nullptr)) {
+    return false;
+  }
+  EntityMenuChoice choice{};
+  if (core::equals_ignoring_case(name, "Empty")) {
+    choice.kind = EntityMenuChoice::Kind::CreateEmpty;
+  } else if (core::equals_ignoring_case(name, "Camera")) {
+    choice.kind = EntityMenuChoice::Kind::CreateCamera;
+  }
+  for (const auto &item : kPrimitives) {
+    if (core::equals_ignoring_case(name, item.label)) {
+      choice.kind = EntityMenuChoice::Kind::CreatePrimitive;
+      choice.primitive = item.primitive;
+    }
+  }
+  if (choice.kind == EntityMenuChoice::Kind::None) {
+    return false;
+  }
+  *out = choice;
+  return true;
 }
 
 bool run_entity_menu_choice(const EntityMenuChoice &choice,

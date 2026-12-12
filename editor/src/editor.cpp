@@ -52,6 +52,7 @@
 
 #include <stb_image.h>
 
+#include "editor_action_commands.h"
 #include "editor_agent_edits.h"
 #include "editor_audio_preview.h"
 #include "editor_autosave.h"
@@ -231,6 +232,7 @@ void register_editor_console_commands() noexcept {
   static_cast<void>(register_audio_preview_command());
   static_cast<void>(register_import_contents_command());
   static_cast<void>(register_selection_commands());
+  static_cast<void>(register_action_commands());
 }
 
 } // namespace

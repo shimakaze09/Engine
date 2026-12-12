@@ -54,6 +54,12 @@ bool draw_camera_menu_item() noexcept;
 /// edited: the one list every 3D Object menu shows.
 EntityMenuChoice draw_primitive_menu_items() noexcept;
 
+/// The creation a menu item named `name` makes, compared ignoring case:
+/// "Empty", "Camera" or a primitive's label ("Cube", …). False, `out`
+/// untouched, for any other name.
+bool find_entity_menu_creation(const char *name,
+                               EntityMenuChoice *out) noexcept;
+
 /// Runs `choice`: an action through the action table, a creation at
 /// `placement`. A created entity becomes the selection. False when nothing
 /// ran or it was refused.
