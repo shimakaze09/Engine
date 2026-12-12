@@ -6,6 +6,7 @@
 #include "debug_bindings.h"
 #include "lua_math_values.h"
 #include "lua_state.h"
+#include "script_namespaces.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -87,22 +88,49 @@ void fill_lua_where(const char *message, core::Diagnostic *record) noexcept {
   }
 }
 
-/// Carries a chunk path into the protected load trampoline.
+/// Carries a chunk path into the protected load trampoline, and the path
+/// of the host script whose namespace it runs in, or null for a namespace
+/// of its own.
 struct ChunkLoadArgs final {
   const char *path = nullptr;
+  const char *hostPath = nullptr;
 };
 
 /// Protected trampoline: loads the chunk file as text only, re-raising the
 /// load error (syntax, I/O, memory, or a bytecode chunk) so the wrapping
-/// pcall catches it. Script sources are always text: Lua's undumper trusts
-/// its input, so a .lua file that begins with the bytecode signature is a
-/// load error, never a chunk.
+/// pcall catches it, and gives the chunk its namespace. Script sources are
+/// always text: Lua's undumper trusts its input, so a .lua file that
+/// begins with the bytecode signature is a load error, never a chunk.
 int chunk_load_trampoline(lua_State *state) noexcept {
   auto *args = static_cast<ChunkLoadArgs *>(lua_touserdata(state, 1));
   if (luaL_loadfilex(state, args->path, "t") != LUA_OK) {
     return lua_error(state);
   }
+  if (args->hostPath != nullptr) {
+    push_host_namespace(state, args->hostPath);
+  } else {
+    push_script_namespace(state);
+  }
+  static_cast<void>(set_function_namespace(state, -2));
   return 1;
+}
+
+bool load_chunk_in(lua_State *state, const char *path, const char *hostPath,
+                   const char *context) noexcept {
+  if ((state == nullptr) || (path == nullptr)) {
+    return false;
+  }
+  char osPath[1024] = {};
+  if (!resolve_script_os_path(path, osPath, sizeof(osPath))) {
+    core::log_message(core::LogLevel::Error, "scripting",
+                      "script path too long to resolve");
+    return false;
+  }
+  ChunkLoadArgs args{};
+  args.path = osPath;
+  args.hostPath = hostPath;
+  return protected_c_operation(state, &chunk_load_trampoline, &args, 1,
+                               context);
 }
 
 /// Carries the created registry reference out of the ref trampoline.
@@ -359,19 +387,12 @@ bool resolve_script_os_path(const char *path, char *out,
 
 bool protected_load_chunk(lua_State *state, const char *path,
                           const char *context) noexcept {
-  if ((state == nullptr) || (path == nullptr)) {
-    return false;
-  }
-  char osPath[1024] = {};
-  if (!resolve_script_os_path(path, osPath, sizeof(osPath))) {
-    core::log_message(core::LogLevel::Error, "scripting",
-                      "script path too long to resolve");
-    return false;
-  }
-  ChunkLoadArgs args{};
-  args.path = osPath;
-  return protected_c_operation(state, &chunk_load_trampoline, &args, 1,
-                               context);
+  return load_chunk_in(state, path, nullptr, context);
+}
+
+bool protected_load_host_chunk(lua_State *state, const char *path,
+                               const char *context) noexcept {
+  return load_chunk_in(state, path, path, context);
 }
 
 bool protected_registry_ref(lua_State *state, int *outRef,

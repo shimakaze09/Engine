@@ -489,6 +489,10 @@ FetchContent_Declare(
     GIT_TAG 6443185167c77adcc8552a3fee7edab7895db1a9 # v5.4.6
 )
 FetchContent_MakeAvailable(lua)
+# The engine's read-only tables, applied before Lua compiles (decision
+# 0029).
+include(${CMAKE_SOURCE_DIR}/cmake/patch_lua.cmake)
+engine_patch_lua("${lua_SOURCE_DIR}")
 
 set(ENGINE_LUA_SOURCE_DIR ${lua_SOURCE_DIR})
 add_library(engine_lua STATIC

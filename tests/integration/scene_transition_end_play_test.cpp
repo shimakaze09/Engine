@@ -202,8 +202,8 @@ int main() {
   const char *counterScript =
       "local M = {}\n"
       "function M.on_end_play(self)\n"
-      "    end_play_count = (end_play_count or 0) + 1\n"
-      "    end_play_names = (end_play_names or \"\") ..\n"
+      "    shared.end_play_count = (shared.end_play_count or 0) + 1\n"
+      "    shared.end_play_names = (shared.end_play_names or \"\") ..\n"
       "        engine.get_name(self) .. \";\"\n"
       "end\n"
       "return M\n";
@@ -213,8 +213,8 @@ int main() {
   // end_play_count/end_play_names, shared by tests 3/4/6.
   const char *utilScript =
       "function ep_reset_counters()\n"
-      "    end_play_count = 0\n"
-      "    end_play_names = \"\"\n"
+      "    shared.end_play_count = 0\n"
+      "    shared.end_play_names = \"\"\n"
       "end\n";
   if (!write_text_file(kSceneBScript, sceneBScript) ||
       !write_text_file(kSceneCScript, sceneCScript) ||
@@ -272,7 +272,7 @@ int main() {
           "    engine.load_scene(\"ep_scene_b.scene\")\n"
           "end\n"
           "function M.on_end_play(self)\n"
-          "    saved_progress = 42\n"
+          "    shared.saved_progress = 42\n"
           "end\n"
           "return M\n";
       if (!write_text_file(kSceneAScript, sceneAScript) ||
@@ -296,9 +296,9 @@ int main() {
         if (result == 0) {
           const char *probe =
               "function ep_read_saved_progress()\n"
-              "    if saved_progress ~= 42 then\n"
+              "    if shared.saved_progress ~= 42 then\n"
               "        error('on_end_play state lost across load_scene: ' ..\n"
-              "              tostring(saved_progress))\n"
+              "              tostring(shared.saved_progress))\n"
               "    end\n"
               "end\n";
           if (!write_text_file("ep_probe.lua", probe) ||
@@ -373,13 +373,13 @@ int main() {
           "    engine.load_scene(\"ep_scene_b.scene\")\n"
           "end\n"
           "function ep_assert_many_dispatched()\n"
-          "    if (end_play_count or 0) ~= 5 then\n"
+          "    if (shared.end_play_count or 0) ~= 5 then\n"
           "        error('expected 5 on_end_play dispatches, got ' ..\n"
-          "              tostring(end_play_count))\n"
+          "              tostring(shared.end_play_count))\n"
           "    end\n"
           "    for i = 0, 4 do\n"
           "        local marker = \"Many\" .. tostring(i) .. \";\"\n"
-          "        if not string.find(end_play_names, marker, 1, true) then\n"
+          "        if not string.find(shared.end_play_names, marker, 1, true) then\n"
           "            error('entity ' .. marker .. ' missing from dispatch order log')\n"
           "        end\n"
           "    end\n"
@@ -425,9 +425,9 @@ int main() {
               "    engine.load_scene(\"ep_scene_b.scene\")\n"
               "end\n"
               "function ep_assert_single_dispatch()\n"
-              "    if (end_play_count or 0) ~= 1 then\n"
+              "    if (shared.end_play_count or 0) ~= 1 then\n"
               "        error('expected exactly one on_end_play, got ' ..\n"
-              "              tostring(end_play_count))\n"
+              "              tostring(shared.end_play_count))\n"
               "    end\n"
               "end\n";
           if (!write_text_file(kSceneAScript, helper) ||
@@ -460,16 +460,16 @@ int main() {
     } else {
       const char *iterScript =
           "function ep_iter_setup()\n"
-          "    end_play_count = 0\n"
+          "    shared.end_play_count = 0\n"
           "end\n"
           "function ep_iter_new_scene()\n"
           "    engine.new_scene()\n"
           "end\n"
           "function ep_iter_assert(expected)\n"
-          "    if end_play_count ~= expected then\n"
+          "    if shared.end_play_count ~= expected then\n"
           "        error('iteration mismatch: expected ' ..\n"
           "              tostring(expected) .. ' got ' ..\n"
-          "              tostring(end_play_count))\n"
+          "              tostring(shared.end_play_count))\n"
           "    end\n"
           "end\n"
           "function ep_iter_assert_float(expected)\n"
@@ -522,9 +522,9 @@ int main() {
             "    engine.load_scene(\"ep_scene_missing.scene\")\n"
             "end\n"
             "function ep_assert_no_dispatch()\n"
-            "    if (end_play_count or 0) ~= 0 then\n"
+            "    if (shared.end_play_count or 0) ~= 0 then\n"
             "        error('on_end_play fired for a failed load: ' ..\n"
-            "              tostring(end_play_count))\n"
+            "              tostring(shared.end_play_count))\n"
             "    end\n"
             "end\n";
         if (!write_text_file(kSceneAScript, helper) ||
@@ -566,11 +566,11 @@ int main() {
           "    engine.load_scene(\"ep_scene_b.scene\")\n"
           "end\n"
           "function M.on_end_play(self)\n"
-          "    reentrant_count = (reentrant_count or 0) + 1\n"
+          "    shared.reentrant_count = (shared.reentrant_count or 0) + 1\n"
           "    engine.load_scene(\"ep_scene_c.scene\")\n"
           "    engine.new_scene()\n"
-          "    reentrant_spawn = engine.spawn_entity()\n"
-          "    reentrant_destroy_ok = engine.destroy_entity(self)\n"
+          "    shared.reentrant_spawn = engine.spawn_entity()\n"
+          "    shared.reentrant_destroy_ok = engine.destroy_entity(self)\n"
           "end\n"
           "return M\n";
       if (!write_text_file(kReentrancyScript, reentrancyScript) ||
@@ -599,11 +599,11 @@ int main() {
         } else {
           const char *probe =
               "function ep_assert_reentrancy_contained()\n"
-              "    if reentrant_count ~= 1 then\n"
+              "    if shared.reentrant_count ~= 1 then\n"
               "        error('on_end_play fired other than once: ' ..\n"
-              "              tostring(reentrant_count))\n"
+              "              tostring(shared.reentrant_count))\n"
               "    end\n"
-              "    if reentrant_spawn ~= nil then\n"
+              "    if shared.reentrant_spawn ~= nil then\n"
               "        error('reentrant spawn_entity was not rejected')\n"
               "    end\n"
               "end\n";
@@ -640,14 +640,14 @@ int main() {
           "    engine.load_scene(\"ep_scene_b.scene\")\n"
           "end\n"
           "function M.on_end_play(self)\n"
-          "    stale_move_queued = engine.set_position(self, 100, 200, 300)\n"
+          "    shared.stale_move_queued = engine.set_position(self, 100, 200, 300)\n"
           "end\n"
           "return M\n";
       const char *probe =
           "function ep_assert_stale_move_queued()\n"
-          "    if stale_move_queued ~= true then\n"
+          "    if shared.stale_move_queued ~= true then\n"
           "        error('on_end_play set_position was not accepted: ' ..\n"
-          "              tostring(stale_move_queued))\n"
+          "              tostring(shared.stale_move_queued))\n"
           "    end\n"
           "end\n";
       engine::runtime::Entity starter{};
@@ -706,7 +706,7 @@ int main() {
               "local M = {}\n"
               "function M.on_end_play(self)\n"
               "    local goal = engine.find_entity_by_name(\"GoalB\")\n"
-              "    same_epoch_move = engine.set_position(goal, 7, 8, 9)\n"
+              "    shared.same_epoch_move = engine.set_position(goal, 7, 8, 9)\n"
               "end\n"
               "return M\n";
           engine::runtime::Entity mover{};
