@@ -309,6 +309,7 @@ enum class DepthTest : std::uint8_t {
 enum class BlendMode : std::uint8_t {
   Disabled = 0,
   Alpha = 1, // src-alpha / one-minus-src-alpha
+  Additive = 2, // src-alpha / one: light added to what is behind
 };
 
 /// Face-culling intent for subsequent draws.

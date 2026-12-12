@@ -17,6 +17,7 @@
 #include "engine/renderer/device_conventions.h"
 #include "engine/renderer/environment_lighting.h"
 #include "engine/renderer/material.h"
+#include "engine/renderer/particle_draw.h"
 #include "engine/renderer/reflection_probes.h"
 #include "engine/renderer/render_settings.h"
 #include "engine/renderer/render_view.h"
@@ -61,6 +62,9 @@ struct RenderViewDesc final {
   /// Exactly one view per frame should: the Scene view when one renders,
   /// else the Game view.
   bool drawOverlays = true;
+  /// The particles it draws after the scene's surfaces, before
+  /// post-processing; null draws none. The list must outlive the flush.
+  const ParticleDrawList *particles = nullptr;
 };
 
 /// Renders one view into its own targets. The Game view goes first each

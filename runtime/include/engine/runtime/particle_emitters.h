@@ -2,9 +2,10 @@
 // starts each enabled emitter that plays on start, steps every emitter's
 // particles at the fixed step from its entity's world transform, and
 // forgets an emitter when its component or entity goes or the World's
-// content is replaced. Scripts and agents play, stop and clear an
-// emitter through command(). The particle pools and the loaded Particle
-// System assets are runtime state held here, never in the component.
+// content is replaced, and lays every live particle out as the renderer's
+// ParticleDrawList. Scripts and agents play, stop and clear an emitter
+// through command(). The particle pools, the loaded Particle System assets
+// and their textures are runtime state held here, never in the component.
 
 #pragma once
 
@@ -12,11 +13,23 @@
 #include <cstdint>
 
 #include "engine/content/asset_catalog.h"
+#include "engine/renderer/particle_draw.h"
 #include "engine/runtime/particle_simulation.h"
 #include "engine/runtime/particle_system.h"
 #include "engine/runtime/world.h"
 
 namespace engine::runtime {
+
+/// How a Particle System asset's texture is loaded and released: the
+/// renderer's texture loader in the running engine, a stand-in in tests.
+/// A null load leaves every asset untextured.
+struct ParticleTextureLoader final {
+  renderer::TextureHandle (*load)(const char *virtualPath,
+                                  void *userData) noexcept = nullptr;
+  void (*release)(renderer::TextureHandle texture,
+                  void *userData) noexcept = nullptr;
+  void *userData = nullptr;
+};
 
 /// The particle pools of ParticleEmitter components, one entry per
 /// emitter.
@@ -24,8 +37,13 @@ class ParticleEmitters final {
 public:
   /// Distinct Particle System assets loaded at once.
   static constexpr std::size_t kMaxLoadedSystems = 64U;
+  /// Particles the draw list holds; past it an emitter's newest particles
+  /// are left out, with one warning.
+  static constexpr std::size_t kMaxDrawnParticles = 65536U;
 
-  ParticleEmitters() noexcept = default;
+  explicit ParticleEmitters(ParticleTextureLoader textures = {}) noexcept
+      : m_textures(textures) {}
+  ~ParticleEmitters() noexcept;
   ParticleEmitters(const ParticleEmitters &) = delete;
   ParticleEmitters &operator=(const ParticleEmitters &) = delete;
 
@@ -38,9 +56,16 @@ public:
   void step(const World &world, const content::AssetCatalog *catalog,
             float dt) noexcept;
 
-  /// Frees every pool and forgets every emitter and loaded asset: the end
-  /// of play.
+  /// Frees every pool, releases every texture and forgets every emitter
+  /// and loaded asset: the end of play.
   void clear() noexcept;
+
+  /// Every live particle as of the last step(), one batch per emitter
+  /// with particles, for the renderer. Valid until the next step() or
+  /// clear().
+  const renderer::ParticleDrawList &draw_list() const noexcept {
+    return m_drawList;
+  }
 
   /// Applies `command` to `entity`'s emitter; false, changing nothing,
   /// when the entity has no ParticleEmitter or every emitter slot is held.
@@ -74,6 +99,7 @@ private:
   struct LoadedSystem final {
     core::AssetRef ref{};
     ParticleSystemDesc desc{};
+    renderer::TextureHandle texture{};
     bool used = false;
   };
 
@@ -92,10 +118,21 @@ private:
   void sync(const World &world, const content::AssetCatalog *catalog,
             Entity entity, const ParticleEmitterComponent &emitter,
             float dt) noexcept;
+  void load_texture(const content::AssetCatalog *catalog,
+                    LoadedSystem &system) noexcept;
+  /// Lays every live particle out in m_drawList.
+  void build_draw_list() noexcept;
+  bool append_batch(const Entry &entry) noexcept;
 
   Entry m_entries[World::kMaxParticleEmitterComponents]{};
   LoadedSystem m_systems[kMaxLoadedSystems]{};
   std::uint32_t m_contentEpoch = 0U;
+  ParticleTextureLoader m_textures{};
+  renderer::ParticleBatch m_batches[World::kMaxParticleEmitterComponents]{};
+  /// kMaxDrawnParticles instances, allocated when an emitter first starts.
+  renderer::ParticleInstance *m_instances = nullptr;
+  renderer::ParticleDrawList m_drawList{};
+  bool m_drawOverflowReported = false;
 };
 
 } // namespace engine::runtime

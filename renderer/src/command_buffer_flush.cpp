@@ -12,6 +12,7 @@
 #include "command_buffer_post_resources.h"
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
+#include "particle_pass.h"
 
 #include <algorithm>
 #include <array>
@@ -85,6 +86,64 @@ void begin_view_flush(BackendState &backend, const RenderDevice *dev,
     gpu_profiler_begin_frame();
     apply_quality_preset_if_changed();
   }
+}
+
+/// The sky environment's image-based light, baked on first use of each
+/// environment; unavailable when there is none or a bake failed.
+IblSelection sky_ibl(BackendState &backend, const RenderDevice *dev,
+                     TextureHandle envTexture,
+                     DeviceTextureHandle envSkyboxTexture,
+                     const ReflectionProbeBakeSettings &settings) noexcept {
+  IblSelection skyIbl{};
+  if (envSkyboxTexture != kInvalidDeviceTexture) {
+    IblBakeSource skySource{};
+    skySource.cubemap = envSkyboxTexture;
+    skySource.texture = envTexture;
+    skyIbl.prefiltered = ensure_prefiltered_environment(
+        backend, dev, backend.skyEnvironment, skySource, settings);
+    skyIbl.irradiance = ensure_irradiance_environment(
+        backend, dev, backend.skyEnvironment, skySource, settings);
+    skyIbl.prefilteredMipLevels = backend.skyEnvironment.prefilteredMipLevels;
+  }
+  skyIbl.available = (skyIbl.prefiltered != kInvalidDeviceTexture) &&
+                     (skyIbl.irradiance != kInvalidDeviceTexture) &&
+                     (backend.brdfLutTexture != kInvalidDeviceTexture);
+  return skyIbl;
+}
+
+/// Groups the view's opaque draws into instanced batches and returns how
+/// many there are. A failed grow leaves the buffer empty instead of
+/// terminating the process, and build_static_mesh_batches treats zero
+/// capacity as no batches, so opaque instancing degrades to none for the
+/// frame.
+std::size_t static_mesh_batches(BackendState &backend,
+                                const CommandBufferView &view,
+                                std::size_t opaqueCount) noexcept {
+  if ((backend.staticMeshBatches.size() < opaqueCount) &&
+      !backend.staticMeshBatches.allocate(opaqueCount)) {
+    static bool warnedBatchAllocFailure = false;
+    if (!warnedBatchAllocFailure) {
+      core::log_message(core::LogLevel::Warning, "renderer",
+                        "static mesh batch buffer allocation failed; "
+                        "opaque batching skipped this frame");
+      warnedBatchAllocFailure = true;
+    }
+  }
+  return build_static_mesh_batches(view, 0U, opaqueCount,
+                                   backend.staticMeshBatches.data(),
+                                   backend.staticMeshBatches.size());
+}
+
+/// The GPU profiler's last timings of the passes every path runs.
+void record_gpu_pass_timings(RendererFrameStats &stats) noexcept {
+  stats.gpuSceneMs = gpu_profiler_pass_ms(GpuPassId::Scene);
+  stats.gpuTimingAvailable = gpu_profiler_supported();
+  stats.gpuTonemapMs = gpu_profiler_pass_ms(GpuPassId::Tonemap);
+  stats.gpuBloomMs = gpu_profiler_pass_ms(GpuPassId::Bloom);
+  stats.gpuShadowMapMs = gpu_profiler_pass_ms(GpuPassId::ShadowMap);
+  stats.gpuSpotShadowMs = gpu_profiler_pass_ms(GpuPassId::SpotShadowMap);
+  stats.gpuPointShadowMs = gpu_profiler_pass_ms(GpuPassId::PointShadowMap);
+  stats.gpuAutoExposureMs = gpu_profiler_pass_ms(GpuPassId::AutoExposure);
 }
 
 } // namespace
@@ -194,22 +253,8 @@ void flush_renderer_view(const RenderViewDesc &view,
   const TextureHandle envTexture = renderer_context().activeSkyboxTexture;
   const DeviceTextureHandle envSkyboxTexture =
       active_skybox_device_texture(backend);
-  IblSelection skyIbl{};
-  if (envSkyboxTexture != kInvalidDeviceTexture) {
-    IblBakeSource skySource{};
-    skySource.cubemap = envSkyboxTexture;
-    skySource.texture = envTexture;
-    skyIbl.prefiltered =
-        ensure_prefiltered_environment(backend, dev, backend.skyEnvironment,
-                                       skySource, environmentBakeSettings);
-    skyIbl.irradiance =
-        ensure_irradiance_environment(backend, dev, backend.skyEnvironment,
-                                      skySource, environmentBakeSettings);
-    skyIbl.prefilteredMipLevels = backend.skyEnvironment.prefilteredMipLevels;
-  }
-  skyIbl.available = (skyIbl.prefiltered != kInvalidDeviceTexture) &&
-                     (skyIbl.irradiance != kInvalidDeviceTexture) &&
-                     (backend.brdfLutTexture != kInvalidDeviceTexture);
+  const IblSelection skyIbl = sky_ibl(backend, dev, envTexture,
+                                      envSkyboxTexture, environmentBakeSettings);
 
   const bool useDeferred =
       backend.deferredAvailable && backend.cvars.deferred.get_bool(true);
@@ -269,24 +314,8 @@ void flush_renderer_view(const RenderViewDesc &view,
   backend.view().hasImage = true;
   const IblSelection viewIbl =
       select_view_environment(backend, viewIndex, camera.position, skyIbl);
-  if (backend.staticMeshBatches.size() < opaqueCount) {
-    // A failed grow leaves the buffer empty instead of terminating the
-    // process; build_static_mesh_batches already
-    // treats zero capacity as "produce zero batches" so opaque instancing
-    // degrades to no batching this frame instead of crashing the process.
-    if (!backend.staticMeshBatches.allocate(opaqueCount)) {
-      static bool warnedBatchAllocFailure = false;
-      if (!warnedBatchAllocFailure) {
-        core::log_message(core::LogLevel::Warning, "renderer",
-                          "static mesh batch buffer allocation failed; "
-                          "opaque batching skipped this frame");
-        warnedBatchAllocFailure = true;
-      }
-    }
-  }
-  const std::size_t opaqueBatchCount = build_static_mesh_batches(
-      commandBufferView, 0U, opaqueCount, backend.staticMeshBatches.data(),
-      backend.staticMeshBatches.size());
+  const std::size_t opaqueBatchCount =
+      static_mesh_batches(backend, commandBufferView, opaqueCount);
 
   FrameFlushContext ctx{backend,
                         dev,
@@ -328,23 +357,16 @@ void flush_renderer_view(const RenderViewDesc &view,
   } else {
     flush_forward_path(ctx);
   }
+  flush_particle_pass(ctx, view.particles, useDeferred);
   if (view.drawOverlays) {
     flush_debug_overlay(ctx);
   }
   flush_post_chain(ctx);
 
-  frameStats = ctx.frameStats;
-
-  frameStats.gpuSceneMs = gpu_profiler_pass_ms(GpuPassId::Scene);
-  frameStats.gpuTimingAvailable = gpu_profiler_supported();
-  frameStats.gpuTonemapMs = gpu_profiler_pass_ms(GpuPassId::Tonemap);
-  frameStats.gpuBloomMs = gpu_profiler_pass_ms(GpuPassId::Bloom);
-  frameStats.gpuShadowMapMs = gpu_profiler_pass_ms(GpuPassId::ShadowMap);
-  frameStats.gpuSpotShadowMs = gpu_profiler_pass_ms(GpuPassId::SpotShadowMap);
-  frameStats.gpuPointShadowMs = gpu_profiler_pass_ms(GpuPassId::PointShadowMap);
-  frameStats.gpuAutoExposureMs = gpu_profiler_pass_ms(GpuPassId::AutoExposure);
   // The deferred path reports its own G-buffer/lighting/SSAO timings into
   // ctx.frameStats; a forward frame leaves them at zero.
+  frameStats = ctx.frameStats;
+  record_gpu_pass_timings(frameStats);
   if (gameView) {
     renderer_context().lastFrameStats = frameStats;
   }

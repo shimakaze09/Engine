@@ -2609,6 +2609,7 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_lighting.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_masked_programs.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_post.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/particle_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_sky.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp

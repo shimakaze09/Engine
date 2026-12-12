@@ -11,7 +11,7 @@
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
   "renderer/src/render_device_bgfx.cpp": 1397,
   "runtime/include/engine/runtime/world.h": 1446,
-  "runtime/src/engine_pipeline.cpp": 2210,
+  "runtime/src/engine_pipeline.cpp": 2183,
   "runtime/src/scripting_bridge.cpp": 1390,
   "runtime/src/serialization_util.cpp": 1582,
   "runtime/src/world_components.cpp": 1548,
@@ -698,12 +698,11 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "cognitive": [48],
-    "lines": [228]
+    "cognitive": [43],
+    "lines": [214]
    },
    "refresh_backend_program_state": {
-    "cognitive": [29],
-    "lines": [150]
+    "lines": [123]
    }
   },
   "renderer/src/command_buffer_capture.cpp": {
@@ -713,8 +712,8 @@
   },
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
-    "cognitive": [38],
-    "lines": [228]
+    "cognitive": [30],
+    "lines": [191]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
@@ -813,9 +812,8 @@
   },
   "renderer/src/command_buffer_init_post.cpp": {
    "init_backend_post": {
-    "cognitive": [39],
-    "lines": [189],
-    "nesting": [5]
+    "cognitive": [27],
+    "lines": [152]
    }
   },
   "renderer/src/command_buffer_reflection_probes.cpp": {
@@ -1052,7 +1050,7 @@
     "lines": [91]
    },
    "stage_render": {
-    "lines": [86]
+    "lines": [69]
    },
    "stage_render_prep_graph": {
     "cognitive": [30],

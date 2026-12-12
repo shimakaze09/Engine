@@ -87,6 +87,7 @@
 #include "mesh_reference_resolution.h"
 #include "scene_environment.h"
 #include "simulation_step.h"
+#include "stage_failure_injector.h"
 
 namespace engine {
 
@@ -407,7 +408,8 @@ struct EnginePipeline::Impl final {
   runtime::AudioSources audioSources{};
   /// The particles of the World's ParticleEmitter components during play,
   /// stepped in run_fixed_tick_scripts; its pools free with this Impl.
-  runtime::ParticleEmitters particleEmitters{};
+  runtime::ParticleEmitters particleEmitters{
+      runtime::production_particle_textures()};
   runtime::EngineRendererService rendererService{};
 
   // --- Run lifetime ---
@@ -501,11 +503,7 @@ struct EnginePipeline::Impl final {
   core::CVarRef maxFpsCvar{"r_max_fps"};
   core::CVarRef timeScaleCvar{"sim.time_scale"};
   core::CVarRef cacheSizeMbCvar{"asset.cache_size_mb"};
-  // dbg_fail_frame_stage is consulted by every graph stage every frame;
-  // its string is re-read only when its change stamp moves.
-  core::CVarRef failFrameStageCvar{"dbg_fail_frame_stage"};
-  std::uint64_t failFrameStageStamp = 0U;
-  char failFrameStage[64] = {};
+  runtime::StageFailureInjector stageFailures{};
   Clock::time_point previousFrameStart{};
   double wallFrameMs = 0.0;
   // Windowed FPS readout: instantaneous 1/dt swings +-4 FPS on 1 ms of
@@ -580,10 +578,9 @@ struct EnginePipeline::Impl final {
   /// but a frame's last, and from the camera stage for the last.
   void evaluate_cameras_for_step(float deltaSeconds) noexcept;
   bool stage_render_prep_graph() noexcept;
-  // True once when dbg_fail_frame_stage names this stage.
-  bool consume_injected_stage_failure(const char *stageName) noexcept;
   void stage_post_frame() noexcept;
   void stage_measure_frame() noexcept;
+  void apply_render_scale() noexcept;
   void stage_render() noexcept;
   void collect_frame_scene_data() noexcept;
   /// Whether the linked editor shows its own Scene view.
@@ -1393,31 +1390,6 @@ void EnginePipeline::Impl::stage_audio() noexcept {
 }
 
 // ---------------------------------------------------------------------------
-// Fault-injection seam: dbg_fail_frame_stage forces the named
-// graph stage to report a fatal failure through its production return path.
-// The cvar self-clears so the injected failure fires exactly once per set.
-// ---------------------------------------------------------------------------
-
-bool EnginePipeline::Impl::consume_injected_stage_failure(
-    const char *stageName) noexcept {
-  const std::uint64_t stamp = failFrameStageCvar.change_stamp();
-  if (stamp != failFrameStageStamp) {
-    core::copy_string(failFrameStage, sizeof(failFrameStage),
-                      failFrameStageCvar.get_string(""));
-    failFrameStageStamp = stamp;
-  }
-  if ((failFrameStage[0] == '\0') ||
-      (std::strcmp(failFrameStage, stageName) != 0)) {
-    return false;
-  }
-  // The clear moves the stamp, so the next call re-reads the empty value.
-  static_cast<void>(core::cvar_set_string("dbg_fail_frame_stage", ""));
-  core::log_message(core::LogLevel::Error, "engine",
-                    "injected frame-stage failure (dbg_fail_frame_stage)");
-  return true;
-}
-
-// ---------------------------------------------------------------------------
 // Stage: simulation (every fixed step of the frame, each whole and in
 // order; leaves the World in the last step's Simulation phase so the camera
 // stage recomposes it before render prep). Returns false on fatal error;
@@ -1425,7 +1397,7 @@ bool EnginePipeline::Impl::consume_injected_stage_failure(
 // ---------------------------------------------------------------------------
 
 bool EnginePipeline::Impl::stage_simulation_graph() noexcept {
-  if (consume_injected_stage_failure("simulation_graph")) {
+  if (stageFailures.consume("simulation_graph")) {
     running = false;
     return false;
   }
@@ -1591,7 +1563,7 @@ void EnginePipeline::Impl::stage_camera() noexcept {
 // ---------------------------------------------------------------------------
 
 bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
-  if (consume_injected_stage_failure("render_prep_graph")) {
+  if (stageFailures.consume("render_prep_graph")) {
     running = false;
     return false;
   }
@@ -1849,27 +1821,26 @@ void EnginePipeline::Impl::stage_measure_frame() noexcept {
 // Stage: render
 // ---------------------------------------------------------------------------
 
-void EnginePipeline::Impl::stage_render() noexcept {
-  // Device reach: the effective scene render scale is the user's
-  // base scale times the dynamic controller's factor; the controller
-  // steps against the presented frame budget (r_max_fps, else 60 Hz).
-  {
-    const float baseScale = renderScaleCvar.get_float(1.0F);
-    float dynamicFactor = 1.0F;
-    if (dynamicResolutionCvar.get_bool(false)) {
-      const int maxFps = maxFpsCvar.get_int(0);
-      const float targetMs = (maxFps > 0)
-                                 ? (1000.0F / static_cast<float>(maxFps))
-                                 : (1000.0F / 60.0F);
-      dynamicFactor = renderer::dynamic_resolution_step(
-          dynamicResolution, static_cast<float>(wallFrameMs), targetMs,
-          dynamicResolutionMinCvar.get_float(0.5F));
-    } else {
-      dynamicResolution = renderer::DynamicResolutionState{};
-    }
-    renderer::set_render_scale(baseScale * dynamicFactor);
+// Device reach: the effective scene render scale is the user's base scale
+// times the dynamic controller's factor; the controller steps against the
+// presented frame budget (r_max_fps, else 60 Hz).
+void EnginePipeline::Impl::apply_render_scale() noexcept {
+  float dynamicFactor = 1.0F;
+  if (dynamicResolutionCvar.get_bool(false)) {
+    const int maxFps = maxFpsCvar.get_int(0);
+    const float targetMs = (maxFps > 0) ? (1000.0F / static_cast<float>(maxFps))
+                                        : (1000.0F / 60.0F);
+    dynamicFactor = renderer::dynamic_resolution_step(
+        dynamicResolution, static_cast<float>(wallFrameMs), targetMs,
+        dynamicResolutionMinCvar.get_float(0.5F));
+  } else {
+    dynamicResolution = renderer::DynamicResolutionState{};
   }
+  renderer::set_render_scale(renderScaleCvar.get_float(1.0F) * dynamicFactor);
+}
 
+void EnginePipeline::Impl::stage_render() noexcept {
+  apply_render_scale();
   const bool interpolateCamera =
       isPlaying && cameraSampleValid && (clock.renderAlpha < 1.0);
   if (interpolateCamera) {
@@ -1914,6 +1885,8 @@ void EnginePipeline::Impl::stage_render() noexcept {
       ((bridge == nullptr) || (bridge->game_view_visible == nullptr) ||
        bridge->game_view_visible());
   gameView.drawOverlays = !sceneViewThisFrame;
+  gameView.particles = &particleEmitters.draw_list();
+  sceneView.particles = gameView.particles;
   renderer::flush_renderer_view(
       gameView, commandBuffer->view(), meshRegistry.get(),
       static_cast<float>(clock.simulationSeconds), frameSceneLights,
