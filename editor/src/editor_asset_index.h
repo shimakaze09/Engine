@@ -150,7 +150,9 @@ bool refresh_child_folder_cache(const char *folder,
 enum class AssetOpenAction : std::uint8_t {
   PlaceAsset,
   OpenScene,
-  EditMaterial,
+  /// Opens the asset in its own editor: the Material Editor or the
+  /// Particle System Editor.
+  EditInPlace,
   SelectOnly,
 };
 

@@ -11,6 +11,8 @@
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -427,10 +429,197 @@ void carry_unknown_members(const char *virtualPath,
   core::vfs_free(previous);
 }
 
+// --- Equality ------------------------------------------------------------
+
+bool ranges_equal(const ParticleRange &a, const ParticleRange &b) noexcept {
+  return (a.min == b.min) && (a.max == b.max);
+}
+
+bool vec3_equal(const math::Vec3 &a, const math::Vec3 &b) noexcept {
+  return (a.x == b.x) && (a.y == b.y) && (a.z == b.z);
+}
+
+bool emission_equal(const ParticleSystemDesc &a,
+                    const ParticleSystemDesc &b) noexcept {
+  if ((a.maxParticles != b.maxParticles) || (a.duration != b.duration) ||
+      (a.looping != b.looping) || (a.rate != b.rate) ||
+      (a.burstCount != b.burstCount)) {
+    return false;
+  }
+  for (std::uint32_t i = 0U; (i < a.burstCount) && (i < kMaxParticleBursts);
+       ++i) {
+    if ((a.bursts[i].time != b.bursts[i].time) ||
+        (a.bursts[i].count != b.bursts[i].count)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool motion_equal(const ParticleSystemDesc &a,
+                  const ParticleSystemDesc &b) noexcept {
+  return (a.shape == b.shape) && (a.radius == b.radius) &&
+         (a.angle == b.angle) && vec3_equal(a.boxSize, b.boxSize) &&
+         ranges_equal(a.lifetime, b.lifetime) &&
+         ranges_equal(a.speed, b.speed) && ranges_equal(a.size, b.size) &&
+         ranges_equal(a.rotation, b.rotation) &&
+         ranges_equal(a.angularVelocity, b.angularVelocity) &&
+         (a.gravity == b.gravity) && (a.drag == b.drag) &&
+         (a.groundCollision == b.groundCollision) &&
+         (a.groundHeight == b.groundHeight) && (a.bounce == b.bounce);
+}
+
+bool curves_equal(const ParticleSystemDesc &a,
+                  const ParticleSystemDesc &b) noexcept {
+  if ((a.colorKeyCount != b.colorKeyCount) ||
+      (a.sizeKeyCount != b.sizeKeyCount)) {
+    return false;
+  }
+  for (std::uint32_t i = 0U;
+       (i < a.colorKeyCount) && (i < kMaxParticleCurveKeys); ++i) {
+    const math::Vec4 &ca = a.colorKeys[i].color;
+    const math::Vec4 &cb = b.colorKeys[i].color;
+    if ((a.colorKeys[i].t != b.colorKeys[i].t) || (ca.x != cb.x) ||
+        (ca.y != cb.y) || (ca.z != cb.z) || (ca.w != cb.w)) {
+      return false;
+    }
+  }
+  for (std::uint32_t i = 0U;
+       (i < a.sizeKeyCount) && (i < kMaxParticleCurveKeys); ++i) {
+    if ((a.sizeKeys[i].t != b.sizeKeys[i].t) ||
+        (a.sizeKeys[i].scale != b.sizeKeys[i].scale)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool look_equal(const ParticleSystemDesc &a,
+                const ParticleSystemDesc &b) noexcept {
+  return curves_equal(a, b) && (a.sheetColumns == b.sheetColumns) &&
+         (a.sheetRows == b.sheetRows) &&
+         (a.sheetFrameRate == b.sheetFrameRate) && (a.texture == b.texture) &&
+         (a.blend == b.blend) && (a.softness == b.softness);
+}
+
+// --- Clamping ------------------------------------------------------------
+
+/// `value` within [min, max]; NaN, which fails every comparison, to min.
+float clamped(float value, float min, float max) noexcept {
+  if (!(value >= min)) {
+    return min;
+  }
+  return (value <= max) ? value : max;
+}
+
+std::uint32_t clamped_count(std::uint32_t value, std::uint32_t min,
+                            std::uint32_t max) noexcept {
+  return (value < min) ? min : ((value > max) ? max : value);
+}
+
+void clamp_range(ParticleRange &range, float min, float max) noexcept {
+  range.min = clamped(range.min, min, max);
+  range.max = clamped(range.max, range.min, max);
+}
+
+/// Keeps keys rising strictly through [0, 1] in index order; returns how
+/// many fit.
+template <typename Key>
+std::uint32_t rising_keys(Key *keys, std::uint32_t count) noexcept {
+  for (std::uint32_t i = 0U; i < count; ++i) {
+    keys[i].t = clamped(keys[i].t, 0.0F, 1.0F);
+    if ((i > 0U) && (keys[i].t <= keys[i - 1U].t)) {
+      const float after = std::nextafter(keys[i - 1U].t, 2.0F);
+      if (after > 1.0F) {
+        return i;
+      }
+      keys[i].t = after;
+    }
+  }
+  return count;
+}
+
+void clamp_emission(ParticleSystemDesc &desc) noexcept {
+  desc.maxParticles =
+      clamped_count(desc.maxParticles, 1U, kMaxParticlesPerEmitter);
+  desc.duration = clamped(desc.duration, 0.05F, 3600.0F);
+  desc.rate = clamped(desc.rate, 0.0F, 10000.0F);
+  desc.burstCount = clamped_count(
+      desc.burstCount, 0U, static_cast<std::uint32_t>(kMaxParticleBursts));
+  for (std::uint32_t i = 0U; i < desc.burstCount; ++i) {
+    desc.bursts[i].time = clamped(desc.bursts[i].time, 0.0F, desc.duration);
+    desc.bursts[i].count =
+        clamped_count(desc.bursts[i].count, 0U, kMaxParticlesPerEmitter);
+  }
+}
+
+void clamp_motion(ParticleSystemDesc &desc) noexcept {
+  if (static_cast<std::uint32_t>(desc.shape) > 3U) {
+    desc.shape = ParticleShape::Point;
+  }
+  desc.radius = clamped(desc.radius, 0.0F, 1000.0F);
+  desc.angle = clamped(desc.angle, 0.0F, 90.0F);
+  desc.boxSize.x = clamped(desc.boxSize.x, 0.0F, 1000.0F);
+  desc.boxSize.y = clamped(desc.boxSize.y, 0.0F, 1000.0F);
+  desc.boxSize.z = clamped(desc.boxSize.z, 0.0F, 1000.0F);
+  clamp_range(desc.lifetime, 0.01F, 3600.0F);
+  clamp_range(desc.speed, -1000.0F, 1000.0F);
+  clamp_range(desc.size, 0.0F, 1000.0F);
+  clamp_range(desc.rotation, -360.0F, 360.0F);
+  clamp_range(desc.angularVelocity, -3600.0F, 3600.0F);
+  desc.gravity = clamped(desc.gravity, -100.0F, 100.0F);
+  desc.drag = clamped(desc.drag, 0.0F, 100.0F);
+}
+
+void clamp_curves(ParticleSystemDesc &desc) noexcept {
+  constexpr auto kMaxKeys = static_cast<std::uint32_t>(kMaxParticleCurveKeys);
+  desc.colorKeyCount = rising_keys(
+      desc.colorKeys, clamped_count(desc.colorKeyCount, 0U, kMaxKeys));
+  desc.sizeKeyCount = rising_keys(
+      desc.sizeKeys, clamped_count(desc.sizeKeyCount, 0U, kMaxKeys));
+  for (std::uint32_t i = 0U; i < desc.colorKeyCount; ++i) {
+    math::Vec4 &c = desc.colorKeys[i].color;
+    c.x = clamped(c.x, 0.0F, 1000.0F);
+    c.y = clamped(c.y, 0.0F, 1000.0F);
+    c.z = clamped(c.z, 0.0F, 1000.0F);
+    c.w = clamped(c.w, 0.0F, 1.0F);
+  }
+  for (std::uint32_t i = 0U; i < desc.sizeKeyCount; ++i) {
+    desc.sizeKeys[i].scale = clamped(desc.sizeKeys[i].scale, 0.0F, 1000.0F);
+  }
+}
+
+void clamp_look(ParticleSystemDesc &desc) noexcept {
+  clamp_curves(desc);
+  desc.sheetColumns = clamped_count(desc.sheetColumns, 1U,
+                                    kMaxParticleSheetCells);
+  desc.sheetRows = clamped_count(desc.sheetRows, 1U, kMaxParticleSheetCells);
+  desc.sheetFrameRate = clamped(desc.sheetFrameRate, 0.0F, 240.0F);
+  desc.groundHeight = clamped(desc.groundHeight, -100000.0F, 100000.0F);
+  desc.bounce = clamped(desc.bounce, 0.0F, 1.0F);
+  if (static_cast<std::uint32_t>(desc.blend) > 1U) {
+    desc.blend = ParticleBlend::Alpha;
+  }
+  desc.softness = clamped(desc.softness, 0.0F, 100.0F);
+}
+
 } // namespace
 
 bool particle_system_is_valid(const ParticleSystemDesc &desc) noexcept {
   return emission_valid(desc) && motion_valid(desc) && look_valid(desc);
+}
+
+void clamp_particle_system(ParticleSystemDesc *desc) noexcept {
+  if (desc != nullptr) {
+    clamp_emission(*desc);
+    clamp_motion(*desc);
+    clamp_look(*desc);
+  }
+}
+
+bool particle_systems_equal(const ParticleSystemDesc &a,
+                            const ParticleSystemDesc &b) noexcept {
+  return emission_equal(a, b) && motion_equal(a, b) && look_equal(a, b);
 }
 
 math::Vec4 particle_color_at(const ParticleSystemDesc &desc, float t) noexcept {

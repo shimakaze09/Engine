@@ -12,65 +12,28 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "editor_asset_document.h"
 #include "engine/runtime/editor_asset_service.h"
-#include "engine/core/file_read.h"
 #include "engine/editor/command_history.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/material.h"
 
 namespace engine::editor {
 
-/// Enumerates a material-editor action deferred behind its unsaved-change
-/// prompt: closing the panel, or opening a different material in it.
-enum class PendingMaterialAction : std::uint8_t { None, Close, OpenPath };
-
-/// The material editor panel's full editable state: which material is
-/// open, its live-editing buffer, the parent path, dirty bookkeeping, the
-/// unsaved-change prompt, and in-progress gesture bracketing (so a slider
-/// drag pushes exactly one undo step, not one per frame, mirroring the
-/// Inspector's per-gesture undo granularity through a simpler activate/
-/// deactivate bracket instead of its cross-frame merge).
-struct MaterialEditorState final {
-  bool open = false;
-  bool found = false;
-  char virtualPath[260] = {};
+/// The material editor panel's state: its document (which material is
+/// open, dirty bookkeeping, the unsaved-change prompt, the disk check), its
+/// live-editing buffer, the parent path, and the in-progress gesture's
+/// starting point (so a slider drag pushes exactly one undo step, not one
+/// per frame, mirroring the Inspector's per-gesture undo granularity
+/// through a simpler activate/deactivate bracket instead of its cross-frame
+/// merge).
+struct MaterialEditorState final : AssetDocument {
   content::AssetId materialId = content::kInvalidAssetId;
   renderer::Material buffer{};
   renderer::MaterialTextureSlots textureSlots{};
   char parentVirtualPath[260] = {};
   bool hasParent = false;
 
-  /// material_editor_history() position the file on disk matches; the
-  /// document is dirty while the history cursor sits elsewhere (undo past
-  /// a save re-dirties, redo back to it re-cleans) or a gesture is live.
-  std::uint64_t savedHistoryToken = 0U;
-
-  /// Sticky: a completed gesture changed the live record but no command
-  /// could be recorded for it (allocation failure), so the history cursor
-  /// alone can no longer prove the record matches its file. Keeps the
-  /// document dirty, and every gate armed, until a save or reload makes
-  /// the record match the file again; undo cannot reach such an edit.
-  bool unrecordedEdit = false;
-
-  /// True while the panel is the undo target: it was the last regular
-  /// window focused (menus and popups do not steal the target, so Edit >
-  /// Undo reaches the material the user was just editing). Owned by the
-  /// panel's draw; cleared with the rest of the state.
-  bool undoTarget = false;
-
-  bool unsavedPromptOpen = false;
-  PendingMaterialAction pendingAction = PendingMaterialAction::None;
-  char pendingOpenPath[260] = {};
-  char lastSaveError[320] = {};
-
-  /// What the material's file held when it was opened, reloaded or last
-  /// saved. A Save compares the file with it first, so one changed on disk
-  /// since is not silently written over (diskConflict, then Overwrite or
-  /// Reload from Disk).
-  core::FileFingerprint diskFingerprint{};
-  bool diskConflict = false;
-
-  bool gestureActive = false;
   renderer::Material gestureBeforeParams{};
   renderer::MaterialTextureSlots gestureBeforeSlots{};
   std::uint16_t gestureBeforeOverrides = 0U;
@@ -105,6 +68,9 @@ MaterialEditorState &material_editor_state() noexcept;
 /// the material closes or switches (the record is clean by then, so no
 /// command can outlive the document it edited) and on every reset.
 CommandHistory &material_editor_history() noexcept;
+
+/// The material document as the editor-wide gates see it.
+AssetDocumentRef material_editor_document() noexcept;
 
 /// True when the open material's live record differs from its file: a
 /// gesture is in flight, or the history cursor is not at the saved

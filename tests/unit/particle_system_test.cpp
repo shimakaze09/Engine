@@ -21,6 +21,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <system_error>
 
@@ -114,6 +115,120 @@ void check_round_trip() {
   g_tests.check(read_text("{\"version\": 1}", &defaults) &&
                     (written(defaults) == written(rt::ParticleSystemDesc{})),
                 "absent members keep their defaults");
+}
+
+/// One change to one member of a valid asset, keeping it valid.
+using Mutation = void (*)(rt::ParticleSystemDesc &);
+
+/// Equality agrees with the written bytes, which hold every member: a
+/// change to any member is unequal, and a copy is equal.
+void check_equality() {
+  const rt::ParticleSystemDesc base = every_member_set();
+  rt::ParticleSystemDesc copy = base;
+  // Slots past a count are not part of the asset.
+  copy.bursts[rt::kMaxParticleBursts - 1U].count = 99U;
+  copy.sizeKeys[rt::kMaxParticleCurveKeys - 1U].scale = 9.0F;
+  g_tests.check(rt::particle_systems_equal(base, copy),
+                "a copy is equal, whatever its unused slots hold");
+  constexpr Mutation kMutations[] = {
+      [](rt::ParticleSystemDesc &d) { d.maxParticles += 1U; },
+      [](rt::ParticleSystemDesc &d) { d.duration += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.looping = !d.looping; },
+      [](rt::ParticleSystemDesc &d) { d.rate += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.burstCount -= 1U; },
+      [](rt::ParticleSystemDesc &d) { d.bursts[0].time += 0.125F; },
+      [](rt::ParticleSystemDesc &d) { d.bursts[0].count += 1U; },
+      [](rt::ParticleSystemDesc &d) { d.shape = rt::ParticleShape::Point; },
+      [](rt::ParticleSystemDesc &d) { d.radius += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.angle += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.boxSize.z += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.lifetime.max += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.speed.min += 0.5F; },
+      [](rt::ParticleSystemDesc &d) { d.size.max += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.rotation.min += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.angularVelocity.max += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.gravity += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.drag += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.colorKeyCount -= 1U; },
+      [](rt::ParticleSystemDesc &d) { d.colorKeys[1].t -= 0.25F; },
+      [](rt::ParticleSystemDesc &d) { d.colorKeys[0].color.w -= 0.5F; },
+      [](rt::ParticleSystemDesc &d) { d.sizeKeyCount -= 1U; },
+      [](rt::ParticleSystemDesc &d) { d.sizeKeys[0].scale += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.sheetColumns += 1U; },
+      [](rt::ParticleSystemDesc &d) { d.sheetRows += 1U; },
+      [](rt::ParticleSystemDesc &d) { d.sheetFrameRate += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.groundCollision = !d.groundCollision; },
+      [](rt::ParticleSystemDesc &d) { d.groundHeight += 1.0F; },
+      [](rt::ParticleSystemDesc &d) { d.bounce -= 0.25F; },
+      [](rt::ParticleSystemDesc &d) { d.texture = engine::core::AssetRef{}; },
+      [](rt::ParticleSystemDesc &d) { d.blend = rt::ParticleBlend::Alpha; },
+      [](rt::ParticleSystemDesc &d) { d.softness += 1.0F; },
+  };
+  const std::string baseBytes = written(base);
+  bool agrees = !baseBytes.empty();
+  for (const Mutation mutate : kMutations) {
+    rt::ParticleSystemDesc changed = base;
+    mutate(changed);
+    const std::string changedBytes = written(changed);
+    agrees = agrees && !changedBytes.empty() &&
+             (changedBytes != baseBytes) &&
+             !rt::particle_systems_equal(base, changed);
+  }
+  g_tests.check(agrees, "a change to any member is unequal, as its bytes are");
+}
+
+/// Clamping lands any asset in the valid set, the nearest member, and
+/// leaves a valid one as it is.
+void check_clamping() {
+  const rt::ParticleSystemDesc valid = every_member_set();
+  rt::ParticleSystemDesc kept = valid;
+  rt::clamp_particle_system(&kept);
+  g_tests.check(rt::particle_systems_equal(kept, valid),
+                "clamping leaves a valid asset as it is");
+
+  rt::ParticleSystemDesc wild = valid;
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  wild.maxParticles = 0U;
+  wild.duration = 1.0e9F;
+  wild.rate = nan;
+  wild.burstCount = 99U;
+  wild.bursts[0].time = 1.0e6F;
+  wild.shape = static_cast<rt::ParticleShape>(200);
+  wild.lifetime = rt::ParticleRange{5.0F, 1.0F};
+  wild.speed = rt::ParticleRange{-5000.0F, nan};
+  wild.colorKeyCount = 4U;
+  wild.colorKeys[0].t = 0.5F;
+  wild.colorKeys[1].t = 0.25F;
+  wild.colorKeys[2].t = 1.0F;
+  wild.colorKeys[3].t = 1.0F;
+  wild.colorKeys[0].color.w = 3.0F;
+  wild.sizeKeyCount = 77U;
+  wild.sheetColumns = 0U;
+  wild.blend = static_cast<rt::ParticleBlend>(9);
+  wild.softness = -1.0F;
+  rt::clamp_particle_system(&wild);
+  g_tests.check(rt::particle_system_is_valid(wild),
+                "clamping makes any asset valid");
+  g_tests.check((wild.maxParticles == 1U) && (wild.duration == 3600.0F) &&
+                    (wild.rate == 0.0F) &&
+                    (wild.burstCount == rt::kMaxParticleBursts) &&
+                    (wild.bursts[0].time == 3600.0F) &&
+                    (wild.shape == rt::ParticleShape::Point) &&
+                    (wild.lifetime.min == 5.0F) &&
+                    (wild.lifetime.max == 5.0F) &&
+                    (wild.speed.min == -1000.0F) &&
+                    (wild.speed.max == -1000.0F) &&
+                    (wild.sheetColumns == 1U) &&
+                    (wild.blend == rt::ParticleBlend::Alpha) &&
+                    (wild.softness == 0.0F),
+                "each value moves to its nearer bound, NaN to the lower");
+  g_tests.check((wild.colorKeyCount == 3U) &&
+                    (wild.colorKeys[0].t == 0.5F) &&
+                    (wild.colorKeys[1].t > 0.5F) &&
+                    (wild.colorKeys[2].t == 1.0F) &&
+                    (wild.colorKeys[0].color.w == 1.0F) &&
+                    (wild.sizeKeyCount <= rt::kMaxParticleCurveKeys),
+                "keys rise in index order; one with no room left is dropped");
 }
 
 void check_refusals() {
@@ -377,6 +492,8 @@ void check_determinism() {
 /// Runs the asset and simulation checks.
 int main() {
   check_round_trip();
+  check_equality();
+  check_clamping();
   check_refusals();
   check_curves();
   check_save_carries_unknown_members();

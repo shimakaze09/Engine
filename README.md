@@ -252,12 +252,13 @@ complaint, the missing file, or the engine version that saved it), in the
 hub or, with a project open, in a "Could not open project" window
 (`engine_unit_editor_project_hub`, `engine_integration_project_open`).
 
-Save never writes over a scene or material whose file changed on disk after
-the editor opened or last saved it (a teammate's pull, another tool). It stops
-with the file untouched and offers Overwrite, Reload or Save As (a material:
-Overwrite or Reload from Disk), as Unity and Godot ask about an asset changed
-outside the editor. A file deleted in the meantime is simply written again
-(`engine_unit_editor_scene_document`, `engine_unit_editor_material_edit`).
+Save never writes over a scene, material or Particle System whose file
+changed on disk after the editor opened or last saved it (a teammate's pull,
+another tool). It stops with the file untouched and offers Overwrite, Reload
+or Save As (a material or Particle System: Overwrite or Reload from Disk), as
+Unity and Godot ask about an asset changed outside the editor. A file deleted
+in the meantime is simply written again (`engine_unit_editor_scene_document`,
+`engine_unit_editor_material_edit`, `engine_unit_editor_particle_document`).
 
 File > New Scene starts an empty scene. File > New Scene from Template, as
 Unity's New Scene dialog does, offers Basic (a camera and a light: the
@@ -1004,7 +1005,7 @@ A Particle Emitter (Add Component > Effects) plays a Particle System asset
 component does. Its particles are simulated on the CPU in the fixed step,
 after the step's scripts and nav agents, so a replay repeats them, and
 drawn in the Game and Scene views as camera-facing billboards after the
-scene's surfaces and before post-processing (#618 tracks the editor).
+scene's surfaces and before post-processing (#618 tracks GPU simulation).
 
 - **The asset.** Emission rate, up to eight bursts a cycle and the cycle's
   duration and looping; the spawn shape (point, sphere, cone or box);
@@ -1021,6 +1022,19 @@ scene's surfaces and before post-processing (#618 tracks the editor).
   destroying the emitter, changing its asset or replacing the scene frees
   its particles, and an asset that names nothing catalogued is named once
   in the log (`engine_unit_particle_emitters`).
+- **The editor.** Opening a Particle System in the Assets panel, or Edit
+  Particle System... on an emitter, opens it in the Particle System
+  Editor: every field in Emission, Shape, Motion, Colour over Life (a
+  gradient bar over its keys), Size over Life (the curve plotted over its
+  keys), Rendering and Collision sections, each kept in its range as it is
+  edited; and a preview of the asset simulated as it is edited, from the
+  front, framed to what its particles span, which starts over at each
+  edit and pauses or restarts on its buttons. The asset is a document of
+  its own, as a material is: its own undo history, which Edit > Undo
+  reaches while its panel was last focused, one step per drag; Save and
+  Reload from Disk; and closing it, opening another or quitting with it
+  unsaved asks first (`engine_unit_editor_particle_document`). Play loads
+  the saved file.
 - **Drawing.** Each particle is a quad facing the camera, its size wide
   and turned by its rotation, showing its texture sheet cell, or a soft
   round dot when the asset names no texture; a texture loads once per
