@@ -11,6 +11,7 @@
 
 #include "editor_material_edit.h"
 #include "editor_particle_edit.h"
+#include "editor_post_profile_edit.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -357,6 +358,9 @@ bool execute_asset_open(const AssetIndexEntry &entry) noexcept {
   case AssetOpenAction::EditInPlace:
     if (entry.kind == content::AssetTypeTag::ParticleSystem) {
       open_particle_editor(editor_session().particleEditor, entry.virtualPath);
+    } else if (entry.kind == content::AssetTypeTag::PostProfile) {
+      open_value_document(editor_session().postProfileEditor,
+                          entry.virtualPath);
     } else {
       open_material_editor(entry.virtualPath);
     }
