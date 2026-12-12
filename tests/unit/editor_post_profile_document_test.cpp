@@ -219,8 +219,13 @@ int check_clamp() noexcept {
     return 51;
   }
   profile.exposure = 1.0e9F;
+  profile.depthOfField.fStop = 0.1F;
+  profile.depthOfField.focusDistance = -3.0F;
   clamp_post_profile(&profile);
-  return (profile.exposure == rt::kMaxPostExposure) ? 0 : 52;
+  return ((profile.exposure == rt::kMaxPostExposure) &&
+          rt::post_profile_is_valid(profile))
+             ? 0
+             : 52;
 }
 
 int check_assets_panel_opens_it() noexcept {

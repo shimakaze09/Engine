@@ -844,7 +844,8 @@ left at Auto or Linear: its texels are display colours read as data.
 
 A Post Profile can also give its camera a **depth of field**, as a
 physical lens does: a focus distance in metres, an f-number and a focal
-length in millimetres on a full-frame sensor. A point blurs into its
+length in millimetres on a full-frame sensor, set in the Post Profile
+Editor's Depth of Field section. A point blurs into its
 thin-lens circle of confusion, up to two and a half percent of the image
 height across; what is behind the focus plane blurs without bleeding over
 what is in focus in front of it, and what is in front spreads over what is

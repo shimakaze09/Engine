@@ -1,5 +1,5 @@
-// Declares the Post Profile Editor panel: the display transform, exposure
-// and colour grade of the open .postprofile asset.
+// Declares the Post Profile Editor panel: the display transform, exposure,
+// colour grade and depth of field of the open .postprofile asset.
 
 #pragma once
 
