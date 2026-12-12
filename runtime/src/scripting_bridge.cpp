@@ -972,14 +972,10 @@ runtime::Entity scripting_clone_entity_op(runtime::World *world,
     return runtime::kInvalidEntity;
   }
 
-  bool success = true;
-  const auto copy = [&](auto getComponent, auto addComponent) noexcept {
-    return clone_component(*world, source, clone, getComponent, addComponent);
-  };
-#define ENGINE_PCR_CLONE_COMPONENT(Type, Key, GetFn, AddFn, RemoveFn)          \
-  success = success && copy(&runtime::World::GetFn, &runtime::World::AddFn);
-  ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_PCR_CLONE_COMPONENT)
-#undef ENGINE_PCR_CLONE_COMPONENT
+  bool success = runtime::visit_component_rows([&](auto row) noexcept {
+    using Row = decltype(row);
+    return clone_component(*world, source, clone, Row::kGet, Row::kAdd);
+  });
 
   if (success) {
     runtime::NameComponent name{};

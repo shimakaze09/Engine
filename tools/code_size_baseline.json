@@ -10,11 +10,11 @@
   "renderer/src/command_buffer_flush_deferred.cpp": 1089,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
   "renderer/src/render_device_bgfx.cpp": 1397,
-  "runtime/include/engine/runtime/world.h": 1461,
-  "runtime/src/engine_pipeline.cpp": 2250,
-  "runtime/src/scripting_bridge.cpp": 1394,
-  "runtime/src/serialization_util.cpp": 1634,
-  "runtime/src/world_components.cpp": 1593,
+  "runtime/include/engine/runtime/world.h": 1446,
+  "runtime/src/engine_pipeline.cpp": 2210,
+  "runtime/src/scripting_bridge.cpp": 1390,
+  "runtime/src/serialization_util.cpp": 1582,
+  "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
   "scripting/src/entity_script_bindings.cpp": 1432,
   "scripting/src/physics_bindings.cpp": 1350
@@ -247,9 +247,6 @@
    }
   },
   "editor/src/editor_commands.cpp": {
-   "default_component_snapshot": {
-    "lines": [61]
-   },
    "execute_reparent": {
     "cognitive": [26],
     "lines": [81]
@@ -297,14 +294,11 @@
    },
    "draw_component_sections": {
     "cognitive": [30],
-    "lines": [214],
+    "lines": [196],
     "nesting": [5]
    }
   },
   "editor/src/editor_panels_inspector_custom.cpp": {
-   "add_component_menu_candidates": {
-    "cognitive": [66]
-   },
    "draw_add_component_submenu": {
     "nesting": [5]
    },
@@ -981,11 +975,6 @@
     "lines": [147]
    }
   },
-  "runtime/include/engine/runtime/world.h": {
-   "for_each_primary": {
-    "cognitive": [70]
-   }
-  },
   "runtime/src/animation_assets.cpp": {
    "load_animation_clip_asset": {
     "cognitive": [41],
@@ -1067,7 +1056,7 @@
    },
    "stage_render_prep_graph": {
     "cognitive": [30],
-    "lines": [144]
+    "lines": [143]
    }
   },
   "runtime/src/mesh_reference_resolution.cpp": {
@@ -1158,25 +1147,13 @@
    }
   },
   "runtime/src/scene_serializer.cpp": {
-   "<lambda>": {
-    "cognitive": [45]
-   },
    "check_asset_reference": {
     "parameters": [7]
-   },
-   "copy_world_contents": {
-    "cognitive": [29]
-   },
-   "deserialize_scene_entities": {
-    "cognitive": [243],
-    "lines": [65],
-    "nesting": [5]
    },
    "load_scene_document": {
     "lines": [140]
    },
    "serialize_scene_to_writer": {
-    "cognitive": [77],
     "lines": [96]
    }
   },
@@ -1186,9 +1163,6 @@
    },
    "scripting_add_hinge_joint": {
     "parameters": [9]
-   },
-   "scripting_clone_entity_op": {
-    "cognitive": [29]
    },
    "scripting_find_path_op": {
     "parameters": [10]

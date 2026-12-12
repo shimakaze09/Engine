@@ -162,6 +162,38 @@ void check_asset_reference(const content::AssetCatalog &catalog,
   }
 }
 
+/// What one entity's components load against.
+struct EntityLoad final {
+  const core::JsonParser &parser;
+  const ReflectedComponentDescriptors &descs;
+  std::uint32_t documentVersion;
+  World &world;
+};
+
+/// Adds to `entity` each registry component `components` holds; the name
+/// of the first that does not decode or add, or nullptr when all did.
+const char *load_entity_components(const EntityLoad &load,
+                                   const core::JsonValue &components,
+                                   Entity entity) noexcept {
+  const char *failedRow = nullptr;
+  static_cast<void>(visit_component_rows([&](auto row) noexcept {
+    using Row = decltype(row);
+    typename Row::Component component{};
+    core::JsonValue value{};
+    const bool loaded =
+        !load.parser.get_object_field(
+            components,
+            scene_component_key<typename Row::Component>(Row::key()),
+            &value) ||
+        (decode_scene_component(load.parser, value, load.descs,
+                                load.documentVersion, &component) &&
+         (load.world.*Row::kAdd)(entity, component));
+    failedRow = loaded ? nullptr : Row::kName;
+    return loaded;
+  }));
+  return failedRow;
+}
+
 bool deserialize_scene_entities(const core::JsonParser &parser,
                                 const core::JsonValue &entities,
                                 const ReflectedComponentDescriptors &descs,
@@ -208,25 +240,14 @@ bool deserialize_scene_entities(const core::JsonParser &parser,
       return log_scene_error("components field must be an object");
     }
 
-    const char *rowError = nullptr;
-#define ENGINE_SCENE_READ_ROW(Type, Key, GetFn, AddFn, RemoveFn)               \
-  if (rowError == nullptr) {                                                   \
-    core::JsonValue value{};                                                   \
-    if (parser.get_object_field(components, scene_component_key<Type>(Key),    \
-                                &value)) {                                     \
-      Type component{};                                                        \
-      if (!decode_scene_component(parser, value, descs, documentVersion,       \
-                                  &component) ||                               \
-          !targetWorld.AddFn(entity, component)) {                             \
-        rowError = "failed to load " #Type;                                    \
-      }                                                                        \
-    }                                                                          \
-  }
-    ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_SCENE_READ_ROW)
-#undef ENGINE_SCENE_READ_ROW
-    if (rowError != nullptr) {
+    const char *failedRow = load_entity_components(
+        EntityLoad{parser, descs, documentVersion, targetWorld}, components,
+        entity);
+    if (failedRow != nullptr) {
       targetWorld.destroy_entity(entity);
-      return log_scene_error(rowError);
+      char message[128] = {};
+      std::snprintf(message, sizeof(message), "failed to load %s", failedRow);
+      return log_scene_error(message);
     }
   }
 
@@ -308,11 +329,10 @@ bool copy_world_contents(const World &sourceWorld,
       return copy_component(sourceWorld, targetWorld, sourceEntity,
                             targetEntity, getComponent, addComponent);
     };
-    success = true;
-#define ENGINE_PCR_COPY_COMPONENT(Type, Key, GetFn, AddFn, RemoveFn)           \
-  success = success && copy(&World::GetFn, &World::AddFn);
-    ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_PCR_COPY_COMPONENT)
-#undef ENGINE_PCR_COPY_COMPONENT
+    success = visit_component_rows([&](auto row) noexcept {
+      using Row = decltype(row);
+      return copy(Row::kGet, Row::kAdd);
+    });
   });
 
   // Timers deliberately do not ride the commit copy: they are runtime-only
@@ -393,18 +413,18 @@ bool serialize_scene_to_writer(const World &world,
     writer.write_key(kComponentsKey);
     writer.begin_object();
 
-#define ENGINE_SCENE_WRITE_ROW(Type, Key, GetFn, AddFn, RemoveFn)              \
-  {                                                                            \
-    Type component{};                                                          \
-    if (world.GetFn(entity, &component) &&                                     \
-        !encode_scene_component(writer, scene_component_key<Type>(Key), descs, \
-                                component)) {                                  \
-      writeFailed = true;                                                      \
-      return;                                                                  \
-    }                                                                          \
-  }
-    ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_SCENE_WRITE_ROW)
-#undef ENGINE_SCENE_WRITE_ROW
+    if (!visit_component_rows([&](auto row) noexcept {
+          using Row = decltype(row);
+          typename Row::Component component{};
+          return !(world.*Row::kGet)(entity, &component) ||
+                 encode_scene_component(
+                     writer,
+                     scene_component_key<typename Row::Component>(Row::key()),
+                     descs, component);
+        })) {
+      writeFailed = true;
+      return;
+    }
 
     writer.end_object();
     writer.end_object();

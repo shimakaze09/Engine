@@ -295,25 +295,6 @@ bool read_quat(const core::JsonParser &parser, const core::JsonValue &value,
   return true;
 }
 
-// Fully-qualified reflection registration names for the reflected component
-// descriptor lookups below.
-constexpr const char *kTransformTypeName = "engine::runtime::Transform";
-constexpr const char *kRigidBodyTypeName = "engine::runtime::RigidBody";
-constexpr const char *kSpringArmTypeName =
-    "engine::runtime::SpringArmComponent";
-constexpr const char *kReflectionProbeTypeName =
-    "engine::runtime::ReflectionProbeComponent";
-constexpr const char *kPointLightTypeName =
-    "engine::runtime::PointLightComponent";
-constexpr const char *kSpotLightTypeName =
-    "engine::runtime::SpotLightComponent";
-constexpr const char *kSceneCaptureTypeName =
-    "engine::runtime::SceneCaptureComponent";
-constexpr const char *kCameraTypeName = "engine::runtime::CameraComponent";
-constexpr const char *kCharacterControllerTypeName =
-    "engine::runtime::CharacterControllerComponent";
-constexpr const char *kNavAgentTypeName = "engine::runtime::NavAgentComponent";
-
 // Object-shape field names for AnimationComponent. Named
 // rather than repeated as literals because the writer and reader below are
 // the only two places they appear, and a silent divergence between them is
@@ -339,39 +320,6 @@ constexpr const char *kNavMaxSlopeField = "maxSlopeDegrees";
 constexpr const char *kNavMeshPathField = "navMeshPath";
 constexpr const char *kAnimationPlayingField = "playing";
 constexpr const char *kAnimationPlaybackSpeedField = "playbackSpeed";
-
-bool find_reflected_component_descriptors(
-    ReflectedComponentDescriptors *outDescs, const char *logChannel) noexcept {
-  if (outDescs == nullptr) {
-    return false;
-  }
-  ensure_runtime_reflection_registered();
-  const core::TypeRegistry &registry = core::global_type_registry();
-  using Slot = const core::TypeDescriptor *ReflectedComponentDescriptors::*;
-  using Descs = ReflectedComponentDescriptors;
-  static constexpr std::pair<Slot, const char *> kRows[] = {
-      {&Descs::transform, kTransformTypeName},
-      {&Descs::rigidBody, kRigidBodyTypeName},
-      {&Descs::springArm, kSpringArmTypeName},
-      {&Descs::reflectionProbe, kReflectionProbeTypeName},
-      {&Descs::pointLight, kPointLightTypeName},
-      {&Descs::spotLight, kSpotLightTypeName},
-      {&Descs::sceneCapture, kSceneCaptureTypeName},
-      {&Descs::camera, kCameraTypeName},
-      {&Descs::characterController, kCharacterControllerTypeName},
-      {&Descs::navAgent, kNavAgentTypeName},
-      {&Descs::audioSource, "engine::runtime::AudioSourceComponent"}};
-  bool found = true;
-  for (const auto &[slot, name] : kRows) {
-    outDescs->*slot = registry.find_type(name);
-    found = found && ((outDescs->*slot) != nullptr);
-  }
-  if (!found && (logChannel != nullptr)) {
-    core::log_message(core::LogLevel::Error, logChannel,
-                      "missing runtime reflection descriptors");
-  }
-  return found;
-}
 
 namespace {
 

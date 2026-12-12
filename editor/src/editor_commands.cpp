@@ -521,6 +521,40 @@ void gizmo_abandon_gesture() noexcept { g_gizmoGesture.active = false; }
 
 bool gizmo_has_gesture() noexcept { return g_gizmoGesture.active; }
 
+namespace {
+
+/// A new Foliage Patch: a 4 x 4 grid of instances of the entity's own
+/// mesh, at two LODs, varied in scale and phase so it reads as growth.
+runtime::FoliagePatchComponent
+default_foliage_patch(runtime::Entity entity) noexcept {
+  runtime::FoliagePatchComponent patch{};
+  patch.instanceCount = 16U;
+  patch.density = 1.0F;
+  patch.albedo = math::Vec3(0.22F, 0.62F, 0.24F);
+  runtime::MeshComponent sourceMesh{};
+  if ((editor_session().world != nullptr) &&
+      editor_session().world->get_mesh_component(entity, &sourceMesh)) {
+    patch.meshAssetIds[0] = sourceMesh.meshAssetId;
+    patch.meshAssetIds[1] = sourceMesh.meshAssetId;
+    patch.meshRefs[0] = sourceMesh.meshRef;
+    patch.meshRefs[1] = sourceMesh.meshRef;
+  }
+  for (std::uint32_t i = 0U; i < patch.instanceCount; ++i) {
+    const std::uint32_t x = i % 4U;
+    const std::uint32_t z = i / 4U;
+    runtime::FoliageInstance &instance = patch.instances[i];
+    instance.offset = math::Vec3((static_cast<float>(x) - 1.5F) * 0.9F,
+                                 0.0F,
+                                 (static_cast<float>(z) - 1.5F) * 0.9F);
+    instance.scale = 0.55F + (static_cast<float>(i % 3U) * 0.08F);
+    instance.phase = static_cast<float>(i) * 0.41F;
+    instance.lodIndex = (i >= 12U) ? 1U : 0U;
+  }
+  return patch;
+}
+
+} // namespace
+
 ComponentEditSnapshot default_component_snapshot(
     runtime::Entity entity, ComponentEditType type) noexcept {
   ComponentEditSnapshot snapshot{};
@@ -537,32 +571,9 @@ ComponentEditSnapshot default_component_snapshot(
   case ComponentEditType::Mesh:
     snapshot.mesh.albedo = math::Vec3(1.0F, 1.0F, 1.0F);
     break;
-  case ComponentEditType::FoliagePatch: {
-    snapshot.foliagePatch.instanceCount = 16U;
-    snapshot.foliagePatch.density = 1.0F;
-    snapshot.foliagePatch.albedo = math::Vec3(0.22F, 0.62F, 0.24F);
-    runtime::MeshComponent sourceMesh{};
-    if ((editor_session().world != nullptr) &&
-        editor_session().world->get_mesh_component(entity, &sourceMesh)) {
-      snapshot.foliagePatch.meshAssetIds[0] = sourceMesh.meshAssetId;
-      snapshot.foliagePatch.meshAssetIds[1] = sourceMesh.meshAssetId;
-      snapshot.foliagePatch.meshRefs[0] = sourceMesh.meshRef;
-      snapshot.foliagePatch.meshRefs[1] = sourceMesh.meshRef;
-    }
-    for (std::uint32_t i = 0U; i < snapshot.foliagePatch.instanceCount; ++i) {
-      const std::uint32_t x = i % 4U;
-      const std::uint32_t z = i / 4U;
-      runtime::FoliageInstance &instance =
-          snapshot.foliagePatch.instances[i];
-      instance.offset = math::Vec3((static_cast<float>(x) - 1.5F) * 0.9F,
-                                   0.0F,
-                                   (static_cast<float>(z) - 1.5F) * 0.9F);
-      instance.scale = 0.55F + (static_cast<float>(i % 3U) * 0.08F);
-      instance.phase = static_cast<float>(i) * 0.41F;
-      instance.lodIndex = (i >= 12U) ? 1U : 0U;
-    }
+  case ComponentEditType::FoliagePatch:
+    snapshot.foliagePatch = default_foliage_patch(entity);
     break;
-  }
   case ComponentEditType::Transform:
   case ComponentEditType::Light:
   case ComponentEditType::Script:
@@ -580,6 +591,7 @@ ComponentEditSnapshot default_component_snapshot(
   case ComponentEditType::NavAgent:
   case ComponentEditType::ScriptProperties:
   case ComponentEditType::AudioSource:
+  case ComponentEditType::ParticleEmitter:
     break;
   }
   return snapshot;

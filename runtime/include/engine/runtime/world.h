@@ -29,8 +29,9 @@
 namespace engine::runtime {
 
 // One row per uniformly-stored component set: the storage member the
-// generated dispatch below (component_count / try_get_component /
-// for_each_primary) and World::remove_all_components bind to. Transform is
+// generated uniform_storage overloads below (behind component_count,
+// try_get_component and for_each_primary) and
+// World::remove_all_components bind to. Transform is
 // deliberately absent: its set is double-buffered and every access must
 // pick the phase-correct state index, so each generated site keeps one
 // hand-written Transform branch. A supported type missing from this table
@@ -57,7 +58,8 @@ namespace engine::runtime {
   X(NavMeshSurfaceComponent, m_navMeshSurfaces)                                \
   X(NavAgentComponent, m_navAgents)                                            \
   X(ScriptPropertiesComponent, m_scriptProperties)                             \
-  X(AudioSourceComponent, m_audioSources)
+  X(AudioSourceComponent, m_audioSources)                                      \
+  X(ParticleEmitterComponent, m_particleEmitters)
 
 #ifndef ENGINE_MAX_ENTITIES
 #define ENGINE_MAX_ENTITIES 65536U
@@ -174,6 +176,9 @@ public:
   /// Authored sound emitters at once; more than the audio pool's 32
   /// voices, since most are silent or out of earshot at any moment.
   static constexpr std::size_t kMaxAudioSourceComponents = 1024U;
+  /// Particle emitters at once: each holds a pool of up to 4,096
+  /// particles while it plays, so a scene's effects fit with room to spare.
+  static constexpr std::size_t kMaxParticleEmitterComponents = 256U;
   static constexpr std::size_t kNameLookupCapacity = kMaxNameComponents * 2U;
   static constexpr std::size_t kStateBufferCount = 2U;
   static constexpr std::size_t kPersistentIndexCapacity = kMaxEntities * 2U;
@@ -191,7 +196,7 @@ public:
       FoliagePatchComponent, AnimationComponent, CameraComponent,
       SkyLightComponent, TagSetComponent, CharacterControllerComponent,
       NavMeshSurfaceComponent, NavAgentComponent, ScriptPropertiesComponent,
-      AudioSourceComponent>;
+      AudioSourceComponent, ParticleEmitterComponent>;
   /// Number of persistent component types, derived from the list above.
   static constexpr std::size_t kPersistentComponentTypeCount =
       std::tuple_size_v<PersistentComponentTypes>;
@@ -664,6 +669,15 @@ public:
                         AudioSourceComponent *outComponent) const noexcept;
   bool has_audio_source(Entity entity) const noexcept;
 
+  /// Adds or replaces the particle emitter; its settings have no range to
+  /// check, and a nil asset emits nothing.
+  bool add_particle_emitter(Entity entity,
+                            const ParticleEmitterComponent &component) noexcept;
+  bool remove_particle_emitter(Entity entity) noexcept;
+  bool get_particle_emitter(
+      Entity entity, ParticleEmitterComponent *outComponent) const noexcept;
+  bool has_particle_emitter(Entity entity) const noexcept;
+
   /// Adds or replaces the entity's script property overrides. Requires the
   /// Input phase and a live entity. A set script_properties_are_valid
   /// refuses (an invalid name or value, a repeated name, more than
@@ -996,17 +1010,8 @@ public:
     if constexpr (std::is_same_v<C, Transform>) {
       return m_transforms.count();
     }
-#define ENGINE_WUS_COUNT(Type, member)                                         \
-  else if constexpr (std::is_same_v<C, Type>) {                                \
-    return (member).count();                                                   \
-  }
-    ENGINE_WORLD_UNIFORM_STORAGE_TABLE(ENGINE_WUS_COUNT)
-#undef ENGINE_WUS_COUNT
     else {
-      // A supported type without a storage row must fail here, not return 0
-      // (a silent 0 made every query treat the set as empty, drift rank 3).
-      static_assert(std::is_same_v<C, Transform>,
-                    "component type has no storage-table row");
+      return uniform_storage(std::type_identity<C>{}).count();
     }
   }
 
@@ -1027,56 +1032,37 @@ private:
   // compact hash-indexed layout so each stops paying a 256 KB
   // entity-indexed sparse table; ubiquitous pools above keep the O(1)
   // sparse array. Dense iteration order is identical across both layouts.
-  using LightComponentSet =
-      core::CompactSparseSet<Entity, LightComponent, kMaxEntities,
-                             kMaxLightComponents>;
-  using ScriptComponentSet =
-      core::CompactSparseSet<Entity, ScriptComponent, kMaxEntities,
-                             kMaxScriptComponents>;
-  using SpringArmSet =
-      core::CompactSparseSet<Entity, SpringArmComponent, kMaxEntities,
-                             kMaxSpringArmComponents>;
+  template <typename Component, std::size_t Capacity>
+  using CompactSet =
+      core::CompactSparseSet<Entity, Component, kMaxEntities, Capacity>;
+  using LightComponentSet = CompactSet<LightComponent, kMaxLightComponents>;
+  using ScriptComponentSet = CompactSet<ScriptComponent, kMaxScriptComponents>;
+  using SpringArmSet = CompactSet<SpringArmComponent, kMaxSpringArmComponents>;
   using CharacterControllerSet =
-      core::CompactSparseSet<Entity, CharacterControllerComponent, kMaxEntities,
-                             kMaxCharacterControllerComponents>;
+      CompactSet<CharacterControllerComponent, kMaxCharacterControllerComponents>;
   using NavMeshSurfaceSet =
-      core::CompactSparseSet<Entity, NavMeshSurfaceComponent, kMaxEntities,
-                             kMaxNavMeshSurfaceComponents>;
-  using NavAgentSet =
-      core::CompactSparseSet<Entity, NavAgentComponent, kMaxEntities,
-                             kMaxNavAgentComponents>;
+      CompactSet<NavMeshSurfaceComponent, kMaxNavMeshSurfaceComponents>;
+  using NavAgentSet = CompactSet<NavAgentComponent, kMaxNavAgentComponents>;
   using ScriptPropertiesSet =
-      core::CompactSparseSet<Entity, ScriptPropertiesComponent, kMaxEntities,
-                             kMaxScriptPropertiesComponents>;
+      CompactSet<ScriptPropertiesComponent, kMaxScriptPropertiesComponents>;
   using AudioSourceSet =
-      core::CompactSparseSet<Entity, AudioSourceComponent, kMaxEntities,
-                             kMaxAudioSourceComponents>;
+      CompactSet<AudioSourceComponent, kMaxAudioSourceComponents>;
   using PointLightSet =
-      core::CompactSparseSet<Entity, PointLightComponent, kMaxEntities,
-                             kMaxPointLightComponents>;
-  using SpotLightSet =
-      core::CompactSparseSet<Entity, SpotLightComponent, kMaxEntities,
-                             kMaxSpotLightComponents>;
+      CompactSet<PointLightComponent, kMaxPointLightComponents>;
+  using SpotLightSet = CompactSet<SpotLightComponent, kMaxSpotLightComponents>;
   using ReflectionProbeSet =
-      core::CompactSparseSet<Entity, ReflectionProbeComponent, kMaxEntities,
-                             kMaxReflectionProbeComponents>;
+      CompactSet<ReflectionProbeComponent, kMaxReflectionProbeComponents>;
   using SceneCaptureSet =
-      core::CompactSparseSet<Entity, SceneCaptureComponent, kMaxEntities,
-                             kMaxSceneCaptureComponents>;
+      CompactSet<SceneCaptureComponent, kMaxSceneCaptureComponents>;
   using FoliagePatchSet =
-      core::CompactSparseSet<Entity, FoliagePatchComponent, kMaxEntities,
-                             kMaxFoliagePatchComponents>;
+      CompactSet<FoliagePatchComponent, kMaxFoliagePatchComponents>;
   using AnimationComponentSet =
-      core::CompactSparseSet<Entity, AnimationComponent, kMaxEntities,
-                             kMaxAnimationComponents>;
-  using CameraComponentSet =
-      core::CompactSparseSet<Entity, CameraComponent, kMaxEntities,
-                             kMaxCameraComponents>;
-  using SkyLightSet =
-      core::CompactSparseSet<Entity, SkyLightComponent, kMaxEntities,
-                             kMaxSkyLightComponents>;
-  using TagSetSet = core::CompactSparseSet<Entity, TagSetComponent,
-                                           kMaxEntities, kMaxTagSetComponents>;
+      CompactSet<AnimationComponent, kMaxAnimationComponents>;
+  using CameraComponentSet = CompactSet<CameraComponent, kMaxCameraComponents>;
+  using SkyLightSet = CompactSet<SkyLightComponent, kMaxSkyLightComponents>;
+  using TagSetSet = CompactSet<TagSetComponent, kMaxTagSetComponents>;
+  using ParticleEmitterSet =
+      CompactSet<ParticleEmitterComponent, kMaxParticleEmitterComponents>;
 
   /// True for every persistent component type plus the derived
   /// WorldTransform; membership comes from PersistentComponentTypes so the
@@ -1269,15 +1255,8 @@ private:
     if constexpr (std::is_same_v<C, Transform>) {
       return m_transforms.get_ptr(entity, query_state_index());
     }
-#define ENGINE_WUS_GET(Type, member)                                           \
-  else if constexpr (std::is_same_v<C, Type>) {                                \
-    return (member).get_ptr(entity);                                           \
-  }
-    ENGINE_WORLD_UNIFORM_STORAGE_TABLE(ENGINE_WUS_GET)
-#undef ENGINE_WUS_GET
     else {
-      static_assert(std::is_same_v<C, Transform>,
-                    "component type has no storage-table row");
+      return uniform_storage(std::type_identity<C>{}).get_ptr(entity);
     }
   }
 
@@ -1292,19 +1271,24 @@ private:
         fn(m_transforms.entity_at(i), m_transforms.component_at(i, stateIndex));
       }
     }
-#define ENGINE_WUS_FOR_EACH(Type, member)                                      \
-  else if constexpr (std::is_same_v<C, Type>) {                                \
-    for (std::size_t i = 0U; i < (member).count(); ++i) {                      \
-      fn((member).entity_at(i), (member).component_at(i));                     \
-    }                                                                          \
-  }
-    ENGINE_WORLD_UNIFORM_STORAGE_TABLE(ENGINE_WUS_FOR_EACH)
-#undef ENGINE_WUS_FOR_EACH
     else {
-      static_assert(std::is_same_v<C, Transform>,
-                    "component type has no storage-table row");
+      const auto &set = uniform_storage(std::type_identity<C>{});
+      for (std::size_t i = 0U; i < set.count(); ++i) {
+        fn(set.entity_at(i), set.component_at(i));
+      }
     }
   }
+
+  // One overload per uniform storage row, so the dispatch above picks a
+  // set by overload resolution rather than a branch per row. A supported
+  // type without a row has no overload: a compile error at the call, never
+  // a silent empty result.
+#define ENGINE_WUS_STORAGE(Type, member)                                       \
+  const auto &uniform_storage(std::type_identity<Type>) const noexcept {       \
+    return member;                                                             \
+  }
+  ENGINE_WORLD_UNIFORM_STORAGE_TABLE(ENGINE_WUS_STORAGE)
+#undef ENGINE_WUS_STORAGE
 
   WorldPhase m_phase = WorldPhase::Input;
   core::Status m_lastRefusal{};
@@ -1427,6 +1411,7 @@ private:
   NavAgentSet m_navAgents{};
   ScriptPropertiesSet m_scriptProperties{};
   AudioSourceSet m_audioSources{};
+  ParticleEmitterSet m_particleEmitters{};
   PointLightSet m_pointLights{};
   SpotLightSet m_spotLights{};
   ReflectionProbeSet m_reflectionProbes{};

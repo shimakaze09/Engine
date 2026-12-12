@@ -999,6 +999,28 @@ attenuation as two spheres: Min Distance, within which it plays at full
 volume, and the distance where it has fallen to a tenth of that, by the
 mixer's own model (`engine_unit_editor_audio_gizmo`).
 
+A Particle Emitter (Add Component > Effects) plays a Particle System asset
+(a `.particles` file) from its entity, as Unity's Particle System
+component does. Its particles are simulated on the CPU in the fixed step,
+after the step's scripts and nav agents, so a replay repeats them; they
+are not drawn yet (#618 tracks rendering, the editor and scripts).
+
+- **The asset.** Emission rate, up to eight bursts a cycle and the cycle's
+  duration and looping; the spawn shape (point, sphere, cone or box);
+  lifetime, speed, size, rotation and spin ranges; gravity and drag;
+  colour and size over life as up to eight linear keys; a texture sheet;
+  ground collision with a bounce; and the texture, blend and softness it
+  will render with. A member out of range, a malformed one, an unknown
+  name or another version refuses the whole file, and a save keeps the
+  members this build does not read (`engine_unit_particle_system`).
+- **The emitter.** Enabled, Play On Start, World Space (off carries the
+  particles along with the entity) and a Seed (0 derives one from the
+  entity). Up to 4,096 particles per emitter; a spawn past the asset's
+  Max Particles replaces the oldest particle alive. Disabling, removing or
+  destroying the emitter, changing its asset or replacing the scene frees
+  its particles, and an asset that names nothing catalogued is named once
+  in the log (`engine_unit_particle_emitters`).
+
 Entities carry gameplay tags, as Godot's groups and Unreal's actor Tags
 do, so scripts find what they act on without a unique name. Give tags in
 the Inspector's Tags row under the name, or from Lua:

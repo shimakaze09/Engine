@@ -18,6 +18,9 @@ engine_add_module_library(engine_runtime
     src/frame_input.cpp
     src/frame_pacing.cpp
     src/audio_sources.cpp
+    src/particle_emitters.cpp
+    src/particle_simulation.cpp
+    src/particle_system.cpp
     src/engine_pipeline.cpp
     src/pipeline_production_loaders.cpp
     src/scene_transition.cpp
@@ -55,10 +58,13 @@ engine_add_module_library(engine_runtime
     src/simulation_step.cpp
     src/serialization_util.cpp
     src/serialization_audio.cpp
+    src/serialization_descriptors.cpp
+    src/serialization_effects.cpp
     src/service_registry.cpp
     src/timer_manager.cpp
     src/world.cpp
     src/world_components.cpp
+    src/world_effect_components.cpp
     src/world_lifecycle.cpp
     src/world_state_hash.cpp
     PUBLIC_INCLUDE_DIRS

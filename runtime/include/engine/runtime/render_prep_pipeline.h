@@ -39,6 +39,18 @@ struct RenderPrepAuxiliaryInputs final {
   std::array<LocalCaster, renderer::kMaxReflectionProbes> probeSpheres{};
 };
 
+/// What render prep must keep beyond the camera frustum for the frame's
+/// lights, reflection probes and scene captures: the first directional
+/// light's sweep, each shadow-casting local light's range, each probe's
+/// capture sphere and each capture camera's view-projection. Counts past
+/// the inputs' arrays are dropped. Main thread (a capture's projection
+/// reads the device's clip-depth convention); allocates nothing.
+RenderPrepAuxiliaryInputs derive_render_prep_auxiliary_inputs(
+    const renderer::SceneLightData &lights,
+    const renderer::ReflectionProbeRequest *probes, std::size_t probeCount,
+    const renderer::SceneCaptureRequest *captures,
+    std::size_t captureCount) noexcept;
+
 /// The camera a render prep pass culls and orders its draws for. Culling
 /// reads the view-projection; draw order reads the distance of a draw's
 /// centre along the view direction, measured over the camera's own near
