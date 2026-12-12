@@ -33,8 +33,9 @@ struct PostProfileEditorState final : ValueDocument<runtime::PostProfile> {
 };
 
 /// Brings every value of `profile` into its valid range: the exposure to
-/// [kMinPostExposure, kMaxPostExposure] (a non-finite one to 1) and the
-/// strength to [0, 1] (a non-finite one to 1), so what a field lets
+/// [kMinPostExposure, kMaxPostExposure] (a non-finite one to 1), the
+/// strength to [0, 1] (a non-finite one to 1) and the depth of field to
+/// its ranges (renderer::clamp_depth_of_field), so what a field lets
 /// through is always a profile the runtime accepts. Cannot fail.
 void clamp_post_profile(runtime::PostProfile *profile) noexcept;
 

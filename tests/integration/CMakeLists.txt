@@ -444,6 +444,21 @@ set_tests_properties(engine_integration_taa_deferred_gpu PROPERTIES
     LABELS "gpu;integration"
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_dof_gpu
+    SOURCES
+    dof_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_dof_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_post_profile_gpu
     SOURCES
     post_profile_gpu_test.cpp

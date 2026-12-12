@@ -102,7 +102,8 @@ std::string material(const char *value) {
 bool write_project_files() {
   std::error_code ec{};
   std::filesystem::create_directories("assets/materials", ec);
-  return !ec && write_text(std::string(kWhitePath) + ".meta", meta(kWhiteGuid)) &&
+  return !ec &&
+         write_text(std::string(kWhitePath) + ".meta", meta(kWhiteGuid)) &&
          write_text(std::string(kBlackPath) + ".meta", meta(kBlackGuid)) &&
          write_text(kWhitePath, material("1")) &&
          write_text(kBlackPath, material("0"));

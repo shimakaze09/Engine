@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "particle_pass_state.h"
+#include "dof_pass_state.h"
 #include "taa_pass_state.h"
 #include "engine/core/cvar.h"
 #include "engine/core/nothrow_buffer.h"
@@ -199,6 +200,8 @@ struct RenderViewResources final {
 
   /// This view's temporal anti-aliasing history (taa_pass.h).
   TaaViewHistory taa{};
+  /// This view's depth-of-field targets (dof_pass.h).
+  DofViewTargets dof{};
 };
 
 /// Owns private GPU backend state for command buffer rendering.
@@ -602,6 +605,8 @@ struct BackendState final {
   // The temporal anti-aliasing resolve (taa_pass.h); each view keeps its
   // own history.
   TaaPassResources taa{};
+  // The depth-of-field blur (dof_pass.h); each view keeps its own targets.
+  DofPassResources dof{};
 
   // Depth-tested debug line pass (positions+colors streamed each frame from
   // the core debug-draw queue).

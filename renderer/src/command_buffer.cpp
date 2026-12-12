@@ -9,6 +9,7 @@
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
 #include "particle_pass.h"
+#include "dof_pass.h"
 #include "taa_pass.h"
 #include "renderer_lifetime_latch.h"
 
@@ -191,8 +192,8 @@ void refresh_sky_program_state(BackendState &backend,
 }
 
 /// The post chain's families after a shader reload: FXAA, the player-mode
-/// present, bloom, SSAO, particles, temporal AA, the debug lines and auto
-/// exposure, each recomputing its availability as
+/// present, bloom, SSAO, particles, temporal AA, depth of field, the debug
+/// lines and auto exposure, each recomputing its availability as
 /// refresh_backend_program_state's other families do.
 void refresh_post_program_state(BackendState &backend,
                                 const RenderDevice *dev) noexcept {
@@ -225,6 +226,9 @@ void refresh_post_program_state(BackendState &backend,
                          (backend.taa.shader != kInvalidShaderProgram) &&
                              resolve_taa_pass_program(backend.taa, dev),
                          true, "temporal AA");
+  recompute_availability(&backend.dof.available,
+                         resolve_dof_pass_programs(backend.dof, dev), true,
+                         "depth of field");
   recompute_availability(
       &backend.debugLineAvailable,
       (backend.debugLineShaderHandle != kInvalidShaderProgram) &&
@@ -346,6 +350,16 @@ void release_shader(ShaderProgramHandle &shader,
   }
 }
 
+/// Destroys `texture` when it exists and the device can, and resets it.
+void release_texture(DeviceTextureHandle &texture,
+                     const RenderDevice *dev) noexcept {
+  if ((texture != kInvalidDeviceTexture) && (dev != nullptr) &&
+      (dev->destroy_texture != nullptr)) {
+    dev->destroy_texture(texture);
+    texture = kInvalidDeviceTexture;
+  }
+}
+
 void destroy_debug_line_resources(BackendState &backend,
                                   const RenderDevice *dev) noexcept {
   if ((backend.debugLineGeometry != kInvalidDeviceGeometry) &&
@@ -361,7 +375,7 @@ void destroy_debug_line_resources(BackendState &backend,
   backend.debugLineAvailable = false;
 }
 
-/// Destroys or releases the requested object, handle, or resource for backend resources.
+/// Releases every program, target and texture the backend created.
 void destroy_backend_resources(BackendState *backend) noexcept {
   if (backend == nullptr) {
     return;
@@ -383,13 +397,11 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   backend->tileBuffer.clear();
 
   // Destroy per-light data texture.
-  if ((backend->lightDataTex != kInvalidDeviceTexture) && (dev != nullptr)) {
-    dev->destroy_texture(backend->lightDataTex);
-    backend->lightDataTex = kInvalidDeviceTexture;
-  }
+  release_texture(backend->lightDataTex, dev);
 
   release_particle_pass(backend->particles, dev);
   release_taa_pass(backend->taa);
+  release_dof_pass(backend->dof);
   destroy_debug_line_resources(*backend, dev);
 
   // Destroy scene capture render targets.
@@ -401,18 +413,18 @@ void destroy_backend_resources(BackendState *backend) noexcept {
     destroy_bloom_resources(*backend);
     destroy_luminance_resources(*backend);
     release_taa_history(backend->view().taa, dev);
+    release_dof_targets(backend->view().dof, dev);
   }
   backend->currentView = 0U;
-  release_shader(backend->bloomUpsampleShaderHandle, &backend->bloomUpsampleProgram);
-  release_shader(backend->bloomDownsampleShaderHandle, &backend->bloomDownsampleProgram);
-  release_shader(backend->bloomThresholdShaderHandle, &backend->bloomThresholdProgram);
+  release_shader(backend->bloomUpsampleShaderHandle,
+                 &backend->bloomUpsampleProgram);
+  release_shader(backend->bloomDownsampleShaderHandle,
+                 &backend->bloomDownsampleProgram);
+  release_shader(backend->bloomThresholdShaderHandle,
+                 &backend->bloomThresholdProgram);
 
   // Destroy SSAO resources.
-  if ((backend->ssaoNoiseTexture != kInvalidDeviceTexture) &&
-      (dev != nullptr)) {
-    dev->destroy_texture(backend->ssaoNoiseTexture);
-    backend->ssaoNoiseTexture = kInvalidDeviceTexture;
-  }
+  release_texture(backend->ssaoNoiseTexture, dev);
   release_shader(backend->ssaoBlurShaderHandle, &backend->ssaoBlurProgram);
   release_shader(backend->ssaoShaderHandle, &backend->ssaoProgram);
   backend->ssaoAvailable = false;
@@ -425,7 +437,8 @@ void destroy_backend_resources(BackendState *backend) noexcept {
     view.directionalShadowCacheValid = false;
   }
   backend->cascadeAtlasView = kMaxRenderViews;
-  release_shader(backend->shadowDepthShaderHandle, &backend->shadowDepthProgram);
+  release_shader(backend->shadowDepthShaderHandle,
+                 &backend->shadowDepthProgram);
   release_masked_shadow_programs(*backend);
 
   // Destroy spot shadow resources.
@@ -435,11 +448,13 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   // Destroy point shadow resources.
   shutdown_point_shadow_maps(backend->pointShadowState);
   backend->pointShadowAvailable = false;
-  release_shader(backend->shadowDepthPointShaderHandle, &backend->shadowDepthPointProgram);
+  release_shader(backend->shadowDepthPointShaderHandle,
+                 &backend->shadowDepthPointProgram);
 
   // Destroy auto-exposure programs (the chains went with each view above).
   release_shader(backend->luminanceShaderHandle, &backend->luminanceProgram);
-  release_shader(backend->exposureAdaptShaderHandle, &backend->exposureAdaptProgram);
+  release_shader(backend->exposureAdaptShaderHandle,
+                 &backend->exposureAdaptProgram);
   backend->autoExposureAvailable = false;
 
   destroy_brdf_lut_resources(*backend);
@@ -470,29 +485,24 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   release_shader(backend->gbufferDebugShaderHandle);
   release_shader(backend->deferredLightShaderHandle);
   release_shader(backend->gbufferShaderHandle);
-  release_shader(backend->gbufferInstancedShaderHandle, &backend->gbufferInstancedProgram);
+  release_shader(backend->gbufferInstancedShaderHandle,
+                 &backend->gbufferInstancedProgram);
   release_shader(backend->depthCopyShaderHandle, &backend->depthCopyProgram);
   backend->deferredAvailable = false;
 
   release_shader(backend->fxaaShaderHandle, &backend->fxaaProgram);
 
-  release_shader(backend->presentBlitShaderHandle, &backend->presentBlitProgram);
+  release_shader(backend->presentBlitShaderHandle,
+                 &backend->presentBlitProgram);
 
   release_shader(backend->tonemapShaderHandle, &backend->tonemapProgram);
 
   release_shader(backend->pbrShaderHandle);
-  release_shader(backend->pbrInstancedShaderHandle, &backend->pbrInstancedProgram);
+  release_shader(backend->pbrInstancedShaderHandle,
+                 &backend->pbrInstancedProgram);
   release_shader(backend->defaultShaderHandle);
-  if ((dev != nullptr) && (dev->destroy_texture != nullptr)) {
-    if (backend->fallbackTexture2D != kInvalidDeviceTexture) {
-      dev->destroy_texture(backend->fallbackTexture2D);
-      backend->fallbackTexture2D = kInvalidDeviceTexture;
-    }
-    if (backend->fallbackCubemap != kInvalidDeviceTexture) {
-      dev->destroy_texture(backend->fallbackCubemap);
-      backend->fallbackCubemap = kInvalidDeviceTexture;
-    }
-  }
+  release_texture(backend->fallbackTexture2D, dev);
+  release_texture(backend->fallbackCubemap, dev);
   backend->pbrProgram = kInvalidDeviceProgram;
   backend->defaultProgram = kInvalidDeviceProgram;
   backend->initialized = false;

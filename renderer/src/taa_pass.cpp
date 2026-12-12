@@ -71,11 +71,7 @@ math::Mat4 reprojection(const TaaViewHistory &history,
 void bind_inputs(const FrameFlushContext &ctx, const TaaPassResources &pass,
                  const TaaViewHistory &history) noexcept {
   const RenderDevice *dev = ctx.dev;
-  // The depth that holds every surface drawn: the scene's, unless the
-  // deferred path left it stale and only its G-buffer's is current.
-  const PassResourceId depth = (ctx.deferred && !ctx.sceneDepthSeeded)
-                                   ? ctx.passRes.gbufferDepth
-                                   : ctx.passRes.sceneDepth;
+  const PassResourceId depth = current_scene_depth(ctx);
   dev->bind_texture_slot(kCurrentUnit,
                          pass_resource_texture(ctx.passRes.sceneColor));
   dev->set_param_i32(pass.currentSampler, static_cast<int>(kCurrentUnit));

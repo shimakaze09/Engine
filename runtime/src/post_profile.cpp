@@ -52,6 +52,48 @@ bool read_number(const core::JsonParser &parser, const core::JsonValue &root,
          parser.as_float(value, out);
 }
 
+/// The bool member `key`, when present: true and `out` unchanged when
+/// absent, false when it is not a bool.
+bool read_flag(const core::JsonParser &parser, const core::JsonValue &object,
+               const char *key, bool *out) noexcept {
+  core::JsonValue value{};
+  return !parser.get_object_field(object, key, &value) ||
+         parser.as_bool(value, out);
+}
+
+/// The "depthOfField" object, when present: true and `out` unchanged when
+/// absent, false when it is no object or a member is malformed. Ranges are
+/// post_profile_is_valid's to check.
+bool read_depth_of_field(const core::JsonParser &parser,
+                         const core::JsonValue &root,
+                         renderer::DepthOfField *out) noexcept {
+  core::JsonValue dof{};
+  if (!parser.get_object_field(root, "depthOfField", &dof)) {
+    return true;
+  }
+  return (dof.type == core::JsonValue::Type::Object) &&
+         read_flag(parser, dof, "enabled", &out->enabled) &&
+         read_number(parser, dof, "focusDistance", &out->focusDistance) &&
+         read_number(parser, dof, "fStop", &out->fStop) &&
+         read_number(parser, dof, "focalLength", &out->focalLength);
+}
+
+/// Writes the depth of field as the "depthOfField" object, unless it is
+/// the default one, which a profile without the member means.
+void write_depth_of_field(core::JsonWriter &writer,
+                          const renderer::DepthOfField &dof) noexcept {
+  if (dof == renderer::DepthOfField{}) {
+    return;
+  }
+  writer.write_key("depthOfField");
+  writer.begin_object();
+  writer.write_bool("enabled", dof.enabled);
+  writer.write_float("focusDistance", dof.focusDistance);
+  writer.write_float("fStop", dof.fStop);
+  writer.write_float("focalLength", dof.focalLength);
+  writer.end_object();
+}
+
 bool read_document(const core::JsonParser &parser, const core::JsonValue &root,
                    void *out) noexcept {
   return read_post_profile(parser, root, static_cast<PostProfile *>(out));
@@ -73,7 +115,8 @@ bool post_profile_is_valid(const PostProfile &profile) noexcept {
          (profile.exposure >= kMinPostExposure) &&
          (profile.exposure <= kMaxPostExposure) &&
          (profile.gradingStrength >= 0.0F) &&
-         (profile.gradingStrength <= 1.0F);
+         (profile.gradingStrength <= 1.0F) &&
+         renderer::depth_of_field_is_valid(profile.depthOfField);
 }
 
 bool read_post_profile(const core::JsonParser &parser,
@@ -96,6 +139,7 @@ bool read_post_profile(const core::JsonParser &parser,
       (hasLut && !content::read_asset_ref(parser, lut, &profile.gradingLut)) ||
       !read_number(parser, root, "gradingStrength",
                    &profile.gradingStrength) ||
+      !read_depth_of_field(parser, root, &profile.depthOfField) ||
       !post_profile_is_valid(profile)) {
     return false;
   }
@@ -114,6 +158,7 @@ bool write_post_profile(core::JsonWriter &writer,
   writer.write_float("exposure", profile.exposure);
   content::write_asset_ref(writer, "gradingLut", profile.gradingLut);
   writer.write_float("gradingStrength", profile.gradingStrength);
+  write_depth_of_field(writer, profile.depthOfField);
   return true;
 }
 

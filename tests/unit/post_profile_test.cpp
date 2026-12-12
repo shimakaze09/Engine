@@ -8,7 +8,10 @@
 // - a save through the VFS carries the members this build does not read,
 //   and an invalid profile is not saved;
 // - a grading LUT is a strip only when its width is its height squared,
-//   within the cell bounds, and a view's settings are brought into range.
+//   within the cell bounds, and a view's settings are brought into range;
+// - the depth of field round-trips, is absent from the document while it
+//   is the default, refuses a value out of its ranges, and its circle of
+//   confusion is the thin-lens formula's.
 
 #include "../test_harness.h"
 
@@ -39,6 +42,10 @@ rt::PostProfile every_member_set() noexcept {
       engine::core::AssetGuid{0x0123456789abcdefULL, 0x1032547698badcfeULL},
       0U};
   profile.gradingStrength = 0.75F;
+  profile.depthOfField.enabled = true;
+  profile.depthOfField.focusDistance = 3.5F;
+  profile.depthOfField.fStop = 2.8F;
+  profile.depthOfField.focalLength = 85.0F;
   return profile;
 }
 
@@ -75,6 +82,9 @@ void check_round_trip() {
   g_tests.check(written(rt::PostProfile{}).find("gradingLut") ==
                     std::string::npos,
                 "a profile with no LUT writes no LUT member");
+  g_tests.check(written(rt::PostProfile{}).find("depthOfField") ==
+                    std::string::npos,
+                "a profile with the default depth of field writes none");
   const char *names[] = {"reinhard", "aces", "uncharted2", "neutral"};
   for (std::uint32_t i = 0U; i < rd::kTonemapOperatorCount; ++i) {
     rt::PostProfile named{};
@@ -103,6 +113,11 @@ void check_refusals() {
       "{\"version\": 1, \"gradingStrength\": -0.25}",
       "{\"version\": 1, \"gradingLut\": \"not an asset\"}",
       "{\"version\": 1, \"gradingLut\": 7}",
+      "{\"version\": 1, \"depthOfField\": true}",
+      "{\"version\": 1, \"depthOfField\": {\"enabled\": 1}}",
+      "{\"version\": 1, \"depthOfField\": {\"focusDistance\": 0}}",
+      "{\"version\": 1, \"depthOfField\": {\"fStop\": 0.5}}",
+      "{\"version\": 1, \"depthOfField\": {\"focalLength\": 2000}}",
   };
   for (const char *text : refused) {
     rt::PostProfile out = every_member_set();
@@ -179,6 +194,38 @@ void check_lut_shape() {
                 "any other shape is no strip");
 }
 
+void check_circle_of_confusion() {
+  rd::DepthOfField lens{};
+  lens.focusDistance = 4.0F;
+  lens.fStop = 1.8F;
+  lens.focalLength = 85.0F;
+  const rd::CircleOfConfusion coc = rd::circle_of_confusion(lens, 720);
+  // Aperture 85 / 1.8 mm, times 85 mm, over (4000 - 85) mm, on a 24 mm
+  // sensor 720 pixels high, halved to a radius: 15.38 pixels.
+  const double expected = (85.0 / 1.8) * 85.0 / (4000.0 - 85.0) / 24.0 *
+                          720.0 * 0.5;
+  g_tests.check((std::fabs(coc.scale - expected) < 1.0e-3) &&
+                    (coc.focusDistance == 4.0F),
+                "the circle's scale is the thin-lens formula's");
+  lens.focusDistance = 0.08F;
+  lens.focalLength = 100.0F;
+  g_tests.check(rd::circle_of_confusion(lens, 720).scale == 0.0F,
+                "a lens focused inside its focal length blurs nothing");
+  g_tests.check(rd::circle_of_confusion(rd::DepthOfField{}, 0).scale == 0.0F,
+                "an image no pixels high blurs nothing");
+  rd::DepthOfField wild{};
+  wild.focusDistance = std::numeric_limits<float>::quiet_NaN();
+  wild.fStop = 0.1F;
+  wild.focalLength = 5000.0F;
+  const rd::DepthOfField clamped = rd::clamp_depth_of_field(wild);
+  g_tests.check((clamped.focusDistance == rd::DepthOfField{}.focusDistance) &&
+                    (clamped.fStop == 0.7F) &&
+                    (clamped.focalLength == 1000.0F) &&
+                    rd::depth_of_field_is_valid(clamped) &&
+                    !rd::depth_of_field_is_valid(wild),
+                "the depth of field clamps into its ranges");
+}
+
 void check_normalize() {
   const float nan = std::numeric_limits<float>::quiet_NaN();
   const float inf = std::numeric_limits<float>::infinity();
@@ -213,5 +260,6 @@ int main() {
   check_save_carries_unknown_members();
   check_lut_shape();
   check_normalize();
+  check_circle_of_confusion();
   return g_tests.finish("post_profile_test");
 }

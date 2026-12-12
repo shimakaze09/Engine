@@ -16,6 +16,25 @@ namespace {
 /// export 16, 32 or 64.
 constexpr int kMaxGradingLutCells = 64;
 
+// The depth of field's ranges (DepthOfField's comments): a focus nearer
+// than ten centimetres or past ten kilometres, an aperture outside what
+// lenses are made with, or a focal length outside macro to supertelephoto
+// is a typo, not a lens.
+constexpr float kMinFocusDistance = 0.1F;
+constexpr float kMaxFocusDistance = 10000.0F;
+constexpr float kMinFStop = 0.7F;
+constexpr float kMaxFStop = 64.0F;
+constexpr float kMinFocalLength = 1.0F;
+constexpr float kMaxFocalLength = 1000.0F;
+
+/// A full-frame sensor's height, in metres.
+constexpr float kSensorHeight = 0.024F;
+
+/// `value` clamped to [min, max], or `fallback` when it is not finite.
+float clamp_or(float value, float min, float max, float fallback) noexcept {
+  return std::isfinite(value) ? std::clamp(value, min, max) : fallback;
+}
+
 } // namespace
 
 std::uint32_t grading_lut_cells(int width, int height) noexcept {
@@ -24,6 +43,41 @@ std::uint32_t grading_lut_cells(int width, int height) noexcept {
     return 0U;
   }
   return static_cast<std::uint32_t>(height);
+}
+
+bool depth_of_field_is_valid(const DepthOfField &dof) noexcept {
+  return (dof.focusDistance >= kMinFocusDistance) &&
+         (dof.focusDistance <= kMaxFocusDistance) && (dof.fStop >= kMinFStop) &&
+         (dof.fStop <= kMaxFStop) && (dof.focalLength >= kMinFocalLength) &&
+         (dof.focalLength <= kMaxFocalLength);
+}
+
+DepthOfField clamp_depth_of_field(const DepthOfField &dof) noexcept {
+  const DepthOfField defaults{};
+  DepthOfField out = dof;
+  out.focusDistance = clamp_or(dof.focusDistance, kMinFocusDistance,
+                               kMaxFocusDistance, defaults.focusDistance);
+  out.fStop = clamp_or(dof.fStop, kMinFStop, kMaxFStop, defaults.fStop);
+  out.focalLength = clamp_or(dof.focalLength, kMinFocalLength,
+                             kMaxFocalLength, defaults.focalLength);
+  return out;
+}
+
+CircleOfConfusion circle_of_confusion(const DepthOfField &dof,
+                                      int heightPixels) noexcept {
+  const DepthOfField lens = clamp_depth_of_field(dof);
+  CircleOfConfusion coc{};
+  coc.focusDistance = lens.focusDistance;
+  const float focal = lens.focalLength * 0.001F;
+  const float aperture = focal / lens.fStop;
+  if ((lens.focusDistance <= focal) || (heightPixels <= 0)) {
+    return coc;
+  }
+  // Diameter on the sensor: aperture * focal * (1 - S / D) / (S - focal),
+  // in metres; to pixels across the sensor's height, halved to a radius.
+  coc.scale = (aperture * focal / (lens.focusDistance - focal)) /
+              kSensorHeight * static_cast<float>(heightPixels) * 0.5F;
+  return coc;
 }
 
 ViewPostSettings
@@ -38,6 +92,7 @@ normalize_view_post_settings(const ViewPostSettings &settings) noexcept {
   out.gradingStrength = std::isfinite(out.gradingStrength)
                             ? std::clamp(out.gradingStrength, 0.0F, 1.0F)
                             : 0.0F;
+  out.depthOfField = clamp_depth_of_field(out.depthOfField);
   return out;
 }
 
