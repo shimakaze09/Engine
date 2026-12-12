@@ -7,6 +7,7 @@
 
 #include "editor_material_edit.h"
 #include "editor_particle_edit.h"
+#include "editor_post_profile_edit.h"
 #include "editor_session.h"
 
 namespace engine::editor {
@@ -18,6 +19,7 @@ std::size_t editor_asset_documents(AssetDocumentRef *out,
   }
   out[0] = material_editor_document();
   out[1] = particle_editor_document(editor_session().particleEditor);
+  out[2] = value_document_ref(editor_session().postProfileEditor);
   return kEditorAssetDocumentCount;
 }
 

@@ -174,6 +174,13 @@ bool draw_camera_fields(runtime::Entity entity, runtime::CameraComponent &camera
   bool modified = draw_asset_reference_picker(
       "Post Profile", content::AssetTypeTag::PostProfile, &profileId,
       &camera.postProfileRef);
+  char profilePath[260] = {};
+  if ((profileId != 0ULL) &&
+      ImGui::Button("Edit Post Profile...", ImVec2(-FLT_MIN, 0.0F)) &&
+      runtime::editor_asset_display_path(profileId, profilePath,
+                                         sizeof(profilePath))) {
+    open_value_document(editor_session().postProfileEditor, profilePath);
+  }
   // Projection is a reflected uint32 whose Enum metadata drives a named
   // combo inside the generic loop (shared with multi-edit), so no
   // hand-drawn selector precedes it.

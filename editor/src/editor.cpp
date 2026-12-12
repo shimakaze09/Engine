@@ -77,6 +77,7 @@
 #include "editor_panel_frame.h"
 #include "editor_panels_material.h"
 #include "editor_panels_particle.h"
+#include "editor_panels_post_profile.h"
 #include "editor_panels_rendering.h"
 #include "editor_panels_viewport.h"
 #include "editor_play_mode.h"
@@ -220,6 +221,7 @@ void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   draw_console_panel();
   draw_material_editor_panel();
   draw_particle_editor_panel();
+  draw_post_profile_editor_panel();
   draw_rendering_panel();
   draw_editor_preferences_panel();
   draw_project_settings_panel();
@@ -368,6 +370,7 @@ void shutdown_editor() noexcept {
   clear_thumbnail_cache();
   reset_material_editor();
   reset_particle_editor(editor_session().particleEditor);
+  reset_value_document(editor_session().postProfileEditor);
   editor_session().commandHistory.clear();
   // A native dialog this session left open may still deliver later; its
   // result must not open or save a path in whatever session comes next.

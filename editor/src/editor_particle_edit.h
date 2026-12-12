@@ -1,9 +1,8 @@
 // Declares the Particle System editor's document and logic: the open
-// .particles asset as a document of its own (its undo history, dirty
-// state, unsaved-change gate and disk check, through
-// editor_asset_document.h), its edit buffer, the gesture bracketing that
-// makes one drag one undo step, and the preview that simulates the buffer
-// as it is edited. Drawing lives in editor_panels_particle.cpp; this
+// .particles asset as a value document of its own (its undo history,
+// dirty state, unsaved-change gate, disk check and gesture bracketing,
+// through editor_value_document.h), and the preview that simulates the
+// buffer as it is edited. Drawing lives in editor_panels_particle.cpp; this
 // module has no ImGui dependency, so its logic is testable headless.
 
 #pragma once
@@ -11,8 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "editor_asset_document.h"
-#include "engine/editor/command_history.h"
+#include "editor_value_document.h"
 #include "engine/runtime/particle_simulation.h"
 #include "engine/runtime/particle_system.h"
 
@@ -34,36 +32,30 @@ struct ParticlePreview final {
   float viewExtent = 1.0F;
 };
 
-/// The Particle System editor's state. Not copyable: it owns its history
-/// and preview pool in place.
-struct ParticleEditorState final : AssetDocument {
-  ParticleEditorState() noexcept = default;
-  ParticleEditorState(const ParticleEditorState &) = delete;
-  ParticleEditorState &operator=(const ParticleEditorState &) = delete;
+/// The Particle System editor's state: a value document of the asset
+/// (editor_value_document.h) with the preview beside it.
+struct ParticleEditorState final
+    : ValueDocument<runtime::ParticleSystemDesc> {
+  using Value = runtime::ParticleSystemDesc;
+  static constexpr const char *kKind = "Particle System";
+  static constexpr const char *kLogChannel = "editor.particles";
+  static bool load_value(const char *virtualPath, Value *out) noexcept {
+    return runtime::load_particle_system(virtualPath, out);
+  }
+  static bool save_value(const char *virtualPath, const Value &value) noexcept {
+    return runtime::save_particle_system(virtualPath, value);
+  }
+  static bool value_valid(const Value &value) noexcept {
+    return runtime::particle_system_is_valid(value);
+  }
+  static bool values_equal(const Value &a, const Value &b) noexcept {
+    return runtime::particle_systems_equal(a, b);
+  }
+  /// Any change to the buffer starts the preview over.
+  void on_buffer_replaced() noexcept { preview.restartPending = true; }
 
-  runtime::ParticleSystemDesc buffer{};
-  /// The buffer when the gesture under way began.
-  runtime::ParticleSystemDesc gestureBefore{};
-  /// This document's own history: its edits never enter the scene's.
-  CommandHistory history{};
   ParticlePreview preview{};
 };
-
-/// One undoable edit of the open asset: execute and undo set the buffer to
-/// the after or before value and restart the preview. The state must
-/// outlive the command, which its own history holds.
-struct ParticleEditCommand final : EditorCommand {
-  ParticleEditorState *state = nullptr;
-  runtime::ParticleSystemDesc before{};
-  runtime::ParticleSystemDesc after{};
-
-  bool execute() noexcept override;
-  bool undo() noexcept override;
-  std::size_t memory_bytes() const noexcept override { return sizeof(*this); }
-};
-
-/// The editor's steps for `state`, as the document gate calls them.
-AssetDocumentOps particle_editor_ops(ParticleEditorState &state) noexcept;
 
 /// `state` as the editor-wide gates and the shared panel parts see it.
 AssetDocumentRef particle_editor_document(ParticleEditorState &state) noexcept;
@@ -99,7 +91,7 @@ bool reload_particle_editor_from_disk(ParticleEditorState &state) noexcept;
 /// Records the panel's frame: `beforeFrame` is the buffer before any widget
 /// ran, `changed` whether one changed it, `anyItemActive` whether one is
 /// still held. The first changed frame opens a gesture; the frame nothing
-/// is held closes it as one ParticleEditCommand, when the buffer differs
+/// is held closes it as one undo step, when the buffer differs
 /// from where the gesture began. A change restarts the preview.
 void particle_editor_apply_frame(ParticleEditorState &state,
                                  const runtime::ParticleSystemDesc &beforeFrame,

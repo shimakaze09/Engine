@@ -49,6 +49,7 @@ engine_add_module_library(engine_editor
     src/editor_asset_document.cpp
     src/editor_asset_documents.cpp
     src/editor_particle_edit.cpp
+    src/editor_post_profile_edit.cpp
     src/editor_material_edit.cpp
     src/editor_multi_edit.cpp
     src/editor_panels_inspector_multi.cpp
@@ -74,6 +75,7 @@ engine_add_module_library(engine_editor
     src/editor_panels_asset_document.cpp
     src/editor_panels_material.cpp
     src/editor_panels_particle.cpp
+    src/editor_panels_post_profile.cpp
     src/editor_panels_viewport.cpp
     src/editor_transform_gizmo.cpp
     src/editor_window_frame.cpp

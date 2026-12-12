@@ -252,13 +252,14 @@ complaint, the missing file, or the engine version that saved it), in the
 hub or, with a project open, in a "Could not open project" window
 (`engine_unit_editor_project_hub`, `engine_integration_project_open`).
 
-Save never writes over a scene, material or Particle System whose file
-changed on disk after the editor opened or last saved it (a teammate's pull,
-another tool). It stops with the file untouched and offers Overwrite, Reload
-or Save As (a material or Particle System: Overwrite or Reload from Disk), as
+Save never writes over a scene, material, Particle System or Post Profile
+whose file changed on disk after the editor opened or last saved it (a
+teammate's pull, another tool). It stops with the file untouched and offers
+Overwrite, Reload or Save As (an asset: Overwrite or Reload from Disk), as
 Unity and Godot ask about an asset changed outside the editor. A file deleted
 in the meantime is simply written again (`engine_unit_editor_scene_document`,
-`engine_unit_editor_material_edit`, `engine_unit_editor_particle_document`).
+`engine_unit_editor_material_edit`, `engine_unit_editor_particle_document`,
+`engine_unit_editor_post_profile_document`).
 
 File > New Scene starts an empty scene. File > New Scene from Template, as
 Unity's New Scene dialog does, offers Basic (a camera and a light: the
@@ -821,8 +822,11 @@ script camera (`engine_integration_game_camera_gpu`,
 `engine_unit_editor_entity_menus`).
 
 A camera's image is finished by its **Post Profile** (a `.postprofile`
-asset, picked in the Camera's Inspector), as a Unity camera's volume
-profile finishes its image: the display transform (`reinhard`, `aces`,
+asset, picked in the Camera's Inspector and edited in the Post Profile
+Editor, which opening one in the Assets panel or Edit Post Profile... on
+the Camera opens, a document of its own with its own undo and Save, as
+the Particle System Editor is; a camera uses the saved profile from the
+next Play), as a Unity camera's volume profile finishes its image: the display transform (`reinhard`, `aces`,
 `uncharted2`, or `neutral`, Khronos PBR Neutral, which leaves an
 authored colour's hue and value where they were placed below its
 compression knee), the exposure ahead of it, and a colour grade: a LUT
