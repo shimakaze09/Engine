@@ -18,6 +18,7 @@
 #include "editor_theme.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
+#include "engine/core/platform.h"
 #include <cstring>
 
 namespace engine::editor {
@@ -90,18 +91,22 @@ core::WindowRect window_rect(ImVec2 min, ImVec2 max) noexcept {
 
 /// One caption button: the full bar height, filled on hover, and for
 /// close filled in the danger colour with the glyph turned white, as every
-/// desktop's close button warns.
+/// desktop's close button warns. `os` is the hover and press the OS
+/// reports for a button it tracks itself; the glyph fades while the window
+/// is not the active one, as a native title bar's does.
 bool caption_button(const char *id, Symbol symbol, ImVec2 min, float height,
-                    bool danger) noexcept {
+                    bool danger, core::CaptionButtonState os) noexcept {
   const float width = editor_px(kControlWidth);
   ImGui::SetCursorScreenPos(min);
   const bool clicked = ImGui::InvisibleButton(id, ImVec2(width, height));
-  const bool hovered = ImGui::IsItemHovered();
-  const bool held = ImGui::IsItemActive();
+  const bool hovered = ImGui::IsItemHovered() || os.hovered;
+  const bool held = ImGui::IsItemActive() || os.pressed;
   const ThemeTokens &tokens = current_theme_tokens();
   ImDrawList *list = ImGui::GetWindowDrawList();
   const ImVec2 max(min.x + width, min.y + height);
-  ImU32 ink = theme_color_u32(tokens.icon);
+  ImU32 ink = theme_color_u32(core::platform_window_focused()
+                                  ? tokens.icon
+                                  : tokens.textTertiary);
   if (hovered || held) {
     if (danger) {
       list->AddRectFilled(min, max, theme_color_u32(tokens.danger));
@@ -128,20 +133,25 @@ void draw_caption_buttons() noexcept {
   const float right = barMin.x + ImGui::GetWindowWidth();
   const ImVec2 first(right - (width * 3.0F), barMin.y);
   ImGui::PushID("##window_controls");
-  if (caption_button("##minimize", Symbol::Minimize, first, height, false)) {
+  if (caption_button("##minimize", Symbol::Minimize, first, height, false,
+                     {})) {
     static_cast<void>(
         core::platform_window_command(core::WindowCommand::Minimize));
   }
   const bool maximized = core::platform_window_maximized();
+  const ImVec2 maximize(first.x + width, first.y);
   if (caption_button("##maximize",
-                     maximized ? Symbol::Restore : Symbol::Maximize,
-                     ImVec2(first.x + width, first.y), height, false)) {
+                     maximized ? Symbol::Restore : Symbol::Maximize, maximize,
+                     height, false, core::platform_window_maximize_button())) {
     static_cast<void>(
         core::platform_window_command(core::WindowCommand::ToggleMaximize));
   }
+  // Named to the OS, which on Windows 11 shows its snap layouts there.
+  g_caption.maximizeButton = window_rect(
+      maximize, ImVec2(maximize.x + width, maximize.y + height));
   if (caption_button("##close", Symbol::Close,
-                     ImVec2(first.x + (width * 2.0F), first.y), height,
-                     true)) {
+                     ImVec2(first.x + (width * 2.0F), first.y), height, true,
+                     {})) {
     static_cast<void>(
         core::platform_window_command(core::WindowCommand::Close));
   }

@@ -1,8 +1,9 @@
 // Private declarations shared by the platform layer's translation units:
 // platform.cpp (SDL lifecycle, window, events), platform_cursor.cpp (mouse
 // capture and cursor modes), platform_file_dialogs.cpp (native and
-// scripted dialogs), platform_window_frame.cpp (the app-drawn frame) and
-// the per-OS platform_os_*.cpp files
+// scripted dialogs), platform_window_frame.cpp (the app-drawn frame), the
+// per-OS platform_frame_*.cpp files (what a native frame does that SDL's
+// borderless window leaves out) and the per-OS platform_os_*.cpp files
 // (services that do not touch SDL). Only state and helpers that more than
 // one of them needs live here; everything else stays file-local. The header
 // names no SDL, bgfx, Lua or ImGui types, so the OS files include it without
@@ -13,6 +14,7 @@
 #include <cstddef>
 
 struct SDL_Window;
+union SDL_Event;
 
 namespace engine::core::platform_detail {
 
@@ -47,6 +49,34 @@ void reset_cursor_state() noexcept;
 /// they belonged to. Called as the platform shuts down. Defined in
 /// platform_window_frame.cpp.
 void reset_window_frame_state() noexcept;
+
+/// The title-bar side of one polled event while the app draws the frame:
+/// a right-click on the caption opens the window menu, as a native title
+/// bar's does, and on X11, where the window manager's drag takes both
+/// presses, a double-click on it maximizes or restores the window. Defined
+/// in platform_window_frame.cpp.
+void window_frame_event(const SDL_Event &event) noexcept;
+
+/// Whether the hit test the OS asked last landed on the app's maximize
+/// button. Main thread; defined in platform_window_frame.cpp.
+bool hit_maximize_button() noexcept;
+
+/// Gives the OS window `nativeWindow` (an HWND on Windows) what a native
+/// frame does that SDL's borderless window leaves out: on Windows, a
+/// maximized size that leaves the taskbar shown, the shadow, rounded
+/// corners and the maximize button's snap layouts. True where there is
+/// nothing to add; false, logged, when the OS refused. Main thread;
+/// defined per OS in platform_frame_*.cpp.
+bool attach_native_frame(void *nativeWindow) noexcept;
+
+/// Takes back what attach_native_frame gave `nativeWindow`; harmless when
+/// it gave nothing. Main thread.
+void detach_native_frame(void *nativeWindow) noexcept;
+
+/// The maximize button as attach_native_frame's hook tracks it, written to
+/// `hovered` and `pressed`; both false where the OS does not track it.
+/// Main thread.
+void native_maximize_button(bool *hovered, bool *pressed) noexcept;
 
 /// Empties `outBuffer` and returns whether it can hold a result at all.
 bool validate_path_output(char *outBuffer, std::size_t bufferCapacity) noexcept;

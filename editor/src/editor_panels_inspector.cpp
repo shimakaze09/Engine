@@ -606,45 +606,29 @@ void draw_entity_header(runtime::Entity entity,
   ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
 }
 
-} // namespace
-
-void draw_inspector_panel() noexcept {
-  if (!ImGui::Begin(kInspectorWindow)) {
-    ImGui::End();
-    return;
+/// The line above a playing world's entity saying its values are the
+/// running ones, with the opt-in Live Edit switch.
+void draw_play_state_banner() noexcept {
+  const bool paused = editor_session().playState == PlayState::Paused;
+  ImGui::TextColored(theme_tone_color(ThemeTone::Info), "%s -- runtime values",
+                     paused ? "PAUSED" : "PLAYING");
+  ImGui::SameLine();
+  ImGui::Checkbox("Live Edit", &editor_session().liveEditEnabled);
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip(
+        "Opt in to edit the running world directly. Live edits are "
+        "transient, never enter Undo, and are discarded on Stop unless "
+        "explicitly applied to the authored value.");
   }
-
-  if (editor_session().worldRestoreFailed) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
-                       "Scene restore failed on Stop.");
-    ImGui::TextWrapped("The play world is kept. Use File > Save As to "
-                       "export it, or File > New Scene or Open Scene to "
-                       "replace it.");
-    ImGui::Separator();
+  if (!editor_session().liveEditEnabled) {
+    ImGui::TextDisabled("Read-only: values shown are the live simulation "
+                        "state, not the authored scene.");
   }
+  ImGui::Separator();
+}
 
-  // Multi-selection: common components across every selected
-  // entity, mixed-value fields flagged, batch edits as one undoable
-  // command. A pending single-entity gesture from before the selection
-  // grew must still commit instead of being silently dropped.
-  if (editor_session().selectedEntityCount > 1U) {
-    inspector_commit_pending_edit();
-    draw_multi_select_inspector_panel();
-    ImGui::End();
-    return;
-  }
-  // A multi-selection drag whose selection shrank commits the same way.
-  multi_edit_commit_gesture();
-
-  const runtime::Entity entity = selected_entity();
-  if ((editor_session().world == nullptr) ||
-      (entity == runtime::kInvalidEntity)) {
-    inspector_commit_pending_edit();
-    ImGui::TextUnformatted("No entity selected");
-    ImGui::End();
-    return;
-  }
-
+/// One selected entity's header, tags, sections and Add Component button.
+void draw_entity_inspector(runtime::Entity entity) noexcept {
   // authoredEditable: Stopped, edits route through command history as
   // usual. liveEditable: Playing/Paused with the opt-in live-edit toggle
   // on -- edits write straight to the running world and
@@ -654,22 +638,7 @@ void draw_inspector_panel() noexcept {
   const bool authoredEditable = world_is_editable();
   const bool liveEditable = !authoredEditable && live_edit_available();
   if (editor_session().playState != PlayState::Stopped) {
-    const bool paused = editor_session().playState == PlayState::Paused;
-    ImGui::TextColored(theme_tone_color(ThemeTone::Info), "%s -- runtime values",
-                       paused ? "PAUSED" : "PLAYING");
-    ImGui::SameLine();
-    ImGui::Checkbox("Live Edit", &editor_session().liveEditEnabled);
-    if (ImGui::IsItemHovered()) {
-      ImGui::SetTooltip(
-          "Opt in to edit the running world directly. Live edits are "
-          "transient, never enter Undo, and are discarded on Stop unless "
-          "explicitly applied to the authored value.");
-    }
-    if (!editor_session().liveEditEnabled) {
-      ImGui::TextDisabled("Read-only: values shown are the live simulation "
-                          "state, not the authored scene.");
-    }
-    ImGui::Separator();
+    draw_play_state_banner();
   }
 
   draw_entity_header(entity, authoredEditable);
@@ -713,7 +682,54 @@ void draw_inspector_panel() noexcept {
   if (inspector_has_pending_edit() && !ImGui::IsAnyItemActive()) {
     inspector_commit_pending_edit();
   }
+}
 
+/// The Inspector's contents for the selection: the multi-selection's, the
+/// selected entity's, or a line saying nothing is selected.
+void draw_inspector_contents() noexcept {
+  if (editor_session().worldRestoreFailed) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
+                       "Scene restore failed on Stop.");
+    ImGui::TextWrapped("The play world is kept. Use File > Save As to "
+                       "export it, or File > New Scene or Open Scene to "
+                       "replace it.");
+    ImGui::Separator();
+  }
+
+  // Multi-selection: common components across every selected
+  // entity, mixed-value fields flagged, batch edits as one undoable
+  // command. A pending single-entity gesture from before the selection
+  // grew must still commit instead of being silently dropped.
+  if (editor_session().selectedEntityCount > 1U) {
+    inspector_commit_pending_edit();
+    draw_multi_select_inspector_panel();
+    return;
+  }
+  // A multi-selection drag whose selection shrank commits the same way.
+  multi_edit_commit_gesture();
+
+  const runtime::Entity entity = selected_entity();
+  if ((editor_session().world == nullptr) ||
+      (entity == runtime::kInvalidEntity)) {
+    inspector_commit_pending_edit();
+    ImGui::TextUnformatted("No entity selected");
+    return;
+  }
+  draw_entity_inspector(entity);
+}
+
+} // namespace
+
+void draw_inspector_panel() noexcept {
+  if (!ImGui::Begin(kInspectorWindow)) {
+    ImGui::End();
+    return;
+  }
+  // Every line of text wraps at the panel's edge, so a note under a
+  // section never runs past it however narrow the panel is docked.
+  ImGui::PushTextWrapPos(0.0F);
+  draw_inspector_contents();
+  ImGui::PopTextWrapPos();
   ImGui::End();
 }
 

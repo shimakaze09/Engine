@@ -117,6 +117,16 @@ engine_add_test_executable(engine_unit_job_wait_scope
     engine_core
 )
 
+engine_add_test_executable(engine_unit_job_system_exit
+    SOURCES
+    job_system_exit_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+# A regression hangs in exit() rather than failing, so the timeout is the
+# assertion: the process ends in well under a second when it passes.
+set_tests_properties(engine_unit_job_system_exit PROPERTIES TIMEOUT 60)
+
 engine_add_test_executable(engine_unit_sparse_set
     SOURCES
     sparse_set_test.cpp

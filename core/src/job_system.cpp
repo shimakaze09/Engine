@@ -797,7 +797,26 @@ private:
   std::condition_variable m_completed;
 };
 
-JobSystem g_jobSystem;
+/// Holds the job system without ever destroying it: a union member's
+/// destructor runs only when the union's does, and this union's does
+/// nothing.
+union ProcessJobSystem {
+  JobSystem system;
+  ProcessJobSystem() noexcept : system() {}
+  ~ProcessJobSystem() {}
+  ProcessJobSystem(const ProcessJobSystem &) = delete;
+  ProcessJobSystem &operator=(const ProcessJobSystem &) = delete;
+};
+
+// WARNING: The job system lives as long as the process and is never
+// destroyed. exit() runs static destructors while workers may still wait
+// on m_workAvailable -- Xlib calls exit() when the display connection is
+// lost, before shutdown_job_system can run -- and destroying a condition
+// variable a thread waits on, or joining that thread, blocks forever.
+// shutdown_job_system joins the workers on the normal path; after exit()
+// the OS ends them with the process.
+ProcessJobSystem g_processJobSystem;
+JobSystem &g_jobSystem = g_processJobSystem.system;
 
 } // namespace
 
