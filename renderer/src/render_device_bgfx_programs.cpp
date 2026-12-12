@@ -1,8 +1,8 @@
-// Implements the bgfx backend's program path: linking
-// cooked shader binaries into programs with an introspected,
-// name-addressable parameter table, the shader-parameter setters
-// (scalar/vec values pad to bgfx's vec4 uniform model), and sampler
-// application at submit. Runtime GLSL compilation stays unavailable —
+// Implements the bgfx backend's program path: linking cooked shader
+// binaries (draw stages and compute stages) into programs with an
+// introspected, name-addressable parameter table, the shader-parameter
+// setters (scalar/vec values pad to bgfx's vec4 uniform model), and
+// sampler application at submit. Runtime GLSL compilation stays unavailable —
 // bgfx programs only exist from the shaderc cook's outputs.
 
 #include "render_device_bgfx_context.h"
@@ -423,6 +423,52 @@ DeviceProgramHandle bgfx_create_program_binary_introspected(
   return DeviceProgramHandle{value};
 }
 
+DeviceProgramHandle bgfx_create_compute_program_binary(
+    const void *data, std::ptrdiff_t size, const void *meta,
+    std::ptrdiff_t metaSize) noexcept {
+  if ((bgfx::getCaps()->supported & BGFX_CAPS_COMPUTE) == 0U) {
+    drop_operation("create_compute_program_binary: no compute on this "
+                   "device (caps.compute false)");
+    return kInvalidDeviceProgram;
+  }
+  if (!has_shader_magic(data, size, 'C') ||
+      ((meta != nullptr) && !has_shader_magic(meta, metaSize, 'C'))) {
+    core::log_message(core::LogLevel::Error, "render_device",
+                      "create_compute_program_binary: not a cooked bgfx "
+                      "compute shader binary");
+    return kInvalidDeviceProgram;
+  }
+  const bgfx::ShaderHandle shader =
+      bgfx::createShader(bgfx::copy(data, static_cast<std::uint32_t>(size)));
+  if (!bgfx::isValid(shader)) {
+    core::log_message(core::LogLevel::Error, "render_device",
+                      "create_compute_program_binary: shader rejected");
+    return kInvalidDeviceProgram;
+  }
+  // As with the draw programs, the sidecar only donates its uniform table
+  // and never reaches bgfx::createShader.
+  BgfxProgramRecord record{};
+  record.compute = true;
+  if (meta != nullptr) {
+    collect_sidecar_params(meta, metaSize, &record);
+  } else {
+    collect_shader_params(shader, &record);
+  }
+  record.handle = bgfx::createProgram(shader, true);
+  if (!bgfx::isValid(record.handle)) {
+    core::log_message(core::LogLevel::Error, "render_device",
+                      "create_compute_program_binary: link failed");
+    return kInvalidDeviceProgram;
+  }
+  const std::uint32_t value = device_context().programs.allocate(record);
+  if (value == 0U) {
+    bgfx::destroy(record.handle);
+    drop_operation("create_compute_program_binary: table full");
+    return kInvalidDeviceProgram;
+  }
+  return DeviceProgramHandle{value};
+}
+
 void bgfx_destroy_program(DeviceProgramHandle program) noexcept {
   if (program.value == 0U) {
     return;
@@ -565,6 +611,26 @@ void bgfx_set_param_mat4_array(ShaderParam param, const float *values,
 bool bgfx_bind_program_uniform_block(DeviceProgramHandle, const char *,
                                      std::uint32_t) noexcept {
   return false;
+}
+
+void fill_bgfx_program_entries(RenderDevice *device) noexcept {
+  device->create_program_binary = &bgfx_create_program_binary;
+  device->create_program_binary_introspected =
+      &bgfx_create_program_binary_introspected;
+  device->cooked_program_profile = &bgfx_cooked_program_profile;
+  device->destroy_program = &bgfx_destroy_program;
+  device->bind_program = &bgfx_bind_program;
+  device->shader_param = &bgfx_shader_param;
+  device->set_param_mat4 = &bgfx_set_param_mat4;
+  device->set_param_mat3 = &bgfx_set_param_mat3;
+  device->set_param_f32 = &bgfx_set_param_f32;
+  device->set_param_i32 = &bgfx_set_param_i32;
+  device->set_param_vec2 = &bgfx_set_param_vec2;
+  device->set_param_vec3 = &bgfx_set_param_vec3;
+  device->set_param_vec4 = &bgfx_set_param_vec4;
+  device->set_param_vec4_array = &bgfx_set_param_vec4_array;
+  device->set_param_mat4_array = &bgfx_set_param_mat4_array;
+  device->bind_program_uniform_block = &bgfx_bind_program_uniform_block;
 }
 
 } // namespace engine::renderer::bgfx_backend

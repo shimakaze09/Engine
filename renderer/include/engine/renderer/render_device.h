@@ -62,6 +62,15 @@ struct RenderTargetHandle final {
                                    const RenderTargetHandle &) = default;
 };
 
+/// Storage buffer: a GPU array of vec4 elements a compute dispatch reads
+/// and writes (caps.compute); 0 = invalid.
+struct DeviceStorageBufferHandle final {
+  std::uint32_t value = 0U;
+
+  friend constexpr bool operator==(const DeviceStorageBufferHandle &,
+                                   const DeviceStorageBufferHandle &) = default;
+};
+
 /// GPU timestamp query; 0 = invalid.
 struct DeviceQueryHandle final {
   std::uint32_t value = 0U;
@@ -75,6 +84,7 @@ inline constexpr DeviceTextureHandle kInvalidDeviceTexture{};
 inline constexpr DeviceProgramHandle kInvalidDeviceProgram{};
 inline constexpr DeviceGeometryHandle kInvalidDeviceGeometry{};
 inline constexpr DeviceQueryHandle kInvalidDeviceQuery{};
+inline constexpr DeviceStorageBufferHandle kInvalidDeviceStorageBuffer{};
 /// Binding the back-buffer render target.
 inline constexpr RenderTargetHandle kBackBufferTarget{};
 
@@ -196,6 +206,11 @@ struct TextureDesc final {
   // mips are averaged in linear light. Data textures (roughness, occlusion,
   // masks) and float textures stay linear.
   bool srgb = false;
+  // Tex2D only, created empty: a compute dispatch may write it through
+  // bind_storage_image as well as sample it. Requires caps.compute and a
+  // format the device can write from a shader (RGBA8, RGBA16F and R32F
+  // are the portable ones); create_texture refuses any other.
+  bool storage = false;
   const void *pixels = nullptr;
   const void *const *facePixels = nullptr; // 6 entries when kind == Cube
 };
@@ -368,11 +383,38 @@ struct DeviceCaps final {
   // Vulkan/Metal/D3D [0, 1]. Every projection matrix the engine builds
   // must honor this or world geometry depth-clips away.
   bool depthZeroToOne = false;
+  // Compute programs, storage buffers, storage images and dispatch (the
+  // compute entries below). false on WebGL2, which has no compute stage,
+  // and on the null device, which runs nothing.
+  bool compute = false;
   // Render-target texture origin: true = bottom-left (OpenGL family),
   // false = top-left. Consumers sampling engine render targets outside
   // the pass list (the editor viewport image) flip V accordingly.
   bool textureOriginBottomLeft = true;
 };
+
+/// How a dispatch or draw may touch a storage buffer or image it binds.
+enum class StorageAccess : std::uint8_t {
+  Read = 0,
+  Write = 1,
+  ReadWrite = 2,
+};
+
+/// Who writes a storage buffer, fixed at creation. The two never mix: a
+/// buffer the GPU writes lives where only the GPU can reach it, as
+/// Direct3D 12 and Vulkan place unordered-access memory.
+enum class StorageBufferUse : std::uint8_t {
+  // The CPU fills it, at creation and through update_storage_buffer; a
+  // dispatch or draw only reads it.
+  CpuWritten = 0,
+  // A dispatch writes it and the CPU never does. Its contents are
+  // undefined until a dispatch writes them.
+  GpuWritten = 1,
+};
+
+/// Bytes in one storage buffer element: a vec4 of 32-bit floats, the one
+/// element type every compute backend reads and writes alike.
+inline constexpr std::uint32_t kStorageElementBytes = 16U;
 
 /// Counters for dropped invalid-handle/invalid-argument operations; a
 /// nonzero droppedOperations after a frame indicates a contract violation
@@ -522,6 +564,63 @@ struct RenderDevice final {
                        std::int32_t h) noexcept = nullptr;
   void (*clear)(ClearFlags flags, float r, float g, float b,
                 float a) noexcept = nullptr;
+
+  // Compute (caps.compute). Production backends fill these entries even
+  // without compute; each then refuses, so callers gate on the cap.
+  //
+  // Links a compute program from one cooked compute-stage binary. `meta`
+  // is the stage's spirv sibling, donating the uniform table a glsl or
+  // D3D binary lacks, as create_program_binary_introspected does; null
+  // when the binary carries its own. The program binds with bind_program
+  // and takes set_param_* as any other, but only dispatch runs it: a
+  // draw with a compute program bound is dropped, as is a dispatch with
+  // a draw program bound.
+  DeviceProgramHandle (*create_compute_program_binary)(
+      const void *data, std::ptrdiff_t size, const void *meta,
+      std::ptrdiff_t metaSize) noexcept = nullptr;
+  // A storage buffer of `elementCount` vec4 elements
+  // (kStorageElementBytes each) written as `use` says. A CpuWritten
+  // buffer starts as `initial` (elementCount * 4 floats) when it is set
+  // and zeroed otherwise; a GpuWritten one takes no `initial`. Invalid
+  // handle (logged) for a zero count, `initial` on a GpuWritten buffer,
+  // or when the device refuses it.
+  DeviceStorageBufferHandle (*create_storage_buffer)(
+      std::uint32_t elementCount, StorageBufferUse use,
+      const float *initial) noexcept = nullptr;
+  // Overwrites elements [firstElement, firstElement + elementCount) of a
+  // CpuWritten buffer from `data` (4 floats per element). The write lands
+  // at the start of the frame it is recorded in, before any of that
+  // frame's dispatches and draws, so within one frame the last update to
+  // an element wins. A GpuWritten buffer, or a range past the end, is
+  // dropped whole.
+  void (*update_storage_buffer)(DeviceStorageBufferHandle buffer,
+                                std::uint32_t firstElement, const float *data,
+                                std::uint32_t elementCount) noexcept = nullptr;
+  void (*destroy_storage_buffer)(DeviceStorageBufferHandle buffer) noexcept =
+      nullptr;
+  // Binds a storage buffer to `unit` for every following dispatch and
+  // draw until the unit is rebound or the next bind_render_target, which
+  // unbinds every unit; an invalid handle unbinds it. Write access to a
+  // CpuWritten buffer is dropped. Units share the texture slots'
+  // numbering, so a program must not read a sampler and a storage
+  // resource from the same unit: such a submit is dropped.
+  void (*bind_storage_buffer)(std::uint32_t unit,
+                              DeviceStorageBufferHandle buffer,
+                              StorageAccess access) noexcept = nullptr;
+  // Binds mip `mip` of a texture created with TextureDesc::storage to
+  // `unit`, as bind_storage_buffer binds a buffer.
+  void (*bind_storage_image)(std::uint32_t unit, DeviceTextureHandle texture,
+                             std::int32_t mip,
+                             StorageAccess access) noexcept = nullptr;
+  // Runs the bound compute program over groupsX x groupsY x groupsZ
+  // thread groups with the staged parameters and the bound storage
+  // resources. Dispatches form compute passes: the first dispatch after
+  // a bind_render_target opens one, ordered after everything recorded
+  // before it, and later dispatches join it in order. A draw or clear
+  // recorded in a compute pass is dropped; bind a render target to leave
+  // it. Writes are visible to every later dispatch and draw.
+  void (*dispatch)(std::uint32_t groupsX, std::uint32_t groupsY,
+                   std::uint32_t groupsZ) noexcept = nullptr;
 
   // GPU timestamp queries (caps.timestampQueries).
   DeviceQueryHandle (*create_timestamp_query)() noexcept = nullptr;

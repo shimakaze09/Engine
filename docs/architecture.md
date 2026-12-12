@@ -358,6 +358,15 @@ See the `serialization` skill for the procedure.
   rather than dropping it silently.
 - The device's lifetime is its own: a run may never flush, so shutdown
   releases a live device on its cold path as well as its warm one.
+- Compute is part of the device contract, gated by `caps.compute`:
+  compute programs, storage buffers (vec4 elements, written by the CPU or
+  by dispatches, never both, as bgfx and the explicit APIs require),
+  storage images and dispatch. Dispatches record into compute passes that
+  run after everything recorded before them; a draw inside one is
+  dropped, and binding a render target leaves it
+  (`engine_integration_compute_dispatch_gpu`). WebGL2 has no compute
+  stage, so the shader cook builds no essl compute binary and a web
+  device reports none; a feature that dispatches keeps a CPU path for it.
 - Forward and deferred are peer paths
   ([0017](decisions/0017-materials-carry-a-shading-model.md)): a change to
   either preserves the other's behavior and transparency. Prefer CPU-verifiable tests; GPU tests carry the `gpu`
