@@ -6,6 +6,8 @@
 #include "cluster_mesh.h"
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace engine::renderer::cluster_detail {
 

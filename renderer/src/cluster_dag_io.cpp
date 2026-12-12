@@ -6,6 +6,8 @@
 
 #include <cstring>
 #include <initializer_list>
+#include <utility>
+#include <vector>
 
 namespace engine::renderer {
 

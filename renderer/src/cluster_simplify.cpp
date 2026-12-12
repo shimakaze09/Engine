@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <functional>
+#include <iterator>
+#include <utility>
+#include <vector>
 
 namespace engine::renderer::cluster_detail {
 
