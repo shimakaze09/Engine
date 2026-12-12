@@ -1,6 +1,7 @@
 // Verifies the packer's bgfx shader cook (#138 Phase C) through the
 // production CLI: a full cook commits every manifest output plus the
-// cook stamp, an unchanged re-run skips as up to date, two independent
+// cook stamp, a compute entry cooks for every profile whose API has a
+// compute stage and for no other, an unchanged re-run skips as up to date, two independent
 // cooks are byte-identical (determinism), a source edit recooks through
 // the stamp, and a failing shaderc leaves no stamp so a partial
 // generation is never certified.
@@ -110,6 +111,17 @@ int main() {
              "the cook as a definition.\n\n"
              "#include <bgfx_shader.sh>\n\nvoid main() {\n}\n";
   }
+  // And a compute probe: the engine manifest may list no compute stage,
+  // and the cook must still prove it builds one per profile.
+  {
+    std::ofstream probe(sources / "compute_probe.cs.sc");
+    probe << "// Compute cook probe: one compute stage, cooked for every "
+             "profile whose API has one.\n\n"
+             "#include <bgfx_compute.sh>\n\n"
+             "BUFFER_RW(probeData, vec4, 0);\n\n"
+             "NUM_THREADS(64, 1, 1)\nvoid main()\n{\n"
+             "\tprobeData[gl_GlobalInvocationID.x] = vec4_splat(1.0);\n}\n";
+  }
   {
     std::vector<char> text = read_file(manifest);
     const std::string needle = "\"shaders\": [";
@@ -122,6 +134,9 @@ int main() {
     body.insert(at + needle.size(),
                 "\n    {\"source\": \"empty_probe.fs.sc\", \"type\": "
                 "\"fragment\", \"output\": \"empty_probe.frag\", "
+                "\"variants\": [[]]},"
+                "\n    {\"source\": \"compute_probe.cs.sc\", \"type\": "
+                "\"compute\", \"output\": \"compute_probe.comp\", "
                 "\"variants\": [[]]},");
     std::ofstream out(manifest, std::ios::binary | std::ios::trunc);
     out.write(body.data(), static_cast<std::streamsize>(body.size()));
@@ -155,6 +170,25 @@ int main() {
   t.check(contains(deferredDxil, "uInvProjection"),
           "dxil profile cooked with its uniform table");
 #endif
+  // Compute stages: a "CSH" binary for each profile with a compute
+  // stage, and none for essl, whose ES 3.0 API has no compute stage.
+  {
+    const char *computeProfiles[] = {"glsl", "spirv", "metal",
+#if !defined(__APPLE__)
+                                     "dxil",
+#endif
+    };
+    for (const char *profile : computeProfiles) {
+      const std::vector<char> compute = read_file(
+          outA / ("compute_probe.comp.default." + std::string(profile) +
+                  ".bin"));
+      t.check((compute.size() > 3U) && (compute[0] == 'C') &&
+                  (compute[1] == 'S') && (compute[2] == 'H'),
+              "a compute stage cooks for each profile that has one");
+    }
+    t.check(!fs::exists(outA / "compute_probe.comp.default.essl.bin"),
+            "no essl compute stage is cooked");
+  }
   const std::vector<char> firstBytes = read_file(sample);
   t.check(!firstBytes.empty(), "cooked binary non-empty");
 

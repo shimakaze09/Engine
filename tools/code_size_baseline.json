@@ -9,7 +9,7 @@
   "physics/src/physics_query.cpp": 1260,
   "renderer/src/command_buffer_flush_deferred.cpp": 1089,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
-  "renderer/src/render_device_bgfx.cpp": 1828,
+  "renderer/src/render_device_bgfx.cpp": 1397,
   "runtime/include/engine/runtime/world.h": 1446,
   "runtime/src/engine_pipeline.cpp": 2210,
   "runtime/src/scripting_bridge.cpp": 1390,
@@ -905,19 +905,10 @@
     "cognitive": [36],
     "lines": [105]
    },
-   "bgfx_create_texture": {
-    "cognitive": [47],
-    "lines": [142]
-   },
    "initialize_render_device": {
     "lines": [125]
    },
    "screenShot": {
-    "parameters": [8]
-   },
-   "stage_texel_chain": {
-    "lines": [72],
-    "nesting": [5],
     "parameters": [8]
    }
   },
@@ -927,9 +918,6 @@
    }
   },
   "renderer/src/render_device_null.cpp": {
-   "fill_null_render_device": {
-    "lines": [67]
-   },
    "null_create_program_binary_introspected": {
     "parameters": [8]
    }

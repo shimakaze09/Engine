@@ -1,0 +1,7 @@
+{
+  "comment": "Shaders the gpu-labelled tests cook for themselves, with the production packer, into their own build directory: the engine's content carries no test shader. Same format as engine_assets/shaders/bgfx/shaders.manifest.",
+  "shaders": [
+    { "source": "compute_fill.cs.sc", "type": "compute", "output": "compute_fill.comp", "variants": [[]] },
+    { "source": "compute_to_image.cs.sc", "type": "compute", "output": "compute_to_image.comp", "variants": [[]] }
+  ]
+}
