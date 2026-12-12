@@ -311,6 +311,8 @@ constexpr const char *kCharacterControllerTypeName =
 constexpr const char *kNavAgentTypeName = "engine::runtime::NavAgentComponent";
 constexpr const char *kAudioSourceTypeName =
     "engine::runtime::AudioSourceComponent";
+constexpr const char *kParticleEmitterTypeName =
+    "engine::runtime::ParticleEmitterComponent";
 constexpr const char *kSceneCaptureTypeName =
     "engine::runtime::SceneCaptureComponent";
 constexpr const char *kCameraTypeName = "engine::runtime::CameraComponent";

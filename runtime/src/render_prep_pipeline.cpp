@@ -14,6 +14,7 @@
 #include "engine/math/transform.h"
 #include "engine/math/vec4.h"
 #include "engine/renderer/command_buffer.h"
+#include "engine/renderer/shadow_map.h"
 
 namespace engine::runtime {
 
@@ -616,6 +617,61 @@ bool enqueue_render_prep_pipeline(
 
   *outMergeHandle = mergeHandle;
   return true;
+}
+
+RenderPrepAuxiliaryInputs derive_render_prep_auxiliary_inputs(
+    const renderer::SceneLightData &lights,
+    const renderer::ReflectionProbeRequest *probes, std::size_t probeCount,
+    const renderer::SceneCaptureRequest *captures,
+    std::size_t captureCount) noexcept {
+  RenderPrepAuxiliaryInputs inputs{};
+  if (lights.directionalLightCount > 0U) {
+    const math::Vec3 &direction = lights.directionalLights[0].direction;
+    const float length = math::length(direction);
+    if (length > 1.0e-6F) {
+      inputs.directionalShadow = true;
+      inputs.lightDirection = math::mul(direction, 1.0F / length);
+      inputs.sweepDistance = renderer::kShadowCasterSweepDistance;
+    }
+  }
+  for (std::size_t i = 0U; i < lights.pointLightCount; ++i) {
+    const renderer::PointLightData &light = lights.pointLights[i];
+    if (light.castShadow &&
+        (inputs.localCasterCount < inputs.localCasters.size())) {
+      inputs.localCasters[inputs.localCasterCount++] = {light.position,
+                                                        light.radius};
+    }
+  }
+  for (std::size_t i = 0U; i < lights.spotLightCount; ++i) {
+    const renderer::SpotLightData &light = lights.spotLights[i];
+    if (light.castShadow &&
+        (inputs.localCasterCount < inputs.localCasters.size())) {
+      inputs.localCasters[inputs.localCasterCount++] = {light.position,
+                                                        light.radius};
+    }
+  }
+  for (std::size_t i = 0U;
+       (i < probeCount) && (inputs.probeCount < inputs.probeSpheres.size());
+       ++i) {
+    inputs.probeSpheres[inputs.probeCount++] = {
+        probes[i].position, probes[i].captureDistance};
+  }
+  for (std::size_t i = 0U;
+       (i < captureCount) &&
+       (inputs.captureCount < inputs.captureViewProjections.size());
+       ++i) {
+    const renderer::SceneCaptureRequest &request = captures[i];
+    const float aspect =
+        (request.height > 0U)
+            ? (static_cast<float>(request.width) /
+               static_cast<float>(request.height))
+            : 1.0F;
+    inputs.captureViewProjections[inputs.captureCount++] = math::mul(
+        renderer::camera_projection_matrix(request.camera, aspect),
+        math::look_at(request.camera.position, request.camera.target,
+                      request.camera.up));
+  }
+  return inputs;
 }
 
 } // namespace engine::runtime

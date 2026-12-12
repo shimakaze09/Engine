@@ -259,6 +259,18 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
     {"engine::runtime::AudioSourceComponent", "spatial", "Spatial", "Audio",
      "Plays from this object's position, quieter with distance; off plays "
      "it flat, as music and interface sounds are."},
+    {"engine::runtime::ParticleEmitterComponent", "enabled", "Enabled",
+     "Emission", "A disabled emitter shows and emits nothing."},
+    {"engine::runtime::ParticleEmitterComponent", "playOnStart",
+     "Play On Start", "Emission", "Starts emitting when play starts."},
+    {"engine::runtime::ParticleEmitterComponent", "worldSpace", "World Space",
+     "Emission",
+     "Particles stay where they were spawned as this object moves; off "
+     "carries them along with it."},
+    {"engine::runtime::ParticleEmitterComponent", "seed", "Seed", "Emission",
+     "The random stream's seed; 0 derives one from this object, so two "
+     "emitters of one Particle System differ.",
+     1.0F, 0.0F, 0.0F, InspectorWidget::Drag, true, false},
     {"engine::runtime::NavAgentComponent", "speed", "Speed", "Agent",
      "The top speed it walks at.", 0.05F, 0.01F, 100.0F, InspectorWidget::Drag,
      false, false},
@@ -340,6 +352,10 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
     {"engine::runtime::AudioSourceComponent", "Audio Source", "Audio",
      "Plays a sound from this object: once or looping, at its position or "
      "flat, starting when play starts."},
+    {"engine::runtime::ParticleEmitterComponent", "Particle Emitter",
+     "Effects",
+     "Emits the particles of a Particle System asset from this object "
+     "during play: sparks, smoke, magic, weather."},
     {"engine::runtime::NavAgentComponent", "Nav Agent", "Navigation",
      "Walks the scene's navigation meshes to a destination a script sets "
      "(engine.set_nav_destination), through this object's Character "

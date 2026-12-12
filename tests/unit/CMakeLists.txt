@@ -2000,6 +2000,21 @@ engine_add_test_executable(engine_unit_audio_source_runtime
     engine_content
 )
 
+engine_add_test_executable(engine_unit_particle_system
+    SOURCES
+    particle_system_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
+engine_add_test_executable(engine_unit_particle_emitters
+    SOURCES
+    particle_emitters_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_component_registry
     SOURCES
     component_registry_test.cpp

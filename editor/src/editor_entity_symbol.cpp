@@ -74,6 +74,8 @@ Symbol component_symbol(ComponentEditType type) noexcept {
     return Symbol::Variable;
   case ComponentEditType::AudioSource:
     return Symbol::Audio;
+  case ComponentEditType::ParticleEmitter:
+    return Symbol::Sparkle;
   }
   return Symbol::Entity;
 }
@@ -105,6 +107,8 @@ Symbol asset_type_symbol(content::AssetTypeTag type) noexcept {
     return Symbol::World;
   case content::AssetTypeTag::NavMesh:
     return Symbol::Navmesh;
+  case content::AssetTypeTag::ParticleSystem:
+    return Symbol::Sparkle;
   case content::AssetTypeTag::Unknown:
     return Symbol::File;
   }

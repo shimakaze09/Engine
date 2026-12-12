@@ -85,6 +85,8 @@ enum class Symbol : std::uint8_t {
   Person,
   Stop,
   File,
+  /// A particle effect: a Particle System asset or emitter.
+  Sparkle,
   /// The window's caption buttons.
   Minimize,
   Maximize,

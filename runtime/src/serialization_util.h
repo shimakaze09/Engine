@@ -142,6 +142,7 @@ struct ReflectedComponentDescriptors final {
   const core::TypeDescriptor *characterController = nullptr;
   const core::TypeDescriptor *navAgent = nullptr;
   const core::TypeDescriptor *audioSource = nullptr;
+  const core::TypeDescriptor *particleEmitter = nullptr;
 };
 
 /// Reflection descriptor for a reflected component type (one overload per
@@ -181,6 +182,13 @@ inline const core::TypeDescriptor &
 component_descriptor(const ReflectedComponentDescriptors &descs,
                      const AudioSourceComponent *) noexcept {
   return *descs.audioSource;
+}
+/// ParticleEmitter descriptor selector: its reflected settings; the asset
+/// is written beside them (write_particle_emitter_component).
+inline const core::TypeDescriptor &
+component_descriptor(const ReflectedComponentDescriptors &descs,
+                     const ParticleEmitterComponent *) noexcept {
+  return *descs.particleEmitter;
 }
 /// ReflectionProbe descriptor selector.
 inline const core::TypeDescriptor &
@@ -374,6 +382,20 @@ bool read_audio_source_component(const core::JsonParser &parser,
                                  const core::JsonValue &value,
                                  const ReflectedComponentDescriptors &descs,
                                  AudioSourceComponent *outComponent) noexcept;
+
+// --- ParticleEmitterComponent (serialization_effects.cpp) ------------------
+
+/// Writes the particle emitter under kJsonKeyParticleEmitterComponent: its
+/// asset as an AssetRef under "system", then its reflected settings under
+/// their field names.
+void write_particle_emitter_component(
+    core::JsonWriter &writer, const ParticleEmitterComponent &component) noexcept;
+/// Reads a particle emitter. An absent field keeps its default; a
+/// malformed one refuses the whole component.
+bool read_particle_emitter_component(
+    const core::JsonParser &parser, const core::JsonValue &value,
+    const ReflectedComponentDescriptors &descs,
+    ParticleEmitterComponent *outComponent) noexcept;
 
 // --- AnimationComponent ----------------------------------------------------
 

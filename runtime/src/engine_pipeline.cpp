@@ -56,13 +56,13 @@
 #include "engine/renderer/mesh_primitives.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
-#include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_hot_reload.h"
 #include "engine/renderer/texture_loader.h"
 #include "engine/runtime/animation_system.h"
 #include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/collision_layers.h"
 #include "engine/runtime/audio_sources.h"
+#include "engine/runtime/particle_emitters.h"
 #include "engine/runtime/content_catalog.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
@@ -401,10 +401,13 @@ struct EnginePipeline::Impl final {
   // The meshes the scene's navigation surfaces name, read in stage_assets.
   runtime::SceneNavigation sceneNavigation{};
   // The navigation agents' destinations and paths, stepped in
-  // stage_scripting.
+  // run_fixed_tick_scripts.
   runtime::NavAgents navAgents{};
   /// The voices playing the World's AudioSource components during play.
   runtime::AudioSources audioSources{};
+  /// The particles of the World's ParticleEmitter components during play,
+  /// stepped in run_fixed_tick_scripts; its pools free with this Impl.
+  runtime::ParticleEmitters particleEmitters{};
   runtime::EngineRendererService rendererService{};
 
   // --- Run lifetime ---
@@ -452,10 +455,9 @@ struct EnginePipeline::Impl final {
   bool droppedDrawsLogged = false;
   std::uint32_t lastDroppedDrawCommands = 0U;
   // Lights and captures are collected right after render prep, in the same
-  // mutation epoch as the draw list; stage_render used to collect them
-  // after the post-frame flush, so one submission carried draws from
-  // before the flush and lights from after it, and a draw could name an
-  // index the flush had already recycled.
+  // mutation epoch as the draw list, so a submission never carries draws
+  // from one side of the post-frame flush and lights from the other, nor
+  // a draw naming an index the flush recycled.
   renderer::SceneLightData frameSceneLights{};
   std::array<renderer::SceneCaptureRequest, renderer::kMaxSceneCaptures>
       frameCaptureRequests{};
@@ -589,7 +591,6 @@ struct EnginePipeline::Impl final {
   /// The editor's Scene view for this frame, with its cull buffers ready;
   /// false when there is none or its buffers cannot be created.
   bool request_scene_view(renderer::RenderViewDesc *outView) noexcept;
-  void build_auxiliary_inputs() noexcept;
   void stage_scene_commit() noexcept;
   void stage_diagnostics() noexcept;
   void stage_frame_cleanup() noexcept;
@@ -1046,6 +1047,8 @@ void EnginePipeline::Impl::end_play_session() noexcept {
   // plays on in edit mode and each Play fills the registry further.
   audioSources.clear();
   audio::unload_all_sounds();
+  // The session's particles end with it, as its sounds do.
+  particleEmitters.clear();
   if (!scripting::initialize_scripting()) {
     core::log_message(core::LogLevel::Error, "scripting",
                       "failed to reinitialize scripting on stop");
@@ -1472,6 +1475,9 @@ void EnginePipeline::Impl::run_fixed_tick_scripts() noexcept {
   // Agents walk after the step's scripts, so a destination a script sets
   // in on_fixed_tick is acted on in the same step.
   navAgents.step(*world, sceneNavigation, deltaSeconds);
+  // Emitters follow the step's scripted motion; their particles are part
+  // of the step, so a replay repeats them.
+  particleEmitters.step(*world, assetCatalog.get(), deltaSeconds);
   scripting::flush_deferred_mutations();
 }
 
@@ -1635,7 +1641,6 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
     // the draw list is built in, so render prep can keep the
     // camera-culled draws the shadow and capture passes need.
     collect_frame_scene_data();
-    build_auxiliary_inputs();
 
     if (!runtime::enqueue_render_prep_pipeline(
             &frameContext->renderPrepPipeline, world.get(), commandBuffer.get(),
@@ -1776,6 +1781,9 @@ void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
   frameProbeRequestCount = collect_reflection_probes(
       *world, renderer::get_active_camera().position, frameProbeRequests.data(),
       renderer::kMaxReflectionProbes);
+  frameAuxiliaryInputs = runtime::derive_render_prep_auxiliary_inputs(
+      frameSceneLights, frameProbeRequests.data(), frameProbeRequestCount,
+      frameCaptureRequests.data(), frameCaptureRequestCount);
   if (frameProbeRequestCount == 0U) {
     return;
   }
@@ -1791,54 +1799,6 @@ void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
   probeContentEpoch = epoch;
   probeContentEpochSeen = true;
   probeAssetsWereLoading = assetsLoading;
-}
-
-/// Derives what render prep must keep beyond the camera frustum from the
-/// collected lights and captures.
-void EnginePipeline::Impl::build_auxiliary_inputs() noexcept {
-  runtime::RenderPrepAuxiliaryInputs &inputs = frameAuxiliaryInputs;
-  inputs = runtime::RenderPrepAuxiliaryInputs{};
-  if (frameSceneLights.directionalLightCount > 0U) {
-    const math::Vec3 &direction = frameSceneLights.directionalLights[0].direction;
-    const float length = math::length(direction);
-    if (length > 1.0e-6F) {
-      inputs.directionalShadow = true;
-      inputs.lightDirection = math::mul(direction, 1.0F / length);
-      inputs.sweepDistance = renderer::kShadowCasterSweepDistance;
-    }
-  }
-  for (std::size_t i = 0U; i < frameSceneLights.pointLightCount; ++i) {
-    const renderer::PointLightData &light = frameSceneLights.pointLights[i];
-    if (light.castShadow &&
-        (inputs.localCasterCount < inputs.localCasters.size())) {
-      inputs.localCasters[inputs.localCasterCount++] = {light.position,
-                                                        light.radius};
-    }
-  }
-  for (std::size_t i = 0U; i < frameSceneLights.spotLightCount; ++i) {
-    const renderer::SpotLightData &light = frameSceneLights.spotLights[i];
-    if (light.castShadow &&
-        (inputs.localCasterCount < inputs.localCasters.size())) {
-      inputs.localCasters[inputs.localCasterCount++] = {light.position,
-                                                        light.radius};
-    }
-  }
-  for (std::size_t i = 0U; i < frameProbeRequestCount; ++i) {
-    inputs.probeSpheres[inputs.probeCount++] = {
-        frameProbeRequests[i].position, frameProbeRequests[i].captureDistance};
-  }
-  for (std::size_t i = 0U; i < frameCaptureRequestCount; ++i) {
-    const renderer::SceneCaptureRequest &request = frameCaptureRequests[i];
-    const float aspect =
-        (request.height > 0U)
-            ? (static_cast<float>(request.width) /
-               static_cast<float>(request.height))
-            : 1.0F;
-    inputs.captureViewProjections[inputs.captureCount++] = math::mul(
-        renderer::camera_projection_matrix(request.camera, aspect),
-        math::look_at(request.camera.position, request.camera.target,
-                      request.camera.up));
-  }
 }
 
 // ---------------------------------------------------------------------------

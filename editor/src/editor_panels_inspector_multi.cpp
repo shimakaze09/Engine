@@ -53,6 +53,8 @@ constexpr MultiSectionDesc kMultiSections[] = {
     {ComponentEditType::NavAgent, kNavAgentTypeName, "Nav Agent", true},
     {ComponentEditType::AudioSource, kAudioSourceTypeName, "Audio Source",
      true},
+    {ComponentEditType::ParticleEmitter, kParticleEmitterTypeName,
+     "Particle Emitter", true},
     {ComponentEditType::Camera, kCameraTypeName, "Camera", true},
 };
 

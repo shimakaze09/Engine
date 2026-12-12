@@ -95,6 +95,24 @@ bool draw_audio_source_fields(runtime::Entity entity,
   return modified;
 }
 
+bool draw_particle_emitter_fields(runtime::ParticleEmitterComponent &emitter,
+                                  bool editable, bool showAdvanced) noexcept {
+  if (!editable) {
+    ImGui::BeginDisabled();
+  }
+  std::uint64_t systemId = runtime::editor_asset_id(emitter.systemRef);
+  bool modified = draw_asset_reference_picker(
+      "Particle System", content::AssetTypeTag::ParticleSystem, &systemId,
+      &emitter.systemRef);
+  modified = draw_reflected_component_fields(kParticleEmitterTypeName,
+                                             &emitter, showAdvanced) ||
+             modified;
+  if (!editable) {
+    ImGui::EndDisabled();
+  }
+  return modified;
+}
+
 namespace {
 
 /// Blockout material presets: named albedo, roughness, metallic and
@@ -472,17 +490,23 @@ struct AddMenuEntry final {
   const char *tooltip = nullptr;
 };
 
+/// Each registry component's reflected type name, in ComponentEditType
+/// order.
+constexpr const char *kComponentTypeNames[] = {
+#define ENGINE_ICR_TYPE_NAME(Type, Key, GetFn, AddFn, RemoveFn)                \
+  "engine::runtime::" #Type,
+    ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_ICR_TYPE_NAME)
+#undef ENGINE_ICR_TYPE_NAME
+};
+
 /// The Inspector metadata row of a registry component type; nullptr when
 /// the type has none.
 const ComponentMetadata *
 component_metadata_for(ComponentEditType type) noexcept {
-#define ENGINE_ICR_ADDMENU_META(Type, Key, GetFn, AddFn, RemoveFn)             \
-  if (type == ComponentEditType::ENGINE_ICR_ALIAS(Type)) {                     \
-    return find_component_metadata("engine::runtime::" #Type);                 \
-  }
-  ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_ICR_ADDMENU_META)
-#undef ENGINE_ICR_ADDMENU_META
-  return nullptr;
+  const auto index = static_cast<std::size_t>(type);
+  return (index < std::size(kComponentTypeNames))
+             ? find_component_metadata(kComponentTypeNames[index])
+             : nullptr;
 }
 
 } // namespace
@@ -491,18 +515,15 @@ std::size_t add_component_menu_candidates(runtime::Entity entity,
                                           ComponentEditType *out,
                                           std::size_t capacity) noexcept {
   std::size_t count = 0U;
-#define ENGINE_ICR_ADDMENU_GATHER(Type, Key, GetFn, AddFn, RemoveFn)           \
-  {                                                                            \
-    const ComponentEditType editType =                                         \
-        ComponentEditType::ENGINE_ICR_ALIAS(Type);                             \
-    const ComponentMetadata *meta = component_metadata_for(editType);          \
-    if ((count < capacity) && !has_component_of_type(editType, entity) &&      \
-        ((meta == nullptr) || (meta->notOfferedReason == nullptr))) {          \
-      out[count++] = editType;                                                 \
-    }                                                                          \
+  // ComponentEditType counts the registry's rows in registry order.
+  for (std::size_t i = 0U; i < kComponentEditTypeCount; ++i) {
+    const auto editType = static_cast<ComponentEditType>(i);
+    const ComponentMetadata *meta = component_metadata_for(editType);
+    if ((count < capacity) && !has_component_of_type(editType, entity) &&
+        ((meta == nullptr) || (meta->notOfferedReason == nullptr))) {
+      out[count++] = editType;
+    }
   }
-  ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_ICR_ADDMENU_GATHER)
-#undef ENGINE_ICR_ADDMENU_GATHER
   return count;
 }
 

@@ -95,6 +95,8 @@ bool decode_prefab_component(const core::JsonParser &parser,
     return read_foliage_patch_component(parser, value, out);
   } else if constexpr (std::is_same_v<T, AudioSourceComponent>) {
     return read_audio_source_component(parser, value, descs, out);
+  } else if constexpr (std::is_same_v<T, ParticleEmitterComponent>) {
+    return read_particle_emitter_component(parser, value, descs, out);
   } else {
     static_cast<void>(documentVersion);
     return read_reflected_component(parser, value,
@@ -154,6 +156,9 @@ bool encode_prefab_component(core::JsonWriter &w, const char *key,
     return true;
   } else if constexpr (std::is_same_v<T, AudioSourceComponent>) {
     write_audio_source_component(w, component);
+    return true;
+  } else if constexpr (std::is_same_v<T, ParticleEmitterComponent>) {
+    write_particle_emitter_component(w, component);
     return true;
   } else {
     return write_reflected_component(

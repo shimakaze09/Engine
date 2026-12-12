@@ -84,7 +84,9 @@
   X(ScriptPropertiesComponent, kJsonKeyScriptPropertiesComponent,              \
     get_script_properties, add_script_properties, remove_script_properties)    \
   X(AudioSourceComponent, kJsonKeyAudioSourceComponent, get_audio_source,      \
-    add_audio_source, remove_audio_source)
+    add_audio_source, remove_audio_source)                                     \
+  X(ParticleEmitterComponent, kJsonKeyParticleEmitterComponent,                \
+    get_particle_emitter, add_particle_emitter, remove_particle_emitter)
 
 namespace engine::runtime {
 
@@ -128,5 +130,30 @@ static_assert(kPersistentComponentTypeCount ==
                 #RemoveFn " must be bool(Entity) noexcept");
 ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_PCR_CHECK_ROW)
 #undef ENGINE_PCR_CHECK_ROW
+
+/// One registry row as a type: its component, its name, its wire key and
+/// its World accessors. Code that does the same for every row visits them
+/// with visit_component_rows, one function instantiated per row, rather
+/// than expanding a branch per row, so a new row adds no complexity to it.
+template <typename Component> struct ComponentRow;
+#define ENGINE_PCR_ROW_TRAITS(Type, Key, GetFn, AddFn, RemoveFn)               \
+  template <> struct ComponentRow<Type> final {                                \
+    using Component = Type;                                                    \
+    static constexpr const char *kName = #Type;                                \
+    static constexpr const char *key() noexcept { return Key; }                \
+    static constexpr auto kGet = &World::GetFn;                                \
+    static constexpr auto kAdd = &World::AddFn;                                \
+    static constexpr auto kRemove = &World::RemoveFn;                          \
+  };
+ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_PCR_ROW_TRAITS)
+#undef ENGINE_PCR_ROW_TRAITS
+
+/// Calls `visit(ComponentRow<T>{})` for each row in registry order until a
+/// call returns false; true when every call returned true.
+template <typename Visit> bool visit_component_rows(Visit &&visit) noexcept {
+  return []<typename... Types>(Visit &v, std::tuple<Types...> *) noexcept {
+    return (v(ComponentRow<Types>{}) && ...);
+  }(visit, static_cast<RegistryComponentTypes *>(nullptr));
+}
 
 } // namespace engine::runtime

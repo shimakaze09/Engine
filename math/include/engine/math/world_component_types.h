@@ -375,4 +375,30 @@ enum class AudioSourceCommand : std::uint8_t {
 /// How many AudioSourceCommand values this build knows.
 inline constexpr std::uint32_t kAudioSourceCommandCount = 4U;
 
+/// An authored particle emitter (Unity's Particle System component,
+/// Unreal's Niagara component): the Particle System asset it plays and
+/// how. Its particles are runtime state the frame pipeline holds
+/// (engine/runtime/particle_emitters.h), never serialized.
+struct ParticleEmitterComponent final {
+  /// The Particle System asset it plays; nil emits nothing.
+  core::AssetRef systemRef{};
+  /// The seed of its random stream; 0 derives one from the entity, so two
+  /// emitters of one asset differ.
+  std::uint32_t seed = 0U;
+  /// A disabled emitter shows nothing and emits nothing.
+  bool enabled = true;
+  /// Whether play starts it.
+  bool playOnStart = true;
+  /// Whether its particles stay where they were spawned as it moves,
+  /// rather than moving with it.
+  bool worldSpace = true;
+};
+
+/// What a script or agent asks of a ParticleEmitter.
+enum class ParticleEmitterCommand : std::uint8_t {
+  Play,  ///< Start the emission cycle again from its beginning.
+  Stop,  ///< Stop emitting; living particles live out their lives.
+  Clear, ///< Remove every living particle.
+};
+
 } // namespace engine::math

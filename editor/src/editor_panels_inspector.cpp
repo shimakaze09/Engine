@@ -201,6 +201,28 @@ bool draw_collider_shape_combo(runtime::Entity entity,
   return modified;
 }
 
+/// Whether a section's fields take authored edits, live edits, both or
+/// neither (draw_component_section).
+struct SectionAccess final {
+  bool authored = false;
+  bool live = false;
+};
+
+/// A removable section the generic reflected rows of `typeName` draw
+/// whole, with no custom widget.
+template <typename Component>
+void draw_reflected_section(runtime::Entity entity, ComponentEditType type,
+                            const char *sectionLabel,
+                            Component ComponentEditSnapshot::*member,
+                            const char *typeName,
+                            SectionAccess access) noexcept {
+  draw_component_section(entity, type, sectionLabel, member, access.authored,
+                         access.live, true, [typeName](Component &c) {
+                           return draw_reflected_component_fields(
+                               typeName, &c, g_showAdvanced);
+                         });
+}
+
 /// Renders every non-identity persistent-component section. One row per
 /// registry entry except Name and Transform (drawn separately above as
 /// entity identity); the count assert below fails the build if a new
@@ -215,13 +237,10 @@ bool draw_collider_shape_combo(runtime::Entity entity,
 /// during Play regardless of the toggle.
 void draw_component_sections(runtime::Entity entity, bool authoredEditable,
                              bool liveEditable) noexcept {
-  draw_component_section(
-      entity, ComponentEditType::RigidBody, "Rigid Body",
-      &ComponentEditSnapshot::rigidBody, authoredEditable, liveEditable, true,
-      [](runtime::RigidBody &c) {
-        return draw_reflected_component_fields("engine::runtime::RigidBody",
-                                               &c, g_showAdvanced);
-      });
+  const SectionAccess access{authoredEditable, liveEditable};
+  draw_reflected_section(entity, ComponentEditType::RigidBody, "Rigid Body",
+                         &ComponentEditSnapshot::rigidBody, kRigidBodyTypeName,
+                         access);
 
   draw_component_section(
       entity, ComponentEditType::Collider, "Collider",
@@ -276,23 +295,12 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
         return modified;
       });
 
-  draw_component_section(entity, ComponentEditType::PointLight, "Point Light",
-                         &ComponentEditSnapshot::pointLight, authoredEditable,
-                         liveEditable, true,
-                         [](runtime::PointLightComponent &c) {
-                           return draw_reflected_component_fields(
-                               "engine::runtime::PointLightComponent", &c,
-                               g_showAdvanced);
-                         });
-
-  draw_component_section(entity, ComponentEditType::SpotLight, "Spot Light",
-                         &ComponentEditSnapshot::spotLight, authoredEditable,
-                         liveEditable, true,
-                         [](runtime::SpotLightComponent &c) {
-                           return draw_reflected_component_fields(
-                               "engine::runtime::SpotLightComponent", &c,
-                               g_showAdvanced);
-                         });
+  draw_reflected_section(entity, ComponentEditType::PointLight, "Point Light",
+                         &ComponentEditSnapshot::pointLight,
+                         kPointLightTypeName, access);
+  draw_reflected_section(entity, ComponentEditType::SpotLight, "Spot Light",
+                         &ComponentEditSnapshot::spotLight, kSpotLightTypeName,
+                         access);
 
   draw_component_section(
       entity, ComponentEditType::ReflectionProbe, "Reflection Probe",
@@ -340,14 +348,10 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
         return draw_nav_mesh_surface_fields(entity, c, authoredEditable);
       });
 
-  draw_component_section(
+  draw_reflected_section(
       entity, ComponentEditType::CharacterController, "Character Controller",
-      &ComponentEditSnapshot::characterController, authoredEditable,
-      liveEditable, true, [](runtime::CharacterControllerComponent &c) {
-        return draw_reflected_component_fields(
-            "engine::runtime::CharacterControllerComponent", &c,
-            g_showAdvanced);
-      });
+      &ComponentEditSnapshot::characterController,
+      kCharacterControllerTypeName, access);
 
   draw_component_section(
       entity, ComponentEditType::AudioSource, "Audio Source",
@@ -357,21 +361,21 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
                                         g_showAdvanced);
       });
 
-  draw_component_section(entity, ComponentEditType::NavAgent, "Nav Agent",
-                         &ComponentEditSnapshot::navAgent, authoredEditable,
-                         liveEditable, true, [](runtime::NavAgentComponent &c) {
-                           return draw_reflected_component_fields(
-                               "engine::runtime::NavAgentComponent", &c,
-                               g_showAdvanced);
-                         });
-
   draw_component_section(
-      entity, ComponentEditType::SpringArm, "Spring Arm",
-      &ComponentEditSnapshot::springArm, authoredEditable, liveEditable, true,
-      [](runtime::SpringArmComponent &c) {
-        return draw_reflected_component_fields(
-            "engine::runtime::SpringArmComponent", &c, g_showAdvanced);
+      entity, ComponentEditType::ParticleEmitter, "Particle Emitter",
+      &ComponentEditSnapshot::particleEmitter, authoredEditable, liveEditable,
+      true, [authoredEditable](runtime::ParticleEmitterComponent &c) {
+        return draw_particle_emitter_fields(c, authoredEditable,
+                                            g_showAdvanced);
       });
+
+  draw_reflected_section(entity, ComponentEditType::NavAgent, "Nav Agent",
+                         &ComponentEditSnapshot::navAgent, kNavAgentTypeName,
+                         access);
+
+  draw_reflected_section(entity, ComponentEditType::SpringArm, "Spring Arm",
+                         &ComponentEditSnapshot::springArm, kSpringArmTypeName,
+                         access);
 
   draw_component_section(
       entity, ComponentEditType::Camera, "Camera",
@@ -429,10 +433,10 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
         return modified;
       });
 }
-// 18 sections above cover every registry row except Name, Tags,
+// 19 sections above cover every registry row except Name, Tags,
 // ScriptProperties and Transform; Name and Tags are rows under the entity
 // header, and the Script section draws the script's properties.
-static_assert(kComponentEditTypeCount == 22U,
+static_assert(kComponentEditTypeCount == 23U,
               "a new persistent-component registry row needs both a section "
               "in draw_component_sections and an entry in "
               "editor_inspector_metadata's ComponentMetadata table");

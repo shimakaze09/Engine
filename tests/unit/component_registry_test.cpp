@@ -469,6 +469,24 @@ bool components_equal(const engine::runtime::AudioSourceComponent &a,
          (a.loop == b.loop) && (a.spatial == b.spatial);
 }
 
+void make_test_value(engine::runtime::ParticleEmitterComponent *out) noexcept {
+  out->systemRef = engine::core::AssetRef{
+      engine::core::AssetGuid{0x9a47c1e59a47c1e5ULL, 0x0fedcba987654321ULL},
+      0x31ULL};
+  out->seed = 77U;
+  out->enabled = false;
+  out->playOnStart = false;
+  out->worldSpace = false;
+}
+
+bool components_equal(
+    const engine::runtime::ParticleEmitterComponent &a,
+    const engine::runtime::ParticleEmitterComponent &b) noexcept {
+  return (a.systemRef == b.systemRef) && (a.seed == b.seed) &&
+         (a.enabled == b.enabled) && (a.playOnStart == b.playOnStart) &&
+         (a.worldSpace == b.worldSpace);
+}
+
 void make_test_value(engine::runtime::TagSetComponent *out) noexcept {
   static_cast<void>(engine::runtime::tag_set_add(out, "coin"));
   static_cast<void>(engine::runtime::tag_set_add(out, "Pickup.Gold"));
@@ -693,7 +711,7 @@ int verify_prefab_mesh_reference_parity() {
 // Count tripwire: bumping this is an intentional act that accompanies a new
 // registry row, a World::PersistentComponentTypes entry, and the test-value/
 // comparator overloads above.
-static_assert(engine::runtime::kPersistentComponentTypeCount == 22U,
+static_assert(engine::runtime::kPersistentComponentTypeCount == 23U,
               "new persistent component type: extend the registry table, the "
               "World type list, and this suite's overloads together");
 

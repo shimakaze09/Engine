@@ -47,6 +47,8 @@ using engine::math::nav_agent_is_valid;
 using engine::math::NavAgentComponent;
 using engine::math::AudioSourceCommand;
 using engine::math::AudioSourceComponent;
+using engine::math::ParticleEmitterCommand;
+using engine::math::ParticleEmitterComponent;
 using engine::math::find_script_behaviour;
 using engine::math::kMaxScriptBehaviours;
 using engine::math::PointLightComponent;
