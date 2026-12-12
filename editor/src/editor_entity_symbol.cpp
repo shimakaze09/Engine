@@ -109,6 +109,8 @@ Symbol asset_type_symbol(content::AssetTypeTag type) noexcept {
     return Symbol::Navmesh;
   case content::AssetTypeTag::ParticleSystem:
     return Symbol::Sparkle;
+  case content::AssetTypeTag::PostProfile:
+    return Symbol::Camera;
   case content::AssetTypeTag::Unknown:
     return Symbol::File;
   }

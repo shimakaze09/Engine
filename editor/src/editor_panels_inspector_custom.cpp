@@ -29,8 +29,10 @@
 #include "editor_particle_edit.h"
 #include "editor_reference_pickers.h"
 #include "editor_session.h"
+#include "editor_theme.h"
 #include "engine/core/string_util.h"
 #include "engine/renderer/asset_database.h"
+#include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
@@ -118,6 +120,68 @@ bool draw_particle_emitter_fields(runtime::ParticleEmitterComponent &emitter,
   if (!editable) {
     ImGui::EndDisabled();
   }
+  return modified;
+}
+
+namespace {
+
+/// Whether the camera is the one the game renders from: computed from the
+/// authored components, so it reads correctly in Edit mode too, not only
+/// while the camera manager is populated during Play.
+void draw_camera_selection(runtime::Entity entity,
+                           const runtime::CameraComponent &camera) noexcept {
+  if (editor_session().world == nullptr) {
+    return;
+  }
+  std::uint32_t tieCount = 0U;
+  const runtime::Entity activeCam =
+      runtime::find_authored_active_camera(*editor_session().world, &tieCount);
+  if (!camera.active) {
+    ImGui::TextDisabled("Disabled");
+  } else if (activeCam != entity) {
+    ImGui::TextDisabled("Not selected -- another camera has higher priority");
+  } else if (tieCount > 0U) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Warning),
+                       "Active game camera (priority tied with %u other%s)",
+                       tieCount, (tieCount == 1U) ? "" : "s");
+  } else {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Success),
+                       "Active game camera");
+  }
+}
+
+/// The camera's live preview, through the Scene Capture render-to-texture
+/// path when the author also attaches a Scene Capture component, rather
+/// than a second capture path of its own.
+void draw_camera_preview(runtime::Entity entity) noexcept {
+  runtime::SceneCaptureComponent preview{};
+  if ((editor_session().world != nullptr) &&
+      editor_session().world->get_scene_capture_component(entity, &preview)) {
+    ImGui::Separator();
+    ImGui::TextUnformatted("Live Preview (via Scene Capture)");
+    draw_scene_capture_preview(entity, preview);
+  } else {
+    ImGui::TextDisabled("Live preview: add a Scene Capture component for a "
+                        "rendered preview");
+  }
+}
+
+} // namespace
+
+bool draw_camera_fields(runtime::Entity entity, runtime::CameraComponent &camera,
+                        bool showAdvanced) noexcept {
+  std::uint64_t profileId = runtime::editor_asset_id(camera.postProfileRef);
+  bool modified = draw_asset_reference_picker(
+      "Post Profile", content::AssetTypeTag::PostProfile, &profileId,
+      &camera.postProfileRef);
+  // Projection is a reflected uint32 whose Enum metadata drives a named
+  // combo inside the generic loop (shared with multi-edit), so no
+  // hand-drawn selector precedes it.
+  modified = draw_reflected_component_fields("engine::runtime::CameraComponent",
+                                             &camera, showAdvanced) ||
+             modified;
+  draw_camera_selection(entity, camera);
+  draw_camera_preview(entity);
   return modified;
 }
 

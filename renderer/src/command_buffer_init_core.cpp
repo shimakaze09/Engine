@@ -262,6 +262,9 @@ bool resolve_tonemap_program_state(BackendState &backend,
       dev->shader_param(tonemapProgram, "u_exposureTexture");
   backend.tonemapAutoExposureLoc =
       dev->shader_param(tonemapProgram, "u_autoExposure");
+  backend.tonemapGradingLoc = dev->shader_param(tonemapProgram, "u_grading");
+  backend.tonemapGradingLutLoc =
+      dev->shader_param(tonemapProgram, "u_gradingLut");
   return ok;
 }
 
@@ -615,7 +618,7 @@ bool init_backend_core(BackendState &backend) noexcept {
 
   core::cvar_register_int(
       "r_tonemap_operator", 1,
-      "Tonemap operator (0=Reinhard, 1=ACES, 2=Uncharted2)");
+      "Tonemap operator (0=Reinhard, 1=ACES, 2=Uncharted2, 3=Neutral)");
 
   // Attribute-less geometry for fullscreen triangles: the backend
   // supplies the three-vertex stream the fullscreen vertex shader reads.

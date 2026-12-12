@@ -89,8 +89,8 @@ struct TextureLog final {
   bool releasedTheLoaded = true;
 };
 
-rt::ParticleTextureLoader logging_loader(TextureLog *log) {
-  rt::ParticleTextureLoader loader{};
+rt::TextureLoaderHooks logging_loader(TextureLog *log) {
+  rt::TextureLoaderHooks loader{};
   loader.load = [](const char *path, void *user) noexcept {
     ++static_cast<TextureLog *>(user)->loads;
     return (std::strcmp(path, "fx/glow.png") == 0)

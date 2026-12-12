@@ -20,6 +20,7 @@
 #include "engine/renderer/render_settings.h"
 #include "engine/renderer/renderer_frame_stats.h"
 #include "engine/renderer/scene_lights.h"
+#include "engine/renderer/view_post.h"
 
 namespace engine::renderer {
 
@@ -206,10 +207,12 @@ void flush_forward_path(FrameFlushContext &ctx) noexcept;
 /// per-frame debug primitives.
 void flush_debug_overlay(FrameFlushContext &ctx) noexcept;
 
-/// Post chain: bloom, auto exposure, tonemap into the LDR final target,
-/// optional FXAA ping-pong back into sceneColor, and back-buffer prep for
-/// the editor overlay.
-void flush_post_chain(FrameFlushContext &ctx) noexcept;
+/// Post chain: bloom, auto exposure, tonemap and grade into the LDR final
+/// target, optional FXAA ping-pong back into sceneColor, and back-buffer
+/// prep for the editor overlay. `viewPost` is the view's finishing
+/// settings, or null for the cvars'.
+void flush_post_chain(FrameFlushContext &ctx,
+                      const ViewPostSettings *viewPost = nullptr) noexcept;
 
 /// Reads the distance fog settings through the flush's cvar handles; the
 /// two string cvars come from the backend's stamp-gated parse cache, so a

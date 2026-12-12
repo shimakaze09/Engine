@@ -6,14 +6,13 @@
 
 #include "engine/runtime/particle_system.h"
 
+#include "json_document.h"
+
 #include "engine/content/asset_ref_json.h"
 #include "engine/core/json.h"
-#include "engine/core/logging.h"
-#include "engine/core/vfs.h"
 
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 
 namespace engine::runtime {
@@ -391,43 +390,20 @@ void write_look(core::JsonWriter &writer,
   writer.write_float("softness", desc.softness);
 }
 
-void log_document_error(const char *virtualPath, const char *reason) noexcept {
-  char message[384] = {};
-  std::snprintf(message, sizeof(message), "particle system '%s': %s",
-                virtualPath, reason);
-  core::log_message(core::LogLevel::Error, "particles", message);
+/// The Particle System's document codec, for the shared load and save.
+bool read_document(const core::JsonParser &parser, const core::JsonValue &root,
+                   void *out) noexcept {
+  return read_particle_system(parser, root,
+                              static_cast<ParticleSystemDesc *>(out));
 }
 
-void carry_member(const char *key, std::size_t keyLength, const char *value,
-                  std::size_t valueLength, void *userData) noexcept {
-  static_cast<core::JsonWriter *>(userData)->write_raw_member(
-      key, keyLength, value, valueLength);
+bool write_document(core::JsonWriter &writer, const void *document) noexcept {
+  return write_particle_system(
+      writer, *static_cast<const ParticleSystemDesc *>(document));
 }
 
-/// Carries every top-level member of the document on disk that this
-/// build does not read into `writer`.
-void carry_unknown_members(const char *virtualPath,
-                           core::JsonWriter *writer) noexcept {
-  char *previous = nullptr;
-  std::size_t size = 0U;
-  if (!core::vfs_file_exists(virtualPath) ||
-      !core::vfs_read_text(virtualPath, &previous, &size)) {
-    return;
-  }
-  core::JsonParser parser{};
-  core::JsonReadTracker tracker{};
-  if (parser.parse(previous, size) && tracker.reset_for(previous, size) &&
-      (parser.root()->type == core::JsonValue::Type::Object)) {
-    parser.set_read_tracker(&tracker);
-    const core::JsonValue root = *parser.root();
-    ParticleSystemDesc scratch{};
-    static_cast<void>(read_particle_system(parser, root, &scratch));
-    parser.set_read_tracker(nullptr);
-    static_cast<void>(core::json_visit_unread_top_level_members(
-        parser, root, tracker, &carry_member, writer));
-  }
-  core::vfs_free(previous);
-}
+constexpr JsonDocumentCodec kParticleSystemCodec{
+    "particle system", "particles", &read_document, &write_document};
 
 // --- Equality ------------------------------------------------------------
 
@@ -689,44 +665,14 @@ bool write_particle_system(core::JsonWriter &writer,
 
 bool load_particle_system(const char *virtualPath,
                           ParticleSystemDesc *out) noexcept {
-  char *text = nullptr;
-  std::size_t size = 0U;
-  if ((virtualPath == nullptr) || (out == nullptr) ||
-      !core::vfs_read_text(virtualPath, &text, &size)) {
-    log_document_error((virtualPath != nullptr) ? virtualPath : "(null)",
-                       "the file cannot be read");
-    return false;
-  }
-  core::JsonParser parser{};
-  const bool parsed = parser.parse(text, size) && (parser.root() != nullptr);
-  const bool read = parsed && read_particle_system(parser, *parser.root(), out);
-  core::vfs_free(text);
-  if (!read) {
-    log_document_error(virtualPath,
-                       parsed ? "a member is malformed or out of range, or "
-                                "the version is not one this build reads"
-                              : "it is not a JSON document");
-  }
-  return read;
+  return load_json_document(virtualPath, kParticleSystemCodec, out);
 }
 
 bool save_particle_system(const char *virtualPath,
                           const ParticleSystemDesc &desc) noexcept {
-  core::JsonWriter writer(core::JsonLayout::Lines);
-  writer.begin_object();
-  if (!write_particle_system(writer, desc)) {
-    log_document_error(virtualPath, "the asset is not valid");
-    return false;
-  }
-  carry_unknown_members(virtualPath, &writer);
-  writer.end_object();
-  if (!writer.ok() ||
-      !core::vfs_write_text(virtualPath, writer.result(),
-                            writer.result_size())) {
-    log_document_error(virtualPath, "the staged write failed");
-    return false;
-  }
-  return true;
+  ParticleSystemDesc scratch{};
+  return save_json_document(virtualPath, kParticleSystemCodec, &desc,
+                            &scratch);
 }
 
 } // namespace engine::runtime

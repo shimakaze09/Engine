@@ -11,9 +11,9 @@
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
   "renderer/src/render_device_bgfx.cpp": 1397,
   "runtime/include/engine/runtime/world.h": 1446,
-  "runtime/src/engine_pipeline.cpp": 2156,
+  "runtime/src/engine_pipeline.cpp": 2150,
   "runtime/src/scripting_bridge.cpp": 1303,
-  "runtime/src/serialization_util.cpp": 1582,
+  "runtime/src/serialization_util.cpp": 1570,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
   "scripting/src/entity_script_bindings.cpp": 1432,
@@ -293,9 +293,7 @@
     "parameters": [8]
    },
    "draw_component_sections": {
-    "cognitive": [30],
-    "lines": [196],
-    "nesting": [5]
+    "lines": [147]
    }
   },
   "editor/src/editor_panels_inspector_custom.cpp": {
@@ -743,13 +741,6 @@
     "nesting": [5]
    }
   },
-  "renderer/src/command_buffer_flush_post.cpp": {
-   "flush_post_chain": {
-    "cognitive": [67],
-    "lines": [267],
-    "nesting": [5]
-   }
-  },
   "renderer/src/command_buffer_flush_shadows.cpp": {
    "flush_shadow_passes": {
     "cognitive": [67],
@@ -961,11 +952,11 @@
   },
   "renderer/src/texture_loader.cpp": {
    "load_hdr_equirect_cubemap": {
-    "lines": [120]
+    "lines": [117]
    },
    "load_texture": {
     "cognitive": [45],
-    "lines": [147]
+    "lines": [145]
    }
   },
   "runtime/src/animation_assets.cpp": {
@@ -1204,11 +1195,6 @@
     "nesting": [5]
    },
    "write_behaviour_property_members": {
-    "nesting": [5]
-   },
-   "write_reflected_component": {
-    "cognitive": [33],
-    "lines": [99],
     "nesting": [5]
    }
   },

@@ -121,6 +121,10 @@ struct TextureSlot final {
   // The colour space came from the texture's import settings, not from
   // the slot that asked for it.
   bool colorSpaceAuthored = false;
+  // Texels across and down its top mip (a cubemap's face); 0 for an
+  // external slot, whose size its owner knows.
+  int width = 0;
+  int height = 0;
   std::array<char, kMaxPathLen> path{};
 };
 
@@ -144,14 +148,41 @@ TextureHandle make_texture_handle(std::size_t slotIndex) noexcept {
 
 /// Resets a texture slot while preserving stale-handle invalidation.
 void reset_texture_slot(TextureSlot &slot) noexcept {
-  slot = TextureSlot{kInvalidDeviceTexture,
-                     texture_handle_detail::next_generation(slot.generation),
-                     false, false, false, false, {}};
+  const std::uint32_t generation =
+      texture_handle_detail::next_generation(slot.generation);
+  slot = TextureSlot{};
+  slot.device = kInvalidDeviceTexture;
+  slot.generation = generation;
 }
 
 /// Copies a texture VFS path into a fixed-size slot field.
 void safe_copy_path(char *dst, std::size_t dstSize, const char *src) noexcept {
   core::copy_string(dst, dstSize, src);
+}
+
+/// What a texture brings to the slot it lands in.
+struct SlotFill final {
+  DeviceTextureHandle device{};
+  int width = 0;
+  int height = 0;
+  bool hdr = false;
+  bool cubemap = false;
+  bool external = false;
+  bool colorSpaceAuthored = false;
+  const char *path = "";
+};
+
+/// Marks `slot` occupied by `fill`, keeping its generation.
+void occupy_texture_slot(TextureSlot &slot, const SlotFill &fill) noexcept {
+  slot.device = fill.device;
+  slot.occupied = true;
+  slot.hdr = fill.hdr;
+  slot.cubemap = fill.cubemap;
+  slot.external = fill.external;
+  slot.colorSpaceAuthored = fill.colorSpaceAuthored;
+  slot.width = fill.width;
+  slot.height = fill.height;
+  safe_copy_path(slot.path.data(), slot.path.size(), fill.path);
 }
 
 /// Finds a free texture slot; slot 0 is reserved as the invalid handle.
@@ -683,13 +714,11 @@ TextureHandle load_texture(const char *virtualPath,
     return kInvalidTextureHandle;
   }
 
-  TextureSlot &slot = g_texState.slots[freeSlot];
-  slot.device = deviceTexture;
-  slot.occupied = true;
-  slot.hdr = isHdr;
-  slot.cubemap = false;
-  slot.colorSpaceAuthored = colorSpaceAuthored;
-  safe_copy_path(slot.path.data(), slot.path.size(), virtualPath);
+  occupy_texture_slot(g_texState.slots[freeSlot],
+                      {.device = deviceTexture, .width = width,
+                       .height = height, .hdr = isHdr,
+                       .colorSpaceAuthored = colorSpaceAuthored,
+                       .path = virtualPath});
 
   return make_texture_handle(freeSlot);
 }
@@ -807,13 +836,10 @@ TextureHandle load_hdr_equirect_cubemap(const char *virtualPath,
     return kInvalidTextureHandle;
   }
 
-  TextureSlot &slot = g_texState.slots[freeSlot];
-  slot.device = deviceTexture;
-  slot.occupied = true;
-  slot.hdr = true;
-  slot.colorSpaceAuthored = false;
-  slot.cubemap = true;
-  safe_copy_path(slot.path.data(), slot.path.size(), virtualPath);
+  occupy_texture_slot(g_texState.slots[freeSlot],
+                      {.device = deviceTexture, .width = faceSize,
+                       .height = faceSize, .hdr = true, .cubemap = true,
+                       .path = virtualPath});
 
   return make_texture_handle(freeSlot);
 }
@@ -851,14 +877,9 @@ TextureHandle register_external_texture(
     return kInvalidTextureHandle;
   }
 
-  TextureSlot &slot = g_texState.slots[freeSlot];
-  slot.occupied = true;
-  slot.external = true;
-  slot.device = texture;
-  slot.hdr = false;
-  slot.colorSpaceAuthored = false;
-  slot.cubemap = false;
-  safe_copy_path(slot.path.data(), slot.path.size(), "<external>");
+  occupy_texture_slot(g_texState.slots[freeSlot],
+                      {.device = texture, .external = true,
+                       .path = "<external>"});
   return make_texture_handle(freeSlot);
 }
 
@@ -880,6 +901,18 @@ DeviceTextureHandle texture_device_handle(TextureHandle handle) noexcept {
   }
 
   return slot->device;
+}
+
+bool texture_size(TextureHandle handle, int *outWidth,
+                  int *outHeight) noexcept {
+  const TextureSlot *slot = lookup_texture_slot(handle);
+  if ((slot == nullptr) || (slot->width <= 0) || (outWidth == nullptr) ||
+      (outHeight == nullptr)) {
+    return false;
+  }
+  *outWidth = slot->width;
+  *outHeight = slot->height;
+  return true;
 }
 
 /// Returns whether is texture hdr.

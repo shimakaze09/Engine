@@ -146,4 +146,13 @@ bool camera_component_pose(const World &world, core::Entity entity,
   return true;
 }
 
+bool world_has_active_camera(const World &world) noexcept {
+  bool any = false;
+  world.for_each<CameraComponent>(
+      [&any](Entity, const CameraComponent &camera) noexcept {
+        any = any || camera.active;
+      });
+  return any;
+}
+
 } // namespace engine::runtime

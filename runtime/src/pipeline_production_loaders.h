@@ -7,7 +7,7 @@
 #pragma once
 
 #include "engine/renderer/texture_loader.h"
-#include "engine/runtime/particle_emitters.h"
+#include "engine/runtime/texture_loader_hooks.h"
 
 namespace engine::runtime {
 
@@ -31,6 +31,11 @@ load_scene_environment_production(const char *virtualPath,
 
 /// The texture loader the pipeline's particle emitters use: a Particle
 /// System's texture is colour, authored in sRGB, as a base colour map is.
-ParticleTextureLoader production_particle_textures() noexcept;
+TextureLoaderHooks production_particle_textures() noexcept;
+
+/// The texture loader the pipeline's camera Post Profiles use: a grading
+/// LUT holds display-encoded colours as data, so it loads linear, never
+/// decoded from sRGB, unless its import settings say otherwise.
+TextureLoaderHooks production_grading_lut_textures() noexcept;
 
 } // namespace engine::runtime

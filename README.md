@@ -820,6 +820,24 @@ script camera (`engine_integration_game_camera_gpu`,
 `engine_integration_camera_producer_removal`,
 `engine_unit_editor_entity_menus`).
 
+A camera's image is finished by its **Post Profile** (a `.postprofile`
+asset, picked in the Camera's Inspector), as a Unity camera's volume
+profile finishes its image: the display transform (`reinhard`, `aces`,
+`uncharted2`, or `neutral`, Khronos PBR Neutral, which leaves an
+authored colour's hue and value where they were placed below its
+compression knee), the exposure ahead of it, and a colour grade: a LUT
+strip texture of N cells of N x N texels side by side (256 x 16 for 16
+cells, as Unity and Unreal export them; blue picks the cell, red runs
+across it and green down it) blended in at the profile's strength. The
+Game view takes the profile of the camera it renders from, so two cameras
+can finish one scene differently; a camera with none, and the editor's
+Scene view, finish with the `r_tonemap_operator` (0 to 3, 3 neutral) and
+`r_exposure` cvars and no grade. A profile or LUT that will not load is
+reported once and the view finishes without it
+(`engine_integration_post_profile_gpu`, `engine_unit_post_profile`,
+`engine_unit_camera_post_profiles`). Import a LUT with its colour space
+left at Auto or Linear: its texels are display colours read as data.
+
 A rigid body has a type, as in Jolt, Unity and Godot:
 - **Dynamic** (the default): moved by gravity, forces and collisions.
 - **Kinematic**: moved only by its velocity or a script. It pushes and

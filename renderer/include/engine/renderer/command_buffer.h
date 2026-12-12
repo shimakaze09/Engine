@@ -26,6 +26,7 @@
 #include "engine/renderer/renderer_run_state.h"
 #include "engine/renderer/scene_capture.h"
 #include "engine/renderer/scene_lights.h"
+#include "engine/renderer/view_post.h"
 
 namespace engine::renderer {
 
@@ -65,6 +66,10 @@ struct RenderViewDesc final {
   /// The particles it draws after the scene's surfaces, before
   /// post-processing; null draws none. The list must outlive the flush.
   const ParticleDrawList *particles = nullptr;
+  /// How its image is finished; null finishes it with the
+  /// r_tonemap_operator and r_exposure cvars and no grade. Read during
+  /// the flush only.
+  const ViewPostSettings *post = nullptr;
 };
 
 /// Renders one view into its own targets. The Game view goes first each

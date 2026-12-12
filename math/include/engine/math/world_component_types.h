@@ -244,6 +244,9 @@ struct CameraComponent final {
   float priority = 0.0F;
   float blendSpeed = 5.0F; ///< How fast CameraManager blends toward this.
   bool active = true;
+  /// The Post Profile that finishes this camera's image; nil finishes it
+  /// with the project's r_tonemap_operator and r_exposure and no grade.
+  core::AssetRef postProfileRef{};
 };
 
 /// Spring arm component: drives a third-person camera boom that shortens on

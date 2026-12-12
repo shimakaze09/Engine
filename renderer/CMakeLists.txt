@@ -61,6 +61,7 @@ engine_add_module_library(engine_renderer
     src/shadow_map.cpp
     src/texture_hot_reload.cpp
     src/texture_loader.cpp
+    src/view_post.cpp
     PUBLIC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE_INCLUDE_DIRS

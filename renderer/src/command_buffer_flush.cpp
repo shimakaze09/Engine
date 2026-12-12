@@ -361,7 +361,7 @@ void flush_renderer_view(const RenderViewDesc &view,
   if (view.drawOverlays) {
     flush_debug_overlay(ctx);
   }
-  flush_post_chain(ctx);
+  flush_post_chain(ctx, view.post);
 
   // The deferred path reports its own G-buffer/lighting/SSAO timings into
   // ctx.frameStats; a forward frame leaves them at zero.

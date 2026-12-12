@@ -58,7 +58,9 @@ enum class AssetPrimaryAction : std::uint8_t {
   X(Shader, "Shader", Cooked, Select, (".sc"), ())                             \
   X(Environment, "Environment", Source, Select, (".hdr"), ())                  \
   X(NavMesh, "Nav Mesh", Source, Select, (".navmesh"), ())                     \
-  X(ParticleSystem, "Particle System", Source, EditInPlace, (".particles"), ())
+  X(ParticleSystem, "Particle System", Source, EditInPlace, (".particles"),  \
+    ())                                                                        \
+  X(PostProfile, "Post Profile", Source, Select, (".postprofile"), ())
 
 /// Tags every asset record, index entry and query carries.
 enum class AssetTypeTag : std::uint8_t {
