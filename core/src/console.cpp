@@ -78,16 +78,22 @@ bool register_command_unlocked(const char *name, ConsoleCommandFn fn,
   if ((name == nullptr) || (fn == nullptr) || (description == nullptr)) {
     return false;
   }
-  if (g_commandCount >= kMaxCommands) {
-    return false;
-  }
+  // A slot console_unregister freed is taken before the table grows, so
+  // a host that registers and unregisters per run never fills it.
+  CommandEntry *slot = nullptr;
   for (std::size_t i = 0U; i < g_commandCount; ++i) {
-    if (g_commands[i].used && std::strcmp(g_commands[i].name, name) == 0) {
+    if (!g_commands[i].used) {
+      slot = (slot == nullptr) ? &g_commands[i] : slot;
+    } else if (std::strcmp(g_commands[i].name, name) == 0) {
       return false;
     }
   }
-
-  CommandEntry &entry = g_commands[g_commandCount++];
+  if ((slot == nullptr) && (g_commandCount >= kMaxCommands)) {
+    return false;
+  }
+  CommandEntry &entry =
+      (slot != nullptr) ? *slot : g_commands[g_commandCount++];
+  entry = CommandEntry{};
   std::snprintf(entry.name, kMaxNameLen - 1U + 1U, "%s", name);
   std::snprintf(entry.desc, kMaxDescLen - 1U + 1U, "%s", description);
   entry.fn = fn;
@@ -609,6 +615,42 @@ bool console_register(const ConsoleCommandSpec &spec, ConsoleCommandFn fn,
   std::lock_guard<std::mutex> lock(g_mutex);
   return register_command_unlocked(spec.name, fn, userData, spec.summary,
                                    spec.changesWorld, &spec);
+}
+
+bool console_register_replacing(const ConsoleCommandSpec &spec,
+                                ConsoleCommandFn fn, void *userData) noexcept {
+  if (!console_spec_is_complete(spec)) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(g_mutex);
+  for (std::size_t i = 0U; i < g_commandCount; ++i) {
+    CommandEntry &entry = g_commands[i];
+    if (entry.used && (std::strcmp(entry.name, spec.name) == 0)) {
+      if (entry.fn != fn) {
+        return false;
+      }
+      entry.userData = userData;
+      return true;
+    }
+  }
+  return register_command_unlocked(spec.name, fn, userData, spec.summary,
+                                   spec.changesWorld, &spec);
+}
+
+bool console_unregister(const char *name, const void *userData) noexcept {
+  if (name == nullptr) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(g_mutex);
+  for (std::size_t i = 0U; i < g_commandCount; ++i) {
+    CommandEntry &entry = g_commands[i];
+    if (entry.used && (entry.userData == userData) &&
+        (std::strcmp(entry.name, name) == 0)) {
+      entry = CommandEntry{};
+      return true;
+    }
+  }
+  return false;
 }
 
 bool console_spec_is_complete(const ConsoleCommandSpec &spec) noexcept {

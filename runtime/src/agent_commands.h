@@ -1,7 +1,7 @@
 // Declares the console commands an agent drives a run's simulation with:
 // pause, step and hash, scene and entity editing, frame capture, play
-// recording and replay, AudioSource playback, and the log journal's
-// commands (decision 0027).
+// recording and replay, AudioSource playback, Particle Emitter control,
+// and the log journal's commands (decision 0027).
 
 #pragma once
 
@@ -9,6 +9,7 @@
 
 namespace engine::runtime {
 
+class ParticleEmitters;
 class World;
 
 /// Registers pause, step and hash, and the log journal's log_mark and
@@ -53,5 +54,14 @@ void register_agent_replay_commands() noexcept;
 /// Registers audio_source (agent_audio_commands.cpp);
 /// register_agent_commands calls it.
 void register_agent_audio_commands() noexcept;
+
+/// Registers particle_emitter (agent_particle_commands.cpp) on `emitters`,
+/// the publishing run's own, in place of any older run's: it acts on them
+/// until unregister_agent_particle_commands(emitters), which the run calls
+/// before they go. False only when the console refuses it.
+bool register_agent_particle_commands(ParticleEmitters &emitters) noexcept;
+/// Takes particle_emitter back from `emitters`; a newer run's registration
+/// is left alone.
+void unregister_agent_particle_commands(ParticleEmitters &emitters) noexcept;
 
 } // namespace engine::runtime

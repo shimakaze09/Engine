@@ -5,9 +5,10 @@
 // Also pins the scope's capacities (exact and one past), read-your-writes
 // inside the chunk, the refused effects, an instruction-budget failure and
 // a commit whose effect reports failure, and AudioSource commands, held
-// like the other audio calls. Runs through the production
+// like the other audio calls, and Particle Emitter commands, held the same
+// way. Runs through the production
 // watch/check_script_reload path against the production bridge table with
-// only the audio calls recorded.
+// only the audio and particle calls recorded.
 
 #include <chrono>
 #include <cstdio>
@@ -130,6 +131,20 @@ bool record_source_command(rt::World *, rt::Entity,
   return true;
 }
 
+/// Records the particle command and the marker's name when it ran.
+bool record_particle_command(void *, rt::World *, rt::Entity,
+                             rt::ParticleEmitterCommand command) noexcept {
+  constexpr const char *kNames[] = {"play", "stop", "clear"};
+  rt::NameComponent name{};
+  static_cast<void>((g_world != nullptr) &&
+                    g_world->get_name_component(g_marker, &name));
+  char entry[sizeof(name.name) + 16U] = {};
+  std::snprintf(entry, sizeof(entry), "particles_%s:%s",
+                kNames[static_cast<std::size_t>(command)], name.name);
+  record(entry);
+  return true;
+}
+
 /// True when the recorded call names match `expected` exactly, in order.
 bool recorded_is(const char *const *expected, std::size_t count) noexcept {
   if (g_recordedCount != count) {
@@ -221,6 +236,20 @@ constexpr const char *kSource =
     "if not engine.pause_audio_source(E, false) then\n"
     "    error('resume refused')\n"
     "end\n";
+
+/// Asks for Particle Emitter commands, then fails.
+constexpr const char *kFailingParticles =
+    "Marker = 'failed'\n"
+    "if not engine.play_particle_emitter(E) then error('play refused') end\n"
+    "if not engine.clear_particle_emitter(E) then error('clear refused') end\n"
+    "error('intentional reload failure')\n";
+
+/// The same commands around a queued write, committed.
+constexpr const char *kParticles =
+    "Marker = 'particles'\n"
+    "if not engine.play_particle_emitter(E) then error('play refused') end\n"
+    "engine.set_name(E, 'Sparked')\n"
+    "if not engine.stop_particle_emitter(E) then error('stop refused') end\n";
 
 /// Takes the pool's last entity, releases the one taken earlier, and fails.
 constexpr const char *kFailingPool =
@@ -382,6 +411,7 @@ int main() {
   services.stop_music = &record_stop_music;
   services.stop_sound = &record_stop_sound;
   services.command_audio_source_op = &record_source_command;
+  services.command_particle_emitter_op = &record_particle_command;
   sc::bind_runtime_services(&services, serviceLocator);
 
   const rt::Entity marker = world->create_scene_object();
@@ -589,6 +619,23 @@ int main() {
     ctx.check(recorded_is(sourceCalls, 2U),
               "a committed reload's AudioSource commands run once, in "
               "order, after the writes queued before them");
+  }
+
+  // --- Particle Emitter commands are held the same way ---
+  {
+    g_recordedCount = 0U;
+    ctx.check(rewrite_script(kFailingParticles),
+              "write failing particle reload");
+    sc::check_script_reload();
+    ctx.check(g_recordedCount == 0U,
+              "a failed reload's particle commands never run");
+    ctx.check(rewrite_script(kParticles), "write particle reload");
+    sc::check_script_reload();
+    const char *const particleCalls[] = {"particles_play:Sourced",
+                                         "particles_stop:Sparked"};
+    ctx.check(recorded_is(particleCalls, 2U),
+              "a committed reload's particle commands run once, in order, "
+              "after the writes queued before them");
   }
 
   engine::core::log_unregister_sink(&count_commit_failure, nullptr);

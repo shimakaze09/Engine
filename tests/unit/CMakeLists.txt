@@ -2033,6 +2033,13 @@ engine_add_test_executable(engine_unit_cvar_console
     engine_core
 )
 
+engine_add_test_executable(engine_unit_console_registration
+    SOURCES
+    console_registration_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_debug_draw
     SOURCES
     debug_draw_test.cpp

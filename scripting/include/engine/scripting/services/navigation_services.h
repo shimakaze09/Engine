@@ -58,8 +58,9 @@ struct NavigationServices {
   /// The scene's navigation path from start to end on the mesh whose bake
   /// volume holds the start: on Found, `out` holds up to `capacity`
   /// corners and *outCount their number. Allocates nothing.
-  RuntimePathResult (*find_path_op)(runtime::World *world, float sx, float sy,
-                                    float sz, float ex, float ey, float ez,
+  RuntimePathResult (*find_path_op)(runtime::World *world,
+                                    RuntimePathPoint start,
+                                    RuntimePathPoint end,
                                     RuntimePathPoint *out, std::size_t capacity,
                                     std::size_t *outCount) noexcept = nullptr;
 

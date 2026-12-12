@@ -24,6 +24,7 @@ struct PhysicsServices;
 struct TimerServices;
 struct PoolServices;
 struct AudioServices;
+struct EffectsServices;
 struct SaveServices;
 struct AssetServices;
 
@@ -41,6 +42,7 @@ struct ScriptingRuntimeBinding final {
   const TimerServices *timerServices = nullptr;
   const PoolServices *poolServices = nullptr;
   const AudioServices *audioServices = nullptr;
+  const EffectsServices *effectsServices = nullptr;
   const SaveServices *saveServices = nullptr;
   const AssetServices *assetServices = nullptr;
   core::ServiceLocator *worldLocator = nullptr;

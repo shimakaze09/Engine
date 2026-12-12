@@ -88,6 +88,28 @@ math::Mat4 camera_projection_matrix(const CameraState &camera,
              : math::perspective(fov, safeAspect, nearP, farP);
 }
 
+CameraState blend_camera_states(const CameraState &previous,
+                                const CameraState &current,
+                                float alpha) noexcept {
+  CameraState out = current;
+  out.position = math::add(
+      previous.position,
+      math::mul(math::sub(current.position, previous.position), alpha));
+  out.target = math::add(
+      previous.target,
+      math::mul(math::sub(current.target, previous.target), alpha));
+  out.up = math::normalize(math::add(
+      previous.up, math::mul(math::sub(current.up, previous.up), alpha)));
+  out.fovRadians = previous.fovRadians +
+                   ((current.fovRadians - previous.fovRadians) * alpha);
+  if (previous.projection == current.projection) {
+    out.orthographicSize =
+        previous.orthographicSize +
+        ((current.orthographicSize - previous.orthographicSize) * alpha);
+  }
+  return out;
+}
+
 /// Sky pass lens: perspective directional sampling regardless of the
 /// camera's projection kind (see command_buffer_flush_internal.h).
 math::Mat4 sky_projection_matrix(const CameraState &camera,

@@ -60,9 +60,11 @@ int lua_engine_find_path(lua_State *state) noexcept {
   }
   RuntimePathPoint corners[kMaxPathCorners];
   std::size_t count = 0U;
-  const RuntimePathResult result = runtime_binding().navigationServices->find_path_op(
-      runtime_binding().world, start.x, start.y, start.z, end.x, end.y,
-      end.z, corners, kMaxPathCorners, &count);
+  const RuntimePathResult result =
+      runtime_binding().navigationServices->find_path_op(
+          runtime_binding().world, RuntimePathPoint{start.x, start.y, start.z},
+          RuntimePathPoint{end.x, end.y, end.z}, corners, kMaxPathCorners,
+          &count);
   if (result != RuntimePathResult::Found) {
     lua_pushnil(state);
     lua_pushstring(state, path_failure_name(result));
