@@ -1254,6 +1254,16 @@ engine_add_test_executable(engine_integration_script_behaviours
     integration
 )
 
+engine_add_test_executable(engine_integration_lua_script_namespaces
+    SOURCES
+    lua_script_namespaces_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_script_begin_play_spawn
     SOURCES
     script_begin_play_spawn_test.cpp

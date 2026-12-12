@@ -4,6 +4,7 @@
 #include "collision_bindings.h"
 
 #include "binding_util.h"
+#include "script_namespaces.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -61,7 +62,7 @@ int collision_call_trampoline(lua_State *state) noexcept {
   if (args->handlerRef != LUA_NOREF) {
     lua_rawgeti(state, LUA_REGISTRYINDEX, args->handlerRef);
   } else {
-    lua_getglobal(state, "on_collision");
+    push_host_global(state, "on_collision");
   }
   if (lua_isfunction(state, -1) == 0) {
     return 0;

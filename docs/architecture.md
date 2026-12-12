@@ -423,6 +423,15 @@ usage; preserve traceback, sandbox and hot-reload behavior. Scripting
 consumes the engine only through sanctioned bridge APIs — never core or
 runtime internals.
 
+Every script runs in a namespace of its own, and the API it reads is
+read-only in the VM ([0029](decisions/0029-every-script-has-its-own-namespace.md)).
+`scripting/src/script_namespaces.h` owns both: the namespaces, the
+sealing of the shared API, and the host-function lookup the engine's
+by-name calls use. A binding that reads a script's global by name goes
+through `push_host_global`, never `lua_getglobal`, which reads the
+sealed table no script writes. The read-only bit is a configure-time
+patch of the fetched Lua source (`cmake/patch_lua.cmake`).
+
 Scripting reaches the runtime through one function table per domain,
 each with its header under `engine/scripting/services/`: World access,
 camera, random, navigation, physics, timers, entity pools, audio, saves,

@@ -3,6 +3,7 @@
 #include "debug_bindings.h"
 
 #include "debug_stop_handler.h"
+#include "script_namespaces.h"
 #include "engine/core/logging.h"
 #include "engine/scripting/script_limits.h"
 
@@ -474,6 +475,35 @@ void apply_debug_lua_hook(lua_State *state) noexcept {
 
 void refresh_debug_lua_hook() noexcept { apply_debug_lua_hook(g_hookState); }
 
+namespace {
+
+/// Protected on the evaluation thread: pushes the console namespace,
+/// which may be made here.
+int console_namespace_trampoline(lua_State *thread) noexcept {
+  push_console_namespace(thread);
+  return 1;
+}
+
+/// Gives the chunk on top of `thread` its namespace: what the paused
+/// script sees, so an expression reads its names; with no script running,
+/// the console's one namespace. The status of making that namespace.
+int give_evaluation_namespace(lua_State *state, lua_State *thread) noexcept {
+  if (push_running_namespace(state, 0)) {
+    lua_xmove(state, thread, 1);
+  } else {
+    lua_pushcfunction(thread, &console_namespace_trampoline);
+    const int status = lua_pcall(thread, 0, 1, 0);
+    if (status != LUA_OK) {
+      lua_remove(thread, -2);
+      return status;
+    }
+  }
+  static_cast<void>(set_function_namespace(thread, -2));
+  return LUA_OK;
+}
+
+} // namespace
+
 int run_bounded_debug_chunk(lua_State *state, const char *chunk) noexcept {
   if (state == nullptr) {
     return LUA_ERRRUN;
@@ -493,6 +523,9 @@ int run_bounded_debug_chunk(lua_State *state, const char *chunk) noexcept {
   g_evaluationBudgetRemaining = evaluation_budget();
 
   int status = luaL_loadstring(thread, chunk);
+  if (status == LUA_OK) {
+    status = give_evaluation_namespace(state, thread);
+  }
   if (status == LUA_OK) {
     status = lua_pcall(thread, 0, 1, 0);
   }

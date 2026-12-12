@@ -51,11 +51,11 @@ constexpr const char *kModulePath = "vm_alias_module.lua";
 constexpr const char *kModuleBody =
     "local M = {}\n"
     "function M.on_begin_play(self)\n"
-    "    bp_fired = (bp_fired or 0) + 1\n"
+    "    shared.bp_fired = (shared.bp_fired or 0) + 1\n"
     "end\n"
-    "function verify_fired(expected)\n"
-    "    if (bp_fired or 0) ~= expected then\n"
-    "        error('bp_fired ' .. tostring(bp_fired))\n"
+    "function shared.verify_fired(expected)\n"
+    "    if (shared.bp_fired or 0) ~= expected then\n"
+    "        error('shared.bp_fired ' .. tostring(shared.bp_fired))\n"
     "    end\n"
     "end\n"
     "return M\n";
@@ -100,7 +100,7 @@ void run_begin_play_phase(rt::World *world) noexcept {
 /// after shutdown the counter is unreachable, so callers check the World.
 bool fired_count_is(int expected) noexcept {
   char call[64] = {};
-  std::snprintf(call, sizeof(call), "verify_fired(%d)", expected);
+  std::snprintf(call, sizeof(call), "shared.verify_fired(%d)", expected);
   constexpr const char *kCheckPath = "vm_alias_check.lua";
   if (!write_file_at(kCheckPath, call)) {
     return false;

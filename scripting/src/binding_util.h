@@ -104,11 +104,18 @@ bool protected_c_operation(lua_State *state, LuaDispatchFn trampoline,
                            const char *context) noexcept;
 
 /// Loads a Lua chunk from path under protection (luaL_loadfile can raise
-/// LUA_ERRMEM building the chunk name before the protected parse); on
-/// success the chunk function is left on the stack, on failure the error
-/// is logged and the stack is balanced.
+/// LUA_ERRMEM building the chunk name before the protected parse), in a
+/// namespace of its own (script_namespaces.h); on success the chunk
+/// function is left on the stack, on failure the error is logged and the
+/// stack is balanced.
 bool protected_load_chunk(lua_State *state, const char *path,
                           const char *context) noexcept;
+
+/// protected_load_chunk for a host script (load_script and its reloads):
+/// the chunk runs in the namespace kept for `path`, so a reload or a
+/// second load keeps what the script defined before.
+bool protected_load_host_chunk(lua_State *state, const char *path,
+                               const char *context) noexcept;
 
 /// Pops the value on top of the stack and stores it in the registry under
 /// protection (luaL_ref can raise LUA_ERRMEM growing the registry). The

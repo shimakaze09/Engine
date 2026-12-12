@@ -36,6 +36,7 @@
 #include "runtime_binding.h"
 #include "scene_bindings.h"
 #include "script_property_bindings.h"
+#include "script_namespaces.h"
 #include "script_reload.h"
 #include "service_namespaces.h"
 #include "timer_bindings.h"
@@ -123,12 +124,13 @@ struct GlobalCallArgs final {
   bool called = false;
 };
 
-/// Protected trampoline: looks up the named global, pushes the optional
-/// float argument, and calls it; records whether a function was found so
-/// metamethods and allocation failures stay catchable.
+/// Protected trampoline: looks up the name among the host scripts'
+/// namespaces, pushes the optional float argument, and calls it; records
+/// whether a function was found so metamethods and allocation failures
+/// stay catchable.
 int global_call_trampoline(lua_State *state) noexcept {
   auto *args = static_cast<GlobalCallArgs *>(lua_touserdata(state, 1));
-  lua_getglobal(state, args->name);
+  push_host_global(state, args->name);
   if (lua_isfunction(state, -1) == 0) {
     return 0;
   }
@@ -227,9 +229,8 @@ void register_engine_bindings(lua_State *state) noexcept {
 /// "attempt to load a binary chunk" error whatever mode the caller named.
 /// Lua's undumper trusts its input, so bytecode is never a safe chunk
 /// source for author content. The chunk and chunkname pass through; an
-/// explicit env (argument 4) is forwarded only when the caller supplied
-/// one, because forwarding nil in its place would set the chunk's _ENV to
-/// nil instead of leaving the global environment.
+/// explicit env (argument 4) is forwarded when the caller supplied one,
+/// and otherwise the chunk gets its caller's namespace.
 int text_only_load(lua_State *state) noexcept {
   const int argCount = lua_gettop(state);
   lua_settop(state, 4);
@@ -237,12 +238,14 @@ int text_only_load(lua_State *state) noexcept {
   lua_pushvalue(state, 1);
   lua_pushvalue(state, 2);
   lua_pushliteral(state, "t");
-  int forwarded = 3;
+  // A chunk given no environment runs in its caller's namespace, as Lua's
+  // load gives it the caller's global table, and never in the shared API.
   if (argCount >= 4) {
     lua_pushvalue(state, 4);
-    forwarded = 4;
+  } else if (!push_running_namespace(state, 1)) {
+    push_script_namespace(state);
   }
-  lua_call(state, forwarded, LUA_MULTRET);
+  lua_call(state, 4, LUA_MULTRET);
   return lua_gettop(state) - 4;
 }
 
@@ -312,6 +315,9 @@ int open_libraries_trampoline(lua_State *state) noexcept {
   luaL_requiref(state, LUA_UTF8LIBNAME, luaopen_utf8, 1);
   lua_pop(state, 1);
   register_engine_bindings(state);
+  // Last: every script gets a namespace of its own over this API, which
+  // no script may change for another.
+  seal_shared_api(state);
   return 0;
 }
 
@@ -535,7 +541,7 @@ bool load_script(const char *path) noexcept {
     return false;
   }
 
-  if (!protected_load_chunk(state, path, "load_script")) {
+  if (!protected_load_host_chunk(state, path, "load_script")) {
     return false;
   }
 
@@ -732,6 +738,23 @@ void watch_script_file(const char *path) noexcept {
 // count unchanged; a normal path grows it by exactly one.
 std::size_t watched_script_count() noexcept { return g_watchedScriptCount; }
 
+namespace {
+
+int writable_engine_trampoline(lua_State *state) noexcept {
+  replace_engine_with_writable_copy(state);
+  return 0;
+}
+
+} // namespace
+
+bool allow_engine_stubs_for_tests() noexcept {
+  ENGINE_ASSERT_MAIN_THREAD();
+  lua_State *state = lua_state();
+  return (state != nullptr) &&
+         protected_c_operation(state, &writable_engine_trampoline, nullptr, 0,
+                               "allow_engine_stubs_for_tests");
+}
+
 /// Polls every watched script and reloads the ones whose mtime changed.
 void check_script_reload() noexcept {
   for (std::size_t i = 0U; i < g_watchedScriptCount; ++i) {
@@ -748,7 +771,7 @@ void check_script_reload() noexcept {
     lua_State *state = lua_state();
     const ReloadOutcome outcome =
         ((state != nullptr) &&
-         protected_load_chunk(state, entry.path, "hot_reload"))
+         protected_load_host_chunk(state, entry.path, "hot_reload"))
             ? run_chunk_as_reload(state, "hot_reload", 0, nullptr, nullptr)
             : ReloadOutcome::RolledBack;
     if ((outcome == ReloadOutcome::Committed) ||

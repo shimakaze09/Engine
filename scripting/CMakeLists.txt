@@ -39,6 +39,7 @@ engine_add_module_library(engine_scripting
     src/navigation_bindings.cpp
     src/component_view_bindings.cpp
     src/service_namespaces.cpp
+    src/script_namespaces.cpp
     src/console_commands.cpp
     src/collision_bindings.cpp
     src/coroutine_bindings.cpp

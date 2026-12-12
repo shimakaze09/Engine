@@ -547,6 +547,26 @@ save, one entry per OS and configuration:
 
 The runtime exposes an `engine` table to Lua scripts.
 
+Each script file runs in a namespace of its own, so a global one script
+defines is invisible to the others (decision 0029,
+`engine_integration_lua_script_namespaces`).
+
+- **Read-only API.** The `engine` table, the service namespaces,
+  `Components`, the standard libraries and the value types' metatables
+  refuse every write, by assignment, `rawset`, `table.insert` or
+  `setmetatable`, with "attempt to modify a read-only table". Reads cost
+  nothing extra.
+- **Rebinding is local.** `engine = nil` or a script's own `update`
+  changes only that script's namespace.
+- **Sharing.** Scripts share data through the one writable `shared`
+  table, a module table `engine.require` returns, or an entity's
+  components.
+- **Callbacks.** The engine calls a host script's global function by
+  name, looking in the newest host script that defines it, then in
+  `shared`.
+- **Collector.** `collectgarbage` answers `count`, `collect`, `step` and
+  `isrunning`, and refuses the options that stop or retune it.
+
 A run holds up to 1,024 distinct script files, entity scripts and
 `engine.require`d modules together. Past that a script does not load,
 and the Log names each refused file once.
