@@ -34,10 +34,17 @@ COMMENT_PREFIXES: dict[str, tuple[str, ...]] = {
 }
 
 
+# A ".sh" under a shaders directory is a bgfx shader include, written in
+# the shader language rather than the shell's.
+SHADER_INCLUDE_PREFIXES = ("//", "/*")
+
+
 def comment_prefixes(path: pathlib.Path) -> tuple[str, ...] | None:
     """Returns the accepted comment prefixes for a tracked file."""
     if path.name == "CMakeLists.txt":
         return ("#",)
+    if (path.suffix.lower() == ".sh") and ("shaders" in path.parts):
+        return SHADER_INCLUDE_PREFIXES
     return COMMENT_PREFIXES.get(path.suffix.lower())
 
 

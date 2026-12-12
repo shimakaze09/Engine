@@ -384,15 +384,21 @@ See the `serialization` skill for the procedure.
   `engine_integration_shader_program_budget_gpu` counts a booted
   renderer's own programs against their budget). Opaque draws group into one contiguous run per program; the
   transparent half sorts back to front first, so a program recurs there
-  wherever depth interleaves it (#669). A pass binds one program per run;
+  wherever depth interleaves it (#669). A shading program's forward
+  program is a surface fragment wrapped by the forward pass: the fragment
+  (`surface_pbr.sh`, `surface_toon.sh`, `surface_unlit.sh`, to the
+  contract in `engine_assets/shaders/bgfx/surface.sh`) says how the
+  surface answers one light and what it shows where none reaches it, or
+  that it is unlit, and `pbr.fs.sc` owns the light loops, the shadow
+  multiply, the image-based ambient, the fog and the alpha modes; the
+  presets' look is held by `engine_integration_shading_models_gpu`. A pass binds one program per run;
   scene captures and reflection-probe faces do too, so a capture shades a
   material as the main view does (`engine_unit_scene_capture_flush`).
   Adding a program means registering it and its run, never a global mode,
   a cvar or an engine code change
   ([0018](decisions/0018-authors-compose-shading.md); materials still
   select by the `ShadingModel` enum until its first step completes). A model's program is the shared forward source
-  cooked with that model's define, so the material sampling, alpha modes
-  and fog are written once and only the surface response differs. Every
+  cooked with that model's define, which picks its surface fragment. Every
   define set the engine can request must be cooked: a missing stage
   variant falls back to that stage's default binary in silence, which
   would shade a model physically based while the engine believed
