@@ -41,7 +41,7 @@ public:
   /// are left out, with one warning.
   static constexpr std::size_t kMaxDrawnParticles = 65536U;
 
-  explicit ParticleEmitters(ParticleTextureLoader textures = {}) noexcept
+  explicit ParticleEmitters(const ParticleTextureLoader &textures = {}) noexcept
       : m_textures(textures) {}
   ~ParticleEmitters() noexcept;
   ParticleEmitters(const ParticleEmitters &) = delete;

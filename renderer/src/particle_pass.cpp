@@ -126,7 +126,10 @@ void sort_far_to_near(std::uint32_t *order, const float *keys,
     order[i] = i;
   }
   std::sort(order, order + count, [keys](std::uint32_t a, std::uint32_t b) {
-    return (keys[a] > keys[b]) || ((keys[a] == keys[b]) && (a < b));
+    if (keys[a] != keys[b]) {
+      return keys[a] > keys[b];
+    }
+    return a < b;
   });
 }
 
