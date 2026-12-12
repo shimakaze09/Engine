@@ -65,6 +65,8 @@ engine_add_module_library(engine_renderer
     src/screenshot_tga.cpp
     src/shader_system.cpp
     src/shadow_map.cpp
+    src/taa_jitter.cpp
+    src/taa_pass.cpp
     src/texture_hot_reload.cpp
     src/texture_loader.cpp
     src/view_post.cpp

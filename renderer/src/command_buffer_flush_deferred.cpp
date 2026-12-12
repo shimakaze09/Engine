@@ -93,9 +93,8 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
   const bool doSpotShadows = ctx.doSpotShadows;
   const bool doPointShadows = ctx.doPointShadows;
   RendererFrameStats &frameStats = ctx.frameStats;
-    bool sceneDepthHasOpaque = false;
     auto ensureSceneDepthHasOpaque = [&]() noexcept -> bool {
-      if (sceneDepthHasOpaque) {
+      if (ctx.sceneDepthSeeded) {
         return true;
       }
       const RenderTargetHandle gbufferTarget =
@@ -110,7 +109,7 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
         // inherits the one its id last carried, so whatever draws next
         // would land wherever an unrelated pass was drawing.
         dev->set_viewport(0, 0, drawableWidth, drawableHeight);
-        sceneDepthHasOpaque = true;
+        ctx.sceneDepthSeeded = true;
         return true;
       }
       // No depth blit: seed the scene target's depth with a fullscreen
@@ -141,7 +140,7 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       // path does (engine_integration_deferred_sky_gpu).
       dev->bind_render_target(sceneTarget);
       dev->set_viewport(0, 0, drawableWidth, drawableHeight);
-      sceneDepthHasOpaque = true;
+      ctx.sceneDepthSeeded = true;
       return true;
     };
 

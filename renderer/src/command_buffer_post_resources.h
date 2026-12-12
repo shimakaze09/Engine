@@ -10,6 +10,14 @@
 
 namespace engine::renderer {
 
+/// An RGBA16F post-chain texture `w` x `h`, linearly filtered and clamped
+/// at its edges; kInvalidDeviceTexture when the device refuses it.
+DeviceTextureHandle create_post_chain_texture(const RenderDevice *dev, int w,
+                                              int h) noexcept;
+/// A colour-only render target over `color`; an invalid handle when there
+/// is no texture or the device refuses it.
+RenderTargetHandle create_post_chain_target(const RenderDevice *dev,
+                                            DeviceTextureHandle color) noexcept;
 /// (Re)allocates the bloom mip chain when the drawable size changes.
 /// Transactional: any creation failure releases the partial chain, records
 /// the failed size so the retry happens on resize instead of every frame,

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "particle_pass_state.h"
+#include "taa_pass_state.h"
 #include "engine/core/cvar.h"
 #include "engine/core/nothrow_buffer.h"
 #include "engine/math/mat4.h"
@@ -74,6 +75,7 @@ struct FlushCVars final {
   core::CVarRef exposure{"r_exposure"};
   core::CVarRef tonemapOperator{"r_tonemap_operator"};
   core::CVarRef fxaa{"r_fxaa"};
+  core::CVarRef taa{"r_taa"};
   core::CVarRef presentScene{"r_present_scene"};
   core::CVarRef shadows{"r_shadows"};
   core::CVarRef shadowLambda{"r_shadow_lambda"};
@@ -194,6 +196,9 @@ struct RenderViewResources final {
   /// Whether this view's last post chain ended in sceneColor (FXAA ran)
   /// rather than finalColor.
   bool fxaaApplied = false;
+
+  /// This view's temporal anti-aliasing history (taa_pass.h).
+  TaaViewHistory taa{};
 };
 
 /// Owns private GPU backend state for command buffer rendering.
@@ -594,6 +599,9 @@ struct BackendState final {
 
   // Billboard particles drawn over the scene (particle_pass.h).
   ParticlePassResources particles{};
+  // The temporal anti-aliasing resolve (taa_pass.h); each view keeps its
+  // own history.
+  TaaPassResources taa{};
 
   // Depth-tested debug line pass (positions+colors streamed each frame from
   // the core debug-draw queue).
