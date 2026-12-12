@@ -267,6 +267,50 @@ void init_debug_line_pass(BackendState &backend,
   }
 }
 
+/// Auto-exposure luminance and adaptation shaders and their cvars
+/// (soft-fail: manual exposure). Off by default, so a scene looks the same
+/// until its author opts in; r_exposure then compensates the adapted
+/// exposure.
+void init_auto_exposure(BackendState &backend,
+                        const RenderDevice *dev) noexcept {
+  core::cvar_register_bool("r_auto_exposure", false,
+                           "Adapt exposure to the scene's average luminance");
+  core::cvar_register_float("r_exposure", 1.0F,
+                            "Exposure; with r_auto_exposure, the compensation "
+                            "applied on top of the adapted exposure");
+  core::cvar_register_float("r_auto_exposure_speed", 1.5F,
+                            "Auto-exposure adaptation speed");
+  core::cvar_register_float("r_auto_exposure_min", 0.1F,
+                            "Minimum auto-exposure value");
+  core::cvar_register_float("r_auto_exposure_max", 10.0F,
+                            "Maximum auto-exposure value");
+  {
+    const ShaderProgramHandle lumShader = load_configured_shader_program(
+        "fullscreen.vert", "luminance.frag");
+    const ShaderProgramHandle adaptShader = load_configured_shader_program(
+        "fullscreen.vert", "exposure_adapt.frag");
+    backend.luminanceShaderHandle = lumShader;
+    backend.exposureAdaptShaderHandle = adaptShader;
+    if ((lumShader != kInvalidShaderProgram) &&
+        (adaptShader != kInvalidShaderProgram) &&
+        resolve_luminance_program_state(backend, dev)) {
+      backend.autoExposureAvailable = true;
+    } else {
+      if (lumShader != kInvalidShaderProgram) {
+        destroy_shader_program(lumShader);
+      }
+      if (adaptShader != kInvalidShaderProgram) {
+        destroy_shader_program(adaptShader);
+      }
+      backend.luminanceShaderHandle = ShaderProgramHandle{};
+      backend.exposureAdaptShaderHandle = ShaderProgramHandle{};
+      core::log_message(core::LogLevel::Warning, "renderer",
+                        "luminance or exposure adaptation shader not "
+                        "available — auto-exposure disabled");
+    }
+  }
+}
+
 } // namespace
 
 void init_backend_post(BackendState &backend,
@@ -378,45 +422,7 @@ void init_backend_post(BackendState &backend,
   // Depth-tested debug line pass (soft-fail: debug overlays simply skipped).
   init_debug_line_pass(backend, dev);
 
-  // Auto-exposure luminance and adaptation shaders (soft-fail: uses
-  // manual exposure). Off by default, so a scene looks the same until its
-  // author opts in; r_exposure then compensates the adapted exposure.
-  core::cvar_register_bool("r_auto_exposure", false,
-                           "Adapt exposure to the scene's average luminance");
-  core::cvar_register_float("r_exposure", 1.0F,
-                            "Exposure; with r_auto_exposure, the compensation "
-                            "applied on top of the adapted exposure");
-  core::cvar_register_float("r_auto_exposure_speed", 1.5F,
-                            "Auto-exposure adaptation speed");
-  core::cvar_register_float("r_auto_exposure_min", 0.1F,
-                            "Minimum auto-exposure value");
-  core::cvar_register_float("r_auto_exposure_max", 10.0F,
-                            "Maximum auto-exposure value");
-  {
-    const ShaderProgramHandle lumShader = load_configured_shader_program(
-        "fullscreen.vert", "luminance.frag");
-    const ShaderProgramHandle adaptShader = load_configured_shader_program(
-        "fullscreen.vert", "exposure_adapt.frag");
-    backend.luminanceShaderHandle = lumShader;
-    backend.exposureAdaptShaderHandle = adaptShader;
-    if ((lumShader != kInvalidShaderProgram) &&
-        (adaptShader != kInvalidShaderProgram) &&
-        resolve_luminance_program_state(backend, dev)) {
-      backend.autoExposureAvailable = true;
-    } else {
-      if (lumShader != kInvalidShaderProgram) {
-        destroy_shader_program(lumShader);
-      }
-      if (adaptShader != kInvalidShaderProgram) {
-        destroy_shader_program(adaptShader);
-      }
-      backend.luminanceShaderHandle = ShaderProgramHandle{};
-      backend.exposureAdaptShaderHandle = ShaderProgramHandle{};
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "luminance or exposure adaptation shader not "
-                        "available — auto-exposure disabled");
-    }
-  }
+  init_auto_exposure(backend, dev);
 
   init_particle_pass(backend.particles, dev);
   initialize_post_process_stack();

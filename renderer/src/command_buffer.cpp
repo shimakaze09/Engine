@@ -189,6 +189,52 @@ void refresh_sky_program_state(BackendState &backend,
       true, "BRDF LUT");
 }
 
+/// The post chain's families after a shader reload: FXAA, the player-mode
+/// present, bloom, SSAO, particles, the debug lines and auto
+/// exposure, each recomputing its availability as
+/// refresh_backend_program_state's other families do.
+void refresh_post_program_state(BackendState &backend,
+                                const RenderDevice *dev) noexcept {
+  if ((backend.fxaaShaderHandle != kInvalidShaderProgram) &&
+      !resolve_fxaa_program_state(backend, dev)) {
+    core::log_message(core::LogLevel::Warning, "renderer",
+                      "FXAA lost required uniforms on shader reload — "
+                      "disabled");
+  }
+  if ((backend.presentBlitShaderHandle != kInvalidShaderProgram) &&
+      !resolve_present_blit_program_state(backend, dev)) {
+    core::log_message(core::LogLevel::Warning, "renderer",
+                      "present blit lost required uniforms on shader "
+                      "reload — player-mode present disabled");
+  }
+  if (!resolve_bloom_program_state(backend, dev)) {
+    core::log_message(core::LogLevel::Warning, "renderer",
+                      "bloom lost required state on shader reload — "
+                      "disabled");
+  }
+  recompute_availability(&backend.ssaoAvailable,
+                         resolve_ssao_program_state(backend, dev),
+                         backend.ssaoNoiseTexture != kInvalidDeviceTexture,
+                         "SSAO");
+  recompute_availability(&backend.particles.available,
+                         resolve_particle_pass_program(backend.particles, dev),
+                         particle_pass_resources_ready(backend.particles),
+                         "particles");
+  recompute_availability(
+      &backend.debugLineAvailable,
+      (backend.debugLineShaderHandle != kInvalidShaderProgram) &&
+          resolve_debug_line_program_state(backend, dev),
+      (backend.debugLineGeometry != kInvalidDeviceGeometry) &&
+          (backend.debugLineVbo != kInvalidDeviceBuffer),
+      "debug lines");
+  recompute_availability(
+      &backend.autoExposureAvailable,
+      (backend.luminanceShaderHandle != kInvalidShaderProgram) &&
+          (backend.exposureAdaptShaderHandle != kInvalidShaderProgram) &&
+          resolve_luminance_program_state(backend, dev),
+      true, "auto exposure");
+}
+
 } // namespace
 
 void refresh_backend_program_state(BackendState &backend,
@@ -277,47 +323,23 @@ void refresh_backend_program_state(BackendState &backend,
   }
   refresh_masked_shadow_programs(backend, dev);
 
-  if ((backend.fxaaShaderHandle != kInvalidShaderProgram) &&
-      !resolve_fxaa_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "FXAA lost required uniforms on shader reload — "
-                      "disabled");
-  }
-  if ((backend.presentBlitShaderHandle != kInvalidShaderProgram) &&
-      !resolve_present_blit_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "present blit lost required uniforms on shader "
-                      "reload — player-mode present disabled");
-  }
-  if (!resolve_bloom_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "bloom lost required state on shader reload — "
-                      "disabled");
-  }
-  recompute_availability(&backend.ssaoAvailable,
-                         resolve_ssao_program_state(backend, dev),
-                         backend.ssaoNoiseTexture != kInvalidDeviceTexture,
-                         "SSAO");
-  recompute_availability(&backend.particles.available,
-                         resolve_particle_pass_program(backend.particles, dev),
-                         particle_pass_resources_ready(backend.particles),
-                         "particles");
-  recompute_availability(
-      &backend.debugLineAvailable,
-      (backend.debugLineShaderHandle != kInvalidShaderProgram) &&
-          resolve_debug_line_program_state(backend, dev),
-      (backend.debugLineGeometry != kInvalidDeviceGeometry) &&
-          (backend.debugLineVbo != kInvalidDeviceBuffer),
-      "debug lines");
-  recompute_availability(
-      &backend.autoExposureAvailable,
-      (backend.luminanceShaderHandle != kInvalidShaderProgram) &&
-          (backend.exposureAdaptShaderHandle != kInvalidShaderProgram) &&
-          resolve_luminance_program_state(backend, dev),
-      true, "auto exposure");
+  refresh_post_program_state(backend, dev);
 }
 
 namespace {
+
+/// Destroys `shader` when it is loaded and resets it, and invalidates the
+/// device program cached from it, when the caller keeps one.
+void release_shader(ShaderProgramHandle &shader,
+                    DeviceProgramHandle *program = nullptr) noexcept {
+  if (shader != kInvalidShaderProgram) {
+    destroy_shader_program(shader);
+    shader = ShaderProgramHandle{};
+  }
+  if (program != nullptr) {
+    *program = kInvalidDeviceProgram;
+  }
+}
 
 void destroy_debug_line_resources(BackendState &backend,
                                   const RenderDevice *dev) noexcept {
@@ -330,11 +352,7 @@ void destroy_debug_line_resources(BackendState &backend,
     dev->destroy_buffer(backend.debugLineVbo);
     backend.debugLineVbo = kInvalidDeviceBuffer;
   }
-  if (backend.debugLineShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend.debugLineShaderHandle);
-    backend.debugLineShaderHandle = ShaderProgramHandle{};
-  }
-  backend.debugLineProgram = kInvalidDeviceProgram;
+  release_shader(backend.debugLineShaderHandle, &backend.debugLineProgram);
   backend.debugLineAvailable = false;
 }
 
@@ -378,21 +396,9 @@ void destroy_backend_resources(BackendState *backend) noexcept {
     destroy_luminance_resources(*backend);
   }
   backend->currentView = 0U;
-  if (backend->bloomUpsampleShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->bloomUpsampleShaderHandle);
-    backend->bloomUpsampleShaderHandle = ShaderProgramHandle{};
-  }
-  backend->bloomUpsampleProgram = kInvalidDeviceProgram;
-  if (backend->bloomDownsampleShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->bloomDownsampleShaderHandle);
-    backend->bloomDownsampleShaderHandle = ShaderProgramHandle{};
-  }
-  backend->bloomDownsampleProgram = kInvalidDeviceProgram;
-  if (backend->bloomThresholdShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->bloomThresholdShaderHandle);
-    backend->bloomThresholdShaderHandle = ShaderProgramHandle{};
-  }
-  backend->bloomThresholdProgram = kInvalidDeviceProgram;
+  release_shader(backend->bloomUpsampleShaderHandle, &backend->bloomUpsampleProgram);
+  release_shader(backend->bloomDownsampleShaderHandle, &backend->bloomDownsampleProgram);
+  release_shader(backend->bloomThresholdShaderHandle, &backend->bloomThresholdProgram);
 
   // Destroy SSAO resources.
   if ((backend->ssaoNoiseTexture != kInvalidDeviceTexture) &&
@@ -400,16 +406,8 @@ void destroy_backend_resources(BackendState *backend) noexcept {
     dev->destroy_texture(backend->ssaoNoiseTexture);
     backend->ssaoNoiseTexture = kInvalidDeviceTexture;
   }
-  if (backend->ssaoBlurShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->ssaoBlurShaderHandle);
-    backend->ssaoBlurShaderHandle = ShaderProgramHandle{};
-  }
-  backend->ssaoBlurProgram = kInvalidDeviceProgram;
-  if (backend->ssaoShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->ssaoShaderHandle);
-    backend->ssaoShaderHandle = ShaderProgramHandle{};
-  }
-  backend->ssaoProgram = kInvalidDeviceProgram;
+  release_shader(backend->ssaoBlurShaderHandle, &backend->ssaoBlurProgram);
+  release_shader(backend->ssaoShaderHandle, &backend->ssaoProgram);
   backend->ssaoAvailable = false;
 
   // Destroy shadow map resources.
@@ -420,11 +418,7 @@ void destroy_backend_resources(BackendState *backend) noexcept {
     view.directionalShadowCacheValid = false;
   }
   backend->cascadeAtlasView = kMaxRenderViews;
-  if (backend->shadowDepthShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->shadowDepthShaderHandle);
-    backend->shadowDepthShaderHandle = ShaderProgramHandle{};
-  }
-  backend->shadowDepthProgram = kInvalidDeviceProgram;
+  release_shader(backend->shadowDepthShaderHandle, &backend->shadowDepthProgram);
   release_masked_shadow_programs(*backend);
 
   // Destroy spot shadow resources.
@@ -434,23 +428,11 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   // Destroy point shadow resources.
   shutdown_point_shadow_maps(backend->pointShadowState);
   backend->pointShadowAvailable = false;
-  if (backend->shadowDepthPointShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->shadowDepthPointShaderHandle);
-    backend->shadowDepthPointShaderHandle = ShaderProgramHandle{};
-  }
-  backend->shadowDepthPointProgram = kInvalidDeviceProgram;
+  release_shader(backend->shadowDepthPointShaderHandle, &backend->shadowDepthPointProgram);
 
   // Destroy auto-exposure programs (the chains went with each view above).
-  if (backend->luminanceShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->luminanceShaderHandle);
-    backend->luminanceShaderHandle = ShaderProgramHandle{};
-  }
-  backend->luminanceProgram = kInvalidDeviceProgram;
-  if (backend->exposureAdaptShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->exposureAdaptShaderHandle);
-    backend->exposureAdaptShaderHandle = ShaderProgramHandle{};
-  }
-  backend->exposureAdaptProgram = kInvalidDeviceProgram;
+  release_shader(backend->luminanceShaderHandle, &backend->luminanceProgram);
+  release_shader(backend->exposureAdaptShaderHandle, &backend->exposureAdaptProgram);
   backend->autoExposureAvailable = false;
 
   destroy_brdf_lut_resources(*backend);
@@ -473,72 +455,27 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   backend->staticMeshBatches.clear();
 
   // GPU skinning state is per-program uniform data; nothing to destroy.
-  if (backend->gbufferSkinnedShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->gbufferSkinnedShaderHandle);
-    backend->gbufferSkinnedShaderHandle = ShaderProgramHandle{};
-  }
-  if (backend->shadowDepthSkinnedShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->shadowDepthSkinnedShaderHandle);
-    backend->shadowDepthSkinnedShaderHandle = ShaderProgramHandle{};
-  }
+  release_shader(backend->gbufferSkinnedShaderHandle);
+  release_shader(backend->shadowDepthSkinnedShaderHandle);
   backend->skinningAvailable = false;
 
   // Destroy deferred shaders.
-  if (backend->gbufferDebugShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->gbufferDebugShaderHandle);
-    backend->gbufferDebugShaderHandle = ShaderProgramHandle{};
-  }
-  if (backend->deferredLightShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->deferredLightShaderHandle);
-    backend->deferredLightShaderHandle = ShaderProgramHandle{};
-  }
-  if (backend->gbufferShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->gbufferShaderHandle);
-    backend->gbufferShaderHandle = ShaderProgramHandle{};
-  }
-  if (backend->gbufferInstancedShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->gbufferInstancedShaderHandle);
-    backend->gbufferInstancedShaderHandle = ShaderProgramHandle{};
-  }
-  backend->gbufferInstancedProgram = kInvalidDeviceProgram;
-  if (backend->depthCopyShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->depthCopyShaderHandle);
-    backend->depthCopyShaderHandle = ShaderProgramHandle{};
-  }
-  backend->depthCopyProgram = kInvalidDeviceProgram;
+  release_shader(backend->gbufferDebugShaderHandle);
+  release_shader(backend->deferredLightShaderHandle);
+  release_shader(backend->gbufferShaderHandle);
+  release_shader(backend->gbufferInstancedShaderHandle, &backend->gbufferInstancedProgram);
+  release_shader(backend->depthCopyShaderHandle, &backend->depthCopyProgram);
   backend->deferredAvailable = false;
 
-  if (backend->fxaaShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->fxaaShaderHandle);
-    backend->fxaaShaderHandle = ShaderProgramHandle{};
-  }
-  backend->fxaaProgram = kInvalidDeviceProgram;
+  release_shader(backend->fxaaShaderHandle, &backend->fxaaProgram);
 
-  if (backend->presentBlitShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->presentBlitShaderHandle);
-    backend->presentBlitShaderHandle = ShaderProgramHandle{};
-  }
-  backend->presentBlitProgram = kInvalidDeviceProgram;
+  release_shader(backend->presentBlitShaderHandle, &backend->presentBlitProgram);
 
-  if (backend->tonemapShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->tonemapShaderHandle);
-    backend->tonemapShaderHandle = ShaderProgramHandle{};
-  }
-  backend->tonemapProgram = kInvalidDeviceProgram;
+  release_shader(backend->tonemapShaderHandle, &backend->tonemapProgram);
 
-  if (backend->pbrShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->pbrShaderHandle);
-    backend->pbrShaderHandle = ShaderProgramHandle{};
-  }
-  if (backend->pbrInstancedShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->pbrInstancedShaderHandle);
-    backend->pbrInstancedShaderHandle = ShaderProgramHandle{};
-  }
-  backend->pbrInstancedProgram = kInvalidDeviceProgram;
-  if (backend->defaultShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->defaultShaderHandle);
-    backend->defaultShaderHandle = ShaderProgramHandle{};
-  }
+  release_shader(backend->pbrShaderHandle);
+  release_shader(backend->pbrInstancedShaderHandle, &backend->pbrInstancedProgram);
+  release_shader(backend->defaultShaderHandle);
   if ((dev != nullptr) && (dev->destroy_texture != nullptr)) {
     if (backend->fallbackTexture2D != kInvalidDeviceTexture) {
       dev->destroy_texture(backend->fallbackTexture2D);
