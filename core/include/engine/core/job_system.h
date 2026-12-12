@@ -43,7 +43,11 @@ bool initialize_job_system(std::uint32_t workerCount) noexcept;
 /// the running flag clears, and the system reports uninitialized.
 bool initialize_job_system(std::uint32_t workerCount,
                            const ThreadOps &threadOps) noexcept;
-/// Shuts down the owning system for job system.
+/// Waits for every submitted job, stops the workers and joins them; a
+/// no-op when the system is not running. Main thread. The system itself
+/// is never destroyed, so a process that calls exit() without this --
+/// as Xlib does when the display connection is lost -- still ends, its
+/// workers ended with it.
 void shutdown_job_system() noexcept;
 /// Returns whether is job system initialized.
 bool is_job_system_initialized() noexcept;
