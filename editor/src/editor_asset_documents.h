@@ -12,7 +12,7 @@
 namespace engine::editor {
 
 /// How many asset editors the editor has.
-inline constexpr std::size_t kEditorAssetDocumentCount = 2U;
+inline constexpr std::size_t kEditorAssetDocumentCount = 3U;
 
 /// Fills `out` with every asset editor's document, in the order the quit
 /// prompt names them, and returns how many it wrote (at most `capacity`).

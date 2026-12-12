@@ -40,7 +40,8 @@ bool draw_particle_emitter_fields(runtime::ParticleEmitterComponent &emitter,
                                   bool editable, bool showAdvanced) noexcept;
 
 /// Draws CameraComponent's Post Profile picker, listing Post Profile
-/// assets, ahead of its reflected lens and priority fields, then whether
+/// assets, with a button that opens the picked one in the Post Profile
+/// Editor, ahead of its reflected lens and priority fields, then whether
 /// it is the camera the game renders from and its live preview; returns
 /// true if a setting changed.
 bool draw_camera_fields(runtime::Entity entity, runtime::CameraComponent &camera,
