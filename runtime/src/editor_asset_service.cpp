@@ -318,6 +318,18 @@ EditorMaterialState editor_load_material(const char *virtualPath) noexcept {
   return state;
 }
 
+EditorMaterialState
+editor_loaded_material(content::AssetId materialId) noexcept {
+  EditorMaterialState state{};
+  if ((materialId != content::kInvalidAssetId) &&
+      (g_editorAssetService != nullptr) &&
+      (g_editorAssetService->database != nullptr) &&
+      (g_editorAssetService->catalog != nullptr)) {
+    static_cast<void>(fill_material_state(materialId, &state));
+  }
+  return state;
+}
+
 bool editor_set_material_params(
     content::AssetId materialId, const renderer::Material &params,
     const renderer::MaterialTextureSlots &textureSlots) noexcept {

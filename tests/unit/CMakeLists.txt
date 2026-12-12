@@ -3376,6 +3376,18 @@ engine_add_test_executable(engine_unit_editor_facet_controls
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_mesh_material
+    SOURCES
+    editor_mesh_material_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_chrome
     SOURCES
     editor_chrome_test.cpp

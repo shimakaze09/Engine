@@ -25,6 +25,7 @@
 #include "editor_material_edit.h"
 #include "editor_nav_mesh_bake.h"
 #include "editor_panels_inspector_generic.h"
+#include "editor_panels_material.h"
 #include "editor_reference_pickers.h"
 #include "editor_session.h"
 #include "engine/core/string_util.h"
@@ -137,6 +138,48 @@ bool draw_material_presets(runtime::Entity entity,
   return applied;
 }
 
+/// What a mesh with no material reference draws with, as Unity's new
+/// objects draw with its Default-Material: the engine's default material
+/// parameters -- Physically Based shading, no textures -- with the mesh's
+/// own albedo, roughness, metallic and opacity in place of the material's.
+constexpr const char *kDefaultMaterialName = "Default Material";
+
+/// The material the mesh draws with, under its Material row, as Unity's
+/// Inspector shows a renderer's material: its shader and textures,
+/// greyed, and for the Default Material between them the mesh's own
+/// values, which it draws with. A referenced material's values are its
+/// own, edited in the Material Editor its button opens, and the mesh's
+/// are only its fallback, so they are not offered. Returns whether a
+/// value changed.
+bool draw_mesh_material(runtime::MeshComponent &mesh) noexcept {
+  if (mesh.materialAssetId != 0ULL) {
+    const runtime::EditorMaterialState material =
+        runtime::editor_loaded_material(mesh.materialAssetId);
+    if (!material.found) {
+      return false;
+    }
+    draw_material_shader(material.params);
+    char materialPath[260] = {};
+    if (ImGui::Button("Edit Material...", ImVec2(-FLT_MIN, 0.0F)) &&
+        runtime::editor_asset_display_path(mesh.materialAssetId, materialPath,
+                                           sizeof(materialPath))) {
+      open_material_editor(materialPath);
+    }
+    draw_material_textures(material.textureSlots);
+    return false;
+  }
+  draw_material_shader(renderer::Material{});
+  bool modified = inspector_linear_color3("Albedo", &mesh.albedo.x);
+  mark_modified(&modified, inspector_slider_float("Roughness", &mesh.roughness,
+                                                  0.0F, 1.0F, "%.2f"));
+  mark_modified(&modified, inspector_slider_float("Metallic", &mesh.metallic,
+                                                  0.0F, 1.0F, "%.2f"));
+  mark_modified(&modified, inspector_slider_float("Opacity", &mesh.opacity,
+                                                  0.0F, 1.0F, "%.2f"));
+  draw_material_textures(renderer::MaterialTextureSlots{});
+  return modified;
+}
+
 } // namespace
 
 bool draw_mesh_component_fields(runtime::Entity entity,
@@ -151,30 +194,20 @@ bool draw_mesh_component_fields(runtime::Entity entity,
   mark_modified(modified,
                draw_asset_reference_picker("Mesh", content::AssetTypeTag::Mesh,
                                           &mesh.meshAssetId, &mesh.meshRef));
-  mark_modified(modified, draw_asset_reference_picker(
-                              "Material", content::AssetTypeTag::Material,
-                              &mesh.materialAssetId, &mesh.materialRef));
-  if (mesh.materialAssetId != 0ULL) {
-    ImGui::SameLine();
-    char materialPath[260] = {};
-    if (ImGui::SmallButton("Edit##material") &&
-        runtime::editor_asset_display_path(mesh.materialAssetId, materialPath,
-                                           sizeof(materialPath))) {
-      open_material_editor(materialPath);
-    }
-  }
-  mark_modified(modified, inspector_linear_color3("Albedo", &mesh.albedo.x));
-  mark_modified(modified, inspector_slider_float("Roughness", &mesh.roughness,
-                                                 0.0F, 1.0F, "%.2f"));
-  mark_modified(modified, inspector_slider_float("Metallic", &mesh.metallic,
-                                                 0.0F, 1.0F, "%.2f"));
-  mark_modified(modified, inspector_slider_float("Opacity", &mesh.opacity,
-                                                 0.0F, 1.0F, "%.2f"));
+  mark_modified(modified,
+                draw_asset_reference_picker(
+                    "Material", content::AssetTypeTag::Material,
+                    &mesh.materialAssetId, &mesh.materialRef,
+                    kDefaultMaterialName));
+  mark_modified(modified, draw_mesh_material(mesh));
   mark_modified(modified, draw_entity_reference_picker(
                               "Capture Source", &mesh.sceneCaptureSourceId,
                               entity_has_scene_capture));
 
-  if (editable && draw_material_presets(entity, mesh)) {
+  // Presets set the mesh's own values, which only the Default Material
+  // draws with.
+  if (editable && (mesh.materialAssetId == 0ULL) &&
+      draw_material_presets(entity, mesh)) {
     // The preset is applied through the history; the caller's direct apply
     // is suppressed for that frame.
     modifiedValue = false;
