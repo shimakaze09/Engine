@@ -1002,15 +1002,17 @@ mixer's own model (`engine_unit_editor_audio_gizmo`).
 A Particle Emitter (Add Component > Effects) plays a Particle System asset
 (a `.particles` file) from its entity, as Unity's Particle System
 component does. Its particles are simulated on the CPU in the fixed step,
-after the step's scripts and nav agents, so a replay repeats them; they
-are not drawn yet (#618 tracks rendering, the editor and scripts).
+after the step's scripts and nav agents, so a replay repeats them, and
+drawn in the Game and Scene views as camera-facing billboards after the
+scene's surfaces and before post-processing (#618 tracks the editor and
+scripts).
 
 - **The asset.** Emission rate, up to eight bursts a cycle and the cycle's
   duration and looping; the spawn shape (point, sphere, cone or box);
   lifetime, speed, size, rotation and spin ranges; gravity and drag;
   colour and size over life as up to eight linear keys; a texture sheet;
   ground collision with a bounce; and the texture, blend and softness it
-  will render with. A member out of range, a malformed one, an unknown
+  renders with. A member out of range, a malformed one, an unknown
   name or another version refuses the whole file, and a save keeps the
   members this build does not read (`engine_unit_particle_system`).
 - **The emitter.** Enabled, Play On Start, World Space (off carries the
@@ -1020,6 +1022,15 @@ are not drawn yet (#618 tracks rendering, the editor and scripts).
   destroying the emitter, changing its asset or replacing the scene frees
   its particles, and an asset that names nothing catalogued is named once
   in the log (`engine_unit_particle_emitters`).
+- **Drawing.** Each particle is a quad facing the camera, its size wide
+  and turned by its rotation, showing its texture sheet cell, or a soft
+  round dot when the asset names no texture; a texture loads once per
+  asset. Alpha particles are drawn over what is behind them, far to near;
+  additive ones add their light, as fire and sparks do. Particles are
+  depth tested against the opaque scene, and on the deferred path a
+  particle fades over its asset's Softness where it meets opaque geometry;
+  the forward path draws it with a hard edge
+  (`engine_integration_particles_gpu`).
 
 Entities carry gameplay tags, as Godot's groups and Unreal's actor Tags
 do, so scripts find what they act on without a unique name. Give tags in

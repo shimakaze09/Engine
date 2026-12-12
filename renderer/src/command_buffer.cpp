@@ -8,6 +8,7 @@
 #include "command_buffer_post_resources.h"
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
+#include "particle_pass.h"
 #include "renderer_lifetime_latch.h"
 
 #include <algorithm>
@@ -150,6 +151,44 @@ void recompute_availability(bool *availability, bool reflectionOk,
   *availability = nowAvailable;
 }
 
+/// The sky and environment families: each sky model, and the IBL bakes
+/// that run on the sky's cube geometry.
+void refresh_sky_program_state(BackendState &backend,
+                               const RenderDevice *dev) noexcept {
+  const bool skyGeometryReady =
+      backend.skyboxGeometry != kInvalidDeviceGeometry;
+  recompute_availability(
+      &backend.skyboxAvailable,
+      (backend.skyboxShaderHandle != kInvalidShaderProgram) &&
+          resolve_skybox_program_state(backend, dev),
+      skyGeometryReady, "skybox");
+  recompute_availability(
+      &backend.preethamSkyAvailable,
+      (backend.preethamSkyShaderHandle != kInvalidShaderProgram) &&
+          resolve_preetham_sky_program_state(backend, dev),
+      skyGeometryReady, "Preetham sky");
+  recompute_availability(
+      &backend.hosekSkyAvailable,
+      (backend.hosekSkyShaderHandle != kInvalidShaderProgram) &&
+          resolve_hosek_sky_program_state(backend, dev),
+      skyGeometryReady, "procedural sky");
+  recompute_availability(
+      &backend.environmentPrefilterAvailable,
+      (backend.environmentPrefilterShaderHandle != kInvalidShaderProgram) &&
+          resolve_environment_prefilter_program_state(backend, dev),
+      skyGeometryReady, "IBL prefilter");
+  recompute_availability(
+      &backend.environmentIrradianceAvailable,
+      (backend.environmentIrradianceShaderHandle != kInvalidShaderProgram) &&
+          resolve_environment_irradiance_program_state(backend, dev),
+      skyGeometryReady, "IBL irradiance");
+  recompute_availability(
+      &backend.environmentBrdfLutAvailable,
+      (backend.environmentBrdfLutShaderHandle != kInvalidShaderProgram) &&
+          resolve_environment_brdf_lut_program_state(backend, dev),
+      true, "BRDF LUT");
+}
+
 } // namespace
 
 void refresh_backend_program_state(BackendState &backend,
@@ -190,38 +229,7 @@ void refresh_backend_program_state(BackendState &backend,
   // re-evaluated on each reload while resource readiness (geometry,
   // FBOs, UBOs) is reload-invariant, so a corrected shader re-enables
   // its feature instead of latching it off.
-  const bool skyGeometryReady =
-      backend.skyboxGeometry != kInvalidDeviceGeometry;
-  recompute_availability(
-      &backend.skyboxAvailable,
-      (backend.skyboxShaderHandle != kInvalidShaderProgram) &&
-          resolve_skybox_program_state(backend, dev),
-      skyGeometryReady, "skybox");
-  recompute_availability(
-      &backend.preethamSkyAvailable,
-      (backend.preethamSkyShaderHandle != kInvalidShaderProgram) &&
-          resolve_preetham_sky_program_state(backend, dev),
-      skyGeometryReady, "Preetham sky");
-  recompute_availability(
-      &backend.hosekSkyAvailable,
-      (backend.hosekSkyShaderHandle != kInvalidShaderProgram) &&
-          resolve_hosek_sky_program_state(backend, dev),
-      skyGeometryReady, "procedural sky");
-  recompute_availability(
-      &backend.environmentPrefilterAvailable,
-      (backend.environmentPrefilterShaderHandle != kInvalidShaderProgram) &&
-          resolve_environment_prefilter_program_state(backend, dev),
-      skyGeometryReady, "IBL prefilter");
-  recompute_availability(
-      &backend.environmentIrradianceAvailable,
-      (backend.environmentIrradianceShaderHandle != kInvalidShaderProgram) &&
-          resolve_environment_irradiance_program_state(backend, dev),
-      skyGeometryReady, "IBL irradiance");
-  recompute_availability(
-      &backend.environmentBrdfLutAvailable,
-      (backend.environmentBrdfLutShaderHandle != kInvalidShaderProgram) &&
-          resolve_environment_brdf_lut_program_state(backend, dev),
-      true, "BRDF LUT");
+  refresh_sky_program_state(backend, dev);
 
   const bool gbufferOk =
       (backend.gbufferShaderHandle != kInvalidShaderProgram) &&
@@ -290,6 +298,10 @@ void refresh_backend_program_state(BackendState &backend,
                          resolve_ssao_program_state(backend, dev),
                          backend.ssaoNoiseTexture != kInvalidDeviceTexture,
                          "SSAO");
+  recompute_availability(&backend.particles.available,
+                         resolve_particle_pass_program(backend.particles, dev),
+                         particle_pass_resources_ready(backend.particles),
+                         "particles");
   recompute_availability(
       &backend.debugLineAvailable,
       (backend.debugLineShaderHandle != kInvalidShaderProgram) &&
@@ -306,6 +318,25 @@ void refresh_backend_program_state(BackendState &backend,
 }
 
 namespace {
+
+void destroy_debug_line_resources(BackendState &backend,
+                                  const RenderDevice *dev) noexcept {
+  if ((backend.debugLineGeometry != kInvalidDeviceGeometry) &&
+      (dev != nullptr)) {
+    dev->destroy_geometry(backend.debugLineGeometry);
+    backend.debugLineGeometry = kInvalidDeviceGeometry;
+  }
+  if ((backend.debugLineVbo != kInvalidDeviceBuffer) && (dev != nullptr)) {
+    dev->destroy_buffer(backend.debugLineVbo);
+    backend.debugLineVbo = kInvalidDeviceBuffer;
+  }
+  if (backend.debugLineShaderHandle != kInvalidShaderProgram) {
+    destroy_shader_program(backend.debugLineShaderHandle);
+    backend.debugLineShaderHandle = ShaderProgramHandle{};
+  }
+  backend.debugLineProgram = kInvalidDeviceProgram;
+  backend.debugLineAvailable = false;
+}
 
 /// Destroys or releases the requested object, handle, or resource for backend resources.
 void destroy_backend_resources(BackendState *backend) noexcept {
@@ -334,22 +365,8 @@ void destroy_backend_resources(BackendState *backend) noexcept {
     backend->lightDataTex = kInvalidDeviceTexture;
   }
 
-  // Destroy debug line resources.
-  if ((backend->debugLineGeometry != kInvalidDeviceGeometry) &&
-      (dev != nullptr)) {
-    dev->destroy_geometry(backend->debugLineGeometry);
-    backend->debugLineGeometry = kInvalidDeviceGeometry;
-  }
-  if ((backend->debugLineVbo != kInvalidDeviceBuffer) && (dev != nullptr)) {
-    dev->destroy_buffer(backend->debugLineVbo);
-    backend->debugLineVbo = kInvalidDeviceBuffer;
-  }
-  if (backend->debugLineShaderHandle != kInvalidShaderProgram) {
-    destroy_shader_program(backend->debugLineShaderHandle);
-    backend->debugLineShaderHandle = ShaderProgramHandle{};
-  }
-  backend->debugLineProgram = kInvalidDeviceProgram;
-  backend->debugLineAvailable = false;
+  release_particle_pass(backend->particles, dev);
+  destroy_debug_line_resources(*backend, dev);
 
   // Destroy scene capture render targets.
   destroy_scene_capture_targets(*backend, dev);

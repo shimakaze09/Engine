@@ -8,6 +8,7 @@ vec2 v_texcoord0 : TEXCOORD0;
 vec3 v_normal    : NORMAL;
 vec3 v_worldpos  : TEXCOORD7;
 vec3 v_dir       : TEXCOORD1;
+vec4 v_particle  : TEXCOORD2;
 
 vec3 a_position  : POSITION;
 vec3 a_normal    : NORMAL;

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "particle_pass_state.h"
 #include "engine/core/cvar.h"
 #include "engine/core/nothrow_buffer.h"
 #include "engine/math/mat4.h"
@@ -586,6 +587,9 @@ struct BackendState final {
   ShaderParam dbgGBufEmissiveLoc{};
   ShaderParam dbgGBufDepthLoc{};
   ShaderParam dbgModeLoc{};
+
+  // Billboard particles drawn over the scene (particle_pass.h).
+  ParticlePassResources particles{};
 
   // Depth-tested debug line pass (positions+colors streamed each frame from
   // the core debug-draw queue).

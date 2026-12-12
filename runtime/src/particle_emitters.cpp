@@ -1,9 +1,11 @@
 // Implements the ParticleEmitter runtime declared in particle_emitters.h,
-// on the CPU particle simulation (particle_simulation.h).
+// on the CPU particle simulation (particle_simulation.h), and lays its
+// particles out for the renderer's particle pass.
 
 #include "engine/runtime/particle_emitters.h"
 
 #include <cstdio>
+#include <new>
 #include <utility>
 
 #include "engine/core/hash.h"
@@ -53,7 +55,18 @@ std::uint64_t emitter_seed(Entity entity,
   return hash;
 }
 
+renderer::ParticleBlendMode draw_blend(ParticleBlend blend) noexcept {
+  return (blend == ParticleBlend::Additive)
+             ? renderer::ParticleBlendMode::Additive
+             : renderer::ParticleBlendMode::Alpha;
+}
+
 } // namespace
+
+ParticleEmitters::~ParticleEmitters() noexcept {
+  clear();
+  delete[] m_instances;
+}
 
 const ParticleEmitters::Entry *
 ParticleEmitters::find(Entity entity) const noexcept {
@@ -121,7 +134,22 @@ ParticleEmitters::acquire_system(const content::AssetCatalog *catalog,
   }
   free->ref = ref;
   free->used = true;
+  load_texture(catalog, *free);
   return static_cast<std::uint32_t>(free - m_systems) + 1U;
+}
+
+void ParticleEmitters::load_texture(const content::AssetCatalog *catalog,
+                                    LoadedSystem &system) noexcept {
+  system.texture = renderer::TextureHandle{};
+  const content::AssetMetadata *metadata =
+      (catalog != nullptr)
+          ? content::find_asset_metadata_by_ref(catalog, system.desc.texture)
+          : nullptr;
+  if ((m_textures.load == nullptr) || (metadata == nullptr)) {
+    return;
+  }
+  system.texture = m_textures.load(metadata->filePath.data(),
+                                   m_textures.userData);
 }
 
 void ParticleEmitters::start(const content::AssetCatalog *catalog,
@@ -138,6 +166,9 @@ void ParticleEmitters::start(const content::AssetCatalog *catalog,
     }
   }
   const ParticleSystemDesc &desc = m_systems[entry.systemSlot - 1U].desc;
+  if (m_instances == nullptr) {
+    m_instances = new (std::nothrow) renderer::ParticleInstance[kMaxDrawnParticles];
+  }
   if ((entry.pool.capacity() != desc.maxParticles) &&
       !entry.pool.reset(desc.maxParticles,
                         emitter_seed(entry.entity, emitter))) {
@@ -192,6 +223,59 @@ void ParticleEmitters::step(const World &world,
       [&](Entity entity, const ParticleEmitterComponent &emitter) noexcept {
         sync(world, catalog, entity, emitter, dt);
       });
+  build_draw_list();
+}
+
+bool ParticleEmitters::append_batch(const Entry &entry) noexcept {
+  const ParticleSystemDesc &desc = m_systems[entry.systemSlot - 1U].desc;
+  const std::size_t room = kMaxDrawnParticles - m_drawList.instanceCount;
+  const std::uint32_t count = static_cast<std::uint32_t>(
+      (entry.pool.alive_count() < room) ? entry.pool.alive_count() : room);
+  renderer::ParticleBatch &batch = m_batches[m_drawList.batchCount];
+  batch.texture = m_systems[entry.systemSlot - 1U].texture;
+  batch.blend = draw_blend(desc.blend);
+  batch.softness = desc.softness;
+  batch.sheetColumns = desc.sheetColumns;
+  batch.sheetRows = desc.sheetRows;
+  batch.center = entry.placement.position;
+  batch.firstInstance = static_cast<std::uint32_t>(m_drawList.instanceCount);
+  batch.instanceCount = count;
+  for (std::uint32_t i = 0U; i < count; ++i) {
+    const ParticleLook look = entry.pool.look(desc, entry.placement, i);
+    renderer::ParticleInstance &instance =
+        m_instances[m_drawList.instanceCount + i];
+    instance.positionSize = math::Vec4(look.position.x, look.position.y,
+                                       look.position.z, look.size);
+    instance.color = look.color;
+    instance.rotationFrame =
+        math::Vec4(look.rotation, static_cast<float>(look.frame), 0.0F, 0.0F);
+  }
+  m_drawList.instanceCount += count;
+  ++m_drawList.batchCount;
+  return count == entry.pool.alive_count();
+}
+
+void ParticleEmitters::build_draw_list() noexcept {
+  m_drawList = renderer::ParticleDrawList{};
+  if (m_instances == nullptr) {
+    return;
+  }
+  m_drawList.batches = m_batches;
+  m_drawList.instances = m_instances;
+  bool complete = true;
+  for (const Entry &entry : m_entries) {
+    if (entry.used && (entry.systemSlot != 0U) &&
+        (entry.pool.alive_count() > 0U) &&
+        (m_drawList.instanceCount < kMaxDrawnParticles)) {
+      complete = append_batch(entry) && complete;
+    }
+  }
+  if (!complete && !m_drawOverflowReported) {
+    m_drawOverflowReported = true;
+    core::log_message(core::LogLevel::Warning, "particles",
+                      "more particles are alive than the draw list holds; "
+                      "the newest are not drawn");
+  }
 }
 
 void ParticleEmitters::clear() noexcept {
@@ -201,8 +285,13 @@ void ParticleEmitters::clear() noexcept {
     }
   }
   for (LoadedSystem &system : m_systems) {
-    system.used = false;
+    if (system.used && (m_textures.release != nullptr) &&
+        !(system.texture == renderer::TextureHandle{})) {
+      m_textures.release(system.texture, m_textures.userData);
+    }
+    system = LoadedSystem{};
   }
+  m_drawList = renderer::ParticleDrawList{};
 }
 
 bool ParticleEmitters::command(const World &world, Entity entity,

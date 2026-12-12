@@ -6,6 +6,7 @@
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
 #include "command_buffer_sky.h"
+#include "particle_pass.h"
 
 #include <algorithm>
 #include <array>
@@ -223,6 +224,51 @@ bool resolve_present_blit_program_state(BackendState &backend,
   return ok;
 }
 
+namespace {
+
+void init_debug_line_pass(BackendState &backend,
+                          const RenderDevice *dev) noexcept {
+  const ShaderProgramHandle lineShader =
+      load_configured_shader_program("debug_line.vert", "debug_line.frag");
+  if (lineShader != kInvalidShaderProgram) {
+    backend.debugLineShaderHandle = lineShader;
+    if (resolve_debug_line_program_state(backend, dev)) {
+      // Streamed position+color line vertices (7 floats per vertex).
+      BufferDesc lineBufferDesc{};
+      lineBufferDesc.usage = BufferUsage::Vertex;
+      lineBufferDesc.access = BufferAccess::Stream;
+      backend.debugLineVbo = dev->create_buffer(lineBufferDesc);
+      if (backend.debugLineVbo != kInvalidDeviceBuffer) {
+        GeometryDesc lineGeometryDesc{};
+        lineGeometryDesc.vertexBuffer = backend.debugLineVbo;
+        lineGeometryDesc.layout.strideBytes =
+            static_cast<std::int32_t>(sizeof(float) * 7U);
+        lineGeometryDesc.layout.attributeCount = 2U;
+        lineGeometryDesc.layout.attributes[0] = {VertexSemantic::Position,
+                                                 3, 0};
+        lineGeometryDesc.layout.attributes[1] = {
+            VertexSemantic::Color, 4,
+            static_cast<std::int32_t>(sizeof(float) * 3U)};
+        backend.debugLineGeometry = dev->create_geometry(lineGeometryDesc);
+      }
+      if (backend.debugLineGeometry != kInvalidDeviceGeometry) {
+        backend.debugLineAvailable = true;
+      } else if (backend.debugLineVbo != kInvalidDeviceBuffer) {
+        dev->destroy_buffer(backend.debugLineVbo);
+        backend.debugLineVbo = kInvalidDeviceBuffer;
+      }
+    } else {
+      backend.debugLineShaderHandle = ShaderProgramHandle{};
+      destroy_shader_program(lineShader);
+    }
+  } else {
+    core::log_message(core::LogLevel::Warning, "renderer",
+                      "debug line shader not available — overlays disabled");
+  }
+}
+
+} // namespace
+
 void init_backend_post(BackendState &backend,
                        const RenderDevice *dev) noexcept {
   // FXAA shader (soft-fail: AA simply disabled if shader unavailable).
@@ -330,45 +376,7 @@ void init_backend_post(BackendState &backend,
   }
 
   // Depth-tested debug line pass (soft-fail: debug overlays simply skipped).
-  {
-    const ShaderProgramHandle lineShader =
-        load_configured_shader_program("debug_line.vert", "debug_line.frag");
-    if (lineShader != kInvalidShaderProgram) {
-      backend.debugLineShaderHandle = lineShader;
-      if (resolve_debug_line_program_state(backend, dev)) {
-        // Streamed position+color line vertices (7 floats per vertex).
-        BufferDesc lineBufferDesc{};
-        lineBufferDesc.usage = BufferUsage::Vertex;
-        lineBufferDesc.access = BufferAccess::Stream;
-        backend.debugLineVbo = dev->create_buffer(lineBufferDesc);
-        if (backend.debugLineVbo != kInvalidDeviceBuffer) {
-          GeometryDesc lineGeometryDesc{};
-          lineGeometryDesc.vertexBuffer = backend.debugLineVbo;
-          lineGeometryDesc.layout.strideBytes =
-              static_cast<std::int32_t>(sizeof(float) * 7U);
-          lineGeometryDesc.layout.attributeCount = 2U;
-          lineGeometryDesc.layout.attributes[0] = {VertexSemantic::Position,
-                                                   3, 0};
-          lineGeometryDesc.layout.attributes[1] = {
-              VertexSemantic::Color, 4,
-              static_cast<std::int32_t>(sizeof(float) * 3U)};
-          backend.debugLineGeometry = dev->create_geometry(lineGeometryDesc);
-        }
-        if (backend.debugLineGeometry != kInvalidDeviceGeometry) {
-          backend.debugLineAvailable = true;
-        } else if (backend.debugLineVbo != kInvalidDeviceBuffer) {
-          dev->destroy_buffer(backend.debugLineVbo);
-          backend.debugLineVbo = kInvalidDeviceBuffer;
-        }
-      } else {
-        backend.debugLineShaderHandle = ShaderProgramHandle{};
-        destroy_shader_program(lineShader);
-      }
-    } else {
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "debug line shader not available — overlays disabled");
-    }
-  }
+  init_debug_line_pass(backend, dev);
 
   // Auto-exposure luminance and adaptation shaders (soft-fail: uses
   // manual exposure). Off by default, so a scene looks the same until its
@@ -410,6 +418,7 @@ void init_backend_post(BackendState &backend,
     }
   }
 
+  init_particle_pass(backend.particles, dev);
   initialize_post_process_stack();
 
   static_cast<void>(initialize_gpu_profiler());

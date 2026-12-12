@@ -29,6 +29,7 @@ engine_add_module_library(engine_renderer
     src/shadow_caster_draw.cpp
     src/shadow_masked_programs.cpp
     src/command_buffer_flush_uniforms.cpp
+    src/particle_pass.cpp
     src/command_buffer_ibl.cpp
     src/command_buffer_reflection_probes.cpp
     src/command_buffer_math.cpp

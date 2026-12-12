@@ -7,7 +7,10 @@
 // - an asset that names nothing catalogued leaves the emitter empty;
 // - Stop lets particles live out their lives and Clear removes them;
 // - a World whose content is replaced forgets every emitter;
-// - two Worlds stepped alike give the same particles.
+// - two Worlds stepped alike give the same particles;
+// - the draw list holds one batch per emitter with particles, carrying its
+//   asset's texture, blend, softness and sheet, and one instance per live
+//   particle; a texture loads once per asset and is released at clear.
 
 #include "../test_harness.h"
 
@@ -15,6 +18,7 @@
 #include "engine/core/vfs.h"
 #include "engine/runtime/particle_emitters.h"
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -36,20 +40,77 @@ const engine::core::AssetRef kSparkRef{
     engine::core::AssetGuid{0x5a5a5a5a5a5a5a5aULL, 0x1111222233334444ULL}, 0U};
 const engine::core::AssetRef kMissingRef{
     engine::core::AssetGuid{0x0b0b0b0b0b0b0b0bULL, 0x5555666677778888ULL}, 0U};
+const engine::core::AssetRef kGlowRef{
+    engine::core::AssetGuid{0x6c6c6c6c6c6c6c6cULL, 0x9999aaaabbbbccccULL}, 0U};
+const engine::core::AssetRef kGlowTextureRef{
+    engine::core::AssetGuid{0x7d7d7d7d7d7d7d7dULL, 0xddddeeeeffff0000ULL}, 0U};
+/// The handle the stand-in texture loader gives every texture.
+constexpr engine::renderer::TextureHandle kGlowTexture{77U};
 
-bool register_system(engine::content::AssetCatalog *catalog) {
+bool register_asset(engine::content::AssetCatalog *catalog,
+                    std::uint64_t assetId, engine::content::AssetTypeTag tag,
+                    const engine::core::AssetRef &ref, const char *path) {
   engine::content::AssetMetadata record{};
-  record.assetId = 9001U;
-  record.typeTag = engine::content::AssetTypeTag::ParticleSystem;
-  record.ref = kSparkRef;
-  engine::content::write_metadata_path(&record.filePath, "fx/spark.particles");
+  record.assetId = assetId;
+  record.typeTag = tag;
+  record.ref = ref;
+  engine::content::write_metadata_path(&record.filePath, path);
   return engine::content::register_asset_metadata(catalog, record);
 }
 
+bool register_assets(engine::content::AssetCatalog *catalog) {
+  using engine::content::AssetTypeTag;
+  return register_asset(catalog, 9001U, AssetTypeTag::ParticleSystem,
+                        kSparkRef, "fx/spark.particles") &&
+         register_asset(catalog, 9002U, AssetTypeTag::ParticleSystem,
+                        kGlowRef, "fx/glow.particles") &&
+         register_asset(catalog, 9003U, AssetTypeTag::Texture,
+                        kGlowTextureRef, "fx/glow.png");
+}
+
+/// An additive, textured, soft asset on a 2 x 2 sheet.
+bool save_glow_system() {
+  rt::ParticleSystemDesc desc{};
+  desc.rate = 32.0F;
+  desc.lifetime = rt::ParticleRange{100.0F, 100.0F};
+  desc.size = rt::ParticleRange{0.5F, 0.5F};
+  desc.texture = kGlowTextureRef;
+  desc.blend = rt::ParticleBlend::Additive;
+  desc.softness = 0.25F;
+  desc.sheetColumns = 2U;
+  desc.sheetRows = 2U;
+  return rt::save_particle_system("fx/glow.particles", desc);
+}
+
+/// Counts what the stand-in texture loader was asked to do.
+struct TextureLog final {
+  int loads = 0;
+  int releases = 0;
+  bool releasedTheLoaded = true;
+};
+
+rt::ParticleTextureLoader logging_loader(TextureLog *log) {
+  rt::ParticleTextureLoader loader{};
+  loader.load = [](const char *path, void *user) noexcept {
+    ++static_cast<TextureLog *>(user)->loads;
+    return (std::strcmp(path, "fx/glow.png") == 0)
+               ? kGlowTexture
+               : engine::renderer::TextureHandle{};
+  };
+  loader.release = [](engine::renderer::TextureHandle texture,
+                      void *user) noexcept {
+    TextureLog *log = static_cast<TextureLog *>(user);
+    ++log->releases;
+    log->releasedTheLoaded = log->releasedTheLoaded && (texture == kGlowTexture);
+  };
+  loader.userData = log;
+  return loader;
+}
+
 Entity make_emitter(World &world, const engine::core::AssetRef &ref,
-                    bool playOnStart) {
+                    bool playOnStart, float height = 5.0F) {
   rt::Transform transform{};
-  transform.position = engine::math::Vec3(0.0F, 5.0F, 0.0F);
+  transform.position = engine::math::Vec3(0.0F, height, 0.0F);
   const Entity entity = world.create_scene_object(transform);
   ParticleEmitterComponent emitter{};
   emitter.systemRef = ref;
@@ -174,6 +235,99 @@ void check_determinism(const engine::content::AssetCatalog *catalog) {
                 "two Worlds stepped alike give the same particles");
 }
 
+/// The batch drawn for the emitter at `height`, or null.
+const engine::renderer::ParticleBatch *
+batch_at(const engine::renderer::ParticleDrawList &list, float height) {
+  for (std::size_t i = 0U; i < list.batchCount; ++i) {
+    if (list.batches[i].center.y == height) {
+      return &list.batches[i];
+    }
+  }
+  return nullptr;
+}
+
+/// Whether `batch`'s instances are exactly `entity`'s live particles as its
+/// pool lays them out.
+bool instances_match(const ParticleEmitters &emitters, Entity entity,
+                     const engine::renderer::ParticleDrawList &list,
+                     const engine::renderer::ParticleBatch &batch) {
+  const rt::ParticlePool *pool = emitters.pool_of(entity);
+  const rt::ParticleSystemDesc *desc = emitters.system_of(entity);
+  if ((pool == nullptr) || (desc == nullptr) ||
+      (batch.instanceCount != pool->alive_count()) ||
+      (batch.firstInstance + batch.instanceCount > list.instanceCount)) {
+    return false;
+  }
+  const rt::ParticleEmitterPlacement placement = emitters.placement_of(entity);
+  bool same = true;
+  for (std::uint32_t i = 0U; i < batch.instanceCount; ++i) {
+    const rt::ParticleLook look = pool->look(*desc, placement, i);
+    const engine::renderer::ParticleInstance &drawn =
+        list.instances[batch.firstInstance + i];
+    same = same && (drawn.positionSize.x == look.position.x) &&
+           (drawn.positionSize.y == look.position.y) &&
+           (drawn.positionSize.z == look.position.z) &&
+           (drawn.positionSize.w == look.size) &&
+           (drawn.color.x == look.color.x) && (drawn.color.w == look.color.w) &&
+           (drawn.rotationFrame.x == look.rotation) &&
+           (drawn.rotationFrame.y == static_cast<float>(look.frame));
+  }
+  return same;
+}
+
+void check_glow_batch(const ParticleEmitters &emitters, Entity entity,
+                      const engine::renderer::ParticleDrawList &list,
+                      float height) {
+  const engine::renderer::ParticleBatch *batch = batch_at(list, height);
+  g_tests.check((batch != nullptr) && (batch->texture == kGlowTexture) &&
+                    (batch->blend ==
+                     engine::renderer::ParticleBlendMode::Additive) &&
+                    (batch->softness == 0.25F) &&
+                    (batch->sheetColumns == 2U) && (batch->sheetRows == 2U),
+                "a batch carries its asset's texture, blend, softness and "
+                "sheet");
+  g_tests.check((batch != nullptr) &&
+                    instances_match(emitters, entity, list, *batch),
+                "a batch's instances are its emitter's live particles");
+}
+
+void check_draw_list(World &world,
+                     const engine::content::AssetCatalog *catalog) {
+  TextureLog log{};
+  {
+    ParticleEmitters emitters{logging_loader(&log)};
+    const Entity spark = make_emitter(world, kSparkRef, true, 1.0F);
+    const Entity glowA = make_emitter(world, kGlowRef, true, 2.0F);
+    const Entity glowB = make_emitter(world, kGlowRef, true, 3.0F);
+    const Entity idle = make_emitter(world, kGlowRef, false, 4.0F);
+    step(emitters, world, catalog, 8);
+    const engine::renderer::ParticleDrawList &list = emitters.draw_list();
+    g_tests.check((list.batchCount == 3U) && (list.instanceCount == 10U),
+                  "one batch per emitter with particles, one instance per "
+                  "live particle");
+    const engine::renderer::ParticleBatch *sparkBatch = batch_at(list, 1.0F);
+    g_tests.check((sparkBatch != nullptr) &&
+                      (sparkBatch->texture == engine::renderer::TextureHandle{}) &&
+                      (sparkBatch->blend ==
+                       engine::renderer::ParticleBlendMode::Alpha) &&
+                      instances_match(emitters, spark, list, *sparkBatch),
+                  "an untextured alpha asset draws untextured alpha particles");
+    check_glow_batch(emitters, glowA, list, 2.0F);
+    check_glow_batch(emitters, glowB, list, 3.0F);
+    g_tests.check(log.loads == 1,
+                  "an asset's texture loads once for every emitter of it");
+    emitters.clear();
+    g_tests.check((log.releases == 1) && log.releasedTheLoaded &&
+                      (emitters.draw_list().batchCount == 0U),
+                  "clear releases the texture and empties the draw list");
+    for (const Entity entity : {spark, glowA, glowB, idle}) {
+      static_cast<void>(world.destroy_entity(entity));
+    }
+  }
+  g_tests.check(log.releases == 1,
+                "a texture released at clear is not released again");
+}
+
 } // namespace
 
 /// Runs the emitter runtime checks.
@@ -195,7 +349,7 @@ int main() {
   if (ec || (world == nullptr) || (catalog == nullptr) ||
       !engine::core::initialize_vfs() ||
       !engine::core::mount("fx", scratch.string().c_str()) ||
-      !register_system(catalog.get())) {
+      !register_assets(catalog.get()) || !save_glow_system()) {
     std::fprintf(stderr, "the emitter fixture could not be set up\n");
     return 1;
   }
@@ -203,6 +357,7 @@ int main() {
   check_commands(*world, catalog.get());
   check_content_replaced(catalog.get());
   check_determinism(catalog.get());
+  check_draw_list(*world, catalog.get());
   engine::core::shutdown_vfs();
   fs::remove_all(scratch, ec);
   return g_tests.finish("particle_emitters");

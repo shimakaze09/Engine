@@ -34,4 +34,23 @@ load_scene_environment_production(const char *virtualPath,
                                              kSceneEnvironmentFaceSize);
 }
 
+namespace {
+
+renderer::TextureHandle load_particle_texture(const char *virtualPath,
+                                              void * /*userData*/) noexcept {
+  return renderer::load_texture(virtualPath, renderer::TextureColorSpace::Srgb);
+}
+
+void release_particle_texture(renderer::TextureHandle handle,
+                              void * /*userData*/) noexcept {
+  renderer::unload_texture(handle);
+}
+
+} // namespace
+
+ParticleTextureLoader production_particle_textures() noexcept {
+  return ParticleTextureLoader{&load_particle_texture,
+                               &release_particle_texture, nullptr};
+}
+
 } // namespace engine::runtime

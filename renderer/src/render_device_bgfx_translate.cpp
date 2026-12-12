@@ -78,6 +78,9 @@ std::uint64_t bgfx_state_bits(const RenderState &state,
   }
   if (state.blend == BlendMode::Alpha) {
     bits |= BGFX_STATE_BLEND_ALPHA;
+  } else if (state.blend == BlendMode::Additive) {
+    bits |= BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA,
+                                  BGFX_STATE_BLEND_ONE);
   }
   if (state.cull == CullMode::Back) {
     // Engine meshes wind counter-clockwise front faces (GL default), so
