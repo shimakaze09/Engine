@@ -36,6 +36,12 @@ engine_add_module_library(engine_renderer
     src/command_buffer_post_resources.cpp
     src/command_buffer_skinning.cpp
     src/command_buffer_sky.cpp
+    src/cluster_dag.cpp
+    src/cluster_dag_io.cpp
+    src/cluster_group.cpp
+    src/cluster_mesh.cpp
+    src/cluster_partition.cpp
+    src/cluster_simplify.cpp
     src/command_buffer.cpp
     src/command_buffer_init_core.cpp
     src/command_buffer_init_environment.cpp
