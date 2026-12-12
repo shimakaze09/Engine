@@ -240,6 +240,43 @@ void draw_bool_field(const char *label, bool *value, bool *modified) noexcept {
   end_property();
 }
 
+/// False while `meta` ties its row to another field's value that
+/// `instance` does not hold; true for a row shown whatever the state.
+bool shown_for_state(const core::TypeDescriptor &desc, void *instance,
+                     const FieldMetadata *meta) noexcept {
+  if ((meta == nullptr) || (meta->shownWhenField == nullptr)) {
+    return true;
+  }
+  const core::TypeField *other = desc.find_field(meta->shownWhenField);
+  if (other == nullptr) {
+    return true;
+  }
+  std::uint32_t value = meta->shownWhenValue;
+  if (other->kind == core::TypeField::Kind::Uint32) {
+    const std::uint32_t *held = desc.field_ptr<std::uint32_t>(instance, *other);
+    value = (held != nullptr) ? *held : value;
+  } else if (other->kind == core::TypeField::Kind::Int32) {
+    const std::int32_t *held = desc.field_ptr<std::int32_t>(instance, *other);
+    value = (held != nullptr) ? static_cast<std::uint32_t>(*held) : value;
+  } else if (other->kind == core::TypeField::Kind::Bool) {
+    const bool *held = desc.field_ptr<bool>(instance, *other);
+    value = (held != nullptr) ? static_cast<std::uint32_t>(*held) : value;
+  }
+  return value == meta->shownWhenValue;
+}
+
+/// Whether `field` of `instance` has a row: not an advanced field while
+/// advanced fields are hidden, and not one tied to a state `instance` is
+/// not in.
+bool field_shown(const core::TypeDescriptor &desc, void *instance,
+                 const core::TypeField &field, bool showAdvanced) noexcept {
+  const FieldMetadata *meta = find_field_metadata(desc.name, field.name);
+  if ((meta != nullptr) && meta->advanced && !showAdvanced) {
+    return false;
+  }
+  return shown_for_state(desc, instance, meta);
+}
+
 void draw_field(const core::TypeDescriptor &desc, void *instance,
                 const core::TypeField &field, bool showAdvanced,
                 bool *modified, const char *labelSuffix = nullptr) noexcept {
@@ -247,10 +284,10 @@ void draw_field(const core::TypeDescriptor &desc, void *instance,
     return;
   }
 
-  const FieldMetadata *meta = find_field_metadata(desc.name, field.name);
-  if ((meta != nullptr) && meta->advanced && !showAdvanced) {
+  if (!field_shown(desc, instance, field, showAdvanced)) {
     return;
   }
+  const FieldMetadata *meta = find_field_metadata(desc.name, field.name);
   const bool readOnly = (meta != nullptr) && meta->readOnly;
   if (readOnly) {
     ImGui::BeginDisabled();
@@ -384,9 +421,7 @@ bool draw_reflected_component_fields(const char *typeName, void *instance,
   bool severalCategories = false;
   const char *firstCategory = nullptr;
   for (std::size_t i = 0U; i < desc->fieldCount; ++i) {
-    const FieldMetadata *meta =
-        find_field_metadata(desc->name, desc->fields[i].name);
-    if ((meta != nullptr) && meta->advanced && !showAdvanced) {
+    if (!field_shown(*desc, instance, desc->fields[i], showAdvanced)) {
       continue;
     }
     const char *category = field_category(*desc, desc->fields[i]);
@@ -404,6 +439,9 @@ bool draw_reflected_component_fields(const char *typeName, void *instance,
   const char *lastCategory = nullptr;
   for (std::size_t i = 0U; i < desc->fieldCount; ++i) {
     const core::TypeField &field = desc->fields[i];
+    if (!field_shown(*desc, instance, field, showAdvanced)) {
+      continue;
+    }
     const char *category = field_category(*desc, field);
     if ((lastCategory == nullptr) || (std::strcmp(lastCategory, category) != 0)) {
       if (severalCategories && (std::strcmp(category, "General") != 0)) {

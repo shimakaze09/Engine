@@ -1,5 +1,6 @@
 // Declares the editor's semantic Inspector metadata: per-field display
-// hints (name, category, tooltip, range, widget kind) and per-
+// hints (name, category, tooltip, range, widget kind, the state a row
+// is shown in) and per-
 // component display metadata, plus the pure Euler<->quaternion and layer-
 // name helpers the metadata-driven widgets use. Presentation only: nothing
 // here changes reflected field offsets/kinds or persisted storage layout.
@@ -55,6 +56,12 @@ struct FieldMetadata final {
   // metadata checks both against the runtime schema, so a row cannot
   // silently drift away from the member it annotates.
   bool customDrawer = false;
+  // A row shown only while another field of the same component holds a
+  // value, as Unity shows a camera's Field of View only in perspective and
+  // its Size only in orthographic: that field's name (an integer or bool
+  // field), nullptr for a row always shown, and the value it must hold.
+  const char *shownWhenField = nullptr;
+  std::uint32_t shownWhenValue = 0U;
 };
 
 /// Looks up field metadata for (typeName, fieldName); nullptr on a miss (the

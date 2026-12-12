@@ -4,6 +4,10 @@
 // on a click, keeps that state per label, and still toggles with a label
 // too long to pad; a property row puts its label in the left column and
 // its value from there to the row's end, and a "##" row only the value;
+// a window's rows line their values up behind its widest label, up to
+// half the row, so no label is cut short, and a label wider than that
+// sits above its value; a camera shows Field of View only in perspective
+// and Orthographic Size only in orthographic;
 // a field name reads as a label; a field's label names no unit; a
 // vector's and a colour's components are named by their letters, in one
 // joined field filling the row, under its label when the row is too
@@ -189,6 +193,65 @@ void check_property_rows() noexcept {
   check(bareMin.x == left, "a \"##\" row draws only its value");
 }
 
+/// Where two rows' values start and where each row starts, in a window
+/// `width` wide drawn twice so the second frame lines up behind the first
+/// frame's widest label.
+struct ColumnFrame final {
+  ImVec2 rowStart{};
+  ImVec2 shortValue{};
+  ImVec2 longValue{};
+  ImVec2 longRow{};
+  float available = 0.0F;
+};
+
+ColumnFrame label_column_frame(float width, const char *longLabel) noexcept {
+  ColumnFrame frame{};
+  for (int pass = 0; pass < 2; ++pass) {
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+    ImGui::SetNextWindowSize(ImVec2(width, 400.0F));
+    ImGui::Begin(longLabel);
+    frame.rowStart = ImGui::GetCursorScreenPos();
+    frame.available = ImGui::GetContentRegionAvail().x;
+    float value = 1.0F;
+    begin_property("Mass");
+    ImGui::InputFloat(kPropertyValueId, &value);
+    end_property();
+    frame.shortValue = ImGui::GetItemRectMin();
+    frame.longRow = ImGui::GetCursorScreenPos();
+    begin_property(longLabel);
+    ImGui::InputFloat(kPropertyValueId, &value);
+    end_property();
+    frame.longValue = ImGui::GetItemRectMin();
+    ImGui::End();
+    ImGui::Render();
+  }
+  return frame;
+}
+
+/// A row's label is never cut short: the window's values line up behind
+/// its widest label, and a label wider than half the row goes above its
+/// value, as Unity's Inspector stacks a narrow panel's rows.
+void check_label_column() noexcept {
+  const char *label = "Orthographic Size";
+  const float text = ImGui::CalcTextSize(label).x;
+  const ColumnFrame wide = label_column_frame(420.0F, label);
+  check((wide.shortValue.x == wide.longValue.x) &&
+            (wide.longValue.y == wide.longRow.y),
+        "a wide window lines its values up beside every label");
+  check(wide.longValue.x >= wide.rowStart.x + text,
+        "the value column clears the widest label");
+  const ColumnFrame narrow = label_column_frame((text * 1.6F) + 40.0F, label);
+  check(narrow.longValue.y > narrow.longRow.y,
+        "a label wider than half the row sits above its value");
+  check((narrow.shortValue.x - narrow.rowStart.x) <=
+            (narrow.available * 0.5F) + 1.0F,
+        "the shared column never takes more than half the row");
+  check((narrow.shortValue.x - narrow.rowStart.x) <
+            (narrow.available * 0.5F) - 1.0F,
+        "a label that sits above its value leaves the column to the rest");
+}
+
 /// What the Inspector's rows for `typeName` at `instance` put in ImGui's
 /// log, advanced fields included.
 std::string logged_fields(const char *typeName, void *instance) noexcept {
@@ -204,6 +267,27 @@ std::string logged_fields(const char *typeName, void *instance) noexcept {
   ImGui::End();
   ImGui::Render();
   return logged;
+}
+
+/// A camera's rows follow its projection, as Unity's Camera shows Field of
+/// View only in perspective and Size only in orthographic.
+void check_projection_rows() noexcept {
+  engine::runtime::ensure_runtime_reflection_registered();
+  engine::runtime::CameraComponent camera{};
+  const std::string perspective =
+      logged_fields("engine::runtime::CameraComponent", &camera);
+  check((perspective.find("Field of View") != std::string::npos) &&
+            (perspective.find("Orthographic Size") == std::string::npos),
+        "a perspective camera shows Field of View, not Orthographic Size");
+  camera.projection = 1U;
+  const std::string orthographic =
+      logged_fields("engine::runtime::CameraComponent", &camera);
+  check((orthographic.find("Orthographic Size") != std::string::npos) &&
+            (orthographic.find("Field of View") == std::string::npos),
+        "an orthographic camera shows Orthographic Size, not Field of View");
+  check((perspective.find("Near Plane") != std::string::npos) &&
+            (orthographic.find("Near Plane") != std::string::npos),
+        "rows tied to no other field show in either projection");
 }
 
 /// A value is the number it is: a field's label names no unit, since a
@@ -575,6 +659,8 @@ int main() {
   check_controls();
   check_labels();
   check_property_rows();
+  check_label_column();
+  check_projection_rows();
   check_unitless_labels();
   check_component_letters();
   check_narrow_stacking();

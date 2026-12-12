@@ -299,9 +299,6 @@
     "cognitive": [30],
     "lines": [214],
     "nesting": [5]
-   },
-   "draw_inspector_panel": {
-    "lines": [107]
    }
   },
   "editor/src/editor_panels_inspector_custom.cpp": {
@@ -319,7 +316,7 @@
   },
   "editor/src/editor_panels_inspector_generic.cpp": {
    "draw_field": {
-    "cognitive": [54],
+    "cognitive": [53],
     "lines": [119],
     "nesting": [5]
    },

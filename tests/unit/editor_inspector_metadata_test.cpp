@@ -200,8 +200,10 @@ int check_euler_yaw_only() noexcept {
 /// names a registered type and, unless it declares a custom drawer, a
 /// registered field of that type; a custom-drawer row must not shadow a
 /// reflected field (the flag would then be stale); no (type, field) key
-/// appears twice (first-match lookup would hide the second); and every
-/// component row names a registered type.
+/// appears twice (first-match lookup would hide the second); a row shown
+/// only for another field's value names an integer or bool field of its
+/// own type (a typo would show it always); and every component row names
+/// a registered type.
 int check_metadata_rows_resolve_to_schema() noexcept {
   engine::runtime::ensure_runtime_reflection_registered();
   const engine::core::TypeRegistry &registry =
@@ -247,6 +249,18 @@ int check_metadata_rows_resolve_to_schema() noexcept {
         std::fprintf(stderr, "row %s.%s is duplicated\n", row.typeName,
                      row.fieldName);
         return 6;
+      }
+    }
+    if (row.shownWhenField != nullptr) {
+      const engine::core::TypeField *gate = type->find_field(row.shownWhenField);
+      using Kind = engine::core::TypeField::Kind;
+      if ((gate == nullptr) ||
+          ((gate->kind != Kind::Uint32) && (gate->kind != Kind::Int32) &&
+           (gate->kind != Kind::Bool))) {
+        std::fprintf(stderr, "row %s.%s is shown by %s, no integer or bool "
+                             "field of its type\n",
+                     row.typeName, row.fieldName, row.shownWhenField);
+        return 10;
       }
     }
   }

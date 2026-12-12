@@ -126,15 +126,18 @@ int label_pad_spaces(float width) noexcept;
 inline constexpr const char *kPropertyValueId = "##value";
 
 /// Starts a property row in the Inspector's two columns. A `label` that
-/// shows text is drawn at the left in the secondary text colour, cut with
-/// "..." to the label column and shown whole on hover, and the cursor is
-/// left at the value column with the next item's width filling the row; a
-/// "##" label draws nothing and leaves the next item's width as it was.
-/// A value that needs more than `minValueWidth` pixels the value column
-/// cannot give goes on the line under its label, indented, filling the
-/// row, as Unity's Inspector stacks a vector field in a narrow panel.
-/// Either way `label` becomes the id scope, which end_property closes.
-/// Main thread, inside a window.
+/// shows text is drawn at the left in the secondary text colour, and the
+/// cursor is left at the value column with the next item's width filling
+/// the row; a "##" label draws nothing and leaves the next item's width as
+/// it was. The label column is two fifths of the row, widened to the
+/// widest label up to half the row the window drew last frame, so every
+/// row's value lines up and no label is cut short. A label wider than
+/// that, or a value that needs more than `minValueWidth` pixels the value
+/// column cannot give, puts the value on the line under its label,
+/// indented, filling the row, as Unity's Inspector stacks a vector field
+/// in a narrow panel; only a label wider than the whole row is cut with
+/// "..." and shown whole on hover. Either way `label` becomes the id
+/// scope, which end_property closes. Main thread, inside a window.
 void begin_property(const char *label, float minValueWidth = 0.0F) noexcept;
 
 /// Ends the row begin_property started.

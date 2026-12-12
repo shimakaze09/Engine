@@ -286,11 +286,20 @@ void end_rows() noexcept {
 
 bool nav_row(Symbol symbol, const char *label, bool selected,
              const char *trailing) noexcept {
+  // The symbol and the trailing count sit as far inside the pill as the
+  // pill sits inside the list, measured from the pill's own edges, which
+  // row_pill draws two pixels inside the work area; the Selectable's rect
+  // reaches half an item spacing past it on each side.
+  const ImRect work = ImGui::GetCurrentWindow()->WorkRect;
+  const float pillLeft = work.Min.x + editor_px(2.0F);
+  const float pillRight = work.Max.x - editor_px(2.0F);
+  const float inset = editor_px(8.0F);
   const float glyph = ImGui::GetFontSize();
-  const float inset = editor_px(6.0F);
-  const int pad = label_pad_spaces(inset + glyph + editor_px(8.0F));
+  const float labelX = (pillLeft + inset + glyph + editor_px(8.0F)) -
+                       ImGui::GetCursorScreenPos().x;
   char id[128] = {};
-  std::snprintf(id, sizeof(id), "%*s%s###page_%s", pad, "", label, label);
+  std::snprintf(id, sizeof(id), "%*s%s###page_%s", label_pad_spaces(labelX),
+                "", label, label);
   if (selected) {
     ImGui::PushStyleColor(ImGuiCol_Text,
                           theme_color_vec4(current_accent_colors().onBase));
@@ -305,21 +314,17 @@ bool nav_row(Symbol symbol, const char *label, bool selected,
     ImGui::PopStyleColor();
   }
   row_pill(selected);
-  const ImVec2 min = ImGui::GetItemRectMin();
-  const ImVec2 max = ImGui::GetItemRectMax();
+  const float top = ImGui::GetItemRectMin().y;
+  const float height = ImGui::GetItemRectSize().y;
   ImDrawList *list = ImGui::GetWindowDrawList();
   draw_symbol(list, symbol,
-              ImVec2(min.x + inset, min.y + ((max.y - min.y - glyph) * 0.5F)),
-              glyph, row_ink(selected, current_theme_tokens().icon));
+              ImVec2(pillLeft + inset, top + ((height - glyph) * 0.5F)), glyph,
+              row_ink(selected, current_theme_tokens().icon));
   if ((trailing != nullptr) && (trailing[0] != '\0')) {
-    // Inside the pill, which row_pill draws to the work area's edge.
-    const float right = ImGui::GetCurrentWindow()->WorkRect.Max.x - inset -
-                        editor_px(4.0F);
     const ImVec2 size = ImGui::CalcTextSize(trailing);
-    list->AddText(ImVec2(right - size.x,
-                         min.y + ((max.y - min.y - size.y) * 0.5F)),
-                  row_ink(selected, current_theme_tokens().textTertiary),
-                  trailing);
+    list->AddText(
+        ImVec2(pillRight - inset - size.x, top + ((height - size.y) * 0.5F)),
+        row_ink(selected, current_theme_tokens().textTertiary), trailing);
   }
   return clicked;
 }
@@ -526,6 +531,35 @@ bool dashed_button(const char *label) noexcept {
   return clicked;
 }
 
+namespace {
+
+/// The widest property label `window` drew last frame that fitted beside
+/// its value, after counting `labelWidth` into this frame's when it is no
+/// wider than `limit`: the column every row of the window lines its value
+/// up behind, as Unity's Inspector lines up every component's values
+/// behind one label width. A label past the limit sits above its value
+/// and leaves the column to the rest.
+float shared_label_column(ImGuiWindow *window, float labelWidth,
+                          float limit) noexcept {
+  ImGuiStorage &storage = window->StateStorage;
+  const ImGuiID frameKey = ImHashStr("##facet_label_frame", 0U, window->ID);
+  const ImGuiID widestKey = ImHashStr("##facet_label_widest", 0U, window->ID);
+  const ImGuiID columnKey = ImHashStr("##facet_label_column", 0U, window->ID);
+  const int frame = ImGui::GetFrameCount();
+  if (storage.GetInt(frameKey, -1) != frame) {
+    storage.SetInt(frameKey, frame);
+    storage.SetFloat(columnKey, storage.GetFloat(widestKey, 0.0F));
+    storage.SetFloat(widestKey, 0.0F);
+  }
+  if (labelWidth <= limit) {
+    storage.SetFloat(widestKey,
+                     std::max(storage.GetFloat(widestKey, 0.0F), labelWidth));
+  }
+  return storage.GetFloat(columnKey, 0.0F);
+}
+
+} // namespace
+
 void begin_property(const char *label, float minValueWidth) noexcept {
   ImGui::PushID(label);
   const char *end = ImGui::FindRenderedTextEnd(label);
@@ -535,19 +569,26 @@ void begin_property(const char *label, float minValueWidth) noexcept {
   separate_card_row();
   const ImGuiStyle &style = ImGui::GetStyle();
   const float available = ImGui::GetContentRegionAvail().x;
-  // Unity's Inspector gives its labels about two fifths of the row; the
-  // bounds keep a narrow panel's values usable and a wide one's labels
-  // from drifting away from them.
-  const float twoColumn =
+  const ImVec2 size = ImGui::CalcTextSize(label, end);
+  const float labelWidth = size.x + style.ItemSpacing.x;
+  // Unity's Inspector gives its labels about two fifths of the row; here
+  // the column widens to the window's widest label, up to half the row,
+  // so no label is cut short, and a label that will not fit beside its
+  // value sits above it instead, as a narrow panel's vectors do.
+  const float preferred =
       std::clamp(available * 0.4F, editor_px(84.0F), editor_px(160.0F));
-  const bool stacked = (available - twoColumn) < minValueWidth;
+  const float limit = std::max(preferred, available * 0.5F);
+  const float shared =
+      shared_label_column(ImGui::GetCurrentWindow(), labelWidth, limit);
+  const float twoColumn = std::max(preferred, std::min(shared, limit));
+  const bool stacked = (labelWidth > twoColumn) ||
+                       ((available - twoColumn) < minValueWidth);
   const float column = stacked ? available : twoColumn;
   const float height = ImGui::GetFrameHeight();
   const ImVec2 min = ImGui::GetCursorScreenPos();
   ImGui::Dummy(ImVec2(column, height));
   const bool hovered = ImGui::IsItemHovered();
   const float textMax = min.x + column - style.ItemSpacing.x;
-  const ImVec2 size = ImGui::CalcTextSize(label, end);
   ImGui::PushStyleColor(ImGuiCol_Text,
                         theme_color_vec4(current_theme_tokens().textSecondary));
   ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(),
