@@ -1,6 +1,8 @@
 // Implements the material editor panel declared in editor_panels_material.h:
 // the field widgets, the panel's undo-target focus tracking, and the
-// unsaved-change prompt that gates closing or switching a dirty material.
+// unsaved-change prompt that gates closing or switching a dirty material;
+// and the greyed material summary, drawn from the same shading model
+// names and texture slot rows so the two always agree.
 // The decisions themselves are production logic in editor_material_edit.cpp;
 // this file only presents them.
 
@@ -80,22 +82,36 @@ bool draw_scalar_fields(renderer::Material &params) noexcept {
   return changed;
 }
 
+/// One texture slot's row: its label and the slot it shows.
+struct TextureSlotRow final {
+  const char *label;
+  content::AssetId renderer::MaterialTextureSlots::*slot;
+};
+
+// Short, as the Parameters rows are: every list of them sits under a
+// Textures heading.
+constexpr TextureSlotRow kTextureSlotRows[] = {
+    {"Albedo", &renderer::MaterialTextureSlots::albedo},
+    {"Metal/Rough", &renderer::MaterialTextureSlots::metallicRoughness},
+    {"Emissive", &renderer::MaterialTextureSlots::emissive},
+    {"Occlusion", &renderer::MaterialTextureSlots::occlusion},
+    {"Opacity", &renderer::MaterialTextureSlots::opacity},
+};
+#define ENGINE_COUNT_TEXTURE_SLOT(...) +1U
+static_assert(std::size(kTextureSlotRows) ==
+                  (0U ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_COUNT_TEXTURE_SLOT)),
+              "label every texture slot a material has");
+#undef ENGINE_COUNT_TEXTURE_SLOT
+
 /// Draws every texture-slot picker; returns true if any changed. Pickers
 /// share the searchable asset-reference widget, so texture slots use the
 /// same picker as every other asset reference, not a raw path field.
 bool draw_texture_slot_fields(renderer::MaterialTextureSlots &slots) noexcept {
   bool changed = false;
-  changed |= draw_asset_reference_picker(
-      "Albedo Texture", content::AssetTypeTag::Texture, &slots.albedo);
-  changed |= draw_asset_reference_picker("Metallic/Roughness Texture",
-                                         content::AssetTypeTag::Texture,
-                                         &slots.metallicRoughness);
-  changed |= draw_asset_reference_picker(
-      "Emissive Texture", content::AssetTypeTag::Texture, &slots.emissive);
-  changed |= draw_asset_reference_picker(
-      "Occlusion Texture", content::AssetTypeTag::Texture, &slots.occlusion);
-  changed |= draw_asset_reference_picker(
-      "Opacity Texture", content::AssetTypeTag::Texture, &slots.opacity);
+  for (const TextureSlotRow &row : kTextureSlotRows) {
+    changed |= draw_asset_reference_picker(
+        row.label, content::AssetTypeTag::Texture, &(slots.*row.slot));
+  }
   return changed;
 }
 
@@ -180,6 +196,28 @@ bool draw_material_sections(MaterialEditorState &state) noexcept {
 }
 
 } // namespace
+
+void draw_material_shader(const renderer::Material &params) noexcept {
+  int shadingModel = static_cast<int>(params.shadingModel);
+  ImGui::BeginDisabled();
+  static_cast<void>(
+      inspector_combo("Shader", &shadingModel, kShadingModelNames,
+                      static_cast<int>(renderer::kShadingModelCount)));
+  ImGui::EndDisabled();
+}
+
+void draw_material_textures(const renderer::MaterialTextureSlots &slots) noexcept {
+  ImGui::SeparatorText("Textures");
+  // A copy behind a disabled scope: the pickers show what the material
+  // holds and nothing they do reaches it.
+  renderer::MaterialTextureSlots shown = slots;
+  ImGui::BeginDisabled();
+  for (const TextureSlotRow &row : kTextureSlotRows) {
+    static_cast<void>(draw_asset_reference_picker(
+        row.label, content::AssetTypeTag::Texture, &(shown.*row.slot)));
+  }
+  ImGui::EndDisabled();
+}
 
 void draw_material_editor_panel() noexcept {
   MaterialEditorState &state = material_editor_state();

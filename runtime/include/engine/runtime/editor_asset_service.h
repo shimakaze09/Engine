@@ -158,6 +158,11 @@ struct EditorMaterialState final {
 /// editable state.
 EditorMaterialState editor_load_material(const char *virtualPath) noexcept;
 
+/// The current state of the material `materialId` names when it is loaded,
+/// found=false otherwise or without a published asset service. Never reads
+/// a file, so a panel may ask every frame. Main thread.
+EditorMaterialState editor_loaded_material(content::AssetId materialId) noexcept;
+
 /// Writes `params`/`textureSlots` directly into the live asset database
 /// record (renderer::edit_material_asset), so the very next frame's render
 /// prep and resolve_material_textures reflect the edit: the material

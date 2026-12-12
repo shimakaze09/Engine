@@ -66,11 +66,13 @@ namespace {
 
 /// What a reference field shows in its frame: the referenced thing's
 /// symbol and short name, with its whole name on hover; "None" faint when
-/// it is empty; "Missing" in the danger tone when it no longer resolves.
+/// it is empty, or `emptyName` like any name when the empty value names
+/// one; "Missing" in the danger tone when it no longer resolves.
 struct ReferenceLook final {
   Symbol symbol = Symbol::File;
   const char *name = "";
   const char *full = "";
+  const char *emptyName = nullptr;
   bool empty = false;
   bool missing = false;
 };
@@ -93,15 +95,17 @@ void draw_reference_look(const ImRect &frame,
   const float glyph = ImGui::GetFontSize();
   const float y = frame.Min.y + ((frame.GetHeight() - glyph) * 0.5F);
   float x = frame.Min.x + pad;
-  if (!look.empty) {
+  const bool named = !look.empty || (look.emptyName != nullptr);
+  if (named) {
     draw_symbol(list, look.symbol, ImVec2(x, y), glyph,
                 theme_color_u32(look.missing ? tokens.dangerText : tokens.icon));
     x += glyph + editor_px(6.0F);
   }
-  const char *text = look.empty ? "None" : (look.missing ? "Missing" : look.name);
-  const ThemeColor ink = look.empty
-                             ? tokens.textTertiary
-                             : (look.missing ? tokens.dangerText : tokens.text);
+  const char *emptyText = named ? look.emptyName : "None";
+  const char *text =
+      look.empty ? emptyText : (look.missing ? "Missing" : look.name);
+  const ThemeColor ink = !named ? tokens.textTertiary
+                                : (look.missing ? tokens.dangerText : tokens.text);
   const float right = frame.Max.x - combo_chevron_room();
   const ImVec2 size = ImGui::CalcTextSize(text);
   ImGui::PushStyleColor(ImGuiCol_Text, theme_color_vec4(ink));
@@ -109,7 +113,7 @@ void draw_reference_look(const ImRect &frame,
                             right, text, nullptr, &size);
   ImGui::PopStyleColor();
   ImGui::LogText("%s", text);
-  if (!look.empty && (look.full[0] != '\0') &&
+  if (named && (look.full[0] != '\0') &&
       ImGui::IsMouseHoveringRect(frame.Min, frame.Max) &&
       ImGui::IsWindowHovered()) {
     ImGui::SetTooltip("%s", look.full);
@@ -153,12 +157,13 @@ bool entity_choices(runtime::World &world, char *query, std::size_t querySize,
   return changed;
 }
 
-/// The asset picker's popup: a search, None, then the assets of the
-/// type that match it; true when one was chosen through `assign`.
+/// The asset picker's popup: a search, the empty choice (`emptyName`, or
+/// "<none>"), then the assets of the type that match it; true when one was
+/// chosen through `assign`.
 template <typename Assign>
 bool asset_choices(content::AssetTypeTag typeTag, char *query,
                    std::size_t querySize, std::uint64_t value,
-                   Assign &assign) noexcept {
+                   const char *emptyName, Assign &assign) noexcept {
   bool changed = false;
   if (ImGui::IsWindowAppearing()) {
     query[0] = '\0';
@@ -166,7 +171,8 @@ bool asset_choices(content::AssetTypeTag typeTag, char *query,
   ImGui::SetNextItemWidth(-1.0F);
   ImGui::InputTextWithHint("##search", "Search...", query, querySize);
 
-  if (ImGui::Selectable("<none>", value == 0ULL)) {
+  if (ImGui::Selectable((emptyName != nullptr) ? emptyName : "<none>",
+                        value == 0ULL)) {
     assign(content::kInvalidAssetId);
     changed = true;
   }
@@ -265,8 +271,8 @@ bool draw_entity_reference_picker(
 
 bool draw_asset_reference_picker(const char *label,
                                  content::AssetTypeTag typeTag,
-                                 std::uint64_t *value,
-                                 core::AssetRef *outRef) noexcept {
+                                 std::uint64_t *value, core::AssetRef *outRef,
+                                 const char *emptyName) noexcept {
   if ((label == nullptr) || (value == nullptr)) {
     return false;
   }
@@ -292,12 +298,16 @@ bool draw_asset_reference_picker(const char *label,
   ReferenceLook look{};
   look.symbol = asset_type_symbol(typeTag);
   look.name = path_leaf(displayPath);
-  look.full = displayPath;
+  look.emptyName = emptyName;
+  look.full = ((*value == 0ULL) && (emptyName != nullptr)) ? emptyName
+                                                            : displayPath;
   look.empty = *value == 0ULL;
   look.missing = !look.empty && !resolved;
   const ImRect frame = reference_frame();
   if (begin_combo("##picker", nullptr)) {
-    changed = asset_choices(typeTag, query, kQuerySize, *value, assign) || changed;
+    changed = asset_choices(typeTag, query, kQuerySize, *value, emptyName,
+                            assign) ||
+              changed;
     ImGui::EndCombo();
   }
   draw_reference_look(frame, look);

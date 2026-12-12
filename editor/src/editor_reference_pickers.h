@@ -67,10 +67,16 @@ bool draw_entity_reference_picker(
 /// together so a save can never carry one without the other. It stays
 /// null for a field that is addressed by id alone and never serialized,
 /// such as a material's texture slots.
+///
+/// `emptyName` names what an empty reference means, for a field whose
+/// empty value is a real thing, as a mesh with no material draws with the
+/// Default Material: the field shows it, symbol and all, and the list
+/// offers it in place of "<none>". Null shows an empty reference as None.
 bool draw_asset_reference_picker(const char *label,
                                  content::AssetTypeTag typeTag,
                                  std::uint64_t *value,
-                                 core::AssetRef *outRef = nullptr) noexcept;
+                                 core::AssetRef *outRef = nullptr,
+                                 const char *emptyName = nullptr) noexcept;
 
 /// Draws a searchable combo box for a VFS path reference (script and
 /// animation-controller fields, which are addressed by path rather than by

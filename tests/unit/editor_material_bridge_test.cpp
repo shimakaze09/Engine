@@ -52,7 +52,8 @@ bool exactly_equal(float lhs, float rhs) noexcept { return lhs == rhs; }
 /// Without a published service every bridge entry point fails cleanly.
 int check_without_service_fails() noexcept {
   engine::runtime::set_editor_asset_service(nullptr);
-  if (engine::runtime::editor_load_material(kVirtualPath).found) {
+  if (engine::runtime::editor_load_material(kVirtualPath).found ||
+      engine::runtime::editor_loaded_material(1ULL).found) {
     return 1;
   }
   if (engine::runtime::editor_reload_material(kVirtualPath).found) {
