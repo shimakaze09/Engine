@@ -2,19 +2,24 @@ $input v_texcoord0
 
 // Tonemap + bloom-composite fragment stage. Scalar and integer
 // uniforms are vec4 (bgfx's uniform model) read through .x, and
-// the baked sampler stages (scene 0, bloom 1, adapted exposure 2) must
-// match the stages the flush assigns through set_param_i32. u_exposure is
-// the manual exposure, or the compensation applied on top of the adapted
-// one when u_autoExposure.x is set.
+// the baked sampler stages (scene 0, bloom 1, adapted exposure 2,
+// grading LUT 3) must match the stages the flush assigns through
+// set_param_i32. u_exposure is the manual exposure, or the compensation
+// applied on top of the adapted one when u_autoExposure.x is set. The
+// colour grade, when on, looks the display-encoded colour up in a LUT
+// strip and blends it in by its strength.
 
 #include <bgfx_shader.sh>
 
 SAMPLER2D(u_sceneColor, 0);
 SAMPLER2D(u_bloomTexture, 1);
 SAMPLER2D(u_exposureTexture, 2);
+SAMPLER2D(u_gradingLut, 3);
 
 uniform vec4 u_exposure;
-uniform vec4 u_tonemapOperator; // .x: 0=Reinhard, 1=ACES, 2=Uncharted2
+uniform vec4 u_tonemapOperator; // .x: 0=Reinhard, 1=ACES, 2=Uncharted2,
+                                //     3=Neutral
+uniform vec4 u_grading; // .x strength (0 is off), .y slices per side
 uniform vec4 u_bloomIntensity;
 uniform vec4 u_bloomEnabled;
 uniform vec4 u_autoExposure;
@@ -52,6 +57,50 @@ vec3 tonemap_uncharted2(vec3 hdr) {
     return curr * whiteScale;
 }
 
+// Khronos PBR Neutral (2024): the identity below 0.76 apart from a small
+// offset that keeps blacks black, then a compression of the peak channel
+// toward white with a little desaturation. Unlike the filmic curves it
+// keeps an authored colour's hue and, where it can, its value, so a
+// palette lands where it was placed.
+vec3 tonemap_neutral(vec3 color) {
+    float startCompression = 0.8 - 0.04;
+    float desaturation = 0.15;
+    float x = min(color.r, min(color.g, color.b));
+    float offset = (x < 0.08) ? (x - 6.25 * x * x) : 0.04;
+    color -= vec3_splat(offset);
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak < startCompression) {
+        return color;
+    }
+    float d = 1.0 - startCompression;
+    float newPeak = 1.0 - d * d / (peak + d - startCompression);
+    color *= newPeak / peak;
+    float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+    return mix(color, vec3_splat(newPeak), g);
+}
+
+// The colour grade: `display` (in [0, 1], display-encoded) looked up in
+// the LUT strip, `slices` cells of `slices` x `slices` texels laid side
+// by side, blue choosing the cell, red running across it and green down
+// it from the top row. Texel centres are sampled, so bilinear filtering
+// never reaches into the next cell, and the two blue cells around the
+// colour are blended.
+vec3 apply_grading(vec3 display, float slices) {
+    vec3 c = clamp(display, vec3_splat(0.0), vec3_splat(1.0));
+    float last = slices - 1.0;
+    float scaledBlue = c.b * last;
+    float cell0 = floor(scaledBlue);
+    float cell1 = min(cell0 + 1.0, last);
+    float blend = scaledBlue - cell0;
+    vec2 inCell = vec2((c.r * last + 0.5) / (slices * slices),
+                       (c.g * last + 0.5) / slices);
+    vec3 a = texture2DLod(u_gradingLut, inCell + vec2(cell0 / slices, 0.0),
+                          0.0).rgb;
+    vec3 b = texture2DLod(u_gradingLut, inCell + vec2(cell1 / slices, 0.0),
+                          0.0).rgb;
+    return mix(a, b, blend);
+}
+
 /// The sRGB transfer function (IEC 61966-2-1) displays expect: linear
 /// below 0.0031308, a 1/2.4 power above. A bare 1/2.2 power darkens the
 /// shadows it should lift.
@@ -75,12 +124,19 @@ void main() {
     hdr *= exposure;
 
     vec3 mapped;
-    if (u_tonemapOperator.x >= 1.5) {
+    if (u_tonemapOperator.x >= 2.5) {
+        mapped = tonemap_neutral(hdr);
+    } else if (u_tonemapOperator.x >= 1.5) {
         mapped = tonemap_uncharted2(hdr);
     } else if (u_tonemapOperator.x >= 0.5) {
         mapped = tonemap_aces(hdr);
     } else {
         mapped = tonemap_reinhard(hdr);
     }
-    gl_FragColor = vec4(linear_to_srgb(mapped), 1.0);
+    vec3 display = linear_to_srgb(mapped);
+    if (u_grading.x > 0.0) {
+        display = mix(display, apply_grading(display, u_grading.y),
+                      u_grading.x);
+    }
+    gl_FragColor = vec4(display, 1.0);
 }

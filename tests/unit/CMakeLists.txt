@@ -2574,11 +2574,15 @@ engine_add_test_executable(engine_unit_command_buffer_post_chain
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/texture_loader.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/view_post.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src
+    ${ENGINE_STB_INCLUDE_DIR}
     PRIVATE_DEPS
     engine_core
+    engine_content
     engine_math
 )
 

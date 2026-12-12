@@ -411,6 +411,10 @@ struct BackendState final {
   ShaderParam tonemapExposureTextureLoc{};
   ShaderParam tonemapAutoExposureLoc{};
   ShaderParam tonemapOperatorLocation{};
+  // The colour grade: strength and cell count, and the LUT strip's
+  // sampler (stage 3). Optional, like the bloom inputs.
+  ShaderParam tonemapGradingLoc{};
+  ShaderParam tonemapGradingLutLoc{};
 
   // FXAA shader.
   ShaderProgramHandle fxaaShaderHandle{};

@@ -74,6 +74,11 @@ bool update_external_texture(TextureHandle handle,
                              DeviceTextureHandle texture) noexcept;
 /// Device texture behind the handle (invalid when stale).
 DeviceTextureHandle texture_device_handle(TextureHandle handle) noexcept;
+/// Writes the texel size of `handle`'s top mip (a cubemap's face size)
+/// and returns true; false, writing nothing, for a stale or invalid
+/// handle, an external one (its owner knows its size) or a null output.
+bool texture_size(TextureHandle handle, int *outWidth,
+                  int *outHeight) noexcept;
 /// Returns whether is texture hdr.
 bool is_texture_hdr(TextureHandle handle) noexcept;
 /// Returns whether is texture cubemap.

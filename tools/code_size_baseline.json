@@ -748,13 +748,6 @@
     "nesting": [5]
    }
   },
-  "renderer/src/command_buffer_flush_post.cpp": {
-   "flush_post_chain": {
-    "cognitive": [67],
-    "lines": [267],
-    "nesting": [5]
-   }
-  },
   "renderer/src/command_buffer_flush_shadows.cpp": {
    "flush_shadow_passes": {
     "cognitive": [67],
@@ -966,11 +959,11 @@
   },
   "renderer/src/texture_loader.cpp": {
    "load_hdr_equirect_cubemap": {
-    "lines": [120]
+    "lines": [117]
    },
    "load_texture": {
     "cognitive": [45],
-    "lines": [147]
+    "lines": [145]
    }
   },
   "runtime/src/animation_assets.cpp": {
