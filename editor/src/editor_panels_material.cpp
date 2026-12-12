@@ -1,8 +1,9 @@
 // Implements the material editor panel declared in editor_panels_material.h:
-// the field widgets, the panel's undo-target focus tracking, and the
-// unsaved-change prompt that gates closing or switching a dirty material;
-// and the greyed material summary, drawn from the same shading model
-// names and texture slot rows so the two always agree.
+// the field widgets, with the undo-target tracking, save row and
+// unsaved-change prompt every asset editor shares
+// (editor_panels_asset_document.h); and the greyed material summary, drawn
+// from the same shading model names and texture slot rows so the two
+// always agree.
 // The decisions themselves are production logic in editor_material_edit.cpp;
 // this file only presents them.
 
@@ -20,6 +21,7 @@
 #include "editor_facet_controls.h"
 #include "editor_inspector_widgets.h"
 #include "editor_material_edit.h"
+#include "editor_panels_asset_document.h"
 #include "editor_reference_pickers.h"
 #include "editor_session.h"
 #include "editor_theme.h"
@@ -115,69 +117,6 @@ bool draw_texture_slot_fields(renderer::MaterialTextureSlots &slots) noexcept {
   return changed;
 }
 
-/// Tracks whether this panel is the undo target; runs inside the panel's
-/// Begin/End. Focus on the panel (or a child of it) takes the target;
-/// focus moving to another regular window releases it. Menus and popups
-/// leave it as it was, so Edit > Undo still reaches the material the
-/// user was editing when they opened the menu.
-void update_undo_target(MaterialEditorState &state) noexcept {
-  if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
-    state.undoTarget = true;
-  } else if (ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow) &&
-             !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
-    state.undoTarget = false;
-  }
-}
-
-/// Draws the Save/Discard/Cancel modal that gates closing the panel or
-/// switching it to another material while the open one is dirty.
-void draw_unsaved_material_prompt(const MaterialEditorState &state) noexcept {
-  if (!material_editor_prompt_open()) {
-    return;
-  }
-
-  constexpr const char *kPopupId =
-      "Unsaved Material Changes###material_unsaved_prompt";
-  if (!ImGui::IsPopupOpen(kPopupId)) {
-    ImGui::OpenPopup(kPopupId);
-  }
-
-  const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  if (viewport != nullptr) {
-    ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing,
-                            ImVec2(0.5F, 0.5F));
-  }
-
-  if (ImGui::BeginPopupModal(kPopupId, nullptr,
-                             ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::Text("Save changes to material \"%s\" before continuing?",
-                state.virtualPath);
-    if (state.lastSaveError[0] != '\0') {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s",
-                         state.lastSaveError);
-    }
-
-    if (ImGui::Button("Save")) {
-      material_editor_prompt_choose_save();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Discard")) {
-      ImGui::CloseCurrentPopup();
-      material_editor_prompt_choose_discard();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel")) {
-      ImGui::CloseCurrentPopup();
-      material_editor_prompt_choose_cancel();
-    }
-
-    if (!material_editor_prompt_open()) {
-      ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
-  }
-}
-
 /// The Parameters and Textures sections, each in its card; true when a
 /// field changed.
 bool draw_material_sections(MaterialEditorState &state) noexcept {
@@ -229,7 +168,7 @@ void draw_material_editor_panel() noexcept {
   ImGui::SetNextWindowSize(ImVec2(editor_px(420.0F), editor_px(520.0F)),
                            ImGuiCond_FirstUseEver);
   const bool visible = ImGui::Begin("Material Editor", &stillOpen);
-  update_undo_target(state);
+  track_asset_document_undo_target(state);
 
   if (visible && !state.found) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
@@ -260,23 +199,7 @@ void draw_material_editor_panel() noexcept {
     changed |= draw_material_sections(state);
 
     ImGui::Separator();
-    if (ImGui::Button("Save")) {
-      static_cast<void>(save_material_editor());
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Reload from Disk")) {
-      static_cast<void>(reload_material_editor_from_disk());
-    }
-    if (state.diskConflict) {
-      ImGui::SameLine();
-      if (ImGui::Button("Overwrite")) {
-        static_cast<void>(save_material_editor_overwrite());
-      }
-    }
-    if (state.lastSaveError[0] != '\0') {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s",
-                         state.lastSaveError);
-    }
+    draw_asset_document_save_row(material_editor_document());
 
     anyItemActive = ImGui::IsAnyItemActive();
   }
@@ -287,7 +210,9 @@ void draw_material_editor_panel() noexcept {
                                 anyItemActive);
   }
 
-  draw_unsaved_material_prompt(state);
+  draw_asset_document_prompt(material_editor_document(),
+                             "Unsaved Material Changes###material_unsaved_"
+                             "prompt");
 
   if (!stillOpen) {
     request_close_material_editor();

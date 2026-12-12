@@ -448,7 +448,7 @@ AssetOpenAction resolve_asset_open_action(content::AssetTypeTag kind,
   case content::AssetPrimaryAction::OpenDocument:
     return AssetOpenAction::OpenScene;
   case content::AssetPrimaryAction::EditInPlace:
-    return AssetOpenAction::EditMaterial;
+    return AssetOpenAction::EditInPlace;
   case content::AssetPrimaryAction::Select:
     break;
   }

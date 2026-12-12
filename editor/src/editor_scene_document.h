@@ -83,7 +83,7 @@ void request_scene_new() noexcept;
 void request_scene_new_from_template(const char *templatePath) noexcept;
 void request_scene_open(const char *path) noexcept;
 /// True when the caller may proceed with an immediate quit (the scene
-/// document and any open material document were both clean); false means
+/// document and every asset document were clean); false means
 /// the prompt was armed and the caller must not quit until the prompt
 /// resolves the pending PendingSceneAction::Quit.
 bool request_scene_quit() noexcept;
@@ -107,13 +107,14 @@ void scene_document_conflict_choose_cancel() noexcept;
 
 /// True while the unsaved-change confirm prompt should be drawn.
 bool scene_document_prompt_open() noexcept;
-/// True while the open prompt also stands for an unsaved material
-/// document: only the quit and project-switch prompts do, because they
-/// end every document, whereas New/Open replace the scene alone. Save then
-/// persists the material as well; Discard abandons it along with the scene.
-bool scene_document_prompt_covers_material() noexcept;
-/// User chose Save from the confirm prompt: persists the material first
-/// when the prompt covers one, then the scene (in place, or through a Save
+/// True while the open prompt also stands for unsaved asset documents (a
+/// material, a Particle System): only the quit and project-switch prompts
+/// do, because they end every document, whereas New/Open replace the scene
+/// alone. Save then persists them as well; Discard abandons them along
+/// with the scene.
+bool scene_document_prompt_covers_assets() noexcept;
+/// User chose Save from the confirm prompt: persists the asset documents
+/// first when the prompt covers them, then the scene (in place, or through a Save
 /// As dialog for an untitled document or after a failed Stop restore);
 /// the prompt stays armed on any save failure so the user can retry or
 /// cancel.

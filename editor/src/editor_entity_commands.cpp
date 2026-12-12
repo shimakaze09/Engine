@@ -10,6 +10,7 @@
 #include "editor_asset_place.h"
 
 #include "editor_material_edit.h"
+#include "editor_particle_edit.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -353,8 +354,12 @@ bool execute_asset_open(const AssetIndexEntry &entry) noexcept {
     // arms the unsaved-change prompt and defers.
     request_scene_open(entry.osPath);
     return true;
-  case AssetOpenAction::EditMaterial:
-    open_material_editor(entry.virtualPath);
+  case AssetOpenAction::EditInPlace:
+    if (entry.kind == content::AssetTypeTag::ParticleSystem) {
+      open_particle_editor(editor_session().particleEditor, entry.virtualPath);
+    } else {
+      open_material_editor(entry.virtualPath);
+    }
     return true;
   case AssetOpenAction::SelectOnly:
   default:

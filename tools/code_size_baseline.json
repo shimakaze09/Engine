@@ -318,11 +318,6 @@
     "nesting": [5]
    }
   },
-  "editor/src/editor_panels_material.cpp": {
-   "draw_material_editor_panel": {
-    "lines": [73]
-   }
-  },
   "editor/src/editor_panels_rendering.cpp": {
    "draw_setting": {
     "nesting": [5]

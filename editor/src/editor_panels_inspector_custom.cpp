@@ -26,6 +26,7 @@
 #include "editor_nav_mesh_bake.h"
 #include "editor_panels_inspector_generic.h"
 #include "editor_panels_material.h"
+#include "editor_particle_edit.h"
 #include "editor_reference_pickers.h"
 #include "editor_session.h"
 #include "engine/core/string_util.h"
@@ -104,6 +105,13 @@ bool draw_particle_emitter_fields(runtime::ParticleEmitterComponent &emitter,
   bool modified = draw_asset_reference_picker(
       "Particle System", content::AssetTypeTag::ParticleSystem, &systemId,
       &emitter.systemRef);
+  char systemPath[260] = {};
+  if ((systemId != 0ULL) &&
+      ImGui::Button("Edit Particle System...", ImVec2(-FLT_MIN, 0.0F)) &&
+      runtime::editor_asset_display_path(systemId, systemPath,
+                                         sizeof(systemPath))) {
+    open_particle_editor(editor_session().particleEditor, systemPath);
+  }
   modified = draw_reflected_component_fields(kParticleEmitterTypeName,
                                              &emitter, showAdvanced) ||
              modified;
