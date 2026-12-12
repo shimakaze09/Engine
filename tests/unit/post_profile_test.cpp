@@ -1,0 +1,217 @@
+// Verifies the Post Profile asset and the view finishing settings it maps
+// to:
+//
+// - the document round-trips byte for byte, absent members keep their
+//   defaults, each tonemap name reads as its operator, and every malformed
+//   or out-of-range member, an unknown name and any version but the
+//   current one refuse the whole document and change nothing;
+// - a save through the VFS carries the members this build does not read,
+//   and an invalid profile is not saved;
+// - a grading LUT is a strip only when its width is its height squared,
+//   within the cell bounds, and a view's settings are brought into range.
+
+#include "../test_harness.h"
+
+#include "engine/core/json.h"
+#include "engine/core/vfs.h"
+#include "engine/renderer/view_post.h"
+#include "engine/runtime/post_profile.h"
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <string>
+#include <system_error>
+
+namespace {
+
+namespace rt = engine::runtime;
+namespace rd = engine::renderer;
+
+engine::tests::TestContext g_tests;
+
+rt::PostProfile every_member_set() noexcept {
+  rt::PostProfile profile{};
+  profile.tonemap = rd::TonemapOperator::Neutral;
+  profile.exposure = 2.5F;
+  profile.gradingLut = engine::core::AssetRef{
+      engine::core::AssetGuid{0x0123456789abcdefULL, 0x1032547698badcfeULL},
+      0U};
+  profile.gradingStrength = 0.75F;
+  return profile;
+}
+
+/// The document `profile` writes.
+std::string written(const rt::PostProfile &profile) {
+  engine::core::JsonWriter writer(engine::core::JsonLayout::Lines);
+  writer.begin_object();
+  const bool ok = rt::write_post_profile(writer, profile);
+  writer.end_object();
+  return (ok && writer.ok()) ? std::string(writer.result(), writer.result_size())
+                             : std::string();
+}
+
+/// Reads `text` into `out`; false when the parse or the read refuses it.
+bool read_text(const std::string &text, rt::PostProfile *out) {
+  engine::core::JsonParser parser{};
+  return parser.parse(text.data(), text.size()) &&
+         (parser.root() != nullptr) &&
+         rt::read_post_profile(parser, *parser.root(), out);
+}
+
+void check_round_trip() {
+  const rt::PostProfile profile = every_member_set();
+  const std::string first = written(profile);
+  rt::PostProfile read{};
+  g_tests.check(!first.empty() && read_text(first, &read) && (read == profile),
+                "every member reads back as written");
+  g_tests.check(written(read) == first,
+                "reading and writing again gives the same bytes");
+  rt::PostProfile defaults = every_member_set();
+  g_tests.check(read_text("{\"version\": 1}", &defaults) &&
+                    (defaults == rt::PostProfile{}),
+                "absent members keep their defaults");
+  g_tests.check(written(rt::PostProfile{}).find("gradingLut") ==
+                    std::string::npos,
+                "a profile with no LUT writes no LUT member");
+  const char *names[] = {"reinhard", "aces", "uncharted2", "neutral"};
+  for (std::uint32_t i = 0U; i < rd::kTonemapOperatorCount; ++i) {
+    rt::PostProfile named{};
+    const std::string text =
+        std::string("{\"version\": 1, \"tonemap\": \"") + names[i] + "\"}";
+    g_tests.check(read_text(text, &named) &&
+                      (named.tonemap == static_cast<rd::TonemapOperator>(i)),
+                  "each tonemap name reads as its operator");
+  }
+}
+
+void check_refusals() {
+  const char *refused[] = {
+      "{}",
+      "[]",
+      "{\"version\": 2}",
+      "{\"version\": 0}",
+      "{\"version\": \"1\"}",
+      "{\"version\": 1, \"tonemap\": \"filmic\"}",
+      "{\"version\": 1, \"tonemap\": 3}",
+      "{\"version\": 1, \"exposure\": 0}",
+      "{\"version\": 1, \"exposure\": -1}",
+      "{\"version\": 1, \"exposure\": 20000}",
+      "{\"version\": 1, \"exposure\": \"bright\"}",
+      "{\"version\": 1, \"gradingStrength\": 1.5}",
+      "{\"version\": 1, \"gradingStrength\": -0.25}",
+      "{\"version\": 1, \"gradingLut\": \"not an asset\"}",
+      "{\"version\": 1, \"gradingLut\": 7}",
+  };
+  for (const char *text : refused) {
+    rt::PostProfile out = every_member_set();
+    const bool read = read_text(text, &out);
+    g_tests.check(!read && (out == every_member_set()),
+                  "a malformed document is refused and changes nothing");
+    if (read) {
+      std::fprintf(stderr, "  accepted: %s\n", text);
+    }
+  }
+  rt::PostProfile invalid{};
+  invalid.exposure = std::numeric_limits<float>::quiet_NaN();
+  g_tests.check(!rt::post_profile_is_valid(invalid) && written(invalid).empty(),
+                "a NaN exposure is invalid and writes nothing");
+}
+
+void check_save_carries_unknown_members() {
+  namespace fs = std::filesystem;
+  std::error_code ec{};
+  const fs::path dir = fs::current_path(ec) / "engine_post_profile_test";
+  fs::remove_all(dir, ec);
+  fs::create_directories(dir, ec);
+  {
+    std::ofstream file(dir / "night.postprofile", std::ios::binary);
+    file << "{\"version\": 1, \"exposure\": 0.5, \"vignette\": {\"r\": 1}}";
+  }
+  rt::PostProfile profile{};
+  const bool mounted = engine::core::initialize_vfs() &&
+                       engine::core::mount("fx", dir.string().c_str());
+  g_tests.check(mounted &&
+                    rt::load_post_profile("fx/night.postprofile", &profile) &&
+                    (profile.exposure == 0.5F),
+                "a document loads through the VFS");
+  profile.tonemap = rd::TonemapOperator::Neutral;
+  g_tests.check(rt::save_post_profile("fx/night.postprofile", profile),
+                "a valid profile saves");
+  std::ifstream saved(dir / "night.postprofile", std::ios::binary);
+  const std::string text((std::istreambuf_iterator<char>(saved)),
+                         std::istreambuf_iterator<char>());
+  rt::PostProfile reread{};
+  g_tests.check((text.find("vignette") != std::string::npos) &&
+                    read_text(text, &reread) && (reread == profile),
+                "a save keeps what it changed and carries what it cannot read");
+  rt::PostProfile invalid{};
+  invalid.gradingStrength = 2.0F;
+  g_tests.check(!rt::save_post_profile("fx/night.postprofile", invalid),
+                "an invalid profile is not saved");
+  std::ifstream kept(dir / "night.postprofile", std::ios::binary);
+  const std::string after((std::istreambuf_iterator<char>(kept)),
+                          std::istreambuf_iterator<char>());
+  g_tests.check(after == text, "a refused save leaves the previous file");
+  g_tests.check(!rt::load_post_profile("fx/missing.postprofile", &profile),
+                "a missing document does not load");
+  engine::core::shutdown_vfs();
+  fs::remove_all(dir, ec);
+}
+
+void check_lut_shape() {
+  g_tests.check(rd::grading_lut_cells(256, 16) == 16U,
+                "a 256 x 16 strip has 16 cells");
+  g_tests.check(rd::grading_lut_cells(1024, 32) == 32U,
+                "a 1024 x 32 strip has 32 cells");
+  g_tests.check(rd::grading_lut_cells(4096, 64) == 64U,
+                "a 4096 x 64 strip, the largest, has 64 cells");
+  g_tests.check(rd::grading_lut_cells(4, 2) == 2U,
+                "a 4 x 2 strip, the smallest, has 2 cells");
+  g_tests.check((rd::grading_lut_cells(1, 1) == 0U) &&
+                    (rd::grading_lut_cells(255, 16) == 0U) &&
+                    (rd::grading_lut_cells(256, 15) == 0U) &&
+                    (rd::grading_lut_cells(16, 256) == 0U) &&
+                    (rd::grading_lut_cells(16641, 129) == 0U) &&
+                    (rd::grading_lut_cells(0, 0) == 0U) &&
+                    (rd::grading_lut_cells(-4, -2) == 0U),
+                "any other shape is no strip");
+}
+
+void check_normalize() {
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  const float inf = std::numeric_limits<float>::infinity();
+  rd::ViewPostSettings in{};
+  in.tonemap = static_cast<rd::TonemapOperator>(9);
+  in.exposure = 0.0F;
+  in.gradingStrength = 2.0F;
+  rd::ViewPostSettings out = rd::normalize_view_post_settings(in);
+  g_tests.check((out.tonemap == rd::TonemapOperator::Aces) &&
+                    (out.exposure == 1.0F) && (out.gradingStrength == 1.0F),
+                "an unknown operator, a zero exposure and a strength over "
+                "1 come into range");
+  in.tonemap = rd::TonemapOperator::Neutral;
+  in.exposure = inf;
+  in.gradingStrength = nan;
+  out = rd::normalize_view_post_settings(in);
+  g_tests.check((out.tonemap == rd::TonemapOperator::Neutral) &&
+                    (out.exposure == 1.0F) && (out.gradingStrength == 0.0F),
+                "an infinite exposure is 1 and a NaN strength grades nothing");
+  in.exposure = 0.25F;
+  in.gradingStrength = -1.0F;
+  out = rd::normalize_view_post_settings(in);
+  g_tests.check((out.exposure == 0.25F) && (out.gradingStrength == 0.0F),
+                "a valid exposure is kept and a negative strength is 0");
+}
+
+} // namespace
+
+int main() {
+  check_round_trip();
+  check_refusals();
+  check_save_carries_unknown_members();
+  check_lut_shape();
+  check_normalize();
+  return g_tests.finish("post_profile_test");
+}

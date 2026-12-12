@@ -26,7 +26,6 @@
 #include "engine/core/logging.h"
 #include "engine/renderer/command_buffer.h"
 
-#include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
@@ -381,56 +380,7 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
       entity, ComponentEditType::Camera, "Camera",
       &ComponentEditSnapshot::camera, authoredEditable, liveEditable, true,
       [entity](runtime::CameraComponent &c) {
-        // Projection is a reflected uint32 whose Enum metadata drives a
-        // named combo inside the generic loop (shared with multi-edit),
-        // so no hand-drawn selector precedes it.
-        bool modified = draw_reflected_component_fields(
-            "engine::runtime::CameraComponent", &c, g_showAdvanced);
-
-        // Selection/conflict status (acceptance: "reports conflicts/
-        // no-camera states clearly"). Computed from authored components
-        // directly so it reads correctly in Edit mode too, not only while
-        // CameraManager is populated during Play.
-        if (editor_session().world != nullptr) {
-          std::uint32_t tieCount = 0U;
-          const runtime::Entity activeCam = runtime::find_authored_active_camera(
-              *editor_session().world, &tieCount);
-          if (!c.active) {
-            ImGui::TextDisabled("Disabled");
-          } else if (activeCam == entity) {
-            if (tieCount > 0U) {
-              ImGui::TextColored(
-                  theme_tone_color(ThemeTone::Warning),
-                  "Active game camera (priority tied with %u other%s)",
-                  tieCount, (tieCount == 1U) ? "" : "s");
-            } else {
-              ImGui::TextColored(theme_tone_color(ThemeTone::Success),
-                                 "Active game camera");
-            }
-          } else {
-            ImGui::TextDisabled(
-                "Not selected -- another camera has higher priority");
-          }
-        }
-
-        // Optional live preview (acceptance: "optional live camera
-        // preview"): reuses the existing SceneCapture render-to-texture
-        // pipeline when the author also attaches a Scene Capture component
-        // to this entity, rather than duplicating a second capture path.
-        runtime::SceneCaptureComponent preview{};
-        if ((editor_session().world != nullptr) &&
-            editor_session().world->get_scene_capture_component(entity,
-                                                                 &preview)) {
-          ImGui::Separator();
-          ImGui::TextUnformatted("Live Preview (via Scene Capture)");
-          draw_scene_capture_preview(entity, preview);
-        } else {
-          ImGui::TextDisabled(
-              "Live preview: add a Scene Capture component for a rendered "
-              "preview");
-        }
-
-        return modified;
+        return draw_camera_fields(entity, c, g_showAdvanced);
       });
 }
 // 19 sections above cover every registry row except Name, Tags,

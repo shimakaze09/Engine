@@ -226,6 +226,12 @@ component_descriptor(const ReflectedComponentDescriptors &descs,
 bool find_reflected_component_descriptors(
     ReflectedComponentDescriptors *outDescs, const char *logChannel) noexcept;
 
+/// Writes `instance`'s reflected fields, one member per field descriptor
+/// in descriptor order, into the object the caller has open, so a codec
+/// can write members of its own beside them.
+bool write_reflected_fields(core::JsonWriter &writer,
+                            const core::TypeDescriptor &descriptor,
+                            const void *instance) noexcept;
 /// Writes `instance` as a JSON object keyed `componentName`, one entry per
 /// reflection field descriptor.
 bool write_reflected_component(core::JsonWriter &writer,
@@ -382,6 +388,23 @@ bool read_audio_source_component(const core::JsonParser &parser,
                                  const core::JsonValue &value,
                                  const ReflectedComponentDescriptors &descs,
                                  AudioSourceComponent *outComponent) noexcept;
+
+// --- CameraComponent (serialization_camera.cpp) ---------------------------
+
+/// Writes the camera under kJsonKeyCameraComponent: its reflected lens and
+/// priority fields, then its Post Profile as an AssetRef under
+/// "postProfile" only when it names one, so a camera without one writes
+/// what the reflected writer alone wrote.
+bool write_camera_component(core::JsonWriter &writer,
+                            const ReflectedComponentDescriptors &descs,
+                            const CameraComponent &component) noexcept;
+/// Reads a camera. An absent field keeps its default; a malformed one, or
+/// a "postProfile" that is not an asset reference, refuses the whole
+/// component.
+bool read_camera_component(const core::JsonParser &parser,
+                           const core::JsonValue &value,
+                           const ReflectedComponentDescriptors &descs,
+                           CameraComponent *outComponent) noexcept;
 
 // --- ParticleEmitterComponent (serialization_effects.cpp) ------------------
 

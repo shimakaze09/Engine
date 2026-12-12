@@ -97,6 +97,8 @@ bool decode_prefab_component(const core::JsonParser &parser,
     return read_audio_source_component(parser, value, descs, out);
   } else if constexpr (std::is_same_v<T, ParticleEmitterComponent>) {
     return read_particle_emitter_component(parser, value, descs, out);
+  } else if constexpr (std::is_same_v<T, CameraComponent>) {
+    return read_camera_component(parser, value, descs, out);
   } else {
     static_cast<void>(documentVersion);
     return read_reflected_component(parser, value,
@@ -160,6 +162,8 @@ bool encode_prefab_component(core::JsonWriter &w, const char *key,
   } else if constexpr (std::is_same_v<T, ParticleEmitterComponent>) {
     write_particle_emitter_component(w, component);
     return true;
+  } else if constexpr (std::is_same_v<T, CameraComponent>) {
+    return write_camera_component(w, descs, component);
   } else {
     return write_reflected_component(
         w, key, component_descriptor(descs, &component), &component);

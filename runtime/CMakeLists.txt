@@ -5,6 +5,7 @@ engine_add_module_library(engine_runtime
     src/camera_manager.cpp
     src/spring_arm_update.cpp
     src/camera_component_update.cpp
+    src/camera_post_profiles.cpp
     src/editor_asset_service.cpp
     src/editor_bridge.cpp
     src/engine.cpp
@@ -22,6 +23,7 @@ engine_add_module_library(engine_runtime
     src/particle_simulation.cpp
     src/json_document.cpp
     src/particle_system.cpp
+    src/post_profile.cpp
     src/engine_pipeline.cpp
     src/pipeline_production_loaders.cpp
     src/scene_transition.cpp
@@ -64,6 +66,7 @@ engine_add_module_library(engine_runtime
     src/serialization_util.cpp
     src/serialization_audio.cpp
     src/serialization_descriptors.cpp
+    src/serialization_camera.cpp
     src/serialization_effects.cpp
     src/service_registry.cpp
     src/timer_manager.cpp

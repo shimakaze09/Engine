@@ -36,6 +36,10 @@ void update_persistent_cameras(World &world, float dt) noexcept;
 core::Entity find_authored_active_camera(const World &world,
                                          std::uint32_t *outTieCount) noexcept;
 
+/// True when the World holds an active CameraComponent, which is what the
+/// camera manager publishes from.
+bool world_has_active_camera(const World &world) noexcept;
+
 /// Derives the renderer-facing pose (position/target/up/fov/near/far) the
 /// entity's CameraComponent would publish -- the same -Z-forward/+Y-up
 /// convention update_persistent_cameras uses -- without touching

@@ -60,6 +60,7 @@
 #include "engine/renderer/texture_loader.h"
 #include "engine/runtime/animation_system.h"
 #include "engine/runtime/camera_component_update.h"
+#include "engine/runtime/camera_post_profiles.h"
 #include "engine/runtime/collision_layers.h"
 #include "engine/runtime/audio_sources.h"
 #include "engine/runtime/particle_emitters.h"
@@ -278,17 +279,6 @@ const char *world_phase_to_string(runtime::WorldPhase phase) noexcept {
   }
 }
 
-/// True when the World holds an active Camera, which is what the camera
-/// manager publishes from.
-bool world_has_active_camera(const runtime::World &world) noexcept {
-  bool any = false;
-  world.for_each<runtime::CameraComponent>(
-      [&any](runtime::Entity, const runtime::CameraComponent &camera) noexcept {
-        any = any || camera.active;
-      });
-  return any;
-}
-
 /// Whether a pending scene change commits this frame. It waits out an
 /// editor pause, as the simulation does; an agent's hold lets it commit,
 /// so a scene opens unstepped.
@@ -367,6 +357,9 @@ struct EnginePipeline::Impl final {
   /// stepped in run_fixed_tick_scripts; its pools free with this Impl.
   runtime::ParticleEmitters particleEmitters{
       runtime::production_particle_textures()};
+  /// The Post Profiles the game camera finishes its view with.
+  runtime::CameraPostProfiles cameraPost{
+      runtime::production_grading_lut_textures()};
   /// The tables scripting reaches this run through, whose effects act on
   /// particleEmitters; bound while the run publishes.
   scripting::RuntimeServices scriptingServices =
@@ -946,6 +939,7 @@ void EnginePipeline::Impl::teardown() noexcept {
   runtime::release_scene_environment(&sceneEnvironment,
                                      &release_material_texture_production,
                                      nullptr);
+  cameraPost.clear();
   sceneNavigation.clear();
   navAgents.clear();
   audioSources.clear();
@@ -1520,7 +1514,7 @@ void EnginePipeline::Impl::stage_camera() noexcept {
   // A Camera appearing or going is published on its own frame, step or
   // none, with no pair carried across (one side presents no camera): a wait
   // for the next step left the Game view black at an uncapped frame rate.
-  if (gameCameraPresent != world_has_active_camera(*world)) {
+  if (gameCameraPresent != runtime::world_has_active_camera(*world)) {
     cameraSampleValid = false;
   }
   if (clock.stepsThisFrame > 0U) {
@@ -1846,8 +1840,7 @@ void EnginePipeline::Impl::stage_render() noexcept {
   // once-only work. The Scene view, when the editor shows one, draws the
   // debug overlays (gizmos, script lines) the way an authoring view does;
   // without one the Game view draws them.
-  renderer::RenderViewDesc gameView{};
-  gameView.id = renderer::RenderViewId::Game;
+  renderer::RenderViewDesc gameView{}; // RenderViewId::Game
   gameView.camera = renderer::get_active_camera();
   // Only a Camera renders the game: with none published the view draws
   // nothing but its clear, as Unity's "No cameras rendering" and Godot's
@@ -1859,6 +1852,7 @@ void EnginePipeline::Impl::stage_render() noexcept {
        bridge->game_view_visible());
   gameView.drawOverlays = !sceneViewThisFrame;
   gameView.particles = &particleEmitters.draw_list();
+  gameView.post = cameraPost.game_view_settings(*world, assetCatalog.get());
   sceneView.particles = gameView.particles;
   renderer::flush_renderer_view(
       gameView, commandBuffer->view(), meshRegistry.get(),

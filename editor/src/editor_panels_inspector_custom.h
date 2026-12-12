@@ -39,6 +39,13 @@ bool draw_audio_source_fields(runtime::Entity entity,
 bool draw_particle_emitter_fields(runtime::ParticleEmitterComponent &emitter,
                                   bool editable, bool showAdvanced) noexcept;
 
+/// Draws CameraComponent's Post Profile picker, listing Post Profile
+/// assets, ahead of its reflected lens and priority fields, then whether
+/// it is the camera the game renders from and its live preview; returns
+/// true if a setting changed.
+bool draw_camera_fields(runtime::Entity entity, runtime::CameraComponent &camera,
+                        bool showAdvanced) noexcept;
+
 /// Draws LightComponent's Type combo ahead of its generic reflected fields
 /// (color/direction/intensity); returns true if the type changed.
 bool draw_light_type_combo(runtime::LightComponent &light) noexcept;

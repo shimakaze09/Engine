@@ -370,6 +370,9 @@ void make_test_value(CameraComponent *out) noexcept {
   out->priority = 3.5F;
   out->blendSpeed = 7.5F;
   out->active = false;
+  out->postProfileRef = engine::core::AssetRef{
+      engine::core::AssetGuid{0x5e2f6a7b8c9d0e1fULL, 0x2a3b4c5d6e7f8091ULL},
+      0U};
 }
 
 bool components_equal(const CameraComponent &a,
@@ -378,7 +381,7 @@ bool components_equal(const CameraComponent &a,
          (a.orthographicSize == b.orthographicSize) &&
          (a.nearPlane == b.nearPlane) && (a.farPlane == b.farPlane) &&
          (a.priority == b.priority) && (a.blendSpeed == b.blendSpeed) &&
-         (a.active == b.active);
+         (a.active == b.active) && (a.postProfileRef == b.postProfileRef);
 }
 
 void make_test_value(SkyLightComponent *out) noexcept {

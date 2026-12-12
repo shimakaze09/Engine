@@ -16,20 +16,10 @@
 #include "engine/renderer/particle_draw.h"
 #include "engine/runtime/particle_simulation.h"
 #include "engine/runtime/particle_system.h"
+#include "engine/runtime/texture_loader_hooks.h"
 #include "engine/runtime/world.h"
 
 namespace engine::runtime {
-
-/// How a Particle System asset's texture is loaded and released: the
-/// renderer's texture loader in the running engine, a stand-in in tests.
-/// A null load leaves every asset untextured.
-struct ParticleTextureLoader final {
-  renderer::TextureHandle (*load)(const char *virtualPath,
-                                  void *userData) noexcept = nullptr;
-  void (*release)(renderer::TextureHandle texture,
-                  void *userData) noexcept = nullptr;
-  void *userData = nullptr;
-};
 
 /// The particle pools of ParticleEmitter components, one entry per
 /// emitter.
@@ -41,7 +31,7 @@ public:
   /// are left out, with one warning.
   static constexpr std::size_t kMaxDrawnParticles = 65536U;
 
-  explicit ParticleEmitters(const ParticleTextureLoader &textures = {}) noexcept
+  explicit ParticleEmitters(const TextureLoaderHooks &textures = {}) noexcept
       : m_textures(textures) {}
   ~ParticleEmitters() noexcept;
   ParticleEmitters(const ParticleEmitters &) = delete;
@@ -127,7 +117,7 @@ private:
   Entry m_entries[World::kMaxParticleEmitterComponents]{};
   LoadedSystem m_systems[kMaxLoadedSystems]{};
   std::uint32_t m_contentEpoch = 0U;
-  ParticleTextureLoader m_textures{};
+  TextureLoaderHooks m_textures{};
   renderer::ParticleBatch m_batches[World::kMaxParticleEmitterComponents]{};
   /// kMaxDrawnParticles instances, allocated when an emitter first starts.
   renderer::ParticleInstance *m_instances = nullptr;

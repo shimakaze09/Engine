@@ -41,16 +41,27 @@ renderer::TextureHandle load_particle_texture(const char *virtualPath,
   return renderer::load_texture(virtualPath, renderer::TextureColorSpace::Srgb);
 }
 
-void release_particle_texture(renderer::TextureHandle handle,
-                              void * /*userData*/) noexcept {
+void release_loaded_texture(renderer::TextureHandle handle,
+                            void * /*userData*/) noexcept {
   renderer::unload_texture(handle);
+}
+
+renderer::TextureHandle load_grading_lut(const char *virtualPath,
+                                         void * /*userData*/) noexcept {
+  return renderer::load_texture(virtualPath,
+                                renderer::TextureColorSpace::Linear);
 }
 
 } // namespace
 
-ParticleTextureLoader production_particle_textures() noexcept {
-  return ParticleTextureLoader{&load_particle_texture,
-                               &release_particle_texture, nullptr};
+TextureLoaderHooks production_particle_textures() noexcept {
+  return TextureLoaderHooks{&load_particle_texture, &release_loaded_texture,
+                            nullptr};
+}
+
+TextureLoaderHooks production_grading_lut_textures() noexcept {
+  return TextureLoaderHooks{&load_grading_lut, &release_loaded_texture,
+                            nullptr};
 }
 
 } // namespace engine::runtime

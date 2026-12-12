@@ -343,7 +343,83 @@ bool field_bytes_are_zero(const core::TypeDescriptor &descriptor,
   return true;
 }
 
+/// Writes the `T` behind `field` through `write`; false when the field
+/// does not resolve to a `T`.
+template <typename T, typename Write>
+bool write_field_as(const core::TypeDescriptor &descriptor,
+                    const core::TypeField &field, const void *instance,
+                    Write write) noexcept {
+  const T *value = descriptor.field_ptr<T>(instance, field);
+  if (value == nullptr) {
+    return false;
+  }
+  write(*value);
+  return true;
+}
+
+/// Writes one reflected field under its wire key.
+bool write_reflected_field(core::JsonWriter &writer,
+                           const core::TypeDescriptor &descriptor,
+                           const core::TypeField &field,
+                           const void *instance) noexcept {
+  const char *key = field.key;
+  switch (field.kind) {
+  case core::TypeField::Kind::Float:
+    return write_field_as<float>(descriptor, field, instance, [&](float v) {
+      writer.write_float(key, v);
+    });
+  case core::TypeField::Kind::Uint32:
+    return write_field_as<std::uint32_t>(
+        descriptor, field, instance,
+        [&](std::uint32_t v) { writer.write_uint(key, v); });
+  case core::TypeField::Kind::Bool:
+    return write_field_as<bool>(descriptor, field, instance,
+                                [&](bool v) { writer.write_bool(key, v); });
+  case core::TypeField::Kind::Vec2:
+    return write_field_as<math::Vec2>(
+        descriptor, field, instance,
+        [&](const math::Vec2 &v) { write_vec2(writer, key, v); });
+  case core::TypeField::Kind::Vec3:
+    return write_field_as<math::Vec3>(
+        descriptor, field, instance,
+        [&](const math::Vec3 &v) { write_vec3(writer, key, v); });
+  case core::TypeField::Kind::Vec4:
+    return write_field_as<math::Vec4>(
+        descriptor, field, instance,
+        [&](const math::Vec4 &v) { write_vec4(writer, key, v); });
+  case core::TypeField::Kind::Quat:
+    return write_field_as<math::Quat>(
+        descriptor, field, instance,
+        [&](const math::Quat &v) { write_quat(writer, key, v); });
+  case core::TypeField::Kind::Int32:
+    // Current scene components do not contain signed integer fields.
+    return false;
+  }
+  return false;
+}
+
 } // namespace
+
+bool write_reflected_fields(core::JsonWriter &writer,
+                            const core::TypeDescriptor &descriptor,
+                            const void *instance) noexcept {
+  if (instance == nullptr) {
+    return false;
+  }
+  for (std::size_t i = 0U; i < descriptor.fieldCount; ++i) {
+    const core::TypeField &field = descriptor.fields[i];
+    const bool omitted =
+        (field.key == nullptr) ||
+        (field.omitWhenZero &&
+         field_bytes_are_zero(descriptor, field, instance));
+    if (!omitted && (!write_reflected_field(writer, descriptor, field,
+                                            instance) ||
+                     writer.failed())) {
+      return false;
+    }
+  }
+  return !writer.failed();
+}
 
 bool write_reflected_component(core::JsonWriter &writer,
                                const char *componentName,
@@ -352,99 +428,11 @@ bool write_reflected_component(core::JsonWriter &writer,
   if ((componentName == nullptr) || (instance == nullptr)) {
     return false;
   }
-
   writer.write_key(componentName);
   writer.begin_object();
-
-  for (std::size_t i = 0U; i < descriptor.fieldCount; ++i) {
-    const core::TypeField &field = descriptor.fields[i];
-    if (field.key == nullptr) {
-      continue;
-    }
-    if (field.omitWhenZero &&
-        field_bytes_are_zero(descriptor, field, instance)) {
-      continue;
-    }
-
-    switch (field.kind) {
-    case core::TypeField::Kind::Float: {
-      const float *value = descriptor.field_ptr<float>(instance, field);
-      if (value == nullptr) {
-        return false;
-      }
-
-      writer.write_float(field.key, *value);
-      break;
-    }
-    case core::TypeField::Kind::Uint32: {
-      const std::uint32_t *value =
-          descriptor.field_ptr<std::uint32_t>(instance, field);
-      if (value == nullptr) {
-        return false;
-      }
-
-      writer.write_uint(field.key, *value);
-      break;
-    }
-    case core::TypeField::Kind::Bool: {
-      const bool *value = descriptor.field_ptr<bool>(instance, field);
-      if (value == nullptr) {
-        return false;
-      }
-
-      writer.write_bool(field.key, *value);
-      break;
-    }
-    case core::TypeField::Kind::Vec2: {
-      const math::Vec2 *value =
-          descriptor.field_ptr<math::Vec2>(instance, field);
-      if (value == nullptr) {
-        return false;
-      }
-
-      write_vec2(writer, field.key, *value);
-      break;
-    }
-    case core::TypeField::Kind::Vec3: {
-      const math::Vec3 *value =
-          descriptor.field_ptr<math::Vec3>(instance, field);
-      if (value == nullptr) {
-        return false;
-      }
-
-      write_vec3(writer, field.key, *value);
-      break;
-    }
-    case core::TypeField::Kind::Vec4: {
-      const math::Vec4 *value =
-          descriptor.field_ptr<math::Vec4>(instance, field);
-      if (value == nullptr) {
-        return false;
-      }
-
-      write_vec4(writer, field.key, *value);
-      break;
-    }
-    case core::TypeField::Kind::Quat: {
-      const math::Quat *value =
-          descriptor.field_ptr<math::Quat>(instance, field);
-      if (value == nullptr) {
-        return false;
-      }
-
-      write_quat(writer, field.key, *value);
-      break;
-    }
-    case core::TypeField::Kind::Int32:
-      // Current scene components do not contain signed integer fields.
-      return false;
-    }
-
-    if (writer.failed()) {
-      return false;
-    }
+  if (!write_reflected_fields(writer, descriptor, instance)) {
+    return false;
   }
-
   writer.end_object();
   return !writer.failed();
 }

@@ -2015,6 +2015,22 @@ engine_add_test_executable(engine_unit_particle_emitters
     engine_content
 )
 
+engine_add_test_executable(engine_unit_post_profile
+    SOURCES
+    post_profile_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+)
+
+engine_add_test_executable(engine_unit_camera_post_profiles
+    SOURCES
+    camera_post_profiles_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_component_registry
     SOURCES
     component_registry_test.cpp
