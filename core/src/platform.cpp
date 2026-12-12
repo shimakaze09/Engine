@@ -631,6 +631,7 @@ bool platform_poll_event(PlatformEvent *outEvent) noexcept {
   if ((outEvent == nullptr) || !SDL_PollEvent(&g_polledEvent)) {
     return false;
   }
+  platform_detail::window_frame_event(g_polledEvent);
   if ((g_polledEvent.type == SDL_EVENT_WINDOW_RESIZED) &&
       (g_window != nullptr) &&
       ((SDL_GetWindowFlags(g_window) &

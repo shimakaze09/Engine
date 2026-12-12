@@ -66,15 +66,17 @@ add_custom_target(engine_build_info ALL
 
 # The OS services that do not use SDL (environment, random bytes, process
 # memory, console attach, temp and save-base directories, the loopback
-# socket) are one file per OS, chosen here so no source branches on _WIN32
-# for them. Every
+# socket, what a native window frame adds to SDL's borderless window) are
+# one file per OS, chosen here so no source branches on _WIN32 for them. Every
 # non-Windows target, Emscripten and Apple included, takes the POSIX file.
 if(WIN32)
     set(ENGINE_CORE_PLATFORM_OS_SOURCE src/platform_os_windows.cpp)
     set(ENGINE_CORE_SOCKET_SOURCE src/loopback_socket_windows.cpp)
+    set(ENGINE_CORE_FRAME_OS_SOURCE src/platform_frame_windows.cpp)
 else()
     set(ENGINE_CORE_PLATFORM_OS_SOURCE src/platform_os_posix.cpp)
     set(ENGINE_CORE_SOCKET_SOURCE src/loopback_socket_posix.cpp)
+    set(ENGINE_CORE_FRAME_OS_SOURCE src/platform_frame_posix.cpp)
 endif()
 
 engine_add_module_library(engine_core
@@ -126,6 +128,7 @@ engine_add_module_library(engine_core
     src/platform_window_frame.cpp
     ${ENGINE_CORE_PLATFORM_OS_SOURCE}
     ${ENGINE_CORE_SOCKET_SOURCE}
+    ${ENGINE_CORE_FRAME_OS_SOURCE}
     src/project_data.cpp
     src/profiler.cpp
     src/reflect.cpp
@@ -152,9 +155,11 @@ engine_add_module_library(engine_core
 # The generated header must exist before anything compiles against it.
 add_dependencies(engine_core engine_build_info)
 
-# PRIVATE: Winsock is the loopback socket's implementation on Windows.
+# PRIVATE: Winsock is the loopback socket's implementation on Windows, and
+# DWM and the common controls' window subclassing are the app-drawn
+# frame's (platform_frame_windows.cpp).
 if(WIN32)
-    target_link_libraries(engine_core PRIVATE ws2_32)
+    target_link_libraries(engine_core PRIVATE ws2_32 dwmapi comctl32)
 endif()
 
 # Precompiled header remains PRIVATE via engine_add_module_library(... PCH ...).
