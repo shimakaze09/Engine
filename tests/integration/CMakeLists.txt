@@ -1344,6 +1344,19 @@ engine_add_test_executable(engine_integration_lua_print_log
     integration
 )
 
+engine_add_test_executable(engine_integration_lua_service_namespaces
+    SOURCES
+    lua_service_namespaces_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/scripting/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    engine_lua
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_lua_entity_argument_report
     SOURCES
     lua_entity_argument_report_test.cpp

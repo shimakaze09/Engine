@@ -552,6 +552,20 @@ the last scene load, or one naming a destroyed entity. The first such
 call from each script line logs a Warning naming the file, the line, the
 binding and the reason (`engine_integration_lua_entity_argument_report`).
 
+Engine services are also grouped into namespaces, as Unity's scripts reach
+`Physics`, `Input` and `Time`. The namespaces are `Physics`, `Audio`,
+`Scene`, `Input`, `Time`, `Random`, `Debug`, `Navigation` and `Assets`.
+Some examples: `Physics.raycast`, `Audio.play`, `Scene.load`,
+`Scene.find`, `Input.is_key_down`, `Time.delta`, `Random.int`.
+
+- Each member is the `engine.*` function it stands for: `Audio.play` is
+  `engine.play_sound` and `Time.delta` is `engine.delta_time`. A call
+  behaves the same through either name.
+- One table in `scripting/src/service_namespaces.cpp` lists them
+  (`engine_integration_lua_service_namespaces`).
+- An entity's own settings, such as a collider's friction or an Audio
+  Source's playback, stay on `engine.*` until component views carry them.
+
 `engine.get_component(entity, Components.LightComponent)` returns a view
 of one component, as Unity's `GetComponent` returns one. `Components`
 names each persistent component by its scene key
