@@ -84,8 +84,11 @@ link, and on an Android and an iOS device.
 **Renders like Unreal.** An indoor-outdoor scene built in the editor
 shows, together: dynamic global illumination and reflections that follow
 a moving sun, a physically based sky with volumetric fog, soft shadows
-from the sun and from dozens of moving local lights, layered materials,
-decals, and temporal anti-aliasing with upscaling. It holds 60 fps at
+from the sun and from dozens of moving local lights, layered materials
+and shading authored in a node graph, decals, visual effects (fire,
+smoke, sparks) authored and previewed in the editor, film-detail meshes
+drawn through virtualized geometry with no hand-made levels of detail,
+and a per-camera post stack with temporal anti-aliasing and upscaling. It holds 60 fps at
 1440p on a mid-range desktop GPU, is confirmed by a dated human
 observation on real hardware, and is guarded by a golden-image test.
 
