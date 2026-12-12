@@ -4,6 +4,9 @@
 //   second update starts no second voice;
 // - a spatial source follows its entity: moved far from the listener it
 //   is quieter;
+// - a playing source follows its component's volume, as a script's write
+//   through a component view changes it: a quarter of the volume plays a
+//   quarter of the level, on the voice it had;
 // - disabling it, removing its component, destroying its entity, changing
 //   its sound, replacing the World's content and clear() each stop it;
 // - a source that does not play on start, or a one-shot that ended, does
@@ -23,6 +26,7 @@
 #include "engine/runtime/audio_sources.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -173,6 +177,36 @@ void check_spatial(World &world, const engine::content::AssetCatalog *catalog) {
                 "a spatial source follows its entity (%.4f near, %.4f far)",
                 static_cast<double>(near), static_cast<double>(far));
   g_tests.check((near > 0.1F) && (far < (0.25F * near)), what);
+  sources.clear();
+  engine::runtime::reset_world(world);
+}
+
+void check_volume_follows(World &world,
+                          const engine::content::AssetCatalog *catalog) {
+  AudioSources sources{};
+  const Entity entity =
+      make_source(world, looping(kLevelRef), engine::math::Vec3());
+  static_cast<void>(update_and_mix(sources, world, catalog));
+  const float full = update_and_mix(sources, world, catalog);
+  const engine::audio::VoiceHandle voice = sources.voice_of(entity);
+  AudioSourceComponent quieter{};
+  static_cast<void>(world.get_audio_source(entity, &quieter));
+  quieter.volume = 0.25F;
+  static_cast<void>(world.add_audio_source(entity, quieter));
+  static_cast<void>(update_and_mix(sources, world, catalog));
+  const float quarter = update_and_mix(sources, world, catalog);
+  char what[112] = {};
+  std::snprintf(what, sizeof(what),
+                "a playing source follows its volume (%.5f full, %.5f at a "
+                "quarter)",
+                static_cast<double>(full), static_cast<double>(quarter));
+  // The level is constant and the gain exact, so the only error is the
+  // mixer's float rounding of one sample, well under 0.1% of full scale.
+  g_tests.check((full > 0.1F) && (std::fabs(quarter - (0.25F * full)) <
+                                  (0.001F * full)),
+                what);
+  g_tests.check(sources.voice_of(entity) == voice,
+                "a volume change keeps the voice playing");
   sources.clear();
   engine::runtime::reset_world(world);
 }
@@ -411,6 +445,7 @@ int main() {
   }
   check_lifecycle(*world, catalog.get());
   check_spatial(*world, catalog.get());
+  check_volume_follows(*world, catalog.get());
   check_not_restarted(*world, catalog.get());
   check_play_and_stop(*world, catalog.get());
   check_pause_and_restart(*world, catalog.get());
