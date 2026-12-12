@@ -453,6 +453,21 @@ engine_add_test_executable(engine_integration_particles_gpu
 set_tests_properties(engine_integration_particles_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_shading_models_gpu
+    SOURCES
+    shading_models_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_shading_models_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_alpha_blend_gpu
     SOURCES
     alpha_blend_gpu_test.cpp
@@ -609,6 +624,23 @@ engine_add_test_executable(engine_integration_editor_cjk_glyph_gpu
     gpu;integration
 )
 set_tests_properties(engine_integration_editor_cjk_glyph_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+engine_add_test_executable(engine_integration_editor_particle_panel_gpu
+    SOURCES
+    editor_particle_panel_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    engine_editor
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_editor_particle_panel_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
 engine_add_test_executable(engine_integration_pipeline_tick_cadence

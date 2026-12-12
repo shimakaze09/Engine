@@ -28,7 +28,7 @@
 #include "engine/runtime/world.h"
 
 #include "editor_commands.h"
-#include "editor_material_edit.h"
+#include "editor_asset_documents.h"
 #include "editor_session.h"
 
 namespace engine::editor {
@@ -557,11 +557,11 @@ void request_scene_open(const char *path) noexcept {
 }
 
 bool request_scene_quit() noexcept {
-  // Quit ends every document at once, so the gate covers the material
-  // document too; New/Open replace only the scene and leave an open
-  // material (and its dirty state) untouched, so they gate on the scene
+  // Quit ends every document at once, so the gate covers the asset
+  // documents too; New/Open replace only the scene and leave an open
+  // asset (and its dirty state) untouched, so they gate on the scene
   // alone.
-  if (!scene_document_is_dirty() && !material_editor_is_dirty()) {
+  if (!scene_document_is_dirty() && !any_asset_document_dirty()) {
     return true;
   }
   arm_pending_action(PendingSceneAction::Quit, nullptr);
@@ -569,7 +569,7 @@ bool request_scene_quit() noexcept {
 }
 
 bool request_scene_project_switch(const char *path) noexcept {
-  if (!scene_document_is_dirty() && !material_editor_is_dirty()) {
+  if (!scene_document_is_dirty() && !any_asset_document_dirty()) {
     return true;
   }
   arm_pending_action(PendingSceneAction::SwitchProject,
@@ -615,29 +615,28 @@ bool scene_document_prompt_open() noexcept {
   return editor_session().document.unsavedPromptOpen;
 }
 
-bool scene_document_prompt_covers_material() noexcept {
+bool scene_document_prompt_covers_assets() noexcept {
   const SceneDocumentState &doc = editor_session().document;
   return doc.unsavedPromptOpen &&
          ((doc.pendingAction == PendingSceneAction::Quit) ||
           (doc.pendingAction == PendingSceneAction::SwitchProject)) &&
-         material_editor_is_dirty();
+         any_asset_document_dirty();
 }
 
 void scene_document_prompt_choose_save() noexcept {
   SceneDocumentState &doc = editor_session().document;
-  if (scene_document_prompt_covers_material()) {
-    if (!save_material_editor()) {
-      // The prompt stays armed with the material's error, exactly as a
-      // failed scene save keeps it: nothing is quit while any covered
-      // document is still unsaved.
-      std::snprintf(doc.lastSaveError, sizeof(doc.lastSaveError), "%s",
-                    material_editor_state().lastSaveError);
+  if (scene_document_prompt_covers_assets()) {
+    // The prompt stays armed with the failed asset's error, exactly as a
+    // failed scene save keeps it: nothing is quit while any covered
+    // document is still unsaved.
+    if (!save_dirty_asset_documents(doc.lastSaveError,
+                                    sizeof(doc.lastSaveError))) {
       return;
     }
     doc.lastSaveError[0] = '\0';
   }
   if (!scene_document_is_dirty()) {
-    // Only the material was unsaved; it is persisted now.
+    // Only asset documents were unsaved; they are persisted now.
     continue_pending_action();
     return;
   }

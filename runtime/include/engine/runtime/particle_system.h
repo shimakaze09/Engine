@@ -156,6 +156,20 @@ struct ParticleSystemDesc final {
 /// comparison, so it is refused too.
 bool particle_system_is_valid(const ParticleSystemDesc &desc) noexcept;
 
+/// Moves every value of `desc` into its range, as the nearest valid asset:
+/// a number to its nearer bound (NaN to the lower), a range's max up to
+/// its min, a burst into the cycle, each curve key after the one before
+/// (a key that cannot fit after it is dropped with those after it), a
+/// count to its array, an unknown shape or blend to the first. A valid
+/// `desc` is left as it is. Cannot fail; allocates nothing.
+void clamp_particle_system(ParticleSystemDesc *desc) noexcept;
+
+/// True when `a` and `b` describe the same Particle System: every member
+/// equal, the bursts and curve keys compared up to their counts. Cannot
+/// fail; allocates nothing.
+bool particle_systems_equal(const ParticleSystemDesc &a,
+                            const ParticleSystemDesc &b) noexcept;
+
 /// The colour a particle has at `t`, the fraction of its life, from 0 to
 /// 1. Cannot fail; allocates nothing.
 math::Vec4 particle_color_at(const ParticleSystemDesc &desc, float t) noexcept;

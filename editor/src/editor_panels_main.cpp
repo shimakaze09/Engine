@@ -3,13 +3,13 @@
 
 #include "editor_panels_main.h"
 
+#include "editor_asset_documents.h"
 #include "editor_asset_place.h"
 #include "editor_autosave.h"
 #include "editor_commands.h"
 #include "editor_entity_menus.h"
 #include "editor_entity_rename.h"
 #include "editor_hierarchy_walk.h"
-#include "editor_material_edit.h"
 #include "editor_panels_console.h"
 #include "editor_panels_diagnostics.h"
 #include "editor_play_mode.h"
@@ -73,6 +73,44 @@
 
 namespace engine::editor {
 
+/// Appends `text` to `out` while it fits; `used` is how much is filled.
+static void append_text(char *out, std::size_t size, std::size_t *used,
+                        const char *text) noexcept {
+  const int wrote = std::snprintf(out + *used, size - *used, "%s", text);
+  if (wrote > 0) {
+    *used = std::min(size - 1U, *used + static_cast<std::size_t>(wrote));
+  }
+}
+
+/// The quit and project-switch prompt's question, naming every unsaved
+/// document it covers: the scene when it is dirty, then each dirty asset
+/// document as its kind and path.
+static void quit_question(char *out, std::size_t size) noexcept {
+  std::size_t used = 0U;
+  append_text(out, size, &used, "Save changes to");
+  const char *separator = " ";
+  char name[600] = {};
+  if (scene_document_is_dirty()) {
+    std::snprintf(name, sizeof(name), "%s\"%s\"", separator,
+                  scene_document_display_name());
+    append_text(out, size, &used, name);
+    separator = " and ";
+  }
+  AssetDocumentRef documents[kEditorAssetDocumentCount] = {};
+  const std::size_t count =
+      editor_asset_documents(documents, kEditorAssetDocumentCount);
+  for (std::size_t i = 0U; i < count; ++i) {
+    if (asset_document_is_dirty(*documents[i].document,
+                                *documents[i].history)) {
+      std::snprintf(name, sizeof(name), "%s%s \"%s\"", separator,
+                    documents[i].kind, documents[i].document->virtualPath);
+      append_text(out, size, &used, name);
+      separator = " and ";
+    }
+  }
+  append_text(out, size, &used, " before quitting?");
+}
+
 /// Draws the Save/Discard/Cancel confirm modal that gates
 /// New/Open/quit while the document is dirty; the decision itself is
 /// production logic in editor_scene_document.cpp/scene_document_prompt_*,
@@ -97,17 +135,10 @@ static void draw_unsaved_changes_prompt() noexcept {
                              ImGuiWindowFlags_AlwaysAutoResize)) {
     // The prompt names every document it stands for, so Save and Discard
     // read as decisions about exactly those documents.
-    const bool sceneDirty = scene_document_is_dirty();
-    if (scene_document_prompt_covers_material()) {
-      const char *materialPath = material_editor_state().virtualPath;
-      if (sceneDirty) {
-        ImGui::Text("Save changes to \"%s\" and material \"%s\" before "
-                    "quitting?",
-                    scene_document_display_name(), materialPath);
-      } else {
-        ImGui::Text("Save changes to material \"%s\" before quitting?",
-                    materialPath);
-      }
+    if (scene_document_prompt_covers_assets()) {
+      char question[1024] = {};
+      quit_question(question, sizeof(question));
+      ImGui::TextUnformatted(question);
     } else {
       ImGui::Text("Save changes to \"%s\" before continuing?",
                   scene_document_display_name());

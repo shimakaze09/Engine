@@ -195,7 +195,7 @@ int check_scene_save_never_clears_material_dirtiness() noexcept {
   open_material_editor(kVirtualPathA);
   edit_roughness(0.77F);
   if (request_scene_quit() || !scene_document_prompt_open() ||
-      !scene_document_prompt_covers_material()) {
+      !scene_document_prompt_covers_assets()) {
     return 2;
   }
   scene_document_prompt_choose_cancel();
@@ -242,7 +242,7 @@ int check_quit_save_persists_both_documents() noexcept {
     return 3;
   }
 
-  if (request_scene_quit() || !scene_document_prompt_covers_material()) {
+  if (request_scene_quit() || !scene_document_prompt_covers_assets()) {
     return 4;
   }
   scene_document_prompt_choose_cancel();
@@ -505,7 +505,7 @@ int check_scene_switch_leaves_material_document_alone() noexcept {
       !exactly_equal(roughness_live(kVirtualPathA), 0.77F)) {
     return 3;
   }
-  if (request_scene_quit() || !scene_document_prompt_covers_material()) {
+  if (request_scene_quit() || !scene_document_prompt_covers_assets()) {
     return 4;
   }
   return 0;
@@ -531,7 +531,7 @@ int check_unrecorded_edit_keeps_document_dirty() noexcept {
   if (!material_editor_is_dirty() || material_editor_history().can_undo()) {
     return 3;
   }
-  if (request_scene_quit() || !scene_document_prompt_covers_material()) {
+  if (request_scene_quit() || !scene_document_prompt_covers_assets()) {
     return 4;
   }
   scene_document_prompt_choose_cancel();

@@ -68,59 +68,19 @@ void finalize_pending_gesture() noexcept {
   g_history.execute(cmd);
 }
 
-/// Copies a loaded bridge state into the panel state and marks the
-/// document clean at the current history position.
-/// Remembers what the material's file holds now, after an open, a reload or
-/// a save.
-void record_disk_fingerprint() noexcept {
-  g_state.diskFingerprint = core::FileFingerprint{};
-  static_cast<void>(runtime::document_fingerprint(g_state.virtualPath,
-                                                  &g_state.diskFingerprint));
-  g_state.diskConflict = false;
-}
-
-/// Writes the open material, checking first, unless `overwrite`, that its
-/// file still holds what it held when opened or last saved.
-bool save_material(bool overwrite) noexcept {
-  if (!g_state.open || !g_state.found) {
-    return false;
-  }
-  finalize_pending_gesture();
-
-  if (!overwrite) {
-    core::FileFingerprint onDisk{};
-    const core::FileReadResult read =
-        runtime::document_fingerprint(g_state.virtualPath, &onDisk);
-    // A file deleted since is no conflict: writing it again loses nothing.
-    const bool unreadable = (read == core::FileReadResult::Unreadable);
-    if (unreadable || (onDisk.exists && !(onDisk == g_state.diskFingerprint))) {
-      g_state.diskConflict = true;
-      std::snprintf(g_state.lastSaveError, sizeof(g_state.lastSaveError),
-                    unreadable ? "%.200s could not be read to check it for "
-                                 "outside changes; Overwrite or Reload from "
-                                 "Disk"
-                               : "%.200s changed on disk since it was opened; "
-                                 "Overwrite or Reload from Disk",
-                    g_state.virtualPath);
-      core::log_message(core::LogLevel::Warning, kLogChannel,
-                        g_state.lastSaveError);
-      return false;
-    }
-  }
-
+/// Writes the open material; the gate has checked its file first.
+bool write_material(void *) noexcept {
   const char *parent = g_state.hasParent ? g_state.parentVirtualPath : nullptr;
   if (!runtime::editor_save_material(g_state.virtualPath, parent)) {
     std::snprintf(g_state.lastSaveError, sizeof(g_state.lastSaveError),
                   "failed to write material %s", g_state.virtualPath);
     return false;
   }
-  g_state.lastSaveError[0] = '\0';
-  g_state.savedHistoryToken = g_history.current_token();
-  g_state.unrecordedEdit = false;
-  record_disk_fingerprint();
   return true;
 }
 
+/// Copies a loaded bridge state into the panel state and marks the
+/// document clean at the current history position.
 void adopt_loaded_state(const runtime::EditorMaterialState &loaded) noexcept {
   g_state.materialId = loaded.materialId;
   g_state.buffer = loaded.params;
@@ -128,15 +88,23 @@ void adopt_loaded_state(const runtime::EditorMaterialState &loaded) noexcept {
   g_state.hasParent = loaded.hasParent;
   std::snprintf(g_state.parentVirtualPath, sizeof(g_state.parentVirtualPath),
                 "%s", loaded.parentVirtualPath);
-  g_state.savedHistoryToken = g_history.current_token();
-  g_state.unrecordedEdit = false;
-  record_disk_fingerprint();
+  asset_document_mark_saved(g_state, g_history);
+}
+
+bool reload_material(void *) noexcept {
+  const runtime::EditorMaterialState reloaded =
+      runtime::editor_reload_material(g_state.virtualPath);
+  if (!reloaded.found) {
+    return false;
+  }
+  adopt_loaded_state(reloaded);
+  return true;
 }
 
 /// Loads `virtualPath` into a fresh state (history dropped): the previous
 /// material, if any, is clean by the time this runs, so no command of its
 /// can still matter.
-void perform_open_material(const char *virtualPath) noexcept {
+void perform_open_material(void *, const char *virtualPath) noexcept {
   finalize_pending_gesture();
   const bool wasUndoTarget = g_state.undoTarget;
 
@@ -154,39 +122,18 @@ void perform_open_material(const char *virtualPath) noexcept {
   }
 }
 
-/// Arms the unsaved-change prompt in front of `action`.
-void arm_pending_action(PendingMaterialAction action,
-                        const char *path) noexcept {
-  g_state.pendingAction = action;
-  g_state.pendingOpenPath[0] = '\0';
-  if (path != nullptr) {
-    std::snprintf(g_state.pendingOpenPath, sizeof(g_state.pendingOpenPath),
-                  "%s", path);
-  }
-  g_state.unsavedPromptOpen = true;
-}
+void close_material(void *) noexcept { close_material_editor(); }
 
-/// Executes the armed action and clears the prompt; runs once the prompt
-/// resolved in favor of proceeding (Save succeeded, or Discard).
-void continue_pending_action() noexcept {
-  const PendingMaterialAction action = g_state.pendingAction;
-  char path[sizeof(g_state.pendingOpenPath)] = {};
-  std::snprintf(path, sizeof(path), "%s", g_state.pendingOpenPath);
-  g_state.pendingAction = PendingMaterialAction::None;
-  g_state.pendingOpenPath[0] = '\0';
-  g_state.unsavedPromptOpen = false;
-
-  switch (action) {
-  case PendingMaterialAction::Close:
-    close_material_editor();
-    break;
-  case PendingMaterialAction::OpenPath:
-    perform_open_material(path);
-    break;
-  case PendingMaterialAction::None:
-  default:
-    break;
-  }
+/// The material editor's steps, as the document gate calls them.
+AssetDocumentOps material_ops() noexcept {
+  AssetDocumentOps ops{};
+  ops.logChannel = kLogChannel;
+  ops.finalize_gesture = [](void *) noexcept { finalize_pending_gesture(); };
+  ops.open = &perform_open_material;
+  ops.close = &close_material;
+  ops.write = &write_material;
+  ops.reload = &reload_material;
+  return ops;
 }
 
 } // namespace
@@ -205,61 +152,30 @@ MaterialEditorState &material_editor_state() noexcept { return g_state; }
 
 CommandHistory &material_editor_history() noexcept { return g_history; }
 
+AssetDocumentRef material_editor_document() noexcept {
+  AssetDocumentRef ref{};
+  ref.kind = "material";
+  ref.document = &g_state;
+  ref.history = &g_history;
+  ref.ops = material_ops();
+  return ref;
+}
+
 bool material_editor_is_dirty() noexcept {
-  if (!g_state.open || !g_state.found) {
-    return false;
-  }
-  return g_state.gestureActive || g_state.unrecordedEdit ||
-         (g_history.current_token() != g_state.savedHistoryToken);
+  return asset_document_is_dirty(g_state, g_history);
 }
 
 void open_material_editor(const char *virtualPath) noexcept {
-  if ((virtualPath == nullptr) || (virtualPath[0] == '\0')) {
-    return;
-  }
-
-  if (g_state.open && (std::strcmp(g_state.virtualPath, virtualPath) == 0)) {
-    // Already open on this material: keep the live buffer (do not discard
-    // unsaved edits by reloading over them).
-    return;
-  }
-
-  if (g_state.unsavedPromptOpen) {
-    // One deferred action at a time; the prompt already on screen decides
-    // the current material's fate first.
-    return;
-  }
-
-  finalize_pending_gesture();
-  if (material_editor_is_dirty()) {
-    arm_pending_action(PendingMaterialAction::OpenPath, virtualPath);
-    return;
-  }
-  perform_open_material(virtualPath);
+  asset_document_request_open(g_state, g_history, material_ops(),
+                              virtualPath);
 }
 
 void request_close_material_editor() noexcept {
-  if (!g_state.open || g_state.unsavedPromptOpen) {
-    return;
-  }
-  finalize_pending_gesture();
-  if (material_editor_is_dirty()) {
-    arm_pending_action(PendingMaterialAction::Close, nullptr);
-    return;
-  }
-  close_material_editor();
+  asset_document_request_close(g_state, g_history, material_ops());
 }
 
 void close_material_editor() noexcept {
-  finalize_pending_gesture();
-  g_state.open = false;
-  g_state.undoTarget = false;
-  g_state.unsavedPromptOpen = false;
-  g_state.pendingAction = PendingMaterialAction::None;
-  g_state.pendingOpenPath[0] = '\0';
-  g_history.clear();
-  g_state.savedHistoryToken = g_history.current_token();
-  g_state.unrecordedEdit = false;
+  asset_document_close(g_state, g_history, material_ops());
 }
 
 bool material_editor_prompt_open() noexcept {
@@ -267,36 +183,15 @@ bool material_editor_prompt_open() noexcept {
 }
 
 void material_editor_prompt_choose_save() noexcept {
-  if (!g_state.unsavedPromptOpen) {
-    return;
-  }
-  if (!save_material_editor()) {
-    // Save failed: lastSaveError is set for the UI; the prompt stays armed
-    // so the user can retry, discard, or cancel.
-    return;
-  }
-  continue_pending_action();
+  asset_document_prompt_save(g_state, g_history, material_ops());
 }
 
 void material_editor_prompt_choose_discard() noexcept {
-  if (!g_state.unsavedPromptOpen) {
-    return;
-  }
-  if (!reload_material_editor_from_disk()) {
-    char message[400] = {};
-    std::snprintf(message, sizeof(message),
-                  "discarded edits to %s could not be reverted from disk; "
-                  "the live record keeps them until the file is reloaded",
-                  g_state.virtualPath);
-    core::log_message(core::LogLevel::Warning, kLogChannel, message);
-  }
-  continue_pending_action();
+  asset_document_prompt_discard(g_state, material_ops());
 }
 
 void material_editor_prompt_choose_cancel() noexcept {
-  g_state.pendingAction = PendingMaterialAction::None;
-  g_state.pendingOpenPath[0] = '\0';
-  g_state.unsavedPromptOpen = false;
+  asset_document_prompt_cancel(g_state);
 }
 
 /// Session-transition reset: drops all state without finalizing a gesture.
@@ -330,25 +225,16 @@ void material_editor_apply_frame(
   }
 }
 
-bool save_material_editor() noexcept { return save_material(false); }
+bool save_material_editor() noexcept {
+  return asset_document_save(g_state, g_history, material_ops(), false);
+}
 
-bool save_material_editor_overwrite() noexcept { return save_material(true); }
+bool save_material_editor_overwrite() noexcept {
+  return asset_document_save(g_state, g_history, material_ops(), true);
+}
 
 bool reload_material_editor_from_disk() noexcept {
-  if (!g_state.open) {
-    return false;
-  }
-  finalize_pending_gesture();
-
-  const runtime::EditorMaterialState reloaded =
-      runtime::editor_reload_material(g_state.virtualPath);
-  if (!reloaded.found) {
-    return false;
-  }
-
-  adopt_loaded_state(reloaded);
-  g_state.lastSaveError[0] = '\0';
-  return true;
+  return asset_document_reload(g_state, material_ops());
 }
 
 } // namespace engine::editor

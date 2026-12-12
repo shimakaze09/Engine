@@ -385,7 +385,7 @@ int check_resolve_asset_open_action_mapping() {
   // Issue #160: Material's typed Open now routes to the material editor
   // panel instead of merely selecting the asset.
   if (resolve_asset_open_action(engine::content::AssetTypeTag::Material) !=
-      AssetOpenAction::EditMaterial) {
+      AssetOpenAction::EditInPlace) {
     return 4;
   }
   // The index flags every source-listed file as a source, a .scene and a
@@ -396,12 +396,17 @@ int check_resolve_asset_open_action_mapping() {
     return 5;
   }
   if (resolve_asset_open_action(engine::content::AssetTypeTag::Material,
-                                true) != AssetOpenAction::EditMaterial) {
+                                true) != AssetOpenAction::EditInPlace) {
     return 6;
   }
   if (resolve_asset_open_action(engine::content::AssetTypeTag::Mesh, true) !=
       AssetOpenAction::SelectOnly) {
     return 7;
+  }
+  // A Particle System opens in the Particle System Editor.
+  if (resolve_asset_open_action(engine::content::AssetTypeTag::ParticleSystem) !=
+      AssetOpenAction::EditInPlace) {
+    return 70;
   }
   const engine::content::AssetTypeTag selectOnlyKinds[] = {
       engine::content::AssetTypeTag::Texture,   engine::content::AssetTypeTag::Script,

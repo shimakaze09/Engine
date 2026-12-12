@@ -29,6 +29,7 @@
 #include "editor_asset_index.h"
 #include "editor_console_capture.h"
 #include "editor_console_commands.h"
+#include "editor_particle_edit.h"
 #include "editor_scene_document_state.h"
 #include "editor_view_drag.h"
 
@@ -283,6 +284,8 @@ struct EditorSession final {
   ConsolePanelState console{};
   InspectorPanelState inspector{};
   EntitiesPanelState entities{};
+  /// The Particle System Editor's document (editor_particle_edit.h).
+  ParticleEditorState particleEditor{};
 };
 
 /// Returns every piece of session state that outlives a world to its

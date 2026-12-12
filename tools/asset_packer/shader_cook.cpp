@@ -404,6 +404,27 @@ constexpr bool kDiscardShadercDiagnostics = false;
 constexpr bool kDiscardShadercDiagnostics = true;
 #endif
 
+/// Appends every ".sh" include beside the manifest to `paths`, sorted so
+/// the digest order does not depend on the directory's. False when the
+/// directory cannot be listed.
+bool append_engine_includes(const std::filesystem::path &manifestDir,
+                            std::vector<std::string> *paths) {
+  std::error_code ec{};
+  std::vector<std::string> includes;
+  for (std::filesystem::directory_iterator it(manifestDir, ec), end;
+       !ec && (it != end); it.increment(ec)) {
+    if (it->path().extension() == ".sh") {
+      includes.push_back(it->path().string());
+    }
+  }
+  if (ec) {
+    return false;
+  }
+  std::sort(includes.begin(), includes.end());
+  paths->insert(paths->end(), includes.begin(), includes.end());
+  return true;
+}
+
 /// Builds the argument vector for one shaderc invocation. Each element is
 /// one argument the child receives verbatim, so a value carrying spaces or
 /// a host shell's metacharacters stays a single argument.
@@ -681,13 +702,20 @@ int run_shader_cook(int argc, char **argv) {
       (manifestDir / "varying.def.sc").string();
 
   // Inputs: manifest + every source + varying table + shaderc's shared
-  // include headers. Any content change recooks the whole set.
+  // include headers + the engine's own includes beside the manifest (the
+  // surface fragments a pass wraps). Any content change recooks the whole
+  // set.
   std::vector<std::string> dependencyPaths = {
       manifestPath, varyingPath,
       (std::filesystem::path(includeDir) / "bgfx_shader.sh").string(),
       (std::filesystem::path(includeDir) / "bgfx_compute.sh").string()};
   for (const ShaderEntry &entry : entries) {
     dependencyPaths.push_back((manifestDir / entry.source).string());
+  }
+  if (!append_engine_includes(manifestDir, &dependencyPaths)) {
+    std::fprintf(stderr, "shader cook: cannot list the includes beside %s\n",
+                 manifestPath);
+    return 1;
   }
   std::vector<DependencyDigest> digests;
   if (!build_dependency_digests(dependencyPaths, &digests)) {
