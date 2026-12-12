@@ -9,6 +9,7 @@
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
 #include "particle_pass.h"
+#include "taa_pass.h"
 #include "renderer_lifetime_latch.h"
 
 #include <algorithm>
@@ -190,7 +191,7 @@ void refresh_sky_program_state(BackendState &backend,
 }
 
 /// The post chain's families after a shader reload: FXAA, the player-mode
-/// present, bloom, SSAO, particles, the debug lines and auto
+/// present, bloom, SSAO, particles, temporal AA, the debug lines and auto
 /// exposure, each recomputing its availability as
 /// refresh_backend_program_state's other families do.
 void refresh_post_program_state(BackendState &backend,
@@ -220,6 +221,10 @@ void refresh_post_program_state(BackendState &backend,
                          resolve_particle_pass_program(backend.particles, dev),
                          particle_pass_resources_ready(backend.particles),
                          "particles");
+  recompute_availability(&backend.taa.available,
+                         (backend.taa.shader != kInvalidShaderProgram) &&
+                             resolve_taa_pass_program(backend.taa, dev),
+                         true, "temporal AA");
   recompute_availability(
       &backend.debugLineAvailable,
       (backend.debugLineShaderHandle != kInvalidShaderProgram) &&
@@ -384,6 +389,7 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   }
 
   release_particle_pass(backend->particles, dev);
+  release_taa_pass(backend->taa);
   destroy_debug_line_resources(*backend, dev);
 
   // Destroy scene capture render targets.
@@ -394,6 +400,7 @@ void destroy_backend_resources(BackendState *backend) noexcept {
     backend->currentView = view;
     destroy_bloom_resources(*backend);
     destroy_luminance_resources(*backend);
+    release_taa_history(backend->view().taa, dev);
   }
   backend->currentView = 0U;
   release_shader(backend->bloomUpsampleShaderHandle, &backend->bloomUpsampleProgram);

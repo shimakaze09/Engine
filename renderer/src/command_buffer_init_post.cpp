@@ -7,6 +7,7 @@
 #include "command_buffer_post_resources.h"
 #include "command_buffer_sky.h"
 #include "particle_pass.h"
+#include "taa_pass.h"
 
 #include <algorithm>
 #include <array>
@@ -425,6 +426,7 @@ void init_backend_post(BackendState &backend,
   init_auto_exposure(backend, dev);
 
   init_particle_pass(backend.particles, dev);
+  init_taa_pass(backend.taa, dev);
   initialize_post_process_stack();
 
   static_cast<void>(initialize_gpu_profiler());

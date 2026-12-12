@@ -423,6 +423,27 @@ engine_add_test_executable(engine_integration_deferred_emissive_hdr_gpu
 set_tests_properties(engine_integration_deferred_emissive_hdr_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_taa_gpu
+    SOURCES
+    taa_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_taa_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+# The same checks on the deferred path, reprojecting by the G-buffer's depth.
+add_test(NAME engine_integration_taa_deferred_gpu
+    COMMAND engine_integration_taa_gpu deferred)
+set_tests_properties(engine_integration_taa_deferred_gpu PROPERTIES
+    LABELS "gpu;integration"
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_post_profile_gpu
     SOURCES
     post_profile_gpu_test.cpp

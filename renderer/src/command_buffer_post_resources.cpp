@@ -34,8 +34,6 @@
 
 namespace engine::renderer {
 
-namespace {
-
 /// RGBA16F post-chain texture with the loader-default linear sampling.
 DeviceTextureHandle create_post_chain_texture(const RenderDevice *dev, int w,
                                               int h) noexcept {
@@ -65,7 +63,6 @@ RenderTargetHandle create_post_chain_target(const RenderDevice *dev,
   return dev->create_render_target(desc);
 }
 
-} // namespace
 
 /// Destroys or releases the requested object, handle, or resource for bloom resources.
 void destroy_bloom_resources(BackendState &b) noexcept {

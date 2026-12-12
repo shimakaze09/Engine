@@ -112,6 +112,14 @@ MipStep luminance_step(const RenderViewResources &view, int to) noexcept {
                  view.lumMipWidths[to - 1],   view.lumMipHeights[to - 1]};
 }
 
+/// What the post chain reads as the scene: the temporal resolve while it
+/// ran this frame, else the scene colour.
+DeviceTextureHandle post_input(const FrameFlushContext &ctx) noexcept {
+  return (ctx.postInput != kInvalidDeviceTexture)
+             ? ctx.postInput
+             : pass_resource_texture(ctx.passRes.sceneColor);
+}
+
 /// The state every fullscreen post draw uses: no depth, colour written,
 /// nothing blended.
 RenderState fullscreen_state() noexcept {
@@ -128,7 +136,7 @@ void draw_bloom_threshold(const FrameFlushContext &ctx) noexcept {
   dev->set_viewport(0, 0, view.bloomMipWidths[0], view.bloomMipHeights[0]);
   dev->apply_render_state(fullscreen_state());
   dev->bind_program(backend.bloomThresholdProgram);
-  dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.sceneColor));
+  dev->bind_texture_slot(0U, post_input(ctx));
   if (backend.bloomThreshSceneColorLoc.valid()) {
     dev->set_param_i32(backend.bloomThreshSceneColorLoc, 0);
   }
@@ -184,7 +192,7 @@ void draw_luminance_chain(const FrameFlushContext &ctx) noexcept {
   dev->set_viewport(0, 0, view.lumMipWidths[0], view.lumMipHeights[0]);
   dev->apply_render_state(fullscreen_state());
   dev->bind_program(backend.luminanceProgram);
-  dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.sceneColor));
+  dev->bind_texture_slot(0U, post_input(ctx));
   if (backend.lumSceneColorLoc.valid()) {
     dev->set_param_i32(backend.lumSceneColorLoc, 0);
   }
@@ -307,7 +315,7 @@ void bind_tonemap_exposure(const FrameFlushContext &ctx,
                            bool autoExposureEnabled) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
-  dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.sceneColor));
+  dev->bind_texture_slot(0U, post_input(ctx));
   if (backend.tonemapSceneColorLocation.valid()) {
     dev->set_param_i32(backend.tonemapSceneColorLocation, 0);
   }
@@ -364,13 +372,17 @@ void flush_tonemap(FrameFlushContext &ctx, const ViewPostSettings &post,
   gpu_profiler_end_pass(GpuPassId::Tonemap);
 }
 
-/// FXAA, when on, pings the tonemapped image back into sceneColor.
+/// FXAA, when on and no temporal resolve ran, pings the tonemapped image
+/// back into sceneColor.
 void flush_fxaa(FrameFlushContext &ctx) noexcept {
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   backend.view().fxaaApplied = false;
+  // The temporal resolve already anti-aliased the frame; FXAA over it
+  // would only soften it.
   if ((backend.fxaaProgram == kInvalidDeviceProgram) ||
-      !backend.cvars.fxaa.get_bool()) {
+      !backend.cvars.fxaa.get_bool() ||
+      (ctx.postInput != kInvalidDeviceTexture)) {
     return;
   }
   dev->bind_render_target(pass_resource_target(ctx.passRes.sceneColor));

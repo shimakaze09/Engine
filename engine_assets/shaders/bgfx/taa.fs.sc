@@ -1,0 +1,111 @@
+$input v_texcoord0
+
+// Temporal anti-aliasing resolve. Each frame the scene is drawn with the
+// projection shifted by a sub-pixel jitter from a Halton sequence, so a
+// pixel sees a different point of its footprint every frame; this pass
+// blends the frame into the resolve of the frames before it, which
+// converges to the pixel's coverage. The previous resolve is found by
+// reprojecting the pixel's depth through the camera's motion, and, so
+// that what moved on screen does not leave a trail, it is clipped toward
+// the range the current frame's 3x3 neighbourhood spans (variance
+// clipping in YCoCg). Colours are blended in a luminance-compressed space,
+// so one very bright sample cannot dominate an average (Karis 2014).
+//
+// Samplers: current frame 0, previous resolve 1, depth 2. Scalar
+// uniforms are vec4s read through their components.
+
+#include <bgfx_shader.sh>
+
+// Clip-depth and uv conventions, as deferred_lighting.fs.sc explains them.
+#if BGFX_SHADER_LANGUAGE_GLSL
+#define ENGINE_DEPTH_TO_NDC(d) ((d) * 2.0 - 1.0)
+#define ENGINE_NDC_XY_TO_UV(xy) ((xy) * 0.5 + 0.5)
+#define ENGINE_UV_TO_NDC_XY(uv) ((uv) * 2.0 - 1.0)
+#else
+#define ENGINE_DEPTH_TO_NDC(d) (d)
+#define ENGINE_NDC_XY_TO_UV(xy) (vec2(0.5, -0.5) * (xy) + 0.5)
+#define ENGINE_UV_TO_NDC_XY(uv) (vec2(2.0, -2.0) * (uv) + vec2(-1.0, 1.0))
+#endif
+
+SAMPLER2D(u_taaCurrent, 0);
+SAMPLER2D(u_taaHistory, 1);
+SAMPLER2D(u_taaDepth, 2);
+
+// .x the weight of the current frame, .y 1 while the previous resolve is
+// usable, .z the clipping box's half-width in standard deviations.
+uniform vec4 u_taaParams;
+// .xy one texel in uv.
+uniform vec4 u_taaTexel;
+// The current frame's unjittered clip space to the previous frame's.
+uniform mat4 u_taaReproject;
+
+vec3 rgb_to_ycocg(vec3 c) {
+    return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b,
+                0.5 * c.r - 0.5 * c.b,
+                -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
+}
+
+vec3 ycocg_to_rgb(vec3 c) {
+    return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+}
+
+// Luminance compression and its inverse: c / (1 + max(c)) keeps every
+// sample's weight in an average at most one.
+vec3 compress(vec3 c) {
+    return c / (1.0 + max(c.r, max(c.g, c.b)));
+}
+
+vec3 expand(vec3 c) {
+    return c / max(1.0 - max(c.r, max(c.g, c.b)), 1.0e-4);
+}
+
+vec3 current_at(vec2 uv) {
+    return rgb_to_ycocg(compress(max(texture2DLod(u_taaCurrent, uv, 0.0).rgb,
+                                     vec3_splat(0.0))));
+}
+
+// Where the history point `h` leaves the box centred on `centre` with
+// half-extent `extent`: the point itself when inside, else the box's
+// surface on the line from the centre to it.
+vec3 clip_to_box(vec3 h, vec3 centre, vec3 extent) {
+    vec3 offset = h - centre;
+    vec3 units = abs(offset / max(extent, vec3_splat(1.0e-5)));
+    float largest = max(units.x, max(units.y, units.z));
+    return (largest > 1.0) ? (centre + offset / largest) : h;
+}
+
+void main() {
+    vec2 uv = v_texcoord0;
+    vec2 texel = u_taaTexel.xy;
+    vec3 centre = current_at(uv);
+    vec3 m1 = centre;
+    vec3 m2 = centre * centre;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            if ((x != 0) || (y != 0)) {
+                vec3 c = current_at(uv + vec2(float(x), float(y)) * texel);
+                m1 += c;
+                m2 += c * c;
+            }
+        }
+    }
+    vec3 mean = m1 / 9.0;
+    vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3_splat(0.0)));
+
+    float depth = texture2DLod(u_taaDepth, uv, 0.0).r;
+    vec4 clip = vec4(ENGINE_UV_TO_NDC_XY(uv), ENGINE_DEPTH_TO_NDC(depth), 1.0);
+    vec4 previous = mul(u_taaReproject, clip);
+    vec2 previousUv = ENGINE_NDC_XY_TO_UV(previous.xy / previous.w);
+    bool onScreen = (previous.w > 0.0) && all(greaterThanEqual(previousUv,
+                                                               vec2_splat(0.0)))
+                    && all(lessThanEqual(previousUv, vec2_splat(1.0)));
+
+    vec3 result = centre;
+    if ((u_taaParams.y > 0.5) && onScreen) {
+        vec3 history = rgb_to_ycocg(compress(max(
+            texture2DLod(u_taaHistory, previousUv, 0.0).rgb, vec3_splat(0.0))));
+        history = clip_to_box(history, mean, sigma * u_taaParams.z);
+        result = mix(history, centre, u_taaParams.x);
+    }
+    gl_FragColor = vec4(expand(max(ycocg_to_rgb(result), vec3_splat(0.0))), 1.0);
+}

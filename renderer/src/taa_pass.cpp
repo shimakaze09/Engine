@@ -1,0 +1,192 @@
+// Implements the temporal anti-aliasing pass declared in taa_pass.h.
+
+#include "taa_pass.h"
+
+#include "command_buffer_context.h"
+#include "command_buffer_flush_internal.h"
+#include "command_buffer_init_internal.h"
+#include "command_buffer_post_resources.h"
+
+#include "engine/core/cvar.h"
+#include "engine/core/logging.h"
+#include "engine/renderer/pass_resources.h"
+
+#include <initializer_list>
+
+namespace engine::renderer {
+
+namespace {
+
+/// Sampler units: the frame, the previous resolve, the depth.
+constexpr std::uint32_t kCurrentUnit = 0U;
+constexpr std::uint32_t kHistoryUnit = 1U;
+constexpr std::uint32_t kDepthUnit = 2U;
+/// The current frame's share of each resolve. One in ten is the usual
+/// feedback (Karis 2014; Unreal's default is 0.04 to 0.1): with eight
+/// jitter positions it converges to the pixel's coverage in a few dozen
+/// frames, and a change shows within a handful.
+constexpr float kCurrentWeight = 0.1F;
+/// The neighbourhood box's half-width in standard deviations (Salvi's
+/// variance clipping uses 1 to 1.5): wide enough to keep a converged edge,
+/// narrow enough to refuse what moved.
+constexpr float kClipSigmas = 1.25F;
+
+/// (Re)creates `history`'s targets at `width` x `height`; true when both
+/// exist at that size. A failed creation leaves none and returns false.
+bool ensure_history(TaaViewHistory &history, const RenderDevice *dev,
+                    int width, int height) noexcept {
+  if ((history.width == width) && (history.height == height) &&
+      (history.targets[0].value != 0U) && (history.targets[1].value != 0U)) {
+    return true;
+  }
+  release_taa_history(history, dev);
+  for (int i = 0; i < 2; ++i) {
+    history.textures[i] = create_post_chain_texture(dev, width, height);
+    history.targets[i] = create_post_chain_target(dev, history.textures[i]);
+    if (history.targets[i].value == 0U) {
+      release_taa_history(history, dev);
+      core::log_message(core::LogLevel::Error, "renderer",
+                        "temporal AA history could not be created; the view "
+                        "is resolved without it");
+      return false;
+    }
+  }
+  history.width = width;
+  history.height = height;
+  return true;
+}
+
+/// The matrix from this frame's unjittered clip space into the last
+/// resolved frame's: identity for a still camera, so its pixels read their
+/// own history.
+math::Mat4 reprojection(const TaaViewHistory &history,
+                        const math::Mat4 &viewProjection) noexcept {
+  math::Mat4 inverse{};
+  if (!math::inverse(viewProjection, &inverse)) {
+    return math::Mat4{};
+  }
+  return math::mul(history.previousViewProjection, inverse);
+}
+
+void bind_inputs(const FrameFlushContext &ctx, const TaaPassResources &pass,
+                 const TaaViewHistory &history) noexcept {
+  const RenderDevice *dev = ctx.dev;
+  // The depth that holds every surface drawn: the scene's, unless the
+  // deferred path left it stale and only its G-buffer's is current.
+  const PassResourceId depth = (ctx.deferred && !ctx.sceneDepthSeeded)
+                                   ? ctx.passRes.gbufferDepth
+                                   : ctx.passRes.sceneDepth;
+  dev->bind_texture_slot(kCurrentUnit,
+                         pass_resource_texture(ctx.passRes.sceneColor));
+  dev->set_param_i32(pass.currentSampler, static_cast<int>(kCurrentUnit));
+  dev->bind_texture_slot(kHistoryUnit, history.textures[history.current]);
+  dev->set_param_i32(pass.historySampler, static_cast<int>(kHistoryUnit));
+  dev->bind_texture_slot(kDepthUnit, pass_resource_texture(depth));
+  dev->set_param_i32(pass.depthSampler, static_cast<int>(kDepthUnit));
+  const float params[4] = {kCurrentWeight, history.valid ? 1.0F : 0.0F,
+                           kClipSigmas, 0.0F};
+  dev->set_param_vec4(pass.params, params);
+  const float texel[4] = {1.0F / static_cast<float>(ctx.drawableWidth),
+                          1.0F / static_cast<float>(ctx.drawableHeight),
+                          0.0F, 0.0F};
+  dev->set_param_vec4(pass.texel, texel);
+  const math::Mat4 reproject =
+      reprojection(history, ctx.unjitteredViewProjection);
+  dev->set_param_mat4(pass.reproject, &reproject.columns[0].x);
+}
+
+} // namespace
+
+bool taa_active(const BackendState &backend) noexcept {
+  return backend.taa.available && backend.cvars.taa.get_bool(false);
+}
+
+math::Vec2 current_view_jitter(const BackendState &backend, int width,
+                               int height) noexcept {
+  return taa_active(backend)
+             ? taa_jitter(backend.view().taa.frame, width, height)
+             : math::Vec2{};
+}
+
+bool resolve_taa_pass_program(TaaPassResources &pass,
+                              const RenderDevice *dev) noexcept {
+  pass.program = shader_device_program(pass.shader);
+  if (pass.program == kInvalidDeviceProgram) {
+    return false;
+  }
+  bool ok = true;
+  const DeviceProgramHandle p = pass.program;
+  pass.currentSampler = required_param(&ok, dev, p, "u_taaCurrent");
+  pass.historySampler = required_param(&ok, dev, p, "u_taaHistory");
+  pass.depthSampler = required_param(&ok, dev, p, "u_taaDepth");
+  pass.params = required_param(&ok, dev, p, "u_taaParams");
+  pass.texel = required_param(&ok, dev, p, "u_taaTexel");
+  pass.reproject = required_param(&ok, dev, p, "u_taaReproject");
+  return ok;
+}
+
+void init_taa_pass(TaaPassResources &pass, const RenderDevice *dev) noexcept {
+  core::cvar_register_bool("r_taa", false,
+                           "Temporal anti-aliasing (replaces FXAA while on)");
+  pass.shader = load_configured_shader_program("fullscreen.vert", "taa.frag");
+  pass.available = (pass.shader != kInvalidShaderProgram) &&
+                   resolve_taa_pass_program(pass, dev);
+  if (!pass.available) {
+    core::log_message(core::LogLevel::Warning, "renderer",
+                      "temporal AA: its program is unavailable; r_taa has "
+                      "no effect");
+  }
+}
+
+void release_taa_pass(TaaPassResources &pass) noexcept {
+  if (pass.shader != kInvalidShaderProgram) {
+    destroy_shader_program(pass.shader);
+  }
+  pass = TaaPassResources{};
+}
+
+void release_taa_history(TaaViewHistory &history,
+                         const RenderDevice *dev) noexcept {
+  for (int i = 0; i < 2; ++i) {
+    if ((dev != nullptr) && (history.targets[i].value != 0U)) {
+      dev->destroy_render_target(history.targets[i]);
+    }
+    if ((dev != nullptr) && (history.textures[i] != kInvalidDeviceTexture)) {
+      dev->destroy_texture(history.textures[i]);
+    }
+  }
+  history = TaaViewHistory{};
+}
+
+DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx) noexcept {
+  BackendState &backend = ctx.backend;
+  TaaViewHistory &history = backend.view().taa;
+  const DeviceTextureHandle scene =
+      pass_resource_texture(ctx.passRes.sceneColor);
+  if (!taa_active(backend) ||
+      !ensure_history(history, ctx.dev, ctx.drawableWidth,
+                      ctx.drawableHeight)) {
+    history.valid = false;
+    return scene;
+  }
+  const RenderDevice *dev = ctx.dev;
+  const int next = 1 - history.current;
+  dev->bind_render_target(history.targets[next]);
+  dev->set_viewport(0, 0, ctx.drawableWidth, ctx.drawableHeight);
+  dev->apply_render_state(RenderState{DepthTest::Disabled, true,
+                                      BlendMode::Disabled, CullMode::Back});
+  dev->bind_program(backend.taa.program);
+  bind_inputs(ctx, backend.taa, history);
+  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
+  for (const std::uint32_t unit : {kCurrentUnit, kHistoryUnit, kDepthUnit}) {
+    dev->bind_texture_slot(unit, kInvalidDeviceTexture);
+  }
+  dev->bind_program(kInvalidDeviceProgram);
+  history.previousViewProjection = ctx.unjitteredViewProjection;
+  history.current = next;
+  history.valid = true;
+  ++history.frame;
+  return history.textures[next];
+}
+
+} // namespace engine::renderer

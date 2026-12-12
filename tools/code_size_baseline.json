@@ -7,7 +7,7 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "renderer/src/command_buffer_flush_deferred.cpp": 1089,
+  "renderer/src/command_buffer_flush_deferred.cpp": 1088,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
   "renderer/src/render_device_bgfx.cpp": 1397,
   "runtime/include/engine/runtime/world.h": 1446,
@@ -705,7 +705,7 @@
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
     "cognitive": [30],
-    "lines": [191]
+    "lines": [189]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
@@ -721,7 +721,7 @@
    },
    "flush_deferred_path": {
     "cognitive": [399],
-    "lines": [1016],
+    "lines": [1015],
     "nesting": [5]
    }
   },
