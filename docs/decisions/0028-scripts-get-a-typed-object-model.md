@@ -8,10 +8,16 @@
   compiled C++, enough to drive an open world the size of GTA's.
 
 **Status:** In force. The work is tracked in #1315 (Lua) and #888
-(native modules). Component views generated from the reflection, read
-and written through the one registry-indexed seam, are built
-(`engine.get_component`, `engine_integration_lua_component_views`); the
-rest is not.
+(native modules). Built so far:
+- component views generated from the reflection, read and written
+  through the one registry-indexed seam (`engine.get_component`,
+  `engine_integration_lua_component_views`);
+- service namespaces (`Physics`, `Audio`, `Scene`, `Input`, `Time`,
+  `Random`, `Debug`, `Navigation`, `Assets`), each member the `engine.*`
+  function a row of one table names
+  (`engine_integration_lua_service_namespaces`).
+
+The rest is not.
 
 ## Context
 

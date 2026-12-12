@@ -37,6 +37,7 @@
 #include "scene_bindings.h"
 #include "script_property_bindings.h"
 #include "script_reload.h"
+#include "service_namespaces.h"
 #include "timer_bindings.h"
 #include "touch_bindings.h"
 
@@ -218,6 +219,7 @@ void register_engine_bindings(lua_State *state) noexcept {
   register_generated_bindings(state);
 
   lua_setglobal(state, "engine");
+  register_service_namespaces(state);
 }
 
 /// Sandbox `load`: forwards to the base library's load (upvalue 1) with the
