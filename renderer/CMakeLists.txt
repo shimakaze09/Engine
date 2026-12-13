@@ -21,6 +21,8 @@ engine_add_module_library(engine_renderer
     src/command_buffer_context.cpp
     src/dynamic_resolution.cpp
     src/command_buffer_flush.cpp
+    src/program_parameters.cpp
+    src/program_parameter_upload.cpp
     src/command_buffer_flush_captures.cpp
     src/command_buffer_flush_deferred.cpp
     src/command_buffer_flush_forward.cpp

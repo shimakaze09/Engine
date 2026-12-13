@@ -21,6 +21,7 @@
 #include "engine/renderer/renderer_frame_stats.h"
 #include "engine/renderer/scene_lights.h"
 #include "engine/renderer/view_post.h"
+#include "program_parameter_upload.h"
 
 namespace engine::renderer {
 
@@ -474,6 +475,9 @@ struct ForwardDrawBindings final {
   const SceneLightData *lights = nullptr;
   ForwardLightSelection uploadedLights{};
   bool lightsUploaded = false;
+  /// The device tokens of the declared parameters of the program the
+  /// pass drew last (upload_program_parameters).
+  ProgramParameterTokens programParameters{};
 };
 
 /// The world-space bounding sphere of `command` drawing `mesh`.

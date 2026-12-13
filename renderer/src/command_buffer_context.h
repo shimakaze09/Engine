@@ -26,6 +26,7 @@
 #include "engine/renderer/scene_capture.h"
 #include "engine/renderer/scene_lights.h"
 #include "engine/renderer/shader_system.h"
+#include "engine/renderer/program_parameters.h"
 #include "engine/renderer/shadow_map.h"
 
 namespace engine::renderer {
@@ -852,6 +853,8 @@ struct RendererContext final {
   std::array<SkinPalette, kMaxSkinPalettes> skinPalettes =
       std::array<SkinPalette, kMaxSkinPalettes>();
   std::size_t skinPaletteCount = 0U;
+  /// Programs' declared parameters and materials' parameter blocks.
+  ProgramParameterStore programParameters{};
   BackendState backend{};
 };
 
