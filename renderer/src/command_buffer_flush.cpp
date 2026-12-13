@@ -14,6 +14,7 @@
 #include "command_buffer_sky.h"
 #include "particle_pass.h"
 #include "dof_pass.h"
+#include "motion_blur_pass.h"
 #include "taa_pass.h"
 #include "velocity_pass.h"
 
@@ -53,14 +54,17 @@ namespace engine::renderer {
 namespace {
 
 /// The image the post chain starts from: the scene resolved by temporal
-/// AA through this frame's velocity, then given its depth of field. The
-/// velocity pass runs every frame to keep its camera current, and draws
-/// only while temporal AA will read it.
+/// AA through this frame's velocity, given its depth of field, then its
+/// motion blur. The velocity pass runs every frame to keep its camera
+/// current, and draws only while a pass will read it.
 DeviceTextureHandle flush_scene_resolve(FrameFlushContext &ctx,
                                         const ViewPostSettings *post) noexcept {
-  const DeviceTextureHandle velocity =
-      flush_velocity_pass(ctx, taa_active(ctx.backend));
-  return flush_dof_pass(ctx, post, flush_taa_pass(ctx, velocity));
+  const ViewMotion motion = flush_velocity_pass(
+      ctx, taa_active(ctx.backend) ||
+               motion_blur_active(ctx.backend.motionBlur, post));
+  const DeviceTextureHandle focused =
+      flush_dof_pass(ctx, post, flush_taa_pass(ctx, motion.velocity));
+  return flush_motion_blur_pass(ctx, post, motion, focused);
 }
 
 /// One view's camera matrices for a frame: its projection carries the

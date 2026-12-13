@@ -60,6 +60,7 @@ engine_add_module_library(engine_renderer
     src/shader_system.cpp
     src/shadow_map.cpp
     src/dof_pass.cpp
+    src/motion_blur_pass.cpp
     src/taa_jitter.cpp
     src/velocity_pass.cpp
     src/velocity_pass_flush.cpp

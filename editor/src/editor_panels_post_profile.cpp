@@ -57,6 +57,26 @@ bool draw_depth_of_field(renderer::DepthOfField &dof) noexcept {
   return changed;
 }
 
+/// The shutter's fields: on or off, then its shutter share and longest
+/// smear; true when one changed this frame.
+bool draw_motion_blur(renderer::MotionBlur &blur) noexcept {
+  ImGui::Separator();
+  begin_property("Motion Blur");
+  bool changed = toggle_switch(kPropertyValueId, &blur.enabled);
+  end_property();
+  ImGui::BeginDisabled(!blur.enabled);
+  changed |= inspector_slider_float("Shutter", &blur.shutter, 0.0F, 1.0F,
+                                    "%.2f of a frame");
+  float maxPercent = blur.maxBlur * 100.0F;
+  if (inspector_slider_float("Max Blur", &maxPercent, 0.0F, 10.0F,
+                             "%.1f%% of width")) {
+    blur.maxBlur = maxPercent / 100.0F;
+    changed = true;
+  }
+  ImGui::EndDisabled();
+  return changed;
+}
+
 /// The profile's fields; true when one changed this frame.
 bool draw_fields(rt::PostProfile &profile) noexcept {
   int tonemap = static_cast<int>(profile.tonemap);
@@ -80,7 +100,8 @@ bool draw_fields(rt::PostProfile &profile) noexcept {
   ImGui::TextDisabled(grades ? "A strip of N cells of N x N texels, as "
                                "Unity and Unreal export it."
                              : "No LUT: the image is not graded.");
-  return draw_depth_of_field(profile.depthOfField) || changed;
+  changed |= draw_depth_of_field(profile.depthOfField);
+  return draw_motion_blur(profile.motionBlur) || changed;
 }
 
 /// The panel's contents while its asset is loaded; true when a field

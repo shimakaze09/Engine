@@ -44,6 +44,10 @@ struct PostProfile final {
   /// The document holds it as the "depthOfField" object, absent while it
   /// is the default.
   renderer::DepthOfField depthOfField{};
+  /// The shutter's blur, in renderer::MotionBlur's ranges; off by default.
+  /// The document holds it as the "motionBlur" object, absent while it is
+  /// the default.
+  renderer::MotionBlur motionBlur{};
 
   friend bool operator==(const PostProfile &, const PostProfile &) = default;
 };
