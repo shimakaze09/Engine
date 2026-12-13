@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <vector>
 
-#include "dof_pass_state.h"
 #include "engine/core/cvar.h"
 #include "engine/core/nothrow_buffer.h"
 #include "engine/math/mat4.h"
@@ -205,8 +204,6 @@ struct RenderViewResources final {
   TaaViewHistory taa{};
   /// This view's velocity, which temporal AA reads (velocity_pass.h).
   VelocityViewTarget velocity{};
-  /// This view's depth-of-field targets (dof_pass.h).
-  DofViewTargets dof{};
 };
 
 /// Owns private GPU backend state for command buffer rendering.
@@ -612,8 +609,6 @@ struct BackendState final {
   // The temporal anti-aliasing resolve (taa_pass.h); each view keeps its
   // own history.
   TaaPassResources taa{};
-  // The depth-of-field blur (dof_pass.h); each view keeps its own targets.
-  DofPassResources dof{};
   // The velocity pass (velocity_pass.h); each view keeps its own target.
   VelocityPassResources velocity{};
 

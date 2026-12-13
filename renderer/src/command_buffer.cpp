@@ -8,7 +8,6 @@
 #include "command_buffer_post_resources.h"
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
-#include "dof_pass.h"
 #include "renderer_lifetime_latch.h"
 #include "taa_pass.h"
 #include "velocity_pass.h"
@@ -224,9 +223,6 @@ void refresh_post_program_state(BackendState &backend,
                          (backend.taa.shader != kInvalidShaderProgram) &&
                              resolve_taa_pass_program(backend.taa, dev),
                          true, "temporal AA");
-  recompute_availability(&backend.dof.available,
-                         resolve_dof_pass_programs(backend.dof, dev), true,
-                         "depth of field");
   recompute_availability(&backend.velocity.available,
                          resolve_velocity_pass_programs(backend.velocity, dev),
                          true, "velocity");
