@@ -9,6 +9,7 @@
 #include "bloom_pass.h"
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
+#include "debug_overlay_pass.h"
 #include "dof_pass.h"
 #include "fxaa_pass.h"
 #include "motion_blur_pass.h"
@@ -73,6 +74,16 @@ constexpr FramePassLifecycle kSsaoState =
 bool draws_overlays(const FrameFlushContext &ctx) noexcept {
   return (ctx.viewDesc == nullptr) || ctx.viewDesc->drawOverlays;
 }
+
+/// Draws the frame's debug primitives over the scene and ages them.
+void run_debug_overlay(FrameFlushContext &ctx) noexcept {
+  flush_debug_overlay_pass(
+      ctx, frame_pass_state<DebugOverlayPassResources>(ctx.passState));
+}
+
+constexpr FramePassLifecycle kDebugOverlayState = make_frame_pass_lifecycle<
+    DebugOverlayPassResources, &init_debug_overlay_pass,
+    &resolve_debug_overlay_pass, &release_debug_overlay_pass>();
 
 void run_particles(FrameFlushContext &ctx) noexcept {
   flush_particle_pass(
@@ -231,7 +242,7 @@ constexpr std::array<FramePass, 17> kEnginePasses{{
     {"particles", kSceneDepth, kSceneColor, nullptr, &run_particles,
      kParticleState},
     {"debug overlay", kSceneDepth, kSceneColor, &draws_overlays,
-     &flush_debug_overlay},
+     &run_debug_overlay, kDebugOverlayState},
     {"velocity", kSceneDepth, kVelocity, nullptr, &run_velocity,
      kVelocityState},
     {kTemporalAaRow, kSceneColor | kSceneDepth | kVelocity, kPostInput,

@@ -264,10 +264,6 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept;
 /// Forward path: opaque batches, sky, then transparent geometry.
 void flush_forward_path(FrameFlushContext &ctx) noexcept;
 
-/// Depth-tested debug line overlay into the scene target, then expires
-/// per-frame debug primitives.
-void flush_debug_overlay(FrameFlushContext &ctx) noexcept;
-
 /// The Game view's present: clears the back buffer for the editor overlay
 /// and, in player mode (r_present_scene), draws the view's image, the
 /// final target or the scene colour the FXAA pass drew it into, onto it.

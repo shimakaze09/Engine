@@ -24,6 +24,7 @@
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
 #include "command_buffer_init_internal.h"
+#include "debug_overlay_pass.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
@@ -373,7 +374,11 @@ int check_init_with_missing_required_uniform() {
   const bool exposureAvailable =
       init_auto_exposure_pass(exposure, render_device());
   release_auto_exposure_pass(exposure, render_device());
-  if (!backend.debugLineAvailable || !exposureAvailable) {
+  DebugOverlayPassResources overlay{};
+  static_cast<void>(init_debug_overlay_pass(overlay, render_device()));
+  const bool overlayAvailable = overlay.available;
+  release_debug_overlay_pass(overlay, render_device());
+  if (!overlayAvailable || !exposureAvailable) {
     return 311;
   }
   BloomPassResources bloom{};
@@ -412,6 +417,8 @@ int check_reload_transitions() {
   static_cast<void>(init_fxaa_pass(fxaa, dev));
   SsaoPassResources ssao{};
   static_cast<void>(init_ssao_pass(ssao, dev));
+  DebugOverlayPassResources overlay{};
+  static_cast<void>(init_debug_overlay_pass(overlay, dev));
   if (!backend.skyboxAvailable || !backend.shadowAvailable ||
       !backend.spotShadowAvailable || !backend.pointShadowAvailable ||
       !ssao.available || !fxaa.available) {
@@ -452,7 +459,8 @@ int check_reload_transitions() {
     return 328;
   }
   if (!backend.preethamSkyAvailable || !backend.hosekSkyAvailable ||
-      !backend.deferredAvailable || !backend.debugLineAvailable ||
+      !backend.deferredAvailable ||
+      !(resolve_debug_overlay_pass(overlay, dev) && overlay.available) ||
       !resolve_auto_exposure_pass(exposure, dev)) {
     return 329;
   }
@@ -494,6 +502,7 @@ int check_reload_transitions() {
   release_ssao_pass(ssao, dev);
   release_fxaa_pass(fxaa, dev);
   release_auto_exposure_pass(exposure, dev);
+  release_debug_overlay_pass(overlay, dev);
   return 0;
 }
 

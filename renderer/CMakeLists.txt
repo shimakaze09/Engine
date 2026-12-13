@@ -82,6 +82,8 @@ engine_add_module_library(engine_renderer
     src/auto_exposure_pass_programs.cpp
     src/bloom_pass.cpp
     src/bloom_pass_programs.cpp
+    src/debug_overlay_pass.cpp
+    src/debug_overlay_pass_programs.cpp
     src/dof_pass.cpp
     src/fxaa_pass.cpp
     src/fxaa_pass_programs.cpp

@@ -1,23 +1,19 @@
-// Verifies the production flush_debug_overlay pass ages core debug-draw
-// primitives by exactly one frame per flush, so a lifeFrames=N primitive
-// survives N flushes (audit R-2: the TU split had doubled the tick,
-// halving every debug primitive's lifetime), and that submitted spheres
-// reach the GPU as tessellated line segments through the shared line
-// pipeline instead of being silently dropped (audit M-08). Links the real
-// forward-pass TU; the sibling forward-path symbols it carries are
-// satisfied by no-op stubs below. The aging test runs with the debug-line
-// pipeline unavailable; the geometry tests install a counting fake device.
+// Verifies the production debug overlay pass (flush_debug_overlay_pass)
+// ages core debug-draw primitives by exactly one frame per flush, so a
+// lifeFrames=N primitive survives N flushes (audit R-2: the TU split had
+// doubled the tick, halving every debug primitive's lifetime), and that
+// submitted spheres reach the GPU as tessellated line segments through
+// the shared line pipeline instead of being silently dropped (audit
+// M-08). Links the real pass TU; the pass resources it reads are stubbed
+// below. The aging test runs with the pass unavailable; the geometry
+// tests install a counting fake device.
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
-#include "command_buffer_math.h"
-#include "command_buffer_sky.h"
+#include "debug_overlay_pass.h"
 #include "engine/core/debug_draw.h"
-#include "engine/renderer/gpu_profiler.h"
-#include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
 #include "engine/renderer/render_device.h"
-#include "engine/renderer/texture_loader.h"
 
 #include "../fake_render_device.h"
 
@@ -26,98 +22,13 @@
 
 namespace engine::renderer {
 
-// Link stubs for the forward-path helpers referenced by the flush TU; the
-// debug-overlay contract under test never reaches them (debug-line
-// pipeline unavailable, no draw commands submitted).
-void gpu_profiler_begin_pass(GpuPassId) noexcept {}
-void gpu_profiler_end_pass(GpuPassId) noexcept {}
+// Link stubs for the pass resources the overlay binds; this suite has no
+// device targets.
 DeviceTextureHandle pass_resource_texture(PassResourceId) noexcept {
   return DeviceTextureHandle{1U};
 }
 RenderTargetHandle pass_resource_target(PassResourceId) noexcept {
   return RenderTargetHandle{1U};
-}
-const GpuMesh *lookup_gpu_mesh(const GpuMeshRegistry *,
-                               MeshHandle) noexcept {
-  return nullptr;
-}
-DeviceTextureHandle texture_device_handle(TextureHandle) noexcept {
-  return kInvalidDeviceTexture;
-}
-SkyModel selected_sky_model() noexcept { return SkyModel::None; }
-void draw_skybox(const BackendState &, const RenderDevice *,
-                 const math::Mat4 &, const math::Mat4 &, DeviceTextureHandle,
-                 RendererFrameStats &) noexcept {}
-void draw_preetham_sky(const BackendState &, const RenderDevice *,
-                       const math::Mat4 &, const math::Mat4 &,
-                       const SceneLightData &,
-                       RendererFrameStats &) noexcept {}
-void draw_hosek_sky(const BackendState &, const RenderDevice *,
-                    const math::Mat4 &, const math::Mat4 &,
-                    const SceneLightData &, RendererFrameStats &) noexcept {}
-void apply_pbr_ibl_uniforms(const BackendState &, const RenderDevice *,
-                            const IblSelection &) noexcept {}
-void bind_pbr_shadow_uniforms(const BackendState &, const RenderDevice *,
-                              const SceneLightData &, bool, bool,
-                              bool) noexcept {}
-void unbind_pbr_shadow_textures(const RenderDevice *) noexcept {}
-void unbind_pbr_ibl_textures(const RenderDevice *) noexcept {}
-void upload_pbr_lighting_uniforms(const BackendState &, const RenderDevice *,
-                                  const SceneLightData &) noexcept {}
-void upload_pbr_distance_fog_uniforms(const BackendState &,
-                                      const RenderDevice *,
-                                      const DistanceFogSettings &) noexcept {}
-void upload_pbr_height_fog_uniforms(const BackendState &,
-                                    const RenderDevice *,
-                                    const HeightFogSettings &) noexcept {}
-void upload_pbr_foliage_uniforms(const BackendState &, const RenderDevice *,
-                                 const DrawCommand &) noexcept {}
-bool upload_instance_matrices(BackendState &, const RenderDevice *,
-                              const GpuMesh &, CommandBufferView,
-                              const StaticMeshBatch &) noexcept {
-  return false;
-}
-void upload_material_texture_slots(const MaterialTextureUniformLocs &,
-                                   const RenderDevice *, const Material &,
-                                   DeviceTextureHandle,
-                                   DeviceTextureHandle *) noexcept {}
-// The shared forward-draw helpers, stubbed like the rest: this suite
-// drives the pass for its debug overlay, and a real draw needs a device.
-ForwardDrawProgram pbr_forward_draw_program(const BackendState &) noexcept {
-  return ForwardDrawProgram{};
-}
-void upload_forward_material(const ForwardDrawProgram &, const BackendState &,
-                             const RenderDevice *, const DrawCommand &,
-                             ForwardDrawBindings *) noexcept {}
-void draw_forward_command(const ForwardDrawProgram &, const BackendState &,
-                          const RenderDevice *, std::uint8_t,
-                          const DrawCommand &, const GpuMesh &,
-                          const math::Mat4 &, RendererFrameStats *) noexcept {}
-void forward_draw_bounds(const DrawCommand &, const GpuMesh &, math::Vec3 *,
-                         float *) noexcept {}
-void select_forward_draw_lights(const BackendState &, const RenderDevice *,
-                                const math::Vec3 &, float,
-                                ForwardDrawBindings *) noexcept {}
-void select_forward_command_lights(const BackendState &, const RenderDevice *,
-                                   const DrawCommand &, const GpuMesh &,
-                                   ForwardDrawBindings *) noexcept {}
-/// One run covering the whole range: this suite submits no draws with a
-/// shading model, and the overlay it tests runs after the geometry.
-bool next_program_run(const CommandBufferView &view, std::size_t *cursor,
-                      std::size_t end, ShadingProgramRun *run) noexcept {
-  const std::size_t last = (end < static_cast<std::size_t>(view.count))
-                               ? end
-                               : static_cast<std::size_t>(view.count);
-  if ((cursor == nullptr) || (run == nullptr) || (*cursor >= last)) {
-    return false;
-  }
-  *run = ShadingProgramRun{*cursor, last - *cursor, 0U};
-  *cursor = last;
-  return true;
-}
-DeviceProgramHandle shading_program(const BackendState &backend,
-                                          std::uint8_t) noexcept {
-  return backend.pbrProgram;
 }
 
 } // namespace engine::renderer
@@ -200,12 +111,24 @@ RenderDevice make_fake_device() noexcept {
   return device;
 }
 
+/// The pass's state as its setup leaves it on a working device: available,
+/// with a program, a stream and its scratch.
+DebugOverlayPassResources drawable_overlay() noexcept {
+  DebugOverlayPassResources overlay{};
+  overlay.available = allocate_debug_overlay_scratch(overlay);
+  overlay.program = DeviceProgramHandle{1U};
+  overlay.geometry = DeviceGeometryHandle{1U};
+  overlay.vertices = DeviceBufferHandle{1U};
+  return overlay;
+}
+
 /// EXPECTATION (audit R-2): one flush ages debug primitives exactly one
 /// frame, so a lifeFrames=3 line is still returned after two flushes and
 /// expires only after the third.
 void test_one_age_step_per_flush() noexcept {
   CHECK(engine::core::initialize_debug_draw(), "debug draw initializes");
   backend_state() = BackendState{};
+  DebugOverlayPassResources overlay{};
   static const SceneLightData lights{};
   static const PassResources passRes{};
   static const RenderDevice device{};
@@ -216,20 +139,21 @@ void test_one_age_step_per_flush() noexcept {
         "submitted line is queued");
 
   FrameFlushContext first = make_context(lights, passRes, &device);
-  flush_debug_overlay(first);
+  flush_debug_overlay_pass(first, overlay);
   CHECK(engine::core::debug_draw_get_lines(lines, 4U) == 1U,
         "line survives the first flush");
 
   FrameFlushContext second = make_context(lights, passRes, &device);
-  flush_debug_overlay(second);
+  flush_debug_overlay_pass(second, overlay);
   CHECK(engine::core::debug_draw_get_lines(lines, 4U) == 1U,
         "line survives the second flush");
 
   FrameFlushContext third = make_context(lights, passRes, &device);
-  flush_debug_overlay(third);
+  flush_debug_overlay_pass(third, overlay);
   CHECK(engine::core::debug_draw_get_lines(lines, 4U) == 0U,
         "line expires after the third flush");
 
+  release_debug_overlay_scratch(overlay);
   engine::core::shutdown_debug_draw();
 }
 
@@ -239,11 +163,7 @@ void test_one_age_step_per_flush() noexcept {
 void test_sphere_renders_through_line_pipeline() noexcept {
   CHECK(engine::core::initialize_debug_draw(), "debug draw initializes");
   backend_state() = BackendState{};
-  backend_state().debugLineAvailable = true;
-  backend_state().debugLineProgram = DeviceProgramHandle{1U};
-  backend_state().debugLineGeometry = DeviceGeometryHandle{1U};
-  backend_state().debugLineVbo = DeviceBufferHandle{1U};
-  backend_state().debugLineViewProjectionLoc = kInvalidShaderParam;
+  DebugOverlayPassResources overlay = drawable_overlay();
   static const SceneLightData lights{};
   static const PassResources passRes{};
   const RenderDevice device = make_fake_device();
@@ -251,11 +171,12 @@ void test_sphere_renders_through_line_pipeline() noexcept {
 
   engine::core::debug_draw_sphere({}, 2.0F, {}, 1U);
   FrameFlushContext ctx = make_context(lights, passRes, &device);
-  flush_debug_overlay(ctx);
+  flush_debug_overlay_pass(ctx, overlay);
 
   CHECK(g_stats.drawCalls == 1U, "sphere produces one line draw call");
   CHECK(g_stats.vertexTotal == 96, "sphere tessellates to 48 segments");
 
+  release_debug_overlay_scratch(overlay);
   engine::core::shutdown_debug_draw();
 }
 
@@ -264,11 +185,7 @@ void test_sphere_renders_through_line_pipeline() noexcept {
 void test_lines_and_spheres_share_stream() noexcept {
   CHECK(engine::core::initialize_debug_draw(), "debug draw initializes");
   backend_state() = BackendState{};
-  backend_state().debugLineAvailable = true;
-  backend_state().debugLineProgram = DeviceProgramHandle{1U};
-  backend_state().debugLineGeometry = DeviceGeometryHandle{1U};
-  backend_state().debugLineVbo = DeviceBufferHandle{1U};
-  backend_state().debugLineViewProjectionLoc = kInvalidShaderParam;
+  DebugOverlayPassResources overlay = drawable_overlay();
   static const SceneLightData lights{};
   static const PassResources passRes{};
   const RenderDevice device = make_fake_device();
@@ -279,11 +196,12 @@ void test_lines_and_spheres_share_stream() noexcept {
   engine::core::debug_draw_sphere({}, 1.0F, {}, 1U);
   engine::core::debug_draw_text({}, "label", {}, 1U);
   FrameFlushContext ctx = make_context(lights, passRes, &device);
-  flush_debug_overlay(ctx);
+  flush_debug_overlay_pass(ctx, overlay);
 
   CHECK(g_stats.drawCalls == 1U, "combined batch fits one chunk");
   CHECK(g_stats.vertexTotal == 100, "two lines plus 48 sphere segments");
 
+  release_debug_overlay_scratch(overlay);
   engine::core::shutdown_debug_draw();
 }
 
@@ -292,11 +210,7 @@ void test_lines_and_spheres_share_stream() noexcept {
 void test_segment_chunking_draws_everything() noexcept {
   CHECK(engine::core::initialize_debug_draw(), "debug draw initializes");
   backend_state() = BackendState{};
-  backend_state().debugLineAvailable = true;
-  backend_state().debugLineProgram = DeviceProgramHandle{1U};
-  backend_state().debugLineGeometry = DeviceGeometryHandle{1U};
-  backend_state().debugLineVbo = DeviceBufferHandle{1U};
-  backend_state().debugLineViewProjectionLoc = kInvalidShaderParam;
+  DebugOverlayPassResources overlay = drawable_overlay();
   static const SceneLightData lights{};
   static const PassResources passRes{};
   const RenderDevice device = make_fake_device();
@@ -307,11 +221,12 @@ void test_segment_chunking_draws_everything() noexcept {
   }
   engine::core::debug_draw_sphere({}, 1.0F, {}, 1U);
   FrameFlushContext ctx = make_context(lights, passRes, &device);
-  flush_debug_overlay(ctx);
+  flush_debug_overlay_pass(ctx, overlay);
 
   CHECK(g_stats.drawCalls == 2U, "overflow spills into a second chunk");
   CHECK(g_stats.vertexTotal == 2144, "all 1072 segments are drawn");
 
+  release_debug_overlay_scratch(overlay);
   engine::core::shutdown_debug_draw();
 }
 

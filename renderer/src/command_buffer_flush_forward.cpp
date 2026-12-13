@@ -1,8 +1,5 @@
-// Implements the forward path (opaque batches, sky, transparent pass)
-// and the depth-tested debug overlay both paths share; the overlay draws
-// lines directly and wire spheres as three tessellated great circles
-// through the same line pipeline, while text primitives log a one-time
-// unsupported diagnostic.
+// Implements the forward path: opaque batches, sky, then the transparent
+// pass.
 #include "engine/renderer/command_buffer.h"
 #include "pass_target.h"
 
@@ -20,11 +17,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <numbers>
 #include <vector>
 
+#include "command_buffer_flush_internal.h"
 #include "engine/core/cvar.h"
-#include "engine/core/debug_draw.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/math/mat4.h"
@@ -40,7 +36,6 @@
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
-#include "command_buffer_flush_internal.h"
 
 namespace engine::renderer {
 
@@ -339,142 +334,6 @@ void flush_forward_path(FrameFlushContext &ctx) noexcept {
     unbind_pbr_ibl_textures(dev);
     dev->bind_program(kInvalidDeviceProgram);
     gpu_profiler_end_pass(GpuPassId::Scene);
-}
-
-namespace {
-
-constexpr std::size_t kMaxDebugLineDraws = 1024U;
-constexpr std::size_t kMaxDebugSphereDraws = 512U;
-constexpr std::size_t kDebugSphereCircleSegments = 16U;
-constexpr std::size_t kDebugSegmentChunk = 1024U;
-constexpr std::size_t kDebugFloatsPerSegment = 14U;
-
-/// Uploads and draws one accumulated chunk of debug line segments.
-void draw_debug_segment_chunk(const RenderDevice *dev,
-                              const BackendState &backend,
-                              const float *vertices,
-                              std::size_t segmentCount) noexcept {
-  dev->update_buffer(backend.debugLineVbo, vertices,
-                     static_cast<std::ptrdiff_t>(
-                         segmentCount * kDebugFloatsPerSegment *
-                         sizeof(float)));
-  dev->draw(backend.debugLineGeometry, PrimitiveTopology::Lines, 0,
-            static_cast<std::int32_t>(segmentCount * 2U));
-}
-
-/// Returns a point on one of a sphere's three axis-aligned great circles.
-core::DebugVec3 debug_sphere_circle_point(const core::DebugSphere &sphere,
-                                          std::size_t plane,
-                                          std::size_t segment) noexcept {
-  const float angle =
-      (2.0F * std::numbers::pi_v<float> * static_cast<float>(segment)) /
-      static_cast<float>(kDebugSphereCircleSegments);
-  const float c = sphere.radius * std::cos(angle);
-  const float s = sphere.radius * std::sin(angle);
-  if (plane == 0U) {
-    return {sphere.center.x + c, sphere.center.y + s, sphere.center.z};
-  }
-  if (plane == 1U) {
-    return {sphere.center.x + c, sphere.center.y, sphere.center.z + s};
-  }
-  return {sphere.center.x, sphere.center.y + c, sphere.center.z + s};
-}
-
-} // namespace
-
-void flush_debug_overlay(FrameFlushContext &ctx) noexcept {
-  BackendState &backend = ctx.backend;
-  const RenderDevice *dev = ctx.dev;
-  const PassResources &passRes = ctx.passRes;
-  const int drawableWidth = ctx.drawableWidth;
-  const int drawableHeight = ctx.drawableHeight;
-  const math::Mat4 &viewMat = ctx.viewMat;
-  const math::Mat4 &projMat = ctx.projMat;
-  if (backend.debugLineAvailable) {
-    thread_local static std::array<core::DebugLine, kMaxDebugLineDraws>
-        debugLines = std::array<core::DebugLine, kMaxDebugLineDraws>();
-    thread_local static std::array<core::DebugSphere, kMaxDebugSphereDraws>
-        debugSpheres = std::array<core::DebugSphere, kMaxDebugSphereDraws>();
-    const std::size_t debugLineCount =
-        core::debug_draw_get_lines(debugLines.data(), kMaxDebugLineDraws);
-    const std::size_t debugSphereCount =
-        core::debug_draw_get_spheres(debugSpheres.data(), kMaxDebugSphereDraws);
-    if ((debugLineCount > 0U) || (debugSphereCount > 0U)) {
-      thread_local static std::array<
-          float, kDebugSegmentChunk * kDebugFloatsPerSegment>
-          chunkVertices{};
-      std::size_t chunkCount = 0U;
-      const auto appendSegment = [&](const core::DebugVec3 &from,
-                                     const core::DebugVec3 &to,
-                                     const core::DebugColor &color) noexcept {
-        const std::size_t base = chunkCount * kDebugFloatsPerSegment;
-        const float endpoints[kDebugFloatsPerSegment] = {
-            from.x,  from.y,  from.z,  color.r, color.g, color.b, color.a,
-            to.x,    to.y,    to.z,    color.r, color.g, color.b, color.a};
-        for (std::size_t f = 0U; f < kDebugFloatsPerSegment; ++f) {
-          chunkVertices[base + f] = endpoints[f];
-        }
-        ++chunkCount;
-        if (chunkCount == kDebugSegmentChunk) {
-          draw_debug_segment_chunk(dev, backend, chunkVertices.data(),
-                                   chunkCount);
-          chunkCount = 0U;
-        }
-      };
-
-      const math::Mat4 debugLineViewProjection = math::mul(projMat, viewMat);
-      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
-                       {0, 0, drawableWidth, drawableHeight});
-      // Depth-tested alpha-blended lines over the scene; depth writes stay
-      // on as before (line-over-line occlusion in one frame is acceptable).
-      dev->apply_render_state(RenderState{DepthTest::Less, true,
-                                          BlendMode::Alpha, CullMode::Back});
-
-      dev->bind_program(backend.debugLineProgram);
-      if (backend.debugLineViewProjectionLoc.valid()) {
-        dev->set_param_mat4(backend.debugLineViewProjectionLoc,
-                              &debugLineViewProjection.columns[0].x);
-      }
-
-      for (std::size_t i = 0U; i < debugLineCount; ++i) {
-        appendSegment(debugLines[i].from, debugLines[i].to,
-                      debugLines[i].color);
-      }
-      for (std::size_t i = 0U; i < debugSphereCount; ++i) {
-        const core::DebugSphere &sphere = debugSpheres[i];
-        for (std::size_t plane = 0U; plane < 3U; ++plane) {
-          core::DebugVec3 prev = debug_sphere_circle_point(sphere, plane, 0U);
-          for (std::size_t seg = 1U; seg <= kDebugSphereCircleSegments;
-               ++seg) {
-            const core::DebugVec3 next = debug_sphere_circle_point(
-                sphere, plane, seg % kDebugSphereCircleSegments);
-            appendSegment(prev, next, sphere.color);
-            prev = next;
-          }
-        }
-      }
-      if (chunkCount > 0U) {
-        draw_debug_segment_chunk(dev, backend, chunkVertices.data(),
-                                 chunkCount);
-      }
-
-      dev->bind_program(kInvalidDeviceProgram);
-      dev->apply_render_state(RenderState{DepthTest::Less, true,
-                                          BlendMode::Disabled,
-                                          CullMode::Back});
-    }
-  }
-  static bool warnedTextUnsupported = false;
-  if (!warnedTextUnsupported) {
-    core::DebugText textProbe[1]{};
-    if (core::debug_draw_get_texts(textProbe, 1U) > 0U) {
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "debug text primitives are collected but not "
-                        "rendered; no font pipeline exists yet");
-      warnedTextUnsupported = true;
-    }
-  }
-  core::debug_draw_tick();
 }
 
 } // namespace engine::renderer

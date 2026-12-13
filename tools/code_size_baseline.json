@@ -678,7 +678,7 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "lines": [95]
+    "lines": [94]
    },
    "refresh_backend_program_state": {
     "lines": [82]
@@ -712,11 +712,6 @@
   "renderer/src/command_buffer_flush_forward.cpp": {
    "<lambda>": {
     "cognitive": [33]
-   },
-   "flush_debug_overlay": {
-    "cognitive": [36],
-    "lines": [93],
-    "nesting": [5]
    },
    "flush_forward_path": {
     "cognitive": [67],

@@ -652,6 +652,22 @@ engine_add_test_executable(engine_integration_fxaa_gpu
 set_tests_properties(engine_integration_fxaa_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# #1441: the debug overlay, a row with state of its own, reaches the image.
+engine_add_test_executable(engine_integration_debug_overlay_gpu
+    SOURCES
+    debug_overlay_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_debug_overlay_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 # #1441: the tonemap stays required as a row of the frame pass set.
 engine_add_test_executable(engine_integration_tonemap_required_gpu
     SOURCES

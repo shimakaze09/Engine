@@ -188,10 +188,9 @@ void refresh_sky_program_state(BackendState &backend,
       true, "BRDF LUT");
 }
 
-/// The post families after a shader reload: the player-mode present, the
-/// frame passes that own their programs and the debug lines, each
-/// recomputing its availability as refresh_backend_program_state's other
-/// families do.
+/// The post families after a shader reload: the player-mode present and
+/// the frame passes that own their programs, each recomputing its
+/// availability as refresh_backend_program_state's other families do.
 void refresh_post_program_state(BackendState &backend,
                                 const RenderDevice *dev) noexcept {
   if ((backend.presentBlitShaderHandle != kInvalidShaderProgram) &&
@@ -201,13 +200,6 @@ void refresh_post_program_state(BackendState &backend,
                       "reload — player-mode present disabled");
   }
   resolve_frame_pass_set(backend.framePasses, dev);
-  recompute_availability(
-      &backend.debugLineAvailable,
-      (backend.debugLineShaderHandle != kInvalidShaderProgram) &&
-          resolve_debug_line_program_state(backend, dev),
-      (backend.debugLineGeometry != kInvalidDeviceGeometry) &&
-          (backend.debugLineVbo != kInvalidDeviceBuffer),
-      "debug lines");
 }
 
 } // namespace
@@ -322,21 +314,6 @@ void release_texture(DeviceTextureHandle &texture,
   }
 }
 
-void destroy_debug_line_resources(BackendState &backend,
-                                  const RenderDevice *dev) noexcept {
-  if ((backend.debugLineGeometry != kInvalidDeviceGeometry) &&
-      (dev != nullptr)) {
-    dev->destroy_geometry(backend.debugLineGeometry);
-    backend.debugLineGeometry = kInvalidDeviceGeometry;
-  }
-  if ((backend.debugLineVbo != kInvalidDeviceBuffer) && (dev != nullptr)) {
-    dev->destroy_buffer(backend.debugLineVbo);
-    backend.debugLineVbo = kInvalidDeviceBuffer;
-  }
-  release_shader(backend.debugLineShaderHandle, &backend.debugLineProgram);
-  backend.debugLineAvailable = false;
-}
-
 /// Releases every program, target and texture the backend created.
 void destroy_backend_resources(BackendState *backend) noexcept {
   if (backend == nullptr) {
@@ -362,7 +339,6 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   release_texture(backend->lightDataTex, dev);
 
   release_post_passes(*backend, dev);
-  destroy_debug_line_resources(*backend, dev);
 
   // Destroy scene capture render targets.
   destroy_scene_capture_targets(*backend, dev);

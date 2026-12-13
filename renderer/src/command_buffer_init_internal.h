@@ -47,9 +47,9 @@ void init_backend_environment(BackendState &backend,
 void init_backend_lighting(BackendState &backend,
                            const RenderDevice *dev) noexcept;
 
-/// Soft-fail post and overlay setup: the player-mode present blit, the
-/// cvars the post passes read, and debug lines. The post passes' own
-/// programs are the frame pass set's (frame_pass.h).
+/// Soft-fail post setup: the player-mode present blit and the cvars the
+/// post passes read. The passes' own programs, the debug overlay's
+/// included, are the frame pass set's (frame_pass.h).
 void init_backend_post(BackendState &backend,
                        const RenderDevice *dev) noexcept;
 
@@ -152,10 +152,6 @@ bool resolve_shadow_depth_skinned_program_state(
 /// Player-mode present blit program.
 bool resolve_present_blit_program_state(BackendState &backend,
                                         const RenderDevice *dev) noexcept;
-
-/// Depth-tested debug line program.
-bool resolve_debug_line_program_state(BackendState &backend,
-                                      const RenderDevice *dev) noexcept;
 
 /// Re-resolves every cached device program, shader param, and uniform-
 /// block binding from the shader-system handles after a hot reload, and
