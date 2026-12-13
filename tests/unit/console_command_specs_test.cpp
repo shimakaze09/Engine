@@ -2,7 +2,8 @@
 // results, so an agent can discover and call them (decision 0027).
 // - Every command the engine registers (core's built-ins, scripting's
 //   spawn, the runtime's pause, step, hash, scene, entity, capture, Audio
-//   Source, Particle Emitter and play recording commands, core's log_mark
+//   Source, Particle Emitter, GPU memory and play recording commands,
+//   core's log_mark
 //   and log_since, the
 //   editor's screenshot, recording, audio preview, import contents and
 //   selection commands) has a complete spec.
@@ -85,7 +86,7 @@ void check_engine_commands_are_described() noexcept {
       "capture", "capture_report", "entities", "entity_get", "entity_create",
       "entity_set", "entity_delete", "scene_save", "scene_open",
       "audio_source", "particle_emitter", "audio_preview",
-      "import_contents", "scenes", "selection", "select"};
+      "import_contents", "scenes", "selection", "select", "gpu_memory"};
   ConsoleCommandSpec specs[128] = {};
   const std::size_t count = engine::core::console_get_specs(specs, 128U);
   expect(count == std::size(kExpected), "exactly the engine's commands");
@@ -115,6 +116,11 @@ void check_engine_commands_are_described() noexcept {
   expect(help.ran && help.ok && (help.type == ConsoleValueType::Integer) &&
              (help.integer == static_cast<std::int64_t>(count)),
          "help returns how many commands there are");
+  const ConsoleResult memory = run("gpu_memory");
+  expect(memory.ran && memory.ok &&
+             (memory.type == ConsoleValueType::Integer) &&
+             (memory.integer >= 0),
+         "gpu_memory returns the texture bytes");
   if (emitters != nullptr) {
     engine::runtime::unregister_agent_particle_commands(*emitters);
   }

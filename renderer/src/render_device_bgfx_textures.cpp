@@ -440,12 +440,21 @@ DeviceTextureHandle bgfx_create_texture(const TextureDesc &desc) noexcept {
                       "bgfx backend: texture creation failed");
     return kInvalidDeviceTexture;
   }
+  bgfx::TextureInfo size{};
+  bgfx::calcTextureSize(size, static_cast<std::uint16_t>(record.width),
+                        static_cast<std::uint16_t>(record.height), 1U,
+                        desc.kind == TextureKind::Cube, record.mipLevels > 1,
+                        static_cast<std::uint16_t>(record.layers),
+                        shape.format);
+  record.bytes = size.storageSize;
   const std::uint32_t value = device_context().textures.allocate(record);
   if (value == 0U) {
     bgfx::destroy(record.handle);
     drop_operation("create_texture: table full");
     return kInvalidDeviceTexture;
   }
+  ++device_context().stats.liveTextures;
+  device_context().stats.textureBytes += record.bytes;
   return DeviceTextureHandle{value};
 }
 
@@ -492,6 +501,9 @@ void bgfx_destroy_texture(DeviceTextureHandle texture) noexcept {
     return; // idempotent destroy
   }
   bgfx::destroy(record->handle);
+  DeviceDebugStats &stats = device_context().stats;
+  --stats.liveTextures;
+  stats.textureBytes -= record->bytes;
   device_context().textures.release(texture.value);
 }
 

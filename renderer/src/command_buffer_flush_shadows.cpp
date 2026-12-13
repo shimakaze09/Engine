@@ -2,6 +2,7 @@
 // nearest-caster selection plus depth rendering for spot and point
 // (cubemap) shadow lights.
 #include "engine/renderer/command_buffer.h"
+#include "pass_target.h"
 
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -111,9 +112,8 @@ void draw_reaching_casters(FrameFlushContext &ctx,
 /// (x, y), and clears it to the far depth.
 void begin_shadow_tile(const RenderDevice *dev, RenderTargetHandle target,
                        int x, int y, int side) noexcept {
-  dev->bind_render_target(target);
-  dev->set_viewport(x, y, side, side);
-  dev->apply_render_state(
+  bind_pass_target(
+      dev, target, {x, y, side, side},
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
   dev->clear(ClearFlags::ColorDepth, 1.0F, 1.0F, 1.0F, 1.0F);
 }

@@ -1,6 +1,7 @@
 // Implements the motion blur pass declared in motion_blur_pass.h.
 
 #include "motion_blur_pass.h"
+#include "pass_target.h"
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
@@ -182,10 +183,9 @@ void draw_stage(const MotionBlurFrame &frame, const MotionBlurProgram &program,
                 const StageInputs &inputs, RenderTargetHandle target,
                 int width, int height) noexcept {
   const RenderDevice *dev = frame.ctx->dev;
-  dev->bind_render_target(target);
-  dev->set_viewport(0, 0, width, height);
-  dev->apply_render_state(RenderState{DepthTest::Disabled, true,
-                                      BlendMode::Disabled, CullMode::Back});
+  bind_pass_target(dev, target, {0, 0, width, height},
+                   RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
+                               CullMode::Back});
   dev->bind_program(program.program);
   dev->set_param_vec4(program.tileTexel, frame.tileTexel);
   if (program.params.valid()) {

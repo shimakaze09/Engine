@@ -95,6 +95,9 @@ struct BgfxTextureRecord final {
   bool renderTarget = false;
   bool immutable = false; // created with pixels: bgfx rejects updates
   bool storage = false;   // created compute-writable (TextureDesc::storage)
+  /// The bytes its storage takes (bgfx::calcTextureSize), counted in the
+  /// device's stats while it lives.
+  std::uint64_t bytes = 0U;
 };
 
 /// bgfx buffer behind one engine storage buffer handle: a dynamic vertex

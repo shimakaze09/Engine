@@ -178,6 +178,18 @@ void record_gpu_pass_timings(RendererFrameStats &stats) noexcept {
   stats.gpuAutoExposureMs = gpu_profiler_pass_ms(GpuPassId::AutoExposure);
 }
 
+/// Adds what the device measured this frame to `stats`: the GPU pass
+/// timings, and the textures it holds with their bytes.
+void record_device_frame_stats(const RenderDevice *dev,
+                               RendererFrameStats &stats) noexcept {
+  record_gpu_pass_timings(stats);
+  if ((dev != nullptr) && (dev->debug_stats != nullptr)) {
+    const DeviceDebugStats deviceStats = dev->debug_stats();
+    stats.gpuTextures = deviceStats.liveTextures;
+    stats.gpuTextureBytes = deviceStats.textureBytes;
+  }
+}
+
 } // namespace
 
 const SceneLightData &
@@ -388,7 +400,7 @@ void flush_renderer_view(const RenderViewDesc &view,
   // The deferred path reports its own G-buffer/lighting/SSAO timings into
   // ctx.frameStats; a forward frame leaves them at zero.
   frameStats = ctx.frameStats;
-  record_gpu_pass_timings(frameStats);
+  record_device_frame_stats(dev, frameStats);
   if (gameView) {
     renderer_context().lastFrameStats = frameStats;
   }

@@ -422,6 +422,12 @@ inline constexpr std::uint32_t kStorageElementBytes = 16U;
 /// upstream (stale handle, bad descriptor) that the backend refused.
 struct DeviceDebugStats final {
   std::uint64_t droppedOperations = 0U;
+  /// The textures the device holds, render targets' included, and the
+  /// bytes their storage takes in the format the device made each in
+  /// (bgfx's own size for it, every face, layer and mip level): the
+  /// engine's account of its texture memory, not a driver measurement.
+  std::uint32_t liveTextures = 0U;
+  std::uint64_t textureBytes = 0U;
   /// Draws whose stream-access vertex or instance data was handed to the
   /// backend as per-draw transient data rather than a shared buffer
   /// update, so every batch in a frame draws its own upload.

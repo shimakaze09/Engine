@@ -28,6 +28,7 @@ engine_add_module_library(engine_runtime
     src/pipeline_production_loaders.cpp
     src/scene_transition.cpp
     src/agent_audio_commands.cpp
+    src/agent_render_commands.cpp
     src/agent_particle_commands.cpp
     src/agent_capture_commands.cpp
     src/agent_commands.cpp

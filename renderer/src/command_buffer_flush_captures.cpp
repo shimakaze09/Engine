@@ -2,6 +2,7 @@
 // opaque and transparent geometry per capture request into dedicated LDR
 // targets, deliberately without sky, shadows, or the post stack.
 #include "engine/renderer/command_buffer.h"
+#include "pass_target.h"
 
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -202,10 +203,9 @@ void flush_scene_captures(FrameFlushContext &ctx) noexcept {
 
     const SceneCaptureTarget &target =
         backend.sceneCaptureTargets[captureIndex];
-    dev->bind_render_target(target.target);
-    dev->set_viewport(0, 0, captureWidth, captureHeight);
-    dev->apply_render_state(RenderState{DepthTest::Less, true,
-                                        BlendMode::Disabled, CullMode::Back});
+    bind_pass_target(dev, target.target, {0, 0, captureWidth, captureHeight},
+                     RenderState{DepthTest::Less, true, BlendMode::Disabled,
+                                 CullMode::Back});
     dev->clear(ClearFlags::ColorDepth, kClearRed, kClearGreen, kClearBlue,
                1.0F);
 
@@ -224,7 +224,7 @@ void flush_scene_captures(FrameFlushContext &ctx) noexcept {
   }
   if ((captureCount > 0U) && (dev != nullptr) &&
       (dev->bind_render_target != nullptr)) {
-    dev->bind_render_target(kBackBufferTarget);
+    unbind_pass_target(dev);
   }
 }
 

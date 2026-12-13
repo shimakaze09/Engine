@@ -3,6 +3,7 @@
 // a larger one), with the batch's blend, texture, sheet and softness.
 
 #include "particle_pass.h"
+#include "pass_target.h"
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
@@ -182,8 +183,8 @@ void bind_pass(const FrameFlushContext &ctx, const ParticlePassResources &pass,
                const ParticleCamera &camera,
                DeviceTextureHandle sceneDepth) noexcept {
   const RenderDevice *dev = ctx.dev;
-  dev->bind_render_target(pass_resource_target(ctx.passRes.sceneColor));
-  dev->set_viewport(0, 0, ctx.drawableWidth, ctx.drawableHeight);
+  bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
+                   {0, 0, ctx.drawableWidth, ctx.drawableHeight});
   dev->bind_program(pass.program);
   dev->set_param_mat4(pass.viewProjection, &ctx.viewProjection.columns[0].x);
   dev->set_param_vec4(pass.right, camera.right);

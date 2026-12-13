@@ -21,6 +21,7 @@ engine_add_module_library(engine_renderer
     src/command_buffer_context.cpp
     src/dynamic_resolution.cpp
     src/command_buffer_flush.cpp
+    src/pass_target.cpp
     src/frame_pass.cpp
     src/frame_pass_run.cpp
     src/frame_pass_table.cpp

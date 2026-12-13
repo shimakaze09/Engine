@@ -222,6 +222,9 @@ void draw_frame_table(const core::EngineStats &stats) noexcept {
   std::snprintf(value, sizeof(value), "%.2f MB",
                 static_cast<double>(stats.memoryUsedMb));
   stat_row("Memory", value, true);
+  std::snprintf(value, sizeof(value), "%.2f MB",
+                static_cast<double>(stats.gpuTextureBytes) / (1024.0 * 1024.0));
+  stat_row("GPU textures", value, true);
   std::snprintf(value, sizeof(value), "%.2f%%",
                 static_cast<double>(stats.jobUtilizationPct));
   stat_row("Job utilization", value, true);
@@ -355,8 +358,9 @@ void draw_in_game_stats_overlay(const core::EngineStats &stats) noexcept {
               static_cast<double>(stats.frameTimeMs));
   ImGui::Text("Draw %u | Tris %llu", stats.drawCalls,
               static_cast<unsigned long long>(stats.triCount));
-  ImGui::Text("Entities %zu | Mem %.1f MB", stats.entityCount,
-              static_cast<double>(stats.memoryUsedMb));
+  ImGui::Text("Entities %zu | Mem %.1f MB | GPU %.1f MB", stats.entityCount,
+              static_cast<double>(stats.memoryUsedMb),
+              static_cast<double>(stats.gpuTextureBytes) / (1024.0 * 1024.0));
 
   ImGui::End();
 }

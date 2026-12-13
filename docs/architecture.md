@@ -732,7 +732,11 @@ bakes and the reflection-probe captures wait for the next frame
 a texture the device has no room for is refused by the loader, with one error
 naming the capacity, before its file is read
 (`engine_unit_texture_loader_handles`)), command buffer frontend and backend,
-the frame's pass table (`frame_pass.h`: each pass of a view's flush a row
+the one way a pass binds its render target (`pass_target.h`: the target with
+the rectangle the pass draws into, and its state when it has one, since every
+bind opens a fresh device view that would otherwise inherit an unrelated pass's
+rectangle; `check_duplicate_primitives` rejects a bare bind), the frame's pass
+table (`frame_pass.h`: each pass of a view's flush a row
 naming the frame resources it reads and writes, run in order, and checked
 before a backend's first view draws, so a pass reading what no earlier pass
 writes is reported by name: `engine_unit_frame_pass`; a pass may own state, its
@@ -788,7 +792,11 @@ al.'s reconstruction filter over sixteen-pixel tiles:
 view's finishing: its exposure, its display transform -- Reinhard, ACES,
 Uncharted 2 or Khronos PBR Neutral -- and an optional LUT-strip colour grade,
 from the view's `ViewPostSettings` or, with none, the cvars:
-`engine_integration_post_profile_gpu`), GPU profiler, screenshots (the next
+`engine_integration_post_profile_gpu`), GPU profiler, texture memory accounting
+(the device counts the textures it holds, render targets' included, and the
+bytes bgfx sizes each one's storage at; the frame stats carry them to the
+Profiler's GPU textures row, the stats overlay and `gpu_memory`:
+`engine_unit_render_device_bgfx`), screenshots (the next
 presented frame, or a rectangle of it, read back and saved as a PNG through the
 staged atomic write, with the result reported and logged).
 

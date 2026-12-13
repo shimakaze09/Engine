@@ -1,6 +1,7 @@
 // Implements the temporal anti-aliasing pass declared in taa_pass.h.
 
 #include "taa_pass.h"
+#include "pass_target.h"
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
@@ -179,10 +180,10 @@ DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx,
   }
   const RenderDevice *dev = ctx.dev;
   const int next = 1 - history.current;
-  dev->bind_render_target(history.targets[next]);
-  dev->set_viewport(0, 0, ctx.drawableWidth, ctx.drawableHeight);
-  dev->apply_render_state(RenderState{DepthTest::Disabled, true,
-                                      BlendMode::Disabled, CullMode::Back});
+  bind_pass_target(dev, history.targets[next],
+                   {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+                   RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
+                               CullMode::Back});
   dev->bind_program(backend.taa.program);
   bind_inputs(ctx, backend.taa, history, velocity);
   dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
