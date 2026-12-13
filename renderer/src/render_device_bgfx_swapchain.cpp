@@ -1,7 +1,8 @@
 // Keeps the bgfx swapchain in step with the window at the start of each
 // frame and reports its state to the renderer through the device table:
 // the back buffer's size and whether the frame applies a reset; and
-// counts the passes each frame opened.
+// records and reports what each frame did: its passes, binds, parameter
+// uploads and draws.
 
 #include "render_device_bgfx_swapchain.h"
 
@@ -73,12 +74,20 @@ bool bgfx_frame_applies_reset() noexcept {
   return device_context().frameAppliesReset;
 }
 
-void record_frame_passes() noexcept {
+void record_frame_stats() noexcept {
   BgfxDeviceContext &ctx = device_context();
   // View 0 is the frame's own, claimed by no pass.
   const std::uint32_t passes = (ctx.viewsUsed > 1U) ? ctx.viewsUsed - 1U : 0U;
   ctx.stats.framePasses = passes;
   ctx.stats.peakFramePasses = std::max(ctx.stats.peakFramePasses, passes);
+  ctx.stats.frameBinds = ctx.frameBinds;
+  ctx.stats.frameParamUploads = ctx.frameParamUploads;
+  ctx.stats.frameDraws = ctx.frameDraws;
+  ctx.frameBinds = 0U;
+  ctx.frameParamUploads = 0U;
+  ctx.frameDraws = 0U;
 }
+
+DeviceDebugStats bgfx_debug_stats() noexcept { return device_context().stats; }
 
 } // namespace engine::renderer::bgfx_backend
