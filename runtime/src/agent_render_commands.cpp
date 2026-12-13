@@ -2,14 +2,16 @@
 // budgets with (decision 0027): gpu_memory, how many textures the device
 // held at the end of the last frame, render targets' included, and their
 // bytes by the renderer's account of each one's format and size, and the
-// same for its buffers; and
-// frame_passes, how many passes the last frame opened against how many
-// one frame may.
+// same for its buffers; frame_passes, how many passes the last frame
+// opened against how many one frame may; and device_calls, the binds,
+// parameter uploads and draws the last frame made through the device's
+// table against the calls one more draw may add.
 
 #include "agent_commands.h"
 
 #include "engine/core/console.h"
 #include "engine/renderer/command_buffer.h"
+#include "engine/renderer/render_device.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -65,6 +67,30 @@ void cmd_frame_passes(const char *const *, int, void *) noexcept {
   core::console_return_integer(static_cast<std::int64_t>(stats.framePasses));
 }
 
+constexpr core::ConsoleCommandSpec kDeviceCallsSpec{
+    "device_calls",
+    "Report the binds, parameter uploads and draws the render device's last "
+    "frame made, and the calls one more draw may add",
+    nullptr,
+    0U,
+    core::ConsoleValueType::Integer,
+    "The last frame's binds, uploads and draws together; 0 before a frame "
+    "or on a device that does not count them",
+    false};
+
+void cmd_device_calls(const char *const *, int, void *) noexcept {
+  const renderer::RendererFrameStats stats =
+      renderer::renderer_get_last_frame_stats();
+  char text[160] = {};
+  std::snprintf(text, sizeof(text),
+                "%u binds, %u uploads, %u draws; budget %u calls per draw",
+                stats.deviceBinds, stats.deviceParamUploads, stats.deviceDraws,
+                renderer::kDeviceCallsPerDrawBudget);
+  core::console_print(text);
+  core::console_return_integer(static_cast<std::int64_t>(stats.deviceBinds) +
+                               stats.deviceParamUploads + stats.deviceDraws);
+}
+
 } // namespace
 
 void register_agent_render_commands() noexcept {
@@ -72,6 +98,8 @@ void register_agent_render_commands() noexcept {
       core::console_register(kGpuMemorySpec, &cmd_gpu_memory, nullptr));
   static_cast<void>(
       core::console_register(kFramePassesSpec, &cmd_frame_passes, nullptr));
+  static_cast<void>(
+      core::console_register(kDeviceCallsSpec, &cmd_device_calls, nullptr));
 }
 
 } // namespace engine::runtime

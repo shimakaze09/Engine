@@ -227,7 +227,7 @@ void reset_views() noexcept {
   bgfx::setViewFrameBuffer(0U, BGFX_INVALID_HANDLE);
   bgfx::setViewMode(0U, bgfx::ViewMode::Sequential);
   bgfx::setViewClear(0U, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
-  record_frame_passes();
+  record_frame_stats();
   begin_pass_view(0U, BGFX_INVALID_HANDLE);
   ctx.currentView = 0U;
   ctx.viewsUsed = 1U;
@@ -398,6 +398,7 @@ void bgfx_submit_draw(std::uint64_t stateBits) noexcept {
 void bgfx_draw(DeviceGeometryHandle geometry, PrimitiveTopology topology,
                std::int32_t firstVertex, std::int32_t vertexCount) noexcept {
   BgfxDeviceContext &ctx = device_context();
+  ++ctx.frameDraws;
   BgfxGeometryRecord *record = ctx.geometries.resolve(geometry.value);
   if (record == nullptr) {
     drop_operation("draw: stale geometry");
@@ -414,6 +415,7 @@ void bgfx_draw(DeviceGeometryHandle geometry, PrimitiveTopology topology,
 void bgfx_draw_indexed(DeviceGeometryHandle geometry,
                        std::int32_t indexCount) noexcept {
   BgfxDeviceContext &ctx = device_context();
+  ++ctx.frameDraws;
   BgfxGeometryRecord *record = ctx.geometries.resolve(geometry.value);
   if ((record == nullptr) || (record->indexBuffer == 0U)) {
     drop_operation("draw_indexed: stale or index-less geometry");
@@ -440,6 +442,7 @@ void bgfx_draw_indexed_instanced(DeviceGeometryHandle geometry,
                                  std::int32_t indexCount,
                                  std::int32_t instanceCount) noexcept {
   BgfxDeviceContext &ctx = device_context();
+  ++ctx.frameDraws;
   BgfxGeometryRecord *record = ctx.geometries.resolve(geometry.value);
   if ((record == nullptr) || (record->indexBuffer == 0U) ||
       (record->instanceBuffer == 0U)) {
@@ -738,10 +741,6 @@ std::uint64_t bgfx_native_texture_id(DeviceTextureHandle texture) noexcept {
   return (record != nullptr)
              ? static_cast<std::uint64_t>(record->handle.idx) + 1U
              : 0U;
-}
-
-DeviceDebugStats bgfx_debug_stats() noexcept {
-  return device_context().stats;
 }
 
 /// Reads the live bgfx backend's honest capability set: instancing and

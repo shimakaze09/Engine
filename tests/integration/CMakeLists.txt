@@ -620,6 +620,22 @@ engine_add_test_executable(engine_integration_auto_exposure_gpu
 set_tests_properties(engine_integration_auto_exposure_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# #1444: the device calls each draw costs stay inside the recorded budget.
+engine_add_test_executable(engine_integration_device_call_budget_gpu
+    SOURCES
+    device_call_budget_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_device_call_budget_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 # #1455: FXAA runs on every frame temporal AA did not resolve.
 engine_add_test_executable(engine_integration_fxaa_gpu
     SOURCES

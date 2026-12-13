@@ -38,6 +38,12 @@ struct RendererFrameStats final {
   std::uint32_t framePasses = 0U;
   std::uint32_t peakFramePasses = 0U;
   std::uint32_t framePassBudget = 0U;
+  /// The calls through the device's table its last finished frame made
+  /// that the draws pay for (DeviceDebugStats): binds, parameter uploads
+  /// and draws; 0 on a device that does not count them.
+  std::uint32_t deviceBinds = 0U;
+  std::uint32_t deviceParamUploads = 0U;
+  std::uint32_t deviceDraws = 0U;
 };
 
 } // namespace engine::renderer

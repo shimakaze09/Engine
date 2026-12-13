@@ -841,7 +841,11 @@ frame's passes and the peak, and the Profiler's Frame passes row and
 `frame_passes` show them against the budget, which the renderer's worst frame
 -- both views, every post effect, eight shadowed lights, eight scene captures,
 a probe bake and particles -- stays inside:
-`engine_integration_frame_pass_budget_gpu`), screenshots (the next presented
+`engine_integration_frame_pass_budget_gpu`), device call accounting (every
+bind, parameter upload and draw is an indirect call through the device's
+table; the device counts each frame's, `device_calls` shows them, and what one
+more draw adds stays inside `kDeviceCallsPerDrawBudget` on the forward and the
+deferred path: `engine_integration_device_call_budget_gpu`), screenshots (the next presented
 frame, or a rectangle of it, read back and saved as a PNG through the staged
 atomic write, with the result reported and logged).
 
