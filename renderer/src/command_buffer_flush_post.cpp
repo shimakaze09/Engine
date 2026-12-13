@@ -4,6 +4,7 @@
 // preparation for the editor overlay.
 #include "engine/math/interpolation.h"
 #include "engine/renderer/command_buffer.h"
+#include "pass_target.h"
 
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -84,8 +85,7 @@ struct MipStep final {
 void draw_mip_step(const RenderDevice *dev, const BackendState &backend,
                    const MipStep &step, const ShaderParam &inputLoc,
                    const ShaderParam &texelLoc) noexcept {
-  dev->bind_render_target(step.target);
-  dev->set_viewport(0, 0, step.width, step.height);
+  bind_pass_target(dev, step.target, {0, 0, step.width, step.height});
   dev->bind_texture_slot(0U, step.input);
   if (inputLoc.valid()) {
     dev->set_param_i32(inputLoc, 0);
@@ -132,9 +132,9 @@ void draw_bloom_threshold(const FrameFlushContext &ctx) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   const RenderViewResources &view = backend.view();
-  dev->bind_render_target(view.bloomMipTargets[0]);
-  dev->set_viewport(0, 0, view.bloomMipWidths[0], view.bloomMipHeights[0]);
-  dev->apply_render_state(fullscreen_state());
+  bind_pass_target(dev, view.bloomMipTargets[0],
+                   {0, 0, view.bloomMipWidths[0], view.bloomMipHeights[0]},
+                   fullscreen_state());
   dev->bind_program(backend.bloomThresholdProgram);
   dev->bind_texture_slot(0U, post_input(ctx));
   if (backend.bloomThreshSceneColorLoc.valid()) {
@@ -188,9 +188,9 @@ void draw_luminance_chain(const FrameFlushContext &ctx) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   const RenderViewResources &view = backend.view();
-  dev->bind_render_target(view.lumMipTargets[0]);
-  dev->set_viewport(0, 0, view.lumMipWidths[0], view.lumMipHeights[0]);
-  dev->apply_render_state(fullscreen_state());
+  bind_pass_target(dev, view.lumMipTargets[0],
+                   {0, 0, view.lumMipWidths[0], view.lumMipHeights[0]},
+                   fullscreen_state());
   dev->bind_program(backend.luminanceProgram);
   dev->bind_texture_slot(0U, post_input(ctx));
   if (backend.lumSceneColorLoc.valid()) {
@@ -229,8 +229,7 @@ void draw_exposure_adaptation(FrameFlushContext &ctx) noexcept {
   const float adapt[4] = {math::exp_decay_factor(speed, elapsed), minExposure,
                           maxExposure, view.exposureValid ? 1.0F : 0.0F};
   const int next = 1 - view.exposureCurrent;
-  dev->bind_render_target(view.exposureTargets[next]);
-  dev->set_viewport(0, 0, 1, 1);
+  bind_pass_target(dev, view.exposureTargets[next], {0, 0, 1, 1});
   dev->bind_program(backend.exposureAdaptProgram);
   dev->bind_texture_slot(
       0U, view.lumMipTextures[BackendState::kLuminanceMipLevels - 1]);
@@ -346,9 +345,9 @@ void flush_tonemap(FrameFlushContext &ctx, const ViewPostSettings &post,
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   gpu_profiler_begin_pass(GpuPassId::Tonemap);
-  dev->bind_render_target(pass_resource_target(ctx.passRes.finalColor));
-  dev->set_viewport(0, 0, ctx.drawableWidth, ctx.drawableHeight);
-  dev->apply_render_state(fullscreen_state());
+  bind_pass_target(dev, pass_resource_target(ctx.passRes.finalColor),
+                   {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+                   fullscreen_state());
   dev->bind_program(backend.tonemapProgram);
   bind_tonemap_exposure(ctx, post, autoExposureEnabled);
   const bool bindsBloomSlot = bind_tonemap_bloom(dev, backend, bloomEnabled);
@@ -385,9 +384,9 @@ void flush_fxaa(FrameFlushContext &ctx) noexcept {
       (ctx.postInput != kInvalidDeviceTexture)) {
     return;
   }
-  dev->bind_render_target(pass_resource_target(ctx.passRes.sceneColor));
-  dev->set_viewport(0, 0, ctx.drawableWidth, ctx.drawableHeight);
-  dev->apply_render_state(fullscreen_state());
+  bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
+                   {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+                   fullscreen_state());
   dev->bind_program(backend.fxaaProgram);
   dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.finalColor));
   if (backend.fxaaInputTextureLocation.valid()) {
@@ -456,8 +455,8 @@ void clear_back_buffer(const RenderDevice *dev) noexcept {
   std::int32_t backBufferWidth = 1;
   std::int32_t backBufferHeight = 1;
   device_back_buffer_size(dev, &backBufferWidth, &backBufferHeight);
-  dev->bind_render_target(kBackBufferTarget);
-  dev->set_viewport(0, 0, backBufferWidth, backBufferHeight);
+  bind_pass_target(dev, kBackBufferTarget,
+                   {0, 0, backBufferWidth, backBufferHeight});
   dev->clear(ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
   dev->apply_render_state(
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});

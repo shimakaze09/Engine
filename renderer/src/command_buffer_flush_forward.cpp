@@ -4,6 +4,7 @@
 // through the same line pipeline, while text primitives log a one-time
 // unsupported diagnostic.
 #include "engine/renderer/command_buffer.h"
+#include "pass_target.h"
 
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -103,10 +104,9 @@ void flush_forward_path(FrameFlushContext &ctx) noexcept {
         pass_resource_target(passRes.sceneColor);
 
     gpu_profiler_begin_pass(GpuPassId::Scene);
-    dev->bind_render_target(sceneTarget);
-    dev->set_viewport(0, 0, drawableWidth, drawableHeight);
-    dev->apply_render_state(RenderState{DepthTest::Less, true,
-                                        BlendMode::Disabled, CullMode::Back});
+    bind_pass_target(dev, sceneTarget, {0, 0, drawableWidth, drawableHeight},
+                     RenderState{DepthTest::Less, true, BlendMode::Disabled,
+                                 CullMode::Back});
     dev->clear(ClearFlags::ColorDepth, kClearRed, kClearGreen, kClearBlue,
                1.0F);
 
@@ -311,8 +311,7 @@ void flush_forward_path(FrameFlushContext &ctx) noexcept {
                                           static_cast<float>(drawableHeight))
                                        : 1.0F);
     if (skyboxTexture != kInvalidDeviceTexture) {
-      dev->bind_render_target(sceneTarget);
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
+      bind_pass_target(dev, sceneTarget, {0, 0, drawableWidth, drawableHeight});
       draw_skybox(backend, dev, viewMat, skyProj, skyboxTexture, frameStats);
       dev->bind_program(backend.pbrProgram);
     } else if ((skyModel == SkyModel::Hosek) && backend.hosekSkyAvailable) {
@@ -424,8 +423,8 @@ void flush_debug_overlay(FrameFlushContext &ctx) noexcept {
       };
 
       const math::Mat4 debugLineViewProjection = math::mul(projMat, viewMat);
-      dev->bind_render_target(pass_resource_target(passRes.sceneColor));
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
+      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
+                       {0, 0, drawableWidth, drawableHeight});
       // Depth-tested alpha-blended lines over the scene; depth writes stay
       // on as before (line-over-line occlusion in one frame is acceptable).
       dev->apply_render_state(RenderState{DepthTest::Less, true,

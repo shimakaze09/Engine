@@ -11,6 +11,7 @@
 // they appear, move, change settings, see a new sky, or a bake is asked for.
 
 #include "command_buffer_reflection_probes.h"
+#include "pass_target.h"
 
 #include <algorithm>
 #include <array>
@@ -275,11 +276,9 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
       captured = false;
       break;
     }
-    dev->bind_render_target(target);
-    // After the bind: the viewport applies to the view the bind claimed.
-    dev->set_viewport(0, 0, faceSize, faceSize);
-    dev->apply_render_state(RenderState{DepthTest::Less, true,
-                                        BlendMode::Disabled, CullMode::None});
+    bind_pass_target(dev, target, {0, 0, faceSize, faceSize},
+                     RenderState{DepthTest::Less, true, BlendMode::Disabled,
+                                 CullMode::None});
     dev->clear(ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
 
     OffscreenCamera faceCamera{};
@@ -298,10 +297,10 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
     draw_capture_sky(inputs, skyCubemap, skyModel, faceCamera.view,
                      skyProjection);
     draw_offscreen_scene(inputs, faceCamera, skyIbl);
-    dev->bind_render_target(kBackBufferTarget);
+    unbind_pass_target(dev);
     dev->destroy_render_target(target);
   }
-  dev->bind_render_target(kBackBufferTarget);
+  unbind_pass_target(dev);
   dev->apply_render_state(
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
   if (!captured) {

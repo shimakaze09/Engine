@@ -2526,6 +2526,7 @@ engine_add_test_executable(engine_unit_scene_capture_flush
     scene_capture_flush_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_captures.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_skinning.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_capture.cpp
@@ -2564,6 +2565,7 @@ engine_add_test_executable(engine_unit_shadow_caster_flush
     shadow_caster_flush_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_shadows.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_caster_draw.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
@@ -2642,6 +2644,7 @@ engine_add_test_executable(engine_unit_command_buffer_post_chain
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_post.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
@@ -2667,6 +2670,7 @@ engine_add_test_executable(engine_unit_deferred_pass_viewport
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_sky.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
@@ -2700,6 +2704,7 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/view_post.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_sky.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shader_system.cpp
@@ -2723,6 +2728,7 @@ engine_add_test_executable(engine_unit_command_buffer_ibl_bake
     command_buffer_ibl_bake_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     PRIVATE_INCLUDE_DIRS
@@ -2739,6 +2745,7 @@ engine_add_test_executable(engine_unit_reflection_probe_bake
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_reflection_probes.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     PRIVATE_INCLUDE_DIRS
@@ -2754,6 +2761,7 @@ engine_add_test_executable(engine_unit_command_buffer_debug_overlay
     command_buffer_debug_overlay_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_forward.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     PRIVATE_INCLUDE_DIRS
