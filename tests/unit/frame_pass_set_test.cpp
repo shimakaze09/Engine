@@ -70,7 +70,7 @@ Record g_record;
 struct ProbeState final {
   int startsAt = 7;
   int runs = 0;
-  alignas(16) std::uint64_t aligned = 0U;
+  alignas(r::kFramePassStateAlign) std::uint64_t aligned = 0U;
   ProbeState() = default;
   ProbeState(const ProbeState &) = delete;
   ProbeState &operator=(const ProbeState &) = delete;
@@ -154,6 +154,9 @@ void check_lifecycle() {
                 "each owning pass builds its state once, from its default");
   r::prepare_frame_pass_set(*set, kTable, nullptr);
   g_tests.check(g_record.inits == 2, "preparing a built set builds nothing");
+  if (!set->initialized) {
+    return;
+  }
   void *glow = r::frame_pass_set_state(*set, 1U);
   void *outline = r::frame_pass_set_state(*set, 2U);
   const auto glowAt = reinterpret_cast<std::uintptr_t>(glow);

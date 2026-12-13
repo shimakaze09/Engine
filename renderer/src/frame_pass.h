@@ -127,6 +127,9 @@ inline constexpr std::size_t kMaxFramePasses = 32U;
 /// Bytes of state all of one set's passes own together, preallocated with
 /// the set so a frame allocates nothing.
 inline constexpr std::size_t kFramePassStateBytes = 4096U;
+/// The strictest alignment a pass's state may ask for: a 128-bit vector's.
+/// Fixed rather than std::max_align_t's, which is 8 on Apple's arm64.
+inline constexpr std::size_t kFramePassStateAlign = 16U;
 
 /// A pass table with the state its passes own. Initialized once, before
 /// the table's first use; a table it refuses leaves it uninitialized.
@@ -142,9 +145,9 @@ struct FramePassSet final {
   /// Whether each pass may run: its init, then its last resolve, held.
   std::array<bool, kMaxFramePasses> available =
       std::array<bool, kMaxFramePasses>();
-  alignas(
-      std::max_align_t) std::array<std::byte, kFramePassStateBytes> storage =
-      std::array<std::byte, kFramePassStateBytes>();
+  alignas(kFramePassStateAlign)
+      std::array<std::byte, kFramePassStateBytes> storage =
+          std::array<std::byte, kFramePassStateBytes>();
 };
 
 /// The storage of pass `index`'s state in `set`; null for a pass that

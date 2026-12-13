@@ -91,10 +91,10 @@ bool place_states(FramePassSet &set) noexcept {
     const FramePassLifecycle &life = pass.lifecycle;
     const std::size_t align = life.stateAlign;
     if ((life.init == nullptr) || (life.release == nullptr) || (align == 0U) ||
-        ((align & (align - 1U)) != 0U) || (align > alignof(std::max_align_t))) {
+        ((align & (align - 1U)) != 0U) || (align > kFramePassStateAlign)) {
       report(core::LogLevel::Error, pass,
              "describes its state without init, release or a power-of-two "
-             "alignment no greater than std::max_align_t's");
+             "alignment of at most 16");
       return false;
     }
     const std::size_t start = (used + align - 1U) & ~(align - 1U);
