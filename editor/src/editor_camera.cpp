@@ -32,7 +32,9 @@ void update_editor_camera(EditorCamera &camera, int deltaX, int deltaY,
   const float dx = static_cast<float>(deltaX);
   const float dy = static_cast<float>(deltaY);
 
-  if (orbit) {
+  // A 2D view's orbit is locked, so its orbit drag pans.
+  const bool panning = pan || (orbit && camera.view2D);
+  if (orbit && !camera.view2D) {
     camera.yaw -= dx * kOrbitSensitivity;
     camera.pitch -= dy * kOrbitSensitivity;
 
@@ -44,7 +46,7 @@ void update_editor_camera(EditorCamera &camera, int deltaX, int deltaY,
     }
   }
 
-  if (pan) {
+  if (panning) {
     const float scale = camera.distance * kPanSensitivity;
 
     const float cosYaw = std::cos(camera.yaw);
@@ -121,6 +123,39 @@ void fly_editor_camera(EditorCamera &camera, const FlyInput &input,
   camera.target = math::add(camera.target, move);
 }
 
+bool set_editor_camera_orthographic(EditorCamera &camera,
+                                    bool orthographic) noexcept {
+  if (camera.view2D) {
+    return false;
+  }
+  camera.orthographic = orthographic;
+  return true;
+}
+
+void set_editor_camera_2d(EditorCamera &camera, bool view2D) noexcept {
+  if (view2D == camera.view2D) {
+    return;
+  }
+  if (view2D) {
+    camera.saved3D = EditorView3D{camera.yaw, camera.pitch,
+                                  camera.orthographic};
+    // The eye on +Z looking down -Z: the right-handed view with +X right
+    // and +Y up.
+    camera.yaw = 0.0F;
+    camera.pitch = 0.0F;
+    camera.orthographic = true;
+  } else {
+    camera.yaw = camera.saved3D.yaw;
+    camera.pitch = camera.saved3D.pitch;
+    camera.orthographic = camera.saved3D.orthographic;
+  }
+  camera.view2D = view2D;
+}
+
+bool editor_camera_flies(const EditorCamera &camera) noexcept {
+  return !camera.orthographic && !camera.view2D;
+}
+
 renderer::CameraState editor_camera_state(const EditorCamera &camera) noexcept {
   renderer::CameraState state{};
   state.position = math::add(camera.target, orbit_offset(camera));
@@ -137,6 +172,11 @@ renderer::CameraState editor_camera_state(const EditorCamera &camera) noexcept {
       std::max(defaults.nearPlane, kNearPerDistance * camera.distance);
   state.farPlane =
       std::max(defaults.farPlane, kFarPerDistance * camera.distance);
+  if (camera.orthographic) {
+    state.projection = renderer::CameraState::kProjectionOrthographic;
+    state.orthographicSize =
+        camera.distance * std::tan(state.fovRadians * 0.5F);
+  }
   return state;
 }
 
