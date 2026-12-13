@@ -46,6 +46,9 @@ enum class FrameResource : std::uint8_t {
   /// What the post chain reads: the scene colour, or its temporal,
   /// depth-of-field and motion-blur resolve (FrameFlushContext::postInput).
   PostInput,
+  /// The bright part of the post input, blurred down a mip chain and back
+  /// up, for the tonemap to composite (FrameFlushContext::bloom).
+  Bloom,
   /// The finished view: its final target, or the back buffer for the
   /// Game view.
   FinalColor,

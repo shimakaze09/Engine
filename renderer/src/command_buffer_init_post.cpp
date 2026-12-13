@@ -1,7 +1,6 @@
 // Implements the soft-fail post and overlay program initialization:
-// FXAA, the bloom pyramid programs with their tonemap integration
-// uniforms, SSAO with its kernel and noise, debug lines, and the
-// auto-exposure luminance chain.
+// FXAA, the bloom cvars the bloom pass and the tonemap read, SSAO with its
+// kernel and noise, debug lines, and the auto-exposure luminance chain.
 #include "command_buffer_ibl.h"
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
@@ -54,64 +53,6 @@ bool resolve_fxaa_program_state(BackendState &backend,
       required_param(&ok, dev, fxaaProg, "u_texelSize");
   if (!ok) {
     backend.fxaaProgram = kInvalidDeviceProgram;
-  }
-  return ok;
-}
-
-// REQUIRED per program: every uniform (input sampler plus threshold or
-// filter texel size — a dropped upload reads as 0 and breaks the
-// pyramid). A failing program's cached id is zeroed because the bloom
-// pass gates on all three ids rather than on an availability flag.
-bool resolve_bloom_program_state(BackendState &backend,
-                                 const RenderDevice *dev) noexcept {
-  bool ok = true;
-  if (backend.bloomThresholdShaderHandle != kInvalidShaderProgram) {
-    backend.bloomThresholdProgram =
-        shader_device_program(backend.bloomThresholdShaderHandle);
-    const DeviceProgramHandle prog = backend.bloomThresholdProgram;
-    bool programOk = prog != kInvalidDeviceProgram;
-    if (programOk) {
-      backend.bloomThreshSceneColorLoc =
-          required_param(&programOk, dev, prog, "u_sceneColor");
-      backend.bloomThreshThresholdLoc =
-          required_param(&programOk, dev, prog, "u_threshold");
-    }
-    if (!programOk) {
-      backend.bloomThresholdProgram = kInvalidDeviceProgram;
-      ok = false;
-    }
-  }
-  if (backend.bloomDownsampleShaderHandle != kInvalidShaderProgram) {
-    backend.bloomDownsampleProgram =
-        shader_device_program(backend.bloomDownsampleShaderHandle);
-    const DeviceProgramHandle prog = backend.bloomDownsampleProgram;
-    bool programOk = prog != kInvalidDeviceProgram;
-    if (programOk) {
-      backend.bloomDownInputLoc =
-          required_param(&programOk, dev, prog, "u_input");
-      backend.bloomDownTexelSizeLoc =
-          required_param(&programOk, dev, prog, "u_texelSize");
-    }
-    if (!programOk) {
-      backend.bloomDownsampleProgram = kInvalidDeviceProgram;
-      ok = false;
-    }
-  }
-  if (backend.bloomUpsampleShaderHandle != kInvalidShaderProgram) {
-    backend.bloomUpsampleProgram =
-        shader_device_program(backend.bloomUpsampleShaderHandle);
-    const DeviceProgramHandle prog = backend.bloomUpsampleProgram;
-    bool programOk = prog != kInvalidDeviceProgram;
-    if (programOk) {
-      backend.bloomUpInputLoc =
-          required_param(&programOk, dev, prog, "u_input");
-      backend.bloomUpTexelSizeLoc =
-          required_param(&programOk, dev, prog, "u_texelSize");
-    }
-    if (!programOk) {
-      backend.bloomUpsampleProgram = kInvalidDeviceProgram;
-      ok = false;
-    }
   }
   return ok;
 }
@@ -182,22 +123,30 @@ bool resolve_debug_line_program_state(BackendState &backend,
   return ok;
 }
 
-// REQUIRED: u_sceneColor for the log-luminance reduction, and every
-// uniform of the adaptation pass that consumes it — without either program
-// the chain would be rendered for nothing, so auto exposure stays off.
+// REQUIRED: u_sceneColor for the log-luminance reduction, the input and
+// texel size of the filter that averages it down the chain, and every
+// uniform of the adaptation pass that consumes it — without any of the
+// three programs the exposure would be read from an unaveraged chain or
+// rendered for nothing, so auto exposure stays off.
 bool resolve_luminance_program_state(BackendState &backend,
                                      const RenderDevice *dev) noexcept {
   backend.luminanceProgram = shader_device_program(backend.luminanceShaderHandle);
+  backend.lumDownsampleProgram =
+      shader_device_program(backend.lumDownsampleShaderHandle);
   backend.exposureAdaptProgram =
       shader_device_program(backend.exposureAdaptShaderHandle);
   const DeviceProgramHandle prog = backend.luminanceProgram;
+  const DeviceProgramHandle down = backend.lumDownsampleProgram;
   const DeviceProgramHandle adapt = backend.exposureAdaptProgram;
-  if ((prog == kInvalidDeviceProgram) || (adapt == kInvalidDeviceProgram)) {
+  if ((prog == kInvalidDeviceProgram) || (down == kInvalidDeviceProgram) ||
+      (adapt == kInvalidDeviceProgram)) {
     return false;
   }
   bool ok = true;
   backend.lumSceneColorLoc =
       required_param(&ok, dev, prog, "u_sceneColor");
+  backend.lumDownInputLoc = required_param(&ok, dev, down, "u_input");
+  backend.lumDownTexelSizeLoc = required_param(&ok, dev, down, "u_texelSize");
   backend.adaptLuminanceLoc = required_param(&ok, dev, adapt, "u_luminance");
   backend.adaptPreviousLoc =
       required_param(&ok, dev, adapt, "u_previousExposure");
@@ -293,30 +242,33 @@ void init_auto_exposure(BackendState &backend,
                             "Minimum auto-exposure value");
   core::cvar_register_float("r_auto_exposure_max", 10.0F,
                             "Maximum auto-exposure value");
-  {
-    const ShaderProgramHandle lumShader = load_configured_shader_program(
-        "fullscreen.vert", "luminance.frag");
-    const ShaderProgramHandle adaptShader = load_configured_shader_program(
-        "fullscreen.vert", "exposure_adapt.frag");
-    backend.luminanceShaderHandle = lumShader;
-    backend.exposureAdaptShaderHandle = adaptShader;
-    if ((lumShader != kInvalidShaderProgram) &&
-        (adaptShader != kInvalidShaderProgram) &&
-        resolve_luminance_program_state(backend, dev)) {
-      backend.autoExposureAvailable = true;
-    } else {
-      if (lumShader != kInvalidShaderProgram) {
-        destroy_shader_program(lumShader);
+  const ShaderProgramHandle lumShader = load_configured_shader_program(
+      "fullscreen.vert", "luminance.frag");
+  const ShaderProgramHandle downShader = load_configured_shader_program(
+      "fullscreen.vert", "bloom_downsample.frag");
+  const ShaderProgramHandle adaptShader = load_configured_shader_program(
+      "fullscreen.vert", "exposure_adapt.frag");
+  backend.luminanceShaderHandle = lumShader;
+  backend.lumDownsampleShaderHandle = downShader;
+  backend.exposureAdaptShaderHandle = adaptShader;
+  if ((lumShader != kInvalidShaderProgram) &&
+      (downShader != kInvalidShaderProgram) &&
+      (adaptShader != kInvalidShaderProgram) &&
+      resolve_luminance_program_state(backend, dev)) {
+    backend.autoExposureAvailable = true;
+  } else {
+    for (const ShaderProgramHandle shader :
+         {lumShader, downShader, adaptShader}) {
+      if (shader != kInvalidShaderProgram) {
+        destroy_shader_program(shader);
       }
-      if (adaptShader != kInvalidShaderProgram) {
-        destroy_shader_program(adaptShader);
-      }
-      backend.luminanceShaderHandle = ShaderProgramHandle{};
-      backend.exposureAdaptShaderHandle = ShaderProgramHandle{};
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "luminance or exposure adaptation shader not "
-                        "available — auto-exposure disabled");
     }
+    backend.luminanceShaderHandle = ShaderProgramHandle{};
+    backend.lumDownsampleShaderHandle = ShaderProgramHandle{};
+    backend.exposureAdaptShaderHandle = ShaderProgramHandle{};
+    core::log_message(core::LogLevel::Warning, "renderer",
+                      "luminance or exposure adaptation shader not "
+                      "available — auto-exposure disabled");
   }
 }
 
@@ -357,41 +309,12 @@ void init_backend_post(BackendState &backend,
     }
   }
 
-  // Bloom shaders (soft-fail: bloom simply disabled if shaders unavailable).
+  // The bloom pass (bloom_pass.h) reads the first two; the tonemap
+  // composites its chain by the third.
   core::cvar_register_bool("r_bloom", true, "Enable bloom");
   core::cvar_register_float("r_bloom_threshold", 1.0F,
                             "Bloom brightness threshold");
   core::cvar_register_float("r_bloom_intensity", 0.3F, "Bloom intensity");
-  {
-    const ShaderProgramHandle threshShader =
-        load_configured_shader_program("fullscreen.vert",
-                            "bloom_threshold.frag");
-    if (threshShader != kInvalidShaderProgram) {
-      backend.bloomThresholdShaderHandle = threshShader;
-    }
-
-    const ShaderProgramHandle downShader =
-        load_configured_shader_program("fullscreen.vert",
-                            "bloom_downsample.frag");
-    if (downShader != kInvalidShaderProgram) {
-      backend.bloomDownsampleShaderHandle = downShader;
-    }
-
-    const ShaderProgramHandle upShader = load_configured_shader_program(
-        "fullscreen.vert", "bloom_upsample.frag");
-    if (upShader != kInvalidShaderProgram) {
-      backend.bloomUpsampleShaderHandle = upShader;
-    }
-
-    static_cast<void>(resolve_bloom_program_state(backend, dev));
-
-    if (backend.bloomThresholdProgram == kInvalidDeviceProgram ||
-        backend.bloomDownsampleProgram == kInvalidDeviceProgram ||
-        backend.bloomUpsampleProgram == kInvalidDeviceProgram) {
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "bloom shaders not fully available — bloom disabled");
-    }
-  }
 
   // SSAO shaders (soft-fail: SSAO simply disabled if shaders unavailable).
   core::cvar_register_bool("r_ssao", true, "Enable SSAO");

@@ -19,6 +19,7 @@
 // without texture arrays is never asked for one: both array-backed shadow
 // sets stay unavailable while the cubemap point shadows still initialize.
 
+#include "bloom_pass.h"
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
 #include "command_buffer_init_internal.h"
@@ -360,10 +361,12 @@ int check_init_with_missing_required_uniform() {
   if (!backend.debugLineAvailable || !backend.autoExposureAvailable) {
     return 311;
   }
-  if ((backend.fxaaProgram == kInvalidDeviceProgram) ||
-      (backend.bloomThresholdProgram == kInvalidDeviceProgram) ||
-      (backend.bloomDownsampleProgram == kInvalidDeviceProgram) ||
-      (backend.bloomUpsampleProgram == kInvalidDeviceProgram)) {
+  // The frame pass set builds the bloom pass's programs; built here the
+  // same way, beside the backend's families.
+  BloomPassResources bloom{};
+  const bool bloomAvailable = init_bloom_pass(bloom, render_device());
+  release_bloom_pass(bloom, render_device());
+  if ((backend.fxaaProgram == kInvalidDeviceProgram) || !bloomAvailable) {
     return 312;
   }
   return 0;

@@ -76,6 +76,8 @@ engine_add_module_library(engine_renderer
     src/screenshot_tga.cpp
     src/shader_system.cpp
     src/shadow_map.cpp
+    src/bloom_pass.cpp
+    src/bloom_pass_programs.cpp
     src/dof_pass.cpp
     src/motion_blur_pass.cpp
     src/taa_jitter.cpp

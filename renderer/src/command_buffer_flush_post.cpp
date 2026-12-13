@@ -1,7 +1,7 @@
-// Implements the post chain: bloom mip pyramid, auto-exposure (average log
-// luminance, then temporal adaptation on the GPU), tonemap to the LDR final
-// target, optional FXAA ping-pong back into sceneColor, and back-buffer
-// preparation for the editor overlay.
+// Implements the post chain: auto-exposure (average log luminance, then
+// temporal adaptation on the GPU), tonemap to the LDR final target with the
+// bloom pass's chain composited, optional FXAA ping-pong back into
+// sceneColor, and back-buffer preparation for the editor overlay.
 #include "engine/math/interpolation.h"
 #include "engine/renderer/command_buffer.h"
 #include "pass_target.h"
@@ -48,13 +48,15 @@ namespace {
 /// for the caller to unbind after the draw. The program declares the bloom
 /// sampler whether or not bloom runs, and Metal rejects a draw that leaves
 /// a declared sampler unbound, so with bloom off it samples the fallback
-/// texture (which the shader skips).
+/// texture (which the shader skips). `bloom` is the frame's bloom, invalid
+/// when the bloom pass did not run.
 bool bind_tonemap_bloom(const RenderDevice *dev, BackendState &backend,
-                        bool bloomEnabled) noexcept {
+                        DeviceTextureHandle bloom) noexcept {
+  const bool bloomEnabled = bloom != kInvalidDeviceTexture;
   const bool bindsSlot = bloomEnabled || backend.tonemapBloomTextureLoc.valid();
   if (bindsSlot) {
-    dev->bind_texture_slot(1U, bloomEnabled ? backend.view().bloomMipTextures[0]
-                                            : backend.fallbackTexture2D);
+    dev->bind_texture_slot(1U,
+                           bloomEnabled ? bloom : backend.fallbackTexture2D);
   }
   if (backend.tonemapBloomTextureLoc.valid()) {
     dev->set_param_i32(backend.tonemapBloomTextureLoc, 1);
@@ -69,42 +71,6 @@ bool bind_tonemap_bloom(const RenderDevice *dev, BackendState &backend,
   return bindsSlot;
 }
 
-/// One step down or up a mip chain: the bound program reads `input`, a
-/// texture `inputWidth` x `inputHeight` texels, into `target`.
-struct MipStep final {
-  RenderTargetHandle target{};
-  int width = 0;
-  int height = 0;
-  DeviceTextureHandle input{};
-  int inputWidth = 0;
-  int inputHeight = 0;
-};
-
-/// Draws `step` with the bound program, whose input sampler and texel-size
-/// parameters are `inputLoc` and `texelLoc` (either may be absent).
-void draw_mip_step(const RenderDevice *dev, const BackendState &backend,
-                   const MipStep &step, const ShaderParam &inputLoc,
-                   const ShaderParam &texelLoc) noexcept {
-  bind_pass_target(dev, step.target, {0, 0, step.width, step.height});
-  dev->bind_texture_slot(0U, step.input);
-  if (inputLoc.valid()) {
-    dev->set_param_i32(inputLoc, 0);
-  }
-  if (texelLoc.valid()) {
-    const float texelSize[2] = {1.0F / static_cast<float>(step.inputWidth),
-                                1.0F / static_cast<float>(step.inputHeight)};
-    dev->set_param_vec2(texelLoc, texelSize);
-  }
-  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
-}
-
-/// Bloom mip `to`, drawn from bloom mip `from`.
-MipStep bloom_step(const RenderViewResources &view, int to, int from) noexcept {
-  return MipStep{view.bloomMipTargets[to],  view.bloomMipWidths[to],
-                 view.bloomMipHeights[to],  view.bloomMipTextures[from],
-                 view.bloomMipWidths[from], view.bloomMipHeights[from]};
-}
-
 /// Luminance mip `to`, drawn from the one above it.
 MipStep luminance_step(const RenderViewResources &view, int to) noexcept {
   return MipStep{view.lumMipTargets[to],      view.lumMipWidths[to],
@@ -112,98 +78,27 @@ MipStep luminance_step(const RenderViewResources &view, int to) noexcept {
                  view.lumMipWidths[to - 1],   view.lumMipHeights[to - 1]};
 }
 
-/// What the post chain reads as the scene: the temporal resolve while it
-/// ran this frame, else the scene colour.
-DeviceTextureHandle post_input(const FrameFlushContext &ctx) noexcept {
-  return (ctx.postInput != kInvalidDeviceTexture)
-             ? ctx.postInput
-             : pass_resource_texture(ctx.passRes.sceneColor);
-}
-
-/// The state every fullscreen post draw uses: no depth, colour written,
-/// nothing blended.
-RenderState fullscreen_state() noexcept {
-  return RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
-                     CullMode::Back};
-}
-
-/// Writes the scene's bright pass into the top bloom mip.
-void draw_bloom_threshold(const FrameFlushContext &ctx) noexcept {
-  const BackendState &backend = ctx.backend;
-  const RenderDevice *dev = ctx.dev;
-  const RenderViewResources &view = backend.view();
-  bind_pass_target(dev, view.bloomMipTargets[0],
-                   {0, 0, view.bloomMipWidths[0], view.bloomMipHeights[0]},
-                   fullscreen_state());
-  dev->bind_program(backend.bloomThresholdProgram);
-  dev->bind_texture_slot(0U, post_input(ctx));
-  if (backend.bloomThreshSceneColorLoc.valid()) {
-    dev->set_param_i32(backend.bloomThreshSceneColorLoc, 0);
-  }
-  if (backend.bloomThreshThresholdLoc.valid()) {
-    dev->set_param_f32(backend.bloomThreshThresholdLoc,
-                       backend.cvars.bloomThreshold.get_float());
-  }
-  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
-}
-
-/// Runs bloom when it is on and its programs and targets exist: the bright
-/// pass, then down the mip chain and back up it. Returns whether it ran,
-/// so the tonemap knows whether to composite it.
-bool flush_bloom(FrameFlushContext &ctx) noexcept {
-  BackendState &backend = ctx.backend;
-  const RenderDevice *dev = ctx.dev;
-  const bool available =
-      (backend.bloomThresholdProgram != kInvalidDeviceProgram) &&
-      (backend.bloomDownsampleProgram != kInvalidDeviceProgram) &&
-      (backend.bloomUpsampleProgram != kInvalidDeviceProgram);
-  if (!available || !backend.cvars.bloom.get_bool() ||
-      !ensure_bloom_resources(backend, ctx.drawableWidth,
-                              ctx.drawableHeight)) {
-    return false;
-  }
-  gpu_profiler_begin_pass(GpuPassId::Bloom);
-  draw_bloom_threshold(ctx);
-  const RenderViewResources &view = backend.view();
-  dev->bind_program(backend.bloomDownsampleProgram);
-  for (int i = 1; i < BackendState::kBloomMipLevels; ++i) {
-    draw_mip_step(dev, backend, bloom_step(view, i, i - 1),
-                  backend.bloomDownInputLoc, backend.bloomDownTexelSizeLoc);
-  }
-  dev->bind_program(backend.bloomUpsampleProgram);
-  for (int i = BackendState::kBloomMipLevels - 2; i >= 0; --i) {
-    draw_mip_step(dev, backend, bloom_step(view, i, i + 1),
-                  backend.bloomUpInputLoc, backend.bloomUpTexelSizeLoc);
-  }
-  dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-  dev->bind_program(kInvalidDeviceProgram);
-  gpu_profiler_end_pass(GpuPassId::Bloom);
-  return true;
-}
-
 /// Writes the scene's log luminance into the top luminance mip and
-/// averages it down the chain, re-using the bloom downsample as a generic
-/// weighted average: averaging log luminance yields its geometric mean.
+/// averages it down the chain through the bloom's downsample filter, a
+/// generic weighted average: averaging log luminance yields its geometric
+/// mean.
 void draw_luminance_chain(const FrameFlushContext &ctx) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   const RenderViewResources &view = backend.view();
   bind_pass_target(dev, view.lumMipTargets[0],
                    {0, 0, view.lumMipWidths[0], view.lumMipHeights[0]},
-                   fullscreen_state());
+                   fullscreen_post_state());
   dev->bind_program(backend.luminanceProgram);
-  dev->bind_texture_slot(0U, post_input(ctx));
+  dev->bind_texture_slot(0U, post_chain_input(ctx));
   if (backend.lumSceneColorLoc.valid()) {
     dev->set_param_i32(backend.lumSceneColorLoc, 0);
   }
   dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
-  if (backend.bloomDownsampleProgram == kInvalidDeviceProgram) {
-    return;
-  }
-  dev->bind_program(backend.bloomDownsampleProgram);
+  dev->bind_program(backend.lumDownsampleProgram);
   for (int i = 1; i < BackendState::kLuminanceMipLevels; ++i) {
-    draw_mip_step(dev, backend, luminance_step(view, i),
-                  backend.bloomDownInputLoc, backend.bloomDownTexelSizeLoc);
+    draw_mip_step(dev, backend.emptyGeometry, luminance_step(view, i),
+                  backend.lumDownInputLoc, backend.lumDownTexelSizeLoc);
   }
 }
 
@@ -314,7 +209,7 @@ void bind_tonemap_exposure(const FrameFlushContext &ctx,
                            bool autoExposureEnabled) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
-  dev->bind_texture_slot(0U, post_input(ctx));
+  dev->bind_texture_slot(0U, post_chain_input(ctx));
   if (backend.tonemapSceneColorLocation.valid()) {
     dev->set_param_i32(backend.tonemapSceneColorLocation, 0);
   }
@@ -341,16 +236,16 @@ void bind_tonemap_exposure(const FrameFlushContext &ctx,
 /// Maps the HDR scene colour, with bloom composited, to the LDR final
 /// target through the view's exposure, display transform and grade.
 void flush_tonemap(FrameFlushContext &ctx, const ViewPostSettings &post,
-                   bool bloomEnabled, bool autoExposureEnabled) noexcept {
+                   bool autoExposureEnabled) noexcept {
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   gpu_profiler_begin_pass(GpuPassId::Tonemap);
   bind_pass_target(dev, pass_resource_target(ctx.passRes.finalColor),
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   fullscreen_state());
+                   fullscreen_post_state());
   dev->bind_program(backend.tonemapProgram);
   bind_tonemap_exposure(ctx, post, autoExposureEnabled);
-  const bool bindsBloomSlot = bind_tonemap_bloom(dev, backend, bloomEnabled);
+  const bool bindsBloomSlot = bind_tonemap_bloom(dev, backend, ctx.bloom);
   const bool grades = backend.tonemapGradingLoc.valid() &&
                       backend.tonemapGradingLutLoc.valid();
   if (grades) {
@@ -386,7 +281,7 @@ void flush_fxaa(FrameFlushContext &ctx) noexcept {
   }
   bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   fullscreen_state());
+                   fullscreen_post_state());
   dev->bind_program(backend.fxaaProgram);
   dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.finalColor));
   if (backend.fxaaInputTextureLocation.valid()) {
@@ -413,7 +308,7 @@ void present_final_image(const FrameFlushContext &ctx) noexcept {
       (backend.presentBlitProgram == kInvalidDeviceProgram)) {
     return;
   }
-  dev->apply_render_state(fullscreen_state());
+  dev->apply_render_state(fullscreen_post_state());
   dev->bind_program(backend.presentBlitProgram);
   const DeviceTextureHandle finalTexture =
       backend.view().fxaaApplied
@@ -430,12 +325,27 @@ void present_final_image(const FrameFlushContext &ctx) noexcept {
 
 } // namespace
 
+void draw_mip_step(const RenderDevice *dev, DeviceGeometryHandle geometry,
+                   const MipStep &step, const ShaderParam &inputLoc,
+                   const ShaderParam &texelLoc) noexcept {
+  bind_pass_target(dev, step.target, {0, 0, step.width, step.height});
+  dev->bind_texture_slot(0U, step.input);
+  if (inputLoc.valid()) {
+    dev->set_param_i32(inputLoc, 0);
+  }
+  if (texelLoc.valid()) {
+    const float texelSize[2] = {1.0F / static_cast<float>(step.inputWidth),
+                                1.0F / static_cast<float>(step.inputHeight)};
+    dev->set_param_vec2(texelLoc, texelSize);
+  }
+  dev->draw(geometry, PrimitiveTopology::Triangles, 0, 3);
+}
+
 void flush_post_chain(FrameFlushContext &ctx,
                       const ViewPostSettings *viewPost) noexcept {
   const ViewPostSettings post = resolve_view_post(ctx.backend, viewPost);
-  const bool bloomEnabled = flush_bloom(ctx);
   const bool autoExposureEnabled = flush_auto_exposure(ctx);
-  flush_tonemap(ctx, post, bloomEnabled, autoExposureEnabled);
+  flush_tonemap(ctx, post, autoExposureEnabled);
   flush_fxaa(ctx);
   // Only the Game view owns the back buffer; another view's image stays
   // in its own targets for the editor to draw.

@@ -157,10 +157,6 @@ bool resolve_fxaa_program_state(BackendState &backend,
 bool resolve_present_blit_program_state(BackendState &backend,
                                         const RenderDevice *dev) noexcept;
 
-/// The three bloom programs (threshold, downsample, upsample).
-bool resolve_bloom_program_state(BackendState &backend,
-                                 const RenderDevice *dev) noexcept;
-
 /// SSAO and SSAO blur programs.
 bool resolve_ssao_program_state(BackendState &backend,
                                 const RenderDevice *dev) noexcept;

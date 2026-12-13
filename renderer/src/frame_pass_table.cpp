@@ -5,7 +5,9 @@
 
 #include "frame_pass.h"
 
+#include "bloom_pass.h"
 #include "command_buffer_flush_internal.h"
+#include "command_buffer_post_resources.h"
 #include "dof_pass.h"
 #include "motion_blur_pass.h"
 #include "particle_pass.h"
@@ -32,6 +34,7 @@ constexpr FrameResourceSet kVelocity =
     frame_resource_bit(FrameResource::Velocity);
 constexpr FrameResourceSet kPostInput =
     frame_resource_bit(FrameResource::PostInput);
+constexpr FrameResourceSet kBloom = frame_resource_bit(FrameResource::Bloom);
 constexpr FrameResourceSet kFinalColor =
     frame_resource_bit(FrameResource::FinalColor);
 
@@ -104,6 +107,22 @@ constexpr FramePassLifecycle kMotionBlurState = with_frame_pass_view_state<
     make_frame_pass_lifecycle<MotionBlurPassResources, &init_motion_blur_pass,
                               &resolve_motion_blur_pass,
                               &release_motion_blur_pass>());
+bool blooms(const FrameFlushContext &ctx) noexcept {
+  return bloom_active(frame_pass_state<BloomPassResources>(ctx.passState), ctx);
+}
+
+/// Keeps the bright part of the resolved image, blurred, for the tonemap.
+void run_bloom(FrameFlushContext &ctx) noexcept {
+  ctx.bloom =
+      flush_bloom_pass(ctx, frame_pass_state<BloomPassResources>(ctx.passState),
+                       frame_pass_state<BloomViewTargets>(ctx.passViewState));
+}
+
+constexpr FramePassLifecycle kBloomState =
+    with_frame_pass_view_state<BloomViewTargets, &release_bloom_targets>(
+        make_frame_pass_lifecycle<BloomPassResources, &init_bloom_pass,
+                                  &resolve_bloom_pass, &release_bloom_pass>());
+
 void run_post_chain(FrameFlushContext &ctx) noexcept {
   flush_post_chain(ctx, view_post(ctx));
 }
@@ -111,7 +130,7 @@ void run_post_chain(FrameFlushContext &ctx) noexcept {
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 10> kEnginePasses{{
+constexpr std::array<FramePass, 11> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
     {"deferred path", kShadowMaps, kGBuffer | kSceneColor | kSceneDepth,
@@ -128,7 +147,8 @@ constexpr std::array<FramePass, 10> kEnginePasses{{
      &run_dof, kDofState},
     {"motion blur", kPostInput | kVelocity, kPostInput, &blurs_motion,
      &run_motion_blur, kMotionBlurState},
-    {"post chain", kPostInput, kFinalColor, nullptr, &run_post_chain},
+    {"bloom", kPostInput, kBloom, &blooms, &run_bloom, kBloomState},
+    {"post chain", kPostInput | kBloom, kFinalColor, nullptr, &run_post_chain},
 }};
 
 } // namespace
