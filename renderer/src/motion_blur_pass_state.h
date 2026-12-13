@@ -1,8 +1,8 @@
 // Declares the motion blur pass's state: its three programs (the tile
 // pass that keeps each tile's longest smear, the neighbourhood pass, and
-// the full-resolution gather) and their parameters, owned by the
-// renderer's backend state, and the targets each render view keeps for
-// it. The pass itself is motion_blur_pass.h.
+// the full-resolution gather) and their parameters, and the targets each
+// render view keeps for it, both kept by the frame pass set. The pass
+// itself is motion_blur_pass.h.
 
 #pragma once
 

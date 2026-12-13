@@ -19,17 +19,12 @@
 // keeping those between it and the light, and every shadow draw is counted
 // in the frame's stats (#920).
 
-#include "command_buffer_context.h"
-#include "command_buffer_flush_internal.h"
+#include "shadow_flush_harness.h"
+
 #include "engine/core/cvar.h"
 #include "engine/math/quat.h"
 #include "engine/math/transform.h"
-#include "engine/renderer/command_buffer.h"
 #include "engine/renderer/device_conventions.h"
-#include "engine/renderer/gpu_profiler.h"
-#include "engine/renderer/mesh_loader.h"
-#include "engine/renderer/pass_resources.h"
-#include "engine/renderer/render_device.h"
 #include "engine/renderer/shadow_map.h"
 
 #include "../fake_render_device.h"
@@ -38,256 +33,9 @@
 #include <cstdint>
 #include <cstdio>
 
-namespace engine::renderer {
-
-namespace {
-
-/// What the fake device records: every bound target in order, clears and
-/// draws attributed to the target bound at the time.
-struct FakeDeviceLog final {
-  static constexpr std::size_t kMaxBinds = 64U;
-  std::uint32_t boundTargets[kMaxBinds] = {};
-  std::size_t bindCount = 0U;
-  std::uint32_t currentTarget = 0U;
-  std::size_t clearsOnTargets = 0U;
-  std::size_t drawsOnTargets = 0U;
-  std::size_t drawsOnBackBuffer = 0U;
-  /// Per depth draw, in order: the program and the texture on unit 0 bound
-  /// when it was issued, and the last cutoff uploaded before it.
-  static constexpr std::size_t kMaxDraws = 64U;
-  std::uint32_t drawPrograms[kMaxDraws] = {};
-  std::uint32_t drawMasks[kMaxDraws] = {};
-  float drawCutoffs[kMaxDraws] = {};
-  std::uint32_t currentProgram = 0U;
-  std::uint32_t unit0Texture = 0U;
-  float cutoff = -1.0F;
-  /// Every viewport set while a target was bound, with that target.
-  struct Viewport final {
-    std::uint32_t target = 0U;
-    std::int32_t x = 0;
-    std::int32_t y = 0;
-    std::int32_t w = 0;
-    std::int32_t h = 0;
-  };
-  Viewport viewports[kMaxBinds] = {};
-  std::size_t viewportCount = 0U;
-};
-
-/// The fake param slot the MASKED programs' cutoff resolves to.
-constexpr engine::renderer::ShaderParam kCutoffParam{40};
-
-FakeDeviceLog g_log{};
-GpuMesh g_mesh{};
-
-void fake_bind_render_target(RenderTargetHandle target) noexcept {
-  if (g_log.bindCount < FakeDeviceLog::kMaxBinds) {
-    g_log.boundTargets[g_log.bindCount] = target.value;
-  }
-  ++g_log.bindCount;
-  g_log.currentTarget = target.value;
-}
-void fake_set_viewport(std::int32_t x, std::int32_t y, std::int32_t w,
-                       std::int32_t h) noexcept {
-  if ((g_log.currentTarget != 0U) &&
-      (g_log.viewportCount < FakeDeviceLog::kMaxBinds)) {
-    g_log.viewports[g_log.viewportCount] =
-        FakeDeviceLog::Viewport{g_log.currentTarget, x, y, w, h};
-    ++g_log.viewportCount;
-  }
-}
-void fake_clear(ClearFlags, float, float, float, float) noexcept {
-  if (g_log.currentTarget != 0U) {
-    ++g_log.clearsOnTargets;
-  }
-}
-/// Dropped operations the fake device reports; the draw stub adds one per
-/// draw while g_dropDraws is set.
-std::uint64_t g_droppedOperations = 0U;
-bool g_dropDraws = false;
-DeviceDebugStats fake_debug_stats() noexcept {
-  DeviceDebugStats stats{};
-  stats.droppedOperations = g_droppedOperations;
-  return stats;
-}
-/// Whether the fake device reports the frame as one a reset applies to.
-bool g_resetFrame = false;
-bool fake_frame_applies_reset() noexcept { return g_resetFrame; }
-
-void fake_draw(DeviceGeometryHandle, PrimitiveTopology, std::int32_t,
-               std::int32_t) noexcept {
-  if (g_dropDraws) {
-    ++g_droppedOperations;
-  }
-  if (g_log.currentTarget != 0U) {
-    if (g_log.drawsOnTargets < FakeDeviceLog::kMaxDraws) {
-      g_log.drawPrograms[g_log.drawsOnTargets] = g_log.currentProgram;
-      g_log.drawMasks[g_log.drawsOnTargets] = g_log.unit0Texture;
-      g_log.drawCutoffs[g_log.drawsOnTargets] = g_log.cutoff;
-    }
-    ++g_log.drawsOnTargets;
-  } else {
-    ++g_log.drawsOnBackBuffer;
-  }
-}
-void fake_draw_indexed(DeviceGeometryHandle, std::int32_t) noexcept {
-  fake_draw(DeviceGeometryHandle{}, PrimitiveTopology::Triangles, 0, 0);
-}
-void fake_bind_program(DeviceProgramHandle program) noexcept {
-  g_log.currentProgram = program.value;
-}
-void fake_bind_texture_slot(std::uint32_t slot,
-                            DeviceTextureHandle texture) noexcept {
-  if (slot == 0U) {
-    g_log.unit0Texture = texture.value;
-  }
-}
-void fake_set_param_f32(ShaderParam param, float value) noexcept {
-  if (param == kCutoffParam) {
-    g_log.cutoff = value;
-  }
-}
-/// Installs the fake device table and clears its log.
-void reset_fake_device() noexcept {
-  g_log = FakeDeviceLog{};
-  tests::reset_fake_device();
-  RenderDevice &device = tests::fake_device();
-  device.bind_render_target = &fake_bind_render_target;
-  device.clear = &fake_clear;
-  device.draw = &fake_draw;
-  device.draw_indexed = &fake_draw_indexed;
-  device.bind_program = &fake_bind_program;
-  device.bind_texture_slot = &fake_bind_texture_slot;
-  device.set_param_f32 = &fake_set_param_f32;
-  device.set_param_i32 = &tests::fake::set_param_i32;
-  device.set_param_vec2 = &tests::fake::set_param_vec2;
-  device.set_param_mat4 = &tests::fake::set_param_mat4;
-  device.set_param_vec3 = &tests::fake::set_param_vec3;
-  device.set_viewport = &fake_set_viewport;
-  device.apply_render_state = &tests::fake::apply_render_state;
-}
-
-} // namespace
-
-// Link seams for the shadow flush TU: the profiler, the mesh registry
-// lookup (every handle resolves to one unskinned mesh) and the skinning
-// helpers the unskinned draws never reach.
-void gpu_profiler_begin_pass(GpuPassId) noexcept {}
-void gpu_profiler_end_pass(GpuPassId) noexcept {}
-bool g_meshResolves = true;
-const GpuMesh *lookup_gpu_mesh(const GpuMeshRegistry *, MeshHandle) noexcept {
-  return g_meshResolves ? &g_mesh : nullptr;
-}
-bool g_paletteUploads = false;
-bool upload_bone_palette(const RenderDevice *, std::uint32_t, ShaderParam,
-                         std::uint32_t *) noexcept {
-  return g_paletteUploads;
-}
-std::size_t skin_palette_count() noexcept { return 0U; }
-/// Every live texture handle maps to a device texture 1000 above its id,
-/// or to none while the textures are still loading.
-bool g_texturesResolve = true;
-DeviceTextureHandle texture_device_handle(TextureHandle handle) noexcept {
-  return ((handle.id == 0U) || !g_texturesResolve)
-             ? kInvalidDeviceTexture
-             : DeviceTextureHandle{1000U + handle.id};
-}
-
-} // namespace engine::renderer
-
-namespace {
-
 using namespace engine::renderer;
 
-int g_failures = 0;
-
-#define CHECK(cond, msg)                                                       \
-  do {                                                                         \
-    if (!(cond)) {                                                             \
-      std::fprintf(stderr, "FAIL: %s (line %d)\n", (msg), __LINE__);           \
-      ++g_failures;                                                            \
-    }                                                                          \
-  } while (false)
-
-constexpr std::uint32_t kSpotAtlasTarget = 100U;
-constexpr std::uint32_t kCascadeAtlasTarget = 300U;
-constexpr std::uint32_t kPointTargetBase = 200U;
-
-/// A backend whose spot and point shadow resources report available, with
-/// distinct fake target handles per slot and face.
-BackendState g_backend{};
-
-void reset_backend() noexcept {
-  g_backend = BackendState{};
-  g_backend.spotShadowAvailable = true;
-  g_backend.pointShadowAvailable = true;
-  g_backend.shadowDepthProgram = DeviceProgramHandle{1U};
-  g_backend.shadowDepthPointProgram = DeviceProgramHandle{2U};
-  g_backend.spotShadowState.atlasTarget = RenderTargetHandle{kSpotAtlasTarget};
-  g_backend.shadowState.atlases[0].target =
-      RenderTargetHandle{kCascadeAtlasTarget};
-  for (std::size_t s = 0U; s < kMaxPointShadowLights; ++s) {
-    for (std::uint32_t face = 0U; face < 6U; ++face) {
-      g_backend.pointShadowState.slots[s].faceTargets[face] = RenderTargetHandle{
-          kPointTargetBase + (static_cast<std::uint32_t>(s) * 6U) + face};
-    }
-  }
-}
-
-DrawCommand g_draws[2] = {};
-
-FrameFlushContext make_context(const SceneLightData &lights) noexcept {
-  return FrameFlushContext{.backend = g_backend,
-                           .dev = render_device(),
-                           .commandBufferView = {g_draws, 2U},
-                           .registry = nullptr,
-                           .lights = lights,
-                           .timeSeconds = 0.0F,
-                           .passRes = get_pass_resources(),
-                           .drawableWidth = 64,
-                           .drawableHeight = 64,
-                           .fogSettings = {},
-                           .heightFogSettings = {},
-                           .envSkyboxTexture = {},
-                           .ibl = {},
-                           .viewMat = {},
-                           .projMat = {},
-                           .viewProjection = {},
-                           .nearP = 0.1F,
-                           .farP = 100.0F,
-                           .opaqueCount = 2U,
-                           .totalCount = 2U,
-                           .opaqueBatchCount = 0U,
-                           .gbufferDebugMode = 0};
-}
-
-/// Whether the fake device bound `target` at any point of the flush.
-bool bound(std::uint32_t target) noexcept {
-  const std::size_t count = (g_log.bindCount < FakeDeviceLog::kMaxBinds)
-                                ? g_log.bindCount
-                                : FakeDeviceLog::kMaxBinds;
-  for (std::size_t i = 0U; i < count; ++i) {
-    if (g_log.boundTargets[i] == target) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/// Whether the flush drew into tile `index` of the atlas behind `target`:
-/// a viewport covering exactly that tile set while the atlas was bound.
-bool tile_rendered(std::uint32_t target, std::size_t index,
-                   int tileResolution) noexcept {
-  const ShadowAtlasTile tile = shadow_atlas_tile(index, tileResolution);
-  for (std::size_t i = 0U; i < g_log.viewportCount; ++i) {
-    const FakeDeviceLog::Viewport &viewport = g_log.viewports[i];
-    if ((viewport.target == target) && (viewport.x == tile.x) &&
-        (viewport.y == tile.y) && (viewport.w == tileResolution) &&
-        (viewport.h == tileResolution)) {
-      return true;
-    }
-  }
-  return false;
-}
+namespace {
 
 /// EXPECTATION: an unflagged spot light and an unflagged point light get
 /// no depth pass at all; the passes are reported inactive-with-no-slots.
@@ -477,22 +225,6 @@ void test_cvar_gate_still_disables() noexcept {
 }
 
 } // namespace
-
-/// Runs this executable or test program.
-/// A MASKED program with every uniform resolved to a fake param.
-MaskedShadowProgram fake_masked_program(std::uint32_t program) noexcept {
-  MaskedShadowProgram masked{};
-  masked.program = DeviceProgramHandle{program};
-  masked.lightMvpLoc = ShaderParam{41};
-  masked.modelLoc = ShaderParam{42};
-  masked.lightPosLoc = ShaderParam{43};
-  masked.farPlaneLoc = ShaderParam{44};
-  masked.opacityMaskLoc = ShaderParam{45};
-  masked.alphaCutoffLoc = kCutoffParam;
-  masked.uvTilingLoc = ShaderParam{46};
-  masked.uvOffsetLoc = ShaderParam{47};
-  return masked;
-}
 
 /// EXPECTATION (#693): with the MASKED programs available, a mask-mode
 /// caster with an opacity mask draws through them, with its mask on unit 0
@@ -780,12 +512,6 @@ void test_each_view_keeps_its_own_cascades() noexcept {
   g_backend.currentView = 0U;
 }
 
-/// A model matrix placing a caster at `position`.
-engine::math::Mat4 at(const engine::math::Vec3 &position) noexcept {
-  return engine::math::compose_trs(position, engine::math::Quat(),
-                                   engine::math::Vec3(1.0F, 1.0F, 1.0F));
-}
-
 /// EXPECTATION (#920): each pass draws only the casters whose box reaches
 /// its map, and counts every shadow draw in the frame's stats. A spot
 /// light at y = 5 aiming down draws the caster under it, not the one 50
@@ -935,18 +661,7 @@ void test_skinned_caster_redraws_only_its_cascades() noexcept {
 }
 
 int main() {
-  engine::core::cvar_register_bool("r_spot_shadows", true, "test");
-  engine::core::cvar_register_bool("r_point_shadows", true, "test");
-  g_mesh.geometry = DeviceGeometryHandle{7U};
-  g_mesh.vertexCount = 3U;
-  g_mesh.indexCount = 3U;
-  // A caster spanning the scene, so every pass's culling keeps it and the
-  // cases above see the passes they assert. A box of no size at the point
-  // light itself would sit inside every face's near plane, where the GPU
-  // clips it and the culling rightly drops it (#920).
-  g_mesh.boundsHalfExtents = engine::math::Vec3(1000.0F, 1000.0F, 1000.0F);
-  g_draws[0].mesh = MeshHandle{1U};
-  g_draws[1].mesh = MeshHandle{2U};
+  init_shadow_flush_harness();
 
   test_unflagged_lights_cast_nothing();
   test_flagged_spot_light_renders_depth();

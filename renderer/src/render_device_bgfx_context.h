@@ -34,6 +34,10 @@ static_assert(kMaxPrograms <= kMaxDevicePrograms,
               "the device must hold every program the shader system can");
 inline constexpr std::size_t kMaxDeviceGeometries = 4352U;
 inline constexpr std::size_t kMaxDeviceTargets = 256U;
+// Views one frame may claim: bgfx's 256 view ids less one, the last, so a
+// claim's count fits the 16-bit view id. View 0 holds the frame's state
+// calls before its first bind, which leaves passes the other 254.
+inline constexpr std::uint16_t kMaxFrameViews = 255U;
 // Storage buffers live at once. Each is a whole simulation's state (a
 // particle pool, a cluster list), so a few hundred is far past any
 // scene's need, and well inside bgfx's dynamic vertex buffer table.

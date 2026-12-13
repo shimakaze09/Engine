@@ -21,6 +21,8 @@ const char *frame_resource_name(FrameResource resource) noexcept {
     return "scene colour";
   case FrameResource::SceneDepth:
     return "scene depth";
+  case FrameResource::Velocity:
+    return "velocity";
   case FrameResource::PostInput:
     return "post input";
   case FrameResource::FinalColor:
@@ -79,37 +81,98 @@ bool owns_state(const FramePass &pass) noexcept {
   return pass.lifecycle.stateBytes > 0U;
 }
 
-/// Places each owning pass's state in `set`, aligned; false, logged, when
-/// a state is misdescribed or they do not fit together.
+bool keeps_view_state(const FramePass &pass) noexcept {
+  return pass.lifecycle.viewStateBytes > 0U;
+}
+
+/// One kind of state a pass keeps: its size, alignment, whether its hooks
+/// are there, and the room all passes' states of that kind share.
+struct StateShape final {
+  std::size_t bytes = 0U;
+  std::size_t align = 1U;
+  bool hooked = false;
+  std::size_t room = 0U;
+  const char *kind = "state";
+};
+
+/// Places one state of `shape` after `*used` bytes, aligned, into
+/// `*offset`; false, logged, when it is misdescribed or does not fit.
+bool place(const FramePass &pass, const StateShape &shape, std::size_t *used,
+           std::uint16_t *offset) noexcept {
+  const std::size_t align = shape.align;
+  char what[128] = {};
+  if (!shape.hooked || (align == 0U) || ((align & (align - 1U)) != 0U) ||
+      (align > kFramePassStateAlign)) {
+    std::snprintf(what, sizeof(what),
+                  "describes its %s without its hooks or a power-of-two "
+                  "alignment of at most 16",
+                  shape.kind);
+    report(core::LogLevel::Error, pass, what);
+    return false;
+  }
+  const std::size_t start = (*used + align - 1U) & ~(align - 1U);
+  if ((start + shape.bytes) > shape.room) {
+    std::snprintf(what, sizeof(what),
+                  "needs %zu bytes of %s past what its set has room for",
+                  shape.bytes, shape.kind);
+    report(core::LogLevel::Error, pass, what);
+    return false;
+  }
+  *offset = static_cast<std::uint16_t>(start);
+  *used = start + shape.bytes;
+  return true;
+}
+
+/// Places each pass's state, and its state for a view, in `set`; false,
+/// logged, when one is misdescribed or they do not fit together.
 bool place_states(FramePassSet &set) noexcept {
   std::size_t used = 0U;
+  std::size_t viewUsed = 0U;
   for (std::size_t i = 0U; i < set.passes.size(); ++i) {
     const FramePass &pass = set.passes[i];
-    if (!owns_state(pass)) {
-      continue;
-    }
     const FramePassLifecycle &life = pass.lifecycle;
-    const std::size_t align = life.stateAlign;
-    if ((life.init == nullptr) || (life.release == nullptr) || (align == 0U) ||
-        ((align & (align - 1U)) != 0U) || (align > kFramePassStateAlign)) {
-      report(core::LogLevel::Error, pass,
-             "describes its state without init, release or a power-of-two "
-             "alignment of at most 16");
+    const StateShape state{life.stateBytes, life.stateAlign,
+                           (life.init != nullptr) && (life.release != nullptr),
+                           kFramePassStateBytes, "state"};
+    const StateShape view{life.viewStateBytes, life.viewStateAlign,
+                          (life.initView != nullptr) &&
+                              (life.releaseView != nullptr),
+                          kFramePassViewStateBytes, "state for a view"};
+    if ((owns_state(pass) && !place(pass, state, &used, &set.offsets[i])) ||
+        (keeps_view_state(pass) &&
+         !place(pass, view, &viewUsed, &set.viewOffsets[i]))) {
       return false;
     }
-    const std::size_t start = (used + align - 1U) & ~(align - 1U);
-    if ((start + life.stateBytes) > kFramePassStateBytes) {
-      char what[96] = {};
-      std::snprintf(what, sizeof(what),
-                    "needs %zu bytes of state past what its set has room for",
-                    life.stateBytes);
-      report(core::LogLevel::Error, pass, what);
-      return false;
-    }
-    set.offsets[i] = static_cast<std::uint16_t>(start);
-    used = start + life.stateBytes;
   }
   return true;
+}
+
+/// Builds pass `index`'s state for every view, then its own state.
+bool init_pass(FramePassSet &set, std::size_t index,
+               const RenderDevice *dev) noexcept {
+  const FramePass &pass = set.passes[index];
+  if (keeps_view_state(pass)) {
+    for (std::size_t view = 0U; view < kMaxRenderViews; ++view) {
+      pass.lifecycle.initView(frame_pass_set_view_state(set, index, view));
+    }
+  }
+  return !owns_state(pass) ||
+         pass.lifecycle.init(frame_pass_set_state(set, index), dev);
+}
+
+/// Releases pass `index`'s state for every view, then its own state.
+void release_pass(FramePassSet &set, std::size_t index,
+                  const RenderDevice *dev) noexcept {
+  const FramePass &pass = set.passes[index];
+  if (keeps_view_state(pass)) {
+    for (std::size_t view = 0U; view < kMaxRenderViews; ++view) {
+      pass.lifecycle.releaseView(frame_pass_set_view_state(set, index, view),
+                                 dev);
+    }
+  }
+  if (owns_state(pass)) {
+    pass.lifecycle.release(frame_pass_set_state(set, index), dev);
+  }
 }
 
 } // namespace
@@ -130,9 +193,7 @@ bool init_frame_pass_set(FramePassSet &set, std::span<const FramePass> passes,
     return false;
   }
   for (std::size_t i = 0U; i < passes.size(); ++i) {
-    set.available[i] =
-        !owns_state(passes[i]) ||
-        passes[i].lifecycle.init(frame_pass_set_state(set, i), dev);
+    set.available[i] = init_pass(set, i, dev);
     if (!set.available[i]) {
       report(core::LogLevel::Warning, passes[i],
              "could not build its state and will not run");
@@ -175,9 +236,7 @@ void release_frame_pass_set(FramePassSet &set,
                             const RenderDevice *dev) noexcept {
   if (set.initialized) {
     for (std::size_t i = 0U; i < set.passes.size(); ++i) {
-      if (owns_state(set.passes[i])) {
-        set.passes[i].lifecycle.release(frame_pass_set_state(set, i), dev);
-      }
+      release_pass(set, i, dev);
     }
   }
   set = FramePassSet{};

@@ -67,7 +67,7 @@ void drop_operation(const char *what) noexcept {
 bool claim_sequential_view(bgfx::FrameBufferHandle frameBuffer,
                            std::uint16_t *outView) noexcept {
   BgfxDeviceContext &ctx = device_context();
-  if (ctx.viewsUsed >= 255U) {
+  if (ctx.viewsUsed >= kMaxFrameViews) {
     drop_operation("per-frame view budget exhausted");
     return false;
   }
@@ -229,6 +229,7 @@ void reset_views() noexcept {
   bgfx::setViewFrameBuffer(0U, BGFX_INVALID_HANDLE);
   bgfx::setViewMode(0U, bgfx::ViewMode::Sequential);
   bgfx::setViewClear(0U, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
+  record_frame_passes();
   begin_pass_view(0U, BGFX_INVALID_HANDLE);
   ctx.currentView = 0U;
   ctx.viewsUsed = 1U;
@@ -989,14 +990,11 @@ void fill_bgfx_caps(DeviceCaps *caps) noexcept {
   caps->cookedPrograms = true;
   caps->textureArrays =
       (bgfx::getCaps()->supported & BGFX_CAPS_TEXTURE_2D_ARRAY) != 0U;
+  caps->maxFramePasses = kMaxFrameViews - 1U;
   // Valid here: this fill runs after bgfx::init. WebGL2 reports its
   // 16-unit floor through this, gating the deferred pass off on web.
-  {
-    const std::size_t limit = bgfx::getCaps()->limits.maxTextures;
-    const std::size_t table = kMaxDeviceTextures - 1U;
-    caps->maxTextures =
-        static_cast<std::uint32_t>((limit < table) ? limit : table);
-  }
+  caps->maxTextures = static_cast<std::uint32_t>(std::min<std::size_t>(
+      bgfx::getCaps()->limits.maxTextures, kMaxDeviceTextures - 1U));
   caps->maxTextureSamplers = static_cast<std::uint16_t>(
       bgfx::getCaps()->limits.maxTextureSamplers);
   {

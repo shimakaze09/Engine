@@ -1,6 +1,7 @@
-// Implements the shadow-map passes: cached directional cascades, and the
-// nearest-caster selection plus depth rendering for spot and point
-// (cubemap) shadow lights.
+// Implements the shadow-map passes: each view's cached directional
+// cascades, and the frame's spot and point (cubemap) maps, whose lights
+// keep their slots while they stay among the nearest casters and whose
+// maps any view reuses while a redraw would draw the same.
 #include "engine/renderer/command_buffer.h"
 #include "pass_target.h"
 
@@ -90,22 +91,33 @@ std::uint64_t dropped_device_operations(const RenderDevice *dev) noexcept {
 
 namespace {
 
-/// Draws every caster that reaches `casterFrustum` into the bound shadow
-/// target through `pass`, counting each draw in the frame's stats.
-void draw_reaching_casters(FrameFlushContext &ctx,
-                           const math::Frustum &casterFrustum,
-                           const ShadowCasterPass &pass) noexcept {
+/// Draws every caster `reaches(mesh, command)` accepts into the bound
+/// shadow target through `pass`, counting each draw in the frame's stats.
+template <typename Reaches>
+void draw_reaching_casters(FrameFlushContext &ctx, const ShadowCasterPass &pass,
+                           Reaches &&reaches) noexcept {
   for_each_shadow_caster(ctx, [&](const DrawCommand &command) noexcept {
     const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, command.mesh);
     if ((mesh == nullptr) || (mesh->geometry == kInvalidDeviceGeometry) ||
-        (mesh->vertexCount == 0U) ||
-        !shadow_caster_reaches(casterFrustum, *mesh, command)) {
+        (mesh->vertexCount == 0U) || !reaches(*mesh, command)) {
       return;
     }
     ctx.frameStats.triangleCount +=
         draw_shadow_caster(ctx.backend, ctx.dev, *mesh, command, pass);
     ++ctx.frameStats.drawCalls;
   });
+}
+
+/// Uploads the point light's position and far plane, which the point
+/// depth program measures each fragment's distance against.
+void upload_point_light(const FrameFlushContext &ctx,
+                        const math::Vec3 &position, float farPlane) noexcept {
+  if (ctx.backend.shadowPointLightPosLoc.valid()) {
+    ctx.dev->set_param_vec3(ctx.backend.shadowPointLightPosLoc, &position.x);
+  }
+  if (ctx.backend.shadowPointFarPlaneLoc.valid()) {
+    ctx.dev->set_param_f32(ctx.backend.shadowPointFarPlaneLoc, farPlane);
+  }
 }
 
 /// Binds `target`, sets the viewport to the square of `side` pixels at
@@ -155,7 +167,11 @@ bool draw_cascade(FrameFlushContext &ctx, RenderTargetHandle atlas,
   ShadowCasterPass pass{};
   pass.viewProjection = lightVP;
   pass.baseProgram = ctx.backend.shadowDepthProgram;
-  draw_reaching_casters(ctx, cascade_caster_frustum(lightVP), pass);
+  const math::Frustum frustum = cascade_caster_frustum(lightVP);
+  draw_reaching_casters(ctx, pass,
+                        [&](const GpuMesh &mesh, const DrawCommand &command) {
+                          return shadow_caster_reaches(frustum, mesh, command);
+                        });
   dev->bind_program(kInvalidDeviceProgram);
   return dropped_device_operations(dev) == droppedBefore;
 }
@@ -210,122 +226,247 @@ bool flush_directional_shadows(FrameFlushContext &ctx) noexcept {
   return true;
 }
 
-/// Draws the spot shadow maps for the nearest shadow-casting spot lights
-/// into the spot atlas; returns whether the lighting passes sample them.
+/// The shadow-casting lights among the first `count`, at most `slots` of
+/// them, nearest the camera first; logs, under r_shadow_debug, the casters
+/// left without a slot. Returns how many it chose.
+template <typename Light, std::size_t N>
+std::size_t select_shadow_lights(const FrameFlushContext &ctx,
+                                 const std::array<Light, N> &lights,
+                                 std::size_t count, std::size_t slots,
+                                 const char *dropped,
+                                 std::array<ShadowCandidate, N> *out) noexcept {
+  const std::size_t found = nearest_shadow_lights(
+      lights, count, ctx.backend.view().camera.position, out);
+  if ((found > slots) && ctx.backend.cvars.shadowDebug.get_bool()) {
+    core::log_message(core::LogLevel::Warning, "shadow", dropped);
+  }
+  return std::min(found, slots);
+}
+
+/// Empties a slot: no light, and no map its cache vouches for.
+void release_slot(SpotShadowData &slot) noexcept {
+  slot.lightIndex = -1;
+  slot.cache = ShadowMapCache{};
+}
+
+void release_slot(PointShadowData &slot) noexcept {
+  slot.lightIndex = -1;
+  for (ShadowMapCache &face : slot.faceCaches) {
+    face = ShadowMapCache{};
+  }
+}
+
+/// Gives the first `active` candidates the slots: one already in a slot
+/// keeps it and the rest take the free slots, nearest first, so a light's
+/// map stays where it was drawn while the light stays selected, whatever
+/// order a view's camera puts the lights in. A light no longer selected
+/// frees its slot.
+template <typename Slot, std::size_t N, std::size_t M>
+void assign_shadow_slots(Slot (&slots)[N],
+                         const std::array<ShadowCandidate, M> &candidates,
+                         std::size_t active) noexcept {
+  std::array<bool, M> placed{};
+  for (Slot &slot : slots) {
+    bool kept = false;
+    for (std::size_t c = 0U; (c < active) && !kept; ++c) {
+      kept = static_cast<int>(candidates[c].lightIndex) == slot.lightIndex;
+      placed[c] = placed[c] || kept;
+    }
+    if (!kept) {
+      release_slot(slot);
+    }
+  }
+  std::size_t open = 0U;
+  for (std::size_t c = 0U; c < active; ++c) {
+    while (!placed[c] && (slots[open].lightIndex != -1)) {
+      ++open;
+    }
+    if (!placed[c]) {
+      slots[open].lightIndex = static_cast<int>(candidates[c].lightIndex);
+    }
+  }
+}
+
+/// One local light's map: where it is drawn, through which pass, and the
+/// volume its casters must reach.
+struct LocalMap final {
+  RenderTargetHandle target{};
+  ShadowAtlasTile tile{};
+  int resolution = 0;
+  ShadowCasterPass pass{};
+  LocalShadowVolume volume{};
+};
+
+/// The frame's local-map draws: the program bound and the profiler pass
+/// opened by the first map drawn, closed by end_local_maps.
+struct LocalMapBatch final {
+  GpuPassId profilerPass = GpuPassId::SpotShadowMap;
+  DeviceProgramHandle program = kInvalidDeviceProgram;
+  bool began = false;
+  /// Whether a map drawn now may be kept: never on a frame a swapchain
+  /// reset applies to, whose off-screen output has been seen not to land
+  /// on Direct3D 12.
+  bool keep = true;
+};
+
+/// Opens the batch before its first map draws.
+void begin_local_maps(const RenderDevice *dev, LocalMapBatch &batch) noexcept {
+  if (!batch.began) {
+    gpu_profiler_begin_pass(batch.profilerPass);
+    dev->bind_program(batch.program);
+    batch.began = true;
+  }
+}
+
+void end_local_maps(const RenderDevice *dev,
+                    const LocalMapBatch &batch) noexcept {
+  if (batch.began) {
+    dev->bind_program(kInvalidDeviceProgram);
+    gpu_profiler_end_pass(batch.profilerPass);
+  }
+}
+
+/// Whether `cache` vouches `map` already holds what drawing it now would
+/// draw; `*key` receives the key of that draw.
+bool local_map_cached(const FrameFlushContext &ctx, const LocalMap &map,
+                      const ShadowMapCache &cache,
+                      LocalShadowCacheKey *key) noexcept {
+  *key = local_shadow_cache_key(ctx, map.pass, map.volume);
+  return ctx.backend.cvars.shadowCache.get_bool(true) && !key->animated &&
+         cache.valid && (cache.key == key->key);
+}
+
+/// Draws `map` in the open batch and records what `cache` now holds: kept
+/// unless the device dropped part of the draw, the frame is not kept, or a
+/// posed caster reaches the map.
+void draw_local_map(FrameFlushContext &ctx, const LocalMapBatch &batch,
+                    const LocalMap &map, const LocalShadowCacheKey &key,
+                    ShadowMapCache &cache) noexcept {
+  const std::uint64_t droppedBefore = dropped_device_operations(ctx.dev);
+  begin_shadow_tile(ctx.dev, map.target, map.tile.x, map.tile.y,
+                    map.resolution);
+  draw_reaching_casters(
+      ctx, map.pass, [&](const GpuMesh &mesh, const DrawCommand &command) {
+        return local_caster_reaches(map.volume, mesh, command);
+      });
+  cache.key = key.key;
+  cache.valid = batch.keep && !key.animated &&
+                (dropped_device_operations(ctx.dev) == droppedBefore);
+}
+
+/// Draws the spot maps of the nearest shadow-casting spot lights into the
+/// spot atlas, each only when its cached tile would not redraw the same;
+/// returns whether the lighting passes sample them.
 bool flush_spot_shadows(FrameFlushContext &ctx) noexcept {
   BackendState &backend = ctx.backend;
+  SpotShadowState &state = backend.spotShadowState;
   const SceneLightData &lights = ctx.lights;
   const bool doSpotShadows =
       backend.spotShadowAvailable && backend.cvars.spotShadows.get_bool();
-  if (!doSpotShadows || (lights.spotLightCount == 0U)) {
-    return doSpotShadows;
-  }
-  gpu_profiler_begin_pass(GpuPassId::SpotShadowMap);
-  for (std::size_t i = 0U; i < kMaxSpotShadowLights; ++i) {
-    backend.spotShadowState.slots[i].lightIndex = -1;
-  }
   std::array<ShadowCandidate, kMaxSpotLights> candidates{};
-  const std::size_t candidateCount = nearest_shadow_lights(
-      lights.spotLights, lights.spotLightCount, backend.view().camera.position,
-      &candidates);
-  if ((candidateCount > kMaxSpotShadowLights) &&
-      backend.cvars.shadowDebug.get_bool()) {
-    core::log_message(core::LogLevel::Warning, "shadow",
-                      "spot shadow casters dropped: only 4 slots available");
-  }
-  const std::size_t active = std::min(candidateCount, kMaxSpotShadowLights);
-  for (std::size_t s = 0U; s < active; ++s) {
-    const SpotLightData &light = lights.spotLights[candidates[s].lightIndex];
-    auto &slot = backend.spotShadowState.slots[s];
-    slot.lightIndex = static_cast<int>(candidates[s].lightIndex);
+  const std::size_t active =
+      doSpotShadows ? select_shadow_lights(
+                          ctx, lights.spotLights, lights.spotLightCount,
+                          kMaxSpotShadowLights,
+                          "spot shadow casters dropped: only 4 slots available",
+                          &candidates)
+                    : 0U;
+  assign_shadow_slots(state.slots, candidates, active);
+  LocalMapBatch batch{GpuPassId::SpotShadowMap, backend.shadowDepthProgram,
+                      false, !device_frame_applies_reset(ctx.dev)};
+  for (std::size_t s = 0U; s < kMaxSpotShadowLights; ++s) {
+    SpotShadowData &slot = state.slots[s];
+    if (slot.lightIndex < 0) {
+      continue;
+    }
+    const SpotLightData &light =
+        lights.spotLights[static_cast<std::size_t>(slot.lightIndex)];
     slot.farPlane = light.radius;
     slot.lightViewProjection = compute_spot_shadow_matrix(
         light.position, light.direction, light.outerConeAngle, light.radius);
+    LocalMap map{state.atlasTarget,
+                 shadow_atlas_tile(s, kSpotShadowMapResolution),
+                 kSpotShadowMapResolution,
+                 {},
+                 {shadow_caster_frustum(slot.lightViewProjection),
+                  {light.position, light.radius}}};
+    map.pass.viewProjection = slot.lightViewProjection;
+    map.pass.baseProgram = backend.shadowDepthProgram;
+    LocalShadowCacheKey key{};
+    if (!local_map_cached(ctx, map, slot.cache, &key)) {
+      begin_local_maps(ctx.dev, batch);
+      draw_local_map(ctx, batch, map, key, slot.cache);
+    }
   }
-  ctx.dev->bind_program(backend.shadowDepthProgram);
-  for (std::size_t s = 0U; s < active; ++s) {
-    const auto &slot = backend.spotShadowState.slots[s];
-    const ShadowAtlasTile tile = shadow_atlas_tile(s, kSpotShadowMapResolution);
-    begin_shadow_tile(ctx.dev, backend.spotShadowState.atlasTarget, tile.x,
-                      tile.y, kSpotShadowMapResolution);
-    ShadowCasterPass pass{};
-    pass.viewProjection = slot.lightViewProjection;
-    pass.baseProgram = backend.shadowDepthProgram;
-    draw_reaching_casters(ctx, shadow_caster_frustum(slot.lightViewProjection),
-                          pass);
-  }
-  ctx.dev->bind_program(kInvalidDeviceProgram);
-  gpu_profiler_end_pass(GpuPassId::SpotShadowMap);
-  return true;
+  end_local_maps(ctx.dev, batch);
+  return doSpotShadows;
 }
 
-/// Draws the six faces of `slot`'s point light, at `lightPos`.
-void draw_point_slot(FrameFlushContext &ctx, const PointShadowData &slot,
-                     const math::Vec3 &lightPos) noexcept {
-  BackendState &backend = ctx.backend;
-  const RenderDevice *dev = ctx.dev;
-  if (backend.shadowPointLightPosLoc.valid()) {
-    dev->set_param_vec3(backend.shadowPointLightPosLoc, &lightPos.x);
-  }
-  if (backend.shadowPointFarPlaneLoc.valid()) {
-    dev->set_param_f32(backend.shadowPointFarPlaneLoc, slot.farPlane);
-  }
-  for (int face = 0; face < 6; ++face) {
-    begin_shadow_tile(dev, slot.faceTargets[face], 0, 0,
-                      kPointShadowMapResolution);
-    ShadowCasterPass pass{};
-    pass.viewProjection = slot.faceViewProjections[face];
-    pass.point = true;
-    pass.lightPosition = lightPos;
-    pass.farPlane = slot.farPlane;
-    pass.baseProgram = backend.shadowDepthPointProgram;
-    draw_reaching_casters(
-        ctx, shadow_caster_frustum(slot.faceViewProjections[face]), pass);
+/// Draws the faces of `slot`'s cube map, the point light `light`'s, that
+/// their caches do not vouch for.
+void refresh_point_slot(FrameFlushContext &ctx, LocalMapBatch &batch,
+                        PointShadowData &slot,
+                        const PointLightData &light) noexcept {
+  LocalMap map{};
+  map.resolution = kPointShadowMapResolution;
+  map.pass.point = true;
+  map.pass.lightPosition = light.position;
+  map.pass.farPlane = slot.farPlane;
+  map.pass.baseProgram = ctx.backend.shadowDepthPointProgram;
+  map.volume.range = {light.position, light.radius};
+  bool uploaded = false;
+  for (std::size_t face = 0U; face < 6U; ++face) {
+    map.target = slot.faceTargets[face];
+    map.pass.viewProjection = slot.faceViewProjections[face];
+    map.volume.frustum = shadow_caster_frustum(map.pass.viewProjection);
+    LocalShadowCacheKey key{};
+    if (local_map_cached(ctx, map, slot.faceCaches[face], &key)) {
+      continue;
+    }
+    begin_local_maps(ctx.dev, batch);
+    if (!uploaded) {
+      upload_point_light(ctx, light.position, slot.farPlane);
+      uploaded = true;
+    }
+    draw_local_map(ctx, batch, map, key, slot.faceCaches[face]);
   }
 }
 
-/// Draws the cube maps for the nearest shadow-casting point lights;
-/// returns whether the lighting passes sample them.
+/// Draws the cube maps of the nearest shadow-casting point lights, each
+/// face only when its cache does not vouch for it; returns whether the
+/// lighting passes sample them.
 bool flush_point_shadows(FrameFlushContext &ctx) noexcept {
   BackendState &backend = ctx.backend;
+  PointShadowState &state = backend.pointShadowState;
   const SceneLightData &lights = ctx.lights;
   const bool doPointShadows =
       backend.pointShadowAvailable && backend.cvars.pointShadows.get_bool();
-  for (std::size_t i = 0U; i < kMaxPointShadowLights; ++i) {
-    backend.pointShadowState.slots[i].lightIndex = -1;
-  }
-  if (!doPointShadows || (lights.pointLightCount == 0U)) {
-    return doPointShadows;
-  }
-  gpu_profiler_begin_pass(GpuPassId::PointShadowMap);
   std::array<ShadowCandidate, kMaxPointLights> candidates{};
-  const std::size_t candidateCount = nearest_shadow_lights(
-      lights.pointLights, lights.pointLightCount,
-      backend.view().camera.position, &candidates);
-  if ((candidateCount > kMaxPointShadowLights) &&
-      backend.cvars.shadowDebug.get_bool()) {
-    core::log_message(core::LogLevel::Warning, "shadow",
-                      "point shadow casters dropped: only 4 slots available");
-  }
-  const std::size_t active = std::min(candidateCount, kMaxPointShadowLights);
-  for (std::size_t s = 0U; s < active; ++s) {
-    const PointLightData &light = lights.pointLights[candidates[s].lightIndex];
-    auto &slot = backend.pointShadowState.slots[s];
-    slot.lightIndex = static_cast<int>(candidates[s].lightIndex);
+  const std::size_t active =
+      doPointShadows
+          ? select_shadow_lights(
+                ctx, lights.pointLights, lights.pointLightCount,
+                kMaxPointShadowLights,
+                "point shadow casters dropped: only 4 slots available",
+                &candidates)
+          : 0U;
+  assign_shadow_slots(state.slots, candidates, active);
+  LocalMapBatch batch{GpuPassId::PointShadowMap,
+                      backend.shadowDepthPointProgram, false,
+                      !device_frame_applies_reset(ctx.dev)};
+  for (PointShadowData &slot : state.slots) {
+    if (slot.lightIndex < 0) {
+      continue;
+    }
+    const PointLightData &light =
+        lights.pointLights[static_cast<std::size_t>(slot.lightIndex)];
     slot.farPlane = std::max(light.radius, 1.0F);
     compute_point_shadow_matrices(light.position, light.radius,
                                   slot.faceViewProjections);
+    refresh_point_slot(ctx, batch, slot, light);
   }
-  ctx.dev->bind_program(backend.shadowDepthPointProgram);
-  for (std::size_t s = 0U; s < active; ++s) {
-    const auto &slot = backend.pointShadowState.slots[s];
-    draw_point_slot(
-        ctx, slot,
-        lights.pointLights[static_cast<std::size_t>(slot.lightIndex)].position);
-  }
-  ctx.dev->bind_program(kInvalidDeviceProgram);
-  gpu_profiler_end_pass(GpuPassId::PointShadowMap);
-  return true;
+  end_local_maps(ctx.dev, batch);
+  return doPointShadows;
 }
 
 } // namespace
