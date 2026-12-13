@@ -1003,33 +1003,36 @@ dock space rounds only its outer ones (`editor_panel_frame.h`:
 `engine_unit_editor_panel_frame`), Edit > Project Settings (the project's Lua
 instruction and memory limits, checked against their range and against what the
 running scripts already hold, its collision layer names and Unity-style
-triangular Layer Collision Matrix, and its largest save slot, each section on a
-card under its header with Restore Defaults, Revert and Apply at its end, each
-saved into the `.project` document and applied at once; the Inspector's layer
-and mask checkboxes carry the project's names), right-click menus on the two
-windows that edit entities, as Unity's Hierarchy and Scene view have (on an
-entity: its edits, Rename, Frame Selected, Create Empty Child and 3D Object
-Child; on empty space: Create Empty, 3D Object, Camera and Paste, a Scene view
-creation landing where the click meets the ground; the Entities panel's "+"
-opens that same menu, as Unity's Hierarchy has its +, and neither the panel nor
-the Inspector repeats a menu's edits as buttons; in the Scene view a right
-press that does not move is the menu, one that drags flies), Rename in place on
-the row (F2; Enter commits one undoable edit, Escape keeps the name), asset
-placement (a prefab, cooked mesh or model dragged into the Scene view lands on
-the object under the cursor or the ground, dropped on an Entities row becomes
-its child, or double-clicked lands under the camera's focus, as Unity and
-Unreal place dragged assets; one undoable step through the duplicate command,
-refused during Play; a skinned mesh takes the lone controller in its folder
-that drives its skeleton; `engine_unit_editor_asset_place`), asset index and
-content browser (a toolbar of Back and Forward, the folder's path from Assets
-as buttons, a search field, a type filter button, a grid-or-list view button
-and Refresh; folders and assets as a grid of tiles, each its thumbnail or type
-symbol on a rounded square over its name, or as rows of symbol and name, a
-search result's folder beside its row or on its tile's hover:
-`engine_unit_editor_assets_panel`; its folder and type filter kept per project
-in the project's per-user data, the folder stored below the asset root and
-reopened only while it is still a folder there, so another project never opens
-at it (`engine_unit_editor_content_browser_state`); sidecar files hidden, every
+triangular Layer Collision Matrix, and its largest save slot, its categories
+listed down its left side under All, which shows each one under its own header
+with its settings indented beneath, and one action row at its foot: Restore
+Defaults for the categories shown, Revert and Apply for every change, the
+changed categories saved into the `.project` document in one write and applied
+at once (`engine_unit_editor_project_settings`); the Inspector's layer and mask
+checkboxes carry the project's names), right-click menus on the two windows
+that edit entities, as Unity's Hierarchy and Scene view have (on an entity: its
+edits, Rename, Frame Selected, Create Empty Child and 3D Object Child; on empty
+space: Create Empty, 3D Object, Camera and Paste, a Scene view creation landing
+where the click meets the ground; the Entities panel's "+" opens that same
+menu, as Unity's Hierarchy has its +, and neither the panel nor the Inspector
+repeats a menu's edits as buttons; in the Scene view a right press that does
+not move is the menu, one that drags flies), Rename in place on the row (F2;
+Enter commits one undoable edit, Escape keeps the name), asset placement (a
+prefab, cooked mesh or model dragged into the Scene view lands on the object
+under the cursor or the ground, dropped on an Entities row becomes its child,
+or double-clicked lands under the camera's focus, as Unity and Unreal place
+dragged assets; one undoable step through the duplicate command, refused during
+Play; a skinned mesh takes the lone controller in its folder that drives its
+skeleton; `engine_unit_editor_asset_place`), asset index and content browser (a
+toolbar of Back and Forward, the folder's path from Assets as buttons, a search
+field, a type filter button, a grid-or-list view button and Refresh; folders
+and assets as a grid of tiles, each its thumbnail or type symbol on a rounded
+square over its name, or as rows of symbol and name, a search result's folder
+beside its row or on its tile's hover: `engine_unit_editor_assets_panel`; its
+folder and type filter kept per project in the project's per-user data, the
+folder stored below the asset root and reopened only while it is still a folder
+there, so another project never opens at it
+(`engine_unit_editor_content_browser_state`); sidecar files hidden, every
 folder listed, an empty one included, a search that covers every folder, as
 Unity's Project window does, a right-click menu on empty space and on a folder
 with Create (a folder, a material, a scene or a Lua script, named in a prompt
