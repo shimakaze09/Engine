@@ -7,7 +7,8 @@
 // cooked-binary program linking with parameter/sampler
 // resolution (when the build cooked the proving shaders), and the pure
 // engine-to-bgfx translation (state bits, formats, sampler flags,
-// vertex layouts) pinned exactly.
+// vertex layouts) pinned exactly, and the device's count of its textures
+// and their bytes, which follows every create and destroy.
 
 #include "engine/renderer/render_device.h"
 #include "render_device_bgfx.h"
@@ -158,6 +159,48 @@ void test_buffers(TestContext &t) {
 /// Textures: creation with texels, the RGB16F widening path, partial
 /// updates, encoding mismatches, depth rules, the empty-creation
 /// render-target signal, and stale binds.
+/// The device counts each texture it makes and the bytes its storage
+/// takes: a 64x64 RGBA8 image (16,384), the same size of RGBA16F render
+/// target with its whole mip chain (8 x (4,096 + 1,024 + ... + 1) =
+/// 43,688) and a 16-texel RGBA8 cube (6 x 1,024 = 6,144); destroying them
+/// gives every byte back.
+void test_texture_memory(TestContext &t) {
+  const RenderDevice *dev = render_device();
+  const DeviceDebugStats before = dev->debug_stats();
+  static const std::uint8_t pixels[64 * 64 * 4] = {};
+  TextureDesc image{};
+  image.width = 64;
+  image.height = 64;
+  image.pixels = pixels;
+  TextureDesc target{};
+  target.format = TextureFormat::RGBA16F;
+  target.width = 64;
+  target.height = 64;
+  target.mipLevels = 0;
+  TextureDesc cube{};
+  cube.kind = TextureKind::Cube;
+  cube.width = 16;
+  const DeviceTextureHandle made[3] = {dev->create_texture(image),
+                                       dev->create_texture(target),
+                                       dev->create_texture(cube)};
+  t.check((made[0].value != 0U) && (made[1].value != 0U) &&
+              (made[2].value != 0U),
+          "the three textures are made");
+  const DeviceDebugStats live = dev->debug_stats();
+  t.check(live.liveTextures == before.liveTextures + 3U,
+          "each texture is counted");
+  t.check(live.textureBytes ==
+              before.textureBytes + 16384U + 43688U + 6144U,
+          "each texture's storage is counted at its size");
+  for (const DeviceTextureHandle texture : made) {
+    dev->destroy_texture(texture);
+  }
+  const DeviceDebugStats after = dev->debug_stats();
+  t.check((after.liveTextures == before.liveTextures) &&
+              (after.textureBytes == before.textureBytes),
+          "destroying them gives the count and bytes back");
+}
+
 void test_textures(TestContext &t) {
   const RenderDevice *dev = render_device();
   const std::uint8_t pixels[4 * 4 * 4] = {};
@@ -1043,6 +1086,7 @@ int main() {
   test_buffers(t);
   test_partial_updates_before_realization(t);
   test_textures(t);
+  test_texture_memory(t);
   test_wide_texture_uploads(t);
   test_render_targets(t);
   test_cpu_updatable_textures(t);

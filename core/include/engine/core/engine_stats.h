@@ -15,6 +15,9 @@ struct EngineStats final {
   std::uint64_t triCount = 0U;
   std::size_t entityCount = 0U;
   float memoryUsedMb = 0.0F;
+  /// The bytes the render device's textures hold, render targets'
+  /// included, by the renderer's account of each one's storage.
+  std::uint64_t gpuTextureBytes = 0U;
   float gpuSceneMs = 0.0F;
   float gpuTonemapMs = 0.0F;
   /// False when the render device cannot measure GPU pass times, so the
