@@ -22,6 +22,7 @@
 #include "engine/renderer/scene_lights.h"
 #include "engine/renderer/view_post.h"
 #include "program_parameter_upload.h"
+#include "velocity_pass_state.h"
 
 namespace engine::renderer {
 

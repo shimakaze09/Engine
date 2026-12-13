@@ -46,14 +46,14 @@ void release_program(VelocityProgram &program) noexcept {
 
 } // namespace
 
-void init_velocity_pass(VelocityPassResources &pass,
+bool init_velocity_pass(VelocityPassResources &pass,
                         const RenderDevice *dev) noexcept {
   pass.rigid.shader =
       load_configured_shader_program("velocity.vert", "velocity.frag");
   const ShaderDefine skinned{"SKINNED", "1"};
   pass.skinned.shader = load_configured_shader_variant(
       "velocity.vert", "velocity.frag", &skinned, 1U);
-  pass.available = resolve_velocity_pass_programs(pass, dev);
+  static_cast<void>(resolve_velocity_pass(pass, dev));
   if (!pass.available) {
     core::log_message(core::LogLevel::Warning, "renderer",
                       "velocity pass: its program is unavailable; temporal "
@@ -63,17 +63,20 @@ void init_velocity_pass(VelocityPassResources &pass,
                       "velocity pass: its skinned program is unavailable; "
                       "temporal AA reprojects posed meshes by depth alone");
   }
+  return true;
 }
 
-bool resolve_velocity_pass_programs(VelocityPassResources &pass,
-                                    const RenderDevice *dev) noexcept {
+bool resolve_velocity_pass(VelocityPassResources &pass,
+                           const RenderDevice *dev) noexcept {
   // A missing skinned program only leaves posed meshes to the depth
   // reprojection; it does not take the pass down.
   static_cast<void>(resolve_program(pass.skinned, dev, true));
-  return resolve_program(pass.rigid, dev, false);
+  pass.available = resolve_program(pass.rigid, dev, false);
+  return true;
 }
 
-void release_velocity_pass(VelocityPassResources &pass) noexcept {
+void release_velocity_pass(VelocityPassResources &pass,
+                           const RenderDevice *) noexcept {
   release_program(pass.rigid);
   release_program(pass.skinned);
   pass = VelocityPassResources{};

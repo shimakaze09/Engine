@@ -64,9 +64,9 @@ struct ViewMatrices final {
   float farPlane = 100.0F;
 };
 
-ViewMatrices view_matrices(const BackendState &backend,
-                           const CameraState &camera, float aspect,
-                           int drawableWidth, int drawableHeight) noexcept {
+ViewMatrices view_matrices(BackendState &backend, const CameraState &camera,
+                           float aspect, int drawableWidth,
+                           int drawableHeight) noexcept {
   ViewMatrices m{};
   m.view = math::look_at(camera.position, camera.target, camera.up);
   const CameraDepthRange depthRange = camera_depth_range(camera);
@@ -75,8 +75,7 @@ ViewMatrices view_matrices(const BackendState &backend,
   const math::Mat4 projection = camera_projection_matrix(camera, aspect);
   m.unjitteredViewProjection = math::mul(projection, m.view);
   m.projection = jitter_projection(
-      projection,
-      current_view_jitter(backend, drawableWidth, drawableHeight));
+      projection, engine_view_jitter(backend, drawableWidth, drawableHeight));
   m.viewProjection = math::mul(m.projection, m.view);
   return m;
 }

@@ -1,7 +1,7 @@
 // Declares the temporal anti-aliasing pass's state: the resolve program
-// and its parameters, owned by the renderer's backend state, and the
-// history each render view keeps of its own previous resolves. The pass
-// itself is taa_pass.h.
+// and its parameters, and the history each render view keeps of its own
+// previous resolves, both kept by the frame pass set. The pass itself is
+// taa_pass.h.
 
 #pragma once
 
@@ -45,6 +45,10 @@ struct TaaViewHistory final {
   math::Mat4 previousViewProjection{};
   /// Position in the jitter sequence of the frame being drawn.
   std::uint32_t frame = 0U;
+  /// The view's frame (RenderViewResources::renderedFrames) the last
+  /// resolve drew; a resolve that does not follow it directly starts
+  /// afresh, since the pass skipped the frames between.
+  std::uint64_t resolvedFrame = 0U;
 };
 
 } // namespace engine::renderer

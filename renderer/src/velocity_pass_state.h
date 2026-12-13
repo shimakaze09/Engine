@@ -1,7 +1,7 @@
 // Declares the velocity pass's state: its programs and their parameters,
-// owned by the renderer's backend state, the target each render view
-// keeps for its own velocity, and the motion the pass hands the passes
-// that read it. The pass itself is velocity_pass.h.
+// and the target each render view keeps for its own velocity, both kept
+// by the frame pass set, and the motion the pass hands the passes that
+// read it. The pass itself is velocity_pass.h.
 
 #pragma once
 

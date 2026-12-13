@@ -16,17 +16,15 @@
 #include "engine/renderer/device_conventions.h"
 #include "engine/renderer/environment_lighting.h"
 #include "engine/renderer/light_culling.h"
+#include "engine/renderer/program_parameters.h"
 #include "engine/renderer/reflection_probes.h"
 #include "engine/renderer/render_settings.h"
 #include "engine/renderer/renderer_frame_stats.h"
 #include "engine/renderer/scene_capture.h"
 #include "engine/renderer/scene_lights.h"
 #include "engine/renderer/shader_system.h"
-#include "engine/renderer/program_parameters.h"
 #include "engine/renderer/shadow_map.h"
 #include "frame_pass.h"
-#include "taa_pass_state.h"
-#include "velocity_pass_state.h"
 
 namespace engine::renderer {
 
@@ -169,11 +167,6 @@ struct RenderViewResources final {
   /// Whether this view's image ended in sceneColor (the FXAA pass ran)
   /// rather than finalColor.
   bool fxaaApplied = false;
-
-  /// This view's temporal anti-aliasing history (taa_pass.h).
-  TaaViewHistory taa{};
-  /// This view's velocity, which temporal AA reads (velocity_pass.h).
-  VelocityViewTarget velocity{};
 };
 
 /// Owns private GPU backend state for command buffer rendering.
@@ -566,12 +559,6 @@ struct BackendState final {
   ShaderParam dbgGBufEmissiveLoc{};
   ShaderParam dbgGBufDepthLoc{};
   ShaderParam dbgModeLoc{};
-
-  // The temporal anti-aliasing resolve (taa_pass.h); each view keeps its
-  // own history.
-  TaaPassResources taa{};
-  // The velocity pass (velocity_pass.h); each view keeps its own target.
-  VelocityPassResources velocity{};
 
   // Depth-tested debug line pass (positions+colors streamed each frame from
   // the core debug-draw queue).
