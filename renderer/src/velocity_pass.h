@@ -25,6 +25,20 @@ namespace engine::renderer {
 
 struct FrameFlushContext;
 
+/// What the velocity pass hands the passes that read motion, for one
+/// view's frame.
+struct ViewMotion final {
+  /// The velocity target, or invalid when none was drawn: every pixel's
+  /// motion is then the camera's alone.
+  DeviceTextureHandle velocity{};
+  /// From this frame's unjittered clip space to the previous frame's,
+  /// which a pixel's depth reprojects through for the camera's motion;
+  /// identity when the view has no previous frame.
+  math::Mat4 reprojection{};
+  /// Whether the view has a previous frame, so motion is measured at all.
+  bool measured = false;
+};
+
 /// Loads the rigid and skinned programs and resolves their parameters.
 /// Soft-fail: without the rigid program the pass is unavailable, and the
 /// reason is logged.
@@ -46,14 +60,13 @@ void release_velocity_target(VelocityViewTarget &target,
 
 /// When `wanted` (a pass reads velocity this frame) and the view has a
 /// frame before this one: clears its velocity target to zero (no velocity
-/// written), draws its moved opaque draws into it, from that
-/// frame's unjittered view-projection to this frame's, and returns the
-/// target's texture. Otherwise, or when the pass is unavailable or the
-/// device cannot create the target, returns invalid and the reader
-/// reprojects depth alone. Either way it records this frame's camera for
-/// the next. Render thread, once per flushed view; allocates device
-/// targets only when the drawable size changes.
-DeviceTextureHandle flush_velocity_pass(FrameFlushContext &ctx,
-                                        bool wanted) noexcept;
+/// written) and draws its moved opaque draws into it, from that frame's
+/// unjittered view-projection to this frame's. Returns the frame's motion:
+/// the target, or invalid when it was not drawn (not wanted, the pass is
+/// unavailable or the device cannot create the target), and the camera's
+/// reprojection. Either way it records this frame's camera for the next.
+/// Render thread, once per flushed view; allocates device targets only
+/// when the drawable size changes.
+ViewMotion flush_velocity_pass(FrameFlushContext &ctx, bool wanted) noexcept;
 
 } // namespace engine::renderer

@@ -9,6 +9,7 @@
 
 #include "particle_pass_state.h"
 #include "dof_pass_state.h"
+#include "motion_blur_pass_state.h"
 #include "taa_pass_state.h"
 #include "velocity_pass_state.h"
 #include "engine/core/cvar.h"
@@ -205,6 +206,8 @@ struct RenderViewResources final {
   VelocityViewTarget velocity{};
   /// This view's depth-of-field targets (dof_pass.h).
   DofViewTargets dof{};
+  /// This view's motion blur targets (motion_blur_pass.h).
+  MotionBlurViewTargets motionBlur{};
 };
 
 /// Owns private GPU backend state for command buffer rendering.
@@ -612,6 +615,9 @@ struct BackendState final {
   DofPassResources dof{};
   // The velocity pass (velocity_pass.h); each view keeps its own target.
   VelocityPassResources velocity{};
+  // The shutter's blur (motion_blur_pass.h); each view keeps its own
+  // targets.
+  MotionBlurPassResources motionBlur{};
 
   // Depth-tested debug line pass (positions+colors streamed each frame from
   // the core debug-draw queue).
