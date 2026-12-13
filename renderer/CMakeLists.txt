@@ -76,6 +76,8 @@ engine_add_module_library(engine_renderer
     src/screenshot_tga.cpp
     src/shader_system.cpp
     src/shadow_map.cpp
+    src/ssao_pass.cpp
+    src/ssao_pass_programs.cpp
     src/auto_exposure_pass.cpp
     src/auto_exposure_pass_programs.cpp
     src/bloom_pass.cpp
@@ -83,6 +85,7 @@ engine_add_module_library(engine_renderer
     src/dof_pass.cpp
     src/fxaa_pass.cpp
     src/fxaa_pass_programs.cpp
+    src/gbuffer_pass.cpp
     src/motion_blur_pass.cpp
     src/taa_jitter.cpp
     src/velocity_pass.cpp

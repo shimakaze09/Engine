@@ -42,7 +42,8 @@ void release_auto_exposure_targets(AutoExposureViewTargets &targets,
                                    const RenderDevice *dev) noexcept;
 /// Fills kernel with `count` SSAO hemisphere sample vectors.
 void generate_ssao_kernel(float *kernel, int count) noexcept;
-/// Creates the SSAO rotation noise texture and returns its GPU id.
-DeviceTextureHandle create_ssao_noise_texture() noexcept;
+/// Creates the SSAO pass's 4 x 4 rotation noise texture on `dev`, which
+/// repeats across the screen; invalid when the device refuses it.
+DeviceTextureHandle create_ssao_noise_texture(const RenderDevice *dev) noexcept;
 
 } // namespace engine::renderer
