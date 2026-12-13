@@ -1,6 +1,7 @@
 // Implements the shadow-caster draw shared by the directional, spot and
-// point shadow passes, the test of whether a caster reaches a pass's map,
-// and the directional cascades' cache keys over what that draw reads.
+// point shadow passes, the tests of whether a caster reaches a pass's map,
+// and the cache keys of the directional cascades and the local maps over
+// what that draw reads.
 
 #include "shadow_caster_draw.h"
 
@@ -11,6 +12,7 @@
 #include <cstring>
 
 #include "engine/core/hash.h"
+#include "engine/core/rng.h"
 #include "engine/math/frustum.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/command_buffer_builder.h"
@@ -89,6 +91,35 @@ std::uint64_t hash_caster_resolution(std::uint64_t hash,
     hash = hash_float(hash, command.material.uvOffset.y);
   }
   return hash;
+}
+
+/// What a shadow map's key hashes of one caster: `sortBits` of its sort
+/// key, its identity, sway and transform, and what draw_shadow_caster
+/// resolves for it now.
+std::uint64_t hash_caster(const GpuMeshRegistry *registry,
+                          const DrawCommand &command,
+                          std::uint64_t sortBits) noexcept {
+  std::uint64_t caster = core::kFnv1a64Offset;
+  caster = hash_u64(caster, sortBits);
+  caster = hash_u64(caster, command.entity);
+  caster = hash_u64(caster, command.mesh.id);
+  caster = hash_float(caster, command.foliageWindStrength);
+  caster = hash_float(caster, command.foliageWindFrequency);
+  caster = hash_float(caster, command.foliageWindPhase);
+  caster = hash_u64(caster, command.foliageLodIndex);
+  caster = hash_mat4(caster, command.modelMatrix);
+  return hash_caster_resolution(caster, registry, command);
+}
+
+/// The mesh a caster draws, or null when it resolves to no geometry and
+/// draws nothing.
+const GpuMesh *drawn_mesh(const GpuMeshRegistry *registry,
+                          const DrawCommand &command) noexcept {
+  const GpuMesh *mesh = lookup_gpu_mesh(registry, command.mesh);
+  return ((mesh != nullptr) && (mesh->geometry != kInvalidDeviceGeometry) &&
+          (mesh->vertexCount != 0U))
+             ? mesh
+             : nullptr;
 }
 
 /// Uploads the mask, cutoff and UV transform a bound MASKED program tests.
@@ -270,20 +301,10 @@ CascadeCacheKeys directional_cascade_cache_keys(
     frusta[c] = cascade_caster_frustum(matrices[c]);
   }
   for_each_shadow_caster(ctx, [&](const DrawCommand &command) noexcept {
-    std::uint64_t caster = core::kFnv1a64Offset;
-    caster = hash_u64(caster, command.sortKey.value);
-    caster = hash_u64(caster, command.entity);
-    caster = hash_u64(caster, command.mesh.id);
-    caster = hash_float(caster, command.foliageWindStrength);
-    caster = hash_float(caster, command.foliageWindFrequency);
-    caster = hash_float(caster, command.foliageWindPhase);
-    caster = hash_u64(caster, command.foliageLodIndex);
-    caster = hash_mat4(caster, command.modelMatrix);
-    caster = hash_caster_resolution(caster, ctx.registry, command);
-    const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, command.mesh);
-    const bool drawn = (mesh != nullptr) &&
-                       (mesh->geometry != kInvalidDeviceGeometry) &&
-                       (mesh->vertexCount != 0U);
+    const std::uint64_t caster =
+        hash_caster(ctx.registry, command, command.sortKey.value);
+    const GpuMesh *mesh = drawn_mesh(ctx.registry, command);
+    const bool drawn = mesh != nullptr;
     for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
       // A caster that draws nothing yet still keys every cascade, so the
       // frame its geometry arrives redraws the maps it reaches.
@@ -295,6 +316,51 @@ CascadeCacheKeys directional_cascade_cache_keys(
                         (drawn && (command.skinPalette != kInvalidSkinPalette));
     }
   });
+  return out;
+}
+
+bool local_caster_reaches(const LocalShadowVolume &volume, const GpuMesh &mesh,
+                          const DrawCommand &command) noexcept {
+  math::Vec3 center{};
+  math::Vec3 half{};
+  draw_world_bounds(command.modelMatrix, mesh.boundsCenter,
+                    mesh.boundsHalfExtents, command.foliageWindStrength,
+                    &center, &half);
+  return math::sphere_intersects_box(volume.range, center, half) &&
+         !math::frustum_excludes_box(volume.frustum, center, half);
+}
+
+LocalShadowCacheKey
+local_shadow_cache_key(const FrameFlushContext &ctx,
+                       const ShadowCasterPass &pass,
+                       const LocalShadowVolume &volume) noexcept {
+  std::uint64_t base = core::kFnv1a64Offset;
+  base = hash_mat4(base, pass.viewProjection);
+  base = hash_u64(base, pass.point ? 1U : 0U);
+  base = hash_vec3(base, pass.lightPosition);
+  base = hash_float(base, pass.farPlane);
+  base = hash_u64(base, pass.baseProgram.value);
+  std::uint64_t sum = 0U;
+  std::uint64_t count = 0U;
+  LocalShadowCacheKey out{};
+  for_each_shadow_caster(ctx, [&](const DrawCommand &command) noexcept {
+    const GpuMesh *mesh = drawn_mesh(ctx.registry, command);
+    // A caster that draws nothing yet keys the map, so the frame its
+    // geometry arrives redraws it.
+    if ((mesh != nullptr) && !local_caster_reaches(volume, *mesh, command)) {
+      return;
+    }
+    // Mixed before summing, so the sum does not cancel structure in the
+    // FNV hashes; a sum ignores the order the view listed the casters in.
+    std::uint64_t mixer = hash_caster(ctx.registry, command,
+                                      draw_key_state_bits(command.sortKey));
+    sum += core::splitmix64_next(&mixer);
+    ++count;
+    out.animated =
+        out.animated ||
+        ((mesh != nullptr) && (command.skinPalette != kInvalidSkinPalette));
+  });
+  out.key = hash_u64(hash_u64(base, sum), count);
   return out;
 }
 

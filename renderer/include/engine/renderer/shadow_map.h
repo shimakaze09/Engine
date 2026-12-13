@@ -127,17 +127,30 @@ bool ensure_cascade_atlas(ShadowMapState &state, std::size_t view) noexcept;
 /// Destroy shadow map GPU resources: every view's atlas.
 void shutdown_shadow_maps(ShadowMapState &state) noexcept;
 
+// ---- Local Light Shadow Maps ----
+
+/// What a cached local-light map holds: the key of the draw that filled it
+/// (local_shadow_cache_key), and whether it still holds that draw. The
+/// maps belong to the frame, not a view, so whichever view's flush finds
+/// the key unchanged reuses the map, this frame or a later one.
+struct ShadowMapCache final {
+  std::uint64_t key = 0U;
+  bool valid = false;
+};
+
 // ---- Spot Light Shadow Maps ----
 
 inline constexpr std::size_t kMaxSpotShadowLights = 4U;
 inline constexpr int kSpotShadowMapResolution = 1024;
 
 /// One spot light's shadow slot: its light matrix (its map is tile s of
-/// the atlas on SpotShadowState).
+/// the atlas on SpotShadowState). A light keeps its slot while it stays
+/// among the nearest casters.
 struct SpotShadowData final {
   math::Mat4 lightViewProjection{};
   int lightIndex = -1; // index into SceneLightData::spotLights, -1 = unused
   float farPlane = 0.0F;
+  ShadowMapCache cache{};
 };
 
 /// All spot shadow maps plus their allocation state. Slots are tiles of
@@ -167,13 +180,16 @@ inline constexpr std::size_t kMaxPointShadowLights = 4U;
 inline constexpr int kPointShadowMapResolution = 1024;
 
 /// One point light's cube shadow map: per-face depth render targets over
-/// one cubemap texture, plus the far plane.
+/// one cubemap texture, plus the far plane. Each face is cached on its
+/// own, so a caster moving near the light redraws only the faces it
+/// reaches.
 struct PointShadowData final {
   math::Mat4 faceViewProjections[6]{};
   DeviceTextureHandle depthCubemap{};
   RenderTargetHandle faceTargets[6]{};
   int lightIndex = -1; // index into SceneLightData::pointLights, -1 = unused
   float farPlane = 0.0F;
+  ShadowMapCache faceCaches[6]{};
 };
 
 /// All point shadow cubemaps plus their allocation state.

@@ -1,9 +1,10 @@
 // Declares the shadow-caster draw the directional, spot and point shadow
 // passes share: choosing the program each caster needs (opaque, skinned,
 // alpha-masked, skinned and masked), uploading its transforms and mask, and
-// drawing it; and the directional cascades' cache keys, which hash what
-// that draw reads, per cascade, so a cached map is reused only while it
-// would redraw the same.
+// drawing it; which casters reach a local light's map; and the cache keys
+// of the directional cascades and the local maps, which hash what that
+// draw reads, per map, so a cached map is reused only while it would
+// redraw the same.
 
 #pragma once
 
@@ -11,7 +12,9 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/math/frustum.h"
 #include "engine/math/mat4.h"
+#include "engine/math/sphere.h"
 #include "engine/math/vec3.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/render_device.h"
@@ -74,5 +77,41 @@ struct CascadeCacheKeys final {
 CascadeCacheKeys directional_cascade_cache_keys(
     const FrameFlushContext &ctx,
     const std::array<math::Mat4, kShadowCascadeCount> &matrices) noexcept;
+
+/// The space a spot map or one point face covers: the map's frustum
+/// (shadow_caster_frustum), cut to the light's range. A caster beyond the
+/// range shadows nothing the light reaches, and render prep keeps a caster
+/// the camera culls exactly when its box meets a shadowed light's range,
+/// so every view finds the same casters reaching a local map.
+struct LocalShadowVolume final {
+  math::Frustum frustum{};
+  math::Sphere range{};
+};
+
+/// Whether `command`'s box (draw_world_bounds) meets both the frustum and
+/// the range of `volume`.
+bool local_caster_reaches(const LocalShadowVolume &volume, const GpuMesh &mesh,
+                          const DrawCommand &command) noexcept;
+
+/// What a local map would draw now.
+struct LocalShadowCacheKey final {
+  /// Equal keys draw identical maps, from any view, so the map is reused.
+  std::uint64_t key = 0U;
+  /// A posed skinned caster reaches the map: its pose changes without
+  /// changing the key, so the map is drawn every frame.
+  bool animated = false;
+};
+
+/// The key of the local map `pass` draws over `volume`: the pass's matrix,
+/// light position and far plane and, per caster reaching the volume or
+/// resolving to no geometry yet, what directional_cascade_cache_keys
+/// hashes of it, but its sort key without the view's depth. The casters
+/// are combined in an order-independent sum, so two views that list them
+/// in different orders, or one in its camera list and the other in its
+/// auxiliary list, find the same key. Allocates nothing.
+LocalShadowCacheKey
+local_shadow_cache_key(const FrameFlushContext &ctx,
+                       const ShadowCasterPass &pass,
+                       const LocalShadowVolume &volume) noexcept;
 
 } // namespace engine::renderer

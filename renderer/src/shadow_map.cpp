@@ -371,6 +371,7 @@ void shutdown_spot_shadow_maps(SpotShadowState &state) noexcept {
   }
   for (std::size_t i = 0U; i < kMaxSpotShadowLights; ++i) {
     state.slots[i].lightIndex = -1;
+    state.slots[i].cache = ShadowMapCache{};
   }
   destroy_shadow_depth_atlas(dev, &state.depthAtlasTexture, &state.atlasTarget);
   state.initialized = false;
@@ -467,6 +468,7 @@ void shutdown_point_shadow_maps(PointShadowState &state) noexcept {
         dev->destroy_render_target(state.slots[i].faceTargets[face]);
         state.slots[i].faceTargets[face] = RenderTargetHandle{};
       }
+      state.slots[i].faceCaches[face] = ShadowMapCache{};
     }
     if (state.slots[i].depthCubemap != kInvalidDeviceTexture) {
       dev->destroy_texture(state.slots[i].depthCubemap);
