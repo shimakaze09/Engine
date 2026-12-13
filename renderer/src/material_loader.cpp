@@ -414,9 +414,9 @@ bool parse_material_text(AssetDatabase *database,
 
   const bool hasParent = parentId != content::kInvalidAssetId;
   MaterialParameterValues parameters{};
-  const DocumentReader document{parser, *catalog, virtualPath, hasParent};
-  if (!read_texture_refs(document, *root, &metadata, &slots) ||
-      !read_material_parameters(document, *root, &metadata, &parameters)) {
+  const DocumentReader reader{parser, *catalog, virtualPath, hasParent};
+  if (!read_texture_refs(reader, *root, &metadata, &slots) ||
+      !read_material_parameters(reader, *root, &metadata, &parameters)) {
     return false;
   }
   if (!parameters_fit_chain(database, catalog, parentId, parameters)) {

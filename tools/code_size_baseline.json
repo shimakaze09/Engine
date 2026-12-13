@@ -817,7 +817,7 @@
    },
    "parse_material_text": {
     "cognitive": [53],
-    "lines": [169],
+    "lines": [168],
     "parameters": [10]
    },
    "resolve_one_texture_slot": {
