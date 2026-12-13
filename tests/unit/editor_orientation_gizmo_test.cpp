@@ -2,8 +2,11 @@
 // and its overlays. From the default camera, +X points right, +Y up and +Z
 // at the viewer; the ends come farthest first; each axis view puts the
 // eye on that side of the target; clicking an end on a headless ImGui
-// frame turns the camera to it; and the overlays claim the presses on
-// them, so the view's picking never sees those presses.
+// frame turns the camera to it; clicking the gizmo's centre or the
+// projection chip under it switches the projection; the 2D toggle starts
+// a 2D view, in which the gizmo and chip are gone, and ends it again; and
+// the overlays claim the presses on them, so the view's picking never
+// sees those presses.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -148,6 +151,54 @@ void check_click_and_overlays() noexcept {
                 "clicking +X looks at the target from +X");
 }
 
+/// Presses and releases the left button at `point`, then moves away.
+void click_at(ImVec2 point) noexcept {
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddMousePosEvent(point.x, point.y);
+  overlay_frame();
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+  overlay_frame();
+  io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+  overlay_frame();
+  io.AddMousePosEvent(-100.0F, -100.0F);
+  overlay_frame();
+}
+
+void check_projection_and_2d() noexcept {
+  EditorCamera &camera = editor_session().editorCamera;
+  camera = EditorCamera{};
+  // Turned so no axis end lies within 16 px of the centre, whose knob
+  // answers within 7.9 px.
+  camera.yaw = 0.6F;
+  camera.pitch = 0.4F;
+  overlay_frame();
+  const ImVec2 centre(640.0F - 10.0F - 36.0F, 10.0F + 36.0F);
+  click_at(centre);
+  g_tests.check(camera.orthographic && near(camera.yaw, 0.6F),
+                "clicking the centre turns the view orthographic, not round");
+  // The chip sits 6 px under the gizmo, its segment 4 px inside it.
+  const ImVec2 chip(centre.x, centre.y + 36.0F + 6.0F + 4.0F + 5.0F);
+  g_tests.check(scene_overlay_contains(chip), "the projection chip is an overlay");
+  click_at(chip);
+  g_tests.check(!camera.orthographic, "the chip turns it back to perspective");
+
+  // The 2D toggle opens the bottom bar, 10 px in from the image's corner
+  // and 4 px inside the bar.
+  const ImVec2 toggle(18.0F, 400.0F - 10.0F - 4.0F - 3.0F);
+  click_at(toggle);
+  g_tests.check(camera.view2D && camera.orthographic &&
+                    near(camera.yaw, 0.0F) && near(camera.pitch, 0.0F),
+                "the 2D toggle starts a 2D view");
+  g_tests.check(!scene_overlay_contains(centre) &&
+                    !scene_overlay_contains(chip),
+                "a 2D view shows neither the gizmo nor the chip");
+  click_at(toggle);
+  g_tests.check(!camera.view2D && !camera.orthographic &&
+                    near(camera.yaw, 0.6F) && near(camera.pitch, 0.4F),
+                "toggling again gives back the 3D view");
+  g_tests.check(scene_overlay_contains(centre), "and the gizmo with it");
+}
+
 } // namespace
 
 int main() {
@@ -171,6 +222,7 @@ int main() {
   register_editor_theme();
   paint_editor_theme();
   check_click_and_overlays();
+  check_projection_and_2d();
   ImGui::DestroyContext();
   engine::core::shutdown_cvars();
   engine::core::shutdown_logging();

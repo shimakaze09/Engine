@@ -4,7 +4,9 @@
 // on the grid multiple nearest the orbit target; the X and Z axes are the
 // red and blue lines through the origin, drawn only while the grid covers
 // them; lines on multiples of ten cells are brighter and every line fades
-// toward the edge; and a buffer too small is refused untouched.
+// toward the edge; a 2D view's grid lies on the lifted XY plane instead,
+// its X and Y axes the red and green lines through the origin; and a
+// buffer too small is refused untouched.
 
 #include "editor_grid.h"
 
@@ -21,6 +23,7 @@ namespace {
 using engine::editor::build_reference_grid;
 using engine::editor::grid_spacing;
 using engine::editor::GridLine;
+using engine::editor::GridPlane;
 using engine::editor::kGridLineCount;
 using engine::math::Vec3;
 
@@ -46,6 +49,11 @@ bool is_red(const GridLine &line) noexcept {
 
 bool is_blue(const GridLine &line) noexcept {
   return (line.color[2] > 0.8F) && (line.color[0] < 0.4F);
+}
+
+bool is_green(const GridLine &line) noexcept {
+  return (line.color[1] > 0.7F) && (line.color[0] < 0.4F) &&
+         (line.color[2] < 0.4F);
 }
 
 void check_layout(engine::tests::TestContext &t) noexcept {
@@ -121,6 +129,51 @@ void check_emphasis(engine::tests::TestContext &t) noexcept {
   t.check(alongZ(20).color[3] > 0.0F, "the edge line is faint, not gone");
 }
 
+/// The front plane, z = 0, as a 2D view sees it: the same layout as the
+/// ground's with y in place of z, lifted toward the viewer.
+void check_front_plane(engine::tests::TestContext &t) noexcept {
+  Lines lines{};
+  // 1 m cells; the nearest multiple to (12.3, -7.7) in x and y is (12, -8).
+  const std::size_t count =
+      build_reference_grid(Vec3(12.3F, -7.7F, 5.0F), 10.0F, lines.data(),
+                           lines.size(), GridPlane::Front);
+  t.check(count == kGridLineCount, "the front plane holds 82 lines too");
+  bool flat = true;
+  float minX = 1.0e9F;
+  float maxX = -1.0e9F;
+  float minY = 1.0e9F;
+  float maxY = -1.0e9F;
+  int red = 0;
+  int green = 0;
+  int blue = 0;
+  for (const GridLine &line : lines) {
+    // Lifted toward the viewer by 1e-3 * distance = 0.01 m.
+    flat = flat && (line.from.z == line.to.z) &&
+           (std::fabs(line.from.z - 0.01F) <= 1.0e-7F);
+    minX = std::fmin(minX, std::fmin(line.from.x, line.to.x));
+    maxX = std::fmax(maxX, std::fmax(line.from.x, line.to.x));
+    minY = std::fmin(minY, std::fmin(line.from.y, line.to.y));
+    maxY = std::fmax(maxY, std::fmax(line.from.y, line.to.y));
+    if (is_red(line)) {
+      ++red;
+      t.check((line.from.y == 0.0F) && (line.to.y == 0.0F),
+              "the red line is the X axis, y = 0");
+    }
+    if (is_green(line)) {
+      ++green;
+      t.check((line.from.x == 0.0F) && (line.to.x == 0.0F),
+              "the green line is the Y axis, x = 0");
+    }
+    blue += is_blue(line) ? 1 : 0;
+  }
+  t.check(flat, "every line lies on the lifted XY plane");
+  t.check((minX == -8.0F) && (maxX == 32.0F) && (minY == -28.0F) &&
+              (maxY == 12.0F),
+          "the grid spans 20 cells each side of (12, -8) in x and y");
+  t.check((red == 1) && (green == 1) && (blue == 0),
+          "one line per axis on the plane, and no Z axis");
+}
+
 void check_refusal(engine::tests::TestContext &t) noexcept {
   std::array<GridLine, kGridLineCount - 1U> small{};
   small[0].color[3] = 0.5F;
@@ -139,6 +192,7 @@ int main() {
   check_spacing(t);
   check_layout(t);
   check_emphasis(t);
+  check_front_plane(t);
   check_refusal(t);
   return t.finish("editor_grid");
 }

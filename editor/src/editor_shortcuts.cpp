@@ -25,6 +25,7 @@
 
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/editor/editor_camera.h"
 
 #include <array>
 #include <cstdio>
@@ -86,6 +87,12 @@ constexpr std::array<EditorShortcut,
          ImGuiKey_X, 0, false},
         {EditorAction::FrameSelected, "view.frame_selected", "Frame Selected",
          ImGuiKey_F, 0, false, false, true},
+        // Blender's and Godot's key for the Scene view's projection, and
+        // Unity's for its 2D view.
+        {EditorAction::ToggleProjection, "view.toggle_projection",
+         "Perspective/Orthographic", ImGuiKey_Keypad5, 0, false},
+        {EditorAction::Toggle2D, "view.toggle_2d", "2D View", ImGuiKey_2, 0,
+         false},
         // Unity's play chords, live while the game has the keyboard so a
         // running game can always be paused or stopped.
         {EditorAction::PlayStop, "play.play_stop", "Play",
@@ -183,6 +190,10 @@ bool key_name(ImGuiKey key, char *out, std::size_t capacity) noexcept {
     std::snprintf(out, capacity, "%c", '0' + (key - ImGuiKey_0));
     return true;
   }
+  if ((key >= ImGuiKey_Keypad0) && (key <= ImGuiKey_Keypad9)) {
+    std::snprintf(out, capacity, "Keypad%c", '0' + (key - ImGuiKey_Keypad0));
+    return true;
+  }
   if ((key >= ImGuiKey_F1) && (key <= ImGuiKey_F12)) {
     std::snprintf(out, capacity, "F%d", 1 + (key - ImGuiKey_F1));
     return true;
@@ -277,6 +288,36 @@ const EditorShortcut &editor_shortcut(EditorAction action) noexcept {
   return editor_shortcut_at(static_cast<std::size_t>(action));
 }
 
+namespace {
+
+/// Whether a play, recording or screenshot action can run now.
+bool play_action_enabled(EditorAction action) noexcept {
+  const EditorSession &session = editor_session();
+  switch (action) {
+  case EditorAction::PlayStop:
+    // Play needs a world that can enter play; Stop needs a session.
+    return (session.world != nullptr) &&
+           ((session.playState != PlayState::Stopped) ||
+            !session.worldRestoreFailed);
+  case EditorAction::Pause:
+  case EditorAction::Step:
+    return (session.world != nullptr) &&
+           (session.playState != PlayState::Stopped);
+  case EditorAction::Screenshot:
+    // A hidden Game view tab comes to the front to be taken.
+    return true;
+  case EditorAction::RecordPlay:
+  case EditorAction::ReplayLatest:
+    return recorded_play_can_start();
+  case EditorAction::ReleaseGameFocus:
+    return session.gameViewFocused;
+  default:
+    return false;
+  }
+}
+
+} // namespace
+
 bool editor_action_enabled(EditorAction action) noexcept {
   switch (action) {
   case EditorAction::NewScene:
@@ -316,23 +357,19 @@ bool editor_action_enabled(EditorAction action) noexcept {
     return true;
   case EditorAction::FrameSelected:
     return has_selection();
+  case EditorAction::ToggleProjection:
+    // A 2D view is always orthographic.
+    return !editor_session().editorCamera.view2D;
+  case EditorAction::Toggle2D:
+    return true;
   case EditorAction::PlayStop:
-    // Play needs a world that can enter play; Stop needs a session.
-    return (editor_session().world != nullptr) &&
-           ((editor_session().playState != PlayState::Stopped) ||
-            !editor_session().worldRestoreFailed);
   case EditorAction::Pause:
   case EditorAction::Step:
-    return (editor_session().world != nullptr) &&
-           (editor_session().playState != PlayState::Stopped);
   case EditorAction::Screenshot:
-    // A hidden Game view tab comes to the front to be taken.
-    return true;
   case EditorAction::RecordPlay:
   case EditorAction::ReplayLatest:
-    return recorded_play_can_start();
   case EditorAction::ReleaseGameFocus:
-    return editor_session().gameViewFocused;
+    return play_action_enabled(action);
   case EditorAction::Count:
   default:
     return false;
@@ -373,6 +410,49 @@ bool run_play_action(EditorAction action) noexcept {
     // (runtime::game_has_focus), so its mode lets go this frame; a click
     // in the view gives the focus, and the mode, back.
     ImGui::SetWindowFocus(nullptr);
+    return true;
+  default:
+    return false;
+  }
+}
+
+/// Creates an empty entity at `placement` and selects it; false when the
+/// creation fails.
+bool create_and_select(const EntitySpawnPlacement &placement) noexcept {
+  const runtime::Entity created = execute_entity_create(placement);
+  if (created == runtime::kInvalidEntity) {
+    return false;
+  }
+  select_entity(created, false);
+  return true;
+}
+
+/// Runs a transform tool or Scene view action.
+bool run_view_action(EditorAction action) noexcept {
+  EditorSession &session = editor_session();
+  switch (action) {
+  case EditorAction::GizmoTranslate:
+    session.gizmoOp = ImGuizmo::TRANSLATE;
+    return true;
+  case EditorAction::GizmoRotate:
+    session.gizmoOp = ImGuizmo::ROTATE;
+    return true;
+  case EditorAction::GizmoScale:
+    session.gizmoOp = ImGuizmo::SCALE;
+    return true;
+  case EditorAction::GizmoSpace:
+    session.gizmoWorldSpace = !session.gizmoWorldSpace;
+    if (ImGui::GetCurrentContext() != nullptr) {
+      ImGui::MarkIniSettingsDirty(); // the choice is a saved preference
+    }
+    return true;
+  case EditorAction::FrameSelected:
+    return frame_selection();
+  case EditorAction::ToggleProjection:
+    return set_editor_camera_orthographic(session.editorCamera,
+                                          !session.editorCamera.orthographic);
+  case EditorAction::Toggle2D:
+    set_editor_camera_2d(session.editorCamera, !session.editorCamera.view2D);
     return true;
   default:
     return false;
@@ -421,43 +501,23 @@ bool run_editor_action(EditorAction action) noexcept {
     return execute_selection_duplicate();
   case EditorAction::Delete:
     return execute_selection_delete();
-  case EditorAction::CreateEmpty: {
-    const runtime::Entity created = execute_entity_create();
-    if (created == runtime::kInvalidEntity) {
-      return false;
-    }
-    select_entity(created, false);
-    return true;
-  }
+  case EditorAction::CreateEmpty:
+    return create_and_select(EntitySpawnPlacement{});
   case EditorAction::CreateEmptyChild: {
     EntitySpawnPlacement placement{};
     placement.parent = selected_entity();
-    const runtime::Entity created = execute_entity_create(placement);
-    if (created == runtime::kInvalidEntity) {
-      return false;
-    }
-    select_entity(created, false);
-    return true;
+    return create_and_select(placement);
   }
   case EditorAction::Rename:
     return begin_entity_rename(selected_entity());
   case EditorAction::GizmoTranslate:
-    editor_session().gizmoOp = ImGuizmo::TRANSLATE;
-    return true;
   case EditorAction::GizmoRotate:
-    editor_session().gizmoOp = ImGuizmo::ROTATE;
-    return true;
   case EditorAction::GizmoScale:
-    editor_session().gizmoOp = ImGuizmo::SCALE;
-    return true;
-  case EditorAction::FrameSelected:
-    return frame_selection();
   case EditorAction::GizmoSpace:
-    editor_session().gizmoWorldSpace = !editor_session().gizmoWorldSpace;
-    if (ImGui::GetCurrentContext() != nullptr) {
-      ImGui::MarkIniSettingsDirty(); // the choice is a saved preference
-    }
-    return true;
+  case EditorAction::FrameSelected:
+  case EditorAction::ToggleProjection:
+  case EditorAction::Toggle2D:
+    return run_view_action(action);
   case EditorAction::PlayStop:
   case EditorAction::Pause:
   case EditorAction::Step:

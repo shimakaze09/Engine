@@ -276,12 +276,6 @@
     "lines": [78]
    }
   },
-  "editor/src/editor_panels_console.cpp": {
-   "draw_console_panel": {
-    "cognitive": [33],
-    "lines": [90]
-   }
-  },
   "editor/src/editor_panels_diagnostics.cpp": {
    "draw_profiler_flame_graph": {
     "lines": [62]
@@ -323,8 +317,8 @@
   },
   "editor/src/editor_panels_viewport.cpp": {
    "draw_scene_viewport_panel": {
-    "cognitive": [79],
-    "lines": [258]
+    "cognitive": [57],
+    "lines": [199]
    }
   },
   "editor/src/editor_preferences.cpp": {
@@ -377,7 +371,7 @@
     "nesting": [5]
    },
    "run_editor_action": {
-    "lines": [89]
+    "lines": [69]
    }
   },
   "editor/src/editor_transform_util.h": {

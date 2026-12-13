@@ -1,7 +1,7 @@
 // Implements the Scene view's orientation gizmo declared in
 // editor_orientation_gizmo.h: the axis ends from the editor camera's
-// basis, their drawing in depth order, and the click that turns the
-// camera to an axis.
+// basis, their drawing in depth order, the click that turns the camera to
+// an axis, and the centre that switches its projection.
 
 #include "editor_orientation_gizmo.h"
 
@@ -110,6 +110,26 @@ void draw_arm(ImDrawList *list, const OrientationArm &arm, ImVec2 centre,
   }
 }
 
+/// The centre's mark: a ring when the view is orthographic, a disc when
+/// it is perspective, outlined while hovered.
+void draw_centre(ImDrawList *list, ImVec2 centre, float reach,
+                 bool orthographic, bool hovered) noexcept {
+  const ThemeTokens &tokens = current_theme_tokens();
+  const ImU32 colour = faded(theme_color_u32(tokens.text), 0.6F);
+  const float mark = reach * 0.55F;
+  if (orthographic) {
+    list->AddRect(ImVec2(centre.x - mark, centre.y - mark),
+                  ImVec2(centre.x + mark, centre.y + mark), colour, 0.0F, 0,
+                  editor_px(1.5F));
+  } else {
+    list->AddCircleFilled(centre, mark, colour);
+  }
+  if (hovered) {
+    list->AddCircle(centre, reach, theme_color_u32(tokens.text), 0,
+                    editor_px(1.5F));
+  }
+}
+
 } // namespace
 
 std::array<OrientationArm, 6> orientation_arms(
@@ -166,22 +186,32 @@ bool draw_orientation_gizmo(EditorCamera &camera, ImVec2 centre,
   const std::array<OrientationArm, 6> arms = orientation_arms(camera);
   const float knob = radius * 0.22F;
   const float length = radius - knob - editor_px(3.0F);
+  const ImVec2 mouse = ImGui::GetIO().MousePos;
   const OrientationArm *under =
-      hovered ? arm_at(arms, centre, length, knob + editor_px(2.0F),
-                       ImGui::GetIO().MousePos)
+      hovered ? arm_at(arms, centre, length, knob + editor_px(2.0F), mouse)
               : nullptr;
+  // The centre answers only where no axis end lies over it.
+  const float dx = mouse.x - centre.x;
+  const float dy = mouse.y - centre.y;
+  const bool onCentre = hovered && (under == nullptr) &&
+                        (((dx * dx) + (dy * dy)) <= (knob * knob));
+  draw_centre(list, centre, knob, camera.orthographic, onCentre);
   for (const OrientationArm &arm : arms) {
     draw_arm(list, arm, centre, length, knob, &arm == under);
   }
   if (under != nullptr) {
     ImGui::SetTooltip("View from %s%c", under->positive ? "+" : "-",
                       "XYZ"[under->axis]);
+  } else if (onCentre) {
+    ImGui::SetTooltip(camera.orthographic ? "Orthographic; click for perspective"
+                                          : "Perspective; click for orthographic");
   }
   if (clicked && (under != nullptr)) {
     look_from_axis(camera, under->axis, under->positive);
     return true;
   }
-  return false;
+  return clicked && onCentre &&
+         set_editor_camera_orthographic(camera, !camera.orthographic);
 }
 
 } // namespace engine::editor
