@@ -745,7 +745,7 @@
     "lines": [81]
    },
    "ensure_prefiltered_environment": {
-    "lines": [99]
+    "lines": [98]
    }
   },
   "renderer/src/command_buffer_init_core.cpp": {
@@ -786,7 +786,7 @@
     "parameters": [7]
    },
    "capture_faces": {
-    "lines": [75]
+    "lines": [69]
    }
   },
   "renderer/src/command_buffer_skinning.cpp": {
@@ -866,7 +866,7 @@
    },
    "bgfx_create_render_target": {
     "cognitive": [36],
-    "lines": [105]
+    "lines": [104]
    },
    "initialize_render_device": {
     "lines": [125]

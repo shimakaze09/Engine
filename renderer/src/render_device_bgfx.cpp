@@ -736,7 +736,8 @@ namespace {
 
 /// Gives a new target defined contents: every colour attachment cleared to
 /// transparent black and its depth to the far plane, over the whole
-/// target, in a view of its own ahead of any pass that binds it. A
+/// target, in a view of its own ahead of any pass that binds it; nothing
+/// for a target whose first pass writes it all. A
 /// created target's memory holds nothing defined until it is written, and
 /// a pass that renders it a tile at a time (the shadow cascade atlas) only
 /// clears what it draws; on Direct3D 12 the cascade atlas's first render
@@ -744,18 +745,18 @@ namespace {
 /// (engine_integration_shadow_cache_far_cascade_gpu on WARP), as a target
 /// whose first write is not a full clear may. Unreal's render targets
 /// clear on their first use for the same reason.
-void clear_new_render_target(bgfx::FrameBufferHandle frameBuffer,
-                             std::int32_t width, std::int32_t height,
-                             bool hasColor, bool hasDepth) noexcept {
+void clear_new_render_target(const RenderTargetDesc &desc,
+                             bgfx::FrameBufferHandle frameBuffer,
+                             std::int32_t width, std::int32_t height) noexcept {
   std::uint16_t view = 0U;
-  if (!claim_sequential_view(frameBuffer, &view)) {
+  if (desc.firstPassWritesAll || !claim_sequential_view(frameBuffer, &view)) {
     return;
   }
   std::uint16_t flags = BGFX_CLEAR_NONE;
-  if (hasColor) {
+  if (desc.colorCount > 0U) {
     flags = static_cast<std::uint16_t>(flags | BGFX_CLEAR_COLOR);
   }
-  if (hasDepth) {
+  if (desc.depth.texture.value != 0U) {
     flags = static_cast<std::uint16_t>(flags | BGFX_CLEAR_DEPTH);
   }
   bgfx::setViewRect(view, 0U, 0U, static_cast<std::uint16_t>(width),
@@ -869,8 +870,7 @@ bgfx_create_render_target(const RenderTargetDesc &desc) noexcept {
     drop_operation("create_render_target: table full");
     return RenderTargetHandle{};
   }
-  clear_new_render_target(record.handle, targetWidth, targetHeight,
-                          desc.colorCount > 0U, record.depthTexture != 0U);
+  clear_new_render_target(desc, record.handle, targetWidth, targetHeight);
   return RenderTargetHandle{value};
 }
 
