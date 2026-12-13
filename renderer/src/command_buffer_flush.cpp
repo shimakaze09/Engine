@@ -46,22 +46,12 @@
 #include "engine/renderer/dynamic_resolution.h"
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_init_internal.h"
+#include "frame_pass.h"
 
 
 namespace engine::renderer {
 
 namespace {
-
-/// The image the post chain starts from: the scene resolved by temporal
-/// AA through this frame's velocity, then given its depth of field. The
-/// velocity pass runs every frame to keep its camera current, and draws
-/// only while temporal AA will read it.
-DeviceTextureHandle flush_scene_resolve(FrameFlushContext &ctx,
-                                        const ViewPostSettings *post) noexcept {
-  const DeviceTextureHandle velocity =
-      flush_velocity_pass(ctx, taa_active(ctx.backend));
-  return flush_dof_pass(ctx, post, flush_taa_pass(ctx, velocity));
-}
 
 /// One view's camera matrices for a frame: its projection carries the
 /// frame's temporal AA jitter while that runs, and the unjittered
@@ -388,21 +378,16 @@ void flush_renderer_view(const RenderViewDesc &view,
     ctx.auxiliaryOpaqueCount = auxiliaryOpaqueCount;
   }
 
-  flush_shadow_passes(ctx);
-  if (gameView) {
-    flush_scene_captures(ctx);
+  // The pass table is fixed at build time, so a pass reading what no
+  // earlier pass writes is a programming error: it is reported once per
+  // backend, before its first view draws, rather than drawing from a stale
+  // target every frame.
+  if (!backend.framePassesChecked) {
+    static_cast<void>(validate_frame_passes(engine_frame_passes()));
+    backend.framePassesChecked = true;
   }
-  if (useDeferred) {
-    flush_deferred_path(ctx);
-  } else {
-    flush_forward_path(ctx);
-  }
-  flush_particle_pass(ctx, view.particles, useDeferred);
-  if (view.drawOverlays) {
-    flush_debug_overlay(ctx);
-  }
-  ctx.postInput = flush_scene_resolve(ctx, view.post);
-  flush_post_chain(ctx, view.post);
+  ctx.viewDesc = &view;
+  run_frame_passes(engine_frame_passes(), ctx);
 
   // The deferred path reports its own G-buffer/lighting/SSAO timings into
   // ctx.frameStats; a forward frame leaves them at zero.

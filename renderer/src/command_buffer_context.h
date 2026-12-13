@@ -277,6 +277,9 @@ struct BackendState final {
   }
   bool initialized = false;
   bool failed = false;
+  /// Whether this backend's frame pass table has been checked
+  /// (validate_frame_passes); it is, before its first view draws.
+  bool framePassesChecked = false;
   /// Why the backend failed, for scene_rendering_failure(); empty while
   /// `failed` is false.
   std::array<char, 640> failureReason{};
