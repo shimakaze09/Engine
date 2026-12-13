@@ -28,6 +28,8 @@ constexpr FrameResourceSet kSceneColor =
     frame_resource_bit(FrameResource::SceneColor);
 constexpr FrameResourceSet kSceneDepth =
     frame_resource_bit(FrameResource::SceneDepth);
+constexpr FrameResourceSet kVelocity =
+    frame_resource_bit(FrameResource::Velocity);
 constexpr FrameResourceSet kPostInput =
     frame_resource_bit(FrameResource::PostInput);
 constexpr FrameResourceSet kFinalColor =
@@ -52,29 +54,47 @@ void run_particles(FrameFlushContext &ctx) noexcept {
 constexpr FramePassLifecycle kParticleState =
     make_frame_pass_lifecycle<ParticlePassResources, &init_particle_pass,
                               &resolve_particle_pass, &release_particle_pass>();
-/// The image the post chain starts from: the scene resolved by temporal
-/// AA through this frame's velocity, given its depth of field, then its
-/// motion blur. The velocity pass runs every frame to keep its camera
-/// current, and draws only while a pass will read it.
-void run_scene_resolve(FrameFlushContext &ctx) noexcept {
-  const ViewPostSettings *post =
-      (ctx.viewDesc != nullptr) ? ctx.viewDesc->post : nullptr;
-  const ViewMotion motion = flush_velocity_pass(
-      ctx, taa_active(ctx.backend) ||
-               motion_blur_active(ctx.backend.motionBlur, post));
-  const DeviceTextureHandle focused =
-      flush_dof_pass(ctx, post, flush_taa_pass(ctx, motion.velocity));
-  ctx.postInput = flush_motion_blur_pass(ctx, post, motion, focused);
+const ViewPostSettings *view_post(const FrameFlushContext &ctx) noexcept {
+  return (ctx.viewDesc != nullptr) ? ctx.viewDesc->post : nullptr;
 }
+
+/// The image the post chain starts from: the scene resolved by temporal
+/// AA through this frame's velocity, then given its depth of field. The
+/// velocity pass runs every frame to keep its camera current, and draws
+/// only while temporal AA or a later pass will read it.
+void run_scene_resolve(FrameFlushContext &ctx) noexcept {
+  ctx.motion = flush_velocity_pass(
+      ctx, taa_active(ctx.backend) || ((ctx.readLater & kVelocity) != 0U));
+  ctx.postInput = flush_dof_pass(ctx, view_post(ctx),
+                                 flush_taa_pass(ctx, ctx.motion.velocity));
+}
+
+bool blurs_motion(const FrameFlushContext &ctx) noexcept {
+  return motion_blur_active(
+      frame_pass_state<MotionBlurPassResources>(ctx.passState), view_post(ctx));
+}
+
+/// Smears the resolved image along the frame's motion.
+void run_motion_blur(FrameFlushContext &ctx) noexcept {
+  ctx.postInput = flush_motion_blur_pass(
+      ctx, frame_pass_state<MotionBlurPassResources>(ctx.passState),
+      frame_pass_state<MotionBlurViewTargets>(ctx.passViewState),
+      view_post(ctx), ctx.postInput);
+}
+
+constexpr FramePassLifecycle kMotionBlurState = with_frame_pass_view_state<
+    MotionBlurViewTargets, &release_motion_blur_targets>(
+    make_frame_pass_lifecycle<MotionBlurPassResources, &init_motion_blur_pass,
+                              &resolve_motion_blur_pass,
+                              &release_motion_blur_pass>());
 void run_post_chain(FrameFlushContext &ctx) noexcept {
-  flush_post_chain(ctx,
-                   (ctx.viewDesc != nullptr) ? ctx.viewDesc->post : nullptr);
+  flush_post_chain(ctx, view_post(ctx));
 }
 
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 8> kEnginePasses{{
+constexpr std::array<FramePass, 9> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
     {"deferred path", kShadowMaps, kGBuffer | kSceneColor | kSceneDepth,
@@ -85,8 +105,10 @@ constexpr std::array<FramePass, 8> kEnginePasses{{
      kParticleState},
     {"debug overlay", kSceneDepth, kSceneColor, &draws_overlays,
      &flush_debug_overlay},
-    {"scene resolve", kSceneColor | kSceneDepth, kPostInput, nullptr,
-     &run_scene_resolve},
+    {"scene resolve", kSceneColor | kSceneDepth, kPostInput | kVelocity,
+     nullptr, &run_scene_resolve},
+    {"motion blur", kPostInput | kVelocity, kPostInput, &blurs_motion,
+     &run_motion_blur, kMotionBlurState},
     {"post chain", kPostInput, kFinalColor, nullptr, &run_post_chain},
 }};
 

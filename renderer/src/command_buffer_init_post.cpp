@@ -7,7 +7,6 @@
 #include "command_buffer_post_resources.h"
 #include "command_buffer_sky.h"
 #include "dof_pass.h"
-#include "motion_blur_pass.h"
 #include "taa_pass.h"
 #include "velocity_pass.h"
 
@@ -271,14 +270,13 @@ void init_debug_line_pass(BackendState &backend,
 }
 
 /// The passes with modules of their own the backend still keeps:
-/// temporal anti-aliasing, velocity, depth of field and motion blur, each
-/// soft-failing alone. The frame pass set builds the state of the passes
+/// temporal anti-aliasing, velocity and depth of field, each soft-failing
+/// alone. The frame pass set builds the state of the passes
 /// that own theirs.
 void init_post_passes(BackendState &backend, const RenderDevice *dev) noexcept {
   init_taa_pass(backend.taa, dev);
   init_velocity_pass(backend.velocity, dev);
   init_dof_pass(backend.dof, dev);
-  init_motion_blur_pass(backend.motionBlur, dev);
 }
 
 /// Auto-exposure luminance and adaptation shaders and their cvars
@@ -450,7 +448,6 @@ void release_post_passes(BackendState &backend,
   release_taa_pass(backend.taa);
   release_velocity_pass(backend.velocity);
   release_dof_pass(backend.dof);
-  release_motion_blur_pass(backend.motionBlur);
 }
 
 void release_view_post_targets(RenderViewResources &view,
@@ -458,7 +455,6 @@ void release_view_post_targets(RenderViewResources &view,
   release_taa_history(view.taa, dev);
   release_velocity_target(view.velocity, dev);
   release_dof_targets(view.dof, dev);
-  release_motion_blur_targets(view.motionBlur, dev);
 }
 
 } // namespace engine::renderer

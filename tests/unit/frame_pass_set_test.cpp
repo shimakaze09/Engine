@@ -8,7 +8,11 @@
 // whose state does not fit, whose lifecycle is incomplete, that has too
 // many passes or that reads what nothing writes is refused, logged and
 // marked so it is not tried again. A pass a test adds after the engine's
-// own, with state of its own, takes one row and no backend member.
+// own, with state of its own, takes one row and no backend member. A pass
+// may also keep state for each render view: each view's is built with
+// the set, handed to the pass while that view draws, and released with
+// it. Every pass learns what the passes running after it read, so a
+// producer draws only what something will read.
 
 #include "frame_pass.h"
 
@@ -105,10 +109,42 @@ void run_probe(r::FrameFlushContext &ctx) noexcept {
 constexpr auto kColor = frame_resource_bit(FrameResource::SceneColor);
 constexpr auto kFinal = frame_resource_bit(FrameResource::FinalColor);
 
-/// Runs `set` once with a flush context of its own.
-void run_once(r::FramePassSet &set) noexcept {
+/// One view's state for a probe pass: which view drew it, how often.
+struct ProbeViewState final {
+  std::size_t lastView = 99U;
+  int draws = 0;
+  ProbeViewState() = default;
+  ProbeViewState(const ProbeViewState &) = delete;
+  ProbeViewState &operator=(const ProbeViewState &) = delete;
+  ~ProbeViewState() { ++g_record.destroyed; }
+};
+
+void probe_release_view(ProbeViewState &, const r::RenderDevice *) noexcept {
+  ++g_record.releases;
+}
+
+constexpr r::FramePassLifecycle kProbeViewState =
+    r::with_frame_pass_view_state<ProbeViewState, &probe_release_view>(
+        kProbeState);
+
+/// What the running pass was told the passes after it read, in run order.
+std::vector<r::FrameResourceSet> g_readLater;
+
+void run_view_probe(r::FrameFlushContext &ctx) noexcept {
+  g_seen.push_back(ctx.passViewState);
+  g_readLater.push_back(ctx.readLater);
+  if (ctx.passViewState != nullptr) {
+    auto &view = r::frame_pass_state<ProbeViewState>(ctx.passViewState);
+    view.lastView = ctx.backend.currentView;
+    ++view.draws;
+  }
+}
+
+/// Runs `set` once for render view `view` with a flush context of its own.
+void run_once(r::FramePassSet &set, std::size_t view = 0U) noexcept {
   std::unique_ptr<r::BackendState> backend(new (std::nothrow)
                                                r::BackendState());
+  backend->currentView = view;
   const r::SceneLightData lights{};
   r::FrameFlushContext ctx{.backend = *backend,
                            .dev = nullptr,
@@ -133,7 +169,8 @@ void run_once(r::FramePassSet &set) noexcept {
                            .opaqueBatchCount = 0U,
                            .gbufferDebugMode = 0};
   r::run_frame_pass_set(set, ctx);
-  g_tests.check(ctx.passState == nullptr,
+  g_tests.check((ctx.passState == nullptr) && (ctx.passViewState == nullptr) &&
+                    (ctx.readLater == 0U),
                 "no pass's state outlives its run on the context");
 }
 
@@ -274,6 +311,50 @@ void check_adding_an_owning_pass() {
   g_tests.check(g_record.destroyed == 1, "and releases it with the rest");
 }
 
+bool never_runs(const r::FrameFlushContext &) noexcept { return false; }
+
+/// A pass keeping state for each view, and the reads a producer sees.
+void check_view_state_and_later_reads() {
+  g_record = Record{};
+  constexpr auto kDepth = frame_resource_bit(FrameResource::SceneDepth);
+  constexpr auto kVelocity = frame_resource_bit(FrameResource::Velocity);
+  const std::array<FramePass, 4> table{{
+      {"produce", 0U, kColor | kDepth | kVelocity, nullptr, &run_view_probe},
+      {"blur", kColor | kVelocity, kColor, nullptr, &run_view_probe,
+       kProbeViewState},
+      {"skipped", kDepth, kColor, &never_runs, &run_view_probe},
+      {"finish", kColor, kFinal, nullptr, &run_view_probe},
+  }};
+  auto set = std::make_unique<r::FramePassSet>();
+  g_tests.check(r::init_frame_pass_set(*set, table, nullptr) &&
+                    (g_record.inits == 1),
+                "a pass keeping view state initializes with the set");
+  void *first = r::frame_pass_set_view_state(*set, 1U, 0U);
+  void *second = r::frame_pass_set_view_state(*set, 1U, 1U);
+  g_tests.check((first != nullptr) && (second != nullptr) &&
+                    (first != second) &&
+                    (r::frame_pass_set_view_state(*set, 0U, 0U) == nullptr),
+                "each view has its own state for the pass; others have none");
+
+  g_seen.clear();
+  g_readLater.clear();
+  run_once(*set, 1U);
+  g_tests.check(
+      (g_seen.size() == 3U) && (g_seen[1] == second) &&
+          (r::frame_pass_state<ProbeViewState>(second).lastView == 1U) &&
+          (r::frame_pass_state<ProbeViewState>(first).draws == 0),
+      "the pass gets the drawing view's state, and only it");
+  g_tests.check((g_readLater.size() == 3U) &&
+                    (g_readLater[0] == (kColor | kVelocity)) &&
+                    (g_readLater[1] == kColor) && (g_readLater[2] == 0U),
+                "each pass learns what the passes after it that run read, "
+                "and not what a disabled one would");
+
+  r::release_frame_pass_set(*set, nullptr);
+  g_tests.check((g_record.releases == 3) && (g_record.destroyed == 3),
+                "release releases the state and every view's");
+}
+
 } // namespace
 
 int main() {
@@ -285,6 +366,7 @@ int main() {
   check_failed_init();
   check_refusals();
   check_adding_an_owning_pass();
+  check_view_state_and_later_reads();
   engine::core::log_unregister_sink(&capture, nullptr);
   engine::core::shutdown_logging();
   return g_tests.finish("frame_pass_set");

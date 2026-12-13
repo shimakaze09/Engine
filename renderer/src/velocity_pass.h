@@ -25,20 +25,6 @@ namespace engine::renderer {
 
 struct FrameFlushContext;
 
-/// What the velocity pass hands the passes that read motion, for one
-/// view's frame.
-struct ViewMotion final {
-  /// The velocity target, or invalid when none was drawn: every pixel's
-  /// motion is then the camera's alone.
-  DeviceTextureHandle velocity{};
-  /// From this frame's unjittered clip space to the previous frame's,
-  /// which a pixel's depth reprojects through for the camera's motion;
-  /// identity when the view has no previous frame.
-  math::Mat4 reprojection{};
-  /// Whether the view has a previous frame, so motion is measured at all.
-  bool measured = false;
-};
-
 /// Loads the rigid and skinned programs and resolves their parameters.
 /// Soft-fail: without the rigid program the pass is unavailable, and the
 /// reason is logged.
