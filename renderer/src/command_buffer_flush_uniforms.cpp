@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "engine/core/cvar.h"
@@ -889,14 +890,12 @@ void upload_forward_material(const ForwardDrawProgram &program,
   if (program.albedo.valid()) {
     dev->set_param_vec3(program.albedo, &material.albedo.x);
   }
-  if (program.roughness.valid()) {
-    dev->set_param_f32(program.roughness, material.roughness);
-  }
-  if (program.metallic.valid()) {
-    dev->set_param_f32(program.metallic, material.metallic);
-  }
-  if (program.opacity.valid()) {
-    dev->set_param_f32(program.opacity, material.opacity);
+  const std::pair<ShaderParam, float> scalars[] = {
+      {program.roughness, material.roughness},
+      {program.metallic, material.metallic},
+      {program.opacity, material.opacity}};
+  for (const auto &[param, value] : scalars) {
+    if (param.valid()) { dev->set_param_f32(param, value); }
   }
   if (program.emissive.valid()) {
     dev->set_param_vec3(program.emissive, &material.emissive.x);
@@ -916,14 +915,15 @@ void upload_forward_material(const ForwardDrawProgram &program,
     bindings->albedo = albedoTex;
   } else if (!hasAlbedoTex &&
              (bindings->albedo != backend.fallbackTexture2D)) {
-    // Fallback, not nothing: WebGL rejects draws whose declared samplers
-    // still reference the pass's render target.
+    // Not nothing: WebGL rejects a sampler left on the pass's target.
     dev->bind_texture_slot(0U, backend.fallbackTexture2D);
     bindings->albedo = backend.fallbackTexture2D;
   }
   upload_material_texture_slots(program.materialTextures, dev, material,
                                 backend.fallbackTexture2D,
                                 bindings->materialSlots);
+  upload_program_parameters(dev, backend, command, &bindings->programParameters,
+                            &bindings->albedo, bindings->materialSlots);
 }
 
 namespace {
@@ -985,9 +985,8 @@ void draw_forward_command(const ForwardDrawProgram &program,
   float normalMatrix[9] = {};
   extract_normal_matrix(model, normalMatrix);
 
-  // Cleared per draw, not per pass: the opaque batching path sets this
-  // to 1 to issue an instanced batch, and a single draw that inherited
-  // that 1 would read its transform from the instance buffer.
+  // Cleared per draw: the batching path sets it to 1 for an instanced
+  // batch, and a draw inheriting that would read the instance buffer.
   if (program.useInstancing.valid()) {
     dev->set_param_i32(program.useInstancing, 0);
   }

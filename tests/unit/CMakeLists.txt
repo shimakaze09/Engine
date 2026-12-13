@@ -249,6 +249,17 @@ set_tests_properties(engine_unit_math_parity PROPERTIES
 # bgfx's Noop renderer. When the build also cooks the proving shaders
 # (tools on), the suite exercises cooked program linking against those
 # binaries.
+engine_add_test_executable(engine_unit_program_parameters
+    SOURCES
+    program_parameters_test.cpp
+    ../fake_render_device.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_frame_pass
     SOURCES
     frame_pass_test.cpp
@@ -2529,6 +2540,8 @@ engine_add_test_executable(engine_unit_forward_light_selection
     forward_light_selection_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/program_parameter_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_skinning.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
@@ -2550,6 +2563,8 @@ engine_add_test_executable(engine_unit_scene_capture_flush
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_captures.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/program_parameter_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_skinning.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_capture.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
@@ -2710,6 +2725,8 @@ engine_add_test_executable(engine_unit_deferred_pass_viewport
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_deferred.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/program_parameter_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_sky.cpp
@@ -2743,8 +2760,6 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/taa_jitter.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/taa_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/velocity_pass.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/dof_pass.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/motion_blur_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/view_post.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_sky.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
@@ -2821,6 +2836,8 @@ engine_add_test_executable(engine_unit_command_buffer_alloc_safety
     command_buffer_alloc_safety_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/program_parameter_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_skinning.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
@@ -3273,6 +3290,8 @@ engine_add_test_executable(engine_unit_forward_draw_uniforms
     forward_draw_uniforms_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/program_parameter_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_skinning.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp

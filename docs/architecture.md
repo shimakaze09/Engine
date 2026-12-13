@@ -720,11 +720,16 @@ simplified together by quadric edge collapse with their outer border and the
 mesh's open border locked, pass after pass up to a few roots, the crack-free
 cut a view selects on the CPU, and its cooked byte form, the same on every
 platform: `engine_unit_cluster_dag`; nothing cooks or draws it yet), shader
-system, the `RenderDevice` contract with its bgfx and null backends (its
-pipeline state is depth, five blends, front or back culling, stencil into a
-Depth24Stencil8 target where `caps.stencil` says the device has one, and a
-scissor clipping a pass's clear and draws, each drawn and read back by
-`engine_integration_device_state_gpu`; the device
+system, shading programs' own parameters (`program_parameters.h`: a program
+declares up to sixteen values and five textures beyond the physically based
+set, the textures taking the material units 0-4; a material carries a parameter
+block of values for them; and the forward flush uploads the block, else each
+default, to that program's draws only, a declaration past either cap refused by
+name: `engine_unit_program_parameters`), the `RenderDevice` contract with its
+bgfx and null backends (its pipeline state is depth, five blends, front or back
+culling, stencil into a Depth24Stencil8 target where `caps.stencil` says the
+device has one, and a scissor clipping a pass's clear and draws, each drawn and
+read back by `engine_integration_device_state_gpu`; the device
 reports the frame a swapchain reset applies to, whose off-screen output has
 been seen not to land on Direct3D 12, and nothing rendered once and kept is
 taken from it: the cached shadow cascades and local maps, which are also never
@@ -751,10 +756,10 @@ writes is reported by name: `engine_unit_frame_pass`; a pass may own state, its
 programs, buffers and scratch, and state for each render view, its targets,
 which the table's pass set places in fixed blocks, builds before the first view
 draws, rebuilds after a shader reload and releases, so a pass is a row and a
-file with no member on the backend, as the particle and motion blur passes are;
-every enabled test is asked before the first pass runs, so each pass knows what
-the passes after it read, and the velocity pass draws only while one reads it:
-`engine_unit_frame_pass_set`), render views (the Game
+file with no member on the backend, as the particle, depth of field and motion
+blur passes are; every enabled test is asked before the first pass runs, so
+each pass knows what the passes after it read, and the velocity pass draws only
+while one reads it: `engine_unit_frame_pass_set`), render views (the Game
 view the pipeline always renders and the editor's Scene view, each with its own
 camera, size, pass resources, history and cascade atlas, sharing programs, the
 spot and point shadow maps and environment maps), pass resources, shadows (each

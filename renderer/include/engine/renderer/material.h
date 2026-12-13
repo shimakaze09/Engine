@@ -7,6 +7,7 @@
 
 #include "engine/math/vec2.h"
 #include "engine/math/vec3.h"
+#include "engine/renderer/program_parameters.h"
 #include "engine/renderer/texture_loader.h"
 
 namespace engine::renderer {
@@ -94,6 +95,10 @@ struct Material final {
   TextureHandle emissiveTexture = kInvalidTextureHandle;
   TextureHandle occlusionTexture = kInvalidTextureHandle; // AO, R channel
   TextureHandle opacityTexture = kInvalidTextureHandle;   // alpha, R channel
+
+  /// Values for the parameters the material's program declares beyond
+  /// this set (program_parameters.h); zero draws with the defaults.
+  MaterialParametersHandle parameters{};
 };
 
 /// Whether a draw of `material` blends: its alpha mode is Blend, or its

@@ -58,16 +58,33 @@ const ViewPostSettings *view_post(const FrameFlushContext &ctx) noexcept {
   return (ctx.viewDesc != nullptr) ? ctx.viewDesc->post : nullptr;
 }
 
-/// The image the post chain starts from: the scene resolved by temporal
-/// AA through this frame's velocity, then given its depth of field. The
-/// velocity pass runs every frame to keep its camera current, and draws
-/// only while temporal AA or a later pass will read it.
+/// The image the post passes start from: the scene resolved by temporal
+/// AA through this frame's velocity. The velocity pass runs every frame to
+/// keep its camera current, and draws only while temporal AA or a later
+/// pass will read it.
 void run_scene_resolve(FrameFlushContext &ctx) noexcept {
   ctx.motion = flush_velocity_pass(
       ctx, taa_active(ctx.backend) || ((ctx.readLater & kVelocity) != 0U));
-  ctx.postInput = flush_dof_pass(ctx, view_post(ctx),
-                                 flush_taa_pass(ctx, ctx.motion.velocity));
+  ctx.postInput = flush_taa_pass(ctx, ctx.motion.velocity);
 }
+
+bool blurs_depth(const FrameFlushContext &ctx) noexcept {
+  return dof_active(frame_pass_state<DofPassResources>(ctx.passState),
+                    view_post(ctx));
+}
+
+/// Gives the resolved image its depth of field.
+void run_dof(FrameFlushContext &ctx) noexcept {
+  ctx.postInput =
+      flush_dof_pass(ctx, frame_pass_state<DofPassResources>(ctx.passState),
+                     frame_pass_state<DofViewTargets>(ctx.passViewState),
+                     view_post(ctx), ctx.postInput);
+}
+
+constexpr FramePassLifecycle kDofState =
+    with_frame_pass_view_state<DofViewTargets, &release_dof_targets>(
+        make_frame_pass_lifecycle<DofPassResources, &init_dof_pass,
+                                  &resolve_dof_pass, &release_dof_pass>());
 
 bool blurs_motion(const FrameFlushContext &ctx) noexcept {
   return motion_blur_active(
@@ -94,7 +111,7 @@ void run_post_chain(FrameFlushContext &ctx) noexcept {
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 9> kEnginePasses{{
+constexpr std::array<FramePass, 10> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
     {"deferred path", kShadowMaps, kGBuffer | kSceneColor | kSceneDepth,
@@ -107,6 +124,8 @@ constexpr std::array<FramePass, 9> kEnginePasses{{
      &flush_debug_overlay},
     {"scene resolve", kSceneColor | kSceneDepth, kPostInput | kVelocity,
      nullptr, &run_scene_resolve},
+    {"depth of field", kPostInput | kSceneDepth, kPostInput, &blurs_depth,
+     &run_dof, kDofState},
     {"motion blur", kPostInput | kVelocity, kPostInput, &blurs_motion,
      &run_motion_blur, kMotionBlurState},
     {"post chain", kPostInput, kFinalColor, nullptr, &run_post_chain},
