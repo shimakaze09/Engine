@@ -167,8 +167,9 @@ void check_material(const fs::path &source) {
   if ((params == nullptr) ||
       !engine::renderer::save_material_asset(
           catalog.get(), outputPath.c_str(), *params,
-          (slots != nullptr) ? *slots : noSlots, hasParent ? parent : nullptr,
-          engine::renderer::material_overrides(database.get(), id))) {
+          (slots != nullptr) ? *slots : noSlots,
+          {hasParent ? parent : nullptr,
+           engine::renderer::material_overrides(database.get(), id)})) {
     std::fprintf(stderr, "FAIL: %s does not save\n",
                  source.generic_string().c_str());
     ++g_failures;

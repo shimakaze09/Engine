@@ -10,8 +10,9 @@
 // or declares as another type; and the forward flush's material upload
 // sends a document's value to that program's draws only. A texture value
 // names a catalogued texture, which the texture resolve loads, binds once
-// it has, and keeps while a value names it. A saved document keeps its
-// parameters.
+// it has, and keeps while a value names it. A save that is not given the
+// material's values keeps the document's; one that is writes them by
+// name, in place of the document's.
 
 #include "engine/renderer/material_loader.h"
 
@@ -446,7 +447,7 @@ void check_save_keeps_parameters(r::AssetDatabase *database) noexcept {
       (params != nullptr) &&
           r::save_material_asset(g_catalog, "mat/params_saved.json", *params,
                                  *r::find_material_texture_slots(database, *id),
-                                 nullptr, r::material_field::kAll) &&
+                                 r::MaterialParent{}) &&
           r::reload_material_asset(database, g_catalog, "mat/params_saved.json")
               .has_value(),
       "a material with parameters saves and reloads");
@@ -458,6 +459,93 @@ void check_save_keeps_parameters(r::AssetDatabase *database) noexcept {
                              r::AuthoredParameterKind::Float,
                              Vec4(0.25F, 0, 0, 0)),
                 "and keeps its parameters");
+}
+
+/// The text of the file at `path`, or empty.
+std::string read_text(const char *path) noexcept {
+  FILE *file = nullptr;
+#ifdef _WIN32
+  if (fopen_s(&file, path, "rb") != 0) {
+    file = nullptr;
+  }
+#else
+  file = std::fopen(path, "rb");
+#endif
+  std::string text;
+  if (file == nullptr) {
+    return text;
+  }
+  char chunk[512] = {};
+  std::size_t read = 0U;
+  while ((read = std::fread(chunk, 1U, sizeof(chunk), file)) > 0U) {
+    text.append(chunk, read);
+  }
+  std::fclose(file);
+  return text;
+}
+
+/// The values an editor would hand the writer: authored out of name order.
+r::MaterialParameterValues unsorted_values() noexcept {
+  r::MaterialParameterValues values{};
+  const auto put = [&values](const char *name, r::AuthoredParameterKind kind,
+                             Vec4 value) noexcept {
+    r::AuthoredParameter parameter{};
+    std::snprintf(parameter.name.data(), parameter.name.size(), "%s", name);
+    parameter.kind = kind;
+    parameter.value = value;
+    static_cast<void>(r::put_authored_parameter(values, parameter));
+  };
+  put("u_z", r::AuthoredParameterKind::Float, Vec4(2.0F, 0, 0, 0));
+  put("u_a", r::AuthoredParameterKind::Vec3, Vec4(1.0F, 2.0F, 3.0F, 0));
+  put("u_m", r::AuthoredParameterKind::Vec2, Vec4(0.5F, 0.25F, 0, 0));
+  return values;
+}
+
+void check_save_writes_parameters(r::AssetDatabase *database) noexcept {
+  const auto id = load(database, "params_written",
+                       "{\"version\":4,\"parameters\":{\"u_b\":1}}");
+  const r::Material *params =
+      id.has_value() ? r::find_material_params(database, *id) : nullptr;
+  const r::MaterialParameterValues values = unsorted_values();
+  const auto save = [&](const r::MaterialParameterValues &written) noexcept {
+    return (params != nullptr) &&
+           r::save_material_asset(
+               g_catalog, "mat/params_written.json", *params,
+               *r::find_material_texture_slots(database, *id),
+               r::MaterialParent{}, &written) &&
+           r::reload_material_asset(database, g_catalog,
+                                    "mat/params_written.json")
+               .has_value();
+  };
+  g_tests.check(save(values), "a material saves the values it is given");
+  const std::string text = read_text("params_written.json");
+  const std::size_t a = text.find("\"u_a\"");
+  const std::size_t m = text.find("\"u_m\"");
+  const std::size_t z = text.find("\"u_z\"");
+  g_tests.check((a != std::string::npos) && (a < m) && (m < z) &&
+                    (z != std::string::npos),
+                "by name, whatever order they were authored in");
+  g_tests.check(text.find("u_b") == std::string::npos,
+                "in place of the values its file held");
+  const r::MaterialParameterValues *reloaded =
+      id.has_value() ? r::find_material_parameter_values(database, *id)
+                     : nullptr;
+  g_tests.check(
+      (reloaded != nullptr) && (reloaded->count == 3U) &&
+          value_is(r::find_authored_parameter(*reloaded, "u_a"),
+                   r::AuthoredParameterKind::Vec3, Vec4(1.0F, 2.0F, 3.0F, 0)) &&
+          value_is(r::find_authored_parameter(*reloaded, "u_m"),
+                   r::AuthoredParameterKind::Vec2, Vec4(0.5F, 0.25F, 0, 0)) &&
+          value_is(r::find_authored_parameter(*reloaded, "u_z"),
+                   r::AuthoredParameterKind::Float, Vec4(2.0F, 0, 0, 0)),
+      "and reads each back as written");
+  const std::string first = text;
+  g_tests.check(save(*reloaded) && (read_text("params_written.json") == first),
+                "and saves them again byte for byte");
+  g_tests.check(save(r::MaterialParameterValues{}) &&
+                    (read_text("params_written.json").find("parameters") ==
+                     std::string::npos),
+                "and an empty set removes them");
 }
 
 } // namespace
@@ -490,6 +578,7 @@ int main() {
   check_binding(database.get());
   check_texture_values(database.get());
   check_save_keeps_parameters(database.get());
+  check_save_writes_parameters(database.get());
 
   for (const std::string &path : g_written) {
     static_cast<void>(std::remove(path.c_str()));

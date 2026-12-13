@@ -4,8 +4,8 @@
 // schema documented in material_loader.h and commits the result with staged
 // atomic replacement (core::atomic_write_file): a write, flush, or rename
 // failure leaves the previous file on disk completely untouched. Members it
-// does not write -- a newer build's, and the document's parameter values,
-// which nothing edits yet -- are carried from the file on disk verbatim.
+// does not write, a newer build's, are carried from the file on disk
+// verbatim.
 
 #pragma once
 
@@ -14,6 +14,7 @@
 
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/material.h"
+#include "engine/renderer/material_parameter_values.h"
 
 namespace engine::renderer {
 
@@ -26,22 +27,34 @@ bool find_material_parent_virtual_path(const content::AssetCatalog *catalog,
                                        char *outPath,
                                        std::size_t outPathCapacity) noexcept;
 
+/// The parent a saved material inherits from and what it overrides of it.
+struct MaterialParent final {
+  /// Null or empty for no parent.
+  const char *virtualPath = nullptr;
+  /// The fields (material_field bits, see material_overrides) a material
+  /// with a parent authors; one without writes every field.
+  std::uint16_t overriddenFields = material_field::kAll;
+};
+
 /// Serializes `params`/`textureSlots` as a material document, one field per
 /// line, and writes it to the OS path behind `virtualPath` with staged
 /// atomic replacement.
-/// `parentVirtualPath` may be null/empty for no parent. With no parent every
-/// field is written; with one, only the fields `overriddenFields`
-/// (material_field bits, see material_overrides) names, so the saved
-/// material stays an instance its parent's edits still reach. The parent
-/// and each written texture are saved as the persistent identity the
-/// catalog records for them; one with no identity there fails
-/// the save outright (logged) rather than silently dropping the
-/// reference. False on any failure; the destination file is guaranteed
-/// untouched (atomic_write_file's contract) whenever this returns false.
-bool save_material_asset(const content::AssetCatalog *catalog,
-                         const char *virtualPath, const Material &params,
-                         const MaterialTextureSlots &textureSlots,
-                         const char *parentVirtualPath,
-                         std::uint16_t overriddenFields) noexcept;
+/// With no `parent` every field is written; with one, only the fields it
+/// overrides, so the saved material stays an instance its parent's edits
+/// still reach. The parent and each written texture are saved as the
+/// persistent identity the catalog records for them; one with no identity
+/// there fails the save outright (logged) rather than silently dropping
+/// the reference. `parameters`, the values the material authors itself
+/// (material_parameter_values.h), replace the document's "parameters",
+/// written by name in byte order, a texture value as its identity; empty
+/// removes them, and null carries the document's own verbatim, for a
+/// caller that does not edit them. False on any failure; the destination
+/// file is guaranteed untouched (atomic_write_file's contract) whenever
+/// this returns false.
+bool save_material_asset(
+    const content::AssetCatalog *catalog, const char *virtualPath,
+    const Material &params, const MaterialTextureSlots &textureSlots,
+    const MaterialParent &parent,
+    const MaterialParameterValues *parameters = nullptr) noexcept;
 
 } // namespace engine::renderer

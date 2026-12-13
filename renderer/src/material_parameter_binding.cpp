@@ -5,7 +5,6 @@
 #include "engine/renderer/material_loader.h"
 
 #include <cstdio>
-#include <cstring>
 
 #include "engine/core/logging.h"
 #include "engine/renderer/material_inheritance.h"
@@ -13,38 +12,6 @@
 namespace engine::renderer {
 
 namespace {
-
-/// The type a value of `kind` must be declared as to be uploaded.
-ProgramParameterType declared_type(AuthoredParameterKind kind) noexcept {
-  switch (kind) {
-  case AuthoredParameterKind::Vec2:
-    return ProgramParameterType::Vec2;
-  case AuthoredParameterKind::Vec3:
-    return ProgramParameterType::Vec3;
-  case AuthoredParameterKind::Vec4:
-    return ProgramParameterType::Vec4;
-  case AuthoredParameterKind::Texture:
-    return ProgramParameterType::Texture;
-  case AuthoredParameterKind::Float:
-  case AuthoredParameterKind::Cleared:
-  default:
-    return ProgramParameterType::Float;
-  }
-}
-
-/// Program `programId`'s declaration of `name`, or null.
-const ProgramParameterDeclaration *
-find_declaration(const ProgramParameterStore &store, std::uint8_t programId,
-                 const char *name) noexcept {
-  const ProgramParameterLayout &layout = store.layouts[programId];
-  for (std::size_t i = 0U; i < layout.count; ++i) {
-    if (std::strncmp(layout.parameters[i].name.data(), name,
-                     kProgramParameterNameCapacity) == 0) {
-      return &layout.parameters[i];
-    }
-  }
-  return nullptr;
-}
 
 /// Logs that `record`'s value `name` is left out, and why.
 void warn_unbound(const MaterialAssetRecord &record, const char *name,
@@ -66,10 +33,10 @@ void fill_block(AssetDatabase *database, ProgramParameterStore &store,
   for (std::size_t i = 0U; i < values.count; ++i) {
     const AuthoredParameter &value = values.entries[i];
     const ProgramParameterDeclaration *declared =
-        find_declaration(store, programId, value.name.data());
+        find_program_parameter(store.layouts[programId], value.name.data());
     if (declared == nullptr) {
       warn_unbound(record, value.name.data(), "is not declared by its program");
-    } else if (declared->type != declared_type(value.kind)) {
+    } else if (authored_parameter_kind(declared->type) != value.kind) {
       warn_unbound(record, value.name.data(),
                    "is declared by its program as another type");
     } else {

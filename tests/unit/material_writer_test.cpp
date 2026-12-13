@@ -109,8 +109,8 @@ int verify_save_round_trip(engine::renderer::AssetDatabase *database) {
   constexpr const char *kOsPath = "material_writer_roundtrip.json";
   remove_file(kOsPath);
   const bool saved = engine::renderer::save_material_asset(
-      g_catalog, kVirtualPath, params, slots, nullptr,
-      engine::renderer::material_field::kAll);
+      g_catalog, kVirtualPath, params, slots,
+      engine::renderer::MaterialParent{});
   if (!saved) {
     remove_file(kOsPath);
     return 11;
@@ -192,8 +192,8 @@ int verify_unresolvable_texture_rejects_save() {
     engine::renderer::MaterialTextureSlots slots{};
     slots.albedo = id;
     const bool saved = engine::renderer::save_material_asset(
-        g_catalog, kVirtualPath, params, slots, nullptr,
-        engine::renderer::material_field::kAll);
+        g_catalog, kVirtualPath, params, slots,
+        engine::renderer::MaterialParent{});
     if (saved) {
       remove_file(kOsPath);
       return 21;
@@ -282,16 +282,18 @@ int verify_child_writes_only_overrides() {
   // A parent the catalog holds no identity for cannot be named, so the
   // save is refused rather than writing a path or dropping the parent.
   if (engine::renderer::save_material_asset(
-          g_catalog, kVirtualPath, params, slots, "mat/material_parent.json",
-          engine::renderer::material_field::kRoughness)) {
+          g_catalog, kVirtualPath, params, slots,
+          {"mat/material_parent.json",
+           engine::renderer::material_field::kRoughness})) {
     remove_file(kOsPath);
     return 43;
   }
   const engine::tests::MaterialRefText parentRef =
       engine::tests::catalog_material(g_catalog, "mat/material_parent.json");
   if (!engine::renderer::save_material_asset(
-          g_catalog, kVirtualPath, params, slots, "mat/material_parent.json",
-          engine::renderer::material_field::kRoughness)) {
+          g_catalog, kVirtualPath, params, slots,
+          {"mat/material_parent.json",
+           engine::renderer::material_field::kRoughness})) {
     remove_file(kOsPath);
     return 40;
   }
@@ -364,8 +366,8 @@ int verify_unknown_keys_survive_a_save(
   params.roughness = 0.3F;
   if (!engine::renderer::save_material_asset(
           g_catalog, kVirtualPath, params,
-          engine::renderer::MaterialTextureSlots{}, nullptr,
-          engine::renderer::material_field::kAll)) {
+          engine::renderer::MaterialTextureSlots{},
+          engine::renderer::MaterialParent{})) {
     remove_file(kOsPath);
     return 52;
   }

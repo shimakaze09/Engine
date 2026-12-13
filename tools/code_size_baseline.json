@@ -825,12 +825,6 @@
     "parameters": [7]
    }
   },
-  "renderer/src/material_writer.cpp": {
-   "save_material_asset": {
-    "cognitive": [41],
-    "lines": [80]
-   }
-  },
   "renderer/src/mesh_loader.cpp": {
    "load_mesh_data_from_file": {
     "cognitive": [36],

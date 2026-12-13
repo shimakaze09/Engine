@@ -2,6 +2,8 @@
 
 #include "engine/renderer/material_writer.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 
@@ -123,12 +125,111 @@ bool write_texture_slot(core::JsonWriter *writer,
   return write_catalogued_ref(writer, catalog, key, textureId, virtualPath);
 }
 
+/// Writes the texture slots `written` names, from `textureSlots`; a child
+/// names an emptied slot as null. False when a texture has no identity.
+bool write_texture_slots(core::JsonWriter *writer,
+                         const content::AssetCatalog *catalog,
+                         const MaterialTextureSlots &textureSlots,
+                         std::uint16_t written, bool hasParent,
+                         const char *virtualPath) noexcept {
+  // An inherited slot is the parent's to write; this document names only
+  // the slots it overrides.
+  const auto writes = [written](std::uint16_t bit) noexcept {
+    return (written & bit) != 0U;
+  };
+  MaterialTextureSlots ownSlots{};
+  bool hasAnyTexture = false;
+#define ENGINE_MATERIAL_OWN_SLOT(name, slot, handle, key)                      \
+  if (writes(material_field::k##name)) {                                       \
+    ownSlots.slot = textureSlots.slot;                                         \
+    hasAnyTexture = hasAnyTexture || hasParent ||                              \
+                    (ownSlots.slot != content::kInvalidAssetId);               \
+  }
+  ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_OWN_SLOT)
+#undef ENGINE_MATERIAL_OWN_SLOT
+  if (!hasAnyTexture) {
+    return true;
+  }
+  bool textureSlotsOk = true;
+  writer->write_key("textures");
+  writer->begin_object();
+#define ENGINE_MATERIAL_WRITE_TEXTURE(name, slot, handle, key)                 \
+  textureSlotsOk =                                                             \
+      textureSlotsOk &&                                                        \
+      write_texture_slot(writer, catalog, key, ownSlots.slot,                  \
+                         hasParent && writes(material_field::k##name),         \
+                         virtualPath);
+  ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_WRITE_TEXTURE)
+#undef ENGINE_MATERIAL_WRITE_TEXTURE
+  writer->end_object();
+  return textureSlotsOk;
+}
+
+/// Writes one authored value by its kind: a number, an array of its
+/// components, a texture's identity, or null.
+bool write_parameter(core::JsonWriter *writer,
+                     const content::AssetCatalog *catalog,
+                     const AuthoredParameter &value,
+                     const char *virtualPath) noexcept {
+  const char *key = value.name.data();
+  const std::size_t components = authored_parameter_components(value.kind);
+  if (value.kind == AuthoredParameterKind::Texture) {
+    return write_catalogued_ref(writer, catalog, key, value.texture,
+                                virtualPath);
+  }
+  if (value.kind == AuthoredParameterKind::Cleared) {
+    writer->write_null(key);
+  } else if (components == 1U) {
+    writer->write_float(key, value.value.x);
+  } else {
+    const float all[4] = {value.value.x, value.value.y, value.value.z,
+                          value.value.w};
+    writer->begin_array(key);
+    for (std::size_t i = 0U; i < components; ++i) {
+      writer->write_float_value(all[i]);
+    }
+    writer->end_array();
+  }
+  return true;
+}
+
+/// Writes the material's own parameter values, if any, under
+/// "parameters", by name in byte order so the document is the same
+/// whatever order they were authored in. False when a texture value's
+/// texture has no identity.
+bool write_parameters(core::JsonWriter *writer,
+                      const content::AssetCatalog *catalog,
+                      const MaterialParameterValues *values,
+                      const char *virtualPath) noexcept {
+  if ((values == nullptr) || (values->count == 0U) ||
+      (values->count > kMaxProgramParameters)) {
+    return true;
+  }
+  std::array<const AuthoredParameter *, kMaxProgramParameters> sorted{};
+  for (std::size_t i = 0U; i < values->count; ++i) {
+    sorted[i] = &values->entries[i];
+  }
+  std::sort(sorted.begin(), sorted.begin() + values->count,
+            [](const AuthoredParameter *a, const AuthoredParameter *b) {
+              return std::strcmp(a->name.data(), b->name.data()) < 0;
+            });
+  bool ok = true;
+  writer->write_key("parameters");
+  writer->begin_object();
+  for (std::size_t i = 0U; ok && (i < values->count); ++i) {
+    ok = write_parameter(writer, catalog, *sorted[i], virtualPath);
+  }
+  writer->end_object();
+  return ok;
+}
+
 /// Looks up every key this writer writes itself, through the same field
 /// tables the reader reads by, so a tracker set on `parser` marks exactly
-/// those. "parameters" is not among them: nothing edits a material's
-/// parameter values yet, so they are carried from the file verbatim.
+/// those. "parameters" is among them only when this save writes the
+/// material's values; otherwise they are carried verbatim.
 void mark_known_material_keys(const core::JsonParser &parser,
-                              const core::JsonValue &root) noexcept {
+                              const core::JsonValue &root,
+                              bool parametersWritten) noexcept {
   core::JsonValue value{};
   static_cast<void>(parser.get_object_field(root, "version", &value));
   static_cast<void>(parser.get_object_field(root, "parent", &value));
@@ -136,6 +237,9 @@ void mark_known_material_keys(const core::JsonParser &parser,
   static_cast<void>(parser.get_object_field(root, key, &value));
   ENGINE_MATERIAL_PARAM_FIELDS(ENGINE_MATERIAL_MARK_PARAM)
 #undef ENGINE_MATERIAL_MARK_PARAM
+  if (parametersWritten) {
+    static_cast<void>(parser.get_object_field(root, "parameters", &value));
+  }
   core::JsonValue textures{};
   if (parser.get_object_field(root, "textures", &textures)) {
 #define ENGINE_MATERIAL_MARK_TEXTURE(name, slot, handle, key)                  \
@@ -153,10 +257,10 @@ void carry_member(const char *key, std::size_t keyLength, const char *value,
 
 /// Carries every top-level member of the material on disk that this
 /// writer does not write into `writer`, so an older build saving the
-/// material never erases what a newer one wrote there, and a save keeps
-/// the document's parameter values.
+/// material never erases what a newer one wrote there.
 void carry_unknown_material_members(const char *virtualPath,
-                                    core::JsonWriter *writer) noexcept {
+                                    core::JsonWriter *writer,
+                                    bool parametersWritten) noexcept {
   if (!core::vfs_file_exists(virtualPath)) {
     return;
   }
@@ -171,7 +275,7 @@ void carry_unknown_material_members(const char *virtualPath,
       (parser.root()->type == core::JsonValue::Type::Object)) {
     parser.set_read_tracker(&tracker);
     const core::JsonValue root = *parser.root();
-    mark_known_material_keys(parser, root);
+    mark_known_material_keys(parser, root, parametersWritten);
     parser.set_read_tracker(nullptr);
     static_cast<void>(core::json_visit_unread_top_level_members(
         parser, root, tracker, &carry_member, writer));
@@ -205,8 +309,8 @@ bool find_material_parent_virtual_path(const content::AssetCatalog *catalog,
 bool save_material_asset(const content::AssetCatalog *catalog,
                          const char *virtualPath, const Material &params,
                          const MaterialTextureSlots &textureSlots,
-                         const char *parentVirtualPath,
-                         std::uint16_t overriddenFields) noexcept {
+                         const MaterialParent &parent,
+                         const MaterialParameterValues *parameters) noexcept {
   if ((catalog == nullptr) || (virtualPath == nullptr) ||
       (virtualPath[0] == '\0')) {
     return log_save_error(virtualPath, "invalid arguments");
@@ -215,13 +319,14 @@ bool save_material_asset(const content::AssetCatalog *catalog,
   core::JsonWriter writer{core::JsonLayout::Lines};
   writer.begin_object();
   writer.write_uint("version", kMaterialDocumentVersion);
+  const char *parentVirtualPath = parent.virtualPath;
   const bool hasParent =
       (parentVirtualPath != nullptr) && (parentVirtualPath[0] != '\0');
   // A material without a parent writes every field, so a reader never has
   // to infer a default; one with a parent writes only what it overrides,
   // or its parent could never reach it again.
   const std::uint16_t written =
-      hasParent ? overriddenFields : material_field::kAll;
+      hasParent ? parent.overriddenFields : material_field::kAll;
   const auto writes = [written](std::uint16_t bit) noexcept {
     return (written & bit) != 0U;
   };
@@ -239,37 +344,12 @@ bool save_material_asset(const content::AssetCatalog *catalog,
   ENGINE_MATERIAL_PARAM_FIELDS(ENGINE_MATERIAL_WRITE_PARAM)
 #undef ENGINE_MATERIAL_WRITE_PARAM
 
-  // An inherited slot is the parent's to write; this document names only
-  // the slots it overrides.
-  MaterialTextureSlots ownSlots{};
-  bool hasAnyTexture = false;
-#define ENGINE_MATERIAL_OWN_SLOT(name, slot, handle, key)                      \
-  if (writes(material_field::k##name)) {                                       \
-    ownSlots.slot = textureSlots.slot;                                         \
-    hasAnyTexture = hasAnyTexture || hasParent ||                              \
-                    (ownSlots.slot != content::kInvalidAssetId);               \
-  }
-  ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_OWN_SLOT)
-#undef ENGINE_MATERIAL_OWN_SLOT
-
-  bool textureSlotsOk = true;
-  if (hasAnyTexture) {
-    writer.write_key("textures");
-    writer.begin_object();
-#define ENGINE_MATERIAL_WRITE_TEXTURE(name, slot, handle, key)                 \
-  textureSlotsOk =                                                             \
-      textureSlotsOk &&                                                        \
-      write_texture_slot(&writer, catalog, key, ownSlots.slot,                 \
-                         hasParent && writes(material_field::k##name),         \
-                         virtualPath);
-    ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_WRITE_TEXTURE)
-#undef ENGINE_MATERIAL_WRITE_TEXTURE
-    writer.end_object();
-  }
-  if (!textureSlotsOk) {
+  if (!write_texture_slots(&writer, catalog, textureSlots, written, hasParent,
+                           virtualPath) ||
+      !write_parameters(&writer, catalog, parameters, virtualPath)) {
     return false;
   }
-  carry_unknown_material_members(virtualPath, &writer);
+  carry_unknown_material_members(virtualPath, &writer, parameters != nullptr);
 
   writer.end_object();
   if (!writer.ok()) {

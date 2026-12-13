@@ -59,12 +59,22 @@ find_authored_parameter(const MaterialParameterValues &values,
 bool put_authored_parameter(MaterialParameterValues &values,
                             const AuthoredParameter &parameter) noexcept;
 
+/// Removes the entry named `name`, keeping the others in order; false when
+/// there is none. Cannot fail otherwise.
+bool remove_authored_parameter(MaterialParameterValues &values,
+                               const char *name) noexcept;
+
 /// Applies a material's own values over `inherited`, its parent's resolved
 /// ones: each replaces the inherited value of its name, and a Cleared one
 /// removes it. False, with `inherited` unchanged, when the result would
 /// hold more than kMaxProgramParameters values.
 bool apply_authored_parameters(MaterialParameterValues &inherited,
                                const MaterialParameterValues &own) noexcept;
+
+/// Whether `a` and `b` hold the same values in the same order, every
+/// component compared exactly. Cannot fail.
+bool same_authored_parameters(const MaterialParameterValues &a,
+                              const MaterialParameterValues &b) noexcept;
 
 /// How many components a value of `kind` has: 1 to 4, and 0 for a
 /// texture or Cleared.
@@ -85,5 +95,28 @@ authored_parameter_components(AuthoredParameterKind kind) noexcept {
     return 0U;
   }
 }
+
+/// The kind of value a parameter declared as `type` takes.
+constexpr AuthoredParameterKind
+authored_parameter_kind(ProgramParameterType type) noexcept {
+  switch (type) {
+  case ProgramParameterType::Vec2:
+    return AuthoredParameterKind::Vec2;
+  case ProgramParameterType::Vec3:
+    return AuthoredParameterKind::Vec3;
+  case ProgramParameterType::Vec4:
+    return AuthoredParameterKind::Vec4;
+  case ProgramParameterType::Texture:
+    return AuthoredParameterKind::Texture;
+  case ProgramParameterType::Float:
+  default:
+    return AuthoredParameterKind::Float;
+  }
+}
+
+/// `declared`'s default as a value a material could author: its kind,
+/// name and default components, or no texture. Cannot fail.
+AuthoredParameter default_authored_parameter(
+    const ProgramParameterDeclaration &declared) noexcept;
 
 } // namespace engine::renderer
