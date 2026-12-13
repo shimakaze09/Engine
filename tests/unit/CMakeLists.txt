@@ -2041,6 +2041,15 @@ engine_add_test_executable(engine_unit_particle_emitters
     engine_content
 )
 
+engine_add_test_executable(engine_unit_cluster_dag
+    SOURCES
+    cluster_dag_test.cpp
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+    engine_math
+)
+
 engine_add_test_executable(engine_unit_taa_jitter
     SOURCES
     taa_jitter_test.cpp
