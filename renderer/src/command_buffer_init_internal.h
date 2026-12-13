@@ -128,15 +128,6 @@ bool resolve_environment_irradiance_program_state(
 bool resolve_environment_brdf_lut_program_state(
     BackendState &backend, const RenderDevice *dev) noexcept;
 
-/// Deferred lighting program: G-Buffer samplers, tiles, fog, IBL, SSAO,
-/// and every shadow family.
-bool resolve_deferred_light_program_state(BackendState &backend,
-                                          const RenderDevice *dev) noexcept;
-
-/// G-Buffer debug visualization program.
-bool resolve_gbuffer_debug_program_state(BackendState &backend,
-                                         const RenderDevice *dev) noexcept;
-
 /// Cascade shadow depth program.
 bool resolve_shadow_depth_program_state(BackendState &backend,
                                         const RenderDevice *dev) noexcept;

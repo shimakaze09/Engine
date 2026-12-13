@@ -19,6 +19,7 @@
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
+#include "deferred_lighting_pass.h"
 #include "engine/core/cvar.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/gpu_profiler.h"
@@ -34,6 +35,7 @@
 
 #include "../fake_render_device.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 
@@ -176,6 +178,11 @@ int g_failures = 0;
   } while (false)
 
 BackendState g_backend{};
+/// The deferred lighting row's state, as its setup leaves it on a working
+/// device, and the light data it packs.
+DeferredLightingResources g_light{};
+DeferredLightingViewTargets g_targets{};
+std::array<float, kLightDataBufferSize> g_lightData{};
 DrawCommand g_draws[3] = {};
 
 /// A backend whose deferred resources all report usable, so the path runs
@@ -187,7 +194,11 @@ void reset_backend() noexcept {
   g_mesh.geometry = DeviceGeometryHandle{7U};
   g_mesh.vertexCount = 3U;
   g_backend = BackendState{};
-  g_backend.deferredLightProgram = DeviceProgramHandle{2U};
+  g_light = DeferredLightingResources{};
+  g_light.available = true;
+  g_light.lighting.program = DeviceProgramHandle{2U};
+  g_light.lightDataBuffer = g_lightData.data();
+  g_targets = DeferredLightingViewTargets{};
   g_backend.depthCopyProgram = DeviceProgramHandle{3U};
   g_backend.pbrProgram = DeviceProgramHandle{4U};
   g_backend.emptyGeometry = DeviceGeometryHandle{5U};
@@ -278,7 +289,7 @@ void check_every_draw_follows_a_viewport(const char *what) noexcept {
 
 /// Runs the deferred path and the rows the frame pass table runs over it.
 void flush_deferred_rows(FrameFlushContext &ctx) noexcept {
-  flush_deferred_path(ctx);
+  flush_deferred_path(ctx, g_light, g_targets);
   if (sky_drawn(ctx)) {
     flush_sky_pass(ctx);
   }

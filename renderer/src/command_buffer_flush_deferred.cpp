@@ -12,6 +12,7 @@
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
 #include "command_buffer_sky.h"
+#include "deferred_lighting_pass.h"
 
 #include <algorithm>
 #include <array>
@@ -109,7 +110,10 @@ bool seed_scene_depth(FrameFlushContext &ctx) noexcept {
   return true;
 }
 
-void flush_deferred_path(FrameFlushContext &ctx) noexcept {
+void flush_deferred_path(FrameFlushContext &ctx,
+                         DeferredLightingResources &pass,
+                         DeferredLightingViewTargets &targets) noexcept {
+  const DeferredLightingProgram &light = pass.lighting;
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   const SceneLightData &lights = ctx.lights;
@@ -156,17 +160,17 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
     if (tileLayoutValid && (tileLayout.texelCount > tileBufferSize)) {
       tileBufferSize = tileLayout.texelCount;
     }
-    if (backend.tileBuffer.size() < tileBufferSize) {
+    if (pass.tiles.size() < tileBufferSize) {
       // A failed grow leaves the buffer at zero capacity instead of
       // terminating the process; the
       // dataSize < requiredSize check inside cull_lights_tiled below
       // already treats an undersized buffer as a graceful cull failure.
-      static_cast<void>(backend.tileBuffer.allocate(tileBufferSize));
+      static_cast<void>(pass.tiles.allocate(tileBufferSize));
     }
 
     TileLightData tileData{};
-    tileData.data = backend.tileBuffer.data();
-    tileData.dataSize = backend.tileBuffer.size();
+    tileData.data = pass.tiles.data();
+    tileData.dataSize = pass.tiles.size();
 
     // A table that cannot be laid out inside the device's texture limit
     // is the same outcome as a failed cull: no tile table this frame.
@@ -187,11 +191,11 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
         core::log_message(core::LogLevel::Warning, "renderer", message);
         warnedCullFailure = true;
       }
-      if (backend.view().tileLightTex != kInvalidDeviceTexture) {
-        dev->destroy_texture(backend.view().tileLightTex);
-        backend.view().tileLightTex = kInvalidDeviceTexture;
-        backend.view().tileLightTexWidth = 0;
-        backend.view().tileLightTexHeight = 0;
+      if (targets.tileLightTex != kInvalidDeviceTexture) {
+        dev->destroy_texture(targets.tileLightTex);
+        targets.tileLightTex = kInvalidDeviceTexture;
+        targets.tileLightTexWidth = 0;
+        targets.tileLightTexHeight = 0;
       }
     } else {
       // The flat CPU buffer (tileIdx * kTileDataWidth) reinterprets
@@ -200,20 +204,20 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       // the row from the flat tile index with the same tilesPerRow.
       const int tileTexWidth = tileLayout.width;
       const int tileTexHeight = tileLayout.height;
-      if ((backend.view().tileLightTex != kInvalidDeviceTexture) &&
-          ((tileTexWidth != backend.view().tileLightTexWidth) ||
-           (tileTexHeight != backend.view().tileLightTexHeight))) {
-        dev->destroy_texture(backend.view().tileLightTex);
-        backend.view().tileLightTex = kInvalidDeviceTexture;
-        backend.view().tileLightTexWidth = 0;
-        backend.view().tileLightTexHeight = 0;
+      if ((targets.tileLightTex != kInvalidDeviceTexture) &&
+          ((tileTexWidth != targets.tileLightTexWidth) ||
+           (tileTexHeight != targets.tileLightTexHeight))) {
+        dev->destroy_texture(targets.tileLightTex);
+        targets.tileLightTex = kInvalidDeviceTexture;
+        targets.tileLightTexWidth = 0;
+        targets.tileLightTexHeight = 0;
       }
-      if (backend.view().tileLightTex == kInvalidDeviceTexture) {
-        backend.view().tileLightTex =
+      if (targets.tileLightTex == kInvalidDeviceTexture) {
+        targets.tileLightTex =
             create_r32f_data_texture(dev, tileTexWidth, tileTexHeight);
-        if (backend.view().tileLightTex != kInvalidDeviceTexture) {
-          backend.view().tileLightTexWidth = tileTexWidth;
-          backend.view().tileLightTexHeight = tileTexHeight;
+        if (targets.tileLightTex != kInvalidDeviceTexture) {
+          targets.tileLightTexWidth = tileTexWidth;
+          targets.tileLightTexHeight = tileTexHeight;
         } else {
           static bool warnedTileTexFailure = false;
           if (!warnedTileTexFailure) {
@@ -224,15 +228,13 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
           }
         }
       }
-      if (backend.view().tileLightTex != kInvalidDeviceTexture) {
-        dev->update_texture(backend.view().tileLightTex,
-                            backend.tileBuffer.data(), tileTexWidth,
-                            tileTexHeight);
+      if (targets.tileLightTex != kInvalidDeviceTexture) {
+        dev->update_texture(targets.tileLightTex, pass.tiles.data(),
+                            tileTexWidth, tileTexHeight);
       }
     }
 
-    if (!pack_light_data(lights, backend.lightDataBuffer.data(),
-                         backend.lightDataBuffer.size())) {
+    if (!pack_light_data(lights, pass.lightDataBuffer, kLightDataBufferSize)) {
       static bool warnedPackFailure = false;
       if (!warnedPackFailure) {
         core::log_message(core::LogLevel::Warning, "renderer",
@@ -241,26 +243,24 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
         warnedPackFailure = true;
       }
     } else {
-      if (backend.lightDataTex == kInvalidDeviceTexture) {
-        backend.lightDataTex = create_r32f_data_texture(
-            dev, kLightDataTexWidth, kLightDataTexHeight);
+      if (pass.lightData == kInvalidDeviceTexture) {
+        pass.lightData = create_r32f_data_texture(dev, kLightDataTexWidth,
+                                                  kLightDataTexHeight);
       }
-      if (backend.lightDataTex != kInvalidDeviceTexture) {
-        dev->update_texture(backend.lightDataTex,
-                            backend.lightDataBuffer.data(),
+      if (pass.lightData != kInvalidDeviceTexture) {
+        dev->update_texture(pass.lightData, pass.lightDataBuffer,
                             kLightDataTexWidth, kLightDataTexHeight);
       }
     }
 
-    if (gbufferDebugMode > 0 &&
-        backend.gbufferDebugProgram != kInvalidDeviceProgram) {
+    if (gbufferDebugMode > 0 && pass.debug.program != kInvalidDeviceProgram) {
       gpu_profiler_begin_pass(GpuPassId::GBufferDebug);
       bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
                        {0, 0, drawableWidth, drawableHeight},
                        RenderState{DepthTest::Disabled, true,
                                    BlendMode::Disabled, CullMode::Back});
 
-      dev->bind_program(backend.gbufferDebugProgram);
+      dev->bind_program(pass.debug.program);
 
       dev->bind_texture_slot(0U, pass_resource_texture(passRes.gbufferAlbedo));
       dev->bind_texture_slot(1U, pass_resource_texture(passRes.gbufferNormal));
@@ -268,19 +268,19 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
                              pass_resource_texture(passRes.gbufferEmissive));
       dev->bind_texture_slot(3U, pass_resource_texture(passRes.gbufferDepth));
 
-      if (backend.dbgGBufAlbedoLoc.valid())
-        dev->set_param_i32(backend.dbgGBufAlbedoLoc, 0);
-      if (backend.dbgGBufNormalLoc.valid())
-        dev->set_param_i32(backend.dbgGBufNormalLoc, 1);
-      if (backend.dbgGBufEmissiveLoc.valid())
-        dev->set_param_i32(backend.dbgGBufEmissiveLoc, 2);
-      if (backend.dbgGBufDepthLoc.valid())
-        dev->set_param_i32(backend.dbgGBufDepthLoc, 3);
+      if (pass.debug.albedoLoc.valid())
+        dev->set_param_i32(pass.debug.albedoLoc, 0);
+      if (pass.debug.normalLoc.valid())
+        dev->set_param_i32(pass.debug.normalLoc, 1);
+      if (pass.debug.emissiveLoc.valid())
+        dev->set_param_i32(pass.debug.emissiveLoc, 2);
+      if (pass.debug.depthLoc.valid())
+        dev->set_param_i32(pass.debug.depthLoc, 3);
       // Debug mode:
       // 0=albedo,1=normals,2=metallic,3=roughness,4=emissive,5=AO,6=depth CVar
       // value 1..7 maps to shader 0..6.
-      if (backend.dbgModeLoc.valid())
-        dev->set_param_i32(backend.dbgModeLoc, gbufferDebugMode - 1);
+      if (pass.debug.modeLoc.valid())
+        dev->set_param_i32(pass.debug.modeLoc, gbufferDebugMode - 1);
 
       dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
 
@@ -297,7 +297,7 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
                        RenderState{DepthTest::Disabled, true,
                                    BlendMode::Disabled, CullMode::Back});
 
-      dev->bind_program(backend.deferredLightProgram);
+      dev->bind_program(light.program);
 
       // Bind G-Buffer textures on slots 0-3, tile on slot 4, SSAO on
       // slot 5, per-light data on slot 6 (the shadow arrays and point
@@ -307,56 +307,53 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       dev->bind_texture_slot(2U,
                              pass_resource_texture(passRes.gbufferEmissive));
       dev->bind_texture_slot(3U, pass_resource_texture(passRes.gbufferDepth));
-      dev->bind_texture_slot(4U, backend.view().tileLightTex);
-      dev->bind_texture_slot(
-          static_cast<std::uint32_t>(kDeferredLightDataUnit),
-          backend.lightDataTex);
+      dev->bind_texture_slot(4U, targets.tileLightTex);
+      dev->bind_texture_slot(static_cast<std::uint32_t>(kDeferredLightDataUnit),
+                             pass.lightData);
 
       dev->bind_texture_slot(5U, ssaoEnabled ? ctx.ambientOcclusion
                                              : backend.fallbackTexture2D);
 
-      if (backend.dlGBufAlbedoLoc.valid())
-        dev->set_param_i32(backend.dlGBufAlbedoLoc, 0);
-      if (backend.dlGBufNormalLoc.valid())
-        dev->set_param_i32(backend.dlGBufNormalLoc, 1);
-      if (backend.dlGBufEmissiveLoc.valid())
-        dev->set_param_i32(backend.dlGBufEmissiveLoc, 2);
-      if (backend.dlGBufDepthLoc.valid())
-        dev->set_param_i32(backend.dlGBufDepthLoc, 3);
-      if (backend.dlTileLightTexLoc.valid())
-        dev->set_param_i32(backend.dlTileLightTexLoc, 4);
-      if (backend.dlLightDataTexLoc.valid())
-        dev->set_param_i32(backend.dlLightDataTexLoc,
-                           kDeferredLightDataUnit);
+      if (light.gbufferAlbedoLoc.valid())
+        dev->set_param_i32(light.gbufferAlbedoLoc, 0);
+      if (light.gbufferNormalLoc.valid())
+        dev->set_param_i32(light.gbufferNormalLoc, 1);
+      if (light.gbufferEmissiveLoc.valid())
+        dev->set_param_i32(light.gbufferEmissiveLoc, 2);
+      if (light.gbufferDepthLoc.valid())
+        dev->set_param_i32(light.gbufferDepthLoc, 3);
+      if (light.tileLightTexLoc.valid())
+        dev->set_param_i32(light.tileLightTexLoc, 4);
+      if (light.lightDataTexLoc.valid())
+        dev->set_param_i32(light.lightDataTexLoc, kDeferredLightDataUnit);
 
       // Sampler units are assigned even when IBL is off: a samplerCube
       // uniform left at its default unit 0 aliases the sampler2D G-buffer
       // there, which is a draw-time GL_INVALID_OPERATION that corrupts
       // every deferred draw.
-      if (backend.dlIrradianceMapLoc.valid()) {
-        dev->set_param_i32(backend.dlIrradianceMapLoc, kIblIrradianceUnit);
+      if (light.irradianceMapLoc.valid()) {
+        dev->set_param_i32(light.irradianceMapLoc, kIblIrradianceUnit);
       }
-      if (backend.dlPrefilteredMapLoc.valid()) {
-        dev->set_param_i32(backend.dlPrefilteredMapLoc, kIblPrefilteredUnit);
+      if (light.prefilteredMapLoc.valid()) {
+        dev->set_param_i32(light.prefilteredMapLoc, kIblPrefilteredUnit);
       }
-      if (backend.dlBrdfLutLoc.valid()) {
-        dev->set_param_i32(backend.dlBrdfLutLoc, kIblBrdfLutUnit);
+      if (light.brdfLutLoc.valid()) {
+        dev->set_param_i32(light.brdfLutLoc, kIblBrdfLutUnit);
       }
       const bool dlIblEnabled = ibl.available &&
-                                (backend.dlIblEnabledLoc.valid()) &&
+                                (light.iblEnabledLoc.valid()) &&
                                 (dev->bind_texture_slot != nullptr);
-      if (backend.dlIblEnabledLoc.valid()) {
-        dev->set_param_i32(backend.dlIblEnabledLoc, dlIblEnabled ? 1 : 0);
+      if (light.iblEnabledLoc.valid()) {
+        dev->set_param_i32(light.iblEnabledLoc, dlIblEnabled ? 1 : 0);
       }
-      upload_probe_uniforms(dev, backend.dlProbeBoxMinLoc,
-                            backend.dlProbeBoxMaxLoc, backend.dlProbeCenterLoc,
-                            ibl);
+      upload_probe_uniforms(dev, light.probeBoxMinLoc, light.probeBoxMaxLoc,
+                            light.probeCenterLoc, ibl);
       if (dlIblEnabled) {
         dev->bind_texture_slot(kIblIrradianceUnit, ibl.irradiance);
         dev->bind_texture_slot(kIblPrefilteredUnit, ibl.prefiltered);
         dev->bind_texture_slot(kIblBrdfLutUnit, backend.brdfLutTexture);
-        if (backend.dlPrefilteredMipsLoc.valid()) {
-          dev->set_param_f32(backend.dlPrefilteredMipsLoc,
+        if (light.prefilteredMipsLoc.valid()) {
+          dev->set_param_f32(light.prefilteredMipsLoc,
                              static_cast<float>(ibl.prefilteredMipLevels));
         }
       } else if (dev->bind_texture_slot != nullptr) {
@@ -367,10 +364,10 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
         dev->bind_texture_slot(kIblBrdfLutUnit, backend.fallbackTexture2D);
       }
 
-      if (backend.dlSsaoTextureLoc.valid())
-        dev->set_param_i32(backend.dlSsaoTextureLoc, 5);
-      if (backend.dlSsaoEnabledLoc.valid())
-        dev->set_param_i32(backend.dlSsaoEnabledLoc, ssaoEnabled ? 1 : 0);
+      if (light.ssaoTextureLoc.valid())
+        dev->set_param_i32(light.ssaoTextureLoc, 5);
+      if (light.ssaoEnabledLoc.valid())
+        dev->set_param_i32(light.ssaoEnabledLoc, ssaoEnabled ? 1 : 0);
 
       // Flat vocabulary: per-slot samplers, one mat4 array per
       // shadow kind, splits/indices/pos+far as packed vec4 payloads.
@@ -382,8 +379,8 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
         dev->bind_texture_slot(
             static_cast<std::uint32_t>(kShadowCascadeAtlasUnit),
             shadowEnabled ? backend.cascade_atlas() : backend.fallbackTexture2D);
-        if (backend.dlShadowAtlasLoc.valid()) {
-          dev->set_param_i32(backend.dlShadowAtlasLoc, kShadowCascadeAtlasUnit);
+        if (light.shadowAtlasLoc.valid()) {
+          dev->set_param_i32(light.shadowAtlasLoc, kShadowCascadeAtlasUnit);
         }
         float shadowMatrices[kShadowCascadeCount * 16U] = {};
         float cascadeSplits[4] = {};
@@ -397,18 +394,18 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
         }
         if (shadowEnabled) {
           if ((dev->set_param_mat4_array != nullptr) &&
-              backend.dlShadowMatrixParam.valid()) {
+              light.shadowMatrixParam.valid()) {
             dev->set_param_mat4_array(
-                backend.dlShadowMatrixParam, shadowMatrices,
+                light.shadowMatrixParam, shadowMatrices,
                 static_cast<std::int32_t>(kShadowCascadeCount));
           }
-          if (backend.dlCascadeSplitsParam.valid()) {
-            dev->set_param_vec4(backend.dlCascadeSplitsParam, cascadeSplits);
+          if (light.cascadeSplitsParam.valid()) {
+            dev->set_param_vec4(light.cascadeSplitsParam, cascadeSplits);
           }
         }
       }
-      if (backend.dlShadowEnabledLoc.valid()) {
-        dev->set_param_i32(backend.dlShadowEnabledLoc, shadowEnabled ? 1 : 0);
+      if (light.shadowEnabledLoc.valid()) {
+        dev->set_param_i32(light.shadowEnabledLoc, shadowEnabled ? 1 : 0);
       }
 
       const bool spotShadowEnabled = doSpotShadows;
@@ -416,8 +413,8 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
                              spotShadowEnabled
                                  ? backend.spotShadowState.depthAtlasTexture
                                  : backend.fallbackTexture2D);
-      if (backend.dlSpotShadowAtlasLoc.valid()) {
-        dev->set_param_i32(backend.dlSpotShadowAtlasLoc, kSpotShadowAtlasUnit);
+      if (light.spotShadowAtlasLoc.valid()) {
+        dev->set_param_i32(light.spotShadowAtlasLoc, kSpotShadowAtlasUnit);
       }
       if (spotShadowEnabled) {
         float spotMatrices[kMaxSpotShadowLights * 16U] = {};
@@ -430,19 +427,18 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
           spotLightIdx[s] = static_cast<float>(slot.lightIndex);
         }
         if ((dev->set_param_mat4_array != nullptr) &&
-            backend.dlSpotShadowMatrixParam.valid()) {
+            light.spotShadowMatrixParam.valid()) {
           dev->set_param_mat4_array(
-              backend.dlSpotShadowMatrixParam, spotMatrices,
+              light.spotShadowMatrixParam, spotMatrices,
               static_cast<std::int32_t>(kMaxSpotShadowLights));
         }
-        if (backend.dlSpotShadowLightIdxParam.valid()) {
-          dev->set_param_vec4(backend.dlSpotShadowLightIdxParam,
-                              spotLightIdx);
+        if (light.spotShadowLightIdxParam.valid()) {
+          dev->set_param_vec4(light.spotShadowLightIdxParam, spotLightIdx);
         }
       }
-      if (backend.dlSpotShadowEnabledLoc.valid()) {
-        dev->set_param_i32(backend.dlSpotShadowEnabledLoc,
-                             spotShadowEnabled ? 1 : 0);
+      if (light.spotShadowEnabledLoc.valid()) {
+        dev->set_param_i32(light.spotShadowEnabledLoc,
+                           spotShadowEnabled ? 1 : 0);
       }
 
       // Bind point shadow cubemaps on their unit-map slots. The
@@ -452,8 +448,8 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       // GL_INVALID_OPERATION on conformant drivers.
       const bool pointShadowEnabled = doPointShadows;
       for (std::size_t s = 0U; s < kMaxPointShadowLights; ++s) {
-        if (backend.dlPointShadowMapLocs[s].valid()) {
-          dev->set_param_i32(backend.dlPointShadowMapLocs[s],
+        if (light.pointShadowMapLocs[s].valid()) {
+          dev->set_param_i32(light.pointShadowMapLocs[s],
                              kPointShadowUnitBase +
                                  static_cast<std::int32_t>(s));
         }
@@ -478,39 +474,36 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
           pointLightIdx[s] = static_cast<float>(slot.lightIndex);
         }
         if ((dev->set_param_vec4_array != nullptr) &&
-            backend.dlPointShadowPosFarParam.valid()) {
+            light.pointShadowPosFarParam.valid()) {
           dev->set_param_vec4_array(
-              backend.dlPointShadowPosFarParam, pointPosFar,
+              light.pointShadowPosFarParam, pointPosFar,
               static_cast<std::int32_t>(kMaxPointShadowLights));
         }
-        if (backend.dlPointShadowLightIdxParam.valid()) {
-          dev->set_param_vec4(backend.dlPointShadowLightIdxParam,
-                              pointLightIdx);
+        if (light.pointShadowLightIdxParam.valid()) {
+          dev->set_param_vec4(light.pointShadowLightIdxParam, pointLightIdx);
         }
       }
-      if (backend.dlPointShadowEnabledLoc.valid()) {
-        dev->set_param_i32(backend.dlPointShadowEnabledLoc,
-                             pointShadowEnabled ? 1 : 0);
+      if (light.pointShadowEnabledLoc.valid()) {
+        dev->set_param_i32(light.pointShadowEnabledLoc,
+                           pointShadowEnabled ? 1 : 0);
       }
 
-      if (backend.dlTileCountXLoc.valid())
-        dev->set_param_i32(backend.dlTileCountXLoc, tileData.tileCountX);
-      if (backend.dlTileCountYLoc.valid())
-        dev->set_param_i32(backend.dlTileCountYLoc, tileData.tileCountY);
-      if (backend.dlTileTableRowTilesLoc.valid())
-        dev->set_param_i32(backend.dlTileTableRowTilesLoc,
-                           tileLayout.tilesPerRow);
+      if (light.tileCountXLoc.valid())
+        dev->set_param_i32(light.tileCountXLoc, tileData.tileCountX);
+      if (light.tileCountYLoc.valid())
+        dev->set_param_i32(light.tileCountYLoc, tileData.tileCountY);
+      if (light.tileTableRowTilesLoc.valid())
+        dev->set_param_i32(light.tileTableRowTilesLoc, tileLayout.tilesPerRow);
 
       math::Mat4 invProj{};
       if (math::inverse(projMat, &invProj)) {
-        if (backend.dlInvProjectionLoc.valid())
-          dev->set_param_mat4(backend.dlInvProjectionLoc,
-                                &invProj.columns[0].x);
+        if (light.invProjectionLoc.valid())
+          dev->set_param_mat4(light.invProjectionLoc, &invProj.columns[0].x);
       }
       math::Mat4 invView{};
       if (math::inverse(viewMat, &invView)) {
-        if (backend.dlInvViewLoc.valid())
-          dev->set_param_mat4(backend.dlInvViewLoc, &invView.columns[0].x);
+        if (light.invViewLoc.valid())
+          dev->set_param_mat4(light.invViewLoc, &invView.columns[0].x);
       }
 
       // Every directional light the forward program shades, so the two
@@ -522,8 +515,8 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       {
         const std::size_t dirCount =
             std::min(lights.directionalLightCount, kMaxDirectionalLights);
-        if (backend.dlDirLightCountLoc.valid()) {
-          dev->set_param_i32(backend.dlDirLightCountLoc,
+        if (light.dirLightCountLoc.valid()) {
+          dev->set_param_i32(light.dirLightCountLoc,
                              static_cast<std::int32_t>(dirCount));
         }
         if ((dirCount > 0U) && (dev->set_param_vec4_array != nullptr)) {
@@ -538,22 +531,22 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
             color[(i * 4U) + 1U] = sun.color.y * sun.intensity;
             color[(i * 4U) + 2U] = sun.color.z * sun.intensity;
           }
-          if (backend.dlDirLightDirLoc.valid()) {
-            dev->set_param_vec4_array(backend.dlDirLightDirLoc, direction,
+          if (light.dirLightDirLoc.valid()) {
+            dev->set_param_vec4_array(light.dirLightDirLoc, direction,
                                       static_cast<std::int32_t>(dirCount));
           }
-          if (backend.dlDirLightColorLoc.valid()) {
-            dev->set_param_vec4_array(backend.dlDirLightColorLoc, color,
+          if (light.dirLightColorLoc.valid()) {
+            dev->set_param_vec4_array(light.dirLightColorLoc, color,
                                       static_cast<std::int32_t>(dirCount));
           }
         }
       }
 
-      if (backend.dlCameraPosLoc.valid()) {
-        dev->set_param_vec3(backend.dlCameraPosLoc,
+      if (light.cameraPosLoc.valid()) {
+        dev->set_param_vec3(light.cameraPosLoc,
                             &ctx.backend.view().camera.position.x);
       }
-      if (backend.dlCameraForwardOrthoLoc.valid()) {
+      if (light.cameraForwardOrthoLoc.valid()) {
         // xyz = normalized view direction, w = 1 when orthographic:
         // the shader switches its view vector to the constant camera
         // forward under ortho — parallel rays have no per-pixel eye vector.
@@ -564,24 +557,24 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
             fwd.x, fwd.y, fwd.z,
             math::projection_is_orthographic(activeCam.projection) ? 1.0F
                                                                    : 0.0F};
-        dev->set_param_vec4(backend.dlCameraForwardOrthoLoc, forwardOrtho);
+        dev->set_param_vec4(light.cameraForwardOrthoLoc, forwardOrtho);
       }
-      if (backend.dlScreenSizeLoc.valid()) {
+      if (light.screenSizeLoc.valid()) {
         const float screenSize[2] = {static_cast<float>(drawableWidth),
                                      static_cast<float>(drawableHeight)};
-        dev->set_param_vec2(backend.dlScreenSizeLoc, screenSize);
+        dev->set_param_vec2(light.screenSizeLoc, screenSize);
       }
-      upload_deferred_distance_fog_uniforms(backend, dev, fogSettings);
-      upload_deferred_height_fog_uniforms(backend, dev, heightFogSettings);
+      upload_deferred_distance_fog_uniforms(light, dev, fogSettings);
+      upload_deferred_height_fog_uniforms(light, dev, heightFogSettings);
 
       const auto plCount = static_cast<int>(std::min(
           lights.pointLightCount, static_cast<std::size_t>(kMaxPointLights)));
-      if (backend.dlPointLightCountLoc.valid())
-        dev->set_param_i32(backend.dlPointLightCountLoc, plCount);
+      if (light.pointLightCountLoc.valid())
+        dev->set_param_i32(light.pointLightCountLoc, plCount);
       const auto slCount = static_cast<int>(std::min(
           lights.spotLightCount, static_cast<std::size_t>(kMaxSpotLights)));
-      if (backend.dlSpotLightCountLoc.valid())
-        dev->set_param_i32(backend.dlSpotLightCountLoc, slCount);
+      if (light.spotLightCountLoc.valid())
+        dev->set_param_i32(light.spotLightCountLoc, slCount);
 
       dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
 

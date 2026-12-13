@@ -138,15 +138,6 @@ struct RenderViewResources final {
   int lastWidth = 0;
   int lastHeight = 0;
 
-  // Tile light texture (cpu-updatable, uploaded each frame by CPU
-  // culling). 2-D layout: one texel row per tile ROW, kTileDataWidth
-  // texels per tile along x — one row per tile overflowed D3D's 16384
-  // dimension cap at 4K. The allocated dimensions
-  // are tracked so any viewport change recreates it.
-  DeviceTextureHandle tileLightTex{};
-  int tileLightTexWidth = 0;
-  int tileLightTexHeight = 0;
-
   // Directional shadow cache, per cascade: the key of what this view last
   // drew into that tile of its own atlas (CascadeCacheKeys), and whether
   // the tile may be reused under it. Never valid for a cascade a posed
@@ -449,13 +440,6 @@ struct BackendState final {
   ShaderParam pbrProbeBoxMinLoc{};
   ShaderParam pbrProbeBoxMaxLoc{};
   ShaderParam pbrProbeCenterLoc{};
-  ShaderParam dlProbeBoxMinLoc{};
-  ShaderParam dlProbeBoxMaxLoc{};
-  ShaderParam dlProbeCenterLoc{};
-
-  // The deferred lighting program resolved; the G-buffer pass's own
-  // availability is the frame pass set's (engine_gbuffer_available).
-  bool deferredAvailable = false;
 
   // Depth-seed pass (loaded when !caps.depthBlit): copies the G-buffer
   // depth into the scene target with a fullscreen draw before the
@@ -463,69 +447,7 @@ struct BackendState final {
   ShaderProgramHandle depthCopyShaderHandle{};
   DeviceProgramHandle depthCopyProgram{};
   ShaderParam depthCopyDepthLoc{};
-  // Deferred lighting shader.
-  ShaderProgramHandle deferredLightShaderHandle{};
-  DeviceProgramHandle deferredLightProgram{};
-  ShaderParam dlGBufAlbedoLoc{};
-  ShaderParam dlGBufNormalLoc{};
-  ShaderParam dlGBufEmissiveLoc{};
-  ShaderParam dlGBufDepthLoc{};
-  ShaderParam dlIblEnabledLoc{};
-  ShaderParam dlIrradianceMapLoc{};
-  ShaderParam dlPrefilteredMapLoc{};
-  ShaderParam dlBrdfLutLoc{};
-  ShaderParam dlPrefilteredMipsLoc{};
-  ShaderParam dlTileLightTexLoc{};
-  ShaderParam dlTileCountXLoc{};
-  ShaderParam dlTileCountYLoc{};
-  ShaderParam dlTileTableRowTilesLoc{};
-  ShaderParam dlInvProjectionLoc{};
-  ShaderParam dlInvViewLoc{};
-  ShaderParam dlDirLightCountLoc{};
-  ShaderParam dlDirLightDirLoc{};
-  ShaderParam dlDirLightColorLoc{};
-  ShaderParam dlCameraPosLoc{};
-  ShaderParam dlCameraForwardOrthoLoc{};
-  ShaderParam dlScreenSizeLoc{};
-  ShaderParam dlFogModeLoc{};
-  ShaderParam dlFogStartLoc{};
-  ShaderParam dlFogEndLoc{};
-  ShaderParam dlFogDensityLoc{};
-  ShaderParam dlFogColorLoc{};
-  ShaderParam dlHeightFogEnabledLoc{};
-  ShaderParam dlHeightFogBaseHeightLoc{};
-  ShaderParam dlHeightFogDensityLoc{};
-  ShaderParam dlHeightFogFalloffLoc{};
-  ShaderParam dlHeightFogStepCountLoc{};
-  ShaderParam dlPointLightCountLoc{};
-  ShaderParam dlSpotLightCountLoc{};
 
-  // Deferred per-light data texture sampler (replaces per-light uniform
-  // arrays, which exceeded the NVIDIA fragment uniform register limit).
-  ShaderParam dlLightDataTexLoc{};
-
-  // G-Buffer debug shader.
-  ShaderProgramHandle gbufferDebugShaderHandle{};
-  DeviceProgramHandle gbufferDebugProgram{};
-  ShaderParam dbgGBufAlbedoLoc{};
-  ShaderParam dbgGBufNormalLoc{};
-  ShaderParam dbgGBufEmissiveLoc{};
-  ShaderParam dbgGBufDepthLoc{};
-  ShaderParam dbgModeLoc{};
-
-  // Depth-tested debug line pass (positions+colors streamed each frame from
-  // the core debug-draw queue).
-
-  // Grow-only nothrow-allocating scratch buffer: a failed grow
-  // leaves this at zero capacity instead of terminating, and the downstream
-  // dataSize < requiredSize check in cull_lights_tiled already degrades
-  // gracefully (deferred lighting renders without local lights that frame).
-  core::NothrowBuffer<float> tileBuffer;
-
-  // Per-light data texture consumed by the deferred lighting shader
-  // (uploaded each frame; fixed layout, see light_culling.h).
-  DeviceTextureHandle lightDataTex{};
-  std::array<float, kLightDataBufferSize> lightDataBuffer{};
   DeviceBufferHandle instanceMatrixBuffer{};
   // Grow-only nothrow-allocating scratch buffers: a failed grow
   // leaves the buffer empty instead of terminating; callers already treat a
@@ -533,10 +455,6 @@ struct BackendState final {
   // draw fallback) rather than a correctness requirement on exact sizing.
   core::NothrowBuffer<InstanceAttributes> instanceAttributes;
   core::NothrowBuffer<StaticMeshBatch> staticMeshBatches;
-
-  // Deferred lighting SSAO uniforms.
-  ShaderParam dlSsaoTextureLoc{};
-  ShaderParam dlSsaoEnabledLoc{};
 
   // Shadow map state.
   ShadowMapState shadowState{};
@@ -547,20 +465,9 @@ struct BackendState final {
   ShaderParam shadowLightMvpLoc{};
   ShaderParam shadowModelLoc{};
 
-  // Deferred lighting shadow uniforms.
-  ShaderParam dlShadowEnabledLoc{};
-  ShaderParam dlShadowAtlasLoc{};
-  ShaderParam dlShadowMatrixParam{};        // mat4[kShadowCascadeCount]
-  ShaderParam dlCascadeSplitsParam{};       // vec4: split per cascade
-
   // Spot shadow state.
   SpotShadowState spotShadowState{};
   bool spotShadowAvailable = false;
-
-  ShaderParam dlSpotShadowEnabledLoc{};
-  ShaderParam dlSpotShadowAtlasLoc{};
-  ShaderParam dlSpotShadowMatrixParam{};    // mat4[kMaxSpotShadowLights]
-  ShaderParam dlSpotShadowLightIdxParam{};  // vec4: light index per slot
 
   // Point shadow state.
   PointShadowState pointShadowState{};
@@ -572,11 +479,6 @@ struct BackendState final {
   ShaderParam shadowPointModelLoc{};
   ShaderParam shadowPointLightPosLoc{};
   ShaderParam shadowPointFarPlaneLoc{};
-
-  ShaderParam dlPointShadowEnabledLoc{};
-  std::array<ShaderParam, kMaxPointShadowLights> dlPointShadowMapLocs{};
-  ShaderParam dlPointShadowPosFarParam{};   // vec4[N]: xyz pos, w far
-  ShaderParam dlPointShadowLightIdxParam{}; // vec4: light index per slot
 
   // Scene capture render targets (slot i backs capture request i).
   std::array<SceneCaptureTarget, kMaxSceneCaptures> sceneCaptureTargets{};

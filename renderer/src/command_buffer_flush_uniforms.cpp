@@ -20,6 +20,8 @@
 #include <utility>
 #include <vector>
 
+#include "command_buffer_flush_internal.h"
+#include "deferred_lighting_state.h"
 #include "engine/core/cvar.h"
 #include "engine/core/debug_draw.h"
 #include "engine/core/logging.h"
@@ -37,7 +39,6 @@
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
-#include "command_buffer_flush_internal.h"
 
 namespace engine::renderer {
 
@@ -510,26 +511,25 @@ void upload_material_texture_slots(
 }
 
 void upload_deferred_distance_fog_uniforms(
-    const BackendState &backend, const RenderDevice *dev,
+    const DeferredLightingProgram &program, const RenderDevice *dev,
     const DistanceFogSettings &settings) noexcept {
   upload_distance_fog_uniforms(
       dev,
-      DistanceFogUniformLocations{backend.dlFogModeLoc, backend.dlFogStartLoc,
-                                  backend.dlFogEndLoc, backend.dlFogDensityLoc,
-                                  backend.dlFogColorLoc},
+      DistanceFogUniformLocations{program.fogModeLoc, program.fogStartLoc,
+                                  program.fogEndLoc, program.fogDensityLoc,
+                                  program.fogColorLoc},
       settings);
 }
 
 void upload_deferred_height_fog_uniforms(
-    const BackendState &backend, const RenderDevice *dev,
+    const DeferredLightingProgram &program, const RenderDevice *dev,
     const HeightFogSettings &settings) noexcept {
   upload_height_fog_uniforms(
       dev,
-      HeightFogUniformLocations{backend.dlHeightFogEnabledLoc,
-                                backend.dlHeightFogBaseHeightLoc,
-                                backend.dlHeightFogDensityLoc,
-                                backend.dlHeightFogFalloffLoc,
-                                backend.dlHeightFogStepCountLoc},
+      HeightFogUniformLocations{
+          program.heightFogEnabledLoc, program.heightFogBaseHeightLoc,
+          program.heightFogDensityLoc, program.heightFogFalloffLoc,
+          program.heightFogStepCountLoc},
       settings);
 }
 

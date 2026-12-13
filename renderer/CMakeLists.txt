@@ -84,6 +84,7 @@ engine_add_module_library(engine_renderer
     src/bloom_pass_programs.cpp
     src/debug_overlay_pass.cpp
     src/debug_overlay_pass_programs.cpp
+    src/deferred_lighting_programs.cpp
     src/dof_pass.cpp
     src/forward_draws.cpp
     src/forward_over_pass.cpp

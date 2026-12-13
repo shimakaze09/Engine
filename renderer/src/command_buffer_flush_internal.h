@@ -26,6 +26,8 @@
 
 namespace engine::renderer {
 
+struct DeferredLightingProgram;
+
 // Scene clear color shared by the forward path and scene captures.
 constexpr float kClearRed = 0.18F;
 constexpr float kClearGreen = 0.28F;
@@ -250,11 +252,6 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept;
 /// shadow/tile state computed for the active camera).
 void flush_scene_captures(FrameFlushContext &ctx) noexcept;
 
-/// Deferred path, over the G-buffer and the SSAO pass's occlusion (where
-/// it ran): CPU tile light culling and data-texture uploads, then G-Buffer
-/// debug or deferred lighting into the scene colour.
-void flush_deferred_path(FrameFlushContext &ctx) noexcept;
-
 /// Forward path: the scene target cleared and its opaque surfaces drawn.
 void flush_forward_path(FrameFlushContext &ctx) noexcept;
 
@@ -435,12 +432,12 @@ void upload_material_texture_slots(
 
 /// Uploads distance fog settings to the deferred lighting program.
 void upload_deferred_distance_fog_uniforms(
-    const BackendState &backend, const RenderDevice *dev,
+    const DeferredLightingProgram &program, const RenderDevice *dev,
     const DistanceFogSettings &settings) noexcept;
 
 /// Uploads height fog settings to the deferred lighting program.
 void upload_deferred_height_fog_uniforms(
-    const BackendState &backend, const RenderDevice *dev,
+    const DeferredLightingProgram &program, const RenderDevice *dev,
     const HeightFogSettings &settings) noexcept;
 
 /// Binds the cascade/spot/point shadow maps and matrices for the forward
