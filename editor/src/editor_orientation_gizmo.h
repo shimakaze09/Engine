@@ -3,7 +3,9 @@
 // camera's view in a corner of the view, the positive ends labelled with
 // their letters and the negative ends faint, nearer ends over farther
 // ones; clicking an end turns the camera to look at the target from that
-// side. An axis tripod rather than a view cube, which a patent covers.
+// side, and clicking the centre switches between perspective and
+// orthographic, as Unity's centre cube does. An axis tripod rather than a
+// view cube, which a patent covers.
 
 #pragma once
 
@@ -41,8 +43,10 @@ void look_from_axis(EditorCamera &camera, std::uint8_t axis,
                     bool positive) noexcept;
 
 /// Draws the gizmo as a disc of `radius` centred at `centre` (screen
-/// coordinates) in the current window, and turns `camera` when an axis
-/// end is clicked; true on that frame. Main thread, inside a window.
+/// coordinates) in the current window. It turns `camera` when an axis
+/// end is clicked, and switches its projection when the centre is
+/// (set_editor_camera_orthographic); true on that frame. Main thread,
+/// inside a window.
 bool draw_orientation_gizmo(EditorCamera &camera, ImVec2 centre,
                             float radius) noexcept;
 

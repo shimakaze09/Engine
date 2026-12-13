@@ -96,6 +96,20 @@ void view_toggle(const char *id, Symbol symbol, bool *value,
   }
 }
 
+/// The 2D view toggle, on while the view is 2D.
+void draw_2d_toggle() noexcept {
+  bool view2D = editor_session().editorCamera.view2D;
+  if (segment_toggle("2D##view_2d", &view2D)) {
+    static_cast<void>(run_editor_action(EditorAction::Toggle2D));
+  }
+  char tooltip[128] = {};
+  ImGui::SetItemTooltip(
+      "%s", action_tooltip(tooltip, sizeof(tooltip),
+                           "2D view: looks at the XY plane, orthographic, "
+                           "with the orbit locked",
+                           EditorAction::Toggle2D));
+}
+
 /// The grid and snap toggles and the snap step, whose field holds its
 /// widest value at every UI scale.
 void draw_grid_and_snap() noexcept {
@@ -160,7 +174,7 @@ void draw_fly_speed() noexcept {
 
 /// The overlays drawn this frame; a press inside one is the overlay's.
 struct OverlayRects final {
-  static constexpr int kCapacity = 4;
+  static constexpr int kCapacity = 6;
   ImRect rects[kCapacity];
   int count = 0;
 };
@@ -251,6 +265,43 @@ void draw_selection_chip(ImVec2 imageMax) noexcept {
   });
 }
 
+/// The projection under the orientation gizmo, centred on `centreX` from
+/// `top`: Persp or Ortho, switching on a click.
+void draw_projection_chip(float centreX, float top) noexcept {
+  const char *label = editor_session().editorCamera.orthographic
+                          ? "Ortho###view_projection"
+                          : "Persp###view_projection";
+  const float width = segment_width(label) + (overlay_padding() * 2.0F);
+  glass_panel(ImVec2(centreX - (width * 0.5F), top), false, [&]() noexcept {
+    bool on = false;
+    if (segment_toggle(label, &on)) {
+      static_cast<void>(run_editor_action(EditorAction::ToggleProjection));
+    }
+    char tooltip[96] = {};
+    ImGui::SetItemTooltip("%s", action_tooltip(tooltip, sizeof(tooltip),
+                                               "Perspective or orthographic",
+                                               EditorAction::ToggleProjection));
+  });
+}
+
+/// The orientation gizmo against the image's top right, with the
+/// projection under it; neither shows in a 2D view, whose direction and
+/// projection are fixed.
+void draw_view_orientation(ImVec2 imageMin, ImVec2 imageMax) noexcept {
+  EditorCamera &camera = editor_session().editorCamera;
+  if (camera.view2D) {
+    return;
+  }
+  const float margin = overlay_margin();
+  const float radius = editor_px(36.0F);
+  const ImVec2 centre(imageMax.x - margin - radius,
+                      imageMin.y + margin + radius);
+  static_cast<void>(draw_orientation_gizmo(camera, centre, radius));
+  remember_overlay(ImVec2(centre.x - radius, centre.y - radius),
+                   ImVec2(centre.x + radius, centre.y + radius));
+  draw_projection_chip(centre.x, centre.y + radius + editor_px(6.0F));
+}
+
 } // namespace
 
 void draw_scene_overlays(ImVec2 imageMin, ImVec2 imageSize) noexcept {
@@ -267,6 +318,10 @@ void draw_scene_overlays(ImVec2 imageMin, ImVec2 imageSize) noexcept {
               []() noexcept { draw_transform_tools(); });
   glass_panel(ImVec2(imageMin.x + margin, imageMax.y - margin), true,
               []() noexcept {
+                draw_2d_toggle();
+                ImGui::SameLine();
+                toolbar_rule();
+                ImGui::SameLine();
                 draw_grid_and_snap();
                 ImGui::SameLine();
                 toolbar_rule();
@@ -279,13 +334,7 @@ void draw_scene_overlays(ImVec2 imageMin, ImVec2 imageSize) noexcept {
               });
   ImGui::PopStyleVar();
   draw_selection_chip(imageMax);
-  const float radius = editor_px(36.0F);
-  const ImVec2 centre(imageMax.x - margin - radius,
-                      imageMin.y + margin + radius);
-  static_cast<void>(
-      draw_orientation_gizmo(editor_session().editorCamera, centre, radius));
-  remember_overlay(ImVec2(centre.x - radius, centre.y - radius),
-                   ImVec2(centre.x + radius, centre.y + radius));
+  draw_view_orientation(imageMin, imageMax);
   ImGui::PopID();
 }
 

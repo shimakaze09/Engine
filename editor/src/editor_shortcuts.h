@@ -40,6 +40,8 @@ enum class EditorAction : std::uint8_t {
   GizmoScale,
   GizmoSpace,
   FrameSelected,
+  ToggleProjection,
+  Toggle2D,
   PlayStop,
   Pause,
   Step,
