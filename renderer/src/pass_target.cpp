@@ -32,4 +32,18 @@ void unbind_pass_target(const RenderDevice *dev) noexcept {
   }
 }
 
+void release_pass_targets(
+    const RenderDevice *dev,
+    std::span<const RenderTargetHandle> targets) noexcept {
+  unbind_pass_target(dev);
+  if ((dev == nullptr) || (dev->destroy_render_target == nullptr)) {
+    return;
+  }
+  for (const RenderTargetHandle target : targets) {
+    if (target.value != 0U) {
+      dev->destroy_render_target(target);
+    }
+  }
+}
+
 } // namespace engine::renderer

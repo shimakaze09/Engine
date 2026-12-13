@@ -25,6 +25,7 @@
 // this build tree. A device without compute, or without readback, is a
 // stated skip.
 
+#include "../cooked_test_stages.h"
 #include "../gpu_scene_fixture.h"
 
 #include "command_buffer_context.h"
@@ -33,11 +34,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
-#include <string>
 #include <vector>
 
 namespace {
@@ -55,39 +52,19 @@ constexpr float kUpdate[4] = {64.0F / 255.0F, 128.0F / 255.0F,
 constexpr float kInitial[4] = {32.0F / 255.0F, 96.0F / 255.0F,
                                160.0F / 255.0F, 1.0F};
 
-/// The bytes of one cooked probe stage for `profile`; empty when absent.
-std::vector<char> read_stage(const char *output, const char *profile) {
-  const std::filesystem::path path =
-      std::filesystem::path(ENGINE_TEST_COMPUTE_SHADER_DIR) /
-      (std::string(output) + ".default." + profile + ".bin");
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    return {};
-  }
-  return std::vector<char>((std::istreambuf_iterator<char>(file)),
-                           std::istreambuf_iterator<char>());
-}
-
-/// Links one probe as the shader system links a program: glsl and the D3D
-/// profiles take their spirv sibling for the uniform table.
+/// Links one probe as the shader system links a program, with the
+/// stage's spirv sibling as its uniform table where the profile needs one.
 r::DeviceProgramHandle link_probe(const r::RenderDevice &dev,
                                   const char *output) {
-  const char *profile = dev.cooked_program_profile();
-  const std::vector<char> stage = read_stage(output, profile);
-  const bool needsSidecar = (std::strcmp(profile, "glsl") == 0) ||
-                            (std::strcmp(profile, "dx11") == 0) ||
-                            (std::strcmp(profile, "dxil") == 0);
-  const std::vector<char> meta =
-      needsSidecar ? read_stage(output, "spirv") : std::vector<char>{};
-  if (stage.empty() || (needsSidecar && meta.empty())) {
-    std::fprintf(stderr, "FAIL: no cooked %s for profile %s\n", output,
-                 profile);
+  const engine::tests::CookedStage stage = engine::tests::load_cooked_stage(
+      dev, ENGINE_TEST_COMPUTE_SHADER_DIR, output);
+  if (!stage.ok) {
     return r::kInvalidDeviceProgram;
   }
   return dev.create_compute_program_binary(
-      stage.data(), static_cast<std::ptrdiff_t>(stage.size()),
-      meta.empty() ? nullptr : meta.data(),
-      static_cast<std::ptrdiff_t>(meta.size()));
+      stage.binary.data(), static_cast<std::ptrdiff_t>(stage.binary.size()),
+      stage.meta.empty() ? nullptr : stage.meta.data(),
+      static_cast<std::ptrdiff_t>(stage.meta.size()));
 }
 
 /// The RGB levels element `index` should end up holding.

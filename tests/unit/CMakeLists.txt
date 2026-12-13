@@ -287,6 +287,18 @@ engine_add_test_executable(engine_unit_renderer_backend_select
     engine_core
 )
 
+engine_add_test_executable(engine_unit_render_device_state
+    SOURCES
+    render_device_state_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+    bgfx
+)
+
 engine_add_test_executable(engine_unit_render_device_bgfx
     SOURCES
     render_device_bgfx_test.cpp

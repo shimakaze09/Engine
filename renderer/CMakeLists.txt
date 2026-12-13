@@ -1,7 +1,7 @@
 # Configures renderer build settings for the Engine repository.
 
 # bgfx is the only render backend: the device TU, its program/uniform,
-# texture and compute paths, and the pure translation TU. The null backend
+# texture, compute and pass-state paths, and the pure translation TU. The null backend
 # stays available for headless.
 engine_add_module_library(engine_renderer
     SOURCES
@@ -10,6 +10,7 @@ engine_add_module_library(engine_renderer
     src/render_device_bgfx_capture.cpp
     src/render_device_bgfx_compute.cpp
     src/render_device_bgfx_programs.cpp
+    src/render_device_bgfx_state.cpp
     src/render_device_bgfx_swapchain.cpp
     src/render_device_bgfx_textures.cpp
     src/render_device_bgfx_translate.cpp

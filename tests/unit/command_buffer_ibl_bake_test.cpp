@@ -3,8 +3,10 @@
 // state (back buffer bound, opaque-scene render state), a failed
 // per-face render-target creation aborts the bake, destroys the staged
 // cubemap, and leaves no cached success state, successful bakes destroy
-// every transient face target they created, and no bake starts on a frame
-// a swapchain reset applies to.
+// every transient face target they created, no bake starts on a frame
+// a swapchain reset applies to, and a bake lets go of a run of faces once
+// rather than after each, since each bind opens one of the bounded views a
+// frame holds (#1434).
 
 #include "command_buffer_context.h"
 #include "command_buffer_ibl.h"
@@ -38,9 +40,16 @@ namespace {
 
 // The render state the bake last applied; the shared fake records the rest.
 RenderState g_renderState{};
+/// Binds the bake made, back buffer included: each opens a device view.
+int g_binds = 0;
 
 void fake_apply_render_state(const RenderState &state) noexcept {
   g_renderState = state;
+}
+
+void counting_bind(RenderTargetHandle target) noexcept {
+  ++g_binds;
+  tests::fake::bind_render_target(target);
 }
 
 } // namespace
@@ -48,13 +57,14 @@ void fake_apply_render_state(const RenderState &state) noexcept {
 /// Installs the device the IBL TU resolves through the shared seam.
 void reset_fake_device() noexcept {
   g_renderState = RenderState{};
+  g_binds = 0;
   tests::reset_fake_device();
   RenderDevice &device = tests::fake_device();
   device.create_texture = &tests::fake::create_texture;
   device.destroy_texture = &tests::fake::destroy_texture;
   device.create_render_target = &tests::fake::create_render_target;
   device.destroy_render_target = &tests::fake::destroy_render_target;
-  device.bind_render_target = &tests::fake::bind_render_target;
+  device.bind_render_target = &counting_bind;
   device.apply_render_state = &fake_apply_render_state;
   device.bind_texture_slot = &tests::fake::bind_texture_slot;
   device.bind_program = &tests::fake::bind_program;
@@ -272,6 +282,33 @@ void test_bake_cache_follows_the_environment() noexcept {
         "the re-rendered source's bake drew");
 }
 
+/// A bake binds each face it draws once and lets go of each run of six
+/// faces once, then restores the scene state: on base every face was let
+/// go of alone, which spent a view per face on drawing nothing (#1434).
+void test_bakes_release_faces_together() noexcept {
+  BackendState backend = make_bake_backend();
+  const ReflectionProbeBakeSettings settings{};
+  const int mips = static_cast<int>(settings.prefilteredMipLevels);
+  CHECK(ensure_prefiltered_environment(backend, render_device(),
+                                       backend.skyEnvironment, bake_source(3U),
+                                       settings) != kInvalidDeviceTexture,
+        "prefilter bake succeeds for the bind count");
+  CHECK(engine::renderer::g_binds == (mips * 7) + 1,
+        "a prefilter binds each face once, lets go of each mip's six "
+        "together and restores once");
+  check_state_restored("the counted prefilter leaves the back buffer bound");
+
+  backend = make_bake_backend();
+  CHECK(ensure_irradiance_environment(backend, render_device(),
+                                      backend.skyEnvironment, bake_source(3U),
+                                      settings) != kInvalidDeviceTexture,
+        "irradiance bake succeeds for the bind count");
+  CHECK(engine::renderer::g_binds == 6 + 1 + 1,
+        "an irradiance bake binds six faces, lets go of them together and "
+        "restores once");
+  check_state_restored("the counted irradiance leaves the back buffer bound");
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -285,6 +322,7 @@ int main() {
   test_brdf_lut_restores_state();
   test_bake_cache_follows_the_environment();
   test_no_bake_on_a_reset_frame();
+  test_bakes_release_faces_together();
   engine::core::shutdown_cvars();
 
   std::printf("\n%s (%d failure(s))\n",
