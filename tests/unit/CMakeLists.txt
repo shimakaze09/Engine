@@ -260,6 +260,16 @@ engine_add_test_executable(engine_unit_program_parameters
     engine_core
 )
 
+engine_add_test_executable(engine_unit_frame_pass
+    SOURCES
+    frame_pass_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_dynamic_resolution
     SOURCES
     dynamic_resolution_test.cpp

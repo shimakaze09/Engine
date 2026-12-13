@@ -61,6 +61,8 @@ struct IblSelection final {
   math::Vec4 probeCenter = math::Vec4(0.0F, 0.0F, 0.0F, 0.0F);
 };
 
+struct RenderViewDesc;
+
 /// Everything flush_renderer computes once per frame and the pass functions
 /// share: targets, camera matrices, partition counts, feature toggles, and
 /// the accumulated frame stats. Shadow toggles are written by
@@ -117,6 +119,8 @@ struct FrameFlushContext final {
   // What the post chain reads in place of sceneColor: the temporal
   // resolve while it runs; invalid reads sceneColor.
   DeviceTextureHandle postInput{};
+  // The view being flushed: its particles, overlays and post settings.
+  const RenderViewDesc *viewDesc = nullptr;
 };
 
 /// The scene depth that holds every surface the frame drew: the scene
