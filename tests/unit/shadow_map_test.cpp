@@ -269,10 +269,11 @@ int verify_shadow_state_defaults() {
   if (state.initialized) {
     return 600;
   }
-  if (state.depthAtlasTexture != engine::renderer::kInvalidDeviceTexture) {
+  if (state.atlases[0].depthTexture !=
+      engine::renderer::kInvalidDeviceTexture) {
     return 601;
   }
-  if (state.atlasTarget.value != 0U) {
+  if (state.atlases[0].target.value != 0U) {
     return 602;
   }
 
