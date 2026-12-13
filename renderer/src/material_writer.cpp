@@ -123,8 +123,10 @@ bool write_texture_slot(core::JsonWriter *writer,
   return write_catalogued_ref(writer, catalog, key, textureId, virtualPath);
 }
 
-/// Looks up every key the material reader knows, through the same field
-/// tables it reads by, so a tracker set on `parser` marks exactly those.
+/// Looks up every key this writer writes itself, through the same field
+/// tables the reader reads by, so a tracker set on `parser` marks exactly
+/// those. "parameters" is not among them: nothing edits a material's
+/// parameter values yet, so they are carried from the file verbatim.
 void mark_known_material_keys(const core::JsonParser &parser,
                               const core::JsonValue &root) noexcept {
   core::JsonValue value{};
@@ -149,9 +151,10 @@ void carry_member(const char *key, std::size_t keyLength, const char *value,
       key, keyLength, value, valueLength);
 }
 
-/// Carries every top-level member of the material on disk that this build
-/// does not read into `writer`, so an older build saving the material
-/// never erases what a newer one wrote there.
+/// Carries every top-level member of the material on disk that this
+/// writer does not write into `writer`, so an older build saving the
+/// material never erases what a newer one wrote there, and a save keeps
+/// the document's parameter values.
 void carry_unknown_material_members(const char *virtualPath,
                                     core::JsonWriter *writer) noexcept {
   if (!core::vfs_file_exists(virtualPath)) {

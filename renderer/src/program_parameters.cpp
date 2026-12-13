@@ -112,6 +112,7 @@ register_program_parameters(ProgramParameterStore &store, std::uint8_t programId
     return refuse(failure.result, programId, failure.why);
   }
   store.layouts[programId] = layout;
+  ++store.declarationGeneration;
   return ProgramParametersResult::Registered;
 }
 

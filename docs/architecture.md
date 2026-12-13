@@ -725,7 +725,12 @@ declares up to sixteen values and five textures beyond the physically based
 set, the textures taking the material units 0-4; a material carries a parameter
 block of values for them; and the forward flush uploads the block, else each
 default, to that program's draws only, a declaration past either cap refused by
-name: `engine_unit_program_parameters`), the `RenderDevice` contract with its
+name: `engine_unit_program_parameters`; a material document authors values by
+name under "parameters", numbers and two- to four-component vectors, inherited
+through its parent chain like every other field, and each loaded material whose
+chain authors any is bound to a block for its program, a value the program does
+not declare, or declares as another type, logged and left out:
+`engine_unit_material_parameters`), the `RenderDevice` contract with its
 bgfx and null backends (its pipeline state is depth, five blends, front or back
 culling, stencil into a Depth24Stencil8 target where `caps.stencil` says the
 device has one, and a scissor clipping a pass's clear and draws, each drawn and

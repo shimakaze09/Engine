@@ -3,6 +3,8 @@
 
 #include "engine/renderer/material_inheritance.h"
 
+#include <array>
+
 namespace engine::renderer {
 
 namespace {
@@ -78,6 +80,34 @@ content::AssetId find_material_parent_id(const content::AssetCatalog *catalog,
     }
   }
   return content::kInvalidAssetId;
+}
+
+bool resolve_material_parameter_values(const AssetDatabase *database,
+                                       const content::AssetCatalog *catalog,
+                                       content::AssetId materialId,
+                                       MaterialParameterValues *out) noexcept {
+  *out = MaterialParameterValues{};
+  // The chain, the material first; walked back from its root.
+  std::array<content::AssetId, kMaxMaterialParentDepth + 1U> chain{};
+  std::size_t length = 0U;
+  for (content::AssetId current = materialId;
+       current != content::kInvalidAssetId;
+       current = find_material_parent_id(catalog, current)) {
+    if (length == chain.size()) {
+      return false;
+    }
+    chain[length++] = current;
+  }
+  MaterialParameterValues resolved{};
+  for (std::size_t i = length; i > 0U; --i) {
+    const MaterialParameterValues *own =
+        find_material_parameter_values(database, chain[i - 1U]);
+    if ((own != nullptr) && !apply_authored_parameters(resolved, *own)) {
+      return false;
+    }
+  }
+  *out = resolved;
+  return true;
 }
 
 bool material_chain_contains(const content::AssetCatalog *catalog,

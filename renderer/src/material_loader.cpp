@@ -21,6 +21,7 @@
 #include "engine/math/vec2.h"
 #include "engine/math/vec3.h"
 #include "engine/renderer/material_inheritance.h"
+#include "material_parameter_reader.h"
 
 namespace engine::renderer {
 
@@ -244,6 +245,55 @@ bool read_optional_texture_ref(const core::JsonParser &parser,
   return true;
 }
 
+/// The document a reader step reads: its parser, the catalog its
+/// references resolve through, its path for diagnostics, and whether it
+/// names a parent.
+struct DocumentReader final {
+  const core::JsonParser &parser;
+  const content::AssetCatalog &catalog;
+  const char *virtualPath = nullptr;
+  bool hasParent = false;
+};
+
+/// Reads the document's "textures" object, if any, into `slots`, adding
+/// each texture to `metadata`'s dependencies.
+bool read_texture_refs(const DocumentReader &reader,
+                       const core::JsonValue &root,
+                       content::AssetMetadata *metadata,
+                       MaterialTextureSlots *slots) noexcept {
+  core::JsonValue texturesValue{};
+  if (!reader.parser.get_object_field(root, "textures", &texturesValue)) {
+    return true;
+  }
+  if (texturesValue.type != core::JsonValue::Type::Object) {
+    return log_material_error(reader.virtualPath, "textures must be an object");
+  }
+  bool texturesOk = true;
+#define ENGINE_MATERIAL_READ_TEXTURE(name, slot, handle, key)                  \
+  texturesOk = texturesOk && read_optional_texture_ref(                        \
+                                 reader.parser, texturesValue, key,            \
+                                 reader.hasParent, reader.catalog,             \
+                                 reader.virtualPath, metadata, &slots->slot);
+  ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_READ_TEXTURE)
+#undef ENGINE_MATERIAL_READ_TEXTURE
+  return texturesOk;
+}
+
+/// Whether the values `own` authors fit over what its parent `parentId`
+/// resolves to; a loaded parent only, since validation alone has nothing
+/// resolved to check against.
+bool parameters_fit_chain(const AssetDatabase *database,
+                          const content::AssetCatalog *catalog,
+                          content::AssetId parentId,
+                          const MaterialParameterValues &own) noexcept {
+  MaterialParameterValues inherited{};
+  return (parentId == content::kInvalidAssetId) ||
+         (find_material_params(database, parentId) == nullptr) ||
+         (resolve_material_parameter_values(database, catalog, parentId,
+                                            &inherited) &&
+          apply_authored_parameters(inherited, own));
+}
+
 bool load_material_recursive(AssetDatabase *database,
                              content::AssetCatalog *catalog,
                              const char *virtualPath, std::size_t depth,
@@ -377,6 +427,9 @@ bool parse_material_text(AssetDatabase *database,
   params.handle = kInvalidTextureHandle;
   ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_CLEAR_HANDLE)
 #undef ENGINE_MATERIAL_CLEAR_HANDLE
+  // Nor is a parent's parameter block: bind_material_parameters gives each
+  // material its own, for the values it resolves to.
+  params.parameters = MaterialParametersHandle{};
 
   bool fieldsOk = true;
 #define ENGINE_MATERIAL_READ_PARAM(name, member, key)                          \
@@ -408,28 +461,23 @@ bool parse_material_text(AssetDatabase *database,
                               "material dependency table is full");
   }
 
-  core::JsonValue texturesValue{};
-  if (parser.get_object_field(*root, "textures", &texturesValue)) {
-    if (texturesValue.type != core::JsonValue::Type::Object) {
-      return log_material_error(virtualPath, "textures must be an object");
-    }
-    bool texturesOk = true;
-#define ENGINE_MATERIAL_READ_TEXTURE(name, slot, handle, key)                  \
-  texturesOk = texturesOk &&                                                   \
-               read_optional_texture_ref(parser, texturesValue, key,           \
-                                         parentId != content::kInvalidAssetId, \
-                                         *catalog, virtualPath, &metadata,     \
-                                         &slots.slot);
-    ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_READ_TEXTURE)
-#undef ENGINE_MATERIAL_READ_TEXTURE
-    if (!texturesOk) {
-      return false;
-    }
+  const bool hasParent = parentId != content::kInvalidAssetId;
+  MaterialParameterValues parameters{};
+  if (!read_texture_refs({parser, *catalog, virtualPath, hasParent}, *root,
+                         &metadata, &slots) ||
+      !read_material_parameters(parser, *root, hasParent, virtualPath,
+                                &parameters)) {
+    return false;
+  }
+  if (!parameters_fit_chain(database, catalog, parentId, parameters)) {
+    return log_material_error(virtualPath, "more than 16 parameters with "
+                                           "its parent chain's");
   }
 
   const std::uint16_t overridden = authored_fields(parser, *root);
 
-  if (!material_asset_slot_available(database, id)) {
+  if (!material_asset_slot_available(database, id) ||
+      !material_parameter_values_available(database, id, parameters)) {
     return log_material_error(virtualPath, "material table is full");
   }
   if (!can_register_asset_metadata(catalog, id)) {
@@ -448,7 +496,8 @@ bool parse_material_text(AssetDatabase *database,
                               "metadata registration unexpectedly failed");
   }
   if (!set_material_texture_slots(database, id, slots) ||
-      !set_material_overrides(database, id, overridden)) {
+      !set_material_overrides(database, id, overridden) ||
+      !set_material_parameter_values(database, id, parameters)) {
     return log_material_error(virtualPath,
                               "material record update unexpectedly failed");
   }

@@ -260,6 +260,17 @@ engine_add_test_executable(engine_unit_program_parameters
     engine_core
 )
 
+engine_add_test_executable(engine_unit_material_parameters
+    SOURCES
+    material_parameters_test.cpp
+    ../fake_render_device.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_frame_pass
     SOURCES
     frame_pass_test.cpp

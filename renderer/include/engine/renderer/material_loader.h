@@ -42,10 +42,19 @@
 //       "emissive": "<guid>",
 //       "occlusion": "<guid>",          // R channel
 //       "opacity": "<guid>"             // R channel, cutout mask
+//     },
+//     "parameters": {                              // optional, by name
+//       "u_rimColor": [r, g, b, a],                // 2-4 numbers: a vector
+//       "u_rimWidth": 0.3                          // a number: a scalar
 //     }
 //   }
 // A texture slot written as null clears a slot the parent fills; a
-// material with no parent has nothing to clear and refuses null.
+// material with no parent has nothing to clear and refuses null. The same
+// holds for a parameter: null drops a value the parent authors. Parameter
+// values are kept by name (material_parameter_values.h) and bound to the
+// declaration of the program the shading model draws through when the
+// material binds (bind_material_parameters); a name longer than 31 bytes,
+// a name given twice, more than 16, or a texture value refuses the load.
 // Every field but "version" is optional; the authoritative list of fields
 // is ENGINE_MATERIAL_PARAM_FIELDS / ENGINE_MATERIAL_TEXTURE_FIELDS in
 // asset_database.h. A parent chain deeper than kMaxMaterialParentDepth, or
@@ -73,9 +82,6 @@ namespace engine::renderer {
 /// drop the fields it no longer knows and resave the material as a
 /// reduction of itself.
 inline constexpr std::uint32_t kMaterialDocumentVersion = 4U;
-
-/// Maximum parent-chain depth; deeper chains (including cycles) fail.
-inline constexpr std::size_t kMaxMaterialParentDepth = 8U;
 
 /// Failure classes for material loading; details are already logged when a
 /// class is returned. Parent-chain failures surface as Parse.
@@ -154,6 +160,23 @@ std::size_t resolve_material_textures(AssetDatabase *database,
                                       const content::AssetCatalog *catalog,
                                       MaterialTextureLoadFn loadFn,
                                       void *userData) noexcept;
+
+/// Brings every loaded material's parameter block in `store` up to date
+/// (material_parameter_values.h, program_parameters.h): each material
+/// whose parent chain authors values gets a block for the program its
+/// shading model draws through, holding the values that program declares,
+/// which the forward flush uploads to its draws. When a material's
+/// authored values or a program's declarations have changed since the
+/// last call, every material is bound again into a fresh block, and one
+/// resolving to no values keeps none; between such changes only a
+/// material whose program changed, or whose record a reload rewrote, is
+/// touched. A value its program does not declare, or declares as another
+/// type, is logged as a Warning naming the material and the parameter,
+/// and left out. Main thread, between frames; allocates nothing. Returns
+/// how many materials it bound.
+std::size_t bind_material_parameters(AssetDatabase *database,
+                                     const content::AssetCatalog *catalog,
+                                     ProgramParameterStore &store) noexcept;
 
 /// Frees every texture record no material's texture slots name, releasing
 /// its handle through `releaseFn`, so a texture a material stopped using

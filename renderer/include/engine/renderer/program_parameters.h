@@ -170,6 +170,9 @@ struct ProgramParameterStore final {
       std::array<ProgramParameterLayout, kMaxParameterPrograms>();
   std::array<MaterialParameterSlot, kMaxMaterialParameterBlocks> blocks =
       std::array<MaterialParameterSlot, kMaxMaterialParameterBlocks>();
+  /// Bumped by every registration, so materials bound against the old
+  /// declarations bind again (bind_material_parameters).
+  std::uint32_t declarationGeneration = 0U;
 };
 
 /// The renderer context's store, which the forward flush reads. Main

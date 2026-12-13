@@ -816,8 +816,8 @@
     "parameters": [7]
    },
    "parse_material_text": {
-    "cognitive": [59],
-    "lines": [170],
+    "cognitive": [53],
+    "lines": [169],
     "parameters": [10]
    },
    "read_optional_texture_ref": {
