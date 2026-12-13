@@ -32,6 +32,7 @@
 #include "engine/renderer/render_settings_table.h"
 #include "engine/renderer/shader_system.h"
 #include "fxaa_pass.h"
+#include "ssao_pass.h"
 
 #include "../fake_render_device.h"
 
@@ -342,10 +343,16 @@ int check_init_with_missing_required_uniform() {
   if (backend.pointShadowAvailable) {
     return 305;
   }
-  if (backend.ssaoAvailable) {
+  // The frame pass set builds the SSAO pass; built here the same way,
+  // beside the backend's families.
+  SsaoPassResources ssao{};
+  const bool ssaoAvailable = init_ssao_pass(ssao, render_device());
+  const DeviceTextureHandle ssaoNoise = ssao.noiseTexture;
+  release_ssao_pass(ssao, render_device());
+  if (ssaoAvailable) {
     return 306;
   }
-  if (backend.ssaoNoiseTexture != kInvalidDeviceTexture) {
+  if (ssaoNoise != kInvalidDeviceTexture) {
     return 307;
   }
 
@@ -403,9 +410,11 @@ int check_reload_transitions() {
   static_cast<void>(init_auto_exposure_pass(exposure, dev));
   FxaaPassResources fxaa{};
   static_cast<void>(init_fxaa_pass(fxaa, dev));
+  SsaoPassResources ssao{};
+  static_cast<void>(init_ssao_pass(ssao, dev));
   if (!backend.skyboxAvailable || !backend.shadowAvailable ||
       !backend.spotShadowAvailable || !backend.pointShadowAvailable ||
-      !backend.ssaoAvailable || !fxaa.available) {
+      !ssao.available || !fxaa.available) {
     return 321;
   }
 
@@ -433,7 +442,7 @@ int check_reload_transitions() {
   if (backend.shadowAvailable || backend.spotShadowAvailable) {
     return 325;
   }
-  if (backend.ssaoAvailable) {
+  if (resolve_ssao_pass(ssao, dev)) {
     return 326;
   }
   if (resolve_fxaa_pass(fxaa, dev)) {
@@ -449,7 +458,7 @@ int check_reload_transitions() {
   }
   if ((backend.skyboxShaderHandle == kInvalidShaderProgram) ||
       (backend.shadowDepthShaderHandle == kInvalidShaderProgram) ||
-      (backend.ssaoShaderHandle == kInvalidShaderProgram) ||
+      (ssao.shader == kInvalidShaderProgram) ||
       (fxaa.shader == kInvalidShaderProgram)) {
     return 330;
   }
@@ -473,7 +482,7 @@ int check_reload_transitions() {
   if (!backend.shadowAvailable || !backend.spotShadowAvailable) {
     return 334;
   }
-  if (!backend.ssaoAvailable) {
+  if (!resolve_ssao_pass(ssao, dev)) {
     return 335;
   }
   if (!resolve_fxaa_pass(fxaa, dev)) {
@@ -482,6 +491,7 @@ int check_reload_transitions() {
   if (!backend.pointShadowAvailable || !backend.deferredAvailable) {
     return 337;
   }
+  release_ssao_pass(ssao, dev);
   release_fxaa_pass(fxaa, dev);
   release_auto_exposure_pass(exposure, dev);
   return 0;

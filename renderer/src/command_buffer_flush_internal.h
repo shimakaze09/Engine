@@ -124,6 +124,10 @@ struct FrameFlushContext final {
   // Whether temporal AA resolved this frame, which anti-aliased it, so
   // FXAA over it would only soften it.
   bool temporallyResolved = false;
+  // The ambient occlusion the deferred lighting reads
+  // (FrameResource::AmbientOcclusion): the SSAO pass's blurred result
+  // while it ran this frame, else invalid.
+  DeviceTextureHandle ambientOcclusion{};
   // The bloom the tonemap composites (FrameResource::Bloom): the top of
   // the bloom pass's chain while it ran this frame, else invalid.
   DeviceTextureHandle bloom{};
@@ -246,9 +250,15 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept;
 /// shadow/tile state computed for the active camera).
 void flush_scene_captures(FrameFlushContext &ctx) noexcept;
 
-/// Deferred path: G-Buffer MRT, SSAO with blur, CPU tile light culling and
-/// data-texture uploads, G-Buffer debug or deferred lighting, sky, and the
-/// forward transparent tail over the deferred depth.
+/// G-buffer pass: the deferred path's opaque, physically based batches
+/// into the G-buffer's targets, instanced where a batch allows it and
+/// posed where a command carries a palette. Render thread.
+void flush_gbuffer_pass(FrameFlushContext &ctx) noexcept;
+
+/// Deferred path, over the G-buffer and the SSAO pass's occlusion (where
+/// it ran): CPU tile light culling and data-texture uploads, G-Buffer
+/// debug or deferred lighting, sky, and the forward transparent tail over
+/// the deferred depth.
 void flush_deferred_path(FrameFlushContext &ctx) noexcept;
 
 /// Forward path: opaque batches, sky, then transparent geometry.

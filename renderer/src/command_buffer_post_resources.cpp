@@ -201,8 +201,8 @@ void generate_ssao_kernel(float *kernel, int count) noexcept {
   }
 }
 
-/// Creates a new object, handle, or resource for ssao noise texture.
-DeviceTextureHandle create_ssao_noise_texture() noexcept {
+DeviceTextureHandle
+create_ssao_noise_texture(const RenderDevice *dev) noexcept {
   float noise[16 * 4] = {};
   unsigned int seed = 54321U;
   auto nextFloat = [&seed]() -> float {
@@ -215,7 +215,6 @@ DeviceTextureHandle create_ssao_noise_texture() noexcept {
     noise[i * 4 + 2] = 0.0F;
     noise[i * 4 + 3] = 0.0F;
   }
-  const RenderDevice *dev = render_device();
   if ((dev == nullptr) || (dev->create_texture == nullptr)) {
     return kInvalidDeviceTexture;
   }

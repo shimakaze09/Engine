@@ -159,7 +159,7 @@ void test_scene_capture_target_clamps() noexcept {
 /// repeating, because the pass tiles it.
 void test_ssao_noise_repeats() noexcept {
   reset_recording();
-  const DeviceTextureHandle noise = create_ssao_noise_texture();
+  const DeviceTextureHandle noise = create_ssao_noise_texture(render_device());
   CHECK(noise != kInvalidDeviceTexture, "the noise texture is created");
   CHECK(g_createdCount == 1U, "one texture");
   if (g_createdCount == 1U) {

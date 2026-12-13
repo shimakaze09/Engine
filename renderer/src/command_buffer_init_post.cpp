@@ -1,7 +1,6 @@
 // Implements the soft-fail post and overlay program initialization: the
-// player-mode present blit, the FXAA, bloom and auto exposure cvars their
-// passes and the tonemap read, SSAO with its kernel and noise, and debug
-// lines.
+// player-mode present blit, the FXAA, bloom, SSAO and auto exposure cvars
+// their passes and the tonemap read, and debug lines.
 #include "command_buffer_ibl.h"
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
@@ -34,57 +33,6 @@
 #include "command_buffer_init_internal.h"
 
 namespace engine::renderer {
-
-// REQUIRED: every scalar/matrix uniform (radius and bias upload from
-// cvars each frame; dropped uploads read as 0 and null the occlusion
-// term) and kernel element u_samples[0]; higher kernel elements stay
-// OPTIONAL because a driver may legitimately trim the active array.
-// Blur: both uniforms REQUIRED.
-bool resolve_ssao_program_state(BackendState &backend,
-                                const RenderDevice *dev) noexcept {
-  bool ok = true;
-  if (backend.ssaoShaderHandle != kInvalidShaderProgram) {
-    backend.ssaoProgram = shader_device_program(backend.ssaoShaderHandle);
-    const DeviceProgramHandle prog = backend.ssaoProgram;
-    if (prog != kInvalidDeviceProgram) {
-      backend.ssaoDepthLoc = required_param(&ok, dev, prog, "u_gBufferDepth");
-      backend.ssaoNormalLoc =
-          required_param(&ok, dev, prog, "u_gBufferNormal");
-      backend.ssaoNoiseLoc = required_param(&ok, dev, prog, "u_noiseTexture");
-      backend.ssaoProjectionLoc =
-          required_param(&ok, dev, prog, "u_projection");
-      // CPU-supplied inverse: shaderc's spirv path (HLSL) has no
-      // inverse() intrinsic, so both shader dialects take it as input.
-      backend.ssaoInvProjectionLoc =
-          required_param(&ok, dev, prog, "u_invProjection");
-      backend.ssaoViewLoc = // u_viewMat, not u_view: bgfx reserves u_view as predefined.
-      required_param(&ok, dev, prog, "u_viewMat");
-      backend.ssaoNoiseScaleLoc =
-          required_param(&ok, dev, prog, "u_noiseScale");
-      backend.ssaoRadiusLoc = required_param(&ok, dev, prog, "u_radius");
-      backend.ssaoBiasLoc = required_param(&ok, dev, prog, "u_bias");
-      backend.ssaoSamplesParam = dev->shader_param(prog, "u_samples");
-      if (!backend.ssaoSamplesParam.valid()) {
-        ok = false;
-      }
-    } else {
-      ok = false;
-    }
-  }
-  if (backend.ssaoBlurShaderHandle != kInvalidShaderProgram) {
-    backend.ssaoBlurProgram = shader_device_program(backend.ssaoBlurShaderHandle);
-    const DeviceProgramHandle prog = backend.ssaoBlurProgram;
-    if (prog != kInvalidDeviceProgram) {
-      backend.ssaoBlurInputLoc =
-          required_param(&ok, dev, prog, "u_ssaoInput");
-      backend.ssaoBlurTexelSizeLoc =
-          required_param(&ok, dev, prog, "u_texelSize");
-    } else {
-      ok = false;
-    }
-  }
-  return ok;
-}
 
 // REQUIRED: uViewProjection — the only uniform; lines cannot project
 // without it.
@@ -221,40 +169,10 @@ void init_backend_post(BackendState &backend,
                             "Bloom brightness threshold");
   core::cvar_register_float("r_bloom_intensity", 0.3F, "Bloom intensity");
 
-  // SSAO shaders (soft-fail: SSAO simply disabled if shaders unavailable).
+  // The SSAO pass (ssao_pass.h) reads them.
   core::cvar_register_bool("r_ssao", true, "Enable SSAO");
   core::cvar_register_float("r_ssao_radius", 0.5F, "SSAO sample radius");
   core::cvar_register_float("r_ssao_bias", 0.025F, "SSAO depth bias");
-  {
-    const ShaderProgramHandle ssaoShader = load_configured_shader_program(
-        "fullscreen.vert", "ssao.frag");
-    if (ssaoShader != kInvalidShaderProgram) {
-      backend.ssaoShaderHandle = ssaoShader;
-    }
-
-    const ShaderProgramHandle ssaoBlurShader = load_configured_shader_program(
-        "fullscreen.vert", "ssao_blur.frag");
-    if (ssaoBlurShader != kInvalidShaderProgram) {
-      backend.ssaoBlurShaderHandle = ssaoBlurShader;
-    }
-
-    const bool ssaoUniformsOk = resolve_ssao_program_state(backend, dev);
-
-    if (ssaoUniformsOk && backend.ssaoProgram != kInvalidDeviceProgram &&
-        backend.ssaoBlurProgram != kInvalidDeviceProgram) {
-      backend.ssaoAvailable = true;
-      generate_ssao_kernel(backend.ssaoKernel, 32);
-      backend.ssaoNoiseTexture = create_ssao_noise_texture();
-      if (backend.ssaoNoiseTexture == kInvalidDeviceTexture) {
-        core::log_message(core::LogLevel::Warning, "renderer",
-                          "SSAO noise texture creation failed — SSAO disabled");
-        backend.ssaoAvailable = false;
-      }
-    } else {
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "SSAO shaders not fully available — SSAO disabled");
-    }
-  }
 
   // Depth-tested debug line pass (soft-fail: debug overlays simply skipped).
   init_debug_line_pass(backend, dev);

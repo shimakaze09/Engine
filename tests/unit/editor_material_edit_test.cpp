@@ -5,7 +5,8 @@
 // database record, Save persists to disk, Reload discards unsaved edits and
 // reflects the file, the ungated close primitive does not discard
 // already-applied live edits, undo on a child hands a field back to its
-// parent, and an undo or redo shows in the panel's fields.
+// parent, an undo or redo shows in the panel's fields, and the material's
+// own parameter values edit, undo and save the same way.
 
 #include "editor_commands.h"
 #include "editor_material_edit.h"
@@ -15,6 +16,7 @@
 #include "engine/editor/editor.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/material_inheritance.h"
+#include "engine/renderer/material_parameter_values.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/service_registry.h"
@@ -610,6 +612,74 @@ int check_save_over_external_change() noexcept {
   return finish(0);
 }
 
+/// Whether `values` holds `name` as a Float of exactly `x`.
+bool holds_float(const engine::renderer::MaterialParameterValues &values,
+                 const char *name, float x) noexcept {
+  const engine::renderer::AuthoredParameter *value =
+      engine::renderer::find_authored_parameter(values, name);
+  return (value != nullptr) &&
+         (value->kind == engine::renderer::AuthoredParameterKind::Float) &&
+         exactly_equal(value->value.x, x);
+}
+
+/// EXPECTATION (#899): an edit to the material's own parameter values
+/// applies live, is one undo step that undo and redo round trip, and Save
+/// writes the values the material then authors.
+int check_parameter_edit_and_undo() noexcept {
+  if (!write_file(kOsPath, "{\"version\":4,\"parameters\":{\"u_a\":0.5}}")) {
+    return 400;
+  }
+  MaterialEditScope scope;
+  const auto finish = [&](int result) noexcept {
+    remove_file(kOsPath);
+    return result;
+  };
+  if (!scope.valid()) {
+    return finish(401);
+  }
+  open_material_editor(kVirtualPath);
+  MaterialEditorState &state = material_editor_state();
+  if (!state.found || !holds_float(state.parameters, "u_a", 0.5F)) {
+    return finish(402); // opening did not show the document's values
+  }
+  const engine::renderer::MaterialParameterValues before = state.parameters;
+  engine::renderer::AuthoredParameter edited =
+      *engine::renderer::find_authored_parameter(state.parameters, "u_a");
+  edited.value.x = 0.9F;
+  engine::renderer::AuthoredParameter added{};
+  std::snprintf(added.name.data(), added.name.size(), "%s", "u_b");
+  added.value.x = 2.0F;
+  if (!engine::renderer::put_authored_parameter(state.parameters, edited) ||
+      !engine::renderer::put_authored_parameter(state.parameters, added)) {
+    return finish(403);
+  }
+  material_editor_apply_frame(state.buffer, state.textureSlots, true, false,
+                              &before);
+  const auto live = []() noexcept {
+    return engine::runtime::editor_load_material(kVirtualPath).parameters;
+  };
+  if (!holds_float(live(), "u_a", 0.9F) || !holds_float(live(), "u_b", 2.0F) ||
+      !material_editor_is_dirty()) {
+    return finish(404); // the edit did not apply live
+  }
+  if (!material_editor_history().undo() || !holds_float(live(), "u_a", 0.5F) ||
+      (engine::renderer::find_authored_parameter(live(), "u_b") != nullptr)) {
+    return finish(405); // undo did not bring the values back
+  }
+  if (!engine::renderer::same_authored_parameters(state.parameters, before)) {
+    return finish(408); // the panel kept the undone values
+  }
+  if (!material_editor_history().redo() || !holds_float(live(), "u_b", 2.0F)) {
+    return finish(406); // redo did not re-apply them
+  }
+  char onDisk[512] = {};
+  if (!save_material_editor() || !read_file(kOsPath, onDisk, sizeof(onDisk)) ||
+      (std::strstr(onDisk, "\"u_b\"") == nullptr)) {
+    return finish(407); // Save did not write the values
+  }
+  return finish(0);
+}
+
 int main() {
   if (!engine::core::initialize_vfs()) {
     return 1;
@@ -643,6 +713,9 @@ int main() {
   }
   if (result == 0) {
     result = check_undo_shows_in_panel();
+  }
+  if (result == 0) {
+    result = check_parameter_edit_and_undo();
   }
 
   engine::core::shutdown_vfs();

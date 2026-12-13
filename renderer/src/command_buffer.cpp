@@ -188,10 +188,10 @@ void refresh_sky_program_state(BackendState &backend,
       true, "BRDF LUT");
 }
 
-/// The post families after a shader reload: the player-mode present,
-/// SSAO, the frame passes that own their programs and the debug lines,
-/// each recomputing its availability as refresh_backend_program_state's
-/// other families do.
+/// The post families after a shader reload: the player-mode present, the
+/// frame passes that own their programs and the debug lines, each
+/// recomputing its availability as refresh_backend_program_state's other
+/// families do.
 void refresh_post_program_state(BackendState &backend,
                                 const RenderDevice *dev) noexcept {
   if ((backend.presentBlitShaderHandle != kInvalidShaderProgram) &&
@@ -200,10 +200,6 @@ void refresh_post_program_state(BackendState &backend,
                       "present blit lost required uniforms on shader "
                       "reload — player-mode present disabled");
   }
-  recompute_availability(&backend.ssaoAvailable,
-                         resolve_ssao_program_state(backend, dev),
-                         backend.ssaoNoiseTexture != kInvalidDeviceTexture,
-                         "SSAO");
   resolve_frame_pass_set(backend.framePasses, dev);
   recompute_availability(
       &backend.debugLineAvailable,
@@ -374,12 +370,6 @@ void destroy_backend_resources(BackendState *backend) noexcept {
 
   // Destroy scene capture render targets.
   destroy_scene_capture_targets(*backend, dev);
-
-  // Destroy SSAO resources.
-  release_texture(backend->ssaoNoiseTexture, dev);
-  release_shader(backend->ssaoBlurShaderHandle, &backend->ssaoBlurProgram);
-  release_shader(backend->ssaoShaderHandle, &backend->ssaoProgram);
-  backend->ssaoAvailable = false;
 
   // Destroy shadow map resources.
   shutdown_shadow_maps(backend->shadowState);

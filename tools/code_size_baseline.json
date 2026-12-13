@@ -7,7 +7,6 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "renderer/src/command_buffer_flush_deferred.cpp": 1079,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1088,
   "renderer/src/render_device_bgfx.cpp": 1121,
   "runtime/include/engine/runtime/world.h": 1446,
@@ -679,7 +678,7 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "lines": [103]
+    "lines": [97]
    },
    "refresh_backend_program_state": {
     "lines": [86]
@@ -704,12 +703,9 @@
    }
   },
   "renderer/src/command_buffer_flush_deferred.cpp": {
-   "<lambda>": {
-    "cognitive": [70]
-   },
    "flush_deferred_path": {
-    "cognitive": [399],
-    "lines": [1005],
+    "cognitive": [268],
+    "lines": [711],
     "nesting": [5]
    }
   },
@@ -776,11 +772,6 @@
     "lines": [65]
    }
   },
-  "renderer/src/command_buffer_init_post.cpp": {
-   "init_backend_post": {
-    "lines": [73]
-   }
-  },
   "renderer/src/command_buffer_reflection_probes.cpp": {
    "bake_probe": {
     "parameters": [7]
@@ -823,12 +814,6 @@
    "resolve_one_texture_slot": {
     "lines": [83],
     "parameters": [7]
-   }
-  },
-  "renderer/src/material_writer.cpp": {
-   "save_material_asset": {
-    "cognitive": [41],
-    "lines": [80]
    }
   },
   "renderer/src/mesh_loader.cpp": {
