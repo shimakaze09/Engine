@@ -1,7 +1,8 @@
 // Implements the post chain: tonemap to the LDR final target through the
 // auto exposure pass's adapted exposure, with the bloom pass's chain
-// composited, optional FXAA ping-pong back into sceneColor, and back-buffer
-// preparation for the editor overlay.
+// composited; and the Game view's present, which prepares the back buffer
+// for the editor overlay and, in player mode, draws the view's image onto
+// it.
 #include "engine/renderer/command_buffer.h"
 #include "pass_target.h"
 
@@ -171,38 +172,6 @@ void flush_tonemap(FrameFlushContext &ctx,
   gpu_profiler_end_pass(GpuPassId::Tonemap);
 }
 
-/// FXAA, when on and no temporal resolve ran, pings the tonemapped image
-/// back into sceneColor.
-void flush_fxaa(FrameFlushContext &ctx) noexcept {
-  BackendState &backend = ctx.backend;
-  const RenderDevice *dev = ctx.dev;
-  backend.view().fxaaApplied = false;
-  // The temporal resolve already anti-aliased the frame; FXAA over it
-  // would only soften it.
-  if ((backend.fxaaProgram == kInvalidDeviceProgram) ||
-      !backend.cvars.fxaa.get_bool() ||
-      (ctx.postInput != kInvalidDeviceTexture)) {
-    return;
-  }
-  bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
-                   {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   fullscreen_post_state());
-  dev->bind_program(backend.fxaaProgram);
-  dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.finalColor));
-  if (backend.fxaaInputTextureLocation.valid()) {
-    dev->set_param_i32(backend.fxaaInputTextureLocation, 0);
-  }
-  if (backend.fxaaTexelSizeLocation.valid()) {
-    const float texelSize[2] = {1.0F / static_cast<float>(ctx.drawableWidth),
-                                1.0F / static_cast<float>(ctx.drawableHeight)};
-    dev->set_param_vec2(backend.fxaaTexelSizeLocation, texelSize);
-  }
-  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
-  dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-  dev->bind_program(kInvalidDeviceProgram);
-  backend.view().fxaaApplied = true;
-}
-
 /// Player mode: no editor overlay follows, so the final image is drawn
 /// onto the back buffer here (FXAA pings back into sceneColor; otherwise
 /// the tonemapped LDR target is current).
@@ -250,12 +219,12 @@ void flush_post_chain(FrameFlushContext &ctx,
                       const ViewPostSettings *viewPost) noexcept {
   const ViewPostSettings post = resolve_view_post(ctx.backend, viewPost);
   flush_tonemap(ctx, post);
-  flush_fxaa(ctx);
-  // Only the Game view owns the back buffer; another view's image stays
-  // in its own targets for the editor to draw.
-  if (!ctx.ownsBackBuffer) {
-    return;
-  }
+  // The view's image is the final target until the FXAA pass draws it
+  // back into the scene colour.
+  ctx.backend.view().fxaaApplied = false;
+}
+
+void present_view(const FrameFlushContext &ctx) noexcept {
   clear_back_buffer(ctx.dev);
   present_final_image(ctx);
 }

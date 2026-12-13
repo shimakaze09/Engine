@@ -81,6 +81,8 @@ engine_add_module_library(engine_renderer
     src/bloom_pass.cpp
     src/bloom_pass_programs.cpp
     src/dof_pass.cpp
+    src/fxaa_pass.cpp
+    src/fxaa_pass_programs.cpp
     src/motion_blur_pass.cpp
     src/taa_jitter.cpp
     src/velocity_pass.cpp

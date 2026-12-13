@@ -149,10 +149,6 @@ bool resolve_gbuffer_skinned_program_state(BackendState &backend,
 bool resolve_shadow_depth_skinned_program_state(
     BackendState &backend, const RenderDevice *dev) noexcept;
 
-/// FXAA program.
-bool resolve_fxaa_program_state(BackendState &backend,
-                                const RenderDevice *dev) noexcept;
-
 /// Player-mode present blit program.
 bool resolve_present_blit_program_state(BackendState &backend,
                                         const RenderDevice *dev) noexcept;

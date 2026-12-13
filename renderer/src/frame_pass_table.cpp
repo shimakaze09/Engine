@@ -10,6 +10,7 @@
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
 #include "dof_pass.h"
+#include "fxaa_pass.h"
 #include "motion_blur_pass.h"
 #include "particle_pass.h"
 #include "taa_pass.h"
@@ -145,10 +146,27 @@ void run_post_chain(FrameFlushContext &ctx) noexcept {
   flush_post_chain(ctx, view_post(ctx));
 }
 
+bool anti_aliases(const FrameFlushContext &ctx) noexcept {
+  return fxaa_active(frame_pass_state<FxaaPassResources>(ctx.passState), ctx);
+}
+
+/// Smooths the tonemapped image's edges, drawing it into the scene colour.
+void run_fxaa(FrameFlushContext &ctx) noexcept {
+  flush_fxaa_pass(ctx, frame_pass_state<FxaaPassResources>(ctx.passState));
+}
+
+constexpr FramePassLifecycle kFxaaState =
+    make_frame_pass_lifecycle<FxaaPassResources, &init_fxaa_pass,
+                              &resolve_fxaa_pass, &release_fxaa_pass>();
+
+/// Only the Game view owns the back buffer; another view's image stays in
+/// its own targets for the editor to draw.
+void run_present(FrameFlushContext &ctx) noexcept { present_view(ctx); }
+
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 12> kEnginePasses{{
+constexpr std::array<FramePass, 14> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
     {"deferred path", kShadowMaps, kGBuffer | kSceneColor | kSceneDepth,
@@ -170,6 +188,8 @@ constexpr std::array<FramePass, 12> kEnginePasses{{
      kAutoExposureState},
     {"post chain", kPostInput | kBloom | kExposure, kFinalColor, nullptr,
      &run_post_chain},
+    {"fxaa", kFinalColor, kFinalColor, &anti_aliases, &run_fxaa, kFxaaState},
+    {"present", kFinalColor, 0U, &is_game_view, &run_present},
 }};
 
 } // namespace

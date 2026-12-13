@@ -679,7 +679,7 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "lines": [110]
+    "lines": [108]
    },
    "refresh_backend_program_state": {
     "lines": [86]
@@ -778,7 +778,7 @@
   },
   "renderer/src/command_buffer_init_post.cpp": {
    "init_backend_post": {
-    "lines": [85]
+    "lines": [73]
    }
   },
   "renderer/src/command_buffer_reflection_probes.cpp": {
