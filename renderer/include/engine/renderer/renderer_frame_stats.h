@@ -22,6 +22,11 @@ struct RendererFrameStats final {
   /// False when the device cannot measure pass times, so every gpu*Ms
   /// above reads 0 without being a measurement.
   bool gpuTimingAvailable = false;
+  /// The textures the device held at the end of the frame, render
+  /// targets' included, and their bytes by the engine's account
+  /// (DeviceDebugStats); 0 on a device that does not count them.
+  std::uint32_t gpuTextures = 0U;
+  std::uint64_t gpuTextureBytes = 0U;
 };
 
 } // namespace engine::renderer

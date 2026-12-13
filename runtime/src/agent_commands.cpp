@@ -270,6 +270,7 @@ void register_agent_commands() noexcept {
   register_agent_capture_commands();
   register_agent_scene_commands();
   register_agent_audio_commands();
+  register_agent_render_commands();
   core::mcp_set_hold(&agent_work_running, nullptr);
 }
 

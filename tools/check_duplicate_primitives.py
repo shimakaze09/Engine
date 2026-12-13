@@ -373,6 +373,17 @@ RULES: tuple[Rule, ...] = (
         "is_hidden_content_path",
     ),
     Rule(
+        name="pass target binding",
+        owner="renderer/src/pass_target.cpp",
+        # Binding a render target opens a fresh device view, which inherits
+        # the last rectangle its id carried unless the pass sets one. Each
+        # pass used to bind and set its rectangle by hand, and the comments
+        # recorded the bugs where one did not (#1024).
+        pattern=r"->bind_render_target\s*\(",
+        remedy="include pass_target.h and call bind_pass_target, or "
+        "unbind_pass_target to let go of an off-screen target",
+    ),
+    Rule(
         name="loopback sockets",
         owner="core/include/engine/core/loopback_socket.h",
         # Opening a raw TCP socket or starting Winsock is what a second
