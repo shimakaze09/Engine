@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -9,6 +10,7 @@
 #include "engine/math/vec3.h"
 #include "engine/math/vec4.h"
 #include "engine/renderer/render_device.h"
+#include "engine/renderer/render_view.h"
 
 namespace engine::renderer {
 
@@ -60,9 +62,19 @@ struct CascadeData final {
 /// register; each cascade renders into its tile through a viewport on the
 /// atlas's one render target.
 struct ShadowMapState final {
+  /// The cascades of the view the current or last flush rendered.
   CascadeData cascades[kShadowCascadeCount]{};
-  DeviceTextureHandle depthAtlasTexture{};
-  RenderTargetHandle atlasTarget{};
+  /// One cascade atlas per render view, indexed by RenderViewId, so the
+  /// cascades a view keeps for its cache survive another view's draws.
+  /// The first view's is made by initialize_shadow_maps, the others by
+  /// ensure_cascade_atlas the first time their view draws shadows.
+  struct Atlas final {
+    DeviceTextureHandle depthTexture{};
+    RenderTargetHandle target{};
+    /// Whether making it failed and was logged, so it is logged once.
+    bool failureReported = false;
+  };
+  std::array<Atlas, kMaxRenderViews> atlases{};
   bool initialized = false;
 };
 
@@ -100,10 +112,19 @@ math::Mat4 compute_cascade_matrix(const math::Mat4 &viewMatrix,
 math::Mat4 snap_to_texel(const math::Mat4 &lightViewProj,
                          int shadowMapSize) noexcept;
 
-/// Initialize shadow map GPU resources (the depth atlas and its target).
+/// Initialize shadow map GPU resources: the first view's depth atlas and
+/// its target. False, with an Error logged, when the device cannot make
+/// them.
 bool initialize_shadow_maps(ShadowMapState &state) noexcept;
 
-/// Destroy shadow map GPU resources.
+/// Makes view `view`'s cascade atlas if it has none yet; true when it has
+/// one. False, with an Error logged the first time, for a view past
+/// kMaxRenderViews or one the device cannot make an atlas for; that view
+/// then draws without directional shadows. Allocates device memory only
+/// the first time per view. Render thread.
+bool ensure_cascade_atlas(ShadowMapState &state, std::size_t view) noexcept;
+
+/// Destroy shadow map GPU resources: every view's atlas.
 void shutdown_shadow_maps(ShadowMapState &state) noexcept;
 
 // ---- Spot Light Shadow Maps ----

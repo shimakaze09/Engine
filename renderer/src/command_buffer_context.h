@@ -133,8 +133,9 @@ struct MaskedShadowProgram final {
 };
 
 /// What one render view owns: everything sized to its drawable or carrying
-/// history from its own previous frames. Programs, shadow atlases, IBL and
-/// fallbacks are shared by every view and stay on BackendState.
+/// history from its own previous frames. Programs, the spot and point
+/// shadow maps, IBL and fallbacks are shared by every view and stay on
+/// BackendState; each view's cascade atlas is ShadowMapState::atlases[view].
 struct RenderViewResources final {
   // Tracked drawable dimensions for pass resource resize.
   int lastWidth = 0;
@@ -180,13 +181,14 @@ struct RenderViewResources final {
   /// Frame time of the last adaptation, for its blend step.
   float lastExposureTimeSeconds = 0.0F;
 
-  // Directional shadow cache: the key of the cascades this view last drew
-  // into the shared atlas; valid only while no other view has drawn there
-  // since (BackendState::cascadeAtlasView), and never for maps drawn on a
-  // frame the device dropped an operation from or applied a swapchain
-  // reset to (RenderDevice::frame_applies_reset).
-  std::uint64_t directionalShadowCacheKey = 0U;
-  bool directionalShadowCacheValid = false;
+  // Directional shadow cache, per cascade: the key of what this view last
+  // drew into that tile of its own atlas (CascadeCacheKeys), and whether
+  // the tile may be reused under it. Never valid for a cascade a posed
+  // skinned caster reaches, nor for one drawn on a frame the device dropped
+  // an operation from or applied a swapchain reset to
+  // (RenderDevice::frame_applies_reset).
+  std::array<std::uint64_t, kShadowCascadeCount> cascadeCacheKeys{};
+  std::array<bool, kShadowCascadeCount> cascadeCacheValid{};
 
   /// The camera this view is rendering, or rendered last.
   CameraState camera{};
@@ -271,10 +273,11 @@ struct BackendState final {
   std::array<RenderViewResources, kMaxRenderViews> views{};
   /// The view the current or last flush rendered.
   std::size_t currentView = 0U;
-  /// The view whose cascades the shared cascade atlas holds; another
-  /// view's cached cascades are stale once this differs.
-  std::size_t cascadeAtlasView = kMaxRenderViews;
   RenderViewResources &view() noexcept { return views[currentView]; }
+  /// The current view's cascade atlas, which its lighting samples.
+  DeviceTextureHandle cascade_atlas() const noexcept {
+    return shadowState.atlases[currentView].depthTexture;
+  }
   const RenderViewResources &view() const noexcept {
     return views[currentView];
   }
