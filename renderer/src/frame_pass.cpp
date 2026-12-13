@@ -142,6 +142,14 @@ bool init_frame_pass_set(FramePassSet &set, std::span<const FramePass> passes,
   return true;
 }
 
+void prepare_frame_pass_set(FramePassSet &set,
+                            std::span<const FramePass> passes,
+                            const RenderDevice *dev) noexcept {
+  if (!set.initialized && !set.refused) {
+    static_cast<void>(init_frame_pass_set(set, passes, dev));
+  }
+}
+
 void resolve_frame_pass_set(FramePassSet &set,
                             const RenderDevice *dev) noexcept {
   if (!set.initialized) {

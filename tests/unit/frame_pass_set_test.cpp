@@ -152,6 +152,8 @@ void check_lifecycle() {
                 "a sound table with owning passes initializes");
   g_tests.check(g_record.inits == 2,
                 "each owning pass builds its state once, from its default");
+  r::prepare_frame_pass_set(*set, kTable, nullptr);
+  g_tests.check(g_record.inits == 2, "preparing a built set builds nothing");
   void *glow = r::frame_pass_set_state(*set, 1U);
   void *outline = r::frame_pass_set_state(*set, 2U);
   const auto glowAt = reinterpret_cast<std::uintptr_t>(glow);
@@ -247,6 +249,10 @@ void check_refusals() {
       FramePass{"many", 0U, kColor, nullptr, &run_probe});
   g_tests.check(!r::init_frame_pass_set(*set, many, nullptr) && set->refused,
                 "a table past the set's passes is refused");
+  g_log.clear();
+  r::prepare_frame_pass_set(*set, many, nullptr);
+  g_tests.check(g_log.empty() && !set->initialized,
+                "a refused table is not tried again");
 }
 
 /// A pass added after the engine's own, owning state: one row in a table

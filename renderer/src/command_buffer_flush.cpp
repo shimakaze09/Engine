@@ -381,10 +381,7 @@ void flush_renderer_view(const RenderViewDesc &view,
   // earlier pass writes is a programming error: it is reported once per
   // backend, before its first view draws, rather than drawing from a stale
   // target every frame. The state its passes own is built then too.
-  if (!backend.framePasses.initialized && !backend.framePasses.refused) {
-    static_cast<void>(
-        init_frame_pass_set(backend.framePasses, engine_frame_passes(), dev));
-  }
+  prepare_frame_pass_set(backend.framePasses, engine_frame_passes(), dev);
   ctx.viewDesc = &view;
   run_frame_pass_set(backend.framePasses, ctx);
 

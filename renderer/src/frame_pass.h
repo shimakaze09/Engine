@@ -179,6 +179,12 @@ void run_frame_passes(std::span<const FramePass> passes,
 bool init_frame_pass_set(FramePassSet &set, std::span<const FramePass> passes,
                          const RenderDevice *dev) noexcept;
 
+/// Initializes `set` with `passes` unless it is initialized or refused
+/// them already: once per backend, before its first view draws.
+void prepare_frame_pass_set(FramePassSet &set,
+                            std::span<const FramePass> passes,
+                            const RenderDevice *dev) noexcept;
+
 /// After a shader reload: resolves each owning pass's state again,
 /// logging a pass that becomes unavailable or available. Nothing for an
 /// uninitialized set.
