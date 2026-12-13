@@ -2,16 +2,25 @@
 // naming the frame resources it reads and writes, an optional test of
 // whether it runs for this view, and its body. The view flush runs the
 // engine's table in order, and backend initialization checks the table:
-// a pass that reads what no earlier pass writes is reported by name. This
-// is the thin record of Frostbite's frame graph and Unreal's RDG that the
-// renderer's own passes keep their imperative bodies inside; adding a
-// pass is one row, and a test can build a table of its own.
+// a pass that reads what no earlier pass writes is reported by name. A
+// pass may own state across frames (its programs, buffers and scratch):
+// its lifecycle names the state's type, and a FramePassSet places it in
+// one fixed block when the table is first used, builds it, rebuilds its
+// programs after a shader reload and releases it, so a pass is one row
+// and one file and needs no member on the backend. This is the thin record
+// of Frostbite's frame graph and Unreal's RDG that the renderer's own
+// passes keep their imperative bodies inside; a test can build a table of
+// its own.
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <span>
+
+#include "engine/renderer/render_device.h"
 
 namespace engine::renderer {
 
@@ -52,6 +61,24 @@ constexpr FrameResourceSet frame_resource_bit(FrameResource resource) noexcept {
 /// The name a report gives `resource`; "unknown" past the enumeration.
 const char *frame_resource_name(FrameResource resource) noexcept;
 
+/// How a pass builds, rebuilds and releases the state it owns across
+/// frames. Each entry is given the state's storage; make_frame_pass_
+/// lifecycle fills them from typed functions.
+struct FramePassLifecycle final {
+  /// Bytes and alignment of the state; 0 bytes owns none.
+  std::size_t stateBytes = 0U;
+  std::size_t stateAlign = 1U;
+  /// Constructs the state in its storage and builds its programs and
+  /// resources; false leaves the pass unavailable, and it does not run.
+  /// Cold, render thread; may allocate.
+  bool (*init)(void *state, const RenderDevice *dev) noexcept = nullptr;
+  /// After a shader reload: resolves the programs again; false makes the
+  /// pass unavailable until a later reload brings it back.
+  bool (*resolve)(void *state, const RenderDevice *dev) noexcept = nullptr;
+  /// Releases what init built and destroys the state.
+  void (*release)(void *state, const RenderDevice *dev) noexcept = nullptr;
+};
+
 /// One pass of a view's flush.
 struct FramePass final {
   /// Named in reports; static storage.
@@ -60,9 +87,77 @@ struct FramePass final {
   FrameResourceSet writes = 0U;
   /// Whether the pass runs for this view this frame; null runs it always.
   bool (*enabled)(const FrameFlushContext &ctx) noexcept = nullptr;
-  /// The pass's body. Render thread.
+  /// The pass's body; a pass that owns state finds it in ctx.passState
+  /// (frame_pass_state). Render thread.
   void (*run)(FrameFlushContext &ctx) noexcept = nullptr;
+  /// The state the pass owns; none by default.
+  FramePassLifecycle lifecycle{};
 };
+
+/// A lifecycle for state of type `State` from typed functions: `Init`
+/// runs on a value-initialized State, `Resolve` after each shader reload
+/// and `Release` before the State is destroyed.
+template <typename State, bool (*Init)(State &, const RenderDevice *) noexcept,
+          bool (*Resolve)(State &, const RenderDevice *) noexcept,
+          void (*Release)(State &, const RenderDevice *) noexcept>
+constexpr FramePassLifecycle make_frame_pass_lifecycle() noexcept {
+  return FramePassLifecycle{
+      sizeof(State), alignof(State),
+      [](void *state, const RenderDevice *dev) noexcept {
+        return Init(*::new (state) State{}, dev);
+      },
+      [](void *state, const RenderDevice *dev) noexcept {
+        return Resolve(*std::launder(static_cast<State *>(state)), dev);
+      },
+      [](void *state, const RenderDevice *dev) noexcept {
+        State *typed = std::launder(static_cast<State *>(state));
+        Release(*typed, dev);
+        typed->~State();
+      }};
+}
+
+/// The state a running pass owns, as the State its lifecycle placed:
+/// `passState` is FrameFlushContext::passState.
+template <typename State> State &frame_pass_state(void *passState) noexcept {
+  return *std::launder(static_cast<State *>(passState));
+}
+
+/// Passes one set holds; the engine's table and anything a test adds.
+inline constexpr std::size_t kMaxFramePasses = 32U;
+/// Bytes of state all of one set's passes own together, preallocated with
+/// the set so a frame allocates nothing.
+inline constexpr std::size_t kFramePassStateBytes = 4096U;
+/// The strictest alignment a pass's state may ask for: a 128-bit vector's.
+/// Fixed rather than std::max_align_t's, which is 8 on Apple's arm64.
+inline constexpr std::size_t kFramePassStateAlign = 16U;
+
+/// A pass table with the state its passes own. Initialized once, before
+/// the table's first use; a table it refuses leaves it uninitialized.
+struct FramePassSet final {
+  std::span<const FramePass> passes{};
+  bool initialized = false;
+  /// Its last init refused the table; a caller does not try it again.
+  bool refused = false;
+  /// Where each pass's state starts in `storage`; valid for passes that
+  /// own state.
+  std::array<std::uint16_t, kMaxFramePasses> offsets =
+      std::array<std::uint16_t, kMaxFramePasses>();
+  /// Whether each pass may run: its init, then its last resolve, held.
+  std::array<bool, kMaxFramePasses> available =
+      std::array<bool, kMaxFramePasses>();
+  alignas(kFramePassStateAlign)
+      std::array<std::byte, kFramePassStateBytes> storage =
+          std::array<std::byte, kFramePassStateBytes>();
+};
+
+/// The storage of pass `index`'s state in `set`; null for a pass that
+/// owns none. Valid once `set` is initialized.
+inline void *frame_pass_set_state(FramePassSet &set,
+                                  std::size_t index) noexcept {
+  return (set.passes[index].lifecycle.stateBytes > 0U)
+             ? static_cast<void *>(set.storage.data() + set.offsets[index])
+             : nullptr;
+}
 
 /// Checks `passes` in order and logs an Error for each resource a pass
 /// reads that no earlier pass writes, naming the pass and the resource,
@@ -73,10 +168,39 @@ struct FramePass final {
 /// log; allocates nothing.
 std::size_t validate_frame_passes(std::span<const FramePass> passes) noexcept;
 
-/// Runs each pass of `passes` whose enabled test passes, in order.
-/// Render thread.
+/// Runs each pass of `passes` whose enabled test passes, in order, for a
+/// table whose passes own no state. Render thread.
 void run_frame_passes(std::span<const FramePass> passes,
                       FrameFlushContext &ctx) noexcept;
+
+/// Checks `passes` (validate_frame_passes, at most kMaxFramePasses, their
+/// states fitting kFramePassStateBytes), places each pass's state in
+/// `set` and initializes it. False, logged and with `set` left
+/// uninitialized and marked refused, when the table is refused; a pass whose
+/// init fails is logged and left unavailable while the rest run. `set` must be
+/// released first if it was initialized. Cold, render thread.
+bool init_frame_pass_set(FramePassSet &set, std::span<const FramePass> passes,
+                         const RenderDevice *dev) noexcept;
+
+/// Initializes `set` with `passes` unless it is initialized or refused
+/// them already: once per backend, before its first view draws.
+void prepare_frame_pass_set(FramePassSet &set,
+                            std::span<const FramePass> passes,
+                            const RenderDevice *dev) noexcept;
+
+/// After a shader reload: resolves each owning pass's state again,
+/// logging a pass that becomes unavailable or available. Nothing for an
+/// uninitialized set.
+void resolve_frame_pass_set(FramePassSet &set,
+                            const RenderDevice *dev) noexcept;
+
+/// Releases every pass's state and leaves `set` uninitialized.
+void release_frame_pass_set(FramePassSet &set,
+                            const RenderDevice *dev) noexcept;
+
+/// Runs the set's available passes whose enabled test passes, in order,
+/// each with its state in ctx.passState. Render thread; allocates nothing.
+void run_frame_pass_set(FramePassSet &set, FrameFlushContext &ctx) noexcept;
 
 /// The engine's view flush, in order: shadows, scene captures, the
 /// deferred or forward path, particles, the debug overlay, the scene
