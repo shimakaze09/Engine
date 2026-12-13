@@ -239,6 +239,10 @@ struct BgfxDeviceContext final {
   bgfx::FrameBufferHandle passFrameBuffer = BGFX_INVALID_HANDLE;
   BgfxPassRect passViewport{};
   BgfxPassRect passScissor{};
+  // Whether the current view holds a clear or a draw: bgfx applies a
+  // view's scissor to everything in it, so a scissor set after either
+  // continues the pass in a fresh view.
+  bool passViewUsed = false;
   std::uint32_t boundTextures[kMaxTextureSlots] = {};
   BgfxStorageBinding boundStorage[kMaxTextureSlots] = {};
   // True while the current view is a compute pass (opened by a dispatch,

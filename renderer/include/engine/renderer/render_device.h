@@ -634,10 +634,11 @@ struct RenderDevice final {
   void (*apply_render_state)(const RenderState &state) noexcept = nullptr;
   void (*set_viewport)(std::int32_t x, std::int32_t y, std::int32_t w,
                        std::int32_t h) noexcept = nullptr;
-  // Clips the current pass, its clear and every draw in it, to `rect`
-  // (in the coordinates set_viewport takes); a zero-area rect turns the
-  // scissor off. Binding a render target starts a pass unclipped. A
-  // negative extent is dropped and counted.
+  // Clips what the current pass clears and draws after this call to
+  // `rect` (in the coordinates set_viewport takes); a zero-area rect turns
+  // the scissor off. What the pass recorded before keeps the scissor it
+  // was recorded under. Binding a render target starts a pass unclipped.
+  // A negative extent is dropped and counted.
   void (*set_scissor)(const ScissorRect &rect) noexcept = nullptr;
   void (*clear)(ClearFlags flags, float r, float g, float b,
                 float a) noexcept = nullptr;

@@ -199,7 +199,8 @@ void test_scissor_bounds(TestContext &t, const RenderDevice *dev) {
 /// A clear under a scissor takes a view of its own, since not every bgfx
 /// renderer clips a view's clear to its scissor, and the pass carries on
 /// in a fresh view after it; an unclipped clear, or one whose scissor
-/// misses the viewport, takes none.
+/// misses the viewport, takes none. A scissor set after recorded work
+/// starts a fresh view, since some renderers clip a view's whole clear.
 void test_scissored_clear_views(TestContext &t, const RenderDevice *dev) {
   const std::uint16_t &views = bgfx_backend::device_context().viewsUsed;
   const std::uint16_t &current = bgfx_backend::device_context().currentView;
@@ -218,6 +219,20 @@ void test_scissored_clear_views(TestContext &t, const RenderDevice *dev) {
   dev->clear(ClearFlags::Color, 1.0F, 0.0F, 0.0F, 1.0F);
   t.check(views == before,
           "a scissor outside the viewport clears nothing and takes no view");
+
+  // bgfx scissors a whole view, so a scissor set after a clear or a draw
+  // continues the pass in a fresh view and leaves those unclipped.
+  dev->bind_render_target(kBackBufferTarget);
+  dev->set_viewport(0, 0, 64, 64);
+  dev->clear(ClearFlags::Color, 0.0F, 0.0F, 1.0F, 1.0F);
+  before = views;
+  dev->set_scissor(ScissorRect{0, 0, 32, 64});
+  t.check(views == before + 1U,
+          "a scissor after a clear continues the pass in a fresh view");
+  before = views;
+  dev->set_scissor(ScissorRect{0, 0, 16, 64});
+  t.check(views == before,
+          "a scissor over a view that holds nothing yet takes none");
 }
 
 /// A device without stencil: the backend's own caps flag is cleared for

@@ -61,6 +61,22 @@ bool is_empty(BgfxPassRect rect) noexcept {
   return (rect.width == 0U) || (rect.height == 0U);
 }
 
+/// Carries the pass on in a fresh view on `target` with `viewport` and
+/// `scissor`, so what it records next lands after everything before.
+void continue_pass(bgfx::FrameBufferHandle target, BgfxPassRect viewport,
+                   BgfxPassRect scissor) noexcept {
+  BgfxDeviceContext &ctx = device_context();
+  std::uint16_t next = 0U;
+  if (!claim_sequential_view(target, &next)) {
+    return;
+  }
+  ctx.currentView = next;
+  set_pass_viewport(next, viewport);
+  ctx.passScissor = scissor;
+  bgfx::setViewScissor(next, scissor.x, scissor.y, scissor.width,
+                       scissor.height);
+}
+
 void bgfx_set_viewport(std::int32_t x, std::int32_t y, std::int32_t w,
                        std::int32_t h) noexcept {
   if ((w < 0) || (h < 0)) {
@@ -81,14 +97,20 @@ void bgfx_set_scissor(const ScissorRect &rect) noexcept {
     return;
   }
   // bgfx clips the view's draws to the view scissor, and reads a
-  // zero-area rectangle as none, the contract's own meaning.
+  // zero-area rectangle as none, the contract's own meaning. It clips the
+  // whole view, so a view already holding work is left as it is.
   BgfxDeviceContext &ctx = device_context();
-  ctx.passScissor = {static_cast<std::uint16_t>(rect.x),
-                     static_cast<std::uint16_t>(rect.y),
-                     static_cast<std::uint16_t>(rect.width),
-                     static_cast<std::uint16_t>(rect.height)};
-  bgfx::setViewScissor(ctx.currentView, ctx.passScissor.x, ctx.passScissor.y,
-                       ctx.passScissor.width, ctx.passScissor.height);
+  const BgfxPassRect scissor{static_cast<std::uint16_t>(rect.x),
+                             static_cast<std::uint16_t>(rect.y),
+                             static_cast<std::uint16_t>(rect.width),
+                             static_cast<std::uint16_t>(rect.height)};
+  if (ctx.passViewUsed) {
+    continue_pass(ctx.passFrameBuffer, ctx.passViewport, scissor);
+    return;
+  }
+  ctx.passScissor = scissor;
+  bgfx::setViewScissor(ctx.currentView, scissor.x, scissor.y, scissor.width,
+                       scissor.height);
 }
 
 /// Clears the part of the pass's viewport inside its scissor on a view of
@@ -102,7 +124,6 @@ void clear_under_scissor(std::uint16_t flags, std::uint32_t rgba) noexcept {
   const BgfxPassRect scissor = ctx.passScissor;
   const BgfxPassRect cleared = intersect(viewport, scissor);
   std::uint16_t clearView = 0U;
-  std::uint16_t next = 0U;
   if (is_empty(cleared) || !claim_sequential_view(target, &clearView)) {
     return;
   }
@@ -110,14 +131,7 @@ void clear_under_scissor(std::uint16_t flags, std::uint32_t rgba) noexcept {
                     cleared.height);
   bgfx::setViewClear(clearView, flags, rgba, 1.0F, 0U);
   bgfx::touch(clearView);
-  if (!claim_sequential_view(target, &next)) {
-    return;
-  }
-  ctx.currentView = next;
-  set_pass_viewport(next, viewport);
-  ctx.passScissor = scissor;
-  bgfx::setViewScissor(next, scissor.x, scissor.y, scissor.width,
-                       scissor.height);
+  continue_pass(target, viewport, scissor);
 }
 
 void bgfx_clear(ClearFlags flags, float r, float g, float b, float a) noexcept {
@@ -132,6 +146,7 @@ void bgfx_clear(ClearFlags flags, float r, float g, float b, float a) noexcept {
   bgfx::setViewClear(ctx.currentView, bgfx_clear_flags(flags),
                      bgfx_clear_rgba(r, g, b, a), 1.0f, 0U);
   bgfx::touch(ctx.currentView);
+  ctx.passViewUsed = true;
 }
 
 } // namespace
@@ -142,6 +157,7 @@ void begin_pass_view(std::uint16_t view,
   ctx.passFrameBuffer = frameBuffer;
   ctx.passViewport = BgfxPassRect{};
   ctx.passScissor = BgfxPassRect{};
+  ctx.passViewUsed = false;
   bgfx::setViewScissor(view);
 }
 

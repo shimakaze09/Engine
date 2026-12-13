@@ -75,9 +75,8 @@ bool claim_sequential_view(bgfx::FrameBufferHandle frameBuffer,
   ++ctx.viewsUsed;
   bgfx::setViewFrameBuffer(view, frameBuffer);
   bgfx::setViewMode(view, bgfx::ViewMode::Sequential);
-  // View state persists per id across frames: a view keeping an earlier
-  // frame's (or the startup IBL cook's) clear or scissor would wipe or
-  // clip its own input.
+  // View state persists per id across frames, so an earlier frame's clear
+  // or scissor would wipe or clip this pass's input.
   bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
   begin_pass_view(view, frameBuffer);
   *outView = view;
@@ -625,6 +624,7 @@ void bgfx_submit_draw(std::uint64_t stateBits) noexcept {
   }
   bgfx::setState(stateBits);
   bgfx::setStencil(bgfx_stencil_bits(ctx.currentState.stencil));
+  ctx.passViewUsed = true;
   apply_staged_uniforms();
   apply_program_samplers(*program);
   bgfx::submit(ctx.currentView, program->handle);
