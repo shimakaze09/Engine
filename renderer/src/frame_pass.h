@@ -301,8 +301,9 @@ void release_frame_pass_set(FramePassSet &set,
 void run_frame_pass_set(FramePassSet &set, FrameFlushContext &ctx) noexcept;
 
 /// The engine's view flush, in order: shadows, scene captures, the
-/// deferred or forward path, particles, the debug overlay, the velocity
-/// and temporal AA, the post passes and the present.
+/// deferred or forward path, the sky, what draws forward over them,
+/// particles, the debug overlay, the velocity and temporal AA, the post
+/// passes and the present.
 std::span<const FramePass> engine_frame_passes() noexcept;
 
 /// The sub-pixel jitter the current view's (backend.currentView)

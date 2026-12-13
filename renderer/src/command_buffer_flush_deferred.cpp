@@ -70,94 +70,81 @@ DeviceTextureHandle create_r32f_data_texture(const RenderDevice *dev,
 
 } // namespace
 
+bool seed_scene_depth(FrameFlushContext &ctx) noexcept {
+  if (ctx.sceneDepthSeeded) {
+    return true;
+  }
+  const BackendState &backend = ctx.backend;
+  const RenderDevice *dev = ctx.dev;
+  const PassResources &passRes = ctx.passRes;
+  const TargetRect rect{0, 0, ctx.drawableWidth, ctx.drawableHeight};
+  const RenderTargetHandle sceneTarget =
+      pass_resource_target(passRes.sceneColor);
+  if (dev->caps.depthBlit && (dev->copy_depth != nullptr)) {
+    dev->copy_depth(pass_resource_target(passRes.gbufferAlbedo), sceneTarget,
+                    ctx.drawableWidth, ctx.drawableHeight);
+    ctx.sceneDepthSeeded = true;
+    return true;
+  }
+  // No depth blit: seed the scene target's depth with a fullscreen draw
+  // (DepthTest::Always writes every texel; colorWrite off leaves the
+  // lighting output untouched).
+  if (backend.depthCopyProgram == kInvalidDeviceProgram) {
+    return false;
+  }
+  bind_pass_target(dev, sceneTarget, rect);
+  RenderState seedState{DepthTest::Always, true, BlendMode::Disabled,
+                        CullMode::None};
+  seedState.colorWrite = false;
+  dev->apply_render_state(seedState);
+  dev->bind_program(backend.depthCopyProgram);
+  dev->bind_texture_slot(0U, pass_resource_texture(passRes.gbufferDepth));
+  if (backend.depthCopyDepthLoc.valid()) {
+    dev->set_param_i32(backend.depthCopyDepthLoc, 0);
+  }
+  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
+  dev->bind_texture_slot(0U, kInvalidDeviceTexture);
+  dev->bind_program(kInvalidDeviceProgram);
+  ctx.sceneDepthSeeded = true;
+  return true;
+}
+
 void flush_deferred_path(FrameFlushContext &ctx) noexcept {
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   const SceneLightData &lights = ctx.lights;
-  const CommandBufferView &commandBufferView = ctx.commandBufferView;
-  const GpuMeshRegistry *registry = ctx.registry;
   const PassResources &passRes = ctx.passRes;
   const int drawableWidth = ctx.drawableWidth;
   const int drawableHeight = ctx.drawableHeight;
-  const std::size_t opaqueCount = ctx.opaqueCount;
-  const std::size_t totalCount = ctx.totalCount;
-  const float timeSeconds = ctx.timeSeconds;
   const DistanceFogSettings &fogSettings = ctx.fogSettings;
   const HeightFogSettings &heightFogSettings = ctx.heightFogSettings;
   const math::Mat4 &viewMat = ctx.viewMat;
   const math::Mat4 &projMat = ctx.projMat;
-  const math::Mat4 &viewProjection = ctx.viewProjection;
   const IblSelection &ibl = ctx.ibl;
-  const DeviceTextureHandle envSkyboxTexture = ctx.envSkyboxTexture;
   const int gbufferDebugMode = ctx.gbufferDebugMode;
   const bool shadowEnabled = ctx.shadowEnabled;
   const bool doSpotShadows = ctx.doSpotShadows;
   const bool doPointShadows = ctx.doPointShadows;
   RendererFrameStats &frameStats = ctx.frameStats;
-    auto ensureSceneDepthHasOpaque = [&]() noexcept -> bool {
-      if (ctx.sceneDepthSeeded) {
-        return true;
-      }
-      const RenderTargetHandle gbufferTarget =
-          pass_resource_target(passRes.gbufferAlbedo);
-      const RenderTargetHandle sceneTarget =
-          pass_resource_target(passRes.sceneColor);
-      if (dev->caps.depthBlit && (dev->copy_depth != nullptr)) {
-        dev->copy_depth(gbufferTarget, sceneTarget, drawableWidth,
-                        drawableHeight);
-        bind_pass_target(dev, sceneTarget,
-                         {0, 0, drawableWidth, drawableHeight});
-        ctx.sceneDepthSeeded = true;
-        return true;
-      }
-      // No depth blit: seed the scene target's depth with a fullscreen
-      // draw (DepthTest::Always writes every texel; colorWrite off
-      // leaves the lighting output untouched).
-      if (backend.depthCopyProgram == kInvalidDeviceProgram) {
-        return false;
-      }
-      bind_pass_target(dev, sceneTarget, {0, 0, drawableWidth, drawableHeight});
-      RenderState seedState{DepthTest::Always, true, BlendMode::Disabled,
-                            CullMode::None};
-      seedState.colorWrite = false;
-      dev->apply_render_state(seedState);
-      dev->bind_program(backend.depthCopyProgram);
-      dev->bind_texture_slot(0U, pass_resource_texture(passRes.gbufferDepth));
-      if (backend.depthCopyDepthLoc.valid()) {
-        dev->set_param_i32(backend.depthCopyDepthLoc, 0);
-      }
-      dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
-      dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-      dev->bind_program(kInvalidDeviceProgram);
-      // The seed is a pass of its own, as the blit above is: what draws
-      // next starts a fresh view. On bgfx's Direct3D 12 backend the sky
-      // drawn in the seed's view after it took none of its own uniforms
-      // and came out one fixed colour whatever the turbidity, on WARP and
-      // reported on hardware; in a view of its own it draws as the forward
-      // path does (engine_integration_deferred_sky_gpu).
-      bind_pass_target(dev, sceneTarget, {0, 0, drawableWidth, drawableHeight});
-      ctx.sceneDepthSeeded = true;
-      return true;
-    };
 
-    // The SSAO pass ran ahead of this one when it is on (ssao_pass.h).
-    const bool ssaoEnabled = ctx.ambientOcclusion != kInvalidDeviceTexture;
+  // The SSAO pass ran ahead of this one when it is on (ssao_pass.h).
+  const bool ssaoEnabled = ctx.ambientOcclusion != kInvalidDeviceTexture;
 
-    // The table's shape is settled before the buffer is sized: a wrapped
-    // table ends in a partial row, and the upload covers the whole
-    // rectangle, so the buffer must reach past the last tile to the end
-    // of that row. The padding is never addressed — the shader's flat
-    // tile index stays inside the grid — it only has to exist.
-    // The diagnostic cvar can only lower the limit: a wrapped table is
-    // reachable natively only on a drawable wider than any common
-    // display, so this is how that layout is exercised on one.
-    int tileTableLimit = static_cast<int>(dev->caps.maxTextureDimension);
-    const int tileTableLimitOverride =
-        backend.cvars.tileTableMaxDimension.get_int(0);
-    if ((tileTableLimitOverride > 0) &&
-        (tileTableLimitOverride < tileTableLimit)) {
-      tileTableLimit = tileTableLimitOverride;
-    }
+  // The table's shape is settled before the buffer is sized: a wrapped
+  // table ends in a partial row, and the upload covers the whole
+  // rectangle, so the buffer must reach past the last tile to the end
+  // of that row. The padding is never addressed — the shader's flat
+  // tile index stays inside the grid — it only has to exist.
+  // The diagnostic cvar can only lower the limit: a wrapped table is
+  // reachable natively only on a drawable wider than any common
+  // display, so this is how that layout is exercised on one.
+  int tileTableLimit = static_cast<int>(dev->caps.maxTextureDimension);
+  const int tileTableLimitOverride =
+      backend.cvars.tileTableMaxDimension.get_int(0);
+  if ((tileTableLimitOverride > 0) &&
+      (tileTableLimitOverride < tileTableLimit)) {
+    tileTableLimit = tileTableLimitOverride;
+  }
     TileTextureLayout tileLayout{};
     const bool tileLayoutValid = compute_tile_texture_layout(
         (drawableWidth + kTileSize - 1) / kTileSize,
@@ -619,162 +606,6 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
                              kInvalidDeviceTexture);
       dev->bind_program(kInvalidDeviceProgram);
       gpu_profiler_end_pass(GpuPassId::DeferredLighting);
-    }
-
-    const SkyModel skyModel = selected_sky_model();
-    // The environment lights every sky model; only the cubemap model shows
-    // it as the sky.
-    const DeviceTextureHandle skyboxTexture = (skyModel == SkyModel::Cubemap)
-                                                  ? envSkyboxTexture
-                                                  : kInvalidDeviceTexture;
-    const math::Mat4 skyProj = sky_projection_matrix(
-        ctx.backend.view().camera, (drawableHeight > 0)
-                                       ? (static_cast<float>(drawableWidth) /
-                                          static_cast<float>(drawableHeight))
-                                       : 1.0F);
-    if (skyboxTexture != kInvalidDeviceTexture) {
-      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
-                       {0, 0, drawableWidth, drawableHeight});
-      if (ensureSceneDepthHasOpaque()) {
-        draw_skybox(backend, dev, viewMat, skyProj, skyboxTexture, frameStats);
-      }
-    } else if ((skyModel == SkyModel::Hosek) && backend.hosekSkyAvailable) {
-      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
-                       {0, 0, drawableWidth, drawableHeight});
-      if (ensureSceneDepthHasOpaque()) {
-        draw_hosek_sky(backend, dev, viewMat, skyProj, lights, frameStats);
-      }
-    } else if (((skyModel == SkyModel::Preetham) ||
-                (skyModel == SkyModel::Hosek)) &&
-               backend.preethamSkyAvailable) {
-      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
-                       {0, 0, drawableWidth, drawableHeight});
-      if (ensureSceneDepthHasOpaque()) {
-        draw_preetham_sky(backend, dev, viewMat, skyProj, lights, frameStats);
-      }
-    }
-
-    // Opaque runs the G-Buffer could not express, in key order, plus the
-    // transparent tail. Both draw forward over the deferred depth.
-    std::size_t forwardOpaqueRuns = 0U;
-    {
-      ShadingProgramRun run{};
-      for (std::size_t cursor = 0U;
-           next_program_run(commandBufferView, &cursor, opaqueCount, &run);) {
-        if (run.programId != static_cast<std::uint8_t>(ShadingModel::Pbr)) {
-          ++forwardOpaqueRuns;
-        }
-      }
-    }
-
-    if ((opaqueCount < totalCount) || (forwardOpaqueRuns > 0U)) {
-      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
-                       {0, 0, drawableWidth, drawableHeight});
-
-      // Carry opaque deferred depth into the scene target so forward
-      // draws depth-test against G-Buffer geometry. This binds again on
-      // its blit path, so the viewport below is the one these draws use.
-      static_cast<void>(ensureSceneDepthHasOpaque());
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
-      dev->bind_program(backend.pbrProgram);
-
-      if (backend.pbrTimeLocation.valid()) {
-        dev->set_param_f32(backend.pbrTimeLocation, timeSeconds);
-      }
-      if (backend.pbrCameraPosLocation.valid()) {
-        dev->set_param_vec3(backend.pbrCameraPosLocation,
-                            &ctx.backend.view().camera.position.x);
-      }
-      if (backend.pbrViewLocation.valid()) {
-        dev->set_param_mat4(backend.pbrViewLocation, &viewMat.columns[0].x);
-      }
-      if (backend.pbrViewProjectionLocation.valid()) {
-        dev->set_param_mat4(backend.pbrViewProjectionLocation,
-                              &viewProjection.columns[0].x);
-      }
-      if (backend.pbrUseInstancingLocation.valid()) {
-        dev->set_param_i32(backend.pbrUseInstancingLocation, 0);
-      }
-      upload_pbr_lighting_uniforms(backend, dev, lights);
-      apply_pbr_ibl_uniforms(backend, dev, ibl);
-      upload_pbr_distance_fog_uniforms(backend, dev, fogSettings);
-      upload_pbr_height_fog_uniforms(backend, dev, heightFogSettings);
-      bind_pbr_shadow_uniforms(backend, dev, lights, shadowEnabled,
-                               doSpotShadows, doPointShadows);
-      if (backend.pbrAlbedoMapLocation.valid())
-        dev->set_param_i32(backend.pbrAlbedoMapLocation, 0);
-
-      const ForwardDrawProgram transparentProgram =
-          pbr_forward_draw_program(backend);
-
-      auto drawForwardTransparent = [&](std::size_t start, std::size_t end,
-                                        std::uint8_t programId) {
-        ForwardDrawBindings bindings{};
-        bindings.lights = &lights;
-        for (std::size_t i = start; i < end; ++i) {
-          const DrawCommand &cmd = commandBufferView.data[i];
-          const GpuMesh *mesh = lookup_gpu_mesh(registry, cmd.mesh);
-          if ((mesh == nullptr) ||
-              (mesh->geometry == kInvalidDeviceGeometry) ||
-              (mesh->vertexCount == 0U)) {
-            continue;
-          }
-          select_forward_command_lights(backend, dev, cmd, *mesh, &bindings);
-          upload_forward_material(transparentProgram, backend, dev, cmd,
-                                  &bindings);
-          draw_forward_command(transparentProgram, backend, dev, programId, cmd,
-                               *mesh, viewProjection, &frameStats);
-        }
-      };
-
-      DeviceProgramHandle boundProgram = backend.pbrProgram;
-      const auto bindProgramForRun = [&](DeviceProgramHandle program) {
-        if (program == boundProgram) {
-          return;
-        }
-        dev->bind_program(program);
-        boundProgram = program;
-        // Parameter values are registry-global by name and carry across a
-        // bind, but a sampler uniform left at its default unit aliases
-        // whatever sits there, so each newly bound program gets its units.
-        apply_pbr_ibl_uniforms(backend, dev, ibl);
-        if (backend.pbrAlbedoMapLocation.valid()) {
-          dev->set_param_i32(backend.pbrAlbedoMapLocation, 0);
-        }
-      };
-
-      // Opaque state, depth written: these are opaque draws that simply
-      // could not go through the G-Buffer.
-      ShadingProgramRun run{};
-      for (std::size_t cursor = 0U;
-           next_program_run(commandBufferView, &cursor, opaqueCount, &run);) {
-        if (run.programId == static_cast<std::uint8_t>(ShadingModel::Pbr)) {
-          continue;
-        }
-        bindProgramForRun(shading_program(backend, run.programId));
-        drawForwardTransparent(run.first, run.first + run.count, run.programId);
-      }
-
-      if (opaqueCount < totalCount) {
-        dev->apply_render_state(RenderState{DepthTest::Less, false,
-                                            BlendMode::Alpha,
-                                            CullMode::None});
-        // Depth-sorted, so programs alternate: each run binds as found.
-        for (std::size_t cursor = opaqueCount;
-             next_program_run(commandBufferView, &cursor, totalCount, &run);) {
-          bindProgramForRun(shading_program(backend, run.programId));
-          drawForwardTransparent(run.first, run.first + run.count,
-                                 run.programId);
-        }
-        dev->apply_render_state(RenderState{DepthTest::Less, true,
-                                            BlendMode::Disabled,
-                                            CullMode::Back});
-      }
-      bindProgramForRun(backend.pbrProgram);
-      dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-      unbind_pbr_shadow_textures(dev);
-      unbind_pbr_ibl_textures(dev);
-      dev->bind_program(kInvalidDeviceProgram);
     }
 
     frameStats.gpuGBufferMs = gpu_profiler_pass_ms(GpuPassId::GBuffer);

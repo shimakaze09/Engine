@@ -1,4 +1,5 @@
-// Holds the deferred path (flush_deferred_path) to one device-call
+// Holds the deferred path (flush_deferred_path) and the passes that draw
+// over it, the sky and the forward-over pass, to one device-call
 // invariant: a pass that binds a render target sets that target's
 // viewport before it draws anything.
 //
@@ -21,13 +22,15 @@
 #include "engine/core/cvar.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/gpu_profiler.h"
+#include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
 #include "engine/renderer/render_device.h"
-#include "engine/renderer/light_culling.h"
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
+#include "forward_over_pass.h"
+#include "sky_pass.h"
 
 #include "../fake_render_device.h"
 
@@ -63,6 +66,21 @@ struct FakeDeviceLog final {
 FakeDeviceLog g_log{};
 GpuMesh g_mesh{};
 
+/// The camera forward-and-projection parameter the forward draws upload,
+/// and the value last uploaded to it.
+constexpr ShaderParam kForwardOrtho{77};
+bool g_forwardOrthoUploaded = false;
+float g_forwardOrtho[4] = {};
+
+void fake_set_param_vec4(ShaderParam param, const float *value) noexcept {
+  if ((param == kForwardOrtho) && (value != nullptr)) {
+    g_forwardOrthoUploaded = true;
+    for (int i = 0; i < 4; ++i) {
+      g_forwardOrtho[i] = value[i];
+    }
+  }
+}
+
 void fake_bind_render_target(RenderTargetHandle target) noexcept {
   g_log.currentTarget = target.value;
   g_log.record(Call::Bind);
@@ -79,7 +97,7 @@ void fake_draw_indexed(DeviceGeometryHandle, std::int32_t) noexcept {
   g_log.record(Call::Draw);
 }
 /// Installs the fake device table and clears its log. `depthBlit` picks
-/// which arm of ensureSceneDepthHasOpaque the path takes, because each
+/// which arm of seed_scene_depth the path takes, because each
 /// arm binds the scene target on its own.
 void reset_fake_device(bool depthBlit) noexcept {
   g_log = FakeDeviceLog{};
@@ -98,7 +116,7 @@ void reset_fake_device(bool depthBlit) noexcept {
   device.set_param_i32 = &tests::fake::set_param_i32;
   device.set_param_mat4 = &tests::fake::set_param_mat4;
   device.set_param_vec3 = &tests::fake::set_param_vec3;
-  device.set_param_vec4 = &tests::fake::set_param_vec4;
+  device.set_param_vec4 = &fake_set_param_vec4;
   device.set_param_vec4_array = &tests::fake::set_param_vec4_array;
   device.set_param_mat4_array = &tests::fake::set_param_mat4_array;
   device.set_param_mat3 = &tests::fake::set_param_mat3;
@@ -265,26 +283,60 @@ void check_every_draw_follows_a_viewport(const char *what) noexcept {
   CHECK(unscoped == 0U, "every draw has its own pass viewport");
 }
 
-/// The depth-blit arm of ensureSceneDepthHasOpaque binds the scene target
-/// and returns, so the forward tail's draws run on that bind.
+/// Runs the deferred path and the rows the frame pass table runs over it.
+void flush_deferred_rows(FrameFlushContext &ctx) noexcept {
+  flush_deferred_path(ctx);
+  if (sky_drawn(ctx)) {
+    flush_sky_pass(ctx);
+  }
+  if (draws_forward_over(ctx)) {
+    flush_forward_over_pass(ctx);
+  }
+}
+
+/// The depth-blit arm of seed_scene_depth copies the depth and returns,
+/// and the forward tail's draws run on the bind that follows it.
 void test_depth_blit_path() noexcept {
   reset_backend();
   reset_draws();
   reset_fake_device(true);
   FrameFlushContext ctx = make_context();
-  flush_deferred_path(ctx);
+  flush_deferred_rows(ctx);
   check_every_draw_follows_a_viewport("depth blit");
 }
 
-/// Without the blit capability the same lambda seeds depth with its own
+/// Without the blit capability seed_scene_depth seeds depth with its own
 /// fullscreen draw, which must also be scoped.
 void test_depth_seed_path() noexcept {
   reset_backend();
   reset_draws();
   reset_fake_device(false);
   FrameFlushContext ctx = make_context();
-  flush_deferred_path(ctx);
+  flush_deferred_rows(ctx);
   check_every_draw_follows_a_viewport("depth seed");
+}
+
+/// The forward draws over the deferred depth upload the camera's forward
+/// direction and whether it is orthographic, as the forward path's do:
+/// they used to leave the parameter at whatever an earlier forward frame
+/// had uploaded, so an orthographic camera's transparent draws over a
+/// deferred scene took a per-pixel view vector the opaque ones did not.
+void test_forward_over_uploads_camera_forward() noexcept {
+  reset_backend();
+  reset_draws();
+  reset_fake_device(true);
+  g_backend.pbrCameraForwardOrthoLocation = kForwardOrtho;
+  CameraState &camera = g_backend.view().camera;
+  camera.position = engine::math::Vec3(0.0F, 0.0F, 5.0F);
+  camera.target = engine::math::Vec3(0.0F, 0.0F, 0.0F);
+  camera.projection = CameraState::kProjectionOrthographic;
+  g_forwardOrthoUploaded = false;
+  FrameFlushContext ctx = make_context();
+  flush_deferred_rows(ctx);
+  CHECK(g_forwardOrthoUploaded,
+        "the forward draws over the deferred depth upload the camera forward");
+  CHECK((g_forwardOrtho[2] == -1.0F) && (g_forwardOrtho[3] == 1.0F),
+        "it is the camera's forward, marked orthographic");
 }
 
 } // namespace
@@ -293,6 +345,7 @@ void test_depth_seed_path() noexcept {
 int main() {
   test_depth_blit_path();
   test_depth_seed_path();
+  test_forward_over_uploads_camera_forward();
   if (g_failures != 0) {
     std::fprintf(stderr, "deferred_pass_viewport_test: %d failure(s)\n",
                  g_failures);

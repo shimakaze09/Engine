@@ -11,9 +11,11 @@
 #include "command_buffer_post_resources.h"
 #include "debug_overlay_pass.h"
 #include "dof_pass.h"
+#include "forward_over_pass.h"
 #include "fxaa_pass.h"
 #include "motion_blur_pass.h"
 #include "particle_pass.h"
+#include "sky_pass.h"
 #include "ssao_pass.h"
 #include "taa_pass.h"
 #include "tonemap_pass.h"
@@ -230,7 +232,7 @@ void run_present(FrameFlushContext &ctx) noexcept { present_view(ctx); }
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 17> kEnginePasses{{
+constexpr std::array<FramePass, 19> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
     {"g-buffer", 0U, kGBuffer, &is_deferred, &flush_gbuffer_pass},
@@ -239,6 +241,9 @@ constexpr std::array<FramePass, 17> kEnginePasses{{
      kSceneColor | kSceneDepth, &is_deferred, &flush_deferred_path},
     {"forward path", kShadowMaps, kSceneColor | kSceneDepth, &is_forward,
      &flush_forward_path},
+    {"sky", kSceneDepth, kSceneColor, &sky_drawn, &flush_sky_pass},
+    {"forward over", kShadowMaps | kSceneDepth, kSceneColor | kSceneDepth,
+     &draws_forward_over, &flush_forward_over_pass},
     {"particles", kSceneDepth, kSceneColor, nullptr, &run_particles,
      kParticleState},
     {"debug overlay", kSceneDepth, kSceneColor, &draws_overlays,

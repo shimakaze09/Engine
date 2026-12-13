@@ -2738,6 +2738,9 @@ engine_add_test_executable(engine_unit_deferred_pass_viewport
     deferred_pass_viewport_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_deferred.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/forward_draws.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/forward_over_pass.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/sky_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/program_parameter_upload.cpp
