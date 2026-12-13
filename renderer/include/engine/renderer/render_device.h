@@ -509,6 +509,13 @@ struct DeviceDebugStats final {
   /// engine's account of its texture memory, not a driver measurement.
   std::uint32_t liveTextures = 0U;
   std::uint64_t textureBytes = 0U;
+  /// The buffers the device holds, storage buffers' included, and the
+  /// bytes their GPU storage takes: an index buffer's from creation, a
+  /// vertex buffer's once a geometry or instance stream realizes it, a
+  /// stream buffer's never, since its data is copied per draw. The engine's
+  /// account, not a driver measurement.
+  std::uint32_t liveBuffers = 0U;
+  std::uint64_t bufferBytes = 0U;
   /// Passes the last finished frame opened (its render-target binds and
   /// compute passes), and the most any frame has opened since the device
   /// started: caps.maxFramePasses bounds both.

@@ -815,19 +815,22 @@ al.'s reconstruction filter over sixteen-pixel tiles:
 view's finishing: its exposure, its display transform -- Reinhard, ACES,
 Uncharted 2 or Khronos PBR Neutral -- and an optional LUT-strip colour grade,
 from the view's `ViewPostSettings` or, with none, the cvars:
-`engine_integration_post_profile_gpu`), GPU profiler, texture memory accounting
+`engine_integration_post_profile_gpu`), GPU profiler, GPU memory accounting
 (the device counts the textures it holds, render targets' included, and the
-bytes bgfx sizes each one's storage at; the frame stats carry them to the
-Profiler's GPU textures row, the stats overlay and `gpu_memory`:
-`engine_unit_render_device_bgfx`), frame pass accounting (each render-target
-bind and compute pass takes one of the device's views, so a frame may open 254
-passes and one past that draws nothing; the device counts each frame's passes
-and the peak, and the Profiler's Frame passes row and `frame_passes` show them
-against the budget, which the renderer's worst frame -- both views, every post
-effect, eight shadowed lights, eight scene captures, a probe bake and particles
--- stays inside: `engine_integration_frame_pass_budget_gpu`), screenshots (the
-next presented frame, or a rectangle of it, read back and saved as a PNG
-through the staged atomic write, with the result reported and logged).
+bytes bgfx sizes each one's storage at, and the buffers it holds, storage
+buffers' included, and the bytes their GPU storage takes, a vertex buffer's
+once a geometry realizes it and a stream buffer's never; the frame stats carry
+them to the Profiler's GPU textures and GPU buffers rows, the stats overlay and
+`gpu_memory`: `engine_unit_render_device_bgfx`), frame pass accounting (each
+render-target bind and compute pass takes one of the device's views, so a frame
+may open 254 passes and one past that draws nothing; the device counts each
+frame's passes and the peak, and the Profiler's Frame passes row and
+`frame_passes` show them against the budget, which the renderer's worst frame
+-- both views, every post effect, eight shadowed lights, eight scene captures,
+a probe bake and particles -- stays inside:
+`engine_integration_frame_pass_budget_gpu`), screenshots (the next presented
+frame, or a rectangle of it, read back and saved as a PNG through the staged
+atomic write, with the result reported and logged).
 
 ### `audio/`
 

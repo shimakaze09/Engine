@@ -42,8 +42,6 @@ namespace engine::renderer {
 using bgfx_detail::bgfx_reset_flags;
 using bgfx_detail::bgfx_state_bits;
 using bgfx_detail::bgfx_stencil_bits;
-using bgfx_detail::bgfx_stride_layout;
-using bgfx_detail::bgfx_vertex_layout;
 
 namespace bgfx_backend {
 
@@ -234,240 +232,6 @@ void reset_views() noexcept {
   ctx.currentView = 0U;
   ctx.viewsUsed = 1U;
   leave_compute_pass();
-}
-
-// --- Vertex staging ---
-
-// CPU copies of vertex buffers not yet realized on the GPU (see
-// BgfxBufferRecord::staging). Counted so a leak is observable: shutdown
-// has to free every one still held by a live record.
-std::size_t g_liveStagingBlocks = 0U;
-
-void *staging_alloc(std::size_t bytes) noexcept {
-  void *block = std::malloc(bytes);
-  if (block != nullptr) {
-    ++g_liveStagingBlocks;
-  }
-  return block;
-}
-
-void staging_free(void *block) noexcept {
-  if (block != nullptr) {
-    std::free(block);
-    --g_liveStagingBlocks;
-  }
-}
-
-// --- Buffers ---
-
-DeviceBufferHandle bgfx_create_buffer(const BufferDesc &desc) noexcept {
-  if (desc.sizeBytes < 0) {
-    drop_operation("create_buffer: negative size");
-    return kInvalidDeviceBuffer;
-  }
-  if (desc.usage == BufferUsage::Uniform) {
-    // bgfx exposes no arbitrary uniform-buffer binding; the caps flag is
-    // false and callers gate on it (uniform data reaches shaders through
-    // named parameters instead).
-    static bool logged = false;
-    if (!logged) {
-      logged = true;
-      core::log_message(core::LogLevel::Info, "render_device",
-                        "bgfx backend: uniform buffers unavailable "
-                        "(caps.uniformBlocks false)");
-    }
-    return kInvalidDeviceBuffer;
-  }
-
-  BgfxBufferRecord record{};
-  record.usage = desc.usage;
-  record.access = desc.access;
-  record.sizeBytes = static_cast<std::int32_t>(desc.sizeBytes);
-  const std::uint32_t sizeBytes =
-      static_cast<std::uint32_t>(desc.sizeBytes);
-  // Both access modes realize as resizable dynamic storage: the engine
-  // contract lets "static" buffers be re-specified, which bgfx static
-  // buffers cannot do (a never-updated static fast path is a Phase G
-  // measurement). Vertex data stages CPU-side until a geometry or
-  // instance-stream attachment supplies the layout bgfx requires at
-  // buffer creation.
-  if (desc.usage == BufferUsage::Index) {
-    record.index = bgfx::createDynamicIndexBuffer(
-        (sizeBytes > 4U) ? (sizeBytes / 4U) : 1U,
-        BGFX_BUFFER_INDEX32 | BGFX_BUFFER_ALLOW_RESIZE);
-    if (!bgfx::isValid(record.index)) {
-      core::log_message(core::LogLevel::Error, "render_device",
-                        "bgfx backend: index buffer creation failed");
-      return kInvalidDeviceBuffer;
-    }
-    if ((desc.data != nullptr) && (sizeBytes > 0U)) {
-      bgfx::update(record.index, 0U, bgfx::copy(desc.data, sizeBytes));
-    }
-  } else if ((desc.data != nullptr) && (sizeBytes > 0U)) {
-    record.staging = staging_alloc(sizeBytes);
-    if (record.staging == nullptr) {
-      core::log_message(core::LogLevel::Error, "render_device",
-                        "bgfx backend: vertex staging allocation failed");
-      return kInvalidDeviceBuffer;
-    }
-    record.stagingBytes = sizeBytes;
-    std::memcpy(record.staging, desc.data, sizeBytes);
-  }
-  const std::uint32_t value = device_context().buffers.allocate(record);
-  if (value == 0U) {
-    if (bgfx::isValid(record.index)) {
-      bgfx::destroy(record.index);
-    }
-    staging_free(record.staging);
-    drop_operation("create_buffer: table full");
-    return kInvalidDeviceBuffer;
-  }
-  return DeviceBufferHandle{value};
-}
-
-/// Realizes an unrealized vertex/instance buffer as a resizable dynamic
-/// buffer at the given stride, uploading and releasing any staged data.
-/// False when the buffer is already realized at a different stride (one
-/// layout per buffer — matching the engine's 1:1 mesh/buffer usage).
-/// Realizes a staged vertex buffer as a bgfx dynamic buffer. The engine
-/// layout must be passed for shader-consumed streams: bgfx binds vertex
-/// attributes from the buffer's creation layout on every backend (the
-/// GL family binds nothing for a skip-only layout, and Vulkan's
-/// missing-attribute fallback reads position data for every input).
-/// Instance streams pass nullptr — bgfx only reads their stride.
-bool bgfx_realize_vertex_buffer(BgfxBufferRecord *record,
-                                std::int32_t strideBytes,
-                                const VertexLayout *engineLayout) noexcept {
-  if (bgfx::isValid(record->vertex) || record->streamLayoutValid) {
-    return record->strideBytes == strideBytes;
-  }
-  if (strideBytes <= 0) {
-    return false;
-  }
-  bgfx::VertexLayout strideLayout{};
-  if (engineLayout != nullptr) {
-    if (!bgfx_vertex_layout(*engineLayout, &strideLayout)) {
-      return false;
-    }
-  } else {
-    bgfx_stride_layout(strideBytes, &strideLayout);
-  }
-  if (record->access == BufferAccess::Stream) {
-    // Stream data stays CPU-side and is re-supplied as transient data on
-    // every draw; only the layout and stride are fixed here.
-    record->streamLayout = strideLayout;
-    record->streamLayoutValid = true;
-    record->strideBytes = strideBytes;
-    return true;
-  }
-  const std::uint32_t count = static_cast<std::uint32_t>(
-      (record->sizeBytes > strideBytes) ? (record->sizeBytes / strideBytes)
-                                        : 1);
-  record->vertex = bgfx::createDynamicVertexBuffer(
-      count, strideLayout, BGFX_BUFFER_ALLOW_RESIZE);
-  if (!bgfx::isValid(record->vertex)) {
-    return false;
-  }
-  record->strideBytes = strideBytes;
-  if (record->staging != nullptr) {
-    bgfx::update(record->vertex, 0U,
-                 bgfx::copy(record->staging,
-                            static_cast<std::uint32_t>(record->sizeBytes)));
-    staging_free(record->staging);
-    record->staging = nullptr;
-    record->stagingBytes = 0U;
-  }
-  return true;
-}
-
-/// Shared upload for update_buffer / update_buffer_range; allowGrow
-/// distinguishes full re-specification from prefix overwrite.
-void bgfx_buffer_upload(DeviceBufferHandle buffer, const void *data,
-                        std::ptrdiff_t sizeBytes, bool allowGrow) noexcept {
-  BgfxBufferRecord *record =
-      device_context().buffers.resolve(buffer.value);
-  if ((record == nullptr) || (data == nullptr) || (sizeBytes <= 0)) {
-    drop_operation("update_buffer: stale handle or invalid data");
-    return;
-  }
-  if (!allowGrow &&
-      (sizeBytes > static_cast<std::ptrdiff_t>(record->sizeBytes))) {
-    drop_operation("update_buffer_range: exceeds allocated size");
-    return;
-  }
-  const std::uint32_t bytes = static_cast<std::uint32_t>(sizeBytes);
-  if (bgfx::isValid(record->index)) {
-    bgfx::update(record->index, 0U, bgfx::copy(data, bytes));
-  } else if (bgfx::isValid(record->vertex)) {
-    bgfx::update(record->vertex, 0U, bgfx::copy(data, bytes));
-  } else if (record->usage == BufferUsage::Vertex) {
-    // Not yet realized: write into the CPU staging copy. The copy always
-    // holds the buffer's whole size, because realization (and a stream
-    // draw) reads sizeBytes from it; an update smaller than the buffer --
-    // or one into a buffer created without data -- must not leave a block
-    // sized to the update behind. Growth keeps the bytes already written.
-    const std::uint32_t required =
-        (allowGrow && (bytes > static_cast<std::uint32_t>(record->sizeBytes)))
-            ? bytes
-            : static_cast<std::uint32_t>(record->sizeBytes);
-    if ((record->staging == nullptr) || (record->stagingBytes < required)) {
-      void *grown = staging_alloc(required);
-      if (grown == nullptr) {
-        drop_operation("update_buffer: staging allocation failed");
-        return;
-      }
-      std::memset(grown, 0, required);
-      if (record->staging != nullptr) {
-        std::memcpy(grown, record->staging, record->stagingBytes);
-      }
-      staging_free(record->staging);
-      record->staging = grown;
-      record->stagingBytes = required;
-    }
-    std::memcpy(record->staging, data, bytes);
-  }
-  if (allowGrow &&
-      (sizeBytes > static_cast<std::ptrdiff_t>(record->sizeBytes))) {
-    record->sizeBytes = static_cast<std::int32_t>(sizeBytes);
-  }
-}
-
-void bgfx_update_buffer(DeviceBufferHandle buffer, const void *data,
-                        std::ptrdiff_t sizeBytes) noexcept {
-  bgfx_buffer_upload(buffer, data, sizeBytes, true);
-}
-
-void bgfx_update_buffer_range(DeviceBufferHandle buffer, const void *data,
-                              std::ptrdiff_t sizeBytes) noexcept {
-  bgfx_buffer_upload(buffer, data, sizeBytes, false);
-}
-
-void bgfx_destroy_buffer(DeviceBufferHandle buffer) noexcept {
-  if (buffer.value == 0U) {
-    return;
-  }
-  BgfxBufferRecord *record =
-      device_context().buffers.resolve(buffer.value);
-  if (record == nullptr) {
-    return; // idempotent destroy
-  }
-  if (bgfx::isValid(record->vertex)) {
-    bgfx::destroy(record->vertex);
-  }
-  if (bgfx::isValid(record->index)) {
-    bgfx::destroy(record->index);
-  }
-  staging_free(record->staging);
-  record->staging = nullptr;
-  device_context().buffers.release(buffer.value);
-}
-
-void bgfx_bind_uniform_buffer_slot(std::uint32_t,
-                                   DeviceBufferHandle buffer) noexcept {
-  if (buffer.value == 0U) {
-    return;
-  }
-  drop_operation("bind_uniform_buffer_slot: caps.uniformBlocks is false");
 }
 
 // --- Geometry and draws ---
@@ -1023,11 +787,7 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
                 bgfx::getRendererName(bgfx::getRendererType()));
   fill_bgfx_caps(&device->caps);
 
-  device->create_buffer = &bgfx_create_buffer;
-  device->update_buffer = &bgfx_update_buffer;
-  device->update_buffer_range = &bgfx_update_buffer_range;
-  device->destroy_buffer = &bgfx_destroy_buffer;
-  device->bind_uniform_buffer_slot = &bgfx_bind_uniform_buffer_slot;
+  fill_bgfx_buffer_entries(device);
   fill_bgfx_texture_entries(device);
   fill_bgfx_program_entries(device);
   fill_bgfx_compute_entries(device);
@@ -1192,10 +952,7 @@ void shutdown_render_device() noexcept {
   // bgfx::shutdown reclaims anything that slipped through. A vertex
   // buffer never realized holds a CPU staging copy bgfx does not know
   // about, so that one is freed here or it is lost with the record.
-  ctx.buffers.for_each_live([](BgfxBufferRecord &record) noexcept {
-    staging_free(record.staging);
-    record.staging = nullptr;
-  });
+  release_buffer_staging();
   ctx.buffers.clear();
   ctx.textures.clear();
   ctx.programs.clear();
@@ -1305,7 +1062,7 @@ bool render_device_bgfx_request_screenshot(const char *path) noexcept {
 }
 
 std::size_t render_device_bgfx_live_staging_blocks() noexcept {
-  return g_liveStagingBlocks;
+  return device_context().liveStagingBlocks;
 }
 
 void render_device_bgfx_frame() noexcept {
