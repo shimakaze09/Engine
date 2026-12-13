@@ -91,6 +91,8 @@ engine_add_module_library(engine_renderer
     src/velocity_pass.cpp
     src/velocity_pass_flush.cpp
     src/taa_pass.cpp
+    src/tonemap_pass.cpp
+    src/tonemap_pass_programs.cpp
     src/texture_hot_reload.cpp
     src/texture_loader.cpp
     src/view_post.cpp

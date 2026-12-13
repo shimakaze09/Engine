@@ -15,6 +15,7 @@
 #include "particle_pass.h"
 #include "ssao_pass.h"
 #include "taa_pass.h"
+#include "tonemap_pass.h"
 #include "velocity_pass.h"
 
 #include <array>
@@ -188,9 +189,15 @@ constexpr FramePassLifecycle kAutoExposureState =
             AutoExposurePassResources, &init_auto_exposure_pass,
             &resolve_auto_exposure_pass, &release_auto_exposure_pass>());
 
-void run_post_chain(FrameFlushContext &ctx) noexcept {
-  flush_post_chain(ctx, view_post(ctx));
+/// Maps the view's HDR image to its LDR final target.
+void run_tonemap(FrameFlushContext &ctx) noexcept {
+  flush_tonemap_pass(ctx, frame_pass_state<TonemapPassResources>(ctx.passState),
+                     view_post(ctx));
 }
+
+constexpr FramePassLifecycle kTonemapState = required_frame_pass(
+    make_frame_pass_lifecycle<TonemapPassResources, &init_tonemap_pass,
+                              &resolve_tonemap_pass, &release_tonemap_pass>());
 
 bool anti_aliases(const FrameFlushContext &ctx) noexcept {
   return fxaa_active(frame_pass_state<FxaaPassResources>(ctx.passState), ctx);
@@ -236,8 +243,8 @@ constexpr std::array<FramePass, 17> kEnginePasses{{
     {"bloom", kPostInput, kBloom, &blooms, &run_bloom, kBloomState},
     {"auto exposure", kPostInput, kExposure, nullptr, &run_auto_exposure,
      kAutoExposureState},
-    {"post chain", kPostInput | kBloom | kExposure, kFinalColor, nullptr,
-     &run_post_chain},
+    {"tonemap", kPostInput | kBloom | kExposure, kFinalColor, nullptr,
+     &run_tonemap, kTonemapState},
     {"fxaa", kFinalColor, kFinalColor, &anti_aliases, &run_fxaa, kFxaaState},
     {"present", kFinalColor, 0U, &is_game_view, &run_present},
 }};

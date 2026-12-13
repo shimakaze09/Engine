@@ -7,7 +7,9 @@
 // its lifecycle names the state's type, and a FramePassSet places it in
 // one fixed block when the table is first used, builds it, rebuilds its
 // programs after a shader reload and releases it, so a pass is one row
-// and one file and needs no member on the backend. This is the thin record
+// and one file and needs no member on the backend. A pass no view can be
+// finished without is marked required, and whoever builds the set asks
+// whether it holds one unavailable. This is the thin record
 // of Frostbite's frame graph and Unreal's RDG that the renderer's own
 // passes keep their imperative bodies inside; a test can build a table of
 // its own.
@@ -106,6 +108,10 @@ struct FramePassLifecycle final {
   /// Releases one view's device resources and destroys its state.
   void (*releaseView)(void *viewState,
                       const RenderDevice *dev) noexcept = nullptr;
+  /// No view can be finished without the pass: whoever builds the set
+  /// asks frame_pass_set_missing_required, and a reload that loses the
+  /// pass is logged as an Error.
+  bool required = false;
 };
 
 /// One pass of a view's flush.
@@ -163,6 +169,14 @@ with_frame_pass_view_state(FramePassLifecycle lifecycle) noexcept {
     ReleaseView(*typed, dev);
     typed->~ViewState();
   };
+  return lifecycle;
+}
+
+/// `lifecycle` for a pass no view can be finished without
+/// (FramePassLifecycle::required).
+constexpr FramePassLifecycle
+required_frame_pass(FramePassLifecycle lifecycle) noexcept {
+  lifecycle.required = true;
   return lifecycle;
 }
 
@@ -256,10 +270,16 @@ bool init_frame_pass_set(FramePassSet &set, std::span<const FramePass> passes,
                          const RenderDevice *dev) noexcept;
 
 /// Initializes `set` with `passes` unless it is initialized or refused
-/// them already: once per backend, before its first view draws.
-void prepare_frame_pass_set(FramePassSet &set,
+/// them already: once per backend, before its first view draws. True when
+/// `set` is initialized, now or before; false when it is refused.
+bool prepare_frame_pass_set(FramePassSet &set,
                             std::span<const FramePass> passes,
                             const RenderDevice *dev) noexcept;
+
+/// The name of the first required pass (FramePassLifecycle::required)
+/// that `set` holds unavailable, its state not built or lost on a reload;
+/// null when there is none or `set` is not initialized. Cannot fail.
+const char *frame_pass_set_missing_required(const FramePassSet &set) noexcept;
 
 /// After a shader reload: resolves each owning pass's state again,
 /// logging a pass that becomes unavailable or available. Nothing for an

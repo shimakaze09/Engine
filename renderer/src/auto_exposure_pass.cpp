@@ -89,13 +89,8 @@ DeviceTextureHandle
 flush_auto_exposure_pass(FrameFlushContext &ctx,
                          const AutoExposurePassResources &pass,
                          AutoExposureViewTargets &targets) noexcept {
-  const BackendState &backend = ctx.backend;
-  // The adapted exposure is read by the tonemap alone, so without the pair
-  // of tonemap parameters that read it the chain stays unrendered.
   const bool enabled =
-      pass.available && backend.cvars.autoExposure.get_bool(false) &&
-      backend.tonemapExposureTextureLoc.valid() &&
-      backend.tonemapAutoExposureLoc.valid() &&
+      pass.available && ctx.backend.cvars.autoExposure.get_bool(false) &&
       ensure_auto_exposure_targets(targets, ctx.dev, ctx.drawableWidth,
                                    ctx.drawableHeight);
   if (!enabled) {

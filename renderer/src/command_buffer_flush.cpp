@@ -198,6 +198,25 @@ void record_device_frame_stats(const RenderDevice *dev,
   }
 }
 
+/// Builds the backend, then its frame pass set, once each, before its
+/// first view draws. The pass table is fixed at build time, so a pass
+/// reading what no earlier pass writes is a programming error reported
+/// then, rather than a stale target drawn every frame. A refused set, or
+/// one without a required pass, fails the backend as a failed init does
+/// (fail_backend_without_passes); false then and on every later call.
+bool prepare_backend() noexcept {
+  if (!initialize_backend()) {
+    return false;
+  }
+  FramePassSet &set = backend_state().framePasses;
+  if (prepare_frame_pass_set(set, engine_frame_passes(), render_device()) &&
+      (frame_pass_set_missing_required(set) == nullptr)) {
+    return true;
+  }
+  fail_backend_without_passes();
+  return false;
+}
+
 } // namespace
 
 const SceneLightData &
@@ -233,7 +252,7 @@ void flush_renderer_view(const RenderViewDesc &view,
                          const SceneLightData &rawLights,
                          CommandBufferView auxiliaryView) noexcept {
   const std::size_t viewIndex = render_view_index(view.id);
-  if ((viewIndex >= kMaxRenderViews) || !initialize_backend()) {
+  if ((viewIndex >= kMaxRenderViews) || !prepare_backend()) {
     return;
   }
   // The Game view owns the frame: its flush runs first and does the
@@ -397,11 +416,6 @@ void flush_renderer_view(const RenderViewDesc &view,
     ctx.auxiliaryOpaqueCount = auxiliaryOpaqueCount;
   }
 
-  // The pass table is fixed at build time, so a pass reading what no
-  // earlier pass writes is a programming error: it is reported once per
-  // backend, before its first view draws, rather than drawing from a stale
-  // target every frame. The state its passes own is built then too.
-  prepare_frame_pass_set(backend.framePasses, engine_frame_passes(), dev);
   ctx.viewDesc = &view;
   run_frame_pass_set(backend.framePasses, ctx);
 

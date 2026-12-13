@@ -1,5 +1,5 @@
 // Declares the backend initialization stages command_buffer.cpp sequences:
-// the hard-fail core (device, shader system, default/PBR/tonemap programs),
+// the hard-fail core (device, shader system, default and PBR programs),
 // then the soft-fail environment, lighting, and post/overlay groups whose
 // availability flags gate their passes.
 
@@ -23,11 +23,19 @@ ShaderProgramHandle load_configured_shader_variant(
     const char *vertFileName, const char *fragFileName,
     const ShaderDefine *defines, std::size_t defineCount) noexcept;
 
-/// Hard-fail core: render device, shader system, default/PBR/tonemap
-/// programs with required shader params, and the fullscreen attribute-
-/// less geometry. On any failure the partial state is unwound and the
-/// backend is marked failed.
+/// Hard-fail core: render device, shader system, default and PBR programs
+/// with required shader params, and the fullscreen attribute-less
+/// geometry. On any failure the partial state is unwound and the backend
+/// is marked failed.
 bool init_backend_core(BackendState &backend) noexcept;
+
+/// Why scene rendering is unavailable when the engine's `what` shader
+/// program did not load, written into `out`: nearly always a missing or
+/// incomplete cook, so it names the folder the cooked binaries were read
+/// from and the targets that write it. Called while the device is still
+/// open, for its cooked-program profile.
+void describe_shader_failure(const char *what, char *out,
+                             std::size_t capacity) noexcept;
 
 /// Soft-fail sky and IBL programs: cubemap skybox, Preetham, procedural
 /// scatter, environment prefilter/irradiance, and the BRDF LUT.
@@ -87,10 +95,6 @@ bool resolve_default_program_state(BackendState &backend,
 /// Forward PBR program: all material/camera/fog/light/shadow locations.
 bool resolve_pbr_program_state(BackendState &backend,
                                const RenderDevice *dev) noexcept;
-
-/// Tonemap program, including the bloom-integration uniforms.
-bool resolve_tonemap_program_state(BackendState &backend,
-                                   const RenderDevice *dev) noexcept;
 
 /// Cubemap skybox program.
 bool resolve_skybox_program_state(BackendState &backend,

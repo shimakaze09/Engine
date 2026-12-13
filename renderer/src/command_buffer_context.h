@@ -377,19 +377,6 @@ struct BackendState final {
   ShaderParam pbrPointShadowPosFarParam{};     // vec4[N]: xyz pos, w far
   ShaderParam pbrPointShadowLightIdxParam{};   // vec4: light index per slot
 
-  // Tonemap shader.
-  ShaderProgramHandle tonemapShaderHandle{};
-  DeviceProgramHandle tonemapProgram{};
-  ShaderParam tonemapSceneColorLocation{};
-  ShaderParam tonemapExposureLocation{};
-  ShaderParam tonemapExposureTextureLoc{};
-  ShaderParam tonemapAutoExposureLoc{};
-  ShaderParam tonemapOperatorLocation{};
-  // The colour grade: strength and cell count, and the LUT strip's
-  // sampler (stage 3). Optional, like the bloom inputs.
-  ShaderParam tonemapGradingLoc{};
-  ShaderParam tonemapGradingLutLoc{};
-
   // Present blit: player mode's final-image draw to the back buffer
   // — the editor overlay otherwise carries the
   // scene texture to the swapchain.
@@ -587,11 +574,6 @@ struct BackendState final {
   core::NothrowBuffer<InstanceAttributes> instanceAttributes;
   core::NothrowBuffer<StaticMeshBatch> staticMeshBatches;
 
-  // Tonemap bloom integration uniforms.
-  ShaderParam tonemapBloomTextureLoc{};
-  ShaderParam tonemapBloomIntensityLoc{};
-  ShaderParam tonemapBloomEnabledLoc{};
-
   // Deferred lighting SSAO uniforms.
   ShaderParam dlSsaoTextureLoc{};
   ShaderParam dlSsaoEnabledLoc{};
@@ -765,5 +747,13 @@ void reset_backend_on_failure(const char *reason) noexcept;
 /// initialized, so the frame flush may call it every frame; returns false
 /// after recording failure when the device or a required shader is missing.
 bool initialize_backend() noexcept;
+
+/// Fails a backend whose frame pass set was refused, or holds a required
+/// pass unavailable (frame_pass_set_missing_required), as a failed init
+/// does: releases its resources and shader system and records why for
+/// scene_rendering_failure, naming that pass. The render device stays
+/// open for shutdown_renderer, as every failed backend leaves it. Cold;
+/// render thread.
+void fail_backend_without_passes() noexcept;
 
 } // namespace engine::renderer

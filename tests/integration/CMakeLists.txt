@@ -652,6 +652,18 @@ engine_add_test_executable(engine_integration_fxaa_gpu
 set_tests_properties(engine_integration_fxaa_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# #1441: the tonemap stays required as a row of the frame pass set.
+engine_add_test_executable(engine_integration_tonemap_required_gpu
+    SOURCES
+    tonemap_required_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_tonemap_required_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_scene_environment_gpu
     SOURCES
     scene_environment_gpu_test.cpp
