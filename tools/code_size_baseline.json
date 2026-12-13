@@ -692,8 +692,8 @@
   },
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
-    "cognitive": [30],
-    "lines": [189]
+    "cognitive": [27],
+    "lines": [184]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
