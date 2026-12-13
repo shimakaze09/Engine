@@ -225,6 +225,11 @@ void draw_frame_table(const core::EngineStats &stats) noexcept {
   std::snprintf(value, sizeof(value), "%.2f MB",
                 static_cast<double>(stats.gpuTextureBytes) / (1024.0 * 1024.0));
   stat_row("GPU textures", value, true);
+  const renderer::RendererFrameStats render =
+      renderer::renderer_get_last_frame_stats();
+  std::snprintf(value, sizeof(value), "%u of %u", render.framePasses,
+                render.framePassBudget);
+  stat_row("Frame passes", value, render.framePassBudget > 0U);
   std::snprintf(value, sizeof(value), "%.2f%%",
                 static_cast<double>(stats.jobUtilizationPct));
   stat_row("Job utilization", value, true);
