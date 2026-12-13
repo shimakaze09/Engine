@@ -1,6 +1,7 @@
 // Declares the velocity pass's state: its programs and their parameters,
-// owned by the renderer's backend state, and the target each render view
-// keeps for its own velocity. The pass itself is velocity_pass.h.
+// owned by the renderer's backend state, the target each render view
+// keeps for its own velocity, and the motion the pass hands the passes
+// that read it. The pass itself is velocity_pass.h.
 
 #pragma once
 
@@ -54,6 +55,20 @@ struct VelocityViewTarget final {
   /// render is tried once per size rather than every frame.
   int failedWidth = 0;
   int failedHeight = 0;
+};
+
+/// What the velocity pass hands the passes that read motion, for one
+/// view's frame.
+struct ViewMotion final {
+  /// The velocity target, or invalid when none was drawn: every pixel's
+  /// motion is then the camera's alone.
+  DeviceTextureHandle velocity{};
+  /// From this frame's unjittered clip space to the previous frame's,
+  /// which a pixel's depth reprojects through for the camera's motion;
+  /// identity when the view has no previous frame.
+  math::Mat4 reprojection{};
+  /// Whether the view has a previous frame, so motion is measured at all.
+  bool measured = false;
 };
 
 } // namespace engine::renderer

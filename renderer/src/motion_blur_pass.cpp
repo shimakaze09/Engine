@@ -211,8 +211,6 @@ void draw_stage(const MotionBlurFrame &frame, const MotionBlurProgram &program,
   dev->bind_program(kInvalidDeviceProgram);
 }
 
-} // namespace
-
 bool resolve_motion_blur_pass_programs(MotionBlurPassResources &pass,
                                        const RenderDevice *dev) noexcept {
   const bool tiles =
@@ -224,7 +222,9 @@ bool resolve_motion_blur_pass_programs(MotionBlurPassResources &pass,
   return tiles && neighbor && gather;
 }
 
-void init_motion_blur_pass(MotionBlurPassResources &pass,
+} // namespace
+
+bool init_motion_blur_pass(MotionBlurPassResources &pass,
                            const RenderDevice *dev) noexcept {
   pass.tiles.shader = load_configured_shader_program(
       "fullscreen.vert", "motion_blur_tiles.frag");
@@ -241,9 +241,20 @@ void init_motion_blur_pass(MotionBlurPassResources &pass,
                       "motion blur: its programs are unavailable; views are "
                       "drawn without it");
   }
+  return pass.available;
 }
 
-void release_motion_blur_pass(MotionBlurPassResources &pass) noexcept {
+bool resolve_motion_blur_pass(MotionBlurPassResources &pass,
+                              const RenderDevice *dev) noexcept {
+  pass.available = (pass.tiles.shader != kInvalidShaderProgram) &&
+                   (pass.neighbor.shader != kInvalidShaderProgram) &&
+                   (pass.gather.shader != kInvalidShaderProgram) &&
+                   resolve_motion_blur_pass_programs(pass, dev);
+  return pass.available;
+}
+
+void release_motion_blur_pass(MotionBlurPassResources &pass,
+                              const RenderDevice *) noexcept {
   for (MotionBlurProgram *program :
        {&pass.tiles, &pass.neighbor, &pass.gather}) {
     if (program->shader != kInvalidShaderProgram) {
@@ -278,18 +289,16 @@ bool motion_blur_active(const MotionBlurPassResources &pass,
 }
 
 DeviceTextureHandle flush_motion_blur_pass(FrameFlushContext &ctx,
+                                           const MotionBlurPassResources &pass,
+                                           MotionBlurViewTargets &targets,
                                            const ViewPostSettings *post,
-                                           const ViewMotion &motion,
                                            DeviceTextureHandle input) noexcept {
-  BackendState &backend = ctx.backend;
-  MotionBlurViewTargets &targets = backend.view().motionBlur;
-  if (!motion_blur_active(backend.motionBlur, post) || !motion.measured ||
+  if (!motion_blur_active(pass, post) || !ctx.motion.measured ||
       !ensure_targets(targets, ctx.dev, ctx.drawableWidth,
                       ctx.drawableHeight)) {
     return input;
   }
-  const MotionBlurPassResources &pass = backend.motionBlur;
-  const MotionBlurFrame frame = make_frame(ctx, post->motionBlur, motion);
+  const MotionBlurFrame frame = make_frame(ctx, post->motionBlur, ctx.motion);
   const int tilesWide = tile_count(ctx.drawableWidth);
   const int tilesHigh = tile_count(ctx.drawableHeight);
   draw_stage(frame, pass.tiles, StageInputs{}, targets.tilesTarget, tilesWide,

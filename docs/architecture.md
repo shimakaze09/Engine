@@ -727,10 +727,11 @@ scissor clipping a pass's clear and draws, each drawn and read back by
 `engine_integration_device_state_gpu`; the device
 reports the frame a swapchain reset applies to, whose off-screen output has
 been seen not to land on Direct3D 12, and nothing rendered once and kept is
-taken from it: the cached shadow cascades, which are also never kept from a
-pass the device dropped an operation from, the BRDF lookup, the environment
-bakes and the reflection-probe captures wait for the next frame
-(`engine_unit_shadow_caster_flush`, `engine_unit_command_buffer_ibl_bake`,
+taken from it: the cached shadow cascades and local maps, which are also never
+kept from a pass the device dropped an operation from, the BRDF lookup, the
+environment bakes and the reflection-probe captures wait for the next frame
+(`engine_unit_shadow_caster_flush`, `engine_unit_local_shadow_cache`,
+`engine_unit_command_buffer_ibl_bake`,
 `engine_unit_reflection_probe_bake`); the bgfx texture table holds bgfx's own
 4,096 textures less the invalid slot, the engine's render targets included, and
 a texture the device has no room for is refused by the loader, with one error
@@ -747,19 +748,27 @@ table (`frame_pass.h`: each pass of a view's flush a row
 naming the frame resources it reads and writes, run in order, and checked
 before a backend's first view draws, so a pass reading what no earlier pass
 writes is reported by name: `engine_unit_frame_pass`; a pass may own state, its
-programs, buffers and scratch, which the table's pass set places in one fixed
-block, builds before the first view draws, rebuilds after a shader reload and
-releases, so a pass is a row and a file with no member on the backend, as the
-particle pass is: `engine_unit_frame_pass_set`), render views (the Game
+programs, buffers and scratch, and state for each render view, its targets,
+which the table's pass set places in fixed blocks, builds before the first view
+draws, rebuilds after a shader reload and releases, so a pass is a row and a
+file with no member on the backend, as the particle and motion blur passes are;
+every enabled test is asked before the first pass runs, so each pass knows what
+the passes after it read, and the velocity pass draws only while one reads it:
+`engine_unit_frame_pass_set`), render views (the Game
 view the pipeline always renders and the editor's Scene view, each with its own
 camera, size, pass resources, history and cascade atlas, sharing programs, the
 spot and point shadow maps and environment maps), pass resources, shadows (each
 directional cascade is cached in its view's own atlas while its key, over the
 light, its matrix and the casters that reach it, is unchanged, so two views
 drawn every frame both reuse theirs, and a posed skinned caster redraws only
-the cascades it reaches; each cascade, spot map and point face draws only the
-casters whose bounds reach it, a cascade keeping those between it and the
-light, and every shadow draw counts in the frame's stats:
+the cascades it reaches; the spot and point maps belong to the frame, a light
+keeping its slot while it stays among the nearest casters, and each spot map
+and point face is drawn once and reused by every later view and frame while
+its key, over the light and the casters in its range, in any order, is
+unchanged: `engine_unit_local_shadow_cache`; each cascade, spot map and point
+face draws only the casters whose bounds reach it, a cascade keeping those
+between it and the light and a local map those inside the light's range, and
+every shadow draw counts in the frame's stats:
 `engine_unit_shadow_caster_flush`), light culling, sky and IBL (a set
 environment cubemap lights the scene under every sky model; a reflection probe
 captures its surroundings into its own environment, baked one probe per frame
