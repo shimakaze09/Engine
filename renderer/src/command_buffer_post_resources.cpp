@@ -1,5 +1,5 @@
 // Implements size-tracked GPU resources for the renderer post-processing
-// passes: bloom and luminance mip chains plus SSAO sampling data.
+// passes: the bloom and luminance mip chains plus SSAO sampling data.
 // Split out of command_buffer.cpp (REVIEW_FINDINGS A1).
 
 #include "command_buffer_post_resources.h"
@@ -63,67 +63,50 @@ RenderTargetHandle create_post_chain_target(const RenderDevice *dev,
   return dev->create_render_target(desc);
 }
 
-
-/// Destroys or releases the requested object, handle, or resource for bloom resources.
-void destroy_bloom_resources(BackendState &b) noexcept {
-  const auto *dev = render_device();
-  if (dev == nullptr) {
-    return;
-  }
-  for (int i = 0; i < BackendState::kBloomMipLevels; ++i) {
-    if (b.view().bloomMipTargets[i].value != 0U) {
-      dev->destroy_render_target(b.view().bloomMipTargets[i]);
-      b.view().bloomMipTargets[i] = RenderTargetHandle{};
+void release_bloom_targets(BloomViewTargets &chain,
+                           const RenderDevice *dev) noexcept {
+  for (int i = 0; (dev != nullptr) && (i < kBloomMipLevels); ++i) {
+    if (chain.targets[i].value != 0U) {
+      dev->destroy_render_target(chain.targets[i]);
     }
-    if (b.view().bloomMipTextures[i] != kInvalidDeviceTexture) {
-      dev->destroy_texture(b.view().bloomMipTextures[i]);
-      b.view().bloomMipTextures[i] = kInvalidDeviceTexture;
+    if (chain.textures[i] != kInvalidDeviceTexture) {
+      dev->destroy_texture(chain.textures[i]);
     }
   }
-  b.view().bloomAllocatedWidth = 0;
-  b.view().bloomAllocatedHeight = 0;
+  chain = BloomViewTargets{};
 }
 
-bool ensure_bloom_resources(BackendState &b, int width, int height) noexcept {
-  if (b.view().bloomAllocatedWidth == width &&
-      b.view().bloomAllocatedHeight == height) {
-    return b.view().bloomMipTargets[0].value != 0U;
+bool ensure_bloom_targets(BloomViewTargets &chain, const RenderDevice *dev,
+                          int width, int height) noexcept {
+  if ((chain.allocatedWidth == width) && (chain.allocatedHeight == height)) {
+    return chain.targets[0].value != 0U;
   }
-  destroy_bloom_resources(b);
-  const auto *dev = render_device();
+  release_bloom_targets(chain, dev);
   if (dev == nullptr) {
     return false;
   }
   int w = width / 2;
   int h = height / 2;
   bool complete = true;
-  for (int i = 0; i < BackendState::kBloomMipLevels; ++i) {
-    if (w < 1) {
-      w = 1;
-    }
-    if (h < 1) {
-      h = 1;
-    }
-    b.view().bloomMipWidths[i] = w;
-    b.view().bloomMipHeights[i] = h;
-    b.view().bloomMipTextures[i] = create_post_chain_texture(dev, w, h);
-    b.view().bloomMipTargets[i] =
-        create_post_chain_target(dev, b.view().bloomMipTextures[i]);
-    if (b.view().bloomMipTargets[i].value == 0U) {
-      complete = false;
-      break;
-    }
+  for (int i = 0; complete && (i < kBloomMipLevels); ++i) {
+    w = std::max(w, 1);
+    h = std::max(h, 1);
+    chain.widths[i] = w;
+    chain.heights[i] = h;
+    chain.textures[i] = create_post_chain_texture(dev, w, h);
+    chain.targets[i] = create_post_chain_target(dev, chain.textures[i]);
+    complete = chain.targets[i].value != 0U;
     w /= 2;
     h /= 2;
   }
   if (!complete) {
-    destroy_bloom_resources(b);
+    release_bloom_targets(chain, dev);
     core::log_message(core::LogLevel::Error, "renderer",
                       "bloom mip chain creation failed; bloom stays off "
                       "until the drawable size changes");
   }
-  b.view().bloomAllocatedWidth = width;
-  b.view().bloomAllocatedHeight = height;
+  chain.allocatedWidth = width;
+  chain.allocatedHeight = height;
   return complete;
 }
 

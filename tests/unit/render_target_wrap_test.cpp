@@ -109,8 +109,9 @@ std::size_t count_without_wrap(TextureWrap wrap) noexcept {
 /// there rather than the exception.
 void test_bloom_chain_clamps() noexcept {
   reset_recording();
-  BackendState backend{};
-  CHECK(ensure_bloom_resources(backend, 1280, 720), "bloom chain allocates");
+  BloomViewTargets chain{};
+  CHECK(ensure_bloom_targets(chain, render_device(), 1280, 720),
+        "bloom chain allocates");
   CHECK(g_createdCount >= 2U, "the chain has more than one level");
   CHECK(count_without_wrap(TextureWrap::ClampEdge) == 0U,
         "every bloom level clamps at its edges");

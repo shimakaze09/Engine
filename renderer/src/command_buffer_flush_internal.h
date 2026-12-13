@@ -119,6 +119,9 @@ struct FrameFlushContext final {
   // What the post chain reads in place of sceneColor: the temporal
   // resolve while it runs; invalid reads sceneColor.
   DeviceTextureHandle postInput{};
+  // The bloom the tonemap composites (FrameResource::Bloom): the top of
+  // the bloom pass's chain while it ran this frame, else invalid.
+  DeviceTextureHandle bloom{};
   // The view being flushed: its particles, overlays and post settings.
   const RenderViewDesc *viewDesc = nullptr;
   // The state the running pass owns (frame_pass_state), and its state for
@@ -246,12 +249,47 @@ void flush_forward_path(FrameFlushContext &ctx) noexcept;
 /// per-frame debug primitives.
 void flush_debug_overlay(FrameFlushContext &ctx) noexcept;
 
-/// Post chain: bloom, auto exposure, tonemap and grade into the LDR final
-/// target, optional FXAA ping-pong back into sceneColor, and back-buffer
-/// prep for the editor overlay. `viewPost` is the view's finishing
-/// settings, or null for the cvars'.
+/// Post chain: auto exposure, then tonemap and grade into the LDR final
+/// target with the frame's bloom (ctx.bloom) composited when it ran,
+/// optional FXAA ping-pong back into sceneColor, and back-buffer prep for
+/// the editor overlay. `viewPost` is the view's finishing settings, or
+/// null for the cvars'.
 void flush_post_chain(FrameFlushContext &ctx,
                       const ViewPostSettings *viewPost = nullptr) noexcept;
+
+/// What the post passes read as the scene: the temporal, depth-of-field
+/// and motion-blur resolve while one ran this frame, else the scene colour.
+inline DeviceTextureHandle
+post_chain_input(const FrameFlushContext &ctx) noexcept {
+  return (ctx.postInput != kInvalidDeviceTexture)
+             ? ctx.postInput
+             : pass_resource_texture(ctx.passRes.sceneColor);
+}
+
+/// The state every fullscreen post draw uses: no depth, colour written,
+/// nothing blended.
+inline RenderState fullscreen_post_state() noexcept {
+  return RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
+                     CullMode::Back};
+}
+
+/// One step down or up a mip chain: the bound program reads `input`, a
+/// texture `inputWidth` x `inputHeight` texels, into `target`.
+struct MipStep final {
+  RenderTargetHandle target{};
+  int width = 0;
+  int height = 0;
+  DeviceTextureHandle input{};
+  int inputWidth = 0;
+  int inputHeight = 0;
+};
+
+/// Draws `step` as one fullscreen triangle of `geometry` with the bound
+/// program, whose input sampler and texel-size parameters are `inputLoc`
+/// and `texelLoc` (either may be absent). Render thread.
+void draw_mip_step(const RenderDevice *dev, DeviceGeometryHandle geometry,
+                   const MipStep &step, const ShaderParam &inputLoc,
+                   const ShaderParam &texelLoc) noexcept;
 
 /// Reads the distance fog settings through the flush's cvar handles; the
 /// two string cvars come from the backend's stamp-gated parse cache, so a

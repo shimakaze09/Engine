@@ -1,16 +1,17 @@
-// Verifies the production post chain (flush_post_chain) against a fake
-// render device: bloom/luminance mip-chain creation is transactional, a
-// failed chain disables the pass instead of rendering into the default
-// framebuffer, failures retry on resize rather than every frame, and a
-// healthy chain is created exactly once per size (audit N-10). Auto
-// exposure adapts on the device: each frame's adaptation pass reads last
-// frame's exposure target and writes the other, with the blend step the
-// elapsed time and r_auto_exposure_speed give, tonemap samples the one just
-// written, r_exposure applies as the compensation, and switching auto
-// exposure off restores the manual exposure and restarts the adaptation.
-// The back buffer is cleared and presented over the size the device
-// reports for it, not the window's.
+// Verifies the production post rows (the bloom pass, then flush_post_chain)
+// against a fake render device: bloom/luminance mip-chain creation is
+// transactional, a failed chain disables the pass instead of rendering into the
+// default framebuffer, failures retry on resize rather than every frame, and a
+// healthy chain is created exactly once per size (audit N-10). Auto exposure
+// adapts on the device: each frame's adaptation pass reads last frame's
+// exposure target and writes the other, with the blend step the elapsed time
+// and r_auto_exposure_speed give, tonemap samples the one just written,
+// r_exposure applies as the compensation, and switching auto exposure off
+// restores the manual exposure and restarts the adaptation. The back buffer is
+// cleared and presented over the size the device reports for it, not the
+// window's.
 
+#include "bloom_pass.h"
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
@@ -200,12 +201,17 @@ int chain_create_calls_since(int hdrBaseline, int targetBaseline) noexcept {
           targetBaseline);
 }
 
+/// The bloom pass's programs and chain, as the frame pass set keeps them
+/// for the one view these tests draw.
+BloomPassResources g_bloom{};
+BloomViewTargets g_bloomChain{};
+
 /// Returns true when every bloom mip texture and render-target slot is
 /// invalid.
-bool bloom_chain_is_zeroed(const BackendState &backend) noexcept {
-  for (int i = 0; i < BackendState::kBloomMipLevels; ++i) {
-    if ((backend.view().bloomMipTextures[i] != kInvalidDeviceTexture) ||
-        (backend.view().bloomMipTargets[i].value != 0U)) {
+bool bloom_chain_is_zeroed() noexcept {
+  for (int i = 0; i < kBloomMipLevels; ++i) {
+    if ((g_bloomChain.textures[i] != kInvalidDeviceTexture) ||
+        (g_bloomChain.targets[i].value != 0U)) {
       return false;
     }
   }
@@ -228,6 +234,15 @@ bool luminance_chain_is_zeroed(const BackendState &backend) noexcept {
     }
   }
   return true;
+}
+
+/// Runs a view's post passes as the frame pass table does: the bloom row,
+/// while it is active, then the post chain row.
+void run_post_rows(FrameFlushContext &ctx) noexcept {
+  if (bloom_active(g_bloom, ctx)) {
+    ctx.bloom = flush_bloom_pass(ctx, g_bloom, g_bloomChain);
+  }
+  flush_post_chain(ctx);
 }
 
 /// Builds a fresh flush context over the shared backend and current pass
@@ -258,16 +273,20 @@ FrameFlushContext make_context(const SceneLightData &lights, int width,
                            .gbufferDebugMode = 0};
 }
 
-/// Resets device, pass resources, and backend program state so flush_post_chain
-/// runs its bloom, auto-exposure, and tonemap passes.
+/// Resets device, pass resources, and backend program state so the post
+/// rows run their bloom, auto-exposure, and tonemap passes.
 bool reset_post_chain_harness() noexcept {
   shutdown_pass_resources();
   reset_fake_device();
   BackendState &backend = backend_state();
   backend = BackendState{};
-  backend.bloomThresholdProgram = DeviceProgramHandle{1U};
-  backend.bloomDownsampleProgram = DeviceProgramHandle{2U};
-  backend.bloomUpsampleProgram = DeviceProgramHandle{3U};
+  g_bloom = BloomPassResources{};
+  g_bloom.available = true;
+  g_bloom.threshold.program = DeviceProgramHandle{1U};
+  g_bloom.downsample.program = DeviceProgramHandle{2U};
+  g_bloom.upsample.program = DeviceProgramHandle{3U};
+  g_bloomChain = BloomViewTargets{};
+  backend.lumDownsampleProgram = DeviceProgramHandle{2U};
   backend.tonemapProgram = DeviceProgramHandle{4U};
   backend.luminanceProgram = DeviceProgramHandle{5U};
   backend.exposureAdaptProgram = DeviceProgramHandle{7U};
@@ -298,11 +317,11 @@ void test_framebuffer_failure_disables_post_chains() noexcept {
   const int aliveRenderTargets =
       engine::tests::fake_alive(engine::tests::FakeKind::RenderTarget);
   FrameFlushContext ctx = make_context(lights, 640, 480);
-  flush_post_chain(ctx);
+  run_post_rows(ctx);
 
   CHECK(engine::tests::fake_log().drawsToBackBuffer == 0,
         "no pass draws into the back buffer on chain failure");
-  CHECK(bloom_chain_is_zeroed(backend), "failed bloom chain fully released");
+  CHECK(bloom_chain_is_zeroed(), "failed bloom chain fully released");
   CHECK(luminance_chain_is_zeroed(backend),
         "failed luminance chain fully released");
   CHECK(engine::tests::fake_alive(engine::tests::FakeKind::Texture) ==
@@ -318,7 +337,7 @@ void test_framebuffer_failure_disables_post_chains() noexcept {
   const int targetBaseline =
       engine::tests::fake_creates(engine::tests::FakeKind::RenderTarget);
   FrameFlushContext repeatCtx = make_context(lights, 640, 480);
-  flush_post_chain(repeatCtx);
+  run_post_rows(repeatCtx);
   CHECK(chain_create_calls_since(hdrBaseline, targetBaseline) == 0,
         "failed size is not retried every frame");
   CHECK(engine::tests::fake_log().drawsToBackBuffer == 0,
@@ -326,8 +345,8 @@ void test_framebuffer_failure_disables_post_chains() noexcept {
 
   engine::tests::fake_log().failKinds = 0U;
   FrameFlushContext resizedCtx = make_context(lights, 800, 600);
-  flush_post_chain(resizedCtx);
-  CHECK(!bloom_chain_is_zeroed(backend), "resize retries the bloom chain");
+  run_post_rows(resizedCtx);
+  CHECK(!bloom_chain_is_zeroed(), "resize retries the bloom chain");
   CHECK(!luminance_chain_is_zeroed(backend),
         "resize retries the luminance chain");
   CHECK(engine::tests::fake_log().drawsToBackBuffer == 0,
@@ -346,11 +365,11 @@ void test_texture_failure_disables_post_chains() noexcept {
   const int targetBaseline =
       engine::tests::fake_creates(engine::tests::FakeKind::RenderTarget);
   FrameFlushContext ctx = make_context(lights, 640, 480);
-  flush_post_chain(ctx);
+  run_post_rows(ctx);
 
   CHECK(engine::tests::fake_log().drawsToBackBuffer == 0,
         "no pass draws into the back buffer on texture failure");
-  CHECK(bloom_chain_is_zeroed(backend), "failed bloom chain fully released");
+  CHECK(bloom_chain_is_zeroed(), "failed bloom chain fully released");
   CHECK(luminance_chain_is_zeroed(backend),
         "failed luminance chain fully released");
   CHECK(engine::tests::fake_creates(engine::tests::FakeKind::RenderTarget) ==
@@ -359,7 +378,7 @@ void test_texture_failure_disables_post_chains() noexcept {
 
   const int hdrBaseline = g_hdrTextureCreates;
   FrameFlushContext repeatCtx = make_context(lights, 640, 480);
-  flush_post_chain(repeatCtx);
+  run_post_rows(repeatCtx);
   CHECK(chain_create_calls_since(hdrBaseline, targetBaseline) == 0,
         "failed size is not retried every frame");
 }
@@ -373,8 +392,8 @@ void test_success_creates_chains_once_per_size() noexcept {
   BackendState &backend = backend_state();
 
   FrameFlushContext ctx = make_context(lights, 640, 480);
-  flush_post_chain(ctx);
-  CHECK(!bloom_chain_is_zeroed(backend), "bloom chain created");
+  run_post_rows(ctx);
+  CHECK(!bloom_chain_is_zeroed(), "bloom chain created");
   CHECK(!luminance_chain_is_zeroed(backend), "luminance chain created");
   CHECK(engine::tests::fake_log().draws > 0, "post chain draws");
   CHECK(engine::tests::fake_log().drawsToBackBuffer == 0,
@@ -384,7 +403,7 @@ void test_success_creates_chains_once_per_size() noexcept {
   const int targetBaseline =
       engine::tests::fake_creates(engine::tests::FakeKind::RenderTarget);
   FrameFlushContext repeatCtx = make_context(lights, 640, 480);
-  flush_post_chain(repeatCtx);
+  run_post_rows(repeatCtx);
   CHECK(chain_create_calls_since(hdrBaseline, targetBaseline) == 0,
         "same-size repeat frame creates nothing");
 }
@@ -408,7 +427,7 @@ bool adaptation_frame(float timeSeconds) noexcept {
   g_tonemapExposure = -1.0F;
   g_tonemapAuto = -1;
   FrameFlushContext ctx = make_context(lights, 640, 480, timeSeconds);
-  flush_post_chain(ctx);
+  run_post_rows(ctx);
   const BackendState &backend = backend_state();
   return (draw_on(backend.view().exposureTargets[0].value) != nullptr) ||
          (draw_on(backend.view().exposureTargets[1].value) != nullptr);
@@ -528,7 +547,7 @@ void test_tonemap_binds_every_declared_sampler() noexcept {
   engine::core::cvar_set_bool("r_bloom", false);
   g_drawCount = 0U;
   FrameFlushContext offCtx = make_context(lights, 640, 480);
-  flush_post_chain(offCtx);
+  run_post_rows(offCtx);
   const DrawRecord *off = draw_on(finalTarget);
   CHECK((off != nullptr) && (off->unit1 == 99U),
         "with bloom off, tonemap samples the fallback on the bloom unit");
@@ -536,10 +555,9 @@ void test_tonemap_binds_every_declared_sampler() noexcept {
   engine::core::cvar_set_bool("r_bloom", true);
   g_drawCount = 0U;
   FrameFlushContext onCtx = make_context(lights, 640, 480);
-  flush_post_chain(onCtx);
+  run_post_rows(onCtx);
   const DrawRecord *on = draw_on(finalTarget);
-  CHECK((on != nullptr) &&
-            (on->unit1 == backend.view().bloomMipTextures[0].value) &&
+  CHECK((on != nullptr) && (on->unit1 == g_bloomChain.textures[0].value) &&
             (on->unit1 != 0U),
         "with bloom on, tonemap samples the bloom chain");
 }

@@ -191,7 +191,7 @@ void refresh_sky_program_state(BackendState &backend,
 }
 
 /// The post chain's families after a shader reload: FXAA, the player-mode
-/// present, bloom, SSAO, the frame passes that own their programs,
+/// present, SSAO, the frame passes that own their programs,
 /// temporal AA, depth of field, the debug lines and auto exposure, each
 /// recomputing its availability as refresh_backend_program_state's other
 /// families do.
@@ -208,11 +208,6 @@ void refresh_post_program_state(BackendState &backend,
     core::log_message(core::LogLevel::Warning, "renderer",
                       "present blit lost required uniforms on shader "
                       "reload — player-mode present disabled");
-  }
-  if (!resolve_bloom_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "bloom lost required state on shader reload — "
-                      "disabled");
   }
   recompute_availability(&backend.ssaoAvailable,
                          resolve_ssao_program_state(backend, dev),
@@ -236,6 +231,7 @@ void refresh_post_program_state(BackendState &backend,
   recompute_availability(
       &backend.autoExposureAvailable,
       (backend.luminanceShaderHandle != kInvalidShaderProgram) &&
+          (backend.lumDownsampleShaderHandle != kInvalidShaderProgram) &&
           (backend.exposureAdaptShaderHandle != kInvalidShaderProgram) &&
           resolve_luminance_program_state(backend, dev),
       true, "auto exposure");
@@ -402,20 +398,13 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   // Destroy scene capture render targets.
   destroy_scene_capture_targets(*backend, dev);
 
-  // Destroy every view's bloom and luminance chains.
+  // Destroy every view's luminance chain.
   for (std::size_t view = 0U; view < kMaxRenderViews; ++view) {
     backend->currentView = view;
-    destroy_bloom_resources(*backend);
     destroy_luminance_resources(*backend);
     release_view_post_targets(backend->view(), dev);
   }
   backend->currentView = 0U;
-  release_shader(backend->bloomUpsampleShaderHandle,
-                 &backend->bloomUpsampleProgram);
-  release_shader(backend->bloomDownsampleShaderHandle,
-                 &backend->bloomDownsampleProgram);
-  release_shader(backend->bloomThresholdShaderHandle,
-                 &backend->bloomThresholdProgram);
 
   // Destroy SSAO resources.
   release_texture(backend->ssaoNoiseTexture, dev);
@@ -445,6 +434,8 @@ void destroy_backend_resources(BackendState *backend) noexcept {
 
   // Destroy auto-exposure programs (the chains went with each view above).
   release_shader(backend->luminanceShaderHandle, &backend->luminanceProgram);
+  release_shader(backend->lumDownsampleShaderHandle,
+                 &backend->lumDownsampleProgram);
   release_shader(backend->exposureAdaptShaderHandle,
                  &backend->exposureAdaptProgram);
   backend->autoExposureAvailable = false;

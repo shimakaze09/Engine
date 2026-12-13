@@ -149,15 +149,6 @@ struct RenderViewResources final {
   int tileLightTexWidth = 0;
   int tileLightTexHeight = 0;
 
-  // Bloom mip chain resources (managed internally).
-  static constexpr int kBloomMipLevels = 6;
-  DeviceTextureHandle bloomMipTextures[kBloomMipLevels] = {};
-  RenderTargetHandle bloomMipTargets[kBloomMipLevels] = {};
-  int bloomMipWidths[kBloomMipLevels] = {};
-  int bloomMipHeights[kBloomMipLevels] = {};
-  int bloomAllocatedWidth = 0;
-  int bloomAllocatedHeight = 0;
-
   // Luminance mip chain for averaging.
   static constexpr int kLuminanceMipLevels = 7;
   DeviceTextureHandle lumMipTextures[kLuminanceMipLevels] = {};
@@ -261,7 +252,6 @@ struct ReflectionProbeSlot final {
 };
 
 struct BackendState final {
-  static constexpr int kBloomMipLevels = RenderViewResources::kBloomMipLevels;
   static constexpr int kLuminanceMipLevels =
       RenderViewResources::kLuminanceMipLevels;
   /// Per-view resources, indexed by RenderViewId; the flush selects one.
@@ -640,22 +630,6 @@ struct BackendState final {
   core::NothrowBuffer<InstanceAttributes> instanceAttributes;
   core::NothrowBuffer<StaticMeshBatch> staticMeshBatches;
 
-  // Bloom state.
-  ShaderProgramHandle bloomThresholdShaderHandle{};
-  DeviceProgramHandle bloomThresholdProgram{};
-  ShaderParam bloomThreshSceneColorLoc{};
-  ShaderParam bloomThreshThresholdLoc{};
-
-  ShaderProgramHandle bloomDownsampleShaderHandle{};
-  DeviceProgramHandle bloomDownsampleProgram{};
-  ShaderParam bloomDownInputLoc{};
-  ShaderParam bloomDownTexelSizeLoc{};
-
-  ShaderProgramHandle bloomUpsampleShaderHandle{};
-  DeviceProgramHandle bloomUpsampleProgram{};
-  ShaderParam bloomUpInputLoc{};
-  ShaderParam bloomUpTexelSizeLoc{};
-
   // Tonemap bloom integration uniforms.
   ShaderParam tonemapBloomTextureLoc{};
   ShaderParam tonemapBloomIntensityLoc{};
@@ -736,6 +710,11 @@ struct BackendState final {
   ShaderProgramHandle luminanceShaderHandle{};
   DeviceProgramHandle luminanceProgram{};
   ShaderParam lumSceneColorLoc{};
+  // Averages the chain down, through the bloom's downsample filter.
+  ShaderProgramHandle lumDownsampleShaderHandle{};
+  DeviceProgramHandle lumDownsampleProgram{};
+  ShaderParam lumDownInputLoc{};
+  ShaderParam lumDownTexelSizeLoc{};
 
   // Temporal adaptation: a 1x1 pass turns the chain's average log
   // luminance into this frame's exposure, written into one of two 1x1

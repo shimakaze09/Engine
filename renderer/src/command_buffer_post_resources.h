@@ -6,6 +6,7 @@
 
 #include <cstdint>
 
+#include "bloom_pass_state.h"
 #include "command_buffer_context.h"
 
 namespace engine::renderer {
@@ -18,13 +19,15 @@ DeviceTextureHandle create_post_chain_texture(const RenderDevice *dev, int w,
 /// is no texture or the device refuses it.
 RenderTargetHandle create_post_chain_target(const RenderDevice *dev,
                                             DeviceTextureHandle color) noexcept;
-/// (Re)allocates the bloom mip chain when the drawable size changes.
-/// Transactional: any creation failure releases the partial chain, records
-/// the failed size so the retry happens on resize instead of every frame,
-/// and returns false; true means the full chain is ready.
-bool ensure_bloom_resources(BackendState &b, int width, int height) noexcept;
-/// Releases the bloom mip chain textures and framebuffers.
-void destroy_bloom_resources(BackendState &b) noexcept;
+/// (Re)allocates `chain` for a `width` x `height` drawable when the size
+/// changes. Transactional: any creation failure releases the partial chain,
+/// records the failed size so the retry happens on resize instead of every
+/// frame, and returns false; true means the full chain is ready.
+bool ensure_bloom_targets(BloomViewTargets &chain, const RenderDevice *dev,
+                          int width, int height) noexcept;
+/// Releases `chain`'s textures and targets and forgets its size.
+void release_bloom_targets(BloomViewTargets &chain,
+                           const RenderDevice *dev) noexcept;
 /// (Re)allocates the luminance averaging mip chain and the two 1x1
 /// exposure targets when the size changes; same transactional creation and
 /// failure contract as the bloom chain. New targets hold no exposure yet.
