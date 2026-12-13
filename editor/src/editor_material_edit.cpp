@@ -72,6 +72,24 @@ void finalize_pending_gesture() noexcept {
   g_history.execute(cmd);
 }
 
+/// Shows in the panel what a command just restored to `materialId`'s live
+/// record, when that material is the open one. The panel's fields are what
+/// the next edit writes back whole, so a field left stale would undo the
+/// undo.
+void show_restored_material(content::AssetId materialId) noexcept {
+  if (!g_state.open || !g_state.found || (g_state.materialId != materialId)) {
+    return;
+  }
+  const runtime::EditorMaterialState live =
+      runtime::editor_load_material(g_state.virtualPath);
+  if (live.found && (live.materialId == materialId)) {
+    g_state.buffer = live.params;
+    g_state.textureSlots = live.textureSlots;
+    g_state.parameters = live.parameters;
+    g_state.inheritedParameters = live.inheritedParameters;
+  }
+}
+
 /// Writes the open material; the gate has checked its file first.
 bool write_material(void *) noexcept {
   const char *parent = g_state.hasParent ? g_state.parentVirtualPath : nullptr;
@@ -145,15 +163,21 @@ AssetDocumentOps material_ops() noexcept {
 } // namespace
 
 bool MaterialEditCommand::execute() noexcept {
-  return runtime::editor_restore_material(materialId, after, slotsAfter,
-                                          overridesAfter) &&
-         runtime::editor_set_material_parameters(materialId, parametersAfter);
+  const bool restored =
+      runtime::editor_restore_material(materialId, after, slotsAfter,
+                                       overridesAfter) &&
+      runtime::editor_set_material_parameters(materialId, parametersAfter);
+  show_restored_material(materialId);
+  return restored;
 }
 
 bool MaterialEditCommand::undo() noexcept {
-  return runtime::editor_restore_material(materialId, before, slotsBefore,
-                                          overridesBefore) &&
-         runtime::editor_set_material_parameters(materialId, parametersBefore);
+  const bool restored =
+      runtime::editor_restore_material(materialId, before, slotsBefore,
+                                       overridesBefore) &&
+      runtime::editor_set_material_parameters(materialId, parametersBefore);
+  show_restored_material(materialId);
+  return restored;
 }
 
 MaterialEditorState &material_editor_state() noexcept { return g_state; }

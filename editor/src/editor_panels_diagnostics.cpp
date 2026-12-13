@@ -227,6 +227,9 @@ void draw_frame_table(const core::EngineStats &stats) noexcept {
   stat_row("GPU textures", value, true);
   const renderer::RendererFrameStats render =
       renderer::renderer_get_last_frame_stats();
+  std::snprintf(value, sizeof(value), "%.2f MB",
+                static_cast<double>(render.gpuBufferBytes) / (1024.0 * 1024.0));
+  stat_row("GPU buffers", value, true);
   std::snprintf(value, sizeof(value), "%u of %u", render.framePasses,
                 render.framePassBudget);
   stat_row("Frame passes", value, render.framePassBudget > 0U);
@@ -365,7 +368,10 @@ void draw_in_game_stats_overlay(const core::EngineStats &stats) noexcept {
               static_cast<unsigned long long>(stats.triCount));
   ImGui::Text("Entities %zu | Mem %.1f MB | GPU %.1f MB", stats.entityCount,
               static_cast<double>(stats.memoryUsedMb),
-              static_cast<double>(stats.gpuTextureBytes) / (1024.0 * 1024.0));
+              static_cast<double>(
+                  stats.gpuTextureBytes +
+                  renderer::renderer_get_last_frame_stats().gpuBufferBytes) /
+                  (1024.0 * 1024.0));
 
   ImGui::End();
 }

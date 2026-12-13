@@ -1,7 +1,8 @@
 // Implements the console commands an agent reads the render device's
 // budgets with (decision 0027): gpu_memory, how many textures the device
 // held at the end of the last frame, render targets' included, and their
-// bytes by the renderer's account of each one's format and size; and
+// bytes by the renderer's account of each one's format and size, and the
+// same for its buffers; and
 // frame_passes, how many passes the last frame opened against how many
 // one frame may.
 
@@ -19,8 +20,8 @@ namespace {
 
 constexpr core::ConsoleCommandSpec kGpuMemorySpec{
     "gpu_memory",
-    "Report the render device's textures and their memory at the end of "
-    "the last frame",
+    "Report the render device's textures and buffers and their memory at "
+    "the end of the last frame",
     nullptr,
     0U,
     core::ConsoleValueType::Integer,
@@ -32,10 +33,11 @@ void cmd_gpu_memory(const char *const *, int, void *) noexcept {
   const renderer::RendererFrameStats stats =
       renderer::renderer_get_last_frame_stats();
   char text[128] = {};
-  std::snprintf(text, sizeof(text), "%u textures, %.2f MB",
+  std::snprintf(text, sizeof(text), "%u textures, %.2f MB; %u buffers, %.2f MB",
                 stats.gpuTextures,
-                static_cast<double>(stats.gpuTextureBytes) /
-                    (1024.0 * 1024.0));
+                static_cast<double>(stats.gpuTextureBytes) / (1024.0 * 1024.0),
+                stats.gpuBuffers,
+                static_cast<double>(stats.gpuBufferBytes) / (1024.0 * 1024.0));
   core::console_print(text);
   core::console_return_integer(
       static_cast<std::int64_t>(stats.gpuTextureBytes));

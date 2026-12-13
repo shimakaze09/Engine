@@ -5,8 +5,8 @@
 // database record, Save persists to disk, Reload discards unsaved edits and
 // reflects the file, the ungated close primitive does not discard
 // already-applied live edits, undo on a child hands a field back to its
-// parent, and the material's own parameter values edit, undo and save the
-// same way.
+// parent, an undo or redo shows in the panel's fields, and the material's
+// own parameter values edit, undo and save the same way.
 
 #include "editor_commands.h"
 #include "editor_material_edit.h"
@@ -200,6 +200,53 @@ int check_live_edit_and_undo() noexcept {
     return finish(19); // redo re-applied the gesture's final value
   }
 
+  return finish(0);
+}
+
+/// EXPECTATION (#1447): an undo shows in the panel's fields, so the next
+/// edit, which writes the whole buffer back, keeps the undone value.
+int check_undo_shows_in_panel() noexcept {
+  if (!write_file(kOsPath, "{\"version\":4,\"roughness\":0.3,"
+                           "\"metallic\":0.1}")) {
+    return 300;
+  }
+  MaterialEditScope scope;
+  const auto finish = [&](int result) noexcept {
+    remove_file(kOsPath);
+    return result;
+  };
+  if (!scope.valid()) {
+    return finish(301);
+  }
+  open_material_editor(kVirtualPath);
+  MaterialEditorState &state = material_editor_state();
+  if (!state.found) {
+    return finish(302);
+  }
+  const engine::renderer::Material before = state.buffer;
+  const engine::renderer::MaterialTextureSlots beforeSlots = state.textureSlots;
+  state.buffer.roughness = 0.9F;
+  material_editor_apply_frame(before, beforeSlots, true, false);
+  if (!material_editor_history().undo() ||
+      !exactly_equal(state.buffer.roughness, 0.3F)) {
+    return finish(303); // the panel kept the undone value
+  }
+  if (!material_editor_history().redo() ||
+      !exactly_equal(state.buffer.roughness, 0.9F)) {
+    return finish(304); // the panel missed the redo
+  }
+  if (!material_editor_history().undo()) {
+    return finish(305);
+  }
+  const engine::renderer::Material afterUndo = state.buffer;
+  state.buffer.metallic = 0.6F;
+  material_editor_apply_frame(afterUndo, beforeSlots, true, false);
+  const engine::runtime::EditorMaterialState live =
+      engine::runtime::editor_load_material(kVirtualPath);
+  if (!exactly_equal(live.params.roughness, 0.3F) ||
+      !exactly_equal(live.params.metallic, 0.6F)) {
+    return finish(306); // the next edit brought the undone value back
+  }
   return finish(0);
 }
 
@@ -619,6 +666,9 @@ int check_parameter_edit_and_undo() noexcept {
       (engine::renderer::find_authored_parameter(live(), "u_b") != nullptr)) {
     return finish(405); // undo did not bring the values back
   }
+  if (!engine::renderer::same_authored_parameters(state.parameters, before)) {
+    return finish(408); // the panel kept the undone values
+  }
   if (!material_editor_history().redo() || !holds_float(live(), "u_b", 2.0F)) {
     return finish(406); // redo did not re-apply them
   }
@@ -660,6 +710,9 @@ int main() {
   }
   if (result == 0) {
     result = check_save_over_external_change();
+  }
+  if (result == 0) {
+    result = check_undo_shows_in_panel();
   }
   if (result == 0) {
     result = check_parameter_edit_and_undo();

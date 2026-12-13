@@ -49,7 +49,8 @@ struct MaterialEditorState final : AssetDocument {
 /// Undoable material param/texture-slot edit: execute/undo both write
 /// straight into the live asset database record (editor_restore_material)
 /// -- the same viewport-preview mutation a live drag already applies, so
-/// redo/undo is instant with no disk round trip.
+/// redo/undo is instant with no disk round trip. When the material is the
+/// open one, the panel's fields then show what the record holds.
 struct MaterialEditCommand final : EditorCommand {
   content::AssetId materialId = content::kInvalidAssetId;
   renderer::Material before{};

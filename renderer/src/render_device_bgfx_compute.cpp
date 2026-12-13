@@ -135,12 +135,16 @@ bgfx_create_storage_buffer(std::uint32_t elementCount, StorageBufferUse use,
                       "bgfx backend: storage buffer creation failed");
     return kInvalidDeviceStorageBuffer;
   }
-  const std::uint32_t value = device_context().storageBuffers.allocate(record);
+  BgfxDeviceContext &ctx = device_context();
+  const std::uint32_t value = ctx.storageBuffers.allocate(record);
   if (value == 0U) {
     bgfx::destroy(record.handle);
     drop_operation("create_storage_buffer: table full");
     return kInvalidDeviceStorageBuffer;
   }
+  ++ctx.stats.liveBuffers;
+  ctx.stats.bufferBytes +=
+      static_cast<std::uint64_t>(elementCount) * kStorageElementBytes;
   return DeviceStorageBufferHandle{value};
 }
 
@@ -175,6 +179,9 @@ void bgfx_destroy_storage_buffer(DeviceStorageBufferHandle buffer) noexcept {
     return; // idempotent destroy
   }
   bgfx::destroy(record->handle);
+  --ctx.stats.liveBuffers;
+  ctx.stats.bufferBytes -=
+      static_cast<std::uint64_t>(record->elementCount) * kStorageElementBytes;
   ctx.storageBuffers.release(buffer.value);
   unbind_storage_buffer_units(buffer.value);
 }

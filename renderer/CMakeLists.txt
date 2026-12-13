@@ -13,6 +13,7 @@ engine_add_module_library(engine_renderer
     src/render_device_bgfx_state.cpp
     src/render_device_bgfx_swapchain.cpp
     src/render_device_bgfx_textures.cpp
+    src/render_device_bgfx_buffers.cpp
     src/render_device_bgfx_translate.cpp
     src/texel_downsample.cpp
     src/asset_database.cpp
