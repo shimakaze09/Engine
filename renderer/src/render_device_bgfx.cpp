@@ -79,7 +79,7 @@ bool claim_sequential_view(bgfx::FrameBufferHandle frameBuffer,
   // frame's (or the startup IBL cook's) clear or scissor would wipe or
   // clip its own input.
   bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
-  bgfx::setViewScissor(view);
+  begin_pass_view(view, frameBuffer);
   *outView = view;
   return true;
 }
@@ -230,6 +230,7 @@ void reset_views() noexcept {
   bgfx::setViewFrameBuffer(0U, BGFX_INVALID_HANDLE);
   bgfx::setViewMode(0U, bgfx::ViewMode::Sequential);
   bgfx::setViewClear(0U, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
+  begin_pass_view(0U, BGFX_INVALID_HANDLE);
   ctx.currentView = 0U;
   ctx.viewsUsed = 1U;
   leave_compute_pass();
@@ -907,15 +908,14 @@ void bgfx_bind_render_target(RenderTargetHandle target) noexcept {
     return;
   }
   leave_compute_pass();
-  // The rect persists per id as the clear does, and inheriting one is worse than
-  // inheriting a clear: a pass whose view carries another pass's rect
-  // draws somewhere other than where it meant to, or off the target
-  // entirely, and nothing reports it. Which id a pass lands on is not
-  // stable either — it shifts by however many views the passes before it
-  // claimed, and the directional shadow cache alone moves every later id
-  // by four cascades whenever the camera moves. So the bind establishes
-  // the whole target as the default rect, and a pass wanting a sub-rect
-  // still overrides it with set_viewport.
+  // The rect persists per id as the clear does, and inheriting one is worse
+  // than inheriting a clear: a pass whose view carries another pass's rect
+  // draws somewhere other than where it meant to, or off the target entirely,
+  // and nothing reports it. Which id a pass lands on is not stable either — it
+  // shifts by however many views the passes before it claimed, and the
+  // directional shadow cache alone moves later ids by four whenever the camera
+  // moves. So the bind establishes the whole target as the default rect, and a
+  // pass wanting a sub-rect still overrides it with set_viewport.
   std::int32_t viewWidth = ctx.backBufferWidth;
   std::int32_t viewHeight = ctx.backBufferHeight;
   if (target.value != 0U) {
@@ -926,8 +926,8 @@ void bgfx_bind_render_target(RenderTargetHandle target) noexcept {
     }
   }
   if ((viewWidth > 0) && (viewHeight > 0)) {
-    bgfx::setViewRect(view, 0U, 0U, static_cast<std::uint16_t>(viewWidth),
-                      static_cast<std::uint16_t>(viewHeight));
+    set_pass_viewport(view, {0U, 0U, static_cast<std::uint16_t>(viewWidth),
+                             static_cast<std::uint16_t>(viewHeight)});
   }
   ctx.currentView = view;
 }

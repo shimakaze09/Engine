@@ -2,9 +2,10 @@
 // exact bgfx bits for every cull, blend and stencil value and for the
 // stencil clear and format, and, on the bgfx Noop renderer, what the
 // device accepts and drops — a Depth24Stencil8 render target, the scissor
-// rectangle's bounds, and a stencil test or stencil format on a device
-// without caps.stencil. The null device's state entries are checked too.
-// What the states draw is the device-state GPU test's.
+// rectangle's bounds and the view a scissored clear takes, and a stencil
+// test or stencil format on a device without caps.stencil. The null device's
+// state entries are checked too. What the states draw is the device-state GPU
+// test's.
 
 #include "engine/renderer/render_device.h"
 #include "render_device_bgfx.h"
@@ -195,6 +196,30 @@ void test_scissor_bounds(TestContext &t, const RenderDevice *dev) {
           "a negative or past-16-bit scissor is dropped and counted");
 }
 
+/// A clear under a scissor takes a view of its own, since not every bgfx
+/// renderer clips a view's clear to its scissor, and the pass carries on
+/// in a fresh view after it; an unclipped clear, or one whose scissor
+/// misses the viewport, takes none.
+void test_scissored_clear_views(TestContext &t, const RenderDevice *dev) {
+  const std::uint16_t &views = bgfx_backend::device_context().viewsUsed;
+  const std::uint16_t &current = bgfx_backend::device_context().currentView;
+  dev->bind_render_target(kBackBufferTarget);
+  dev->set_viewport(0, 0, 64, 64);
+  std::uint16_t before = views;
+  dev->clear(ClearFlags::Color, 0.0F, 0.0F, 0.0F, 1.0F);
+  t.check(views == before, "an unclipped clear stays in its pass's view");
+  dev->set_scissor(ScissorRect{8, 8, 16, 16});
+  before = views;
+  dev->clear(ClearFlags::Color, 1.0F, 0.0F, 0.0F, 1.0F);
+  t.check((views == before + 2U) && (current == views - 1U),
+          "a scissored clear takes a view, and the pass a fresh one after it");
+  dev->set_scissor(ScissorRect{100, 100, 8, 8});
+  before = views;
+  dev->clear(ClearFlags::Color, 1.0F, 0.0F, 0.0F, 1.0F);
+  t.check(views == before,
+          "a scissor outside the viewport clears nothing and takes no view");
+}
+
 /// A device without stencil: the backend's own caps flag is cleared for
 /// the duration, as a device whose GPU lacks D24S8 targets reports it.
 void test_without_stencil(TestContext &t, const RenderDevice *dev) {
@@ -237,6 +262,7 @@ int main() {
   if (dev != nullptr) {
     test_stencil_target(t, dev);
     test_scissor_bounds(t, dev);
+    test_scissored_clear_views(t, dev);
     test_without_stencil(t, dev);
   }
   shutdown_render_device();
