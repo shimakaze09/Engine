@@ -12,7 +12,6 @@
 #include "command_buffer_post_resources.h"
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
-#include "particle_pass.h"
 #include "dof_pass.h"
 #include "taa_pass.h"
 #include "velocity_pass.h"
@@ -381,13 +380,13 @@ void flush_renderer_view(const RenderViewDesc &view,
   // The pass table is fixed at build time, so a pass reading what no
   // earlier pass writes is a programming error: it is reported once per
   // backend, before its first view draws, rather than drawing from a stale
-  // target every frame.
-  if (!backend.framePassesChecked) {
-    static_cast<void>(validate_frame_passes(engine_frame_passes()));
-    backend.framePassesChecked = true;
+  // target every frame. The state its passes own is built then too.
+  if (!backend.framePasses.initialized && !backend.framePasses.refused) {
+    static_cast<void>(
+        init_frame_pass_set(backend.framePasses, engine_frame_passes(), dev));
   }
   ctx.viewDesc = &view;
-  run_frame_passes(engine_frame_passes(), ctx);
+  run_frame_pass_set(backend.framePasses, ctx);
 
   // The deferred path reports its own G-buffer/lighting/SSAO timings into
   // ctx.frameStats; a forward frame leaves them at zero.
