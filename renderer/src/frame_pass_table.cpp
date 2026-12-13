@@ -13,6 +13,7 @@
 #include "fxaa_pass.h"
 #include "motion_blur_pass.h"
 #include "particle_pass.h"
+#include "ssao_pass.h"
 #include "taa_pass.h"
 #include "velocity_pass.h"
 
@@ -28,6 +29,8 @@ constexpr FrameResourceSet kShadowMaps =
     frame_resource_bit(FrameResource::ShadowMaps);
 constexpr FrameResourceSet kGBuffer =
     frame_resource_bit(FrameResource::GBuffer);
+constexpr FrameResourceSet kAmbientOcclusion =
+    frame_resource_bit(FrameResource::AmbientOcclusion);
 constexpr FrameResourceSet kSceneColor =
     frame_resource_bit(FrameResource::SceneColor);
 constexpr FrameResourceSet kSceneDepth =
@@ -47,6 +50,21 @@ bool is_game_view(const FrameFlushContext &ctx) noexcept {
 }
 bool is_deferred(const FrameFlushContext &ctx) noexcept { return ctx.deferred; }
 bool is_forward(const FrameFlushContext &ctx) noexcept { return !ctx.deferred; }
+bool occludes(const FrameFlushContext &ctx) noexcept {
+  return ctx.deferred &&
+         ssao_active(frame_pass_state<SsaoPassResources>(ctx.passState), ctx);
+}
+
+/// Estimates each pixel's ambient occlusion from the G-buffer.
+void run_ssao(FrameFlushContext &ctx) noexcept {
+  ctx.ambientOcclusion =
+      flush_ssao_pass(ctx, frame_pass_state<SsaoPassResources>(ctx.passState));
+}
+
+constexpr FramePassLifecycle kSsaoState =
+    make_frame_pass_lifecycle<SsaoPassResources, &init_ssao_pass,
+                              &resolve_ssao_pass, &release_ssao_pass>();
+
 bool draws_overlays(const FrameFlushContext &ctx) noexcept {
   return (ctx.viewDesc == nullptr) || ctx.viewDesc->drawOverlays;
 }
@@ -167,11 +185,13 @@ void run_present(FrameFlushContext &ctx) noexcept { present_view(ctx); }
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 14> kEnginePasses{{
+constexpr std::array<FramePass, 16> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
-    {"deferred path", kShadowMaps, kGBuffer | kSceneColor | kSceneDepth,
-     &is_deferred, &flush_deferred_path},
+    {"g-buffer", 0U, kGBuffer, &is_deferred, &flush_gbuffer_pass},
+    {"ssao", kGBuffer, kAmbientOcclusion, &occludes, &run_ssao, kSsaoState},
+    {"deferred path", kShadowMaps | kGBuffer | kAmbientOcclusion,
+     kSceneColor | kSceneDepth, &is_deferred, &flush_deferred_path},
     {"forward path", kShadowMaps, kSceneColor | kSceneDepth, &is_forward,
      &flush_forward_path},
     {"particles", kSceneDepth, kSceneColor, nullptr, &run_particles,

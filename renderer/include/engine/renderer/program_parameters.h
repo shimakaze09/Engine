@@ -156,6 +156,12 @@ struct ProgramParameterLayout final {
   std::array<ProgramParameterDeclaration, kMaxProgramParameters> parameters{};
 };
 
+/// `layout`'s declaration named `name`, or null for a null name or one it
+/// does not declare. Cannot fail; allocates nothing.
+const ProgramParameterDeclaration *
+find_program_parameter(const ProgramParameterLayout &layout,
+                       const char *name) noexcept;
+
 /// One parameter block and the generation its handles carry.
 struct MaterialParameterSlot final {
   MaterialParameters block{};

@@ -17,6 +17,8 @@ const char *frame_resource_name(FrameResource resource) noexcept {
     return "shadow maps";
   case FrameResource::GBuffer:
     return "G-buffer";
+  case FrameResource::AmbientOcclusion:
+    return "ambient occlusion";
   case FrameResource::SceneColor:
     return "scene colour";
   case FrameResource::SceneDepth:

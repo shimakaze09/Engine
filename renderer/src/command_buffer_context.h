@@ -605,34 +605,9 @@ struct BackendState final {
   ShaderParam tonemapBloomIntensityLoc{};
   ShaderParam tonemapBloomEnabledLoc{};
 
-  // SSAO state.
-  bool ssaoAvailable = false;
-
-  ShaderProgramHandle ssaoShaderHandle{};
-  DeviceProgramHandle ssaoProgram{};
-  ShaderParam ssaoDepthLoc{};
-  ShaderParam ssaoNormalLoc{};
-  ShaderParam ssaoNoiseLoc{};
-  ShaderParam ssaoProjectionLoc{};
-  ShaderParam ssaoViewLoc{};
-  ShaderParam ssaoNoiseScaleLoc{};
-  ShaderParam ssaoRadiusLoc{};
-  ShaderParam ssaoBiasLoc{};
-  ShaderParam ssaoSamplesParam{}; // vec4[32]: hemisphere kernel (xyz)
-  ShaderParam ssaoInvProjectionLoc{};
-
-  ShaderProgramHandle ssaoBlurShaderHandle{};
-  DeviceProgramHandle ssaoBlurProgram{};
-  ShaderParam ssaoBlurInputLoc{};
-  ShaderParam ssaoBlurTexelSizeLoc{};
-
   // Deferred lighting SSAO uniforms.
   ShaderParam dlSsaoTextureLoc{};
   ShaderParam dlSsaoEnabledLoc{};
-
-  // SSAO sampling resources.
-  DeviceTextureHandle ssaoNoiseTexture{};
-  float ssaoKernel[32 * 3] = {};
 
   // Shadow map state.
   ShadowMapState shadowState{};

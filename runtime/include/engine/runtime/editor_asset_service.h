@@ -14,7 +14,9 @@
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/material.h"
+#include "engine/renderer/material_parameter_values.h"
 #include "engine/renderer/mesh_loader.h"
+#include "engine/renderer/program_parameters.h"
 
 namespace engine::runtime {
 
@@ -150,6 +152,12 @@ struct EditorMaterialState final {
   content::AssetId materialId = content::kInvalidAssetId;
   renderer::Material params{};
   renderer::MaterialTextureSlots textureSlots{};
+  /// The parameter values the material authors itself
+  /// (renderer::MaterialParameterValues), not its parent's.
+  renderer::MaterialParameterValues parameters{};
+  /// The values its parent chain resolves to, which apply where it
+  /// authors none; empty without a parent.
+  renderer::MaterialParameterValues inheritedParameters{};
   char parentVirtualPath[260] = {};
   bool hasParent = false;
 };
@@ -174,6 +182,21 @@ EditorMaterialState editor_loaded_material(content::AssetId materialId) noexcept
 bool editor_set_material_params(
     content::AssetId materialId, const renderer::Material &params,
     const renderer::MaterialTextureSlots &textureSlots) noexcept;
+
+/// What program `programId` declares (renderer::program_parameter_store),
+/// read-only; null for an id past kMaxParameterPrograms. Main thread; the
+/// pointer stays valid for the process.
+const renderer::ProgramParameterLayout *
+editor_program_parameters(std::uint8_t programId) noexcept;
+
+/// Sets the parameter values the material authors itself, live
+/// (renderer::set_material_parameter_values): the next frame binds them,
+/// and every material inheriting from it follows. Never touches disk.
+/// False when the id is not a loaded material, every parameter slot is
+/// taken, or no service is published.
+bool editor_set_material_parameters(
+    content::AssetId materialId,
+    const renderer::MaterialParameterValues &values) noexcept;
 
 /// The material's override bits (renderer::material_field), for an undo
 /// step to restore; material_field::kAll when unknown or no service is

@@ -729,8 +729,12 @@ name: `engine_unit_program_parameters`; a material document authors values by
 name under "parameters", numbers, two- to four-component vectors and textures,
 inherited through its parent chain like every other field, and each loaded
 material whose chain authors any is bound to a block for its program, a value
-the program does not declare, or declares as another type, logged and left out:
-`engine_unit_material_parameters`), the `RenderDevice` contract with its
+the program does not declare, or declares as another type, logged and left out;
+a save given the material's values writes them by name in byte order, and one
+not given them carries the document's: `engine_unit_material_parameters`; the
+material editor lists each value the program declares, editing an inherited
+one makes it the material's own, and the edit is one undo step that Save
+writes: `engine_unit_editor_material_edit`), the `RenderDevice` contract with its
 bgfx and null backends (its pipeline state is depth, five blends, front or back
 culling, stencil into a Depth24Stencil8 target where `caps.stencil` says the
 device has one, and a scissor clipping a pass's clear and draws, each drawn and
@@ -761,13 +765,14 @@ writes is reported by name: `engine_unit_frame_pass`; a pass may own state, its
 programs, buffers and scratch, and state for each render view, its targets,
 which the table's pass set places in fixed blocks, builds before the first view
 draws, rebuilds after a shader reload and releases, so a pass is a row and a
-file with no member on the backend, as the particle, depth of field, motion
-blur, bloom, auto exposure and FXAA passes are, bloom and auto exposure writing
-their chain and adapted exposure as frame resources the post chain reads, and
-the Game view's present a row of its own after FXAA; every enabled test is
-asked before the first pass runs, so each pass knows what the passes after it
-read, a test cannot depend on what an earlier pass of the frame did, and the
-velocity pass draws only
+file with no member on the backend, as the particle, SSAO, depth of field,
+motion blur, bloom, auto exposure and FXAA passes are, the deferred path's
+G-buffer a row of its own ahead of SSAO, SSAO, bloom and auto exposure writing
+their occlusion, chain and adapted exposure as frame resources the passes after
+them read, and the Game view's present a row of its own after FXAA; every
+enabled test is asked before the first pass runs, so each pass knows what the
+passes after it read, a test cannot depend on what an earlier pass of the frame
+did, and the velocity pass draws only
 while one reads it: `engine_unit_frame_pass_set`), render views (the Game
 view the pipeline always renders and the editor's Scene view, each with its own
 camera, size, pass resources, history and cascade atlas, sharing programs, the
