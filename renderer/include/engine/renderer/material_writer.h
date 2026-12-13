@@ -3,7 +3,9 @@
 // Serializes a resolved Material plus its texture-slot references into the
 // schema documented in material_loader.h and commits the result with staged
 // atomic replacement (core::atomic_write_file): a write, flush, or rename
-// failure leaves the previous file on disk completely untouched.
+// failure leaves the previous file on disk completely untouched. Members it
+// does not write -- a newer build's, and the document's parameter values,
+// which nothing edits yet -- are carried from the file on disk verbatim.
 
 #pragma once
 

@@ -59,6 +59,9 @@ engine_add_module_library(engine_renderer
     src/mesh_loader.cpp
     src/material_inheritance.cpp
     src/material_loader.cpp
+    src/material_parameter_reader.cpp
+    src/material_parameter_binding.cpp
+    src/material_parameter_values.cpp
     src/material_writer.cpp
     src/mesh_primitives.cpp
     src/pass_resources.cpp

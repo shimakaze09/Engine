@@ -629,6 +629,69 @@ std::uint16_t material_overrides(const AssetDatabase *database,
   return database->materialAssets[slot].overriddenFields;
 }
 
+bool material_parameter_values_available(
+    const AssetDatabase *database, content::AssetId id,
+    const MaterialParameterValues &values) noexcept {
+  if ((database == nullptr) || (values.count == 0U)) {
+    return database != nullptr;
+  }
+  const std::size_t slot = find_material_slot(database, id);
+  if ((slot != database->materialAssets.size()) &&
+      (database->materialAssets[slot].parameterSlot != 0U)) {
+    return true;
+  }
+  for (const bool occupied : database->materialParameterOccupied) {
+    if (!occupied) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool set_material_parameter_values(
+    AssetDatabase *database, content::AssetId id,
+    const MaterialParameterValues &values) noexcept {
+  const std::size_t slot = find_material_slot(database, id);
+  if ((database == nullptr) || (slot == database->materialAssets.size()) ||
+      !material_parameter_values_available(database, id, values)) {
+    return false;
+  }
+  MaterialAssetRecord &record = database->materialAssets[slot];
+  ++database->materialParametersGeneration;
+  if ((values.count == 0U) && (record.parameterSlot == 0U)) {
+    return true;
+  }
+  if (values.count == 0U) {
+    database->materialParameterOccupied[record.parameterSlot - 1U] = false;
+    database->materialParameterValues[record.parameterSlot - 1U] =
+        MaterialParameterValues{};
+    record.parameterSlot = 0U;
+    return true;
+  }
+  if (record.parameterSlot == 0U) {
+    std::size_t open = 0U;
+    while (database->materialParameterOccupied[open]) {
+      ++open;
+    }
+    database->materialParameterOccupied[open] = true;
+    record.parameterSlot = static_cast<std::uint16_t>(open + 1U);
+  }
+  database->materialParameterValues[record.parameterSlot - 1U] = values;
+  return true;
+}
+
+const MaterialParameterValues *
+find_material_parameter_values(const AssetDatabase *database,
+                               content::AssetId id) noexcept {
+  const std::size_t slot = find_material_slot(database, id);
+  if ((database == nullptr) || (slot == database->materialAssets.size()) ||
+      (database->materialAssets[slot].parameterSlot == 0U)) {
+    return nullptr;
+  }
+  return &database->materialParameterValues
+              [database->materialAssets[slot].parameterSlot - 1U];
+}
+
 bool register_texture_asset(AssetDatabase *database, content::AssetId id,
                             const char *sourcePath,
                             TextureHandle runtimeTexture,

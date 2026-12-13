@@ -16,6 +16,7 @@
 #include "engine/core/fixed_hash_table.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/material.h"
+#include "engine/renderer/material_parameter_values.h"
 #include "engine/renderer/texture_loader.h"
 
 namespace engine::renderer {
@@ -177,6 +178,14 @@ struct MaterialAssetRecord final {
   /// rest are its parent's, re-resolved whenever the parent changes. A
   /// material with no parent authors everything.
   std::uint16_t overriddenFields = material_field::kAll;
+  /// Where the parameter values its document authors are kept
+  /// (AssetDatabase::materialParameterValues), 1-based; 0 when it authors
+  /// none.
+  std::uint16_t parameterSlot = 0U;
+  /// The renderer's block for the values it resolves to, which
+  /// bind_material_parameters keeps and copies into params.parameters.
+  /// Runtime-only.
+  MaterialParametersHandle boundParameters{};
 };
 
 /// Fixed-slot asset tables (meshes, textures, materials, metadata).
@@ -216,6 +225,22 @@ struct AssetDatabase final {
   // release_unreferenced_textures looks for textures no material names any
   // more; nothing else can leave one unreferenced. Runtime-only.
   bool textureReferencesChanged = false;
+
+  /// The parameter values material documents author, one slot per
+  /// material that authors any (MaterialAssetRecord::parameterSlot), as
+  /// many as the renderer holds parameter blocks.
+  static constexpr std::size_t kMaxParameterizedMaterials =
+      kMaxMaterialParameterBlocks;
+  std::array<MaterialParameterValues, kMaxParameterizedMaterials>
+      materialParameterValues =
+          std::array<MaterialParameterValues, kMaxParameterizedMaterials>();
+  std::array<bool, kMaxParameterizedMaterials> materialParameterOccupied{};
+  /// Bumped whenever a material's own values change, so the next
+  /// bind_material_parameters rebinds; the generations below are the ones
+  /// it last bound at. Runtime-only.
+  std::uint32_t materialParametersGeneration = 0U;
+  std::uint32_t boundParametersGeneration = 0U;
+  std::uint32_t boundDeclarationGeneration = 0U;
 
   static constexpr std::size_t kMaxMaterialAssets = 4096U;
   std::array<MaterialAssetRecord, kMaxMaterialAssets> materialAssets =
@@ -340,6 +365,24 @@ bool set_material_overrides(AssetDatabase *database, content::AssetId id,
 /// unknown, as a material with nothing to inherit authors everything.
 std::uint16_t material_overrides(const AssetDatabase *database,
                                  content::AssetId id) noexcept;
+/// Records the parameter values the material's document authors, none
+/// for an empty `values`, and counts as a change for the next
+/// bind_material_parameters, since a material just loaded may inherit
+/// values it does not author. False, with the record unchanged, when the
+/// id is unknown, or it authors some and every parameter slot is taken.
+bool set_material_parameter_values(
+    AssetDatabase *database, content::AssetId id,
+    const MaterialParameterValues &values) noexcept;
+/// True when set_material_parameter_values can record `values` for the
+/// id: it authors none, or already holds a slot, or one is free.
+bool material_parameter_values_available(
+    const AssetDatabase *database, content::AssetId id,
+    const MaterialParameterValues &values) noexcept;
+/// The values the material's own document authors, or null when it
+/// authors none or the id is unknown.
+const MaterialParameterValues *
+find_material_parameter_values(const AssetDatabase *database,
+                               content::AssetId id) noexcept;
 
 // Texture asset management.
 bool register_texture_asset(

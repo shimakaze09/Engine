@@ -1249,7 +1249,6 @@ void EnginePipeline::Impl::stage_scripting() noexcept {
 // ---------------------------------------------------------------------------
 
 void EnginePipeline::Impl::stage_assets() noexcept {
-  bool updatedAssets = true;
   renderer::advance_asset_database_frame(assetDatabase.get());
   if (assetStreamingQueue != nullptr) {
     content::begin_streaming_frame(assetStreamingQueue.get());
@@ -1283,20 +1282,21 @@ void EnginePipeline::Impl::stage_assets() noexcept {
   }
   sync_streaming_failures(&assetDatabaseService);
 
-  updatedAssets = renderer::update_asset_manager(
+  const bool updatedAssets = renderer::update_asset_manager(
       assetManager.get(), assetDatabase.get(), assetCatalog.get(),
       meshRegistry.get(), 16U);
-  // A texture no material names any more gives its record and its device
-  // texture back first, so the resolve below finds the room and rewrites
-  // every handle before render prep reads one.
+  // A texture no material names gives its record and device texture back
+  // first, so the resolve below finds the room before render prep reads.
   static_cast<void>(renderer::release_unreferenced_textures(
       assetDatabase.get(), &release_material_texture_production, nullptr));
-  // One lookup per set texture slot of every loaded material; loads only a
-  // texture no material has tried yet (see resolve_material_textures's
-  // header comment).
+  // One lookup per set texture slot of every loaded material, loading only
+  // a texture no material has tried yet; then each material's parameter
+  // block follows its values and its program's declaration.
   static_cast<void>(renderer::resolve_material_textures(
       assetDatabase.get(), assetCatalog.get(),
       &load_material_texture_production, nullptr));
+  renderer::bind_material_parameters(assetDatabase.get(), assetCatalog.get(),
+                                     renderer::program_parameter_store());
 
   // Runs with no byte budget too: a refused mesh claim is answered by
   // eviction whatever the cache size, or a full table would stay full.

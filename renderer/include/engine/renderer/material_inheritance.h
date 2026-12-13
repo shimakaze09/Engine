@@ -18,6 +18,10 @@
 
 namespace engine::renderer {
 
+/// Maximum parent-chain depth; the loader refuses a deeper chain
+/// (including a cycle).
+inline constexpr std::size_t kMaxMaterialParentDepth = 8U;
+
 /// material_field bits for every authored field where `next` differs from
 /// `current`, exactly compared, expanded from ENGINE_MATERIAL_PARAM_FIELDS
 /// and ENGINE_MATERIAL_TEXTURE_FIELDS so a field added to the tables is
@@ -30,6 +34,16 @@ std::uint16_t material_changed_fields(
 /// dependency. kInvalidAssetId when it has none or is unknown.
 content::AssetId find_material_parent_id(const content::AssetCatalog *catalog,
                                          content::AssetId materialId) noexcept;
+
+/// The parameter values `materialId` resolves to through its parent chain
+/// (material_parameter_values.h): each material's own over its parent's,
+/// from the root down. False when the chain is deeper than a loaded one
+/// can be (kMaxMaterialParentDepth, a cycle) or its values do not fit
+/// kMaxProgramParameters; `out` then holds none. Allocates nothing.
+bool resolve_material_parameter_values(const AssetDatabase *database,
+                                       const content::AssetCatalog *catalog,
+                                       content::AssetId materialId,
+                                       MaterialParameterValues *out) noexcept;
 
 /// Whether `target` is `from` or one of its ancestors: true when making
 /// `from` the parent of `target` would close a cycle.
