@@ -59,48 +59,58 @@ float grid_spacing(float distance) noexcept {
 }
 
 std::size_t build_reference_grid(const math::Vec3 &target, float distance,
-                                 GridLine *out, std::size_t capacity) noexcept {
+                                 GridLine *out, std::size_t capacity,
+                                 GridPlane plane) noexcept {
   if ((out == nullptr) || (capacity < kGridLineCount)) {
     return 0U;
   }
+  // The grid is built in the plane's (u, v) coordinates, u along x and v
+  // along the plane's other axis, and placed by `point`.
+  const bool front = plane == GridPlane::Front;
   const float spacing = grid_spacing(distance);
   const float lift = kLiftPerDistance * ((distance > 1.0F) ? distance : 1.0F);
-  const long long centerX = std::llround(target.x / spacing);
-  const long long centerZ = std::llround(target.z / spacing);
+  const auto point = [front, lift](float u, float v) noexcept {
+    return front ? math::Vec3(u, v, lift) : math::Vec3(u, lift, v);
+  };
+  const long long centerU = std::llround(target.x / spacing);
+  const long long centerV = std::llround((front ? target.y : target.z) / spacing);
   const float extent = static_cast<float>(kGridHalfLines) * spacing;
-  const float minX = (static_cast<float>(centerX) * spacing) - extent;
-  const float maxX = (static_cast<float>(centerX) * spacing) + extent;
-  const float minZ = (static_cast<float>(centerZ) * spacing) - extent;
-  const float maxZ = (static_cast<float>(centerZ) * spacing) + extent;
+  const float minU = (static_cast<float>(centerU) * spacing) - extent;
+  const float maxU = (static_cast<float>(centerU) * spacing) + extent;
+  const float minV = (static_cast<float>(centerV) * spacing) - extent;
+  const float maxV = (static_cast<float>(centerV) * spacing) + extent;
   constexpr float kXAxis[3] = {0.9F, 0.25F, 0.25F};
+  constexpr float kYAxis[3] = {0.35F, 0.8F, 0.3F};
   constexpr float kZAxis[3] = {0.3F, 0.5F, 0.95F};
 
   std::size_t count = 0U;
   for (int ring = -kGridHalfLines; ring <= kGridHalfLines; ++ring) {
-    // Along x, at z = (centerZ + ring) * spacing: z = 0 is the X axis.
-    const long long zIndex = centerZ + ring;
-    const float z = static_cast<float>(zIndex) * spacing;
-    GridLine &alongX = out[count++];
-    alongX.from = math::Vec3(minX, lift, z);
-    alongX.to = math::Vec3(maxX, lift, z);
-    line_color(zIndex, ring, kXAxis, alongX.color);
+    // Along u, at v = (centerV + ring) * spacing: v = 0 is the X axis.
+    const long long vIndex = centerV + ring;
+    const float v = static_cast<float>(vIndex) * spacing;
+    GridLine &alongU = out[count++];
+    alongU.from = point(minU, v);
+    alongU.to = point(maxU, v);
+    line_color(vIndex, ring, kXAxis, alongU.color);
 
-    // Along z, at x = (centerX + ring) * spacing: x = 0 is the Z axis.
-    const long long xIndex = centerX + ring;
-    const float x = static_cast<float>(xIndex) * spacing;
-    GridLine &alongZ = out[count++];
-    alongZ.from = math::Vec3(x, lift, minZ);
-    alongZ.to = math::Vec3(x, lift, maxZ);
-    line_color(xIndex, ring, kZAxis, alongZ.color);
+    // Along v, at u = (centerU + ring) * spacing: u = 0 is the Z axis, or
+    // the Y axis on the front plane.
+    const long long uIndex = centerU + ring;
+    const float u = static_cast<float>(uIndex) * spacing;
+    GridLine &alongV = out[count++];
+    alongV.from = point(u, minV);
+    alongV.to = point(u, maxV);
+    line_color(uIndex, ring, front ? kYAxis : kZAxis, alongV.color);
   }
   return count;
 }
 
-void emit_reference_grid(const math::Vec3 &target, float distance) noexcept {
+void emit_reference_grid(const math::Vec3 &target, float distance,
+                         GridPlane plane) noexcept {
   std::array<GridLine, kGridLineCount> lines =
       std::array<GridLine, kGridLineCount>();
-  const std::size_t count =
-      build_reference_grid(target, distance, lines.data(), lines.size());
+  const std::size_t count = build_reference_grid(target, distance, lines.data(),
+                                                 lines.size(), plane);
   for (std::size_t i = 0U; i < count; ++i) {
     const GridLine &line = lines[i];
     core::debug_draw_line(

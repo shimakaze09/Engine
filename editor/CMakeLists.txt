@@ -32,6 +32,7 @@ engine_add_module_library(engine_editor
     src/editor_import_contents.cpp
     src/editor_selection_commands.cpp
     src/editor_action_commands.cpp
+    src/editor_scene_view_commands.cpp
     src/editor_scene_query.cpp
     src/editor_view_drag.cpp
     src/editor_console_capture.cpp
@@ -92,6 +93,7 @@ engine_add_module_library(engine_editor
     src/editor_history.cpp
     src/editor_shortcuts.cpp
     src/editor_camera.cpp
+    src/editor_scene_view_camera.cpp
     PUBLIC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE_INCLUDE_DIRS

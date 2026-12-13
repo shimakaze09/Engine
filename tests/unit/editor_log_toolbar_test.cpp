@@ -7,7 +7,9 @@
 // channel and this-session filters; typing in the search field sets
 // the search text; a level segment shows how many lines it holds; and a
 // line reads as its time on the computer's clock, its channel and its
-// message, a repeated one with its count.
+// message, a repeated one with its count; and the Log fits its panel
+// whatever its height, its lines scrolling between the toolbar and the
+// command line, the panel's own content never taller than the panel.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -112,6 +114,28 @@ void check_layout() noexcept {
             find_on_toolbar("Trace", 1).x >= 0.0F,
         "at 480 px the filters move to a second row, all within the panel");
   g_panelWidth = 700.0F;
+  frame();
+}
+
+/// Draws two frames of the Log `height` pixels tall, so the second lays
+/// out against the first's content size, and reports whether the panel's
+/// content overflowed it.
+bool fits(float height) noexcept {
+  for (int i = 0; i < 2; ++i) {
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+    ImGui::SetNextWindowSize(ImVec2(g_panelWidth, height));
+    draw_console_panel();
+    ImGui::Render();
+  }
+  const ImGuiWindow *window = log_window();
+  return (window != nullptr) && (window->ScrollMax.y == 0.0F) &&
+         !window->ScrollbarY;
+}
+
+void check_fits() noexcept {
+  check(fits(500.0F), "the Log fits a tall panel with no scroll of its own");
+  check(fits(160.0F), "the Log fits a short panel with no scroll of its own");
   frame();
 }
 
@@ -249,6 +273,7 @@ int main() {
   frame();
 
   check_layout();
+  check_fits();
   check_levels();
   check_toggles();
   check_filters();

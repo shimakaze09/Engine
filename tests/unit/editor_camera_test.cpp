@@ -5,7 +5,10 @@
 // planes. The frustum overlay had unprojected the GL cube on every
 // device, which puts its near face at half the near distance on a [0, 1]
 // device. The Scene camera's clip planes follow its orbit distance, so
-// zooming out never clips the target.
+// zooming out never clips the target. An orthographic view keeps the eye
+// and planes and spans at the target what the perspective view spans
+// there, so switching keeps the scale; a 2D view looks down -Z with its
+// orbit drags panning, and ending it restores the 3D view it replaced.
 
 #include "engine/editor/editor_camera.h"
 
@@ -251,6 +254,130 @@ void check_fly(engine::tests::TestContext &t) noexcept {
           "looking up stops at the pitch limit");
 }
 
+/// Where `point` lands in normalized device coordinates through `state`.
+Vec3 to_ndc(const engine::renderer::CameraState &state,
+            const Vec3 &point) noexcept {
+  const Mat4 viewProjection = engine::math::mul(
+      engine::renderer::camera_projection_matrix(state, kAspect),
+      engine::math::look_at(state.position, state.target, state.up));
+  const Vec4 clip = engine::math::mul(
+      viewProjection, Vec4(point.x, point.y, point.z, 1.0F));
+  return Vec3(clip.x / clip.w, clip.y / clip.w, clip.z / clip.w);
+}
+
+/// Orthographic: the same eye and clip planes, a half-height of d tan(fov
+/// / 2), so a point on the plane through the target lands where the
+/// perspective view puts it; a right drag orbits instead of flying.
+void check_orthographic(engine::tests::TestContext &t) noexcept {
+  using engine::editor::editor_camera_flies;
+  using engine::editor::set_editor_camera_orthographic;
+  using engine::renderer::CameraState;
+  EditorCamera camera{};
+  camera.target = Vec3(1.0F, 2.0F, 3.0F);
+  camera.yaw = 0.6F;
+  camera.distance = 12.0F;
+  const CameraState perspective = editor_camera_state(camera);
+  t.check(editor_camera_flies(camera), "a perspective view flies");
+  t.check(set_editor_camera_orthographic(camera, true) && camera.orthographic,
+          "a 3D view turns orthographic");
+  const CameraState orthographic = editor_camera_state(camera);
+  t.check((perspective.projection == CameraState::kProjectionPerspective) &&
+              (orthographic.projection ==
+               CameraState::kProjectionOrthographic),
+          "the state carries the projection");
+  t.check((orthographic.position.x == perspective.position.x) &&
+              (orthographic.position.y == perspective.position.y) &&
+              (orthographic.position.z == perspective.position.z) &&
+              (orthographic.nearPlane == perspective.nearPlane) &&
+              (orthographic.farPlane == perspective.farPlane),
+          "the eye and clip planes are the perspective view's");
+  // One float tan and one multiply: a few ulps of the double result.
+  const double expected = 12.0 * std::tan(static_cast<double>(kFov) * 0.5);
+  t.check(std::fabs(static_cast<double>(orthographic.orthographicSize) -
+                    expected) <= 1.0e-6 * expected,
+          "the half-height is d tan(fov / 2)");
+
+  // A point on the target's plane, part way up and across the view,
+  // lands at the same place on screen either way. The matrices are float
+  // products of terms of order 10, good to about 1e-6 in NDC; 1e-5 is far
+  // inside any scale error a wrong half-height would make (0.1 at least).
+  const Vec3 forward = engine::math::normalize(
+      engine::math::sub(perspective.target, perspective.position));
+  const Vec3 right =
+      engine::math::normalize(engine::math::cross(forward, perspective.up));
+  const Vec3 up = engine::math::cross(right, forward);
+  const Vec3 point = engine::math::add(
+      perspective.target, engine::math::add(engine::math::mul(right, 2.5F),
+                                            engine::math::mul(up, -1.5F)));
+  const Vec3 a = to_ndc(perspective, point);
+  const Vec3 b = to_ndc(orthographic, point);
+  t.check((std::fabs(a.x - b.x) <= 1.0e-5F) &&
+              (std::fabs(a.y - b.y) <= 1.0e-5F),
+          "switching keeps the scale at the target");
+
+  t.check(!editor_camera_flies(camera), "an orthographic view does not fly");
+  const float yawBefore = camera.yaw;
+  engine::editor::update_editor_camera(camera, 10, 0, 0, true, false);
+  t.check(camera.yaw != yawBefore, "an orthographic view still orbits");
+  t.check(set_editor_camera_orthographic(camera, false) &&
+              !camera.orthographic &&
+              (editor_camera_state(camera).projection ==
+               CameraState::kProjectionPerspective),
+          "and turns back to perspective");
+}
+
+/// The 2D view: the eye on +Z looking down -Z, orthographic, its target
+/// and distance kept; the projection cannot change in it; its orbit drag
+/// pans exactly as a pan drag does; ending it gives back the 3D view's
+/// yaw, pitch and projection, and starting it twice keeps the first
+/// view's.
+void check_2d_view(engine::tests::TestContext &t) noexcept {
+  using engine::editor::editor_camera_flies;
+  using engine::editor::set_editor_camera_2d;
+  using engine::editor::set_editor_camera_orthographic;
+  using engine::editor::update_editor_camera;
+  for (const bool wasOrthographic : {false, true}) {
+    EditorCamera camera{};
+    camera.target = Vec3(1.0F, 2.0F, 3.0F);
+    camera.yaw = 0.7F;
+    camera.pitch = 0.4F;
+    camera.distance = 9.0F;
+    camera.orthographic = wasOrthographic;
+    set_editor_camera_2d(camera, true);
+    set_editor_camera_2d(camera, true);
+    const engine::renderer::CameraState state = editor_camera_state(camera);
+    t.check(camera.view2D && camera.orthographic &&
+                (state.projection ==
+                 engine::renderer::CameraState::kProjectionOrthographic),
+            "a 2D view is orthographic");
+    // yaw 0 and pitch 0 make the offset (0, 0, d) exactly.
+    t.check((state.position.x == 1.0F) && (state.position.y == 2.0F) &&
+                (state.position.z == 12.0F) && (state.target.z == 3.0F) &&
+                (camera.distance == 9.0F),
+            "the eye sits on +Z of the same target, at the same distance");
+    t.check(!set_editor_camera_orthographic(camera, false) &&
+                camera.orthographic,
+            "the projection cannot change in 2D");
+    t.check(!editor_camera_flies(camera), "a 2D view does not fly");
+
+    EditorCamera panned = camera;
+    update_editor_camera(camera, 10, -5, 0, true, false);
+    update_editor_camera(panned, 10, -5, 0, false, true);
+    t.check((camera.yaw == 0.0F) && (camera.pitch == 0.0F) &&
+                (camera.target.x == panned.target.x) &&
+                (camera.target.y == panned.target.y) &&
+                (camera.target.z == 3.0F) && (camera.target.x < 1.0F) &&
+                (camera.target.y < 2.0F),
+            "an orbit drag pans in the XY plane, as a pan drag does");
+
+    set_editor_camera_2d(camera, false);
+    t.check(!camera.view2D && (camera.yaw == 0.7F) && (camera.pitch == 0.4F) &&
+                (camera.orthographic == wasOrthographic) &&
+                (camera.target.x == panned.target.x),
+            "ending it restores the 3D view where the 2D view left it");
+  }
+}
+
 } // namespace
 
 int main() {
@@ -259,6 +386,8 @@ int main() {
   check_convention(t, true, "[0,1]: helpers succeed");
   check_clip_planes_follow_distance(t);
   check_fly(t);
+  check_orthographic(t);
+  check_2d_view(t);
 
   // A singular projection is refused, not unprojected into garbage.
   Vec3 corners[8]{};

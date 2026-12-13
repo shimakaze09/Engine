@@ -2041,6 +2041,15 @@ engine_add_test_executable(engine_unit_particle_emitters
     engine_content
 )
 
+engine_add_test_executable(engine_unit_cluster_dag
+    SOURCES
+    cluster_dag_test.cpp
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+    engine_math
+)
+
 engine_add_test_executable(engine_unit_taa_jitter
     SOURCES
     taa_jitter_test.cpp
@@ -3331,6 +3340,17 @@ engine_add_test_executable(engine_unit_editor_selection_commands
 engine_add_test_executable(engine_unit_editor_action_commands
     SOURCES
     editor_action_commands_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_scene_view_commands
+    SOURCES
+    editor_scene_view_commands_test.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/editor/src
     PRIVATE_DEPS

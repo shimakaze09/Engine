@@ -1,9 +1,11 @@
 // The Scene view's overlays, floating over its image on glass as the
 // Facet mockup and Unity 6's Scene view overlays sit: the transform tools
-// and the handle axes in a rail at the top left, the orientation gizmo at
-// the top right (editor_orientation_gizmo.h), the grid, snapping, the
-// camera's fly speed and the stats overlay along the bottom left, and the
-// selected entity's name and position at the bottom right. Every control
+// and the handle axes in a rail at the top left; the orientation gizmo at
+// the top right (editor_orientation_gizmo.h) with the projection, Persp
+// or Ortho, under it, both hidden in a 2D view; the 2D view toggle, the
+// grid, snapping, the camera's fly speed and the stats overlay along the
+// bottom left; and the selected entity's name and position at the bottom
+// right. Every control
 // acts on the same session state and actions as its shortcut, so the
 // overlays, the keys and the menus never disagree.
 

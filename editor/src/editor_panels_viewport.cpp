@@ -22,6 +22,7 @@
 #include "editor_view_drag.h"
 #include "editor_theme.h"
 #include "editor_scene_overlays.h"
+#include "editor_scene_view_camera.h"
 #include "editor_entity_symbol.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
@@ -555,7 +556,8 @@ void draw_scene_viewport_panel() noexcept {
 
   if (editor_session().showGrid) {
     const EditorCamera &orbit = editor_session().editorCamera;
-    emit_reference_grid(orbit.target, orbit.distance);
+    emit_reference_grid(orbit.target, orbit.distance,
+                        orbit.view2D ? GridPlane::Front : GridPlane::Ground);
   }
   if (selectedEntity != runtime::kInvalidEntity) {
     if (editor_session().world != nullptr) {
@@ -590,7 +592,7 @@ void draw_scene_viewport_panel() noexcept {
             : math::compose_trs(transform.position, transform.rotation,
                                 transform.scale);
 
-    ImGuizmo::SetOrthographic(false);
+    ImGuizmo::SetOrthographic(editor_session().editorCamera.orthographic);
     ImGuizmo::SetDrawlist();
     ImGuizmo::SetRect(cursorScreenPos.x, cursorScreenPos.y, regionSize.x,
                       regionSize.y);
@@ -710,72 +712,12 @@ void draw_scene_viewport_panel() noexcept {
     }
   }
 
-  // The camera drags, as one state machine (editor_view_drag.h):
-  // flythrough, as in Unity, starts on a right press over the Scene view
-  // and ends on its release anywhere, so a drag that leaves the panel
-  // keeps flying; a release within the click slop of the press is a
-  // right-click instead, which opens the Scene view's menu, as Unreal's
-  // viewport does. Alt+left orbits and Alt+middle pans. Once a drag moves
-  // the platform holds the mouse, so the camera keeps turning at the
-  // screen edge, and the cursor comes back where the drag began. Escape
-  // or a lost window focus ends it at once.
-  EditorSession &flySession = editor_session();
-  const ImGuiIO &io = ImGui::GetIO();
-  ViewDragInput dragInput{};
-  dragInput.canStart = ImGui::IsWindowHovered() && !ImGuizmo::IsUsing() &&
-                       !scene_overlay_contains(io.MousePos);
-  dragInput.overImage = point_in_rect(io.MousePos, cursorScreenPos, regionSize);
-  dragInput.altHeld = io.KeyAlt;
-  dragInput.rightPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
-  dragInput.leftPressed = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-  dragInput.middlePressed = ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
-  dragInput.rightDown = ImGui::IsMouseDown(ImGuiMouseButton_Right);
-  dragInput.leftDown = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-  dragInput.middleDown = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
-  dragInput.mouseX = io.MousePos.x;
-  dragInput.mouseY = io.MousePos.y;
-  dragInput.deltaX = flySession.sceneMouseDeltaX;
-  dragInput.deltaY = flySession.sceneMouseDeltaY;
-  dragInput.cancel =
-      flySession.sceneFocusLost || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-  flySession.sceneFocusLost = false;
-  const ViewDragStep drag = step_view_drag(flySession.sceneDrag, dragInput);
+  const ViewDragStep drag = drive_scene_camera(cursorScreenPos, regionSize);
   if (drag.openMenu) {
     open_scene_view_menu(ImVec2(drag.menuX, drag.menuY), cursorScreenPos,
                          regionSize);
   }
   draw_scene_view_menu();
-  if (drag.active == ViewDragKind::Fly) {
-    const auto axis = [](ImGuiKey plus, ImGuiKey minus) noexcept {
-      return (ImGui::IsKeyDown(plus) ? 1 : 0) -
-             (ImGui::IsKeyDown(minus) ? 1 : 0);
-    };
-    FlyInput fly{};
-    fly.lookX = drag.deltaX;
-    fly.lookY = drag.deltaY;
-    fly.forward = axis(ImGuiKey_W, ImGuiKey_S);
-    fly.right = axis(ImGuiKey_D, ImGuiKey_A);
-    fly.up = axis(ImGuiKey_E, ImGuiKey_Q);
-    fly.boost = io.KeyShift;
-    fly.wheel = (io.MouseWheel > 0.0F) ? 1 : ((io.MouseWheel < 0.0F) ? -1 : 0);
-    const float speedBefore = flySession.editorCamera.flySpeed;
-    fly_editor_camera(flySession.editorCamera, fly, io.DeltaTime);
-    if (flySession.editorCamera.flySpeed != speedBefore) {
-      ImGui::MarkIniSettingsDirty(); // the speed is a saved preference
-    }
-  } else if ((drag.active != ViewDragKind::None) ||
-             (ImGui::IsWindowHovered() && !ImGuizmo::IsUsing())) {
-    // Orbit and pan while their drag lasts, and zoom whenever the Scene
-    // view is hovered and no gizmo drag holds the mouse, during play as
-    // well: the Scene view is the author's, and the game has its own view.
-    const int scrollDelta =
-        (io.MouseWheel > 0.0F) ? 1 : ((io.MouseWheel < 0.0F) ? -1 : 0);
-    update_editor_camera(flySession.editorCamera, static_cast<int>(drag.deltaX),
-                         static_cast<int>(drag.deltaY), scrollDelta,
-                         drag.active == ViewDragKind::Orbit,
-                         drag.active == ViewDragKind::Pan);
-  }
-
   ImGui::End();
 }
 
