@@ -240,13 +240,18 @@ bool luminance_chain_is_zeroed() noexcept {
 }
 
 /// Runs a view's post passes as the frame pass table does: the bloom row,
-/// while it is active, the auto exposure row, then the post chain row.
+/// while it is active, the auto exposure row, the post chain row, and the
+/// Game view's present. The FXAA row has no program here, so it never
+/// runs.
 void run_post_rows(FrameFlushContext &ctx) noexcept {
   if (bloom_active(g_bloom, ctx)) {
     ctx.bloom = flush_bloom_pass(ctx, g_bloom, g_bloomChain);
   }
   ctx.exposure = flush_auto_exposure_pass(ctx, g_exposure, g_exposureTargets);
   flush_post_chain(ctx);
+  if (ctx.ownsBackBuffer) {
+    present_view(ctx);
+  }
 }
 
 /// Builds a fresh flush context over the shared backend and current pass

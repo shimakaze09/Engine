@@ -1,6 +1,7 @@
-// Implements the soft-fail post and overlay program initialization:
-// FXAA, the bloom and auto exposure cvars their passes and the tonemap
-// read, SSAO with its kernel and noise, and debug lines.
+// Implements the soft-fail post and overlay program initialization: the
+// player-mode present blit, the FXAA, bloom and auto exposure cvars their
+// passes and the tonemap read, SSAO with its kernel and noise, and debug
+// lines.
 #include "command_buffer_ibl.h"
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
@@ -35,27 +36,6 @@
 #include "command_buffer_init_internal.h"
 
 namespace engine::renderer {
-
-// REQUIRED: both uniforms — the input sampler and the texel size the
-// edge taps offset by. On failure the cached program id is zeroed
-// because the FXAA pass gates on it rather than on an availability flag.
-bool resolve_fxaa_program_state(BackendState &backend,
-                                const RenderDevice *dev) noexcept {
-  backend.fxaaProgram = shader_device_program(backend.fxaaShaderHandle);
-  const DeviceProgramHandle fxaaProg = backend.fxaaProgram;
-  if (fxaaProg == kInvalidDeviceProgram) {
-    return false;
-  }
-  bool ok = true;
-  backend.fxaaInputTextureLocation =
-      required_param(&ok, dev, fxaaProg, "u_inputTexture");
-  backend.fxaaTexelSizeLocation =
-      required_param(&ok, dev, fxaaProg, "u_texelSize");
-  if (!ok) {
-    backend.fxaaProgram = kInvalidDeviceProgram;
-  }
-  return ok;
-}
 
 // REQUIRED: every scalar/matrix uniform (radius and bias upload from
 // cvars each frame; dropped uploads read as 0 and null the occlusion
@@ -216,20 +196,8 @@ void register_auto_exposure_cvars() noexcept {
 
 void init_backend_post(BackendState &backend,
                        const RenderDevice *dev) noexcept {
-  // FXAA shader (soft-fail: AA simply disabled if shader unavailable).
+  // The FXAA pass (fxaa_pass.h) reads it.
   core::cvar_register_bool("r_fxaa", true, "Enable FXAA anti-aliasing");
-  const ShaderProgramHandle fxaaShader = load_configured_shader_program(
-      "fullscreen.vert", "fxaa.frag");
-  if (fxaaShader != kInvalidShaderProgram) {
-    backend.fxaaShaderHandle = fxaaShader;
-    if (!resolve_fxaa_program_state(backend, dev)) {
-      backend.fxaaShaderHandle = ShaderProgramHandle{};
-      destroy_shader_program(fxaaShader);
-    }
-  } else {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "FXAA shader not available — anti-aliasing disabled");
-  }
 
   // Present blit (soft-fail: only player mode draws it; the editor
   // overlay presents the scene otherwise).

@@ -52,8 +52,9 @@ enum class FrameResource : std::uint8_t {
   /// The view's exposure adapted to its average luminance, for the tonemap
   /// to apply (FrameFlushContext::exposure).
   Exposure,
-  /// The finished view: its final target, or the back buffer for the
-  /// Game view.
+  /// The finished view: its final target, or its scene colour once the
+  /// FXAA pass draws it there (RenderViewResources::fxaaApplied), which
+  /// the Game view's present draws onto the back buffer.
   FinalColor,
   Count,
 };

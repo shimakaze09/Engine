@@ -190,19 +190,12 @@ void refresh_sky_program_state(BackendState &backend,
       true, "BRDF LUT");
 }
 
-/// The post chain's families after a shader reload: FXAA, the player-mode
-/// present, SSAO, the frame passes that own their programs,
-/// temporal AA, depth of field, the debug lines and auto exposure, each
-/// recomputing its availability as refresh_backend_program_state's other
-/// families do.
+/// The post families after a shader reload: the player-mode present,
+/// SSAO, the frame passes that own their programs, temporal AA, velocity
+/// and the debug lines, each recomputing its availability as
+/// refresh_backend_program_state's other families do.
 void refresh_post_program_state(BackendState &backend,
                                 const RenderDevice *dev) noexcept {
-  if ((backend.fxaaShaderHandle != kInvalidShaderProgram) &&
-      !resolve_fxaa_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "FXAA lost required uniforms on shader reload — "
-                      "disabled");
-  }
   if ((backend.presentBlitShaderHandle != kInvalidShaderProgram) &&
       !resolve_present_blit_program_state(backend, dev)) {
     core::log_message(core::LogLevel::Warning, "renderer",
@@ -454,8 +447,6 @@ void destroy_backend_resources(BackendState *backend) noexcept {
                  &backend->gbufferInstancedProgram);
   release_shader(backend->depthCopyShaderHandle, &backend->depthCopyProgram);
   backend->deferredAvailable = false;
-
-  release_shader(backend->fxaaShaderHandle, &backend->fxaaProgram);
 
   release_shader(backend->presentBlitShaderHandle,
                  &backend->presentBlitProgram);

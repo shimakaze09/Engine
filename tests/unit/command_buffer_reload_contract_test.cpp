@@ -31,6 +31,7 @@
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/render_settings_table.h"
 #include "engine/renderer/shader_system.h"
+#include "fxaa_pass.h"
 
 #include "../fake_render_device.h"
 
@@ -359,7 +360,7 @@ int check_init_with_missing_required_uniform() {
   if (!backend.deferredAvailable) {
     return 310;
   }
-  // The frame pass set builds the bloom and auto exposure passes'
+  // The frame pass set builds the bloom, auto exposure and FXAA passes'
   // programs; built here the same way, beside the backend's families.
   AutoExposurePassResources exposure{};
   const bool exposureAvailable =
@@ -371,7 +372,10 @@ int check_init_with_missing_required_uniform() {
   BloomPassResources bloom{};
   const bool bloomAvailable = init_bloom_pass(bloom, render_device());
   release_bloom_pass(bloom, render_device());
-  if ((backend.fxaaProgram == kInvalidDeviceProgram) || !bloomAvailable) {
+  FxaaPassResources fxaa{};
+  const bool fxaaAvailable = init_fxaa_pass(fxaa, render_device());
+  release_fxaa_pass(fxaa, render_device());
+  if (!fxaaAvailable || !bloomAvailable) {
     return 312;
   }
   return 0;
@@ -393,14 +397,15 @@ int check_reload_transitions() {
 
   BackendState &backend = backend_state();
   const RenderDevice *dev = render_device();
-  // Built as the frame pass set builds it, and re-read on each reload as
-  // the set's resolve does.
+  // Built as the frame pass set builds them, and re-read on each reload
+  // as the set's resolve does.
   AutoExposurePassResources exposure{};
   static_cast<void>(init_auto_exposure_pass(exposure, dev));
+  FxaaPassResources fxaa{};
+  static_cast<void>(init_fxaa_pass(fxaa, dev));
   if (!backend.skyboxAvailable || !backend.shadowAvailable ||
       !backend.spotShadowAvailable || !backend.pointShadowAvailable ||
-      !backend.ssaoAvailable ||
-      (backend.fxaaProgram == kInvalidDeviceProgram)) {
+      !backend.ssaoAvailable || !fxaa.available) {
     return 321;
   }
 
@@ -431,7 +436,7 @@ int check_reload_transitions() {
   if (backend.ssaoAvailable) {
     return 326;
   }
-  if (backend.fxaaProgram != kInvalidDeviceProgram) {
+  if (resolve_fxaa_pass(fxaa, dev)) {
     return 327;
   }
   if (!backend.pointShadowAvailable) {
@@ -445,7 +450,7 @@ int check_reload_transitions() {
   if ((backend.skyboxShaderHandle == kInvalidShaderProgram) ||
       (backend.shadowDepthShaderHandle == kInvalidShaderProgram) ||
       (backend.ssaoShaderHandle == kInvalidShaderProgram) ||
-      (backend.fxaaShaderHandle == kInvalidShaderProgram)) {
+      (fxaa.shader == kInvalidShaderProgram)) {
     return 330;
   }
 
@@ -471,12 +476,13 @@ int check_reload_transitions() {
   if (!backend.ssaoAvailable) {
     return 335;
   }
-  if (backend.fxaaProgram == kInvalidDeviceProgram) {
+  if (!resolve_fxaa_pass(fxaa, dev)) {
     return 336;
   }
   if (!backend.pointShadowAvailable || !backend.deferredAvailable) {
     return 337;
   }
+  release_fxaa_pass(fxaa, dev);
   release_auto_exposure_pass(exposure, dev);
   return 0;
 }

@@ -166,7 +166,7 @@ struct RenderViewResources final {
   /// it did not, they hold an older frame.
   bool hasImage = false;
 
-  /// Whether this view's last post chain ended in sceneColor (FXAA ran)
+  /// Whether this view's image ended in sceneColor (the FXAA pass ran)
   /// rather than finalColor.
   bool fxaaApplied = false;
 
@@ -396,12 +396,6 @@ struct BackendState final {
   // sampler (stage 3). Optional, like the bloom inputs.
   ShaderParam tonemapGradingLoc{};
   ShaderParam tonemapGradingLutLoc{};
-
-  // FXAA shader.
-  ShaderProgramHandle fxaaShaderHandle{};
-  DeviceProgramHandle fxaaProgram{};
-  ShaderParam fxaaInputTextureLocation{};
-  ShaderParam fxaaTexelSizeLocation{};
 
   // Present blit: player mode's final-image draw to the back buffer
   // — the editor overlay otherwise carries the
