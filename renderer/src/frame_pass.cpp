@@ -5,6 +5,7 @@
 
 #include "command_buffer_flush_internal.h"
 #include "dof_pass.h"
+#include "motion_blur_pass.h"
 #include "particle_pass.h"
 #include "taa_pass.h"
 #include "velocity_pass.h"
@@ -47,15 +48,18 @@ void run_particles(FrameFlushContext &ctx) noexcept {
                       ctx.deferred);
 }
 /// The image the post chain starts from: the scene resolved by temporal
-/// AA through this frame's velocity, then given its depth of field. The
-/// velocity pass runs every frame to keep its camera current, and draws
-/// only while temporal AA will read it.
+/// AA through this frame's velocity, given its depth of field, then its
+/// motion blur. The velocity pass runs every frame to keep its camera
+/// current, and draws only while a pass will read it.
 void run_scene_resolve(FrameFlushContext &ctx) noexcept {
-  const DeviceTextureHandle velocity =
-      flush_velocity_pass(ctx, taa_active(ctx.backend));
-  ctx.postInput = flush_dof_pass(
-      ctx, (ctx.viewDesc != nullptr) ? ctx.viewDesc->post : nullptr,
-      flush_taa_pass(ctx, velocity));
+  const ViewPostSettings *post =
+      (ctx.viewDesc != nullptr) ? ctx.viewDesc->post : nullptr;
+  const ViewMotion motion = flush_velocity_pass(
+      ctx, taa_active(ctx.backend) ||
+               motion_blur_active(ctx.backend.motionBlur, post));
+  const DeviceTextureHandle focused =
+      flush_dof_pass(ctx, post, flush_taa_pass(ctx, motion.velocity));
+  ctx.postInput = flush_motion_blur_pass(ctx, post, motion, focused);
 }
 void run_post_chain(FrameFlushContext &ctx) noexcept {
   flush_post_chain(ctx,

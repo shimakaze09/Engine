@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <string>
 
+#include "engine/content/asset_catalog.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
@@ -62,16 +63,14 @@ void lower_ascii(char *text) noexcept {
   }
 }
 
-/// True for sidecar/internal files the browser hides from authors
-/// (import metadata, cook bookkeeping, and their cache directory), as
-/// Unity hides .meta files and Godot hides .import files.
+/// True for the files the browser hides from authors: what the catalog
+/// hides (a dot-file), and the import metadata and cook bookkeeping
+/// beside the content, as Unity hides .meta files and Godot hides
+/// .import files.
 bool is_hidden_from_index(const std::filesystem::path &path) noexcept {
-  const std::string generic = path.generic_string();
-  if (generic.find("/.thumbnails/") != std::string::npos) {
-    return true;
-  }
   const std::string filename = path.filename().string();
-  return content::is_asset_sidecar_path(filename.c_str()) ||
+  return content::is_hidden_content_path(filename.c_str()) ||
+         content::is_asset_sidecar_path(filename.c_str()) ||
          has_suffix(filename.c_str(), ".cookmeta") ||
          has_suffix(filename.c_str(), ".cookstamp") ||
          has_suffix(filename.c_str(), ".checksum") ||
@@ -114,6 +113,56 @@ bool make_virtual_path(const std::filesystem::path &entryPath,
   return true;
 }
 
+/// Fills `out` for the file at `path` under the browser's `root`: its
+/// paths, kind, thumbnail and labels. False, with a logged warning, when a
+/// path field does not fit whole.
+bool index_file(const std::filesystem::path &path,
+                const std::filesystem::path &root,
+                AssetIndexEntry *out) noexcept {
+  // Every path field is an identity the browser resolves through (open,
+  // spawn, metadata, thumbnail), so an entry that does not fit whole is
+  // skipped with a diagnostic rather than indexed under a truncated
+  // name that resolves to a different file.
+  const std::string osPathStr = path.string();
+  const std::string folderStr = path.parent_path().generic_string();
+  const std::string nameStr = path.filename().string();
+  if (!copy_whole(out->osPath, sizeof(out->osPath), osPathStr) ||
+      !copy_whole(out->folder, sizeof(out->folder), folderStr) ||
+      !copy_whole(out->name, sizeof(out->name), nameStr) ||
+      !make_virtual_path(path, root, out->virtualPath,
+                         sizeof(out->virtualPath))) {
+    char message[256] = {};
+    std::snprintf(message, sizeof(message),
+                  "asset skipped: path does not fit the index (%zu bytes, "
+                  "name %zu bytes): ...%s",
+                  osPathStr.size(), nameStr.size(),
+                  osPathStr.c_str() +
+                      ((osPathStr.size() > 120U) ? (osPathStr.size() - 120U)
+                                                 : 0U));
+    core::log_message(core::LogLevel::Warning, "editor", message);
+    return false;
+  }
+  out->kind = classify_asset_kind(out->osPath, &out->isSource);
+
+  std::error_code thumbEc{};
+  const std::filesystem::path thumbPath =
+      path.parent_path() / ".thumbnails" /
+      (nameStr + ".png");
+  out->hasThumbnail =
+      std::filesystem::is_regular_file(thumbPath, thumbEc) && !thumbEc;
+
+  // The labels live in the entry's own sidecar; an entry without a
+  // readable one (a cooked output, an unimported file) carries none.
+  content::AssetSidecar sidecar{};
+  out->hasSidecar =
+      content::read_asset_sidecar(out->osPath, &sidecar) ==
+      content::SidecarReadResult::Ok;
+  if (out->hasSidecar) {
+    out->labels = sidecar.labels;
+  }
+  return true;
+}
+
 /// Recursively appends indexable files under `dir` into g_index.
 void walk_directory(const std::filesystem::path &dir,
                     const std::filesystem::path &root,
@@ -133,8 +182,11 @@ void walk_directory(const std::filesystem::path &dir,
     }
     std::error_code kindEc{};
     if (entry.is_directory(kindEc) && !kindEc) {
-      // Never descend into the generated thumbnail cache directories.
-      if (entry.path().filename() != ".thumbnails") {
+      // A folder the catalog hides (the thumbnail cache, a '~' folder) is
+      // not content, so the browser neither lists nor enters it; its
+      // parents were checked on the way down.
+      if (!content::is_hidden_content_path(
+              entry.path().filename().generic_string().c_str())) {
         g_folders.push_back(entry.path().generic_string());
         walk_directory(entry.path(), root, depth + 1U);
       }
@@ -147,50 +199,10 @@ void walk_directory(const std::filesystem::path &dir,
       continue;
     }
 
-    // Every path field is an identity the browser resolves through (open,
-    // spawn, metadata, thumbnail), so an entry that does not fit whole is
-    // skipped with a diagnostic rather than indexed under a truncated
-    // name that resolves to a different file.
     AssetIndexEntry indexed{};
-    const std::string osPathStr = entry.path().string();
-    const std::string folderStr = entry.path().parent_path().generic_string();
-    const std::string nameStr = entry.path().filename().string();
-    if (!copy_whole(indexed.osPath, sizeof(indexed.osPath), osPathStr) ||
-        !copy_whole(indexed.folder, sizeof(indexed.folder), folderStr) ||
-        !copy_whole(indexed.name, sizeof(indexed.name), nameStr) ||
-        !make_virtual_path(entry.path(), root, indexed.virtualPath,
-                           sizeof(indexed.virtualPath))) {
-      char message[256] = {};
-      std::snprintf(message, sizeof(message),
-                    "asset skipped: path does not fit the index (%zu bytes, "
-                    "name %zu bytes): ...%s",
-                    osPathStr.size(), nameStr.size(),
-                    osPathStr.c_str() +
-                        ((osPathStr.size() > 120U) ? (osPathStr.size() - 120U)
-                                                   : 0U));
-      core::log_message(core::LogLevel::Warning, "editor", message);
-      continue;
+    if (index_file(entry.path(), root, &indexed)) {
+      g_index.push_back(indexed);
     }
-    indexed.kind = classify_asset_kind(indexed.osPath, &indexed.isSource);
-
-    std::error_code thumbEc{};
-    const std::filesystem::path thumbPath =
-        entry.path().parent_path() / ".thumbnails" /
-        (nameStr + ".png");
-    indexed.hasThumbnail =
-        std::filesystem::is_regular_file(thumbPath, thumbEc) && !thumbEc;
-
-    // The labels live in the entry's own sidecar; an entry without a
-    // readable one (a cooked output, an unimported file) carries none.
-    content::AssetSidecar sidecar{};
-    indexed.hasSidecar =
-        content::read_asset_sidecar(indexed.osPath, &sidecar) ==
-        content::SidecarReadResult::Ok;
-    if (indexed.hasSidecar) {
-      indexed.labels = sidecar.labels;
-    }
-
-    g_index.push_back(indexed);
   }
 }
 

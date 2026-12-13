@@ -852,6 +852,16 @@ what is in focus in front of it, and what is in front spreads over what is
 behind, as Unreal's cinematic depth of field and Unity's Bokeh mode do
 (`engine_integration_dof_gpu`, `engine_unit_post_profile`).
 
+A Post Profile's **motion blur** smears what moves on screen as an open
+shutter does: its Shutter is the share of the frame the shutter stays open
+(0.5, a 180-degree shutter, by default), and Max Blur caps the longest
+smear as a share of the image's width, as Unreal's Motion Blur Amount and
+Max do. A pixel's motion is a moved mesh's own, from the velocity pass,
+or else the camera's; a moving object smears over what is behind it, and
+what is behind shows through its smear, while a frame with nothing moving
+is left exactly as it was (`engine_integration_motion_blur_gpu`,
+`engine_unit_post_profile`).
+
 Edges are anti-aliased by FXAA by default (`r_fxaa`). `r_taa` turns on
 temporal anti-aliasing in its place, as Unreal's TAA and Unity's TAA are:
 each frame is drawn shifted by a sub-pixel jitter, and blended into the

@@ -26,6 +26,7 @@ void clamp_post_profile(runtime::PostProfile *profile) noexcept {
           ? std::clamp(profile->gradingStrength, 0.0F, 1.0F)
           : 1.0F;
   profile->depthOfField = renderer::clamp_depth_of_field(profile->depthOfField);
+  profile->motionBlur = renderer::clamp_motion_blur(profile->motionBlur);
 }
 
 } // namespace engine::editor

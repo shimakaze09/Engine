@@ -94,6 +94,35 @@ void write_depth_of_field(core::JsonWriter &writer,
   writer.end_object();
 }
 
+/// The "motionBlur" object, when present: as read_depth_of_field.
+bool read_motion_blur(const core::JsonParser &parser,
+                      const core::JsonValue &root,
+                      renderer::MotionBlur *out) noexcept {
+  core::JsonValue blur{};
+  if (!parser.get_object_field(root, "motionBlur", &blur)) {
+    return true;
+  }
+  return (blur.type == core::JsonValue::Type::Object) &&
+         read_flag(parser, blur, "enabled", &out->enabled) &&
+         read_number(parser, blur, "shutter", &out->shutter) &&
+         read_number(parser, blur, "maxBlur", &out->maxBlur);
+}
+
+/// Writes the motion blur as the "motionBlur" object, unless it is the
+/// default one, which a profile without the member means.
+void write_motion_blur(core::JsonWriter &writer,
+                       const renderer::MotionBlur &blur) noexcept {
+  if (blur == renderer::MotionBlur{}) {
+    return;
+  }
+  writer.write_key("motionBlur");
+  writer.begin_object();
+  writer.write_bool("enabled", blur.enabled);
+  writer.write_float("shutter", blur.shutter);
+  writer.write_float("maxBlur", blur.maxBlur);
+  writer.end_object();
+}
+
 bool read_document(const core::JsonParser &parser, const core::JsonValue &root,
                    void *out) noexcept {
   return read_post_profile(parser, root, static_cast<PostProfile *>(out));
@@ -116,7 +145,8 @@ bool post_profile_is_valid(const PostProfile &profile) noexcept {
          (profile.exposure <= kMaxPostExposure) &&
          (profile.gradingStrength >= 0.0F) &&
          (profile.gradingStrength <= 1.0F) &&
-         renderer::depth_of_field_is_valid(profile.depthOfField);
+         renderer::depth_of_field_is_valid(profile.depthOfField) &&
+         renderer::motion_blur_is_valid(profile.motionBlur);
 }
 
 bool read_post_profile(const core::JsonParser &parser,
@@ -140,6 +170,7 @@ bool read_post_profile(const core::JsonParser &parser,
       !read_number(parser, root, "gradingStrength",
                    &profile.gradingStrength) ||
       !read_depth_of_field(parser, root, &profile.depthOfField) ||
+      !read_motion_blur(parser, root, &profile.motionBlur) ||
       !post_profile_is_valid(profile)) {
     return false;
   }
@@ -159,6 +190,7 @@ bool write_post_profile(core::JsonWriter &writer,
   content::write_asset_ref(writer, "gradingLut", profile.gradingLut);
   writer.write_float("gradingStrength", profile.gradingStrength);
   write_depth_of_field(writer, profile.depthOfField);
+  write_motion_blur(writer, profile.motionBlur);
   return true;
 }
 

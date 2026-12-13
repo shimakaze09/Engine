@@ -27,6 +27,11 @@ constexpr float kMaxFStop = 64.0F;
 constexpr float kMinFocalLength = 1.0F;
 constexpr float kMaxFocalLength = 1000.0F;
 
+// The motion blur's ranges: no shutter is open longer than the frame, and
+// a smear past a tenth of the image is no longer read as motion.
+constexpr float kMaxShutter = 1.0F;
+constexpr float kMaxMotionBlur = 0.1F;
+
 /// A full-frame sensor's height, in metres.
 constexpr float kSensorHeight = 0.024F;
 
@@ -63,6 +68,19 @@ DepthOfField clamp_depth_of_field(const DepthOfField &dof) noexcept {
   return out;
 }
 
+bool motion_blur_is_valid(const MotionBlur &blur) noexcept {
+  return (blur.shutter >= 0.0F) && (blur.shutter <= kMaxShutter) &&
+         (blur.maxBlur >= 0.0F) && (blur.maxBlur <= kMaxMotionBlur);
+}
+
+MotionBlur clamp_motion_blur(const MotionBlur &blur) noexcept {
+  const MotionBlur defaults{};
+  MotionBlur out = blur;
+  out.shutter = clamp_or(blur.shutter, 0.0F, kMaxShutter, defaults.shutter);
+  out.maxBlur = clamp_or(blur.maxBlur, 0.0F, kMaxMotionBlur, defaults.maxBlur);
+  return out;
+}
+
 CircleOfConfusion circle_of_confusion(const DepthOfField &dof,
                                       int heightPixels) noexcept {
   const DepthOfField lens = clamp_depth_of_field(dof);
@@ -93,6 +111,7 @@ normalize_view_post_settings(const ViewPostSettings &settings) noexcept {
                             ? std::clamp(out.gradingStrength, 0.0F, 1.0F)
                             : 0.0F;
   out.depthOfField = clamp_depth_of_field(out.depthOfField);
+  out.motionBlur = clamp_motion_blur(out.motionBlur);
   return out;
 }
 

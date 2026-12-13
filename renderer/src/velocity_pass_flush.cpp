@@ -191,21 +191,25 @@ void draw_velocity(FrameFlushContext &ctx, const VelocityViewTarget &target,
 
 } // namespace
 
-DeviceTextureHandle flush_velocity_pass(FrameFlushContext &ctx,
-                                        bool wanted) noexcept {
+ViewMotion flush_velocity_pass(FrameFlushContext &ctx, bool wanted) noexcept {
   VelocityViewTarget &target = ctx.backend.view().velocity;
+  ViewMotion motion{};
+  motion.measured = target.hasPrevious;
   // Read before ensure_target, which starts a recreated target afresh.
   const math::Mat4 previousViewProjection = target.previousViewProjection;
-  const bool ready = wanted && target.hasPrevious &&
-                     ctx.backend.velocity.available &&
-                     ensure_target(target, ctx.dev, ctx.drawableWidth,
-                                   ctx.drawableHeight);
-  if (ready) {
+  math::Mat4 inverse{};
+  if (motion.measured &&
+      math::inverse(ctx.unjitteredViewProjection, &inverse)) {
+    motion.reprojection = math::mul(previousViewProjection, inverse);
+  }
+  if (wanted && motion.measured && ctx.backend.velocity.available &&
+      ensure_target(target, ctx.dev, ctx.drawableWidth, ctx.drawableHeight)) {
     draw_velocity(ctx, target, previousViewProjection);
+    motion.velocity = target.texture;
   }
   target.previousViewProjection = ctx.unjitteredViewProjection;
   target.hasPrevious = true;
-  return ready ? target.texture : kInvalidDeviceTexture;
+  return motion;
 }
 
 } // namespace engine::renderer

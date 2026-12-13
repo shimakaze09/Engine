@@ -4,6 +4,7 @@
 
 #include "packer_shared.h"
 
+#include "engine/content/asset_catalog.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/content/asset_sidecar.h"
@@ -408,10 +409,10 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     // or a document such as the model prefab -- gets its local id
     // recorded beside it. Derived from the name here, at cook time, where
     // the source is known for certain; the catalog never re-derives it.
-    // A dot-directory (the thumbnail cache) is never catalogued, so what
-    // lives there gets none.
-    if (!haveSourceGuid || relative.empty() || (relative.front() == '.') ||
-        (relative.find("/.") != std::string::npos) ||
+    // A path the catalog hides (the thumbnail cache, a '~' folder) is
+    // never catalogued, so what lives there gets none.
+    if (!haveSourceGuid || relative.empty() ||
+        engine::content::is_hidden_content_path(relative.c_str()) ||
         !engine::content::asset_is_runtime_form(
             engine::content::classify_asset_path(relative.c_str()))) {
       continue;
