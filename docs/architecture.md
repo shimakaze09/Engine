@@ -739,7 +739,11 @@ rectangle; `check_duplicate_primitives` rejects a bare bind), the frame's pass
 table (`frame_pass.h`: each pass of a view's flush a row
 naming the frame resources it reads and writes, run in order, and checked
 before a backend's first view draws, so a pass reading what no earlier pass
-writes is reported by name: `engine_unit_frame_pass`), render views (the Game
+writes is reported by name: `engine_unit_frame_pass`; a pass may own state, its
+programs, buffers and scratch, which the table's pass set places in one fixed
+block, builds before the first view draws, rebuilds after a shader reload and
+releases, so a pass is a row and a file with no member on the backend, as the
+particle pass is: `engine_unit_frame_pass_set`), render views (the Game
 view the pipeline always renders and the editor's Scene view, each with its own
 camera, size, pass resources, history and cascade atlas, sharing programs, the
 spot and point shadow maps and environment maps), pass resources, shadows (each

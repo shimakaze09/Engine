@@ -6,7 +6,6 @@
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
 #include "command_buffer_sky.h"
-#include "particle_pass.h"
 #include "dof_pass.h"
 #include "motion_blur_pass.h"
 #include "taa_pass.h"
@@ -271,12 +270,11 @@ void init_debug_line_pass(BackendState &backend,
   }
 }
 
-/// The passes with modules of their own: particles, temporal
-/// anti-aliasing, velocity, depth of field and motion blur, each
-/// soft-failing alone.
-void init_post_passes(BackendState &backend,
-                      const RenderDevice *dev) noexcept {
-  init_particle_pass(backend.particles, dev);
+/// The passes with modules of their own the backend still keeps:
+/// temporal anti-aliasing, velocity, depth of field and motion blur, each
+/// soft-failing alone. The frame pass set builds the state of the passes
+/// that own theirs.
+void init_post_passes(BackendState &backend, const RenderDevice *dev) noexcept {
   init_taa_pass(backend.taa, dev);
   init_velocity_pass(backend.velocity, dev);
   init_dof_pass(backend.dof, dev);
@@ -448,7 +446,7 @@ void init_backend_post(BackendState &backend,
 
 void release_post_passes(BackendState &backend,
                          const RenderDevice *dev) noexcept {
-  release_particle_pass(backend.particles, dev);
+  release_frame_pass_set(backend.framePasses, dev);
   release_taa_pass(backend.taa);
   release_velocity_pass(backend.velocity);
   release_dof_pass(backend.dof);
