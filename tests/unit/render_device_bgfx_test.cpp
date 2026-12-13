@@ -8,7 +8,7 @@
 // resolution (when the build cooked the proving shaders), and the pure
 // engine-to-bgfx translation (state bits, formats, sampler flags,
 // vertex layouts) pinned exactly, and the device's count of its textures
-// and their bytes, which follows every create and destroy.
+// and buffers and their bytes, which follows every create and destroy.
 
 #include "engine/renderer/render_device.h"
 #include "render_device_bgfx.h"
@@ -198,6 +198,57 @@ void test_texture_memory(TestContext &t) {
   const DeviceDebugStats after = dev->debug_stats();
   t.check((after.liveTextures == before.liveTextures) &&
               (after.textureBytes == before.textureBytes),
+          "destroying them gives the count and bytes back");
+}
+
+/// The device counts each buffer it makes and the bytes its GPU storage
+/// takes: a 48-byte index buffer holds 48 from creation and 96 once an
+/// update grows it; a 48-byte vertex buffer holds nothing while it stages
+/// on the CPU and 48 once a geometry realizes it at a 12-byte stride; a
+/// stream buffer, whose data bgfx copies per draw, holds nothing.
+/// Destroying them gives every byte back.
+void test_buffer_memory(TestContext &t) {
+  const RenderDevice *dev = render_device();
+  const DeviceDebugStats before = dev->debug_stats();
+  static const float data[24] = {};
+  BufferDesc index{};
+  index.usage = BufferUsage::Index;
+  index.sizeBytes = 48;
+  index.data = data;
+  BufferDesc vertex{};
+  vertex.usage = BufferUsage::Vertex;
+  vertex.sizeBytes = 48;
+  vertex.data = data;
+  BufferDesc stream = vertex;
+  stream.access = BufferAccess::Stream;
+  const DeviceBufferHandle made[3] = {dev->create_buffer(index),
+                                      dev->create_buffer(vertex),
+                                      dev->create_buffer(stream)};
+  DeviceDebugStats live = dev->debug_stats();
+  t.check((live.liveBuffers == before.liveBuffers + 3U) &&
+              (live.bufferBytes == before.bufferBytes + 48U),
+          "each buffer is counted, the index buffer's storage at its size");
+  dev->update_buffer(made[0], data, 96);
+  GeometryDesc geometry{};
+  geometry.vertexBuffer = made[1];
+  geometry.layout.strideBytes = 12;
+  geometry.layout.attributeCount = 1U;
+  geometry.layout.attributes[0] = {VertexSemantic::Position, 3, 0};
+  const DeviceGeometryHandle realized = dev->create_geometry(geometry);
+  geometry.vertexBuffer = made[2];
+  const DeviceGeometryHandle streamed = dev->create_geometry(geometry);
+  live = dev->debug_stats();
+  t.check(live.bufferBytes == before.bufferBytes + 96U + 48U,
+          "a grown index buffer and a realized vertex buffer count their "
+          "storage, and a stream buffer none");
+  dev->destroy_geometry(realized);
+  dev->destroy_geometry(streamed);
+  for (const DeviceBufferHandle buffer : made) {
+    dev->destroy_buffer(buffer);
+  }
+  const DeviceDebugStats after = dev->debug_stats();
+  t.check((after.liveBuffers == before.liveBuffers) &&
+              (after.bufferBytes == before.bufferBytes),
           "destroying them gives the count and bytes back");
 }
 
@@ -1087,6 +1138,7 @@ int main() {
   test_partial_updates_before_realization(t);
   test_textures(t);
   test_texture_memory(t);
+  test_buffer_memory(t);
   test_wide_texture_uploads(t);
   test_render_targets(t);
   test_cpu_updatable_textures(t);

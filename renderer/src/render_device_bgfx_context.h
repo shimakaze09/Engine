@@ -79,6 +79,11 @@ struct BgfxBufferRecord final {
   // recorded at attachment.
   bgfx::VertexLayout streamLayout{};
   bool streamLayoutValid = false;
+  /// The bytes its GPU storage takes, counted in the device's stats while
+  /// it lives: an index buffer's from creation, a vertex buffer's from
+  /// realization, a stream buffer's never, since bgfx copies its data per
+  /// draw.
+  std::uint64_t gpuBytes = 0U;
 };
 
 /// bgfx texture behind one engine texture handle, with the creation
@@ -236,6 +241,10 @@ struct BgfxDeviceContext final {
   std::uint16_t dirtyUniforms[kMaxGlobalUniforms] = {};
   std::uint16_t dirtyUniformCount = 0U;
   DeviceDebugStats stats{};
+  // Vertex staging blocks live records hold (render_device_bgfx_buffers.cpp).
+  std::size_t liveStagingBlocks = 0U;
+  // Whether create_buffer has logged that uniform buffers are unavailable.
+  bool uniformBuffersLogged = false;
   RenderState currentState{};
   std::uint32_t currentProgram = 0U;
   std::uint16_t currentView = 0U;
@@ -342,6 +351,26 @@ void fill_bgfx_state_entries(RenderDevice *device) noexcept;
 /// Texture device entries (render_device_bgfx_textures.cpp): fills
 /// `device`'s texture entries.
 void fill_bgfx_texture_entries(RenderDevice *device) noexcept;
+
+/// Buffer device entries (render_device_bgfx_buffers.cpp): fills
+/// `device`'s buffer entries.
+void fill_bgfx_buffer_entries(RenderDevice *device) noexcept;
+
+/// Realizes a staged vertex or instance buffer at `strideBytes`: a bgfx
+/// dynamic buffer laid out by `engineLayout` (a shader-consumed stream;
+/// bgfx binds attributes from the creation layout on every backend) or by
+/// stride alone (null, an instance stream), uploading and freeing any
+/// staged data; a stream buffer keeps its data on the CPU and records the
+/// layout. True when already realized at that stride; false when realized
+/// at another (one layout per buffer) or bgfx refuses it.
+bool bgfx_realize_vertex_buffer(BgfxBufferRecord *record,
+                                std::int32_t strideBytes,
+                                const VertexLayout *engineLayout) noexcept;
+
+/// Frees the staging block of every live buffer never realized; called
+/// from device shutdown, since the table clears records without looking
+/// inside them.
+void release_buffer_staging() noexcept;
 
 /// Textures create_texture can still make: the room left in the engine's
 /// table and in bgfx's own, whichever is smaller.

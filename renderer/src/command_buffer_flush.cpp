@@ -179,8 +179,8 @@ void record_gpu_pass_timings(RendererFrameStats &stats) noexcept {
 }
 
 /// Adds what the device measured this frame to `stats`: the GPU pass
-/// timings, the textures it holds with their bytes, and the passes its
-/// frames open against their budget.
+/// timings, the textures and buffers it holds with their bytes, and the
+/// passes its frames open against their budget.
 void record_device_frame_stats(const RenderDevice *dev,
                                RendererFrameStats &stats) noexcept {
   record_gpu_pass_timings(stats);
@@ -188,6 +188,8 @@ void record_device_frame_stats(const RenderDevice *dev,
     const DeviceDebugStats deviceStats = dev->debug_stats();
     stats.gpuTextures = deviceStats.liveTextures;
     stats.gpuTextureBytes = deviceStats.textureBytes;
+    stats.gpuBuffers = deviceStats.liveBuffers;
+    stats.gpuBufferBytes = deviceStats.bufferBytes;
     stats.framePasses = deviceStats.framePasses;
     stats.peakFramePasses = deviceStats.peakFramePasses;
     stats.framePassBudget = dev->caps.maxFramePasses;
