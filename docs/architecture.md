@@ -764,8 +764,10 @@ draws, rebuilds after a shader reload and releases, so a pass is a row and a
 file with no member on the backend, as the particle, depth of field, motion
 blur, bloom, auto exposure and FXAA passes are, bloom and auto exposure writing
 their chain and adapted exposure as frame resources the post chain reads, and
-the Game view's present a row of its own after FXAA; every enabled test is asked before the first pass runs, so
-each pass knows what the passes after it read, and the velocity pass draws only
+the Game view's present a row of its own after FXAA; every enabled test is
+asked before the first pass runs, so each pass knows what the passes after it
+read, a test cannot depend on what an earlier pass of the frame did, and the
+velocity pass draws only
 while one reads it: `engine_unit_frame_pass_set`), render views (the Game
 view the pipeline always renders and the editor's Scene view, each with its own
 camera, size, pass resources, history and cascade atlas, sharing programs, the
@@ -805,7 +807,9 @@ that moved since the last frame wrote one (the velocity pass draws each draw
 render prep marks with `kPassVelocity` into the view's velocity target) and
 otherwise reprojected by depth through the camera's motion, then clipped to the
 frame's neighbourhood so nothing that moves or goes leaves a trail, in place of
-FXAA: `engine_integration_taa_gpu`, `engine_integration_taa_deferred_gpu`,
+FXAA, which runs on every frame it does not resolve while `r_fxaa` is on:
+`engine_integration_fxaa_gpu`, `engine_integration_taa_gpu`,
+`engine_integration_taa_deferred_gpu`,
 `engine_unit_taa_jitter`; then the view's depth of field, a thin-lens circle of
 confusion per pixel gathered as bokeh at half resolution with far blur kept off
 what is in focus in front of it and near blur spread over what is behind:
