@@ -8,12 +8,11 @@
 #include "command_buffer_post_resources.h"
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
-#include "particle_pass.h"
 #include "dof_pass.h"
 #include "motion_blur_pass.h"
+#include "renderer_lifetime_latch.h"
 #include "taa_pass.h"
 #include "velocity_pass.h"
-#include "renderer_lifetime_latch.h"
 
 #include <algorithm>
 #include <array>
@@ -194,9 +193,10 @@ void refresh_sky_program_state(BackendState &backend,
 }
 
 /// The post chain's families after a shader reload: FXAA, the player-mode
-/// present, bloom, SSAO, particles, temporal AA, depth of field, the debug
-/// lines and auto exposure, each recomputing its availability as
-/// refresh_backend_program_state's other families do.
+/// present, bloom, SSAO, the frame passes that own their programs,
+/// temporal AA, depth of field, the debug lines and auto exposure, each
+/// recomputing its availability as refresh_backend_program_state's other
+/// families do.
 void refresh_post_program_state(BackendState &backend,
                                 const RenderDevice *dev) noexcept {
   if ((backend.fxaaShaderHandle != kInvalidShaderProgram) &&
@@ -220,10 +220,7 @@ void refresh_post_program_state(BackendState &backend,
                          resolve_ssao_program_state(backend, dev),
                          backend.ssaoNoiseTexture != kInvalidDeviceTexture,
                          "SSAO");
-  recompute_availability(&backend.particles.available,
-                         resolve_particle_pass_program(backend.particles, dev),
-                         particle_pass_resources_ready(backend.particles),
-                         "particles");
+  resolve_frame_pass_set(backend.framePasses, dev);
   recompute_availability(&backend.taa.available,
                          (backend.taa.shader != kInvalidShaderProgram) &&
                              resolve_taa_pass_program(backend.taa, dev),

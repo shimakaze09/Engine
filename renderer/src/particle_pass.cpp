@@ -222,8 +222,6 @@ bool batch_in_list(const ParticleDrawList &list,
          (batch.instanceCount <= (list.instanceCount - batch.firstInstance));
 }
 
-} // namespace
-
 bool particle_pass_resources_ready(const ParticlePassResources &pass) noexcept {
   return (pass.quad != kInvalidDeviceGeometry) && (pass.scratch != nullptr) &&
          (pass.order != nullptr) && (pass.keys != nullptr) &&
@@ -251,13 +249,15 @@ bool resolve_particle_pass_program(ParticlePassResources &pass,
   return ok;
 }
 
-void init_particle_pass(ParticlePassResources &pass,
+} // namespace
+
+bool init_particle_pass(ParticlePassResources &pass,
                         const RenderDevice *dev) noexcept {
   if ((dev == nullptr) || !dev->caps.instancing) {
     core::log_message(core::LogLevel::Warning, "renderer",
                       "particle pass: the device has no instancing; "
                       "particles are not drawn");
-    return;
+    return false;
   }
   pass.shader =
       load_configured_shader_program("particle.vert", "particle.frag");
@@ -269,6 +269,15 @@ void init_particle_pass(ParticlePassResources &pass,
                       "particle pass: its program, geometry or scratch is "
                       "unavailable; particles are not drawn");
   }
+  return pass.available;
+}
+
+bool resolve_particle_pass(ParticlePassResources &pass,
+                           const RenderDevice *dev) noexcept {
+  pass.available = (pass.shader != kInvalidShaderProgram) &&
+                   resolve_particle_pass_program(pass, dev) &&
+                   particle_pass_resources_ready(pass);
+  return pass.available;
 }
 
 void release_particle_pass(ParticlePassResources &pass,
@@ -290,9 +299,8 @@ void release_particle_pass(ParticlePassResources &pass,
   pass = ParticlePassResources{};
 }
 
-void flush_particle_pass(FrameFlushContext &ctx, const ParticleDrawList *list,
-                         bool deferred) noexcept {
-  ParticlePassResources &pass = ctx.backend.particles;
+void flush_particle_pass(FrameFlushContext &ctx, ParticlePassResources &pass,
+                         const ParticleDrawList *list, bool deferred) noexcept {
   if (!pass.available || (list == nullptr) || (list->batchCount == 0U) ||
       (list->batches == nullptr) || (list->instances == nullptr)) {
     return;

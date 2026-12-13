@@ -259,6 +259,16 @@ engine_add_test_executable(engine_unit_frame_pass
     engine_core
 )
 
+engine_add_test_executable(engine_unit_frame_pass_set
+    SOURCES
+    frame_pass_set_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_dynamic_resolution
     SOURCES
     dynamic_resolution_test.cpp
@@ -275,6 +285,18 @@ engine_add_test_executable(engine_unit_renderer_backend_select
     PRIVATE_DEPS
     engine_renderer
     engine_core
+)
+
+engine_add_test_executable(engine_unit_render_device_state
+    SOURCES
+    render_device_state_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+    bgfx
 )
 
 engine_add_test_executable(engine_unit_render_device_bgfx
@@ -2695,7 +2717,7 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_lighting.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_masked_programs.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_post.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/particle_pass.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/frame_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/taa_jitter.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/taa_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/velocity_pass.cpp

@@ -56,15 +56,21 @@ struct BgfxTexelUpload final {
 /// Maps an engine texture format + texel encoding to its bgfx upload
 /// shape. RGB16F widens to RGBA16F (bgfx has no RGB16F); float formats
 /// pack the engine's F32 client data to the half layout bgfx stores.
-/// Depth24 maps to D24 and never accepts CPU texels.
+/// Depth24 maps to D24 and Depth24Stencil8 to D24S8; neither accepts CPU
+/// texels.
 BgfxTexelUpload bgfx_texel_upload(TextureFormat format,
                                   TexelData texel) noexcept;
 
 /// Translates whole-state application plus draw topology to BGFX_STATE
-/// bits. Color writes stay enabled (GL colorMask default); cull Back maps
-/// to CULL_CW because engine meshes wind counter-clockwise front faces.
+/// bits. Cull Back maps to CULL_CW and Front to CULL_CCW because engine
+/// meshes wind counter-clockwise front faces. The stencil state is
+/// separate bgfx state: bgfx_stencil_bits.
 std::uint64_t bgfx_state_bits(const RenderState &state,
                               PrimitiveTopology topology) noexcept;
+
+/// Translates a stencil state to the BGFX_STENCIL bits bgfx::setStencil
+/// takes for both faces; BGFX_STENCIL_NONE when the test is disabled.
+std::uint32_t bgfx_stencil_bits(const StencilState &stencil) noexcept;
 
 /// Translates filter/wrap intent to BGFX_SAMPLER flags (0 is bgfx's
 /// linear/repeat default).
