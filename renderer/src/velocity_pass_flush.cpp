@@ -1,6 +1,7 @@
 // Implements the velocity pass declared in velocity_pass.h: drawing a
 // view's moved opaque draws into its velocity target.
 
+#include "pass_target.h"
 #include "velocity_pass.h"
 
 #include "command_buffer_context.h"
@@ -176,10 +177,10 @@ std::size_t draw_moved_draws(FrameFlushContext &ctx,
 void draw_velocity(FrameFlushContext &ctx, const VelocityViewTarget &target,
                    const math::Mat4 &previousViewProjection) noexcept {
   const RenderDevice *dev = ctx.dev;
-  dev->bind_render_target(target.target);
-  dev->set_viewport(0, 0, ctx.drawableWidth, ctx.drawableHeight);
-  dev->apply_render_state(RenderState{DepthTest::Disabled, false,
-                                      BlendMode::Disabled, CullMode::Back});
+  bind_pass_target(dev, target.target,
+                   {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+                   RenderState{DepthTest::Disabled, false, BlendMode::Disabled,
+                               CullMode::Back});
   dev->clear(ClearFlags::Color, 0.0F, 0.0F, 0.0F, 0.0F);
   dev->bind_texture_slot(kDepthUnit,
                          pass_resource_texture(current_scene_depth(ctx)));

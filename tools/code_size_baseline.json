@@ -7,7 +7,7 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "renderer/src/command_buffer_flush_deferred.cpp": 1088,
+  "renderer/src/command_buffer_flush_deferred.cpp": 1080,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
   "renderer/src/render_device_bgfx.cpp": 1397,
   "runtime/include/engine/runtime/world.h": 1446,
@@ -709,7 +709,7 @@
    },
    "flush_deferred_path": {
     "cognitive": [399],
-    "lines": [1015],
+    "lines": [1006],
     "nesting": [5]
    }
   },
@@ -724,14 +724,14 @@
    },
    "flush_forward_path": {
     "cognitive": [67],
-    "lines": [264],
+    "lines": [262],
     "nesting": [5]
    }
   },
   "renderer/src/command_buffer_flush_shadows.cpp": {
    "flush_shadow_passes": {
     "cognitive": [67],
-    "lines": [257],
+    "lines": [254],
     "nesting": [5]
    }
   },
@@ -749,10 +749,10 @@
   },
   "renderer/src/command_buffer_ibl.cpp": {
    "ensure_irradiance_environment": {
-    "lines": [84]
+    "lines": [81]
    },
    "ensure_prefiltered_environment": {
-    "lines": [104]
+    "lines": [99]
    }
   },
   "renderer/src/command_buffer_init_core.cpp": {
@@ -793,7 +793,7 @@
     "parameters": [7]
    },
    "capture_faces": {
-    "lines": [77]
+    "lines": [75]
    }
   },
   "renderer/src/command_buffer_skinning.cpp": {

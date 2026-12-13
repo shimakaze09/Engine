@@ -2,6 +2,7 @@
 // nearest-caster selection plus depth rendering for spot and point
 // (cubemap) shadow lights.
 #include "engine/renderer/command_buffer.h"
+#include "pass_target.h"
 
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -191,11 +192,10 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept {
         const int shadowResolution = shadow_cascade_resolution(c);
 
         const ShadowAtlasTile tile = shadow_atlas_tile(c, shadowResolution);
-        dev->bind_render_target(backend.shadowState.atlasTarget);
-        dev->set_viewport(tile.x, tile.y, shadowResolution, shadowResolution);
-        dev->apply_render_state(RenderState{DepthTest::Less, true,
-                                            BlendMode::Disabled,
-                                            CullMode::Back});
+        bind_pass_target(dev, backend.shadowState.atlasTarget,
+                         {tile.x, tile.y, shadowResolution, shadowResolution},
+                         RenderState{DepthTest::Less, true, BlendMode::Disabled,
+                                     CullMode::Back});
         dev->clear(ClearFlags::ColorDepth, 1.0F, 1.0F, 1.0F, 1.0F);
 
         dev->bind_program(backend.shadowDepthProgram);
@@ -271,12 +271,11 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept {
       const auto &slot = backend.spotShadowState.slots[s];
       const ShadowAtlasTile tile =
           shadow_atlas_tile(s, kSpotShadowMapResolution);
-      dev->bind_render_target(backend.spotShadowState.atlasTarget);
-      dev->set_viewport(tile.x, tile.y, kSpotShadowMapResolution,
-                        kSpotShadowMapResolution);
-      dev->apply_render_state(RenderState{DepthTest::Less, true,
-                                          BlendMode::Disabled,
-                                          CullMode::Back});
+      bind_pass_target(
+          dev, backend.spotShadowState.atlasTarget,
+          {tile.x, tile.y, kSpotShadowMapResolution, kSpotShadowMapResolution},
+          RenderState{DepthTest::Less, true, BlendMode::Disabled,
+                      CullMode::Back});
       dev->clear(ClearFlags::ColorDepth, 1.0F, 1.0F, 1.0F, 1.0F);
 
       ShadowCasterPass pass{};
@@ -344,12 +343,11 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept {
       }
 
       for (int face = 0; face < 6; ++face) {
-        dev->bind_render_target(slot.faceTargets[face]);
-        dev->set_viewport(0, 0, kPointShadowMapResolution,
-                          kPointShadowMapResolution);
-        dev->apply_render_state(RenderState{DepthTest::Less, true,
-                                            BlendMode::Disabled,
-                                            CullMode::Back});
+        bind_pass_target(
+            dev, slot.faceTargets[face],
+            {0, 0, kPointShadowMapResolution, kPointShadowMapResolution},
+            RenderState{DepthTest::Less, true, BlendMode::Disabled,
+                        CullMode::Back});
         dev->clear(ClearFlags::ColorDepth, 1.0F, 1.0F, 1.0F, 1.0F);
 
         ShadowCasterPass pass{};

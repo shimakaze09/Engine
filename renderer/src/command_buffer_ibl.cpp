@@ -4,6 +4,7 @@
 // Split out of command_buffer.cpp (REVIEW_FINDINGS A1).
 
 #include "command_buffer_ibl.h"
+#include "pass_target.h"
 
 #include "command_buffer_context.h"
 #include "command_buffer_sky.h"
@@ -58,7 +59,7 @@ std::uint32_t positive_cvar_u32(const core::CVarRef &cvar,
 /// offscreen bake: back buffer bound, opaque-scene render state. The
 /// frame passes re-apply their own viewport before drawing.
 void restore_scene_state(const RenderDevice *dev) noexcept {
-  dev->bind_render_target(kBackBufferTarget);
+  unbind_pass_target(dev);
   dev->apply_render_state(RenderState{DepthTest::Less, true,
                                       BlendMode::Disabled, CullMode::Back});
 }
@@ -212,12 +213,7 @@ ensure_prefiltered_environment(BackendState &backend, const RenderDevice *dev,
         baked = false;
         break;
       }
-      dev->bind_render_target(faceTarget);
-      // After the bind: each bind claims a fresh backend view, and the
-      // viewport applies to the current view — set before the bind it
-      // lands on the previous pass's view and this face renders at the
-      // default rect.
-      dev->set_viewport(0, 0, mipSize, mipSize);
+      bind_pass_target(dev, faceTarget, {0, 0, mipSize, mipSize});
       if (backend.environmentPrefilterViewLoc.valid()) {
         dev->set_param_mat4(
             backend.environmentPrefilterViewLoc,
@@ -225,7 +221,7 @@ ensure_prefiltered_environment(BackendState &backend, const RenderDevice *dev,
       }
       dev->draw(backend.skyboxGeometry, PrimitiveTopology::Triangles, 0,
                 kSkyboxVertexCount);
-      dev->bind_render_target(kBackBufferTarget);
+      unbind_pass_target(dev);
       dev->destroy_render_target(faceTarget);
     }
   }
@@ -342,17 +338,14 @@ ensure_irradiance_environment(BackendState &backend, const RenderDevice *dev,
       baked = false;
       break;
     }
-    dev->bind_render_target(faceTarget);
-    // After the bind: the viewport applies to the view the bind just
-    // claimed (same rule as the prefilter loop above).
-    dev->set_viewport(0, 0, faceSize, faceSize);
+    bind_pass_target(dev, faceTarget, {0, 0, faceSize, faceSize});
     if (backend.environmentIrradianceViewLoc.valid()) {
       dev->set_param_mat4(backend.environmentIrradianceViewLoc,
                           &views[static_cast<std::size_t>(face)].columns[0].x);
     }
     dev->draw(backend.skyboxGeometry, PrimitiveTopology::Triangles, 0,
               kSkyboxVertexCount);
-    dev->bind_render_target(kBackBufferTarget);
+    unbind_pass_target(dev);
     dev->destroy_render_target(faceTarget);
   }
 
@@ -435,10 +428,9 @@ ensure_brdf_lut(BackendState &backend, const RenderDevice *dev,
     return kInvalidDeviceTexture;
   }
 
-  dev->bind_render_target(lutTarget);
-  dev->set_viewport(0, 0, lutSize, lutSize);
-  dev->apply_render_state(RenderState{DepthTest::Disabled, true,
-                                      BlendMode::Disabled, CullMode::None});
+  bind_pass_target(dev, lutTarget, {0, 0, lutSize, lutSize},
+                   RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
+                               CullMode::None});
   dev->bind_program(backend.environmentBrdfLutProgram);
   dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
   dev->bind_program(kInvalidDeviceProgram);

@@ -3,6 +3,7 @@
 // debug or deferred lighting fullscreen pass, sky, and the forward
 // transparent tail over the deferred depth.
 #include "engine/renderer/command_buffer.h"
+#include "pass_target.h"
 
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -104,11 +105,8 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       if (dev->caps.depthBlit && (dev->copy_depth != nullptr)) {
         dev->copy_depth(gbufferTarget, sceneTarget, drawableWidth,
                         drawableHeight);
-        dev->bind_render_target(sceneTarget);
-        // Every bind claims a fresh view, and a view without its own rect
-        // inherits the one its id last carried, so whatever draws next
-        // would land wherever an unrelated pass was drawing.
-        dev->set_viewport(0, 0, drawableWidth, drawableHeight);
+        bind_pass_target(dev, sceneTarget,
+                         {0, 0, drawableWidth, drawableHeight});
         ctx.sceneDepthSeeded = true;
         return true;
       }
@@ -118,8 +116,7 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       if (backend.depthCopyProgram == kInvalidDeviceProgram) {
         return false;
       }
-      dev->bind_render_target(sceneTarget);
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
+      bind_pass_target(dev, sceneTarget, {0, 0, drawableWidth, drawableHeight});
       RenderState seedState{DepthTest::Always, true, BlendMode::Disabled,
                             CullMode::None};
       seedState.colorWrite = false;
@@ -138,8 +135,7 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       // and came out one fixed colour whatever the turbidity, on WARP and
       // reported on hardware; in a view of its own it draws as the forward
       // path does (engine_integration_deferred_sky_gpu).
-      dev->bind_render_target(sceneTarget);
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
+      bind_pass_target(dev, sceneTarget, {0, 0, drawableWidth, drawableHeight});
       ctx.sceneDepthSeeded = true;
       return true;
     };
@@ -147,10 +143,9 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
     gpu_profiler_begin_pass(GpuPassId::GBuffer);
     const RenderTargetHandle gbufferTarget =
         pass_resource_target(passRes.gbufferAlbedo);
-    dev->bind_render_target(gbufferTarget);
-    dev->set_viewport(0, 0, drawableWidth, drawableHeight);
-    dev->apply_render_state(RenderState{DepthTest::Less, true,
-                                        BlendMode::Disabled, CullMode::Back});
+    bind_pass_target(dev, gbufferTarget, {0, 0, drawableWidth, drawableHeight},
+                     RenderState{DepthTest::Less, true, BlendMode::Disabled,
+                                 CullMode::Back});
     dev->clear(ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 0.0F);
 
     dev->bind_program(backend.gbufferProgram);
@@ -356,11 +351,10 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
         backend.ssaoAvailable && backend.cvars.ssao.get_bool(true);
     if (ssaoEnabled) {
       gpu_profiler_begin_pass(GpuPassId::SSAO);
-      dev->bind_render_target(pass_resource_target(passRes.ssaoTexture));
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
-      dev->apply_render_state(RenderState{DepthTest::Disabled, true,
-                                          BlendMode::Disabled,
-                                          CullMode::Back});
+      bind_pass_target(dev, pass_resource_target(passRes.ssaoTexture),
+                       {0, 0, drawableWidth, drawableHeight},
+                       RenderState{DepthTest::Disabled, true,
+                                   BlendMode::Disabled, CullMode::Back});
 
       dev->bind_program(backend.ssaoProgram);
 
@@ -417,8 +411,8 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       dev->bind_texture_slot(2U, kInvalidDeviceTexture);
       dev->bind_program(kInvalidDeviceProgram);
 
-      dev->bind_render_target(pass_resource_target(passRes.ssaoBlurTexture));
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
+      bind_pass_target(dev, pass_resource_target(passRes.ssaoBlurTexture),
+                       {0, 0, drawableWidth, drawableHeight});
 
       dev->bind_program(backend.ssaoBlurProgram);
 
@@ -563,11 +557,10 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
     if (gbufferDebugMode > 0 &&
         backend.gbufferDebugProgram != kInvalidDeviceProgram) {
       gpu_profiler_begin_pass(GpuPassId::GBufferDebug);
-      dev->bind_render_target(pass_resource_target(passRes.sceneColor));
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
-      dev->apply_render_state(RenderState{DepthTest::Disabled, true,
-                                          BlendMode::Disabled,
-                                          CullMode::Back});
+      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
+                       {0, 0, drawableWidth, drawableHeight},
+                       RenderState{DepthTest::Disabled, true,
+                                   BlendMode::Disabled, CullMode::Back});
 
       dev->bind_program(backend.gbufferDebugProgram);
 
@@ -601,11 +594,10 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       gpu_profiler_end_pass(GpuPassId::GBufferDebug);
     } else {
       gpu_profiler_begin_pass(GpuPassId::DeferredLighting);
-      dev->bind_render_target(pass_resource_target(passRes.sceneColor));
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
-      dev->apply_render_state(RenderState{DepthTest::Disabled, true,
-                                          BlendMode::Disabled,
-                                          CullMode::Back});
+      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
+                       {0, 0, drawableWidth, drawableHeight},
+                       RenderState{DepthTest::Disabled, true,
+                                   BlendMode::Disabled, CullMode::Back});
 
       dev->bind_program(backend.deferredLightProgram);
 
@@ -935,22 +927,22 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
                                           static_cast<float>(drawableHeight))
                                        : 1.0F);
     if (skyboxTexture != kInvalidDeviceTexture) {
-      dev->bind_render_target(pass_resource_target(passRes.sceneColor));
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
+      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
+                       {0, 0, drawableWidth, drawableHeight});
       if (ensureSceneDepthHasOpaque()) {
         draw_skybox(backend, dev, viewMat, skyProj, skyboxTexture, frameStats);
       }
     } else if ((skyModel == SkyModel::Hosek) && backend.hosekSkyAvailable) {
-      dev->bind_render_target(pass_resource_target(passRes.sceneColor));
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
+      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
+                       {0, 0, drawableWidth, drawableHeight});
       if (ensureSceneDepthHasOpaque()) {
         draw_hosek_sky(backend, dev, viewMat, skyProj, lights, frameStats);
       }
     } else if (((skyModel == SkyModel::Preetham) ||
                 (skyModel == SkyModel::Hosek)) &&
                backend.preethamSkyAvailable) {
-      dev->bind_render_target(pass_resource_target(passRes.sceneColor));
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
+      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
+                       {0, 0, drawableWidth, drawableHeight});
       if (ensureSceneDepthHasOpaque()) {
         draw_preetham_sky(backend, dev, viewMat, skyProj, lights, frameStats);
       }
@@ -970,8 +962,8 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
     }
 
     if ((opaqueCount < totalCount) || (forwardOpaqueRuns > 0U)) {
-      dev->bind_render_target(pass_resource_target(passRes.sceneColor));
-      dev->set_viewport(0, 0, drawableWidth, drawableHeight);
+      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
+                       {0, 0, drawableWidth, drawableHeight});
 
       // Carry opaque deferred depth into the scene target so forward
       // draws depth-test against G-Buffer geometry. This binds again on

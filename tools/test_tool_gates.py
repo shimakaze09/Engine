@@ -1571,6 +1571,14 @@ def test_duplicate_primitive_gate():
             "// Purpose.\nbool h = name[n - 1] == '~';\n")]) != 0,
               "duplicate primitives: an indexed '~' test is a finding")
         check(run([script, "--root", case(
+            "bare_bind", "renderer/src/a.cpp",
+            "// Purpose.\ndev->bind_render_target(target);\n")]) != 0,
+              "duplicate primitives: a bare target bind is a finding")
+        check(run([script, "--root", case(
+            "pass_bind", "renderer/src/a.cpp",
+            "// Purpose.\nbind_pass_target(dev, target, {0, 0, w, h});\n")]) == 0,
+              "duplicate primitives: binding through the primitive passes")
+        check(run([script, "--root", case(
             "content_hidden", "tools/t/a.cpp",
             "// Purpose.\nbool h = is_hidden_content_path(rel);\n")]) == 0,
               "duplicate primitives: the content-path predicate passes")
