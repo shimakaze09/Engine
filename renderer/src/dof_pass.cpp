@@ -143,8 +143,9 @@ bool make_frame(const FrameFlushContext &ctx, const DepthOfField &dof,
 
 } // namespace
 
-bool resolve_dof_pass_programs(DofPassResources &pass,
-                               const RenderDevice *dev) noexcept {
+/// Re-reads each program's parameters; false when one is gone.
+bool resolve_dof_programs(DofPassResources &pass,
+                          const RenderDevice *dev) noexcept {
   const bool prefilter =
       resolve_program(pass.prefilter, dev, true, false, true, true);
   const bool bokeh =
@@ -154,25 +155,31 @@ bool resolve_dof_pass_programs(DofPassResources &pass,
   return prefilter && bokeh && composite;
 }
 
-void init_dof_pass(DofPassResources &pass, const RenderDevice *dev) noexcept {
+bool resolve_dof_pass(DofPassResources &pass,
+                      const RenderDevice *dev) noexcept {
+  pass.available = (pass.prefilter.shader != kInvalidShaderProgram) &&
+                   (pass.bokeh.shader != kInvalidShaderProgram) &&
+                   (pass.composite.shader != kInvalidShaderProgram) &&
+                   resolve_dof_programs(pass, dev);
+  return pass.available;
+}
+
+bool init_dof_pass(DofPassResources &pass, const RenderDevice *dev) noexcept {
   pass.prefilter.shader =
       load_configured_shader_program("fullscreen.vert", "dof_prefilter.frag");
   pass.bokeh.shader =
       load_configured_shader_program("fullscreen.vert", "dof_bokeh.frag");
   pass.composite.shader =
       load_configured_shader_program("fullscreen.vert", "dof_composite.frag");
-  pass.available = (pass.prefilter.shader != kInvalidShaderProgram) &&
-                   (pass.bokeh.shader != kInvalidShaderProgram) &&
-                   (pass.composite.shader != kInvalidShaderProgram) &&
-                   resolve_dof_pass_programs(pass, dev);
-  if (!pass.available) {
+  if (!resolve_dof_pass(pass, dev)) {
     core::log_message(core::LogLevel::Warning, "renderer",
                       "depth of field: its programs are unavailable; "
                       "views are drawn sharp");
   }
+  return pass.available;
 }
 
-void release_dof_pass(DofPassResources &pass) noexcept {
+void release_dof_pass(DofPassResources &pass, const RenderDevice *) noexcept {
   for (DofProgram *program : {&pass.prefilter, &pass.bokeh, &pass.composite}) {
     if (program->shader != kInvalidShaderProgram) {
       destroy_shader_program(program->shader);
@@ -202,15 +209,18 @@ void release_dof_targets(DofViewTargets &targets,
   targets = DofViewTargets{};
 }
 
+bool dof_active(const DofPassResources &pass,
+                const ViewPostSettings *post) noexcept {
+  return pass.available && (post != nullptr) && post->depthOfField.enabled;
+}
+
 DeviceTextureHandle flush_dof_pass(FrameFlushContext &ctx,
+                                   const DofPassResources &pass,
+                                   DofViewTargets &targets,
                                    const ViewPostSettings *post,
                                    DeviceTextureHandle input) noexcept {
-  BackendState &backend = ctx.backend;
-  DofViewTargets &targets = backend.view().dof;
   DofFrame frame{};
-  const DofPassResources &pass = backend.dof;
-  if ((post == nullptr) || !post->depthOfField.enabled || !pass.available ||
-      !make_frame(ctx, post->depthOfField, &frame) ||
+  if (!dof_active(pass, post) || !make_frame(ctx, post->depthOfField, &frame) ||
       !ensure_targets(targets, ctx.dev, ctx.drawableWidth,
                       ctx.drawableHeight)) {
     return input;

@@ -751,10 +751,10 @@ writes is reported by name: `engine_unit_frame_pass`; a pass may own state, its
 programs, buffers and scratch, and state for each render view, its targets,
 which the table's pass set places in fixed blocks, builds before the first view
 draws, rebuilds after a shader reload and releases, so a pass is a row and a
-file with no member on the backend, as the particle and motion blur passes are;
-every enabled test is asked before the first pass runs, so each pass knows what
-the passes after it read, and the velocity pass draws only while one reads it:
-`engine_unit_frame_pass_set`), render views (the Game
+file with no member on the backend, as the particle, depth of field and motion
+blur passes are; every enabled test is asked before the first pass runs, so
+each pass knows what the passes after it read, and the velocity pass draws only
+while one reads it: `engine_unit_frame_pass_set`), render views (the Game
 view the pipeline always renders and the editor's Scene view, each with its own
 camera, size, pass resources, history and cascade atlas, sharing programs, the
 spot and point shadow maps and environment maps), pass resources, shadows (each

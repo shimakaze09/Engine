@@ -1,8 +1,8 @@
 // Declares the depth-of-field pass's state: its three programs (the
 // half-resolution prefilter that writes each texel's circle of
 // confusion, the bokeh gather, and the full-resolution composite) and
-// their parameters, owned by the renderer's backend state, and the
-// targets each render view keeps for it. The pass itself is dof_pass.h.
+// their parameters, and the targets each render view keeps for it, both
+// kept by the frame pass set. The pass itself is dof_pass.h.
 
 #pragma once
 
