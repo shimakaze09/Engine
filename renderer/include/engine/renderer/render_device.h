@@ -397,6 +397,11 @@ struct DeviceCaps final {
   // false = top-left. Consumers sampling engine render targets outside
   // the pass list (the editor viewport image) flip V accordingly.
   bool textureOriginBottomLeft = true;
+  // Passes one frame may open; 0 means the device sets no bound. A pass
+  // past it is dropped and counted, and draws nothing, so the renderer's
+  // worst frame must stay inside it, as
+  // engine_integration_frame_pass_budget_gpu holds it.
+  std::uint32_t maxFramePasses = 0U;
 };
 
 /// How a dispatch or draw may touch a storage buffer or image it binds.
@@ -433,6 +438,11 @@ struct DeviceDebugStats final {
   /// engine's account of its texture memory, not a driver measurement.
   std::uint32_t liveTextures = 0U;
   std::uint64_t textureBytes = 0U;
+  /// Passes the last finished frame opened (its render-target binds and
+  /// compute passes), and the most any frame has opened since the device
+  /// started: caps.maxFramePasses bounds both.
+  std::uint32_t framePasses = 0U;
+  std::uint32_t peakFramePasses = 0U;
   /// Draws whose stream-access vertex or instance data was handed to the
   /// backend as per-draw transient data rather than a shared buffer
   /// update, so every batch in a frame draws its own upload.

@@ -27,6 +27,12 @@ struct RendererFrameStats final {
   /// (DeviceDebugStats); 0 on a device that does not count them.
   std::uint32_t gpuTextures = 0U;
   std::uint64_t gpuTextureBytes = 0U;
+  /// The passes the device's last finished frame opened, the most any
+  /// frame has, and how many one frame may (DeviceCaps::maxFramePasses; 0
+  /// is no bound).
+  std::uint32_t framePasses = 0U;
+  std::uint32_t peakFramePasses = 0U;
+  std::uint32_t framePassBudget = 0U;
 };
 
 } // namespace engine::renderer

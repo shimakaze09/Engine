@@ -86,7 +86,8 @@ void check_engine_commands_are_described() noexcept {
       "capture", "capture_report", "entities", "entity_get", "entity_create",
       "entity_set", "entity_delete", "scene_save", "scene_open",
       "audio_source", "particle_emitter", "audio_preview",
-      "import_contents", "scenes", "selection", "select", "gpu_memory"};
+      "import_contents", "scenes", "selection", "select", "gpu_memory",
+      "frame_passes"};
   ConsoleCommandSpec specs[128] = {};
   const std::size_t count = engine::core::console_get_specs(specs, 128U);
   expect(count == std::size(kExpected), "exactly the engine's commands");
@@ -121,6 +122,11 @@ void check_engine_commands_are_described() noexcept {
              (memory.type == ConsoleValueType::Integer) &&
              (memory.integer >= 0),
          "gpu_memory returns the texture bytes");
+  const ConsoleResult passes = run("frame_passes");
+  expect(passes.ran && passes.ok &&
+             (passes.type == ConsoleValueType::Integer) &&
+             (passes.integer >= 0),
+         "frame_passes returns the last frame's passes");
   if (emitters != nullptr) {
     engine::runtime::unregister_agent_particle_commands(*emitters);
   }

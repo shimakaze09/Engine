@@ -792,9 +792,15 @@ from the view's `ViewPostSettings` or, with none, the cvars:
 (the device counts the textures it holds, render targets' included, and the
 bytes bgfx sizes each one's storage at; the frame stats carry them to the
 Profiler's GPU textures row, the stats overlay and `gpu_memory`:
-`engine_unit_render_device_bgfx`), screenshots (the next
-presented frame, or a rectangle of it, read back and saved as a PNG through the
-staged atomic write, with the result reported and logged).
+`engine_unit_render_device_bgfx`), frame pass accounting (each render-target
+bind and compute pass takes one of the device's views, so a frame may open 254
+passes and one past that draws nothing; the device counts each frame's passes
+and the peak, and the Profiler's Frame passes row and `frame_passes` show them
+against the budget, which the renderer's worst frame -- both views, every post
+effect, eight shadowed lights, eight scene captures, a probe bake and particles
+-- stays inside: `engine_integration_frame_pass_budget_gpu`), screenshots (the
+next presented frame, or a rectangle of it, read back and saved as a PNG
+through the staged atomic write, with the result reported and logged).
 
 ### `audio/`
 

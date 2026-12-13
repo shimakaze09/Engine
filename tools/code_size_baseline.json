@@ -9,7 +9,7 @@
   "physics/src/physics_query.cpp": 1260,
   "renderer/src/command_buffer_flush_deferred.cpp": 1079,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
-  "renderer/src/render_device_bgfx.cpp": 1397,
+  "renderer/src/render_device_bgfx.cpp": 1395,
   "runtime/include/engine/runtime/world.h": 1446,
   "runtime/src/engine_pipeline.cpp": 2150,
   "runtime/src/scripting_bridge.cpp": 1303,
