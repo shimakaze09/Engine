@@ -27,8 +27,8 @@
   },
   "content/src/asset_catalog.cpp": {
    "register_mounted_assets": {
-    "cognitive": [35],
-    "lines": [154]
+    "cognitive": [34],
+    "lines": [137]
    }
   },
   "content/src/asset_references.cpp": {
@@ -228,12 +228,6 @@
   "editor/src/editor_asset_create.cpp": {
    "create_new_asset": {
     "lines": [64]
-   }
-  },
-  "editor/src/editor_asset_index.cpp": {
-   "walk_directory": {
-    "cognitive": [27],
-    "lines": [75]
    }
   },
   "editor/src/editor_asset_labels.cpp": {

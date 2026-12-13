@@ -362,6 +362,17 @@ RULES: tuple[Rule, ...] = (
         "mcp_lines_front and mcp_lines_pop",
     ),
     Rule(
+        name="content path hiding",
+        owner="content/src/asset_catalog.cpp",
+        # Testing a name for a trailing '~' is how a walk starts deciding
+        # for itself what is content. The packer's --init-meta walk knew
+        # only the dot rule, so it gave sidecars to the project template's
+        # '~' folder that the catalog never reads (#1401).
+        pattern=r"(?:\bback\s*\(\s*\)|\])\s*==\s*'~'|ends_with\s*\(\s*'~'",
+        remedy="include engine/content/asset_catalog.h and call "
+        "is_hidden_content_path",
+    ),
+    Rule(
         name="loopback sockets",
         owner="core/include/engine/core/loopback_socket.h",
         # Opening a raw TCP socket or starting Winsock is what a second

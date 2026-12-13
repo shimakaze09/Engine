@@ -19,6 +19,7 @@
 #include <system_error>
 #include <vector>
 
+#include "engine/content/asset_catalog.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_provenance.h"
 #include "engine/content/asset_sidecar.h"
@@ -54,18 +55,6 @@ bool needs_identity(const std::filesystem::path &path) {
   return (row.policy == ct::AssetSourcePolicy::Source) ||
          ((row.policy == ct::AssetSourcePolicy::Cooked) &&
           classification.source);
-}
-
-/// Thumbnail caches, dot-directories and the sidecars themselves are
-/// never given identities.
-bool is_ignored(const std::filesystem::path &relative) {
-  for (const std::filesystem::path &part : relative) {
-    const std::string name = part.string();
-    if (!name.empty() && (name[0] == '.')) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /// Carries a mesh source's authored settings over from the cooked record
@@ -218,7 +207,11 @@ int run_init_meta(int argc, char **argv) {
        !ec && (it != end); it.increment(ec)) {
     const std::filesystem::path relative =
         std::filesystem::relative(it->path(), rootPath, ec);
-    if (ec || relative.empty() || is_ignored(relative)) {
+    // What the catalog's mount walk hides gets no identity: a dot-path
+    // such as the thumbnail cache, and anything under a '~' folder.
+    if (ec || relative.empty() ||
+        engine::content::is_hidden_content_path(
+            relative.generic_string().c_str())) {
       ec.clear();
       continue;
     }

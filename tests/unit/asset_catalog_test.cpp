@@ -5,7 +5,10 @@
 // in the store is kept whole; a second walk registers nothing; a prefix
 // that pushes a path past the record refuses the file and leaves the
 // store untouched; null arguments and a missing root do nothing; a cooked
-// output's cook-stamp dependencies become its catalog edges.
+// output's cook-stamp dependencies become its catalog edges; and
+// is_hidden_content_path, the one rule every content walk shares, hides a
+// path by any component that starts with '.' or ends with '~', with
+// either separator.
 
 #include <cstddef>
 #include <cstring>
@@ -976,6 +979,34 @@ void test_tilde_folders_are_not_assets() noexcept {
   std::filesystem::remove_all(kTildeRoot, ec);
 }
 
+/// The shared predicate, component by component: a leading '.' or a
+/// trailing '~' anywhere hides the path, with '/' or '\\' between
+/// components; a '~' or '.' inside a name does not.
+void test_hidden_content_path() noexcept {
+  using engine::content::is_hidden_content_path;
+  const char *hidden[] = {
+      ".hidden.mesh",       "a/.thumbnails/x.png", "templates~",
+      "templates~/a/b.lua", "lib/Samples~/demo.lua", "a/b~",
+      "lib\\Samples~\\x",   "lib\\.cache\\x",     ".",
+  };
+  bool allHidden = true;
+  for (const char *path : hidden) {
+    allHidden = allHidden && is_hidden_content_path(path);
+  }
+  check(allHidden, "a leading '.' or trailing '~' in any component hides");
+  const char *shown[] = {
+      "kit/coin.mesh", "a~b/c.lua", "a/b.c~d/e.mesh", "file.v2.lua",
+      "scripts/hop.lua",
+  };
+  bool allShown = true;
+  for (const char *path : shown) {
+    allShown = allShown && !is_hidden_content_path(path);
+  }
+  check(allShown, "a '~' or '.' inside a name hides nothing");
+  check(!is_hidden_content_path("") && !is_hidden_content_path(nullptr),
+        "an empty or null path is not hidden");
+}
+
 int main() {
   if (!build_tree()) {
     g_tests.fail("the temporary asset tree could be written");
@@ -1002,6 +1033,7 @@ int main() {
   test_labels_become_tags();
   test_identity_claimed_across_mounts();
   test_tilde_folders_are_not_assets();
+  test_hidden_content_path();
   test_builtin_mesh_records();
 
   remove_tree();
