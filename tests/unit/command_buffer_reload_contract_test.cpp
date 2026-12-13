@@ -746,7 +746,7 @@ int check_no_texture_arrays_keeps_every_shadow_set() {
   } else if (!backend_state().shadowAvailable ||
              !backend_state().spotShadowAvailable) {
     result = 382;
-  } else if ((backend_state().shadowState.depthAtlasTexture ==
+  } else if ((backend_state().shadowState.atlases[0].depthTexture ==
               kInvalidDeviceTexture) ||
              (backend_state().spotShadowState.depthAtlasTexture ==
               kInvalidDeviceTexture)) {

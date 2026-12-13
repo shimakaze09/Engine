@@ -1,15 +1,20 @@
 // Implements the shadow-caster draw shared by the directional, spot and
-// point shadow passes, and the directional cache key over what it draws.
+// point shadow passes, the test of whether a caster reaches a pass's map,
+// and the directional cascades' cache keys over what that draw reads.
 
 #include "shadow_caster_draw.h"
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 
+#include <array>
 #include <cstring>
 
 #include "engine/core/hash.h"
+#include "engine/math/frustum.h"
 #include "engine/renderer/command_buffer.h"
+#include "engine/renderer/command_buffer_builder.h"
+#include "engine/renderer/device_conventions.h"
 #include "engine/renderer/material.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/texture_loader.h"
@@ -214,53 +219,83 @@ std::uint32_t draw_shadow_caster(BackendState &backend, const RenderDevice *dev,
   return issue_draw(dev, mesh);
 }
 
-std::uint64_t directional_shadow_cache_key(
-    CommandBufferView commandBufferView, std::size_t opaqueCount,
-    const DirectionalLightData &light, const CascadeSplits &splits,
-    const std::array<math::Mat4, kShadowCascadeCount> &matrices,
-    CommandBufferView auxiliaryView, std::size_t auxiliaryOpaqueCount,
-    const GpuMeshRegistry *registry) noexcept {
-  std::uint64_t hash = core::kFnv1a64Offset;
-  hash = hash_u64(hash, static_cast<std::uint64_t>(opaqueCount));
-  hash = hash_u64(hash, static_cast<std::uint64_t>(auxiliaryOpaqueCount));
-  hash = hash_vec3(hash, light.direction);
-  hash = hash_vec3(hash, light.color);
-  hash = hash_float(hash, light.intensity);
+bool shadow_caster_reaches(const math::Frustum &frustum, const GpuMesh &mesh,
+                           const DrawCommand &command) noexcept {
+  math::Vec3 center{};
+  math::Vec3 half{};
+  draw_world_bounds(command.modelMatrix, mesh.boundsCenter,
+                    mesh.boundsHalfExtents, command.foliageWindStrength,
+                    &center, &half);
+  return !math::frustum_excludes_box(frustum, center, half);
+}
 
-  for (std::size_t i = 0U; i <= kShadowCascadeCount; ++i) {
-    hash = hash_float(hash, splits.distances[i]);
-  }
-  for (const math::Mat4 &matrix : matrices) {
-    hash = hash_mat4(hash, matrix);
-  }
-
-  for (std::size_t i = 0U; i < opaqueCount; ++i) {
-    const DrawCommand &command = commandBufferView.data[i];
-    hash = hash_u64(hash, command.sortKey.value);
-    hash = hash_u64(hash, command.entity);
-    hash = hash_u64(hash, command.mesh.id);
-    hash = hash_float(hash, command.foliageWindStrength);
-    hash = hash_float(hash, command.foliageWindFrequency);
-    hash = hash_float(hash, command.foliageWindPhase);
-    hash = hash_u64(hash, command.foliageLodIndex);
-    hash = hash_mat4(hash, command.modelMatrix);
-    hash = hash_caster_resolution(hash, registry, command);
-  }
-  // Off-screen casters shape the maps just as visible ones do.
-  for (std::size_t i = 0U;
-       (auxiliaryView.data != nullptr) && (i < auxiliaryOpaqueCount); ++i) {
-    const DrawCommand &command = auxiliaryView.data[i];
-    if ((command.passMask & kPassShadowCaster) == 0U) {
-      continue;
+math::Frustum shadow_caster_frustum(const math::Mat4 &viewProjection) noexcept {
+  math::Frustum frustum = math::frustum_from_view_projection(
+      viewProjection, device_depth_zero_one());
+  // A plane no box falls behind.
+  const math::Plane inert{math::Vec3(0.0F, 0.0F, 0.0F), 1.0F};
+  for (const math::Plane &plane : frustum.planes) {
+    const math::Vec3 &n = plane.normal;
+    // A singular matrix (a light with no direction) bounds nothing, and
+    // culling by it would drop casters at random: the pass draws them all.
+    if (!(((n.x * n.x) + (n.y * n.y) + (n.z * n.z)) > 0.5F)) {
+      for (math::Plane &each : frustum.planes) {
+        each = inert;
+      }
+      return frustum;
     }
-    hash = hash_u64(hash, command.entity);
-    hash = hash_u64(hash, command.mesh.id);
-    hash = hash_u64(hash, command.foliageLodIndex);
-    hash = hash_mat4(hash, command.modelMatrix);
-    hash = hash_caster_resolution(hash, registry, command);
   }
+  return frustum;
+}
 
-  return hash;
+math::Frustum cascade_caster_frustum(const math::Mat4 &lightVP) noexcept {
+  math::Frustum frustum = shadow_caster_frustum(lightVP);
+  // The near plane (index 4) is made one no box falls behind.
+  frustum.planes[4] = math::Plane{math::Vec3(0.0F, 0.0F, 0.0F), 1.0F};
+  return frustum;
+}
+
+CascadeCacheKeys directional_cascade_cache_keys(
+    const FrameFlushContext &ctx,
+    const std::array<math::Mat4, kShadowCascadeCount> &matrices) noexcept {
+  const DirectionalLightData &light = ctx.lights.directionalLights[0];
+  std::uint64_t base = core::kFnv1a64Offset;
+  base = hash_vec3(base, light.direction);
+  base = hash_vec3(base, light.color);
+  base = hash_float(base, light.intensity);
+  CascadeCacheKeys out{};
+  std::array<math::Frustum, kShadowCascadeCount> frusta{};
+  for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
+    out.keys[c] = hash_mat4(base, matrices[c]);
+    frusta[c] = cascade_caster_frustum(matrices[c]);
+  }
+  for_each_shadow_caster(ctx, [&](const DrawCommand &command) noexcept {
+    std::uint64_t caster = core::kFnv1a64Offset;
+    caster = hash_u64(caster, command.sortKey.value);
+    caster = hash_u64(caster, command.entity);
+    caster = hash_u64(caster, command.mesh.id);
+    caster = hash_float(caster, command.foliageWindStrength);
+    caster = hash_float(caster, command.foliageWindFrequency);
+    caster = hash_float(caster, command.foliageWindPhase);
+    caster = hash_u64(caster, command.foliageLodIndex);
+    caster = hash_mat4(caster, command.modelMatrix);
+    caster = hash_caster_resolution(caster, ctx.registry, command);
+    const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, command.mesh);
+    const bool drawn = (mesh != nullptr) &&
+                       (mesh->geometry != kInvalidDeviceGeometry) &&
+                       (mesh->vertexCount != 0U);
+    for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
+      // A caster that draws nothing yet still keys every cascade, so the
+      // frame its geometry arrives redraws the maps it reaches.
+      if (drawn && !shadow_caster_reaches(frusta[c], *mesh, command)) {
+        continue;
+      }
+      out.keys[c] = hash_u64(out.keys[c], caster);
+      out.animated[c] = out.animated[c] ||
+                        (drawn && (command.skinPalette != kInvalidSkinPalette));
+    }
+  });
+  return out;
 }
 
 } // namespace engine::renderer
