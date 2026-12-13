@@ -4,15 +4,21 @@ $input v_texcoord0
 // projection shifted by a sub-pixel jitter from a Halton sequence, so a
 // pixel sees a different point of its footprint every frame; this pass
 // blends the frame into the resolve of the frames before it, which
-// converges to the pixel's coverage. The previous resolve is found by
-// reprojecting the pixel's depth through the camera's motion, and, so
-// that what moved on screen does not leave a trail, it is clipped toward
+// converges to the pixel's coverage. The previous resolve is found
+// through the velocity of the nearest surface in the pixel's 3x3
+// neighbourhood where the velocity pass wrote one (a draw that moved
+// since the last frame), and elsewhere by reprojecting the pixel's depth
+// through the camera's motion. Taking the nearest surface's velocity
+// (Karis 2014) is what lets background just uncovered behind a moving
+// object follow that object's motion back to where it was uncovered from,
+// rather than read the object from its own place. So that what moved on
+// screen does not leave a trail, the history is then clipped toward
 // the range the current frame's 3x3 neighbourhood spans (variance
 // clipping in YCoCg). Colours are blended in a luminance-compressed space,
 // so one very bright sample cannot dominate an average (Karis 2014).
 //
-// Samplers: current frame 0, previous resolve 1, depth 2. Scalar
-// uniforms are vec4s read through their components.
+// Samplers: current frame 0, previous resolve 1, depth 2, velocity 3.
+// Scalar uniforms are vec4s read through their components.
 
 #include <bgfx_shader.sh>
 
@@ -30,9 +36,11 @@ $input v_texcoord0
 SAMPLER2D(u_taaCurrent, 0);
 SAMPLER2D(u_taaHistory, 1);
 SAMPLER2D(u_taaDepth, 2);
+SAMPLER2D(u_taaVelocity, 3);
 
 // .x the weight of the current frame, .y 1 while the previous resolve is
-// usable, .z the clipping box's half-width in standard deviations.
+// usable, .z the clipping box's half-width in standard deviations, .w 1
+// while the velocity sampler holds this frame's velocity.
 uniform vec4 u_taaParams;
 // .xy one texel in uv.
 uniform vec4 u_taaTexel;
@@ -74,6 +82,24 @@ vec3 clip_to_box(vec3 h, vec3 centre, vec3 extent) {
     return (largest > 1.0) ? (centre + offset / largest) : h;
 }
 
+// The uv of the nearest surface in the 3x3 neighbourhood of `uv`: the
+// least depth, the centre on a tie.
+vec2 nearest_in_neighbourhood(vec2 uv, vec2 texel) {
+    vec2 nearest = uv;
+    float nearestDepth = texture2DLod(u_taaDepth, uv, 0.0).r;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 at = uv + vec2(float(x), float(y)) * texel;
+            float depth = texture2DLod(u_taaDepth, at, 0.0).r;
+            if (depth < nearestDepth) {
+                nearest = at;
+                nearestDepth = depth;
+            }
+        }
+    }
+    return nearest;
+}
+
 void main() {
     vec2 uv = v_texcoord0;
     vec2 texel = u_taaTexel.xy;
@@ -92,12 +118,23 @@ void main() {
     vec3 mean = m1 / 9.0;
     vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3_splat(0.0)));
 
-    float depth = texture2DLod(u_taaDepth, uv, 0.0).r;
-    vec4 clip = vec4(ENGINE_UV_TO_NDC_XY(uv), ENGINE_DEPTH_TO_NDC(depth), 1.0);
-    vec4 previous = mul(u_taaReproject, clip);
-    vec2 previousUv = ENGINE_NDC_XY_TO_UV(previous.xy / previous.w);
-    bool onScreen = (previous.w > 0.0) && all(greaterThanEqual(previousUv,
-                                                               vec2_splat(0.0)))
+    // .z is 1 where the velocity pass wrote the surface's motion.
+    vec3 velocity = (u_taaParams.w > 0.5)
+        ? texture2DLod(u_taaVelocity, nearest_in_neighbourhood(uv, texel),
+                       0.0).xyz
+        : vec3_splat(0.0);
+    vec2 previousUv = uv - velocity.xy;
+    bool inFront = true;
+    if (velocity.z < 0.5) {
+        float depth = texture2DLod(u_taaDepth, uv, 0.0).r;
+        vec4 clip = vec4(ENGINE_UV_TO_NDC_XY(uv), ENGINE_DEPTH_TO_NDC(depth),
+                         1.0);
+        vec4 previous = mul(u_taaReproject, clip);
+        previousUv = ENGINE_NDC_XY_TO_UV(previous.xy / previous.w);
+        inFront = previous.w > 0.0;
+    }
+    bool onScreen = inFront && all(greaterThanEqual(previousUv,
+                                                    vec2_splat(0.0)))
                     && all(lessThanEqual(previousUv, vec2_splat(1.0)));
 
     vec3 result = centre;

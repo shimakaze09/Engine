@@ -73,6 +73,28 @@ struct RenderPrepView final {
 RenderPrepView make_render_prep_view(const renderer::CameraState &camera,
                                      float aspect) noexcept;
 
+/// Where one view's render prep drew each entity's mesh in its previous
+/// frame, so a draw that has moved since carries renderer::kPassVelocity
+/// and the model matrix it was drawn with then. Each view keeps its own:
+/// the Game and Scene views' render preps run in one job graph, and an
+/// entry is written only by the chunk job that owns its entity.
+struct DrawMotionHistory final {
+  struct Entry final {
+    math::Mat4 model{};
+    std::uint32_t frame = 0U;
+    std::uint32_t generation = 0U;
+  };
+  std::array<Entry, World::kMaxEntities> entries =
+      std::array<Entry, World::kMaxEntities>();
+  /// The frame being prepared. Only an entry from the frame before it is
+  /// where this view last drew the entity.
+  std::uint32_t frame = 0U;
+  /// The world and contents the entries describe; a different one leaves
+  /// every entry stale.
+  const World *world = nullptr;
+  std::uint32_t contentEpoch = 0U;
+};
+
 /// Inputs for one render-prep chunk job (world span -> local buffer).
 struct RenderPrepChunkJobData final {
   const World *world = nullptr;
@@ -94,6 +116,9 @@ struct RenderPrepChunkJobData final {
   float interpolationAlpha = 1.0F;
   /// Null disables the auxiliary list (camera-culled draws are dropped).
   const RenderPrepAuxiliaryInputs *auxiliary = nullptr;
+  /// The view's motion history, whose entries for this chunk's entities
+  /// the job reads and rewrites.
+  DrawMotionHistory *motion = nullptr;
 };
 
 /// Inputs for the merge job combining per-thread buffers.
@@ -119,11 +144,14 @@ struct RenderPrepPipelineContext final {
   std::array<core::JobHandle, kMaxChunkJobs> renderPrepJobHandles =
       std::array<core::JobHandle, kMaxChunkJobs>();
   MergeCommandsJobData mergeCommandsJobData{};
+  DrawMotionHistory motion{};
 };
 
 /// `mergedAuxiliaryBuffer` and `auxiliary` together enable the auxiliary
 /// list of camera-culled draws for the shadow and capture passes;
-/// either null keeps the frame camera-only.
+/// either null keeps the frame camera-only. Each call is a new frame of
+/// the context's motion history: a mesh drawn last call with another
+/// model matrix carries renderer::kPassVelocity and that matrix.
 bool enqueue_render_prep_pipeline(
     RenderPrepPipelineContext *context, const World *world,
     renderer::CommandBufferBuilder *mergedCommandBuffer,

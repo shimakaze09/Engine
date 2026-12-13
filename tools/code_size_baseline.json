@@ -691,7 +691,7 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "lines": [131]
+    "lines": [128]
    },
    "refresh_backend_program_state": {
     "lines": [86]
@@ -1098,13 +1098,12 @@
   },
   "runtime/src/render_prep_pipeline.cpp": {
    "enqueue_render_prep_pipeline": {
-    "lines": [97],
+    "lines": [94],
     "parameters": [16]
    },
    "render_prep_chunk_job": {
-    "cognitive": [112],
-    "lines": [228],
-    "nesting": [5]
+    "cognitive": [31],
+    "lines": [118]
    }
   },
   "runtime/src/save_data.cpp": {

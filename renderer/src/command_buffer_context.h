@@ -10,6 +10,7 @@
 #include "particle_pass_state.h"
 #include "dof_pass_state.h"
 #include "taa_pass_state.h"
+#include "velocity_pass_state.h"
 #include "engine/core/cvar.h"
 #include "engine/core/nothrow_buffer.h"
 #include "engine/math/mat4.h"
@@ -200,6 +201,8 @@ struct RenderViewResources final {
 
   /// This view's temporal anti-aliasing history (taa_pass.h).
   TaaViewHistory taa{};
+  /// This view's velocity, which temporal AA reads (velocity_pass.h).
+  VelocityViewTarget velocity{};
   /// This view's depth-of-field targets (dof_pass.h).
   DofViewTargets dof{};
 };
@@ -607,6 +610,8 @@ struct BackendState final {
   TaaPassResources taa{};
   // The depth-of-field blur (dof_pass.h); each view keeps its own targets.
   DofPassResources dof{};
+  // The velocity pass (velocity_pass.h); each view keeps its own target.
+  VelocityPassResources velocity{};
 
   // Depth-tested debug line pass (positions+colors streamed each frame from
   // the core debug-draw queue).

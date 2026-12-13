@@ -2,10 +2,10 @@
 // release, the sub-pixel jitter a view's projection takes each frame while
 // it runs, and the resolve the post chain starts with, which blends the
 // frame into the view's history and hands the result on in place of the
-// scene colour. History is found by reprojecting each pixel's depth
-// through the camera's motion and clipped to the current neighbourhood,
-// so a moving object leaves no trail; objects that move under a still
-// camera have no motion vectors yet and rely on that clipping alone.
+// scene colour. History is found through each pixel's velocity where the
+// velocity pass wrote one (velocity_pass.h), elsewhere by reprojecting its
+// depth through the camera's motion, and is clipped to the current
+// neighbourhood, so nothing that moves or goes leaves a trail.
 
 #pragma once
 
@@ -47,11 +47,14 @@ void release_taa_pass(TaaPassResources &pass) noexcept;
 void release_taa_history(TaaViewHistory &history,
                          const RenderDevice *dev) noexcept;
 
-/// The resolve: blends the view's scene colour into its history and
-/// returns the resolve, for the post chain to read in place of the scene
-/// colour; returns the scene colour itself, and marks the history stale,
-/// when the pass is not active or its targets cannot be created. Render
-/// thread; allocates device targets only when the drawable size changes.
-DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx) noexcept;
+/// The resolve: blends the view's scene colour into its history, read
+/// through this frame's `velocity` where it holds one (invalid: depth
+/// alone), and returns the resolve, for the post chain to read in place of
+/// the scene colour; returns the scene colour itself, and marks the
+/// history stale, when the pass is not active or its targets cannot be
+/// created. Render thread; allocates device targets only when the drawable
+/// size changes.
+DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx,
+                                   DeviceTextureHandle velocity) noexcept;
 
 } // namespace engine::renderer

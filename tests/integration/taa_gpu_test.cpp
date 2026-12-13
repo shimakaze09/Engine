@@ -16,6 +16,11 @@
 //    edges stay resolved in the first frames after the cut: each pixel's
 //    history is found where the camera's motion put it. Read in place,
 //    the history would be the wrong side of each edge and clipped away.
+// 5. When the square moves one pixel a frame under the still camera, a
+//    frame just after the motion matches the square resolved at rest in
+//    the same place: each pixel's history is found through the square's
+//    velocity. Reprojected by depth alone, it is read where the square no
+//    longer is, and the edges trail.
 //
 // Forward, everything is unlit, so a level is the tonemap of an authored
 // value and nothing depends on the light. With the argument "deferred" the
@@ -25,6 +30,7 @@
 
 #include "../gpu_scene_fixture.h"
 
+#include "engine/core/simulation_clock.h"
 #include "engine/math/quat.h"
 
 #include <cmath>
@@ -70,6 +76,16 @@ constexpr double kInteriorTolerance = 1.5;
 constexpr double kMaxCutEdgeChange = 0.25;
 /// Where the square was, at most this level two frames after it goes.
 constexpr double kMaxTrail = 12.0;
+/// Frames the square moves for, one pixel each: long enough for the
+/// resolve to hold nothing from before the motion.
+constexpr int kMotionFrames = 24;
+/// Levels by which a pixel of a frame just after the motion may differ
+/// from the square resolved at rest in the same place before it counts as
+/// different: past the jitter's frame-to-frame noise on a resolved edge.
+constexpr double kMotionMismatchLevels = 48.0;
+/// Pixels just after the motion that may differ so, as a fraction of the
+/// resolved edge pixels.
+constexpr double kMaxMotionMismatch = 0.1;
 
 bool write_text(const std::string &path, const std::string &text) {
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -85,6 +101,8 @@ std::string meta(const char *guid) {
 /// The test's run: forward with unlit surfaces, or deferred with emissive
 /// ones the G-buffer holds.
 bool g_deferred = false;
+/// The presented frame's height in pixels, read from the first capture.
+std::uint32_t g_height = 1U;
 
 /// A surface whose level is `value`: unlit, or emissive with no albedo.
 std::string material(const char *value) {
@@ -128,21 +146,29 @@ Entity add_cube(World &world, const engine::runtime::Transform &transform,
              : kInvalidEntity;
 }
 
-/// The black wall far behind, and the white square, turned about the view
-/// axis, in front of it.
+/// The square's distance from the camera: its front face, 0.1 in front of
+/// its centre at -4.
+constexpr float kSquareDistance = 3.9F;
+
+/// The white square at `x`, turned 25 degrees about the view axis.
+engine::runtime::Transform square_at(float x) {
+  engine::runtime::Transform square{};
+  square.position = engine::math::Vec3(x, 0.0F, -4.0F);
+  square.scale = engine::math::Vec3(1.6F, 1.6F, 0.2F);
+  square.rotation = engine::math::from_axis_angle(
+      engine::math::Vec3(0.0F, 0.0F, 1.0F), 0.436332F);
+  return square;
+}
+
+/// The black wall far behind, and the white square in front of it.
 Entity author_scene(World &world) {
   engine::runtime::Transform wall{};
   wall.position = engine::math::Vec3(0.0F, 0.0F, -12.0F);
   wall.scale = engine::math::Vec3(40.0F, 40.0F, 1.0F);
-  engine::runtime::Transform square{};
-  square.position = engine::math::Vec3(0.0F, 0.0F, -4.0F);
-  square.scale = engine::math::Vec3(1.6F, 1.6F, 0.2F);
-  square.rotation = engine::math::from_axis_angle(
-      engine::math::Vec3(0.0F, 0.0F, 1.0F), 0.436332F);
   if (add_cube(world, wall, kBlackPath) == kInvalidEntity) {
     return kInvalidEntity;
   }
-  return add_cube(world, square, kWhitePath);
+  return add_cube(world, square_at(0.0F), kWhitePath);
 }
 
 /// A Camera at `x` on the X axis looking down -Z at `priority`; cuts to
@@ -203,6 +229,7 @@ int check_resolve(engine::EnginePipeline &pipeline, double *outWhite) noexcept {
   }
   const double white = centre_level(aliased);
   *outWhite = white;
+  g_height = aliased.height;
   const int aliasedEdges = edge_pixels(aliased, white);
   const int resolvedEdges = edge_pixels(resolved, white);
   std::printf("taa_gpu_test: white %.1f; edge pixels %d aliased, %d resolved; "
@@ -247,6 +274,64 @@ int check_cut(engine::EnginePipeline &pipeline, World &world,
                          "than the settled view; the history was not "
                          "reprojected\n");
     return 32;
+  }
+  return 0;
+}
+
+/// Pixels whose level differs by more than kMotionMismatchLevels between
+/// two frames of one size.
+int mismatched_pixels(const CapturedFrame &a, const CapturedFrame &b) noexcept {
+  int count = 0;
+  for (std::uint32_t y = 0U; y < a.height; ++y) {
+    for (std::uint32_t x = 0U; x < a.width; ++x) {
+      count += (std::fabs(level_at(a, x, y) - level_at(b, x, y)) >
+                kMotionMismatchLevels)
+                   ? 1
+                   : 0;
+    }
+  }
+  return count;
+}
+
+/// Moves the square one pixel a frame for kMotionFrames frames; true when
+/// every frame ran.
+bool move_square(engine::EnginePipeline &pipeline, World &world, Entity square,
+                 float pixel) noexcept {
+  for (int frame = 1; frame <= kMotionFrames; ++frame) {
+    if (!world.add_transform(square,
+                             square_at(pixel * static_cast<float>(frame))) ||
+        !engine::tests::settle_frames(pipeline, 1)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// One fixed step a frame, so each frame draws the square exactly where
+/// that frame put it, with no interpolation between steps.
+int check_motion(engine::EnginePipeline &pipeline, World &world, Entity square,
+                 double white) noexcept {
+  CapturedFrame moving{};
+  CapturedFrame rest{};
+  const float pixel = 2.0F * kSquareDistance * std::tan(0.5F * 1.0471975512F) /
+                      static_cast<float>(g_height);
+  const bool ran =
+      pipeline.set_frame_delta_override(engine::core::kFixedDeltaSeconds) &&
+      move_square(pipeline, world, square, pixel) &&
+      capture(pipeline, 0, &moving) && capture(pipeline, 48, &rest);
+  pipeline.clear_frame_delta_override();
+  if (!ran || (moving.width != rest.width) || (moving.height != rest.height)) {
+    return 50;
+  }
+  const int mismatched = mismatched_pixels(moving, rest);
+  const int edges = edge_pixels(rest, white);
+  std::printf("taa_gpu_test: after moving, %d pixels differ from the square "
+              "resolved at rest, which has %d edge pixels\n",
+              mismatched, edges);
+  if (mismatched > static_cast<int>(kMaxMotionMismatch * edges)) {
+    std::fprintf(stderr, "FAIL: the moving square's edges were resolved from "
+                         "where it no longer was\n");
+    return 51;
   }
   return 0;
 }
@@ -300,7 +385,11 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     return resolve;
   }
   const int cut = check_cut(pipeline, world, white);
-  return (cut != 0) ? cut : check_no_trail(pipeline, world, square);
+  if (cut != 0) {
+    return cut;
+  }
+  const int motion = check_motion(pipeline, world, square, white);
+  return (motion != 0) ? motion : check_no_trail(pipeline, world, square);
 }
 
 } // namespace
