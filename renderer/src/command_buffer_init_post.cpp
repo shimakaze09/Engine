@@ -1,6 +1,6 @@
-// Implements the soft-fail post and overlay program initialization: the
-// player-mode present blit, the FXAA, bloom, SSAO and auto exposure cvars
-// their passes and the tonemap read, and debug lines.
+// Implements the soft-fail post program initialization: the player-mode
+// present blit, and the FXAA, bloom, SSAO and auto exposure cvars their
+// passes and the tonemap read.
 #include "command_buffer_ibl.h"
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
@@ -34,21 +34,6 @@
 
 namespace engine::renderer {
 
-// REQUIRED: uViewProjection — the only uniform; lines cannot project
-// without it.
-bool resolve_debug_line_program_state(BackendState &backend,
-                                      const RenderDevice *dev) noexcept {
-  backend.debugLineProgram = shader_device_program(backend.debugLineShaderHandle);
-  const DeviceProgramHandle prog = backend.debugLineProgram;
-  if (prog == kInvalidDeviceProgram) {
-    return false;
-  }
-  bool ok = true;
-  backend.debugLineViewProjectionLoc =
-      required_param(&ok, dev, prog, "uViewProjection");
-  return ok;
-}
-
 // REQUIRED: the input sampler — the pass is a single fullscreen sample.
 // On failure the cached program id is zeroed because the present draw
 // gates on it rather than on an availability flag.
@@ -70,47 +55,6 @@ bool resolve_present_blit_program_state(BackendState &backend,
 }
 
 namespace {
-
-void init_debug_line_pass(BackendState &backend,
-                          const RenderDevice *dev) noexcept {
-  const ShaderProgramHandle lineShader =
-      load_configured_shader_program("debug_line.vert", "debug_line.frag");
-  if (lineShader != kInvalidShaderProgram) {
-    backend.debugLineShaderHandle = lineShader;
-    if (resolve_debug_line_program_state(backend, dev)) {
-      // Streamed position+color line vertices (7 floats per vertex).
-      BufferDesc lineBufferDesc{};
-      lineBufferDesc.usage = BufferUsage::Vertex;
-      lineBufferDesc.access = BufferAccess::Stream;
-      backend.debugLineVbo = dev->create_buffer(lineBufferDesc);
-      if (backend.debugLineVbo != kInvalidDeviceBuffer) {
-        GeometryDesc lineGeometryDesc{};
-        lineGeometryDesc.vertexBuffer = backend.debugLineVbo;
-        lineGeometryDesc.layout.strideBytes =
-            static_cast<std::int32_t>(sizeof(float) * 7U);
-        lineGeometryDesc.layout.attributeCount = 2U;
-        lineGeometryDesc.layout.attributes[0] = {VertexSemantic::Position,
-                                                 3, 0};
-        lineGeometryDesc.layout.attributes[1] = {
-            VertexSemantic::Color, 4,
-            static_cast<std::int32_t>(sizeof(float) * 3U)};
-        backend.debugLineGeometry = dev->create_geometry(lineGeometryDesc);
-      }
-      if (backend.debugLineGeometry != kInvalidDeviceGeometry) {
-        backend.debugLineAvailable = true;
-      } else if (backend.debugLineVbo != kInvalidDeviceBuffer) {
-        dev->destroy_buffer(backend.debugLineVbo);
-        backend.debugLineVbo = kInvalidDeviceBuffer;
-      }
-    } else {
-      backend.debugLineShaderHandle = ShaderProgramHandle{};
-      destroy_shader_program(lineShader);
-    }
-  } else {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "debug line shader not available — overlays disabled");
-  }
-}
 
 /// r_taa, which the temporal AA pass (taa_pass.h) and the frame setup's
 /// jitter (engine_view_jitter) read.
@@ -173,9 +117,6 @@ void init_backend_post(BackendState &backend,
   core::cvar_register_bool("r_ssao", true, "Enable SSAO");
   core::cvar_register_float("r_ssao_radius", 0.5F, "SSAO sample radius");
   core::cvar_register_float("r_ssao_bias", 0.025F, "SSAO depth bias");
-
-  // Depth-tested debug line pass (soft-fail: debug overlays simply skipped).
-  init_debug_line_pass(backend, dev);
 
   register_auto_exposure_cvars();
 

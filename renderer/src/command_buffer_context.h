@@ -549,12 +549,6 @@ struct BackendState final {
 
   // Depth-tested debug line pass (positions+colors streamed each frame from
   // the core debug-draw queue).
-  bool debugLineAvailable = false;
-  ShaderProgramHandle debugLineShaderHandle{};
-  DeviceProgramHandle debugLineProgram{};
-  ShaderParam debugLineViewProjectionLoc{};
-  DeviceGeometryHandle debugLineGeometry{};
-  DeviceBufferHandle debugLineVbo{};
 
   // Grow-only nothrow-allocating scratch buffer: a failed grow
   // leaves this at zero capacity instead of terminating, and the downstream
