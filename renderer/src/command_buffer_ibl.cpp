@@ -74,6 +74,8 @@ RenderTargetHandle create_face_target(const RenderDevice *dev,
   desc.colors[0].texture = cubemap;
   desc.colors[0].face = static_cast<CubeFace>(face);
   desc.colors[0].mipLevel = mip;
+  // Each bake draws the whole face as its first pass.
+  desc.firstPassWritesAll = true;
   return dev->create_render_target(desc);
 }
 

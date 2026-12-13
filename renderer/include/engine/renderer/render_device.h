@@ -291,6 +291,11 @@ struct RenderTargetDesc final {
   std::size_t colorCount = 0U;
   RenderTargetAttachment colors[kMaxColorAttachments] = {};
   RenderTargetAttachment depth{};
+  // The first pass that binds the target writes every texel of every
+  // attachment (a whole-target clear or draw, as each face of a bake
+  // does), so the device need not give it defined contents at creation,
+  // which costs a pass of the frame's bounded number.
+  bool firstPassWritesAll = false;
 };
 
 // --- Pipeline state -------------------------------------------------------

@@ -227,6 +227,21 @@ void draw_capture_sky(const OffscreenSceneInputs &inputs,
   }
 }
 
+/// The target over one face of the probe's capture cube, with its depth;
+/// invalid when the device refuses it. The face's pass clears all of it
+/// first, so the device need not.
+RenderTargetHandle create_capture_target(const RenderDevice *dev,
+                                         const ReflectionProbeSlot &slot,
+                                         std::size_t face) noexcept {
+  RenderTargetDesc desc{};
+  desc.colorCount = 1U;
+  desc.colors[0].texture = slot.captureCube;
+  desc.colors[0].face = static_cast<CubeFace>(face);
+  desc.depth.texture = slot.captureDepth;
+  desc.firstPassWritesAll = true;
+  return dev->create_render_target(desc);
+}
+
 /// Renders the six faces of the probe's surroundings into its capture
 /// cube: sky first, then the scene within the capture distance, in the
 /// cubemap face order and orientation the environment bake samples.
@@ -267,12 +282,7 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
   bool captured = true;
   std::array<RenderTargetHandle, 6> targets{};
   for (std::size_t face = 0U; face < kFaces.size(); ++face) {
-    RenderTargetDesc desc{};
-    desc.colorCount = 1U;
-    desc.colors[0].texture = slot.captureCube;
-    desc.colors[0].face = static_cast<CubeFace>(face);
-    desc.depth.texture = slot.captureDepth;
-    targets[face] = dev->create_render_target(desc);
+    targets[face] = create_capture_target(dev, slot, face);
     if (targets[face].value == 0U) {
       captured = false;
       break;
