@@ -27,6 +27,40 @@ enum class TonemapOperator : std::uint8_t {
 /// Number of TonemapOperator values.
 inline constexpr std::uint32_t kTonemapOperatorCount = 4U;
 
+/// A physically based depth of field: a thin lens of `focalLength`
+/// millimetres at f-number `fStop`, focused `focusDistance` metres from
+/// the camera, on a full-frame sensor (24 mm high). A point at distance D
+/// blurs into a circle of confusion whose diameter on the sensor is
+/// (focalLength / fStop) * focalLength * |D - focusDistance| /
+/// (D * (focusDistance - focalLength)), as a camera's lens blurs it.
+struct DepthOfField final {
+  bool enabled = false;
+  /// Metres from the camera to the plane in focus, in [0.1, 10000].
+  float focusDistance = 10.0F;
+  /// The aperture's f-number, in [0.7, 64]: smaller blurs more.
+  float fStop = 5.6F;
+  /// The lens's focal length in millimetres, in [1, 1000]: longer blurs
+  /// more.
+  float focalLength = 50.0F;
+
+  friend bool operator==(const DepthOfField &, const DepthOfField &) = default;
+};
+
+/// The circle of confusion a lens `dof` makes for an image `heightPixels`
+/// tall, as radius(D) = scale * (1 - focusDistance / D) pixels for a point
+/// D metres away: positive behind the focus plane, negative in front.
+struct CircleOfConfusion final {
+  float scale = 0.0F;
+  float focusDistance = 10.0F;
+};
+
+/// The thin-lens circle of confusion of `dof` (DepthOfField's formula) on
+/// a 24 mm sensor for an image `heightPixels` tall. Zero scale for a lens
+/// focused at or inside its focal length, which images nothing in focus.
+/// Cannot fail.
+CircleOfConfusion circle_of_confusion(const DepthOfField &dof,
+                                      int heightPixels) noexcept;
+
 /// One view's finishing settings. Plain data, copied per view.
 struct ViewPostSettings final {
   TonemapOperator tonemap = TonemapOperator::Aces;
@@ -44,6 +78,8 @@ struct ViewPostSettings final {
   /// How much of the grade replaces the ungraded colour, from 0 (none)
   /// to 1 (all of it).
   float gradingStrength = 1.0F;
+  /// The lens blur ahead of bloom and the tonemap; off by default.
+  DepthOfField depthOfField{};
 };
 
 /// The cell count N of a grading LUT strip `width` x `height` texels
@@ -51,9 +87,18 @@ struct ViewPostSettings final {
 /// width is not its height squared). Cannot fail.
 std::uint32_t grading_lut_cells(int width, int height) noexcept;
 
+/// Whether every depth-of-field value is in the range DepthOfField gives.
+/// NaN fails every comparison, so it is refused too. Cannot fail.
+bool depth_of_field_is_valid(const DepthOfField &dof) noexcept;
+
+/// `dof` with each value clamped into its range; a non-finite value takes
+/// its default. Cannot fail.
+DepthOfField clamp_depth_of_field(const DepthOfField &dof) noexcept;
+
 /// `settings` with each value brought into its valid range: an unknown
-/// operator becomes Aces, a non-finite or non-positive exposure 1, and
-/// the strength is clamped to [0, 1] (a non-finite one is 0). Cannot fail.
+/// operator becomes Aces, a non-finite or non-positive exposure 1, the
+/// strength is clamped to [0, 1] (a non-finite one is 0), and the depth of
+/// field is clamped (clamp_depth_of_field). Cannot fail.
 ViewPostSettings
 normalize_view_post_settings(const ViewPostSettings &settings) noexcept;
 

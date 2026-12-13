@@ -1,8 +1,8 @@
 // Implements the Post Profile Editor panel declared in
 // editor_panels_post_profile.h: the profile's display transform, its
 // exposure (with the stops it amounts to), its grading LUT and the grade's
-// strength, and the save row and unsaved-change prompt every asset editor
-// shares. Every frame's edits go through clamp_post_profile, so the buffer
+// strength, its depth of field, and the save row and unsaved-change
+// prompt every asset editor shares. Every frame's edits go through clamp_post_profile, so the buffer
 // is always a profile the runtime accepts; the decisions are the value
 // document's (editor_value_document.h).
 
@@ -18,6 +18,7 @@
 
 #include "imgui.h"
 
+#include "editor_facet_controls.h"
 #include "editor_inspector_widgets.h"
 #include "editor_panels_asset_document.h"
 #include "editor_post_profile_edit.h"
@@ -37,6 +38,24 @@ constexpr const char *kTonemapNames[] = {"Reinhard", "ACES", "Uncharted 2",
                                          "Neutral"};
 static_assert(std::size(kTonemapNames) == renderer::kTonemapOperatorCount,
               "every tonemap operator needs a label");
+
+/// The lens's fields: on or off, then its focus distance, aperture and
+/// focal length; true when one changed this frame.
+bool draw_depth_of_field(renderer::DepthOfField &dof) noexcept {
+  ImGui::Separator();
+  begin_property("Depth of Field");
+  bool changed = toggle_switch(kPropertyValueId, &dof.enabled);
+  end_property();
+  ImGui::BeginDisabled(!dof.enabled);
+  changed |= inspector_drag_float("Focus Distance", &dof.focusDistance, 0.05F,
+                                  0.1F, 10000.0F, "%.2f m");
+  changed |= inspector_drag_float("Aperture", &dof.fStop, 0.05F, 0.7F, 64.0F,
+                                  "f/%.1f");
+  changed |= inspector_drag_float("Focal Length", &dof.focalLength, 0.5F,
+                                  1.0F, 1000.0F, "%.0f mm");
+  ImGui::EndDisabled();
+  return changed;
+}
 
 /// The profile's fields; true when one changed this frame.
 bool draw_fields(rt::PostProfile &profile) noexcept {
@@ -61,7 +80,7 @@ bool draw_fields(rt::PostProfile &profile) noexcept {
   ImGui::TextDisabled(grades ? "A strip of N cells of N x N texels, as "
                                "Unity and Unreal export it."
                              : "No LUT: the image is not graded.");
-  return changed;
+  return draw_depth_of_field(profile.depthOfField) || changed;
 }
 
 /// The panel's contents while its asset is loaded; true when a field

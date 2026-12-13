@@ -143,6 +143,7 @@ CameraPostProfiles::settings_for(const World &world,
   m_settings.exposure = entry->profile.exposure;
   m_settings.gradingLut = entry->lut;
   m_settings.gradingStrength = entry->profile.gradingStrength;
+  m_settings.depthOfField = entry->profile.depthOfField;
   return &m_settings;
 }
 

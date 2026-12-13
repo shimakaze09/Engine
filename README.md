@@ -842,6 +842,16 @@ reported once and the view finishes without it
 `engine_unit_camera_post_profiles`). Import a LUT with its colour space
 left at Auto or Linear: its texels are display colours read as data.
 
+A Post Profile can also give its camera a **depth of field**, as a
+physical lens does: a focus distance in metres, an f-number and a focal
+length in millimetres on a full-frame sensor, set in the Post Profile
+Editor's Depth of Field section. A point blurs into its
+thin-lens circle of confusion, up to two and a half percent of the image
+height across; what is behind the focus plane blurs without bleeding over
+what is in focus in front of it, and what is in front spreads over what is
+behind, as Unreal's cinematic depth of field and Unity's Bokeh mode do
+(`engine_integration_dof_gpu`, `engine_unit_post_profile`).
+
 Edges are anti-aliased by FXAA by default (`r_fxaa`). `r_taa` turns on
 temporal anti-aliasing in its place, as Unreal's TAA and Unity's TAA are:
 each frame is drawn shifted by a sub-pixel jitter, and blended into the
