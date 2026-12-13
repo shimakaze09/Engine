@@ -1,13 +1,14 @@
 // Declares the Project Settings window (Edit > Project Settings..., as in
 // Unity; Godot's Project > Project Settings): the settings a project
 // carries in its .project document, for everyone who opens it, where
-// Preferences hold one user's editor settings. Its Scripting section edits
-// the Lua sandbox limits: the instructions every script shares per frame
-// and the memory the Lua allocator may hold. Its Physics section names the
-// collision layers and sets which layers collide (Unity's Layer Collision
-// Matrix). Its Saves section sets the largest save slot the game may
-// write. Each section's Apply saves the document through its staged
-// writer and only then applies the change to the running engine.
+// Preferences hold one user's editor settings. Its categories, listed down
+// its left side under All: Scripting edits the Lua sandbox limits (the
+// instructions every script shares per frame and the memory the Lua
+// allocator may hold); Physics names the collision layers and sets which
+// layers collide (Unity's Layer Collision Matrix); Saves sets the largest
+// save slot the game may write. One Apply at the window's foot saves
+// every changed category through the document's staged writer, in one
+// write, and only then applies them to the running engine.
 
 #pragma once
 
@@ -85,7 +86,32 @@ int project_saves_draft(const content::ProjectSaveSettings &settings) noexcept;
 /// write leaves the file and the running limit as they were, and logs why.
 bool save_project_saves(const char *projectFile, int maxSlotMiB) noexcept;
 
-/// Registers the cvar that shows the window.
+/// Every setting the window edits.
+struct ProjectSettingsDrafts final {
+  ProjectSettingsDraft scripting{};
+  content::ProjectCollisionLayers layers{};
+  int saveMiB = 0; // the largest save slot
+};
+
+/// The settings `document` puts in force.
+ProjectSettingsDrafts
+project_settings_drafts(const content::ProjectDocument &document) noexcept;
+
+/// Saves the parts of `drafts` that differ from `saved` into the document
+/// at `projectFile` in one write and, once it is written, applies them to
+/// the running engine (the collision matrix to `world` when not null), as
+/// save_project_settings, save_project_physics and save_project_saves do
+/// one part each. A changed part with a problem, a document that will not
+/// read or a failed write leaves the file and the engine as they were, and
+/// logs why. Unchanged parts are not checked, rewritten or reapplied; with
+/// none changed nothing is written and the save succeeds.
+bool save_project_settings_drafts(const char *projectFile,
+                                  const ProjectSettingsDrafts &drafts,
+                                  const ProjectSettingsDrafts &saved,
+                                  runtime::World *world) noexcept;
+
+/// Registers the cvars that show the window and choose its category
+/// (editor.project_settings_page: all, scripting, physics or saves).
 void register_project_settings() noexcept;
 
 /// Draws the window for the open project while
