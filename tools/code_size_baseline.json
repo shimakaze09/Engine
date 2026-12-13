@@ -7,7 +7,7 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "renderer/src/command_buffer_flush_deferred.cpp": 1080,
+  "renderer/src/command_buffer_flush_deferred.cpp": 1079,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1089,
   "renderer/src/render_device_bgfx.cpp": 1397,
   "runtime/include/engine/runtime/world.h": 1446,
@@ -679,7 +679,7 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "lines": [128]
+    "lines": [126]
    },
    "refresh_backend_program_state": {
     "lines": [86]
@@ -709,7 +709,7 @@
    },
    "flush_deferred_path": {
     "cognitive": [399],
-    "lines": [1006],
+    "lines": [1005],
     "nesting": [5]
    }
   },
@@ -725,13 +725,6 @@
    "flush_forward_path": {
     "cognitive": [67],
     "lines": [262],
-    "nesting": [5]
-   }
-  },
-  "renderer/src/command_buffer_flush_shadows.cpp": {
-   "flush_shadow_passes": {
-    "cognitive": [67],
-    "lines": [254],
     "nesting": [5]
    }
   },
@@ -907,9 +900,6 @@
    }
   },
   "renderer/src/shadow_caster_draw.cpp": {
-   "directional_shadow_cache_key": {
-    "parameters": [8]
-   },
    "draw_shadow_caster": {
     "lines": [68]
    }

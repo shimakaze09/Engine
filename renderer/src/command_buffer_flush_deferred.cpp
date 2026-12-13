@@ -681,14 +681,13 @@ void flush_deferred_path(FrameFlushContext &ctx) noexcept {
       // Flat vocabulary: per-slot samplers, one mat4 array per
       // shadow kind, splits/indices/pos+far as packed vec4 payloads.
       {
-        // Atlas samplers: one depth atlas for all cascades. The
-        // disabled state still binds the 2-D fallback: Vulkan-family
-        // backends need every declared sampler descriptor valid at
-        // draw (same rule as the forward flush).
+        // Atlas samplers: one depth atlas for all of this view's
+        // cascades. The disabled state still binds the 2-D fallback:
+        // Vulkan-family backends need every declared sampler descriptor
+        // valid at draw (same rule as the forward flush).
         dev->bind_texture_slot(
             static_cast<std::uint32_t>(kShadowCascadeAtlasUnit),
-            shadowEnabled ? backend.shadowState.depthAtlasTexture
-                          : backend.fallbackTexture2D);
+            shadowEnabled ? backend.cascade_atlas() : backend.fallbackTexture2D);
         if (backend.dlShadowAtlasLoc.valid()) {
           dev->set_param_i32(backend.dlShadowAtlasLoc, kShadowCascadeAtlasUnit);
         }

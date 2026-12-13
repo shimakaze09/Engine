@@ -44,42 +44,6 @@
 
 namespace engine::renderer {
 
-bool shadow_caster_reaches(const math::Frustum &frustum, const GpuMesh &mesh,
-                           const DrawCommand &command) noexcept {
-  math::Vec3 center{};
-  math::Vec3 half{};
-  draw_world_bounds(command.modelMatrix, mesh.boundsCenter,
-                    mesh.boundsHalfExtents, command.foliageWindStrength,
-                    &center, &half);
-  return !math::frustum_excludes_box(frustum, center, half);
-}
-
-math::Frustum shadow_caster_frustum(const math::Mat4 &viewProjection) noexcept {
-  math::Frustum frustum = math::frustum_from_view_projection(
-      viewProjection, device_depth_zero_one());
-  // A plane no box falls behind.
-  const math::Plane inert{math::Vec3(0.0F, 0.0F, 0.0F), 1.0F};
-  for (const math::Plane &plane : frustum.planes) {
-    const math::Vec3 &n = plane.normal;
-    // A singular matrix (a light with no direction) bounds nothing, and
-    // culling by it would drop casters at random: the pass draws them all.
-    if (!(((n.x * n.x) + (n.y * n.y) + (n.z * n.z)) > 0.5F)) {
-      for (math::Plane &each : frustum.planes) {
-        each = inert;
-      }
-      return frustum;
-    }
-  }
-  return frustum;
-}
-
-math::Frustum cascade_caster_frustum(const math::Mat4 &lightVP) noexcept {
-  math::Frustum frustum = shadow_caster_frustum(lightVP);
-  // The near plane (index 4) is made one no box falls behind.
-  frustum.planes[4] = math::Plane{math::Vec3(0.0F, 0.0F, 0.0F), 1.0F};
-  return frustum;
-}
-
 namespace {
 // Nearest-caster selection entry: light index + squared camera distance.
 struct ShadowCandidate final {
@@ -124,260 +88,252 @@ std::uint64_t dropped_device_operations(const RenderDevice *dev) noexcept {
 
 } // namespace
 
-void flush_shadow_passes(FrameFlushContext &ctx) noexcept {
+namespace {
+
+/// Draws every caster that reaches `casterFrustum` into the bound shadow
+/// target through `pass`, counting each draw in the frame's stats.
+void draw_reaching_casters(FrameFlushContext &ctx,
+                           const math::Frustum &casterFrustum,
+                           const ShadowCasterPass &pass) noexcept {
+  for_each_shadow_caster(ctx, [&](const DrawCommand &command) noexcept {
+    const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, command.mesh);
+    if ((mesh == nullptr) || (mesh->geometry == kInvalidDeviceGeometry) ||
+        (mesh->vertexCount == 0U) ||
+        !shadow_caster_reaches(casterFrustum, *mesh, command)) {
+      return;
+    }
+    ctx.frameStats.triangleCount +=
+        draw_shadow_caster(ctx.backend, ctx.dev, *mesh, command, pass);
+    ++ctx.frameStats.drawCalls;
+  });
+}
+
+/// Binds `target`, sets the viewport to the square of `side` pixels at
+/// (x, y), and clears it to the far depth.
+void begin_shadow_tile(const RenderDevice *dev, RenderTargetHandle target,
+                       int x, int y, int side) noexcept {
+  bind_pass_target(
+      dev, target, {x, y, side, side},
+      RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
+  dev->clear(ClearFlags::ColorDepth, 1.0F, 1.0F, 1.0F, 1.0F);
+}
+
+/// Places this view's four cascades for the first directional light into
+/// the shadow state, which the lighting passes read, and returns their
+/// matrices.
+std::array<math::Mat4, kShadowCascadeCount>
+place_cascades(FrameFlushContext &ctx) noexcept {
   BackendState &backend = ctx.backend;
-  const RenderDevice *dev = ctx.dev;
-  const SceneLightData &lights = ctx.lights;
-  const CommandBufferView &commandBufferView = ctx.commandBufferView;
-  const GpuMeshRegistry *registry = ctx.registry;
-  const std::size_t opaqueCount = ctx.opaqueCount;
-  RendererFrameStats &frameStats = ctx.frameStats;
-  const math::Mat4 &viewMat = ctx.viewMat;
-  const math::Mat4 &projMat = ctx.projMat;
-  const float nearP = ctx.nearP;
-  const float farP = ctx.farP;
-  const bool shadowEnabled = backend.shadowAvailable &&
-                             backend.cvars.shadows.get_bool(true) &&
-                             lights.directionalLightCount > 0U;
-
-  CascadeSplits cascadeSplits{};
-  bool directionalShadowCacheReused = false;
-  if (shadowEnabled && ((opaqueCount + ctx.auxiliaryOpaqueCount) > 0U)) {
-    const float lambda = backend.cvars.shadowLambda.get_float(0.75F);
-    cascadeSplits = compute_cascade_splits(nearP, farP, lambda);
-
-    const math::Vec3 &lightDir = lights.directionalLights[0].direction;
-    std::array<math::Mat4, kShadowCascadeCount> lightMatrices{};
-
-    for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
-      const int shadowResolution = shadow_cascade_resolution(c);
-      math::Mat4 lightVP = compute_cascade_matrix(
-          viewMat, projMat, nearP, farP, lightDir,
-          cascadeSplits.distances[c], cascadeSplits.distances[c + 1],
-          shadowResolution);
-      lightVP = snap_to_texel(lightVP, shadowResolution);
-
-      backend.shadowState.cascades[c].lightViewProjection = lightVP;
-      backend.shadowState.cascades[c].splitDistance =
-          cascadeSplits.distances[c + 1];
-      lightMatrices[c] = lightVP;
-    }
-
-    const std::uint64_t cacheKey = directional_shadow_cache_key(
-        commandBufferView, opaqueCount, lights.directionalLights[0],
-        cascadeSplits, lightMatrices, ctx.auxiliaryView,
-        ctx.auxiliaryOpaqueCount, registry);
-    // Skinned poses change every frame, so cached maps would freeze a
-    // character's shadow mid-animation.
-    const bool cacheEnabled = backend.cvars.shadowCache.get_bool(true) &&
-                              (skin_palette_count() == 0U);
-    // The cascade atlas is shared by the views: this view's cached maps
-    // survive only while no other view has drawn its own cascades there.
-    directionalShadowCacheReused =
-        cacheEnabled && backend.view().directionalShadowCacheValid &&
-        (backend.view().directionalShadowCacheKey == cacheKey) &&
-        (backend.cascadeAtlasView == backend.currentView);
-
-    if (directionalShadowCacheReused) {
-      if (backend.cvars.shadowDebug.get_bool(false)) {
-        core::log_message(core::LogLevel::Info, "renderer",
-                          "reused directional shadow maps");
-      }
-    } else {
-      gpu_profiler_begin_pass(GpuPassId::ShadowMap);
-      const std::uint64_t droppedBefore = dropped_device_operations(dev);
-
-      for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
-        const math::Mat4 &lightVP = lightMatrices[c];
-        const int shadowResolution = shadow_cascade_resolution(c);
-
-        const ShadowAtlasTile tile = shadow_atlas_tile(c, shadowResolution);
-        bind_pass_target(dev, backend.shadowState.atlasTarget,
-                         {tile.x, tile.y, shadowResolution, shadowResolution},
-                         RenderState{DepthTest::Less, true, BlendMode::Disabled,
-                                     CullMode::Back});
-        dev->clear(ClearFlags::ColorDepth, 1.0F, 1.0F, 1.0F, 1.0F);
-
-        dev->bind_program(backend.shadowDepthProgram);
-
-        ShadowCasterPass pass{};
-        pass.viewProjection = lightVP;
-        pass.baseProgram = backend.shadowDepthProgram;
-        const math::Frustum casterFrustum = cascade_caster_frustum(lightVP);
-        for_each_shadow_caster(ctx, [&](const DrawCommand &command) noexcept {
-          const GpuMesh *mesh = lookup_gpu_mesh(registry, command.mesh);
-          if ((mesh == nullptr) ||
-              (mesh->geometry == kInvalidDeviceGeometry) ||
-              (mesh->vertexCount == 0U) ||
-              !shadow_caster_reaches(casterFrustum, *mesh, command)) {
-            return;
-          }
-          frameStats.triangleCount +=
-              draw_shadow_caster(backend, dev, *mesh, command, pass);
-          ++frameStats.drawCalls;
-        });
-
-        dev->bind_program(kInvalidDeviceProgram);
-      }
-
-      gpu_profiler_end_pass(GpuPassId::ShadowMap);
-      // Kept unless the device dropped something from the pass or the
-      // frame is one a swapchain reset applies to, whose off-screen output
-      // has been seen not to land on Direct3D 12: such maps are drawn again
-      // next frame rather than kept for as long as the scene is still.
-      const bool landed = (dropped_device_operations(dev) == droppedBefore) &&
-                          !device_frame_applies_reset(dev);
-      backend.view().directionalShadowCacheKey = cacheKey;
-      backend.view().directionalShadowCacheValid = landed;
-      backend.cascadeAtlasView = backend.currentView;
-    }
-  } else {
-    backend.view().directionalShadowCacheKey = 0U;
-    backend.view().directionalShadowCacheValid = false;
+  const float lambda = backend.cvars.shadowLambda.get_float(0.75F);
+  const CascadeSplits splits = compute_cascade_splits(ctx.nearP, ctx.farP,
+                                                      lambda);
+  const math::Vec3 &lightDir = ctx.lights.directionalLights[0].direction;
+  std::array<math::Mat4, kShadowCascadeCount> matrices{};
+  for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
+    const int resolution = shadow_cascade_resolution(c);
+    matrices[c] = snap_to_texel(
+        compute_cascade_matrix(ctx.viewMat, ctx.projMat, ctx.nearP, ctx.farP,
+                               lightDir, splits.distances[c],
+                               splits.distances[c + 1], resolution),
+        resolution);
+    backend.shadowState.cascades[c].lightViewProjection = matrices[c];
+    backend.shadowState.cascades[c].splitDistance = splits.distances[c + 1];
   }
+  return matrices;
+}
 
+/// Draws cascade `c` through `lightVP` into its tile of `atlas`; true when
+/// the device kept every operation of the draw.
+bool draw_cascade(FrameFlushContext &ctx, RenderTargetHandle atlas,
+                  std::size_t c, const math::Mat4 &lightVP) noexcept {
+  const RenderDevice *dev = ctx.dev;
+  const std::uint64_t droppedBefore = dropped_device_operations(dev);
+  const int resolution = shadow_cascade_resolution(c);
+  const ShadowAtlasTile tile = shadow_atlas_tile(c, resolution);
+  begin_shadow_tile(dev, atlas, tile.x, tile.y, resolution);
+  dev->bind_program(ctx.backend.shadowDepthProgram);
+  ShadowCasterPass pass{};
+  pass.viewProjection = lightVP;
+  pass.baseProgram = ctx.backend.shadowDepthProgram;
+  draw_reaching_casters(ctx, cascade_caster_frustum(lightVP), pass);
+  dev->bind_program(kInvalidDeviceProgram);
+  return dropped_device_operations(dev) == droppedBefore;
+}
+
+/// Draws this view's directional cascades into its own atlas, each only
+/// when its cached map would not redraw the same (CascadeCacheKeys).
+/// Returns whether the lighting passes sample them.
+bool flush_directional_shadows(FrameFlushContext &ctx) noexcept {
+  BackendState &backend = ctx.backend;
+  RenderViewResources &view = backend.view();
+  if (!backend.shadowAvailable || !backend.cvars.shadows.get_bool(true) ||
+      (ctx.lights.directionalLightCount == 0U) ||
+      !ensure_cascade_atlas(backend.shadowState, backend.currentView)) {
+    view.cascadeCacheValid.fill(false);
+    return false;
+  }
+  if ((ctx.opaqueCount + ctx.auxiliaryOpaqueCount) == 0U) {
+    view.cascadeCacheValid.fill(false);
+    return true;
+  }
+  const std::array<math::Mat4, kShadowCascadeCount> matrices =
+      place_cascades(ctx);
+  const CascadeCacheKeys keys = directional_cascade_cache_keys(ctx, matrices);
+  const bool cache = backend.cvars.shadowCache.get_bool(true);
+  // A frame a swapchain reset applies to is drawn, never kept: its
+  // off-screen output has been seen not to land on Direct3D 12.
+  const bool keep = !device_frame_applies_reset(ctx.dev);
+  const RenderTargetHandle atlas =
+      backend.shadowState.atlases[backend.currentView].target;
+  bool began = false;
+  for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
+    if (cache && !keys.animated[c] && view.cascadeCacheValid[c] &&
+        (view.cascadeCacheKeys[c] == keys.keys[c])) {
+      continue;
+    }
+    if (!began) {
+      gpu_profiler_begin_pass(GpuPassId::ShadowMap);
+      began = true;
+    }
+    // Kept unless the device dropped something from the draw: such a map
+    // is drawn again next frame rather than kept while the scene is still.
+    const bool landed = draw_cascade(ctx, atlas, c, matrices[c]);
+    view.cascadeCacheKeys[c] = keys.keys[c];
+    view.cascadeCacheValid[c] = landed && keep && !keys.animated[c];
+  }
+  if (began) {
+    gpu_profiler_end_pass(GpuPassId::ShadowMap);
+  } else if (backend.cvars.shadowDebug.get_bool(false)) {
+    core::log_message(core::LogLevel::Info, "renderer",
+                      "reused directional shadow maps");
+  }
+  return true;
+}
+
+/// Draws the spot shadow maps for the nearest shadow-casting spot lights
+/// into the spot atlas; returns whether the lighting passes sample them.
+bool flush_spot_shadows(FrameFlushContext &ctx) noexcept {
+  BackendState &backend = ctx.backend;
+  const SceneLightData &lights = ctx.lights;
   const bool doSpotShadows =
       backend.spotShadowAvailable && backend.cvars.spotShadows.get_bool();
-  if (doSpotShadows && (lights.spotLightCount > 0U)) {
-    gpu_profiler_begin_pass(GpuPassId::SpotShadowMap);
-
-    for (std::size_t i = 0U; i < kMaxSpotShadowLights; ++i) {
-      backend.spotShadowState.slots[i].lightIndex = -1;
-    }
-
-    std::array<ShadowCandidate, kMaxSpotLights> spotCandidates{};
-    const std::size_t spotCandidateCount = nearest_shadow_lights(
-        lights.spotLights, lights.spotLightCount,
-        ctx.backend.view().camera.position, &spotCandidates);
-    if ((spotCandidateCount > kMaxSpotShadowLights) &&
-        backend.cvars.shadowDebug.get_bool()) {
-      core::log_message(core::LogLevel::Warning, "shadow",
-                        "spot shadow casters dropped: only 4 slots available");
-    }
-    const std::size_t activeSpotShadows =
-        std::min(spotCandidateCount, kMaxSpotShadowLights);
-    for (std::size_t s = 0U; s < activeSpotShadows; ++s) {
-      const std::size_t li = spotCandidates[s].lightIndex;
-      auto &slot = backend.spotShadowState.slots[s];
-      slot.lightIndex = static_cast<int>(li);
-      slot.farPlane = lights.spotLights[li].radius;
-      slot.lightViewProjection = compute_spot_shadow_matrix(
-          lights.spotLights[li].position, lights.spotLights[li].direction,
-          lights.spotLights[li].outerConeAngle, lights.spotLights[li].radius);
-    }
-
-    dev->bind_program(backend.shadowDepthProgram);
-    for (std::size_t s = 0U; s < activeSpotShadows; ++s) {
-      const auto &slot = backend.spotShadowState.slots[s];
-      const ShadowAtlasTile tile =
-          shadow_atlas_tile(s, kSpotShadowMapResolution);
-      bind_pass_target(
-          dev, backend.spotShadowState.atlasTarget,
-          {tile.x, tile.y, kSpotShadowMapResolution, kSpotShadowMapResolution},
-          RenderState{DepthTest::Less, true, BlendMode::Disabled,
-                      CullMode::Back});
-      dev->clear(ClearFlags::ColorDepth, 1.0F, 1.0F, 1.0F, 1.0F);
-
-      ShadowCasterPass pass{};
-      pass.viewProjection = slot.lightViewProjection;
-      pass.baseProgram = backend.shadowDepthProgram;
-      const math::Frustum casterFrustum =
-          shadow_caster_frustum(slot.lightViewProjection);
-      for_each_shadow_caster(ctx, [&](const DrawCommand &cmd) noexcept {
-        const GpuMesh *mesh = lookup_gpu_mesh(registry, cmd.mesh);
-        if ((mesh == nullptr) || (mesh->geometry == kInvalidDeviceGeometry) ||
-            !shadow_caster_reaches(casterFrustum, *mesh, cmd)) {
-          return;
-        }
-        frameStats.triangleCount +=
-            draw_shadow_caster(backend, dev, *mesh, cmd, pass);
-        ++frameStats.drawCalls;
-      });
-    }
-
-    dev->bind_program(kInvalidDeviceProgram);
-    gpu_profiler_end_pass(GpuPassId::SpotShadowMap);
+  if (!doSpotShadows || (lights.spotLightCount == 0U)) {
+    return doSpotShadows;
   }
+  gpu_profiler_begin_pass(GpuPassId::SpotShadowMap);
+  for (std::size_t i = 0U; i < kMaxSpotShadowLights; ++i) {
+    backend.spotShadowState.slots[i].lightIndex = -1;
+  }
+  std::array<ShadowCandidate, kMaxSpotLights> candidates{};
+  const std::size_t candidateCount = nearest_shadow_lights(
+      lights.spotLights, lights.spotLightCount, backend.view().camera.position,
+      &candidates);
+  if ((candidateCount > kMaxSpotShadowLights) &&
+      backend.cvars.shadowDebug.get_bool()) {
+    core::log_message(core::LogLevel::Warning, "shadow",
+                      "spot shadow casters dropped: only 4 slots available");
+  }
+  const std::size_t active = std::min(candidateCount, kMaxSpotShadowLights);
+  for (std::size_t s = 0U; s < active; ++s) {
+    const SpotLightData &light = lights.spotLights[candidates[s].lightIndex];
+    auto &slot = backend.spotShadowState.slots[s];
+    slot.lightIndex = static_cast<int>(candidates[s].lightIndex);
+    slot.farPlane = light.radius;
+    slot.lightViewProjection = compute_spot_shadow_matrix(
+        light.position, light.direction, light.outerConeAngle, light.radius);
+  }
+  ctx.dev->bind_program(backend.shadowDepthProgram);
+  for (std::size_t s = 0U; s < active; ++s) {
+    const auto &slot = backend.spotShadowState.slots[s];
+    const ShadowAtlasTile tile = shadow_atlas_tile(s, kSpotShadowMapResolution);
+    begin_shadow_tile(ctx.dev, backend.spotShadowState.atlasTarget, tile.x,
+                      tile.y, kSpotShadowMapResolution);
+    ShadowCasterPass pass{};
+    pass.viewProjection = slot.lightViewProjection;
+    pass.baseProgram = backend.shadowDepthProgram;
+    draw_reaching_casters(ctx, shadow_caster_frustum(slot.lightViewProjection),
+                          pass);
+  }
+  ctx.dev->bind_program(kInvalidDeviceProgram);
+  gpu_profiler_end_pass(GpuPassId::SpotShadowMap);
+  return true;
+}
 
+/// Draws the six faces of `slot`'s point light, at `lightPos`.
+void draw_point_slot(FrameFlushContext &ctx, const PointShadowData &slot,
+                     const math::Vec3 &lightPos) noexcept {
+  BackendState &backend = ctx.backend;
+  const RenderDevice *dev = ctx.dev;
+  if (backend.shadowPointLightPosLoc.valid()) {
+    dev->set_param_vec3(backend.shadowPointLightPosLoc, &lightPos.x);
+  }
+  if (backend.shadowPointFarPlaneLoc.valid()) {
+    dev->set_param_f32(backend.shadowPointFarPlaneLoc, slot.farPlane);
+  }
+  for (int face = 0; face < 6; ++face) {
+    begin_shadow_tile(dev, slot.faceTargets[face], 0, 0,
+                      kPointShadowMapResolution);
+    ShadowCasterPass pass{};
+    pass.viewProjection = slot.faceViewProjections[face];
+    pass.point = true;
+    pass.lightPosition = lightPos;
+    pass.farPlane = slot.farPlane;
+    pass.baseProgram = backend.shadowDepthPointProgram;
+    draw_reaching_casters(
+        ctx, shadow_caster_frustum(slot.faceViewProjections[face]), pass);
+  }
+}
+
+/// Draws the cube maps for the nearest shadow-casting point lights;
+/// returns whether the lighting passes sample them.
+bool flush_point_shadows(FrameFlushContext &ctx) noexcept {
+  BackendState &backend = ctx.backend;
+  const SceneLightData &lights = ctx.lights;
   const bool doPointShadows =
       backend.pointShadowAvailable && backend.cvars.pointShadows.get_bool();
   for (std::size_t i = 0U; i < kMaxPointShadowLights; ++i) {
     backend.pointShadowState.slots[i].lightIndex = -1;
   }
-  if (doPointShadows && (lights.pointLightCount > 0U)) {
-    gpu_profiler_begin_pass(GpuPassId::PointShadowMap);
-
-    std::array<ShadowCandidate, kMaxPointLights> pointCandidates{};
-    const std::size_t pointCandidateCount = nearest_shadow_lights(
-        lights.pointLights, lights.pointLightCount,
-        ctx.backend.view().camera.position, &pointCandidates);
-    if ((pointCandidateCount > kMaxPointShadowLights) &&
-        backend.cvars.shadowDebug.get_bool()) {
-      core::log_message(core::LogLevel::Warning, "shadow",
-                        "point shadow casters dropped: only 4 slots available");
-    }
-    const std::size_t activePointShadows =
-        std::min(pointCandidateCount, kMaxPointShadowLights);
-    for (std::size_t s = 0U; s < activePointShadows; ++s) {
-      const std::size_t li = pointCandidates[s].lightIndex;
-      auto &slot = backend.pointShadowState.slots[s];
-      slot.lightIndex = static_cast<int>(li);
-      slot.farPlane = std::max(lights.pointLights[li].radius, 1.0F);
-      compute_point_shadow_matrices(lights.pointLights[li].position,
-                                    lights.pointLights[li].radius,
-                                    slot.faceViewProjections);
-    }
-
-    dev->bind_program(backend.shadowDepthPointProgram);
-    for (std::size_t s = 0U; s < activePointShadows; ++s) {
-      const auto &slot = backend.pointShadowState.slots[s];
-      const math::Vec3 &lightPos =
-          lights.pointLights[static_cast<std::size_t>(slot.lightIndex)]
-              .position;
-
-      if (backend.shadowPointLightPosLoc.valid()) {
-        dev->set_param_vec3(backend.shadowPointLightPosLoc, &lightPos.x);
-      }
-      if (backend.shadowPointFarPlaneLoc.valid()) {
-        dev->set_param_f32(backend.shadowPointFarPlaneLoc, slot.farPlane);
-      }
-
-      for (int face = 0; face < 6; ++face) {
-        bind_pass_target(
-            dev, slot.faceTargets[face],
-            {0, 0, kPointShadowMapResolution, kPointShadowMapResolution},
-            RenderState{DepthTest::Less, true, BlendMode::Disabled,
-                        CullMode::Back});
-        dev->clear(ClearFlags::ColorDepth, 1.0F, 1.0F, 1.0F, 1.0F);
-
-        ShadowCasterPass pass{};
-        pass.viewProjection = slot.faceViewProjections[face];
-        pass.point = true;
-        pass.lightPosition = lightPos;
-        pass.farPlane = slot.farPlane;
-        pass.baseProgram = backend.shadowDepthPointProgram;
-        const math::Frustum casterFrustum =
-            shadow_caster_frustum(slot.faceViewProjections[face]);
-        for_each_shadow_caster(ctx, [&](const DrawCommand &cmd) noexcept {
-          const GpuMesh *mesh = lookup_gpu_mesh(registry, cmd.mesh);
-          if ((mesh == nullptr) ||
-              (mesh->geometry == kInvalidDeviceGeometry) ||
-              !shadow_caster_reaches(casterFrustum, *mesh, cmd)) {
-            return;
-          }
-          frameStats.triangleCount +=
-              draw_shadow_caster(backend, dev, *mesh, cmd, pass);
-          ++frameStats.drawCalls;
-        });
-      }
-    }
-
-    dev->bind_program(kInvalidDeviceProgram);
-    gpu_profiler_end_pass(GpuPassId::PointShadowMap);
+  if (!doPointShadows || (lights.pointLightCount == 0U)) {
+    return doPointShadows;
   }
-  ctx.shadowEnabled = shadowEnabled;
-  ctx.doSpotShadows = doSpotShadows;
-  ctx.doPointShadows = doPointShadows;
+  gpu_profiler_begin_pass(GpuPassId::PointShadowMap);
+  std::array<ShadowCandidate, kMaxPointLights> candidates{};
+  const std::size_t candidateCount = nearest_shadow_lights(
+      lights.pointLights, lights.pointLightCount,
+      backend.view().camera.position, &candidates);
+  if ((candidateCount > kMaxPointShadowLights) &&
+      backend.cvars.shadowDebug.get_bool()) {
+    core::log_message(core::LogLevel::Warning, "shadow",
+                      "point shadow casters dropped: only 4 slots available");
+  }
+  const std::size_t active = std::min(candidateCount, kMaxPointShadowLights);
+  for (std::size_t s = 0U; s < active; ++s) {
+    const PointLightData &light = lights.pointLights[candidates[s].lightIndex];
+    auto &slot = backend.pointShadowState.slots[s];
+    slot.lightIndex = static_cast<int>(candidates[s].lightIndex);
+    slot.farPlane = std::max(light.radius, 1.0F);
+    compute_point_shadow_matrices(light.position, light.radius,
+                                  slot.faceViewProjections);
+  }
+  ctx.dev->bind_program(backend.shadowDepthPointProgram);
+  for (std::size_t s = 0U; s < active; ++s) {
+    const auto &slot = backend.pointShadowState.slots[s];
+    draw_point_slot(
+        ctx, slot,
+        lights.pointLights[static_cast<std::size_t>(slot.lightIndex)].position);
+  }
+  ctx.dev->bind_program(kInvalidDeviceProgram);
+  gpu_profiler_end_pass(GpuPassId::PointShadowMap);
+  return true;
+}
+
+} // namespace
+
+void flush_shadow_passes(FrameFlushContext &ctx) noexcept {
+  ctx.shadowEnabled = flush_directional_shadows(ctx);
+  ctx.doSpotShadows = flush_spot_shadows(ctx);
+  ctx.doPointShadows = flush_point_shadows(ctx);
 }
 
 } // namespace engine::renderer

@@ -11,7 +11,10 @@
 // point passes alike, and every other caster through the pass's own.
 // The directional cascades are cached, and reused only while the casters'
 // resolved geometry and masks are unchanged, and never from a frame a
-// swapchain reset applies to or the device dropped an operation from.
+// swapchain reset applies to or the device dropped an operation from. Each
+// view keeps its cascades in its own atlas, so two views drawn every frame
+// both reuse theirs, and a posed skinned caster redraws only the cascades
+// it reaches, every frame, while the rest stay cached (#1365).
 // Each pass draws only the casters whose box reaches its map, a cascade
 // keeping those between it and the light, and every shadow draw is counted
 // in the frame's stats (#920).
@@ -31,6 +34,7 @@
 
 #include "../fake_render_device.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 
@@ -219,7 +223,8 @@ void reset_backend() noexcept {
   g_backend.shadowDepthProgram = DeviceProgramHandle{1U};
   g_backend.shadowDepthPointProgram = DeviceProgramHandle{2U};
   g_backend.spotShadowState.atlasTarget = RenderTargetHandle{kSpotAtlasTarget};
-  g_backend.shadowState.atlasTarget = RenderTargetHandle{kCascadeAtlasTarget};
+  g_backend.shadowState.atlases[0].target =
+      RenderTargetHandle{kCascadeAtlasTarget};
   for (std::size_t s = 0U; s < kMaxPointShadowLights; ++s) {
     for (std::uint32_t face = 0U; face < 6U; ++face) {
       g_backend.pointShadowState.slots[s].faceTargets[face] = RenderTargetHandle{
@@ -742,6 +747,39 @@ void test_cascades_render_into_their_own_tiles() noexcept {
   }
 }
 
+/// EXPECTATION (#1365): each view draws its cascades into its own atlas, so
+/// two views drawn every frame, as the editor's Scene and Game views are,
+/// both reuse their cached cascades. On base the views shared one atlas and
+/// each overwrote the other's maps every frame, so neither ever reused.
+void test_each_view_keeps_its_own_cascades() noexcept {
+  reset_backend();
+  g_backend.shadowAvailable = true;
+  constexpr std::uint32_t kSecondAtlas = kCascadeAtlasTarget + 1U;
+  g_backend.shadowState.atlases[1].target = RenderTargetHandle{kSecondAtlas};
+  SceneLightData lights{};
+  lights.directionalLightCount = 1U;
+  lights.directionalLights[0].direction = engine::math::Vec3(0.3F, -1.0F, 0.2F);
+  lights.directionalLights[0].intensity = 1.0F;
+  const auto flush_view = [&](std::size_t view) noexcept {
+    reset_fake_device();
+    g_backend.currentView = view;
+    FrameFlushContext ctx = make_context(lights);
+    flush_shadow_passes(ctx);
+    return g_log.clearsOnTargets;
+  };
+  CHECK((flush_view(0U) == kShadowCascadeCount) &&
+            bound(kCascadeAtlasTarget) && !bound(kSecondAtlas),
+        "the first view draws its cascades into its own atlas");
+  CHECK((flush_view(1U) == kShadowCascadeCount) && bound(kSecondAtlas) &&
+            !bound(kCascadeAtlasTarget),
+        "the second view draws its cascades into its own atlas");
+  CHECK((flush_view(0U) == 0U) && (g_log.bindCount == 0U),
+        "the first view then reuses its cascades");
+  CHECK((flush_view(1U) == 0U) && (g_log.bindCount == 0U),
+        "and so does the second, though the first drew in between");
+  g_backend.currentView = 0U;
+}
+
 /// A model matrix placing a caster at `position`.
 engine::math::Mat4 at(const engine::math::Vec3 &position) noexcept {
   return engine::math::compose_trs(position, engine::math::Quat(),
@@ -825,6 +863,77 @@ void test_cascade_keeps_casters_toward_the_light() noexcept {
         "a swaying caster reaches as far as its sway");
 }
 
+/// EXPECTATION (#1365): a posed skinned caster redraws the cascades it
+/// reaches every frame, and only those; the others stay cached. On base
+/// any skin palette switched the whole cache off, so one animated
+/// character redrew all four cascades every frame.
+void test_skinned_caster_redraws_only_its_cascades() noexcept {
+  const engine::math::Vec3 sceneBounds = g_mesh.boundsHalfExtents;
+  g_mesh.boundsHalfExtents = engine::math::Vec3(0.5F, 0.5F, 0.5F);
+  reset_backend();
+  g_backend.shadowAvailable = true;
+  SceneLightData lights{};
+  lights.directionalLightCount = 1U;
+  lights.directionalLights[0].direction = engine::math::Vec3(0.3F, -1.0F, 0.2F);
+  lights.directionalLights[0].intensity = 1.0F;
+  // A camera 10 units back looking at the origin, so the four cascades
+  // cover successive depth ranges in front of it.
+  const engine::math::Mat4 view = engine::math::look_at(
+      engine::math::Vec3(0.0F, 2.0F, 10.0F), engine::math::Vec3(),
+      engine::math::Vec3(0.0F, 1.0F, 0.0F));
+  const engine::math::Mat4 proj =
+      device_depth_zero_one()
+          ? engine::math::perspective_zero_one(1.0471975F, 1.0F, 0.1F, 100.0F)
+          : engine::math::perspective(1.0471975F, 1.0F, 0.1F, 100.0F);
+  const auto flush = [&]() noexcept {
+    reset_fake_device();
+    FrameFlushContext ctx = make_context(lights);
+    ctx.viewMat = view;
+    ctx.projMat = proj;
+    flush_shadow_passes(ctx);
+  };
+  g_draws[1].modelMatrix = at(engine::math::Vec3(0.0F, 0.0F, 5.0F));
+  g_draws[0].skinPalette = 0U;
+  flush();
+
+  // A place along the view where the skinned caster reaches some
+  // cascades and not others, by the production reach test.
+  std::array<bool, kShadowCascadeCount> reaches{};
+  std::size_t reached = 0U;
+  for (const float z : {9.0F, 8.0F, 6.0F, 0.0F, -10.0F, -30.0F, -60.0F}) {
+    g_draws[0].modelMatrix = at(engine::math::Vec3(0.0F, 0.0F, z));
+    reached = 0U;
+    for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
+      reaches[c] = shadow_caster_reaches(
+          cascade_caster_frustum(
+              g_backend.shadowState.cascades[c].lightViewProjection),
+          g_mesh, g_draws[0]);
+      reached += reaches[c] ? 1U : 0U;
+    }
+    if ((reached > 0U) && (reached < kShadowCascadeCount)) {
+      break;
+    }
+  }
+  CHECK((reached > 0U) && (reached < kShadowCascadeCount),
+        "the skinned caster reaches some cascades and not all");
+  flush();
+  flush();
+  bool onlyItsOwn = true;
+  for (std::size_t c = 0U; c < kShadowCascadeCount; ++c) {
+    onlyItsOwn = onlyItsOwn &&
+                 (tile_rendered(kCascadeAtlasTarget, c, kShadowMapResolution) ==
+                  reaches[c]);
+  }
+  CHECK(onlyItsOwn, "a still frame redraws exactly the cascades the "
+                    "skinned caster reaches");
+  CHECK(g_log.clearsOnTargets == reached, "one clear per redrawn cascade");
+
+  g_draws[0].skinPalette = kInvalidSkinPalette;
+  g_draws[0].modelMatrix = engine::math::Mat4();
+  g_draws[1].modelMatrix = engine::math::Mat4();
+  g_mesh.boundsHalfExtents = sceneBounds;
+}
+
 int main() {
   engine::core::cvar_register_bool("r_spot_shadows", true, "test");
   engine::core::cvar_register_bool("r_point_shadows", true, "test");
@@ -854,6 +963,8 @@ int main() {
   test_cascades_render_into_their_own_tiles();
   test_casters_outside_a_pass_are_culled();
   test_cascade_keeps_casters_toward_the_light();
+  test_each_view_keeps_its_own_cascades();
+  test_skinned_caster_redraws_only_its_cascades();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "shadow_caster_flush_test: %d failure(s)\n",
