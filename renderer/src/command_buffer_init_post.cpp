@@ -6,8 +6,6 @@
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
 #include "command_buffer_sky.h"
-#include "taa_pass.h"
-#include "velocity_pass.h"
 
 #include <algorithm>
 #include <array>
@@ -166,12 +164,11 @@ void init_debug_line_pass(BackendState &backend,
   }
 }
 
-/// The passes with modules of their own the backend still keeps:
-/// temporal anti-aliasing and velocity, each soft-failing alone. The
-/// frame pass set builds the state of the passes that own theirs.
-void init_post_passes(BackendState &backend, const RenderDevice *dev) noexcept {
-  init_taa_pass(backend.taa, dev);
-  init_velocity_pass(backend.velocity, dev);
+/// r_taa, which the temporal AA pass (taa_pass.h) and the frame setup's
+/// jitter (engine_view_jitter) read.
+void register_taa_cvar() noexcept {
+  core::cvar_register_bool("r_taa", false,
+                           "Temporal anti-aliasing (replaces FXAA while on)");
 }
 
 /// The auto exposure cvars, which the auto exposure pass
@@ -264,7 +261,7 @@ void init_backend_post(BackendState &backend,
 
   register_auto_exposure_cvars();
 
-  init_post_passes(backend, dev);
+  register_taa_cvar();
   initialize_post_process_stack();
 
   static_cast<void>(initialize_gpu_profiler());
@@ -273,14 +270,6 @@ void init_backend_post(BackendState &backend,
 void release_post_passes(BackendState &backend,
                          const RenderDevice *dev) noexcept {
   release_frame_pass_set(backend.framePasses, dev);
-  release_taa_pass(backend.taa);
-  release_velocity_pass(backend.velocity);
-}
-
-void release_view_post_targets(RenderViewResources &view,
-                               const RenderDevice *dev) noexcept {
-  release_taa_history(view.taa, dev);
-  release_velocity_target(view.velocity, dev);
 }
 
 } // namespace engine::renderer

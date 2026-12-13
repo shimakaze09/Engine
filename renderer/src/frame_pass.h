@@ -20,11 +20,13 @@
 #include <new>
 #include <span>
 
+#include "engine/math/vec2.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/render_view.h"
 
 namespace engine::renderer {
 
+struct BackendState;
 struct FrameFlushContext;
 
 /// What a view's passes hand one another through the frame. A pass that
@@ -274,8 +276,16 @@ void release_frame_pass_set(FramePassSet &set,
 void run_frame_pass_set(FramePassSet &set, FrameFlushContext &ctx) noexcept;
 
 /// The engine's view flush, in order: shadows, scene captures, the
-/// deferred or forward path, particles, the debug overlay, the scene
-/// resolve and the post chain.
+/// deferred or forward path, particles, the debug overlay, the velocity
+/// and temporal AA, the post passes and the present.
 std::span<const FramePass> engine_frame_passes() noexcept;
+
+/// The sub-pixel jitter the current view's (backend.currentView)
+/// projection takes this frame: the temporal AA row's (taa_pass.h), read
+/// from the state backend.framePasses keeps for it, while that row will
+/// resolve the view; zero before the set is built or while it will not.
+/// The frame setup asks it before any pass runs. Cannot fail.
+math::Vec2 engine_view_jitter(BackendState &backend, int width,
+                              int height) noexcept;
 
 } // namespace engine::renderer

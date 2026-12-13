@@ -149,8 +149,8 @@ VelocityFrame velocity_frame(const FrameFlushContext &ctx,
 
 /// Draws every moved opaque draw of the view; returns how many.
 std::size_t draw_moved_draws(FrameFlushContext &ctx,
+                             VelocityPassResources &pass,
                              const VelocityFrame &frame) noexcept {
-  VelocityPassResources &pass = ctx.backend.velocity;
   pass.lastBonePalette = kNoPalette;
   DeviceProgramHandle bound = kInvalidDeviceProgram;
   std::size_t drawn = 0U;
@@ -174,7 +174,8 @@ std::size_t draw_moved_draws(FrameFlushContext &ctx,
 }
 
 /// Clears `target` and draws the view's moved draws into it.
-void draw_velocity(FrameFlushContext &ctx, const VelocityViewTarget &target,
+void draw_velocity(FrameFlushContext &ctx, VelocityPassResources &pass,
+                   const VelocityViewTarget &target,
                    const math::Mat4 &previousViewProjection) noexcept {
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, target.target,
@@ -185,15 +186,17 @@ void draw_velocity(FrameFlushContext &ctx, const VelocityViewTarget &target,
   dev->bind_texture_slot(kDepthUnit,
                          pass_resource_texture(current_scene_depth(ctx)));
   ctx.frameStats.drawCalls += static_cast<std::uint32_t>(
-      draw_moved_draws(ctx, velocity_frame(ctx, previousViewProjection)));
+      draw_moved_draws(ctx, pass, velocity_frame(ctx, previousViewProjection)));
   dev->bind_texture_slot(kDepthUnit, kInvalidDeviceTexture);
   dev->bind_program(kInvalidDeviceProgram);
 }
 
 } // namespace
 
-ViewMotion flush_velocity_pass(FrameFlushContext &ctx, bool wanted) noexcept {
-  VelocityViewTarget &target = ctx.backend.view().velocity;
+ViewMotion flush_velocity_pass(FrameFlushContext &ctx,
+                               VelocityPassResources &pass,
+                               VelocityViewTarget &target,
+                               bool wanted) noexcept {
   ViewMotion motion{};
   motion.measured = target.hasPrevious;
   // Read before ensure_target, which starts a recreated target afresh.
@@ -203,9 +206,9 @@ ViewMotion flush_velocity_pass(FrameFlushContext &ctx, bool wanted) noexcept {
       math::inverse(ctx.unjitteredViewProjection, &inverse)) {
     motion.reprojection = math::mul(previousViewProjection, inverse);
   }
-  if (wanted && motion.measured && ctx.backend.velocity.available &&
+  if (wanted && motion.measured && pass.available &&
       ensure_target(target, ctx.dev, ctx.drawableWidth, ctx.drawableHeight)) {
-    draw_velocity(ctx, target, previousViewProjection);
+    draw_velocity(ctx, pass, target, previousViewProjection);
     motion.velocity = target.texture;
   }
   target.previousViewProjection = ctx.unjitteredViewProjection;

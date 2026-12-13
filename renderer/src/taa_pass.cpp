@@ -104,19 +104,22 @@ void bind_inputs(const FrameFlushContext &ctx, const TaaPassResources &pass,
 
 } // namespace
 
-bool taa_active(const BackendState &backend) noexcept {
-  return backend.taa.available && backend.cvars.taa.get_bool(false);
+bool taa_active(const TaaPassResources &pass,
+                const BackendState &backend) noexcept {
+  return pass.available && backend.cvars.taa.get_bool(false);
 }
 
-math::Vec2 current_view_jitter(const BackendState &backend, int width,
-                               int height) noexcept {
-  return taa_active(backend)
-             ? taa_jitter(backend.view().taa.frame, width, height)
-             : math::Vec2{};
+math::Vec2 taa_view_jitter(const TaaPassResources &pass,
+                           const TaaViewHistory &history,
+                           const BackendState &backend, int width,
+                           int height) noexcept {
+  return taa_active(pass, backend) ? taa_jitter(history.frame, width, height)
+                                   : math::Vec2{};
 }
 
-bool resolve_taa_pass_program(TaaPassResources &pass,
-                              const RenderDevice *dev) noexcept {
+bool resolve_taa_pass(TaaPassResources &pass,
+                      const RenderDevice *dev) noexcept {
+  pass.available = false;
   pass.program = shader_device_program(pass.shader);
   if (pass.program == kInvalidDeviceProgram) {
     return false;
@@ -130,23 +133,21 @@ bool resolve_taa_pass_program(TaaPassResources &pass,
   pass.params = required_param(&ok, dev, p, "u_taaParams");
   pass.texel = required_param(&ok, dev, p, "u_taaTexel");
   pass.reproject = required_param(&ok, dev, p, "u_taaReproject");
+  pass.available = ok;
   return ok;
 }
 
-void init_taa_pass(TaaPassResources &pass, const RenderDevice *dev) noexcept {
-  core::cvar_register_bool("r_taa", false,
-                           "Temporal anti-aliasing (replaces FXAA while on)");
+bool init_taa_pass(TaaPassResources &pass, const RenderDevice *dev) noexcept {
   pass.shader = load_configured_shader_program("fullscreen.vert", "taa.frag");
-  pass.available = (pass.shader != kInvalidShaderProgram) &&
-                   resolve_taa_pass_program(pass, dev);
-  if (!pass.available) {
+  if (!resolve_taa_pass(pass, dev)) {
     core::log_message(core::LogLevel::Warning, "renderer",
                       "temporal AA: its program is unavailable; r_taa has "
                       "no effect");
   }
+  return pass.available;
 }
 
-void release_taa_pass(TaaPassResources &pass) noexcept {
+void release_taa_pass(TaaPassResources &pass, const RenderDevice *) noexcept {
   if (pass.shader != kInvalidShaderProgram) {
     destroy_shader_program(pass.shader);
   }
@@ -167,14 +168,18 @@ void release_taa_history(TaaViewHistory &history,
 }
 
 DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx,
+                                   const TaaPassResources &pass,
+                                   TaaViewHistory &history,
                                    DeviceTextureHandle velocity) noexcept {
-  BackendState &backend = ctx.backend;
-  TaaViewHistory &history = backend.view().taa;
-  if (!taa_active(backend) ||
-      !ensure_history(history, ctx.dev, ctx.drawableWidth,
+  const std::uint64_t frame = ctx.backend.view().renderedFrames;
+  if (!ensure_history(history, ctx.dev, ctx.drawableWidth,
                       ctx.drawableHeight)) {
     history.valid = false;
     return kInvalidDeviceTexture;
+  }
+  // A view the pass skipped a frame of starts again from its own frame.
+  if (history.resolvedFrame + 1U != frame) {
+    history.valid = false;
   }
   const RenderDevice *dev = ctx.dev;
   const int next = 1 - history.current;
@@ -182,9 +187,9 @@ DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx,
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
                    RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
                                CullMode::Back});
-  dev->bind_program(backend.taa.program);
-  bind_inputs(ctx, backend.taa, history, velocity);
-  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
+  dev->bind_program(pass.program);
+  bind_inputs(ctx, pass, history, velocity);
+  dev->draw(ctx.backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
   for (const std::uint32_t unit :
        {kCurrentUnit, kHistoryUnit, kDepthUnit, kVelocityUnit}) {
     dev->bind_texture_slot(unit, kInvalidDeviceTexture);
@@ -193,6 +198,7 @@ DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx,
   history.previousViewProjection = ctx.unjitteredViewProjection;
   history.current = next;
   history.valid = true;
+  history.resolvedFrame = frame;
   ++history.frame;
   return history.textures[next];
 }

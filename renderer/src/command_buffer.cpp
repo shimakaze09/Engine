@@ -9,8 +9,6 @@
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
 #include "renderer_lifetime_latch.h"
-#include "taa_pass.h"
-#include "velocity_pass.h"
 
 #include <algorithm>
 #include <array>
@@ -191,9 +189,9 @@ void refresh_sky_program_state(BackendState &backend,
 }
 
 /// The post families after a shader reload: the player-mode present,
-/// SSAO, the frame passes that own their programs, temporal AA, velocity
-/// and the debug lines, each recomputing its availability as
-/// refresh_backend_program_state's other families do.
+/// SSAO, the frame passes that own their programs and the debug lines,
+/// each recomputing its availability as refresh_backend_program_state's
+/// other families do.
 void refresh_post_program_state(BackendState &backend,
                                 const RenderDevice *dev) noexcept {
   if ((backend.presentBlitShaderHandle != kInvalidShaderProgram) &&
@@ -207,13 +205,6 @@ void refresh_post_program_state(BackendState &backend,
                          backend.ssaoNoiseTexture != kInvalidDeviceTexture,
                          "SSAO");
   resolve_frame_pass_set(backend.framePasses, dev);
-  recompute_availability(&backend.taa.available,
-                         (backend.taa.shader != kInvalidShaderProgram) &&
-                             resolve_taa_pass_program(backend.taa, dev),
-                         true, "temporal AA");
-  recompute_availability(&backend.velocity.available,
-                         resolve_velocity_pass_programs(backend.velocity, dev),
-                         true, "velocity");
   recompute_availability(
       &backend.debugLineAvailable,
       (backend.debugLineShaderHandle != kInvalidShaderProgram) &&
@@ -383,11 +374,6 @@ void destroy_backend_resources(BackendState *backend) noexcept {
 
   // Destroy scene capture render targets.
   destroy_scene_capture_targets(*backend, dev);
-
-  // Each view's temporal history and velocity target.
-  for (RenderViewResources &view : backend->views) {
-    release_view_post_targets(view, dev);
-  }
 
   // Destroy SSAO resources.
   release_texture(backend->ssaoNoiseTexture, dev);
