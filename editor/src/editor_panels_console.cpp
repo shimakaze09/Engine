@@ -23,6 +23,7 @@
 #include "engine/core/logging.h"
 #include "engine/runtime/world.h"
 
+#include <algorithm>
 #include <array>
 #include <cfloat>
 #include <cstddef>
@@ -598,7 +599,11 @@ void draw_console_panel() noexcept {
     ImGui::SetNextWindowFocus();
     console.focusRequested = false;
   }
-  if (!ImGui::Begin(kLogWindow)) {
+  // The window itself never scrolls: its lines scroll in the region
+  // below, between the toolbar and the command line, which fill it.
+  if (!ImGui::Begin(kLogWindow, nullptr,
+                    ImGuiWindowFlags_NoScrollbar |
+                        ImGuiWindowFlags_NoScrollWithMouse)) {
     ImGui::End();
     return;
   }
@@ -614,9 +619,13 @@ void draw_console_panel() noexcept {
   const std::size_t visibleCount =
       (pausedEntryCount < liveCount) ? pausedEntryCount : liveCount;
 
-  // The log fills what the command line under it leaves.
-  ImGui::BeginChild("##ConsoleScroll",
-                    ImVec2(0.0F, -ImGui::GetFrameHeightWithSpacing()), false,
+  // The log fills what the command line under it leaves: the gap after
+  // this region, the separator and the gap after it, then the field.
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float commandLine = (2.0F * style.ItemSpacing.y) +
+                            std::max(style.SeparatorSize, 1.0F) +
+                            ImGui::GetFrameHeight();
+  ImGui::BeginChild("##ConsoleScroll", ImVec2(0.0F, -commandLine), false,
                     ImGuiWindowFlags_HorizontalScrollbar);
 
   // Collapse groups every identical line wherever it falls, first-seen
