@@ -781,7 +781,11 @@ al.'s reconstruction filter over sixteen-pixel tiles:
 view's finishing: its exposure, its display transform -- Reinhard, ACES,
 Uncharted 2 or Khronos PBR Neutral -- and an optional LUT-strip colour grade,
 from the view's `ViewPostSettings` or, with none, the cvars:
-`engine_integration_post_profile_gpu`), GPU profiler, screenshots (the next
+`engine_integration_post_profile_gpu`), GPU profiler, texture memory accounting
+(the device counts the textures it holds, render targets' included, and the
+bytes bgfx sizes each one's storage at; the frame stats carry them to the
+Profiler's GPU textures row, the stats overlay and `gpu_memory`:
+`engine_unit_render_device_bgfx`), screenshots (the next
 presented frame, or a rectangle of it, read back and saved as a PNG through the
 staged atomic write, with the result reported and logged).
 

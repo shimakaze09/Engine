@@ -1965,11 +1965,10 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
 
   core::EngineStats frameStats{};
   frameStats.frameTimeMs = static_cast<float>(frameMs);
-  // FPS reports the presented frame-to-frame rate (includes vsync and the
-  // r_max_fps wait); frameTimeMs stays the busy cost of the frame. The
-  // published value is a half-second windowed average — the instantaneous
-  // 1/dt readout swings +-4 FPS at 60 Hz on 1 ms of present jitter, which
-  // reads as instability the pacing does not have.
+  // FPS reports the presented frame-to-frame rate (vsync and the r_max_fps
+  // wait included); frameTimeMs stays the frame's busy cost. It is a
+  // half-second average: 1/dt swings +-4 FPS at 60 Hz on 1 ms of present
+  // jitter, which reads as instability the pacing does not have.
   const double presentedMs = (wallFrameMs > 0.0) ? wallFrameMs : frameMs;
   fpsWindowSeconds += presentedMs / 1000.0;
   ++fpsWindowFrames;
@@ -1995,6 +1994,7 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
   frameStats.gpuSceneMs = rendererStats.gpuSceneMs;
   frameStats.gpuTonemapMs = rendererStats.gpuTonemapMs;
   frameStats.gpuTimingAvailable = rendererStats.gpuTimingAvailable;
+  frameStats.gpuTextureBytes = rendererStats.gpuTextureBytes;
   frameStats.jobUtilizationPct = static_cast<float>(utilizationPct);
   frameStats.droppedDrawCommands = lastDroppedDrawCommands;
   frameStats.sceneLights = static_cast<std::uint32_t>(

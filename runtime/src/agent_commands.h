@@ -55,6 +55,10 @@ void register_agent_replay_commands() noexcept;
 /// register_agent_commands calls it.
 void register_agent_audio_commands() noexcept;
 
+/// Registers gpu_memory, the render device's texture count and bytes at
+/// the end of the last frame (agent_render_commands.cpp).
+void register_agent_render_commands() noexcept;
+
 /// Registers particle_emitter (agent_particle_commands.cpp) on `emitters`,
 /// the publishing run's own, in place of any older run's: it acts on them
 /// until unregister_agent_particle_commands(emitters), which the run calls
