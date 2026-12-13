@@ -209,12 +209,25 @@ bool init_frame_pass_set(FramePassSet &set, std::span<const FramePass> passes,
   return true;
 }
 
-void prepare_frame_pass_set(FramePassSet &set,
+bool prepare_frame_pass_set(FramePassSet &set,
                             std::span<const FramePass> passes,
                             const RenderDevice *dev) noexcept {
   if (!set.initialized && !set.refused) {
     static_cast<void>(init_frame_pass_set(set, passes, dev));
   }
+  return set.initialized;
+}
+
+const char *frame_pass_set_missing_required(const FramePassSet &set) noexcept {
+  if (!set.initialized) {
+    return nullptr;
+  }
+  for (std::size_t i = 0U; i < set.passes.size(); ++i) {
+    if (set.passes[i].lifecycle.required && !set.available[i]) {
+      return set.passes[i].name;
+    }
+  }
+  return nullptr;
 }
 
 void resolve_frame_pass_set(FramePassSet &set,
@@ -229,7 +242,9 @@ void resolve_frame_pass_set(FramePassSet &set,
     }
     const bool now = life.resolve(frame_pass_set_state(set, i), dev);
     if (now != set.available[i]) {
-      report(now ? core::LogLevel::Info : core::LogLevel::Warning,
+      report(now ? core::LogLevel::Info
+                 : (life.required ? core::LogLevel::Error
+                                  : core::LogLevel::Warning),
              set.passes[i],
              now ? "is restored by a shader reload"
                  : "lost its programs on a shader reload and will not run");

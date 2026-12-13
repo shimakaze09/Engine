@@ -1,4 +1,4 @@
-// Verifies the production post rows (the bloom pass, then flush_post_chain)
+// Verifies the production post rows (the bloom pass, then the tonemap)
 // against a fake render device: bloom/luminance mip-chain creation is
 // transactional, a failed chain disables the pass instead of rendering into the
 // default framebuffer, failures retry on resize rather than every frame, and a
@@ -20,6 +20,7 @@
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/pass_resources.h"
 #include "engine/renderer/render_device.h"
+#include "tonemap_pass.h"
 
 #include "../fake_render_device.h"
 
@@ -207,6 +208,7 @@ int chain_create_calls_since(int hdrBaseline, int targetBaseline) noexcept {
 BloomPassResources g_bloom{};
 BloomViewTargets g_bloomChain{};
 AutoExposurePassResources g_exposure{};
+TonemapPassResources g_tonemap{};
 AutoExposureViewTargets g_exposureTargets{};
 
 /// Returns true when every bloom mip texture and render-target slot is
@@ -240,7 +242,7 @@ bool luminance_chain_is_zeroed() noexcept {
 }
 
 /// Runs a view's post passes as the frame pass table does: the bloom row,
-/// while it is active, the auto exposure row, the post chain row, and the
+/// while it is active, the auto exposure row, the tonemap row, and the
 /// Game view's present. The FXAA row has no program here, so it never
 /// runs.
 void run_post_rows(FrameFlushContext &ctx) noexcept {
@@ -248,7 +250,7 @@ void run_post_rows(FrameFlushContext &ctx) noexcept {
     ctx.bloom = flush_bloom_pass(ctx, g_bloom, g_bloomChain);
   }
   ctx.exposure = flush_auto_exposure_pass(ctx, g_exposure, g_exposureTargets);
-  flush_post_chain(ctx);
+  flush_tonemap_pass(ctx, g_tonemap);
   if (ctx.ownsBackBuffer) {
     present_view(ctx);
   }
@@ -304,10 +306,12 @@ bool reset_post_chain_harness() noexcept {
   g_exposure.adaptPrevious = kAdaptPrevious;
   g_exposure.adaptParams = kAdaptParams;
   g_exposureTargets = AutoExposureViewTargets{};
-  backend.tonemapProgram = DeviceProgramHandle{4U};
-  backend.tonemapExposureLocation = kTonemapExposure;
-  backend.tonemapExposureTextureLoc = kTonemapExposureTexture;
-  backend.tonemapAutoExposureLoc = kTonemapAuto;
+  g_tonemap = TonemapPassResources{};
+  g_tonemap.available = true;
+  g_tonemap.program = DeviceProgramHandle{4U};
+  g_tonemap.exposure = kTonemapExposure;
+  g_tonemap.exposureTexture = kTonemapExposureTexture;
+  g_tonemap.autoExposure = kTonemapAuto;
   backend.emptyGeometry = DeviceGeometryHandle{6U};
   return initialize_pass_resources(640, 480);
 }
@@ -540,7 +544,7 @@ void test_back_buffer_viewport_is_the_devices() noexcept {
 void test_tonemap_binds_every_declared_sampler() noexcept {
   CHECK(reset_post_chain_harness(), "pass resources initialize");
   BackendState &backend = backend_state();
-  backend.tonemapBloomTextureLoc = kTonemapBloomTexture;
+  g_tonemap.bloomTexture = kTonemapBloomTexture;
   backend.fallbackTexture2D = DeviceTextureHandle{99U};
   static const SceneLightData lights{};
   const std::uint32_t finalTarget =

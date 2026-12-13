@@ -241,10 +241,6 @@ void refresh_backend_program_state(BackendState &backend,
     core::log_message(core::LogLevel::Error, "renderer",
                       "required PBR uniforms missing after shader reload");
   }
-  if (!resolve_tonemap_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Error, "renderer",
-                      "required tonemap uniforms missing after shader reload");
-  }
 
   // Every family recomputes availability from scratch: reflection is
   // re-evaluated on each reload while resource readiness (geometry,
@@ -427,8 +423,6 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   release_shader(backend->presentBlitShaderHandle,
                  &backend->presentBlitProgram);
 
-  release_shader(backend->tonemapShaderHandle, &backend->tonemapProgram);
-
   release_shader(backend->pbrShaderHandle);
   release_shader(backend->pbrInstancedShaderHandle,
                  &backend->pbrInstancedProgram);
@@ -442,6 +436,22 @@ void destroy_backend_resources(BackendState *backend) noexcept {
 }
 
 } // namespace
+
+void fail_backend_without_passes() noexcept {
+  BackendState &backend = backend_state();
+  char reason[640] = {};
+  const char *missing = frame_pass_set_missing_required(backend.framePasses);
+  if (missing != nullptr) {
+    describe_shader_failure(missing, reason, sizeof(reason));
+  } else {
+    std::snprintf(reason, sizeof(reason), "%s",
+                  "the renderer's frame pass table is unsound; the log "
+                  "names the pass");
+  }
+  destroy_backend_resources(&backend);
+  shutdown_shader_system();
+  reset_backend_on_failure(reason);
+}
 
 /// Opens a renderer lifetime for the owning system.
 void initialize_renderer() noexcept { open_renderer_lifetime(); }

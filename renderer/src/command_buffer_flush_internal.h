@@ -268,13 +268,6 @@ void flush_forward_path(FrameFlushContext &ctx) noexcept;
 /// per-frame debug primitives.
 void flush_debug_overlay(FrameFlushContext &ctx) noexcept;
 
-/// Post chain: tonemap and grade into the LDR final target through the
-/// frame's adapted exposure (ctx.exposure) and with its bloom (ctx.bloom)
-/// composited, each where its pass ran. `viewPost` is the view's
-/// finishing settings, or null for the cvars'.
-void flush_post_chain(FrameFlushContext &ctx,
-                      const ViewPostSettings *viewPost = nullptr) noexcept;
-
 /// The Game view's present: clears the back buffer for the editor overlay
 /// and, in player mode (r_present_scene), draws the view's image, the
 /// final target or the scene colour the FXAA pass drew it into, onto it.

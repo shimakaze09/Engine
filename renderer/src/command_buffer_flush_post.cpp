@@ -1,8 +1,7 @@
-// Implements the post chain: tonemap to the LDR final target through the
-// auto exposure pass's adapted exposure, with the bloom pass's chain
-// composited; and the Game view's present, which prepares the back buffer
-// for the editor overlay and, in player mode, draws the view's image onto
-// it.
+// Implements what the post passes share, the mip-chain step bloom and auto
+// exposure draw, and the Game view's present, which prepares the back
+// buffer for the editor overlay and, in player mode, draws the view's
+// image onto it.
 #include "engine/renderer/command_buffer.h"
 #include "pass_target.h"
 
@@ -43,134 +42,6 @@
 namespace engine::renderer {
 
 namespace {
-
-/// Binds the tonemap pass's bloom input and says whether slot 1 was bound,
-/// for the caller to unbind after the draw. The program declares the bloom
-/// sampler whether or not bloom runs, and Metal rejects a draw that leaves
-/// a declared sampler unbound, so with bloom off it samples the fallback
-/// texture (which the shader skips). `bloom` is the frame's bloom, invalid
-/// when the bloom pass did not run.
-bool bind_tonemap_bloom(const RenderDevice *dev, BackendState &backend,
-                        DeviceTextureHandle bloom) noexcept {
-  const bool bloomEnabled = bloom != kInvalidDeviceTexture;
-  const bool bindsSlot = bloomEnabled || backend.tonemapBloomTextureLoc.valid();
-  if (bindsSlot) {
-    dev->bind_texture_slot(1U,
-                           bloomEnabled ? bloom : backend.fallbackTexture2D);
-  }
-  if (backend.tonemapBloomTextureLoc.valid()) {
-    dev->set_param_i32(backend.tonemapBloomTextureLoc, 1);
-  }
-  if (bloomEnabled && backend.tonemapBloomIntensityLoc.valid()) {
-    dev->set_param_f32(backend.tonemapBloomIntensityLoc,
-                       backend.cvars.bloomIntensity.get_float());
-  }
-  if (backend.tonemapBloomEnabledLoc.valid()) {
-    dev->set_param_i32(backend.tonemapBloomEnabledLoc, bloomEnabled ? 1 : 0);
-  }
-  return bindsSlot;
-}
-
-/// The view's finishing settings: its own, or the cvars' when it brings
-/// none, in range either way.
-ViewPostSettings resolve_view_post(const BackendState &backend,
-                                   const ViewPostSettings *viewPost) noexcept {
-  if (viewPost != nullptr) {
-    return normalize_view_post_settings(*viewPost);
-  }
-  ViewPostSettings settings{};
-  settings.tonemap = static_cast<TonemapOperator>(
-      std::clamp(backend.cvars.tonemapOperator.get_int(), 0,
-                 static_cast<int>(kTonemapOperatorCount) - 1));
-  settings.exposure = backend.cvars.exposure.get_float(1.0F);
-  settings.gradingLut = kInvalidTextureHandle;
-  return normalize_view_post_settings(settings);
-}
-
-/// Binds the grade's LUT strip at stage 3 and sets its strength and cell
-/// count; a view with no usable LUT samples the fallback texture at zero
-/// strength, because Metal rejects a draw that leaves a declared sampler
-/// unbound.
-void bind_tonemap_grading(const RenderDevice *dev, const BackendState &backend,
-                          const ViewPostSettings &post) noexcept {
-  int width = 0;
-  int height = 0;
-  const DeviceTextureHandle lut = texture_device_handle(post.gradingLut);
-  const std::uint32_t cells =
-      ((lut != kInvalidDeviceTexture) &&
-       texture_size(post.gradingLut, &width, &height))
-          ? grading_lut_cells(width, height)
-          : 0U;
-  const bool grades = (cells != 0U) && (post.gradingStrength > 0.0F);
-  dev->bind_texture_slot(3U, grades ? lut : backend.fallbackTexture2D);
-  dev->set_param_i32(backend.tonemapGradingLutLoc, 3);
-  const float grading[4] = {grades ? post.gradingStrength : 0.0F,
-                            static_cast<float>(cells), 0.0F, 0.0F};
-  dev->set_param_vec4(backend.tonemapGradingLoc, grading);
-}
-
-/// Binds the tonemap's scene, exposure and operator inputs: the frame's
-/// adapted exposure (ctx.exposure) where the auto exposure pass ran, with
-/// the view's exposure as the compensation on top.
-void bind_tonemap_exposure(const FrameFlushContext &ctx,
-                           const ViewPostSettings &post) noexcept {
-  const BackendState &backend = ctx.backend;
-  const RenderDevice *dev = ctx.dev;
-  const bool autoExposureEnabled = ctx.exposure != kInvalidDeviceTexture;
-  dev->bind_texture_slot(0U, post_chain_input(ctx));
-  if (backend.tonemapSceneColorLocation.valid()) {
-    dev->set_param_i32(backend.tonemapSceneColorLocation, 0);
-  }
-  if (backend.tonemapExposureLocation.valid()) {
-    dev->set_param_f32(backend.tonemapExposureLocation, post.exposure);
-  }
-  if (backend.tonemapAutoExposureLoc.valid()) {
-    dev->set_param_i32(backend.tonemapAutoExposureLoc,
-                       autoExposureEnabled ? 1 : 0);
-  }
-  if (backend.tonemapExposureTextureLoc.valid()) {
-    dev->bind_texture_slot(2U, autoExposureEnabled ? ctx.exposure
-                                                   : backend.fallbackTexture2D);
-    dev->set_param_i32(backend.tonemapExposureTextureLoc, 2);
-  }
-  if (backend.tonemapOperatorLocation.valid()) {
-    dev->set_param_i32(backend.tonemapOperatorLocation,
-                       static_cast<int>(post.tonemap));
-  }
-}
-
-/// Maps the HDR scene colour, with bloom composited, to the LDR final
-/// target through the view's exposure, display transform and grade.
-void flush_tonemap(FrameFlushContext &ctx,
-                   const ViewPostSettings &post) noexcept {
-  BackendState &backend = ctx.backend;
-  const RenderDevice *dev = ctx.dev;
-  gpu_profiler_begin_pass(GpuPassId::Tonemap);
-  bind_pass_target(dev, pass_resource_target(ctx.passRes.finalColor),
-                   {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   fullscreen_post_state());
-  dev->bind_program(backend.tonemapProgram);
-  bind_tonemap_exposure(ctx, post);
-  const bool bindsBloomSlot = bind_tonemap_bloom(dev, backend, ctx.bloom);
-  const bool grades = backend.tonemapGradingLoc.valid() &&
-                      backend.tonemapGradingLutLoc.valid();
-  if (grades) {
-    bind_tonemap_grading(dev, backend, post);
-  }
-  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
-  dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-  if (bindsBloomSlot) {
-    dev->bind_texture_slot(1U, kInvalidDeviceTexture);
-  }
-  if (backend.tonemapExposureTextureLoc.valid()) {
-    dev->bind_texture_slot(2U, kInvalidDeviceTexture);
-  }
-  if (grades) {
-    dev->bind_texture_slot(3U, kInvalidDeviceTexture);
-  }
-  dev->bind_program(kInvalidDeviceProgram);
-  gpu_profiler_end_pass(GpuPassId::Tonemap);
-}
 
 /// Player mode: no editor overlay follows, so the final image is drawn
 /// onto the back buffer here (FXAA pings back into sceneColor; otherwise
@@ -213,15 +84,6 @@ void draw_mip_step(const RenderDevice *dev, DeviceGeometryHandle geometry,
     dev->set_param_vec2(texelLoc, texelSize);
   }
   dev->draw(geometry, PrimitiveTopology::Triangles, 0, 3);
-}
-
-void flush_post_chain(FrameFlushContext &ctx,
-                      const ViewPostSettings *viewPost) noexcept {
-  const ViewPostSettings post = resolve_view_post(ctx.backend, viewPost);
-  flush_tonemap(ctx, post);
-  // The view's image is the final target until the FXAA pass draws it
-  // back into the scene colour.
-  ctx.backend.view().fxaaApplied = false;
 }
 
 void present_view(const FrameFlushContext &ctx) noexcept {

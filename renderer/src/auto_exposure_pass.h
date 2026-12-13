@@ -32,9 +32,9 @@ bool resolve_auto_exposure_pass(AutoExposurePassResources &pass,
 void release_auto_exposure_pass(AutoExposurePassResources &pass,
                                 const RenderDevice *dev) noexcept;
 
-/// Adapts the view's exposure when the pass is available, r_auto_exposure
-/// is on and the tonemap can read the result (its exposure texture and
-/// switch parameters), and returns the 1x1 texture holding it; otherwise
+/// Adapts the view's exposure when the pass is available and
+/// r_auto_exposure is on, and returns the 1x1 texture holding it for the
+/// tonemap to apply (FrameResource::Exposure); otherwise
 /// marks `targets` as holding no adapted value, so a later frame starts
 /// from its own scene, and returns invalid. Invalid too when the targets
 /// cannot be created at the view's drawable size, which is then not tried

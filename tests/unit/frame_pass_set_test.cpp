@@ -12,7 +12,9 @@
 // may also keep state for each render view: each view's is built with
 // the set, handed to the pass while that view draws, and released with
 // it. Every pass learns what the passes running after it read, so a
-// producer draws only what something will read.
+// producer draws only what something will read. A required pass the set
+// holds unavailable, unbuilt or lost on a reload, is named for whoever
+// built the set, and its loss on a reload is logged as an Error.
 
 #include "frame_pass.h"
 
@@ -42,11 +44,16 @@ engine::tests::TestContext g_tests;
 
 /// Every Warning, Error and Info the set logs, in order.
 std::vector<std::string> g_log;
+/// How many of them were Errors.
+int g_errors = 0;
 
 void capture(engine::core::LogLevel level, const char *, const char *message,
              void *) noexcept {
   if (level != engine::core::LogLevel::Trace) {
     g_log.emplace_back(message);
+  }
+  if (level == engine::core::LogLevel::Error) {
+    ++g_errors;
   }
 }
 
@@ -355,6 +362,51 @@ void check_view_state_and_later_reads() {
                 "release releases the state and every view's");
 }
 
+/// A required pass is named while the set holds it unavailable, and an
+/// optional one never is.
+void check_required_passes() {
+  constexpr r::FramePassLifecycle kRequiredProbe =
+      r::required_frame_pass(kProbeState);
+  const std::array<FramePass, 2> table{{
+      {"glow", 0U, kColor, nullptr, &run_probe, kProbeState},
+      {"finish", kColor, kFinal, nullptr, &run_probe, kRequiredProbe},
+  }};
+  auto set = std::make_unique<r::FramePassSet>();
+  g_tests.check(r::frame_pass_set_missing_required(*set) == nullptr,
+                "a set not built misses no required pass");
+
+  g_record = Record{};
+  g_record.initSucceeds = false;
+  const char *missing = nullptr;
+  if (r::prepare_frame_pass_set(*set, table, nullptr)) {
+    missing = r::frame_pass_set_missing_required(*set);
+  }
+  g_tests.check((missing != nullptr) && (std::string(missing) == "finish"),
+                "a required pass whose state did not build is named, and the "
+                "optional one that did not either is not");
+  r::release_frame_pass_set(*set, nullptr);
+
+  g_record = Record{};
+  g_tests.check(r::prepare_frame_pass_set(*set, table, nullptr) &&
+                    (r::frame_pass_set_missing_required(*set) == nullptr),
+                "a set whose required pass built misses none");
+  g_record.resolveSucceeds = false;
+  g_errors = 0;
+  g_log.clear();
+  r::resolve_frame_pass_set(*set, nullptr);
+  missing = r::frame_pass_set_missing_required(*set);
+  g_tests.check((missing != nullptr) && (std::string(missing) == "finish") &&
+                    (g_errors == 1) &&
+                    logged("frame pass 'finish' lost its programs") &&
+                    logged("frame pass 'glow' lost its programs"),
+                "a reload that loses it names it, logged as the one Error");
+  g_record.resolveSucceeds = true;
+  r::resolve_frame_pass_set(*set, nullptr);
+  g_tests.check(r::frame_pass_set_missing_required(*set) == nullptr,
+                "and one that restores it misses none again");
+  r::release_frame_pass_set(*set, nullptr);
+}
+
 } // namespace
 
 int main() {
@@ -367,6 +419,7 @@ int main() {
   check_refusals();
   check_adding_an_owning_pass();
   check_view_state_and_later_reads();
+  check_required_passes();
   engine::core::log_unregister_sink(&capture, nullptr);
   engine::core::shutdown_logging();
   return g_tests.finish("frame_pass_set");

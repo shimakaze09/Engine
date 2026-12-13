@@ -678,10 +678,10 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "lines": [97]
+    "lines": [95]
    },
    "refresh_backend_program_state": {
-    "lines": [86]
+    "lines": [82]
    }
   },
   "renderer/src/command_buffer_capture.cpp": {
@@ -692,7 +692,7 @@
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
     "cognitive": [26],
-    "lines": [181]
+    "lines": [176]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
@@ -746,8 +746,8 @@
   },
   "renderer/src/command_buffer_init_core.cpp": {
    "init_backend_core": {
-    "cognitive": [44],
-    "lines": [293]
+    "cognitive": [42],
+    "lines": [262]
    },
    "resolve_pbr_program_state": {
     "lines": [104]

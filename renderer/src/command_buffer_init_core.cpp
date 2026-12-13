@@ -1,6 +1,6 @@
 // Implements the hard-fail backend core initialization: render device,
-// shader system, the default/PBR/tonemap programs with their required
-// shader parameters, and the fullscreen attribute-less geometry.
+// shader system, the default and PBR programs with their required shader
+// parameters, and the fullscreen attribute-less geometry.
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_ibl.h"
 #include "command_buffer_math.h"
@@ -233,41 +233,6 @@ bool resolve_pbr_program_state(BackendState &backend,
   return ok;
 }
 
-// REQUIRED: the scene-color sampler and exposure (a dropped u_exposure
-// upload reads as 0 and blacks the frame). OPTIONAL: the operator
-// (0 = Reinhard is valid), the bloom-composite trio, which
-// u_bloomEnabled=0 keeps inert, and the adapted-exposure pair, which
-// u_autoExposure=0 keeps inert and without which auto exposure is off.
-bool resolve_tonemap_program_state(BackendState &backend,
-                                   const RenderDevice *dev) noexcept {
-  backend.tonemapProgram = shader_device_program(backend.tonemapShaderHandle);
-  const DeviceProgramHandle tonemapProgram = backend.tonemapProgram;
-  if (tonemapProgram == kInvalidDeviceProgram) {
-    return false;
-  }
-  bool ok = true;
-  backend.tonemapSceneColorLocation =
-      required_param(&ok, dev, tonemapProgram, "u_sceneColor");
-  backend.tonemapExposureLocation =
-      required_param(&ok, dev, tonemapProgram, "u_exposure");
-  backend.tonemapOperatorLocation =
-      dev->shader_param(tonemapProgram, "u_tonemapOperator");
-  backend.tonemapBloomTextureLoc =
-      dev->shader_param(tonemapProgram, "u_bloomTexture");
-  backend.tonemapBloomIntensityLoc =
-      dev->shader_param(tonemapProgram, "u_bloomIntensity");
-  backend.tonemapBloomEnabledLoc =
-      dev->shader_param(tonemapProgram, "u_bloomEnabled");
-  backend.tonemapExposureTextureLoc =
-      dev->shader_param(tonemapProgram, "u_exposureTexture");
-  backend.tonemapAutoExposureLoc =
-      dev->shader_param(tonemapProgram, "u_autoExposure");
-  backend.tonemapGradingLoc = dev->shader_param(tonemapProgram, "u_grading");
-  backend.tonemapGradingLutLoc =
-      dev->shader_param(tonemapProgram, "u_gradingLut");
-  return ok;
-}
-
 /// Releases the render device on a backend-init failure only when that
 /// initialization opened it. A device bootstrap opened for a windowed run
 /// already carries the editor overlay's device objects; tearing it down
@@ -348,11 +313,6 @@ void refresh_shading_programs(BackendState &backend) noexcept {
   }
 }
 
-/// Why scene rendering is unavailable when the engine's `what` shader
-/// program did not load, written into `out`. Nearly always a missing or
-/// incomplete cook, so it names the folder the cooked binaries were read
-/// from and the targets that write it. Called while the device is still
-/// open, for its cooked-program profile.
 void describe_shader_failure(const char *what, char *out,
                              std::size_t capacity) noexcept {
   const RenderDevice *dev = render_device();
@@ -586,36 +546,6 @@ bool init_backend_core(BackendState &backend) noexcept {
     }
   }
 
-  // Load tonemap shader.
-  const ShaderProgramHandle tonemapShaderHandle = load_configured_shader_program(
-      "fullscreen.vert", "tonemap.frag");
-  if (tonemapShaderHandle == kInvalidShaderProgram) {
-    core::log_message(core::LogLevel::Error, "renderer",
-                      "failed to load tonemap shader program");
-    char reason[640] = {};
-    describe_shader_failure("tonemap", reason, sizeof(reason));
-    destroy_shader_program(pbrShaderHandle);
-    destroy_shader_program(defaultShaderHandle);
-    shutdown_shader_system();
-    release_device_if_opened(backendOpenedDevice);
-    reset_backend_on_failure(reason);
-    return false;
-  }
-
-  backend.tonemapShaderHandle = tonemapShaderHandle;
-  if (!resolve_tonemap_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Error, "renderer",
-                      "failed to locate required tonemap shader uniforms");
-    destroy_shader_program(tonemapShaderHandle);
-    destroy_shader_program(pbrShaderHandle);
-    destroy_shader_program(defaultShaderHandle);
-    shutdown_shader_system();
-    release_device_if_opened(backendOpenedDevice);
-    reset_backend_on_failure("the tonemap shader program lacks uniforms the "
-                             "renderer needs; recook the engine's shaders");
-    return false;
-  }
-
   core::cvar_register_int(
       "r_tonemap_operator", 1,
       "Tonemap operator (0=Reinhard, 1=ACES, 2=Uncharted2, 3=Neutral)");
@@ -628,7 +558,6 @@ bool init_backend_core(BackendState &backend) noexcept {
   if (backend.emptyGeometry == kInvalidDeviceGeometry) {
     core::log_message(core::LogLevel::Error, "renderer",
                       "failed to create fullscreen-pass geometry");
-    destroy_shader_program(tonemapShaderHandle);
     destroy_shader_program(pbrShaderHandle);
     destroy_shader_program(defaultShaderHandle);
     shutdown_shader_system();
