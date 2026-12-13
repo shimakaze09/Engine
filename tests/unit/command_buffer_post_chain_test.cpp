@@ -11,6 +11,7 @@
 // cleared and presented over the size the device reports for it, not the
 // window's.
 
+#include "auto_exposure_pass.h"
 #include "bloom_pass.h"
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
@@ -201,10 +202,12 @@ int chain_create_calls_since(int hdrBaseline, int targetBaseline) noexcept {
           targetBaseline);
 }
 
-/// The bloom pass's programs and chain, as the frame pass set keeps them
-/// for the one view these tests draw.
+/// The bloom and auto exposure passes' programs and targets, as the frame
+/// pass set keeps them for the one view these tests draw.
 BloomPassResources g_bloom{};
 BloomViewTargets g_bloomChain{};
+AutoExposurePassResources g_exposure{};
+AutoExposureViewTargets g_exposureTargets{};
 
 /// Returns true when every bloom mip texture and render-target slot is
 /// invalid.
@@ -220,16 +223,16 @@ bool bloom_chain_is_zeroed() noexcept {
 
 /// Returns true when every luminance mip and exposure texture and
 /// render-target slot is invalid.
-bool luminance_chain_is_zeroed(const BackendState &backend) noexcept {
-  for (int i = 0; i < BackendState::kLuminanceMipLevels; ++i) {
-    if ((backend.view().lumMipTextures[i] != kInvalidDeviceTexture) ||
-        (backend.view().lumMipTargets[i].value != 0U)) {
+bool luminance_chain_is_zeroed() noexcept {
+  for (int i = 0; i < kLuminanceMipLevels; ++i) {
+    if ((g_exposureTargets.mips[i] != kInvalidDeviceTexture) ||
+        (g_exposureTargets.mipTargets[i].value != 0U)) {
       return false;
     }
   }
   for (int i = 0; i < 2; ++i) {
-    if ((backend.view().exposureTextures[i] != kInvalidDeviceTexture) ||
-        (backend.view().exposureTargets[i].value != 0U)) {
+    if ((g_exposureTargets.exposures[i] != kInvalidDeviceTexture) ||
+        (g_exposureTargets.exposureTargets[i].value != 0U)) {
       return false;
     }
   }
@@ -237,11 +240,12 @@ bool luminance_chain_is_zeroed(const BackendState &backend) noexcept {
 }
 
 /// Runs a view's post passes as the frame pass table does: the bloom row,
-/// while it is active, then the post chain row.
+/// while it is active, the auto exposure row, then the post chain row.
 void run_post_rows(FrameFlushContext &ctx) noexcept {
   if (bloom_active(g_bloom, ctx)) {
     ctx.bloom = flush_bloom_pass(ctx, g_bloom, g_bloomChain);
   }
+  ctx.exposure = flush_auto_exposure_pass(ctx, g_exposure, g_exposureTargets);
   flush_post_chain(ctx);
 }
 
@@ -286,17 +290,19 @@ bool reset_post_chain_harness() noexcept {
   g_bloom.downsample.program = DeviceProgramHandle{2U};
   g_bloom.upsample.program = DeviceProgramHandle{3U};
   g_bloomChain = BloomViewTargets{};
-  backend.lumDownsampleProgram = DeviceProgramHandle{2U};
+  g_exposure = AutoExposurePassResources{};
+  g_exposure.available = true;
+  g_exposure.downsample = DeviceProgramHandle{2U};
+  g_exposure.luminance = DeviceProgramHandle{5U};
+  g_exposure.adapt = DeviceProgramHandle{7U};
+  g_exposure.adaptLuminance = kAdaptLuminance;
+  g_exposure.adaptPrevious = kAdaptPrevious;
+  g_exposure.adaptParams = kAdaptParams;
+  g_exposureTargets = AutoExposureViewTargets{};
   backend.tonemapProgram = DeviceProgramHandle{4U};
-  backend.luminanceProgram = DeviceProgramHandle{5U};
-  backend.exposureAdaptProgram = DeviceProgramHandle{7U};
-  backend.adaptLuminanceLoc = kAdaptLuminance;
-  backend.adaptPreviousLoc = kAdaptPrevious;
-  backend.adaptParamsLoc = kAdaptParams;
   backend.tonemapExposureLocation = kTonemapExposure;
   backend.tonemapExposureTextureLoc = kTonemapExposureTexture;
   backend.tonemapAutoExposureLoc = kTonemapAuto;
-  backend.autoExposureAvailable = true;
   backend.emptyGeometry = DeviceGeometryHandle{6U};
   return initialize_pass_resources(640, 480);
 }
@@ -308,7 +314,6 @@ bool reset_post_chain_harness() noexcept {
 void test_framebuffer_failure_disables_post_chains() noexcept {
   CHECK(reset_post_chain_harness(), "pass resources initialize");
   static const SceneLightData lights{};
-  BackendState &backend = backend_state();
 
   engine::tests::fake_log().failKinds =
       engine::tests::fake_kind_bit(engine::tests::FakeKind::RenderTarget);
@@ -322,8 +327,7 @@ void test_framebuffer_failure_disables_post_chains() noexcept {
   CHECK(engine::tests::fake_log().drawsToBackBuffer == 0,
         "no pass draws into the back buffer on chain failure");
   CHECK(bloom_chain_is_zeroed(), "failed bloom chain fully released");
-  CHECK(luminance_chain_is_zeroed(backend),
-        "failed luminance chain fully released");
+  CHECK(luminance_chain_is_zeroed(), "failed luminance chain fully released");
   CHECK(engine::tests::fake_alive(engine::tests::FakeKind::Texture) ==
             aliveTextures,
         "chain failure leaks no textures");
@@ -347,8 +351,7 @@ void test_framebuffer_failure_disables_post_chains() noexcept {
   FrameFlushContext resizedCtx = make_context(lights, 800, 600);
   run_post_rows(resizedCtx);
   CHECK(!bloom_chain_is_zeroed(), "resize retries the bloom chain");
-  CHECK(!luminance_chain_is_zeroed(backend),
-        "resize retries the luminance chain");
+  CHECK(!luminance_chain_is_zeroed(), "resize retries the luminance chain");
   CHECK(engine::tests::fake_log().drawsToBackBuffer == 0,
         "recovered chain draws only into offscreen targets");
 }
@@ -359,7 +362,6 @@ void test_framebuffer_failure_disables_post_chains() noexcept {
 void test_texture_failure_disables_post_chains() noexcept {
   CHECK(reset_post_chain_harness(), "pass resources initialize");
   static const SceneLightData lights{};
-  BackendState &backend = backend_state();
 
   g_failHdrTextureCreate = true;
   const int targetBaseline =
@@ -370,8 +372,7 @@ void test_texture_failure_disables_post_chains() noexcept {
   CHECK(engine::tests::fake_log().drawsToBackBuffer == 0,
         "no pass draws into the back buffer on texture failure");
   CHECK(bloom_chain_is_zeroed(), "failed bloom chain fully released");
-  CHECK(luminance_chain_is_zeroed(backend),
-        "failed luminance chain fully released");
+  CHECK(luminance_chain_is_zeroed(), "failed luminance chain fully released");
   CHECK(engine::tests::fake_creates(engine::tests::FakeKind::RenderTarget) ==
             targetBaseline,
         "no render target is created over a failed texture");
@@ -389,12 +390,11 @@ void test_texture_failure_disables_post_chains() noexcept {
 void test_success_creates_chains_once_per_size() noexcept {
   CHECK(reset_post_chain_harness(), "pass resources initialize");
   static const SceneLightData lights{};
-  BackendState &backend = backend_state();
 
   FrameFlushContext ctx = make_context(lights, 640, 480);
   run_post_rows(ctx);
   CHECK(!bloom_chain_is_zeroed(), "bloom chain created");
-  CHECK(!luminance_chain_is_zeroed(backend), "luminance chain created");
+  CHECK(!luminance_chain_is_zeroed(), "luminance chain created");
   CHECK(engine::tests::fake_log().draws > 0, "post chain draws");
   CHECK(engine::tests::fake_log().drawsToBackBuffer == 0,
         "all post draws land in offscreen targets");
@@ -428,9 +428,8 @@ bool adaptation_frame(float timeSeconds) noexcept {
   g_tonemapAuto = -1;
   FrameFlushContext ctx = make_context(lights, 640, 480, timeSeconds);
   run_post_rows(ctx);
-  const BackendState &backend = backend_state();
-  return (draw_on(backend.view().exposureTargets[0].value) != nullptr) ||
-         (draw_on(backend.view().exposureTargets[1].value) != nullptr);
+  return (draw_on(g_exposureTargets.exposureTargets[0].value) != nullptr) ||
+         (draw_on(g_exposureTargets.exposureTargets[1].value) != nullptr);
 }
 
 /// EXPECTATION (#541): with auto exposure on, each frame's adaptation pass
@@ -442,19 +441,16 @@ bool adaptation_frame(float timeSeconds) noexcept {
 /// r_exposure was ignored.
 void test_auto_exposure_adapts_on_the_device() noexcept {
   CHECK(reset_post_chain_harness(), "pass resources initialize");
-  BackendState &backend = backend_state();
   engine::core::cvar_set_bool("r_auto_exposure", true);
   engine::core::cvar_set_float("r_auto_exposure_speed", 2.0F);
   engine::core::cvar_set_float("r_exposure", 1.5F);
 
   CHECK(adaptation_frame(10.0F), "the first frame adapts");
   const std::uint32_t lastMip =
-      backend.view()
-          .lumMipTextures[BackendState::kLuminanceMipLevels - 1]
-          .value;
-  const DrawRecord *first = draw_on(backend.view().exposureTargets[1].value);
+      g_exposureTargets.mips[kLuminanceMipLevels - 1].value;
+  const DrawRecord *first = draw_on(g_exposureTargets.exposureTargets[1].value);
   CHECK((first != nullptr) && (first->unit0 == lastMip) &&
-            (first->unit1 == backend.view().exposureTextures[0].value),
+            (first->unit1 == g_exposureTargets.exposures[0].value),
         "it averages the last mip and reads the other target");
   CHECK(g_adaptParams[3] == 0.0F,
         "with nothing adapted yet it snaps to the target");
@@ -463,15 +459,16 @@ void test_auto_exposure_adapts_on_the_device() noexcept {
   const DrawRecord *tonemap =
       draw_on(pass_resource_target(get_pass_resources().finalColor).value);
   CHECK((tonemap != nullptr) &&
-            (tonemap->unit2 == backend.view().exposureTextures[1].value),
+            (tonemap->unit2 == g_exposureTargets.exposures[1].value),
         "tonemap samples the exposure just written");
   CHECK(g_tonemapAuto == 1, "tonemap is told to apply it");
   CHECK(g_tonemapExposure == 1.5F, "r_exposure is the compensation");
 
   CHECK(adaptation_frame(10.1F), "the next frame adapts again");
-  const DrawRecord *second = draw_on(backend.view().exposureTargets[0].value);
+  const DrawRecord *second =
+      draw_on(g_exposureTargets.exposureTargets[0].value);
   CHECK((second != nullptr) &&
-            (second->unit1 == backend.view().exposureTextures[1].value),
+            (second->unit1 == g_exposureTargets.exposures[1].value),
         "it reads last frame's exposure and writes the other target");
   CHECK(g_adaptParams[3] == 1.0F, "and blends from it");
   // Same single-precision inputs as the flush; the bound covers a libm

@@ -122,6 +122,10 @@ struct FrameFlushContext final {
   // The bloom the tonemap composites (FrameResource::Bloom): the top of
   // the bloom pass's chain while it ran this frame, else invalid.
   DeviceTextureHandle bloom{};
+  // The adapted exposure the tonemap applies (FrameResource::Exposure):
+  // the auto exposure pass's 1x1 result while it adapted this frame, else
+  // invalid for the manual exposure.
+  DeviceTextureHandle exposure{};
   // The view being flushed: its particles, overlays and post settings.
   const RenderViewDesc *viewDesc = nullptr;
   // The state the running pass owns (frame_pass_state), and its state for
@@ -249,8 +253,9 @@ void flush_forward_path(FrameFlushContext &ctx) noexcept;
 /// per-frame debug primitives.
 void flush_debug_overlay(FrameFlushContext &ctx) noexcept;
 
-/// Post chain: auto exposure, then tonemap and grade into the LDR final
-/// target with the frame's bloom (ctx.bloom) composited when it ran,
+/// Post chain: tonemap and grade into the LDR final target through the
+/// frame's adapted exposure (ctx.exposure) and with its bloom (ctx.bloom)
+/// composited, each where its pass ran,
 /// optional FXAA ping-pong back into sceneColor, and back-buffer prep for
 /// the editor overlay. `viewPost` is the view's finishing settings, or
 /// null for the cvars'.

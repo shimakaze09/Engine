@@ -228,13 +228,6 @@ void refresh_post_program_state(BackendState &backend,
       (backend.debugLineGeometry != kInvalidDeviceGeometry) &&
           (backend.debugLineVbo != kInvalidDeviceBuffer),
       "debug lines");
-  recompute_availability(
-      &backend.autoExposureAvailable,
-      (backend.luminanceShaderHandle != kInvalidShaderProgram) &&
-          (backend.lumDownsampleShaderHandle != kInvalidShaderProgram) &&
-          (backend.exposureAdaptShaderHandle != kInvalidShaderProgram) &&
-          resolve_luminance_program_state(backend, dev),
-      true, "auto exposure");
 }
 
 } // namespace
@@ -398,13 +391,10 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   // Destroy scene capture render targets.
   destroy_scene_capture_targets(*backend, dev);
 
-  // Destroy every view's luminance chain.
-  for (std::size_t view = 0U; view < kMaxRenderViews; ++view) {
-    backend->currentView = view;
-    destroy_luminance_resources(*backend);
-    release_view_post_targets(backend->view(), dev);
+  // Each view's temporal history and velocity target.
+  for (RenderViewResources &view : backend->views) {
+    release_view_post_targets(view, dev);
   }
-  backend->currentView = 0U;
 
   // Destroy SSAO resources.
   release_texture(backend->ssaoNoiseTexture, dev);
@@ -431,14 +421,6 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   backend->pointShadowAvailable = false;
   release_shader(backend->shadowDepthPointShaderHandle,
                  &backend->shadowDepthPointProgram);
-
-  // Destroy auto-exposure programs (the chains went with each view above).
-  release_shader(backend->luminanceShaderHandle, &backend->luminanceProgram);
-  release_shader(backend->lumDownsampleShaderHandle,
-                 &backend->lumDownsampleProgram);
-  release_shader(backend->exposureAdaptShaderHandle,
-                 &backend->exposureAdaptProgram);
-  backend->autoExposureAvailable = false;
 
   destroy_brdf_lut_resources(*backend);
   destroy_environment_irradiance_resources(*backend);

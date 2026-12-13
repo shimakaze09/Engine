@@ -165,10 +165,6 @@ bool resolve_ssao_program_state(BackendState &backend,
 bool resolve_debug_line_program_state(BackendState &backend,
                                       const RenderDevice *dev) noexcept;
 
-/// Auto-exposure luminance program.
-bool resolve_luminance_program_state(BackendState &backend,
-                                     const RenderDevice *dev) noexcept;
-
 /// Re-resolves every cached device program, shader param, and uniform-
 /// block binding from the shader-system handles after a hot reload, and
 /// downgrades availability flags whose program lost a required param.

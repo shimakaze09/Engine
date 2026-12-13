@@ -5,6 +5,7 @@
 
 #include "frame_pass.h"
 
+#include "auto_exposure_pass.h"
 #include "bloom_pass.h"
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
@@ -35,6 +36,8 @@ constexpr FrameResourceSet kVelocity =
 constexpr FrameResourceSet kPostInput =
     frame_resource_bit(FrameResource::PostInput);
 constexpr FrameResourceSet kBloom = frame_resource_bit(FrameResource::Bloom);
+constexpr FrameResourceSet kExposure =
+    frame_resource_bit(FrameResource::Exposure);
 constexpr FrameResourceSet kFinalColor =
     frame_resource_bit(FrameResource::FinalColor);
 
@@ -123,6 +126,21 @@ constexpr FramePassLifecycle kBloomState =
         make_frame_pass_lifecycle<BloomPassResources, &init_bloom_pass,
                                   &resolve_bloom_pass, &release_bloom_pass>());
 
+/// Adapts the view's exposure to its image, or marks it unadapted on a
+/// frame that does not, so it restarts from that frame's scene.
+void run_auto_exposure(FrameFlushContext &ctx) noexcept {
+  ctx.exposure = flush_auto_exposure_pass(
+      ctx, frame_pass_state<AutoExposurePassResources>(ctx.passState),
+      frame_pass_state<AutoExposureViewTargets>(ctx.passViewState));
+}
+
+constexpr FramePassLifecycle kAutoExposureState =
+    with_frame_pass_view_state<AutoExposureViewTargets,
+                               &release_auto_exposure_targets>(
+        make_frame_pass_lifecycle<
+            AutoExposurePassResources, &init_auto_exposure_pass,
+            &resolve_auto_exposure_pass, &release_auto_exposure_pass>());
+
 void run_post_chain(FrameFlushContext &ctx) noexcept {
   flush_post_chain(ctx, view_post(ctx));
 }
@@ -130,7 +148,7 @@ void run_post_chain(FrameFlushContext &ctx) noexcept {
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 11> kEnginePasses{{
+constexpr std::array<FramePass, 12> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
     {"deferred path", kShadowMaps, kGBuffer | kSceneColor | kSceneDepth,
@@ -148,7 +166,10 @@ constexpr std::array<FramePass, 11> kEnginePasses{{
     {"motion blur", kPostInput | kVelocity, kPostInput, &blurs_motion,
      &run_motion_blur, kMotionBlurState},
     {"bloom", kPostInput, kBloom, &blooms, &run_bloom, kBloomState},
-    {"post chain", kPostInput | kBloom, kFinalColor, nullptr, &run_post_chain},
+    {"auto exposure", kPostInput, kExposure, nullptr, &run_auto_exposure,
+     kAutoExposureState},
+    {"post chain", kPostInput | kBloom | kExposure, kFinalColor, nullptr,
+     &run_post_chain},
 }};
 
 } // namespace

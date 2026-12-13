@@ -762,8 +762,9 @@ programs, buffers and scratch, and state for each render view, its targets,
 which the table's pass set places in fixed blocks, builds before the first view
 draws, rebuilds after a shader reload and releases, so a pass is a row and a
 file with no member on the backend, as the particle, depth of field, motion
-blur and bloom passes are, bloom writing its chain as a frame resource the post
-chain composites; every enabled test is asked before the first pass runs, so
+blur, bloom and auto exposure passes are, bloom and auto exposure writing their
+chain and adapted exposure as frame resources the post chain reads; every
+enabled test is asked before the first pass runs, so
 each pass knows what the passes after it read, and the velocity pass draws only
 while one reads it: `engine_unit_frame_pass_set`), render views (the Game
 view the pipeline always renders and the editor's Scene view, each with its own
