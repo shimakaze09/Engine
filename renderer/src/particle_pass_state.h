@@ -1,5 +1,5 @@
-// Declares the particle pass's state, owned by the renderer's backend
-// state: the billboard program and its parameters, the quad and instance
+// Declares the particle pass's state, which the frame pass set keeps for
+// it: the billboard program and its parameters, the quad and instance
 // stream, and the scratch its sorts use. The pass itself is particle_pass.h.
 
 #pragma once
@@ -19,8 +19,7 @@ inline constexpr std::uint32_t kMaxParticlesPerDraw = 4096U;
 /// list is dropped with one warning.
 inline constexpr std::size_t kMaxParticleBatches = 1024U;
 
-/// The particle pass's program, parameters, geometry and scratch, owned by
-/// the renderer's backend state.
+/// The particle pass's program, parameters, geometry and scratch.
 struct ParticlePassResources final {
   bool available = false;
   ShaderProgramHandle shader{};

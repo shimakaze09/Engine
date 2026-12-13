@@ -153,7 +153,16 @@ enum class TextureFormat : std::uint8_t {
   RGBA16F = 7,
   R32F = 8,
   Depth24 = 9,
+  // 24-bit depth with an 8-bit stencil plane; requires caps.stencil.
+  Depth24Stencil8 = 10,
 };
+
+/// Whether `format` is a depth format: it takes no client texels and
+/// attaches as a render target's depth.
+constexpr bool is_depth_format(TextureFormat format) noexcept {
+  return (format == TextureFormat::Depth24) ||
+         (format == TextureFormat::Depth24Stencil8);
+}
 
 /// Texture sampling filter intent.
 enum class TextureFilter : std::uint8_t {
@@ -291,6 +300,11 @@ struct RenderTargetDesc final {
   std::size_t colorCount = 0U;
   RenderTargetAttachment colors[kMaxColorAttachments] = {};
   RenderTargetAttachment depth{};
+  // The first pass that binds the target writes every texel of every
+  // attachment (a whole-target clear or draw, as each face of a bake
+  // does), so the device need not give it defined contents at creation,
+  // which costs a pass of the frame's bounded number.
+  bool firstPassWritesAll = false;
 };
 
 // --- Pipeline state -------------------------------------------------------
@@ -308,14 +322,60 @@ enum class DepthTest : std::uint8_t {
 /// Blend intent for subsequent draws.
 enum class BlendMode : std::uint8_t {
   Disabled = 0,
-  Alpha = 1, // src-alpha / one-minus-src-alpha
+  Alpha = 1,    // src-alpha / one-minus-src-alpha
   Additive = 2, // src-alpha / one: light added to what is behind
+  // one / one-minus-src-alpha: the source colour is already scaled by
+  // its coverage, so one state composes glows and soft edges.
+  Premultiplied = 3,
+  Multiply = 4, // dst-colour / zero: the source tints what is behind
 };
 
-/// Face-culling intent for subsequent draws.
+/// Face-culling intent for subsequent draws. Front faces wind counter-
+/// clockwise in normalized device coordinates (y up).
 enum class CullMode : std::uint8_t {
   None = 0,
   Back = 1,
+  Front = 2, // draws back faces alone: an inverted-hull outline
+};
+
+/// Stencil comparison: a fragment passes when (reference & readMask)
+/// compares to (stored & readMask) as named, with the reference on the
+/// left, so Less passes where the reference is below the stored value.
+enum class StencilTest : std::uint8_t {
+  Disabled = 0, // no test and no stencil write
+  Always = 1,
+  Never = 2,
+  Equal = 3,
+  NotEqual = 4,
+  Less = 5,
+  LessEqual = 6,
+  Greater = 7,
+  GreaterEqual = 8,
+};
+
+/// What a stencil outcome writes into the stored value.
+enum class StencilOp : std::uint8_t {
+  Keep = 0,
+  Zero = 1,
+  Replace = 2, // the reference
+  IncrementClamp = 3,
+  DecrementClamp = 4,
+  IncrementWrap = 5,
+  DecrementWrap = 6,
+  Invert = 7,
+};
+
+/// Stencil test and writes for subsequent draws, the same for front and
+/// back faces. A draw tests stencil only into a target whose depth
+/// attachment is Depth24Stencil8 (caps.stencil); writes cover all eight
+/// bits, since not every backend has a write mask.
+struct StencilState final {
+  StencilTest test = StencilTest::Disabled;
+  std::uint8_t reference = 0U;
+  std::uint8_t readMask = 0xFFU;
+  StencilOp stencilFail = StencilOp::Keep;
+  StencilOp depthFail = StencilOp::Keep; // stencil passed, depth failed
+  StencilOp pass = StencilOp::Keep;      // both passed
 };
 
 /// Whole render state applied at pass boundaries; every field is applied
@@ -327,9 +387,19 @@ struct RenderState final {
   CullMode cull = CullMode::None;
   // Color-channel write mask; false renders depth-only into a color
   // target (the deferred depth-seed pass on backends without depth
-  // blits). Last field so existing positional initializers keep their
-  // meaning.
+  // blits). After the fields above so existing positional initializers
+  // keep their meaning.
   bool colorWrite = true;
+  StencilState stencil{};
+};
+
+/// A pixel rectangle in the bound target, with the top-left origin
+/// set_viewport uses. Zero width or height means no scissor.
+struct ScissorRect final {
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  std::int32_t width = 0;
+  std::int32_t height = 0;
 };
 
 /// Clear-operation selector; values combine bitwise.
@@ -337,6 +407,8 @@ enum class ClearFlags : std::uint8_t {
   Color = 1U << 0U,
   Depth = 1U << 1U,
   ColorDepth = (1U << 0U) | (1U << 1U),
+  Stencil = 1U << 2U, // to zero; needs a Depth24Stencil8 attachment
+  All = (1U << 0U) | (1U << 1U) | (1U << 2U),
 };
 
 /// Geometry primitive interpretation for non-indexed draws.
@@ -392,6 +464,10 @@ struct DeviceCaps final {
   // false = top-left. Consumers sampling engine render targets outside
   // the pass list (the editor viewport image) flip V accordingly.
   bool textureOriginBottomLeft = true;
+  // Depth24Stencil8 textures and stencil state. false means
+  // create_texture refuses the format and apply_render_state drops a
+  // stencil test.
+  bool stencil = false;
 };
 
 /// How a dispatch or draw may touch a storage buffer or image it binds.
@@ -569,6 +645,12 @@ struct RenderDevice final {
   void (*apply_render_state)(const RenderState &state) noexcept = nullptr;
   void (*set_viewport)(std::int32_t x, std::int32_t y, std::int32_t w,
                        std::int32_t h) noexcept = nullptr;
+  // Clips what the current pass clears and draws after this call to
+  // `rect` (in the coordinates set_viewport takes); a zero-area rect turns
+  // the scissor off. What the pass recorded before keeps the scissor it
+  // was recorded under. Binding a render target starts a pass unclipped.
+  // A negative extent is dropped and counted.
+  void (*set_scissor)(const ScissorRect &rect) noexcept = nullptr;
   void (*clear)(ClearFlags flags, float r, float g, float b,
                 float a) noexcept = nullptr;
 

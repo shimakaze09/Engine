@@ -726,7 +726,10 @@ set, the textures taking the material units 0-4; a material carries a parameter
 block of values for them; and the forward flush uploads the block, else each
 default, to that program's draws only, a declaration past either cap refused by
 name: `engine_unit_program_parameters`), the `RenderDevice` contract with its
-bgfx and null backends (the device
+bgfx and null backends (its pipeline state is depth, five blends, front or back
+culling, stencil into a Depth24Stencil8 target where `caps.stencil` says the
+device has one, and a scissor clipping a pass's clear and draws, each drawn and
+read back by `engine_integration_device_state_gpu`; the device
 reports the frame a swapchain reset applies to, whose off-screen output has
 been seen not to land on Direct3D 12, and nothing rendered once and kept is
 taken from it: the cached shadow cascades, which are also never kept from a
@@ -741,11 +744,18 @@ naming the capacity, before its file is read
 the one way a pass binds its render target (`pass_target.h`: the target with
 the rectangle the pass draws into, and its state when it has one, since every
 bind opens a fresh device view that would otherwise inherit an unrelated pass's
-rectangle; `check_duplicate_primitives` rejects a bare bind), the frame's pass
+rectangle; `check_duplicate_primitives` rejects a bare bind; and how it lets go
+of targets, once for a run of them such as a bake's cube faces, since one frame
+holds a bounded number of views: `engine_unit_command_buffer_ibl_bake`), the
+frame's pass
 table (`frame_pass.h`: each pass of a view's flush a row
 naming the frame resources it reads and writes, run in order, and checked
 before a backend's first view draws, so a pass reading what no earlier pass
-writes is reported by name: `engine_unit_frame_pass`), render views (the Game
+writes is reported by name: `engine_unit_frame_pass`; a pass may own state, its
+programs, buffers and scratch, which the table's pass set places in one fixed
+block, builds before the first view draws, rebuilds after a shader reload and
+releases, so a pass is a row and a file with no member on the backend, as the
+particle pass is: `engine_unit_frame_pass_set`), render views (the Game
 view the pipeline always renders and the editor's Scene view, each with its own
 camera, size, pass resources, history and cascade atlas, sharing programs, the
 spot and point shadow maps and environment maps), pass resources, shadows (each

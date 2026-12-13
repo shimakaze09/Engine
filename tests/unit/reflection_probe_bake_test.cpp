@@ -5,8 +5,9 @@
 // generation changes; a view is lit by the baked probe whose box holds its
 // camera (the smaller box winning) and by the sky otherwise; a device that
 // cannot capture is not asked again every frame; a probe no longer
-// requested gives its textures back; and no capture is taken on a frame a
-// swapchain reset applies to.
+// requested gives its textures back; no capture is taken on a frame a
+// swapchain reset applies to; and a bake lets go of each run of six faces
+// once, since every bind opens one of a frame's bounded device views.
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
@@ -112,16 +113,26 @@ int g_failures = 0;
     }                                                                          \
   } while (false)
 
+/// Binds made since the renderer was reset, back buffer included: each
+/// opens one of the bounded views a device frame holds.
+int g_binds = 0;
+
+void counting_bind(RenderTargetHandle target) noexcept {
+  ++g_binds;
+  engine::tests::fake::bind_render_target(target);
+}
+
 /// A fresh renderer: the fake device, empty probe state, and a backend
 /// whose environment bakes report available.
 void reset_renderer() noexcept {
+  g_binds = 0;
   engine::tests::reset_fake_device();
   RenderDevice &device = engine::tests::fake_device();
   device.create_texture = &engine::tests::fake::create_texture;
   device.destroy_texture = &engine::tests::fake::destroy_texture;
   device.create_render_target = &record_render_target;
   device.destroy_render_target = &engine::tests::fake::destroy_render_target;
-  device.bind_render_target = &engine::tests::fake::bind_render_target;
+  device.bind_render_target = &counting_bind;
   device.apply_render_state = &ignore_render_state;
   device.bind_texture_slot = &engine::tests::fake::bind_texture_slot;
   device.bind_program = &engine::tests::fake::bind_program;
@@ -209,6 +220,12 @@ void test_capture_and_bake() noexcept {
 
   CHECK(g_faceCount == 6, "six faces captured");
   CHECK(g_skyDraws == 6, "the sky drawn behind every face");
+  // Each run of six faces is let go of once (#1434): the capture's, each
+  // of the prefilter's mips', the irradiance's; then each environment bake
+  // restores the scene state once.
+  const int mips = static_cast<int>(probe.mipLevels);
+  CHECK(g_binds == (6 + 1) + ((mips * 7) + 1) + (6 + 1 + 1),
+        "a probe bake binds each face once and lets go of each run once");
   CHECK(g_targetCount >= 6, "a target per face");
   CameraState camera{};
   camera.position = probe.position;

@@ -121,6 +121,9 @@ struct FrameFlushContext final {
   DeviceTextureHandle postInput{};
   // The view being flushed: its particles, overlays and post settings.
   const RenderViewDesc *viewDesc = nullptr;
+  // The state the running pass owns (frame_pass_state), while a pass set
+  // runs it; null for a pass that owns none.
+  void *passState = nullptr;
 };
 
 /// The scene depth that holds every surface the frame drew: the scene

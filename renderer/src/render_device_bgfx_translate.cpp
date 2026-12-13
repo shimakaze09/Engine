@@ -1,5 +1,5 @@
 // Implements the pure engine-to-bgfx descriptor translation declared in
-// render_device_bgfx_internal.h: render-state bits,
+// render_device_bgfx_internal.h: render-state and stencil bits,
 // texture format/staging shapes, sampler and clear flags, and vertex
 // semantic/layout mapping. Kept free of device state so the unit suite
 // pins the mapping without initializing bgfx.
@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace engine::renderer::bgfx_detail {
@@ -52,9 +53,65 @@ BgfxTexelUpload bgfx_texel_upload(TextureFormat format,
   case TextureFormat::Depth24:
     out = {true, bgfx::TextureFormat::D24, 0, 0, 0, TexelStagingOp::Copy};
     break;
+  case TextureFormat::Depth24Stencil8:
+    out = {true, bgfx::TextureFormat::D24S8, 0, 0, 0, TexelStagingOp::Copy};
+    break;
   }
   return out;
 }
+
+namespace {
+
+// Indexed by DepthTest.
+constexpr std::array<std::uint64_t, 4> kDepthTestBits = {
+    0U, BGFX_STATE_DEPTH_TEST_LESS, BGFX_STATE_DEPTH_TEST_LEQUAL,
+    BGFX_STATE_DEPTH_TEST_ALWAYS};
+
+// Indexed by BlendMode.
+constexpr std::array<std::uint64_t, 5> kBlendBits = {
+    0U, BGFX_STATE_BLEND_ALPHA,
+    BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_ONE),
+    BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA),
+    BGFX_STATE_BLEND_MULTIPLY};
+
+// Indexed by CullMode. Engine meshes wind counter-clockwise front faces
+// (GL default), so culling back faces means culling clockwise triangles.
+constexpr std::array<std::uint64_t, 3> kCullBits = {0U, BGFX_STATE_CULL_CW,
+                                                    BGFX_STATE_CULL_CCW};
+
+// Indexed by StencilTest.
+constexpr std::array<std::uint32_t, 9> kStencilTestBits = {
+    0U,
+    BGFX_STENCIL_TEST_ALWAYS,
+    BGFX_STENCIL_TEST_NEVER,
+    BGFX_STENCIL_TEST_EQUAL,
+    BGFX_STENCIL_TEST_NOTEQUAL,
+    BGFX_STENCIL_TEST_LESS,
+    BGFX_STENCIL_TEST_LEQUAL,
+    BGFX_STENCIL_TEST_GREATER,
+    BGFX_STENCIL_TEST_GEQUAL};
+
+// bgfx's 4-bit stencil operation codes, indexed by StencilOp: zero 0,
+// keep 1, replace 2, increment-wrap 3, increment-clamp 4, decrement-wrap
+// 5, decrement-clamp 6, invert 7.
+constexpr std::array<std::uint32_t, 8> kStencilOpCodes = {1U, 0U, 2U, 4U,
+                                                          6U, 3U, 5U, 7U};
+
+/// The table entry for `value`, or zero for a value past the table.
+template <typename T, std::size_t N, typename E>
+T lookup(const std::array<T, N> &table, E value) noexcept {
+  const auto index = static_cast<std::size_t>(value);
+  return (index < N) ? table[index] : T{};
+}
+
+std::uint32_t stencil_op_bits(StencilOp op, std::uint32_t shift) noexcept {
+  const auto index = static_cast<std::size_t>(op);
+  const std::uint32_t code =
+      (index < kStencilOpCodes.size()) ? kStencilOpCodes[index] : 1U;
+  return code << shift;
+}
+
+} // namespace
 
 std::uint64_t bgfx_state_bits(const RenderState &state,
                               PrimitiveTopology topology) noexcept {
@@ -63,34 +120,25 @@ std::uint64_t bgfx_state_bits(const RenderState &state,
   if (state.depthWrite) {
     bits |= BGFX_STATE_WRITE_Z;
   }
-  switch (state.depthTest) {
-  case DepthTest::Disabled:
-    break;
-  case DepthTest::Less:
-    bits |= BGFX_STATE_DEPTH_TEST_LESS;
-    break;
-  case DepthTest::LessEqual:
-    bits |= BGFX_STATE_DEPTH_TEST_LEQUAL;
-    break;
-  case DepthTest::Always:
-    bits |= BGFX_STATE_DEPTH_TEST_ALWAYS;
-    break;
-  }
-  if (state.blend == BlendMode::Alpha) {
-    bits |= BGFX_STATE_BLEND_ALPHA;
-  } else if (state.blend == BlendMode::Additive) {
-    bits |= BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA,
-                                  BGFX_STATE_BLEND_ONE);
-  }
-  if (state.cull == CullMode::Back) {
-    // Engine meshes wind counter-clockwise front faces (GL default), so
-    // culling back faces means culling clockwise triangles.
-    bits |= BGFX_STATE_CULL_CW;
-  }
+  bits |= lookup(kDepthTestBits, state.depthTest);
+  bits |= lookup(kBlendBits, state.blend);
+  bits |= lookup(kCullBits, state.cull);
   if (topology == PrimitiveTopology::Lines) {
     bits |= BGFX_STATE_PT_LINES;
   }
   return bits;
+}
+
+std::uint32_t bgfx_stencil_bits(const StencilState &stencil) noexcept {
+  const std::uint32_t test = lookup(kStencilTestBits, stencil.test);
+  if (test == 0U) {
+    return BGFX_STENCIL_NONE;
+  }
+  return test | BGFX_STENCIL_FUNC_REF(stencil.reference) |
+         BGFX_STENCIL_FUNC_RMASK(stencil.readMask) |
+         stencil_op_bits(stencil.stencilFail, BGFX_STENCIL_OP_FAIL_S_SHIFT) |
+         stencil_op_bits(stencil.depthFail, BGFX_STENCIL_OP_FAIL_Z_SHIFT) |
+         stencil_op_bits(stencil.pass, BGFX_STENCIL_OP_PASS_Z_SHIFT);
 }
 
 std::uint64_t bgfx_sampler_flags(TextureFilter filter,
@@ -122,6 +170,9 @@ std::uint16_t bgfx_clear_flags(ClearFlags flags) noexcept {
   }
   if ((bits & static_cast<std::uint8_t>(ClearFlags::Depth)) != 0U) {
     out |= BGFX_CLEAR_DEPTH;
+  }
+  if ((bits & static_cast<std::uint8_t>(ClearFlags::Stencil)) != 0U) {
+    out |= BGFX_CLEAR_STENCIL;
   }
   return out;
 }

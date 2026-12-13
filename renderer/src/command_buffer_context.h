@@ -7,11 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "particle_pass_state.h"
 #include "dof_pass_state.h"
-#include "motion_blur_pass_state.h"
-#include "taa_pass_state.h"
-#include "velocity_pass_state.h"
 #include "engine/core/cvar.h"
 #include "engine/core/nothrow_buffer.h"
 #include "engine/math/mat4.h"
@@ -29,6 +25,10 @@
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/program_parameters.h"
 #include "engine/renderer/shadow_map.h"
+#include "frame_pass.h"
+#include "motion_blur_pass_state.h"
+#include "taa_pass_state.h"
+#include "velocity_pass_state.h"
 
 namespace engine::renderer {
 
@@ -284,9 +284,9 @@ struct BackendState final {
   }
   bool initialized = false;
   bool failed = false;
-  /// Whether this backend's frame pass table has been checked
-  /// (validate_frame_passes); it is, before its first view draws.
-  bool framePassesChecked = false;
+  /// The engine's frame pass table and the state its passes own, set up
+  /// before the backend's first view draws (frame_pass.h).
+  FramePassSet framePasses{};
   /// Why the backend failed, for scene_rendering_failure(); empty while
   /// `failed` is false.
   std::array<char, 640> failureReason{};
@@ -613,8 +613,6 @@ struct BackendState final {
   ShaderParam dbgGBufDepthLoc{};
   ShaderParam dbgModeLoc{};
 
-  // Billboard particles drawn over the scene (particle_pass.h).
-  ParticlePassResources particles{};
   // The temporal anti-aliasing resolve (taa_pass.h); each view keeps its
   // own history.
   TaaPassResources taa{};
