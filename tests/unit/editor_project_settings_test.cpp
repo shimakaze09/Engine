@@ -23,7 +23,13 @@
 //   nor the running limit;
 // - the window, drawn on a headless ImGui frame, shows the project, its
 //   limits and its physics and saves sections, or says the document will
-//   not read.
+//   not read;
+// - it lists its categories under All, draws one action row for the whole
+//   window, and on a category's page shows that category alone;
+// - its one Apply writes every changed category in one save and applies
+//   them, leaves an unchanged one as the document has it, writes nothing
+//   when nothing changed, and when one changed category is refused writes
+//   and applies none of them.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -419,6 +425,108 @@ void check_window(const fs::path &root) {
   set_running_defaults();
 }
 
+std::size_t occurrences(const std::string &text, const char *word) {
+  std::size_t count = 0U;
+  for (std::size_t at = text.find(word); at != std::string::npos;
+       at = text.find(word, at + 1U)) {
+    ++count;
+  }
+  return count;
+}
+
+void check_window_layout(const fs::path &root) {
+  const std::string path = (root / "Island.project").string();
+  const std::string all = draw_frame(path.c_str());
+  check((all.find("All") != std::string::npos) &&
+            (all.find("Scripting") != std::string::npos) &&
+            (all.find("Physics") != std::string::npos) &&
+            (all.find("Saves") != std::string::npos),
+        "the window lists All and each category");
+  check((occurrences(all, "Apply") == 1U) &&
+            (occurrences(all, "Revert") == 1U) &&
+            (occurrences(all, "Restore Defaults") == 1U),
+        "one action row serves the whole window");
+
+  static_cast<void>(
+      engine::core::cvar_set_string("editor.project_settings_page", "physics"));
+  const std::string physics = draw_frame(path.c_str());
+  check((physics.find("Layer Names") != std::string::npos) &&
+            (physics.find("Instructions per frame") == std::string::npos) &&
+            (physics.find("Largest save (MiB)") == std::string::npos) &&
+            (occurrences(physics, "Apply") == 1U),
+        "the Physics page shows the physics settings alone, and the one "
+        "action row");
+  static_cast<void>(
+      engine::core::cvar_set_string("editor.project_settings_page", "saves"));
+  const std::string saves = draw_frame(path.c_str());
+  check((saves.find("Largest save (MiB)") != std::string::npos) &&
+            (saves.find("Layer Names") == std::string::npos),
+        "the Saves page shows the save limit alone");
+  static_cast<void>(
+      engine::core::cvar_set_string("editor.project_settings_page", "nope"));
+  const std::string unknown = draw_frame(path.c_str());
+  check((unknown.find("Instructions per frame") != std::string::npos) &&
+            (unknown.find("Largest save (MiB)") != std::string::npos),
+        "a page the window does not have shows All");
+  static_cast<void>(
+      engine::core::cvar_set_string("editor.project_settings_page", "all"));
+}
+
+void check_combined_save(const fs::path &root) {
+  const fs::path file = root / "Combined.project";
+  const std::string original = write_plain_project(file);
+  check(!original.empty(), "write a project for the combined save");
+  const std::string path = file.string();
+  set_running_defaults();
+  static_cast<void>(engine::runtime::set_save_slot_limit(
+      engine::runtime::kDefaultSaveSlotLimitBytes));
+  std::unique_ptr<ct::ProjectDocument> doc(new (std::nothrow)
+                                               ct::ProjectDocument());
+  check((doc != nullptr) &&
+            ct::read_project_document(path.c_str(), doc.get()).has_value(),
+        "read the project for its drafts");
+  if (doc == nullptr) {
+    return;
+  }
+  const ProjectSettingsDrafts saved = project_settings_drafts(*doc);
+  check(save_project_settings_drafts(path.c_str(), saved, saved, nullptr) &&
+            (read_all(file) == original),
+        "with nothing changed, Apply writes nothing");
+
+  ProjectSettingsDrafts drafts = saved;
+  drafts.scripting = ProjectSettingsDraft{2500000, 128};
+  drafts.saveMiB = 0; // refused: below 1 MiB
+  check(!save_project_settings_drafts(path.c_str(), drafts, saved, nullptr) &&
+            (read_all(file) == original) &&
+            running_is(sc::kDefaultInstructionLimit, sc::kDefaultMemoryLimit),
+        "one refused category stops the save: nothing written or applied");
+
+  drafts.saveMiB = 32;
+  check(save_project_settings_drafts(path.c_str(), drafts, saved, nullptr),
+        "Apply saves two changed categories");
+  check(ct::read_project_document(path.c_str(), doc.get()).has_value() &&
+            doc->scriptLimits.instructionLimitSet &&
+            (doc->scriptLimits.instructionLimit == 2500000U) &&
+            (doc->scriptLimits.memoryLimitMiB == 128U) &&
+            doc->saveSettings.maxSlotMiBSet &&
+            (doc->saveSettings.maxSlotMiB == 32U) &&
+            (std::strcmp(doc->collisionLayers.names[0],
+                         saved.layers.names[0]) == 0) &&
+            (std::strcmp(doc->mainScript, "assets/main.lua") == 0),
+        "the document holds both, the unchanged layers and every other field");
+  check(running_is(2500000, 128U * kMiB) &&
+            (engine::runtime::save_slot_limit() == 32U * kMiB),
+        "both are in force at once");
+
+  const ProjectSettingsDrafts now = project_settings_drafts(*doc);
+  check(save_project_settings_drafts(path.c_str(), saved, now, nullptr) &&
+            (read_all(file) == original),
+        "applying the defaults back leaves the document byte-identical");
+  set_running_defaults();
+  static_cast<void>(engine::runtime::set_save_slot_limit(
+      engine::runtime::kDefaultSaveSlotLimitBytes));
+}
+
 } // namespace
 
 int main() {
@@ -448,6 +556,8 @@ int main() {
   check_physics(root);
   check_saves(root);
   check_window(root);
+  check_window_layout(root);
+  check_combined_save(root);
 
   fs::remove_all(root, ec);
   ImGui::DestroyContext();
