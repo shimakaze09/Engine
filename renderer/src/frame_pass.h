@@ -32,8 +32,13 @@ struct FrameFlushContext;
 enum class FrameResource : std::uint8_t {
   /// The cascade, spot and point shadow maps.
   ShadowMaps,
-  /// The G-buffer the deferred path writes and its lighting reads.
+  /// The G-buffer the G-buffer pass writes and the deferred lighting
+  /// reads.
   GBuffer,
+  /// Each pixel's ambient occlusion, which the SSAO pass estimates from
+  /// the G-buffer and the deferred lighting darkens ambient light by
+  /// (FrameFlushContext::ambientOcclusion).
+  AmbientOcclusion,
   /// The scene target's colour: the lit opaque surfaces, the sky, then
   /// what draws over them.
   SceneColor,
