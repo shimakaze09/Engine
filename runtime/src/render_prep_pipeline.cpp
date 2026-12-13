@@ -3,7 +3,6 @@
 #include "engine/runtime/render_prep_pipeline.h"
 
 #include <atomic>
-#include <cmath>
 #include <cstddef>
 
 #include "engine/core/logging.h"
@@ -11,6 +10,7 @@
 #include "engine/math/aabb.h"
 #include "engine/math/frustum.h"
 #include "engine/math/mat4.h"
+#include "engine/math/sphere.h"
 #include "engine/math/transform.h"
 #include "engine/math/vec4.h"
 #include "engine/renderer/command_buffer.h"
@@ -19,16 +19,6 @@
 namespace engine::runtime {
 
 namespace {
-
-/// Whether a sphere overlaps the axis-aligned box.
-bool aabb_intersects_sphere(const math::Vec3 &center, const math::Vec3 &half,
-                            const math::Vec3 &spherePos,
-                            float radius) noexcept {
-  const float dx = std::fmax(std::fabs(spherePos.x - center.x) - half.x, 0.0F);
-  const float dy = std::fmax(std::fabs(spherePos.y - center.y) - half.y, 0.0F);
-  const float dz = std::fmax(std::fabs(spherePos.z - center.z) - half.z, 0.0F);
-  return ((dx * dx) + (dy * dy) + (dz * dz)) <= (radius * radius);
-}
 
 /// Per-job view of the auxiliary inputs with each capture's frustum
 /// planes extracted once.
@@ -78,8 +68,8 @@ std::uint16_t auxiliary_pass_mask(const AuxiliaryCulling &aux,
     for (std::size_t i = 0U; i < casterCount; ++i) {
       const RenderPrepAuxiliaryInputs::LocalCaster &caster =
           aux.inputs->localCasters[i];
-      if (aabb_intersects_sphere(center, half, caster.position,
-                                 caster.radius)) {
+      if (math::sphere_intersects_box({caster.position, caster.radius}, center,
+                                      half)) {
         mask |= renderer::kPassShadowCaster;
         break;
       }
@@ -102,7 +92,8 @@ std::uint16_t auxiliary_pass_mask(const AuxiliaryCulling &aux,
   for (std::size_t i = 0U; i < probeCount; ++i) {
     const RenderPrepAuxiliaryInputs::LocalCaster &probe =
         aux.inputs->probeSpheres[i];
-    if (aabb_intersects_sphere(center, half, probe.position, probe.radius)) {
+    if (math::sphere_intersects_box({probe.position, probe.radius}, center,
+                                    half)) {
       mask |= renderer::kPassReflectionProbe;
       break;
     }

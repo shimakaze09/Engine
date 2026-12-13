@@ -1,5 +1,5 @@
-// Bounding sphere with containment, sphere/sphere, and ray/sphere tests,
-// defined inline for physics query hot paths.
+// Bounding sphere with containment, sphere/sphere, sphere/box and
+// ray/sphere tests, defined inline for physics query and culling hot paths.
 
 #pragma once
 
@@ -28,6 +28,20 @@ constexpr bool sphere_intersects_sphere(const Sphere &a,
                                         const Sphere &b) noexcept {
   const float radiusSum = a.radius + b.radius;
   return length_sq(sub(b.center, a.center)) <= (radiusSum * radiusSum);
+}
+
+/// Whether the sphere reaches the axis-aligned box at `center` with
+/// half-extents `half` (touching counts): the box's point nearest the
+/// sphere's centre lies inside or on it.
+inline bool sphere_intersects_box(const Sphere &sphere, const Vec3 &center,
+                                  const Vec3 &half) noexcept {
+  const float dx =
+      std::fmax(std::fabs(sphere.center.x - center.x) - half.x, 0.0F);
+  const float dy =
+      std::fmax(std::fabs(sphere.center.y - center.y) - half.y, 0.0F);
+  const float dz =
+      std::fmax(std::fabs(sphere.center.z - center.z) - half.z, 0.0F);
+  return ((dx * dx) + (dy * dy) + (dz * dz)) <= (sphere.radius * sphere.radius);
 }
 
 /// Nearest non-negative ray/sphere intersection; false when the ray misses or

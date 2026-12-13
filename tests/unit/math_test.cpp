@@ -223,6 +223,33 @@ int check_far_ray_sphere() noexcept {
   return 0;
 }
 
+/// sphere_intersects_box measures from the box's nearest point, not its
+/// centre or its corners: a box whose face touches the sphere meets it, a
+/// box beside it does not, and a box diagonal to the centre whose corner
+/// lies just outside does not, though each of its faces' planes crosses
+/// the sphere. Returns 0, or the failing row's code.
+int check_sphere_box() noexcept {
+  using namespace engine::math;
+  const Sphere sphere{Vec3(0.0F, 0.0F, 0.0F), 5.0F};
+  const Vec3 half(0.5F, 0.5F, 0.5F);
+  if (!sphere_intersects_box(sphere, Vec3(5.5F, 0.0F, 0.0F), half)) {
+    return 960;
+  }
+  if (sphere_intersects_box(sphere, Vec3(5.6F, 0.0F, 0.0F), half)) {
+    return 961;
+  }
+  // Nearest point (4, 4, 0): 5.66 from the centre.
+  if (sphere_intersects_box(sphere, Vec3(4.5F, 4.5F, 0.0F), half)) {
+    return 962;
+  }
+  // A box around the centre meets the sphere whatever its size.
+  if (!sphere_intersects_box({Vec3(1.0F, 2.0F, 3.0F), 0.0F},
+                             Vec3(1.0F, 2.0F, 3.0F), half)) {
+    return 963;
+  }
+  return 0;
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -288,6 +315,9 @@ int main() {
   }
   if (const int trs = check_decompose_refuses_non_trs(); trs != 0) {
     return trs;
+  }
+  if (const int sphereBox = check_sphere_box(); sphereBox != 0) {
+    return sphereBox;
   }
 
   const engine::math::Vec2 v2a(1.0F, 2.0F);
