@@ -1,6 +1,6 @@
 // Implements the soft-fail post and overlay program initialization:
-// FXAA, the bloom cvars the bloom pass and the tonemap read, SSAO with its
-// kernel and noise, debug lines, and the auto-exposure luminance chain.
+// FXAA, the bloom and auto exposure cvars their passes and the tonemap
+// read, SSAO with its kernel and noise, and debug lines.
 #include "command_buffer_ibl.h"
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
@@ -123,37 +123,6 @@ bool resolve_debug_line_program_state(BackendState &backend,
   return ok;
 }
 
-// REQUIRED: u_sceneColor for the log-luminance reduction, the input and
-// texel size of the filter that averages it down the chain, and every
-// uniform of the adaptation pass that consumes it — without any of the
-// three programs the exposure would be read from an unaveraged chain or
-// rendered for nothing, so auto exposure stays off.
-bool resolve_luminance_program_state(BackendState &backend,
-                                     const RenderDevice *dev) noexcept {
-  backend.luminanceProgram = shader_device_program(backend.luminanceShaderHandle);
-  backend.lumDownsampleProgram =
-      shader_device_program(backend.lumDownsampleShaderHandle);
-  backend.exposureAdaptProgram =
-      shader_device_program(backend.exposureAdaptShaderHandle);
-  const DeviceProgramHandle prog = backend.luminanceProgram;
-  const DeviceProgramHandle down = backend.lumDownsampleProgram;
-  const DeviceProgramHandle adapt = backend.exposureAdaptProgram;
-  if ((prog == kInvalidDeviceProgram) || (down == kInvalidDeviceProgram) ||
-      (adapt == kInvalidDeviceProgram)) {
-    return false;
-  }
-  bool ok = true;
-  backend.lumSceneColorLoc =
-      required_param(&ok, dev, prog, "u_sceneColor");
-  backend.lumDownInputLoc = required_param(&ok, dev, down, "u_input");
-  backend.lumDownTexelSizeLoc = required_param(&ok, dev, down, "u_texelSize");
-  backend.adaptLuminanceLoc = required_param(&ok, dev, adapt, "u_luminance");
-  backend.adaptPreviousLoc =
-      required_param(&ok, dev, adapt, "u_previousExposure");
-  backend.adaptParamsLoc = required_param(&ok, dev, adapt, "u_adapt");
-  return ok;
-}
-
 // REQUIRED: the input sampler — the pass is a single fullscreen sample.
 // On failure the cached program id is zeroed because the present draw
 // gates on it rather than on an availability flag.
@@ -225,12 +194,11 @@ void init_post_passes(BackendState &backend, const RenderDevice *dev) noexcept {
   init_velocity_pass(backend.velocity, dev);
 }
 
-/// Auto-exposure luminance and adaptation shaders and their cvars
-/// (soft-fail: manual exposure). Off by default, so a scene looks the same
-/// until its author opts in; r_exposure then compensates the adapted
-/// exposure.
-void init_auto_exposure(BackendState &backend,
-                        const RenderDevice *dev) noexcept {
+/// The auto exposure cvars, which the auto exposure pass
+/// (auto_exposure_pass.h) and the tonemap read. Off by default, so a scene
+/// looks the same until its author opts in; r_exposure then compensates
+/// the adapted exposure.
+void register_auto_exposure_cvars() noexcept {
   core::cvar_register_bool("r_auto_exposure", false,
                            "Adapt exposure to the scene's average luminance");
   core::cvar_register_float("r_exposure", 1.0F,
@@ -242,34 +210,6 @@ void init_auto_exposure(BackendState &backend,
                             "Minimum auto-exposure value");
   core::cvar_register_float("r_auto_exposure_max", 10.0F,
                             "Maximum auto-exposure value");
-  const ShaderProgramHandle lumShader = load_configured_shader_program(
-      "fullscreen.vert", "luminance.frag");
-  const ShaderProgramHandle downShader = load_configured_shader_program(
-      "fullscreen.vert", "bloom_downsample.frag");
-  const ShaderProgramHandle adaptShader = load_configured_shader_program(
-      "fullscreen.vert", "exposure_adapt.frag");
-  backend.luminanceShaderHandle = lumShader;
-  backend.lumDownsampleShaderHandle = downShader;
-  backend.exposureAdaptShaderHandle = adaptShader;
-  if ((lumShader != kInvalidShaderProgram) &&
-      (downShader != kInvalidShaderProgram) &&
-      (adaptShader != kInvalidShaderProgram) &&
-      resolve_luminance_program_state(backend, dev)) {
-    backend.autoExposureAvailable = true;
-  } else {
-    for (const ShaderProgramHandle shader :
-         {lumShader, downShader, adaptShader}) {
-      if (shader != kInvalidShaderProgram) {
-        destroy_shader_program(shader);
-      }
-    }
-    backend.luminanceShaderHandle = ShaderProgramHandle{};
-    backend.lumDownsampleShaderHandle = ShaderProgramHandle{};
-    backend.exposureAdaptShaderHandle = ShaderProgramHandle{};
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "luminance or exposure adaptation shader not "
-                      "available — auto-exposure disabled");
-  }
 }
 
 } // namespace
@@ -354,7 +294,7 @@ void init_backend_post(BackendState &backend,
   // Depth-tested debug line pass (soft-fail: debug overlays simply skipped).
   init_debug_line_pass(backend, dev);
 
-  init_auto_exposure(backend, dev);
+  register_auto_exposure_cvars();
 
   init_post_passes(backend, dev);
   initialize_post_process_stack();

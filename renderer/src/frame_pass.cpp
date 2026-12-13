@@ -27,6 +27,8 @@ const char *frame_resource_name(FrameResource resource) noexcept {
     return "post input";
   case FrameResource::Bloom:
     return "bloom";
+  case FrameResource::Exposure:
+    return "exposure";
   case FrameResource::FinalColor:
     return "final colour";
   case FrameResource::Count:

@@ -49,6 +49,9 @@ enum class FrameResource : std::uint8_t {
   /// The bright part of the post input, blurred down a mip chain and back
   /// up, for the tonemap to composite (FrameFlushContext::bloom).
   Bloom,
+  /// The view's exposure adapted to its average luminance, for the tonemap
+  /// to apply (FrameFlushContext::exposure).
+  Exposure,
   /// The finished view: its final target, or the back buffer for the
   /// Game view.
   FinalColor,

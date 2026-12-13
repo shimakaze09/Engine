@@ -149,28 +149,6 @@ struct RenderViewResources final {
   int tileLightTexWidth = 0;
   int tileLightTexHeight = 0;
 
-  // Luminance mip chain for averaging.
-  static constexpr int kLuminanceMipLevels = 7;
-  DeviceTextureHandle lumMipTextures[kLuminanceMipLevels] = {};
-  RenderTargetHandle lumMipTargets[kLuminanceMipLevels] = {};
-  int lumMipWidths[kLuminanceMipLevels] = {};
-  int lumMipHeights[kLuminanceMipLevels] = {};
-  int lumAllocatedWidth = 0;
-  int lumAllocatedHeight = 0;
-
-  // Temporal adaptation targets (see BackendState's exposure programs).
-  DeviceTextureHandle exposureTextures[2] = {};
-  RenderTargetHandle exposureTargets[2] = {};
-  /// The target holding the latest exposure.
-  int exposureCurrent = 0;
-  /// Whether exposureTargets[exposureCurrent] holds an adapted value.
-  /// False once the targets are (re)created or auto exposure pauses, so
-  /// the next adaptation starts at its target instead of blending from
-  /// an undefined texel.
-  bool exposureValid = false;
-  /// Frame time of the last adaptation, for its blend step.
-  float lastExposureTimeSeconds = 0.0F;
-
   // Directional shadow cache, per cascade: the key of what this view last
   // drew into that tile of its own atlas (CascadeCacheKeys), and whether
   // the tile may be reused under it. Never valid for a cascade a posed
@@ -252,8 +230,6 @@ struct ReflectionProbeSlot final {
 };
 
 struct BackendState final {
-  static constexpr int kLuminanceMipLevels =
-      RenderViewResources::kLuminanceMipLevels;
   /// Per-view resources, indexed by RenderViewId; the flush selects one.
   std::array<RenderViewResources, kMaxRenderViews> views{};
   /// The view the current or last flush rendered.
@@ -703,28 +679,6 @@ struct BackendState final {
   std::array<ShaderParam, kMaxPointShadowLights> dlPointShadowMapLocs{};
   ShaderParam dlPointShadowPosFarParam{};   // vec4[N]: xyz pos, w far
   ShaderParam dlPointShadowLightIdxParam{}; // vec4: light index per slot
-
-  // Auto-exposure state.
-  bool autoExposureAvailable = false;
-
-  ShaderProgramHandle luminanceShaderHandle{};
-  DeviceProgramHandle luminanceProgram{};
-  ShaderParam lumSceneColorLoc{};
-  // Averages the chain down, through the bloom's downsample filter.
-  ShaderProgramHandle lumDownsampleShaderHandle{};
-  DeviceProgramHandle lumDownsampleProgram{};
-  ShaderParam lumDownInputLoc{};
-  ShaderParam lumDownTexelSizeLoc{};
-
-  // Temporal adaptation: a 1x1 pass turns the chain's average log
-  // luminance into this frame's exposure, written into one of two 1x1
-  // targets while the other holds last frame's; tonemap samples the
-  // latest. Created and released with the luminance chain.
-  ShaderProgramHandle exposureAdaptShaderHandle{};
-  DeviceProgramHandle exposureAdaptProgram{};
-  ShaderParam adaptLuminanceLoc{};
-  ShaderParam adaptPreviousLoc{};
-  ShaderParam adaptParamsLoc{};
 
   // Scene capture render targets (slot i backs capture request i).
   std::array<SceneCaptureTarget, kMaxSceneCaptures> sceneCaptureTargets{};

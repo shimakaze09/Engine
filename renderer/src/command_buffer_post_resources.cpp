@@ -110,85 +110,66 @@ bool ensure_bloom_targets(BloomViewTargets &chain, const RenderDevice *dev,
   return complete;
 }
 
-/// Destroys or releases the requested object, handle, or resource for luminance resources.
-void destroy_luminance_resources(BackendState &b) noexcept {
-  const auto *dev = render_device();
-  if (dev == nullptr) {
-    return;
-  }
-  for (int i = 0; i < BackendState::kLuminanceMipLevels; ++i) {
-    if (b.view().lumMipTargets[i].value != 0U) {
-      dev->destroy_render_target(b.view().lumMipTargets[i]);
-      b.view().lumMipTargets[i] = RenderTargetHandle{};
+void release_auto_exposure_targets(AutoExposureViewTargets &targets,
+                                   const RenderDevice *dev) noexcept {
+  for (int i = 0; (dev != nullptr) && (i < kLuminanceMipLevels); ++i) {
+    if (targets.mipTargets[i].value != 0U) {
+      dev->destroy_render_target(targets.mipTargets[i]);
     }
-    if (b.view().lumMipTextures[i] != kInvalidDeviceTexture) {
-      dev->destroy_texture(b.view().lumMipTextures[i]);
-      b.view().lumMipTextures[i] = kInvalidDeviceTexture;
+    if (targets.mips[i] != kInvalidDeviceTexture) {
+      dev->destroy_texture(targets.mips[i]);
     }
   }
-  for (int i = 0; i < 2; ++i) {
-    if (b.view().exposureTargets[i].value != 0U) {
-      dev->destroy_render_target(b.view().exposureTargets[i]);
-      b.view().exposureTargets[i] = RenderTargetHandle{};
+  for (int i = 0; (dev != nullptr) && (i < 2); ++i) {
+    if (targets.exposureTargets[i].value != 0U) {
+      dev->destroy_render_target(targets.exposureTargets[i]);
     }
-    if (b.view().exposureTextures[i] != kInvalidDeviceTexture) {
-      dev->destroy_texture(b.view().exposureTextures[i]);
-      b.view().exposureTextures[i] = kInvalidDeviceTexture;
+    if (targets.exposures[i] != kInvalidDeviceTexture) {
+      dev->destroy_texture(targets.exposures[i]);
     }
   }
-  b.view().exposureCurrent = 0;
-  b.view().exposureValid = false;
-  b.view().lumAllocatedWidth = 0;
-  b.view().lumAllocatedHeight = 0;
+  targets = AutoExposureViewTargets{};
 }
 
-bool ensure_luminance_resources(BackendState &b, int width,
-                                int height) noexcept {
-  if (b.view().lumAllocatedWidth == width &&
-      b.view().lumAllocatedHeight == height) {
-    return b.view().lumMipTargets[0].value != 0U;
+bool ensure_auto_exposure_targets(AutoExposureViewTargets &targets,
+                                  const RenderDevice *dev, int width,
+                                  int height) noexcept {
+  if ((targets.allocatedWidth == width) &&
+      (targets.allocatedHeight == height)) {
+    return targets.mipTargets[0].value != 0U;
   }
-  destroy_luminance_resources(b);
-  const auto *dev = render_device();
+  release_auto_exposure_targets(targets, dev);
   if (dev == nullptr) {
     return false;
   }
   int w = width / 2;
   int h = height / 2;
   bool complete = true;
-  for (int i = 0; i < BackendState::kLuminanceMipLevels; ++i) {
-    if (w < 1) {
-      w = 1;
-    }
-    if (h < 1) {
-      h = 1;
-    }
-    b.view().lumMipWidths[i] = w;
-    b.view().lumMipHeights[i] = h;
-    b.view().lumMipTextures[i] = create_post_chain_texture(dev, w, h);
-    b.view().lumMipTargets[i] =
-        create_post_chain_target(dev, b.view().lumMipTextures[i]);
-    if (b.view().lumMipTargets[i].value == 0U) {
-      complete = false;
-      break;
-    }
+  for (int i = 0; complete && (i < kLuminanceMipLevels); ++i) {
+    w = std::max(w, 1);
+    h = std::max(h, 1);
+    targets.widths[i] = w;
+    targets.heights[i] = h;
+    targets.mips[i] = create_post_chain_texture(dev, w, h);
+    targets.mipTargets[i] = create_post_chain_target(dev, targets.mips[i]);
+    complete = targets.mipTargets[i].value != 0U;
     w /= 2;
     h /= 2;
   }
   for (int i = 0; complete && (i < 2); ++i) {
-    b.view().exposureTextures[i] = create_post_chain_texture(dev, 1, 1);
-    b.view().exposureTargets[i] =
-        create_post_chain_target(dev, b.view().exposureTextures[i]);
-    complete = b.view().exposureTargets[i].value != 0U;
+    targets.exposures[i] = create_post_chain_texture(dev, 1, 1);
+    targets.exposureTargets[i] =
+        create_post_chain_target(dev, targets.exposures[i]);
+    complete = targets.exposureTargets[i].value != 0U;
   }
   if (!complete) {
-    destroy_luminance_resources(b);
+    release_auto_exposure_targets(targets, dev);
     core::log_message(core::LogLevel::Error, "renderer",
                       "luminance mip chain creation failed; auto exposure "
                       "stays off until the drawable size changes");
   }
-  b.view().lumAllocatedWidth = width;
-  b.view().lumAllocatedHeight = height;
+  targets.allocatedWidth = width;
+  targets.allocatedHeight = height;
   return complete;
 }
 

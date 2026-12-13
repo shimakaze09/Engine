@@ -6,6 +6,7 @@
 
 #include <cstdint>
 
+#include "auto_exposure_pass_state.h"
 #include "bloom_pass_state.h"
 #include "command_buffer_context.h"
 
@@ -28,13 +29,17 @@ bool ensure_bloom_targets(BloomViewTargets &chain, const RenderDevice *dev,
 /// Releases `chain`'s textures and targets and forgets its size.
 void release_bloom_targets(BloomViewTargets &chain,
                            const RenderDevice *dev) noexcept;
-/// (Re)allocates the luminance averaging mip chain and the two 1x1
-/// exposure targets when the size changes; same transactional creation and
-/// failure contract as the bloom chain. New targets hold no exposure yet.
-bool ensure_luminance_resources(BackendState &b, int width,
-                                int height) noexcept;
-/// Releases the luminance mip chain and exposure textures and framebuffers.
-void destroy_luminance_resources(BackendState &b) noexcept;
+/// (Re)allocates `targets`' luminance averaging chain and its two 1x1
+/// exposure targets for a `width` x `height` drawable when the size
+/// changes; same transactional creation and failure contract as the bloom
+/// chain. New targets hold no exposure yet.
+bool ensure_auto_exposure_targets(AutoExposureViewTargets &targets,
+                                  const RenderDevice *dev, int width,
+                                  int height) noexcept;
+/// Releases `targets`' chain and exposure targets and forgets its size and
+/// its adapted exposure.
+void release_auto_exposure_targets(AutoExposureViewTargets &targets,
+                                   const RenderDevice *dev) noexcept;
 /// Fills kernel with `count` SSAO hemisphere sample vectors.
 void generate_ssao_kernel(float *kernel, int count) noexcept;
 /// Creates the SSAO rotation noise texture and returns its GPU id.

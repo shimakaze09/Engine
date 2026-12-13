@@ -1,8 +1,7 @@
-// Implements the post chain: auto-exposure (average log luminance, then
-// temporal adaptation on the GPU), tonemap to the LDR final target with the
-// bloom pass's chain composited, optional FXAA ping-pong back into
-// sceneColor, and back-buffer preparation for the editor overlay.
-#include "engine/math/interpolation.h"
+// Implements the post chain: tonemap to the LDR final target through the
+// auto exposure pass's adapted exposure, with the bloom pass's chain
+// composited, optional FXAA ping-pong back into sceneColor, and back-buffer
+// preparation for the editor overlay.
 #include "engine/renderer/command_buffer.h"
 #include "pass_target.h"
 
@@ -71,100 +70,6 @@ bool bind_tonemap_bloom(const RenderDevice *dev, BackendState &backend,
   return bindsSlot;
 }
 
-/// Luminance mip `to`, drawn from the one above it.
-MipStep luminance_step(const RenderViewResources &view, int to) noexcept {
-  return MipStep{view.lumMipTargets[to],      view.lumMipWidths[to],
-                 view.lumMipHeights[to],      view.lumMipTextures[to - 1],
-                 view.lumMipWidths[to - 1],   view.lumMipHeights[to - 1]};
-}
-
-/// Writes the scene's log luminance into the top luminance mip and
-/// averages it down the chain through the bloom's downsample filter, a
-/// generic weighted average: averaging log luminance yields its geometric
-/// mean.
-void draw_luminance_chain(const FrameFlushContext &ctx) noexcept {
-  const BackendState &backend = ctx.backend;
-  const RenderDevice *dev = ctx.dev;
-  const RenderViewResources &view = backend.view();
-  bind_pass_target(dev, view.lumMipTargets[0],
-                   {0, 0, view.lumMipWidths[0], view.lumMipHeights[0]},
-                   fullscreen_post_state());
-  dev->bind_program(backend.luminanceProgram);
-  dev->bind_texture_slot(0U, post_chain_input(ctx));
-  if (backend.lumSceneColorLoc.valid()) {
-    dev->set_param_i32(backend.lumSceneColorLoc, 0);
-  }
-  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
-  dev->bind_program(backend.lumDownsampleProgram);
-  for (int i = 1; i < BackendState::kLuminanceMipLevels; ++i) {
-    draw_mip_step(dev, backend.emptyGeometry, luminance_step(view, i),
-                  backend.lumDownInputLoc, backend.lumDownTexelSizeLoc);
-  }
-}
-
-/// Adaptation: the last luminance mip's average becomes a target exposure,
-/// and last frame's exposure moves toward it by the fraction an
-/// exponential approach at r_auto_exposure_speed covers in the elapsed
-/// frame time. A long stall is capped so one hitch does not jump straight
-/// there.
-void draw_exposure_adaptation(FrameFlushContext &ctx) noexcept {
-  BackendState &backend = ctx.backend;
-  const RenderDevice *dev = ctx.dev;
-  RenderViewResources &view = backend.view();
-  constexpr float kMaxAdaptStepSeconds = 0.25F;
-  const float speed =
-      std::max(backend.cvars.autoExposureSpeed.get_float(1.5F), 0.0F);
-  const float minExposure = backend.cvars.autoExposureMin.get_float(0.1F);
-  const float maxExposure =
-      std::max(backend.cvars.autoExposureMax.get_float(10.0F), minExposure);
-  const float elapsed =
-      std::clamp(ctx.timeSeconds - view.lastExposureTimeSeconds, 0.0F,
-                 kMaxAdaptStepSeconds);
-  view.lastExposureTimeSeconds = ctx.timeSeconds;
-  const float adapt[4] = {math::exp_decay_factor(speed, elapsed), minExposure,
-                          maxExposure, view.exposureValid ? 1.0F : 0.0F};
-  const int next = 1 - view.exposureCurrent;
-  bind_pass_target(dev, view.exposureTargets[next], {0, 0, 1, 1});
-  dev->bind_program(backend.exposureAdaptProgram);
-  dev->bind_texture_slot(
-      0U, view.lumMipTextures[BackendState::kLuminanceMipLevels - 1]);
-  dev->set_param_i32(backend.adaptLuminanceLoc, 0);
-  dev->bind_texture_slot(1U, view.exposureTextures[view.exposureCurrent]);
-  dev->set_param_i32(backend.adaptPreviousLoc, 1);
-  dev->set_param_vec4(backend.adaptParamsLoc, adapt);
-  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
-  view.exposureCurrent = next;
-  view.exposureValid = true;
-}
-
-/// Runs auto exposure when it is on and every input it needs exists.
-/// Returns whether it ran. The adapted exposure is consumed by tonemap
-/// alone, so without the pair of tonemap parameters that read it the
-/// chain stays unrendered.
-bool flush_auto_exposure(FrameFlushContext &ctx) noexcept {
-  BackendState &backend = ctx.backend;
-  const bool enabled =
-      backend.autoExposureAvailable &&
-      backend.cvars.autoExposure.get_bool(false) &&
-      backend.tonemapExposureTextureLoc.valid() &&
-      backend.tonemapAutoExposureLoc.valid() &&
-      ensure_luminance_resources(backend, ctx.drawableWidth,
-                                 ctx.drawableHeight);
-  if (!enabled) {
-    // Resuming later adapts from that frame's scene, not a stale value.
-    backend.view().exposureValid = false;
-    return false;
-  }
-  gpu_profiler_begin_pass(GpuPassId::AutoExposure);
-  draw_luminance_chain(ctx);
-  draw_exposure_adaptation(ctx);
-  ctx.dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-  ctx.dev->bind_texture_slot(1U, kInvalidDeviceTexture);
-  ctx.dev->bind_program(kInvalidDeviceProgram);
-  gpu_profiler_end_pass(GpuPassId::AutoExposure);
-  return true;
-}
-
 /// The view's finishing settings: its own, or the cvars' when it brings
 /// none, in range either way.
 ViewPostSettings resolve_view_post(const BackendState &backend,
@@ -203,12 +108,14 @@ void bind_tonemap_grading(const RenderDevice *dev, const BackendState &backend,
   dev->set_param_vec4(backend.tonemapGradingLoc, grading);
 }
 
-/// Binds the tonemap's scene, exposure and operator inputs.
+/// Binds the tonemap's scene, exposure and operator inputs: the frame's
+/// adapted exposure (ctx.exposure) where the auto exposure pass ran, with
+/// the view's exposure as the compensation on top.
 void bind_tonemap_exposure(const FrameFlushContext &ctx,
-                           const ViewPostSettings &post,
-                           bool autoExposureEnabled) noexcept {
+                           const ViewPostSettings &post) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
+  const bool autoExposureEnabled = ctx.exposure != kInvalidDeviceTexture;
   dev->bind_texture_slot(0U, post_chain_input(ctx));
   if (backend.tonemapSceneColorLocation.valid()) {
     dev->set_param_i32(backend.tonemapSceneColorLocation, 0);
@@ -221,10 +128,8 @@ void bind_tonemap_exposure(const FrameFlushContext &ctx,
                        autoExposureEnabled ? 1 : 0);
   }
   if (backend.tonemapExposureTextureLoc.valid()) {
-    dev->bind_texture_slot(
-        2U, autoExposureEnabled
-                ? backend.view().exposureTextures[backend.view().exposureCurrent]
-                : backend.fallbackTexture2D);
+    dev->bind_texture_slot(2U, autoExposureEnabled ? ctx.exposure
+                                                   : backend.fallbackTexture2D);
     dev->set_param_i32(backend.tonemapExposureTextureLoc, 2);
   }
   if (backend.tonemapOperatorLocation.valid()) {
@@ -235,8 +140,8 @@ void bind_tonemap_exposure(const FrameFlushContext &ctx,
 
 /// Maps the HDR scene colour, with bloom composited, to the LDR final
 /// target through the view's exposure, display transform and grade.
-void flush_tonemap(FrameFlushContext &ctx, const ViewPostSettings &post,
-                   bool autoExposureEnabled) noexcept {
+void flush_tonemap(FrameFlushContext &ctx,
+                   const ViewPostSettings &post) noexcept {
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   gpu_profiler_begin_pass(GpuPassId::Tonemap);
@@ -244,7 +149,7 @@ void flush_tonemap(FrameFlushContext &ctx, const ViewPostSettings &post,
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
                    fullscreen_post_state());
   dev->bind_program(backend.tonemapProgram);
-  bind_tonemap_exposure(ctx, post, autoExposureEnabled);
+  bind_tonemap_exposure(ctx, post);
   const bool bindsBloomSlot = bind_tonemap_bloom(dev, backend, ctx.bloom);
   const bool grades = backend.tonemapGradingLoc.valid() &&
                       backend.tonemapGradingLutLoc.valid();
@@ -344,8 +249,7 @@ void draw_mip_step(const RenderDevice *dev, DeviceGeometryHandle geometry,
 void flush_post_chain(FrameFlushContext &ctx,
                       const ViewPostSettings *viewPost) noexcept {
   const ViewPostSettings post = resolve_view_post(ctx.backend, viewPost);
-  const bool autoExposureEnabled = flush_auto_exposure(ctx);
-  flush_tonemap(ctx, post, autoExposureEnabled);
+  flush_tonemap(ctx, post);
   flush_fxaa(ctx);
   // Only the Game view owns the back buffer; another view's image stays
   // in its own targets for the editor to draw.

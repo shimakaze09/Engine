@@ -19,6 +19,7 @@
 // without texture arrays is never asked for one: both array-backed shadow
 // sets stay unavailable while the cubemap point shadows still initialize.
 
+#include "auto_exposure_pass.h"
 #include "bloom_pass.h"
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -358,11 +359,15 @@ int check_init_with_missing_required_uniform() {
   if (!backend.deferredAvailable) {
     return 310;
   }
-  if (!backend.debugLineAvailable || !backend.autoExposureAvailable) {
+  // The frame pass set builds the bloom and auto exposure passes'
+  // programs; built here the same way, beside the backend's families.
+  AutoExposurePassResources exposure{};
+  const bool exposureAvailable =
+      init_auto_exposure_pass(exposure, render_device());
+  release_auto_exposure_pass(exposure, render_device());
+  if (!backend.debugLineAvailable || !exposureAvailable) {
     return 311;
   }
-  // The frame pass set builds the bloom pass's programs; built here the
-  // same way, beside the backend's families.
   BloomPassResources bloom{};
   const bool bloomAvailable = init_bloom_pass(bloom, render_device());
   release_bloom_pass(bloom, render_device());
@@ -388,6 +393,10 @@ int check_reload_transitions() {
 
   BackendState &backend = backend_state();
   const RenderDevice *dev = render_device();
+  // Built as the frame pass set builds it, and re-read on each reload as
+  // the set's resolve does.
+  AutoExposurePassResources exposure{};
+  static_cast<void>(init_auto_exposure_pass(exposure, dev));
   if (!backend.skyboxAvailable || !backend.shadowAvailable ||
       !backend.spotShadowAvailable || !backend.pointShadowAvailable ||
       !backend.ssaoAvailable ||
@@ -430,7 +439,7 @@ int check_reload_transitions() {
   }
   if (!backend.preethamSkyAvailable || !backend.hosekSkyAvailable ||
       !backend.deferredAvailable || !backend.debugLineAvailable ||
-      !backend.autoExposureAvailable) {
+      !resolve_auto_exposure_pass(exposure, dev)) {
     return 329;
   }
   if ((backend.skyboxShaderHandle == kInvalidShaderProgram) ||
@@ -468,6 +477,7 @@ int check_reload_transitions() {
   if (!backend.pointShadowAvailable || !backend.deferredAvailable) {
     return 337;
   }
+  release_auto_exposure_pass(exposure, dev);
   return 0;
 }
 
