@@ -1926,6 +1926,18 @@ if(ENGINE_BUILD_TOOLS)
     )
 
     add_test(
+        NAME engine_integration_asset_packer_init_meta_hidden
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/init_meta_hidden_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_init_meta_hidden_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_init_meta_hidden
+        PROPERTIES LABELS integration
+    )
+
+    add_test(
         NAME engine_integration_asset_packer_folder_settings
         COMMAND ${CMAKE_COMMAND}
             "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"

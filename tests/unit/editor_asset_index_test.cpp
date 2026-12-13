@@ -1,7 +1,9 @@
 // Verifies the content-browser asset index (issue #157): cold rebuild
 // classifies every file kind from its suffix alone — scene, material and
 // animation-controller documents included, none of which is opened to
-// guess its kind — and skips sidecar/internal files, .meta included; the
+// guess its kind — and skips sidecar/internal files, .meta included, and
+// what the catalog hides: dot-files, dot-folders and '~' folders, which it
+// neither lists nor enters (#1401); the
 // filter cache only recomputes on an actual filter or generation change
 // and handles the empty-query and no-match boundaries; a search finds an
 // asset in any folder, not only the one being viewed; typed-action kind routing
@@ -681,6 +683,70 @@ int check_overlong_paths_are_skipped() {
 }
 
 /// Runs this executable or test program.
+/// EXPECTATION (#1401): the browser hides what the catalog hides. A '~'
+/// folder (the project template's kind), a dot-folder and a dot-file are
+/// neither indexed nor listed as folders, however deep their content,
+/// while the ordinary content beside them is. On base the walk skipped
+/// only `.thumbnails`, listing the '~' folder and every file under it.
+int check_hidden_content_is_not_indexed() {
+  if (!rebuild_scratch_tree()) {
+    return 801;
+  }
+  char template_[1024] = {};
+  char samples[1024] = {};
+  char dotFolder[1024] = {};
+  char dotFile[1024] = {};
+  if (!make_scratch_path("templates~/empty/main.lua", template_,
+                         sizeof(template_)) ||
+      !make_scratch_path("sub/Samples~/demo.mesh", samples, sizeof(samples)) ||
+      !make_scratch_path(".cache/thing.lua", dotFolder, sizeof(dotFolder)) ||
+      !make_scratch_path(".hidden.lua", dotFile, sizeof(dotFile))) {
+    return 802;
+  }
+  for (const char *path : {template_, samples, dotFolder, dotFile}) {
+    std::error_code ec{};
+    std::filesystem::create_directories(
+        std::filesystem::path(path).parent_path(), ec);
+    if (ec || !write_text_file(path, "-- hidden\n")) {
+      return 803;
+    }
+  }
+  if (!rebuild_asset_index()) {
+    return 804;
+  }
+  if ((find_entry_by_leaf("thing.lua") == nullptr) ||
+      (find_entry_by_leaf("sub/nested.mesh") == nullptr)) {
+    std::fprintf(stderr, "the content beside the hidden paths was lost\n");
+    return 805;
+  }
+  if ((find_entry_by_leaf("templates~/empty/main.lua") != nullptr) ||
+      (find_entry_by_leaf("Samples~/demo.mesh") != nullptr) ||
+      (find_entry_by_leaf(".cache/thing.lua") != nullptr) ||
+      (find_entry_by_leaf(".hidden.lua") != nullptr)) {
+    std::fprintf(stderr, "a hidden path was indexed\n");
+    return 806;
+  }
+  char root[900] = {};
+  if (!scratch_root(root, sizeof(root))) {
+    return 807;
+  }
+  for (const std::string &folder :
+       {std::string(root), std::string(root) + "/sub"}) {
+    AssetChildFolderCache cache{};
+    static_cast<void>(refresh_child_folder_cache(folder.c_str(), &cache));
+    for (const std::string &child : cache.children) {
+      const std::string name = std::filesystem::path(child).filename().string();
+      if (name.empty() || (name[0] == '.') ||
+          (name.find('~') != std::string::npos)) {
+        std::fprintf(stderr, "a hidden folder was listed: %s\n",
+                     child.c_str());
+        return 808;
+      }
+    }
+  }
+  return 0;
+}
+
 int main() {
   struct NamedCheck {
     const char *name;
@@ -700,6 +766,8 @@ int main() {
       {"check_mesh_open_spawns_through_production_path",
        &check_mesh_open_spawns_through_production_path},
       {"check_overlong_paths_are_skipped", &check_overlong_paths_are_skipped},
+      {"check_hidden_content_is_not_indexed",
+       &check_hidden_content_is_not_indexed},
   };
 
   // The open-gate check saves and opens scenes, which adds them to the

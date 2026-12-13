@@ -14,7 +14,9 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <string>
 
+#include "engine/content/asset_catalog.h"
 #include "engine/core/string_util.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_asset_service.h"
@@ -355,6 +357,18 @@ Symbol extension_symbol(const char *extension) noexcept {
 /// class of pathological filesystem layouts).
 constexpr std::size_t kMaxPickerScanDepth = 32U;
 
+/// Whether `filename` ends in `extension`; any name does when the
+/// extension is null or empty.
+bool has_extension(const std::string &filename,
+                   const char *extension) noexcept {
+  if ((extension == nullptr) || (extension[0] == '\0')) {
+    return true;
+  }
+  const std::size_t extLen = std::strlen(extension);
+  return (filename.size() >= extLen) &&
+         (filename.compare(filename.size() - extLen, extLen, extension) == 0);
+}
+
 /// Collects up to maxResults VFS virtual paths ("<mount>/rel/...") under
 /// the editor asset root ending in `extension`, filtered by a case-
 /// insensitive substring `query`; returns the count written.
@@ -376,6 +390,12 @@ std::size_t scan_paths_by_extension(const std::filesystem::path &dir,
     if (written >= maxResults) {
       break;
     }
+    // What the catalog hides is not content a reference can name; a
+    // folder's parents were checked on the way down.
+    if (content::is_hidden_content_path(
+            entry.path().filename().generic_string().c_str())) {
+      continue;
+    }
     std::error_code entryEc{};
     if (entry.is_directory(entryEc) && !entryEc &&
         !entry.is_symlink(entryEc)) {
@@ -386,14 +406,8 @@ std::size_t scan_paths_by_extension(const std::filesystem::path &dir,
     if (!entry.is_regular_file(entryEc) || entryEc) {
       continue;
     }
-    const std::string filename = entry.path().filename().string();
-    if ((extension != nullptr) && (extension[0] != '\0')) {
-      const std::size_t extLen = std::strlen(extension);
-      if ((filename.size() < extLen) ||
-          (filename.compare(filename.size() - extLen, extLen, extension) !=
-           0)) {
-        continue;
-      }
+    if (!has_extension(entry.path().filename().string(), extension)) {
+      continue;
     }
     std::error_code relEc{};
     const std::filesystem::path relative =
