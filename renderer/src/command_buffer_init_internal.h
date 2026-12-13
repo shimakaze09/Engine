@@ -29,6 +29,14 @@ ShaderProgramHandle load_configured_shader_variant(
 /// is marked failed.
 bool init_backend_core(BackendState &backend) noexcept;
 
+/// Whether `dev` can run the deferred path's programs: the deferred
+/// lighting's sampler units top out at kIblBrdfLutUnit, so 16-unit devices
+/// (WebGL2's floor) pass. Checked before any deferred program is created,
+/// because creating one a device cannot run is not survivable everywhere
+/// (WebGL2's render-target limits fail at compile, fatal under bgfx).
+/// False for no device. Cannot fail.
+bool device_runs_deferred(const RenderDevice *dev) noexcept;
+
 /// Why scene rendering is unavailable when the engine's `what` shader
 /// program did not load, written into `out`: nearly always a missing or
 /// incomplete cook, so it names the folder the cooked binaries were read
@@ -120,10 +128,6 @@ bool resolve_environment_irradiance_program_state(
 bool resolve_environment_brdf_lut_program_state(
     BackendState &backend, const RenderDevice *dev) noexcept;
 
-/// G-Buffer geometry program.
-bool resolve_gbuffer_program_state(BackendState &backend,
-                                   const RenderDevice *dev) noexcept;
-
 /// Deferred lighting program: G-Buffer samplers, tiles, fog, IBL, SSAO,
 /// and every shadow family.
 bool resolve_deferred_light_program_state(BackendState &backend,
@@ -140,10 +144,6 @@ bool resolve_shadow_depth_program_state(BackendState &backend,
 /// Point-light cubemap shadow depth program.
 bool resolve_shadow_depth_point_program_state(
     BackendState &backend, const RenderDevice *dev) noexcept;
-
-/// Skinned G-Buffer variant; rebinds the BonePalette uniform block.
-bool resolve_gbuffer_skinned_program_state(BackendState &backend,
-                                           const RenderDevice *dev) noexcept;
 
 /// Skinned shadow depth variant; rebinds the BonePalette uniform block.
 bool resolve_shadow_depth_skinned_program_state(

@@ -144,12 +144,6 @@ bool is_texture_cubemap(TextureHandle) noexcept { return false; }
 void destroy_shader_program(ShaderProgramHandle) noexcept {}
 bool initialize_backend() noexcept { return true; }
 float gpu_profiler_pass_ms(GpuPassId) noexcept { return 0.0F; }
-void upload_skinned_gbuffer_uniforms(const BackendState &,
-                                     const RenderDevice *, const math::Mat4 &,
-                                     const math::Mat4 &, float,
-                                     const DrawCommand &, const math::Mat4 &,
-                                     const float *, DeviceTextureHandle *,
-                                     DeviceTextureHandle[4]) noexcept {}
 bool compute_tile_texture_layout(int, int, int,
                                  TileTextureLayout &outLayout) noexcept {
   outLayout = TileTextureLayout{};
@@ -193,7 +187,6 @@ void reset_backend() noexcept {
   g_mesh.geometry = DeviceGeometryHandle{7U};
   g_mesh.vertexCount = 3U;
   g_backend = BackendState{};
-  g_backend.gbufferProgram = DeviceProgramHandle{1U};
   g_backend.deferredLightProgram = DeviceProgramHandle{2U};
   g_backend.depthCopyProgram = DeviceProgramHandle{3U};
   g_backend.pbrProgram = DeviceProgramHandle{4U};

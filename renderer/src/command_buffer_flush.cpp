@@ -110,7 +110,6 @@ void begin_view_flush(BackendState &backend, const RenderDevice *dev,
     refresh_backend_program_state(backend, dev);
     backend.programCacheEpoch = reloadEpoch;
   }
-  backend.lastGbufferBonePalette = 0xFFFFFFFFU;
   backend.lastShadowBonePalette = 0xFFFFFFFFU;
   backend.lastShadowMaskedBonePalette = 0xFFFFFFFFU;
   if (gameView) {
@@ -193,6 +192,13 @@ void record_device_frame_stats(const RenderDevice *dev,
     stats.peakFramePasses = deviceStats.peakFramePasses;
     stats.framePassBudget = dev->caps.maxFramePasses;
   }
+}
+
+/// Whether the view draws the deferred path: r_deferred is on, the
+/// deferred lighting resolved and the G-buffer row can draw.
+bool view_uses_deferred(const BackendState &backend) noexcept {
+  return backend.deferredAvailable && engine_gbuffer_available(backend) &&
+         backend.cvars.deferred.get_bool(true);
 }
 
 /// Builds the backend, then its frame pass set, once each, before its
@@ -324,8 +330,7 @@ void flush_renderer_view(const RenderViewDesc &view,
   const IblSelection skyIbl = sky_ibl(backend, dev, envTexture,
                                       envSkyboxTexture, environmentBakeSettings);
 
-  const bool useDeferred =
-      backend.deferredAvailable && backend.cvars.deferred.get_bool(true);
+  const bool useDeferred = view_uses_deferred(backend);
   const int gbufferDebugMode = backend.cvars.gbufferDebug.get_int(0);
 
   const float aspect = static_cast<float>(backbufferWidth) /

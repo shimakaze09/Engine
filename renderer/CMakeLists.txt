@@ -90,6 +90,7 @@ engine_add_module_library(engine_renderer
     src/fxaa_pass.cpp
     src/fxaa_pass_programs.cpp
     src/gbuffer_pass.cpp
+    src/gbuffer_pass_programs.cpp
     src/motion_blur_pass.cpp
     src/taa_jitter.cpp
     src/velocity_pass.cpp

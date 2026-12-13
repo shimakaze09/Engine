@@ -36,71 +36,6 @@
 
 namespace engine::renderer {
 
-// REQUIRED: the transform set, the instancing switch, and the base
-// material color. OPTIONAL: time/foliage wind animation, the albedo
-// texture path (uHasAlbedoTexture=0 falls back to flat color), and the
-// scalar material tuning channels.
-bool resolve_gbuffer_program_state(BackendState &backend,
-                                   const RenderDevice *dev) noexcept {
-  backend.gbufferProgram = shader_device_program(backend.gbufferShaderHandle);
-  const DeviceProgramHandle gbufProg = backend.gbufferProgram;
-  if (gbufProg == kInvalidDeviceProgram) {
-    return false;
-  }
-  bool ok = true;
-  backend.gbufModelLoc = required_param(&ok, dev, gbufProg, "uModel");
-  backend.gbufViewLoc = required_param(&ok, dev, gbufProg, "uView");
-  backend.gbufProjectionLoc =
-      required_param(&ok, dev, gbufProg, "uProjection");
-  backend.gbufNormalMatrixLoc =
-      required_param(&ok, dev, gbufProg, "uNormalMatrix");
-  // Optional: the bgfx shader set omits the instancing toggle until the
-  // instancing unit lands, and both backends' flushes gate instanced
-  // submission on this param's validity.
-  backend.gbufUseInstancingLoc = dev->shader_param(gbufProg, "uUseInstancing");
-  backend.gbufTimeLoc = dev->shader_param(gbufProg, "uTime");
-  backend.gbufFoliageWindStrengthLoc =
-      dev->shader_param(gbufProg, "uFoliageWindStrength");
-  backend.gbufFoliageWindFrequencyLoc =
-      dev->shader_param(gbufProg, "uFoliageWindFrequency");
-  backend.gbufFoliagePhaseLoc =
-      dev->shader_param(gbufProg, "uFoliagePhase");
-  backend.gbufAlbedoLoc = required_param(&ok, dev, gbufProg, "uAlbedo");
-  backend.gbufHasAlbedoTextureLoc =
-      dev->shader_param(gbufProg, "uHasAlbedoTexture");
-  backend.gbufAlbedoTextureLoc =
-      dev->shader_param(gbufProg, "uAlbedoTexture");
-  backend.gbufMetallicLoc = dev->shader_param(gbufProg, "uMetallic");
-  backend.gbufRoughnessLoc = dev->shader_param(gbufProg, "uRoughness");
-  backend.gbufAOLoc = dev->shader_param(gbufProg, "uAO");
-  backend.gbufEmissiveLoc = dev->shader_param(gbufProg, "uEmissive");
-  //: texture-backed PBR material slots — all optional, like the
-  // albedo texture above (a dropped uniform just means uHasXTexture stays
-  // unset and the fragment shader falls back to scalar-only).
-  backend.gbufHasMetallicRoughnessTextureLoc =
-      dev->shader_param(gbufProg, "uHasMetallicRoughnessTexture");
-  backend.gbufMetallicRoughnessTextureLoc =
-      dev->shader_param(gbufProg, "uMetallicRoughnessTexture");
-  backend.gbufHasEmissiveTextureLoc =
-      dev->shader_param(gbufProg, "uHasEmissiveTexture");
-  backend.gbufEmissiveTextureLoc =
-      dev->shader_param(gbufProg, "uEmissiveTexture");
-  backend.gbufHasOcclusionTextureLoc =
-      dev->shader_param(gbufProg, "uHasOcclusionTexture");
-  backend.gbufOcclusionTextureLoc =
-      dev->shader_param(gbufProg, "uOcclusionTexture");
-  backend.gbufHasOpacityTextureLoc =
-      dev->shader_param(gbufProg, "uHasOpacityTexture");
-  backend.gbufOpacityTextureLoc =
-      dev->shader_param(gbufProg, "uOpacityTexture");
-  backend.gbufAlphaModeLoc = dev->shader_param(gbufProg, "uAlphaMode");
-  backend.gbufAlphaCutoffLoc =
-      dev->shader_param(gbufProg, "uAlphaCutoff");
-  backend.gbufUvTilingLoc = dev->shader_param(gbufProg, "uUvTiling");
-  backend.gbufUvOffsetLoc = dev->shader_param(gbufProg, "uUvOffset");
-  return ok;
-}
-
 // REQUIRED: the four G-Buffer samplers (samplers default to unit 0, so a
 // dropped binding silently reads the wrong texture), the tile/light-data
 // textures with the X tile count and light counts, the inverse
@@ -281,78 +216,6 @@ bool resolve_shadow_depth_point_program_state(
   return ok;
 }
 
-// REQUIRED: the same transform/instancing/base-color set as the static
-// G-Buffer resolver plus the BonePalette block binding (skinning is only
-// initialized on UBO-capable devices). OPTIONAL: the same animation,
-// texture-path, and material-tuning uniforms.
-bool resolve_gbuffer_skinned_program_state(BackendState &backend,
-                                           const RenderDevice *dev) noexcept {
-  backend.gbufferSkinnedProgram =
-      shader_device_program(backend.gbufferSkinnedShaderHandle);
-  const DeviceProgramHandle skinnedProg = backend.gbufferSkinnedProgram;
-  if (skinnedProg == kInvalidDeviceProgram) {
-    return false;
-  }
-  bool ok = true;
-  backend.gbufSkinnedModelLoc =
-      required_param(&ok, dev, skinnedProg, "uModel");
-  backend.gbufSkinnedViewLoc =
-      required_param(&ok, dev, skinnedProg, "uView");
-  backend.gbufSkinnedProjectionLoc =
-      required_param(&ok, dev, skinnedProg, "uProjection");
-  backend.gbufSkinnedNormalMatrixLoc =
-      required_param(&ok, dev, skinnedProg, "uNormalMatrix");
-  // Optional for the same reason as the static G-buffer resolver: the
-  // flushes gate instanced submission on this param's validity.
-  backend.gbufSkinnedUseInstancingLoc =
-      dev->shader_param(skinnedProg, "uUseInstancing");
-  backend.gbufSkinnedTimeLoc = dev->shader_param(skinnedProg, "uTime");
-  backend.gbufSkinnedAlbedoLoc =
-      required_param(&ok, dev, skinnedProg, "uAlbedo");
-  backend.gbufSkinnedHasAlbedoTextureLoc =
-      dev->shader_param(skinnedProg, "uHasAlbedoTexture");
-  backend.gbufSkinnedAlbedoTextureLoc =
-      dev->shader_param(skinnedProg, "uAlbedoTexture");
-  backend.gbufSkinnedMetallicLoc =
-      dev->shader_param(skinnedProg, "uMetallic");
-  backend.gbufSkinnedRoughnessLoc =
-      dev->shader_param(skinnedProg, "uRoughness");
-  backend.gbufSkinnedAOLoc = dev->shader_param(skinnedProg, "uAO");
-  backend.gbufSkinnedEmissiveLoc =
-      dev->shader_param(skinnedProg, "uEmissive");
-  //: texture-backed PBR material slots, same optional-uniform
-  // contract as the static G-buffer program above.
-  backend.gbufSkinnedHasMetallicRoughnessTextureLoc =
-      dev->shader_param(skinnedProg, "uHasMetallicRoughnessTexture");
-  backend.gbufSkinnedMetallicRoughnessTextureLoc =
-      dev->shader_param(skinnedProg, "uMetallicRoughnessTexture");
-  backend.gbufSkinnedHasEmissiveTextureLoc =
-      dev->shader_param(skinnedProg, "uHasEmissiveTexture");
-  backend.gbufSkinnedEmissiveTextureLoc =
-      dev->shader_param(skinnedProg, "uEmissiveTexture");
-  backend.gbufSkinnedHasOcclusionTextureLoc =
-      dev->shader_param(skinnedProg, "uHasOcclusionTexture");
-  backend.gbufSkinnedOcclusionTextureLoc =
-      dev->shader_param(skinnedProg, "uOcclusionTexture");
-  backend.gbufSkinnedHasOpacityTextureLoc =
-      dev->shader_param(skinnedProg, "uHasOpacityTexture");
-  backend.gbufSkinnedOpacityTextureLoc =
-      dev->shader_param(skinnedProg, "uOpacityTexture");
-  backend.gbufSkinnedAlphaModeLoc =
-      dev->shader_param(skinnedProg, "uAlphaMode");
-  backend.gbufSkinnedAlphaCutoffLoc =
-      dev->shader_param(skinnedProg, "uAlphaCutoff");
-  backend.gbufSkinnedUvTilingLoc =
-      dev->shader_param(skinnedProg, "uUvTiling");
-  backend.gbufSkinnedUvOffsetLoc =
-      dev->shader_param(skinnedProg, "uUvOffset");
-  backend.gbufSkinnedBonesParam = dev->shader_param(skinnedProg, "uBones");
-  if (!backend.gbufSkinnedBonesParam.valid()) {
-    ok = false;
-  }
-  return ok;
-}
-
 // REQUIRED: u_lightMVP and the BonePalette block binding — without the
 // palette the variant renders bind-pose depth, which the static program
 // already provides. On failure the cached program id is zeroed because
@@ -377,6 +240,11 @@ bool resolve_shadow_depth_skinned_program_state(
     backend.shadowDepthSkinnedProgram = kInvalidDeviceProgram;
   }
   return ok;
+}
+
+bool device_runs_deferred(const RenderDevice *dev) noexcept {
+  return (dev != nullptr) && (dev->caps.maxTextureSamplers >=
+                              static_cast<std::uint16_t>(kIblBrdfLutUnit + 1));
 }
 
 void init_backend_lighting(BackendState &backend,
@@ -415,38 +283,16 @@ void init_backend_lighting(BackendState &backend,
   core::cvar_register_int("r_height_fog_steps", 8,
                           "Height fog ray-march step count");
   // Load deferred rendering shaders (soft-fail: falls back to forward).
-  bool deferredOk = true;
-
-  // Capability gate before any deferred program exists: the deferred
-  // lighting unit map tops out at kIblBrdfLutUnit (15, so 16-unit
-  // devices — WebGL2's floor — pass),
-  // and creating programs a device cannot run is not survivable
-  // everywhere (WebGL2's MRT limits fail at compile, fatal under bgfx).
-  {
-    const std::uint16_t requiredUnits =
-        static_cast<std::uint16_t>(kIblBrdfLutUnit + 1);
-    const std::uint16_t supported = dev->caps.maxTextureSamplers;
-    if (supported < requiredUnits) {
-      char msg[160] = {};
-      std::snprintf(msg, sizeof(msg),
-                    "deferred path unavailable: device supports %u sampler "
-                    "units, deferred lighting needs %u — forward path active",
-                    static_cast<unsigned>(supported),
-                    static_cast<unsigned>(requiredUnits));
-      core::log_message(core::LogLevel::Info, "renderer", msg);
-      deferredOk = false;
-    }
-  }
-
-  ShaderProgramHandle gbufferShader{};
-  if (deferredOk) {
-    gbufferShader = load_configured_shader_program(
-        "gbuffer.vert", "gbuffer.frag");
-  }
-  if (deferredOk && (gbufferShader == kInvalidShaderProgram)) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "G-Buffer shader not available — deferred path disabled");
-    deferredOk = false;
+  // The G-buffer's programs are the G-buffer pass's (gbuffer_pass.h).
+  bool deferredOk = device_runs_deferred(dev);
+  if (!deferredOk) {
+    char msg[160] = {};
+    std::snprintf(msg, sizeof(msg),
+                  "deferred path unavailable: device supports %u sampler "
+                  "units, deferred lighting needs %u — forward path active",
+                  static_cast<unsigned>(dev->caps.maxTextureSamplers),
+                  static_cast<unsigned>(kIblBrdfLutUnit + 1));
+    core::log_message(core::LogLevel::Info, "renderer", msg);
   }
 
   ShaderProgramHandle deferredLightShader{};
@@ -460,7 +306,6 @@ void init_backend_lighting(BackendState &backend,
       core::log_message(
           core::LogLevel::Warning, "renderer",
           "deferred lighting shader not available — deferred path disabled");
-      destroy_shader_program(gbufferShader);
       deferredOk = false;
     }
   }
@@ -476,14 +321,8 @@ void init_backend_lighting(BackendState &backend,
   }
 
   if (deferredOk) {
-    backend.gbufferShaderHandle = gbufferShader;
-    const bool gbufferUniformsOk = resolve_gbuffer_program_state(backend, dev);
-
     backend.deferredLightShaderHandle = deferredLightShader;
-    const bool deferredLightUniformsOk =
-        resolve_deferred_light_program_state(backend, dev);
-
-    if (gbufferUniformsOk && deferredLightUniformsOk) {
+    if (resolve_deferred_light_program_state(backend, dev)) {
       backend.deferredAvailable = true;
       if (gbufferDebugShader != kInvalidShaderProgram) {
         backend.gbufferDebugShaderHandle = gbufferDebugShader;
@@ -507,23 +346,6 @@ void init_backend_lighting(BackendState &backend,
                             "overdraw deferred output on this backend");
         }
       }
-      // Instanced G-buffer sibling (soft-fail: batches fall back to
-      // per-command draws) — loaded only on backends without a runtime
-      // instancing toggle; uniforms resolve through the backend's
-      // global-by-name registry.
-      if (!backend.gbufUseInstancingLoc.valid() && dev->caps.instancing) {
-        const ShaderDefine instancedDefine{"INSTANCED", "1"};
-        const ShaderProgramHandle instanced = load_configured_shader_variant(
-            "gbuffer.vert", "gbuffer.frag", &instancedDefine, 1U);
-        if (instanced != kInvalidShaderProgram) {
-          backend.gbufferInstancedShaderHandle = instanced;
-          backend.gbufferInstancedProgram = shader_device_program(instanced);
-        } else {
-          core::log_message(core::LogLevel::Info, "renderer",
-                            "instanced G-buffer program unavailable — "
-                            "batches draw per command");
-        }
-      }
     } else {
       core::log_message(core::LogLevel::Warning, "renderer",
                         "deferred shaders missing required uniforms — "
@@ -532,10 +354,7 @@ void init_backend_lighting(BackendState &backend,
         destroy_shader_program(gbufferDebugShader);
       }
       destroy_shader_program(deferredLightShader);
-      destroy_shader_program(gbufferShader);
-      backend.gbufferShaderHandle = ShaderProgramHandle{};
       backend.deferredLightShaderHandle = ShaderProgramHandle{};
-      backend.gbufferProgram = kInvalidDeviceProgram;
       backend.deferredLightProgram = kInvalidDeviceProgram;
       deferredOk = false;
     }
@@ -612,32 +431,14 @@ void init_backend_lighting(BackendState &backend,
     }
   }
 
-  // GPU skinning (soft-fail: skinned meshes render in bind pose). The
-  // shared vocabulary uploads palettes as plain mat4 arrays into
-  // each skinned program, so no uniform buffer (and no
-  // caps.uniformBlocks dependency) remains. The G-buffer variant exists
-  // only with the deferred path; the shadow variant only needs shadows,
-  // because a skinned mesh casts from its pose whichever path lights it.
+  // Skinned shadow casters (soft-fail: they cast bind-pose shadows).
+  // Palettes upload as plain mat4 arrays into each skinned program, so no
+  // uniform buffer (and no caps.uniformBlocks dependency) remains. The
+  // variant only needs shadows, because a skinned mesh casts from its pose
+  // whichever path lights it; the skinned G-buffer program is the
+  // G-buffer pass's (gbuffer_pass.h).
   if (dev->set_param_mat4_array != nullptr) {
     const ShaderDefine skinnedDefine{"SKINNED", "1"};
-    if (backend.deferredAvailable) {
-      const ShaderProgramHandle skinnedGbufferShader =
-          load_configured_shader_variant("gbuffer.vert", "gbuffer.frag",
-                                         &skinnedDefine, 1U);
-      backend.gbufferSkinnedShaderHandle = skinnedGbufferShader;
-      if (resolve_gbuffer_skinned_program_state(backend, dev)) {
-        backend.skinningAvailable = true;
-      } else {
-        if (skinnedGbufferShader != kInvalidShaderProgram) {
-          destroy_shader_program(skinnedGbufferShader);
-        }
-        backend.gbufferSkinnedShaderHandle = ShaderProgramHandle{};
-        backend.gbufferSkinnedProgram = kInvalidDeviceProgram;
-        core::log_message(core::LogLevel::Warning, "renderer",
-                          "skinned G-buffer shader not available — GPU "
-                          "skinning disabled");
-      }
-    }
     if (backend.shadowAvailable) {
       const ShaderProgramHandle skinnedShadowShader =
           load_configured_shader_variant(

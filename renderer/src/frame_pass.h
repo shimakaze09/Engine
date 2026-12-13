@@ -306,6 +306,13 @@ void run_frame_pass_set(FramePassSet &set, FrameFlushContext &ctx) noexcept;
 /// passes and the present.
 std::span<const FramePass> engine_frame_passes() noexcept;
 
+/// Whether the G-buffer row (gbuffer_pass.h) can draw: its state is built
+/// and its static program resolved. The frame setup asks it, with the
+/// deferred lighting's own availability, before choosing the deferred
+/// path, which without it would light a G-buffer nothing drew. False
+/// before the set is built. Cannot fail.
+bool engine_gbuffer_available(const BackendState &backend) noexcept;
+
 /// The sub-pixel jitter the current view's (backend.currentView)
 /// projection takes this frame: the temporal AA row's (taa_pass.h), read
 /// from the state backend.framePasses keeps for it, while that row will

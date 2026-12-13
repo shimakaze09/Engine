@@ -1,8 +1,11 @@
-// Implements the G-buffer pass declared in command_buffer_flush_internal.h:
-// the deferred path's opaque, physically based batches drawn into the
+// Implements the G-buffer pass's flush declared in gbuffer_pass.h: the
+// deferred path's opaque, physically based batches drawn into the
 // G-buffer's targets, a batch at a time, instanced where the batch allows
 // it and posed through the skinned program where a command carries a
-// palette.
+// palette. The static and the skinned program read the same parameters
+// (GBufferProgram), so one set of uploads serves both.
+
+#include "gbuffer_pass.h"
 
 #include "pass_target.h"
 
@@ -27,26 +30,10 @@ namespace {
 /// bound, so a run of draws sharing a texture binds it once.
 struct GBufferDraw final {
   FrameFlushContext &ctx;
-  MaterialTextureUniformLocs materialLocs{};
+  GBufferPassResources &pass;
   DeviceTextureHandle boundAlbedo{};
   DeviceTextureHandle boundMaterial[4] = {};
 };
-
-MaterialTextureUniformLocs
-gbuffer_material_locs(const BackendState &backend) noexcept {
-  return MaterialTextureUniformLocs{backend.gbufHasMetallicRoughnessTextureLoc,
-                                    backend.gbufMetallicRoughnessTextureLoc,
-                                    backend.gbufHasEmissiveTextureLoc,
-                                    backend.gbufEmissiveTextureLoc,
-                                    backend.gbufHasOcclusionTextureLoc,
-                                    backend.gbufOcclusionTextureLoc,
-                                    backend.gbufHasOpacityTextureLoc,
-                                    backend.gbufOpacityTextureLoc,
-                                    backend.gbufAlphaModeLoc,
-                                    backend.gbufAlphaCutoffLoc,
-                                    backend.gbufUvTilingLoc,
-                                    backend.gbufUvOffsetLoc};
-}
 
 /// Draws `mesh` once, indexed when it has indices, and counts it.
 void draw_mesh(const RenderDevice *dev, const GpuMesh &mesh,
@@ -63,54 +50,100 @@ void draw_mesh(const RenderDevice *dev, const GpuMesh &mesh,
             static_cast<std::int32_t>(mesh.vertexCount));
 }
 
+/// Uploads what every draw of the view shares to the bound `program`: the
+/// camera, the time, and the albedo sampler's unit.
+void upload_view(const FrameFlushContext &ctx,
+                 const GBufferProgram &program) noexcept {
+  const RenderDevice *dev = ctx.dev;
+  if (program.view.valid()) {
+    dev->set_param_mat4(program.view, &ctx.viewMat.columns[0].x);
+  }
+  if (program.projection.valid()) {
+    dev->set_param_mat4(program.projection, &ctx.projMat.columns[0].x);
+  }
+  if (program.time.valid()) {
+    dev->set_param_f32(program.time, ctx.timeSeconds);
+  }
+  if (program.albedoTexture.valid()) {
+    dev->set_param_i32(program.albedoTexture, 0);
+  }
+}
+
 /// Binds `command`'s albedo texture on unit 0, or the fallback, which
 /// WebGL needs rather than nothing: it rejects draws whose declared
 /// samplers still reference the pass's render target.
-void bind_albedo(GBufferDraw &draw, const DrawCommand &command) noexcept {
-  const BackendState &backend = draw.ctx.backend;
+void bind_albedo(GBufferDraw &draw, const GBufferProgram &program,
+                 const DrawCommand &command) noexcept {
   const RenderDevice *dev = draw.ctx.dev;
   const DeviceTextureHandle albedoTex =
       texture_device_handle(command.material.albedoTexture);
   const bool hasAlbedoTex =
       (command.material.albedoTexture != kInvalidTextureHandle) &&
       (albedoTex != kInvalidDeviceTexture);
-  if (backend.gbufHasAlbedoTextureLoc.valid()) {
-    dev->set_param_i32(backend.gbufHasAlbedoTextureLoc, hasAlbedoTex ? 1 : 0);
+  if (program.hasAlbedoTexture.valid()) {
+    dev->set_param_i32(program.hasAlbedoTexture, hasAlbedoTex ? 1 : 0);
   }
   const DeviceTextureHandle wanted =
-      hasAlbedoTex ? albedoTex : backend.fallbackTexture2D;
+      hasAlbedoTex ? albedoTex : draw.ctx.backend.fallbackTexture2D;
   if (wanted != draw.boundAlbedo) {
     dev->bind_texture_slot(0U, wanted);
     draw.boundAlbedo = wanted;
   }
 }
 
-/// Uploads the values and textures every command of a batch shares, from
-/// its first command.
-void upload_batch_material(GBufferDraw &draw,
-                           const DrawCommand &command) noexcept {
-  const BackendState &backend = draw.ctx.backend;
+/// Uploads `command`'s foliage wind.
+void upload_foliage(const RenderDevice *dev, const GBufferProgram &program,
+                    const DrawCommand &command) noexcept {
+  if (program.foliageWindStrength.valid()) {
+    dev->set_param_f32(program.foliageWindStrength,
+                       command.foliageWindStrength);
+  }
+  if (program.foliageWindFrequency.valid()) {
+    dev->set_param_f32(program.foliageWindFrequency,
+                       command.foliageWindFrequency);
+  }
+  if (program.foliagePhase.valid()) {
+    dev->set_param_f32(program.foliagePhase, command.foliageWindPhase);
+  }
+}
+
+/// Uploads `command`'s material, its textures and its foliage wind to the
+/// bound `program`.
+void upload_material(GBufferDraw &draw, const GBufferProgram &program,
+                     const DrawCommand &command) noexcept {
   const RenderDevice *dev = draw.ctx.dev;
   const Material &material = command.material;
-  if (backend.gbufAlbedoLoc.valid()) {
-    dev->set_param_vec3(backend.gbufAlbedoLoc, &material.albedo.x);
+  if (program.albedo.valid()) {
+    dev->set_param_vec3(program.albedo, &material.albedo.x);
   }
-  if (backend.gbufMetallicLoc.valid()) {
-    dev->set_param_f32(backend.gbufMetallicLoc, material.metallic);
+  if (program.metallic.valid()) {
+    dev->set_param_f32(program.metallic, material.metallic);
   }
-  if (backend.gbufRoughnessLoc.valid()) {
-    dev->set_param_f32(backend.gbufRoughnessLoc, material.roughness);
+  if (program.roughness.valid()) {
+    dev->set_param_f32(program.roughness, material.roughness);
   }
-  if (backend.gbufAOLoc.valid()) {
-    dev->set_param_f32(backend.gbufAOLoc, 1.0F);
+  if (program.ambientOcclusion.valid()) {
+    dev->set_param_f32(program.ambientOcclusion, 1.0F);
   }
-  if (backend.gbufEmissiveLoc.valid()) {
-    dev->set_param_vec3(backend.gbufEmissiveLoc, &material.emissive.x);
+  if (program.emissive.valid()) {
+    dev->set_param_vec3(program.emissive, &material.emissive.x);
   }
-  bind_albedo(draw, command);
-  upload_material_texture_slots(draw.materialLocs, dev, material,
-                                backend.fallbackTexture2D, draw.boundMaterial);
-  upload_gbuffer_foliage_uniforms(backend, dev, command);
+  bind_albedo(draw, program, command);
+  upload_material_texture_slots(program.material, dev, material,
+                                draw.ctx.backend.fallbackTexture2D,
+                                draw.boundMaterial);
+  upload_foliage(dev, program, command);
+}
+
+/// Uploads one draw's model and normal matrices to the bound `program`.
+void upload_model(const RenderDevice *dev, const GBufferProgram &program,
+                  const math::Mat4 &model, const float *normalMatrix) noexcept {
+  if (program.model.valid()) {
+    dev->set_param_mat4(program.model, &model.columns[0].x);
+  }
+  if (program.normalMatrix.valid()) {
+    dev->set_param_mat3(program.normalMatrix, normalMatrix);
+  }
 }
 
 /// Draws all of `batch` in one instanced draw, through the shader's
@@ -119,21 +152,20 @@ void upload_batch_material(GBufferDraw &draw,
 /// batch cannot be instanced, so the caller draws it a command at a time.
 bool draw_batch_instanced(GBufferDraw &draw, const StaticMeshBatch &batch,
                           const GpuMesh &mesh) noexcept {
-  BackendState &backend = draw.ctx.backend;
+  const GBufferPassResources &pass = draw.pass;
   const RenderDevice *dev = draw.ctx.dev;
-  const bool viaProgram =
-      !backend.gbufUseInstancingLoc.valid() &&
-      (backend.gbufferInstancedProgram != kInvalidDeviceProgram);
+  const bool viaProgram = !pass.base.useInstancing.valid() &&
+                          (pass.instancedProgram != kInvalidDeviceProgram);
   if ((batch.count <= 1U) || mesh.hasSkin || (mesh.indexCount == 0U) ||
-      !(backend.gbufUseInstancingLoc.valid() || viaProgram) ||
-      !upload_instance_matrices(backend, dev, mesh, draw.ctx.commandBufferView,
-                                batch)) {
+      !(pass.base.useInstancing.valid() || viaProgram) ||
+      !upload_instance_matrices(draw.ctx.backend, dev, mesh,
+                                draw.ctx.commandBufferView, batch)) {
     return false;
   }
   if (viaProgram) {
-    dev->bind_program(backend.gbufferInstancedProgram);
+    dev->bind_program(pass.instancedProgram);
   } else {
-    dev->set_param_i32(backend.gbufUseInstancingLoc, 1);
+    dev->set_param_i32(pass.base.useInstancing, 1);
   }
   RendererFrameStats &stats = draw.ctx.frameStats;
   ++stats.drawCalls;
@@ -143,7 +175,7 @@ bool draw_batch_instanced(GBufferDraw &draw, const StaticMeshBatch &batch,
                               static_cast<std::int32_t>(mesh.indexCount),
                               static_cast<std::int32_t>(batch.count));
   if (viaProgram) {
-    dev->bind_program(backend.gbufferProgram);
+    dev->bind_program(pass.base.program);
   }
   return true;
 }
@@ -156,32 +188,33 @@ bool draw_batch_instanced(GBufferDraw &draw, const StaticMeshBatch &batch,
 bool draw_skinned(GBufferDraw &draw, const DrawCommand &command,
                   const GpuMesh &mesh, const math::Mat4 &model,
                   const float *normalMatrix) noexcept {
-  BackendState &backend = draw.ctx.backend;
+  GBufferPassResources &pass = draw.pass;
   const RenderDevice *dev = draw.ctx.dev;
   if (!mesh.hasSkin || (command.skinPalette == kInvalidSkinPalette) ||
-      (backend.gbufferSkinnedProgram == kInvalidDeviceProgram)) {
+      !pass.skinnedAvailable) {
     return false;
   }
-  dev->bind_program(backend.gbufferSkinnedProgram);
-  if (!upload_bone_palette(dev, command.skinPalette,
-                           backend.gbufSkinnedBonesParam,
-                           &backend.lastGbufferBonePalette)) {
-    dev->bind_program(backend.gbufferProgram);
+  const GBufferProgram &skinned = pass.skinned;
+  dev->bind_program(skinned.program);
+  if (!upload_bone_palette(dev, command.skinPalette, skinned.bones,
+                           &pass.lastBonePalette)) {
+    dev->bind_program(pass.base.program);
     return false;
   }
-  const FrameFlushContext &ctx = draw.ctx;
-  upload_skinned_gbuffer_uniforms(backend, dev, ctx.viewMat, ctx.projMat,
-                                  ctx.timeSeconds, command, model, normalMatrix,
-                                  &draw.boundAlbedo, draw.boundMaterial);
+  upload_view(draw.ctx, skinned);
+  if (skinned.useInstancing.valid()) {
+    dev->set_param_i32(skinned.useInstancing, 0);
+  }
+  upload_model(dev, skinned, model, normalMatrix);
+  upload_material(draw, skinned, command);
   draw_mesh(dev, mesh, draw.ctx.frameStats);
-  dev->bind_program(backend.gbufferProgram);
+  dev->bind_program(pass.base.program);
   return true;
 }
 
 /// Draws one command of a batch with its own model matrix.
 void draw_gbuffer_command(GBufferDraw &draw, const DrawCommand &command,
                           const GpuMesh &mesh) noexcept {
-  const BackendState &backend = draw.ctx.backend;
   const RenderDevice *dev = draw.ctx.dev;
   const math::Mat4 model = compute_model_matrix(command);
   float normalMatrix[9] = {};
@@ -189,13 +222,8 @@ void draw_gbuffer_command(GBufferDraw &draw, const DrawCommand &command,
   if (draw_skinned(draw, command, mesh, model, normalMatrix)) {
     return;
   }
-  upload_gbuffer_foliage_uniforms(backend, dev, command);
-  if (backend.gbufModelLoc.valid()) {
-    dev->set_param_mat4(backend.gbufModelLoc, &model.columns[0].x);
-  }
-  if (backend.gbufNormalMatrixLoc.valid()) {
-    dev->set_param_mat3(backend.gbufNormalMatrixLoc, normalMatrix);
-  }
+  upload_foliage(dev, draw.pass.base, command);
+  upload_model(dev, draw.pass.base, model, normalMatrix);
   draw_mesh(dev, mesh, draw.ctx.frameStats);
 }
 
@@ -218,12 +246,12 @@ void draw_gbuffer_batch(GBufferDraw &draw,
       (mesh->vertexCount == 0U)) {
     return;
   }
-  upload_batch_material(draw, command);
+  upload_material(draw, draw.pass.base, command);
   if (draw_batch_instanced(draw, batch, *mesh)) {
     return;
   }
-  if (ctx.backend.gbufUseInstancingLoc.valid()) {
-    ctx.dev->set_param_i32(ctx.backend.gbufUseInstancingLoc, 0);
+  if (draw.pass.base.useInstancing.valid()) {
+    ctx.dev->set_param_i32(draw.pass.base.useInstancing, 0);
   }
   for (std::uint32_t local = 0U; local < batch.count; ++local) {
     draw_gbuffer_command(
@@ -236,8 +264,8 @@ void draw_gbuffer_batch(GBufferDraw &draw,
 
 } // namespace
 
-void flush_gbuffer_pass(FrameFlushContext &ctx) noexcept {
-  BackendState &backend = ctx.backend;
+void flush_gbuffer_pass(FrameFlushContext &ctx,
+                        GBufferPassResources &pass) noexcept {
   const RenderDevice *dev = ctx.dev;
   gpu_profiler_begin_pass(GpuPassId::GBuffer);
   bind_pass_target(
@@ -245,22 +273,13 @@ void flush_gbuffer_pass(FrameFlushContext &ctx) noexcept {
       {0, 0, ctx.drawableWidth, ctx.drawableHeight},
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
   dev->clear(ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 0.0F);
-  dev->bind_program(backend.gbufferProgram);
-  if (backend.gbufViewLoc.valid()) {
-    dev->set_param_mat4(backend.gbufViewLoc, &ctx.viewMat.columns[0].x);
-  }
-  if (backend.gbufProjectionLoc.valid()) {
-    dev->set_param_mat4(backend.gbufProjectionLoc, &ctx.projMat.columns[0].x);
-  }
-  if (backend.gbufTimeLoc.valid()) {
-    dev->set_param_f32(backend.gbufTimeLoc, ctx.timeSeconds);
-  }
-  if (backend.gbufAlbedoTextureLoc.valid()) {
-    dev->set_param_i32(backend.gbufAlbedoTextureLoc, 0);
-  }
-  GBufferDraw draw{ctx, gbuffer_material_locs(backend)};
+  // Palette contents are the frame's, so this view's pass uploads afresh.
+  pass.lastBonePalette = 0xFFFFFFFFU;
+  dev->bind_program(pass.base.program);
+  upload_view(ctx, pass.base);
+  GBufferDraw draw{ctx, pass};
   for (std::size_t i = 0U; i < ctx.opaqueBatchCount; ++i) {
-    draw_gbuffer_batch(draw, backend.staticMeshBatches[i]);
+    draw_gbuffer_batch(draw, ctx.backend.staticMeshBatches[i]);
   }
   dev->bind_program(kInvalidDeviceProgram);
   gpu_profiler_end_pass(GpuPassId::GBuffer);

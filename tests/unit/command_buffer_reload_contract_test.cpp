@@ -33,6 +33,7 @@
 #include "engine/renderer/render_settings_table.h"
 #include "engine/renderer/shader_system.h"
 #include "fxaa_pass.h"
+#include "gbuffer_pass.h"
 #include "ssao_pass.h"
 
 #include "../fake_render_device.h"
@@ -365,7 +366,12 @@ int check_init_with_missing_required_uniform() {
       !backend.environmentBrdfLutAvailable) {
     return 309;
   }
-  if (!backend.deferredAvailable) {
+  // The G-buffer's programs are its pass's, built as the frame pass set
+  // builds them.
+  GBufferPassResources gbuffer{};
+  const bool gbufferAvailable = init_gbuffer_pass(gbuffer, render_device());
+  release_gbuffer_pass(gbuffer, render_device());
+  if (!backend.deferredAvailable || !gbufferAvailable) {
     return 310;
   }
   // The frame pass set builds the bloom, auto exposure and FXAA passes'
