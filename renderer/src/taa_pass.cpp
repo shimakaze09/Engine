@@ -170,13 +170,11 @@ DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx,
                                    DeviceTextureHandle velocity) noexcept {
   BackendState &backend = ctx.backend;
   TaaViewHistory &history = backend.view().taa;
-  const DeviceTextureHandle scene =
-      pass_resource_texture(ctx.passRes.sceneColor);
   if (!taa_active(backend) ||
       !ensure_history(history, ctx.dev, ctx.drawableWidth,
                       ctx.drawableHeight)) {
     history.valid = false;
-    return scene;
+    return kInvalidDeviceTexture;
   }
   const RenderDevice *dev = ctx.dev;
   const int next = 1 - history.current;

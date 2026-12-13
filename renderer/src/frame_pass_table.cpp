@@ -91,6 +91,7 @@ void run_scene_resolve(FrameFlushContext &ctx) noexcept {
   ctx.motion = flush_velocity_pass(
       ctx, taa_active(ctx.backend) || ((ctx.readLater & kVelocity) != 0U));
   ctx.postInput = flush_taa_pass(ctx, ctx.motion.velocity);
+  ctx.temporallyResolved = ctx.postInput != kInvalidDeviceTexture;
 }
 
 bool blurs_depth(const FrameFlushContext &ctx) noexcept {
@@ -103,7 +104,7 @@ void run_dof(FrameFlushContext &ctx) noexcept {
   ctx.postInput =
       flush_dof_pass(ctx, frame_pass_state<DofPassResources>(ctx.passState),
                      frame_pass_state<DofViewTargets>(ctx.passViewState),
-                     view_post(ctx), ctx.postInput);
+                     view_post(ctx), post_chain_input(ctx));
 }
 
 constexpr FramePassLifecycle kDofState =
@@ -121,7 +122,7 @@ void run_motion_blur(FrameFlushContext &ctx) noexcept {
   ctx.postInput = flush_motion_blur_pass(
       ctx, frame_pass_state<MotionBlurPassResources>(ctx.passState),
       frame_pass_state<MotionBlurViewTargets>(ctx.passViewState),
-      view_post(ctx), ctx.postInput);
+      view_post(ctx), post_chain_input(ctx));
 }
 
 constexpr FramePassLifecycle kMotionBlurState = with_frame_pass_view_state<

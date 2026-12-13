@@ -49,11 +49,11 @@ void release_taa_history(TaaViewHistory &history,
 
 /// The resolve: blends the view's scene colour into its history, read
 /// through this frame's `velocity` where it holds one (invalid: depth
-/// alone), and returns the resolve, for the post chain to read in place of
-/// the scene colour; returns the scene colour itself, and marks the
-/// history stale, when the pass is not active or its targets cannot be
-/// created. Render thread; allocates device targets only when the drawable
-/// size changes.
+/// alone), and returns the resolve, for the post passes to read in place
+/// of the scene colour; returns invalid, and marks the history stale, when
+/// the pass is not active or its targets cannot be created, so nothing
+/// mistakes the scene colour for a resolved frame. Render thread;
+/// allocates device targets only when the drawable size changes.
 DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx,
                                    DeviceTextureHandle velocity) noexcept;
 

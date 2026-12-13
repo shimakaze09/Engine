@@ -117,8 +117,12 @@ struct FrameFlushContext final {
   // viewProjection while temporal AA is off).
   math::Mat4 unjitteredViewProjection{};
   // What the post chain reads in place of sceneColor: the temporal
-  // resolve while it runs; invalid reads sceneColor.
+  // resolve, depth of field and motion blur, each while it runs; invalid
+  // reads sceneColor (post_chain_input).
   DeviceTextureHandle postInput{};
+  // Whether temporal AA resolved this frame, which anti-aliased it, so
+  // FXAA over it would only soften it.
+  bool temporallyResolved = false;
   // The ambient occlusion the deferred lighting reads
   // (FrameResource::AmbientOcclusion): the SSAO pass's blurred result
   // while it ran this frame, else invalid.
