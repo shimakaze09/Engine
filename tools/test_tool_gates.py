@@ -1563,6 +1563,18 @@ def test_duplicate_primitive_gate():
             "// Purpose.\nauto h = core::fnv1a_64(\"x\");\n")]) == 0,
               "duplicate primitives: using the primitive passes")
         check(run([script, "--root", case(
+            "tilde_back", "tools/t/a.cpp",
+            "// Purpose.\nbool h = name.back() == '~';\n")]) != 0,
+              "duplicate primitives: a trailing '~' test is a finding")
+        check(run([script, "--root", case(
+            "tilde_index", "editor/src/a.cpp",
+            "// Purpose.\nbool h = name[n - 1] == '~';\n")]) != 0,
+              "duplicate primitives: an indexed '~' test is a finding")
+        check(run([script, "--root", case(
+            "content_hidden", "tools/t/a.cpp",
+            "// Purpose.\nbool h = is_hidden_content_path(rel);\n")]) == 0,
+              "duplicate primitives: the content-path predicate passes")
+        check(run([script, "--root", case(
             "text_colour", "editor/src/a.cpp",
             "// Purpose.\nImGui::TextColored(ImVec4(1.0F, 0.5F, 0.2F, 1.0F), "
             "\"x\");\n")]) != 0,

@@ -286,12 +286,21 @@ struct MountRegistration final {
   bool ok = false;
 };
 
+/// Whether `relative`, a path below a content root with '/' or '\\'
+/// separators, lies outside the content: some component starts with '.'
+/// (a dot-file, or a dot-folder such as the `.thumbnails` cache) or ends
+/// with '~' (a folder shipped beside the content without being part of
+/// it, as Unity never imports "Samples~"; the engine's project template
+/// is one). Every walk that decides what is content asks this one
+/// question, so they cannot disagree: the mount walk below, the packer's
+/// `--init-meta` and cook stamps, the asset browser and the path
+/// pickers. False for null or an empty path. Pure.
+bool is_hidden_content_path(const char *relative) noexcept;
+
 /// Registers every runtime-form asset file under `osRoot` as
 /// `mountPrefix/<relative path>`, typed by the asset type table: the
 /// cooked form of a cooked or derived type, the authored form of a source
-/// type. Entries under a `.thumbnails` directory, dot-files and anything
-/// under a folder whose name ends in '~' (Unity's convention for content
-/// shipped beside a mount but never imported) are hidden. Never registers a
+/// type. A path is_hidden_content_path hides is skipped. Never registers a
 /// path that would not fit a record whole. A cooked output records, as its
 /// dependencies, the files its cook stamp says the cook read beside the source
 /// (a glTF's external buffers and images), so a change to one reaches it

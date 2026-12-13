@@ -276,21 +276,51 @@ report_case_collisions(const std::vector<RegisteredEntry> &entries) {
   return offenders;
 }
 
-/// Thumbnail caches, dot-files and '~' folders are never assets.
-bool is_hidden(const std::filesystem::path &relative) noexcept {
-  for (const std::filesystem::path &part : relative) {
-    const std::string name = part.string();
-    // A name ending in '~' ships beside the content without being part of
-    // it, as Unity never imports a "Samples~" folder: the engine's project
-    // template, whose copies each project owns.
-    if (!name.empty() && ((name[0] == '.') || (name.back() == '~'))) {
-      return true;
-    }
+/// Logs what the walk of the mount at `mountPrefix` did, and an Error
+/// summing up why it did not index cleanly when it did not.
+void log_mount_summary(const MountRegistration &result,
+                       const char *mountPrefix) noexcept {
+  char message[192] = {};
+  std::snprintf(message, sizeof(message),
+                "asset catalog: %zu registered, %zu already known, %zu "
+                "skipped, %zu refused under '%s'",
+                result.registered, result.alreadyKnown, result.skipped,
+                result.refused, mountPrefix);
+  core::log_message(core::LogLevel::Info, "assets", message);
+  if (!result.ok) {
+    char failure[320] = {};
+    std::snprintf(failure, sizeof(failure),
+                  "asset catalog: '%s' did not index cleanly: %zu refused, "
+                  "%zu without an identity, %zu claiming a duplicate, %zu "
+                  "colliding only by case. Every offending path is named "
+                  "above.",
+                  mountPrefix, result.refused, result.unidentified,
+                  result.duplicateRefs, result.caseCollisions);
+    core::log_message(core::LogLevel::Error, "assets", failure);
   }
-  return false;
 }
 
 } // namespace
+
+bool is_hidden_content_path(const char *relative) noexcept {
+  if (relative == nullptr) {
+    return false;
+  }
+  // Each component runs from `start` to the next separator or the end.
+  const char *start = relative;
+  for (const char *at = relative;; ++at) {
+    const bool end = *at == '\0';
+    if (end || (*at == '/') || (*at == '\\')) {
+      if ((at > start) && ((*start == '.') || (*(at - 1) == '~'))) {
+        return true;
+      }
+      if (end) {
+        return false;
+      }
+      start = at + 1;
+    }
+  }
+}
 
 MountRegistration register_mounted_assets(AssetCatalog *catalog,
                                           const char *mountPrefix,
@@ -342,7 +372,8 @@ MountRegistration register_mounted_assets(AssetCatalog *catalog,
     }
     const std::filesystem::path relative =
         std::filesystem::relative(entry.path(), root, kindEc);
-    if (kindEc || relative.empty() || is_hidden(relative)) {
+    if (kindEc || relative.empty() ||
+        is_hidden_content_path(relative.generic_string().c_str())) {
       ++result.skipped;
       continue;
     }
@@ -428,25 +459,7 @@ MountRegistration register_mounted_assets(AssetCatalog *catalog,
   result.caseCollisions = report_case_collisions(registered);
   result.ok = (result.refused == 0U) && (result.unidentified == 0U) &&
               (result.duplicateRefs == 0U) && (result.caseCollisions == 0U);
-
-  char message[192] = {};
-  std::snprintf(message, sizeof(message),
-                "asset catalog: %zu registered, %zu already known, %zu "
-                "skipped, %zu refused under '%s'",
-                result.registered, result.alreadyKnown, result.skipped,
-                result.refused, mountPrefix);
-  core::log_message(core::LogLevel::Info, "assets", message);
-  if (!result.ok) {
-    char failure[320] = {};
-    std::snprintf(failure, sizeof(failure),
-                  "asset catalog: '%s' did not index cleanly: %zu refused, "
-                  "%zu without an identity, %zu claiming a duplicate, %zu "
-                  "colliding only by case. Every offending path is named "
-                  "above.",
-                  mountPrefix, result.refused, result.unidentified,
-                  result.duplicateRefs, result.caseCollisions);
-    core::log_message(core::LogLevel::Error, "assets", failure);
-  }
+  log_mount_summary(result, mountPrefix);
   return result;
 }
 

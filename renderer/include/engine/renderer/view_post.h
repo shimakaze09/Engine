@@ -61,6 +61,22 @@ struct CircleOfConfusion final {
 CircleOfConfusion circle_of_confusion(const DepthOfField &dof,
                                       int heightPixels) noexcept;
 
+/// Motion blur, as a film camera's open shutter smears what moves: each
+/// pixel is blurred along its screen-space motion (the camera's, and a
+/// moved mesh's own from the velocity pass) over the shutter's share of
+/// the frame.
+struct MotionBlur final {
+  bool enabled = false;
+  /// The shutter's share of the frame, in [0, 1]: 0.5 is a 180-degree
+  /// shutter (Unreal's Motion Blur Amount).
+  float shutter = 0.5F;
+  /// The longest smear, as a share of the image's width, in [0, 0.1]
+  /// (Unreal's Motion Blur Max is 0.05).
+  float maxBlur = 0.05F;
+
+  friend bool operator==(const MotionBlur &, const MotionBlur &) = default;
+};
+
 /// One view's finishing settings. Plain data, copied per view.
 struct ViewPostSettings final {
   TonemapOperator tonemap = TonemapOperator::Aces;
@@ -80,6 +96,8 @@ struct ViewPostSettings final {
   float gradingStrength = 1.0F;
   /// The lens blur ahead of bloom and the tonemap; off by default.
   DepthOfField depthOfField{};
+  /// The shutter's blur after the lens blur; off by default.
+  MotionBlur motionBlur{};
 };
 
 /// The cell count N of a grading LUT strip `width` x `height` texels
@@ -95,10 +113,19 @@ bool depth_of_field_is_valid(const DepthOfField &dof) noexcept;
 /// its default. Cannot fail.
 DepthOfField clamp_depth_of_field(const DepthOfField &dof) noexcept;
 
+/// Whether every motion-blur value is in the range MotionBlur gives. NaN
+/// fails every comparison, so it is refused too. Cannot fail.
+bool motion_blur_is_valid(const MotionBlur &blur) noexcept;
+
+/// `blur` with each value clamped into its range; a non-finite value takes
+/// its default. Cannot fail.
+MotionBlur clamp_motion_blur(const MotionBlur &blur) noexcept;
+
 /// `settings` with each value brought into its valid range: an unknown
 /// operator becomes Aces, a non-finite or non-positive exposure 1, the
 /// strength is clamped to [0, 1] (a non-finite one is 0), and the depth of
-/// field is clamped (clamp_depth_of_field). Cannot fail.
+/// field and motion blur are clamped (clamp_depth_of_field,
+/// clamp_motion_blur). Cannot fail.
 ViewPostSettings
 normalize_view_post_settings(const ViewPostSettings &settings) noexcept;
 
