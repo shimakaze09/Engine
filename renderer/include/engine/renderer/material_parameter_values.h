@@ -1,9 +1,10 @@
 // Declares the parameter values a material document authors for its
-// program (program_parameters.h): numbers and vectors kept by name, not by
-// a program's declaration, so a material keeps what it authored across a
-// change of program, as a Unity material keeps the saved properties its
-// current shader does not use, and a name the program does not declare is
-// reported when the material binds rather than dropped from the document.
+// program (program_parameters.h): numbers, vectors and textures kept by
+// name, not by a program's declaration, so a material keeps what it
+// authored across a change of program, as a Unity material keeps the
+// saved properties its current shader does not use, and a name the
+// program does not declare is reported when the material binds rather
+// than dropped from the document.
 // A material inherits its parent's values the way it inherits every other
 // field: each value it authors is its own, and every other is its parent's.
 
@@ -13,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/content/asset_metadata.h"
 #include "engine/math/vec4.h"
 #include "engine/renderer/program_parameters.h"
 
@@ -24,16 +26,20 @@ enum class AuthoredParameterKind : std::uint8_t {
   Vec2,
   Vec3,
   Vec4,
+  /// A texture asset, named by its identity.
+  Texture,
   /// null: the material drops a value its parent authors.
   Cleared,
 };
 
-/// One value a material document authors: its components first in
-/// `value`, the rest zero.
+/// One value a material document authors: a number's or vector's
+/// components first in `value`, the rest zero, or a texture's asset in
+/// `texture`.
 struct AuthoredParameter final {
   std::array<char, kProgramParameterNameCapacity> name{};
   AuthoredParameterKind kind = AuthoredParameterKind::Float;
   math::Vec4 value = math::Vec4(0.0F, 0.0F, 0.0F, 0.0F);
+  content::AssetId texture = content::kInvalidAssetId;
 };
 
 /// The values one material authors, or resolves to through its parent
@@ -60,7 +66,8 @@ bool put_authored_parameter(MaterialParameterValues &values,
 bool apply_authored_parameters(MaterialParameterValues &inherited,
                                const MaterialParameterValues &own) noexcept;
 
-/// How many components a value of `kind` has: 1 to 4, and 0 for Cleared.
+/// How many components a value of `kind` has: 1 to 4, and 0 for a
+/// texture or Cleared.
 constexpr std::size_t
 authored_parameter_components(AuthoredParameterKind kind) noexcept {
   switch (kind) {
@@ -72,6 +79,7 @@ authored_parameter_components(AuthoredParameterKind kind) noexcept {
     return 3U;
   case AuthoredParameterKind::Vec4:
     return 4U;
+  case AuthoredParameterKind::Texture:
   case AuthoredParameterKind::Cleared:
   default:
     return 0U;

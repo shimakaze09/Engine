@@ -820,9 +820,6 @@
     "lines": [169],
     "parameters": [10]
    },
-   "read_optional_texture_ref": {
-    "parameters": [8]
-   },
    "resolve_one_texture_slot": {
     "lines": [83],
     "parameters": [7]

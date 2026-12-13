@@ -230,6 +230,10 @@ propagate_material_to_dependents(AssetDatabase *database,
     return 0U;
   }
   PropagationContext context{database, catalog};
+  // A changed parent's values, or a reloaded texture's handle, reach the
+  // parameter blocks of the materials that resolve them only through a
+  // rebind.
+  ++database->materialParametersGeneration;
   return content::notify_asset_changed(catalog, changedId,
                                        &update_dependent_material, &context);
 }

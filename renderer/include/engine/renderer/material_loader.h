@@ -45,8 +45,10 @@
 //     },
 //     "parameters": {                              // optional, by name
 //       "u_rimColor": [r, g, b, a],                // 2-4 numbers: a vector
-//       "u_rimWidth": 0.3                          // a number: a scalar
-//     }
+//       "u_rimWidth": 0.3,                         // a number: a scalar
+//       "u_ramp": "<guid>"                         // a texture, linear
+//     }                                            // unless its import
+//                                                  // settings say sRGB
 //   }
 // A texture slot written as null clears a slot the parent fills; a
 // material with no parent has nothing to clear and refuses null. The same
@@ -54,7 +56,8 @@
 // values are kept by name (material_parameter_values.h) and bound to the
 // declaration of the program the shading model draws through when the
 // material binds (bind_material_parameters); a name longer than 31 bytes,
-// a name given twice, more than 16, or a texture value refuses the load.
+// a name given twice, more than 16, or a reference that does not name a
+// catalogued texture refuses the load.
 // Every field but "version" is optional; the authoritative list of fields
 // is ENGINE_MATERIAL_PARAM_FIELDS / ENGINE_MATERIAL_TEXTURE_FIELDS in
 // asset_database.h. A parent chain deeper than kMaxMaterialParentDepth, or
@@ -154,8 +157,12 @@ using MaterialTextureReleaseFn = void (*)(TextureHandle handle,
 /// only by the editor's hot-reload poll, once its file changes
 /// (texture_hot_reload.h). Called every frame: each call visits every
 /// loaded material's slots, one table lookup per set slot, and loads
-/// nothing once every referenced texture is Ready or Failed. Returns the
-/// number of texture slots newly resolved to Ready.
+/// nothing once every referenced texture is Ready or Failed. The textures
+/// a material's own parameter values name (material_parameter_values.h)
+/// are loaded the same way, as linear data unless their import settings
+/// say sRGB, and a newly loaded one counts as a change for
+/// bind_material_parameters. Returns the number of textures newly
+/// resolved to Ready.
 std::size_t resolve_material_textures(AssetDatabase *database,
                                       const content::AssetCatalog *catalog,
                                       MaterialTextureLoadFn loadFn,
@@ -170,10 +177,12 @@ std::size_t resolve_material_textures(AssetDatabase *database,
 /// last call, every material is bound again into a fresh block, and one
 /// resolving to no values keeps none; between such changes only a
 /// material whose program changed, or whose record a reload rewrote, is
-/// touched. A value its program does not declare, or declares as another
-/// type, is logged as a Warning naming the material and the parameter,
-/// and left out. Main thread, between frames; allocates nothing. Returns
-/// how many materials it bound.
+/// touched. A texture value binds the texture once
+/// resolve_material_textures has loaded it, which counts as a change. A
+/// value its program does not declare, or declares as another type, is
+/// logged as a Warning naming the material and the parameter, and left
+/// out. Main thread, between frames; allocates nothing. Returns how many
+/// materials it bound.
 std::size_t bind_material_parameters(AssetDatabase *database,
                                      const content::AssetCatalog *catalog,
                                      ProgramParameterStore &store) noexcept;

@@ -57,7 +57,10 @@ bool material_chain_contains(const content::AssetCatalog *catalog,
 /// from its parent's current values, directly or through other materials;
 /// one that names a changed texture drops that slot's handle for
 /// resolve_material_textures to fetch again. Each dependent is visited
-/// once. Returns how many catalogued dependents the change reached.
+/// once. Every material's parameter block is bound again
+/// (bind_material_parameters), since a parent's values or a texture's
+/// handle may have changed. Returns how many catalogued dependents the
+/// change reached.
 std::size_t
 propagate_material_to_dependents(AssetDatabase *database,
                                  const content::AssetCatalog *catalog,

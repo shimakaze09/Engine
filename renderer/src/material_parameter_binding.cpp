@@ -23,6 +23,8 @@ ProgramParameterType declared_type(AuthoredParameterKind kind) noexcept {
     return ProgramParameterType::Vec3;
   case AuthoredParameterKind::Vec4:
     return ProgramParameterType::Vec4;
+  case AuthoredParameterKind::Texture:
+    return ProgramParameterType::Texture;
   case AuthoredParameterKind::Float:
   case AuthoredParameterKind::Cleared:
   default:
@@ -57,8 +59,9 @@ void warn_unbound(const MaterialAssetRecord &record, const char *name,
 
 /// Puts `values` into `block` through program `programId`'s declaration,
 /// leaving out, with a Warning, each it does not declare as that type.
-void fill_block(ProgramParameterStore &store, MaterialParametersHandle block,
-                std::uint8_t programId, const MaterialAssetRecord &record,
+void fill_block(AssetDatabase *database, ProgramParameterStore &store,
+                MaterialParametersHandle block, std::uint8_t programId,
+                const MaterialAssetRecord &record,
                 const MaterialParameterValues &values) noexcept {
   for (std::size_t i = 0U; i < values.count; ++i) {
     const AuthoredParameter &value = values.entries[i];
@@ -70,8 +73,11 @@ void fill_block(ProgramParameterStore &store, MaterialParametersHandle block,
       warn_unbound(record, value.name.data(),
                    "is declared by its program as another type");
     } else {
-      static_cast<void>(
-          set_material_parameter(store, block, value.name.data(), value.value));
+      // A texture not loaded yet binds as none; the texture resolve counts
+      // its load as a change, so the material is bound again with it.
+      static_cast<void>(set_material_parameter(
+          store, block, value.name.data(), value.value,
+          resolve_texture_asset(database, value.texture)));
     }
   }
 }
@@ -96,7 +102,7 @@ bool bind_record(AssetDatabase *database, const content::AssetCatalog *catalog,
   if (block.value == 0U) {
     return false;
   }
-  fill_block(store, block, programId, record, values);
+  fill_block(database, store, block, programId, record, values);
   record.boundParameters = block;
   record.params.parameters = block;
   return true;
