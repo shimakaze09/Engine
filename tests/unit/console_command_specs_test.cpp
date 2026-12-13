@@ -79,15 +79,43 @@ void check_engine_commands_are_described() noexcept {
   expect((emitters != nullptr) &&
              engine::runtime::register_agent_particle_commands(*emitters),
          "particle_emitter registers");
-  constexpr const char *kExpected[] = {
-      "help",     "set",      "get",   "spawn", "screenshot", "demorec",
-      "demoplay", "demostop", "pause", "step",  "hash", "quit", "log_mark",
-      "log_since", "record", "replay", "record_stop", "replay_report",
-      "capture", "capture_report", "entities", "entity_get", "entity_create",
-      "entity_set", "entity_delete", "scene_save", "scene_open",
-      "audio_source", "particle_emitter", "audio_preview",
-      "import_contents", "scenes", "selection", "select", "gpu_memory",
-      "frame_passes"};
+  constexpr const char *kExpected[] = {"help",
+                                       "set",
+                                       "get",
+                                       "spawn",
+                                       "screenshot",
+                                       "demorec",
+                                       "demoplay",
+                                       "demostop",
+                                       "pause",
+                                       "step",
+                                       "hash",
+                                       "quit",
+                                       "log_mark",
+                                       "log_since",
+                                       "record",
+                                       "replay",
+                                       "record_stop",
+                                       "replay_report",
+                                       "capture",
+                                       "capture_report",
+                                       "entities",
+                                       "entity_get",
+                                       "entity_create",
+                                       "entity_set",
+                                       "entity_delete",
+                                       "scene_save",
+                                       "scene_open",
+                                       "audio_source",
+                                       "particle_emitter",
+                                       "audio_preview",
+                                       "import_contents",
+                                       "scenes",
+                                       "selection",
+                                       "select",
+                                       "gpu_memory",
+                                       "frame_passes",
+                                       "device_calls"};
   ConsoleCommandSpec specs[128] = {};
   const std::size_t count = engine::core::console_get_specs(specs, 128U);
   expect(count == std::size(kExpected), "exactly the engine's commands");
@@ -127,6 +155,10 @@ void check_engine_commands_are_described() noexcept {
              (passes.type == ConsoleValueType::Integer) &&
              (passes.integer >= 0),
          "frame_passes returns the last frame's passes");
+  const ConsoleResult calls = run("device_calls");
+  expect(calls.ran && calls.ok && (calls.type == ConsoleValueType::Integer) &&
+             (calls.integer >= 0),
+         "device_calls returns the last frame's device calls");
   if (emitters != nullptr) {
     engine::runtime::unregister_agent_particle_commands(*emitters);
   }

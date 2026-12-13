@@ -192,10 +192,13 @@ void collect_shader_params(bgfx::ShaderHandle shader,
 /// (defined no-op per the contract). Tokens are registry indices, so
 /// resolution does not depend on which program is currently bound.
 BgfxGlobalUniform *resolve_param(ShaderParam param) noexcept {
+  // Every set_param entry starts here, so this counts each upload a draw
+  // pays for, refused ones included.
+  BgfxDeviceContext &ctx = device_context();
+  ++ctx.frameParamUploads;
   if (!param.valid()) {
     return nullptr;
   }
-  BgfxDeviceContext &ctx = device_context();
   if (param.value >= static_cast<std::int32_t>(ctx.uniformCount)) {
     return nullptr;
   }
@@ -489,6 +492,7 @@ void bgfx_destroy_program(DeviceProgramHandle program) noexcept {
 
 void bgfx_bind_program(DeviceProgramHandle program) noexcept {
   BgfxDeviceContext &ctx = device_context();
+  ++ctx.frameBinds;
   if (program.value == 0U) {
     ctx.currentProgram = 0U;
     return;

@@ -516,6 +516,7 @@ void bgfx_destroy_texture(DeviceTextureHandle texture) noexcept {
 void bgfx_bind_texture_slot(std::uint32_t slot,
                             DeviceTextureHandle texture) noexcept {
   BgfxDeviceContext &ctx = device_context();
+  ++ctx.frameBinds;
   if (slot >= kMaxTextureSlots) {
     drop_operation("bind_texture_slot: slot out of range");
     return;

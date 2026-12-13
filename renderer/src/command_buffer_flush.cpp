@@ -191,6 +191,9 @@ void record_device_frame_stats(const RenderDevice *dev,
     stats.framePasses = deviceStats.framePasses;
     stats.peakFramePasses = deviceStats.peakFramePasses;
     stats.framePassBudget = dev->caps.maxFramePasses;
+    stats.deviceBinds = deviceStats.frameBinds;
+    stats.deviceParamUploads = deviceStats.frameParamUploads;
+    stats.deviceDraws = deviceStats.frameDraws;
   }
 }
 
