@@ -8,8 +8,10 @@
 // its shading model draws through, holding the values that program
 // declares, and leaves out, with a Warning, a value it does not declare
 // or declares as another type; and the forward flush's material upload
-// sends a document's value to that program's draws only. A saved document
-// keeps its parameters.
+// sends a document's value to that program's draws only. A texture value
+// names a catalogued texture, which the texture resolve loads, binds once
+// it has, and keeps while a value names it. A saved document keeps its
+// parameters.
 
 #include "engine/renderer/material_loader.h"
 
@@ -150,7 +152,8 @@ void check_refusals(r::AssetDatabase *database) noexcept {
       {"{\"version\":4,\"parameters\":{\"u_a\":[1,2,3,4,5]}}", "not a number"},
       {"{\"version\":4,\"parameters\":{\"u_a\":true}}", "not a number"},
       {"{\"version\":4,\"parameters\":{\"u_a\":null}}", "not a number"},
-      {"{\"version\":4,\"parameters\":{\"u_a\":\"x\"}}", "texture parameters"},
+      {"{\"version\":4,\"parameters\":{\"u_a\":\"x\"}}",
+       "u_a is not an asset reference"},
       {seventeen.c_str(), "more than 16"},
   };
   int refused = 0;
@@ -336,6 +339,104 @@ void check_binding(r::AssetDatabase *database) noexcept {
                 "and nothing is bound again while nothing changes");
 }
 
+/// The texture handle the fake loader gives every texture it loads.
+constexpr r::TextureHandle kLoadedRamp{77U};
+int g_loads = 0;
+int g_releases = 0;
+
+r::TextureHandle fake_load(const char *, r::TextureColorSpace,
+                           void *) noexcept {
+  ++g_loads;
+  return kLoadedRamp;
+}
+void fake_release(r::TextureHandle, void *) noexcept { ++g_releases; }
+
+void check_texture_values(r::AssetDatabase *database) noexcept {
+  constexpr const char *kRampPath = "assets/textures/ramp.png";
+  const engine::tests::MaterialRefText ramp =
+      engine::tests::catalog_texture(g_catalog, kRampPath);
+  const c::AssetId rampId = c::make_asset_id_from_path(kRampPath);
+  char text[256] = {};
+  std::snprintf(text, sizeof(text),
+                "{\"version\":4,\"shadingModel\":\"unlit\","
+                "\"parameters\":{\"u_ramp\":\"%s\"}}",
+                ramp.text);
+  const auto id = load(database, "params_ramp", text);
+  const r::MaterialParameterValues *values =
+      id.has_value() ? r::find_material_parameter_values(database, *id)
+                     : nullptr;
+  const r::AuthoredParameter *value =
+      (values != nullptr) ? r::find_authored_parameter(*values, "u_ramp")
+                          : nullptr;
+  g_tests.check((value != nullptr) &&
+                    (value->kind == r::AuthoredParameterKind::Texture) &&
+                    (value->texture == rampId),
+                "a texture value names its catalogued texture");
+  c::AssetId deps[c::AssetMetadata::kMaxDependencies] = {};
+  const std::size_t depCount =
+      id.has_value() ? c::get_dependencies(g_catalog, *id, deps,
+                                           c::AssetMetadata::kMaxDependencies)
+                     : 0U;
+  g_tests.check((depCount == 1U) && (deps[0] == rampId),
+                "and the material depends on that texture");
+  const engine::tests::MaterialRefText notTexture =
+      engine::tests::catalog_material(g_catalog, "mat/params_ramp.json");
+  std::snprintf(text, sizeof(text),
+                "{\"version\":4,\"parameters\":{\"u_ramp\":\"%s\"}}",
+                notTexture.text);
+  g_messages.clear();
+  g_tests.check(!load(database, "params_wrong_ref", text).has_value() &&
+                    logged("u_ramp names an asset of another type"),
+                "a value naming a material rather than a texture is refused");
+  if (!id.has_value()) {
+    return;
+  }
+
+  r::ProgramParameterStore &store = r::program_parameter_store();
+  const std::array<r::ProgramParameter, 1> unlit{{
+      {"u_ramp", r::ProgramParameterType::Texture, Vec4()},
+  }};
+  const std::uint8_t unlitId = r::shading_program_id(r::ShadingModel::Unlit);
+  static_cast<void>(r::register_program_parameters(store, unlitId, unlit));
+  static_cast<void>(r::bind_material_parameters(database, g_catalog, store));
+  const auto texture_bound = [&]() noexcept {
+    const r::MaterialParameters *block = r::material_parameters(
+        store, r::find_material_params(database, *id)->parameters);
+    return (block != nullptr) ? block->values[0].texture
+                              : r::kInvalidTextureHandle;
+  };
+  g_tests.check(texture_bound() == r::kInvalidTextureHandle,
+                "a texture not loaded yet binds as none");
+  g_loads = 0;
+  g_tests.check(
+      (r::resolve_material_textures(database, g_catalog, &fake_load, nullptr) >=
+       1U) &&
+          (g_loads == 1) &&
+          (r::bind_material_parameters(database, g_catalog, store) >= 1U) &&
+          (texture_bound() == kLoadedRamp),
+      "the texture resolve loads it, and the material binds it");
+
+  g_releases = 0;
+  database->textureReferencesChanged = true;
+  static_cast<void>(
+      r::release_unreferenced_textures(database, &fake_release, nullptr));
+  g_tests.check(
+      (g_releases == 0) &&
+          (r::texture_asset_state(database, rampId) == c::AssetState::Ready),
+      "a texture only a parameter value names is kept");
+  static_cast<void>(
+      write_file("params_ramp.json",
+                 "{\"version\":4,\"shadingModel\":\"unlit\"}") &&
+      r::reload_material_asset(database, g_catalog, "mat/params_ramp.json")
+          .has_value());
+  static_cast<void>(
+      r::release_unreferenced_textures(database, &fake_release, nullptr));
+  g_tests.check(
+      (g_releases == 1) &&
+          (r::texture_asset_state(database, rampId) != c::AssetState::Ready),
+      "and released once no value names it");
+}
+
 void check_save_keeps_parameters(r::AssetDatabase *database) noexcept {
   const auto id = load(database, "params_saved",
                        "{\"version\":4,\"parameters\":{\"u_rimWidth\":0.25}}");
@@ -387,6 +488,7 @@ int main() {
   check_refusals(database.get());
   check_inheritance(database.get());
   check_binding(database.get());
+  check_texture_values(database.get());
   check_save_keeps_parameters(database.get());
 
   for (const std::string &path : g_written) {

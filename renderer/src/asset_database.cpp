@@ -658,6 +658,9 @@ bool set_material_parameter_values(
   }
   MaterialAssetRecord &record = database->materialAssets[slot];
   ++database->materialParametersGeneration;
+  record.unregisterableParameterTextures = 0U;
+  // A texture value the old values named may be named by nothing now.
+  database->textureReferencesChanged = true;
   if ((values.count == 0U) && (record.parameterSlot == 0U)) {
     return true;
   }

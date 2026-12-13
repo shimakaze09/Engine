@@ -178,6 +178,11 @@ struct MaterialAssetRecord final {
   /// rest are its parent's, re-resolved whenever the parent changes. A
   /// material with no parent authors everything.
   std::uint16_t overriddenFields = material_field::kAll;
+  /// Texture parameter values resolve_material_textures gave up on because
+  /// the texture table had no room to record them, one bit per value of
+  /// its own. Runtime-only; cleared whenever its values are set again or a
+  /// texture is released.
+  std::uint16_t unregisterableParameterTextures = 0U;
   /// Where the parameter values its document authors are kept
   /// (AssetDatabase::materialParameterValues), 1-based; 0 when it authors
   /// none.

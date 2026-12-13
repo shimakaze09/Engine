@@ -21,7 +21,7 @@
 #include "engine/math/vec2.h"
 #include "engine/math/vec3.h"
 #include "engine/renderer/material_inheritance.h"
-#include "material_parameter_reader.h"
+#include "material_document_reader.h"
 
 namespace engine::renderer {
 
@@ -166,65 +166,26 @@ bool read_field(const core::JsonParser &parser, const core::JsonValue &object,
   return read_optional_shading_model(parser, object, key, out);
 }
 
-/// Reads the reference at `value` and finds the catalogued asset it names.
-/// Null, logged against the material, when the text is not a reference,
-/// when the catalog has no asset by that identity, or when the asset it
-/// names is not of `type`: a material that loaded with the reference
-/// quietly gone would save back without it.
-const content::AssetMetadata *read_catalogued_ref(
-    const core::JsonParser &parser, const core::JsonValue &value,
-    const content::AssetCatalog &catalog, content::AssetTypeTag type,
-    const char *virtualPath, const char *what) noexcept {
-  core::AssetRef ref{};
-  char message[160] = {};
-  if (!content::read_asset_ref(parser, value, &ref)) {
-    std::snprintf(message, sizeof(message), "%s is not an asset reference",
-                  what);
-    static_cast<void>(log_material_error(virtualPath, message));
-    return nullptr;
-  }
-  const content::AssetMetadata *record =
-      content::find_asset_metadata_by_ref(&catalog, ref);
-  if (record == nullptr) {
-    char refText[content::kAssetRefTextLength + 1U] = {};
-    static_cast<void>(content::format_asset_ref(ref, refText, sizeof(refText)));
-    std::snprintf(message, sizeof(message), "%s names no catalogued asset: %s",
-                  what, refText);
-    static_cast<void>(log_material_error(virtualPath, message));
-    return nullptr;
-  }
-  if (record->typeTag != type) {
-    std::snprintf(message, sizeof(message), "%s names an asset of another type",
-                  what);
-    static_cast<void>(log_material_error(virtualPath, message));
-    return nullptr;
-  }
-  return record;
-}
-
 /// Reads an optional texture slot from the "textures" object: strict when
 /// present, keeps the parent-inherited slot id when absent (matching every
 /// other override field in this schema). A present slot is the texture's
 /// reference, resolved through the catalog to the id this session knows
 /// the texture by, and recorded as a dependency edge on the owning
 /// material's in-progress metadata record.
-bool read_optional_texture_ref(const core::JsonParser &parser,
+bool read_optional_texture_ref(const DocumentReader &reader,
                                const core::JsonValue &object, const char *key,
-                               bool hasParent,
-                               const content::AssetCatalog &catalog,
-                               const char *virtualPath,
                                content::AssetMetadata *metadata,
                                content::AssetId *outId) noexcept {
   core::JsonValue field{};
-  if (!parser.get_object_field(object, key, &field)) {
+  if (!reader.parser.get_object_field(object, key, &field)) {
     return true;
   }
   // null clears a slot the parent would otherwise supply. Only a child
   // has anything to clear: in a root material an absent slot is already
   // empty, so null there is not a second spelling of it but a mistake.
   if (field.type == core::JsonValue::Type::Null) {
-    if (!hasParent) {
-      return log_material_error(virtualPath,
+    if (!reader.hasParent) {
+      return log_material_error(reader.virtualPath,
                                 "null texture slot in a material with no "
                                 "parent");
     }
@@ -232,28 +193,19 @@ bool read_optional_texture_ref(const core::JsonParser &parser,
     return true;
   }
 
-  const content::AssetMetadata *texture = read_catalogued_ref(
-      parser, field, catalog, content::AssetTypeTag::Texture, virtualPath, key);
+  const content::AssetMetadata *texture =
+      read_catalogued_ref(reader, field, content::AssetTypeTag::Texture, key);
   if (texture == nullptr) {
     return false;
   }
   if (!content::asset_metadata_add_dependency(metadata, texture->assetId)) {
-    return log_material_error(virtualPath, "material dependency table is full");
+    return log_material_error(reader.virtualPath,
+                              "material dependency table is full");
   }
 
   *outId = texture->assetId;
   return true;
 }
-
-/// The document a reader step reads: its parser, the catalog its
-/// references resolve through, its path for diagnostics, and whether it
-/// names a parent.
-struct DocumentReader final {
-  const core::JsonParser &parser;
-  const content::AssetCatalog &catalog;
-  const char *virtualPath = nullptr;
-  bool hasParent = false;
-};
 
 /// Reads the document's "textures" object, if any, into `slots`, adding
 /// each texture to `metadata`'s dependencies.
@@ -270,10 +222,9 @@ bool read_texture_refs(const DocumentReader &reader,
   }
   bool texturesOk = true;
 #define ENGINE_MATERIAL_READ_TEXTURE(name, slot, handle, key)                  \
-  texturesOk = texturesOk && read_optional_texture_ref(                        \
-                                 reader.parser, texturesValue, key,            \
-                                 reader.hasParent, reader.catalog,             \
-                                 reader.virtualPath, metadata, &slots->slot);
+  texturesOk =                                                                 \
+      texturesOk && read_optional_texture_ref(reader, texturesValue, key,      \
+                                              metadata, &slots->slot);
   ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_READ_TEXTURE)
 #undef ENGINE_MATERIAL_READ_TEXTURE
   return texturesOk;
@@ -381,9 +332,9 @@ bool parse_material_text(AssetDatabase *database,
   content::AssetId parentId = content::kInvalidAssetId;
   core::JsonValue parentValue{};
   if (parser.get_object_field(*root, "parent", &parentValue)) {
-    const content::AssetMetadata *parent = read_catalogued_ref(
-        parser, parentValue, *catalog, content::AssetTypeTag::Material,
-        virtualPath, "parent");
+    const content::AssetMetadata *parent =
+        read_catalogued_ref({parser, *catalog, virtualPath, false}, parentValue,
+                            content::AssetTypeTag::Material, "parent");
     if (parent == nullptr) {
       return false;
     }
@@ -463,10 +414,9 @@ bool parse_material_text(AssetDatabase *database,
 
   const bool hasParent = parentId != content::kInvalidAssetId;
   MaterialParameterValues parameters{};
-  if (!read_texture_refs({parser, *catalog, virtualPath, hasParent}, *root,
-                         &metadata, &slots) ||
-      !read_material_parameters(parser, *root, hasParent, virtualPath,
-                                &parameters)) {
+  const DocumentReader reader{parser, *catalog, virtualPath, hasParent};
+  if (!read_texture_refs(reader, *root, &metadata, &slots) ||
+      !read_material_parameters(reader, *root, &metadata, &parameters)) {
     return false;
   }
   if (!parameters_fit_chain(database, catalog, parentId, parameters)) {
@@ -694,6 +644,116 @@ SlotOutcome resolve_one_texture_slot(AssetDatabase *database,
   return SlotOutcome::Resolved;
 }
 
+/// What resolving a material's textures reads and loads through.
+struct TextureResolve final {
+  AssetDatabase *database = nullptr;
+  const content::AssetCatalog *catalog = nullptr;
+  MaterialTextureLoadFn loadFn = nullptr;
+  void *userData = nullptr;
+};
+
+/// Resolves `record`'s texture slots into its Material's handles; returns
+/// how many this call loaded.
+std::size_t resolve_slot_textures(const TextureResolve &resolve,
+                                  MaterialAssetRecord &record) noexcept {
+  const MaterialTextureSlots slots = record.textureSlots;
+  struct SlotRef final {
+    content::AssetId id;
+    TextureColorSpace space;
+    TextureHandle *handle;
+  };
+  const SlotRef refs[] = {
+#define ENGINE_MATERIAL_SLOT_REF(name, slot, handle, key)                      \
+  {slots.slot, material_field::texture_color_space(material_field::k##name),   \
+   &record.params.handle},
+      ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_SLOT_REF)
+#undef ENGINE_MATERIAL_SLOT_REF
+  };
+  static_assert(sizeof(refs) / sizeof(refs[0]) <= 8U,
+                "unregisterableTextureSlots holds one bit per slot");
+  std::size_t resolved = 0U;
+  for (std::size_t slot = 0U; slot < sizeof(refs) / sizeof(refs[0]); ++slot) {
+    const auto bit = static_cast<std::uint8_t>(1U << slot);
+    if ((record.unregisterableTextureSlots & bit) != 0U) {
+      continue;
+    }
+    const SlotOutcome outcome = resolve_one_texture_slot(
+        resolve.database, resolve.catalog, refs[slot].id, refs[slot].space,
+        resolve.loadFn, resolve.userData, refs[slot].handle);
+    resolved += (outcome == SlotOutcome::Resolved) ? 1U : 0U;
+    if (outcome == SlotOutcome::Unregisterable) {
+      record.unregisterableTextureSlots |= bit;
+    }
+  }
+  return resolved;
+}
+
+/// Loads each texture `record`'s own parameter values name, as linear
+/// data unless the texture's import settings say otherwise; returns how
+/// many this call loaded, each counted as a change for
+/// bind_material_parameters, which binds the handle.
+std::size_t resolve_parameter_textures(const TextureResolve &resolve,
+                                       MaterialAssetRecord &record) noexcept {
+  if (record.parameterSlot == 0U) {
+    return 0U;
+  }
+  const MaterialParameterValues &values =
+      resolve.database->materialParameterValues[record.parameterSlot - 1U];
+  std::size_t resolved = 0U;
+  for (std::size_t i = 0U; i < values.count; ++i) {
+    const auto bit = static_cast<std::uint16_t>(1U << i);
+    if ((values.entries[i].kind != AuthoredParameterKind::Texture) ||
+        ((record.unregisterableParameterTextures & bit) != 0U)) {
+      continue;
+    }
+    TextureHandle handle = kInvalidTextureHandle;
+    const SlotOutcome outcome = resolve_one_texture_slot(
+        resolve.database, resolve.catalog, values.entries[i].texture,
+        TextureColorSpace::Linear, resolve.loadFn, resolve.userData, &handle);
+    resolved += (outcome == SlotOutcome::Resolved) ? 1U : 0U;
+    if (outcome == SlotOutcome::Unregisterable) {
+      record.unregisterableParameterTextures |= bit;
+    }
+  }
+  if (resolved != 0U) {
+    ++resolve.database->materialParametersGeneration;
+  }
+  return resolved;
+}
+
+/// Marks in `named` every texture record a material's slots or its own
+/// parameter values name.
+void mark_named_textures(
+    const AssetDatabase &database,
+    std::array<bool, AssetDatabase::kMaxTextureAssets> &named) noexcept {
+  const auto mark = [&](content::AssetId id) noexcept {
+    const std::uint32_t *slot = (id != content::kInvalidAssetId)
+                                    ? database.textureIndex.find(id)
+                                    : nullptr;
+    if (slot != nullptr) {
+      named[*slot] = true;
+    }
+  };
+  for (std::size_t i = 0U; i < database.materialAssets.size(); ++i) {
+    if (!database.materialOccupied[i]) {
+      continue;
+    }
+    const MaterialTextureSlots &slots = database.materialAssets[i].textureSlots;
+#define ENGINE_MATERIAL_MARK_SLOT(name, slot, handle, key) mark(slots.slot);
+    ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_MARK_SLOT)
+#undef ENGINE_MATERIAL_MARK_SLOT
+  }
+  for (std::size_t i = 0U; i < database.materialParameterValues.size(); ++i) {
+    const MaterialParameterValues &values = database.materialParameterValues[i];
+    for (std::size_t v = 0U;
+         database.materialParameterOccupied[i] && (v < values.count); ++v) {
+      if (values.entries[v].kind == AuthoredParameterKind::Texture) {
+        mark(values.entries[v].texture);
+      }
+    }
+  }
+}
+
 } // namespace
 
 std::expected<content::AssetId, MaterialLoadError>
@@ -838,47 +898,14 @@ std::size_t resolve_material_textures(AssetDatabase *database,
 
   std::size_t resolvedCount = 0U;
   for (std::size_t i = 0U; i < database->materialAssets.size(); ++i) {
-    if (!database->materialOccupied[i]) {
-      continue;
-    }
     MaterialAssetRecord &record = database->materialAssets[i];
-    if (record.state != content::AssetState::Ready) {
+    if (!database->materialOccupied[i] ||
+        (record.state != content::AssetState::Ready)) {
       continue;
     }
-
-    const MaterialTextureSlots slots = record.textureSlots;
-    struct SlotRef final {
-      content::AssetId id;
-      TextureColorSpace space;
-      TextureHandle *handle;
-    };
-    const SlotRef refs[] = {
-#define ENGINE_MATERIAL_SLOT_REF(name, slot, handle, key)                      \
-  {slots.slot, material_field::texture_color_space(material_field::k##name),   \
-   &record.params.handle},
-        ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_SLOT_REF)
-#undef ENGINE_MATERIAL_SLOT_REF
-    };
-    static_assert(sizeof(refs) / sizeof(refs[0]) <= 8U,
-                  "unregisterableTextureSlots holds one bit per slot");
-    for (std::size_t slot = 0U; slot < sizeof(refs) / sizeof(refs[0]); ++slot) {
-      const auto bit = static_cast<std::uint8_t>(1U << slot);
-      if ((record.unregisterableTextureSlots & bit) != 0U) {
-        continue;
-      }
-      switch (resolve_one_texture_slot(database, catalog, refs[slot].id,
-                                       refs[slot].space, loadFn, userData,
-                                       refs[slot].handle)) {
-      case SlotOutcome::Resolved:
-        ++resolvedCount;
-        break;
-      case SlotOutcome::Unregisterable:
-        record.unregisterableTextureSlots |= bit;
-        break;
-      case SlotOutcome::Unchanged:
-        break;
-      }
-    }
+    const TextureResolve resolve{database, catalog, loadFn, userData};
+    resolvedCount += resolve_slot_textures(resolve, record) +
+                     resolve_parameter_textures(resolve, record);
   }
   return resolvedCount;
 }
@@ -892,26 +919,7 @@ std::size_t release_unreferenced_textures(AssetDatabase *database,
   database->textureReferencesChanged = false;
 
   std::array<bool, AssetDatabase::kMaxTextureAssets> named{};
-  for (std::size_t i = 0U; i < database->materialAssets.size(); ++i) {
-    if (!database->materialOccupied[i]) {
-      continue;
-    }
-    const MaterialTextureSlots &slots =
-        database->materialAssets[i].textureSlots;
-    const content::AssetId ids[] = {
-#define ENGINE_MATERIAL_SLOT_ID(name, slot, handle, key) slots.slot,
-        ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_SLOT_ID)
-#undef ENGINE_MATERIAL_SLOT_ID
-    };
-    for (const content::AssetId id : ids) {
-      const std::uint32_t *slot = (id != content::kInvalidAssetId)
-                                      ? database->textureIndex.find(id)
-                                      : nullptr;
-      if (slot != nullptr) {
-        named[*slot] = true;
-      }
-    }
-  }
+  mark_named_textures(*database, named);
 
   std::size_t freed = 0U;
   for (std::size_t slot = 0U; slot < database->textureAssets.size(); ++slot) {
@@ -933,6 +941,7 @@ std::size_t release_unreferenced_textures(AssetDatabase *database,
   if (freed != 0U) {
     for (std::size_t i = 0U; i < database->materialAssets.size(); ++i) {
       database->materialAssets[i].unregisterableTextureSlots = 0U;
+      database->materialAssets[i].unregisterableParameterTextures = 0U;
     }
   }
   return freed;

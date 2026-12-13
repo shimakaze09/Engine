@@ -817,11 +817,8 @@
    },
    "parse_material_text": {
     "cognitive": [53],
-    "lines": [169],
+    "lines": [168],
     "parameters": [10]
-   },
-   "read_optional_texture_ref": {
-    "parameters": [8]
    },
    "resolve_one_texture_slot": {
     "lines": [83],
