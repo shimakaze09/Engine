@@ -967,7 +967,11 @@ void draw_selected_asset_footer() noexcept {
 } // namespace
 
 void draw_asset_browser_panel() noexcept {
-  if (!ImGui::Begin(kAssetsWindow)) {
+  // The window itself never scrolls: the toolbar stays put and what is
+  // under it scrolls in the region that fills the rest.
+  if (!ImGui::Begin(kAssetsWindow, nullptr,
+                    ImGuiWindowFlags_NoScrollbar |
+                        ImGuiWindowFlags_NoScrollWithMouse)) {
     ImGui::End();
     return;
   }
@@ -980,11 +984,15 @@ void draw_asset_browser_panel() noexcept {
   ContentBrowserState &browser = editor_session().contentBrowser;
   draw_toolbar(browser);
   ImGui::Separator();
+  // The right-click menu on empty space opens over this region, so it is
+  // asked for inside it.
+  ImGui::BeginChild("##AssetsScroll", ImVec2(0.0F, 0.0F), false);
   draw_asset_rows(browser);
   draw_assets_space_menu(browser);
+  draw_selected_asset_footer();
+  ImGui::EndChild();
   draw_new_asset_prompt();
   draw_find_usages_popup();
-  draw_selected_asset_footer();
   ImGui::End();
 }
 

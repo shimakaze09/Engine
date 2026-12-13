@@ -23,6 +23,7 @@
 #include "engine/core/logging.h"
 #include "engine/runtime/world.h"
 
+#include <algorithm>
 #include <array>
 #include <cfloat>
 #include <cstddef>
@@ -575,54 +576,23 @@ void draw_log_toolbar(ConsolePanelState &console) noexcept {
 
 } // namespace
 
-void draw_console_panel() noexcept {
-  ConsolePanelState &console = editor_session().console;
-  ConsoleFilter &filter = console.filter;
-  bool &autoScroll = console.autoScroll;
-  bool &paused = console.paused;
-  bool &collapseView = console.collapseView;
-  std::size_t &pausedEntryCount = console.pausedEntryCount;
+namespace {
 
-  if (!core::cvar_get_bool("editor.show_log", true)) {
-    return;
-  }
-  // The Log is the editor's log centre, named as Unreal's Output Log is,
-  // apart from any operating-system console. A layout saved when it was
-  // called Console has no place for it: it opens beside the Assets panel.
-  const ImGuiWindow *assets = ImGui::FindWindowByName("Assets");
-  if ((assets != nullptr) && (assets->DockId != 0U)) {
-    ImGui::SetNextWindowDockID(assets->DockId, ImGuiCond_FirstUseEver);
-  }
+/// What the command line under the lines takes: the gap after the lines,
+/// the separator and the gap after it, then the field.
+float command_line_height() noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  return (2.0F * style.ItemSpacing.y) + std::max(style.SeparatorSize, 1.0F) +
+         ImGui::GetFrameHeight();
+}
 
-  if (console.focusRequested) {
-    ImGui::SetNextWindowFocus();
-    console.focusRequested = false;
-  }
-  if (!ImGui::Begin(kLogWindow)) {
-    ImGui::End();
-    return;
-  }
-  console_capture_mark_seen();
-
-  draw_log_toolbar(console);
-  ImGui::Separator();
-
-  const std::size_t liveCount = console_capture_entry_count();
-  if (!paused) {
-    pausedEntryCount = liveCount;
-  }
-  const std::size_t visibleCount =
-      (pausedEntryCount < liveCount) ? pausedEntryCount : liveCount;
-
-  // The log fills what the command line under it leaves.
-  ImGui::BeginChild("##ConsoleScroll",
-                    ImVec2(0.0F, -ImGui::GetFrameHeightWithSpacing()), false,
-                    ImGuiWindowFlags_HorizontalScrollbar);
-
+/// Draws the first `visibleCount` captured lines that pass the filter.
+void draw_log_lines(const ConsolePanelState &console,
+                    std::size_t visibleCount) noexcept {
   // Collapse groups every identical line wherever it falls, first-seen
   // order, as Unity's Console does; off, each captured entry draws on its
   // own (a back-to-back repeat still shows its count).
-  if (collapseView) {
+  if (console.collapseView) {
     static ConsoleCollapser collapser{};
     collapser.clear();
     for (std::size_t i = 0U; i < visibleCount; ++i) {
@@ -630,7 +600,7 @@ void draw_console_panel() noexcept {
       if (!console_capture_get_entry(i, &entry)) {
         break;
       }
-      if (console_filter_matches(filter, entry)) {
+      if (console_filter_matches(console.filter, entry)) {
         collapser.add(entry, i);
       }
     }
@@ -648,11 +618,61 @@ void draw_console_panel() noexcept {
       if (!console_capture_get_entry(i, &entry)) {
         break;
       }
-      if (console_filter_matches(filter, entry)) {
+      if (console_filter_matches(console.filter, entry)) {
         draw_entry_row(entry, i);
       }
     }
   }
+}
+
+} // namespace
+
+void draw_console_panel() noexcept {
+  ConsolePanelState &console = editor_session().console;
+  bool &autoScroll = console.autoScroll;
+  bool &paused = console.paused;
+  std::size_t &pausedEntryCount = console.pausedEntryCount;
+
+  if (!core::cvar_get_bool("editor.show_log", true)) {
+    return;
+  }
+  // The Log is the editor's log centre, named as Unreal's Output Log is,
+  // apart from any operating-system console. A layout saved when it was
+  // called Console has no place for it: it opens beside the Assets panel.
+  const ImGuiWindow *assets = ImGui::FindWindowByName("Assets");
+  if ((assets != nullptr) && (assets->DockId != 0U)) {
+    ImGui::SetNextWindowDockID(assets->DockId, ImGuiCond_FirstUseEver);
+  }
+
+  if (console.focusRequested) {
+    ImGui::SetNextWindowFocus();
+    console.focusRequested = false;
+  }
+  // The window itself never scrolls: its lines scroll in the region
+  // below, between the toolbar and the command line, which fill it.
+  if (!ImGui::Begin(kLogWindow, nullptr,
+                    ImGuiWindowFlags_NoScrollbar |
+                        ImGuiWindowFlags_NoScrollWithMouse)) {
+    ImGui::End();
+    return;
+  }
+  console_capture_mark_seen();
+
+  draw_log_toolbar(console);
+  ImGui::Separator();
+
+  const std::size_t liveCount = console_capture_entry_count();
+  if (!paused) {
+    pausedEntryCount = liveCount;
+  }
+  const std::size_t visibleCount =
+      (pausedEntryCount < liveCount) ? pausedEntryCount : liveCount;
+
+  // The lines fill what the command line under them leaves.
+  ImGui::BeginChild("##ConsoleScroll", ImVec2(0.0F, -command_line_height()),
+                    false, ImGuiWindowFlags_HorizontalScrollbar);
+
+  draw_log_lines(console, visibleCount);
 
   if ((autoScroll && !paused &&
        (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0F)) ||

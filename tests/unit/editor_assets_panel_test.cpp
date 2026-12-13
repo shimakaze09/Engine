@@ -7,7 +7,9 @@
 // filter button opens the type list; a search lists a match from any
 // folder with the folder it lives in; and the grid's tiles, its default
 // view, select on a click and open a folder on a double-click, while the
-// view button switches to the list and back.
+// view button switches to the list and back. The panel never scrolls as a
+// whole: rows that fit show no scroll bar, and rows taller than it scroll
+// under its toolbar.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -44,17 +46,30 @@ void check(bool condition, const char *name) noexcept {
   g_tests.check(condition, name);
 }
 
-/// Draws one frame of the panel and returns the text it rendered.
-std::string frame() noexcept {
+/// Draws one frame of the panel, `height` pixels tall, and returns the
+/// text it rendered.
+std::string frame(float height = 400.0F) noexcept {
   ImGui::NewFrame();
   ImGui::LogToBuffer();
   ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
-  ImGui::SetNextWindowSize(ImVec2(760.0F, 400.0F));
+  ImGui::SetNextWindowSize(ImVec2(760.0F, height));
   draw_asset_browser_panel();
   const std::string text = GImGui->LogBuffer.c_str();
   ImGui::LogFinish();
   ImGui::Render();
   return text;
+}
+
+/// The region under the panel's toolbar that its rows scroll in, or null.
+ImGuiWindow *rows_region() noexcept {
+  ImGuiWindow *panel = ImGui::FindWindowByName(kAssetsWindow);
+  for (ImGuiWindow *window : GImGui->Windows) {
+    if ((panel != nullptr) && (window->ParentWindow == panel) &&
+        (std::strstr(window->Name, "##AssetsScroll") != nullptr)) {
+      return window;
+    }
+  }
+  return nullptr;
 }
 
 bool has(const std::string &text, const char *item) noexcept {
@@ -152,8 +167,13 @@ ImVec2 find_in_panel(const char *scope, const char *id) noexcept {
   if (window == nullptr) {
     return ImVec2(-1.0F, -1.0F);
   }
+  // The rows sit in the region under the toolbar, whose ID seeds theirs.
+  const ImGuiWindow *rows = rows_region();
+  if (rows == nullptr) {
+    return ImVec2(-1.0F, -1.0F);
+  }
   const ImGuiID target = ImGui::GetIDWithSeed(
-      id, nullptr, ImGui::GetIDWithSeed(scope, nullptr, window->ID));
+      id, nullptr, ImGui::GetIDWithSeed(scope, nullptr, rows->ID));
   for (float y = window->ContentRegionRect.Min.y;
        y < window->Pos.y + window->Size.y; y += 8.0F) {
     for (float x = window->Pos.x; x < window->Pos.x + window->Size.x;
@@ -205,6 +225,26 @@ void check_grid() noexcept {
   check(browser.gridView, "and back to the grid");
 }
 
+/// The panel never scrolls as a whole: rows taller than it scroll in the
+/// region under the toolbar, and rows that fit show no scroll bar at all.
+void check_fits() noexcept {
+  editor_session().contentBrowser.filter.folder[0] = '\0';
+  static_cast<void>(frame(400.0F));
+  static_cast<void>(frame(400.0F));
+  ImGuiWindow *window = ImGui::FindWindowByName(kAssetsWindow);
+  ImGuiWindow *rows = rows_region();
+  check((window != nullptr) && (rows != nullptr) && !window->ScrollbarY &&
+            !rows->ScrollbarY,
+        "rows that fit show no scroll bar");
+  static_cast<void>(frame(90.0F));
+  static_cast<void>(frame(90.0F));
+  check((window != nullptr) && (rows != nullptr) && !window->ScrollbarY &&
+            (window->ScrollMax.y == 0.0F) && rows->ScrollbarY,
+        "rows taller than the panel scroll under its toolbar, and the panel "
+        "itself does not");
+  static_cast<void>(frame());
+}
+
 void check_search() noexcept {
   ContentBrowserState &browser = editor_session().contentBrowser;
   std::snprintf(browser.filter.query, sizeof(browser.filter.query), "rock");
@@ -253,6 +293,7 @@ int main() {
   check_filter();
   check_search();
   check_grid();
+  check_fits();
 
   ImGui::DestroyContext();
   asset_index_reset();
