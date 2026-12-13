@@ -448,6 +448,21 @@ set_tests_properties(engine_integration_taa_deferred_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:"
     RESOURCE_LOCK taa_gpu_assets)
 
+engine_add_test_executable(engine_integration_motion_blur_gpu
+    SOURCES
+    motion_blur_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_motion_blur_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_dof_gpu
     SOURCES
     dof_gpu_test.cpp
@@ -1922,6 +1937,18 @@ if(ENGINE_BUILD_TOOLS)
     )
     set_tests_properties(
         engine_integration_editor_settings_reach_cook
+        PROPERTIES LABELS integration
+    )
+
+    add_test(
+        NAME engine_integration_asset_packer_init_meta_hidden
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/init_meta_hidden_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_init_meta_hidden_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_init_meta_hidden
         PROPERTIES LABELS integration
     )
 

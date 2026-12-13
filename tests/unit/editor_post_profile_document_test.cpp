@@ -221,6 +221,8 @@ int check_clamp() noexcept {
   profile.exposure = 1.0e9F;
   profile.depthOfField.fStop = 0.1F;
   profile.depthOfField.focusDistance = -3.0F;
+  profile.motionBlur.shutter = 4.0F;
+  profile.motionBlur.maxBlur = -1.0F;
   clamp_post_profile(&profile);
   return ((profile.exposure == rt::kMaxPostExposure) &&
           rt::post_profile_is_valid(profile))

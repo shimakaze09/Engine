@@ -10,6 +10,7 @@
 #include "command_buffer_sky.h"
 #include "particle_pass.h"
 #include "dof_pass.h"
+#include "motion_blur_pass.h"
 #include "taa_pass.h"
 #include "velocity_pass.h"
 #include "renderer_lifetime_latch.h"
@@ -233,6 +234,10 @@ void refresh_post_program_state(BackendState &backend,
   recompute_availability(&backend.velocity.available,
                          resolve_velocity_pass_programs(backend.velocity, dev),
                          true, "velocity");
+  recompute_availability(
+      &backend.motionBlur.available,
+      resolve_motion_blur_pass_programs(backend.motionBlur, dev), true,
+      "motion blur");
   recompute_availability(
       &backend.debugLineAvailable,
       (backend.debugLineShaderHandle != kInvalidShaderProgram) &&

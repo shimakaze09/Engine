@@ -11,7 +11,9 @@
 //   within the cell bounds, and a view's settings are brought into range;
 // - the depth of field round-trips, is absent from the document while it
 //   is the default, refuses a value out of its ranges, and its circle of
-//   confusion is the thin-lens formula's.
+//   confusion is the thin-lens formula's;
+// - the motion blur likewise round-trips, is absent while it is the
+//   default, refuses a value out of its ranges and clamps into them.
 
 #include "../test_harness.h"
 
@@ -46,6 +48,9 @@ rt::PostProfile every_member_set() noexcept {
   profile.depthOfField.focusDistance = 3.5F;
   profile.depthOfField.fStop = 2.8F;
   profile.depthOfField.focalLength = 85.0F;
+  profile.motionBlur.enabled = true;
+  profile.motionBlur.shutter = 0.25F;
+  profile.motionBlur.maxBlur = 0.075F;
   return profile;
 }
 
@@ -85,6 +90,9 @@ void check_round_trip() {
   g_tests.check(written(rt::PostProfile{}).find("depthOfField") ==
                     std::string::npos,
                 "a profile with the default depth of field writes none");
+  g_tests.check(written(rt::PostProfile{}).find("motionBlur") ==
+                    std::string::npos,
+                "a profile with the default motion blur writes none");
   const char *names[] = {"reinhard", "aces", "uncharted2", "neutral"};
   for (std::uint32_t i = 0U; i < rd::kTonemapOperatorCount; ++i) {
     rt::PostProfile named{};
@@ -118,6 +126,11 @@ void check_refusals() {
       "{\"version\": 1, \"depthOfField\": {\"focusDistance\": 0}}",
       "{\"version\": 1, \"depthOfField\": {\"fStop\": 0.5}}",
       "{\"version\": 1, \"depthOfField\": {\"focalLength\": 2000}}",
+      "{\"version\": 1, \"motionBlur\": 0.5}",
+      "{\"version\": 1, \"motionBlur\": {\"enabled\": \"yes\"}}",
+      "{\"version\": 1, \"motionBlur\": {\"shutter\": 1.5}}",
+      "{\"version\": 1, \"motionBlur\": {\"shutter\": -0.1}}",
+      "{\"version\": 1, \"motionBlur\": {\"maxBlur\": 0.2}}",
   };
   for (const char *text : refused) {
     rt::PostProfile out = every_member_set();
@@ -226,6 +239,23 @@ void check_circle_of_confusion() {
                 "the depth of field clamps into its ranges");
 }
 
+void check_motion_blur_clamp() {
+  rd::MotionBlur wild{};
+  wild.shutter = std::numeric_limits<float>::quiet_NaN();
+  wild.maxBlur = 0.5F;
+  const rd::MotionBlur clamped = rd::clamp_motion_blur(wild);
+  g_tests.check((clamped.shutter == rd::MotionBlur{}.shutter) &&
+                    (clamped.maxBlur == 0.1F) &&
+                    rd::motion_blur_is_valid(clamped) &&
+                    !rd::motion_blur_is_valid(wild),
+                "the motion blur clamps into its ranges");
+  rd::ViewPostSettings in{};
+  in.motionBlur.shutter = 3.0F;
+  g_tests.check(rd::normalize_view_post_settings(in).motionBlur.shutter ==
+                    1.0F,
+                "a view's motion blur is brought into range");
+}
+
 void check_normalize() {
   const float nan = std::numeric_limits<float>::quiet_NaN();
   const float inf = std::numeric_limits<float>::infinity();
@@ -261,5 +291,6 @@ int main() {
   check_lut_shape();
   check_normalize();
   check_circle_of_confusion();
+  check_motion_blur_clamp();
   return g_tests.finish("post_profile_test");
 }
