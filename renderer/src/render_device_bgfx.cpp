@@ -39,10 +39,9 @@
 
 namespace engine::renderer {
 
-using bgfx_detail::bgfx_clear_flags;
-using bgfx_detail::bgfx_clear_rgba;
 using bgfx_detail::bgfx_reset_flags;
 using bgfx_detail::bgfx_state_bits;
+using bgfx_detail::bgfx_stencil_bits;
 using bgfx_detail::bgfx_stride_layout;
 using bgfx_detail::bgfx_vertex_layout;
 
@@ -77,8 +76,10 @@ bool claim_sequential_view(bgfx::FrameBufferHandle frameBuffer,
   bgfx::setViewFrameBuffer(view, frameBuffer);
   bgfx::setViewMode(view, bgfx::ViewMode::Sequential);
   // View state persists per id across frames: a view keeping an earlier
-  // frame's (or the startup IBL cook's) clear would wipe its own input.
+  // frame's (or the startup IBL cook's) clear or scissor would wipe or
+  // clip its own input.
   bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0U, 1.0F, 0U);
+  bgfx::setViewScissor(view);
   *outView = view;
   return true;
 }
@@ -622,6 +623,7 @@ void bgfx_submit_draw(std::uint64_t stateBits) noexcept {
     return;
   }
   bgfx::setState(stateBits);
+  bgfx::setStencil(bgfx_stencil_bits(ctx.currentState.stencil));
   apply_staged_uniforms();
   apply_program_samplers(*program);
   bgfx::submit(ctx.currentView, program->handle);
@@ -951,37 +953,6 @@ void bgfx_copy_depth(RenderTargetHandle source, RenderTargetHandle destination,
              static_cast<std::uint16_t>(height));
 }
 
-void bgfx_apply_render_state(const RenderState &state) noexcept {
-  // Whole state is captured and applied per submit (bgfx's model); the
-  // per-pass reset the contract promises falls out of that.
-  device_context().currentState = state;
-}
-
-void bgfx_set_viewport(std::int32_t x, std::int32_t y, std::int32_t w,
-                       std::int32_t h) noexcept {
-  BgfxDeviceContext &ctx = device_context();
-  if ((w < 0) || (h < 0)) {
-    drop_operation("set_viewport: negative extent");
-    return;
-  }
-  // The rect is passed through in bgfx's top-left origin convention.
-  bgfx::setViewRect(ctx.currentView, static_cast<std::uint16_t>(x),
-                    static_cast<std::uint16_t>(y),
-                    static_cast<std::uint16_t>(w),
-                    static_cast<std::uint16_t>(h));
-}
-
-void bgfx_clear(ClearFlags flags, float r, float g, float b,
-                float a) noexcept {
-  BgfxDeviceContext &ctx = device_context();
-  if (!view_accepts_draws("clear")) {
-    return;
-  }
-  bgfx::setViewClear(ctx.currentView, bgfx_clear_flags(flags),
-                     bgfx_clear_rgba(r, g, b, a), 1.0f, 0U);
-  bgfx::touch(ctx.currentView);
-}
-
 // --- Timestamp queries (caps.timestampQueries is false) ---
 
 DeviceQueryHandle bgfx_create_timestamp_query() noexcept {
@@ -1072,9 +1043,7 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
   device->destroy_render_target = &bgfx_destroy_render_target;
   device->bind_render_target = &bgfx_bind_render_target;
   device->copy_depth = &bgfx_copy_depth;
-  device->apply_render_state = &bgfx_apply_render_state;
-  device->set_viewport = &bgfx_set_viewport;
-  device->clear = &bgfx_clear;
+  fill_bgfx_state_entries(device);
   device->create_timestamp_query = &bgfx_create_timestamp_query;
   device->destroy_timestamp_query = &bgfx_destroy_timestamp_query;
   device->write_timestamp = &bgfx_write_timestamp;

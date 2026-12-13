@@ -300,6 +300,11 @@ void leave_compute_pass() noexcept;
 /// bgfx::init.
 void fill_bgfx_compute_entries(RenderDevice *device) noexcept;
 
+/// Pass-state device entries (render_device_bgfx_state.cpp): fills
+/// `device`'s render-state, viewport, scissor and clear entries and
+/// caps.stencil. Valid only after bgfx::init.
+void fill_bgfx_state_entries(RenderDevice *device) noexcept;
+
 /// Texture device entries (render_device_bgfx_textures.cpp): fills
 /// `device`'s texture entries.
 void fill_bgfx_texture_entries(RenderDevice *device) noexcept;

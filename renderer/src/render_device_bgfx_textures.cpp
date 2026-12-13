@@ -256,8 +256,9 @@ namespace {
 /// Whether `desc` describes a texture the engine contract allows: a
 /// format with a bgfx mapping (and a texel encoding when it carries
 /// pixels), positive extents, a client-free array, an empty cpu-updatable
-/// Tex2D, no client depth texels, and a storage texture the device can
-/// write. False records the drop.
+/// Tex2D, no client depth texels, a stencil format only with
+/// caps.stencil, and a storage texture the device can write. False
+/// records the drop.
 bool texture_desc_valid(const TextureDesc &desc, const BgfxTexelUpload &shape,
                         bool hasPixels) noexcept {
   // The texel-encoding pairing only constrains actual uploads; empty
@@ -284,8 +285,13 @@ bool texture_desc_valid(const TextureDesc &desc, const BgfxTexelUpload &shape,
     drop_operation("create_texture: invalid cpu-updatable descriptor");
     return false;
   }
-  if ((desc.format == TextureFormat::Depth24) && hasPixels) {
+  if (is_depth_format(desc.format) && hasPixels) {
     drop_operation("create_texture: depth formats take no client texels");
+    return false;
+  }
+  if ((desc.format == TextureFormat::Depth24Stencil8) &&
+      !device_context().device.caps.stencil) {
+    drop_operation("create_texture: Depth24Stencil8 needs caps.stencil");
     return false;
   }
   return !desc.storage || storage_texture_allowed(desc, shape.format);
@@ -374,7 +380,7 @@ std::uint64_t texture_flags(const TextureDesc &desc,
   }
   if (record.renderTarget) {
     flags |= BGFX_TEXTURE_RT;
-    if (desc.format == TextureFormat::Depth24) {
+    if (is_depth_format(desc.format)) {
       flags |= BGFX_TEXTURE_BLIT_DST;
     }
   }
