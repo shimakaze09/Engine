@@ -1,8 +1,9 @@
 // Declares the shadow-caster draw the directional, spot and point shadow
 // passes share: choosing the program each caster needs (opaque, skinned,
 // alpha-masked, skinned and masked), uploading its transforms and mask, and
-// drawing it; and the directional cache key, which hashes what that draw
-// reads so a cached map is reused only while it would redraw the same.
+// drawing it; and the directional cascades' cache keys, which hash what
+// that draw reads, per cascade, so a cached map is reused only while it
+// would redraw the same.
 
 #pragma once
 
@@ -19,6 +20,7 @@
 namespace engine::renderer {
 
 struct BackendState;
+struct FrameFlushContext;
 struct GpuMesh;
 struct GpuMeshRegistry;
 
@@ -49,19 +51,28 @@ std::uint32_t draw_shadow_caster(BackendState &backend, const RenderDevice *dev,
                                  const DrawCommand &command,
                                  const ShadowCasterPass &pass) noexcept;
 
-/// Key of the directional cascades one frame would draw. Two frames with
-/// equal keys draw identical maps, so the pass reuses the cached ones: the
-/// key covers the light, the splits and cascade matrices, and per caster
-/// its identity and transform and what draw_shadow_caster resolves for it
-/// now -- the geometry its mesh handle finds in `registry` and, for a
-/// masked caster, the mask texture, cutoff and UV transform. A caster
-/// whose geometry or mask finishes loading therefore redraws the maps
-/// rather than leaving them as drawn without it.
-std::uint64_t directional_shadow_cache_key(
-    CommandBufferView commandBufferView, std::size_t opaqueCount,
-    const DirectionalLightData &light, const CascadeSplits &splits,
-    const std::array<math::Mat4, kShadowCascadeCount> &matrices,
-    CommandBufferView auxiliaryView, std::size_t auxiliaryOpaqueCount,
-    const GpuMeshRegistry *registry) noexcept;
+/// What one frame's directional cascades would draw, cascade by cascade.
+struct CascadeCacheKeys final {
+  /// Two frames with equal keys draw identical maps into a cascade, so
+  /// the pass reuses the cached one.
+  std::array<std::uint64_t, kShadowCascadeCount> keys{};
+  /// Whether a posed skinned caster reaches the cascade. Its pose changes
+  /// every frame without changing the key, so such a cascade is drawn
+  /// every frame and the others stay cached.
+  std::array<bool, kShadowCascadeCount> animated{};
+};
+
+/// The keys of the cascades `matrices` place for `ctx`'s directional
+/// light. A cascade's key covers the light, its matrix and, per caster
+/// that reaches it (cascade_caster_frustum), the caster's identity and
+/// transform and what draw_shadow_caster resolves for it now: the geometry
+/// its mesh handle finds in the registry and, for a masked caster, the
+/// mask texture, cutoff and UV transform. A caster that resolves to no
+/// geometry yet keys every cascade, so the frame its geometry arrives
+/// redraws the ones it reaches. A caster that moves changes only the keys
+/// of the cascades it reaches before or after. Allocates nothing.
+CascadeCacheKeys directional_cascade_cache_keys(
+    const FrameFlushContext &ctx,
+    const std::array<math::Mat4, kShadowCascadeCount> &matrices) noexcept;
 
 } // namespace engine::renderer

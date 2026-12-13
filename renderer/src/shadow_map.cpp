@@ -274,26 +274,44 @@ math::Mat4 snap_to_texel(const math::Mat4 &lightViewProj,
   return result;
 }
 
-/// Initializes the owning system for shadow maps.
 bool initialize_shadow_maps(ShadowMapState &state) noexcept {
-  if (!create_shadow_depth_atlas(render_device(), kShadowMapResolution,
-                                 &state.depthAtlasTexture,
-                                 &state.atlasTarget)) {
-    core::log_message(core::LogLevel::Error, "shadow_map",
-                      "failed to create the shadow cascade atlas");
+  if (!ensure_cascade_atlas(state, 0U)) {
     return false;
   }
   state.initialized = true;
   return true;
 }
 
-/// Shuts down the owning system for shadow maps.
+bool ensure_cascade_atlas(ShadowMapState &state, std::size_t view) noexcept {
+  if (view >= state.atlases.size()) {
+    return false;
+  }
+  ShadowMapState::Atlas &atlas = state.atlases[view];
+  if (atlas.target.value != 0U) {
+    return true;
+  }
+  if (!create_shadow_depth_atlas(render_device(), kShadowMapResolution,
+                                 &atlas.depthTexture, &atlas.target)) {
+    // Said once per view: the view keeps drawing, without the cascades.
+    if (!atlas.failureReported) {
+      atlas.failureReported = true;
+      core::log_message(core::LogLevel::Error, "shadow_map",
+                        "failed to create a view's shadow cascade atlas; "
+                        "that view draws without directional shadows");
+    }
+    return false;
+  }
+  return true;
+}
+
 void shutdown_shadow_maps(ShadowMapState &state) noexcept {
   const RenderDevice *dev = render_device();
   if (dev == nullptr) {
     return;
   }
-  destroy_shadow_depth_atlas(dev, &state.depthAtlasTexture, &state.atlasTarget);
+  for (ShadowMapState::Atlas &atlas : state.atlases) {
+    destroy_shadow_depth_atlas(dev, &atlas.depthTexture, &atlas.target);
+  }
   state.initialized = false;
 }
 

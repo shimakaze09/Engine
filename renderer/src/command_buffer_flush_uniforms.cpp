@@ -565,7 +565,7 @@ void bind_pbr_shadow_uniforms(const BackendState &backend,
   // The disabled state still binds the 2-D fallback: Vulkan-family
   // backends need every declared sampler descriptor valid at draw.
   dev->bind_texture_slot(static_cast<std::uint32_t>(kShadowCascadeAtlasUnit),
-                         shadowEnabled ? backend.shadowState.depthAtlasTexture
+                         shadowEnabled ? backend.cascade_atlas()
                                        : backend.fallbackTexture2D);
   if (backend.pbrShadowAtlasLoc.valid()) {
     dev->set_param_i32(backend.pbrShadowAtlasLoc, kShadowCascadeAtlasUnit);

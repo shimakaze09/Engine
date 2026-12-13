@@ -439,10 +439,8 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   shutdown_shadow_maps(backend->shadowState);
   backend->shadowAvailable = false;
   for (RenderViewResources &view : backend->views) {
-    view.directionalShadowCacheKey = 0U;
-    view.directionalShadowCacheValid = false;
+    view.cascadeCacheValid.fill(false);
   }
-  backend->cascadeAtlasView = kMaxRenderViews;
   release_shader(backend->shadowDepthShaderHandle,
                  &backend->shadowDepthProgram);
   release_masked_shadow_programs(*backend);
