@@ -44,6 +44,16 @@ void init_backend_lighting(BackendState &backend,
 void init_backend_post(BackendState &backend,
                        const RenderDevice *dev) noexcept;
 
+/// Destroys the programs of the passes with modules of their own
+/// (particles, temporal AA, velocity, depth of field), which
+/// init_backend_post created.
+void release_post_passes(BackendState &backend,
+                         const RenderDevice *dev) noexcept;
+
+/// Destroys one view's targets of those passes.
+void release_view_post_targets(RenderViewResources &view,
+                               const RenderDevice *dev) noexcept;
+
 // Per-program resolvers shared by initialization and hot-reload refresh:
 // each re-reads the device program from its stored handle
 // and re-queries every cached shader param (and uniform-block binding

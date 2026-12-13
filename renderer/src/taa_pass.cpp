@@ -17,10 +17,12 @@ namespace engine::renderer {
 
 namespace {
 
-/// Sampler units: the frame, the previous resolve, the depth.
+/// Sampler units: the frame, the previous resolve, the depth, the
+/// velocity.
 constexpr std::uint32_t kCurrentUnit = 0U;
 constexpr std::uint32_t kHistoryUnit = 1U;
 constexpr std::uint32_t kDepthUnit = 2U;
+constexpr std::uint32_t kVelocityUnit = 3U;
 /// The current frame's share of each resolve. One in ten is the usual
 /// feedback (Karis 2014; Unreal's default is 0.04 to 0.1): with eight
 /// jitter positions it converges to the pixel's coverage in a few dozen
@@ -68,8 +70,12 @@ math::Mat4 reprojection(const TaaViewHistory &history,
   return math::mul(history.previousViewProjection, inverse);
 }
 
+/// Binds the resolve's inputs. Without this frame's `velocity` the
+/// sampler still holds a texture, which WebGL requires of every declared
+/// sampler, and the resolve is told to reproject depth alone.
 void bind_inputs(const FrameFlushContext &ctx, const TaaPassResources &pass,
-                 const TaaViewHistory &history) noexcept {
+                 const TaaViewHistory &history,
+                 DeviceTextureHandle velocity) noexcept {
   const RenderDevice *dev = ctx.dev;
   const PassResourceId depth = current_scene_depth(ctx);
   dev->bind_texture_slot(kCurrentUnit,
@@ -79,8 +85,12 @@ void bind_inputs(const FrameFlushContext &ctx, const TaaPassResources &pass,
   dev->set_param_i32(pass.historySampler, static_cast<int>(kHistoryUnit));
   dev->bind_texture_slot(kDepthUnit, pass_resource_texture(depth));
   dev->set_param_i32(pass.depthSampler, static_cast<int>(kDepthUnit));
+  const bool moved = velocity != kInvalidDeviceTexture;
+  dev->bind_texture_slot(kVelocityUnit,
+                         moved ? velocity : ctx.backend.fallbackTexture2D);
+  dev->set_param_i32(pass.velocitySampler, static_cast<int>(kVelocityUnit));
   const float params[4] = {kCurrentWeight, history.valid ? 1.0F : 0.0F,
-                           kClipSigmas, 0.0F};
+                           kClipSigmas, moved ? 1.0F : 0.0F};
   dev->set_param_vec4(pass.params, params);
   const float texel[4] = {1.0F / static_cast<float>(ctx.drawableWidth),
                           1.0F / static_cast<float>(ctx.drawableHeight),
@@ -115,6 +125,7 @@ bool resolve_taa_pass_program(TaaPassResources &pass,
   pass.currentSampler = required_param(&ok, dev, p, "u_taaCurrent");
   pass.historySampler = required_param(&ok, dev, p, "u_taaHistory");
   pass.depthSampler = required_param(&ok, dev, p, "u_taaDepth");
+  pass.velocitySampler = required_param(&ok, dev, p, "u_taaVelocity");
   pass.params = required_param(&ok, dev, p, "u_taaParams");
   pass.texel = required_param(&ok, dev, p, "u_taaTexel");
   pass.reproject = required_param(&ok, dev, p, "u_taaReproject");
@@ -154,7 +165,8 @@ void release_taa_history(TaaViewHistory &history,
   history = TaaViewHistory{};
 }
 
-DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx) noexcept {
+DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx,
+                                   DeviceTextureHandle velocity) noexcept {
   BackendState &backend = ctx.backend;
   TaaViewHistory &history = backend.view().taa;
   const DeviceTextureHandle scene =
@@ -172,9 +184,10 @@ DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx) noexcept {
   dev->apply_render_state(RenderState{DepthTest::Disabled, true,
                                       BlendMode::Disabled, CullMode::Back});
   dev->bind_program(backend.taa.program);
-  bind_inputs(ctx, backend.taa, history);
+  bind_inputs(ctx, backend.taa, history, velocity);
   dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
-  for (const std::uint32_t unit : {kCurrentUnit, kHistoryUnit, kDepthUnit}) {
+  for (const std::uint32_t unit :
+       {kCurrentUnit, kHistoryUnit, kDepthUnit, kVelocityUnit}) {
     dev->bind_texture_slot(unit, kInvalidDeviceTexture);
   }
   dev->bind_program(kInvalidDeviceProgram);

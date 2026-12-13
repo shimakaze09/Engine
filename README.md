@@ -855,14 +855,19 @@ behind, as Unreal's cinematic depth of field and Unity's Bokeh mode do
 Edges are anti-aliased by FXAA by default (`r_fxaa`). `r_taa` turns on
 temporal anti-aliasing in its place, as Unreal's TAA and Unity's TAA are:
 each frame is drawn shifted by a sub-pixel jitter, and blended into the
-frames before it, found where the camera's motion put them, so an edge
-converges to its coverage over a few dozen frames and a still image keeps
-its exact levels. What a frame's neighbourhood does not allow is clipped
-from the history, so an object that moves or goes leaves no trail; an
-object moving under a still camera has no motion vectors yet, so its own
-edges are resolved by that clipping alone and soften while it moves
-(`engine_integration_taa_gpu`, `engine_integration_taa_deferred_gpu`,
-`engine_unit_taa_jitter`).
+frames before it, so an edge converges to its coverage over a few dozen
+frames and a still image keeps its exact levels. The frames before are
+found where the camera's motion put them, and, for a mesh that moved
+since the last frame, where its own motion put it: a velocity pass draws
+each moved mesh's screen-space motion, and a pixel takes the motion of
+the nearest surface around it, so background uncovered behind a moving
+object is read from where it was uncovered. What a frame's neighbourhood
+does not allow is clipped from the history, so nothing that moves or goes
+leaves a trail (`engine_integration_taa_gpu`,
+`engine_integration_taa_deferred_gpu`, `engine_unit_taa_jitter`,
+`engine_integration_render_prep_motion`). Foliage swaying in the wind,
+alpha-masked surfaces and a skinned mesh's change of pose carry no
+velocity of their own and rely on that clipping.
 
 A rigid body has a type, as in Jolt, Unity and Godot:
 - **Dynamic** (the default): moved by gravity, forces and collisions.
