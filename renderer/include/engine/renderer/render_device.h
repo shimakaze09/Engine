@@ -498,6 +498,16 @@ enum class StorageBufferUse : std::uint8_t {
 /// element type every compute backend reads and writes alike.
 inline constexpr std::uint32_t kStorageElementBytes = 16U;
 
+/// The device calls one more draw may add, across every pass that draws
+/// it: binds, parameter uploads and the draw itself
+/// (DeviceDebugStats::frameBinds and the rest). Every call into this table
+/// is indirect, which the renderer's hot path is allowed only within a
+/// budget. A draw of its own material costs 25 calls on the forward path
+/// and 27 on the deferred path (engine_integration_device_call_budget_gpu,
+/// Linux, lavapipe, 2026-12-14); the budget leaves a fifth of that as
+/// headroom, so an upload or bind added to every draw shows as a failure.
+inline constexpr std::uint32_t kDeviceCallsPerDrawBudget = 32U;
+
 /// Counters for dropped invalid-handle/invalid-argument operations; a
 /// nonzero droppedOperations after a frame indicates a contract violation
 /// upstream (stale handle, bad descriptor) that the backend refused.
@@ -525,6 +535,13 @@ struct DeviceDebugStats final {
   /// backend as per-draw transient data rather than a shared buffer
   /// update, so every batch in a frame draws its own upload.
   std::uint64_t transientStreamUploads = 0U;
+  /// The calls through this table the last finished frame made that its
+  /// draws pay for, refused ones included: program and texture binds,
+  /// parameter uploads (set_param_*), and draws. Each is an indirect call;
+  /// kDeviceCallsPerDrawBudget bounds what one more draw adds.
+  std::uint32_t frameBinds = 0U;
+  std::uint32_t frameParamUploads = 0U;
+  std::uint32_t frameDraws = 0U;
 };
 
 /// Function table over the active backend; null entries mean the entry is

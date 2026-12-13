@@ -241,6 +241,11 @@ struct BgfxDeviceContext final {
   std::uint16_t dirtyUniforms[kMaxGlobalUniforms] = {};
   std::uint16_t dirtyUniformCount = 0U;
   DeviceDebugStats stats{};
+  // The current frame's binds, parameter uploads and draws, which
+  // record_frame_stats moves into `stats` at the frame's end.
+  std::uint32_t frameBinds = 0U;
+  std::uint32_t frameParamUploads = 0U;
+  std::uint32_t frameDraws = 0U;
   // Vertex staging blocks live records hold (render_device_bgfx_buffers.cpp).
   std::size_t liveStagingBlocks = 0U;
   // Whether create_buffer has logged that uniform buffers are unavailable.
