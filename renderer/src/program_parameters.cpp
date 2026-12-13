@@ -152,13 +152,29 @@ bool set_material_parameter(ProgramParameterStore &store,
     return false;
   }
   const ProgramParameterLayout &layout = store.layouts[slot->block.programId];
+  const ProgramParameterDeclaration *declared =
+      find_program_parameter(layout, name);
+  if (declared == nullptr) {
+    return false;
+  }
+  slot->block
+      .values[static_cast<std::size_t>(declared - layout.parameters.data())] =
+      MaterialParameterValue{value, texture, true};
+  return true;
+}
+
+const ProgramParameterDeclaration *
+find_program_parameter(const ProgramParameterLayout &layout,
+                       const char *name) noexcept {
+  if (name == nullptr) {
+    return nullptr;
+  }
   for (std::size_t i = 0U; i < layout.count; ++i) {
     if (std::strcmp(layout.parameters[i].name.data(), name) == 0) {
-      slot->block.values[i] = MaterialParameterValue{value, texture, true};
-      return true;
+      return &layout.parameters[i];
     }
   }
-  return false;
+  return nullptr;
 }
 
 const MaterialParameters *

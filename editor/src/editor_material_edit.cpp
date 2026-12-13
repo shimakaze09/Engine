@@ -37,9 +37,11 @@ void finalize_pending_gesture() noexcept {
 
   // Compared through the renderer's field table, so every authored field
   // (the shading model included) counts, and a field added later does too.
-  if (renderer::material_changed_fields(
-          g_state.gestureBeforeParams, g_state.gestureBeforeSlots,
-          g_state.buffer, g_state.textureSlots) == 0U) {
+  if ((renderer::material_changed_fields(
+           g_state.gestureBeforeParams, g_state.gestureBeforeSlots,
+           g_state.buffer, g_state.textureSlots) == 0U) &&
+      renderer::same_authored_parameters(g_state.gestureBeforeParameters,
+                                         g_state.parameters)) {
     return;
   }
 
@@ -65,6 +67,8 @@ void finalize_pending_gesture() noexcept {
   cmd->slotsAfter = g_state.textureSlots;
   cmd->overridesBefore = g_state.gestureBeforeOverrides;
   cmd->overridesAfter = runtime::editor_material_overrides(g_state.materialId);
+  cmd->parametersBefore = g_state.gestureBeforeParameters;
+  cmd->parametersAfter = g_state.parameters;
   g_history.execute(cmd);
 }
 
@@ -85,6 +89,8 @@ void adopt_loaded_state(const runtime::EditorMaterialState &loaded) noexcept {
   g_state.materialId = loaded.materialId;
   g_state.buffer = loaded.params;
   g_state.textureSlots = loaded.textureSlots;
+  g_state.parameters = loaded.parameters;
+  g_state.inheritedParameters = loaded.inheritedParameters;
   g_state.hasParent = loaded.hasParent;
   std::snprintf(g_state.parentVirtualPath, sizeof(g_state.parentVirtualPath),
                 "%s", loaded.parentVirtualPath);
@@ -140,12 +146,14 @@ AssetDocumentOps material_ops() noexcept {
 
 bool MaterialEditCommand::execute() noexcept {
   return runtime::editor_restore_material(materialId, after, slotsAfter,
-                                          overridesAfter);
+                                          overridesAfter) &&
+         runtime::editor_set_material_parameters(materialId, parametersAfter);
 }
 
 bool MaterialEditCommand::undo() noexcept {
   return runtime::editor_restore_material(materialId, before, slotsBefore,
-                                          overridesBefore);
+                                          overridesBefore) &&
+         runtime::editor_set_material_parameters(materialId, parametersBefore);
 }
 
 MaterialEditorState &material_editor_state() noexcept { return g_state; }
@@ -203,7 +211,8 @@ void reset_material_editor() noexcept {
 void material_editor_apply_frame(
     const renderer::Material &beforeFrameParams,
     const renderer::MaterialTextureSlots &beforeFrameSlots,
-    bool anyFieldChangedThisFrame, bool anyItemActive) noexcept {
+    bool anyFieldChangedThisFrame, bool anyItemActive,
+    const renderer::MaterialParameterValues *beforeFrameParameters) noexcept {
   if (!g_state.open || !g_state.found) {
     return;
   }
@@ -213,16 +222,31 @@ void material_editor_apply_frame(
       g_state.gestureActive = true;
       g_state.gestureBeforeParams = beforeFrameParams;
       g_state.gestureBeforeSlots = beforeFrameSlots;
+      g_state.gestureBeforeParameters = (beforeFrameParameters != nullptr)
+                                            ? *beforeFrameParameters
+                                            : g_state.parameters;
       g_state.gestureBeforeOverrides =
           runtime::editor_material_overrides(g_state.materialId);
     }
     static_cast<void>(runtime::editor_set_material_params(
         g_state.materialId, g_state.buffer, g_state.textureSlots));
+    if ((beforeFrameParameters != nullptr) &&
+        !renderer::same_authored_parameters(*beforeFrameParameters,
+                                            g_state.parameters)) {
+      static_cast<void>(runtime::editor_set_material_parameters(
+          g_state.materialId, g_state.parameters));
+    }
   }
 
   if (g_state.gestureActive && !anyItemActive) {
     finalize_pending_gesture();
   }
+}
+
+const renderer::ProgramParameterLayout *
+material_editor_declared_parameters() noexcept {
+  return runtime::editor_program_parameters(
+      renderer::shading_program_id(g_state.buffer.shadingModel));
 }
 
 bool save_material_editor() noexcept {

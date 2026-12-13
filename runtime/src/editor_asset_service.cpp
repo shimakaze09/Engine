@@ -23,6 +23,7 @@
 #include "engine/renderer/material_loader.h"
 #include "engine/renderer/material_writer.h"
 #include "engine/renderer/mesh_loader.h"
+#include "engine/renderer/program_parameters.h"
 #include "engine/runtime/service_registry.h"
 #include "mesh_reference_resolution.h"
 
@@ -290,9 +291,22 @@ bool fill_material_state(content::AssetId materialId,
   if (slots != nullptr) {
     outState->textureSlots = *slots;
   }
+  if (const renderer::MaterialParameterValues *values =
+          renderer::find_material_parameter_values(
+              g_editorAssetService->database, materialId);
+      values != nullptr) {
+    outState->parameters = *values;
+  }
   outState->hasParent = renderer::find_material_parent_virtual_path(
       g_editorAssetService->catalog, materialId, outState->parentVirtualPath,
       sizeof(outState->parentVirtualPath));
+  if (outState->hasParent) {
+    static_cast<void>(renderer::resolve_material_parameter_values(
+        g_editorAssetService->database, g_editorAssetService->catalog,
+        renderer::find_material_parent_id(g_editorAssetService->catalog,
+                                          materialId),
+        &outState->inheritedParameters));
+  }
   return true;
 }
 
@@ -345,6 +359,27 @@ bool editor_set_material_params(
                                        materialId, params, textureSlots);
 }
 
+const renderer::ProgramParameterLayout *
+editor_program_parameters(std::uint8_t programId) noexcept {
+  if (programId >= renderer::kMaxParameterPrograms) {
+    return nullptr;
+  }
+  return &renderer::program_parameter_store().layouts[programId];
+}
+
+bool editor_set_material_parameters(
+    content::AssetId materialId,
+    const renderer::MaterialParameterValues &values) noexcept {
+  if ((g_editorAssetService == nullptr) ||
+      (g_editorAssetService->database == nullptr) ||
+      (renderer::find_material_params(g_editorAssetService->database,
+                                      materialId) == nullptr)) {
+    return false;
+  }
+  return renderer::set_material_parameter_values(g_editorAssetService->database,
+                                                 materialId, values);
+}
+
 std::uint16_t editor_material_overrides(content::AssetId materialId) noexcept {
   if ((g_editorAssetService == nullptr) ||
       (g_editorAssetService->database == nullptr)) {
@@ -389,10 +424,18 @@ bool editor_save_material(const char *virtualPath,
       renderer::find_material_texture_slots(g_editorAssetService->database,
                                             materialId);
   const renderer::MaterialTextureSlots emptySlots{};
+  // Never null: a material that authors no values writes none, rather than
+  // carrying the ones its file held before the author removed them.
+  const renderer::MaterialParameterValues noValues{};
+  const renderer::MaterialParameterValues *values =
+      renderer::find_material_parameter_values(g_editorAssetService->database,
+                                               materialId);
   const bool saved = renderer::save_material_asset(
       g_editorAssetService->catalog, virtualPath, *params,
-      (slots != nullptr) ? *slots : emptySlots, parentVirtualPath,
-      renderer::material_overrides(g_editorAssetService->database, materialId));
+      (slots != nullptr) ? *slots : emptySlots,
+      {parentVirtualPath, renderer::material_overrides(
+                              g_editorAssetService->database, materialId)},
+      (values != nullptr) ? values : &noValues);
   if (saved) {
     // The catalog's record of what the material references follows the
     // file the author just wrote.
@@ -410,7 +453,7 @@ bool editor_create_material(const char *virtualPath) noexcept {
   }
   return renderer::save_material_asset(
       g_editorAssetService->catalog, virtualPath, renderer::Material{},
-      renderer::MaterialTextureSlots{}, nullptr, 0U);
+      renderer::MaterialTextureSlots{}, renderer::MaterialParent{});
 }
 
 EditorMaterialState editor_reload_material(const char *virtualPath) noexcept {

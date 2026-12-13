@@ -13,10 +13,12 @@
 #include <cstdint>
 
 #include "editor_asset_document.h"
-#include "engine/runtime/editor_asset_service.h"
 #include "engine/editor/command_history.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/material.h"
+#include "engine/renderer/material_parameter_values.h"
+#include "engine/renderer/program_parameters.h"
+#include "engine/runtime/editor_asset_service.h"
 
 namespace engine::editor {
 
@@ -31,11 +33,16 @@ struct MaterialEditorState final : AssetDocument {
   content::AssetId materialId = content::kInvalidAssetId;
   renderer::Material buffer{};
   renderer::MaterialTextureSlots textureSlots{};
+  /// The parameter values the material authors itself, by name.
+  renderer::MaterialParameterValues parameters{};
+  /// The values its parent chain resolves to, shown where it authors none.
+  renderer::MaterialParameterValues inheritedParameters{};
   char parentVirtualPath[260] = {};
   bool hasParent = false;
 
   renderer::Material gestureBeforeParams{};
   renderer::MaterialTextureSlots gestureBeforeSlots{};
+  renderer::MaterialParameterValues gestureBeforeParameters{};
   std::uint16_t gestureBeforeOverrides = 0U;
 };
 
@@ -53,6 +60,8 @@ struct MaterialEditCommand final : EditorCommand {
   // an override, so undoing it must hand the field back to the parent.
   std::uint16_t overridesBefore = 0U;
   std::uint16_t overridesAfter = 0U;
+  renderer::MaterialParameterValues parametersBefore{};
+  renderer::MaterialParameterValues parametersAfter{};
 
   bool execute() noexcept override;
   bool undo() noexcept override;
@@ -116,21 +125,30 @@ void material_editor_prompt_choose_discard() noexcept;
 /// and dirty exactly as it was.
 void material_editor_prompt_choose_cancel() noexcept;
 
-/// Applies `state.buffer`/`state.textureSlots` live (viewport-visible
-/// immediately, every frame something changed) and, once the current
-/// interaction ends, pushes exactly one undoable MaterialEditCommand for
-/// the whole gesture. The caller (editor_panels_material.cpp) snapshots
-/// `state.buffer`/`state.textureSlots` before drawing any widget this
-/// frame and passes that snapshot as `beforeFrameParams`/
-/// `beforeFrameSlots` -- the gesture's recorded starting point the first
-/// time a frame reports a change. `anyFieldChangedThisFrame`: whether any
-/// widget in the panel returned true this frame. `anyItemActive`: whether
-/// any widget in the panel is still being interacted with. All four are
-/// owned by the caller so this module stays ImGui-free.
+/// Applies `state.buffer`/`state.textureSlots`/`state.parameters` live
+/// (viewport-visible immediately, every frame something changed) and,
+/// once the current interaction ends, pushes exactly one undoable
+/// MaterialEditCommand for the whole gesture. The caller
+/// (editor_panels_material.cpp) snapshots them before drawing any widget
+/// this frame and passes that snapshot as `beforeFrameParams`/
+/// `beforeFrameSlots`/`beforeFrameParameters` (null: the parameters did
+/// not change) -- the gesture's recorded starting point the first time a
+/// frame reports a change. `anyFieldChangedThisFrame`: whether any widget
+/// in the panel returned true this frame. `anyItemActive`: whether any
+/// widget in the panel is still being interacted with. All are owned by
+/// the caller so this module stays ImGui-free.
 void material_editor_apply_frame(
     const renderer::Material &beforeFrameParams,
     const renderer::MaterialTextureSlots &beforeFrameSlots,
-    bool anyFieldChangedThisFrame, bool anyItemActive) noexcept;
+    bool anyFieldChangedThisFrame, bool anyItemActive,
+    const renderer::MaterialParameterValues *beforeFrameParameters =
+        nullptr) noexcept;
+
+/// What the program the open material's shading model selects declares,
+/// for the panel's shader parameter rows; null only for a program the
+/// store cannot address. Main thread.
+const renderer::ProgramParameterLayout *
+material_editor_declared_parameters() noexcept;
 
 /// Persists the current buffer to disk (staged atomic write); marks the
 /// state clean on success. Refused, with diskConflict set and the file

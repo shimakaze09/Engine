@@ -57,6 +57,17 @@ bool put_authored_parameter(MaterialParameterValues &values,
   return true;
 }
 
+bool remove_authored_parameter(MaterialParameterValues &values,
+                               const char *name) noexcept {
+  const std::size_t index =
+      (name != nullptr) ? index_of(values, name) : values.count;
+  if (index == values.count) {
+    return false;
+  }
+  erase_entry(values, index);
+  return true;
+}
+
 bool apply_authored_parameters(MaterialParameterValues &inherited,
                                const MaterialParameterValues &own) noexcept {
   MaterialParameterValues merged = inherited;
@@ -74,6 +85,36 @@ bool apply_authored_parameters(MaterialParameterValues &inherited,
     }
   }
   inherited = merged;
+  return true;
+}
+
+AuthoredParameter default_authored_parameter(
+    const ProgramParameterDeclaration &declared) noexcept {
+  AuthoredParameter value{};
+  value.name = declared.name;
+  value.kind = authored_parameter_kind(declared.type);
+  if (value.kind != AuthoredParameterKind::Texture) {
+    value.value = declared.defaultValue;
+  }
+  return value;
+}
+
+bool same_authored_parameters(const MaterialParameterValues &a,
+                              const MaterialParameterValues &b) noexcept {
+  if (a.count != b.count) {
+    return false;
+  }
+  for (std::size_t i = 0U; i < a.count; ++i) {
+    const AuthoredParameter &x = a.entries[i];
+    const AuthoredParameter &y = b.entries[i];
+    if ((std::strncmp(x.name.data(), y.name.data(),
+                      kProgramParameterNameCapacity) != 0) ||
+        (x.kind != y.kind) || (x.texture != y.texture) ||
+        (x.value.x != y.value.x) || (x.value.y != y.value.y) ||
+        (x.value.z != y.value.z) || (x.value.w != y.value.w)) {
+      return false;
+    }
+  }
   return true;
 }
 

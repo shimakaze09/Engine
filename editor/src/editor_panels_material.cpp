@@ -27,6 +27,8 @@
 #include "editor_theme.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/renderer/material.h"
+#include "engine/renderer/material_parameter_values.h"
+#include "engine/renderer/program_parameters.h"
 
 namespace engine::editor {
 
@@ -117,8 +119,136 @@ bool draw_texture_slot_fields(renderer::MaterialTextureSlots &slots) noexcept {
   return changed;
 }
 
-/// The Parameters and Textures sections, each in its card; true when a
-/// field changed.
+/// What a shader parameter row shows: the material's own value, else its
+/// parent chain's, else the program's default. A value of another kind
+/// than declared, Cleared among them, binds nothing, so the default
+/// shows.
+renderer::AuthoredParameter shown_parameter(
+    const MaterialEditorState &state,
+    const renderer::ProgramParameterDeclaration &declared) noexcept {
+  const char *name = declared.name.data();
+  for (const renderer::MaterialParameterValues *values :
+       {&state.parameters, &state.inheritedParameters}) {
+    if (const renderer::AuthoredParameter *found =
+            renderer::find_authored_parameter(*values, name);
+        found != nullptr) {
+      // Cleared drops the parent's value, so the default applies.
+      if (found->kind != renderer::authored_parameter_kind(declared.type)) {
+        break;
+      }
+      return *found;
+    }
+  }
+  return renderer::default_authored_parameter(declared);
+}
+
+/// `value`'s field on its row, by its kind; true when it changed.
+bool draw_parameter_value(renderer::AuthoredParameter &value) noexcept {
+  const char *label = value.name.data();
+  if (value.kind == renderer::AuthoredParameterKind::Texture) {
+    return draw_asset_reference_picker(label, content::AssetTypeTag::Texture,
+                                       &value.texture);
+  }
+  const auto components =
+      static_cast<int>(renderer::authored_parameter_components(value.kind));
+  if (components == 1) {
+    return inspector_drag_float(label, &value.value.x, 0.01F, 0.0F, 0.0F);
+  }
+  const DragRange range{0.01F, 0.0F, 0.0F};
+  return inspector_drag_floats(label, &value.value.x, components,
+                               ComponentLetters::Xyzw, range);
+}
+
+/// Marks the row from `top` to the last item as the material's own value,
+/// with a bar at the card's edge, as a variant's override is marked.
+void mark_overridden_row(ImVec2 top) noexcept {
+  const float x = ImGui::GetWindowPos().x + editor_px(2.0F);
+  ImGui::GetWindowDrawList()->AddRectFilled(
+      ImVec2(x, top.y), ImVec2(x + editor_px(2.0F), ImGui::GetItemRectMax().y),
+      theme_color_u32(current_accent_colors().base));
+}
+
+/// One declared parameter's row. Editing an inherited value makes it the
+/// material's own; right-clicking an own value offers dropping it. True
+/// when the material's values changed.
+bool draw_declared_parameter(
+    MaterialEditorState &state,
+    const renderer::ProgramParameterDeclaration &declared) noexcept {
+  const char *name = declared.name.data();
+  const bool own =
+      renderer::find_authored_parameter(state.parameters, name) != nullptr;
+  renderer::AuthoredParameter value = shown_parameter(state, declared);
+  ImGui::PushID(name);
+  const ImVec2 top = ImGui::GetCursorScreenPos();
+  bool changed = draw_parameter_value(value) &&
+                 renderer::put_authored_parameter(state.parameters, value);
+  if (own) {
+    mark_overridden_row(top);
+    if (ImGui::BeginPopupContextItem("parameter_menu")) {
+      if (ImGui::MenuItem(state.hasParent ? "Revert to Parent"
+                                          : "Revert to Default")) {
+        changed |= renderer::remove_authored_parameter(state.parameters, name);
+      }
+      ImGui::EndPopup();
+    }
+  }
+  ImGui::PopID();
+  return changed;
+}
+
+/// The material's own values its program does not declare: listed, since
+/// nothing binds them, each with a way to drop it. True when one was
+/// dropped.
+bool draw_undeclared_parameters(
+    MaterialEditorState &state,
+    const renderer::ProgramParameterLayout &layout) noexcept {
+  bool changed = false;
+  for (std::size_t i = 0U; i < state.parameters.count; ++i) {
+    const char *name = state.parameters.entries[i].name.data();
+    if (state.parameters.entries[i].kind ==
+            renderer::AuthoredParameterKind::Cleared ||
+        renderer::find_program_parameter(layout, name) != nullptr) {
+      continue;
+    }
+    ImGui::PushID(name);
+    ImGui::TextColored(theme_tone_color(ThemeTone::Warning),
+                       "%s: not declared by this shader", name);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Remove")) {
+      changed = renderer::remove_authored_parameter(state.parameters, name);
+    }
+    ImGui::PopID();
+    if (changed) {
+      break; // the entries after `i` moved down
+    }
+  }
+  return changed;
+}
+
+/// The Shader Parameters section: a row per parameter the material's
+/// program declares, then its own values the program does not declare.
+/// Absent when there are neither. True when the material's values changed.
+bool draw_shader_parameters(MaterialEditorState &state) noexcept {
+  const renderer::ProgramParameterLayout *layout =
+      material_editor_declared_parameters();
+  if ((layout == nullptr) ||
+      ((layout->count == 0U) && (state.parameters.count == 0U))) {
+    return false;
+  }
+  bool changed = false;
+  if (section_header("Shader Parameters", Symbol::Material)) {
+    begin_card();
+    for (std::size_t i = 0U; i < layout->count; ++i) {
+      changed |= draw_declared_parameter(state, layout->parameters[i]);
+    }
+    changed |= draw_undeclared_parameters(state, *layout);
+    end_card();
+  }
+  return changed;
+}
+
+/// The Parameters, Shader Parameters and Textures sections, each in its
+/// card; true when a field changed.
 bool draw_material_sections(MaterialEditorState &state) noexcept {
   bool changed = false;
   if (section_header("Parameters", Symbol::Material)) {
@@ -126,12 +256,29 @@ bool draw_material_sections(MaterialEditorState &state) noexcept {
     changed |= draw_scalar_fields(state.buffer);
     end_card();
   }
+  changed |= draw_shader_parameters(state);
   if (section_header("Textures", Symbol::Texture)) {
     begin_card();
     changed |= draw_texture_slot_fields(state.textureSlots);
     end_card();
   }
   return changed;
+}
+
+/// The material's path, its parent's, whether it is unsaved, and what an
+/// edit does.
+void draw_material_heading(const MaterialEditorState &state) noexcept {
+  ImGui::TextDisabled("%s", state.virtualPath);
+  if (state.hasParent) {
+    ImGui::TextDisabled("Parent: %s", state.parentVirtualPath);
+  }
+  if (material_editor_is_dirty()) {
+    ImGui::SameLine();
+    ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "(unsaved)");
+  }
+  ImGui::TextDisabled(
+      "Edits apply live to the viewport immediately; Save writes to disk.");
+  ImGui::Separator();
 }
 
 } // namespace
@@ -182,20 +329,11 @@ void draw_material_editor_panel() noexcept {
   // true pre-edit value on the first changed frame of a drag/interaction.
   const renderer::Material beforeFrameParams = state.buffer;
   const renderer::MaterialTextureSlots beforeFrameSlots = state.textureSlots;
+  const renderer::MaterialParameterValues beforeFrameParameters =
+      state.parameters;
   const bool drawFields = visible && state.found;
   if (drawFields) {
-    ImGui::TextDisabled("%s", state.virtualPath);
-    if (state.hasParent) {
-      ImGui::TextDisabled("Parent: %s", state.parentVirtualPath);
-    }
-    if (material_editor_is_dirty()) {
-      ImGui::SameLine();
-      ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "(unsaved)");
-    }
-    ImGui::TextDisabled(
-        "Edits apply live to the viewport immediately; Save writes to disk.");
-    ImGui::Separator();
-
+    draw_material_heading(state);
     changed |= draw_material_sections(state);
 
     ImGui::Separator();
@@ -207,7 +345,7 @@ void draw_material_editor_panel() noexcept {
 
   if (drawFields) {
     material_editor_apply_frame(beforeFrameParams, beforeFrameSlots, changed,
-                                anyItemActive);
+                                anyItemActive, &beforeFrameParameters);
   }
 
   draw_asset_document_prompt(material_editor_document(),
