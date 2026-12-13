@@ -11,6 +11,7 @@
 #include "particle_pass.h"
 #include "dof_pass.h"
 #include "taa_pass.h"
+#include "velocity_pass.h"
 #include "renderer_lifetime_latch.h"
 
 #include <algorithm>
@@ -229,6 +230,9 @@ void refresh_post_program_state(BackendState &backend,
   recompute_availability(&backend.dof.available,
                          resolve_dof_pass_programs(backend.dof, dev), true,
                          "depth of field");
+  recompute_availability(&backend.velocity.available,
+                         resolve_velocity_pass_programs(backend.velocity, dev),
+                         true, "velocity");
   recompute_availability(
       &backend.debugLineAvailable,
       (backend.debugLineShaderHandle != kInvalidShaderProgram) &&
@@ -399,9 +403,7 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   // Destroy per-light data texture.
   release_texture(backend->lightDataTex, dev);
 
-  release_particle_pass(backend->particles, dev);
-  release_taa_pass(backend->taa);
-  release_dof_pass(backend->dof);
+  release_post_passes(*backend, dev);
   destroy_debug_line_resources(*backend, dev);
 
   // Destroy scene capture render targets.
@@ -412,8 +414,7 @@ void destroy_backend_resources(BackendState *backend) noexcept {
     backend->currentView = view;
     destroy_bloom_resources(*backend);
     destroy_luminance_resources(*backend);
-    release_taa_history(backend->view().taa, dev);
-    release_dof_targets(backend->view().dof, dev);
+    release_view_post_targets(backend->view(), dev);
   }
   backend->currentView = 0U;
   release_shader(backend->bloomUpsampleShaderHandle,

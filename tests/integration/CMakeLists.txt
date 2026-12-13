@@ -435,14 +435,18 @@ engine_add_test_executable(engine_integration_taa_gpu
     LABELS
     gpu;integration
 )
+# Both runs write, read and remove the same materials and capture under
+# the sample's asset root, so ctest never runs them at once.
 set_tests_properties(engine_integration_taa_gpu PROPERTIES
-    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+    SKIP_REGULAR_EXPRESSION "SKIPPED:"
+    RESOURCE_LOCK taa_gpu_assets)
 # The same checks on the deferred path, reprojecting by the G-buffer's depth.
 add_test(NAME engine_integration_taa_deferred_gpu
     COMMAND engine_integration_taa_gpu deferred)
 set_tests_properties(engine_integration_taa_deferred_gpu PROPERTIES
     LABELS "gpu;integration"
-    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+    SKIP_REGULAR_EXPRESSION "SKIPPED:"
+    RESOURCE_LOCK taa_gpu_assets)
 
 engine_add_test_executable(engine_integration_dof_gpu
     SOURCES
@@ -2490,6 +2494,15 @@ engine_add_test_executable(engine_integration_render_prep_depth_order
 engine_add_test_executable(engine_integration_render_prep_mesh_bounds
     SOURCES
     render_prep_mesh_bounds_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    integration
+)
+
+engine_add_test_executable(engine_integration_render_prep_motion
+    SOURCES
+    render_prep_motion_test.cpp
     PRIVATE_DEPS
     engine_runtime
     LABELS

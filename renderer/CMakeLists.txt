@@ -61,6 +61,8 @@ engine_add_module_library(engine_renderer
     src/shadow_map.cpp
     src/dof_pass.cpp
     src/taa_jitter.cpp
+    src/velocity_pass.cpp
+    src/velocity_pass_flush.cpp
     src/taa_pass.cpp
     src/texture_hot_reload.cpp
     src/texture_loader.cpp

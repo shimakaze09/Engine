@@ -15,6 +15,7 @@
 #include "particle_pass.h"
 #include "dof_pass.h"
 #include "taa_pass.h"
+#include "velocity_pass.h"
 
 #include <algorithm>
 #include <array>
@@ -50,6 +51,17 @@
 namespace engine::renderer {
 
 namespace {
+
+/// The image the post chain starts from: the scene resolved by temporal
+/// AA through this frame's velocity, then given its depth of field. The
+/// velocity pass runs every frame to keep its camera current, and draws
+/// only while temporal AA will read it.
+DeviceTextureHandle flush_scene_resolve(FrameFlushContext &ctx,
+                                        const ViewPostSettings *post) noexcept {
+  const DeviceTextureHandle velocity =
+      flush_velocity_pass(ctx, taa_active(ctx.backend));
+  return flush_dof_pass(ctx, post, flush_taa_pass(ctx, velocity));
+}
 
 /// One view's camera matrices for a frame: its projection carries the
 /// frame's temporal AA jitter while that runs, and the unjittered
@@ -389,7 +401,7 @@ void flush_renderer_view(const RenderViewDesc &view,
   if (view.drawOverlays) {
     flush_debug_overlay(ctx);
   }
-  ctx.postInput = flush_dof_pass(ctx, view.post, flush_taa_pass(ctx));
+  ctx.postInput = flush_scene_resolve(ctx, view.post);
   flush_post_chain(ctx, view.post);
 
   // The deferred path reports its own G-buffer/lighting/SSAO timings into

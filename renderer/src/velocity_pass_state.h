@@ -1,0 +1,59 @@
+// Declares the velocity pass's state: its programs and their parameters,
+// owned by the renderer's backend state, and the target each render view
+// keeps for its own velocity. The pass itself is velocity_pass.h.
+
+#pragma once
+
+#include <cstdint>
+
+#include "engine/math/mat4.h"
+#include "engine/renderer/render_device.h"
+#include "engine/renderer/shader_system.h"
+
+namespace engine::renderer {
+
+/// One velocity program and its parameters: the rigid one, or the skinned
+/// one, which also takes a bone palette.
+struct VelocityProgram final {
+  ShaderProgramHandle shader{};
+  DeviceProgramHandle program{};
+  ShaderParam model{};
+  ShaderParam view{};
+  ShaderParam projection{};
+  ShaderParam current{};
+  ShaderParam previous{};
+  ShaderParam inverseProjection{};
+  ShaderParam texel{};
+  ShaderParam depthSampler{};
+  ShaderParam bones{};
+};
+
+/// The programs every view's pass shares. The pass is available while the
+/// rigid program is; without the skinned one, a posed mesh is left to the
+/// resolve's depth reprojection rather than drawn in its bind pose.
+struct VelocityPassResources final {
+  bool available = false;
+  VelocityProgram rigid{};
+  VelocityProgram skinned{};
+  /// The palette the skinned program holds, so a run of one posed mesh
+  /// uploads it once.
+  std::uint32_t lastBonePalette = 0xFFFFFFFFU;
+};
+
+/// One view's velocity: an RGBA16F target at its drawable size, and the
+/// camera its motion is measured from.
+struct VelocityViewTarget final {
+  DeviceTextureHandle texture{};
+  RenderTargetHandle target{};
+  int width = 0;
+  int height = 0;
+  /// The unjittered view-projection of the view's last flushed frame.
+  math::Mat4 previousViewProjection{};
+  bool hasPrevious = false;
+  /// The size a creation last failed at, so a format the device cannot
+  /// render is tried once per size rather than every frame.
+  int failedWidth = 0;
+  int failedHeight = 0;
+};
+
+} // namespace engine::renderer

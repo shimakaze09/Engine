@@ -21,6 +21,7 @@ struct TaaPassResources final {
   ShaderParam currentSampler{};
   ShaderParam historySampler{};
   ShaderParam depthSampler{};
+  ShaderParam velocitySampler{};
   ShaderParam params{};
   ShaderParam texel{};
   ShaderParam reproject{};

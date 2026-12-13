@@ -106,9 +106,14 @@ inline constexpr std::uint16_t kPassCaptureMask = 0x03FCU;
 /// A reflection probe's capture sphere reaches the draw (bit 10, above the
 /// capture bits).
 inline constexpr std::uint16_t kPassReflectionProbe = 1024U;
+/// The draw moved since its view's previous frame, and
+/// DrawCommand::previousModelMatrix holds where it was then: the velocity
+/// pass draws it (bit 11). Without the bit a draw's motion is its view's
+/// camera motion alone.
+inline constexpr std::uint16_t kPassVelocity = 2048U;
 
 // Field order is cache-conscious: sort key, hot per-draw identity, and
-// material are first. modelMatrix is appended last because it is only
+// material are first. The matrices are appended last because each is
 // read once per draw call after the mesh/material state has been set.
 struct DrawCommand final {
   DrawKey sortKey{};
@@ -122,6 +127,9 @@ struct DrawCommand final {
   std::uint32_t skinPalette = kInvalidSkinPalette;
   std::uint16_t passMask = kPassCamera;
   math::Mat4 modelMatrix = math::Mat4();
+  /// The model matrix the view drew this draw with a frame before; read
+  /// only under kPassVelocity.
+  math::Mat4 previousModelMatrix = math::Mat4();
 };
 
 /// A draw's world-space box: its mesh's local box (`localCenter`,
