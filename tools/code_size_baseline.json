@@ -276,12 +276,6 @@
     "lines": [78]
    }
   },
-  "editor/src/editor_panels_console.cpp": {
-   "draw_console_panel": {
-    "cognitive": [33],
-    "lines": [90]
-   }
-  },
   "editor/src/editor_panels_diagnostics.cpp": {
    "draw_profiler_flame_graph": {
     "lines": [62]

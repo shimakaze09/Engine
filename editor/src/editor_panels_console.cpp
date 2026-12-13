@@ -576,12 +576,61 @@ void draw_log_toolbar(ConsolePanelState &console) noexcept {
 
 } // namespace
 
+namespace {
+
+/// What the command line under the lines takes: the gap after the lines,
+/// the separator and the gap after it, then the field.
+float command_line_height() noexcept {
+  const ImGuiStyle &style = ImGui::GetStyle();
+  return (2.0F * style.ItemSpacing.y) + std::max(style.SeparatorSize, 1.0F) +
+         ImGui::GetFrameHeight();
+}
+
+/// Draws the first `visibleCount` captured lines that pass the filter.
+void draw_log_lines(const ConsolePanelState &console,
+                    std::size_t visibleCount) noexcept {
+  // Collapse groups every identical line wherever it falls, first-seen
+  // order, as Unity's Console does; off, each captured entry draws on its
+  // own (a back-to-back repeat still shows its count).
+  if (console.collapseView) {
+    static ConsoleCollapser collapser{};
+    collapser.clear();
+    for (std::size_t i = 0U; i < visibleCount; ++i) {
+      ConsoleEntry entry{};
+      if (!console_capture_get_entry(i, &entry)) {
+        break;
+      }
+      if (console_filter_matches(console.filter, entry)) {
+        collapser.add(entry, i);
+      }
+    }
+    for (std::size_t group = 0U; group < collapser.size(); ++group) {
+      ConsoleEntry entry{};
+      const std::size_t index = collapser.first_index(group);
+      if (console_capture_get_entry(index, &entry)) {
+        entry.repeatCount = collapser.total(group);
+        draw_entry_row(entry, index);
+      }
+    }
+  } else {
+    for (std::size_t i = 0U; i < visibleCount; ++i) {
+      ConsoleEntry entry{};
+      if (!console_capture_get_entry(i, &entry)) {
+        break;
+      }
+      if (console_filter_matches(console.filter, entry)) {
+        draw_entry_row(entry, i);
+      }
+    }
+  }
+}
+
+} // namespace
+
 void draw_console_panel() noexcept {
   ConsolePanelState &console = editor_session().console;
-  ConsoleFilter &filter = console.filter;
   bool &autoScroll = console.autoScroll;
   bool &paused = console.paused;
-  bool &collapseView = console.collapseView;
   std::size_t &pausedEntryCount = console.pausedEntryCount;
 
   if (!core::cvar_get_bool("editor.show_log", true)) {
@@ -619,49 +668,11 @@ void draw_console_panel() noexcept {
   const std::size_t visibleCount =
       (pausedEntryCount < liveCount) ? pausedEntryCount : liveCount;
 
-  // The log fills what the command line under it leaves: the gap after
-  // this region, the separator and the gap after it, then the field.
-  const ImGuiStyle &style = ImGui::GetStyle();
-  const float commandLine = (2.0F * style.ItemSpacing.y) +
-                            std::max(style.SeparatorSize, 1.0F) +
-                            ImGui::GetFrameHeight();
-  ImGui::BeginChild("##ConsoleScroll", ImVec2(0.0F, -commandLine), false,
-                    ImGuiWindowFlags_HorizontalScrollbar);
+  // The lines fill what the command line under them leaves.
+  ImGui::BeginChild("##ConsoleScroll", ImVec2(0.0F, -command_line_height()),
+                    false, ImGuiWindowFlags_HorizontalScrollbar);
 
-  // Collapse groups every identical line wherever it falls, first-seen
-  // order, as Unity's Console does; off, each captured entry draws on its
-  // own (a back-to-back repeat still shows its count).
-  if (collapseView) {
-    static ConsoleCollapser collapser{};
-    collapser.clear();
-    for (std::size_t i = 0U; i < visibleCount; ++i) {
-      ConsoleEntry entry{};
-      if (!console_capture_get_entry(i, &entry)) {
-        break;
-      }
-      if (console_filter_matches(filter, entry)) {
-        collapser.add(entry, i);
-      }
-    }
-    for (std::size_t group = 0U; group < collapser.size(); ++group) {
-      ConsoleEntry entry{};
-      const std::size_t index = collapser.first_index(group);
-      if (console_capture_get_entry(index, &entry)) {
-        entry.repeatCount = collapser.total(group);
-        draw_entry_row(entry, index);
-      }
-    }
-  } else {
-    for (std::size_t i = 0U; i < visibleCount; ++i) {
-      ConsoleEntry entry{};
-      if (!console_capture_get_entry(i, &entry)) {
-        break;
-      }
-      if (console_filter_matches(filter, entry)) {
-        draw_entry_row(entry, i);
-      }
-    }
-  }
+  draw_log_lines(console, visibleCount);
 
   if ((autoScroll && !paused &&
        (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0F)) ||
