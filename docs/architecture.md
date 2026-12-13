@@ -720,7 +720,11 @@ simplified together by quadric edge collapse with their outer border and the
 mesh's open border locked, pass after pass up to a few roots, the crack-free
 cut a view selects on the CPU, and its cooked byte form, the same on every
 platform: `engine_unit_cluster_dag`; nothing cooks or draws it yet), shader
-system, the `RenderDevice` contract with its bgfx and null backends (the device
+system, the `RenderDevice` contract with its bgfx and null backends (its
+pipeline state is depth, five blends, front or back culling, stencil into a
+Depth24Stencil8 target where `caps.stencil` says the device has one, and a
+scissor clipping a pass's clear and draws, each drawn and read back by
+`engine_integration_device_state_gpu`; the device
 reports the frame a swapchain reset applies to, whose off-screen output has
 been seen not to land on Direct3D 12, and nothing rendered once and kept is
 taken from it: the cached shadow cascades, which are also never kept from a

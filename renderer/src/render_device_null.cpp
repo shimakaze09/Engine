@@ -107,6 +107,7 @@ void null_copy_depth(RenderTargetHandle, RenderTargetHandle, std::int32_t,
 void null_apply_render_state(const RenderState &) noexcept {}
 void null_set_viewport(std::int32_t, std::int32_t, std::int32_t,
                        std::int32_t) noexcept {}
+void null_set_scissor(const ScissorRect &) noexcept {}
 void null_clear(ClearFlags, float, float, float, float) noexcept {}
 
 DeviceProgramHandle null_create_compute_program_binary(const void *,
@@ -165,6 +166,16 @@ void fill_null_program_entries(RenderDevice *device) noexcept {
   device->bind_program_uniform_block = &null_bind_program_uniform_block;
 }
 
+void fill_null_state_entries(RenderDevice *device) noexcept {
+  // Stencil state and its format are accepted like everything else, so
+  // headless runs take the paths a stencil-capable device takes.
+  device->caps.stencil = true;
+  device->apply_render_state = &null_apply_render_state;
+  device->set_viewport = &null_set_viewport;
+  device->set_scissor = &null_set_scissor;
+  device->clear = &null_clear;
+}
+
 void fill_null_compute_entries(RenderDevice *device) noexcept {
   device->create_compute_program_binary = &null_create_compute_program_binary;
   device->create_storage_buffer = &null_create_storage_buffer;
@@ -221,9 +232,7 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   device->destroy_render_target = &null_destroy_render_target;
   device->bind_render_target = &null_bind_render_target;
   device->copy_depth = &null_copy_depth;
-  device->apply_render_state = &null_apply_render_state;
-  device->set_viewport = &null_set_viewport;
-  device->clear = &null_clear;
+  fill_null_state_entries(device);
   fill_null_compute_entries(device);
   device->create_timestamp_query = &null_create_timestamp_query;
   device->destroy_timestamp_query = &null_destroy_timestamp_query;

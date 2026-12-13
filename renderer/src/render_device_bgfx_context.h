@@ -198,6 +198,15 @@ enum class BgfxBackendMode : std::uint8_t {
   Bgfx = 2,
 };
 
+/// A view rectangle in bgfx's 16-bit pixels, top-left origin; zero width
+/// or height is none.
+struct BgfxPassRect final {
+  std::uint16_t x = 0U;
+  std::uint16_t y = 0U;
+  std::uint16_t width = 0U;
+  std::uint16_t height = 0U;
+};
+
 /// Owns the bgfx-backed render device state.
 struct BgfxDeviceContext final {
   bool initialized = false;
@@ -227,6 +236,16 @@ struct BgfxDeviceContext final {
   std::uint32_t currentProgram = 0U;
   std::uint16_t currentView = 0U;
   std::uint16_t viewsUsed = 0U;
+  // The current pass's target, viewport and scissor, which bgfx keeps per
+  // view and gives no way to read back: a scissored clear opens views of
+  // its own on the same target (render_device_bgfx_state.cpp).
+  bgfx::FrameBufferHandle passFrameBuffer = BGFX_INVALID_HANDLE;
+  BgfxPassRect passViewport{};
+  BgfxPassRect passScissor{};
+  // Whether the current view holds a clear or a draw: bgfx applies a
+  // view's scissor to everything in it, so a scissor set after either
+  // continues the pass in a fresh view.
+  bool passViewUsed = false;
   std::uint32_t boundTextures[kMaxTextureSlots] = {};
   BgfxStorageBinding boundStorage[kMaxTextureSlots] = {};
   // True while the current view is a compute pass (opened by a dispatch,
@@ -302,6 +321,19 @@ void leave_compute_pass() noexcept;
 /// `device`'s compute entries and caps.compute. Valid only after
 /// bgfx::init.
 void fill_bgfx_compute_entries(RenderDevice *device) noexcept;
+
+/// Starts `view` as a pass on `frameBuffer`: no scissor, and no viewport
+/// recorded until one is set (render_device_bgfx_state.cpp).
+void begin_pass_view(std::uint16_t view,
+                     bgfx::FrameBufferHandle frameBuffer) noexcept;
+
+/// Sets `view`'s rectangle and records it as the current pass's viewport.
+void set_pass_viewport(std::uint16_t view, BgfxPassRect rect) noexcept;
+
+/// Pass-state device entries (render_device_bgfx_state.cpp): fills
+/// `device`'s render-state, viewport, scissor and clear entries and
+/// caps.stencil. Valid only after bgfx::init.
+void fill_bgfx_state_entries(RenderDevice *device) noexcept;
 
 /// Texture device entries (render_device_bgfx_textures.cpp): fills
 /// `device`'s texture entries.
