@@ -704,18 +704,8 @@
   },
   "renderer/src/command_buffer_flush_deferred.cpp": {
    "flush_deferred_path": {
-    "cognitive": [268],
-    "lines": [711],
-    "nesting": [5]
-   }
-  },
-  "renderer/src/command_buffer_flush_forward.cpp": {
-   "<lambda>": {
-    "cognitive": [33]
-   },
-   "flush_forward_path": {
-    "cognitive": [67],
-    "lines": [262],
+    "cognitive": [204],
+    "lines": [503],
     "nesting": [5]
    }
   },

@@ -85,6 +85,8 @@ engine_add_module_library(engine_renderer
     src/debug_overlay_pass.cpp
     src/debug_overlay_pass_programs.cpp
     src/dof_pass.cpp
+    src/forward_draws.cpp
+    src/forward_over_pass.cpp
     src/fxaa_pass.cpp
     src/fxaa_pass_programs.cpp
     src/gbuffer_pass.cpp
@@ -92,6 +94,7 @@ engine_add_module_library(engine_renderer
     src/taa_jitter.cpp
     src/velocity_pass.cpp
     src/velocity_pass_flush.cpp
+    src/sky_pass.cpp
     src/taa_pass.cpp
     src/tonemap_pass.cpp
     src/tonemap_pass_programs.cpp

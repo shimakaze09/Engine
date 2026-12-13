@@ -773,8 +773,11 @@ program (`engine_integration_tonemap_required_gpu`), and losing it on a reload
 is an Error; the
 deferred path's G-buffer a row of its own ahead of SSAO, SSAO, bloom and auto
 exposure writing their occlusion, chain and adapted exposure as frame resources
-the passes after them read, the Game view's present a row of its own after
-FXAA, and the frame setup reading the temporal AA row's state for its
+the passes after them read, the deferred and forward paths ending at their
+opaque surfaces, with the sky and the forward draws over them (the deferred
+path's leftover opaque runs and every path's transparent tail) rows of their
+own after either, sharing the forward draws (`forward_draws.h`), the Game
+view's present a row of its own after FXAA, and the frame setup reading the temporal AA row's state for its
 projection's jitter (`engine_view_jitter`); every enabled test is asked before
 the first pass runs, so each pass knows what the passes after it read, a test
 cannot depend on what an earlier pass of the frame did, and the velocity pass
