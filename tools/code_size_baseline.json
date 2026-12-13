@@ -745,7 +745,7 @@
     "lines": [81]
    },
    "ensure_prefiltered_environment": {
-    "lines": [99]
+    "lines": [98]
    }
   },
   "renderer/src/command_buffer_init_core.cpp": {
@@ -786,7 +786,7 @@
     "parameters": [7]
    },
    "capture_faces": {
-    "lines": [75]
+    "lines": [74]
    }
   },
   "renderer/src/command_buffer_skinning.cpp": {

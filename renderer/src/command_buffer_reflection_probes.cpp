@@ -265,18 +265,19 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
   const math::Mat4 skyProjection = sky_projection_matrix(camera, 1.0F);
 
   bool captured = true;
+  std::array<RenderTargetHandle, 6> targets{};
   for (std::size_t face = 0U; face < kFaces.size(); ++face) {
     RenderTargetDesc desc{};
     desc.colorCount = 1U;
     desc.colors[0].texture = slot.captureCube;
     desc.colors[0].face = static_cast<CubeFace>(face);
     desc.depth.texture = slot.captureDepth;
-    const RenderTargetHandle target = dev->create_render_target(desc);
-    if (target.value == 0U) {
+    targets[face] = dev->create_render_target(desc);
+    if (targets[face].value == 0U) {
       captured = false;
       break;
     }
-    bind_pass_target(dev, target, {0, 0, faceSize, faceSize},
+    bind_pass_target(dev, targets[face], {0, 0, faceSize, faceSize},
                      RenderState{DepthTest::Less, true, BlendMode::Disabled,
                                  CullMode::None});
     dev->clear(ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
@@ -297,10 +298,8 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
     draw_capture_sky(inputs, skyCubemap, skyModel, faceCamera.view,
                      skyProjection);
     draw_offscreen_scene(inputs, faceCamera, skyIbl);
-    unbind_pass_target(dev);
-    dev->destroy_render_target(target);
   }
-  unbind_pass_target(dev);
+  release_pass_targets(dev, targets);
   dev->apply_render_state(
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
   if (!captured) {

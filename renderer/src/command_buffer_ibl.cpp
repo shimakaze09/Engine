@@ -206,24 +206,23 @@ ensure_prefiltered_environment(BackendState &backend, const RenderDevice *dev,
       dev->set_param_f32(backend.environmentPrefilterRoughnessLoc, roughness);
     }
 
-    for (int face = 0; face < 6; ++face) {
-      const RenderTargetHandle faceTarget =
-          create_face_target(dev, prefiltered, face, mip);
-      if (faceTarget.value == 0U) {
+    std::array<RenderTargetHandle, 6> faceTargets{};
+    for (std::size_t face = 0U; face < faceTargets.size(); ++face) {
+      faceTargets[face] =
+          create_face_target(dev, prefiltered, static_cast<int>(face), mip);
+      if (faceTargets[face].value == 0U) {
         baked = false;
         break;
       }
-      bind_pass_target(dev, faceTarget, {0, 0, mipSize, mipSize});
+      bind_pass_target(dev, faceTargets[face], {0, 0, mipSize, mipSize});
       if (backend.environmentPrefilterViewLoc.valid()) {
-        dev->set_param_mat4(
-            backend.environmentPrefilterViewLoc,
-            &views[static_cast<std::size_t>(face)].columns[0].x);
+        dev->set_param_mat4(backend.environmentPrefilterViewLoc,
+                            &views[face].columns[0].x);
       }
       dev->draw(backend.skyboxGeometry, PrimitiveTopology::Triangles, 0,
                 kSkyboxVertexCount);
-      unbind_pass_target(dev);
-      dev->destroy_render_target(faceTarget);
     }
+    release_pass_targets(dev, faceTargets);
   }
 
   dev->bind_texture_slot(0U, kInvalidDeviceTexture);
@@ -331,23 +330,23 @@ ensure_irradiance_environment(BackendState &backend, const RenderDevice *dev,
   }
 
   bool baked = true;
-  for (int face = 0; face < 6; ++face) {
-    const RenderTargetHandle faceTarget =
-        create_face_target(dev, irradiance, face, 0);
-    if (faceTarget.value == 0U) {
+  std::array<RenderTargetHandle, 6> faceTargets{};
+  for (std::size_t face = 0U; face < faceTargets.size(); ++face) {
+    faceTargets[face] =
+        create_face_target(dev, irradiance, static_cast<int>(face), 0);
+    if (faceTargets[face].value == 0U) {
       baked = false;
       break;
     }
-    bind_pass_target(dev, faceTarget, {0, 0, faceSize, faceSize});
+    bind_pass_target(dev, faceTargets[face], {0, 0, faceSize, faceSize});
     if (backend.environmentIrradianceViewLoc.valid()) {
       dev->set_param_mat4(backend.environmentIrradianceViewLoc,
-                          &views[static_cast<std::size_t>(face)].columns[0].x);
+                          &views[face].columns[0].x);
     }
     dev->draw(backend.skyboxGeometry, PrimitiveTopology::Triangles, 0,
               kSkyboxVertexCount);
-    unbind_pass_target(dev);
-    dev->destroy_render_target(faceTarget);
   }
+  release_pass_targets(dev, faceTargets);
 
   dev->bind_texture_slot(0U, kInvalidDeviceTexture);
   dev->bind_program(kInvalidDeviceProgram);
