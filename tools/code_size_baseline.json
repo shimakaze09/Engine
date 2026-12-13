@@ -678,7 +678,7 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "lines": [102]
+    "lines": [97]
    },
    "refresh_backend_program_state": {
     "lines": [86]

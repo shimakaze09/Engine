@@ -27,14 +27,17 @@ bool resolve_fxaa_pass(FxaaPassResources &pass,
 void release_fxaa_pass(FxaaPassResources &pass,
                        const RenderDevice *dev) noexcept;
 
-/// Whether the pass will run for `ctx`'s view: it is available, r_fxaa is
-/// on, and no temporal resolve already anti-aliased the frame, which FXAA
-/// would only soften. Cannot fail.
+/// Whether the pass may run for `ctx`'s view: it is available and r_fxaa
+/// is on. Asked before the frame's passes run, so it cannot know whether
+/// temporal AA will resolve the frame; the flush decides that. Cannot
+/// fail.
 bool fxaa_active(const FxaaPassResources &pass,
                  const FrameFlushContext &ctx) noexcept;
 
 /// Draws the view's final target through FXAA into its scene colour and
-/// records that the scene colour now holds the view's image. Render
+/// records that the scene colour now holds the view's image; does
+/// nothing on a frame temporal AA resolved (ctx.temporallyResolved),
+/// which is already anti-aliased and which FXAA would only soften. Render
 /// thread; allocates nothing.
 void flush_fxaa_pass(FrameFlushContext &ctx,
                      const FxaaPassResources &pass) noexcept;

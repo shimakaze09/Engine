@@ -11,12 +11,14 @@ namespace engine::renderer {
 
 bool fxaa_active(const FxaaPassResources &pass,
                  const FrameFlushContext &ctx) noexcept {
-  return pass.available && ctx.backend.cvars.fxaa.get_bool() &&
-         (ctx.postInput == kInvalidDeviceTexture);
+  return pass.available && ctx.backend.cvars.fxaa.get_bool();
 }
 
 void flush_fxaa_pass(FrameFlushContext &ctx,
                      const FxaaPassResources &pass) noexcept {
+  if (ctx.temporallyResolved) {
+    return;
+  }
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},

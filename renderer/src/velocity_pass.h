@@ -26,33 +26,39 @@ namespace engine::renderer {
 struct FrameFlushContext;
 
 /// Loads the rigid and skinned programs and resolves their parameters.
-/// Soft-fail: without the rigid program the pass is unavailable, and the
-/// reason is logged.
-void init_velocity_pass(VelocityPassResources &pass,
+/// Always true: the pass records each view's camera for the passes that
+/// read motion even without its programs, and `pass.available` says
+/// whether it can draw. A missing program is logged.
+bool init_velocity_pass(VelocityPassResources &pass,
                         const RenderDevice *dev) noexcept;
 
-/// Re-reads both programs and their parameters after a shader reload;
-/// true while the rigid program resolves, which is what the pass needs.
-bool resolve_velocity_pass_programs(VelocityPassResources &pass,
-                                    const RenderDevice *dev) noexcept;
+/// Re-reads both programs and their parameters after a shader reload,
+/// leaving `pass.available` true while the rigid program resolves, which
+/// is what drawing needs. Always true, as init_velocity_pass is.
+bool resolve_velocity_pass(VelocityPassResources &pass,
+                           const RenderDevice *dev) noexcept;
 
 /// Destroys both programs; each view's target goes with
 /// release_velocity_target.
-void release_velocity_pass(VelocityPassResources &pass) noexcept;
+void release_velocity_pass(VelocityPassResources &pass,
+                           const RenderDevice *dev) noexcept;
 
 /// Destroys one view's target.
 void release_velocity_target(VelocityViewTarget &target,
                              const RenderDevice *dev) noexcept;
 
 /// When `wanted` (a pass reads velocity this frame) and the view has a
-/// frame before this one: clears its velocity target to zero (no velocity
-/// written) and draws its moved opaque draws into it, from that frame's
-/// unjittered view-projection to this frame's. Returns the frame's motion:
-/// the target, or invalid when it was not drawn (not wanted, the pass is
-/// unavailable or the device cannot create the target), and the camera's
-/// reprojection. Either way it records this frame's camera for the next.
-/// Render thread, once per flushed view; allocates device targets only
-/// when the drawable size changes.
-ViewMotion flush_velocity_pass(FrameFlushContext &ctx, bool wanted) noexcept;
+/// frame before this one: clears the view's `target` to zero (no velocity
+/// written) and draws its moved opaque draws into it through `pass`, from
+/// that frame's unjittered view-projection to this frame's. Returns the
+/// frame's motion: the target, or invalid when it was not drawn (not
+/// wanted, the pass cannot draw or the device cannot create the target),
+/// and the camera's reprojection. Either way it records this frame's
+/// camera for the next. Render thread, once per flushed view; allocates
+/// device targets only when the drawable size changes.
+ViewMotion flush_velocity_pass(FrameFlushContext &ctx,
+                               VelocityPassResources &pass,
+                               VelocityViewTarget &target,
+                               bool wanted) noexcept;
 
 } // namespace engine::renderer

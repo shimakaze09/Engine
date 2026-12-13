@@ -18,6 +18,7 @@
 #include "velocity_pass.h"
 
 #include <array>
+#include <string_view>
 
 #include "engine/renderer/command_buffer.h"
 
@@ -44,6 +45,9 @@ constexpr FrameResourceSet kExposure =
     frame_resource_bit(FrameResource::Exposure);
 constexpr FrameResourceSet kFinalColor =
     frame_resource_bit(FrameResource::FinalColor);
+
+/// The temporal AA row's name, which the frame setup finds its state by.
+constexpr const char *kTemporalAaRow = "temporal aa";
 
 bool is_game_view(const FrameFlushContext &ctx) noexcept {
   return ctx.ownsBackBuffer;
@@ -83,15 +87,39 @@ const ViewPostSettings *view_post(const FrameFlushContext &ctx) noexcept {
   return (ctx.viewDesc != nullptr) ? ctx.viewDesc->post : nullptr;
 }
 
-/// The image the post passes start from: the scene resolved by temporal
-/// AA through this frame's velocity. The velocity pass runs every frame to
-/// keep its camera current, and draws only while temporal AA or a later
-/// pass will read it.
-void run_scene_resolve(FrameFlushContext &ctx) noexcept {
+/// The view's motion this frame. The pass runs every frame to keep its
+/// camera current, and draws only while a later pass reads its velocity.
+void run_velocity(FrameFlushContext &ctx) noexcept {
   ctx.motion = flush_velocity_pass(
-      ctx, taa_active(ctx.backend) || ((ctx.readLater & kVelocity) != 0U));
-  ctx.postInput = flush_taa_pass(ctx, ctx.motion.velocity);
+      ctx, frame_pass_state<VelocityPassResources>(ctx.passState),
+      frame_pass_state<VelocityViewTarget>(ctx.passViewState),
+      (ctx.readLater & kVelocity) != 0U);
 }
+
+constexpr FramePassLifecycle kVelocityState =
+    with_frame_pass_view_state<VelocityViewTarget, &release_velocity_target>(
+        make_frame_pass_lifecycle<VelocityPassResources, &init_velocity_pass,
+                                  &resolve_velocity_pass,
+                                  &release_velocity_pass>());
+
+bool resolves_temporally(const FrameFlushContext &ctx) noexcept {
+  return taa_active(frame_pass_state<TaaPassResources>(ctx.passState),
+                    ctx.backend);
+}
+
+/// The image the post passes start from: the scene resolved by temporal
+/// AA through this frame's velocity.
+void run_temporal_aa(FrameFlushContext &ctx) noexcept {
+  ctx.postInput = flush_taa_pass(
+      ctx, frame_pass_state<TaaPassResources>(ctx.passState),
+      frame_pass_state<TaaViewHistory>(ctx.passViewState), ctx.motion.velocity);
+  ctx.temporallyResolved = ctx.postInput != kInvalidDeviceTexture;
+}
+
+constexpr FramePassLifecycle kTaaState =
+    with_frame_pass_view_state<TaaViewHistory, &release_taa_history>(
+        make_frame_pass_lifecycle<TaaPassResources, &init_taa_pass,
+                                  &resolve_taa_pass, &release_taa_pass>());
 
 bool blurs_depth(const FrameFlushContext &ctx) noexcept {
   return dof_active(frame_pass_state<DofPassResources>(ctx.passState),
@@ -103,7 +131,7 @@ void run_dof(FrameFlushContext &ctx) noexcept {
   ctx.postInput =
       flush_dof_pass(ctx, frame_pass_state<DofPassResources>(ctx.passState),
                      frame_pass_state<DofViewTargets>(ctx.passViewState),
-                     view_post(ctx), ctx.postInput);
+                     view_post(ctx), post_chain_input(ctx));
 }
 
 constexpr FramePassLifecycle kDofState =
@@ -121,7 +149,7 @@ void run_motion_blur(FrameFlushContext &ctx) noexcept {
   ctx.postInput = flush_motion_blur_pass(
       ctx, frame_pass_state<MotionBlurPassResources>(ctx.passState),
       frame_pass_state<MotionBlurViewTargets>(ctx.passViewState),
-      view_post(ctx), ctx.postInput);
+      view_post(ctx), post_chain_input(ctx));
 }
 
 constexpr FramePassLifecycle kMotionBlurState = with_frame_pass_view_state<
@@ -184,7 +212,7 @@ void run_present(FrameFlushContext &ctx) noexcept { present_view(ctx); }
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 16> kEnginePasses{{
+constexpr std::array<FramePass, 17> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
     {"g-buffer", 0U, kGBuffer, &is_deferred, &flush_gbuffer_pass},
@@ -197,8 +225,10 @@ constexpr std::array<FramePass, 16> kEnginePasses{{
      kParticleState},
     {"debug overlay", kSceneDepth, kSceneColor, &draws_overlays,
      &flush_debug_overlay},
-    {"scene resolve", kSceneColor | kSceneDepth, kPostInput | kVelocity,
-     nullptr, &run_scene_resolve},
+    {"velocity", kSceneDepth, kVelocity, nullptr, &run_velocity,
+     kVelocityState},
+    {kTemporalAaRow, kSceneColor | kSceneDepth | kVelocity, kPostInput,
+     &resolves_temporally, &run_temporal_aa, kTaaState},
     {"depth of field", kPostInput | kSceneDepth, kPostInput, &blurs_depth,
      &run_dof, kDofState},
     {"motion blur", kPostInput | kVelocity, kPostInput, &blurs_motion,
@@ -212,10 +242,41 @@ constexpr std::array<FramePass, 16> kEnginePasses{{
     {"present", kFinalColor, 0U, &is_game_view, &run_present},
 }};
 
+/// Where the row named `name` sits in the table; past the end for none.
+constexpr std::size_t row_index(const char *name) noexcept {
+  for (std::size_t i = 0U; i < kEnginePasses.size(); ++i) {
+    if (std::string_view(kEnginePasses[i].name) == name) {
+      return i;
+    }
+  }
+  return kEnginePasses.size();
+}
+
+constexpr std::size_t kTemporalAaIndex = row_index(kTemporalAaRow);
+static_assert(kTemporalAaIndex < kEnginePasses.size(),
+              "the frame setup reads the temporal AA row's state");
+
 } // namespace
 
 std::span<const FramePass> engine_frame_passes() noexcept {
   return kEnginePasses;
+}
+
+math::Vec2 engine_view_jitter(BackendState &backend, int width,
+                              int height) noexcept {
+  FramePassSet &set = backend.framePasses;
+  if (!set.initialized || !set.available[kTemporalAaIndex]) {
+    return math::Vec2{};
+  }
+  const void *pass = frame_pass_set_state(set, kTemporalAaIndex);
+  const void *history =
+      frame_pass_set_view_state(set, kTemporalAaIndex, backend.currentView);
+  if ((pass == nullptr) || (history == nullptr)) {
+    return math::Vec2{};
+  }
+  return taa_view_jitter(*static_cast<const TaaPassResources *>(pass),
+                         *static_cast<const TaaViewHistory *>(history), backend,
+                         width, height);
 }
 
 } // namespace engine::renderer

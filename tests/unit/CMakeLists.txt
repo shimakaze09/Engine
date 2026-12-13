@@ -2774,9 +2774,6 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/fxaa_pass_programs.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/ssao_pass_programs.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/frame_pass.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/taa_jitter.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/taa_pass.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/velocity_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/view_post.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_sky.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_ibl.cpp
