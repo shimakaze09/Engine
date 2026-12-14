@@ -18,6 +18,7 @@
 #include "gbuffer_pass.h"
 #include "motion_blur_pass.h"
 #include "particle_pass.h"
+#include "shadow_programs.h"
 #include "sky_pass.h"
 #include "ssao_pass.h"
 #include "taa_pass.h"
@@ -60,6 +61,19 @@ bool is_game_view(const FrameFlushContext &ctx) noexcept {
   return ctx.ownsBackBuffer;
 }
 bool is_deferred(const FrameFlushContext &ctx) noexcept { return ctx.deferred; }
+
+/// Draws the cascade, spot and point maps of the families whose programs
+/// and maps are there.
+void run_shadows(FrameFlushContext &ctx) noexcept {
+  flush_shadow_passes(ctx, frame_pass_state<ShadowPrograms>(ctx.passState));
+}
+
+/// The shadow programs, the shadows row's state. Not required: each
+/// family is soft, so the row runs with whichever came up.
+constexpr FramePassLifecycle kShadowState =
+    make_frame_pass_lifecycle<ShadowPrograms, &init_shadow_programs,
+                              &resolve_shadow_programs,
+                              &release_shadow_programs>();
 
 /// Draws the deferred path's opaque, physically based batches into the
 /// G-buffer.
@@ -294,7 +308,7 @@ void run_present(FrameFlushContext &ctx) noexcept { present_view(ctx); }
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
 constexpr std::array<FramePass, 19> kEnginePasses{{
-    {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
+    {"shadows", 0U, kShadowMaps, nullptr, &run_shadows, kShadowState},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &run_scene_captures},
     {kGBufferRow, 0U, kGBuffer, &is_deferred, &run_gbuffer, kGBufferState},
     {"ssao", kGBuffer, kAmbientOcclusion, &occludes, &run_ssao, kSsaoState},

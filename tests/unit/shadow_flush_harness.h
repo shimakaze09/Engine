@@ -16,6 +16,7 @@
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shadow_map.h"
+#include "shadow_programs_state.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -82,8 +83,13 @@ inline constexpr std::uint32_t kCascadeAtlasTarget = 300U;
 inline constexpr std::uint32_t kPointTargetBase = 200U;
 
 /// A backend whose spot and point shadow resources report available, with
-/// distinct fake target handles per slot and face.
+/// distinct fake target handles per slot and face; the cascade maps are
+/// left uncreated, so the directional family stays off until a test
+/// creates them.
 extern BackendState g_backend;
+/// The shadows row's programs the flush draws through: fake depth and
+/// point programs, both available.
+extern ShadowPrograms g_shadow;
 void reset_backend() noexcept;
 
 /// The view's two opaque casters.

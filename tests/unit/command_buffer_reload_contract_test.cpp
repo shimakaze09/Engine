@@ -36,6 +36,7 @@
 #include "forward_programs.h"
 #include "fxaa_pass.h"
 #include "gbuffer_pass.h"
+#include "shadow_programs.h"
 #include "ssao_pass.h"
 
 #include "../fake_render_device.h"
@@ -349,13 +350,21 @@ int check_init_with_missing_required_uniform() {
   if (backend.skyboxAvailable) {
     return 302;
   }
-  if (backend.shadowAvailable || backend.spotShadowAvailable) {
+  // The shadow programs are the shadows row's, built as the frame pass
+  // set builds them.
+  ShadowPrograms shadows{};
+  static_cast<void>(init_shadow_programs(shadows, render_device()));
+  const bool depthAvailable = shadows.depthAvailable;
+  const ShaderProgramHandle depthShader = shadows.depth.shader;
+  const bool pointAvailable = shadows.pointAvailable;
+  release_shadow_programs(shadows, render_device());
+  if (depthAvailable) {
     return 303;
   }
-  if (backend.shadowDepthShaderHandle != kInvalidShaderProgram) {
+  if (depthShader != kInvalidShaderProgram) {
     return 304;
   }
-  if (backend.pointShadowAvailable) {
+  if (pointAvailable) {
     return 305;
   }
   // The frame pass set builds the SSAO pass; built here the same way,
@@ -440,9 +449,10 @@ int check_reload_transitions() {
   static_cast<void>(init_deferred_lighting_pass(light, dev));
   DebugOverlayPassResources overlay{};
   static_cast<void>(init_debug_overlay_pass(overlay, dev));
-  if (!backend.skyboxAvailable || !backend.shadowAvailable ||
-      !backend.spotShadowAvailable || !backend.pointShadowAvailable ||
-      !ssao.available || !fxaa.available) {
+  ShadowPrograms shadows{};
+  static_cast<void>(init_shadow_programs(shadows, dev));
+  if (!backend.skyboxAvailable || !shadows.depthAvailable ||
+      !shadows.pointAvailable || !ssao.available || !fxaa.available) {
     return 321;
   }
 
@@ -467,7 +477,8 @@ int check_reload_transitions() {
   if (backend.skyboxAvailable) {
     return 324;
   }
-  if (backend.shadowAvailable || backend.spotShadowAvailable) {
+  static_cast<void>(resolve_shadow_programs(shadows, dev));
+  if (shadows.depthAvailable) {
     return 325;
   }
   if (resolve_ssao_pass(ssao, dev)) {
@@ -476,7 +487,7 @@ int check_reload_transitions() {
   if (resolve_fxaa_pass(fxaa, dev)) {
     return 327;
   }
-  if (!backend.pointShadowAvailable) {
+  if (!shadows.pointAvailable) {
     return 328;
   }
   if (!backend.preethamSkyAvailable || !backend.hosekSkyAvailable ||
@@ -486,7 +497,7 @@ int check_reload_transitions() {
     return 329;
   }
   if ((backend.skyboxShaderHandle == kInvalidShaderProgram) ||
-      (backend.shadowDepthShaderHandle == kInvalidShaderProgram) ||
+      (shadows.depth.shader == kInvalidShaderProgram) ||
       (ssao.shader == kInvalidShaderProgram) ||
       (fxaa.shader == kInvalidShaderProgram)) {
     return 330;
@@ -508,7 +519,8 @@ int check_reload_transitions() {
   if (!backend.skyboxAvailable) {
     return 333;
   }
-  if (!backend.shadowAvailable || !backend.spotShadowAvailable) {
+  static_cast<void>(resolve_shadow_programs(shadows, dev));
+  if (!shadows.depthAvailable) {
     return 334;
   }
   if (!resolve_ssao_pass(ssao, dev)) {
@@ -517,8 +529,7 @@ int check_reload_transitions() {
   if (!resolve_fxaa_pass(fxaa, dev)) {
     return 336;
   }
-  if (!backend.pointShadowAvailable ||
-      !resolve_deferred_lighting_pass(light, dev)) {
+  if (!shadows.pointAvailable || !resolve_deferred_lighting_pass(light, dev)) {
     return 337;
   }
   release_ssao_pass(ssao, dev);
@@ -526,6 +537,7 @@ int check_reload_transitions() {
   release_auto_exposure_pass(exposure, dev);
   release_debug_overlay_pass(overlay, dev);
   release_deferred_lighting_pass(light, dev);
+  release_shadow_programs(shadows, dev);
   return 0;
 }
 
@@ -792,6 +804,17 @@ counting_create_texture(const engine::renderer::TextureDesc &desc) noexcept {
   return engine::tests::fake::create_texture(desc);
 }
 
+/// The shadow families the backend's maps and the shadows row's programs,
+/// built as the frame pass set builds them, let draw.
+engine::renderer::ShadowFamilies shadow_families_drawn() noexcept {
+  using namespace engine::renderer;
+  ShadowPrograms shadows{};
+  static_cast<void>(init_shadow_programs(shadows, render_device()));
+  const ShadowFamilies ready = shadow_families_ready(shadows, backend_state());
+  release_shadow_programs(shadows, render_device());
+  return ready;
+}
+
 /// EXPECTATION (#690): a device without texture arrays (bgfx under
 /// Emscripten) is never asked for one, and still gets cascade, spot and
 /// point shadows: the cascade and spot sets are 2-D depth atlases. On base
@@ -811,16 +834,18 @@ int check_no_texture_arrays_keeps_every_shadow_set() {
     result = 380;
   } else if (g_arrayTextureRequests != 0U) {
     result = 381;
-  } else if (!backend_state().shadowAvailable ||
-             !backend_state().spotShadowAvailable) {
-    result = 382;
-  } else if ((backend_state().shadowState.atlases[0].depthTexture ==
-              kInvalidDeviceTexture) ||
-             (backend_state().spotShadowState.depthAtlasTexture ==
-              kInvalidDeviceTexture)) {
-    result = 383;
-  } else if (!backend_state().pointShadowAvailable) {
-    result = 384;
+  } else {
+    const ShadowFamilies ready = shadow_families_drawn();
+    if (!ready.directional || !ready.spot) {
+      result = 382;
+    } else if ((backend_state().shadowState.atlases[0].depthTexture ==
+                kInvalidDeviceTexture) ||
+               (backend_state().spotShadowState.depthAtlasTexture ==
+                kInvalidDeviceTexture)) {
+      result = 383;
+    } else if (!ready.point) {
+      result = 384;
+    }
   }
 
   device.caps.textureArrays = true;
