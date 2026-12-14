@@ -1,5 +1,5 @@
 // Declares the backend initialization stages command_buffer.cpp sequences:
-// the hard-fail core (device, shader system, default and PBR programs),
+// the hard-fail core (device, shader system, default program),
 // then the soft-fail environment, lighting, and post/overlay groups whose
 // availability flags gate their passes.
 
@@ -23,10 +23,9 @@ ShaderProgramHandle load_configured_shader_variant(
     const char *vertFileName, const char *fragFileName,
     const ShaderDefine *defines, std::size_t defineCount) noexcept;
 
-/// Hard-fail core: render device, shader system, default and PBR programs
-/// with required shader params, and the fullscreen attribute-less
-/// geometry. On any failure the partial state is unwound and the backend
-/// is marked failed.
+/// Hard-fail core: render device, shader system, the default program, and
+/// the fullscreen attribute-less geometry. On any failure the partial state is
+/// unwound and the backend is marked failed.
 bool init_backend_core(BackendState &backend) noexcept;
 
 /// Whether `dev` can run the deferred path's programs: the deferred
@@ -100,10 +99,6 @@ inline ShaderParam required_param(bool *ok, const RenderDevice *dev,
 bool resolve_default_program_state(BackendState &backend,
                                    const RenderDevice *dev) noexcept;
 
-/// Forward PBR program: all material/camera/fog/light/shadow locations.
-bool resolve_pbr_program_state(BackendState &backend,
-                               const RenderDevice *dev) noexcept;
-
 /// Cubemap skybox program.
 bool resolve_skybox_program_state(BackendState &backend,
                                   const RenderDevice *dev) noexcept;
@@ -151,44 +146,5 @@ bool resolve_present_blit_program_state(BackendState &backend,
 /// BackendState::programCacheEpoch.
 void refresh_backend_program_state(BackendState &backend,
                                    const RenderDevice *dev) noexcept;
-
-/// What a registration did, so a caller that cannot draw the program it
-/// asked for learns which of the two reasons applied rather than reading
-/// a bare false.
-enum class ShadingProgramRegistration : std::uint8_t {
-  /// The id now names this program. A registration for an id that
-  /// already holds one replaces it, which is how a reauthored program
-  /// takes over its own id.
-  Registered,
-  /// The id is past what a draw key can name, so no draw could ever
-  /// select it.
-  NotAddressable,
-  /// The program did not load. Its id stays unregistered and draws
-  /// naming it fall back, rather than the id being claimed by an entry
-  /// that holds nothing.
-  ProgramUnavailable,
-};
-
-/// Points `programId` at `handle`, which is the only way a program
-/// becomes drawable: the flush resolves a run's id through this table and
-/// binds the physically-based program for an id nothing registered.
-ShadingProgramRegistration
-register_shading_program(BackendState &backend, std::uint8_t programId,
-                         ShaderProgramHandle handle) noexcept;
-
-/// Points `programId`'s skinned sibling at `handle`: the program a draw
-/// of that id binds for a skinned mesh with a palette. Same refusals as
-/// register_shading_program; an id left without one draws its skinned
-/// meshes in bind pose.
-ShadingProgramRegistration
-register_skinned_shading_program(BackendState &backend, std::uint8_t programId,
-                                 ShaderProgramHandle handle) noexcept;
-
-/// Re-reads every registered program's device program from its handle,
-/// which a reload replaces and destroys, skinned siblings included. Part
-/// of the refresh above
-/// rather than a separate step: a table left behind binds programs the
-/// shader system has already destroyed.
-void refresh_shading_programs(BackendState &backend) noexcept;
 
 } // namespace engine::renderer

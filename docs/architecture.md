@@ -766,13 +766,15 @@ programs, buffers and scratch, and state for each render view, its targets,
 which the table's pass set places in fixed blocks, builds before the first view
 draws, rebuilds after a shader reload and releases, so a pass is a row and a
 file with no member on the backend, as the particle, SSAO, velocity, temporal
-AA, debug overlay, G-buffer, deferred lighting, depth of field, motion blur,
-bloom, auto exposure, tonemap and FXAA passes are, the frame setup choosing the
-deferred path only while both of its rows can draw
-(`engine_deferred_available`); a pass no view can be finished without, the
-tonemap, is required, so a backend whose set lacks it fails as a failed init
-does, its report naming the program
-(`engine_integration_tonemap_required_gpu`), and losing it on a reload is an
+AA, debug overlay, G-buffer, deferred lighting, forward path, depth of field,
+motion blur, bloom, auto exposure, tonemap and FXAA passes are, the frame setup
+choosing the deferred path only while both of its rows can draw
+(`engine_deferred_available`) and the other rows that draw forward (the
+forward-over pass, the scene captures, the reflection probe bakes) reading the
+forward path row's programs (`engine_forward_programs`); a pass no view can be
+finished without, the forward path and the tonemap, is required, so a backend
+whose set lacks one fails as a failed init does, its report naming the program
+(`engine_integration_tonemap_required_gpu`), and losing one on a reload is an
 Error; the deferred path's G-buffer a row of its own ahead of SSAO, SSAO, bloom and auto
 exposure writing their occlusion, chain and adapted exposure as frame resources
 the passes after them read, the deferred and forward paths ending at their

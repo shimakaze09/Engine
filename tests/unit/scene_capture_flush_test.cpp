@@ -16,6 +16,7 @@
 #include "engine/renderer/pass_resources.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/texture_loader.h"
+#include "forward_programs_state.h"
 
 #include "../fake_render_device.h"
 
@@ -213,7 +214,8 @@ FrameFlushContext make_context(const SceneLightData &lights) noexcept {
 void test_capture_never_samples_its_own_target() noexcept {
   reset_fake_device();
   BackendState &backend = backend_state();
-  backend.pbrProgram = DeviceProgramHandle{1U};
+  ForwardPrograms programs{};
+  programs.program = DeviceProgramHandle{1U};
   backend.fallbackTexture2D = DeviceTextureHandle{9000U};
   g_mesh = GpuMesh{};
   g_mesh.geometry = DeviceGeometryHandle{1U};
@@ -242,9 +244,9 @@ void test_capture_never_samples_its_own_target() noexcept {
   // creates them and the second is the steady state asserted on.
   SceneLightData lights{};
   FrameFlushContext ctx = make_context(lights);
-  flush_scene_captures(ctx);
+  flush_scene_captures(ctx, programs);
   g_drawCount = 0U;
-  flush_scene_captures(ctx);
+  flush_scene_captures(ctx, programs);
 
   const SceneCaptureTarget &first = backend.sceneCaptureTargets[0];
   const SceneCaptureTarget &second = backend.sceneCaptureTargets[1];
@@ -291,9 +293,10 @@ void test_capture_shades_each_material_with_its_program() noexcept {
   BackendState &backend = backend_state();
   constexpr DeviceProgramHandle kPbr{1U};
   constexpr DeviceProgramHandle kToon{22U};
-  backend.pbrProgram = kPbr;
-  backend.shadingPrograms[shading_program_id(ShadingModel::Pbr)] = kPbr;
-  backend.shadingPrograms[shading_program_id(ShadingModel::Toon)] = kToon;
+  ForwardPrograms programs{};
+  programs.program = kPbr;
+  programs.shadingPrograms[shading_program_id(ShadingModel::Pbr)] = kPbr;
+  programs.shadingPrograms[shading_program_id(ShadingModel::Toon)] = kToon;
   backend.fallbackTexture2D = DeviceTextureHandle{9000U};
   g_mesh = GpuMesh{};
   g_mesh.geometry = DeviceGeometryHandle{1U};
@@ -323,9 +326,9 @@ void test_capture_shades_each_material_with_its_program() noexcept {
   SceneLightData lights{};
   FrameFlushContext ctx = make_context(lights);
   ctx.opaqueCount = 2U;
-  flush_scene_captures(ctx);
+  flush_scene_captures(ctx, programs);
   g_drawCount = 0U;
-  flush_scene_captures(ctx);
+  flush_scene_captures(ctx, programs);
 
   CHECK(g_drawCount == kDrawCount, "the capture draws every mesh");
   if (g_drawCount == kDrawCount) {
@@ -336,8 +339,6 @@ void test_capture_shades_each_material_with_its_program() noexcept {
     CHECK(g_drawLog[2].program == kToon.value,
           "the transparent Toon draw is issued with the Toon program");
   }
-  backend.shadingPrograms[shading_program_id(ShadingModel::Toon)] =
-      DeviceProgramHandle{};
   set_scene_capture_requests(nullptr, 0U);
 }
 
@@ -360,10 +361,11 @@ void test_capture_lights_each_draw_by_its_bounds() noexcept {
   reset_fake_device();
   BackendState &backend = backend_state();
   constexpr DeviceProgramHandle kPbr{1U};
-  backend.pbrProgram = kPbr;
-  backend.shadingPrograms[shading_program_id(ShadingModel::Pbr)] = kPbr;
-  backend.pbrPointLightPosRadiusParam = kPointPosRadiusParam;
-  backend.pbrPointLightCountLocation = kPointCountParam;
+  ForwardPrograms programs{};
+  programs.program = kPbr;
+  programs.shadingPrograms[shading_program_id(ShadingModel::Pbr)] = kPbr;
+  programs.pointLightPosRadiusParam = kPointPosRadiusParam;
+  programs.pointLightCountLocation = kPointCountParam;
   backend.fallbackTexture2D = DeviceTextureHandle{9000U};
   g_mesh = GpuMesh{};
   g_mesh.geometry = DeviceGeometryHandle{1U};
@@ -402,9 +404,9 @@ void test_capture_lights_each_draw_by_its_bounds() noexcept {
   lights.pointLights[11].radius = 3.0F;
 
   FrameFlushContext ctx = make_context(lights);
-  flush_scene_captures(ctx);
+  flush_scene_captures(ctx, programs);
   g_drawCount = 0U;
-  flush_scene_captures(ctx);
+  flush_scene_captures(ctx, programs);
 
   CHECK(g_drawCount == kDrawCount, "the capture draws every mesh");
   if (g_drawCount == kDrawCount) {
@@ -416,8 +418,6 @@ void test_capture_lights_each_draw_by_its_bounds() noexcept {
           "the far draw is lit by the two lights beside it");
     CHECK(g_drawLights[2].count == 0, "a draw no light reaches is lit by none");
   }
-  backend.pbrPointLightPosRadiusParam = ShaderParam{};
-  backend.pbrPointLightCountLocation = ShaderParam{};
   set_scene_capture_requests(nullptr, 0U);
 }
 

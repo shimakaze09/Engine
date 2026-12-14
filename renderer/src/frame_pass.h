@@ -189,8 +189,9 @@ template <typename State> State &frame_pass_state(void *passState) noexcept {
 /// Passes one set holds; the engine's table and anything a test adds.
 inline constexpr std::size_t kMaxFramePasses = 32U;
 /// Bytes of state all of one set's passes own together, preallocated with
-/// the set so a frame allocates nothing.
-inline constexpr std::size_t kFramePassStateBytes = 4096U;
+/// the set so a frame allocates nothing. The forward programs, with their
+/// per-shading-model tables, are about 3.4 KB of it.
+inline constexpr std::size_t kFramePassStateBytes = 8192U;
 /// Bytes of state all of one set's passes keep for one render view.
 inline constexpr std::size_t kFramePassViewStateBytes = 1024U;
 /// The strictest alignment a pass's state may ask for: a 128-bit vector's.

@@ -27,6 +27,7 @@
 #include "engine/renderer/material_writer.h"
 #include "engine/renderer/program_parameters.h"
 #include "engine/renderer/render_device.h"
+#include "forward_programs_state.h"
 
 #include "../fake_render_device.h"
 #include "../material_ref_fixture.h"
@@ -262,7 +263,8 @@ void fake_bind_texture(std::uint32_t, r::DeviceTextureHandle) noexcept {}
 /// flush's material upload.
 void upload(std::uint8_t programId, const r::Material &material) noexcept {
   r::BackendState backend{};
-  backend.shadingPrograms[kToon] = kToonDeviceProgram;
+  r::ForwardPrograms programs{};
+  programs.shadingPrograms[kToon] = kToonDeviceProgram;
   backend.fallbackTexture2D = r::DeviceTextureHandle{7U};
   r::DrawCommand command{};
   command.sortKey.value =
@@ -271,7 +273,7 @@ void upload(std::uint8_t programId, const r::Material &material) noexcept {
   command.material = material;
   r::ForwardDrawBindings bindings{};
   g_sent = Sent{};
-  r::upload_forward_material(r::pbr_forward_draw_program(backend), backend,
+  r::upload_forward_material(r::pbr_forward_draw_program(programs), backend,
                              &engine::tests::fake_device(), command, &bindings);
 }
 

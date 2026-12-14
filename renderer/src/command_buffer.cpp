@@ -211,25 +211,12 @@ void refresh_backend_program_state(BackendState &backend,
   }
 
   static_cast<void>(resolve_default_program_state(backend, dev));
-  // Every registered shading program, including the physically-based one
-  // the table holds a second reference to: the flush binds through the
-  // table, so refreshing pbrProgram below without refreshing the table
-  // leaves the bind reading a program the reload destroyed.
-  refresh_shading_programs(backend);
-  // Instanced siblings cache no parameters (global-registry tokens);
-  // refresh only re-reads their device programs.
-  backend.pbrInstancedProgram =
-      shader_device_program(backend.pbrInstancedShaderHandle);
   backend.depthCopyProgram =
       shader_device_program(backend.depthCopyShaderHandle);
   if ((backend.depthCopyProgram != kInvalidDeviceProgram) &&
       (dev->shader_param != nullptr)) {
     backend.depthCopyDepthLoc =
         dev->shader_param(backend.depthCopyProgram, "uDepth");
-  }
-  if (!resolve_pbr_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Error, "renderer",
-                      "required PBR uniforms missing after shader reload");
   }
 
   // Every family recomputes availability from scratch: reflection is
@@ -348,13 +335,9 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   release_shader(backend->presentBlitShaderHandle,
                  &backend->presentBlitProgram);
 
-  release_shader(backend->pbrShaderHandle);
-  release_shader(backend->pbrInstancedShaderHandle,
-                 &backend->pbrInstancedProgram);
   release_shader(backend->defaultShaderHandle);
   release_texture(backend->fallbackTexture2D, dev);
   release_texture(backend->fallbackCubemap, dev);
-  backend->pbrProgram = kInvalidDeviceProgram;
   backend->defaultProgram = kInvalidDeviceProgram;
   backend->initialized = false;
   shutdown_gpu_profiler();

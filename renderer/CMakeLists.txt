@@ -88,6 +88,7 @@ engine_add_module_library(engine_renderer
     src/dof_pass.cpp
     src/forward_draws.cpp
     src/forward_over_pass.cpp
+    src/forward_programs.cpp
     src/fxaa_pass.cpp
     src/fxaa_pass_programs.cpp
     src/gbuffer_pass.cpp

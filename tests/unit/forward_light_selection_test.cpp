@@ -10,6 +10,7 @@
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shadow_map.h"
+#include "forward_programs_state.h"
 
 #include "../fake_render_device.h"
 
@@ -102,14 +103,16 @@ int g_failures = 0;
   } while (false)
 
 BackendState g_backend{};
+ForwardPrograms g_programs{};
 
 void reset_backend() noexcept {
   g_backend = BackendState{};
-  g_backend.pbrPointLightPosRadiusParam = ShaderParam{kPointPosRadiusParam};
-  g_backend.pbrSpotLightPosRadiusParam = ShaderParam{kSpotPosRadiusParam};
-  g_backend.pbrPointLightCountLocation = ShaderParam{kPointCountParam};
-  g_backend.pbrPointShadowLightIdxParam = ShaderParam{kPointShadowIdxParam};
-  g_backend.pbrSpotShadowLightIdxParam = ShaderParam{kSpotShadowIdxParam};
+  g_programs = ForwardPrograms{};
+  g_programs.pointLightPosRadiusParam = ShaderParam{kPointPosRadiusParam};
+  g_programs.spotLightPosRadiusParam = ShaderParam{kSpotPosRadiusParam};
+  g_programs.pointLightCountLocation = ShaderParam{kPointCountParam};
+  g_programs.pointShadowLightIdxParam = ShaderParam{kPointShadowIdxParam};
+  g_programs.spotShadowLightIdxParam = ShaderParam{kSpotShadowIdxParam};
   // Lights are selected nearest the camera of the view being rendered.
   g_backend.view().camera.position = engine::math::Vec3(0.0F, 0.0F, 0.0F);
 }
@@ -145,8 +148,8 @@ void test_nearest_point_lights_uploaded() noexcept {
   reset_backend();
   reset_fake_device();
   const SceneLightData lights = make_lights();
-  upload_pbr_lighting_uniforms(g_backend, &engine::tests::fake_device(),
-                               lights);
+  upload_pbr_lighting_uniforms(g_programs, g_backend,
+                               &engine::tests::fake_device(), lights);
   CHECK(g_uploads.pointCount == 8, "eight point lights uploaded");
   bool nearestFirst = true;
   for (std::size_t i = 0U; i < 8U; ++i) {
@@ -173,8 +176,9 @@ void test_shadow_slots_remap_to_upload_positions() noexcept {
   g_backend.spotShadowState.slots[0].lightIndex = 9;   // nearest: position 0
   g_backend.spotShadowState.slots[1].lightIndex = 1;   // 9 m: unselected
   const SceneLightData lights = make_lights();
-  bind_pbr_shadow_uniforms(g_backend, &engine::tests::fake_device(), lights,
-                           false, true, true);
+  bind_pbr_shadow_uniforms(
+      g_programs, g_backend, &engine::tests::fake_device(), lights,
+      ShadowFamilies{.directional = false, .spot = true, .point = true});
   CHECK(g_uploads.pointShadowIdx[0] == 1.0F,
         "point slot maps to its upload position");
   CHECK(g_uploads.pointShadowIdx[1] == -1.0F,
@@ -197,8 +201,8 @@ void test_ties_break_by_index() noexcept {
     lights.pointLights[i].position = engine::math::Vec3(3.0F, 0.0F, 0.0F);
     lights.pointLights[i].radius = static_cast<float>(i);
   }
-  upload_pbr_lighting_uniforms(g_backend, &engine::tests::fake_device(),
-                               lights);
+  upload_pbr_lighting_uniforms(g_programs, g_backend,
+                               &engine::tests::fake_device(), lights);
   bool ascending = true;
   for (std::size_t i = 0U; i < 8U; ++i) {
     if (g_uploads.pointPosRadius[i * 4U + 3U] != static_cast<float>(i)) {

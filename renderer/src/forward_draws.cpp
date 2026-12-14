@@ -69,11 +69,12 @@ void bind_run_program(const FrameFlushContext &ctx, ForwardDraws &draws,
   if (program == draws.bound) {
     return;
   }
+  const ForwardPrograms &programs = *draws.programs;
   ctx.dev->bind_program(program);
   draws.bound = program;
-  apply_pbr_ibl_uniforms(ctx.backend, ctx.dev, ctx.ibl);
-  if (ctx.backend.pbrAlbedoMapLocation.valid()) {
-    ctx.dev->set_param_i32(ctx.backend.pbrAlbedoMapLocation, 0);
+  apply_pbr_ibl_uniforms(programs, ctx.backend, ctx.dev, ctx.ibl);
+  if (programs.albedoMapLocation.valid()) {
+    ctx.dev->set_param_i32(programs.albedoMapLocation, 0);
   }
 }
 
@@ -89,12 +90,13 @@ bool draw_instanced(FrameFlushContext &ctx, ForwardDraws &draws,
                     ForwardDrawBindings &bindings) noexcept {
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
+  const ForwardPrograms &programs = *draws.programs;
   const bool viaProgram =
-      !backend.pbrUseInstancingLocation.valid() &&
+      !programs.useInstancingLocation.valid() &&
       (model == static_cast<std::uint8_t>(ShadingModel::Pbr)) &&
-      (backend.pbrInstancedProgram != kInvalidDeviceProgram);
+      (programs.instancedProgram != kInvalidDeviceProgram);
   if ((batch.count <= 1U) || mesh.hasSkin || (mesh.indexCount == 0U) ||
-      (!backend.pbrUseInstancingLocation.valid() && !viaProgram) ||
+      (!programs.useInstancingLocation.valid() && !viaProgram) ||
       !upload_instance_matrices(backend, dev, mesh, ctx.commandBufferView,
                                 batch)) {
     return false;
@@ -102,11 +104,12 @@ bool draw_instanced(FrameFlushContext &ctx, ForwardDraws &draws,
   math::Vec3 center{};
   float radius = 0.0F;
   batch_light_bounds(ctx.commandBufferView, batch, mesh, &center, &radius);
-  select_forward_draw_lights(backend, dev, center, radius, &bindings);
+  select_forward_draw_lights(draws.program, backend, dev, center, radius,
+                             &bindings);
   if (viaProgram) {
-    dev->bind_program(backend.pbrInstancedProgram);
+    dev->bind_program(programs.instancedProgram);
   } else {
-    dev->set_param_i32(backend.pbrUseInstancingLocation, 1);
+    dev->set_param_i32(programs.useInstancingLocation, 1);
   }
   ++ctx.frameStats.drawCalls;
   ctx.frameStats.triangleCount +=
@@ -139,10 +142,10 @@ void draw_batch(FrameFlushContext &ctx, ForwardDraws &draws,
   }
   for (std::uint32_t local = 0U; local < batch.count; ++local) {
     const DrawCommand &command = view.data[batch.first + local];
-    select_forward_command_lights(ctx.backend, ctx.dev, command, *mesh,
-                                  &bindings);
-    draw_forward_command(draws.program, ctx.backend, ctx.dev, model, command,
-                         *mesh, ctx.viewProjection, &ctx.frameStats);
+    select_forward_command_lights(draws.program, ctx.backend, ctx.dev, command,
+                                  *mesh, &bindings);
+    draw_forward_command(draws.program, ctx.dev, model, command, *mesh,
+                         ctx.viewProjection, &ctx.frameStats);
   }
 }
 
@@ -176,25 +179,25 @@ void draw_command_range(FrameFlushContext &ctx, ForwardDraws &draws,
     if (mesh == nullptr) {
       continue;
     }
-    select_forward_command_lights(ctx.backend, ctx.dev, command, *mesh,
-                                  &bindings);
+    select_forward_command_lights(draws.program, ctx.backend, ctx.dev, command,
+                                  *mesh, &bindings);
     upload_forward_material(draws.program, ctx.backend, ctx.dev, command,
                             &bindings);
-    draw_forward_command(draws.program, ctx.backend, ctx.dev, model, command,
-                         *mesh, ctx.viewProjection, &ctx.frameStats);
+    draw_forward_command(draws.program, ctx.dev, model, command, *mesh,
+                         ctx.viewProjection, &ctx.frameStats);
   }
 }
 
 /// Uploads the camera's position, its forward direction and whether it
 /// is orthographic, the view and the view-projection.
-void upload_camera(const FrameFlushContext &ctx) noexcept {
-  const BackendState &backend = ctx.backend;
+void upload_camera(const FrameFlushContext &ctx,
+                   const ForwardPrograms &programs) noexcept {
   const RenderDevice *dev = ctx.dev;
   const CameraState &camera = ctx.backend.view().camera;
-  if (backend.pbrCameraPosLocation.valid()) {
-    dev->set_param_vec3(backend.pbrCameraPosLocation, &camera.position.x);
+  if (programs.cameraPosLocation.valid()) {
+    dev->set_param_vec3(programs.cameraPosLocation, &camera.position.x);
   }
-  if (backend.pbrCameraForwardOrthoLocation.valid()) {
+  if (programs.cameraForwardOrthoLocation.valid()) {
     // xyz the view direction, w 1 when orthographic: the shaders take the
     // constant camera forward as the view vector under orthographic
     // projection, whose parallel rays have no per-pixel eye vector.
@@ -203,40 +206,43 @@ void upload_camera(const FrameFlushContext &ctx) noexcept {
     const float forwardOrtho[4] = {
         forward.x, forward.y, forward.z,
         math::projection_is_orthographic(camera.projection) ? 1.0F : 0.0F};
-    dev->set_param_vec4(backend.pbrCameraForwardOrthoLocation, forwardOrtho);
+    dev->set_param_vec4(programs.cameraForwardOrthoLocation, forwardOrtho);
   }
-  if (backend.pbrViewLocation.valid()) {
-    dev->set_param_mat4(backend.pbrViewLocation, &ctx.viewMat.columns[0].x);
+  if (programs.viewLocation.valid()) {
+    dev->set_param_mat4(programs.viewLocation, &ctx.viewMat.columns[0].x);
   }
-  if (backend.pbrViewProjectionLocation.valid()) {
-    dev->set_param_mat4(backend.pbrViewProjectionLocation,
+  if (programs.viewProjectionLocation.valid()) {
+    dev->set_param_mat4(programs.viewProjectionLocation,
                         &ctx.viewProjection.columns[0].x);
   }
 }
 
 } // namespace
 
-ForwardDraws begin_forward_draws(const FrameFlushContext &ctx) noexcept {
+ForwardDraws begin_forward_draws(const FrameFlushContext &ctx,
+                                 const ForwardPrograms &programs) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
-  dev->bind_program(backend.pbrProgram);
-  if (backend.pbrTimeLocation.valid()) {
-    dev->set_param_f32(backend.pbrTimeLocation, ctx.timeSeconds);
+  dev->bind_program(programs.program);
+  if (programs.timeLocation.valid()) {
+    dev->set_param_f32(programs.timeLocation, ctx.timeSeconds);
   }
-  upload_camera(ctx);
-  if (backend.pbrUseInstancingLocation.valid()) {
-    dev->set_param_i32(backend.pbrUseInstancingLocation, 0);
+  upload_camera(ctx, programs);
+  if (programs.useInstancingLocation.valid()) {
+    dev->set_param_i32(programs.useInstancingLocation, 0);
   }
-  upload_pbr_lighting_uniforms(backend, dev, ctx.lights);
-  apply_pbr_ibl_uniforms(backend, dev, ctx.ibl);
-  upload_pbr_distance_fog_uniforms(backend, dev, ctx.fogSettings);
-  upload_pbr_height_fog_uniforms(backend, dev, ctx.heightFogSettings);
-  bind_pbr_shadow_uniforms(backend, dev, ctx.lights, ctx.shadowEnabled,
-                           ctx.doSpotShadows, ctx.doPointShadows);
-  if (backend.pbrAlbedoMapLocation.valid()) {
-    dev->set_param_i32(backend.pbrAlbedoMapLocation, 0);
+  upload_pbr_lighting_uniforms(programs, backend, dev, ctx.lights);
+  apply_pbr_ibl_uniforms(programs, backend, dev, ctx.ibl);
+  upload_pbr_distance_fog_uniforms(programs, dev, ctx.fogSettings);
+  upload_pbr_height_fog_uniforms(programs, dev, ctx.heightFogSettings);
+  bind_pbr_shadow_uniforms(
+      programs, backend, dev, ctx.lights,
+      ShadowFamilies{ctx.shadowEnabled, ctx.doSpotShadows, ctx.doPointShadows});
+  if (programs.albedoMapLocation.valid()) {
+    dev->set_param_i32(programs.albedoMapLocation, 0);
   }
-  return ForwardDraws{pbr_forward_draw_program(backend), backend.pbrProgram};
+  return ForwardDraws{pbr_forward_draw_program(programs), programs.program,
+                      &programs};
 }
 
 void draw_forward_runs(FrameFlushContext &ctx, ForwardDraws &draws,
@@ -250,7 +256,8 @@ void draw_forward_runs(FrameFlushContext &ctx, ForwardDraws &draws,
     if (physicallyBased && (runs == ForwardRuns::NotPhysicallyBased)) {
       continue;
     }
-    bind_run_program(ctx, draws, shading_program(ctx.backend, run.programId));
+    bind_run_program(ctx, draws,
+                     shading_program(*draws.programs, run.programId));
     if (runs == ForwardRuns::Batched) {
       draw_batched_range(ctx, draws, run.first, run.first + run.count,
                          run.programId);
@@ -259,7 +266,7 @@ void draw_forward_runs(FrameFlushContext &ctx, ForwardDraws &draws,
                          run.programId);
     }
   }
-  bind_run_program(ctx, draws, ctx.backend.pbrProgram);
+  bind_run_program(ctx, draws, draws.programs->program);
 }
 
 void end_forward_draws(const FrameFlushContext &ctx) noexcept {

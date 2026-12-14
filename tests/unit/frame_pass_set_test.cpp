@@ -269,9 +269,13 @@ void check_refusals() {
   const std::array<FramePass, 1> tooLarge{{
       {"huge", 0U, kColor, nullptr, &run_probe, huge},
   }};
+  // The size the refusal names, one byte past the set's room.
+  const std::string hugeRefusal = "frame pass 'huge' needs " +
+                                  std::to_string(huge.stateBytes) +
+                                  " bytes of state";
   g_tests.check(!r::init_frame_pass_set(*set, tooLarge, nullptr) &&
                     set->refused && !set->initialized &&
-                    logged("frame pass 'huge' needs 4097 bytes of state"),
+                    logged(hugeRefusal.c_str()),
                 "state past the set's room is refused by name");
 
   r::FramePassLifecycle unreleased = kProbeState;

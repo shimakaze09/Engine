@@ -8,17 +8,19 @@
 #pragma once
 
 #include "command_buffer_flush_internal.h"
+#include "forward_programs_state.h"
 
 #include <cstddef>
 #include <cstdint>
 
 namespace engine::renderer {
 
-/// The program the view's forward draws have bound, and the uniform
-/// locations they draw with.
+/// The program the view's forward draws have bound, the uniform locations
+/// they draw with, and the forward programs both come from.
 struct ForwardDraws final {
   ForwardDrawProgram program{};
   DeviceProgramHandle bound = kInvalidDeviceProgram;
+  const ForwardPrograms *programs = nullptr;
 };
 
 /// Which runs of a range draw_forward_runs draws, and how.
@@ -32,11 +34,13 @@ enum class ForwardRuns : std::uint8_t {
   NotPhysicallyBased,
 };
 
-/// Binds the physically-based program and uploads what every forward draw
-/// of the view shares: time, camera, view and view-projection, lights,
-/// image-based lighting, fog, shadows and the albedo sampler's unit. The
-/// caller has bound the scene target. Render thread; allocates nothing.
-ForwardDraws begin_forward_draws(const FrameFlushContext &ctx) noexcept;
+/// Binds `programs`' physically-based program and uploads what every
+/// forward draw of the view shares: time, camera, view and
+/// view-projection, lights, image-based lighting, fog, shadows and the
+/// albedo sampler's unit. The caller has bound the scene target and keeps
+/// `programs` alive while it draws. Render thread; allocates nothing.
+ForwardDraws begin_forward_draws(const FrameFlushContext &ctx,
+                                 const ForwardPrograms &programs) noexcept;
 
 /// Draws commands [start, end) of the view's command buffer run by run:
 /// the key groups them by shading model, so each run binds its model's

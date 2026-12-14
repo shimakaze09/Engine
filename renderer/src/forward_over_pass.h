@@ -7,6 +7,7 @@
 namespace engine::renderer {
 
 struct FrameFlushContext;
+struct ForwardPrograms;
 
 /// Whether the view has anything to draw forward over its opaque scene:
 /// a transparent draw, or on the deferred path an opaque run of a shading
@@ -19,6 +20,7 @@ bool draws_forward_over(const FrameFlushContext &ctx) noexcept;
 /// the G-buffer does not express with depth written, then the transparent
 /// tail alpha-blended with depth tested only, depth-sorted so each run
 /// binds as found. Render thread; allocates nothing.
-void flush_forward_over_pass(FrameFlushContext &ctx) noexcept;
+void flush_forward_over_pass(FrameFlushContext &ctx,
+                             const ForwardPrograms &programs) noexcept;
 
 } // namespace engine::renderer

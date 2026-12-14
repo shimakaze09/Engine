@@ -244,129 +244,7 @@ struct BackendState final {
   ShaderProgramHandle defaultShaderHandle{};
   DeviceProgramHandle defaultProgram{};
 
-  // PBR shader.
-  ShaderProgramHandle pbrShaderHandle{};
-  DeviceProgramHandle pbrProgram{};
-  // Instanced sibling (INSTANCED vertex variant): loaded only on
-  // backends without a runtime instancing toggle (bgfx); batches bind
-  // it instead of setting uUseInstancing. Uniform values carry over
-  // through the backend's global-by-name registry.
-  ShaderProgramHandle pbrInstancedShaderHandle{};
-  DeviceProgramHandle pbrInstancedProgram{};
-
-  // One forward program per registered shading program, so the flush
-  // binds by a draw's program id rather than by name. The shipped
-  // presets register at their enumerator's id — the physically-based one
-  // holding a second reference to pbrProgram, the others the same source
-  // cooked with their own define — and an id nothing registered reads an
-  // empty entry, which is how the flush knows to fall back to the
-  // physically-based program and say so once.
-  //
-  // Their uniform values come from the pbr* locations above: this
-  // backend's parameter tokens are global-registry indices, so a
-  // program declaring the same uniform names shares them, which is why
-  // adding a program needs no second parameter family.
-  //
-  // The handles sit beside the device programs because a reload replaces
-  // and destroys the device program behind a handle: refresh_shading_-
-  // programs re-reads every registered entry from the handle that
-  // produced it, and register_shading_program is the only writer of
-  // either array.
-  /// Indexed by program id, sized to what a draw key can name, so a key
-  /// naming an unregistered program reads an empty entry rather than
-  /// running off the end of a three-entry table.
-  ShaderProgramHandle shadingProgramShaderHandles[kMaxShadingPrograms]{};
-  DeviceProgramHandle shadingPrograms[kMaxShadingPrograms]{};
-  /// Each shading program's skinned sibling, indexed the same way: the
-  /// same fragment cooked with SKINNED over pbr_skinned.vs.sc, bound for
-  /// a draw whose mesh carries a skin and whose command names a palette.
-  /// An empty entry leaves that model's skinned draws in bind pose, said
-  /// once. Written by register_shading_program's skinned counterpart and
-  /// re-read by refresh_shading_programs, like the table above.
-  ShaderProgramHandle shadingSkinnedShaderHandles[kMaxShadingPrograms]{};
-  DeviceProgramHandle shadingSkinnedPrograms[kMaxShadingPrograms]{};
-  /// The skinned siblings' palette, u_bones: a name of its own so no
-  /// other pass's upload cache can describe its value.
-  ShaderParam forwardBonesParam{};
-
-  // PBR uniform locations.
-  ShaderParam pbrModelLocation{};
-  ShaderParam pbrMvpLocation{};
-  ShaderParam pbrNormalMatrixLocation{};
-  ShaderParam pbrAlbedoLocation{};
-  ShaderParam pbrRoughnessLocation{};
-  ShaderParam pbrMetallicLocation{};
-  ShaderParam pbrTimeLocation{};
-  ShaderParam pbrCameraPosLocation{};
-  ShaderParam pbrCameraForwardOrthoLocation{};
-  ShaderParam pbrIblEnabledLoc{};
-  ShaderParam pbrIrradianceMapLoc{};
-  ShaderParam pbrPrefilteredMapLoc{};
-  ShaderParam pbrBrdfLutLoc{};
-  ShaderParam pbrPrefilteredMipsLoc{};
-  ShaderParam pbrHasAlbedoTextureLocation{};
-  ShaderParam pbrAlbedoMapLocation{};
-  ShaderParam pbrOpacityLocation{};
-  //: texture-backed PBR material slots (forward program).
-  ShaderParam pbrEmissiveLocation{};
-  ShaderParam pbrHasMetallicRoughnessTextureLocation{};
-  ShaderParam pbrMetallicRoughnessMapLocation{};
-  ShaderParam pbrHasEmissiveTextureLocation{};
-  ShaderParam pbrEmissiveMapLocation{};
-  ShaderParam pbrHasOcclusionTextureLocation{};
-  ShaderParam pbrOcclusionMapLocation{};
-  ShaderParam pbrHasOpacityTextureLocation{};
-  ShaderParam pbrOpacityMapLocation{};
-  ShaderParam pbrAlphaModeLocation{};
-  ShaderParam pbrAlphaCutoffLocation{};
-  ShaderParam pbrUvTilingLocation{};
-  ShaderParam pbrUvOffsetLocation{};
-  ShaderParam pbrViewLocation{};
-  ShaderParam pbrViewProjectionLocation{};
-  ShaderParam pbrUseInstancingLocation{};
-  ShaderParam pbrFoliageWindStrengthLocation{};
-  ShaderParam pbrFoliageWindFrequencyLocation{};
-  ShaderParam pbrFoliagePhaseLocation{};
-  ShaderParam pbrFogModeLocation{};
-  ShaderParam pbrFogStartLocation{};
-  ShaderParam pbrFogEndLocation{};
-  ShaderParam pbrFogDensityLocation{};
-  ShaderParam pbrFogColorLocation{};
-  ShaderParam pbrHeightFogEnabledLocation{};
-  ShaderParam pbrHeightFogBaseHeightLocation{};
-  ShaderParam pbrHeightFogDensityLocation{};
-  ShaderParam pbrHeightFogFalloffLocation{};
-  ShaderParam pbrHeightFogStepCountLocation{};
-  // Lights (flat array vocabulary: packed
-  // vec4 element arrays uploaded through set_param_vec4_array).
-  ShaderParam pbrDirLightCountLocation{};
-  ShaderParam pbrDirLightDirectionParam{};     // vec4[N]: xyz direction
-  ShaderParam pbrDirLightColorParam{};         // vec4[N]: rgb color, w intensity
-  ShaderParam pbrPointLightCountLocation{};
-  ShaderParam pbrPointLightPosRadiusParam{};   // vec4[N]: xyz pos, w radius
-  ShaderParam pbrPointLightColorParam{};       // vec4[N]: rgb color, w intensity
-  ShaderParam pbrSpotLightCountLocation{};
-  ShaderParam pbrSpotLightPosRadiusParam{};    // vec4[N]: xyz pos, w radius
-  ShaderParam pbrSpotLightDirInnerParam{};     // vec4[N]: xyz dir, w innerCone
-  ShaderParam pbrSpotLightColorParam{};        // vec4[N]: rgb color, w intensity
-  ShaderParam pbrSpotLightParamsParam{};       // vec4[N]: x outerCone
-
-  // PBR forward shadow uniforms (matrices as one mat4 array; cascade
-  // splits and shadow-light indices packed into single vec4s; the
-  // cascade and spot maps are depth atlases behind one sampler
-  // each; only the point cubes stay per-slot).
-  ShaderParam pbrShadowEnabledLoc{};
-  ShaderParam pbrShadowAtlasLoc{};
-  ShaderParam pbrShadowMatrixParam{};          // mat4[kShadowCascadeCount]
-  ShaderParam pbrCascadeSplitsParam{};         // vec4: split per cascade
-  ShaderParam pbrSpotShadowEnabledLoc{};
-  ShaderParam pbrSpotShadowAtlasLoc{};
-  ShaderParam pbrSpotShadowMatrixParam{};      // mat4[kMaxSpotShadowLights]
-  ShaderParam pbrSpotShadowLightIdxParam{};    // vec4: light index per slot
-  ShaderParam pbrPointShadowEnabledLoc{};
-  std::array<ShaderParam, kMaxPointShadowLights> pbrPointShadowMapLocs{};
-  ShaderParam pbrPointShadowPosFarParam{};     // vec4[N]: xyz pos, w far
-  ShaderParam pbrPointShadowLightIdxParam{};   // vec4: light index per slot
+  // The forward programs are the forward path row's (forward_programs_state.h).
 
   // Present blit: player mode's final-image draw to the back buffer
   // — the editor overlay otherwise carries the
@@ -437,9 +315,6 @@ struct BackendState final {
   // Reflection probes' captures and environments, matched to requests by
   // id; a view's camera picks the one lighting it.
   std::array<ReflectionProbeSlot, kMaxReflectionProbes> reflectionProbes{};
-  ShaderParam pbrProbeBoxMinLoc{};
-  ShaderParam pbrProbeBoxMaxLoc{};
-  ShaderParam pbrProbeCenterLoc{};
 
   // Depth-seed pass (loaded when !caps.depthBlit): copies the G-buffer
   // depth into the scene target with a fullscreen draw before the

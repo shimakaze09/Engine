@@ -37,7 +37,8 @@ bool draws_forward_over(const FrameFlushContext &ctx) noexcept {
          (ctx.deferred && has_forward_opaque_run(ctx));
 }
 
-void flush_forward_over_pass(FrameFlushContext &ctx) noexcept {
+void flush_forward_over_pass(FrameFlushContext &ctx,
+                             const ForwardPrograms &programs) noexcept {
   const RenderDevice *dev = ctx.dev;
   if (ctx.deferred) {
     // Without the opaque depth these would draw over every surface; with
@@ -48,7 +49,7 @@ void flush_forward_over_pass(FrameFlushContext &ctx) noexcept {
       dev, pass_resource_target(ctx.passRes.sceneColor),
       {0, 0, ctx.drawableWidth, ctx.drawableHeight},
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
-  ForwardDraws draws = begin_forward_draws(ctx);
+  ForwardDraws draws = begin_forward_draws(ctx, programs);
   if (ctx.deferred) {
     draw_forward_runs(ctx, draws, 0U, ctx.opaqueCount,
                       ForwardRuns::NotPhysicallyBased);

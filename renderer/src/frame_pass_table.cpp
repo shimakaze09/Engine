@@ -13,6 +13,7 @@
 #include "deferred_lighting_pass.h"
 #include "dof_pass.h"
 #include "forward_over_pass.h"
+#include "forward_programs.h"
 #include "fxaa_pass.h"
 #include "gbuffer_pass.h"
 #include "motion_blur_pass.h"
@@ -86,10 +87,37 @@ constexpr FramePassLifecycle kDeferredLightingState =
                                   &resolve_deferred_lighting_pass,
                                   &release_deferred_lighting_pass>());
 
+/// Clears the scene target and draws the view's opaque surfaces forward.
+void run_forward_path(FrameFlushContext &ctx) noexcept {
+  flush_forward_path(ctx, frame_pass_state<ForwardPrograms>(ctx.passState));
+}
+
+/// The forward programs, the forward path row's state: required, since no
+/// surface draws forward without the physically-based program.
+constexpr FramePassLifecycle kForwardState = required_frame_pass(
+    make_frame_pass_lifecycle<ForwardPrograms, &init_forward_programs,
+                              &resolve_forward_programs,
+                              &release_forward_programs>());
+
+/// The rows that draw through the forward path row's programs.
+void run_scene_captures(FrameFlushContext &ctx) noexcept {
+  if (const ForwardPrograms *programs = engine_forward_programs(ctx.backend)) {
+    flush_scene_captures(ctx, *programs);
+  }
+}
+
+void run_forward_over(FrameFlushContext &ctx) noexcept {
+  if (const ForwardPrograms *programs = engine_forward_programs(ctx.backend)) {
+    flush_forward_over_pass(ctx, *programs);
+  }
+}
+
 /// The deferred path's rows, which engine_deferred_available finds them
 /// by.
 constexpr const char *kGBufferRow = "g-buffer";
 constexpr const char *kDeferredPathRow = "deferred path";
+/// The forward path row, whose state engine_forward_programs finds.
+constexpr const char *kForwardPathRow = "forward path";
 bool is_forward(const FrameFlushContext &ctx) noexcept { return !ctx.deferred; }
 bool occludes(const FrameFlushContext &ctx) noexcept {
   return ctx.deferred &&
@@ -267,17 +295,17 @@ void run_present(FrameFlushContext &ctx) noexcept { present_view(ctx); }
 // and tile state they must not disturb.
 constexpr std::array<FramePass, 19> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
-    {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
+    {"scene captures", kShadowMaps, 0U, &is_game_view, &run_scene_captures},
     {kGBufferRow, 0U, kGBuffer, &is_deferred, &run_gbuffer, kGBufferState},
     {"ssao", kGBuffer, kAmbientOcclusion, &occludes, &run_ssao, kSsaoState},
     {kDeferredPathRow, kShadowMaps | kGBuffer | kAmbientOcclusion,
      kSceneColor | kSceneDepth, &is_deferred, &run_deferred_lighting,
      kDeferredLightingState},
-    {"forward path", kShadowMaps, kSceneColor | kSceneDepth, &is_forward,
-     &flush_forward_path},
+    {kForwardPathRow, kShadowMaps, kSceneColor | kSceneDepth, &is_forward,
+     &run_forward_path, kForwardState},
     {"sky", kSceneDepth, kSceneColor, &sky_drawn, &flush_sky_pass},
     {"forward over", kShadowMaps | kSceneDepth, kSceneColor | kSceneDepth,
-     &draws_forward_over, &flush_forward_over_pass},
+     &draws_forward_over, &run_forward_over},
     {"particles", kSceneDepth, kSceneColor, nullptr, &run_particles,
      kParticleState},
     {"debug overlay", kSceneDepth, kSceneColor, &draws_overlays,
@@ -312,6 +340,9 @@ constexpr std::size_t row_index(const char *name) noexcept {
 constexpr std::size_t kTemporalAaIndex = row_index(kTemporalAaRow);
 constexpr std::size_t kGBufferIndex = row_index(kGBufferRow);
 constexpr std::size_t kDeferredPathIndex = row_index(kDeferredPathRow);
+constexpr std::size_t kForwardPathIndex = row_index(kForwardPathRow);
+static_assert(kForwardPathIndex < kEnginePasses.size(),
+              "the rows that draw forward read the forward path row's state");
 static_assert((kGBufferIndex < kEnginePasses.size()) &&
                   (kDeferredPathIndex < kEnginePasses.size()),
               "the frame setup reads the deferred rows' availability");
@@ -322,6 +353,19 @@ static_assert(kTemporalAaIndex < kEnginePasses.size(),
 
 std::span<const FramePass> engine_frame_passes() noexcept {
   return kEnginePasses;
+}
+
+const ForwardPrograms *
+engine_forward_programs(const BackendState &backend) noexcept {
+  const FramePassSet &set = backend.framePasses;
+  if (!set.initialized || !set.available[kForwardPathIndex]) {
+    return nullptr;
+  }
+  // The row's state was constructed as a ForwardPrograms when the set
+  // was built.
+  return std::launder(
+      static_cast<const ForwardPrograms *>(static_cast<const void *>(
+          set.storage.data() + set.offsets[kForwardPathIndex])));
 }
 
 bool engine_deferred_available(const BackendState &backend) noexcept {
