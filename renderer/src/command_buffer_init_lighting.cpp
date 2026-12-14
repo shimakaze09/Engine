@@ -36,145 +36,6 @@
 
 namespace engine::renderer {
 
-// REQUIRED: the four G-Buffer samplers (samplers default to unit 0, so a
-// dropped binding silently reads the wrong texture), the tile/light-data
-// textures with the X tile count and light counts, the inverse
-// view/projection reconstruction matrices, the directional light, and the
-// camera position. OPTIONAL: fog and height fog (uFogMode=0 / enable flag
-// off), IBL, SSAO, and every shadow family behind their enable flags, plus
-// uTileCountY/uScreenSize, which the shader does not read today — a
-// conforming compiler may strip them, so requiring them let real drivers
-// disable the whole deferred path.
-bool resolve_deferred_light_program_state(BackendState &backend,
-                                          const RenderDevice *dev) noexcept {
-  backend.deferredLightProgram =
-      shader_device_program(backend.deferredLightShaderHandle);
-  const DeviceProgramHandle dlProg = backend.deferredLightProgram;
-  if (dlProg == kInvalidDeviceProgram) {
-    return false;
-  }
-  bool ok = true;
-  backend.dlGBufAlbedoLoc = required_param(&ok, dev, dlProg, "uGBufferAlbedo");
-  backend.dlGBufNormalLoc = required_param(&ok, dev, dlProg, "uGBufferNormal");
-  backend.dlGBufEmissiveLoc =
-      required_param(&ok, dev, dlProg, "uGBufferEmissive");
-  backend.dlGBufDepthLoc = required_param(&ok, dev, dlProg, "uGBufferDepth");
-  backend.dlTileLightTexLoc =
-      required_param(&ok, dev, dlProg, "uTileLightTex");
-  backend.dlTileCountXLoc = required_param(&ok, dev, dlProg, "uTileCountX");
-  backend.dlTileCountYLoc = dev->shader_param(dlProg, "uTileCountY");
-  // Required: the shader divides the flat tile index by it to find the
-  // table row, so a binding that never resolved would address every tile
-  // past the first row wrongly rather than fail visibly.
-  backend.dlTileTableRowTilesLoc =
-      required_param(&ok, dev, dlProg, "uTileTableRowTiles");
-  backend.dlInvProjectionLoc =
-      required_param(&ok, dev, dlProg, "uInvProjection");
-  backend.dlInvViewLoc = required_param(&ok, dev, dlProg, "uInvView");
-  backend.dlDirLightCountLoc =
-      required_param(&ok, dev, dlProg, "uDirLightCount");
-  backend.dlDirLightDirLoc =
-      required_param(&ok, dev, dlProg, "uDirLightDirection");
-  backend.dlDirLightColorLoc =
-      required_param(&ok, dev, dlProg, "uDirLightColor");
-  backend.dlCameraPosLoc = required_param(&ok, dev, dlProg, "uCameraPos");
-  backend.dlCameraForwardOrthoLoc =
-      dev->shader_param(dlProg, "uCameraForwardOrtho");
-  backend.dlScreenSizeLoc = dev->shader_param(dlProg, "uScreenSize");
-  backend.dlFogModeLoc = dev->shader_param(dlProg, "uFogMode");
-  backend.dlFogStartLoc = dev->shader_param(dlProg, "uFogStart");
-  backend.dlFogEndLoc = dev->shader_param(dlProg, "uFogEnd");
-  backend.dlFogDensityLoc = dev->shader_param(dlProg, "uFogDensity");
-  backend.dlFogColorLoc = dev->shader_param(dlProg, "uFogColor");
-  backend.dlHeightFogEnabledLoc =
-      dev->shader_param(dlProg, "uHeightFogEnabled");
-  backend.dlHeightFogBaseHeightLoc =
-      dev->shader_param(dlProg, "uHeightFogBaseHeight");
-  backend.dlHeightFogDensityLoc =
-      dev->shader_param(dlProg, "uHeightFogDensity");
-  backend.dlHeightFogFalloffLoc =
-      dev->shader_param(dlProg, "uHeightFogFalloff");
-  backend.dlHeightFogStepCountLoc =
-      dev->shader_param(dlProg, "uHeightFogStepCount");
-  backend.dlPointLightCountLoc =
-      required_param(&ok, dev, dlProg, "uPointLightCount");
-  backend.dlSpotLightCountLoc =
-      required_param(&ok, dev, dlProg, "uSpotLightCount");
-  backend.dlLightDataTexLoc =
-      required_param(&ok, dev, dlProg, "uLightDataTex");
-  backend.dlIblEnabledLoc = dev->shader_param(dlProg, "uIblEnabled");
-  backend.dlIrradianceMapLoc =
-      dev->shader_param(dlProg, "uIrradianceMap");
-  backend.dlPrefilteredMapLoc =
-      dev->shader_param(dlProg, "uPrefilteredMap");
-  backend.dlBrdfLutLoc = dev->shader_param(dlProg, "uBrdfLut");
-  backend.dlPrefilteredMipsLoc =
-      dev->shader_param(dlProg, "uPrefilteredMips");
-  backend.dlProbeBoxMinLoc = dev->shader_param(dlProg, "uProbeBoxMin");
-  backend.dlProbeBoxMaxLoc = dev->shader_param(dlProg, "uProbeBoxMax");
-  backend.dlProbeCenterLoc = dev->shader_param(dlProg, "uProbeCenter");
-  backend.dlSsaoTextureLoc = dev->shader_param(dlProg, "uSsaoTexture");
-  backend.dlSsaoEnabledLoc = dev->shader_param(dlProg, "uSsaoEnabled");
-
-  backend.dlShadowEnabledLoc =
-      dev->shader_param(dlProg, "uShadowEnabled");
-  // Flat vocabulary (shared with the pbr forward path): one
-  // atlas sampler per shadow kind, one mat4 array per
-  // shadow kind, packed vec4 payloads.
-  backend.dlShadowAtlasLoc = dev->shader_param(dlProg, "uShadowAtlas");
-  backend.dlShadowMatrixParam = dev->shader_param(dlProg, "uShadowMatrix");
-  backend.dlCascadeSplitsParam = dev->shader_param(dlProg, "uCascadeSplits");
-
-  backend.dlSpotShadowEnabledLoc =
-      dev->shader_param(dlProg, "uSpotShadowEnabled");
-  backend.dlSpotShadowAtlasLoc = dev->shader_param(dlProg, "uSpotShadowAtlas");
-  backend.dlSpotShadowMatrixParam =
-      dev->shader_param(dlProg, "uSpotShadowMatrix");
-  backend.dlSpotShadowLightIdxParam =
-      dev->shader_param(dlProg, "uSpotShadowLightIdxVec");
-
-  backend.dlPointShadowEnabledLoc =
-      dev->shader_param(dlProg, "uPointShadowEnabled");
-  for (std::size_t i = 0U; i < kMaxPointShadowLights; ++i) {
-    char nm[80] = {};
-    std::snprintf(nm, sizeof(nm), "uPointShadowMap%zu", i);
-    backend.dlPointShadowMapLocs[i] = dev->shader_param(dlProg, nm);
-  }
-  backend.dlPointShadowPosFarParam =
-      dev->shader_param(dlProg, "uPointShadowPosFar");
-  backend.dlPointShadowLightIdxParam =
-      dev->shader_param(dlProg, "uPointShadowLightIdxVec");
-  return ok;
-}
-
-// REQUIRED: the four G-Buffer samplers and the mode selector — the
-// visualization is meaningless without any of them. On failure the
-// cached program id is zeroed because the debug pass gates on it rather
-// than on an availability flag.
-bool resolve_gbuffer_debug_program_state(BackendState &backend,
-                                         const RenderDevice *dev) noexcept {
-  backend.gbufferDebugProgram =
-      shader_device_program(backend.gbufferDebugShaderHandle);
-  const DeviceProgramHandle dbgProg = backend.gbufferDebugProgram;
-  if (dbgProg == kInvalidDeviceProgram) {
-    return false;
-  }
-  bool ok = true;
-  backend.dbgGBufAlbedoLoc =
-      required_param(&ok, dev, dbgProg, "uGBufferAlbedo");
-  backend.dbgGBufNormalLoc =
-      required_param(&ok, dev, dbgProg, "uGBufferNormal");
-  backend.dbgGBufEmissiveLoc =
-      required_param(&ok, dev, dbgProg, "uGBufferEmissive");
-  backend.dbgGBufDepthLoc =
-      required_param(&ok, dev, dbgProg, "uGBufferDepth");
-  backend.dbgModeLoc = required_param(&ok, dev, dbgProg, "uDebugMode");
-  if (!ok) {
-    backend.gbufferDebugProgram = kInvalidDeviceProgram;
-  }
-  return ok;
-}
-
 // REQUIRED: u_lightMVP (the CPU pre-multiplies the model matrix into
 // it). OPTIONAL: u_model, a compatibility lookup shadow_depth.vert does
 // not declare today; the upload is guarded on a resolved location.
@@ -282,10 +143,9 @@ void init_backend_lighting(BackendState &backend,
                             "Height fog exponential falloff above base");
   core::cvar_register_int("r_height_fog_steps", 8,
                           "Height fog ray-march step count");
-  // Load deferred rendering shaders (soft-fail: falls back to forward).
-  // The G-buffer's programs are the G-buffer pass's (gbuffer_pass.h).
-  bool deferredOk = device_runs_deferred(dev);
-  if (!deferredOk) {
+  // The deferred path's programs are its passes' (gbuffer_pass.h and
+  // deferred_lighting_pass.h); a device that cannot run them draws forward.
+  if (!device_runs_deferred(dev)) {
     char msg[160] = {};
     std::snprintf(msg, sizeof(msg),
                   "deferred path unavailable: device supports %u sampler "
@@ -293,70 +153,21 @@ void init_backend_lighting(BackendState &backend,
                   static_cast<unsigned>(dev->caps.maxTextureSamplers),
                   static_cast<unsigned>(kIblBrdfLutUnit + 1));
     core::log_message(core::LogLevel::Info, "renderer", msg);
-  }
-
-  ShaderProgramHandle deferredLightShader{};
-  ShaderProgramHandle gbufferDebugShader{};
-
-  if (deferredOk) {
-    deferredLightShader =
-        load_configured_shader_program("fullscreen.vert",
-                            "deferred_lighting.frag");
-    if (deferredLightShader == kInvalidShaderProgram) {
-      core::log_message(
-          core::LogLevel::Warning, "renderer",
-          "deferred lighting shader not available — deferred path disabled");
-      deferredOk = false;
-    }
-  }
-
-  if (deferredOk) {
-    gbufferDebugShader = load_configured_shader_program(
-        "fullscreen.vert", "gbuffer_debug.frag");
-    if (gbufferDebugShader == kInvalidShaderProgram) {
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "G-Buffer debug shader not available");
-      // Non-fatal: deferred still works without debug viz.
-    }
-  }
-
-  if (deferredOk) {
-    backend.deferredLightShaderHandle = deferredLightShader;
-    if (resolve_deferred_light_program_state(backend, dev)) {
-      backend.deferredAvailable = true;
-      if (gbufferDebugShader != kInvalidShaderProgram) {
-        backend.gbufferDebugShaderHandle = gbufferDebugShader;
-        static_cast<void>(resolve_gbuffer_debug_program_state(backend, dev));
-      }
-      // Depth-seed pass for backends without a depth blit: without it
-      // the sky pass depth-tests against a cleared buffer and covers
-      // the deferred world (soft-fail: the copy_depth blit stays the
-      // path on backends that support it).
-      if (!dev->caps.depthBlit) {
-        const ShaderProgramHandle depthCopy = load_configured_shader_program(
-            "fullscreen.vert", "depth_copy.frag");
-        if (depthCopy != kInvalidShaderProgram) {
-          backend.depthCopyShaderHandle = depthCopy;
-          backend.depthCopyProgram = shader_device_program(depthCopy);
-          backend.depthCopyDepthLoc =
-              dev->shader_param(backend.depthCopyProgram, "uDepth");
-        } else {
-          core::log_message(core::LogLevel::Warning, "renderer",
-                            "depth-seed program unavailable — sky will "
-                            "overdraw deferred output on this backend");
-        }
-      }
+  } else if (!dev->caps.depthBlit) {
+    // Depth-seed pass for backends without a depth blit (seed_scene_depth):
+    // without it the sky depth-tests against a cleared buffer and covers
+    // the deferred world. Soft-fail.
+    const ShaderProgramHandle depthCopy =
+        load_configured_shader_program("fullscreen.vert", "depth_copy.frag");
+    if (depthCopy != kInvalidShaderProgram) {
+      backend.depthCopyShaderHandle = depthCopy;
+      backend.depthCopyProgram = shader_device_program(depthCopy);
+      backend.depthCopyDepthLoc =
+          dev->shader_param(backend.depthCopyProgram, "uDepth");
     } else {
       core::log_message(core::LogLevel::Warning, "renderer",
-                        "deferred shaders missing required uniforms — "
-                        "deferred path disabled");
-      if (gbufferDebugShader != kInvalidShaderProgram) {
-        destroy_shader_program(gbufferDebugShader);
-      }
-      destroy_shader_program(deferredLightShader);
-      backend.deferredLightShaderHandle = ShaderProgramHandle{};
-      backend.deferredLightProgram = kInvalidDeviceProgram;
-      deferredOk = false;
+                        "depth-seed program unavailable — sky will "
+                        "overdraw deferred output on this backend");
     }
   }
 

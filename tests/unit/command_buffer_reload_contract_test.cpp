@@ -25,6 +25,7 @@
 #include "command_buffer_context.h"
 #include "command_buffer_init_internal.h"
 #include "debug_overlay_pass.h"
+#include "deferred_lighting_pass.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
@@ -317,6 +318,17 @@ int check_settings_table_matches_registered_cvars() {
   return engine::core::cvar_get_bool("r_height_fog", true) ? 335 : 0;
 }
 
+/// Builds the deferred lighting pass's state as the frame pass set does,
+/// and says whether the pass is available.
+bool deferred_lighting_builds() noexcept {
+  using namespace engine::renderer;
+  DeferredLightingResources light{};
+  static_cast<void>(init_deferred_lighting_pass(light, render_device()));
+  const bool available = light.available;
+  release_deferred_lighting_pass(light, render_device());
+  return available;
+}
+
 /// EXPECTATION: a program that links while missing a required uniform
 /// leaves its family unavailable at init and cleans up its soft-fail
 /// state, while unaffected families initialize normally.
@@ -371,7 +383,7 @@ int check_init_with_missing_required_uniform() {
   GBufferPassResources gbuffer{};
   const bool gbufferAvailable = init_gbuffer_pass(gbuffer, render_device());
   release_gbuffer_pass(gbuffer, render_device());
-  if (!backend.deferredAvailable || !gbufferAvailable) {
+  if (!deferred_lighting_builds() || !gbufferAvailable) {
     return 310;
   }
   // The frame pass set builds the bloom, auto exposure and FXAA passes'
@@ -423,6 +435,8 @@ int check_reload_transitions() {
   static_cast<void>(init_fxaa_pass(fxaa, dev));
   SsaoPassResources ssao{};
   static_cast<void>(init_ssao_pass(ssao, dev));
+  DeferredLightingResources light{};
+  static_cast<void>(init_deferred_lighting_pass(light, dev));
   DebugOverlayPassResources overlay{};
   static_cast<void>(init_debug_overlay_pass(overlay, dev));
   if (!backend.skyboxAvailable || !backend.shadowAvailable ||
@@ -465,7 +479,7 @@ int check_reload_transitions() {
     return 328;
   }
   if (!backend.preethamSkyAvailable || !backend.hosekSkyAvailable ||
-      !backend.deferredAvailable ||
+      !resolve_deferred_lighting_pass(light, dev) ||
       !(resolve_debug_overlay_pass(overlay, dev) && overlay.available) ||
       !resolve_auto_exposure_pass(exposure, dev)) {
     return 329;
@@ -502,13 +516,15 @@ int check_reload_transitions() {
   if (!resolve_fxaa_pass(fxaa, dev)) {
     return 336;
   }
-  if (!backend.pointShadowAvailable || !backend.deferredAvailable) {
+  if (!backend.pointShadowAvailable ||
+      !resolve_deferred_lighting_pass(light, dev)) {
     return 337;
   }
   release_ssao_pass(ssao, dev);
   release_fxaa_pass(fxaa, dev);
   release_auto_exposure_pass(exposure, dev);
   release_debug_overlay_pass(overlay, dev);
+  release_deferred_lighting_pass(light, dev);
   return 0;
 }
 
@@ -526,7 +542,7 @@ int check_deferred_survives_optimized_out_uniforms() {
   if (!initialize_backend()) {
     return 340;
   }
-  if (!backend_state().deferredAvailable) {
+  if (!deferred_lighting_builds()) {
     return 341;
   }
 
@@ -536,7 +552,7 @@ int check_deferred_survives_optimized_out_uniforms() {
   if (!initialize_backend()) {
     return 342;
   }
-  if (backend_state().deferredAvailable) {
+  if (deferred_lighting_builds()) {
     return 343;
   }
   return 0;
@@ -705,7 +721,7 @@ int check_d3d_profile_links_with_spirv_sidecars(
   int result = 0;
   if (!initialize_backend()) {
     result = 361;
-  } else if (!backend_state().deferredAvailable) {
+  } else if (!deferred_lighting_builds()) {
     result = 362;
   } else if (g_introspectedLinks == 0U) {
     result = 363; // D3D fell back to the plain, table-stripped entry
@@ -744,7 +760,7 @@ int check_metal_profile_links_without_sidecars() {
   int result = 0;
   if (!initialize_backend()) {
     result = 371;
-  } else if (!backend_state().deferredAvailable) {
+  } else if (!deferred_lighting_builds()) {
     result = 372;
   } else if (g_plainLinks == 0U) {
     result = 373;

@@ -239,22 +239,6 @@ void refresh_backend_program_state(BackendState &backend,
   refresh_sky_program_state(backend, dev);
 
   recompute_availability(
-      &backend.deferredAvailable,
-      (backend.deferredLightShaderHandle != kInvalidShaderProgram) &&
-          resolve_deferred_light_program_state(backend, dev),
-      true, "deferred lighting");
-  // Program-gated families (no availability flag): their resolvers zero
-  // the cached program id on a broken interface, which is what their
-  // draw paths gate on, so a failure here disables the pass and a
-  // corrected reload restores it from the retained handle.
-  if ((backend.gbufferDebugShaderHandle != kInvalidShaderProgram) &&
-      !resolve_gbuffer_debug_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "G-Buffer debug lost required uniforms on shader "
-                      "reload — disabled");
-  }
-
-  recompute_availability(
       &backend.shadowAvailable,
       (backend.shadowDepthShaderHandle != kInvalidShaderProgram) &&
           resolve_shadow_depth_program_state(backend, dev),
@@ -313,20 +297,6 @@ void destroy_backend_resources(BackendState *backend) noexcept {
 
   const RenderDevice *dev = render_device();
 
-  // Destroy every view's tile light texture.
-  for (RenderViewResources &view : backend->views) {
-    if ((view.tileLightTex != kInvalidDeviceTexture) && (dev != nullptr)) {
-      dev->destroy_texture(view.tileLightTex);
-      view.tileLightTex = kInvalidDeviceTexture;
-    }
-    view.tileLightTexWidth = 0;
-    view.tileLightTexHeight = 0;
-  }
-  backend->tileBuffer.clear();
-
-  // Destroy per-light data texture.
-  release_texture(backend->lightDataTex, dev);
-
   release_post_passes(*backend, dev);
 
   // Destroy scene capture render targets.
@@ -373,11 +343,7 @@ void destroy_backend_resources(BackendState *backend) noexcept {
 
   release_shader(backend->shadowDepthSkinnedShaderHandle);
 
-  // Destroy deferred shaders.
-  release_shader(backend->gbufferDebugShaderHandle);
-  release_shader(backend->deferredLightShaderHandle);
   release_shader(backend->depthCopyShaderHandle, &backend->depthCopyProgram);
-  backend->deferredAvailable = false;
 
   release_shader(backend->presentBlitShaderHandle,
                  &backend->presentBlitProgram);

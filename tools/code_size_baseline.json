@@ -678,10 +678,7 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "lines": [88]
-   },
-   "refresh_backend_program_state": {
-    "lines": [71]
+    "lines": [70]
    }
   },
   "renderer/src/command_buffer_capture.cpp": {
@@ -704,7 +701,7 @@
   "renderer/src/command_buffer_flush_deferred.cpp": {
    "flush_deferred_path": {
     "cognitive": [204],
-    "lines": [503],
+    "lines": [493],
     "nesting": [5]
    }
   },
@@ -745,12 +742,9 @@
   },
   "renderer/src/command_buffer_init_lighting.cpp": {
    "init_backend_lighting": {
-    "cognitive": [57],
-    "lines": [211],
+    "cognitive": [37],
+    "lines": [161],
     "nesting": [5]
-   },
-   "resolve_deferred_light_program_state": {
-    "lines": [99]
    }
   },
   "renderer/src/command_buffer_reflection_probes.cpp": {

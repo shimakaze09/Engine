@@ -197,10 +197,10 @@ void record_device_frame_stats(const RenderDevice *dev,
   }
 }
 
-/// Whether the view draws the deferred path: r_deferred is on, the
-/// deferred lighting resolved and the G-buffer row can draw.
+/// Whether the view draws the deferred path: r_deferred is on and both of
+/// its rows can draw.
 bool view_uses_deferred(const BackendState &backend) noexcept {
-  return backend.deferredAvailable && engine_gbuffer_available(backend) &&
+  return engine_deferred_available(backend) &&
          backend.cvars.deferred.get_bool(true);
 }
 

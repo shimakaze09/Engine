@@ -10,6 +10,7 @@
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
 #include "debug_overlay_pass.h"
+#include "deferred_lighting_pass.h"
 #include "dof_pass.h"
 #include "forward_over_pass.h"
 #include "fxaa_pass.h"
@@ -70,8 +71,25 @@ constexpr FramePassLifecycle kGBufferState =
     make_frame_pass_lifecycle<GBufferPassResources, &init_gbuffer_pass,
                               &resolve_gbuffer_pass, &release_gbuffer_pass>();
 
-/// The G-buffer row's name, which engine_gbuffer_available finds it by.
+/// Lights the G-buffer into the scene colour.
+void run_deferred_lighting(FrameFlushContext &ctx) noexcept {
+  flush_deferred_path(
+      ctx, frame_pass_state<DeferredLightingResources>(ctx.passState),
+      frame_pass_state<DeferredLightingViewTargets>(ctx.passViewState));
+}
+
+constexpr FramePassLifecycle kDeferredLightingState =
+    with_frame_pass_view_state<DeferredLightingViewTargets,
+                               &release_deferred_lighting_targets>(
+        make_frame_pass_lifecycle<DeferredLightingResources,
+                                  &init_deferred_lighting_pass,
+                                  &resolve_deferred_lighting_pass,
+                                  &release_deferred_lighting_pass>());
+
+/// The deferred path's rows, which engine_deferred_available finds them
+/// by.
 constexpr const char *kGBufferRow = "g-buffer";
+constexpr const char *kDeferredPathRow = "deferred path";
 bool is_forward(const FrameFlushContext &ctx) noexcept { return !ctx.deferred; }
 bool occludes(const FrameFlushContext &ctx) noexcept {
   return ctx.deferred &&
@@ -252,8 +270,9 @@ constexpr std::array<FramePass, 19> kEnginePasses{{
     {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
     {kGBufferRow, 0U, kGBuffer, &is_deferred, &run_gbuffer, kGBufferState},
     {"ssao", kGBuffer, kAmbientOcclusion, &occludes, &run_ssao, kSsaoState},
-    {"deferred path", kShadowMaps | kGBuffer | kAmbientOcclusion,
-     kSceneColor | kSceneDepth, &is_deferred, &flush_deferred_path},
+    {kDeferredPathRow, kShadowMaps | kGBuffer | kAmbientOcclusion,
+     kSceneColor | kSceneDepth, &is_deferred, &run_deferred_lighting,
+     kDeferredLightingState},
     {"forward path", kShadowMaps, kSceneColor | kSceneDepth, &is_forward,
      &flush_forward_path},
     {"sky", kSceneDepth, kSceneColor, &sky_drawn, &flush_sky_pass},
@@ -292,8 +311,10 @@ constexpr std::size_t row_index(const char *name) noexcept {
 
 constexpr std::size_t kTemporalAaIndex = row_index(kTemporalAaRow);
 constexpr std::size_t kGBufferIndex = row_index(kGBufferRow);
-static_assert(kGBufferIndex < kEnginePasses.size(),
-              "the frame setup reads the G-buffer row's availability");
+constexpr std::size_t kDeferredPathIndex = row_index(kDeferredPathRow);
+static_assert((kGBufferIndex < kEnginePasses.size()) &&
+                  (kDeferredPathIndex < kEnginePasses.size()),
+              "the frame setup reads the deferred rows' availability");
 static_assert(kTemporalAaIndex < kEnginePasses.size(),
               "the frame setup reads the temporal AA row's state");
 
@@ -303,9 +324,10 @@ std::span<const FramePass> engine_frame_passes() noexcept {
   return kEnginePasses;
 }
 
-bool engine_gbuffer_available(const BackendState &backend) noexcept {
+bool engine_deferred_available(const BackendState &backend) noexcept {
   const FramePassSet &set = backend.framePasses;
-  return set.initialized && set.available[kGBufferIndex];
+  return set.initialized && set.available[kGBufferIndex] &&
+         set.available[kDeferredPathIndex];
 }
 
 math::Vec2 engine_view_jitter(BackendState &backend, int width,
