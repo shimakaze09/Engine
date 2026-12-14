@@ -1,5 +1,5 @@
-$input a_position, a_normal, a_texcoord0, a_indices, a_weight
-$output v_worldpos, v_normal, v_texcoord0
+$input a_position, a_normal, a_texcoord0, a_color0, a_indices, a_weight
+$output v_worldpos, v_normal, v_texcoord0, v_color0
 
 // SKINNED G-buffer vertex stage: four-joint linear-blend skinning from
 // the uBones
@@ -19,6 +19,7 @@ uniform vec4 uFoliageWindStrength;  // .x
 uniform vec4 uFoliageWindFrequency; // .x
 uniform vec4 uFoliagePhase;         // .x
 uniform mat4 uBones[128];
+uniform vec4 uHasVertexColor; // .x: the mesh carries vertex colours
 
 void main() {
     vec3 localPosition = a_position;
@@ -47,5 +48,8 @@ void main() {
     v_worldpos = worldPos.xyz;
     v_normal = normalize(mul(uNormalMatrix, localNormal));
     v_texcoord0 = a_texcoord0;
+    // A mesh without colours has no stream behind a_color0, so the
+    // backend reads other vertex data there; it multiplies as white.
+    v_color0 = (uHasVertexColor.x != 0.0) ? a_color0 : vec4_splat(1.0);
     gl_Position = mul(uProjection, mul(uView, worldPos));
 }
