@@ -169,6 +169,11 @@ struct SpotLightComponent final {
   bool castShadow = false;
 };
 
+/// The render layer a new mesh is on: bit 0.
+inline constexpr std::uint32_t kRenderLayerDefault = 1U;
+/// A culling mask that draws every render layer, a camera's default.
+inline constexpr std::uint32_t kRenderLayersAll = 0xFFFFFFFFU;
+
 // Renderer-facing component; keep minimal to avoid bloating draw commands.
 // When the material reference resolves, render prep uses that material
 // asset's parameters; the inline fields below are the fallback.
@@ -192,6 +197,14 @@ struct MeshComponent final {
   float metallic = 0.0F;
   float opacity = 1.0F;
   std::uint32_t sceneCaptureSourceId = 0U;
+  /// The render layers the mesh is on, one bit each: a view draws it only
+  /// when the view's culling mask shares a bit with it (Unity's layer
+  /// against Camera.cullingMask, Godot's VisualInstance3D.layers). Zero
+  /// puts it on none, so no camera draws it.
+  std::uint32_t layers = kRenderLayerDefault;
+  /// Whether the mesh casts shadows (Unity's Cast Shadows, Unreal's Cast
+  /// Shadow). Off, it is in no shadow map and still lit and shadowed.
+  bool castShadows = true;
 };
 
 // The materials of a mesh's sections past the first: entry k - 1 is
@@ -259,6 +272,10 @@ struct CameraComponent final {
   float priority = 0.0F;
   float blendSpeed = 5.0F; ///< How fast CameraManager blends toward this.
   bool active = true;
+  /// The render layers the camera draws: a mesh shows only when its layers
+  /// share a bit with this mask (Unity's Camera.cullingMask, Godot's
+  /// Camera3D.cull_mask). Hidden meshes cast no shadow in its view.
+  std::uint32_t cullingMask = kRenderLayersAll;
   /// The Post Profile that finishes this camera's image; nil finishes it
   /// with the project's r_tonemap_operator and r_exposure and no grade.
   core::AssetRef postProfileRef{};

@@ -64,12 +64,16 @@ struct RenderPrepView final {
   math::Vec3 forward = math::Vec3(0.0F, 0.0F, -1.0F);
   float nearPlane = 0.1F;
   float farPlane = 100.0F;
+  /// The render layers the view draws: a mesh on none of them is left out
+  /// of its camera pass and its shadow maps, and still reaches the scene
+  /// captures and reflection probes that see it.
+  std::uint32_t cullingMask = math::kRenderLayersAll;
 };
 
 /// The render prep view of `camera` at `aspect`, with the projection and
 /// depth range the flush draws it with (renderer::camera_projection_matrix
-/// and renderer::camera_depth_range). Main thread only: the projection
-/// reads the device's clip-depth convention.
+/// and renderer::camera_depth_range) and its culling mask. Main thread only:
+/// the projection reads the device's clip-depth convention.
 RenderPrepView make_render_prep_view(const renderer::CameraState &camera,
                                      float aspect) noexcept;
 

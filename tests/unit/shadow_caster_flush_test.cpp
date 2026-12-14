@@ -130,6 +130,24 @@ void test_auxiliary_casters_are_drawn() noexcept {
   CHECK(g_log.drawsOnBackBuffer == 0U, "nothing drawn to the back buffer");
 }
 
+/// EXPECTATION (#937): a camera draw marked kPassNoShadow, a mesh whose
+/// Cast Shadows is off, is in no depth pass, while the other camera draw
+/// still is.
+void test_no_shadow_camera_draws_are_skipped() noexcept {
+  reset_backend();
+  reset_fake_device();
+  const std::uint16_t savedMask = g_draws[1].passMask;
+  g_draws[1].passMask = static_cast<std::uint16_t>(kPassCamera | kPassNoShadow);
+  SceneLightData lights{};
+  lights.spotLightCount = 1U;
+  lights.spotLights[0].castShadow = true;
+  FrameFlushContext ctx = make_context(lights);
+  flush_shadow_passes(ctx, g_shadow);
+  g_draws[1].passMask = savedMask;
+  CHECK(g_log.drawsOnTargets == 1U,
+        "only the draw that casts shadows rendered into depth");
+}
+
 /// EXPECTATION (#565 row 3): the four shadow slots go to the four casters
 /// nearest the camera, in order of distance, whatever order the lights were
 /// created in. Here distance falls as the index rises, so the slots must
@@ -667,6 +685,7 @@ int main() {
   test_flagged_spot_light_renders_depth();
   test_flagged_point_light_renders_six_faces();
   test_auxiliary_casters_are_drawn();
+  test_no_shadow_camera_draws_are_skipped();
   test_slots_go_to_the_nearest_casters();
   test_equidistant_casters_take_slots_in_index_order();
   test_cvar_gate_still_disables();

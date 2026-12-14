@@ -436,7 +436,8 @@ math::Quat quat_from_euler_degrees(const math::Vec3 &degrees) noexcept {
                           degrees.z * kDegToRad);
 }
 
-const char *inspector_layer_name(std::uint32_t index) noexcept {
+const char *inspector_layer_name(std::uint32_t index,
+                                 LayerNameSet set) noexcept {
   // The project's name for the bit, else a fixed literal (no lazy static
   // init, no per-call formatting).
   static constexpr const char *kNames[kInspectorLayerCount] = {
@@ -450,12 +451,15 @@ const char *inspector_layer_name(std::uint32_t index) noexcept {
   if (index >= kInspectorLayerCount) {
     return nullptr;
   }
+  if (set == LayerNameSet::Render) {
+    return kNames[index];
+  }
   const char *name = runtime::project_collision_layers().names[index];
   return (name[0] != '\0') ? name : kNames[index];
 }
 
-void layer_mask_summary(std::uint32_t mask, char *out,
-                        std::size_t capacity) noexcept {
+void layer_mask_summary(std::uint32_t mask, char *out, std::size_t capacity,
+                        LayerNameSet set) noexcept {
   if ((out == nullptr) || (capacity == 0U)) {
     return;
   }
@@ -473,7 +477,7 @@ void layer_mask_summary(std::uint32_t mask, char *out,
     if ((mask & (1U << bit)) == 0U) {
       continue;
     }
-    const char *name = inspector_layer_name(bit);
+    const char *name = inspector_layer_name(bit, set);
     const std::size_t needed = std::strlen(name) + ((length > 0U) ? 2U : 0U);
     if ((omitted > 0U) || (length + needed + kSuffixRoom >= capacity)) {
       ++omitted;

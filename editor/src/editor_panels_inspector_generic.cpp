@@ -183,37 +183,6 @@ void draw_enum_combo_field(const char *label, std::uint32_t &value,
   end_property();
 }
 
-/// Draws a Uint32 bitmask field as per-bit checkboxes labelled with the
-/// project's layer names, under a node that summarises the mask.
-void draw_layer_mask_field(const char *label, std::uint32_t &mask,
-                           bool *modified) noexcept {
-  ImGui::PushID(label);
-  char summary[128] = {};
-  layer_mask_summary(mask, summary, sizeof(summary));
-  if (ImGui::TreeNode("##layers", "%s: %s", label, summary)) {
-    for (std::uint32_t bit = 0U; bit < kInspectorLayerCount; ++bit) {
-      if ((bit % 4U) != 0U) {
-        ImGui::SameLine();
-      }
-      bool set = (mask & (1U << bit)) != 0U;
-      ImGui::PushID(static_cast<int>(bit));
-      ImGui::SetNextItemWidth(editor_px(90.0F));
-      const bool changed = ImGui::Checkbox(inspector_layer_name(bit), &set);
-      ImGui::PopID();
-      if (changed) {
-        if (set) {
-          mask |= (1U << bit);
-        } else {
-          mask &= ~(1U << bit);
-        }
-        mark_modified(modified, true);
-      }
-    }
-    ImGui::TreePop();
-  }
-  ImGui::PopID();
-}
-
 /// The scratch a field's label is built in.
 struct FieldLabel final {
   char name[64] = {};
@@ -401,6 +370,35 @@ void draw_field(const core::TypeDescriptor &desc, void *instance,
 }
 
 } // namespace
+
+void draw_layer_mask_field(const char *label, std::uint32_t &mask,
+                           bool *modified, LayerNameSet set) noexcept {
+  ImGui::PushID(label);
+  char summary[128] = {};
+  layer_mask_summary(mask, summary, sizeof(summary), set);
+  if (ImGui::TreeNode("##layers", "%s: %s", label, summary)) {
+    for (std::uint32_t bit = 0U; bit < kInspectorLayerCount; ++bit) {
+      if ((bit % 4U) != 0U) {
+        ImGui::SameLine();
+      }
+      bool on = (mask & (1U << bit)) != 0U;
+      ImGui::PushID(static_cast<int>(bit));
+      ImGui::SetNextItemWidth(editor_px(90.0F));
+      const bool changed = ImGui::Checkbox(inspector_layer_name(bit, set), &on);
+      ImGui::PopID();
+      if (changed) {
+        if (on) {
+          mask |= (1U << bit);
+        } else {
+          mask &= ~(1U << bit);
+        }
+        mark_modified(modified, true);
+      }
+    }
+    ImGui::TreePop();
+  }
+  ImGui::PopID();
+}
 
 bool draw_reflected_component_fields(const char *typeName, void *instance,
                                      bool showAdvanced) noexcept {

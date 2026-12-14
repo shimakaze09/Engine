@@ -29,15 +29,8 @@ namespace {
 /// refusals carry a channel of their own rather than either format's.
 constexpr const char *kSerializationLogChannel = "serialization";
 
-/// Reads an optional float field strictly: absent leaves the caller's
-/// default, present-and-valid assigns, present-but-malformed refuses and
-/// names the field.
-///
-/// Four fields used to discard the parse result instead — the only ones in
-/// these readers that did. A hand-edited or bit-rotted `"roughness": "0.5"`
-/// loaded as the default with no diagnostic, and the next save persisted
-/// that default over the authored value, so the original was destroyed by
-/// opening and saving the file.
+} // namespace
+
 bool read_optional_float_strict(const core::JsonParser &parser,
                                 const core::JsonValue &object, const char *key,
                                 float *out) noexcept {
@@ -60,8 +53,6 @@ bool read_optional_float_strict(const core::JsonParser &parser,
   core::log_message(core::LogLevel::Error, kSerializationLogChannel, message);
   return false;
 }
-
-} // namespace
 
 bool schema_version_supported(const core::JsonParser &parser,
                               const core::JsonValue &root,
@@ -303,8 +294,6 @@ bool read_quat(const core::JsonParser &parser, const core::JsonValue &value,
 /// once because each appears in exactly two places — the writer and the
 /// reader — and a silent divergence between them is what this codec
 /// exists to prevent.
-constexpr const char *kMeshRefField = "mesh";
-constexpr const char *kMaterialRefField = "material";
 constexpr const char *kEnvironmentRefField = "environment";
 constexpr const char *kFoliageMeshRefsField = "meshes";
 
@@ -572,71 +561,6 @@ bool read_sky_light_component(const core::JsonParser &parser,
       !content::read_asset_ref(parser, refValue, &component.environmentRef)) {
     return false;
   }
-  *outComponent = component;
-  return true;
-}
-
-void write_mesh_component(core::JsonWriter &writer,
-                          const MeshComponent &component) noexcept {
-  writer.write_key(kJsonKeyMeshComponent);
-  writer.begin_object();
-  content::write_asset_ref(writer, kMeshRefField, component.meshRef);
-  content::write_asset_ref(writer, kMaterialRefField, component.materialRef);
-  write_vec3(writer, "albedo", component.albedo);
-  writer.write_float("roughness", component.roughness);
-  writer.write_float("metallic", component.metallic);
-  writer.write_float("opacity", component.opacity);
-  // Written only when set so pre-capture files stay byte-identical.
-  if (component.sceneCaptureSourceId != 0U) {
-    writer.write_uint("sceneCaptureSourceId", component.sceneCaptureSourceId);
-  }
-  writer.end_object();
-}
-
-bool read_mesh_component(const core::JsonParser &parser,
-                         const core::JsonValue &meshObject,
-                         MeshComponent *outComponent) noexcept {
-  if ((outComponent == nullptr) ||
-      (meshObject.type != core::JsonValue::Type::Object)) {
-    return false;
-  }
-
-  MeshComponent component{};
-
-  core::JsonValue refValue{};
-  if (parser.get_object_field(meshObject, kMeshRefField, &refValue) &&
-      !content::read_asset_ref(parser, refValue, &component.meshRef)) {
-    return false;
-  }
-  if (parser.get_object_field(meshObject, kMaterialRefField, &refValue) &&
-      !content::read_asset_ref(parser, refValue, &component.materialRef)) {
-    return false;
-  }
-
-  core::JsonValue albedoValue{};
-  if (parser.get_object_field(meshObject, "albedo", &albedoValue)) {
-    if (!read_vec3(parser, albedoValue, &component.albedo)) {
-      return false;
-    }
-  }
-
-  if (!read_optional_float_strict(parser, meshObject, "roughness",
-                                  &component.roughness) ||
-      !read_optional_float_strict(parser, meshObject, "metallic",
-                                  &component.metallic) ||
-      !read_optional_float_strict(parser, meshObject, "opacity",
-                                  &component.opacity)) {
-    return false;
-  }
-
-  core::JsonValue captureSourceValue{};
-  if (parser.get_object_field(meshObject, "sceneCaptureSourceId",
-                              &captureSourceValue)) {
-    if (!parser.as_uint(captureSourceValue, &component.sceneCaptureSourceId)) {
-      return false;
-    }
-  }
-
   *outComponent = component;
   return true;
 }

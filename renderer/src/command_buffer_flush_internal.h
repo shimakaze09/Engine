@@ -173,12 +173,16 @@ math::Frustum shadow_caster_frustum(const math::Mat4 &viewProjection) noexcept;
 math::Frustum cascade_caster_frustum(const math::Mat4 &lightVP) noexcept;
 
 /// Visits every opaque shadow caster of the frame: the camera-visible
-/// opaque range, then the auxiliary opaque commands flagged as casters.
+/// opaque range but its kPassNoShadow draws, then the auxiliary opaque
+/// commands flagged as casters.
 template <typename Fn>
 void for_each_shadow_caster(const FrameFlushContext &ctx, Fn &&fn) noexcept {
   if (ctx.commandBufferView.data != nullptr) {
     for (std::size_t i = 0U; i < ctx.opaqueCount; ++i) {
-      fn(ctx.commandBufferView.data[i]);
+      const DrawCommand &command = ctx.commandBufferView.data[i];
+      if ((command.passMask & kPassNoShadow) == 0U) {
+        fn(command);
+      }
     }
   }
   if (ctx.auxiliaryView.data != nullptr) {

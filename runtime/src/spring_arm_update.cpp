@@ -110,6 +110,7 @@ void update_spring_arm_cameras(World &world, float dt) noexcept {
     entry.farPlane = camComp->farPlane;
     entry.projection = camComp->projection;
     entry.orthographicSize = camComp->orthographicSize;
+    entry.cullingMask = camComp->cullingMask;
     entry.blendSpeed = camComp->blendSpeed;
 
     camMgr.push_camera(entity, entry, camComp->priority);

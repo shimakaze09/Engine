@@ -951,6 +951,13 @@ engine_add_test_executable(engine_unit_scene_serializer
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_render_layer_serialization
+    SOURCES
+    render_layer_serialization_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
 engine_add_test_executable(engine_unit_scene_version_gate
     SOURCES
     scene_version_gate_test.cpp

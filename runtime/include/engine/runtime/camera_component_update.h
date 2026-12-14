@@ -13,6 +13,7 @@
 namespace engine::runtime {
 
 class World;
+struct CameraEntry;
 
 /// Publishes every active, non-SpringArm-owned CameraComponent's derived
 /// pose (from the entity's world transform) into the World's CameraManager
@@ -49,5 +50,9 @@ bool world_has_active_camera(const World &world) noexcept;
 /// untouched on failure.
 bool camera_component_pose(const World &world, core::Entity entity,
                            renderer::CameraState *outState) noexcept;
+
+/// The camera the renderer draws for a CameraManager evaluation: its pose,
+/// lens, projection and culling mask. Cannot fail.
+renderer::CameraState camera_state_of(const CameraEntry &entry) noexcept;
 
 } // namespace engine::runtime

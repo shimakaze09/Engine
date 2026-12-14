@@ -27,6 +27,9 @@ struct CameraState final {
   float farPlane      = 100.0F;
   std::uint32_t projection = kProjectionPerspective;
   float orthographicSize = 5.0F; ///< Half-height, world units; Orthographic.
+  /// The render layers the camera draws (math::CameraComponent's
+  /// cullingMask); render prep leaves out a mesh on none of them.
+  std::uint32_t cullingMask = math::kRenderLayersAll;
 };
 
 /// A camera's near and far planes after the projection's fallbacks: what

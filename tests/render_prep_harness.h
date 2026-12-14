@@ -61,15 +61,19 @@ active_camera_render_prep_view(float aspect) noexcept {
 }
 
 /// Runs one render prep frame for `view` on the running job system, in
-/// chunks of `chunkSize` entities. True when the frame graph ran, no job
-/// failed and no draw was dropped for a full buffer.
-inline bool run_render_prep(runtime::World *world,
-                            runtime::RenderPrepPipelineContext *context,
-                            renderer::CommandBufferBuilder *commandBuffer,
-                            renderer::AssetDatabase *assetDatabase,
-                            const renderer::GpuMeshRegistry *meshRegistry,
-                            const runtime::RenderPrepView &view,
-                            std::size_t chunkSize = 256U) noexcept {
+/// chunks of `chunkSize` entities, merging what the camera does not see
+/// but `auxiliaryInputs`' passes do into `auxiliaryBuffer` when both are
+/// given. True when the frame graph ran, no job failed and no draw was
+/// dropped for a full buffer.
+inline bool run_render_prep(
+    runtime::World *world, runtime::RenderPrepPipelineContext *context,
+    renderer::CommandBufferBuilder *commandBuffer,
+    renderer::AssetDatabase *assetDatabase,
+    const renderer::GpuMeshRegistry *meshRegistry,
+    const runtime::RenderPrepView &view, std::size_t chunkSize = 256U,
+    renderer::CommandBufferBuilder *auxiliaryBuffer = nullptr,
+    const runtime::RenderPrepAuxiliaryInputs *auxiliaryInputs =
+        nullptr) noexcept {
   using render_prep_detail::world_phase_job;
   using render_prep_detail::WorldPhaseJobData;
   using render_prep_detail::WorldPhaseOp;
@@ -107,7 +111,8 @@ inline bool run_render_prep(runtime::World *world,
           context, world, commandBuffer, assetDatabase, meshRegistry,
           prepPhaseHandle, renderPhaseHandle, &frameGraphFailed,
           &droppedDrawCommands, static_cast<std::size_t>(core::thread_count()),
-          chunkSize, view, 1.0F, &mergeHandle, nullptr, nullptr)) {
+          chunkSize, view, 1.0F, &mergeHandle, auxiliaryBuffer,
+          auxiliaryInputs)) {
     static_cast<void>(core::end_frame_graph());
     world->end_frame_phase();
     return false;

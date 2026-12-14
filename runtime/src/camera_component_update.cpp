@@ -81,6 +81,7 @@ void update_persistent_cameras(World &world, float dt) noexcept {
     entry.farPlane = camera.farPlane;
     entry.projection = camera.projection;
     entry.orthographicSize = camera.orthographicSize;
+    entry.cullingMask = camera.cullingMask;
     entry.blendSpeed = camera.blendSpeed;
 
     static_cast<void>(camMgr.push_camera(entity, entry, camera.priority));
@@ -142,8 +143,23 @@ bool camera_component_pose(const World &world, core::Entity entity,
   state.farPlane = camera->farPlane;
   state.projection = camera->projection;
   state.orthographicSize = camera->orthographicSize;
+  state.cullingMask = camera->cullingMask;
   *outState = state;
   return true;
+}
+
+renderer::CameraState camera_state_of(const CameraEntry &entry) noexcept {
+  renderer::CameraState state{};
+  state.position = entry.position;
+  state.target = entry.target;
+  state.up = entry.up;
+  state.fovRadians = entry.fovRadians;
+  state.nearPlane = entry.nearPlane;
+  state.farPlane = entry.farPlane;
+  state.projection = entry.projection;
+  state.orthographicSize = entry.orthographicSize;
+  state.cullingMask = entry.cullingMask;
+  return state;
 }
 
 bool world_has_active_camera(const World &world) noexcept {
