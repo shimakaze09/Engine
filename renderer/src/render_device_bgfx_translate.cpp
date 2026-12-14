@@ -198,6 +198,9 @@ bool bgfx_vertex_attrib(VertexSemantic semantic,
   case VertexSemantic::TexCoord0:
     *out = bgfx::Attrib::TexCoord0;
     return true;
+  case VertexSemantic::TexCoord1:
+    *out = bgfx::Attrib::TexCoord1;
+    return true;
   case VertexSemantic::Joints:
     *out = bgfx::Attrib::Indices;
     return true;

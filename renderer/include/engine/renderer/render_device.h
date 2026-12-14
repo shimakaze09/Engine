@@ -238,6 +238,7 @@ enum class VertexSemantic : std::uint8_t {
   InstanceModel2 = 8,
   InstanceModel3 = 9,
   InstanceParams = 10,
+  TexCoord1 = 11, // a second UV set (lightmaps, detail maps)
 };
 
 /// One float vertex attribute inside an interleaved stream.

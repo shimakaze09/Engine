@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH e58b53a32e34fb14
-IMPORT_HASH 2755be6c6a924f10
+IMPORT_HASH 275ff06c6a9af88b
 PLATFORM Any
 SOURCE_GUID 2da67511-7fba-432a-8473-88504bdaf24d
 DEP_HASH e18bdb103e0d7189 flag_pole.bin
@@ -9,5 +9,5 @@ OUTPUT abf95e8124062ce3 flag_pole.mesh
 ASSET 432408a2e33116bc flag_pole.mesh
 OUTPUT 39e24f61cc452368 flag_pole.mesh.cookmeta
 OUTPUT f82b0290bc443818 flag_pole.mesh.hull
-OUTPUT d9ad99a29a8b6a3f .thumbnails/flag_pole.mesh.png
-OUTPUT f3fd589d96281b01 .thumbnails/flag_pole.mesh.checksum
+OUTPUT 81f31060288b3d72 .thumbnails/flag_pole.mesh.png
+OUTPUT bbc8380940b4107b .thumbnails/flag_pole.mesh.checksum

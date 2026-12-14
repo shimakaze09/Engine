@@ -74,12 +74,8 @@ content::AssetId register_builtin_mesh(renderer::GpuMeshRegistry *registry,
   // picker offers it and a saved reference to it resolves; the record is
   // content's, which engine_validate catalogues the same way.
   static_cast<void>(content::register_builtin_mesh_record(catalog, builtin));
-  const std::uint64_t vertexFloats = mesh.hasUVs ? 8ULL : 6ULL;
-  const std::uint64_t sizeEstimate =
-      (static_cast<std::uint64_t>(mesh.vertexCount) * vertexFloats *
-       sizeof(float)) +
-      (static_cast<std::uint64_t>(mesh.indexCount) * sizeof(std::uint32_t));
-  static_cast<void>(renderer::set_mesh_asset_size(database, id, sizeEstimate));
+  static_cast<void>(renderer::set_mesh_asset_size(
+      database, id, renderer::gpu_mesh_payload_bytes(mesh)));
   return id;
 }
 
