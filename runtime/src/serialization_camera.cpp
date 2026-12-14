@@ -1,7 +1,8 @@
 // Implements the Camera component's scene and prefab codec declared in
 // serialization_util.h: its reflected lens and priority fields, then its
-// Post Profile as an AssetRef, written only when set so a camera that
-// names none keeps the form the reflected writer alone gave it.
+// culling mask and its Post Profile as an AssetRef, each written only when
+// it differs from the default so a camera that sets neither keeps the form
+// the reflected writer alone gave it.
 
 #include "serialization_util.h"
 
@@ -14,6 +15,8 @@ namespace {
 
 /// Wire key of the camera's Post Profile reference.
 constexpr const char *kPostProfileField = "postProfile";
+/// Wire key of the camera's culling mask.
+constexpr const char *kCullingMaskField = "cullingMask";
 
 } // namespace
 
@@ -25,6 +28,9 @@ bool write_camera_component(core::JsonWriter &writer,
   if (!write_reflected_fields(writer, component_descriptor(descs, &component),
                               &component)) {
     return false;
+  }
+  if (component.cullingMask != math::kRenderLayersAll) {
+    writer.write_uint(kCullingMaskField, component.cullingMask);
   }
   content::write_asset_ref(writer, kPostProfileField,
                            component.postProfileRef);
@@ -44,6 +50,11 @@ bool read_camera_component(const core::JsonParser &parser,
   if (!read_reflected_component(parser, value,
                                 component_descriptor(descs, &component),
                                 &component)) {
+    return false;
+  }
+  core::JsonValue maskValue{};
+  if (parser.get_object_field(value, kCullingMaskField, &maskValue) &&
+      !parser.as_uint(maskValue, &component.cullingMask)) {
     return false;
   }
   core::JsonValue refValue{};

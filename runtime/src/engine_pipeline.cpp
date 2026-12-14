@@ -1437,16 +1437,7 @@ void EnginePipeline::Impl::evaluate_cameras_for_step(
   world->camera_manager().evaluate(deltaSeconds, &evaluated);
   gameCameraPresent = world->camera_manager().camera_count() > 0U;
   if (gameCameraPresent) {
-    renderer::CameraState cam{};
-    cam.position = evaluated.position;
-    cam.target = evaluated.target;
-    cam.up = evaluated.up;
-    cam.fovRadians = evaluated.fovRadians;
-    cam.nearPlane = evaluated.nearPlane;
-    cam.farPlane = evaluated.farPlane;
-    cam.projection = evaluated.projection;
-    cam.orthographicSize = evaluated.orthographicSize;
-    renderer::set_active_camera(cam);
+    renderer::set_active_camera(runtime::camera_state_of(evaluated));
   }
 
   previousCameraSample =

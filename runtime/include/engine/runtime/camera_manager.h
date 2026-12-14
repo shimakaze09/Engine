@@ -7,6 +7,7 @@
 
 #include "engine/core/entity.h"
 #include "engine/math/vec3.h"
+#include "engine/math/world_component_types.h"
 
 namespace engine::runtime {
 
@@ -20,6 +21,8 @@ struct CameraEntry final {
   float farPlane = 100.0F;
   std::uint32_t projection = 0U;    ///< CameraProjection encoding (0=persp).
   float orthographicSize = 5.0F;    ///< Half-height, world units.
+  /// Render layers drawn; like projection, switches to the winner at once.
+  std::uint32_t cullingMask = math::kRenderLayersAll;
   float priority = 0.0F;
   float blendSpeed = 5.0F; ///< How fast blend weight ramps from 0→1.
   float blendWeight = 0.0F;
@@ -90,6 +93,8 @@ public:
 private:
   /// Simple Perlin-like noise hash for shake offsets.
   static float noise1d(float t) noexcept;
+  /// Writes the current blended camera into *out, moved by `shake`.
+  void write_current(const math::Vec3 &shake, CameraEntry *out) const noexcept;
 
   CameraEntry m_cameras[kMaxCameras]{};
   CameraShakeEntry m_shakes[kMaxShakes]{};
@@ -102,6 +107,7 @@ private:
   float m_currentFar = 100.0F;
   float m_currentOrthoSize = 5.0F;
   std::uint32_t m_currentProjection = 0U;
+  std::uint32_t m_currentCullingMask = math::kRenderLayersAll;
   bool m_hasEvaluated = false;
 };
 

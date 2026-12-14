@@ -208,6 +208,8 @@ bool draw_camera_fields(runtime::Entity entity, runtime::CameraComponent &camera
   modified = draw_reflected_component_fields("engine::runtime::CameraComponent",
                                              &camera, showAdvanced) ||
              modified;
+  draw_layer_mask_field("Culling Mask", camera.cullingMask, &modified,
+                        LayerNameSet::Render);
   draw_camera_selection(entity, camera);
   draw_camera_preview(entity);
   return modified;
@@ -298,6 +300,18 @@ bool draw_mesh_material(runtime::MeshComponent &mesh) noexcept {
   return modified;
 }
 
+/// The render layers the mesh is on and whether it casts shadows. Returns
+/// whether either changed.
+bool draw_mesh_visibility(runtime::MeshComponent &mesh) noexcept {
+  bool modified = false;
+  draw_layer_mask_field("Render Layers", mesh.layers, &modified,
+                        LayerNameSet::Render);
+  begin_property("Cast Shadows");
+  mark_modified(&modified, toggle_switch(kPropertyValueId, &mesh.castShadows));
+  end_property();
+  return modified;
+}
+
 } // namespace
 
 bool draw_mesh_component_fields(runtime::Entity entity,
@@ -321,6 +335,7 @@ bool draw_mesh_component_fields(runtime::Entity entity,
   mark_modified(modified, draw_entity_reference_picker(
                               "Capture Source", &mesh.sceneCaptureSourceId,
                               entity_has_scene_capture));
+  mark_modified(modified, draw_mesh_visibility(mesh));
 
   // Presets set the mesh's own values, which only the Default Material
   // draws with.

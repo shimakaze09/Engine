@@ -8,9 +8,9 @@
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1446,
-  "runtime/src/engine_pipeline.cpp": 2141,
+  "runtime/src/engine_pipeline.cpp": 2132,
   "runtime/src/scripting_bridge.cpp": 1303,
-  "runtime/src/serialization_util.cpp": 1540,
+  "runtime/src/serialization_util.cpp": 1464,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
   "scripting/src/entity_script_bindings.cpp": 1432,
@@ -865,7 +865,7 @@
   },
   "runtime/src/camera_manager.cpp": {
    "evaluate": {
-    "lines": [89]
+    "lines": [72]
    }
   },
   "runtime/src/character_controller.cpp": {
@@ -983,10 +983,6 @@
    "enqueue_render_prep_pipeline": {
     "lines": [94],
     "parameters": [16]
-   },
-   "render_prep_chunk_job": {
-    "cognitive": [31],
-    "lines": [116]
    }
   },
   "runtime/src/save_data.cpp": {
@@ -1086,7 +1082,7 @@
   },
   "runtime/src/spring_arm_update.cpp": {
    "update_spring_arm_cameras": {
-    "lines": [87]
+    "lines": [79]
    }
   },
   "runtime/src/world.cpp": {

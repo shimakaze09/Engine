@@ -821,6 +821,17 @@ script camera (`engine_integration_game_camera_gpu`,
 `engine_integration_camera_producer_removal`,
 `engine_unit_editor_entity_menus`).
 
+A mesh is on **render layers**, layer 0 by default, and a camera draws
+only the meshes on a layer in its **Culling Mask**, every layer by
+default, as Unity's layers and Godot's `layers` and `cull_mask` are; a
+mesh the camera hides casts no shadow in its view, and still shows in the
+scene captures and reflection probes that see it. A mesh's **Cast
+Shadows**, on by default, takes it out of every shadow map and leaves it
+lit and shadowed. All three are in the Inspector and written to a scene
+only when changed (`engine_integration_render_prep_layers`,
+`engine_unit_render_layer_serialization`,
+`engine_unit_shadow_caster_flush`). Render layers are not named yet.
+
 A camera's image is finished by its **Post Profile** (a `.postprofile`
 asset, picked in the Camera's Inspector and edited in the Post Profile
 Editor, which opening one in the Assets panel or Edit Post Profile... on

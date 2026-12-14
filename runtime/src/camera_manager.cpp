@@ -205,8 +205,8 @@ float CameraManager::noise1d(float t) noexcept {
   return math::lerp(v0, v1, math::smoothstep(0.0F, 1.0F, frac));
 }
 
-/// The projection kind never interpolates — the winning camera's
-/// projection applies instantly (there is no meaningful matrix blend
+/// The projection kind and the culling mask never interpolate — the
+/// winning camera's apply instantly (there is no meaningful matrix blend
 /// between perspective and orthographic) while orthographicSize lerps
 /// exactly like fovRadians, its perspective analogue.
 void CameraManager::evaluate(float dt, CameraEntry *outCamera) noexcept {
@@ -219,14 +219,7 @@ void CameraManager::evaluate(float dt, CameraEntry *outCamera) noexcept {
     // Nothing is live, so the next camera has nothing to blend from: it
     // cuts in, as a first camera does.
     m_hasEvaluated = false;
-    outCamera->position = m_currentPosition;
-    outCamera->target = m_currentTarget;
-    outCamera->up = m_currentUp;
-    outCamera->fovRadians = m_currentFov;
-    outCamera->nearPlane = m_currentNear;
-    outCamera->farPlane = m_currentFar;
-    outCamera->projection = m_currentProjection;
-    outCamera->orthographicSize = m_currentOrthoSize;
+    write_current(math::Vec3(0.0F, 0.0F, 0.0F), outCamera);
     return;
   }
 
@@ -267,6 +260,7 @@ void CameraManager::evaluate(float dt, CameraEntry *outCamera) noexcept {
         math::lerp(m_currentOrthoSize, best->orthographicSize, t);
   }
   m_currentProjection = best->projection;
+  m_currentCullingMask = best->cullingMask;
 
   math::Vec3 shakeOffset(0.0F, 0.0F, 0.0F);
   for (auto &shake : m_shakes) {
@@ -286,18 +280,20 @@ void CameraManager::evaluate(float dt, CameraEntry *outCamera) noexcept {
     shakeOffset.z += envelope * noise1d(phase + 200.0F);
   }
 
-  outCamera->position = math::Vec3(m_currentPosition.x + shakeOffset.x,
-                                   m_currentPosition.y + shakeOffset.y,
-                                   m_currentPosition.z + shakeOffset.z);
-  outCamera->target = math::Vec3(m_currentTarget.x + shakeOffset.x,
-                                 m_currentTarget.y + shakeOffset.y,
-                                 m_currentTarget.z + shakeOffset.z);
-  outCamera->up = m_currentUp;
-  outCamera->fovRadians = m_currentFov;
-  outCamera->nearPlane = m_currentNear;
-  outCamera->farPlane = m_currentFar;
-  outCamera->projection = m_currentProjection;
-  outCamera->orthographicSize = m_currentOrthoSize;
+  write_current(shakeOffset, outCamera);
+}
+
+void CameraManager::write_current(const math::Vec3 &shake,
+                                  CameraEntry *out) const noexcept {
+  out->position = math::add(m_currentPosition, shake);
+  out->target = math::add(m_currentTarget, shake);
+  out->up = m_currentUp;
+  out->fovRadians = m_currentFov;
+  out->nearPlane = m_currentNear;
+  out->farPlane = m_currentFar;
+  out->projection = m_currentProjection;
+  out->cullingMask = m_currentCullingMask;
+  out->orthographicSize = m_currentOrthoSize;
 }
 
 void CameraManager::clear() noexcept {
@@ -309,6 +305,7 @@ void CameraManager::clear() noexcept {
   }
   m_hasEvaluated = false;
   m_currentProjection = 0U;
+  m_currentCullingMask = math::kRenderLayersAll;
   m_currentOrthoSize = 5.0F;
 }
 

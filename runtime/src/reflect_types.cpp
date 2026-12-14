@@ -188,6 +188,9 @@ REFLECT_FIELD(farPlane, Float)
 REFLECT_FIELD(priority, Float)
 REFLECT_FIELD(blendSpeed, Float)
 REFLECT_FIELD(active, Bool)
+// cullingMask is not reflected: the camera codec writes it only when it
+// leaves out a layer, which the reflected writer, writing every field,
+// cannot, and the Inspector draws it as a layer mask.
 REFLECT_END()
 
 REFLECT_TYPE(engine::runtime::FoliagePatchComponent)
@@ -212,8 +215,9 @@ REFLECT_TYPE(engine::runtime::MeshComponent)
 static_cast<void>(desc);
 // Intentionally registers a zero-field descriptor: the asset-id
 // fields are 64-bit and TypeField::Kind has no Uint64 case, and albedo/
-// roughness/metallic/opacity/sceneCaptureSourceId are edited through the
-// editor's typed asset/entity pickers rather than the generic field loop.
+// roughness/metallic/opacity/sceneCaptureSourceId/layers/castShadows are
+// edited through the editor's typed pickers and rows rather than the
+// generic field loop.
 REFLECT_END()
 
 REFLECT_TYPE(engine::runtime::LightComponent)

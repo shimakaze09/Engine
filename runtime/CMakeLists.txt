@@ -68,6 +68,7 @@ engine_add_module_library(engine_runtime
     src/serialization_audio.cpp
     src/serialization_descriptors.cpp
     src/serialization_camera.cpp
+    src/serialization_mesh.cpp
     src/serialization_effects.cpp
     src/serialization_asset_refs.cpp
     src/service_registry.cpp
