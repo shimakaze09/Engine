@@ -186,9 +186,10 @@ void update_dependent_material(content::AssetId dependent,
 }
 
 /// Rewrites the material's catalog edges to match its live record: its
-/// parent, then every texture slot the material authors itself. An
-/// inherited slot is the parent's edge to carry, as at load. Writes only
-/// when the edges differ, so an edit that changes no reference leaves the
+/// parent, then every texture slot the material authors itself, then the
+/// program it authors, in the order the loader records them. An
+/// inherited slot or program is the parent's edge to carry, as at load. Writes
+/// only when the edges differ, so an edit that changes no reference leaves the
 /// catalog's generation where it was.
 void sync_material_edges(const AssetDatabase *database,
                          content::AssetCatalog *catalog,
@@ -216,6 +217,12 @@ void sync_material_edges(const AssetDatabase *database,
   }
   ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_AUTHORED_EDGE)
 #undef ENGINE_MATERIAL_AUTHORED_EDGE
+  const Material *params = find_material_params(database, materialId);
+  if (((authored & material_field::kProgram) != 0U) && (params != nullptr) &&
+      (params->program != content::kInvalidAssetId)) {
+    static_cast<void>(
+        content::asset_metadata_add_dependency(&next, params->program));
+  }
 
   bool same = next.dependencyCount == current->dependencyCount;
   for (std::size_t i = 0U; same && (i < next.dependencyCount); ++i) {
@@ -268,15 +275,22 @@ bool restore_material_asset(AssetDatabase *database,
                             content::AssetId materialId, const Material &params,
                             const MaterialTextureSlots &textureSlots,
                             std::uint16_t overriddenFields) noexcept {
-  if (find_material_params(database, materialId) == nullptr) {
+  const Material *current = find_material_params(database, materialId);
+  if (current == nullptr) {
     return false;
   }
+  // The id a program is registered under is the renderer's, never the
+  // caller's: the record keeps its own while the program stays, and a
+  // new program has none until resolve_material_programs finds it.
+  Material next = params;
+  next.authoredProgram =
+      (params.program == current->program) ? current->authoredProgram : 0U;
   const content::AssetMetadata *metadata =
       find_asset_metadata(catalog, materialId);
   const char *sourcePath =
       (metadata != nullptr) ? metadata->filePath.data() : nullptr;
   // None of these can fail for a material found above.
-  if (!register_material_asset(database, materialId, sourcePath, params) ||
+  if (!register_material_asset(database, materialId, sourcePath, next) ||
       !set_material_texture_slots(database, materialId, textureSlots) ||
       !set_material_overrides(database, materialId, overriddenFields)) {
     return false;

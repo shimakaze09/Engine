@@ -5,8 +5,10 @@
 // clears it; a save writes the key only where a program is set, and null
 // where a child clears it; resolve_material_programs gives each material
 // the id the acquire callback claims, asks once per material until one is
-// claimed, and asks again after a reload; and the draw key carries the
-// program a material draws through.
+// claimed, and asks again after a reload; a live edit keeps the program's
+// catalog edge and its registered id, and one that changes the program
+// moves the edge and clears the id; and the draw key carries the program
+// a material draws through.
 
 #include <cstdio>
 #include <cstring>
@@ -17,6 +19,7 @@
 #include "engine/core/vfs.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/command_buffer_builder.h"
+#include "engine/renderer/material_inheritance.h"
 #include "engine/renderer/material_loader.h"
 #include "engine/renderer/material_writer.h"
 
@@ -336,6 +339,52 @@ int check_resolve(AssetDatabase *database) noexcept {
   return 0;
 }
 
+/// EXPECTATION: an editor edit of another field keeps the material's edge
+/// to its surface and the id its program is registered under, whatever
+/// id the editor's copy of the record holds; an edit to another surface
+/// moves the edge and clears the id, so the next resolve claims the new
+/// program's.
+int check_live_edit(AssetDatabase *database) noexcept {
+  const auto surface = engine::tests::catalog_material_asset(
+      g_catalog, kSurfacePath, engine::content::AssetTypeTag::Surface);
+  static_cast<void>(engine::tests::catalog_material_asset(
+      g_catalog, kOtherSurfacePath, engine::content::AssetTypeTag::Surface));
+  if (!write_material(kParentOs, nullptr, quoted(surface).text)) {
+    return 60;
+  }
+  const auto id =
+      engine::renderer::load_material_asset(database, g_catalog, kParentPath);
+  FakeBackend backend{AcquiredProgram{7U, true}, 0, 0U};
+  if (!id.has_value() ||
+      (engine::renderer::resolve_material_programs(
+           database, g_catalog, &fake_acquire, &backend) != 1U)) {
+    return 61;
+  }
+  const AssetId surfaceId =
+      engine::content::make_asset_id_from_path(kSurfacePath);
+  const AssetId otherId =
+      engine::content::make_asset_id_from_path(kOtherSurfacePath);
+  engine::renderer::Material params = *params_of(database, *id);
+  params.albedo = engine::math::Vec3(0.2F, 0.4F, 0.6F);
+  params.authoredProgram = 0U;
+  const engine::renderer::MaterialTextureSlots slots{};
+  if (!engine::renderer::edit_material_asset(database, g_catalog, *id, params,
+                                             slots) ||
+      !depends_on(*id, surfaceId) ||
+      (params_of(database, *id)->authoredProgram != 7U)) {
+    return 62;
+  }
+  params.program = otherId;
+  params.authoredProgram = 7U;
+  if (!engine::renderer::edit_material_asset(database, g_catalog, *id, params,
+                                             slots) ||
+      depends_on(*id, surfaceId) || !depends_on(*id, otherId) ||
+      (params_of(database, *id)->authoredProgram != 0U)) {
+    return 63;
+  }
+  return 0;
+}
+
 /// EXPECTATION: a material draws through its authored program once one
 /// is registered and its preset's until then, and the draw key carries
 /// that id whole.
@@ -379,8 +428,8 @@ int main() {
   }
 
   int result = check_program_id();
-  for (const Check check :
-       {&check_reads, &check_inheritance, &check_saves, &check_resolve}) {
+  for (const Check check : {&check_reads, &check_inheritance, &check_saves,
+                            &check_resolve, &check_live_edit}) {
     if (result != 0) {
       break;
     }
