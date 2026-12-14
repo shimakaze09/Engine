@@ -104,6 +104,30 @@ std::size_t opaque_prefix_count(const CommandBufferView &view) noexcept {
   return count;
 }
 
+/// Creates or resizes view `viewIndex`'s targets for a drawable of
+/// `width` x `height`, sharing what the engine's passes never need at once
+/// (frame_resources_disjoint). The size is recorded only once the targets
+/// exist at it, so a failed create or resize retries next frame instead of
+/// rendering into stale or missing targets forever.
+void ensure_view_targets(RenderViewResources &view, std::size_t viewIndex,
+                         int width, int height) noexcept {
+  if ((view.lastWidth == width) && (view.lastHeight == height)) {
+    return;
+  }
+  const PassResourceSharing sharing{
+      .finalColorInGBufferAlbedo = frame_resources_disjoint(
+          engine_frame_passes(), FrameResource::GBuffer,
+          FrameResource::FinalColor)};
+  const bool ready =
+      ((view.lastWidth == 0) && (view.lastHeight == 0))
+          ? initialize_pass_resources(width, height, viewIndex, sharing)
+          : resize_pass_resources(width, height, viewIndex, sharing);
+  if (ready) {
+    view.lastWidth = width;
+    view.lastHeight = height;
+  }
+}
+
 /// Readies the backend for one view's flush. The Game view's is the
 /// frame's first device work, so the device brings its swapchain to the
 /// window here, before any pass binds, and the GPU profiler's frame and
@@ -353,21 +377,7 @@ void flush_renderer_view(const RenderViewDesc &view,
       1,
       static_cast<int>(static_cast<float>(backbufferHeight) * renderScale));
 
-  if (backend.view().lastWidth != drawableWidth ||
-      backend.view().lastHeight != drawableHeight) {
-    // Record the size only when the targets actually exist at it, so a
-    // failed create/resize retries next frame instead of rendering into
-    // stale or missing targets forever.
-    const bool resourcesReady =
-        (backend.view().lastWidth == 0 && backend.view().lastHeight == 0)
-            ? initialize_pass_resources(drawableWidth, drawableHeight,
-                                        viewIndex)
-            : resize_pass_resources(drawableWidth, drawableHeight, viewIndex);
-    if (resourcesReady) {
-      backend.view().lastWidth = drawableWidth;
-      backend.view().lastHeight = drawableHeight;
-    }
-  }
+  ensure_view_targets(backend.view(), viewIndex, drawableWidth, drawableHeight);
 
   const PassResources &passRes = get_pass_resources(viewIndex);
   const ReflectionProbeBakeSettings environmentBakeSettings =
