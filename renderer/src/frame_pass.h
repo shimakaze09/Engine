@@ -23,6 +23,7 @@
 #include <span>
 
 #include "engine/math/vec2.h"
+#include "engine/renderer/frame_resource_lifetime.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/render_view.h"
 
@@ -214,6 +215,11 @@ struct FramePassSet final {
   /// Whether each pass may run: its init, then its last resolve, held.
   std::array<bool, kMaxFramePasses> available =
       std::array<bool, kMaxFramePasses>();
+  /// Each frame resource's lifetime in `passes`, by FrameResource.
+  std::array<FrameResourceLifetime,
+             static_cast<std::size_t>(FrameResource::Count)>
+      lifetimes = std::array<FrameResourceLifetime,
+                             static_cast<std::size_t>(FrameResource::Count)>();
   alignas(kFramePassStateAlign)
       std::array<std::byte, kFramePassStateBytes> storage =
           std::array<std::byte, kFramePassStateBytes>();
@@ -223,6 +229,15 @@ struct FramePassSet final {
           std::array<std::array<std::byte, kFramePassViewStateBytes>,
                      kMaxRenderViews>();
 };
+
+/// The lifetime of `resource` in `set`'s table; unused before the set is
+/// initialized, so a target sized from it then shares with nothing.
+inline FrameResourceLifetime
+frame_pass_set_lifetime(const FramePassSet &set,
+                        FrameResource resource) noexcept {
+  return set.initialized ? set.lifetimes[static_cast<std::size_t>(resource)]
+                         : FrameResourceLifetime{};
+}
 
 /// The storage of pass `index`'s state in `set`; null for a pass that
 /// owns none. Valid once `set` is initialized.
@@ -264,18 +279,12 @@ inline constexpr FrameResourceSet kFrameResourcesOutlivingPasses =
     frame_resource_bit(FrameResource::SceneColor) |
     frame_resource_bit(FrameResource::FinalColor);
 
-/// The rows of a table across which one frame resource must hold its
-/// contents: from the first row that writes or reads it to the last, or
+/// The lifetime (FrameResourceLifetime) of `resource` in
+/// `passes`: from the first row that writes or reads it to the last, or
 /// through the end of the flush for kFrameResourcesOutlivingPasses (`last`
-/// is then the row count). `used` is false for a resource no row names.
-struct FrameResourceLifetime final {
-  std::size_t first = 0U;
-  std::size_t last = 0U;
-  bool used = false;
-};
-
-/// The lifetime of `resource` in `passes`. A row that runs only under a
-/// condition counts, as in validate_frame_passes. Pure; allocates nothing.
+/// is then the row count); unused for a resource no row names. A row that
+/// runs only under a condition counts, as in validate_frame_passes. Pure;
+/// allocates nothing.
 FrameResourceLifetime frame_resource_lifetime(std::span<const FramePass> passes,
                                               FrameResource resource) noexcept;
 

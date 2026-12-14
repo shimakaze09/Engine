@@ -7,6 +7,7 @@
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_init_internal.h"
 #include "command_buffer_post_resources.h"
+#include "view_textures.h"
 
 #include "engine/core/logging.h"
 #include "engine/math/mat4.h"
@@ -85,10 +86,14 @@ int tile_count(int pixels) noexcept {
                          kMotionBlurTilePixels);
 }
 
-/// (Re)creates `targets` for a drawable `width` x `height`; true when all
-/// exist at that size. A failed creation leaves none.
-bool ensure_targets(MotionBlurViewTargets &targets, const RenderDevice *dev,
-                    int width, int height) noexcept {
+/// (Re)creates `targets` for `ctx`'s view at its drawable size; true when
+/// all exist at that size. A failed creation leaves none. The blurred image
+/// is a view texture held for the post input's lifetime.
+bool ensure_targets(MotionBlurViewTargets &targets,
+                    const FrameFlushContext &ctx) noexcept {
+  const RenderDevice *dev = ctx.dev;
+  const int width = ctx.drawableWidth;
+  const int height = ctx.drawableHeight;
   if ((targets.width == width) && (targets.height == height) &&
       (targets.fullTarget.value != 0U)) {
     return true;
@@ -99,7 +104,12 @@ bool ensure_targets(MotionBlurViewTargets &targets, const RenderDevice *dev,
   targets.neighbor =
       create_tile_texture(dev, tile_count(width), tile_count(height));
   targets.neighborTarget = create_post_chain_target(dev, targets.neighbor);
-  targets.full = create_post_chain_texture(dev, width, height);
+  targets.view = ctx.backend.currentView;
+  targets.fullLifetime = frame_pass_set_lifetime(ctx.backend.framePasses,
+                                                 FrameResource::PostInput);
+  targets.full =
+      acquire_view_texture(targets.view, post_chain_texture_desc(width, height),
+                           targets.fullLifetime);
   targets.fullTarget = create_post_chain_target(dev, targets.full);
   if ((targets.tilesTarget.value == 0U) ||
       (targets.neighborTarget.value == 0U) ||
@@ -273,13 +283,13 @@ void release_motion_blur_targets(MotionBlurViewTargets &targets,
         dev->destroy_render_target(target);
       }
     }
-    for (DeviceTextureHandle texture :
-         {targets.tiles, targets.neighbor, targets.full}) {
+    for (DeviceTextureHandle texture : {targets.tiles, targets.neighbor}) {
       if (texture != kInvalidDeviceTexture) {
         dev->destroy_texture(texture);
       }
     }
   }
+  release_view_texture(targets.view, targets.full, targets.fullLifetime);
   targets = MotionBlurViewTargets{};
 }
 
@@ -294,8 +304,7 @@ DeviceTextureHandle flush_motion_blur_pass(FrameFlushContext &ctx,
                                            const ViewPostSettings *post,
                                            DeviceTextureHandle input) noexcept {
   if (!motion_blur_active(pass, post) || !ctx.motion.measured ||
-      !ensure_targets(targets, ctx.dev, ctx.drawableWidth,
-                      ctx.drawableHeight)) {
+      !ensure_targets(targets, ctx)) {
     return input;
   }
   const MotionBlurFrame frame = make_frame(ctx, post->motionBlur, ctx.motion);

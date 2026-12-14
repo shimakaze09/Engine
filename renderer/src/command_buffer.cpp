@@ -224,11 +224,11 @@ void destroy_backend_resources(BackendState *backend) noexcept {
     return;
   }
 
-  shutdown_pass_resources();
-
   const RenderDevice *dev = render_device();
 
+  // The passes' view targets hold view textures the next call destroys.
   release_post_passes(*backend, dev);
+  shutdown_pass_resources();
 
   // Destroy scene capture render targets.
   destroy_scene_capture_targets(*backend, dev);

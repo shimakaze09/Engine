@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "engine/renderer/frame_resource_lifetime.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 
@@ -44,8 +45,12 @@ struct MotionBlurViewTargets final {
   RenderTargetHandle tilesTarget{};
   DeviceTextureHandle neighbor{};
   RenderTargetHandle neighborTarget{};
+  /// A view texture (view_textures.h), held for the post input's
+  /// lifetime in `view`, so it can share the G-buffer's.
   DeviceTextureHandle full{};
   RenderTargetHandle fullTarget{};
+  std::size_t view = 0U;
+  FrameResourceLifetime fullLifetime{};
   int width = 0;
   int height = 0;
 };

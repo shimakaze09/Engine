@@ -7,6 +7,7 @@
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_init_internal.h"
 #include "command_buffer_post_resources.h"
+#include "view_textures.h"
 
 #include "engine/core/logging.h"
 #include "engine/math/mat4.h"
@@ -49,10 +50,14 @@ bool resolve_program(DofProgram &program, const RenderDevice *dev,
   return ok;
 }
 
-/// (Re)creates `targets` for a drawable `width` x `height`; true when all
-/// exist at that size. A failed creation leaves none.
-bool ensure_targets(DofViewTargets &targets, const RenderDevice *dev,
-                    int width, int height) noexcept {
+/// (Re)creates `targets` for `ctx`'s view at its drawable size; true when
+/// all exist at that size. A failed creation leaves none. The composite is
+/// a view texture held for the post input's lifetime.
+bool ensure_targets(DofViewTargets &targets,
+                    const FrameFlushContext &ctx) noexcept {
+  const RenderDevice *dev = ctx.dev;
+  const int width = ctx.drawableWidth;
+  const int height = ctx.drawableHeight;
   if ((targets.width == width) && (targets.height == height) &&
       (targets.fullTarget.value != 0U)) {
     return true;
@@ -64,7 +69,12 @@ bool ensure_targets(DofViewTargets &targets, const RenderDevice *dev,
     targets.half[i] = create_post_chain_texture(dev, halfWidth, halfHeight);
     targets.halfTargets[i] = create_post_chain_target(dev, targets.half[i]);
   }
-  targets.full = create_post_chain_texture(dev, width, height);
+  targets.view = ctx.backend.currentView;
+  targets.fullLifetime = frame_pass_set_lifetime(ctx.backend.framePasses,
+                                                 FrameResource::PostInput);
+  targets.full =
+      acquire_view_texture(targets.view, post_chain_texture_desc(width, height),
+                           targets.fullLifetime);
   targets.fullTarget = create_post_chain_target(dev, targets.full);
   if ((targets.halfTargets[0].value == 0U) ||
       (targets.halfTargets[1].value == 0U) ||
@@ -202,10 +212,8 @@ void release_dof_targets(DofViewTargets &targets,
     if (targets.fullTarget.value != 0U) {
       dev->destroy_render_target(targets.fullTarget);
     }
-    if (targets.full != kInvalidDeviceTexture) {
-      dev->destroy_texture(targets.full);
-    }
   }
+  release_view_texture(targets.view, targets.full, targets.fullLifetime);
   targets = DofViewTargets{};
 }
 
@@ -221,8 +229,7 @@ DeviceTextureHandle flush_dof_pass(FrameFlushContext &ctx,
                                    DeviceTextureHandle input) noexcept {
   DofFrame frame{};
   if (!dof_active(pass, post) || !make_frame(ctx, post->depthOfField, &frame) ||
-      !ensure_targets(targets, ctx.dev, ctx.drawableWidth,
-                      ctx.drawableHeight)) {
+      !ensure_targets(targets, ctx)) {
     return input;
   }
   const RenderDevice *dev = ctx.dev;

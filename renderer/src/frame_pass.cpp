@@ -226,6 +226,10 @@ bool init_frame_pass_set(FramePassSet &set, std::span<const FramePass> passes,
     set.refused = true;
     return false;
   }
+  for (std::size_t r = 0U; r < set.lifetimes.size(); ++r) {
+    set.lifetimes[r] =
+        frame_resource_lifetime(passes, static_cast<FrameResource>(r));
+  }
   for (std::size_t i = 0U; i < passes.size(); ++i) {
     set.available[i] = init_pass(set, i, dev);
     if (!set.available[i]) {

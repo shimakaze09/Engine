@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "engine/renderer/frame_resource_lifetime.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 
@@ -37,8 +38,12 @@ struct DofPassResources final {
 struct DofViewTargets final {
   DeviceTextureHandle half[2] = {};
   RenderTargetHandle halfTargets[2] = {};
+  /// A view texture (view_textures.h), held for the post input's
+  /// lifetime in `view`, so it can share the G-buffer's.
   DeviceTextureHandle full{};
   RenderTargetHandle fullTarget{};
+  std::size_t view = 0U;
+  FrameResourceLifetime fullLifetime{};
   int width = 0;
   int height = 0;
 };

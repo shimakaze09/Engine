@@ -2,6 +2,7 @@
 
 #include "engine/renderer/pass_resources.h"
 #include "engine/renderer/render_device.h"
+#include "view_textures.h"
 
 #include "../fake_render_device.h"
 
@@ -222,6 +223,18 @@ void test_resize_reports_status_and_swaps() noexcept {
   CHECK(no_live_resources(), "shutdown releases resources after retry");
 }
 
+/// The engine table's lifetimes of the frame resources a view's own
+/// targets hold (frame_resource_lifetime over engine_frame_passes): the
+/// G-buffer from its row to the deferred lighting, the occlusion within
+/// them, the scene from the lighting on, and the view's image through the
+/// end of the flush.
+constexpr PassResourceLifetimes kEngineLifetimes{
+    .sceneColor = {4U, 19U, true},
+    .sceneDepth = {4U, 12U, true},
+    .finalColor = {16U, 19U, true},
+    .gbuffer = {2U, 4U, true},
+    .ambientOcclusion = {3U, 4U, true}};
+
 /// EXPECTATION (#1443): with the final colour sharing the G-buffer's
 /// albedo, the view asks the device for one RGBA8 texture fewer, its
 /// width x height x 4 bytes, and draws the final colour into the albedo
@@ -234,8 +247,7 @@ void test_final_color_shares_gbuffer_albedo() noexcept {
   shutdown_pass_resources();
 
   reset_device();
-  const PassResourceSharing sharing{.finalColorInGBufferAlbedo = true};
-  CHECK(initialize_pass_resources(640, 480, 0U, sharing),
+  CHECK(initialize_pass_resources(640, 480, 0U, kEngineLifetimes),
         "shared targets created");
   const PassResources &resources = get_pass_resources();
   CHECK(pass_resource_texture(resources.finalColor) ==
@@ -255,9 +267,50 @@ void test_final_color_shares_gbuffer_albedo() noexcept {
   // released with the G-buffer, not twice.
   reset_device();
   engine::tests::fake_log().failCreateCall = 11U;
-  CHECK(!initialize_pass_resources(640, 480, 0U, sharing),
+  CHECK(!initialize_pass_resources(640, 480, 0U, kEngineLifetimes),
         "a failure past the final target is refused");
   CHECK(no_live_resources(), "a failed shared creation releases everything");
+}
+
+/// EXPECTATION (#1470): a pass's view-sized RGBA16F target held for the
+/// post input's lifetime takes the G-buffer normal's texture, a second
+/// one overlapping the first takes the emissive's, and a third gets a
+/// texture of its own; giving them back destroys only the third, and
+/// shutdown leaves nothing.
+void test_pass_targets_share_the_gbuffer() noexcept {
+  reset_device();
+  CHECK(initialize_pass_resources(640, 480, 0U, kEngineLifetimes),
+        "the view's targets are created");
+  const PassResources &resources = get_pass_resources();
+  const DeviceTextureHandle normal =
+      pass_resource_texture(resources.gbufferNormal);
+  const DeviceTextureHandle emissive =
+      pass_resource_texture(resources.gbufferEmissive);
+  TextureDesc desc{};
+  desc.format = TextureFormat::RGBA16F;
+  desc.width = 640;
+  desc.height = 480;
+  constexpr FrameResourceLifetime kPostInput{11U, 16U, true};
+  const DeviceTextureHandle first = acquire_view_texture(0U, desc, kPostInput);
+  const DeviceTextureHandle second = acquire_view_texture(0U, desc, kPostInput);
+  const DeviceTextureHandle third = acquire_view_texture(0U, desc, kPostInput);
+  CHECK((first == normal) && (second == emissive),
+        "two resolves take the G-buffer's textures");
+  CHECK((third != kInvalidDeviceTexture) && (third != first) &&
+            (third != second) &&
+            (third != pass_resource_texture(resources.sceneColor)),
+        "a third, overlapping both, gets a texture of its own");
+  CHECK(view_texture_count(0U) == 9U, "the view holds one texture more");
+  constexpr FrameResourceLifetime kUnknown{};
+  CHECK(acquire_view_texture(0U, desc, kUnknown) != normal,
+        "a hold whose lifetime is unknown shares with nothing");
+  release_view_texture(0U, third, kPostInput);
+  release_view_texture(0U, second, kPostInput);
+  release_view_texture(0U, first, kPostInput);
+  CHECK(view_texture_count(0U) == 9U,
+        "giving the resolves back destroys only the one of their own");
+  shutdown_pass_resources();
+  CHECK(no_live_resources(), "shutdown leaves no texture or target");
 }
 
 } // namespace
@@ -271,6 +324,7 @@ int main() {
   test_resize_failure_keeps_existing_resources();
   test_resize_reports_status_and_swaps();
   test_final_color_shares_gbuffer_albedo();
+  test_pass_targets_share_the_gbuffer();
 
   std::printf("\n%s (%d failure(s))\n",
               g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);

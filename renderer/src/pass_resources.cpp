@@ -1,13 +1,19 @@
-// Implements pass resources behavior for the Engine renderer system.
+// Implements a view's own targets: the scene colour and depth, the final
+// colour, the G-buffer and the SSAO targets, made at the view's size from
+// the view's textures (acquire_view_texture), so two of one description
+// whose frame resources' lifetimes never overlap share one texture.
 
 #include "engine/renderer/pass_resources.h"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
+#include <utility>
 
 #include "engine/core/logging.h"
 #include "engine/renderer/render_device.h"
+#include "view_textures.h"
 
 namespace engine::renderer {
 
@@ -33,6 +39,10 @@ struct PassResourceState final {
   bool initialized = false;
   int width = 0;
   int height = 0;
+  /// The view the textures were acquired for, and the lifetimes they were
+  /// held for, which their release gives back.
+  std::size_t view = 0U;
+  PassResourceLifetimes lifetimes{};
 
   DeviceTextureHandle sceneColorTexture{};
   DeviceTextureHandle sceneDepthTexture{};
@@ -40,9 +50,6 @@ struct PassResourceState final {
 
   DeviceTextureHandle finalColorTexture{};
   RenderTargetHandle finalTarget{};
-  /// The final colour is drawn into the G-buffer's albedo texture, which
-  /// is released with the G-buffer (PassResourceSharing).
-  bool finalShared = false;
 
   // G-Buffer textures (deferred path).
   DeviceTextureHandle gbufferAlbedoTex{};   // RGBA8 — albedo.rgb + metallic.a
@@ -74,46 +81,40 @@ PassResourceState *state_for(PassResourceId resource,
   return &g_states[view];
 }
 
-/// Destroys or releases the requested object, handle, or resource for gpu resources.
+/// Destroys the view's targets, then gives back its textures, each for the
+/// lifetime it was held for.
 void destroy_gpu_resources(PassResourceState &state) noexcept {
   const RenderDevice *dev = render_device();
-  if ((dev == nullptr) || (dev->destroy_texture == nullptr) ||
-      (dev->destroy_render_target == nullptr)) {
+  if ((dev == nullptr) || (dev->destroy_render_target == nullptr)) {
     return;
   }
-
-  const auto destroyTarget = [dev](RenderTargetHandle &target) noexcept {
-    if (target.value != 0U) {
-      dev->destroy_render_target(target);
-      target = RenderTargetHandle{};
+  // Every target before any texture: a texture may back another target
+  // of this view or of a pass.
+  for (RenderTargetHandle *target :
+       {&state.ssaoBlurTarget, &state.ssaoTarget, &state.gbufferTarget,
+        &state.finalTarget, &state.sceneTarget}) {
+    if (target->value != 0U) {
+      dev->destroy_render_target(*target);
+      *target = RenderTargetHandle{};
     }
-  };
-  const auto destroyTexture = [dev](DeviceTextureHandle &texture) noexcept {
-    if (texture != kInvalidDeviceTexture) {
-      dev->destroy_texture(texture);
-      texture = kInvalidDeviceTexture;
-    }
-  };
-
-  // Every target before any texture: the final target may hold the
-  // G-buffer's albedo texture (finalShared).
-  destroyTarget(state.ssaoBlurTarget);
-  destroyTarget(state.ssaoTarget);
-  destroyTarget(state.gbufferTarget);
-  destroyTarget(state.finalTarget);
-  destroyTarget(state.sceneTarget);
-
-  destroyTexture(state.ssaoBlurTex);
-  destroyTexture(state.ssaoTex);
-  destroyTexture(state.gbufferDepthTex);
-  destroyTexture(state.gbufferEmissiveTex);
-  destroyTexture(state.gbufferNormalTex);
-  destroyTexture(state.gbufferAlbedoTex);
-  if (!state.finalShared) {
-    destroyTexture(state.finalColorTexture);
   }
-  destroyTexture(state.sceneColorTexture);
-  destroyTexture(state.sceneDepthTexture);
+  const PassResourceLifetimes &held = state.lifetimes;
+  const std::pair<DeviceTextureHandle *, FrameResourceLifetime> textures[] = {
+      {&state.ssaoBlurTex, held.ambientOcclusion},
+      {&state.ssaoTex, held.ambientOcclusion},
+      {&state.gbufferDepthTex, held.gbuffer},
+      {&state.gbufferEmissiveTex, held.gbuffer},
+      {&state.gbufferNormalTex, held.gbuffer},
+      {&state.gbufferAlbedoTex, held.gbuffer},
+      {&state.finalColorTexture, held.finalColor},
+      {&state.sceneColorTexture, held.sceneColor},
+      {&state.sceneDepthTexture, held.sceneDepth}};
+  for (const auto &[texture, lifetime] : textures) {
+    if (*texture != kInvalidDeviceTexture) {
+      release_view_texture(state.view, *texture, lifetime);
+      *texture = kInvalidDeviceTexture;
+    }
+  }
 }
 
 bool fail_create(PassResourceState &state, const char *message) noexcept {
@@ -123,24 +124,26 @@ bool fail_create(PassResourceState &state, const char *message) noexcept {
   return false;
 }
 
-/// One of the view's textures, `width` x `height` in `format`. Render
-/// targets are single-level: only mip 0 is ever rendered, so a generated
-/// chain would hold stale data forever. Every consumer samples them 1:1
-/// with linear filtering, but R32F and depth: exact fetches and
-/// comparisons, and WebGL2 treats those formats with linear filtering as
-/// incomplete (all-zero samples), so they stay point-sampled.
-DeviceTextureHandle make_texture(const RenderDevice *dev, int width, int height,
-                                 TextureFormat format) noexcept {
+/// One of the view's textures in `format`, at its size, held for
+/// `lifetime`. Render targets are single-level: only mip 0 is ever
+/// rendered, so a generated chain would hold stale data forever. Every
+/// consumer samples them 1:1 with linear filtering, but R32F and depth:
+/// exact fetches and comparisons, and WebGL2 treats those formats with
+/// linear filtering as incomplete (all-zero samples), so they stay
+/// point-sampled.
+DeviceTextureHandle
+acquire_texture(const PassResourceState &next, TextureFormat format,
+                const FrameResourceLifetime &lifetime) noexcept {
   TextureDesc desc{};
   desc.kind = TextureKind::Tex2D;
   desc.format = format;
-  desc.width = static_cast<std::int32_t>(width);
-  desc.height = static_cast<std::int32_t>(height);
+  desc.width = static_cast<std::int32_t>(next.width);
+  desc.height = static_cast<std::int32_t>(next.height);
   const bool pointSampled =
       (format == TextureFormat::R32F) || (format == TextureFormat::Depth24);
   desc.filter = pointSampled ? TextureFilter::Nearest : TextureFilter::Linear;
   desc.wrap = TextureWrap::ClampEdge;
-  return dev->create_texture(desc);
+  return acquire_view_texture(next.view, desc, lifetime);
 }
 
 RenderTargetHandle make_color_target(const RenderDevice *dev,
@@ -158,12 +161,12 @@ RenderTargetHandle make_color_target(const RenderDevice *dev,
 const char *create_scene(PassResourceState &next,
                          const RenderDevice *dev) noexcept {
   next.sceneColorTexture =
-      make_texture(dev, next.width, next.height, TextureFormat::RGBA16F);
+      acquire_texture(next, TextureFormat::RGBA16F, next.lifetimes.sceneColor);
   if (next.sceneColorTexture == kInvalidDeviceTexture) {
     return "failed to create scene color texture";
   }
   next.sceneDepthTexture =
-      make_texture(dev, next.width, next.height, TextureFormat::Depth24);
+      acquire_texture(next, TextureFormat::Depth24, next.lifetimes.sceneDepth);
   if (next.sceneDepthTexture == kInvalidDeviceTexture) {
     return "failed to create scene depth texture";
   }
@@ -179,12 +182,12 @@ const char *create_scene(PassResourceState &next,
 const char *create_gbuffer(PassResourceState &next,
                            const RenderDevice *dev) noexcept {
   next.gbufferAlbedoTex =
-      make_texture(dev, next.width, next.height, TextureFormat::RGBA8);
+      acquire_texture(next, TextureFormat::RGBA8, next.lifetimes.gbuffer);
   if (next.gbufferAlbedoTex == kInvalidDeviceTexture) {
     return "failed to create G-Buffer albedo texture";
   }
   next.gbufferNormalTex =
-      make_texture(dev, next.width, next.height, TextureFormat::RGBA16F);
+      acquire_texture(next, TextureFormat::RGBA16F, next.lifetimes.gbuffer);
   if (next.gbufferNormalTex == kInvalidDeviceTexture) {
     return "failed to create G-Buffer normal texture";
   }
@@ -192,12 +195,12 @@ const char *create_gbuffer(PassResourceState &next,
   // bloom picks up, and an 8-bit target would clamp it on every deferred
   // surface while the same material glows when forward-shaded.
   next.gbufferEmissiveTex =
-      make_texture(dev, next.width, next.height, TextureFormat::RGBA16F);
+      acquire_texture(next, TextureFormat::RGBA16F, next.lifetimes.gbuffer);
   if (next.gbufferEmissiveTex == kInvalidDeviceTexture) {
     return "failed to create G-Buffer emissive texture";
   }
   next.gbufferDepthTex =
-      make_texture(dev, next.width, next.height, TextureFormat::Depth24);
+      acquire_texture(next, TextureFormat::Depth24, next.lifetimes.gbuffer);
   if (next.gbufferDepthTex == kInvalidDeviceTexture) {
     return "failed to create G-Buffer depth texture";
   }
@@ -213,16 +216,14 @@ const char *create_gbuffer(PassResourceState &next,
              : nullptr;
 }
 
-/// The final colour, RGBA8 LDR, the tonemapped view without depth: a
-/// texture of its own, or the G-buffer's albedo when `shareAlbedo`. The
-/// message of what failed, or null.
-const char *create_final(PassResourceState &next, const RenderDevice *dev,
-                         bool shareAlbedo) noexcept {
-  next.finalShared = shareAlbedo;
+/// The final colour, RGBA8 LDR, the tonemapped view without depth. Made
+/// after the G-buffer, so it can share the albedo's texture, which the
+/// lighting is done with before the tonemap writes. The message of what
+/// failed, or null.
+const char *create_final(PassResourceState &next,
+                         const RenderDevice *dev) noexcept {
   next.finalColorTexture =
-      shareAlbedo
-          ? next.gbufferAlbedoTex
-          : make_texture(dev, next.width, next.height, TextureFormat::RGBA8);
+      acquire_texture(next, TextureFormat::RGBA8, next.lifetimes.finalColor);
   if (next.finalColorTexture == kInvalidDeviceTexture) {
     return "failed to create final color texture";
   }
@@ -236,8 +237,8 @@ const char *create_final(PassResourceState &next, const RenderDevice *dev,
 /// message of what failed, or null.
 const char *create_ssao(PassResourceState &next,
                         const RenderDevice *dev) noexcept {
-  next.ssaoTex =
-      make_texture(dev, next.width, next.height, TextureFormat::R32F);
+  next.ssaoTex = acquire_texture(next, TextureFormat::R32F,
+                                 next.lifetimes.ambientOcclusion);
   if (next.ssaoTex == kInvalidDeviceTexture) {
     return "failed to create SSAO texture";
   }
@@ -245,8 +246,8 @@ const char *create_ssao(PassResourceState &next,
   if (next.ssaoTarget.value == 0U) {
     return "failed to create SSAO render target";
   }
-  next.ssaoBlurTex =
-      make_texture(dev, next.width, next.height, TextureFormat::R32F);
+  next.ssaoBlurTex = acquire_texture(next, TextureFormat::R32F,
+                                     next.lifetimes.ambientOcclusion);
   if (next.ssaoBlurTex == kInvalidDeviceTexture) {
     return "failed to create SSAO blur texture";
   }
@@ -275,11 +276,11 @@ void assign_resource_ids(PassResources &resources, std::size_t view) noexcept {
 }
 
 /// Creates every target of `view` at `width` x `height`, sharing what
-/// `sharing` allows; on failure, logs it, releases what was created and
+/// `lifetimes` allow; on failure, logs it, releases what was created and
 /// leaves `*outState` untouched.
 bool create_gpu_resources(PassResourceState *outState, std::size_t view,
                           int width, int height,
-                          PassResourceSharing sharing) noexcept {
+                          const PassResourceLifetimes &lifetimes) noexcept {
   if (outState == nullptr) {
     return false;
   }
@@ -291,12 +292,14 @@ bool create_gpu_resources(PassResourceState *outState, std::size_t view,
   PassResourceState next{};
   next.width = width;
   next.height = height;
+  next.view = view;
+  next.lifetimes = lifetimes;
   const char *failure = create_scene(next, dev);
   if (failure == nullptr) {
     failure = create_gbuffer(next, dev);
   }
   if (failure == nullptr) {
-    failure = create_final(next, dev, sharing.finalColorInGBufferAlbedo);
+    failure = create_final(next, dev);
   }
   if (failure == nullptr) {
     failure = create_ssao(next, dev);
@@ -313,8 +316,9 @@ bool create_gpu_resources(PassResourceState *outState, std::size_t view,
 } // namespace
 
 /// Initializes the owning system for pass resources.
-bool initialize_pass_resources(int width, int height, std::size_t view,
-                               PassResourceSharing sharing) noexcept {
+bool initialize_pass_resources(
+    int width, int height, std::size_t view,
+    const PassResourceLifetimes &lifetimes) noexcept {
   if (view >= kMaxRenderViews) {
     return false;
   }
@@ -328,7 +332,7 @@ bool initialize_pass_resources(int width, int height, std::size_t view,
   }
 
   PassResourceState next{};
-  if (!create_gpu_resources(&next, view, width, height, sharing)) {
+  if (!create_gpu_resources(&next, view, width, height, lifetimes)) {
     return false;
   }
 
@@ -349,10 +353,11 @@ void shutdown_pass_resources() noexcept {
     destroy_gpu_resources(state);
     state = PassResourceState{};
   }
+  destroy_view_textures();
 }
 
 bool resize_pass_resources(int width, int height, std::size_t view,
-                           PassResourceSharing sharing) noexcept {
+                           const PassResourceLifetimes &lifetimes) noexcept {
   if (view >= kMaxRenderViews) {
     return false;
   }
@@ -370,7 +375,7 @@ bool resize_pass_resources(int width, int height, std::size_t view,
   }
 
   PassResourceState next{};
-  if (!create_gpu_resources(&next, view, width, height, sharing)) {
+  if (!create_gpu_resources(&next, view, width, height, lifetimes)) {
     core::log_message(core::LogLevel::Error, "pass_resources",
                       "failed to recreate pass resources on resize — "
                       "keeping previous targets");
