@@ -16,6 +16,24 @@ namespace {
 // Textures created with a mip chain; pass resources never ask for one.
 int g_mipChainTextures = 0;
 
+// The bytes the device has been asked for, from each texture's format
+// and size.
+std::uint64_t g_requestedBytes = 0U;
+
+std::uint64_t bytes_per_texel(TextureFormat format) noexcept {
+  switch (format) {
+  case TextureFormat::RGBA16F:
+    return 8U;
+  case TextureFormat::RGBA8:
+  case TextureFormat::R32F:
+  case TextureFormat::Depth24:
+  case TextureFormat::Depth24Stencil8:
+    return 4U;
+  default:
+    return 0U;
+  }
+}
+
 // The format each created texture was asked for, by handle.
 constexpr std::size_t kMaxRecordedTextures = 64U;
 std::uint32_t g_recordedHandles[kMaxRecordedTextures] = {};
@@ -26,6 +44,9 @@ DeviceTextureHandle count_mip_chains(const TextureDesc &desc) noexcept {
   if (desc.mipLevels != 1) {
     ++g_mipChainTextures;
   }
+  g_requestedBytes += bytes_per_texel(desc.format) *
+                      static_cast<std::uint64_t>(desc.width) *
+                      static_cast<std::uint64_t>(desc.height);
   const DeviceTextureHandle handle = tests::fake::create_texture(desc);
   if (g_recordedCount < kMaxRecordedTextures) {
     g_recordedHandles[g_recordedCount] = handle.value;
@@ -52,6 +73,7 @@ void reset_device() noexcept {
   tests::reset_fake_device();
   g_mipChainTextures = 0;
   g_recordedCount = 0U;
+  g_requestedBytes = 0U;
   RenderDevice &device = tests::fake_device();
   device.create_texture = &count_mip_chains;
   device.destroy_texture = &tests::fake::destroy_texture;
@@ -200,6 +222,44 @@ void test_resize_reports_status_and_swaps() noexcept {
   CHECK(no_live_resources(), "shutdown releases resources after retry");
 }
 
+/// EXPECTATION (#1443): with the final colour sharing the G-buffer's
+/// albedo, the view asks the device for one RGBA8 texture fewer, its
+/// width x height x 4 bytes, and draws the final colour into the albedo
+/// texture; shutdown and a failed creation release the shared texture
+/// once.
+void test_final_color_shares_gbuffer_albedo() noexcept {
+  reset_device();
+  CHECK(initialize_pass_resources(640, 480), "unshared targets created");
+  const std::uint64_t unsharedBytes = g_requestedBytes;
+  shutdown_pass_resources();
+
+  reset_device();
+  const PassResourceSharing sharing{.finalColorInGBufferAlbedo = true};
+  CHECK(initialize_pass_resources(640, 480, 0U, sharing),
+        "shared targets created");
+  const PassResources &resources = get_pass_resources();
+  CHECK(pass_resource_texture(resources.finalColor) ==
+            pass_resource_texture(resources.gbufferAlbedo),
+        "the final colour is the G-buffer's albedo texture");
+  CHECK(alive_textures() == 8, "one texture fewer");
+  CHECK(alive_render_targets() == 5, "every target still exists");
+  CHECK(unsharedBytes - g_requestedBytes == 640U * 480U * 4U,
+        "the device is asked for one RGBA8 view-sized texture fewer");
+  CHECK(pass_resource_target(resources.finalColor) !=
+            pass_resource_target(resources.gbufferAlbedo),
+        "the final colour keeps a target of its own");
+  shutdown_pass_resources();
+  CHECK(no_live_resources(), "shutdown releases the shared texture once");
+
+  // A failure after the final target exists: the shared albedo is
+  // released with the G-buffer, not twice.
+  reset_device();
+  engine::tests::fake_log().failCreateCall = 11U;
+  CHECK(!initialize_pass_resources(640, 480, 0U, sharing),
+        "a failure past the final target is refused");
+  CHECK(no_live_resources(), "a failed shared creation releases everything");
+}
+
 } // namespace
 
 int main() {
@@ -210,6 +270,7 @@ int main() {
   test_incomplete_framebuffer_releases_created_resources();
   test_resize_failure_keeps_existing_resources();
   test_resize_reports_status_and_swaps();
+  test_final_color_shares_gbuffer_albedo();
 
   std::printf("\n%s (%d failure(s))\n",
               g_failures == 0 ? "ALL PASSED" : "FAILED", g_failures);

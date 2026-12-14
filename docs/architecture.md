@@ -789,7 +789,12 @@ draws only
 while one reads it: `engine_unit_frame_pass_set`), render views (the Game
 view the pipeline always renders and the editor's Scene view, each with its own
 camera, size, pass resources, history and cascade atlas, sharing programs, the
-spot and point shadow maps and environment maps), pass resources, shadows (each
+spot and point shadow maps and environment maps), pass resources (a view's
+targets share a texture where the table's lifetimes never need them at once,
+each frame resource living from the first row that names it to the last, or
+through the flush for the view's image and the shadow maps, as the final
+colour shares the G-buffer's albedo: `engine_unit_frame_pass`,
+`engine_unit_pass_resources`), shadows (each
 directional cascade is cached in its view's own atlas while its key, over the
 light, its matrix and the casters that reach it, is unchanged, so two views
 drawn every frame both reuse theirs, and a posed skinned caster redraws only

@@ -688,7 +688,7 @@
   },
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
-    "lines": [169]
+    "lines": [155]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
@@ -800,11 +800,6 @@
    },
    "build_cylinder_mesh": {
     "lines": [95]
-   }
-  },
-  "renderer/src/pass_resources.cpp": {
-   "create_gpu_resources": {
-    "lines": [156]
    }
   },
   "renderer/src/render_device_bgfx.cpp": {

@@ -68,6 +68,34 @@ std::size_t validate_frame_passes(std::span<const FramePass> passes) noexcept {
   return problems;
 }
 
+FrameResourceLifetime frame_resource_lifetime(std::span<const FramePass> passes,
+                                              FrameResource resource) noexcept {
+  const FrameResourceSet bit = frame_resource_bit(resource);
+  FrameResourceLifetime lifetime{};
+  for (std::size_t i = 0U; i < passes.size(); ++i) {
+    if (((passes[i].reads | passes[i].writes) & bit) == 0U) {
+      continue;
+    }
+    if (!lifetime.used) {
+      lifetime.first = i;
+      lifetime.used = true;
+    }
+    lifetime.last = i;
+  }
+  if (lifetime.used && ((kFrameResourcesOutlivingPasses & bit) != 0U)) {
+    lifetime.last = passes.size();
+  }
+  return lifetime;
+}
+
+bool frame_resources_disjoint(std::span<const FramePass> passes,
+                              FrameResource a, FrameResource b) noexcept {
+  const FrameResourceLifetime first = frame_resource_lifetime(passes, a);
+  const FrameResourceLifetime second = frame_resource_lifetime(passes, b);
+  return !first.used || !second.used || (first.last < second.first) ||
+         (second.last < first.first);
+}
+
 namespace {
 
 const char *pass_name(const FramePass &pass) noexcept {

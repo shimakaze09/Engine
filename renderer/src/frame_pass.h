@@ -254,6 +254,37 @@ inline void *frame_pass_set_view_state(FramePassSet &set, std::size_t index,
 /// log; allocates nothing.
 std::size_t validate_frame_passes(std::span<const FramePass> passes) noexcept;
 
+/// The frame resources whose contents must outlast the view's passes:
+/// its image, which the editor overlay shows and a screenshot reads after
+/// the flush (the scene colour once FXAA draws there, else the final
+/// colour), and the shadow maps, which the shadow cache keeps for later
+/// frames.
+inline constexpr FrameResourceSet kFrameResourcesOutlivingPasses =
+    frame_resource_bit(FrameResource::ShadowMaps) |
+    frame_resource_bit(FrameResource::SceneColor) |
+    frame_resource_bit(FrameResource::FinalColor);
+
+/// The rows of a table across which one frame resource must hold its
+/// contents: from the first row that writes or reads it to the last, or
+/// through the end of the flush for kFrameResourcesOutlivingPasses (`last`
+/// is then the row count). `used` is false for a resource no row names.
+struct FrameResourceLifetime final {
+  std::size_t first = 0U;
+  std::size_t last = 0U;
+  bool used = false;
+};
+
+/// The lifetime of `resource` in `passes`. A row that runs only under a
+/// condition counts, as in validate_frame_passes. Pure; allocates nothing.
+FrameResourceLifetime frame_resource_lifetime(std::span<const FramePass> passes,
+                                              FrameResource resource) noexcept;
+
+/// Whether no row of `passes` needs `a` and `b` at once, so one target's
+/// memory can hold both: their lifetimes do not overlap, or one is never
+/// used. Pure; allocates nothing.
+bool frame_resources_disjoint(std::span<const FramePass> passes,
+                              FrameResource a, FrameResource b) noexcept;
+
 /// Runs each pass of `passes` whose enabled test passes, in order, for a
 /// table whose passes own no state, as run_frame_pass_set runs a set's;
 /// at most kMaxFramePasses of them. Render thread.

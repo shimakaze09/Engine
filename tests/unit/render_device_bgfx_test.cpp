@@ -10,6 +10,7 @@
 // vertex layouts) pinned exactly, and the device's count of its textures
 // and buffers and their bytes, which follows every create and destroy.
 
+#include "engine/renderer/pass_resources.h"
 #include "engine/renderer/render_device.h"
 #include "render_device_bgfx.h"
 #include "render_device_bgfx_internal.h"
@@ -199,6 +200,34 @@ void test_texture_memory(TestContext &t) {
   t.check((after.liveTextures == before.liveTextures) &&
               (after.textureBytes == before.textureBytes),
           "destroying them gives the count and bytes back");
+}
+
+/// EXPECTATION (#1443): a view's targets take 46 bytes a pixel of the
+/// device's texture memory, the two DEPTH24 targets at 3 bytes each, and
+/// 42 once the final colour shares the G-buffer's albedo, which the
+/// frame pass table's lifetimes allow: one RGBA8 view-sized texture
+/// fewer, counted by the device itself.
+void test_view_target_sharing_bytes(TestContext &t) {
+  const RenderDevice *dev = render_device();
+  constexpr int kWidth = 64;
+  constexpr int kHeight = 32;
+  constexpr std::uint64_t kPixels = kWidth * kHeight;
+  const auto bytes_for = [dev](PassResourceSharing sharing) {
+    const std::uint64_t before = dev->debug_stats().textureBytes;
+    const bool made = initialize_pass_resources(kWidth, kHeight, 0U, sharing);
+    const std::uint64_t taken = dev->debug_stats().textureBytes - before;
+    shutdown_pass_resources();
+    return made ? taken : 0U;
+  };
+  const std::uint64_t unshared = bytes_for(PassResourceSharing{});
+  const std::uint64_t shared =
+      bytes_for(PassResourceSharing{.finalColorInGBufferAlbedo = true});
+  t.check(unshared == 46U * kPixels,
+          "a view's own targets take 46 bytes a pixel");
+  t.check(shared == 42U * kPixels,
+          "sharing the final colour with the albedo takes 42");
+  t.check(unshared - shared == 4U * kPixels,
+          "the saving is the final colour's RGBA8 texture");
 }
 
 /// The device counts each buffer it makes and the bytes its GPU storage
@@ -1138,6 +1167,7 @@ int main() {
   test_partial_updates_before_realization(t);
   test_textures(t);
   test_texture_memory(t);
+  test_view_target_sharing_bytes(t);
   test_buffer_memory(t);
   test_wide_texture_uploads(t);
   test_render_targets(t);

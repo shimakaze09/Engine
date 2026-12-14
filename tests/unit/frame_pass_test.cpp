@@ -4,7 +4,10 @@
 // body; two alternative writers (the deferred and forward paths) each
 // satisfy what follows them; adding a pass is one row in a table a test
 // builds, with no backend member, and the table runs its passes in order,
-// each only when its enabled test passes (#1024).
+// each only when its enabled test passes (#1024); a frame resource lives
+// from the first row that names it to the last, or through the flush for
+// what outlives the passes, and two resources share memory only when no
+// row needs both (#1443).
 
 #include "frame_pass.h"
 
@@ -120,6 +123,46 @@ void check_adding_a_pass() noexcept {
                 "a pass added after the engine's checks clean");
 }
 
+/// EXPECTATION: a resource lives from the first row that writes or reads
+/// it to the last; the view's image outlives the rows; an unused one has
+/// no lifetime, and shares with anything.
+void check_lifetimes() noexcept {
+  using engine::renderer::frame_resource_lifetime;
+  using engine::renderer::frame_resources_disjoint;
+  constexpr auto kGBuffer = frame_resource_bit(FrameResource::GBuffer);
+  const std::array<FramePass, 4> table{{
+      {"geometry", 0U, kGBuffer, nullptr, &run_a},
+      {"lighting", kGBuffer, kColor, nullptr, &run_a},
+      {"post", kColor, kPost, nullptr, &run_a},
+      {"tonemap", kPost, kFinal, nullptr, &run_a},
+  }};
+  const auto gbuffer = frame_resource_lifetime(table, FrameResource::GBuffer);
+  g_tests.check(gbuffer.used && (gbuffer.first == 0U) && (gbuffer.last == 1U),
+                "the G-buffer lives from its writer to its last reader");
+  const auto final = frame_resource_lifetime(table, FrameResource::FinalColor);
+  g_tests.check(final.used && (final.first == 3U) && (final.last == 4U),
+                "the view's image lives through the end of the flush");
+  g_tests.check(!frame_resource_lifetime(table, FrameResource::Bloom).used &&
+                    frame_resources_disjoint(table, FrameResource::Bloom,
+                                             FrameResource::GBuffer),
+                "an unused resource has no lifetime and shares with anything");
+  g_tests.check(frame_resources_disjoint(table, FrameResource::GBuffer,
+                                         FrameResource::FinalColor),
+                "the G-buffer and the final colour are never needed at once");
+  g_tests.check(!frame_resources_disjoint(table, FrameResource::GBuffer,
+                                          FrameResource::SceneColor),
+                "the lighting reads the G-buffer as it writes the scene "
+                "colour, so those two never share");
+  // The engine's own table: what the view targets' sharing rests on.
+  const auto engine = engine::renderer::engine_frame_passes();
+  g_tests.check(frame_resources_disjoint(engine, FrameResource::GBuffer,
+                                         FrameResource::FinalColor),
+                "the engine's G-buffer and final colour are disjoint");
+  g_tests.check(!frame_resources_disjoint(engine, FrameResource::GBuffer,
+                                          FrameResource::AmbientOcclusion),
+                "the engine's SSAO is read while the G-buffer is");
+}
+
 void check_run_order() noexcept {
   engine::renderer::BackendState backend{};
   const engine::renderer::SceneLightData lights{};
@@ -167,6 +210,7 @@ int main() {
   check_engine_table();
   check_reports();
   check_adding_a_pass();
+  check_lifetimes();
   check_run_order();
   engine::core::log_unregister_sink(&capture, nullptr);
   engine::core::shutdown_logging();
