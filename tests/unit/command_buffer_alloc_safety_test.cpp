@@ -63,7 +63,7 @@ bool fake_set_geometry_instance_stream(DeviceGeometryHandle,
   return true;
 }
 void fake_draw_indexed_instanced(DeviceGeometryHandle, std::int32_t,
-                                 std::int32_t) noexcept {}
+                                 std::int32_t, std::int32_t) noexcept {}
 
 /// Builds a device table stubbing exactly the entry points instanced
 /// attribute upload uses.

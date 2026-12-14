@@ -2641,6 +2641,15 @@ engine_add_test_executable(engine_integration_render_prep_mesh_bounds
     integration
 )
 
+engine_add_test_executable(engine_integration_render_prep_mesh_sections
+    SOURCES
+    render_prep_mesh_sections_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_render_prep_motion
     SOURCES
     render_prep_motion_test.cpp

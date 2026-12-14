@@ -175,7 +175,8 @@ void draw_chunk(const ParticlePassResources &pass, const RenderDevice *dev,
                                                  sizeof(ParticleInstance)));
   if (dev->set_geometry_instance_stream(pass.quad, pass.instances,
                                         instance_layout())) {
-    dev->draw_indexed_instanced(pass.quad, 6, static_cast<std::int32_t>(count));
+    dev->draw_indexed_instanced(pass.quad, 0, 6,
+                                static_cast<std::int32_t>(count));
   }
 }
 

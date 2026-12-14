@@ -27,6 +27,7 @@ engine_add_module_library(engine_renderer
     src/program_parameters.cpp
     src/program_parameter_upload.cpp
     src/pass_target.cpp
+    src/mesh_draw.cpp
     src/pipeline_key.cpp
     src/frame_pass.cpp
     src/frame_pass_run.cpp

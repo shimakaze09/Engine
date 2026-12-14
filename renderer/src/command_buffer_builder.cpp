@@ -110,20 +110,24 @@ bool material_less(const Material &lhs, const Material &rhs) noexcept {
 /// Returns whether two adjacent draw commands can share one instance batch.
 bool draw_commands_instance_compatible(const DrawCommand &lhs,
                                        const DrawCommand &rhs) noexcept {
-  return (lhs.mesh == rhs.mesh) && materials_equal(lhs.material, rhs.material) &&
+  return (lhs.mesh == rhs.mesh) && (lhs.section == rhs.section) &&
+         materials_equal(lhs.material, rhs.material) &&
          (lhs.foliageWindStrength == rhs.foliageWindStrength) &&
          (lhs.foliageWindFrequency == rhs.foliageWindFrequency);
 }
 
 /// Total order for commands the render keys cannot separate: the owning
-/// entity, then the model matrix bit for bit (a foliage patch emits one
-/// command per instance under one entity). Without it the sort's output
-/// for tie-equal draws would follow the input order, which follows the
-/// thread each chunk ran on.
+/// entity, its mesh's section, then the model matrix bit for bit (a
+/// foliage patch emits one command per instance under one entity). Without
+/// it the sort's output for tie-equal draws would follow the input order,
+/// which follows the thread each chunk ran on.
 bool draw_identity_less(const DrawCommand &lhs,
                         const DrawCommand &rhs) noexcept {
   if (lhs.entity != rhs.entity) {
     return lhs.entity < rhs.entity;
+  }
+  if (lhs.section != rhs.section) {
+    return lhs.section < rhs.section;
   }
   return std::memcmp(&lhs.modelMatrix, &rhs.modelMatrix,
                      sizeof(lhs.modelMatrix)) < 0;

@@ -7,6 +7,7 @@
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
+#include "mesh_draw.h"
 #include "shadow_programs_state.h"
 
 #include <array>
@@ -82,6 +83,7 @@ std::uint64_t hash_caster_resolution(std::uint64_t hash,
   hash = hash_u64(hash, (mesh != nullptr) ? mesh->geometry.value : 0U);
   hash = hash_u64(hash, (mesh != nullptr) ? mesh->vertexCount : 0U);
   hash = hash_u64(hash, (mesh != nullptr) ? mesh->indexCount : 0U);
+  hash = hash_u64(hash, command.section);
   const DeviceTextureHandle mask = caster_mask_texture(command.material);
   hash = hash_u64(hash, mask.value);
   if (mask != kInvalidDeviceTexture) {
@@ -134,17 +136,11 @@ void upload_mask(const RenderDevice *dev, const MaskedShadowProgram &program,
   dev->set_param_vec2(program.uvOffsetLoc, &material.uvOffset.x);
 }
 
-/// Issues the caster's draw call; returns the triangles drawn.
-std::uint32_t issue_draw(const RenderDevice *dev,
-                         const GpuMesh &mesh) noexcept {
-  if (mesh.indexCount > 0U) {
-    dev->draw_indexed(mesh.geometry,
-                      static_cast<std::int32_t>(mesh.indexCount));
-    return mesh.indexCount / 3U;
-  }
-  dev->draw(mesh.geometry, PrimitiveTopology::Triangles, 0,
-            static_cast<std::int32_t>(mesh.vertexCount));
-  return mesh.vertexCount / 3U;
+/// Issues the caster's draw call, of its section; returns the triangles
+/// drawn.
+std::uint32_t issue_draw(const RenderDevice *dev, const GpuMesh &mesh,
+                         const DrawCommand &command) noexcept {
+  return draw_mesh_section(dev, mesh, command.section);
 }
 
 /// Point pass: the world matrix and the face view-projection go up apart.
@@ -162,7 +158,7 @@ std::uint32_t draw_point_caster(ShadowPrograms &programs,
     dev->set_param_vec3(masked.lightPosLoc, &pass.lightPosition.x);
     dev->set_param_f32(masked.farPlaneLoc, pass.farPlane);
     upload_mask(dev, masked, command.material, mask);
-    const std::uint32_t triangles = issue_draw(dev, mesh);
+    const std::uint32_t triangles = issue_draw(dev, mesh, command);
     dev->bind_program(pass.baseProgram);
     return triangles;
   }
@@ -174,7 +170,7 @@ std::uint32_t draw_point_caster(ShadowPrograms &programs,
     dev->set_param_mat4(programs.point.modelLoc,
                         &command.modelMatrix.columns[0].x);
   }
-  return issue_draw(dev, mesh);
+  return issue_draw(dev, mesh, command);
 }
 
 } // namespace
@@ -209,7 +205,7 @@ std::uint32_t draw_shadow_caster(ShadowPrograms &programs,
                             &programs.lastMaskedBonePalette)) {
       dev->set_param_mat4(program.lightMvpLoc, &lightMvp.columns[0].x);
       upload_mask(dev, program, command.material, mask);
-      const std::uint32_t triangles = issue_draw(dev, mesh);
+      const std::uint32_t triangles = issue_draw(dev, mesh, command);
       dev->bind_program(pass.baseProgram);
       return triangles;
     }
@@ -224,7 +220,7 @@ std::uint32_t draw_shadow_caster(ShadowPrograms &programs,
         dev->set_param_mat4(programs.skinned.lightMvpLoc,
                             &lightMvp.columns[0].x);
       }
-      const std::uint32_t triangles = issue_draw(dev, mesh);
+      const std::uint32_t triangles = issue_draw(dev, mesh, command);
       dev->bind_program(pass.baseProgram);
       return triangles;
     }
@@ -234,7 +230,7 @@ std::uint32_t draw_shadow_caster(ShadowPrograms &programs,
     dev->bind_program(program.program);
     dev->set_param_mat4(program.lightMvpLoc, &lightMvp.columns[0].x);
     upload_mask(dev, program, command.material, mask);
-    const std::uint32_t triangles = issue_draw(dev, mesh);
+    const std::uint32_t triangles = issue_draw(dev, mesh, command);
     dev->bind_program(pass.baseProgram);
     return triangles;
   }
@@ -249,7 +245,7 @@ std::uint32_t draw_shadow_caster(ShadowPrograms &programs,
     dev->set_param_mat4(programs.depth.modelLoc,
                         &command.modelMatrix.columns[0].x);
   }
-  return issue_draw(dev, mesh);
+  return issue_draw(dev, mesh, command);
 }
 
 bool shadow_caster_reaches(const math::Frustum &frustum, const GpuMesh &mesh,

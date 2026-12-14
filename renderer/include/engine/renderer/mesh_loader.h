@@ -87,6 +87,17 @@ struct CpuMeshData final {
 /// The core::kMeshStream* bits `meshData`'s flags name.
 std::uint32_t mesh_data_streams(const CpuMeshData &meshData) noexcept;
 
+/// Section `section` of `mesh`: its run of indices and material slot; the
+/// whole mesh, slot 0, when `section` is past its last. A mesh without
+/// indices has one section, of none.
+inline core::MeshAssetSection mesh_section(const GpuMesh &mesh,
+                                           std::uint32_t section) noexcept {
+  if (section < mesh.sectionCount) {
+    return mesh.sections[section];
+  }
+  return core::MeshAssetSection{0U, mesh.indexCount, 0U};
+}
+
 /// The bytes `mesh`'s vertices, in the layout its streams name, and its
 /// 32-bit indices take: the cache budget's account of a mesh whose file
 /// size it was not given.

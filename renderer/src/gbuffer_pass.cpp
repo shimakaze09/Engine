@@ -13,6 +13,7 @@
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_math.h"
+#include "mesh_draw.h"
 
 #include "engine/math/mat4.h"
 #include "engine/renderer/gpu_profiler.h"
@@ -42,19 +43,11 @@ struct GBufferDraw final {
   DeviceTextureHandle boundMaterial[4] = {};
 };
 
-/// Draws `mesh` once, indexed when it has indices, and counts it.
+/// Draws `command`'s section of `mesh` once, and counts it.
 void draw_mesh(const RenderDevice *dev, const GpuMesh &mesh,
-               RendererFrameStats &stats) noexcept {
+               const DrawCommand &command, RendererFrameStats &stats) noexcept {
   ++stats.drawCalls;
-  if (mesh.indexCount > 0U) {
-    stats.triangleCount += (mesh.indexCount / 3U);
-    dev->draw_indexed(mesh.geometry,
-                      static_cast<std::int32_t>(mesh.indexCount));
-    return;
-  }
-  stats.triangleCount += (mesh.vertexCount / 3U);
-  dev->draw(mesh.geometry, PrimitiveTopology::Triangles, 0,
-            static_cast<std::int32_t>(mesh.vertexCount));
+  stats.triangleCount += draw_mesh_section(dev, mesh, command.section);
 }
 
 /// Uploads what every draw of the view shares to the bound `program`: the
@@ -176,11 +169,9 @@ bool draw_batch_instanced(GBufferDraw &draw, const StaticMeshBatch &batch,
   }
   RendererFrameStats &stats = draw.ctx.frameStats;
   ++stats.drawCalls;
-  stats.triangleCount +=
-      (mesh.indexCount / 3U) * static_cast<std::uint64_t>(batch.count);
-  dev->draw_indexed_instanced(mesh.geometry,
-                              static_cast<std::int32_t>(mesh.indexCount),
-                              static_cast<std::int32_t>(batch.count));
+  stats.triangleCount += draw_mesh_section_instanced(
+      dev, mesh, draw.ctx.commandBufferView.data[batch.first].section,
+      batch.count);
   if (viaProgram) {
     dev->bind_program(pass.base.program);
   }
@@ -214,7 +205,7 @@ bool draw_skinned(GBufferDraw &draw, const DrawCommand &command,
   }
   upload_model(dev, skinned, model, normalMatrix);
   upload_material(draw, skinned, command);
-  draw_mesh(dev, mesh, draw.ctx.frameStats);
+  draw_mesh(dev, mesh, command, draw.ctx.frameStats);
   dev->bind_program(pass.base.program);
   return true;
 }
@@ -231,7 +222,7 @@ void draw_gbuffer_command(GBufferDraw &draw, const DrawCommand &command,
   }
   upload_foliage(dev, draw.pass.base, command);
   upload_model(dev, draw.pass.base, model, normalMatrix);
-  draw_mesh(dev, mesh, draw.ctx.frameStats);
+  draw_mesh(dev, mesh, command, draw.ctx.frameStats);
 }
 
 /// Draws one batch. The G-buffer's three targets are fully assigned, so it

@@ -686,12 +686,16 @@ struct RenderDevice final {
       nullptr;
 
   // Draws (geometry selected per draw; invalid geometry drops the draw).
+  // An indexed draw reads `indexCount` indices from `firstIndex`, a run of
+  // the geometry's index buffer such as one section of a mesh; a run past
+  // the buffer's end drops the draw.
   void (*draw)(DeviceGeometryHandle geometry, PrimitiveTopology topology,
                std::int32_t firstVertex,
                std::int32_t vertexCount) noexcept = nullptr;
-  void (*draw_indexed)(DeviceGeometryHandle geometry,
+  void (*draw_indexed)(DeviceGeometryHandle geometry, std::int32_t firstIndex,
                        std::int32_t indexCount) noexcept = nullptr;
   void (*draw_indexed_instanced)(DeviceGeometryHandle geometry,
+                                 std::int32_t firstIndex,
                                  std::int32_t indexCount,
                                  std::int32_t instanceCount) noexcept = nullptr;
 

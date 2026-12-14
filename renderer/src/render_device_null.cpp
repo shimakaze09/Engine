@@ -91,9 +91,10 @@ bool null_set_geometry_instance_stream(DeviceGeometryHandle,
 }
 void null_draw(DeviceGeometryHandle, PrimitiveTopology, std::int32_t,
                std::int32_t) noexcept {}
-void null_draw_indexed(DeviceGeometryHandle, std::int32_t) noexcept {}
+void null_draw_indexed(DeviceGeometryHandle, std::int32_t,
+                       std::int32_t) noexcept {}
 void null_draw_indexed_instanced(DeviceGeometryHandle, std::int32_t,
-                                 std::int32_t) noexcept {}
+                                 std::int32_t, std::int32_t) noexcept {}
 
 RenderTargetHandle
 null_create_render_target(const RenderTargetDesc &) noexcept {

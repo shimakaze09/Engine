@@ -848,16 +848,16 @@ void test_stream_buffers(TestContext &t) {
   const float batchA[8] = {1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F, 1.0F};
   const float batchB[4] = {2.0F, 2.0F, 2.0F, 2.0F};
   dev->update_buffer(stream, batchA, sizeof(batchA));
-  dev->draw_indexed_instanced(geometry, 3, 2);
+  dev->draw_indexed_instanced(geometry, 0, 3, 2);
   dev->update_buffer(stream, batchB, sizeof(batchB));
-  dev->draw_indexed_instanced(geometry, 3, 1);
+  dev->draw_indexed_instanced(geometry, 0, 3, 1);
   t.check(dev->debug_stats().transientStreamUploads == uploadsBefore + 2U,
           "each instanced batch bound its own transient instance data");
   t.check(dropped(dev) == droppedBefore + 2U,
           "only the program-less submits dropped");
 
   // An instance count past the staged bytes is refused, never read past.
-  dev->draw_indexed_instanced(geometry, 3, 3);
+  dev->draw_indexed_instanced(geometry, 0, 3, 3);
   t.check(dropped(dev) == droppedBefore + 3U,
           "instance range past the staged data dropped");
   t.check(dev->debug_stats().transientStreamUploads == uploadsBefore + 2U,
@@ -1096,6 +1096,58 @@ void test_frame_pipelines(TestContext &t) {
   dev->destroy_render_target(target);
   dev->destroy_texture(color);
   dev->destroy_geometry(geometry);
+  dev->destroy_buffer(vertex);
+  dev->destroy_program(program);
+  render_device_bgfx_frame();
+}
+
+/// An indexed draw reads the run of indices it names: a run inside the
+/// index buffer submits, and one that starts before it, is empty or ends
+/// past it is dropped and counted.
+void test_index_ranges(TestContext &t) {
+  const RenderDevice *dev = render_device();
+  const std::vector<char> vsBin =
+      read_cooked("debug_line.vert.default.spirv.bin");
+  const std::vector<char> fsBin =
+      read_cooked("debug_line.frag.default.spirv.bin");
+  const DeviceProgramHandle program = dev->create_program_binary(
+      vsBin.data(), static_cast<std::ptrdiff_t>(vsBin.size()), fsBin.data(),
+      static_cast<std::ptrdiff_t>(fsBin.size()));
+  const float vertices[21] = {};
+  BufferDesc vertexDesc{};
+  vertexDesc.usage = BufferUsage::Vertex;
+  vertexDesc.sizeBytes = sizeof(vertices);
+  vertexDesc.data = vertices;
+  const DeviceBufferHandle vertex = dev->create_buffer(vertexDesc);
+  const std::uint32_t indices[6] = {0U, 1U, 2U, 2U, 1U, 0U};
+  BufferDesc indexDesc{};
+  indexDesc.usage = BufferUsage::Index;
+  indexDesc.sizeBytes = sizeof(indices);
+  indexDesc.data = indices;
+  const DeviceBufferHandle index = dev->create_buffer(indexDesc);
+  GeometryDesc geometryDesc{};
+  geometryDesc.vertexBuffer = vertex;
+  geometryDesc.indexBuffer = index;
+  geometryDesc.layout.strideBytes = 28;
+  geometryDesc.layout.attributeCount = 2U;
+  geometryDesc.layout.attributes[0] = {VertexSemantic::Position, 3, 0};
+  geometryDesc.layout.attributes[1] = {VertexSemantic::Color, 4, 12};
+  const DeviceGeometryHandle geometry = dev->create_geometry(geometryDesc);
+  dev->bind_program(program);
+
+  const std::uint64_t before = dropped(dev);
+  dev->draw_indexed(geometry, 0, 3);
+  dev->draw_indexed(geometry, 3, 3);
+  t.check(dropped(dev) == before, "runs inside the index buffer submit");
+  dev->draw_indexed(geometry, 4, 3);
+  dev->draw_indexed(geometry, -1, 3);
+  dev->draw_indexed(geometry, 2, 0);
+  t.check(dropped(dev) == before + 3U,
+          "a run past the end, before the start or empty is dropped");
+
+  dev->bind_program(kInvalidDeviceProgram);
+  dev->destroy_geometry(geometry);
+  dev->destroy_buffer(index);
   dev->destroy_buffer(vertex);
   dev->destroy_program(program);
   render_device_bgfx_frame();
@@ -1357,6 +1409,7 @@ int main() {
 #ifdef ENGINE_TEST_COOKED_SHADER_DIR
   test_cooked_programs(t);
   test_frame_pipelines(t);
+  test_index_ranges(t);
   test_cooked_variant_stage_fallback(t);
   test_cooked_pbr_full_variant(t);
   test_cooked_instanced_variant(t);

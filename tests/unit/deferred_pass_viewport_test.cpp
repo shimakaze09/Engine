@@ -96,7 +96,8 @@ void fake_draw(DeviceGeometryHandle, PrimitiveTopology, std::int32_t,
                std::int32_t) noexcept {
   g_log.record(Call::Draw);
 }
-void fake_draw_indexed(DeviceGeometryHandle, std::int32_t) noexcept {
+void fake_draw_indexed(DeviceGeometryHandle, std::int32_t,
+                       std::int32_t) noexcept {
   g_log.record(Call::Draw);
 }
 /// Installs the fake device table and clears its log. `depthBlit` picks
