@@ -6,6 +6,7 @@
 #include "engine/renderer/authored_programs.h"
 #include "engine/renderer/material_loader.h"
 #include "engine/renderer/program_parameters.h"
+#include "engine/renderer/shader_system.h"
 
 #include <cstdint>
 
@@ -88,6 +89,13 @@ void resolve_materials_production(
       database, catalog, &acquire_material_program_production, nullptr));
   static_cast<void>(renderer::bind_material_parameters(
       database, catalog, renderer::program_parameter_store()));
+}
+
+void reload_shaders_production(renderer::AssetDatabase *database,
+                               const content::AssetCatalog *catalog) noexcept {
+  renderer::check_shader_reload();
+  static_cast<void>(renderer::recheck_material_programs(
+      database, catalog, &acquire_material_program_production, nullptr));
 }
 
 } // namespace engine::runtime

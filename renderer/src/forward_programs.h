@@ -54,9 +54,13 @@ register_skinned_shading_program(ForwardPrograms &programs,
 /// first time it is asked for, when its program and skinned sibling load
 /// from the cooked fragment variants beside `surfacePath` with the
 /// forward vertex stage; every later call for the surface answers the
-/// same id without loading. An id whose program did not load stays the
-/// surface's and reports loaded false. {0, false}, logged once, when
-/// every id past the presets is claimed. Main thread.
+/// same id. An id whose program did not load stays the surface's and
+/// reports loaded false, and a later call loads it once a cook has
+/// written its fragment since the last try (cooked_shader_stamp), so a
+/// surface cooked after a material named it draws without a restart. A
+/// loaded program follows its recook through the shader system's own
+/// reload. {0, false}, logged once, when every id past the presets is
+/// claimed. Main thread.
 AcquiredProgram
 acquire_authored_shading_program(ForwardPrograms &programs,
                                  std::uint64_t surface,

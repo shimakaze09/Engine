@@ -6,7 +6,8 @@
 // reflects the file, the ungated close primitive does not discard
 // already-applied live edits, undo on a child hands a field back to its
 // parent, an undo or redo shows in the panel's fields, and the material's
-// own parameter values edit, undo and save the same way.
+// own parameter values, and the authored program it names, edit, undo and
+// save the same way.
 
 #include "editor_commands.h"
 #include "editor_material_edit.h"
@@ -680,6 +681,59 @@ int check_parameter_edit_and_undo() noexcept {
   return finish(0);
 }
 
+/// EXPECTATION (#644): picking an authored surface as the material's
+/// program applies live, is one undo step, and Save writes it as the
+/// surface's identity; undo hands the material back to its shading model.
+int check_program_edit_and_save() noexcept {
+  if (!write_file(kOsPath, "{\"version\":4,\"shadingModel\":\"toon\"}")) {
+    return 500;
+  }
+  MaterialEditScope scope;
+  const auto finish = [&](int result) noexcept {
+    remove_file(kOsPath);
+    return result;
+  };
+  if (!scope.valid()) {
+    return finish(501);
+  }
+  constexpr const char *kSurfacePath =
+      "edmatpanel/editor_material_toon.surface";
+  const auto surface = engine::tests::catalog_material_asset(
+      scope.serviceCatalog.get(), kSurfacePath,
+      engine::content::AssetTypeTag::Surface);
+  open_material_editor(kVirtualPath);
+  MaterialEditorState &state = material_editor_state();
+  if ((surface.text[0] == '\0') || !state.found ||
+      (state.buffer.program != 0U)) {
+    return finish(502);
+  }
+  const engine::renderer::Material before = state.buffer;
+  const engine::renderer::MaterialTextureSlots beforeSlots = state.textureSlots;
+  const std::uint64_t surfaceId =
+      engine::content::make_asset_id_from_path(kSurfacePath);
+  state.buffer.program = surfaceId;
+  material_editor_apply_frame(before, beforeSlots, true, false);
+  const auto live = []() noexcept {
+    return engine::runtime::editor_load_material(kVirtualPath).params.program;
+  };
+  if ((live() != surfaceId) || !material_editor_is_dirty() ||
+      !material_editor_history().can_undo()) {
+    return finish(503); // the pick did not apply live as one step
+  }
+  char expected[96] = {};
+  std::snprintf(expected, sizeof(expected), "\"program\": \"%s\"",
+                surface.text);
+  char onDisk[512] = {};
+  if (!save_material_editor() || !read_file(kOsPath, onDisk, sizeof(onDisk)) ||
+      (std::strstr(onDisk, expected) == nullptr)) {
+    return finish(504); // Save did not write the program
+  }
+  if (!material_editor_history().undo() || (live() != 0U)) {
+    return finish(505); // undo did not hand back the shading model
+  }
+  return finish(0);
+}
+
 int main() {
   if (!engine::core::initialize_vfs()) {
     return 1;
@@ -716,6 +770,9 @@ int main() {
   }
   if (result == 0) {
     result = check_parameter_edit_and_undo();
+  }
+  if (result == 0) {
+    result = check_program_edit_and_save();
   }
 
   engine::core::shutdown_vfs();

@@ -23,6 +23,13 @@ This gate reads both and fails when the first names a set the second does
 not cook. It also fails when a model is absent from the variant table,
 because that is the same silent fallback one layer earlier.
 
+An authored surface (#644) has the same two tables in other places: the
+renderer asks a surface's program for the variants its
+`load_authored_variant` calls in `forward_programs.cpp` name, and the
+packer's surface cook writes the sets `surface_variants()` lists in
+`tools/asset_packer/surface_importer.cpp`. Every set the first can ask
+for must be among the second's.
+
 `PBR_FULL` is requested or not depending on the device's sampler budget,
 so both forms of every model's set must be cooked — the engine picks
 between them at runtime and cannot know at cook time which a given GPU
@@ -46,6 +53,7 @@ MATERIAL_HEADER = "renderer/include/engine/renderer/material.h"
 VARIANT_SOURCE = "renderer/src/forward_programs.cpp"
 MANIFEST = "engine_assets/shaders/bgfx/shaders.manifest"
 FORWARD_SOURCE = "pbr.fs.sc"
+SURFACE_COOK = "tools/asset_packer/surface_importer.cpp"
 # The model whose program is the forward default: it needs no define,
 # because it is what every other model falls back to.
 DEFAULT_MODEL = "Pbr"
@@ -58,6 +66,15 @@ ENUMERATOR_RE = re.compile(r"(\w+)\s*=")
 # {ShadingModel::Toon, "ENGINE_SHADING_TOON", "toon"}
 VARIANT_ROW_RE = re.compile(
     r"\{\s*ShadingModel::(\w+)\s*,\s*\"([^\"]+)\"\s*,\s*\"[^\"]*\"\s*\}")
+# load_authored_variant(programs, surfacePath, "SKINNED") or ..., nullptr)
+AUTHORED_REQUEST_RE = re.compile(
+    r"load_authored_variant\(\s*\w+\s*,\s*\w+\s*,\s*"
+    r"(?:nullptr|\"(\w+)\")\s*\)")
+# surface_variants() { return {{}, {"PBR_FULL"}, ...}; }
+SURFACE_VARIANTS_RE = re.compile(
+    r"surface_variants\(\)\s*\{\s*return\s*\{(.*?)\};", re.DOTALL)
+SET_RE = re.compile(r"\{([^{}]*)\}")
+NAME_RE = re.compile(r"\"(\w+)\"")
 
 
 def shading_models(root: pathlib.Path) -> list[str]:
@@ -102,6 +119,34 @@ def cooked_variant_keys(root: pathlib.Path, source: str) -> set[frozenset]:
     return keys
 
 
+def authored_requests(root: pathlib.Path) -> list[frozenset]:
+    """Every define set the renderer can ask an authored surface for."""
+    text = (root / VARIANT_SOURCE).read_text(encoding="utf-8")
+    siblings = AUTHORED_REQUEST_RE.findall(text)
+    if not siblings:
+        raise SystemExit("check_shader_variants: parsed no "
+                         "load_authored_variant calls; the authored-surface "
+                         "audit would pass vacuously")
+    requests: list[frozenset] = []
+    for sibling in siblings:
+        base = frozenset({sibling}) if sibling else frozenset()
+        requests.append(base)
+        requests.append(base | {OPTIONAL_DEFINE})
+    return requests
+
+
+def surface_cook_keys(root: pathlib.Path) -> set[frozenset]:
+    """The define sets the surface cook writes."""
+    text = (root / SURFACE_COOK).read_text(encoding="utf-8")
+    match = SURFACE_VARIANTS_RE.search(text)
+    if match is None:
+        raise SystemExit("check_shader_variants: could not find "
+                         "surface_variants(); the authored-surface audit "
+                         "would pass vacuously")
+    return {frozenset(NAME_RE.findall(body))
+            for body in SET_RE.findall(match.group(1))}
+
+
 def describe(defines: frozenset) -> str:
     """A define set as the cook names it, for a readable finding."""
     return "-".join(sorted(defines)) if defines else "default"
@@ -141,6 +186,16 @@ def main() -> int:
                 f"cook it, so that stage falls back to its default binary "
                 f"in silence; add \"{describe(wanted)}\" to its variants")
 
+    surfaceCooked = surface_cook_keys(root)
+    authored = authored_requests(root)
+    for wanted in authored:
+        if wanted not in surfaceCooked:
+            findings.append(
+                f"  authored surfaces: the renderer can request "
+                f"[{', '.join(sorted(wanted))}] but {SURFACE_COOK} does not "
+                f"cook it, so that stage falls back to its default binary "
+                f"in silence; add it to surface_variants()")
+
     if findings:
         print("shader variant audit failed:")
         for finding in findings:
@@ -149,7 +204,9 @@ def main() -> int:
 
     print(f"shader variant audit passed: {len(models)} shading model(s), "
           f"{len(required)} requestable {FORWARD_SOURCE} variant(s) all "
-          f"cooked among the manifest's {len(cooked)}")
+          f"cooked among the manifest's {len(cooked)}, and "
+          f"{len(set(authored))} requestable authored-surface variant(s) "
+          f"among the surface cook's {len(surfaceCooked)}")
     return 0
 
 

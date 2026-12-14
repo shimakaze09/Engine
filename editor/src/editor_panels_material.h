@@ -15,10 +15,11 @@ namespace engine::editor {
 /// open_material_editor in editor_material_edit.h); a no-op when closed.
 void draw_material_editor_panel() noexcept;
 
-/// Draws `params`'s shading model as a greyed Shader row: a material
-/// shown where it is not edited, as Unity greys a material its Inspector
-/// cannot edit. On the current window's property columns. Main thread,
-/// inside a window.
+/// Draws `params`'s shading model as a greyed Shader row, and the
+/// authored surface it names under it as a greyed Program row: a
+/// material shown where it is not edited, as Unity greys a material its
+/// Inspector cannot edit. On the current window's property columns. Main
+/// thread, inside a window.
 void draw_material_shader(const renderer::Material &params) noexcept;
 
 /// Draws a Textures heading and each of `slots`' textures under it,

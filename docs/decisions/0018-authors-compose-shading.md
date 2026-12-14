@@ -10,9 +10,11 @@ program a material draws through. Step 2 (#644) in progress: a program
 is a wrapped surface fragment, and the three presets are already
 fragments behind that contract (`engine_assets/shaders/bgfx/surface.sh`);
 an authored fragment is a `.surface` source the packer cooks into the
-forward pass's variants, and a material names one as its "program",
-which the renderer registers past the presets. Its hot reload and its
-place in the material editor are still to come.
+forward pass's variants, a material names one as its "program" (in the
+material editor too), the renderer registers it past the presets, and
+the editor's hot reload follows its recook. A surface cannot yet declare
+parameters of its own for a material to carry, and its variants still
+cook from the command line rather than on demand (#421).
 
 ## Context
 

@@ -41,6 +41,8 @@ constexpr const char *kShadingModelNames[] = {"Physically Based", "Toon",
                                               "Unlit"};
 static_assert(std::size(kShadingModelNames) == renderer::kShadingModelCount,
               "name every shading model the renderer defines");
+/// What a material with no authored program shades with.
+constexpr const char *kShadingModelProgram = "Shading Model";
 
 /// Draws every scalar/vector/enum field; returns true if any changed.
 bool draw_scalar_fields(renderer::Material &params) noexcept {
@@ -53,6 +55,11 @@ bool draw_scalar_fields(renderer::Material &params) noexcept {
     params.shadingModel = static_cast<renderer::ShadingModel>(shadingModel);
     changed = true;
   }
+  // An authored surface shades the material in its model's place once
+  // the surface's program loads; the empty value is the model itself.
+  changed |= draw_asset_reference_picker(
+      "Program", content::AssetTypeTag::Surface, &params.program, nullptr,
+      kShadingModelProgram);
   // Both are linear, as the shaders read them; the fields show and pick
   // their sRGB encoding so the swatch matches the surface.
   changed |= inspector_linear_color3("Albedo", &params.albedo.x);
@@ -285,10 +292,16 @@ void draw_material_heading(const MaterialEditorState &state) noexcept {
 
 void draw_material_shader(const renderer::Material &params) noexcept {
   int shadingModel = static_cast<int>(params.shadingModel);
+  // A copy behind a disabled scope, as the texture pickers below are.
+  std::uint64_t program = params.program;
   ImGui::BeginDisabled();
   static_cast<void>(
       inspector_combo("Shader", &shadingModel, kShadingModelNames,
                       static_cast<int>(renderer::kShadingModelCount)));
+  if (program != content::kInvalidAssetId) {
+    static_cast<void>(draw_asset_reference_picker(
+        "Program", content::AssetTypeTag::Surface, &program));
+  }
   ImGui::EndDisabled();
 }
 

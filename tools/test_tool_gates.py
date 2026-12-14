@@ -1062,9 +1062,14 @@ def test_asset_identity_gate():
         check_checkout([script], "identity: this checkout passes")
 
 
-def write_variant_fixture(root, models, rows, variants):
-    """A tree with just the three files the shader-variant gate reads: the
-    ShadingModel enum, the engine's variant table, and the cook manifest."""
+SURFACE_COOK_SETS = '{}, {"PBR_FULL"}, {"SKINNED"}, {"PBR_FULL", "SKINNED"}'
+
+
+def write_variant_fixture(root, models, rows, variants,
+                          surface_sets=SURFACE_COOK_SETS):
+    """A tree with just the files the shader-variant gate reads: the
+    ShadingModel enum, the engine's variant table and its authored-surface
+    requests, the cook manifest, and the surface cook's variant list."""
     header = root / "renderer" / "include" / "engine" / "renderer"
     header.mkdir(parents=True, exist_ok=True)
     enumerators = ", ".join("%s = %dU" % (name, index)
@@ -1080,8 +1085,15 @@ def write_variant_fixture(root, models, rows, variants):
                                                     model.lower())
         for model, define in rows)
     (source / "forward_programs.cpp").write_text(
-        "    const ModelVariant kModelVariants[] = {\n%s};\n" % table,
+        "    const ModelVariant kModelVariants[] = {\n%s};\n" % table +
+        "  load_authored_variant(programs, surfacePath, nullptr);\n"
+        "  load_authored_variant(programs, surfacePath, \"SKINNED\");\n",
         encoding="utf-8")
+    packer = root / "tools" / "asset_packer"
+    packer.mkdir(parents=True, exist_ok=True)
+    (packer / "surface_importer.cpp").write_text(
+        "std::vector<std::vector<std::string>> surface_variants() {\n"
+        "  return {%s};\n}\n" % surface_sets, encoding="utf-8")
 
     manifest = root / "engine_assets" / "shaders" / "bgfx"
     manifest.mkdir(parents=True, exist_ok=True)
@@ -1143,6 +1155,20 @@ def test_shader_variant_gate():
               "variants: a model with no variant-table row fails")
         check("Sketch" in completed.stdout,
               "variants: the finding names the untabled model")
+
+        # A surface's program is asked for its skinned sibling with and
+        # without PBR_FULL, so a surface cook missing one falls back in
+        # silence as a preset would.
+        uncooked = write_variant_fixture(
+            tmp / "surface", ["Pbr", "Toon", "Unlit"], rows, every,
+            '{}, {"PBR_FULL"}, {"SKINNED"}')
+        completed = subprocess.run(
+            [sys.executable, script, "--root", str(uncooked)],
+            capture_output=True, text=True)
+        check(completed.returncode != 0,
+              "variants: a surface cook missing a requested set fails")
+        check("PBR_FULL, SKINNED" in completed.stdout,
+              "variants: the finding names the uncooked surface set")
 
         # The default model is what everything else falls back to, so it
         # needs no define and no row.

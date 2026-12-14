@@ -366,6 +366,49 @@ ShaderProgramHandle load_authored_variant(const ForwardPrograms &programs,
                                         count);
 }
 
+/// The stamp of the fragment binary `surfacePath`'s program reads.
+std::int64_t authored_stamp(const ForwardPrograms &programs,
+                            const char *surfacePath) noexcept {
+  ShaderDefine defines[3] = {};
+  const std::size_t count =
+      variant_defines(defines, nullptr, nullptr, programs.fullVariants);
+  return cooked_shader_stamp(surfacePath, defines, count);
+}
+
+/// Loads and registers id `id`'s program and skinned sibling from
+/// `surfacePath`'s cook, noting the cook it read; whether the program
+/// loaded.
+bool load_authored_program(ForwardPrograms &programs, std::uint8_t id,
+                           const char *surfacePath) noexcept {
+  programs.authoredStamps[id] = authored_stamp(programs, surfacePath);
+  const bool loaded =
+      register_shading_program(
+          programs, id,
+          load_authored_variant(programs, surfacePath, nullptr)) ==
+      ShadingProgramRegistration::Registered;
+  static_cast<void>(register_skinned_shading_program(
+      programs, id, load_authored_variant(programs, surfacePath, "SKINNED")));
+  return loaded;
+}
+
+/// Tries claimed id `id`'s program again, if a cook has written its
+/// fragment since the last try; whether it is loaded now.
+bool retry_authored_program(ForwardPrograms &programs, std::uint8_t id,
+                            const char *surfacePath) noexcept {
+  if (authored_stamp(programs, surfacePath) == programs.authoredStamps[id]) {
+    return false;
+  }
+  if (!load_authored_program(programs, id, surfacePath)) {
+    return false;
+  }
+  char message[384] = {};
+  std::snprintf(message, sizeof(message),
+                "authored surface '%s' loaded once its cook appeared",
+                surfacePath);
+  core::log_message(core::LogLevel::Info, "renderer", message);
+  return true;
+}
+
 } // namespace
 
 AcquiredProgram
@@ -377,8 +420,10 @@ acquire_authored_shading_program(ForwardPrograms &programs,
   }
   if (const std::uint8_t claimed = find_authored_id(programs, surface);
       claimed != 0U) {
-    return AcquiredProgram{claimed, programs.shadingShaders[claimed] !=
-                                        kInvalidShaderProgram};
+    const bool loaded =
+        (programs.shadingShaders[claimed] != kInvalidShaderProgram) ||
+        retry_authored_program(programs, claimed, surfacePath);
+    return AcquiredProgram{claimed, loaded};
   }
   const std::uint8_t id = free_authored_id(programs);
   if (id == 0U) {
@@ -392,14 +437,7 @@ acquire_authored_shading_program(ForwardPrograms &programs,
     return AcquiredProgram{};
   }
   programs.authoredSurfaces[id] = surface;
-  const bool loaded =
-      register_shading_program(
-          programs, id,
-          load_authored_variant(programs, surfacePath, nullptr)) ==
-      ShadingProgramRegistration::Registered;
-  static_cast<void>(register_skinned_shading_program(
-      programs, id, load_authored_variant(programs, surfacePath, "SKINNED")));
-  return AcquiredProgram{id, loaded};
+  return AcquiredProgram{id, load_authored_program(programs, id, surfacePath)};
 }
 
 ShadingProgramRegistration

@@ -41,7 +41,48 @@ bool resolve_record_program(const content::AssetCatalog &catalog,
   return true;
 }
 
+/// Whether record `i` is a Ready material naming a program, with an id
+/// for it (`resolved`) or without one.
+bool names_program(const AssetDatabase &database, std::size_t i,
+                   bool resolved) noexcept {
+  const MaterialAssetRecord &record = database.materialAssets[i];
+  return database.materialOccupied[i] &&
+         (record.state == content::AssetState::Ready) &&
+         (record.params.program != content::kInvalidAssetId) &&
+         ((record.params.authoredProgram != 0U) == resolved);
+}
+
 } // namespace
+
+std::size_t recheck_material_programs(AssetDatabase *database,
+                                      const content::AssetCatalog *catalog,
+                                      MaterialProgramAcquireFn acquireFn,
+                                      void *userData) noexcept {
+  if ((database == nullptr) || (catalog == nullptr) || (acquireFn == nullptr)) {
+    return 0U;
+  }
+  std::size_t loaded = 0U;
+  for (std::size_t i = 0U; i < database->materialAssets.size(); ++i) {
+    if (!names_program(*database, i, true)) {
+      continue;
+    }
+    MaterialAssetRecord &record = database->materialAssets[i];
+    const content::AssetMetadata *surface =
+        content::find_asset_metadata(catalog, record.params.program);
+    if (surface == nullptr) {
+      continue;
+    }
+    const AcquiredProgram acquired =
+        acquireFn(surface->assetId, surface->filePath.data(), userData);
+    if (acquired.programId != 0U) {
+      record.params.authoredProgram = acquired.programId;
+    }
+    if (acquired.loaded) {
+      ++loaded;
+    }
+  }
+  return loaded;
+}
 
 std::size_t resolve_material_programs(AssetDatabase *database,
                                       const content::AssetCatalog *catalog,
@@ -52,13 +93,10 @@ std::size_t resolve_material_programs(AssetDatabase *database,
   }
   std::size_t resolved = 0U;
   for (std::size_t i = 0U; i < database->materialAssets.size(); ++i) {
-    MaterialAssetRecord &record = database->materialAssets[i];
-    if (!database->materialOccupied[i] ||
-        (record.state != content::AssetState::Ready) ||
-        (record.params.program == content::kInvalidAssetId) ||
-        (record.params.authoredProgram != 0U)) {
+    if (!names_program(*database, i, false)) {
       continue;
     }
+    MaterialAssetRecord &record = database->materialAssets[i];
     if (resolve_record_program(*catalog, record, acquireFn, userData)) {
       ++resolved;
     }

@@ -14,10 +14,11 @@ namespace engine::renderer {
 /// The program id the authored surface `surface` (its content::AssetId)
 /// draws through in the live render backend, claimed and loaded from the
 /// cooked variants beside `surfacePath` (a VFS path) the first time it is
-/// asked for and the same id on every later call. The ids hold for the
-/// backend's lifetime, which is the engine run's. {0, false} with no
-/// live backend or no free id (logged once). Main thread; allocates only
-/// in the shader system's first load of the program.
+/// asked for and the same id on every later call, which also loads a
+/// program that did not load once a cook has written it since. The ids
+/// hold for the backend's lifetime, which is the engine run's. {0, false}
+/// with no live backend or no free id (logged once). Main thread;
+/// allocates only in the shader system's load of the program.
 AcquiredProgram acquire_authored_program(std::uint64_t surface,
                                          const char *surfacePath) noexcept;
 

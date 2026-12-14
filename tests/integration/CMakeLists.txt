@@ -259,8 +259,9 @@ if(TARGET bgfx_shader_cook)
         PROPERTIES LABELS integration
     )
 
-    # The GPU host draws a material naming the surface the driver cooks
-    # into the sample project; the driver removes both again.
+    # The GPU host draws materials naming the surfaces the driver cooks
+    # into the sample project, before and after a recook; the driver
+    # removes them again.
     engine_add_executable_target(authored_surface_gpu_host
         SOURCES
         authored_surface_gpu_test.cpp
@@ -281,6 +282,7 @@ if(TARGET bgfx_shader_cook)
             "-DENGINE_SHADERS=${CMAKE_SOURCE_DIR}/engine_assets/shaders/bgfx"
             "-DHOST=$<TARGET_FILE:authored_surface_gpu_host>"
             "-DSURFACE=${CMAKE_SOURCE_DIR}/tests/data/soft_toon.surface"
+            "-DSTAGING=${CMAKE_CURRENT_BINARY_DIR}/authored_surface_recook"
             "-DBUILD_ROOT=${CMAKE_BINARY_DIR}"
             "-DSOURCE_ROOT=${CMAKE_SOURCE_DIR}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/authored_surface_gpu_test.cmake

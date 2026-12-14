@@ -54,6 +54,10 @@ struct ForwardPrograms final {
   /// material naming the surface draws through one entry
   /// (acquire_authored_shading_program).
   std::array<std::uint64_t, kMaxShadingPrograms> authoredSurfaces{};
+  /// Each claimed id's cooked fragment as its last load read it
+  /// (cooked_shader_stamp), so a program that did not load is tried again
+  /// only once a cook has written it anew.
+  std::array<std::int64_t, kMaxShadingPrograms> authoredStamps{};
   /// Whether the variants load with PBR_FULL, decided once from the
   /// device's samplers, so an authored program matches the presets.
   bool fullVariants = false;

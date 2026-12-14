@@ -1319,7 +1319,7 @@ void EnginePipeline::Impl::stage_hot_reload() noexcept {
   }
   hotReloadDueSeconds = 0.0;
   frameHotReloadPolls = 1U;
-  renderer::check_shader_reload();
+  runtime::reload_shaders_production(assetDatabase.get(), assetCatalog.get());
   scripting::check_script_reload();
   static_cast<void>(poll_sound_reloads(audioSources, assetCatalog.get()));
   // A reload drops the handles of the materials that use the texture; the

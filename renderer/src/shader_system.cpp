@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <new>
 
@@ -699,6 +700,36 @@ DeviceProgramHandle shader_device_program(ShaderProgramHandle handle) noexcept {
 }
 
 std::uint64_t shader_reload_epoch() noexcept { return g_reloadEpoch; }
+
+std::int64_t cooked_shader_stamp(const char *sourcePath,
+                                 const ShaderDefine *defines,
+                                 std::size_t defineCount) noexcept {
+  const RenderDevice *dev = render_device();
+  if ((sourcePath == nullptr) || (defineCount > kMaxShaderDefines) ||
+      ((defineCount > 0U) && (defines == nullptr)) || (dev == nullptr) ||
+      !dev->caps.cookedPrograms || (dev->cooked_program_profile == nullptr)) {
+    return 0;
+  }
+  ShaderDefineCopy copies[kMaxShaderDefines] = {};
+  for (std::size_t i = 0U; i < defineCount; ++i) {
+    core::copy_string(copies[i].name, kMaxDefineNameLength, defines[i].name);
+    core::copy_string(copies[i].value, kMaxDefineValueLength,
+                      normalized_define_value(defines[i]));
+  }
+  const char *profile = dev->cooked_program_profile();
+  char path[kMaxPathLength * 2U] = {};
+  // In the order read_cooked_stage tries them.
+  for (const std::size_t count : {defineCount, std::size_t{0U}}) {
+    if (build_cooked_shader_path(sourcePath, copies, count, profile, path,
+                                 sizeof(path))) {
+      const std::int64_t stamp = core::vfs_file_mtime(path);
+      if (stamp != 0) {
+        return stamp;
+      }
+    }
+  }
+  return 0;
+}
 
 void check_shader_reload() noexcept {
   if (!g_initialized) {

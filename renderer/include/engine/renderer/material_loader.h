@@ -190,6 +190,18 @@ std::size_t resolve_material_programs(AssetDatabase *database,
                                       MaterialProgramAcquireFn acquireFn,
                                       void *userData) noexcept;
 
+/// Asks acquireFn again for every loaded material that has a program id,
+/// so a program that did not load loads once its surface cooks: the
+/// editor's hot reload poll, where a cook can land while the engine
+/// runs. A program that did load follows its recook through the shader
+/// system's own reload, and the answer for it costs a lookup. Main
+/// thread; allocates nothing. Returns how many of those materials' programs
+/// are loaded.
+std::size_t recheck_material_programs(AssetDatabase *database,
+                                      const content::AssetCatalog *catalog,
+                                      MaterialProgramAcquireFn acquireFn,
+                                      void *userData) noexcept;
+
 /// Brings every loaded material's parameter block in `store` up to date
 /// (material_parameter_values.h, program_parameters.h): each material
 /// whose parent chain authors values gets a block for the program its

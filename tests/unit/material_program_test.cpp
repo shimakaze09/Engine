@@ -5,7 +5,10 @@
 // clears it; a save writes the key only where a program is set, and null
 // where a child clears it; resolve_material_programs gives each material
 // the id the acquire callback claims, asks once per material until one is
-// claimed, and asks again after a reload; a live edit keeps the program's
+// claimed, and asks again after a reload; recheck_material_programs asks
+// again for every material holding an id, and only for those, so the
+// backend can load one whose surface has since cooked; a live edit keeps
+// the program's
 // catalog edge and its registered id, and one that changes the program
 // moves the edge and clears the id; and the draw key carries the program
 // a material draws through.
@@ -339,6 +342,42 @@ int check_resolve(AssetDatabase *database) noexcept {
   return 0;
 }
 
+/// EXPECTATION: the hot reload's recheck asks the backend again for every
+/// material that holds a program id -- whatever it answered before --
+/// and for no other, and counts the programs it reports loaded.
+int check_recheck(AssetDatabase *database) noexcept {
+  const auto surface = engine::tests::catalog_material_asset(
+      g_catalog, kSurfacePath, engine::content::AssetTypeTag::Surface);
+  if (!write_material(kParentOs, nullptr, quoted(surface).text) ||
+      !write_material(kChildOs, nullptr, nullptr)) {
+    return 70;
+  }
+  const auto named =
+      engine::renderer::load_material_asset(database, g_catalog, kParentPath);
+  const auto plain =
+      engine::renderer::load_material_asset(database, g_catalog, kChildPath);
+  FakeBackend backend{};
+  if (!named.has_value() || !plain.has_value() ||
+      (engine::renderer::recheck_material_programs(
+           database, g_catalog, &fake_acquire, &backend) != 0U) ||
+      (backend.calls != 0)) {
+    return 71; // a material with no id yet is resolve's, not the recheck's
+  }
+  backend.answer = AcquiredProgram{7U, false};
+  if (engine::renderer::resolve_material_programs(
+          database, g_catalog, &fake_acquire, &backend) != 1U) {
+    return 72;
+  }
+  backend.answer = AcquiredProgram{7U, true};
+  if ((engine::renderer::recheck_material_programs(
+           database, g_catalog, &fake_acquire, &backend) != 1U) ||
+      (backend.calls != 2) ||
+      (params_of(database, *named)->authoredProgram != 7U)) {
+    return 73;
+  }
+  return 0;
+}
+
 /// EXPECTATION: an editor edit of another field keeps the material's edge
 /// to its surface and the id its program is registered under, whatever
 /// id the editor's copy of the record holds; an edit to another surface
@@ -429,7 +468,7 @@ int main() {
 
   int result = check_program_id();
   for (const Check check : {&check_reads, &check_inheritance, &check_saves,
-                            &check_resolve, &check_live_edit}) {
+                            &check_resolve, &check_live_edit, &check_recheck}) {
     if (result != 0) {
       break;
     }

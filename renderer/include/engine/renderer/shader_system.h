@@ -93,6 +93,16 @@ std::size_t shader_program_capacity() noexcept;
 // Call once per frame.
 void check_shader_reload() noexcept;
 
+/// The modification time (core::vfs_file_mtime) of the cooked binary a
+/// load of the stage whose source is `sourcePath`, with `defines`, would
+/// read in the live device's profile: its flagged cook, else its default
+/// one, as a load falls back. 0 when neither exists, or with no device
+/// that loads cooked programs. A watcher of a program that has not loaded
+/// compares it to learn when a cook wrote what it needs. Main thread.
+std::int64_t cooked_shader_stamp(const char *sourcePath,
+                                 const ShaderDefine *defines,
+                                 std::size_t defineCount) noexcept;
+
 /// Monotonic count of successful program (re)links. Caches that store
 /// device program handles or resolved ShaderParams snapshot this and
 /// re-resolve when it changes — a relink replaces the device program, so
