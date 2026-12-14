@@ -1,7 +1,8 @@
-// Pins how scenes carry render layers (#937): a mesh's layers and Cast
-// Shadows and a camera's culling mask round-trip exactly through the
-// production scene writer and reader, and save byte-identically twice; a
-// mesh and a camera left at their defaults write none of the three keys,
+// Pins how scenes carry render layers (#937, #637): a mesh's layers and
+// Cast Shadows and a camera's culling and overlay masks round-trip exactly
+// through the production scene writer and reader, and save
+// byte-identically twice; a mesh and a camera left at their defaults write
+// none of the four keys,
 // so scenes that never set them keep their form; and a present value of the
 // wrong type refuses the load and leaves the destination World unchanged.
 
@@ -83,6 +84,7 @@ int check_round_trip() noexcept {
   mesh.castShadows = false;
   CameraComponent camera{};
   camera.cullingMask = 0x00000005U;
+  camera.overlayMask = 0x40000008U;
   if (!author(*source, mesh, camera)) {
     return 2;
   }
@@ -99,10 +101,13 @@ int check_round_trip() noexcept {
     return 4;
   }
   if ((readMesh.layers != 0x80000006U) || readMesh.castShadows ||
-      (readCamera.cullingMask != 0x00000005U)) {
-    std::fprintf(stderr, "FAIL: layers %08x, castShadows %d, mask %08x\n",
+      (readCamera.cullingMask != 0x00000005U) ||
+      (readCamera.overlayMask != 0x40000008U)) {
+    std::fprintf(stderr,
+                 "FAIL: layers %08x, castShadows %d, mask %08x, overlay "
+                 "%08x\n",
                  readMesh.layers, readMesh.castShadows ? 1 : 0,
-                 readCamera.cullingMask);
+                 readCamera.cullingMask, readCamera.overlayMask);
     return 5;
   }
   static SceneBuffer second{};
@@ -134,7 +139,8 @@ int check_defaults_are_omitted() noexcept {
   }
   if (contains(buffer, size, "\"layers\"") ||
       contains(buffer, size, "\"castShadows\"") ||
-      contains(buffer, size, "\"cullingMask\"")) {
+      contains(buffer, size, "\"cullingMask\"") ||
+      contains(buffer, size, "\"overlayMask\"")) {
     std::fprintf(stderr, "FAIL: a default was written\n");
     return 23;
   }
@@ -142,13 +148,15 @@ int check_defaults_are_omitted() noexcept {
   CameraComponent readCamera{};
   readMesh.layers = 0U;
   readCamera.cullingMask = 0U;
+  readCamera.overlayMask = 1U;
   if (!engine::runtime::load_scene(*loaded, buffer.data(), size) ||
       !first_components(*loaded, &readMesh, &readCamera)) {
     return 24;
   }
   if ((readMesh.layers != engine::math::kRenderLayerDefault) ||
       !readMesh.castShadows ||
-      (readCamera.cullingMask != engine::math::kRenderLayersAll)) {
+      (readCamera.cullingMask != engine::math::kRenderLayersAll) ||
+      (readCamera.overlayMask != 0U)) {
     return 25;
   }
   return 0;
@@ -168,6 +176,10 @@ int check_malformed_values_refuse() noexcept {
       "\"CameraComponent\":{\"cullingMask\":1.5}}}]}",
       "{\"version\":6,\"entities\":[{\"components\":{"
       "\"CameraComponent\":{\"cullingMask\":null}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{"
+      "\"CameraComponent\":{\"overlayMask\":\"ui\"}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{"
+      "\"CameraComponent\":{\"overlayMask\":4294967296}}}]}",
   };
   int code = 40;
   for (const char *scene : kScenes) {

@@ -276,6 +276,13 @@ struct CameraComponent final {
   /// share a bit with this mask (Unity's Camera.cullingMask, Godot's
   /// Camera3D.cull_mask). Hidden meshes cast no shadow in its view.
   std::uint32_t cullingMask = kRenderLayersAll;
+  /// The render layers the camera draws over its finished image instead,
+  /// after the display transform, so their surfaces show their authored
+  /// colour exactly (a UI plane, a mask, a colour key), as Unity's Render
+  /// Objects after post-processing do. A mesh on one of them is in no other
+  /// pass of the view: not lit, not shadowed, not in the captures. None by
+  /// default.
+  std::uint32_t overlayMask = 0U;
   /// The Post Profile that finishes this camera's image; nil finishes it
   /// with the project's r_tonemap_operator and r_exposure and no grade.
   core::AssetRef postProfileRef{};

@@ -188,9 +188,9 @@ REFLECT_FIELD(farPlane, Float)
 REFLECT_FIELD(priority, Float)
 REFLECT_FIELD(blendSpeed, Float)
 REFLECT_FIELD(active, Bool)
-// cullingMask is not reflected: the camera codec writes it only when it
-// leaves out a layer, which the reflected writer, writing every field,
-// cannot, and the Inspector draws it as a layer mask.
+// cullingMask and overlayMask are not reflected: the camera codec writes
+// each only when it differs from its default, which the reflected writer,
+// writing every field, cannot, and the Inspector draws them as layer masks.
 REFLECT_END()
 
 REFLECT_TYPE(engine::runtime::FoliagePatchComponent)

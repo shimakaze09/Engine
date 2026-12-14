@@ -511,9 +511,9 @@ void main() {
     // display colour: the post stack's exposure and tonemap still act on
     // it, as they act on every pixel, so an authored 1.0 lands wherever
     // the output transform puts it and not at white. A surface that must
-    // show one exact colour on screen — a UI plane, a mask — needs the
-    // output transform not to apply to it, which is a pass-level
-    // decision and not something a shading model can express.
+    // show one exact colour on screen — a UI plane, a mask — goes on one
+    // of its camera's overlay layers, which the overlay pass
+    // (overlay.fs.sc) draws over the finished image instead.
     gl_FragColor = vec4(albedo + emissive, opacity);
 #else
     vec3 F0 = mix(vec3_splat(0.04), albedo, metallic);
