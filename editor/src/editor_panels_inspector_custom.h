@@ -33,6 +33,13 @@ bool draw_audio_source_fields(runtime::Entity entity,
                               runtime::AudioSourceComponent &source,
                               bool editable, bool showAdvanced) noexcept;
 
+/// Draws MaterialSlotsComponent's material picker for each slot past the
+/// first, an empty one showing that the slot draws with slot 0's, the
+/// Mesh's material; returns true if a slot changed. While not `editable`
+/// all of it is disabled.
+bool draw_material_slots_fields(runtime::MaterialSlotsComponent &slots,
+                                bool editable) noexcept;
+
 /// Draws ParticleEmitterComponent's Particle System picker, listing
 /// Particle System assets, ahead of its reflected settings; returns true
 /// if a setting changed. While not `editable` all of it is disabled.

@@ -86,7 +86,9 @@
   X(AudioSourceComponent, kJsonKeyAudioSourceComponent, get_audio_source,      \
     add_audio_source, remove_audio_source)                                     \
   X(ParticleEmitterComponent, kJsonKeyParticleEmitterComponent,                \
-    get_particle_emitter, add_particle_emitter, remove_particle_emitter)
+    get_particle_emitter, add_particle_emitter, remove_particle_emitter)       \
+  X(MaterialSlotsComponent, kJsonKeyMaterialSlotsComponent,                    \
+    get_material_slots, add_material_slots, remove_material_slots)
 
 namespace engine::runtime {
 

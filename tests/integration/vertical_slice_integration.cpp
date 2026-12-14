@@ -246,7 +246,7 @@ int main() {
     }
 
     world->begin_update_phase();
-    if (!world->update_transforms(kStepSeconds) ||
+    if (!world->update_transforms_range(0U, world->transform_count()) ||
         !engine::runtime::step_physics(*world, kStepSeconds)) {
       engine::core::shutdown_job_system();
       remove_script_file();

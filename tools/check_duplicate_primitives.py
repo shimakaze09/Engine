@@ -395,6 +395,18 @@ RULES: tuple[Rule, ...] = (
         "bind with bind_pass_target",
     ),
     Rule(
+        name="mesh draws",
+        owner="renderer/src/mesh_draw.cpp",
+        # Each pass used to turn a mesh into a device draw on its own, all of
+        # the whole index buffer; once a mesh has sections, a pass doing
+        # that draws every section with one material (#988).
+        pattern=r"->draw_indexed(?:_instanced)?\s*\(",
+        remedy="include mesh_draw.h and call draw_mesh_section or "
+        "draw_mesh_section_instanced with the command's section",
+        # The particle quad is the pass's own geometry, not a mesh.
+        allowed=("renderer/src/particle_pass.cpp",),
+    ),
+    Rule(
         name="loopback sockets",
         owner="core/include/engine/core/loopback_socket.h",
         # Opening a raw TCP socket or starting Winsock is what a second

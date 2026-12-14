@@ -62,7 +62,7 @@ void reset_collision_pairs() noexcept {
 // Runs hierarchy composition and collision resolution through a full frame.
 [[nodiscard]] bool resolve_frame(engine::runtime::World &world) noexcept {
   world.begin_update_phase();
-  if (!world.update_transforms_range(0U, world.transform_count(), 0.0F) ||
+  if (!world.update_transforms_range(0U, world.transform_count()) ||
       !engine::runtime::resolve_collisions(world)) {
     world.end_frame_phase();
     return false;

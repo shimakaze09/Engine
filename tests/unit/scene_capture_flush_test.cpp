@@ -92,7 +92,8 @@ void record_bind_program(DeviceProgramHandle program) noexcept {
   g_boundProgram = program.value;
 }
 
-void record_draw_indexed(DeviceGeometryHandle, std::int32_t) noexcept {
+void record_draw_indexed(DeviceGeometryHandle, std::int32_t,
+                         std::int32_t) noexcept {
   if (g_drawCount < kMaxDraws) {
     g_drawLog[g_drawCount] = DrawRecord{g_slot0, g_boundTarget, g_boundProgram};
     std::memcpy(g_drawLights[g_drawCount].positions, g_pointPositions,

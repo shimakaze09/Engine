@@ -222,6 +222,24 @@ void draw_reflected_section(runtime::Entity entity, ComponentEditType type,
                          });
 }
 
+/// The Mesh section and, under it, the Material Slots of its sections past
+/// the first; both are asset picks, so Stop-only.
+void draw_mesh_sections(runtime::Entity entity,
+                        bool authoredEditable) noexcept {
+  draw_component_section(
+      entity, ComponentEditType::Mesh, "Mesh", &ComponentEditSnapshot::mesh,
+      authoredEditable, false, true,
+      [entity, authoredEditable](runtime::MeshComponent &c) {
+        return draw_mesh_component_fields(entity, c, authoredEditable);
+      });
+  draw_component_section(
+      entity, ComponentEditType::MaterialSlots, "Material Slots",
+      &ComponentEditSnapshot::materialSlots, authoredEditable, false, true,
+      [authoredEditable](runtime::MaterialSlotsComponent &c) {
+        return draw_material_slots_fields(c, authoredEditable);
+      });
+}
+
 /// Renders every non-identity persistent-component section. One row per
 /// registry entry except Name and Transform (drawn separately above as
 /// entity identity); the count assert below fails the build if a new
@@ -277,13 +295,7 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
         return draw_sky_light_component_fields(c, authoredEditable);
       });
 
-  draw_component_section(entity, ComponentEditType::Mesh, "Mesh",
-                         &ComponentEditSnapshot::mesh, authoredEditable, false,
-                         true,
-                         [entity, authoredEditable](runtime::MeshComponent &c) {
-                           return draw_mesh_component_fields(entity, c,
-                                                             authoredEditable);
-                         });
+  draw_mesh_sections(entity, authoredEditable);
 
   draw_component_section(
       entity, ComponentEditType::FoliagePatch, "Foliage Patch",
@@ -386,7 +398,7 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
 // 19 sections above cover every registry row except Name, Tags,
 // ScriptProperties and Transform; Name and Tags are rows under the entity
 // header, and the Script section draws the script's properties.
-static_assert(kComponentEditTypeCount == 23U,
+static_assert(kComponentEditTypeCount == 24U,
               "a new persistent-component registry row needs both a section "
               "in draw_component_sections and an entry in "
               "editor_inspector_metadata's ComponentMetadata table");

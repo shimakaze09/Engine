@@ -7,6 +7,7 @@
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
+#include "mesh_draw.h"
 #include "target_formats.h"
 
 #include "engine/core/logging.h"
@@ -127,13 +128,7 @@ void draw_moved(const RenderDevice *dev, const VelocityProgram &program,
                       &frame.inverseProjection.columns[0].x);
   dev->set_param_vec4(program.texel, frame.texel);
   dev->set_param_i32(program.depthSampler, static_cast<int>(kDepthUnit));
-  if (mesh.indexCount > 0U) {
-    dev->draw_indexed(mesh.geometry,
-                      static_cast<std::int32_t>(mesh.indexCount));
-  } else {
-    dev->draw(mesh.geometry, PrimitiveTopology::Triangles, 0,
-              static_cast<std::int32_t>(mesh.vertexCount));
-  }
+  static_cast<void>(draw_mesh_section(dev, mesh, command.section));
 }
 
 VelocityFrame velocity_frame(const FrameFlushContext &ctx,

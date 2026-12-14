@@ -344,6 +344,9 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
      "Renders the scene from this object's transform into a texture."},
     {"engine::runtime::FoliagePatchComponent", "Foliage Patch", "Rendering",
      "Instanced foliage placement with wind and LODs."},
+    {"engine::runtime::MaterialSlotsComponent", "Material Slots", "Rendering",
+     "The materials of the Mesh's sections past the first, one per slot; "
+     "an empty slot draws with the Mesh's own material."},
     {"engine::runtime::NavMeshSurfaceComponent", "Nav Mesh Surface",
      "Navigation",
      "Where agents can walk: Bake samples the static colliders inside its "
@@ -352,8 +355,7 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
     {"engine::runtime::AudioSourceComponent", "Audio Source", "Audio",
      "Plays a sound from this object: once or looping, at its position or "
      "flat, starting when play starts."},
-    {"engine::runtime::ParticleEmitterComponent", "Particle Emitter",
-     "Effects",
+    {"engine::runtime::ParticleEmitterComponent", "Particle Emitter", "Effects",
      "Emits the particles of a Particle System asset from this object "
      "during play: sparks, smoke, magic, weather."},
     {"engine::runtime::NavAgentComponent", "Nav Agent", "Navigation",

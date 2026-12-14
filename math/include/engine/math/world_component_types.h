@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "engine/core/asset_identity.h"
+#include "engine/core/mesh_asset.h"
 #include "engine/core/string_util.h"
 #include "engine/math/script_behaviours.h"
 #include "engine/math/vec3.h"
@@ -191,6 +192,20 @@ struct MeshComponent final {
   float metallic = 0.0F;
   float opacity = 1.0F;
   std::uint32_t sceneCaptureSourceId = 0U;
+};
+
+// The materials of a mesh's sections past the first: entry k - 1 is
+// material slot k's (core::MeshAssetSection::materialSlot), and slot 0 is
+// the MeshComponent's own material. A separate component, so only an
+// entity whose mesh has several sections pays for its slots. `materialRefs`
+// are the authored identities; `materialAssetIds` beside them are what the
+// reference pass resolved each to, runtime state never serialized. A slot
+// with no material, or one that is not loaded, draws with slot 0's.
+struct MaterialSlotsComponent final {
+  static constexpr std::size_t kSlots = core::kMaxMeshSections - 1U;
+
+  core::AssetRef materialRefs[kSlots] = {};
+  std::uint64_t materialAssetIds[kSlots] = {};
 };
 
 /// Perspective vs orthographic projection selection for CameraComponent.

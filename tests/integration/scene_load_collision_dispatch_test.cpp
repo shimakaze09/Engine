@@ -109,7 +109,7 @@ bool author_contact_scene(engine::runtime::World &world) noexcept {
 bool run_contact_frame(engine::runtime::World &world) noexcept {
   world.begin_update_phase();
   const bool stepped =
-      world.update_transforms_range(0U, world.transform_count(), kFixedDt) &&
+      world.update_transforms_range(0U, world.transform_count()) &&
       engine::runtime::step_physics(world, kFixedDt) &&
       engine::runtime::resolve_collisions(world, kFixedDt);
   world.commit_update_phase();

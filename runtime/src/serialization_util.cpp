@@ -1176,21 +1176,8 @@ void write_foliage_patch_component(
 
   // Every LOD slot is written, nil included, so a patch's LOD ordering
   // survives a round trip even when a middle slot names nothing.
-  writer.begin_array(kFoliageMeshRefsField);
-  for (std::size_t i = 0U; i < FoliagePatchComponent::kMaxLods; ++i) {
-    // A slot naming nothing writes the empty string rather than being
-    // skipped: the array is positional, so every slot has to occupy its
-    // index. Formatting itself has no failing case on a buffer sized for
-    // the longest form, so an empty slot here always means a nil
-    // reference and never a dropped one.
-    char text[content::kAssetRefTextLength + 1U] = {};
-    if (core::asset_ref_is_valid(component.meshRefs[i])) {
-      static_cast<void>(
-          content::format_asset_ref(component.meshRefs[i], text, sizeof(text)));
-    }
-    writer.write_string_value(text);
-  }
-  writer.end_array();
+  write_asset_ref_array(writer, kFoliageMeshRefsField, component.meshRefs,
+                        FoliagePatchComponent::kMaxLods);
 
   const std::uint32_t instanceCount =
       (component.instanceCount >
@@ -1233,27 +1220,10 @@ bool read_foliage_patch_component(
   core::JsonValue value{};
 
   if (parser.get_object_field(foliageObject, kFoliageMeshRefsField, &value) &&
-      (value.type == core::JsonValue::Type::Array)) {
-    // More LOD slots than the component can hold cannot round-trip: the
-    // load is refused whole rather than dropping the authored tail.
-    const std::size_t count = parser.array_size(value);
-    if (count > FoliagePatchComponent::kMaxLods) {
-      return false;
-    }
-    for (std::size_t i = 0U; i < count; ++i) {
-      core::JsonValue element{};
-      char text[content::kAssetRefTextLength + 1U] = {};
-      if (!parser.get_array_element(value, i, &element) ||
-          !parser.copy_string_strict(element, text, sizeof(text))) {
-        return false;
-      }
-      // An empty slot is an authored "no LOD here", which the writer
-      // emits for a nil reference; anything else must parse.
-      if ((text[0] != '\0') &&
-          !content::parse_asset_ref(text, &component.meshRefs[i])) {
-        return false;
-      }
-    }
+      (value.type == core::JsonValue::Type::Array) &&
+      !read_asset_ref_array(parser, value, component.meshRefs,
+                            FoliagePatchComponent::kMaxLods)) {
+    return false;
   }
 
   if (parser.get_object_field(foliageObject, "density", &value) &&

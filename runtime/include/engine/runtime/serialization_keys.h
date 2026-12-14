@@ -30,6 +30,8 @@ inline constexpr const char *kJsonKeyReflectionProbeComponent =
     "ReflectionProbeComponent";
 inline constexpr const char *kJsonKeyFoliagePatchComponent =
     "FoliagePatchComponent";
+inline constexpr const char *kJsonKeyMaterialSlotsComponent =
+    "MaterialSlotsComponent";
 inline constexpr const char *kJsonKeySceneCaptureComponent =
     "SceneCaptureComponent";
 inline constexpr const char *kJsonKeyNameComponent = "NameComponent";

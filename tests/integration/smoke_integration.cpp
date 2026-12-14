@@ -46,8 +46,8 @@ void run_update_chunk(void *userData) noexcept {
     return;
   }
 
-  static_cast<void>(jobData->world->update_transforms_range(
-      jobData->startIndex, jobData->count, jobData->deltaSeconds));
+  static_cast<void>(jobData->world->update_transforms_range(jobData->startIndex,
+                                                            jobData->count));
   static_cast<void>(engine::runtime::step_physics_range(
       *jobData->world, jobData->startIndex, jobData->count,
       jobData->deltaSeconds));
@@ -259,18 +259,17 @@ bool verify_transform_range_overflow_guard() {
   // Exact ranges must still succeed so a blanket failure cannot pass.
   world->begin_update_phase();
   const bool acceptedOversizedUpdate = world->update_transforms_range(
-      0U, std::numeric_limits<std::size_t>::max(), kStepSeconds);
-  const bool acceptedExactUpdate =
-      world->update_transforms_range(0U, 1U, kStepSeconds);
+      0U, std::numeric_limits<std::size_t>::max());
+  const bool acceptedExactUpdate = world->update_transforms_range(0U, 1U);
   world->commit_update_phase();
 
   const engine::runtime::Entity *entities = nullptr;
-  const engine::runtime::Transform *transforms = nullptr;
+  const engine::runtime::WorldTransform *transforms = nullptr;
   world->begin_render_prep_phase();
-  const bool acceptedOversizedRead = world->read_transform_range(
+  const bool acceptedOversizedRead = world->read_world_transform_range(
       0U, std::numeric_limits<std::size_t>::max(), &entities, &transforms);
   const bool acceptedExactRead =
-      world->read_transform_range(0U, 1U, &entities, &transforms);
+      world->read_world_transform_range(0U, 1U, &entities, &transforms);
   world->end_frame_phase();
 
   return !acceptedOversizedUpdate && acceptedExactUpdate &&

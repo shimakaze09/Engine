@@ -671,8 +671,6 @@ bool World::is_alive(Entity entity) const noexcept {
 
 core::Rng &World::random() noexcept { return m_random; }
 
-const core::Rng &World::random() const noexcept { return m_random; }
-
 void World::seed_random(std::uint64_t seed) noexcept {
   m_random = core::rng_from_seed(seed);
 }

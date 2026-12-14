@@ -7,11 +7,11 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "renderer/src/command_buffer_flush_uniforms.cpp": 1037,
+  "renderer/src/command_buffer_flush_uniforms.cpp": 1030,
   "runtime/include/engine/runtime/world.h": 1446,
   "runtime/src/engine_pipeline.cpp": 2150,
   "runtime/src/scripting_bridge.cpp": 1303,
-  "runtime/src/serialization_util.cpp": 1570,
+  "runtime/src/serialization_util.cpp": 1540,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
   "scripting/src/entity_script_bindings.cpp": 1432,
@@ -279,7 +279,7 @@
     "parameters": [8]
    },
    "draw_component_sections": {
-    "lines": [147]
+    "lines": [141]
    }
   },
   "editor/src/editor_panels_inspector_custom.cpp": {
@@ -990,7 +990,7 @@
    },
    "render_prep_chunk_job": {
     "cognitive": [31],
-    "lines": [118]
+    "lines": [116]
    }
   },
   "runtime/src/save_data.cpp": {
@@ -1070,8 +1070,8 @@
     "lines": [73]
    },
    "read_foliage_patch_component": {
-    "cognitive": [65],
-    "lines": [131]
+    "cognitive": [53],
+    "lines": [114]
    },
    "read_reflected_component": {
     "cognitive": [47],

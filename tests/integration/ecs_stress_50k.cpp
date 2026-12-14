@@ -75,8 +75,7 @@ int main() {
 
   const auto begin = Clock::now(); // wall-clock: diagnostic
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(),
-                                      kStepSeconds)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     std::printf("FAIL: update_transforms_range\n");
     return 5;

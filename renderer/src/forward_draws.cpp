@@ -6,6 +6,7 @@
 #include "forward_draws.h"
 
 #include "command_buffer_context.h"
+#include "mesh_draw.h"
 
 #include "engine/math/mat4.h"
 #include "engine/math/transform.h"
@@ -112,11 +113,8 @@ bool draw_instanced(FrameFlushContext &ctx, ForwardDraws &draws,
     dev->set_param_i32(programs.useInstancingLocation, 1);
   }
   ++ctx.frameStats.drawCalls;
-  ctx.frameStats.triangleCount +=
-      (mesh.indexCount / 3U) * static_cast<std::uint64_t>(batch.count);
-  dev->draw_indexed_instanced(mesh.geometry,
-                              static_cast<std::int32_t>(mesh.indexCount),
-                              static_cast<std::int32_t>(batch.count));
+  ctx.frameStats.triangleCount += draw_mesh_section_instanced(
+      dev, mesh, ctx.commandBufferView.data[batch.first].section, batch.count);
   if (viaProgram) {
     // Back to the run's program, not unconditionally the physically-based
     // one.

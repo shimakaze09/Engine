@@ -69,6 +69,7 @@ engine_add_module_library(engine_runtime
     src/serialization_descriptors.cpp
     src/serialization_camera.cpp
     src/serialization_effects.cpp
+    src/serialization_asset_refs.cpp
     src/service_registry.cpp
     src/timer_manager.cpp
     src/world.cpp

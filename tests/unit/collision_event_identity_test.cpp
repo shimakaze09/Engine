@@ -95,8 +95,7 @@ bool start_scenario(Scenario &s, const char *script) noexcept {
       world.end_update_phase();
       world.begin_update_phase();
     }
-    if (!world.update_transforms_range(0U, world.transform_count(),
-                                       kFixedDt) ||
+    if (!world.update_transforms_range(0U, world.transform_count()) ||
         !engine::runtime::step_physics(world, kFixedDt) ||
         !engine::runtime::resolve_collisions(world, kFixedDt)) {
       world.end_frame_phase();

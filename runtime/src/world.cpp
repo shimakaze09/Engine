@@ -226,26 +226,8 @@ void World::end_end_play_phase() noexcept {
   m_phase = WorldPhase::Input;
 }
 
-void World::for_each_transform(TransformVisitor visitor,
-                               void *userData) const noexcept {
-  if (visitor == nullptr) {
-    return;
-  }
-
-  for (std::size_t i = 0U; i < m_transforms.count(); ++i) {
-    visitor(m_transforms.entity_at(i),
-            m_transforms.component_at(i, m_readStateIndex), userData);
-  }
-}
-
-bool World::update_transforms(float deltaSeconds) noexcept {
-  return update_transforms_range(0U, m_transforms.count(), deltaSeconds);
-}
-
-bool World::update_transforms_range(std::size_t startIndex, std::size_t count,
-                                    float deltaSeconds) noexcept {
-  static_cast<void>(deltaSeconds);
-
+bool World::update_transforms_range(std::size_t startIndex,
+                                    std::size_t count) noexcept {
   // Same contract as the other range APIs: an out-of-bounds range is an
   // error, not a request to clamp.
   const Entity *entities = nullptr;
@@ -297,39 +279,6 @@ bool World::get_transform_update_range(
   *outEntities = entities + startIndex;
   *outReadTransforms = readState + startIndex;
   *outWriteTransforms = writeState + startIndex;
-  return true;
-}
-
-bool World::read_transform_range(
-    std::size_t startIndex, std::size_t count, const Entity **outEntities,
-    const Transform **outTransforms) const noexcept {
-  if ((outEntities == nullptr) || (outTransforms == nullptr)) {
-    return false;
-  }
-
-  if ((m_phase != WorldPhase::RenderSubmission) &&
-      (m_phase != WorldPhase::Render)) {
-    return false;
-  }
-
-  const std::size_t transformCount = m_transforms.count();
-  if (startIndex > transformCount) {
-    return false;
-  }
-
-  const std::size_t remaining = transformCount - startIndex;
-  if (count > remaining) {
-    return false;
-  }
-
-  const Entity *entities = m_transforms.entity_data();
-  const Transform *transforms = m_transforms.component_data(m_readStateIndex);
-  if ((entities == nullptr) || (transforms == nullptr)) {
-    return false;
-  }
-
-  *outEntities = entities + startIndex;
-  *outTransforms = transforms + startIndex;
   return true;
 }
 

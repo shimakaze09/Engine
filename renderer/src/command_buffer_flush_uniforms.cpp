@@ -9,6 +9,7 @@
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
 #include "command_buffer_sky.h"
+#include "mesh_draw.h"
 
 #include <algorithm>
 #include <array>
@@ -940,15 +941,7 @@ void draw_forward_command(const ForwardDrawProgram &program,
   dev->set_param_mat3(program.normalMatrix, normalMatrix);
 
   ++frameStats->drawCalls;
-  if (mesh.indexCount > 0U) {
-    frameStats->triangleCount += (mesh.indexCount / 3U);
-    dev->draw_indexed(mesh.geometry,
-                      static_cast<std::int32_t>(mesh.indexCount));
-  } else {
-    frameStats->triangleCount += (mesh.vertexCount / 3U);
-    dev->draw(mesh.geometry, PrimitiveTopology::Triangles, 0,
-              static_cast<std::int32_t>(mesh.vertexCount));
-  }
+  frameStats->triangleCount += draw_mesh_section(dev, mesh, command.section);
   if (skinned != kInvalidDeviceProgram) {
     dev->bind_program(shading_program(programs, programId));
   }

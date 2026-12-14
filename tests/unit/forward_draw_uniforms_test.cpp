@@ -81,7 +81,8 @@ void fake_bind_texture_slot(std::uint32_t slot,
                             DeviceTextureHandle) noexcept {
   g_textureSlots.push_back(slot);
 }
-void fake_draw_indexed(DeviceGeometryHandle, std::int32_t) noexcept {
+void fake_draw_indexed(DeviceGeometryHandle, std::int32_t,
+                       std::int32_t) noexcept {
   ++g_drawIndexed;
 }
 void fake_draw(DeviceGeometryHandle, PrimitiveTopology, std::int32_t,
@@ -110,7 +111,7 @@ void fake_set_param_mat4_array(ShaderParam p, const float *,
                                std::int32_t count) noexcept {
   g_paletteUploads.push_back(PaletteUpload{p.value, count, g_boundProgram});
 }
-void fake_draw_indexed_recording_program(DeviceGeometryHandle,
+void fake_draw_indexed_recording_program(DeviceGeometryHandle, std::int32_t,
                                          std::int32_t) noexcept {
   ++g_drawIndexed;
   g_drawPrograms.push_back(g_boundProgram);

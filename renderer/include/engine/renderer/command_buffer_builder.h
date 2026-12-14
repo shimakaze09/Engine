@@ -119,6 +119,9 @@ struct DrawCommand final {
   DrawKey sortKey{};
   std::uint32_t entity = 0U;
   MeshHandle mesh = kInvalidMeshHandle;
+  /// The section of the mesh the draw covers (GpuMesh::sections), drawn
+  /// with `material`, the material of the section's slot.
+  std::uint8_t section = 0U;
   Material material{};
   float foliageWindStrength = 0.0F;
   float foliageWindFrequency = 1.0F;

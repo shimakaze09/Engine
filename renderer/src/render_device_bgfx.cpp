@@ -420,32 +420,52 @@ void bgfx_draw(DeviceGeometryHandle geometry, PrimitiveTopology topology,
   bgfx_submit_draw(record->vertexInput, topology);
 }
 
-void bgfx_draw_indexed(DeviceGeometryHandle geometry,
+/// Applies the geometry's vertex streams and the run of `indexCount` of its
+/// indices from `firstIndex` for one draw; false, with the drop recorded
+/// under `what`, when its index buffer went stale or the run passes its end.
+bool bgfx_apply_index_range(const BgfxGeometryRecord &record,
+                            std::int32_t firstIndex, std::int32_t indexCount,
+                            const char *what) noexcept {
+  const BgfxBufferRecord *index =
+      device_context().buffers.resolve(record.indexBuffer);
+  const std::int64_t end = static_cast<std::int64_t>(firstIndex) +
+                           static_cast<std::int64_t>(indexCount);
+  if ((index == nullptr) || !bgfx::isValid(index->index) || (firstIndex < 0) ||
+      (indexCount <= 0) ||
+      ((end * static_cast<std::int64_t>(sizeof(std::uint32_t))) >
+       static_cast<std::int64_t>(index->sizeBytes))) {
+    drop_operation(what);
+    return false;
+  }
+  if (!bgfx_apply_geometry(record, 0, 0)) {
+    return false;
+  }
+  bgfx::setIndexBuffer(index->index, static_cast<std::uint32_t>(firstIndex),
+                       static_cast<std::uint32_t>(indexCount));
+  return true;
+}
+
+void bgfx_draw_indexed(DeviceGeometryHandle geometry, std::int32_t firstIndex,
                        std::int32_t indexCount) noexcept {
   BgfxDeviceContext &ctx = device_context();
   ++ctx.frameDraws;
-  BgfxGeometryRecord *record = ctx.geometries.resolve(geometry.value);
+  const BgfxGeometryRecord *record = ctx.geometries.resolve(geometry.value);
   if ((record == nullptr) || (record->indexBuffer == 0U)) {
     drop_operation("draw_indexed: stale or index-less geometry");
     bgfx::discard();
     return;
   }
-  BgfxBufferRecord *index = ctx.buffers.resolve(record->indexBuffer);
-  if ((index == nullptr) || !bgfx::isValid(index->index)) {
-    drop_operation("draw_indexed: stale index buffer");
+  if (!bgfx_apply_index_range(*record, firstIndex, indexCount,
+                              "draw_indexed: stale index buffer or a run "
+                              "past its end")) {
     bgfx::discard();
     return;
   }
-  if (!bgfx_apply_geometry(*record, 0, 0)) {
-    bgfx::discard();
-    return;
-  }
-  bgfx::setIndexBuffer(index->index, 0U,
-                       static_cast<std::uint32_t>(indexCount));
   bgfx_submit_draw(record->vertexInput, PrimitiveTopology::Triangles);
 }
 
 void bgfx_draw_indexed_instanced(DeviceGeometryHandle geometry,
+                                 std::int32_t firstIndex,
                                  std::int32_t indexCount,
                                  std::int32_t instanceCount) noexcept {
   BgfxDeviceContext &ctx = device_context();
@@ -457,21 +477,19 @@ void bgfx_draw_indexed_instanced(DeviceGeometryHandle geometry,
     bgfx::discard();
     return;
   }
-  BgfxBufferRecord *index = ctx.buffers.resolve(record->indexBuffer);
   BgfxBufferRecord *stream = ctx.buffers.resolve(record->instanceBuffer);
-  if ((index == nullptr) || !bgfx::isValid(index->index) ||
-      (stream == nullptr) ||
+  if ((stream == nullptr) ||
       (!bgfx::isValid(stream->vertex) && !stream->streamLayoutValid)) {
     drop_operation("draw_indexed_instanced: stale buffer");
     bgfx::discard();
     return;
   }
-  if (!bgfx_apply_geometry(*record, 0, 0)) {
+  if (!bgfx_apply_index_range(*record, firstIndex, indexCount,
+                              "draw_indexed_instanced: stale buffer or a run "
+                              "past the index buffer's end")) {
     bgfx::discard();
     return;
   }
-  bgfx::setIndexBuffer(index->index, 0U,
-                       static_cast<std::uint32_t>(indexCount));
   if (stream->streamLayoutValid) {
     // Per-draw transient instance data: the batch's matrices are
     // copied out of the CPU stream now, so a later batch's update to the

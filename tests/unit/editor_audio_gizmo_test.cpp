@@ -64,7 +64,7 @@ void check_draw(engine::tests::TestContext &t,
   // One step's phases, as the frame runs them, compose the child's world
   // pose under its parent.
   world.begin_update_phase();
-  static_cast<void>(world.update_transforms(0.0F));
+  static_cast<void>(world.update_transforms_range(0U, world.transform_count()));
   world.commit_update_phase();
   world.end_update_phase();
 

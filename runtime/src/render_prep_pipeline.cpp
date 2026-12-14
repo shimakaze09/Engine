@@ -2,6 +2,7 @@
 
 #include "engine/runtime/render_prep_pipeline.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 
@@ -338,6 +339,49 @@ std::uint16_t draw_pass_mask(const DrawCulling &culling,
              : renderer::kPassCamera;
 }
 
+/// The material of material slot `slot`: the entity's resolved material
+/// for it in `slots`, else `base`, slot 0's.
+renderer::Material slot_material(const RenderPrepChunkJobData &jobData,
+                                 const MaterialSlotsComponent *slots,
+                                 std::uint32_t slot,
+                                 const renderer::Material &base) noexcept {
+  if ((slots == nullptr) || (slot == 0U) ||
+      (slot > MaterialSlotsComponent::kSlots)) {
+    return base;
+  }
+  const std::uint64_t id = slots->materialAssetIds[slot - 1U];
+  const renderer::Material *material =
+      (id != 0ULL) ? renderer::find_material_params(jobData.assetDatabase, id)
+                   : nullptr;
+  return (material != nullptr) ? *material : base;
+}
+
+/// Submits `command` once for each section of `mesh`, each covering its
+/// own run of indices with its slot's material from `slots`, or the
+/// command's own without them, and the sort key that material gives at
+/// `center`. A full buffer drops a draw and counts it: every later submit
+/// into it fails the same way, so the count stays exact.
+void submit_mesh_sections(
+    const RenderPrepChunkJobData &jobData,
+    renderer::CommandBufferBuilder &localBuffer, renderer::DrawCommand command,
+    const renderer::GpuMesh &mesh, const math::Vec3 &center,
+    const MaterialSlotsComponent *slots = nullptr) noexcept {
+  const renderer::Material base = command.material;
+  const std::uint32_t sections = std::max(mesh.sectionCount, 1U);
+  for (std::uint32_t section = 0U; section < sections; ++section) {
+    command.section = static_cast<std::uint8_t>(section);
+    if (slots != nullptr) {
+      const std::uint32_t slot =
+          renderer::mesh_section(mesh, section).materialSlot;
+      command.material = slot_material(jobData, slots, slot, base);
+      command.sortKey.value = build_draw_sort_key(
+          command.material, command.mesh, center, jobData.view);
+    }
+    static_cast<void>(submit_render_command(localBuffer, command,
+                                            jobData.droppedDrawCommands));
+  }
+}
+
 /// Culls the entity's mesh by its own bounds under its transform (what is
 /// drawn, not a unit cube or a collider that may be smaller or offset) and
 /// submits its draw when a pass wants it. The handle is peeked first so a
@@ -366,9 +410,11 @@ void emit_mesh_draw(const RenderPrepChunkJobData &jobData,
       ? renderer::resolve_mesh_asset(jobData.assetDatabase,
                                      meshComponent.meshAssetId)
       : renderer::kInvalidMeshHandle;
-  if ((runtimeMesh == renderer::kInvalidMeshHandle) ||
-      (renderer::lookup_gpu_mesh(jobData.meshRegistry, runtimeMesh) ==
-       nullptr)) {
+  const renderer::GpuMesh *mesh =
+      (runtimeMesh != renderer::kInvalidMeshHandle)
+          ? renderer::lookup_gpu_mesh(jobData.meshRegistry, runtimeMesh)
+          : nullptr;
+  if (mesh == nullptr) {
     return;
   }
   renderer::DrawCommand command{};
@@ -388,10 +434,8 @@ void emit_mesh_draw(const RenderPrepChunkJobData &jobData,
       build_draw_sort_key(command.material, runtimeMesh, center, jobData.view);
   command.passMask = passMask;
   track_motion(jobData.motion, entity, command);
-  // Counted and skipped: every later submit into a full buffer fails the
-  // same way, so the count stays exact.
-  static_cast<void>(submit_render_command(localBuffer, command,
-                                          jobData.droppedDrawCommands));
+  submit_mesh_sections(jobData, localBuffer, command, *mesh, center,
+                       jobData.world->get_material_slots_ptr(entity));
 }
 
 void render_prep_chunk_job(void *userData) noexcept {
@@ -507,9 +551,7 @@ void render_prep_chunk_job(void *userData) noexcept {
       command.foliageLodIndex = lodIndex;
       command.sortKey.value =
           build_draw_sort_key(command.material, runtimeMesh, center, view);
-
-      static_cast<void>(submit_render_command(
-          localBuffer, command, jobData->droppedDrawCommands));
+      submit_mesh_sections(*jobData, localBuffer, command, *mesh, center);
     }
   }
 }

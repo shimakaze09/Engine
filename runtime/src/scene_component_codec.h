@@ -71,6 +71,8 @@ bool decode_scene_component(const core::JsonParser &parser,
     return read_audio_source_component(parser, value, descs, out);
   } else if constexpr (std::is_same_v<T, ParticleEmitterComponent>) {
     return read_particle_emitter_component(parser, value, descs, out);
+  } else if constexpr (std::is_same_v<T, MaterialSlotsComponent>) {
+    return read_material_slots_component(parser, value, out);
   } else if constexpr (std::is_same_v<T, CameraComponent>) {
     return read_camera_component(parser, value, descs, out);
   } else if constexpr (std::is_same_v<T, NameComponent>) {
@@ -122,6 +124,9 @@ bool encode_scene_component(core::JsonWriter &writer, const char *key,
     return true;
   } else if constexpr (std::is_same_v<T, ParticleEmitterComponent>) {
     write_particle_emitter_component(writer, component);
+    return true;
+  } else if constexpr (std::is_same_v<T, MaterialSlotsComponent>) {
+    write_material_slots_component(writer, component);
     return true;
   } else if constexpr (std::is_same_v<T, CameraComponent>) {
     return write_camera_component(writer, descs, component);

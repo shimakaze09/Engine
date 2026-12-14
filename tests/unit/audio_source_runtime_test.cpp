@@ -79,7 +79,7 @@ bool register_sound(engine::content::AssetCatalog *catalog,
 /// runs it, then a mix.
 float update_and_mix(AudioSources &sources, World &world,
                      const engine::content::AssetCatalog *catalog) {
-  static_cast<void>(world.update_transforms(0.0F));
+  static_cast<void>(world.update_transforms_range(0U, world.transform_count()));
   sources.update(world, catalog);
   engine::audio::update_audio();
   return next_peak();
