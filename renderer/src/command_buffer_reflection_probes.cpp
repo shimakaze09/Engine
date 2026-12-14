@@ -32,6 +32,13 @@ namespace engine::renderer {
 
 namespace {
 
+/// A probe face starts from black and the far plane; nothing reads its
+/// depth after it.
+constexpr PassAttachments kProbeFace{.colorLoad = LoadOp::Clear,
+                                     .depthLoad = LoadOp::Clear,
+                                     .depthStore = StoreOp::DontCare,
+                                     .clearColor = {0.0F, 0.0F, 0.0F, 1.0F}};
+
 constexpr const char *kProbeLogChannel = "renderer";
 constexpr float kProbeNearPlane = 0.05F;
 constexpr float kMinCaptureDistance = 0.1F;
@@ -287,10 +294,9 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
       captured = false;
       break;
     }
-    bind_pass_target(dev, targets[face], {0, 0, faceSize, faceSize},
+    bind_pass_target(dev, targets[face], {0, 0, faceSize, faceSize}, kProbeFace,
                      RenderState{DepthTest::Less, true, BlendMode::Disabled,
                                  CullMode::None});
-    dev->clear(ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
 
     OffscreenCamera faceCamera{};
     faceCamera.position = request.position;

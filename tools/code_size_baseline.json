@@ -741,7 +741,7 @@
     "parameters": [7]
    },
    "capture_faces": {
-    "lines": [69]
+    "lines": [68]
    }
   },
   "renderer/src/gpu_profiler.cpp": {

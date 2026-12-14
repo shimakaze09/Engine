@@ -2838,6 +2838,18 @@ engine_add_test_executable(engine_unit_reflection_probe_bake
     engine_math
 )
 
+engine_add_test_executable(engine_unit_pass_target
+    SOURCES
+    pass_target_test.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_core
+    engine_math
+)
+
 engine_add_test_executable(engine_unit_command_buffer_debug_overlay
     SOURCES
     command_buffer_debug_overlay_test.cpp

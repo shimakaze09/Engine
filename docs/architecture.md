@@ -754,7 +754,9 @@ naming the capacity, before its file is read
 the one way a pass binds its render target (`pass_target.h`: the target with
 the rectangle the pass draws into, and its state when it has one, since every
 bind opens a fresh device view that would otherwise inherit an unrelated pass's
-rectangle; `check_duplicate_primitives` rejects a bare bind; and how it lets go
+rectangle; the load and store ops of its colour and depth, from which the bind
+derives the pass's clears; `check_duplicate_primitives` rejects a bare bind and
+a clear outside the declaration; and how it lets go
 of targets, once for a run of them such as a bake's cube faces, since one frame
 holds a bounded number of views: `engine_unit_command_buffer_ibl_bake`), the
 frame's pass

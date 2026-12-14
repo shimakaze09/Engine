@@ -20,6 +20,10 @@ namespace engine::renderer {
 
 namespace {
 
+/// The velocity target starts from no motion, which the pixels no moving
+/// surface covers keep.
+constexpr PassAttachments kVelocityClear{.colorLoad = LoadOp::Clear};
+
 /// The sampler unit the scene depth is read from.
 constexpr std::uint32_t kDepthUnit = 0U;
 constexpr std::uint32_t kNoPalette = 0xFFFFFFFFU;
@@ -180,9 +184,9 @@ void draw_velocity(FrameFlushContext &ctx, VelocityPassResources &pass,
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, target.target,
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+                   kVelocityClear,
                    RenderState{DepthTest::Disabled, false, BlendMode::Disabled,
                                CullMode::Back});
-  dev->clear(ClearFlags::Color, 0.0F, 0.0F, 0.0F, 0.0F);
   dev->bind_texture_slot(kDepthUnit,
                          pass_resource_texture(current_scene_depth(ctx)));
   ctx.frameStats.drawCalls += static_cast<std::uint32_t>(

@@ -127,10 +127,14 @@ void upload_point_light(const RenderDevice *dev,
 /// (x, y), and clears it to the far depth.
 void begin_shadow_tile(const RenderDevice *dev, RenderTargetHandle target,
                        int x, int y, int side) noexcept {
+  // A tile starts from the far plane, and a point face's distance from
+  // the farthest; the lighting samples both.
+  constexpr PassAttachments kShadowTile{.colorLoad = LoadOp::Clear,
+                                        .depthLoad = LoadOp::Clear,
+                                        .clearColor = {1.0F, 1.0F, 1.0F, 1.0F}};
   bind_pass_target(
-      dev, target, {x, y, side, side},
+      dev, target, {x, y, side, side}, kShadowTile,
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
-  dev->clear(ClearFlags::ColorDepth, 1.0F, 1.0F, 1.0F, 1.0F);
 }
 
 /// Places this view's four cascades for the first directional light into

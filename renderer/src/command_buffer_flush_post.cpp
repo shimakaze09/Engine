@@ -75,7 +75,8 @@ void present_final_image(const FrameFlushContext &ctx,
 void draw_mip_step(const RenderDevice *dev, DeviceGeometryHandle geometry,
                    const MipStep &step, const ShaderParam &inputLoc,
                    const ShaderParam &texelLoc) noexcept {
-  bind_pass_target(dev, step.target, {0, 0, step.width, step.height});
+  bind_pass_target(dev, step.target, {0, 0, step.width, step.height},
+                   kOverwriteColor);
   dev->bind_texture_slot(0U, step.input);
   if (inputLoc.valid()) {
     dev->set_param_i32(inputLoc, 0);
@@ -103,9 +104,11 @@ void clear_back_buffer(const RenderDevice *dev) noexcept {
   std::int32_t backBufferWidth = 1;
   std::int32_t backBufferHeight = 1;
   device_back_buffer_size(dev, &backBufferWidth, &backBufferHeight);
+  constexpr PassAttachments kBackBuffer{.colorLoad = LoadOp::Clear,
+                                        .depthLoad = LoadOp::Clear,
+                                        .clearColor = {0.0F, 0.0F, 0.0F, 1.0F}};
   bind_pass_target(dev, kBackBufferTarget,
-                   {0, 0, backBufferWidth, backBufferHeight});
-  dev->clear(ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
+                   {0, 0, backBufferWidth, backBufferHeight}, kBackBuffer);
   dev->apply_render_state(
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
 }

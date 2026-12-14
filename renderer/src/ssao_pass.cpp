@@ -51,7 +51,7 @@ void draw_occlusion(const FrameFlushContext &ctx,
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.ssaoTexture),
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   fullscreen_post_state());
+                   kOverwriteColor, fullscreen_post_state());
   dev->bind_program(pass.program);
   dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.gbufferDepth));
   dev->bind_texture_slot(1U, pass_resource_texture(ctx.passRes.gbufferNormal));
@@ -73,7 +73,8 @@ void draw_blur(const FrameFlushContext &ctx,
                const SsaoPassResources &pass) noexcept {
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.ssaoBlurTexture),
-                   {0, 0, ctx.drawableWidth, ctx.drawableHeight});
+                   {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+                   kOverwriteColor);
   dev->bind_program(pass.blurProgram);
   dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.ssaoTexture));
   dev->set_param_i32(pass.blurInput, 0);
