@@ -233,6 +233,7 @@ void record_device_frame_stats(const RenderDevice *dev,
     stats.deviceBinds = deviceStats.frameBinds;
     stats.deviceParamUploads = deviceStats.frameParamUploads;
     stats.deviceDraws = deviceStats.frameDraws;
+    stats.devicePipelines = deviceStats.framePipelines;
   }
 }
 

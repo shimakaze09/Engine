@@ -12,6 +12,7 @@
 
 #include "device_slot_table.h"
 #include "engine/core/cvar.h"
+#include "engine/core/fixed_hash_table.h"
 #include "engine/renderer/render_device.h"
 #include "render_device_bgfx_internal.h"
 
@@ -141,6 +142,10 @@ struct BgfxGeometryRecord final {
   std::uint32_t indexBuffer = 0U;
   std::uint32_t instanceBuffer = 0U;
   std::int32_t vertexStride = 0;
+  /// The vertex input its draws read (pipeline_key.h): the vertex
+  /// stream's, and for instanced draws the instance stream's folded in.
+  std::uint64_t vertexInput = 0U;
+  std::uint64_t instancedInput = 0U;
 };
 
 /// Frame buffer behind one engine render-target handle; the depth
@@ -155,6 +160,8 @@ struct BgfxTargetRecord final {
   /// as anything upstream changes how many views it claims.
   std::int32_t width = 0;
   std::int32_t height = 0;
+  /// The formats it was made with, which target_formats reports.
+  TargetFormats formats{};
 };
 
 // The global uniform registry can hold every distinct uniform name the
@@ -269,6 +276,13 @@ struct BgfxDeviceContext final {
   // True while the current view is a compute pass (opened by a dispatch,
   // closed by the next bind_render_target).
   bool computePass = false;
+  // The bound target's formats, which the frame's pipeline keys carry;
+  // none for the back buffer.
+  TargetFormats passFormats{};
+  // The hashes of the pipeline keys the current frame's draws used, which
+  // record_frame_stats counts into `stats` and clears.
+  core::FixedHashTable<std::uint64_t, std::uint8_t, kMaxFramePipelineKeys>
+      framePipelineKeys{};
   // Swapchain reset tracking: the frame hook
   // re-resets bgfx when the drawable size or vsync intent changes.
   std::int32_t backBufferWidth = 0;
@@ -326,6 +340,13 @@ bool view_accepts_draws(const char *what) noexcept;
 /// drop recorded, otherwise.
 BgfxProgramRecord *draw_program_record() noexcept;
 
+/// Adds the pipeline key (pipeline_key.h) of a draw reading `vertexInput`
+/// as `topology`, with the bound program, render state and target, to the
+/// frame's distinct keys; past kMaxFramePipelineKeys it adds nothing.
+/// Render state entries (render_device_bgfx_state.cpp).
+void record_draw_pipeline(std::uint64_t vertexInput,
+                          PrimitiveTopology topology) noexcept;
+
 /// Applies the bound storage units for the next submit of `program`;
 /// false, with the drop recorded, when a unit is stale or collides with
 /// one of the program's samplers, and the submit must be discarded.
@@ -356,6 +377,10 @@ void fill_bgfx_state_entries(RenderDevice *device) noexcept;
 /// Texture device entries (render_device_bgfx_textures.cpp): fills
 /// `device`'s texture entries.
 void fill_bgfx_texture_entries(RenderDevice *device) noexcept;
+
+/// Render-target device entries (render_device_bgfx_targets.cpp): fills
+/// `device`'s create, destroy and target_formats entries.
+void fill_bgfx_target_entries(RenderDevice *device) noexcept;
 
 /// Buffer device entries (render_device_bgfx_buffers.cpp): fills
 /// `device`'s buffer entries.

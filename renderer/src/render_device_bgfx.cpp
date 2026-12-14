@@ -3,7 +3,8 @@
 // generational slot tables, stale-handle detection, and
 // dropped-operation diagnostics (the program and shader-parameter path
 // lives in render_device_bgfx_programs.cpp, textures in
-// render_device_bgfx_textures.cpp, compute in
+// render_device_bgfx_textures.cpp, render targets in
+// render_device_bgfx_targets.cpp, compute in
 // render_device_bgfx_compute.cpp; shared records in
 // render_device_bgfx_context.h). bgfx runs single-threaded —
 // windowed against the platform's native handles with the renderer from
@@ -20,6 +21,7 @@
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/core/thread_affinity.h"
+#include "engine/renderer/pipeline_key.h"
 #include "engine/renderer/screenshot.h"
 #include "render_device_bgfx_capture.h"
 #include "render_device_bgfx_context.h"
@@ -230,6 +232,7 @@ void reset_views() noexcept {
   record_frame_stats();
   begin_pass_view(0U, BGFX_INVALID_HANDLE);
   ctx.currentView = 0U;
+  ctx.passFormats = TargetFormats{};
   ctx.viewsUsed = 1U;
   leave_compute_pass();
 }
@@ -256,6 +259,7 @@ DeviceGeometryHandle bgfx_create_geometry(const GeometryDesc &desc) noexcept {
     }
     record.vertexBuffer = desc.vertexBuffer.value;
     record.vertexStride = desc.layout.strideBytes;
+    record.vertexInput = vertex_input_hash(desc.layout);
   }
   if (desc.indexBuffer.value != 0U) {
     BgfxBufferRecord *index = ctx.buffers.resolve(desc.indexBuffer.value);
@@ -310,6 +314,7 @@ bool bgfx_set_geometry_instance_stream(DeviceGeometryHandle geometry,
     return false;
   }
   record->instanceBuffer = buffer.value;
+  record->instancedInput = instanced_input_hash(record->vertexInput, layout);
   return true;
 }
 
@@ -378,16 +383,19 @@ bool bgfx_apply_geometry(const BgfxGeometryRecord &record,
   return true;
 }
 
-/// Submits the prepared draw with the program's samplers and storage
-/// units applied; draw_program_record says which program may draw.
-void bgfx_submit_draw(std::uint64_t stateBits) noexcept {
+/// Submits the prepared draw, reading `vertexInput` as `topology`, with the
+/// program's samplers and storage units applied, and counts its pipeline
+/// key; draw_program_record says which program may draw.
+void bgfx_submit_draw(std::uint64_t vertexInput,
+                      PrimitiveTopology topology) noexcept {
   BgfxDeviceContext &ctx = device_context();
   BgfxProgramRecord *program = draw_program_record();
   if ((program == nullptr) || !apply_storage_bindings(*program)) {
     bgfx::discard();
     return;
   }
-  bgfx::setState(stateBits);
+  record_draw_pipeline(vertexInput, topology);
+  bgfx::setState(bgfx_state_bits(ctx.currentState, topology));
   bgfx::setStencil(bgfx_stencil_bits(ctx.currentState.stencil));
   ctx.passViewUsed = true;
   apply_staged_uniforms();
@@ -409,7 +417,7 @@ void bgfx_draw(DeviceGeometryHandle geometry, PrimitiveTopology topology,
     bgfx::discard();
     return;
   }
-  bgfx_submit_draw(bgfx_state_bits(ctx.currentState, topology));
+  bgfx_submit_draw(record->vertexInput, topology);
 }
 
 void bgfx_draw_indexed(DeviceGeometryHandle geometry,
@@ -434,8 +442,7 @@ void bgfx_draw_indexed(DeviceGeometryHandle geometry,
   }
   bgfx::setIndexBuffer(index->index, 0U,
                        static_cast<std::uint32_t>(indexCount));
-  bgfx_submit_draw(
-      bgfx_state_bits(ctx.currentState, PrimitiveTopology::Triangles));
+  bgfx_submit_draw(record->vertexInput, PrimitiveTopology::Triangles);
 }
 
 void bgfx_draw_indexed_instanced(DeviceGeometryHandle geometry,
@@ -497,177 +504,22 @@ void bgfx_draw_indexed_instanced(DeviceGeometryHandle geometry,
     bgfx::setInstanceDataBuffer(stream->vertex, 0U,
                                 static_cast<std::uint32_t>(instanceCount));
   }
-  bgfx_submit_draw(
-      bgfx_state_bits(ctx.currentState, PrimitiveTopology::Triangles));
+  bgfx_submit_draw(record->instancedInput, PrimitiveTopology::Triangles);
 }
 
-// --- Render targets, state, views ---
-
-namespace {
-
-/// Gives a new target defined contents: every colour attachment cleared to
-/// transparent black and its depth to the far plane, over the whole
-/// target, in a view of its own ahead of any pass that binds it; nothing
-/// for a target whose first pass writes it all. A
-/// created target's memory holds nothing defined until it is written, and
-/// a pass that renders it a tile at a time (the shadow cascade atlas) only
-/// clears what it draws; on Direct3D 12 the cascade atlas's first render
-/// read a sunlit face as shadowed until the atlas was rendered again
-/// (engine_integration_shadow_cache_far_cascade_gpu on WARP), as a target
-/// whose first write is not a full clear may. Unreal's render targets
-/// clear on their first use for the same reason.
-void clear_new_render_target(const RenderTargetDesc &desc,
-                             bgfx::FrameBufferHandle frameBuffer,
-                             std::int32_t width, std::int32_t height) noexcept {
-  std::uint16_t view = 0U;
-  if (desc.firstPassWritesAll || !claim_sequential_view(frameBuffer, &view)) {
-    return;
-  }
-  std::uint16_t flags = BGFX_CLEAR_NONE;
-  if (desc.colorCount > 0U) {
-    flags = static_cast<std::uint16_t>(flags | BGFX_CLEAR_COLOR);
-  }
-  if (desc.depth.texture.value != 0U) {
-    flags = static_cast<std::uint16_t>(flags | BGFX_CLEAR_DEPTH);
-  }
-  bgfx::setViewRect(view, 0U, 0U, static_cast<std::uint16_t>(width),
-                    static_cast<std::uint16_t>(height));
-  bgfx::setViewClear(view, flags, 0x00000000U, 1.0F, 0U);
-  bgfx::touch(view);
-}
-
-} // namespace
-
-RenderTargetHandle
-bgfx_create_render_target(const RenderTargetDesc &desc) noexcept {
-  BgfxDeviceContext &ctx = device_context();
-  if ((desc.colorCount > kMaxColorAttachments) ||
-      ((desc.colorCount == 0U) && (desc.depth.texture.value == 0U))) {
-    drop_operation("create_render_target: invalid attachment set");
-    return RenderTargetHandle{};
-  }
-  bgfx::Attachment attachments[kMaxColorAttachments + 1U] = {};
-  std::uint8_t count = 0U;
-  BgfxTargetRecord record{};
-  // Every attachment renders at one extent; the first one fixes it.
-  std::int32_t targetWidth = 0;
-  std::int32_t targetHeight = 0;
-
-  const auto append = [&](const RenderTargetAttachment &attachment,
-                          const char *what) noexcept -> bool {
-    BgfxTextureRecord *texture =
-        ctx.textures.resolve(attachment.texture.value);
-    if ((texture == nullptr) || !texture->renderTarget) {
-      drop_operation(what);
-      return false;
-    }
-    const bool wantsFace = (texture->kind == TextureKind::Cube);
-    if (wantsFace == (attachment.face == CubeFace::None)) {
-      drop_operation(what);
-      return false;
-    }
-    // The face selector is narrowed into bgfx's layer slot below, so a
-    // value cast from outside the enumeration must stop here.
-    if (wantsFace && ((static_cast<std::int32_t>(attachment.face) < 0) ||
-                      (static_cast<std::int32_t>(attachment.face) > 5))) {
-      drop_operation(what);
-      return false;
-    }
-    // Only a level the texture holds can be a target; the record's count
-    // is the clamped allocation, so this is the backend's real bound.
-    if ((attachment.mipLevel < 0) ||
-        (attachment.mipLevel >= texture->mipLevels)) {
-      drop_operation(what);
-      return false;
-    }
-    const std::int32_t width =
-        std::max(1, texture->width >> attachment.mipLevel);
-    const std::int32_t height =
-        std::max(1, texture->height >> attachment.mipLevel);
-    if (count == 0U) {
-      targetWidth = width;
-      targetHeight = height;
-    } else if ((width != targetWidth) || (height != targetHeight)) {
-      drop_operation(what);
-      return false;
-    }
-    // Layer selects a Tex2DArray slice; cubes address by face and every
-    // other kind must leave it 0 so a typo cannot silently alias.
-    if ((attachment.layer != 0) &&
-        (texture->kind != TextureKind::Tex2DArray)) {
-      drop_operation(what);
-      return false;
-    }
-    if ((texture->kind == TextureKind::Tex2DArray) &&
-        ((attachment.layer < 0) || (attachment.layer >= texture->layers))) {
-      drop_operation(what);
-      return false;
-    }
-    const std::uint16_t layer =
-        wantsFace ? static_cast<std::uint16_t>(attachment.face)
-                  : static_cast<std::uint16_t>(attachment.layer);
-    attachments[count].init(texture->handle, bgfx::Access::Write, layer, 1U,
-                            static_cast<std::uint16_t>(attachment.mipLevel),
-                            BGFX_RESOLVE_NONE);
-    ++count;
-    return true;
-  };
-
-  for (std::size_t i = 0U; i < desc.colorCount; ++i) {
-    if (!append(desc.colors[i],
-                "create_render_target: invalid color attachment")) {
-      return RenderTargetHandle{};
-    }
-  }
-  if (desc.depth.texture.value != 0U) {
-    if (!append(desc.depth,
-                "create_render_target: invalid depth attachment")) {
-      return RenderTargetHandle{};
-    }
-    record.depthTexture = desc.depth.texture.value;
-  }
-
-  record.width = targetWidth;
-  record.height = targetHeight;
-  record.handle = bgfx::createFrameBuffer(count, attachments, false);
-  if (!bgfx::isValid(record.handle)) {
-    core::log_message(core::LogLevel::Error, "render_device",
-                      "bgfx backend: frame buffer creation failed");
-    return RenderTargetHandle{};
-  }
-  const std::uint32_t value = ctx.targets.allocate(record);
-  if (value == 0U) {
-    bgfx::destroy(record.handle);
-    drop_operation("create_render_target: table full");
-    return RenderTargetHandle{};
-  }
-  clear_new_render_target(desc, record.handle, targetWidth, targetHeight);
-  return RenderTargetHandle{value};
-}
-
-void bgfx_destroy_render_target(RenderTargetHandle target) noexcept {
-  if (target.value == 0U) {
-    return;
-  }
-  BgfxTargetRecord *record = device_context().targets.resolve(target.value);
-  if (record == nullptr) {
-    return; // idempotent destroy
-  }
-  bgfx::destroy(record->handle);
-  device_context().targets.release(target.value);
-}
+// --- Target binds, state, views ---
 
 void bgfx_bind_render_target(RenderTargetHandle target) noexcept {
   BgfxDeviceContext &ctx = device_context();
-  bgfx::FrameBufferHandle frameBuffer = BGFX_INVALID_HANDLE;
-  if (target.value != 0U) {
-    BgfxTargetRecord *record = ctx.targets.resolve(target.value);
-    if (record == nullptr) {
-      drop_operation("bind_render_target: stale target");
-      return;
-    }
-    frameBuffer = record->handle;
+  const BgfxTargetRecord *record =
+      (target.value != 0U) ? ctx.targets.resolve(target.value) : nullptr;
+  if ((target.value != 0U) && (record == nullptr)) {
+    drop_operation("bind_render_target: stale target");
+    return;
   }
+  const bgfx::FrameBufferHandle frameBuffer =
+      (record != nullptr) ? record->handle
+                          : bgfx::FrameBufferHandle{bgfx::kInvalidHandle};
   // Each bind claims a fresh sequential view so pass order matches
   // submission order (the command buffer flushes passes sequentially),
   // and leaves any compute pass.
@@ -684,20 +536,16 @@ void bgfx_bind_render_target(RenderTargetHandle target) noexcept {
   // directional shadow cache alone moves later ids by four whenever the camera
   // moves. So the bind establishes the whole target as the default rect, and a
   // pass wanting a sub-rect still overrides it with set_viewport.
-  std::int32_t viewWidth = ctx.backBufferWidth;
-  std::int32_t viewHeight = ctx.backBufferHeight;
-  if (target.value != 0U) {
-    const BgfxTargetRecord *record = ctx.targets.resolve(target.value);
-    if (record != nullptr) {
-      viewWidth = record->width;
-      viewHeight = record->height;
-    }
-  }
+  const std::int32_t viewWidth =
+      (record != nullptr) ? record->width : ctx.backBufferWidth;
+  const std::int32_t viewHeight =
+      (record != nullptr) ? record->height : ctx.backBufferHeight;
   if ((viewWidth > 0) && (viewHeight > 0)) {
     set_pass_viewport(view, {0U, 0U, static_cast<std::uint16_t>(viewWidth),
                              static_cast<std::uint16_t>(viewHeight)});
   }
   ctx.currentView = view;
+  ctx.passFormats = (record != nullptr) ? record->formats : TargetFormats{};
 }
 
 void bgfx_copy_depth(RenderTargetHandle source, RenderTargetHandle destination,
@@ -796,8 +644,7 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
   device->draw = &bgfx_draw;
   device->draw_indexed = &bgfx_draw_indexed;
   device->draw_indexed_instanced = &bgfx_draw_indexed_instanced;
-  device->create_render_target = &bgfx_create_render_target;
-  device->destroy_render_target = &bgfx_destroy_render_target;
+  fill_bgfx_target_entries(device);
   device->bind_render_target = &bgfx_bind_render_target;
   device->copy_depth = &bgfx_copy_depth;
   fill_bgfx_state_entries(device);

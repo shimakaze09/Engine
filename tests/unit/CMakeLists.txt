@@ -2866,6 +2866,17 @@ engine_add_test_executable(engine_unit_pass_target
     engine_math
 )
 
+engine_add_test_executable(engine_unit_pipeline_key
+    SOURCES
+    pipeline_key_test.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pipeline_key.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    PRIVATE_DEPS
+    engine_core
+    engine_math
+)
+
 engine_add_test_executable(engine_unit_command_buffer_debug_overlay
     SOURCES
     command_buffer_debug_overlay_test.cpp

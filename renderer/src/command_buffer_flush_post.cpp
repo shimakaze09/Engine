@@ -4,6 +4,7 @@
 // image onto it.
 #include "engine/renderer/command_buffer.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -76,7 +77,7 @@ void draw_mip_step(const RenderDevice *dev, DeviceGeometryHandle geometry,
                    const MipStep &step, const ShaderParam &inputLoc,
                    const ShaderParam &texelLoc) noexcept {
   bind_pass_target(dev, step.target, {0, 0, step.width, step.height},
-                   kOverwriteColor);
+                   with_formats(kOverwriteColor, kPostChainFormats));
   dev->bind_texture_slot(0U, step.input);
   if (inputLoc.valid()) {
     dev->set_param_i32(inputLoc, 0);

@@ -6,6 +6,7 @@
 #include "command_buffer_flush_internal.h"
 #include "forward_draws.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/pass_resources.h"
@@ -17,7 +18,8 @@ namespace engine::renderer {
 constexpr PassAttachments kSceneClear{
     .colorLoad = LoadOp::Clear,
     .depthLoad = LoadOp::Clear,
-    .clearColor = {kClearRed, kClearGreen, kClearBlue, 1.0F}};
+    .clearColor = {kClearRed, kClearGreen, kClearBlue, 1.0F},
+    .formats = &kSceneFormats};
 
 void flush_forward_path(FrameFlushContext &ctx,
                         const ForwardPrograms &programs) noexcept {

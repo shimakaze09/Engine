@@ -8,6 +8,7 @@
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_sky.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "engine/renderer/pass_resources.h"
 
@@ -54,7 +55,8 @@ void flush_sky_pass(FrameFlushContext &ctx) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
-                   {0, 0, ctx.drawableWidth, ctx.drawableHeight}, kDrawOver);
+                   {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+                   with_formats(kDrawOver, kSceneFormats));
   const float aspect = (ctx.drawableHeight > 0)
                            ? (static_cast<float>(ctx.drawableWidth) /
                               static_cast<float>(ctx.drawableHeight))

@@ -4,6 +4,7 @@
 // maps any view reuses while a redraw would draw the same.
 #include "engine/renderer/command_buffer.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -131,7 +132,8 @@ void begin_shadow_tile(const RenderDevice *dev, RenderTargetHandle target,
   // the farthest; the lighting samples both.
   constexpr PassAttachments kShadowTile{.colorLoad = LoadOp::Clear,
                                         .depthLoad = LoadOp::Clear,
-                                        .clearColor = {1.0F, 1.0F, 1.0F, 1.0F}};
+                                        .clearColor = {1.0F, 1.0F, 1.0F, 1.0F},
+                                        .formats = &kShadowDepthFormats};
   bind_pass_target(
       dev, target, {x, y, side, side}, kShadowTile,
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});

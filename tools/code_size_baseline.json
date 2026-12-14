@@ -8,7 +8,6 @@
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1037,
-  "renderer/src/render_device_bgfx.cpp": 1120,
   "runtime/include/engine/runtime/world.h": 1446,
   "runtime/src/engine_pipeline.cpp": 2150,
   "runtime/src/scripting_bridge.cpp": 1303,
@@ -783,10 +782,6 @@
    }
   },
   "renderer/src/render_device_bgfx.cpp": {
-   "bgfx_create_render_target": {
-    "cognitive": [36],
-    "lines": [104]
-   },
    "initialize_render_device": {
     "lines": [125]
    },

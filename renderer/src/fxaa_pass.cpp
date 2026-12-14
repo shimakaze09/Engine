@@ -2,6 +2,7 @@
 
 #include "fxaa_pass.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "command_buffer_flush_internal.h"
 
@@ -22,7 +23,8 @@ void flush_fxaa_pass(FrameFlushContext &ctx,
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   kOverwriteColor, fullscreen_post_state());
+                   with_formats(kOverwriteColor, kSceneFormats),
+                   fullscreen_post_state());
   dev->bind_program(pass.program);
   dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.finalColor));
   if (pass.input.valid()) {

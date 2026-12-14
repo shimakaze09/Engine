@@ -13,6 +13,7 @@ engine_add_module_library(engine_renderer
     src/render_device_bgfx_state.cpp
     src/render_device_bgfx_swapchain.cpp
     src/render_device_bgfx_textures.cpp
+    src/render_device_bgfx_targets.cpp
     src/render_device_bgfx_buffers.cpp
     src/render_device_bgfx_translate.cpp
     src/texel_downsample.cpp
@@ -26,6 +27,7 @@ engine_add_module_library(engine_renderer
     src/program_parameters.cpp
     src/program_parameter_upload.cpp
     src/pass_target.cpp
+    src/pipeline_key.cpp
     src/frame_pass.cpp
     src/frame_pass_run.cpp
     src/frame_pass_table.cpp

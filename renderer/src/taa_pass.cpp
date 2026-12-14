@@ -2,6 +2,7 @@
 
 #include "taa_pass.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
@@ -185,7 +186,7 @@ DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx,
   const int next = 1 - history.current;
   bind_pass_target(dev, history.targets[next],
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   kOverwriteColor,
+                   with_formats(kOverwriteColor, kPostChainFormats),
                    RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
                                CullMode::Back});
   dev->bind_program(pass.program);
