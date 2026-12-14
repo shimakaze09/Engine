@@ -383,24 +383,15 @@ bool bgfx_apply_geometry(const BgfxGeometryRecord &record,
   return true;
 }
 
-/// Submits the prepared draw, reading `vertexInput` as `topology`, with the
-/// program's samplers and storage units applied, and counts its pipeline
-/// key; draw_program_record says which program may draw.
+/// Submits the prepared draw, reading `vertexInput` as `topology`.
 void bgfx_submit_draw(std::uint64_t vertexInput,
                       PrimitiveTopology topology) noexcept {
-  BgfxDeviceContext &ctx = device_context();
-  BgfxProgramRecord *program = draw_program_record();
-  if ((program == nullptr) || !apply_storage_bindings(*program)) {
+  const BgfxProgramRecord *program = prepare_draw_submit(vertexInput, topology);
+  if (program == nullptr) {
     bgfx::discard();
     return;
   }
-  record_draw_pipeline(vertexInput, topology);
-  bgfx::setState(bgfx_state_bits(ctx.currentState, topology));
-  bgfx::setStencil(bgfx_stencil_bits(ctx.currentState.stencil));
-  ctx.passViewUsed = true;
-  apply_staged_uniforms();
-  apply_program_samplers(*program);
-  bgfx::submit(ctx.currentView, program->handle);
+  bgfx::submit(device_context().currentView, program->handle);
 }
 
 void bgfx_draw(DeviceGeometryHandle geometry, PrimitiveTopology topology,
@@ -420,9 +411,10 @@ void bgfx_draw(DeviceGeometryHandle geometry, PrimitiveTopology topology,
   bgfx_submit_draw(record->vertexInput, topology);
 }
 
-/// Applies the geometry's vertex streams and the run of `indexCount` of its
-/// indices from `firstIndex` for one draw; false, with the drop recorded
-/// under `what`, when its index buffer went stale or the run passes its end.
+} // namespace
+
+namespace bgfx_backend {
+
 bool bgfx_apply_index_range(const BgfxGeometryRecord &record,
                             std::int32_t firstIndex, std::int32_t indexCount,
                             const char *what) noexcept {
@@ -444,6 +436,10 @@ bool bgfx_apply_index_range(const BgfxGeometryRecord &record,
                        static_cast<std::uint32_t>(indexCount));
   return true;
 }
+
+} // namespace bgfx_backend
+
+namespace {
 
 void bgfx_draw_indexed(DeviceGeometryHandle geometry, std::int32_t firstIndex,
                        std::int32_t indexCount) noexcept {
@@ -656,6 +652,7 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
   fill_bgfx_texture_entries(device);
   fill_bgfx_program_entries(device);
   fill_bgfx_compute_entries(device);
+  fill_bgfx_indirect_entries(device);
   device->create_geometry = &bgfx_create_geometry;
   device->destroy_geometry = &bgfx_destroy_geometry;
   device->set_geometry_instance_stream = &bgfx_set_geometry_instance_stream;

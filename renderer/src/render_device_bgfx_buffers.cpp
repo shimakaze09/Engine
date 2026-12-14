@@ -46,12 +46,16 @@ void staging_free(void *block) noexcept {
 }
 
 /// Makes `record`'s index storage, uploading `data` when given; false,
-/// logged, when bgfx refuses it.
+/// logged, when bgfx refuses it. Compute-readable, which gives the buffer
+/// storage of its own: bgfx otherwise suballocates a dynamic index buffer
+/// from a shared one and binds that whole buffer for an indirect draw,
+/// whose first index would then not be the geometry's.
 bool create_index_storage(BgfxBufferRecord &record, const void *data,
                           std::uint32_t sizeBytes) noexcept {
   record.index = bgfx::createDynamicIndexBuffer(
       (sizeBytes > 4U) ? (sizeBytes / 4U) : 1U,
-      BGFX_BUFFER_INDEX32 | BGFX_BUFFER_ALLOW_RESIZE);
+      BGFX_BUFFER_INDEX32 | BGFX_BUFFER_ALLOW_RESIZE |
+          BGFX_BUFFER_COMPUTE_READ);
   if (!bgfx::isValid(record.index)) {
     core::log_message(core::LogLevel::Error, "render_device",
                       "bgfx backend: index buffer creation failed");

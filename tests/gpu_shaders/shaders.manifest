@@ -3,6 +3,7 @@
   "shaders": [
     { "source": "compute_fill.cs.sc", "type": "compute", "output": "compute_fill.comp", "variants": [[]] },
     { "source": "compute_to_image.cs.sc", "type": "compute", "output": "compute_to_image.comp", "variants": [[]] },
+    { "source": "indirect_args.cs.sc", "type": "compute", "output": "indirect_args.comp", "variants": [[]] },
     { "source": "solid_color.vs.sc", "type": "vertex", "output": "solid_color.vert", "variants": [[]] },
     { "source": "solid_color.fs.sc", "type": "fragment", "output": "solid_color.frag", "variants": [[]] }
   ]
