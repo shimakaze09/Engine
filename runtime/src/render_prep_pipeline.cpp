@@ -484,6 +484,36 @@ foliage_lod_mesh(const RenderPrepChunkJobData &jobData,
              : nullptr;
 }
 
+/// The draw of foliage instance `instance` at LOD `lodIndex` under
+/// `model`, for the passes in `passMask`: the patch's material and the
+/// instance's sway. A swaying instance moves every frame its view sees
+/// it, so it carries kPassVelocity and the velocity pass replays the sway
+/// from the previous frame's time; its patch's own motion is not tracked,
+/// so both frames take this model matrix.
+renderer::DrawCommand foliage_draw(const FoliagePatchComponent &foliage,
+                                   const FoliageInstance &instance,
+                                   std::uint32_t lodIndex,
+                                   const math::Mat4 &model,
+                                   std::uint16_t passMask) noexcept {
+  renderer::DrawCommand command{};
+  command.passMask = passMask;
+  command.material.albedo = foliage.albedo;
+  command.material.roughness = foliage.roughness;
+  command.material.metallic = foliage.metallic;
+  command.material.opacity = foliage.opacity;
+  command.modelMatrix = model;
+  command.foliageWindStrength = foliage.windStrength;
+  command.foliageWindFrequency = foliage.windFrequency;
+  command.foliageWindPhase = instance.phase;
+  command.foliageLodIndex = lodIndex;
+  if ((foliage.windStrength > 0.0F) &&
+      ((passMask & renderer::kPassCamera) != 0U)) {
+    command.passMask |= renderer::kPassVelocity;
+    command.previousModelMatrix = model;
+  }
+  return command;
+}
+
 /// Submits each instance of `foliage`, on the default render layer and
 /// casting shadows, that a pass wants: its LOD's mesh under the instance's
 /// offset and scale in the patch's transform, culled by bounds the wind
@@ -532,19 +562,10 @@ void emit_foliage_draws(const RenderPrepChunkJobData &jobData,
       continue;
     }
 
-    renderer::DrawCommand command{};
+    renderer::DrawCommand command =
+        foliage_draw(foliage, instance, lodIndex, model, passMask);
     command.entity = entity.index;
     command.mesh = runtimeMesh;
-    command.passMask = passMask;
-    command.material.albedo = foliage.albedo;
-    command.material.roughness = foliage.roughness;
-    command.material.metallic = foliage.metallic;
-    command.material.opacity = foliage.opacity;
-    command.modelMatrix = model;
-    command.foliageWindStrength = foliage.windStrength;
-    command.foliageWindFrequency = foliage.windFrequency;
-    command.foliageWindPhase = instance.phase;
-    command.foliageLodIndex = lodIndex;
     command.sortKey.value = build_draw_sort_key(command.material, runtimeMesh,
                                                 center, jobData.view);
     submit_mesh_sections(jobData, localBuffer, command, *mesh, center);
