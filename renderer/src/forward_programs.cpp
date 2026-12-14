@@ -59,6 +59,7 @@ bool resolve_surface_params(ForwardPrograms &programs, const RenderDevice *dev,
   programs.alphaCutoffLocation = dev->shader_param(p, "u_alphaCutoff");
   programs.uvTilingLocation = dev->shader_param(p, "u_uvTiling");
   programs.uvOffsetLocation = dev->shader_param(p, "u_uvOffset");
+  programs.textureUvSetsLocation = dev->shader_param(p, "u_textureUvSets");
   return ok;
 }
 

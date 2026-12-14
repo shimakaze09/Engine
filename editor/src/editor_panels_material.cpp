@@ -93,21 +93,31 @@ bool draw_scalar_fields(renderer::Material &params) noexcept {
   return changed;
 }
 
-/// One texture slot's row: its label and the slot it shows.
+/// One texture slot's row: its label, the slot it shows, and its bit in
+/// MaterialTextureSlots::secondUvSet.
 struct TextureSlotRow final {
   const char *label;
   content::AssetId renderer::MaterialTextureSlots::*slot;
+  std::uint8_t uvBit;
 };
 
 // Short, as the Parameters rows are: every list of them sits under a
 // Textures heading.
 constexpr TextureSlotRow kTextureSlotRows[] = {
-    {"Albedo", &renderer::MaterialTextureSlots::albedo},
-    {"Metal/Rough", &renderer::MaterialTextureSlots::metallicRoughness},
-    {"Emissive", &renderer::MaterialTextureSlots::emissive},
-    {"Occlusion", &renderer::MaterialTextureSlots::occlusion},
-    {"Opacity", &renderer::MaterialTextureSlots::opacity},
+    {"Albedo", &renderer::MaterialTextureSlots::albedo,
+     renderer::texture_uv::kAlbedoTexture},
+    {"Metal/Rough", &renderer::MaterialTextureSlots::metallicRoughness,
+     renderer::texture_uv::kMetallicRoughnessTexture},
+    {"Emissive", &renderer::MaterialTextureSlots::emissive,
+     renderer::texture_uv::kEmissiveTexture},
+    {"Occlusion", &renderer::MaterialTextureSlots::occlusion,
+     renderer::texture_uv::kOcclusionTexture},
+    {"Opacity", &renderer::MaterialTextureSlots::opacity,
+     renderer::texture_uv::kOpacityTexture},
 };
+
+// The mesh's UV sets a texture slot can sample, in set order.
+constexpr const char *kUvSetNames[] = {"First", "Second"};
 #define ENGINE_COUNT_TEXTURE_SLOT(...) +1U
 static_assert(std::size(kTextureSlotRows) ==
                   (0U ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_COUNT_TEXTURE_SLOT)),
@@ -122,6 +132,21 @@ bool draw_texture_slot_fields(renderer::MaterialTextureSlots &slots) noexcept {
   for (const TextureSlotRow &row : kTextureSlotRows) {
     changed |= draw_asset_reference_picker(
         row.label, content::AssetTypeTag::Texture, &(slots.*row.slot));
+    // Which UV set a set slot samples, under it, as Unreal's texture
+    // samplers pick a coordinate index.
+    if ((slots.*row.slot) == content::kInvalidAssetId) {
+      continue;
+    }
+    ImGui::PushID(row.label);
+    int uvSet = ((slots.secondUvSet & row.uvBit) != 0U) ? 1 : 0;
+    if (inspector_combo("UV Set", &uvSet, kUvSetNames,
+                        static_cast<int>(std::size(kUvSetNames)))) {
+      slots.secondUvSet = static_cast<std::uint8_t>(
+          (uvSet == 1) ? (slots.secondUvSet | row.uvBit)
+                       : (slots.secondUvSet & ~row.uvBit));
+      changed = true;
+    }
+    ImGui::PopID();
   }
   return changed;
 }

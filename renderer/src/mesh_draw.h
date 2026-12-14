@@ -13,12 +13,13 @@
 
 namespace engine::renderer {
 
-/// The parameters through which a surface program reads which optional
-/// vertex streams the drawn mesh carries: uHasVertexColor, nonzero when
-/// it has colours. A program reads a stream only when its flag is set,
-/// since a missing stream's attribute reads other vertex data.
+/// The parameter through which a surface program reads which optional
+/// vertex streams the drawn mesh carries: uMeshStreams, whose x is
+/// nonzero when it has colours and y when it has a second UV set. A
+/// program reads a stream only when its flag is set, since a missing
+/// stream's attribute reads other vertex data.
 struct MeshStreamParams final {
-  ShaderParam hasVertexColor{};
+  ShaderParam streams{};
 };
 
 /// Resolves `program`'s; a parameter the program lacks stays invalid,
@@ -28,7 +29,7 @@ struct MeshStreamParams final {
 inline MeshStreamParams
 mesh_stream_params(const RenderDevice *dev,
                    DeviceProgramHandle program) noexcept {
-  return MeshStreamParams{dev->shader_param(program, "uHasVertexColor")};
+  return MeshStreamParams{dev->shader_param(program, "uMeshStreams")};
 }
 
 /// Uploads which streams `mesh` carries through `params`, for the draws
@@ -36,8 +37,10 @@ mesh_stream_params(const RenderDevice *dev,
 inline void upload_mesh_streams(const RenderDevice *dev,
                                 const MeshStreamParams &params,
                                 const GpuMesh &mesh) noexcept {
-  if (params.hasVertexColor.valid()) {
-    dev->set_param_f32(params.hasVertexColor, mesh.hasColor ? 1.0F : 0.0F);
+  if (params.streams.valid()) {
+    const float streams[2] = {mesh.hasColor ? 1.0F : 0.0F,
+                              mesh.hasUV1 ? 1.0F : 0.0F};
+    dev->set_param_vec2(params.streams, streams);
   }
 }
 

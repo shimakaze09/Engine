@@ -29,7 +29,8 @@ MaterialTextureUniformLocs material_params(const RenderDevice *dev,
       dev->shader_param(p, "uAlphaMode"),
       dev->shader_param(p, "uAlphaCutoff"),
       dev->shader_param(p, "uUvTiling"),
-      dev->shader_param(p, "uUvOffset")};
+      dev->shader_param(p, "uUvOffset"),
+      dev->shader_param(p, "uTextureUvSets")};
 }
 
 /// Reads `program`'s device program and its parameters; false when the

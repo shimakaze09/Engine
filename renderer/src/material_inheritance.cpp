@@ -38,6 +38,9 @@ void inherit_from(const Material &parent,
 #define ENGINE_MATERIAL_INHERIT_TEXTURE(name, slot, handle, key)               \
   if ((overridden & material_field::k##name) == 0U) {                          \
     slots->slot = parentSlots.slot;                                            \
+    slots->secondUvSet = static_cast<std::uint8_t>(                            \
+        (slots->secondUvSet & ~texture_uv::k##name) |                          \
+        (parentSlots.secondUvSet & texture_uv::k##name));                      \
     params->handle = parent.handle;                                            \
   }
   ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_INHERIT_TEXTURE)
@@ -61,7 +64,9 @@ std::uint16_t material_changed_fields(
   ENGINE_MATERIAL_PARAM_FIELDS(ENGINE_MATERIAL_MARK_PARAM)
 #undef ENGINE_MATERIAL_MARK_PARAM
 #define ENGINE_MATERIAL_MARK_TEXTURE(name, slot, handle, key)                  \
-  if (currentSlots.slot != nextSlots.slot) {                                   \
+  if ((currentSlots.slot != nextSlots.slot) ||                                 \
+      (((currentSlots.secondUvSet ^ nextSlots.secondUvSet) &                   \
+        texture_uv::k##name) != 0U)) {                                         \
     changed = static_cast<std::uint16_t>(changed | material_field::k##name);   \
   }
   ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_MARK_TEXTURE)

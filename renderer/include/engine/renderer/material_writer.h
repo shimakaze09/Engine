@@ -61,13 +61,16 @@ bool save_material_asset(
     const MaterialParameterValues *parameters = nullptr) noexcept;
 
 /// The persistent identity of each texture a material samples, by
-/// MaterialTextureSlots member; a nil ref leaves that slot empty.
+/// MaterialTextureSlots member; a nil ref leaves that slot empty. The
+/// slots on the mesh's second UV set are texture_uv bits, as
+/// MaterialTextureSlots carries them.
 struct MaterialTextureRefs final {
   core::AssetRef albedo{};
   core::AssetRef metallicRoughness{};
   core::AssetRef emissive{};
   core::AssetRef occlusion{};
   core::AssetRef opacity{};
+  std::uint8_t secondUvSet = 0U;
 };
 
 /// Serializes a material with no parent and no parameters into `writer`

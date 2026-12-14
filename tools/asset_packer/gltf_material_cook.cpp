@@ -31,10 +31,11 @@ core::AssetRef texture_ref(const cgltf_texture_view &view,
   if ((view.texture == nullptr) || (view.texture->image == nullptr)) {
     return core::AssetRef{};
   }
-  if (view.texcoord != 0) {
+  if (view.texcoord > 1) {
     std::fprintf(stderr,
                  "warning: material '%s' %s texture samples TEXCOORD_%d; a "
-                 "material samples the first UV set\n",
+                 "material samples one of the first two UV sets, so it "
+                 "samples the first\n",
                  name, slot, static_cast<int>(view.texcoord));
   }
   const cgltf_image &image = *view.texture->image;
@@ -104,6 +105,33 @@ bool cooked_already(const std::vector<CookedMaterial> &cooked,
   return false;
 }
 
+/// The slots of `material` whose texture samples glTF's TEXCOORD_1, as
+/// texture_uv bits, among those `textures` names: the second UV set a
+/// baked occlusion or light map most often takes.
+std::uint8_t second_uv_slots(const cgltf_material &material,
+                             const renderer::MaterialTextureRefs &textures) {
+  const cgltf_pbr_metallic_roughness &pbr = material.pbr_metallic_roughness;
+  const struct {
+    const cgltf_texture_view &view;
+    const core::AssetRef &ref;
+    std::uint8_t bit;
+  } slots[] = {{pbr.base_color_texture, textures.albedo,
+                renderer::texture_uv::kAlbedoTexture},
+               {pbr.metallic_roughness_texture, textures.metallicRoughness,
+                renderer::texture_uv::kMetallicRoughnessTexture},
+               {material.emissive_texture, textures.emissive,
+                renderer::texture_uv::kEmissiveTexture},
+               {material.occlusion_texture, textures.occlusion,
+                renderer::texture_uv::kOcclusionTexture}};
+  std::uint8_t second = 0U;
+  for (const auto &slot : slots) {
+    if ((slot.view.texcoord == 1) && core::asset_ref_is_valid(slot.ref)) {
+      second = static_cast<std::uint8_t>(second | slot.bit);
+    }
+  }
+  return second;
+}
+
 } // namespace
 
 void material_from_gltf(const cgltf_material &material, const char *inputPath,
@@ -149,6 +177,7 @@ void material_from_gltf(const cgltf_material &material, const char *inputPath,
       texture_ref(material.emissive_texture, material, "emissive", inputPath);
   textures.occlusion =
       texture_ref(material.occlusion_texture, material, "occlusion", inputPath);
+  textures.secondUvSet = second_uv_slots(material, textures);
 }
 
 int cook_gltf_materials(const cgltf_data &data, const char *inputPath,

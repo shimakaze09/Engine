@@ -1,5 +1,5 @@
-$input a_position, a_normal, a_texcoord0, a_color0
-$output v_worldpos, v_normal, v_texcoord0, v_color0
+$input a_position, a_normal, a_texcoord0, a_texcoord1, a_color0
+$output v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 
 // G-buffer vertex stage: the
 // non-instanced, non-skinned path incl. foliage wind. Instanced and
@@ -17,7 +17,8 @@ uniform vec4 uTime;                 // .x: seconds
 uniform vec4 uFoliageWindStrength;  // .x
 uniform vec4 uFoliageWindFrequency; // .x
 uniform vec4 uFoliagePhase;         // .x
-uniform vec4 uHasVertexColor; // .x: the mesh carries vertex colours
+uniform vec4 uMeshStreams; // .x: the mesh carries vertex colours,
+                            // .y: a second UV set
 
 void main() {
     vec4 worldPos = mul(uModel, vec4(a_position, 1.0));
@@ -35,8 +36,11 @@ void main() {
     v_worldpos = worldPos.xyz;
     v_normal = normalize(mul(uNormalMatrix, a_normal));
     v_texcoord0 = a_texcoord0;
+    // A mesh with one UV set has no stream behind a_texcoord1, so a
+    // texture asking for the second samples the first.
+    v_texcoord1 = (uMeshStreams.y != 0.0) ? a_texcoord1 : a_texcoord0;
     // A mesh without colours has no stream behind a_color0, so the
     // backend reads other vertex data there; it multiplies as white.
-    v_color0 = (uHasVertexColor.x != 0.0) ? a_color0 : vec4_splat(1.0);
+    v_color0 = (uMeshStreams.x != 0.0) ? a_color0 : vec4_splat(1.0);
     gl_Position = mul(uProjection, mul(uView, worldPos));
 }

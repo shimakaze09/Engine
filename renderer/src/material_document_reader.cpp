@@ -5,8 +5,10 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 
 #include "engine/content/asset_ref_json.h"
+#include "engine/renderer/asset_database.h"
 
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
@@ -78,6 +80,75 @@ bool read_parameter_value(const DocumentReader &reader,
   return refuse(reader.virtualPath,
                 "a parameter is not a number, two to four numbers, a "
                 "texture, or null under a parent");
+}
+
+/// Where one texture slot reads to: its texture's id and, as bit `uvBit`
+/// of `*uvSets`, the UV set it samples.
+struct TextureSlotTarget final {
+  content::AssetId *texture;
+  std::uint8_t *uvSets;
+  std::uint8_t uvBit;
+};
+
+/// Whether `object` names nothing but "texture" and "uvSet".
+bool only_slot_members(const core::JsonParser &parser,
+                       const core::JsonValue &object) noexcept {
+  for (std::size_t i = 0U; i < parser.object_size(object); ++i) {
+    core::JsonValue key{};
+    core::JsonValue value{};
+    char name[8] = {};
+    if (!parser.get_object_member(object, i, &key, &value) ||
+        !parser.copy_string_strict(key, name, sizeof(name)) ||
+        ((std::strcmp(name, "texture") != 0) &&
+         (std::strcmp(name, "uvSet") != 0))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Reads one texture slot, as read_optional_dependency_ref reads a
+/// reference or null, plus the object form for a slot on the mesh's
+/// second UV set: {"texture": <reference>, "uvSet": 1}. A reference or
+/// null samples the first set, as does an object whose "uvSet" is 0 or
+/// absent; any other set, member or value refuses the load.
+bool read_optional_texture_slot(const DocumentReader &reader,
+                                const core::JsonValue &textures,
+                                const char *key,
+                                content::AssetMetadata *metadata,
+                                const TextureSlotTarget &target) noexcept {
+  core::JsonValue field{};
+  if (!reader.parser.get_object_field(textures, key, &field)) {
+    return true;
+  }
+  const auto setBit = [&target](bool second) noexcept {
+    *target.uvSets =
+        static_cast<std::uint8_t>(second ? (*target.uvSets | target.uvBit)
+                                         : (*target.uvSets & ~target.uvBit));
+  };
+  if (field.type != core::JsonValue::Type::Object) {
+    setBit(false);
+    return read_optional_dependency_ref(reader, textures, key,
+                                        content::AssetTypeTag::Texture,
+                                        metadata, target.texture);
+  }
+  core::JsonValue set{};
+  std::uint32_t uvSet = 0U;
+  if (!only_slot_members(reader.parser, field) ||
+      (reader.parser.get_object_field(field, "uvSet", &set) &&
+       (!reader.parser.as_uint(set, &uvSet) || (uvSet > 1U)))) {
+    return refuse(reader.virtualPath, "a texture slot object names only "
+                                      "\"texture\" and \"uvSet\" 0 or 1");
+  }
+  core::JsonValue texture{};
+  if (!reader.parser.get_object_field(field, "texture", &texture) ||
+      (texture.type == core::JsonValue::Type::Null)) {
+    return refuse(reader.virtualPath, "a texture slot object names no texture");
+  }
+  setBit(uvSet == 1U);
+  return read_optional_dependency_ref(reader, field, "texture",
+                                      content::AssetTypeTag::Texture, metadata,
+                                      target.texture);
 }
 
 } // namespace
@@ -152,6 +223,76 @@ bool read_material_parameters(const DocumentReader &reader,
     }
   }
   return true;
+}
+
+/// Reads an optional reference to an asset the material depends on -- a
+/// texture slot in the "textures" object, or the "program" surface:
+/// strict when present, keeps the parent-inherited id when absent
+/// (matching every other override field in this schema). A present
+/// value is the asset's reference, resolved through the catalog to the
+/// id this session knows it by and checked to be of `type`, and recorded
+/// as a dependency edge on the owning material's in-progress metadata
+/// record.
+bool read_optional_dependency_ref(const DocumentReader &reader,
+                                  const core::JsonValue &object,
+                                  const char *key, content::AssetTypeTag type,
+                                  content::AssetMetadata *metadata,
+                                  content::AssetId *outId) noexcept {
+  core::JsonValue field{};
+  if (!reader.parser.get_object_field(object, key, &field)) {
+    return true;
+  }
+  // null clears a reference the parent would otherwise supply. Only a
+  // child has anything to clear: in a root material an absent reference
+  // is already empty, so null there is not a second spelling of it but a
+  // mistake.
+  if (field.type == core::JsonValue::Type::Null) {
+    if (!reader.hasParent) {
+      char message[96] = {};
+      std::snprintf(message, sizeof(message),
+                    "null %s in a material with no parent", key);
+      return refuse(reader.virtualPath, message);
+    }
+    *outId = content::kInvalidAssetId;
+    return true;
+  }
+
+  const content::AssetMetadata *dependency =
+      read_catalogued_ref(reader, field, type, key);
+  if (dependency == nullptr) {
+    return false;
+  }
+  if (!content::asset_metadata_add_dependency(metadata, dependency->assetId)) {
+    return refuse(reader.virtualPath, "material dependency table is full");
+  }
+
+  *outId = dependency->assetId;
+  return true;
+}
+
+/// Reads the document's "textures" object, if any, into `slots`, adding
+/// each texture to `metadata`'s dependencies.
+bool read_texture_refs(const DocumentReader &reader,
+                       const core::JsonValue &root,
+                       content::AssetMetadata *metadata,
+                       MaterialTextureSlots *slots) noexcept {
+  core::JsonValue texturesValue{};
+  if (!reader.parser.get_object_field(root, "textures", &texturesValue)) {
+    return true;
+  }
+  if (texturesValue.type != core::JsonValue::Type::Object) {
+    return refuse(reader.virtualPath, "textures must be an object");
+  }
+  bool texturesOk = true;
+#define ENGINE_MATERIAL_READ_TEXTURE(name, slot, handle, key)                  \
+  texturesOk =                                                                 \
+      texturesOk && read_optional_texture_slot(                                \
+                        reader, texturesValue, key, metadata,                  \
+                        TextureSlotTarget{&slots->slot, &slots->secondUvSet,   \
+                                          texture_uv::k##name});
+  ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_READ_TEXTURE)
+#undef ENGINE_MATERIAL_READ_TEXTURE
+  return texturesOk;
 }
 
 } // namespace engine::renderer

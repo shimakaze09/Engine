@@ -7,7 +7,6 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "renderer/src/command_buffer_flush_uniforms.cpp": 1030,
   "runtime/include/engine/runtime/world.h": 1446,
   "runtime/src/engine_pipeline.cpp": 2141,
   "runtime/src/scripting_bridge.cpp": 1303,

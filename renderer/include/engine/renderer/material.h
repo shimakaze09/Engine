@@ -95,6 +95,10 @@ struct Material final {
   TextureHandle emissiveTexture = kInvalidTextureHandle;
   TextureHandle occlusionTexture = kInvalidTextureHandle; // AO, R channel
   TextureHandle opacityTexture = kInvalidTextureHandle;   // alpha, R channel
+  /// The texture slots that sample the mesh's second UV set: the
+  /// MaterialTextureSlots::secondUvSet bits (asset_database.h), which
+  /// resolve_material_textures copies here with the handles.
+  std::uint8_t textureUvSets = 0U;
 
   /// Values for the parameters the material's program declares beyond
   /// this set (program_parameters.h); zero draws with the defaults.

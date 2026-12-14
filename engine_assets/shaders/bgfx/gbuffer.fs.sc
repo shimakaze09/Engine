@@ -1,4 +1,4 @@
-$input v_worldpos, v_normal, v_texcoord0, v_color0
+$input v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 
 // G-buffer fragment stage: writes the
 // three MRT targets (albedo+metallic, packed normal+roughness,
@@ -7,6 +7,7 @@ $input v_worldpos, v_normal, v_texcoord0, v_color0
 // contract. Scalar and integer GL uniforms become vec4 read through .x.
 
 #include <bgfx_shader.sh>
+#include "material_uv.sh"
 
 SAMPLER2D(uAlbedoTexture, 0);
 SAMPLER2D(uMetallicRoughnessTexture, 1);
@@ -28,38 +29,46 @@ uniform vec4 uAlphaMode;   // .x: 0 opaque, 1 mask (blend never reaches here)
 uniform vec4 uAlphaCutoff; // .x
 uniform vec4 uUvTiling;    // .xy
 uniform vec4 uUvOffset;    // .xy
+uniform vec4 uTextureUvSets; // .x: the slots on the second UV set
 
 void main() {
-    vec2 uv = v_texcoord0 * uUvTiling.xy + uUvOffset.xy;
+    vec2 uv0 = v_texcoord0 * uUvTiling.xy + uUvOffset.xy;
+    vec2 uv1 = v_texcoord1 * uUvTiling.xy + uUvOffset.xy;
+    float uvSets = uTextureUvSets.x;
     vec3 N = normalize(v_normal);
 
     // glTF's COLOR_0 multiplies the base colour, alpha included.
     vec3 albedo = uAlbedo.xyz * v_color0.rgb;
     if (uHasAlbedoTexture.x != 0.0) {
-        albedo *= texture2D(uAlbedoTexture, uv).rgb;
+        albedo *= texture2D(uAlbedoTexture,
+                             material_slot_uv(uvSets, 1.0, uv0, uv1)).rgb;
     }
 
     float metallic = uMetallic.x;
     float roughness = uRoughness.x;
     if (uHasMetallicRoughnessTexture.x != 0.0) {
-        vec3 mr = texture2D(uMetallicRoughnessTexture, uv).rgb;
+        vec3 mr = texture2D(uMetallicRoughnessTexture,
+                            material_slot_uv(uvSets, 2.0, uv0, uv1)).rgb;
         roughness *= mr.g;
         metallic *= mr.b;
     }
 
     float ao = uAO.x;
     if (uHasOcclusionTexture.x != 0.0) {
-        ao *= texture2D(uOcclusionTexture, uv).r;
+        ao *= texture2D(uOcclusionTexture,
+                        material_slot_uv(uvSets, 8.0, uv0, uv1)).r;
     }
 
     vec3 emissive = uEmissive.xyz;
     if (uHasEmissiveTexture.x != 0.0) {
-        emissive *= texture2D(uEmissiveTexture, uv).rgb;
+        emissive *= texture2D(uEmissiveTexture,
+                               material_slot_uv(uvSets, 4.0, uv0, uv1)).rgb;
     }
 
     float opacity = 1.0;
     if (uHasOpacityTexture.x != 0.0) {
-        opacity = texture2D(uOpacityTexture, uv).r;
+        opacity = texture2D(uOpacityTexture,
+                            material_slot_uv(uvSets, 16.0, uv0, uv1)).r;
     }
     opacity *= v_color0.a;
     if ((int(uAlphaMode.x) == 1) && (opacity < uAlphaCutoff.x)) {

@@ -9,6 +9,7 @@
 
 #include "engine/content/asset_catalog.h"
 #include "engine/core/json.h"
+#include "engine/renderer/asset_database.h"
 #include "engine/renderer/material_parameter_values.h"
 
 namespace engine::renderer {
@@ -32,6 +33,31 @@ const content::AssetMetadata *read_catalogued_ref(const DocumentReader &reader,
                                                   const core::JsonValue &value,
                                                   content::AssetTypeTag type,
                                                   const char *what) noexcept;
+
+/// Reads an optional reference to an asset the material depends on -- a
+/// texture slot's, or the "program" surface's -- at `key` of `object`:
+/// strict when present, `*outId` untouched when absent, so it keeps the
+/// parent's. A present value is the asset's reference, resolved through
+/// the catalog to the id this session knows it by and checked to be of
+/// `type`, and recorded as a dependency edge on `metadata`; null clears
+/// `*outId` in a material with a parent and refuses one without. False,
+/// logged against the document, on any refusal.
+bool read_optional_dependency_ref(const DocumentReader &reader,
+                                  const core::JsonValue &object,
+                                  const char *key, content::AssetTypeTag type,
+                                  content::AssetMetadata *metadata,
+                                  content::AssetId *outId) noexcept;
+
+/// Reads `root`'s "textures" object, if any, into `slots`, adding each
+/// texture to `metadata`'s dependencies. A slot is a reference, null to
+/// clear an inherited one, or {"texture": <reference>, "uvSet": 0 or 1}
+/// for the mesh's UV set it samples (MaterialTextureSlots::secondUvSet);
+/// a slot the document leaves out keeps what `slots` holds. False, logged
+/// against the document, for anything else.
+bool read_texture_refs(const DocumentReader &reader,
+                       const core::JsonValue &root,
+                       content::AssetMetadata *metadata,
+                       MaterialTextureSlots *slots) noexcept;
 
 /// Reads `root`'s "parameters" object, if any, into `out`, adding each
 /// texture a value names to `metadata`'s dependencies. A name that does

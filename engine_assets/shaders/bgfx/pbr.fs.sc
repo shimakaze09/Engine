@@ -1,4 +1,4 @@
-$input v_worldpos, v_normal, v_texcoord0, v_color0
+$input v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 
 // PBR forward fragment stage: Cook-Torrance direct lighting over the
 // flat light-array vocabulary, the
@@ -11,6 +11,7 @@ $input v_worldpos, v_normal, v_texcoord0, v_color0
 // vec4 read through .x.
 
 #include <bgfx_shader.sh>
+#include "material_uv.sh"
 
 // Clip-depth convention: the GLSL-family profiles (glsl/essl) run on GL
 // APIs with NDC z in [-1, 1]; every other profile (spirv/metal) runs a
@@ -58,6 +59,7 @@ uniform vec4 u_alphaMode;          // .x: 0 opaque, 1 mask, 2 blend
 uniform vec4 u_alphaCutoff;        // .x
 uniform vec4 u_uvTiling;           // .xy
 uniform vec4 u_uvOffset;           // .xy
+uniform vec4 u_textureUvSets;      // .x: the slots on the second UV set
 
 uniform vec4 uFogMode;             // .x
 uniform vec4 uFogStart;            // .x
@@ -442,7 +444,9 @@ float compute_height_fog_factor(vec3 cameraPos, vec3 worldPos) {
 }
 
 void main() {
-    vec2 uv = v_texcoord0 * u_uvTiling.xy + u_uvOffset.xy;
+    vec2 uv0 = v_texcoord0 * u_uvTiling.xy + u_uvOffset.xy;
+    vec2 uv1 = v_texcoord1 * u_uvTiling.xy + u_uvOffset.xy;
+    float uvSets = u_textureUvSets.x;
     vec3 N = normalize(v_normal);
     vec3 V = mix(normalize(u_cameraPos.xyz - v_worldpos),
                  -u_cameraForwardOrtho.xyz, u_cameraForwardOrtho.w);
@@ -450,13 +454,15 @@ void main() {
     // glTF's COLOR_0 multiplies the base colour, alpha included.
     vec3 albedo = u_albedo.xyz * v_color0.rgb;
     if (u_hasAlbedoTexture.x != 0.0) {
-        albedo *= texture2D(u_albedoMap, uv).rgb;
+        albedo *= texture2D(u_albedoMap,
+                             material_slot_uv(uvSets, 1.0, uv0, uv1)).rgb;
     }
 
     float roughnessFactor = u_roughness.x;
     float metallicFactor = u_metallic.x;
     if (u_hasMetallicRoughnessTexture.x != 0.0) {
-        vec3 mr = texture2D(u_metallicRoughnessMap, uv).rgb;
+        vec3 mr = texture2D(u_metallicRoughnessMap,
+                            material_slot_uv(uvSets, 2.0, uv0, uv1)).rgb;
         roughnessFactor *= mr.g;
         metallicFactor *= mr.b;
     }
@@ -465,17 +471,20 @@ void main() {
 
     float ao = 1.0;
     if (u_hasOcclusionTexture.x != 0.0) {
-        ao = texture2D(u_occlusionMap, uv).r;
+        ao = texture2D(u_occlusionMap,
+                       material_slot_uv(uvSets, 8.0, uv0, uv1)).r;
     }
 
     vec3 emissive = u_emissive.xyz;
     if (u_hasEmissiveTexture.x != 0.0) {
-        emissive *= texture2D(u_emissiveMap, uv).rgb;
+        emissive *= texture2D(u_emissiveMap,
+                               material_slot_uv(uvSets, 4.0, uv0, uv1)).rgb;
     }
 
     float maskAlpha = v_color0.a;
     if (u_hasOpacityTexture.x != 0.0) {
-        maskAlpha *= texture2D(u_opacityMap, uv).r;
+        maskAlpha *= texture2D(u_opacityMap,
+                                material_slot_uv(uvSets, 16.0, uv0, uv1)).r;
     }
     if ((int(u_alphaMode.x) == 1) && (maskAlpha < u_alphaCutoff.x)) {
         discard;
