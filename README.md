@@ -1335,12 +1335,17 @@ Tool behavior:
   <bgfx src> --engine-shaders engine_assets/shaders/bgfx [--profiles
   <csv>]` compiles the forward pass around it, in the four variants a
   shading program is asked for and each profile, into `bgfx/cooked/`
-  beside it. An edit to the forward pass, or to the profiles, recooks it,
-  and a surface that does not compile fails with the compiler's message
-  and keeps its previous binaries
-  (`engine_integration_asset_packer_surface`). A material that names the
+  beside it, with an index recording the parameters it declares
+  (`ENGINE_PARAM_FLOAT(u_name, 0.6);` and its two- to four-component
+  siblings, surface.sh's contract). An edit to the forward pass, or to the
+  profiles, recooks it; a malformed declaration fails the cook naming its
+  line, and a surface that does not compile fails with the compiler's
+  message, both keeping its previous binaries
+  (`engine_unit_surface_parameters`,
+  `engine_integration_asset_packer_surface`). A material that names the
   surface as its program (`"program": "<guid>"`, the material editor's
-  Program row) draws through it, and in the editor a recook reaches the
+  Program row) draws through it, with its values for the surface's
+  parameters under "parameters", and in the editor a recook reaches the
   viewport without a restart (`engine_integration_authored_surface_gpu`)
 - Keys a cook to no host: the stamp reads `PLATFORM Any`, so a cook
   committed on one OS is up to date on every other, and

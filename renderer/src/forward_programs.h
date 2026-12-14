@@ -60,12 +60,14 @@ register_skinned_shading_program(ForwardPrograms &programs,
 /// every binary, has moved), so a surface cooked after a material named
 /// it draws without a restart. A
 /// loaded program follows its recook through the shader system's own
-/// reload. {0, false}, logged once, when every id past the presets is
-/// claimed. Main thread.
-AcquiredProgram
-acquire_authored_shading_program(ForwardPrograms &programs,
-                                 std::uint64_t surface,
-                                 const char *surfacePath) noexcept;
+/// reload. `*outNewCook` is whether the id's program is loaded on a cook
+/// no earlier call saw it on, so the caller registers the parameters
+/// that cook declares. {0, false}, logged once, when every id past the
+/// presets is claimed. Main thread.
+AcquiredProgram acquire_authored_shading_program(ForwardPrograms &programs,
+                                                 std::uint64_t surface,
+                                                 const char *surfacePath,
+                                                 bool *outNewCook) noexcept;
 
 /// Loads the physically-based program (its PBR_FULL variant where the
 /// device has the samplers its shadow and IBL sampling needs), resolves

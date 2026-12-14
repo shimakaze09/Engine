@@ -33,3 +33,25 @@
 // u_dirLightColorIntensity, ...) and the physically based helpers
 // (cook_torrance, fresnel_schlick, distribution_ggx, geometry_smith)
 // before including the surface, so a surface may build on either.
+//
+// An authored surface (a .surface asset) may declare parameters, which a
+// material carries values for under "parameters" by name, as a preset's
+// would be: one per line, at file scope, before its functions read them.
+//
+//     ENGINE_PARAM_FLOAT(u_name, x);
+//     ENGINE_PARAM_VEC2(u_name, x, y);
+//     ENGINE_PARAM_VEC3(u_name, x, y, z);
+//     ENGINE_PARAM_VEC4(u_name, x, y, z, w);
+//
+// Each declares a vec4 uniform the surface reads (.x, .xy, .xyz or all of
+// it), and its numbers are what a material with no value for it draws
+// with. The cook records the declarations beside the binaries, for the
+// renderer to register when a material first names the surface: at most
+// sixteen, each name an identifier of at most 31 characters that no other
+// uniform of the pass uses. This file defines the four for the pass to
+// include ahead of an authored surface.
+
+#define ENGINE_PARAM_FLOAT(name, x) uniform vec4 name
+#define ENGINE_PARAM_VEC2(name, x, y) uniform vec4 name
+#define ENGINE_PARAM_VEC3(name, x, y, z) uniform vec4 name
+#define ENGINE_PARAM_VEC4(name, x, y, z, w) uniform vec4 name

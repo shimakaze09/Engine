@@ -12,9 +12,11 @@ fragments behind that contract (`engine_assets/shaders/bgfx/surface.sh`);
 an authored fragment is a `.surface` source the packer cooks into the
 forward pass's variants, a material names one as its "program" (in the
 material editor too), the renderer registers it past the presets, and
-the editor's hot reload follows its recook. A surface cannot yet declare
-parameters of its own for a material to carry, and its variants still
-cook from the command line rather than on demand (#421).
+the editor's hot reload follows its recook, and a surface declares
+parameters a material carries values for. Its variants still cook from
+the command line rather than on demand (#421), and its parameters are
+values only: a texture parameter needs the material units the pass's
+own slots hold.
 
 ## Context
 

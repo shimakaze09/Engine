@@ -382,12 +382,13 @@ vec3 cook_torrance(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo,
 // the alpha modes below are the pass's, written once for every surface.
 // An authored surface (a .surface asset) is cooked with
 // ENGINE_SHADING_AUTHORED and its fragment as authored_surface.sh on the
-// include path.
+// include path, after surface.sh's parameter declarations.
 #if ENGINE_SHADING_TOON
 #include "surface_toon.sh"
 #elif ENGINE_SHADING_UNLIT
 #include "surface_unlit.sh"
 #elif ENGINE_SHADING_AUTHORED
+#include "surface.sh"
 #include "authored_surface.sh"
 #else
 #include "surface_pbr.sh"

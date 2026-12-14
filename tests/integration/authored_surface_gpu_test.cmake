@@ -3,7 +3,8 @@
 # host's profiles, into the sample project's assets, where the GPU host's
 # mount walk catalogues it, beside a second surface it leaves uncooked;
 # writes a toon material naming each as its program, with toon_example's
-# albedo; and cooks, in STAGING out of the project, the first surface
+# albedo, and a third naming the first with its terminator parameter
+# moved; and cooks, in STAGING out of the project, the first surface
 # with a warm shadow tone and the second as soft_toon, for the host to
 # copy in as a recook. Runs the host, which checks each material draws
 # as its surface's cook says before and after that recook, and removes
@@ -37,7 +38,8 @@ set(lateGuid "5c9e1a3d-7f2b-4c6e-9a0d-1b3f5d7e9a4c")
 # Removes everything this script wrote into the sample project.
 function(clean)
     file(REMOVE_RECURSE "${dir}" "${STAGING}")
-    foreach(name authored_surface_test authored_surface_late)
+    foreach(name authored_surface_test authored_surface_late
+                 authored_surface_tuned)
         file(REMOVE "${materials}/${name}.mat" "${materials}/${name}.mat.meta")
     endforeach()
 endfunction()
@@ -50,8 +52,9 @@ function(write_surface folder name text guid)
          "{\"schemaVersion\":1,\"guid\":\"${guid}\"}\n")
 endfunction()
 
-# A toon material with toon_example's albedo naming program `guid`.
-function(write_material name guid materialGuid)
+# A toon material with toon_example's albedo naming program `guid`, and
+# the "parameters" member `parameters` names, if any.
+function(write_material name guid materialGuid parameters)
     file(WRITE "${materials}/${name}.mat"
          "{\n"
          "  \"version\": 4,\n"
@@ -65,7 +68,7 @@ function(write_material name guid materialGuid)
          "  \"alphaCutoff\": 0.5,\n"
          "  \"uvTiling\": [1, 1],\n"
          "  \"uvOffset\": [0, 0],\n"
-         "  \"program\": \"${guid}\"\n"
+         "  \"program\": \"${guid}\"${parameters}\n"
          "}\n")
     file(WRITE "${materials}/${name}.mat.meta"
          "{\"schemaVersion\":1,\"guid\":\"${materialGuid}\"}\n")
@@ -90,7 +93,8 @@ endfunction()
 
 clean()
 file(READ "${SURFACE}" soft)
-string(REPLACE "vec3(0.4, 0.5, 1.0)" "vec3(1.0, 0.45, 0.3)" warm "${soft}")
+string(REPLACE "u_shadowTone, 0.4, 0.5, 1.0" "u_shadowTone, 1.0, 0.45, 0.3"
+       warm "${soft}")
 if(warm STREQUAL soft)
     message(FATAL_ERROR "${SURFACE} has no blue shadow tone to warm")
 endif()
@@ -99,9 +103,13 @@ write_surface("${dir}" late_toon.surface "${soft}" "${lateGuid}")
 write_surface("${STAGING}" soft_toon.surface "${warm}" "${liveGuid}")
 write_surface("${STAGING}" late_toon.surface "${soft}" "${lateGuid}")
 write_material(authored_surface_test "${liveGuid}"
-               "9b4d6f8a-2c1e-4b3d-a5f7-1e9c3b5d7f0a")
+               "9b4d6f8a-2c1e-4b3d-a5f7-1e9c3b5d7f0a" "")
 write_material(authored_surface_late "${lateGuid}"
-               "2d6f8b0c-4e1a-4c3e-b7d9-3a5c7e9b1d2f")
+               "2d6f8b0c-4e1a-4c3e-b7d9-3a5c7e9b1d2f" "")
+# The first surface again, with its terminator moved below NdotL 0.45.
+write_material(authored_surface_tuned "${liveGuid}"
+               "6a8c0e2b-3d5f-4a7c-9e1b-5f7a9c1e3b6d"
+               ",\n  \"parameters\": {\"u_terminator\": 0.2}")
 cook("${dir}" soft_toon.surface)
 cook("${STAGING}" soft_toon.surface)
 cook("${STAGING}" late_toon.surface)

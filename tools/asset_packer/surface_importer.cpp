@@ -5,8 +5,9 @@
 // the engine asks a shading program for is cooked in each profile the
 // toolchain names, under bgfx/cooked/ beside the source, which is where
 // the shader system loads a program's cooked stages from its path. The
-// cook's primary output is an index of those binaries, which anchors the
-// stamp.
+// cook's primary output is an index of those binaries and of the
+// parameters the surface declares (surface_parameters.h), which anchors
+// the stamp and which the renderer reads to register the parameters.
 
 #include <cstdio>
 #include <filesystem>
@@ -15,7 +16,9 @@
 #include <vector>
 
 #include "engine/core/atomic_file.h"
+#include "engine/core/file_read.h"
 #include "importer.h"
+#include "surface_parameters.h"
 
 namespace engine::tools {
 namespace {
@@ -28,11 +31,16 @@ constexpr const char *kForwardSource = "pbr.fs.sc";
 constexpr const char *kAuthoredDefine = "ENGINE_SHADING_AUTHORED";
 
 /// Exit codes: the output is not where the shader system loads the
-/// surface from, the author's fragment did not compile, or the cook could
-/// not write.
+/// surface from, the author's fragment did not compile, the cook could
+/// not write, or a parameter declaration is malformed (or the source
+/// could not be read for one).
 constexpr int kSurfaceOutputMisplaced = 27;
 constexpr int kSurfaceDidNotCompile = 28;
 constexpr int kSurfaceWriteFailed = 29;
+constexpr int kSurfaceParametersMalformed = 30;
+
+/// The largest surface source the cook reads for its declarations.
+constexpr std::size_t kMaxSurfaceSourceBytes = 256U * 1024U;
 
 /// The variants the engine asks a shading program's fragment stage for:
 /// the forward program and its skinned sibling, each with and without
@@ -107,6 +115,26 @@ bool compile_surface(const CookRequest &request,
   return compiled;
 }
 
+/// The parameters the surface at `path` declares; false, after saying
+/// why on stderr, when it cannot be read or a declaration is malformed.
+bool read_declarations(const char *path,
+                       std::vector<SurfaceParameter> *outParameters) {
+  std::string text(kMaxSurfaceSourceBytes, '\0');
+  std::size_t size = 0U;
+  if (core::read_whole_file(path, text.data(), text.size(), &size) !=
+      core::FileReadResult::Ok) {
+    std::fprintf(stderr, "error: cannot read the surface %s\n", path);
+    return false;
+  }
+  text.resize(size);
+  std::string why{};
+  if (!parse_surface_parameters(text, outParameters, &why)) {
+    std::fprintf(stderr, "error: %s, %s\n", path, why.c_str());
+    return false;
+  }
+  return true;
+}
+
 CookResult cook_surface(const CookRequest &request) {
   CookResult result{};
   const std::filesystem::path base = cooked_base(request.inputPath);
@@ -120,18 +148,26 @@ CookResult cook_surface(const CookRequest &request) {
     result.exitCode = kSurfaceOutputMisplaced;
     return result;
   }
+  std::vector<SurfaceParameter> parameters{};
+  if (!read_declarations(request.inputPath, &parameters)) {
+    result.exitCode = kSurfaceParametersMalformed;
+    return result;
+  }
   std::vector<std::string> binaries{};
   if (!compile_surface(request, base, &binaries)) {
     result.exitCode = kSurfaceDidNotCompile;
     return result;
   }
   // The stamp anchors on its output file, so the primary output is a
-  // deterministic index of the binaries, one file name per line.
-  std::string text = "# surface cook index\n";
+  // deterministic index of the binaries and the declarations.
+  std::vector<std::string> names{};
+  names.reserve(binaries.size());
   for (const std::string &binary : binaries) {
-    text += std::filesystem::path(binary).filename().string() + "\n";
+    names.push_back(std::filesystem::path(binary).filename().string());
   }
-  if (!core::atomic_write_file(request.outputPath, text.data(), text.size())) {
+  const std::string text = surface_index_document(names, parameters);
+  if (text.empty() ||
+      !core::atomic_write_file(request.outputPath, text.data(), text.size())) {
     std::fprintf(stderr, "error: cannot write %s\n", request.outputPath);
     result.exitCode = kSurfaceWriteFailed;
     return result;
@@ -139,7 +175,8 @@ CookResult cook_surface(const CookRequest &request) {
   result.outputs.emplace_back(request.outputPath);
   result.outputs.insert(result.outputs.end(), binaries.begin(), binaries.end());
   result.summary = "cooked surface: " + std::to_string(binaries.size()) +
-                   " binaries -> " + index.generic_string();
+                   " binaries, " + std::to_string(parameters.size()) +
+                   " parameters -> " + index.generic_string();
   return result;
 }
 
@@ -147,7 +184,7 @@ CookResult cook_surface(const CookRequest &request) {
 
 const Importer kSurfaceImporter{"surface",
                                 content::AssetTypeTag::Surface,
-                                "surface-cook-1",
+                                "surface-cook-2",
                                 &hash_surface_settings,
                                 &discover_surface_dependencies,
                                 &cook_surface,

@@ -408,9 +408,13 @@ See the `serialization` skill for the procedure.
   loads one whose surface a cook has finished since its last try (the
   cook's index, written after every binary, has moved),
   and a loaded program follows its recook through the shader system's own
-  reload. The material editor picks a material's program among the
-  catalogued surfaces (`engine_unit_material_program`,
-  `engine_unit_editor_material_edit`,
+  reload. A surface declares its parameters (surface.sh's `ENGINE_PARAM_*`
+  lines), which the cook records in its index beside the binaries and the
+  renderer registers for the surface's id with each cook it loads, so a
+  material's values reach the surface as they would a preset's. The
+  material editor picks a material's program among the catalogued
+  surfaces (`engine_unit_material_program`,
+  `engine_unit_editor_material_edit`, `engine_unit_surface_parameters`,
   `engine_integration_authored_surface_gpu`). A pass binds one program per run;
   scene captures and reflection-probe faces do too, so a capture shades a
   material as the main view does (`engine_unit_scene_capture_flush`).

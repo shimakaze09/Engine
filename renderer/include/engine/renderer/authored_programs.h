@@ -15,7 +15,9 @@ namespace engine::renderer {
 /// draws through in the live render backend, claimed and loaded from the
 /// cooked variants beside `surfacePath` (a VFS path) the first time it is
 /// asked for and the same id on every later call, which also loads a
-/// program that did not load once a cook of it has finished since. The ids
+/// program that did not load once a cook of it has finished since. Each
+/// time a cook it has not seen is loaded, the parameters that cook
+/// declares are registered for the id (program_parameters.h). The ids
 /// hold for the backend's lifetime, which is the engine run's. {0, false}
 /// with no live backend or no free id (logged once). Main thread;
 /// allocates only in the shader system's load of the program.
