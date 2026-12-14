@@ -97,6 +97,7 @@ struct ForwardPrograms final {
   ShaderParam alphaCutoffLocation{};
   ShaderParam uvTilingLocation{};
   ShaderParam uvOffsetLocation{};
+  ShaderParam textureUvSetsLocation{};
   ShaderParam viewLocation{};
   ShaderParam viewProjectionLocation{};
   ShaderParam useInstancingLocation{};

@@ -416,6 +416,9 @@ struct MaterialTextureUniformLocs final {
   ShaderParam alphaCutoff{};
   ShaderParam uvTiling{};
   ShaderParam uvOffset{};
+  /// The slots on the second UV set (Material::textureUvSets), as one
+  /// float the fragment stage reads a bit per slot from.
+  ShaderParam textureUvSets{};
 };
 
 /// Uploads the four texture-backed material slots adds (bound

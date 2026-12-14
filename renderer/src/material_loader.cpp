@@ -166,76 +166,6 @@ bool read_field(const core::JsonParser &parser, const core::JsonValue &object,
   return read_optional_shading_model(parser, object, key, out);
 }
 
-/// Reads an optional reference to an asset the material depends on -- a
-/// texture slot in the "textures" object, or the "program" surface:
-/// strict when present, keeps the parent-inherited id when absent
-/// (matching every other override field in this schema). A present
-/// value is the asset's reference, resolved through the catalog to the
-/// id this session knows it by and checked to be of `type`, and recorded
-/// as a dependency edge on the owning material's in-progress metadata
-/// record.
-bool read_optional_dependency_ref(const DocumentReader &reader,
-                                  const core::JsonValue &object,
-                                  const char *key, content::AssetTypeTag type,
-                                  content::AssetMetadata *metadata,
-                                  content::AssetId *outId) noexcept {
-  core::JsonValue field{};
-  if (!reader.parser.get_object_field(object, key, &field)) {
-    return true;
-  }
-  // null clears a reference the parent would otherwise supply. Only a
-  // child has anything to clear: in a root material an absent reference
-  // is already empty, so null there is not a second spelling of it but a
-  // mistake.
-  if (field.type == core::JsonValue::Type::Null) {
-    if (!reader.hasParent) {
-      char message[96] = {};
-      std::snprintf(message, sizeof(message),
-                    "null %s in a material with no parent", key);
-      return log_material_error(reader.virtualPath, message);
-    }
-    *outId = content::kInvalidAssetId;
-    return true;
-  }
-
-  const content::AssetMetadata *dependency =
-      read_catalogued_ref(reader, field, type, key);
-  if (dependency == nullptr) {
-    return false;
-  }
-  if (!content::asset_metadata_add_dependency(metadata, dependency->assetId)) {
-    return log_material_error(reader.virtualPath,
-                              "material dependency table is full");
-  }
-
-  *outId = dependency->assetId;
-  return true;
-}
-
-/// Reads the document's "textures" object, if any, into `slots`, adding
-/// each texture to `metadata`'s dependencies.
-bool read_texture_refs(const DocumentReader &reader,
-                       const core::JsonValue &root,
-                       content::AssetMetadata *metadata,
-                       MaterialTextureSlots *slots) noexcept {
-  core::JsonValue texturesValue{};
-  if (!reader.parser.get_object_field(root, "textures", &texturesValue)) {
-    return true;
-  }
-  if (texturesValue.type != core::JsonValue::Type::Object) {
-    return log_material_error(reader.virtualPath, "textures must be an object");
-  }
-  bool texturesOk = true;
-#define ENGINE_MATERIAL_READ_TEXTURE(name, slot, handle, key)                  \
-  texturesOk = texturesOk &&                                                   \
-               read_optional_dependency_ref(reader, texturesValue, key,        \
-                                            content::AssetTypeTag::Texture,    \
-                                            metadata, &slots->slot);
-  ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_READ_TEXTURE)
-#undef ENGINE_MATERIAL_READ_TEXTURE
-  return texturesOk;
-}
-
 /// Whether the values `own` authors fit over what its parent `parentId`
 /// resolves to; a loaded parent only, since validation alone has nothing
 /// resolved to check against.
@@ -671,11 +601,14 @@ struct TextureResolve final {
   void *userData = nullptr;
 };
 
-/// Resolves `record`'s texture slots into its Material's handles; returns
-/// how many this call loaded.
+/// Resolves `record`'s texture slots into its Material's handles, with
+/// the UV set each samples; returns how many this call loaded.
 std::size_t resolve_slot_textures(const TextureResolve &resolve,
                                   MaterialAssetRecord &record) noexcept {
   const MaterialTextureSlots slots = record.textureSlots;
+  // The sets travel with the handles, so a draw never pairs a slot's
+  // texture with another slot's UV set.
+  record.params.textureUvSets = slots.secondUvSet;
   struct SlotRef final {
     content::AssetId id;
     TextureColorSpace space;

@@ -119,22 +119,43 @@ bool write_catalogued_ref(core::JsonWriter *writer,
   return true;
 }
 
-/// Writes one texture-slot key if its asset id is set; false when the id is
-/// set but carries no identity (a save must not silently drop or corrupt a
-/// texture reference).
+/// One texture slot as a document writes it: its texture, whether an
+/// empty slot clears one the parent fills, and whether it samples the
+/// mesh's second UV set.
+struct SlotWrite final {
+  content::AssetId texture = content::kInvalidAssetId;
+  bool clearsInherited = false;
+  bool secondUvSet = false;
+};
+
+/// Writes one texture-slot key if its asset id is set: the texture's
+/// reference, or {"texture": <reference>, "uvSet": 1} for a slot on the
+/// second UV set, so a slot on the first is written as it always was.
+/// False when the id is set but carries no identity (a save must not
+/// silently drop or corrupt a texture reference).
 bool write_texture_slot(core::JsonWriter *writer,
                         const content::AssetCatalog *catalog, const char *key,
-                        content::AssetId textureId, bool clearsInherited,
+                        const SlotWrite &slot,
                         const char *virtualPath) noexcept {
-  if (textureId == content::kInvalidAssetId) {
+  if (slot.texture == content::kInvalidAssetId) {
     // A child that empties a slot its parent fills says so, or the next
     // load would inherit the parent's texture straight back.
-    if (clearsInherited) {
+    if (slot.clearsInherited) {
       writer->write_null(key);
     }
     return true;
   }
-  return write_catalogued_ref(writer, catalog, key, textureId, virtualPath);
+  if (!slot.secondUvSet) {
+    return write_catalogued_ref(writer, catalog, key, slot.texture,
+                                virtualPath);
+  }
+  writer->write_key(key);
+  writer->begin_object();
+  const bool written = write_catalogued_ref(writer, catalog, "texture",
+                                            slot.texture, virtualPath);
+  writer->write_uint("uvSet", 1U);
+  writer->end_object();
+  return written;
 }
 
 /// Writes "program" when `written` names it: the authored surface's
@@ -156,6 +177,25 @@ bool write_program(core::JsonWriter *writer,
   }
   return write_catalogued_ref(writer, catalog, "program", params.program,
                               virtualPath);
+}
+
+/// Writes one slot of a document with no catalog behind it: `ref`, or
+/// {"texture": `ref`, "uvSet": 1} on the second UV set; nothing for a nil
+/// ref.
+void write_texture_ref(core::JsonWriter &writer, const char *key,
+                       const core::AssetRef &ref, bool secondUvSet) noexcept {
+  if (!core::asset_ref_is_valid(ref)) {
+    return;
+  }
+  if (!secondUvSet) {
+    content::write_asset_ref(writer, key, ref);
+    return;
+  }
+  writer.write_key(key);
+  writer.begin_object();
+  content::write_asset_ref(writer, "texture", ref);
+  writer.write_uint("uvSet", 1U);
+  writer.end_object();
 }
 
 /// Writes the texture slots `written` names, from `textureSlots`; a child
@@ -189,9 +229,12 @@ bool write_texture_slots(core::JsonWriter *writer,
 #define ENGINE_MATERIAL_WRITE_TEXTURE(name, slot, handle, key)                 \
   textureSlotsOk =                                                             \
       textureSlotsOk &&                                                        \
-      write_texture_slot(writer, catalog, key, ownSlots.slot,                  \
-                         hasParent && writes(material_field::k##name),         \
-                         virtualPath);
+      write_texture_slot(                                                      \
+          writer, catalog, key,                                                \
+          SlotWrite{ownSlots.slot,                                             \
+                    hasParent && writes(material_field::k##name),              \
+                    (textureSlots.secondUvSet & texture_uv::k##name) != 0U},   \
+          virtualPath);
   ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_WRITE_TEXTURE)
 #undef ENGINE_MATERIAL_WRITE_TEXTURE
   writer->end_object();
@@ -354,9 +397,8 @@ void write_material_document(core::JsonWriter &writer, const Material &params,
     writer.write_key("textures");
     writer.begin_object();
 #define ENGINE_MATERIAL_WRITE_REF(name, slot, handle, key)                     \
-  if (core::asset_ref_is_valid(textures.slot)) {                               \
-    content::write_asset_ref(writer, key, textures.slot);                      \
-  }
+  write_texture_ref(writer, key, textures.slot,                                \
+                    (textures.secondUvSet & texture_uv::k##name) != 0U);
     ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_WRITE_REF)
 #undef ENGINE_MATERIAL_WRITE_REF
     writer.end_object();

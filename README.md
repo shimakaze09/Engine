@@ -1296,7 +1296,12 @@ Tool behavior:
   (`COLOR_0`, RGB given alpha 1) when the source has them. Vertex colours
   multiply the material's base colour and alpha, as glTF's do, whether
   the surface draws forward or into the G-buffer, and a mesh without
-  them draws as before (`engine_integration_vertex_colour_gpu`); the
+  them draws as before (`engine_integration_vertex_colour_gpu`). A
+  material's texture slot samples the second UV set when the material
+  says so (`{"texture": "<guid>", "uvSet": 1}` in place of the plain
+  reference, the material editor's UV Set row), on either path, and a mesh
+  with one set samples the first (`engine_unit_material_texture_uv`,
+  `engine_integration_texture_uv_set_gpu`); the
   format
   (`core/include/engine/core/mesh_asset.h`) is v1 to v3 for what those hold and v4, with a
   table of sections each naming a material slot, for the rest
@@ -1316,8 +1321,9 @@ Tool behavior:
   renderer's own material writer: its factors (the spec's defaults where
   it gives none), emissive strength, alpha mode, unlit shading and base
   colour texture transform, and each texture named by its image's
-  `.meta`; an embedded image, or one not imported, is named on stderr
-  and left out (`engine_unit_gltf_material_cook`). Under
+  `.meta`, on the UV set its `texCoord` names (`TEXCOORD_0` or `_1`); an
+  embedded image, or one not imported, is named on stderr and left out
+  (`engine_unit_gltf_material_cook`). Under
   `importAllPrimitives` too, every other mesh cooks the same way to
   `<source>.<mesh>.mesh`, and the model prefab gives a node one entity
   for its mesh, its Mesh component naming slot 0's material and a

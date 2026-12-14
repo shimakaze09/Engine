@@ -1,5 +1,5 @@
-$input a_position, a_normal, a_texcoord0, a_color0, a_indices, a_weight
-$output v_worldpos, v_normal, v_texcoord0, v_color0
+$input a_position, a_normal, a_texcoord0, a_texcoord1, a_color0, a_indices, a_weight
+$output v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 
 // SKINNED forward vertex stage: four-joint linear-blend skinning from the
 // u_bones mat4 array (uploaded via set_param_mat4_array), then pbr.vs.sc's
@@ -21,7 +21,8 @@ uniform vec4 uFoliageWindStrength;   // .x
 uniform vec4 uFoliageWindFrequency;  // .x
 uniform vec4 uFoliagePhase;          // .x
 uniform mat4 u_bones[128];
-uniform vec4 uHasVertexColor; // .x: the mesh carries vertex colours
+uniform vec4 uMeshStreams; // .x: the mesh carries vertex colours,
+                            // .y: a second UV set
 
 void main() {
     vec3 localPosition = a_position;
@@ -50,9 +51,12 @@ void main() {
     v_worldpos = worldPos.xyz;
     v_normal = normalize(mul(u_normalMatrix, localNormal));
     v_texcoord0 = a_texcoord0;
+    // A mesh with one UV set has no stream behind a_texcoord1, so a
+    // texture asking for the second samples the first.
+    v_texcoord1 = (uMeshStreams.y != 0.0) ? a_texcoord1 : a_texcoord0;
     // A mesh without colours has no stream behind a_color0, so the
     // backend reads other vertex data there; it multiplies as white.
-    v_color0 = (uHasVertexColor.x != 0.0) ? a_color0 : vec4_splat(1.0);
+    v_color0 = (uMeshStreams.x != 0.0) ? a_color0 : vec4_splat(1.0);
     gl_Position = (windStrength > 0.0)
         ? mul(u_viewProjection, worldPos)
         : mul(u_mvp, vec4(localPosition, 1.0));

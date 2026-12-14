@@ -1,5 +1,5 @@
-$input a_position, a_normal, a_texcoord0, a_color0, i_data0, i_data1, i_data2, i_data3, i_data4
-$output v_worldpos, v_normal, v_texcoord0, v_color0
+$input a_position, a_normal, a_texcoord0, a_texcoord1, a_color0, i_data0, i_data1, i_data2, i_data3, i_data4
+$output v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 
 // Instanced PBR forward vertex stage: the model matrix arrives as four
 // instance-stream columns (i_data0..3, the
@@ -16,7 +16,8 @@ uniform mat4 u_viewProjection;
 uniform vec4 u_time;                 // .x: seconds
 uniform vec4 uFoliageWindStrength;   // .x
 uniform vec4 uFoliageWindFrequency;  // .x
-uniform vec4 uHasVertexColor; // .x: the mesh carries vertex colours
+uniform vec4 uMeshStreams; // .x: the mesh carries vertex colours,
+                            // .y: a second UV set
 
 void main() {
     mat4 model = mtxFromCols(i_data0, i_data1, i_data2, i_data3);
@@ -48,8 +49,11 @@ void main() {
     v_worldpos = worldPos.xyz;
     v_normal = normalize(n);
     v_texcoord0 = a_texcoord0;
+    // A mesh with one UV set has no stream behind a_texcoord1, so a
+    // texture asking for the second samples the first.
+    v_texcoord1 = (uMeshStreams.y != 0.0) ? a_texcoord1 : a_texcoord0;
     // A mesh without colours has no stream behind a_color0, so the
     // backend reads other vertex data there; it multiplies as white.
-    v_color0 = (uHasVertexColor.x != 0.0) ? a_color0 : vec4_splat(1.0);
+    v_color0 = (uMeshStreams.x != 0.0) ? a_color0 : vec4_splat(1.0);
     gl_Position = mul(u_viewProjection, worldPos);
 }

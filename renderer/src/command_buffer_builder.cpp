@@ -55,7 +55,8 @@ bool materials_equal(const Material &lhs, const Material &rhs) noexcept {
          (lhs.metallicRoughnessTexture == rhs.metallicRoughnessTexture) &&
          (lhs.emissiveTexture == rhs.emissiveTexture) &&
          (lhs.occlusionTexture == rhs.occlusionTexture) &&
-         (lhs.opacityTexture == rhs.opacityTexture);
+         (lhs.opacityTexture == rhs.opacityTexture) &&
+         (lhs.textureUvSets == rhs.textureUvSets);
 }
 
 /// Orders materials for stable opaque command sorting.
@@ -104,7 +105,10 @@ bool material_less(const Material &lhs, const Material &rhs) noexcept {
   if (lhs.occlusionTexture.id != rhs.occlusionTexture.id) {
     return lhs.occlusionTexture.id < rhs.occlusionTexture.id;
   }
-  return lhs.opacityTexture.id < rhs.opacityTexture.id;
+  if (lhs.opacityTexture.id != rhs.opacityTexture.id) {
+    return lhs.opacityTexture.id < rhs.opacityTexture.id;
+  }
+  return lhs.textureUvSets < rhs.textureUvSets;
 }
 
 /// Returns whether two adjacent draw commands can share one instance batch.

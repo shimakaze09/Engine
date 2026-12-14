@@ -90,6 +90,10 @@ struct MaterialTextureSlots final {
   content::AssetId emissive = content::kInvalidAssetId;
   content::AssetId occlusion = content::kInvalidAssetId;
   content::AssetId opacity = content::kInvalidAssetId;
+  /// The slots that sample the mesh's second UV set rather than its
+  /// first, as glTF's texCoord 1 asks: texture_uv bits. A slot's set is
+  /// part of the slot, authored and inherited with it.
+  std::uint8_t secondUvSet = 0U;
 
   bool operator==(const MaterialTextureSlots &) const noexcept = default;
 };
@@ -160,6 +164,25 @@ texture_color_space(std::uint16_t fieldBit) noexcept {
              : TextureColorSpace::Linear;
 }
 } // namespace material_field
+
+/// Bits of MaterialTextureSlots::secondUvSet, one per texture slot in the
+/// texture table's order, which is the order of the weights the surface
+/// fragment stages read the mask with (material_uv.sh).
+namespace texture_uv {
+enum SlotIndex : std::uint8_t {
+#define ENGINE_MATERIAL_UV_INDEX(name, ...) k##name##Index,
+  ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_UV_INDEX)
+#undef ENGINE_MATERIAL_UV_INDEX
+      kSlotCount
+};
+static_assert(kSlotCount <= 8U, "secondUvSet holds one bit per slot");
+
+#define ENGINE_MATERIAL_UV_BIT(name, ...)                                      \
+  inline constexpr std::uint8_t k##name =                                      \
+      static_cast<std::uint8_t>(1U << k##name##Index);
+ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_UV_BIT)
+#undef ENGINE_MATERIAL_UV_BIT
+} // namespace texture_uv
 
 /// One material slot: id, source path, and the fully resolved parameters,
 /// so render prep reads a flat record. The parent chain is resolved into

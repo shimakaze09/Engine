@@ -2,8 +2,9 @@
 // engine material its spec describes (factors, the spec's defaults, the
 // emissive strength, the alpha modes, unlit shading and the base colour
 // texture's transform), each texture named by the identity of its
-// image's .meta, with an embedded image or one without a .meta left out;
-// and the cook writes one material sub-asset per material its primitives
+// image's .meta, with an embedded image or one without a .meta left out,
+// and a texture on TEXCOORD_1 sampling the second UV set; and the cook
+// writes one material sub-asset per material its primitives
 // use, in first-use order, a colliding name falling back to the
 // material's index.
 
@@ -66,6 +67,7 @@ constexpr const char *kGltf = R"({
                                    "scale": [2, 3]}}},
        "metallicRoughnessTexture": {"index": 1}}},
     {"name": "Leaf", "alphaMode": "MASK", "alphaCutoff": 0.25,
+     "occlusionTexture": {"index": 0, "texCoord": 1},
      "extensions": {"KHR_materials_unlit": {}}},
     {"name": "Bare"},
     {"name": "Glass"}
@@ -140,6 +142,12 @@ void check_materials(const cgltf_data &data,
          "a masked material keeps its cutoff and stays opaque");
   expect(leaf.shadingModel == ShadingModel::Unlit,
          "KHR_materials_unlit is unlit shading");
+  expect(engine::core::asset_ref_is_valid(leafTextures.occlusion) &&
+             (leafTextures.secondUvSet ==
+              engine::renderer::texture_uv::kOcclusionTexture),
+         "a texture on TEXCOORD_1 samples the second UV set");
+  expect(glassTextures.secondUvSet == 0U,
+         "a texture on TEXCOORD_0 samples the first");
 
   Material bare{};
   MaterialTextureRefs bareTextures{};
@@ -183,8 +191,13 @@ void check_cook(const cgltf_data &data) {
          "every file is an output");
   const std::string glass = read_text((base + ".Glass.mat").c_str());
   expect((glass.find("\"alphaMode\": \"blend\"") != std::string::npos) &&
-             (glass.find(kGuidText) != std::string::npos),
+             (glass.find(kGuidText) != std::string::npos) &&
+             (glass.find("uvSet") == std::string::npos),
          "the written document holds the material and its texture");
+  const std::string leaf = read_text((base + ".Leaf.mat").c_str());
+  expect((leaf.find("\"texture\": \"") != std::string::npos) &&
+             (leaf.find("\"uvSet\": 1") != std::string::npos),
+         "a slot on the second UV set is written with its set");
   for (const std::string &path : outputs) {
     static_cast<void>(std::remove(path.c_str()));
   }
