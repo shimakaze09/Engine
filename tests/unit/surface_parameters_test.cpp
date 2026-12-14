@@ -1,9 +1,10 @@
 // Verifies the surface cook's parameter reader and index writer
 // (tools/asset_packer/surface_parameters.h): every declaration macro
 // reads with its type and defaults, in order, past comments and other
-// lines; a malformed declaration, a name declared twice or one too many
-// is refused with the line named; and the index is the same bytes for the
-// same input and carries what the renderer reads.
+// lines; a malformed declaration, a name declared twice, one too many or
+// a third texture is refused with the line named; the index is the same
+// bytes for the same input and carries what the renderer reads; and the
+// units include numbers the textures from 5.
 
 #include <cstdio>
 #include <string>
@@ -102,5 +103,38 @@ int main() {
   ctx.check((index.find("\"name\": \"u_terminator\"") != std::string::npos) &&
                 (index.find("\"type\": \"vec3\"") != std::string::npos),
             "the index names each parameter and its type");
+  // Textures (#1488): two read, in order among the numbers, with no
+  // default; the index records them; a third is refused at its line; and
+  // the units include gives them 5 and 6 in declaration order.
+  std::vector<et::SurfaceParameter> textures{};
+  ctx.check(et::parse_surface_parameters(
+                "ENGINE_PARAM_TEXTURE(s_ramp);\n"
+                "ENGINE_PARAM_FLOAT(u_x, 1);\n"
+                "  ENGINE_PARAM_TEXTURE( s_tint ) // the tint\n",
+                &textures, &why),
+            "two texture declarations read");
+  ctx.check((textures.size() == 3U) && (textures[0].name == "s_ramp") &&
+                (textures[0].type == "texture") &&
+                textures[0].defaults.empty() && (textures[2].name == "s_tint"),
+            "each texture keeps its name and order, with no default");
+  ctx.check(et::surface_texture_units(textures) ==
+                "// The units the surface cook gave this surface's "
+                "textures.\n"
+                "#define ENGINE_TEXTURE_UNIT_s_ramp 5\n"
+                "#define ENGINE_TEXTURE_UNIT_s_tint 6\n",
+            "the units include gives the textures 5 and 6");
+  ctx.check(et::surface_texture_units(parameters) ==
+                "// The units the surface cook gave this surface's "
+                "textures.\n",
+            "a surface with no texture gets no unit");
+  ctx.check(et::surface_index_document(binaries, textures)
+                    .find("\"type\": \"texture\"") != std::string::npos,
+            "the index names a texture's type");
+  ctx.check(refused_at("ENGINE_PARAM_TEXTURE(s_a);\nENGINE_PARAM_TEXTURE(s_b);"
+                       "\nENGINE_PARAM_TEXTURE(s_c);\n",
+                       "line 3:"),
+            "a third texture is refused, naming its line");
+  ctx.check(refused_at("ENGINE_PARAM_TEXTURE(s_a, 1);\n", "line 1:"),
+            "a texture with a default is refused");
   return ctx.finish("surface_parameters_test");
 }

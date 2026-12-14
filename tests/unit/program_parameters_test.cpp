@@ -165,6 +165,40 @@ void check_registration() noexcept {
                 "a refusal keeps the earlier declaration");
 }
 
+/// An authored surface's textures (#1488) take units 5 and 6 in
+/// declaration order, not the material units its wrapped pass samples,
+/// and a third is refused.
+void check_authored_surface_units() noexcept {
+  constexpr std::uint8_t kAuthoredProgram = 40U;
+  const std::array<r::ProgramParameter, 3> surface{{
+      {"s_ramp", r::ProgramParameterType::Texture, Vec4()},
+      {"u_band", r::ProgramParameterType::Float, Vec4()},
+      {"s_tint", r::ProgramParameterType::Texture, Vec4()},
+  }};
+  r::ProgramParameterStore &store = r::program_parameter_store();
+  g_tests.check(
+      r::register_program_parameters(store, kAuthoredProgram, surface,
+                                     r::kAuthoredSurfaceTextureUnits) ==
+          r::ProgramParametersResult::Registered,
+      "an authored surface's two textures register");
+  const r::ProgramParameterLayout &layout = store.layouts[kAuthoredProgram];
+  g_tests.check((layout.parameters[0].textureUnit == 5U) &&
+                    (layout.parameters[2].textureUnit == 6U),
+                "they take units 5 and 6 in declaration order");
+  const std::array<r::ProgramParameter, 3> three{{
+      {"s_a", r::ProgramParameterType::Texture, Vec4()},
+      {"s_b", r::ProgramParameterType::Texture, Vec4()},
+      {"s_c", r::ProgramParameterType::Texture, Vec4()},
+  }};
+  g_tests.check(
+      r::register_program_parameters(store, kAuthoredProgram, three,
+                                     r::kAuthoredSurfaceTextureUnits) ==
+          r::ProgramParametersResult::TooManyTextures,
+      "a third texture is refused");
+  static_cast<void>(r::register_program_parameters(
+      store, kAuthoredProgram, std::span<const r::ProgramParameter>{}));
+}
+
 /// One draw of program `programId` with `material`, through the forward
 /// flush's material upload.
 void upload(std::uint8_t programId, const r::Material &material) noexcept {
@@ -225,6 +259,7 @@ int main() {
   }
   install_device();
   check_registration();
+  check_authored_surface_units();
   check_upload();
   engine::core::log_unregister_sink(&capture, nullptr);
   engine::core::shutdown_logging();

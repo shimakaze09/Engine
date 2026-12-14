@@ -80,12 +80,20 @@ void discover_surface_dependencies(
                           digests.end());
 }
 
+/// Writes `text` to `path` whole; false when it could not.
+bool write_text(const std::filesystem::path &path, const std::string &text) {
+  return core::atomic_write_file(path.string().c_str(), text.data(),
+                                 text.size());
+}
+
 /// Compiles the forward pass around the author's fragment into `outputs`,
 /// through a hidden scratch directory holding the fragment as
-/// authored_surface.sh. False after naming the source when it did not
-/// compile; shaderc's message is above that line.
+/// authored_surface.sh and the units of its declared textures as
+/// authored_surface_units.sh. False after naming the source when it did
+/// not compile; shaderc's message is above that line.
 bool compile_surface(const CookRequest &request,
                      const std::filesystem::path &base,
+                     const std::vector<SurfaceParameter> &parameters,
                      std::vector<std::string> *outputs) {
   const std::filesystem::path scratch =
       base.parent_path() / ("." + base.filename().string() + ".include");
@@ -96,7 +104,8 @@ bool compile_surface(const CookRequest &request,
                              std::filesystem::copy_options::overwrite_existing,
                              ec);
   bool compiled = false;
-  if (!ec) {
+  if (!ec && write_text(scratch / "authored_surface_units.sh",
+                        surface_texture_units(parameters))) {
     FragmentVariantCook cook{};
     cook.source = kForwardSource;
     cook.includeDirs = {scratch.string()};
@@ -154,7 +163,7 @@ CookResult cook_surface(const CookRequest &request) {
     return result;
   }
   std::vector<std::string> binaries{};
-  if (!compile_surface(request, base, &binaries)) {
+  if (!compile_surface(request, base, parameters, &binaries)) {
     result.exitCode = kSurfaceDidNotCompile;
     return result;
   }
@@ -184,7 +193,7 @@ CookResult cook_surface(const CookRequest &request) {
 
 const Importer kSurfaceImporter{"surface",
                                 content::AssetTypeTag::Surface,
-                                "surface-cook-2",
+                                "surface-cook-3",
                                 &hash_surface_settings,
                                 &discover_surface_dependencies,
                                 &cook_surface,

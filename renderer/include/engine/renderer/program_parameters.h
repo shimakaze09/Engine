@@ -39,6 +39,20 @@ inline constexpr std::size_t kMaxProgramParameters = 16U;
 /// rest of the sixteen sampler units hold the frame's shadows, lights and
 /// environment, so a program has no more.
 inline constexpr std::size_t kMaxProgramTextures = 5U;
+/// The sampler units a program's Texture parameters take, one each in
+/// declaration order from `first`, `count` of them at most.
+struct ProgramTextureUnits final {
+  std::uint8_t first = 0U;
+  std::uint8_t count = static_cast<std::uint8_t>(kMaxProgramTextures);
+};
+
+/// The units an authored surface's textures take: 5 and 6, the two the
+/// forward pass it is wrapped by (pbr.fs.sc) leaves free, since its own
+/// material samplers hold 0 to 4 and the frame's shadows and environment
+/// 7 to 15. The surface cook gives each declared texture its unit from
+/// these and refuses a surface that declares more.
+inline constexpr ProgramTextureUnits kAuthoredSurfaceTextureUnits{5U, 2U};
+
 /// The longest parameter name, the uniform's name in the program's
 /// shaders, terminator included.
 inline constexpr std::size_t kProgramParameterNameCapacity = 32U;
@@ -60,7 +74,7 @@ enum class ProgramParametersResult : std::uint8_t {
   NotAddressable,
   /// More than kMaxProgramParameters parameters.
   TooManyParameters,
-  /// More than kMaxProgramTextures textures.
+  /// More textures than the program's ProgramTextureUnits hold.
   TooManyTextures,
   /// A name that is null, empty or does not fit kProgramParameterName-
   /// Capacity whole.
@@ -73,14 +87,16 @@ enum class ProgramParametersResult : std::uint8_t {
 struct ProgramParameterStore;
 
 /// Registers in `store` the parameters program `programId` declares, in
-/// place of any it declared before. Each refusal logs an Error naming the program and
-/// the offending parameter, and leaves the program's earlier declaration
-/// as it was. The flush resolves each name against the program's own
-/// uniforms when it next draws the program. Main thread; allocates
-/// nothing.
+/// place of any it declared before, its textures on `units`. Each refusal logs
+/// an Error naming the program and the offending parameter, and leaves the
+/// program's earlier declaration as it was. The flush resolves each name
+/// against the program's own uniforms when it next draws the program. Main
+/// thread; allocates nothing.
 ProgramParametersResult
-register_program_parameters(ProgramParameterStore &store, std::uint8_t programId,
-                            std::span<const ProgramParameter> parameters) noexcept;
+register_program_parameters(ProgramParameterStore &store,
+                            std::uint8_t programId,
+                            std::span<const ProgramParameter> parameters,
+                            ProgramTextureUnits units = {}) noexcept;
 
 /// How many parameters program `programId` declares; 0 for one with none.
 std::size_t program_parameter_count(const ProgramParameterStore &store,

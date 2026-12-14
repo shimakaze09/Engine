@@ -51,6 +51,7 @@ struct LayoutFailure final {
 
 /// Builds `parameters` into `out`, or says why it cannot.
 LayoutFailure build_layout(std::span<const ProgramParameter> parameters,
+                           ProgramTextureUnits units,
                            ProgramParameterLayout *out) noexcept {
   if (parameters.size() > kMaxProgramParameters) {
     return {ProgramParametersResult::TooManyParameters,
@@ -73,11 +74,12 @@ LayoutFailure build_layout(std::span<const ProgramParameter> parameters,
     declared.type = parameters[i].type;
     declared.defaultValue = parameters[i].defaultValue;
     if (declared.type == ProgramParameterType::Texture) {
-      if (textures >= kMaxProgramTextures) {
+      if (textures >= units.count) {
         return {ProgramParametersResult::TooManyTextures,
-                "more textures than the material units hold"};
+                "more textures than the program's units hold"};
       }
-      declared.textureUnit = textures++;
+      declared.textureUnit = static_cast<std::uint8_t>(units.first + textures);
+      ++textures;
     }
   }
   out->count = parameters.size();
@@ -100,14 +102,16 @@ auto *slot_of(Store &store, MaterialParametersHandle handle) noexcept {
 } // namespace
 
 ProgramParametersResult
-register_program_parameters(ProgramParameterStore &store, std::uint8_t programId,
-                            std::span<const ProgramParameter> parameters) noexcept {
+register_program_parameters(ProgramParameterStore &store,
+                            std::uint8_t programId,
+                            std::span<const ProgramParameter> parameters,
+                            ProgramTextureUnits units) noexcept {
   if (programId >= kMaxParameterPrograms) {
     return refuse(ProgramParametersResult::NotAddressable, programId,
                   "the id is past what a draw key can name");
   }
   ProgramParameterLayout layout{};
-  const LayoutFailure failure = build_layout(parameters, &layout);
+  const LayoutFailure failure = build_layout(parameters, units, &layout);
   if (failure.why != nullptr) {
     return refuse(failure.result, programId, failure.why);
   }

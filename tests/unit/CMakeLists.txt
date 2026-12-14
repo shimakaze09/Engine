@@ -3245,6 +3245,8 @@ if(ENGINE_BUILD_TOOLS)
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/surface_parameters.cpp
         PRIVATE_DEPS
         engine_core
+        # For kAuthoredSurfaceTextureUnits, which the reader counts against.
+        engine_renderer
         PRIVATE_INCLUDE_DIRS
         ${CMAKE_SOURCE_DIR}/tools/asset_packer
     )

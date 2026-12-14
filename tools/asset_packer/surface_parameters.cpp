@@ -10,6 +10,7 @@
 
 #include "engine/core/json.h"
 #include "engine/core/text_parse.h"
+#include "engine/renderer/program_parameters.h"
 
 namespace engine::tools {
 namespace {
@@ -25,7 +26,10 @@ struct ParameterMacro final {
 constexpr ParameterMacro kMacros[] = {{"FLOAT", "float", 1U},
                                       {"VEC2", "vec2", 2U},
                                       {"VEC3", "vec3", 3U},
-                                      {"VEC4", "vec4", 4U}};
+                                      {"VEC4", "vec4", 4U},
+                                      {"TEXTURE", "texture", 0U}};
+
+constexpr std::string_view kTextureType = "texture";
 
 constexpr std::string_view kPrefix = "ENGINE_PARAM_";
 
@@ -89,7 +93,7 @@ bool parse_declaration(std::string_view line, SurfaceParameter *out,
       macro = &candidate;
     }
   }
-  *why = "not ENGINE_PARAM_FLOAT, _VEC2, _VEC3 or _VEC4";
+  *why = "not ENGINE_PARAM_FLOAT, _VEC2, _VEC3, _VEC4 or _TEXTURE";
   if (macro == nullptr) {
     return false;
   }
@@ -123,6 +127,14 @@ bool parse_declaration(std::string_view line, SurfaceParameter *out,
   }
   skip_blanks(line, &at);
   return (at < line.size()) && (line[at] == ')') && only_trailer(line, at + 1U);
+}
+
+/// How many of `parameters` are textures.
+std::size_t texture_count(const std::vector<SurfaceParameter> &parameters) {
+  return static_cast<std::size_t>(
+      std::ranges::count_if(parameters, [](const SurfaceParameter &parameter) {
+        return parameter.type == kTextureType;
+      }));
 }
 
 /// "line N: <what>" for an error.
@@ -167,6 +179,13 @@ bool parse_surface_parameters(const std::string &text,
       *outError = at_line(number, "more than 16 parameters");
       return false;
     }
+    if ((parameter.type == kTextureType) &&
+        (texture_count(*outParameters) ==
+         renderer::kAuthoredSurfaceTextureUnits.count)) {
+      *outError = at_line(number, "more than 2 textures, the units an "
+                                  "authored surface has (5 and 6)");
+      return false;
+    }
     outParameters->push_back(std::move(parameter));
   }
   return true;
@@ -199,6 +218,20 @@ surface_index_document(const std::vector<std::string> &binaries,
   writer.end_object();
   return writer.ok() ? std::string(writer.result(), writer.result_size()) + "\n"
                      : std::string{};
+}
+
+std::string
+surface_texture_units(const std::vector<SurfaceParameter> &parameters) {
+  std::string text = "// The units the surface cook gave this surface's "
+                     "textures.\n";
+  unsigned unit = renderer::kAuthoredSurfaceTextureUnits.first;
+  for (const SurfaceParameter &parameter : parameters) {
+    if (parameter.type == kTextureType) {
+      text += "#define ENGINE_TEXTURE_UNIT_" + parameter.name + " " +
+              std::to_string(unit++) + "\n";
+    }
+  }
+  return text;
 }
 
 } // namespace engine::tools

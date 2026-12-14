@@ -747,7 +747,9 @@ cut a view selects on the CPU, and its cooked byte form, the same on every
 platform: `engine_unit_cluster_dag`; nothing cooks or draws it yet), shader
 system, shading programs' own parameters (`program_parameters.h`: a program
 declares up to sixteen values and five textures beyond the physically based
-set, the textures taking the material units 0-4; a material carries a parameter
+set, the textures taking the material units 0-4, or for an authored surface,
+whose wrapped pass samples those itself, two textures on units 5 and 6
+(`kAuthoredSurfaceTextureUnits`); a material carries a parameter
 block of values for them; and the forward flush uploads the block, else each
 default, to that program's draws only, a declaration past either cap refused by
 name: `engine_unit_program_parameters`; a material document authors values by

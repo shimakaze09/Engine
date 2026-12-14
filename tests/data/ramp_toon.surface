@@ -1,0 +1,21 @@
+// A hand-written surface for the surface texture test (surface.sh's
+// contract): each light's response is the albedo times a ramp texture
+// looked up by N.L, times a tint texture, so a capture shows the textures
+// its material names. Sampled at level 0: a surface's functions run
+// inside the pass's light loop, where implicit derivatives are undefined.
+
+ENGINE_PARAM_TEXTURE(s_ramp);
+ENGINE_PARAM_TEXTURE(s_tint);
+
+vec3 surface_light(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo,
+                   float metallic, float roughness, vec3 F0) {
+    float lookup = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
+    vec3 ramp = texture2DLod(s_ramp, vec2(lookup, 0.5), 0.0).rgb;
+    vec3 tint = texture2DLod(s_tint, vec2(0.5, 0.5), 0.0).rgb;
+    return radiance * albedo * ramp * tint / 3.14159265359;
+}
+
+vec3 surface_ambient(vec3 N, vec3 V, vec3 albedo, float metallic,
+                     float roughness, float ao) {
+    return vec3_splat(0.03) * albedo * ao;
+}
