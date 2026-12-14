@@ -1031,6 +1031,76 @@ void test_cooked_programs(TestContext &t) {
   render_device_bgfx_frame();
 }
 
+/// The device counts the distinct pipeline keys a frame's draws used: a
+/// repeated draw adds none; another render state, topology or target
+/// format adds one; and the count restarts with each frame.
+void test_frame_pipelines(TestContext &t) {
+  const RenderDevice *dev = render_device();
+  const std::vector<char> vsBin =
+      read_cooked("debug_line.vert.default.spirv.bin");
+  const std::vector<char> fsBin =
+      read_cooked("debug_line.frag.default.spirv.bin");
+  const DeviceProgramHandle program = dev->create_program_binary(
+      vsBin.data(), static_cast<std::ptrdiff_t>(vsBin.size()), fsBin.data(),
+      static_cast<std::ptrdiff_t>(fsBin.size()));
+  const float vertices[21] = {};
+  BufferDesc vertexDesc{};
+  vertexDesc.usage = BufferUsage::Vertex;
+  vertexDesc.sizeBytes = sizeof(vertices);
+  vertexDesc.data = vertices;
+  const DeviceBufferHandle vertex = dev->create_buffer(vertexDesc);
+  GeometryDesc geometryDesc{};
+  geometryDesc.vertexBuffer = vertex;
+  geometryDesc.layout.strideBytes = 28;
+  geometryDesc.layout.attributeCount = 2U;
+  geometryDesc.layout.attributes[0] = {VertexSemantic::Position, 3, 0};
+  geometryDesc.layout.attributes[1] = {VertexSemantic::Color, 4, 12};
+  const DeviceGeometryHandle geometry = dev->create_geometry(geometryDesc);
+  TextureDesc colorDesc{};
+  colorDesc.format = TextureFormat::RGBA16F;
+  colorDesc.width = 8;
+  colorDesc.height = 8;
+  const DeviceTextureHandle color = dev->create_texture(colorDesc);
+  RenderTargetDesc targetDesc{};
+  targetDesc.colorCount = 1U;
+  targetDesc.colors[0].texture = color;
+  const RenderTargetHandle target = dev->create_render_target(targetDesc);
+  t.check((program.value != 0U) && (geometry.value != 0U) &&
+              (target.value != 0U),
+          "a program, a geometry and a target to draw with");
+  render_device_bgfx_frame();
+
+  const std::uint64_t before = dropped(dev);
+  dev->bind_render_target(target);
+  dev->bind_program(program);
+  dev->apply_render_state(RenderState{DepthTest::Disabled, false,
+                                      BlendMode::Disabled, CullMode::None});
+  dev->draw(geometry, PrimitiveTopology::Lines, 0, 3);
+  dev->draw(geometry, PrimitiveTopology::Lines, 0, 3);
+  dev->apply_render_state(RenderState{DepthTest::Disabled, false,
+                                      BlendMode::Alpha, CullMode::None});
+  dev->draw(geometry, PrimitiveTopology::Lines, 0, 3);
+  dev->draw(geometry, PrimitiveTopology::Triangles, 0, 3);
+  dev->bind_render_target(kBackBufferTarget);
+  dev->draw(geometry, PrimitiveTopology::Triangles, 0, 3);
+  t.check(dropped(dev) == before, "every draw submits");
+  render_device_bgfx_frame();
+  t.check(dev->debug_stats().framePipelines == 4U,
+          "a repeated draw adds no key; a state, a topology and a target "
+          "format each add one");
+  render_device_bgfx_frame();
+  t.check(dev->debug_stats().framePipelines == 0U,
+          "a frame without draws used no pipelines");
+
+  dev->bind_program(kInvalidDeviceProgram);
+  dev->destroy_render_target(target);
+  dev->destroy_texture(color);
+  dev->destroy_geometry(geometry);
+  dev->destroy_buffer(vertex);
+  dev->destroy_program(program);
+  render_device_bgfx_frame();
+}
+
 /// Variant stage fallback: SKINNED only recooks the vertex stage, so the
 /// production loader must pair the flagged vertex binary with the
 /// default fragment cook instead of failing the program (a fresh cook
@@ -1286,6 +1356,7 @@ int main() {
   test_stream_buffers(t);
 #ifdef ENGINE_TEST_COOKED_SHADER_DIR
   test_cooked_programs(t);
+  test_frame_pipelines(t);
   test_cooked_variant_stage_fallback(t);
   test_cooked_pbr_full_variant(t);
   test_cooked_instanced_variant(t);

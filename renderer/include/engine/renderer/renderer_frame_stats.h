@@ -44,6 +44,10 @@ struct RendererFrameStats final {
   std::uint32_t deviceBinds = 0U;
   std::uint32_t deviceParamUploads = 0U;
   std::uint32_t deviceDraws = 0U;
+  /// The distinct pipeline keys (pipeline_key.h) the device's last
+  /// finished frame drew with (DeviceDebugStats::framePipelines); 0 on a
+  /// device that does not count them.
+  std::uint32_t devicePipelines = 0U;
 };
 
 } // namespace engine::renderer

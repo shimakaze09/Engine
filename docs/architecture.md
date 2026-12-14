@@ -871,7 +871,14 @@ a probe bake and particles -- stays inside:
 bind, parameter upload and draw is an indirect call through the device's
 table; the device counts each frame's, `device_calls` shows them, and what one
 more draw adds stays inside `kDeviceCallsPerDrawBudget` on the forward and the
-deferred path: `engine_integration_device_call_budget_gpu`), screenshots (the next presented
+deferred path: `engine_integration_device_call_budget_gpu`), pipeline keys
+(`pipeline_key.h`: what a backend that builds pipeline objects ahead of time,
+as Vulkan, Direct3D 12, Metal and the SDL3 GPU API do, builds one from, the
+program, the vertex input, the topology, the render state without the stencil
+reference, and the bound target's formats, which the pass declared; the bgfx
+device derives each draw's from its records of the binds and counts each
+frame's distinct keys, which `device_pipelines` shows:
+`engine_unit_pipeline_key`, `engine_unit_render_device_bgfx`), screenshots (the next presented
 frame, or a rectangle of it, read back and saved as a PNG through the staged
 atomic write, with the result reported and logged).
 

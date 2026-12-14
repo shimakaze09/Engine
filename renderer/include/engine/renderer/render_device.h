@@ -390,6 +390,9 @@ struct StencilState final {
   StencilOp stencilFail = StencilOp::Keep;
   StencilOp depthFail = StencilOp::Keep; // stencil passed, depth failed
   StencilOp pass = StencilOp::Keep;      // both passed
+
+  friend constexpr bool operator==(const StencilState &,
+                                   const StencilState &) = default;
 };
 
 /// Whole render state applied at pass boundaries; every field is applied
@@ -405,6 +408,9 @@ struct RenderState final {
   // keep their meaning.
   bool colorWrite = true;
   StencilState stencil{};
+
+  friend constexpr bool operator==(const RenderState &,
+                                   const RenderState &) = default;
 };
 
 /// A pixel rectangle in the bound target, with the top-left origin
@@ -556,7 +562,17 @@ struct DeviceDebugStats final {
   std::uint32_t frameBinds = 0U;
   std::uint32_t frameParamUploads = 0U;
   std::uint32_t frameDraws = 0U;
+  /// The distinct pipeline keys (pipeline_key.h) the last finished frame's
+  /// draws used: the pipeline objects a backend that builds them would
+  /// have needed for it. Counts up to kMaxFramePipelineKeys, and holds
+  /// there when a frame uses more.
+  std::uint32_t framePipelines = 0U;
 };
+
+/// The distinct pipeline keys one frame's count holds: four for each of the
+/// 512 programs a device holds, more states and targets than a frame draws
+/// one program with.
+inline constexpr std::uint32_t kMaxFramePipelineKeys = 2048U;
 
 /// Function table over the active backend; null entries mean the entry is
 /// unavailable (partial tables appear in tests; production backends fill

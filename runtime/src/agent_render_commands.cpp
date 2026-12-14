@@ -3,9 +3,10 @@
 // held at the end of the last frame, render targets' included, and their
 // bytes by the renderer's account of each one's format and size, and the
 // same for its buffers; frame_passes, how many passes the last frame
-// opened against how many one frame may; and device_calls, the binds,
+// opened against how many one frame may; device_calls, the binds,
 // parameter uploads and draws the last frame made through the device's
-// table against the calls one more draw may add.
+// table against the calls one more draw may add; and device_pipelines, the
+// distinct pipeline keys its draws used.
 
 #include "agent_commands.h"
 
@@ -91,6 +92,29 @@ void cmd_device_calls(const char *const *, int, void *) noexcept {
                                stats.deviceParamUploads + stats.deviceDraws);
 }
 
+constexpr core::ConsoleCommandSpec kDevicePipelinesSpec{
+    "device_pipelines",
+    "Report the distinct pipeline states the render device's last frame "
+    "drew with: program, vertex input, topology, render state and target "
+    "formats",
+    nullptr,
+    0U,
+    core::ConsoleValueType::Integer,
+    "The last frame's distinct pipeline keys; 0 before a frame or on a "
+    "device that does not count them",
+    false};
+
+void cmd_device_pipelines(const char *const *, int, void *) noexcept {
+  const renderer::RendererFrameStats stats =
+      renderer::renderer_get_last_frame_stats();
+  char text[96] = {};
+  std::snprintf(text, sizeof(text), "%u pipelines, at most %u counted",
+                stats.devicePipelines, renderer::kMaxFramePipelineKeys);
+  core::console_print(text);
+  core::console_return_integer(
+      static_cast<std::int64_t>(stats.devicePipelines));
+}
+
 } // namespace
 
 void register_agent_render_commands() noexcept {
@@ -100,6 +124,8 @@ void register_agent_render_commands() noexcept {
       core::console_register(kFramePassesSpec, &cmd_frame_passes, nullptr));
   static_cast<void>(
       core::console_register(kDeviceCallsSpec, &cmd_device_calls, nullptr));
+  static_cast<void>(core::console_register(kDevicePipelinesSpec,
+                                           &cmd_device_pipelines, nullptr));
 }
 
 } // namespace engine::runtime

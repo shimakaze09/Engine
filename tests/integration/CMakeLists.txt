@@ -636,6 +636,23 @@ engine_add_test_executable(engine_integration_device_call_budget_gpu
 set_tests_properties(engine_integration_device_call_budget_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# #1468: a frame draws with as many pipeline keys as it has distinct
+# programs, states and targets, however much it draws.
+engine_add_test_executable(engine_integration_frame_pipelines_gpu
+    SOURCES
+    frame_pipelines_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_frame_pipelines_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 # #1455: FXAA runs on every frame temporal AA did not resolve.
 engine_add_test_executable(engine_integration_fxaa_gpu
     SOURCES

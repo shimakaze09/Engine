@@ -21,6 +21,7 @@
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/core/thread_affinity.h"
+#include "engine/renderer/pipeline_key.h"
 #include "engine/renderer/screenshot.h"
 #include "render_device_bgfx_capture.h"
 #include "render_device_bgfx_context.h"
@@ -231,6 +232,7 @@ void reset_views() noexcept {
   record_frame_stats();
   begin_pass_view(0U, BGFX_INVALID_HANDLE);
   ctx.currentView = 0U;
+  ctx.passFormats = TargetFormats{};
   ctx.viewsUsed = 1U;
   leave_compute_pass();
 }
@@ -257,6 +259,7 @@ DeviceGeometryHandle bgfx_create_geometry(const GeometryDesc &desc) noexcept {
     }
     record.vertexBuffer = desc.vertexBuffer.value;
     record.vertexStride = desc.layout.strideBytes;
+    record.vertexInput = vertex_input_hash(desc.layout);
   }
   if (desc.indexBuffer.value != 0U) {
     BgfxBufferRecord *index = ctx.buffers.resolve(desc.indexBuffer.value);
@@ -311,6 +314,7 @@ bool bgfx_set_geometry_instance_stream(DeviceGeometryHandle geometry,
     return false;
   }
   record->instanceBuffer = buffer.value;
+  record->instancedInput = instanced_input_hash(record->vertexInput, layout);
   return true;
 }
 
@@ -379,16 +383,19 @@ bool bgfx_apply_geometry(const BgfxGeometryRecord &record,
   return true;
 }
 
-/// Submits the prepared draw with the program's samplers and storage
-/// units applied; draw_program_record says which program may draw.
-void bgfx_submit_draw(std::uint64_t stateBits) noexcept {
+/// Submits the prepared draw, reading `vertexInput` as `topology`, with the
+/// program's samplers and storage units applied, and counts its pipeline
+/// key; draw_program_record says which program may draw.
+void bgfx_submit_draw(std::uint64_t vertexInput,
+                      PrimitiveTopology topology) noexcept {
   BgfxDeviceContext &ctx = device_context();
   BgfxProgramRecord *program = draw_program_record();
   if ((program == nullptr) || !apply_storage_bindings(*program)) {
     bgfx::discard();
     return;
   }
-  bgfx::setState(stateBits);
+  record_draw_pipeline(vertexInput, topology);
+  bgfx::setState(bgfx_state_bits(ctx.currentState, topology));
   bgfx::setStencil(bgfx_stencil_bits(ctx.currentState.stencil));
   ctx.passViewUsed = true;
   apply_staged_uniforms();
@@ -410,7 +417,7 @@ void bgfx_draw(DeviceGeometryHandle geometry, PrimitiveTopology topology,
     bgfx::discard();
     return;
   }
-  bgfx_submit_draw(bgfx_state_bits(ctx.currentState, topology));
+  bgfx_submit_draw(record->vertexInput, topology);
 }
 
 void bgfx_draw_indexed(DeviceGeometryHandle geometry,
@@ -435,8 +442,7 @@ void bgfx_draw_indexed(DeviceGeometryHandle geometry,
   }
   bgfx::setIndexBuffer(index->index, 0U,
                        static_cast<std::uint32_t>(indexCount));
-  bgfx_submit_draw(
-      bgfx_state_bits(ctx.currentState, PrimitiveTopology::Triangles));
+  bgfx_submit_draw(record->vertexInput, PrimitiveTopology::Triangles);
 }
 
 void bgfx_draw_indexed_instanced(DeviceGeometryHandle geometry,
@@ -498,23 +504,22 @@ void bgfx_draw_indexed_instanced(DeviceGeometryHandle geometry,
     bgfx::setInstanceDataBuffer(stream->vertex, 0U,
                                 static_cast<std::uint32_t>(instanceCount));
   }
-  bgfx_submit_draw(
-      bgfx_state_bits(ctx.currentState, PrimitiveTopology::Triangles));
+  bgfx_submit_draw(record->instancedInput, PrimitiveTopology::Triangles);
 }
 
 // --- Target binds, state, views ---
 
 void bgfx_bind_render_target(RenderTargetHandle target) noexcept {
   BgfxDeviceContext &ctx = device_context();
-  bgfx::FrameBufferHandle frameBuffer = BGFX_INVALID_HANDLE;
-  if (target.value != 0U) {
-    BgfxTargetRecord *record = ctx.targets.resolve(target.value);
-    if (record == nullptr) {
-      drop_operation("bind_render_target: stale target");
-      return;
-    }
-    frameBuffer = record->handle;
+  const BgfxTargetRecord *record =
+      (target.value != 0U) ? ctx.targets.resolve(target.value) : nullptr;
+  if ((target.value != 0U) && (record == nullptr)) {
+    drop_operation("bind_render_target: stale target");
+    return;
   }
+  const bgfx::FrameBufferHandle frameBuffer =
+      (record != nullptr) ? record->handle
+                          : bgfx::FrameBufferHandle{bgfx::kInvalidHandle};
   // Each bind claims a fresh sequential view so pass order matches
   // submission order (the command buffer flushes passes sequentially),
   // and leaves any compute pass.
@@ -531,20 +536,16 @@ void bgfx_bind_render_target(RenderTargetHandle target) noexcept {
   // directional shadow cache alone moves later ids by four whenever the camera
   // moves. So the bind establishes the whole target as the default rect, and a
   // pass wanting a sub-rect still overrides it with set_viewport.
-  std::int32_t viewWidth = ctx.backBufferWidth;
-  std::int32_t viewHeight = ctx.backBufferHeight;
-  if (target.value != 0U) {
-    const BgfxTargetRecord *record = ctx.targets.resolve(target.value);
-    if (record != nullptr) {
-      viewWidth = record->width;
-      viewHeight = record->height;
-    }
-  }
+  const std::int32_t viewWidth =
+      (record != nullptr) ? record->width : ctx.backBufferWidth;
+  const std::int32_t viewHeight =
+      (record != nullptr) ? record->height : ctx.backBufferHeight;
   if ((viewWidth > 0) && (viewHeight > 0)) {
     set_pass_viewport(view, {0U, 0U, static_cast<std::uint16_t>(viewWidth),
                              static_cast<std::uint16_t>(viewHeight)});
   }
   ctx.currentView = view;
+  ctx.passFormats = (record != nullptr) ? record->formats : TargetFormats{};
 }
 
 void bgfx_copy_depth(RenderTargetHandle source, RenderTargetHandle destination,
