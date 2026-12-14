@@ -5,6 +5,7 @@
 
 #include "shadow_caster_draw.h"
 
+#include "alpha_mask.h"
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "mesh_draw.h"
@@ -29,17 +30,6 @@ namespace {
 
 /// Texture unit the MASKED shadow stages sample the opacity mask from.
 constexpr std::uint32_t kOpacityMaskSlot = 0U;
-
-/// The opacity mask a caster discards against, or invalid when it casts a
-/// full silhouette: anything but mask mode, and mask mode with no mask
-/// texture, which the lit passes never cut either.
-DeviceTextureHandle caster_mask_texture(const Material &material) noexcept {
-  if ((material.alphaMode != AlphaMode::Mask) ||
-      (material.opacityTexture == kInvalidTextureHandle)) {
-    return kInvalidDeviceTexture;
-  }
-  return texture_device_handle(material.opacityTexture);
-}
 
 /// Appends one integer value to an FNV-1a hash.
 std::uint64_t hash_u64(std::uint64_t hash, std::uint64_t value) noexcept {
@@ -84,7 +74,7 @@ std::uint64_t hash_caster_resolution(std::uint64_t hash,
   hash = hash_u64(hash, (mesh != nullptr) ? mesh->vertexCount : 0U);
   hash = hash_u64(hash, (mesh != nullptr) ? mesh->indexCount : 0U);
   hash = hash_u64(hash, command.section);
-  const DeviceTextureHandle mask = caster_mask_texture(command.material);
+  const DeviceTextureHandle mask = alpha_mask_texture(command.material);
   hash = hash_u64(hash, mask.value);
   if (mask != kInvalidDeviceTexture) {
     hash = hash_float(hash, command.material.alphaCutoff);
@@ -148,7 +138,7 @@ std::uint32_t draw_point_caster(ShadowPrograms &programs,
                                 const RenderDevice *dev, const GpuMesh &mesh,
                                 const DrawCommand &command,
                                 const ShadowCasterPass &pass) noexcept {
-  const DeviceTextureHandle mask = caster_mask_texture(command.material);
+  const DeviceTextureHandle mask = alpha_mask_texture(command.material);
   const MaskedShadowProgram &masked = programs.pointMasked;
   if ((mask != kInvalidDeviceTexture) &&
       (masked.program != kInvalidDeviceProgram)) {
@@ -185,7 +175,7 @@ std::uint32_t draw_shadow_caster(ShadowPrograms &programs,
 
   const math::Mat4 lightMvp =
       math::mul(pass.viewProjection, command.modelMatrix);
-  const DeviceTextureHandle mask = caster_mask_texture(command.material);
+  const DeviceTextureHandle mask = alpha_mask_texture(command.material);
   const bool masked = mask != kInvalidDeviceTexture;
   const bool posed =
       mesh.hasSkin && (command.skinPalette != kInvalidSkinPalette);

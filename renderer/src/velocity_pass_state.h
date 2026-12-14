@@ -14,7 +14,8 @@
 namespace engine::renderer {
 
 /// One velocity program and its parameters: the rigid one, or the skinned
-/// one, which also takes a bone palette.
+/// one, which also takes a bone palette, each plain or MASKED, which also
+/// takes an alpha mask's texture, cutoff and UV transform.
 struct VelocityProgram final {
   ShaderProgramHandle shader{};
   DeviceProgramHandle program{};
@@ -27,15 +28,23 @@ struct VelocityProgram final {
   ShaderParam texel{};
   ShaderParam depthSampler{};
   ShaderParam bones{};
+  ShaderParam mask{};
+  ShaderParam alphaCutoff{};
+  ShaderParam uvTiling{};
+  ShaderParam uvOffset{};
 };
 
 /// The programs every view's pass shares. The pass is available while the
 /// rigid program is; without the skinned one, a posed mesh is left to the
-/// resolve's depth reprojection rather than drawn in its bind pose.
+/// resolve's depth reprojection rather than drawn in its bind pose, and
+/// without a MASKED one an alpha-mask surface is, rather than drawn whole
+/// over what its cut-outs show.
 struct VelocityPassResources final {
   bool available = false;
   VelocityProgram rigid{};
   VelocityProgram skinned{};
+  VelocityProgram rigidMasked{};
+  VelocityProgram skinnedMasked{};
   /// The palette the skinned program holds, so a run of one posed mesh
   /// uploads it once.
   std::uint32_t lastBonePalette = 0xFFFFFFFFU;
