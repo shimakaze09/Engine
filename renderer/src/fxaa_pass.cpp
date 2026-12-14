@@ -22,7 +22,7 @@ void flush_fxaa_pass(FrameFlushContext &ctx,
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   fullscreen_post_state());
+                   kOverwriteColor, fullscreen_post_state());
   dev->bind_program(pass.program);
   dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.finalColor));
   if (pass.input.valid()) {

@@ -55,6 +55,13 @@ std::uint32_t positive_cvar_u32(const core::CVarRef &cvar,
   return (value > 0) ? static_cast<std::uint32_t>(value) : 0U;
 }
 
+/// Binds one face of a bake's cubemap, `size` texels square, which the
+/// bake's fullscreen draw covers.
+void bind_bake_face(const RenderDevice *dev, RenderTargetHandle face,
+                    int size) noexcept {
+  bind_pass_target(dev, face, {0, 0, size, size}, kOverwriteColor);
+}
+
 /// Returns the device to the engine's ambient scene state after an
 /// offscreen bake: back buffer bound, opaque-scene render state. The
 /// frame passes re-apply their own viewport before drawing.
@@ -216,7 +223,7 @@ ensure_prefiltered_environment(BackendState &backend, const RenderDevice *dev,
         baked = false;
         break;
       }
-      bind_pass_target(dev, faceTargets[face], {0, 0, mipSize, mipSize});
+      bind_bake_face(dev, faceTargets[face], mipSize);
       if (backend.environmentPrefilterViewLoc.valid()) {
         dev->set_param_mat4(backend.environmentPrefilterViewLoc,
                             &views[face].columns[0].x);
@@ -340,7 +347,7 @@ ensure_irradiance_environment(BackendState &backend, const RenderDevice *dev,
       baked = false;
       break;
     }
-    bind_pass_target(dev, faceTargets[face], {0, 0, faceSize, faceSize});
+    bind_bake_face(dev, faceTargets[face], faceSize);
     if (backend.environmentIrradianceViewLoc.valid()) {
       dev->set_param_mat4(backend.environmentIrradianceViewLoc,
                           &views[face].columns[0].x);
@@ -429,7 +436,7 @@ ensure_brdf_lut(BackendState &backend, const RenderDevice *dev,
     return kInvalidDeviceTexture;
   }
 
-  bind_pass_target(dev, lutTarget, {0, 0, lutSize, lutSize},
+  bind_pass_target(dev, lutTarget, {0, 0, lutSize, lutSize}, kOverwriteColor,
                    RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
                                CullMode::None});
   dev->bind_program(backend.environmentBrdfLutProgram);

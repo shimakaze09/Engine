@@ -42,6 +42,14 @@
 
 namespace engine::renderer {
 
+/// A capture starts from the scene's clear colour and the far plane;
+/// nothing reads its depth after it.
+constexpr PassAttachments kCaptureAttachments{
+    .colorLoad = LoadOp::Clear,
+    .depthLoad = LoadOp::Clear,
+    .depthStore = StoreOp::DontCare,
+    .clearColor = {kClearRed, kClearGreen, kClearBlue, 1.0F}};
+
 OffscreenSceneInputs offscreen_scene_inputs(FrameFlushContext &ctx) noexcept {
   OffscreenSceneInputs inputs{};
   inputs.backend = &ctx.backend;
@@ -228,10 +236,9 @@ void flush_scene_captures(FrameFlushContext &ctx,
     const SceneCaptureTarget &target =
         backend.sceneCaptureTargets[captureIndex];
     bind_pass_target(dev, target.target, {0, 0, captureWidth, captureHeight},
+                     kCaptureAttachments,
                      RenderState{DepthTest::Less, true, BlendMode::Disabled,
                                  CullMode::Back});
-    dev->clear(ClearFlags::ColorDepth, kClearRed, kClearGreen, kClearBlue,
-               1.0F);
 
     const float captureAspect = static_cast<float>(captureWidth) /
                                 static_cast<float>(captureHeight);

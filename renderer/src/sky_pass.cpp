@@ -54,7 +54,7 @@ void flush_sky_pass(FrameFlushContext &ctx) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
-                   {0, 0, ctx.drawableWidth, ctx.drawableHeight});
+                   {0, 0, ctx.drawableWidth, ctx.drawableHeight}, kDrawOver);
   const float aspect = (ctx.drawableHeight > 0)
                            ? (static_cast<float>(ctx.drawableWidth) /
                               static_cast<float>(ctx.drawableHeight))

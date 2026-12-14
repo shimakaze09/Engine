@@ -26,6 +26,11 @@ namespace engine::renderer {
 
 namespace {
 
+/// The G-buffer starts from zero in every channel and the far plane; the
+/// lighting reads them all.
+constexpr PassAttachments kGBufferClear{.colorLoad = LoadOp::Clear,
+                                        .depthLoad = LoadOp::Clear};
+
 /// What every draw of one G-buffer pass reads, and the textures it last
 /// bound, so a run of draws sharing a texture binds it once.
 struct GBufferDraw final {
@@ -270,9 +275,8 @@ void flush_gbuffer_pass(FrameFlushContext &ctx,
   gpu_profiler_begin_pass(GpuPassId::GBuffer);
   bind_pass_target(
       dev, pass_resource_target(ctx.passRes.gbufferAlbedo),
-      {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+      {0, 0, ctx.drawableWidth, ctx.drawableHeight}, kGBufferClear,
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
-  dev->clear(ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 0.0F);
   // Palette contents are the frame's, so this view's pass uploads afresh.
   pass.lastBonePalette = 0xFFFFFFFFU;
   dev->bind_program(pass.base.program);

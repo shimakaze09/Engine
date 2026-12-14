@@ -105,7 +105,7 @@ void begin_lines(const FrameFlushContext &ctx,
                  const DebugOverlayPassResources &pass) noexcept {
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
-                   {0, 0, ctx.drawableWidth, ctx.drawableHeight});
+                   {0, 0, ctx.drawableWidth, ctx.drawableHeight}, kDrawOver);
   dev->apply_render_state(
       RenderState{DepthTest::Less, true, BlendMode::Alpha, CullMode::Back});
   dev->bind_program(pass.program);

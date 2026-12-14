@@ -384,6 +384,17 @@ RULES: tuple[Rule, ...] = (
         "unbind_pass_target to let go of an off-screen target",
     ),
     Rule(
+        name="pass target clears",
+        owner="renderer/src/pass_target.cpp",
+        # A pass that clears by hand after its bind is one whose declaration
+        # no longer says what it does with the target's contents: each pass
+        # used to clear on its own, and a reader could not tell what a pass
+        # left behind without reading its body (#1442).
+        pattern=r"->clear\s*\(\s*ClearFlags",
+        remedy="declare LoadOp::Clear in the pass's PassAttachments and "
+        "bind with bind_pass_target",
+    ),
+    Rule(
         name="loopback sockets",
         owner="core/include/engine/core/loopback_socket.h",
         # Opening a raw TCP socket or starting Winsock is what a second
