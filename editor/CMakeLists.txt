@@ -55,6 +55,7 @@ engine_add_module_library(engine_editor
     src/editor_multi_edit.cpp
     src/editor_panels_inspector_multi.cpp
     src/editor_reference_pickers.cpp
+    src/editor_panels_asset_details.cpp
     src/editor_panels_assets.cpp
     src/editor_panels_console.cpp
     src/editor_panels_rendering.cpp

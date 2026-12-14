@@ -15,6 +15,7 @@
 #include "engine/content/asset_metadata.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/cook_contract.h"
+#include "engine/core/mesh_asset.h"
 
 /// Interleaved vertex/index payload extracted from one glTF primitive,
 /// laid out as core::mesh_vertex_layout gives for primitive_streams.
@@ -27,7 +28,29 @@ struct PrimitiveData final {
   bool hasUV1 = false;
   bool hasColor = false;
   bool hasSkin = false;
+  /// The runs of `indices` each drawn with one material slot, tiling them;
+  /// empty is one section of every index, slot 0.
+  std::vector<engine::core::MeshAssetSection> sections{};
 };
+
+/// The sections a primitive's mesh holds: its section table's, or 1.
+std::uint32_t section_count(const PrimitiveData &data);
+
+/// The interleaved layout's name for `streams`, the stream names in their
+/// order: "position_normal" then "_texcoord", "_texcoord1", "_color" and
+/// "_joints_weights" for those it carries.
+std::string interleaved_layout_name(std::uint32_t streams);
+
+/// Combines `parts`, the primitives of one mesh, into `out`: one vertex
+/// buffer in the layout of every stream any part carries (a part without
+/// UVs gets zeros there, one without colours white), and one section per
+/// part, in order, with `slots[i]` its material slot. A part without
+/// indices draws its vertices in order. False, with the reason printed,
+/// when some parts are skinned and others not, there are more parts than
+/// a mesh holds sections, or `slots` is not one slot per part.
+bool combine_primitives(const std::vector<PrimitiveData> &parts,
+                        const std::vector<std::uint32_t> &slots,
+                        PrimitiveData *out);
 
 /// The core::kMeshStream* bits of a primitive's layout. A skinned one
 /// carries texcoord 0 whether or not the source has UVs.
@@ -63,12 +86,18 @@ using engine::content::kMaxCookStampLineBytes;
 /// rotation, normal generation, or scaling recooks an existing tree even
 /// though the source bytes and settings are unchanged. Bump on any such
 /// change; kCookToolVersion covers output format changes.
-inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-2";
+inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-3";
 
 /// Revision of what a cook under importAllPrimitives writes beside the
 /// meshes, the model prefab, fed into the key of those cooks alone. Bump
 /// on a change to the prefab's content.
 inline constexpr char kAllPrimitivesOutputRevision[] = "model-prefab-1";
+
+/// Revision of what a cook under primitivesAsSections makes of a source:
+/// which primitives share a mesh, their sections' slots, and the prefab
+/// entity naming each mesh. Fed into the key of those cooks alone; bump
+/// on a change to any of them.
+inline constexpr char kSectionsOutputRevision[] = "mesh-sections-1";
 
 #ifndef ENGINE_COOK_PLATFORM
 #define ENGINE_COOK_PLATFORM "Unknown"

@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH 628cbf6f1afcaccb
-IMPORT_HASH 275ff06c6a9af88b
+IMPORT_HASH 275c8a6c6a981562
 PLATFORM Any
 SOURCE_GUID c7f6aab7-3315-490c-9c43-9e5cc7466068
 DEP_HASH da1beb72257e6729 barrel.bin
@@ -10,4 +10,4 @@ ASSET 432408a2e33116bc barrel.mesh
 OUTPUT 243e40bf685fd02c barrel.mesh.cookmeta
 OUTPUT 99d5540acc22b734 barrel.mesh.hull
 OUTPUT eaba62a512785bd8 .thumbnails/barrel.mesh.png
-OUTPUT 3fd241165d347d9e .thumbnails/barrel.mesh.checksum
+OUTPUT 91439f36f8647dc0 .thumbnails/barrel.mesh.checksum

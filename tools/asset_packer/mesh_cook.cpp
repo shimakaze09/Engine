@@ -40,6 +40,128 @@ std::uint32_t primitive_streams(const PrimitiveData &data) {
   return streams;
 }
 
+std::uint32_t section_count(const PrimitiveData &data) {
+  return data.sections.empty()
+             ? 1U
+             : static_cast<std::uint32_t>(data.sections.size());
+}
+
+std::string interleaved_layout_name(std::uint32_t streams) {
+  std::string name = "position_normal";
+  if ((streams & engine::core::kMeshStreamTexCoord0) != 0U) {
+    name += "_texcoord";
+  }
+  if ((streams & engine::core::kMeshStreamTexCoord1) != 0U) {
+    name += "_texcoord1";
+  }
+  if ((streams & engine::core::kMeshStreamColor) != 0U) {
+    name += "_color";
+  }
+  if ((streams & engine::core::kMeshStreamSkin) != 0U) {
+    name += "_joints_weights";
+  }
+  return name;
+}
+
+namespace {
+
+/// Copies `count` floats of one stream from `from` at `fromOffset` to `to`
+/// at `toOffset`, or writes `fill` there when the source lacks it.
+void copy_stream(const float *from, std::uint32_t fromOffset, float *to,
+                 std::uint32_t toOffset, std::uint32_t count, float fill) {
+  if (toOffset == engine::core::kMeshStreamAbsent) {
+    return;
+  }
+  for (std::uint32_t c = 0U; c < count; ++c) {
+    to[toOffset + c] = (fromOffset == engine::core::kMeshStreamAbsent)
+                           ? fill
+                           : from[fromOffset + c];
+  }
+}
+
+/// Appends `part`'s vertices to `out`, laid out as `layout`.
+void append_vertices(const PrimitiveData &part,
+                     const engine::core::MeshVertexLayout &layout,
+                     PrimitiveData *out) {
+  const engine::core::MeshVertexLayout from =
+      engine::core::mesh_vertex_layout(primitive_streams(part));
+  const std::size_t vertices =
+      part.interleavedVertices.size() / from.strideFloats;
+  for (std::size_t v = 0U; v < vertices; ++v) {
+    const float *source =
+        part.interleavedVertices.data() + (v * from.strideFloats);
+    const std::size_t base = out->interleavedVertices.size();
+    out->interleavedVertices.resize(base + layout.strideFloats, 0.0F);
+    float *target = out->interleavedVertices.data() + base;
+    copy_stream(source, 0U, target, 0U, 6U, 0.0F);
+    copy_stream(source, from.texCoord0, target, layout.texCoord0, 2U, 0.0F);
+    copy_stream(source, from.texCoord1, target, layout.texCoord1, 2U, 0.0F);
+    copy_stream(source, from.color, target, layout.color, 4U, 1.0F);
+    copy_stream(source, from.joints, target, layout.joints, 4U, 0.0F);
+    copy_stream(source, from.weights, target, layout.weights, 4U, 0.0F);
+  }
+}
+
+/// Whether every part is skinned or none is; prints the reason when not.
+bool skins_agree(const std::vector<PrimitiveData> &parts) {
+  for (const PrimitiveData &part : parts) {
+    if (part.hasSkin != parts.front().hasSkin) {
+      std::fprintf(stderr, "error: a mesh whose primitives are skinned and "
+                           "unskinned cannot cook as one mesh of sections\n");
+      return false;
+    }
+  }
+  return true;
+}
+
+} // namespace
+
+bool combine_primitives(const std::vector<PrimitiveData> &parts,
+                        const std::vector<std::uint32_t> &slots,
+                        PrimitiveData *out) {
+  if ((out == nullptr) || parts.empty() || (slots.size() != parts.size()) ||
+      (parts.size() > engine::core::kMaxMeshSections)) {
+    std::fprintf(stderr,
+                 "error: a mesh of %zu primitives cannot cook as one "
+                 "mesh of at most %u sections\n",
+                 parts.size(), engine::core::kMaxMeshSections);
+    return false;
+  }
+  if (!skins_agree(parts)) {
+    return false;
+  }
+  *out = PrimitiveData{};
+  for (const PrimitiveData &part : parts) {
+    out->hasUVs = out->hasUVs || part.hasUVs;
+    out->hasUV1 = out->hasUV1 || part.hasUV1;
+    out->hasColor = out->hasColor || part.hasColor;
+  }
+  out->hasSkin = parts.front().hasSkin;
+  const engine::core::MeshVertexLayout layout =
+      engine::core::mesh_vertex_layout(primitive_streams(*out));
+  for (std::size_t i = 0U; i < parts.size(); ++i) {
+    const PrimitiveData &part = parts[i];
+    const auto base = static_cast<std::uint32_t>(
+        out->interleavedVertices.size() / layout.strideFloats);
+    const auto first = static_cast<std::uint32_t>(out->indices.size());
+    append_vertices(part, layout, out);
+    const std::size_t vertices =
+        part.interleavedVertices.size() / primitive_stride_floats(part);
+    if (part.indices.empty()) {
+      for (std::size_t v = 0U; v < vertices; ++v) {
+        out->indices.push_back(base + static_cast<std::uint32_t>(v));
+      }
+    }
+    for (const std::uint32_t index : part.indices) {
+      out->indices.push_back(base + index);
+    }
+    out->sections.push_back(engine::core::MeshAssetSection{
+        first, static_cast<std::uint32_t>(out->indices.size()) - first,
+        slots[i]});
+  }
+  return true;
+}
+
 std::size_t primitive_stride_floats(const PrimitiveData &data) {
   return engine::core::mesh_vertex_layout(primitive_streams(data)).strideFloats;
 }
@@ -447,15 +569,27 @@ bool write_mesh_file(const char *outputPath, const PrimitiveData &data) {
     return false;
   }
 
-  // One section of every index: a primitive is drawn with one material.
+  // Without a section table, one section of every index: a primitive is
+  // drawn with one material.
   const std::uint32_t streams = primitive_streams(data);
+  const std::uint32_t sectionCount = section_count(data);
   engine::core::MeshAssetHeader header{};
   header.magic = engine::core::kMeshAssetMagic;
-  header.version = engine::core::mesh_file_version(streams, 1U);
+  header.version = engine::core::mesh_file_version(streams, sectionCount);
   header.vertexCount = static_cast<std::uint32_t>(vertexCount);
   header.indexCount = static_cast<std::uint32_t>(data.indices.size());
-  const engine::core::MeshAssetStreams streamBlock{streams, 1U};
-  const engine::core::MeshAssetSection section{0U, header.indexCount, 0U};
+  const engine::core::MeshAssetStreams streamBlock{streams, sectionCount};
+  const std::vector<engine::core::MeshAssetSection> sections =
+      data.sections.empty()
+          ? std::vector<engine::core::MeshAssetSection>{{0U, header.indexCount,
+                                                         0U}}
+          : data.sections;
+  if (!engine::core::mesh_sections_tile(sections.data(), sectionCount,
+                                        header.indexCount)) {
+    std::fprintf(stderr,
+                 "error: the mesh's sections do not tile its indices\n");
+    return false;
+  }
   const bool sectioned = (header.version == engine::core::kMeshAssetVersion4);
 
   // Streamed atomic commit: chunks go straight to the
@@ -467,7 +601,8 @@ bool write_mesh_file(const char *outputPath, const PrimitiveData &data) {
   bool ok = writer.begin(outputPath) && writer.write(&header, sizeof(header));
   if (ok && sectioned) {
     ok = writer.write(&streamBlock, sizeof(streamBlock)) &&
-         writer.write(&section, sizeof(section));
+         writer.write(sections.data(),
+                      sections.size() * sizeof(engine::core::MeshAssetSection));
   }
   if (ok && (vertexBytes > 0U)) {
     ok = writer.write(data.interleavedVertices.data(), vertexBytes);
@@ -555,10 +690,8 @@ bool write_metadata_file(
   writer.write_string("output", portableOutput.c_str());
   writer.write_string("assetFormat", "engine.mesh");
   writer.write_uint("assetFormatVersion",
-                    data.hasSkin
-                        ? engine::core::kMeshAssetVersion3
-                        : (data.hasUVs ? engine::core::kMeshAssetVersion2
-                                       : engine::core::kMeshAssetVersion));
+                    engine::core::mesh_file_version(primitive_streams(data),
+                                                    section_count(data)));
   writer.write_string("sourceContentHash", sourceHashText);
   writer.write_uint64("fileSize", outputFileSize);
   writer.write_uint64("vertexCount", static_cast<std::uint64_t>(vertexCount));
@@ -592,12 +725,13 @@ bool write_metadata_file(
   if (importSettings.importAllPrimitives) {
     writer.write_bool("importAllPrimitives", true);
   }
-  // The layout write_mesh_file wrote: a skinned mesh is always v3, with
-  // texcoords, joints and weights whether the source had UVs or not.
-  const char *layout = data.hasSkin  ? "position_normal_texcoord_joints_weights"
-                       : data.hasUVs ? "position_normal_texcoord"
-                                     : "position_normal";
-  writer.write_string("interleavedLayout", layout);
+  if (importSettings.primitivesAsSections) {
+    writer.write_bool("primitivesAsSections", true);
+  }
+  // The layout write_mesh_file wrote, its streams in interleaved order: a
+  // skinned mesh always has texcoords, whether the source had UVs or not.
+  writer.write_string("interleavedLayout",
+                      interleaved_layout_name(primitive_streams(data)).c_str());
   writer.end_object();
   if (contents != nullptr) {
     engine::tools::write_source_contents(writer, *contents);

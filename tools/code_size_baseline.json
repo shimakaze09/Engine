@@ -260,7 +260,7 @@
     "lines": [85]
    }
   },
-  "editor/src/editor_panels_assets.cpp": {
+  "editor/src/editor_panels_asset_details.cpp": {
    "draw_folder_import_settings": {
     "lines": [78]
    },

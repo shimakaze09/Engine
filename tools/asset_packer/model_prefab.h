@@ -15,7 +15,9 @@
 
 namespace engine::tools {
 
-/// One primitive the cook wrote, and the file it went to.
+/// One primitive the cook wrote, and the file it went to: under
+/// primitivesAsSections, every primitive of a glTF mesh goes to that
+/// mesh's one file.
 struct CookedPrimitive final {
   std::size_t mesh = 0U;
   std::size_t primitive = 0U;
@@ -40,14 +42,15 @@ struct ModelPrefabCook final {
 /// Writes the prefab of `data`'s default scene (else its first, else
 /// every parentless node): a root named after the source with each scene
 /// root node under it, every node an entity with its name and local
-/// transform, carrying its mesh's one cooked primitive itself or one
-/// child per cooked primitive when it has several. A primitive names its
-/// glTF material's base colour, metallic, roughness and (when blended)
-/// alpha. Skin joints are left out: a skinned mesh animates through its
-/// cooked skeleton, not through entities. On success appends the prefab
-/// to `outputs` and returns 0; a source with no identity writes no prefab
-/// and returns 0 after a warning; otherwise returns the packer's exit
-/// code after explaining the failure on stderr.
+/// transform, carrying its mesh's one cooked primitive itself, its mesh
+/// of sections itself under primitivesAsSections, or else one child per
+/// cooked primitive when it has several. A mesh names its (first)
+/// primitive's glTF material's base colour, metallic, roughness and (when
+/// blended) alpha. Skin joints are left out: a skinned mesh animates through
+/// its cooked skeleton, not through entities. On success appends the prefab to
+/// `outputs` and returns 0; a source with no identity writes no prefab and
+/// returns 0 after a warning; otherwise returns the packer's exit code after
+/// explaining the failure on stderr.
 int cook_model_prefab(const cgltf_data &data, const ModelPrefabCook &cook,
                       std::vector<std::string> *outputs);
 

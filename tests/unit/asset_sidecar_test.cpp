@@ -4,8 +4,8 @@
 // round trip beside import settings, and a refusal per malformed form),
 // each asset type's own import settings (texture and audio: a round trip,
 // refusal on another type's asset, a refusal per malformed field; a
-// mesh's importAllPrimitives written only when on, and refused when not a
-// boolean), a
+// mesh's importAllPrimitives and primitivesAsSections written only when
+// on, and refused when not a boolean), a
 // folder's one block per type (the bytes, a round trip, a refusal per
 // malformed form), the
 // atomic write refusing a nil identity, keys a newer build wrote surviving
@@ -303,6 +303,54 @@ void test_mesh_import_all_primitives(engine::tests::TestContext &ctx) noexcept {
                   (ct::read_asset_sidecar(model.c_str(), &ignored) ==
                    ct::SidecarReadResult::Malformed),
               "importAllPrimitives that is not a boolean is refused");
+  }
+}
+
+/// A mesh's primitivesAsSections is written only when on, after
+/// importAllPrimitives, so a sidecar that never set it keeps its bytes;
+/// it reads back either way, and a value that is not a boolean is
+/// refused.
+void test_mesh_primitives_as_sections(
+    engine::tests::TestContext &ctx) noexcept {
+  const std::string model = root_path("parts.gltf");
+  ct::AssetSidecar sidecar{};
+  ctx.check(write_text(model, "x") &&
+                ct::parse_asset_guid("55555555-6666-4777-8888-999999999999",
+                                     &sidecar.guid),
+            "a model file and a guid to write");
+  sidecar.hasMeshImport = true;
+  sidecar.meshImport.importAllPrimitives = true;
+  std::string off{};
+  ctx.check(ct::write_asset_sidecar(model.c_str(), sidecar) &&
+                read_text(model + ".meta", &off) &&
+                (off.find("primitivesAsSections") == std::string::npos),
+            "off: not written");
+
+  sidecar.meshImport.primitivesAsSections = true;
+  std::string on{};
+  ct::AssetSidecar reread{};
+  ctx.check(ct::write_asset_sidecar(model.c_str(), sidecar) &&
+                read_text(model + ".meta", &on) &&
+                (on.find("\n    \"importAllPrimitives\": true,\n"
+                         "    \"primitivesAsSections\": true\n  }") !=
+                 std::string::npos) &&
+                (ct::read_asset_sidecar(model.c_str(), &reread) ==
+                 ct::SidecarReadResult::Ok) &&
+                (reread.meshImport == sidecar.meshImport),
+            "on: written on its own line last and read back");
+
+  const char *const malformed[] = {"1", "\"true\"", "null"};
+  for (const char *value : malformed) {
+    const std::string text =
+        std::string("{\n  \"schemaVersion\": 1,\n  \"guid\": "
+                    "\"55555555-6666-4777-8888-999999999999\",\n  "
+                    "\"importSettings\": {\"primitivesAsSections\": ") +
+        value + "}\n}\n";
+    ct::AssetSidecar ignored{};
+    ctx.check(write_text(model + ".meta", text.c_str()) &&
+                  (ct::read_asset_sidecar(model.c_str(), &ignored) ==
+                   ct::SidecarReadResult::Malformed),
+              "primitivesAsSections that is not a boolean is refused");
   }
 }
 
@@ -829,6 +877,7 @@ int main() {
   test_texture_settings(ctx);
   test_audio_settings(ctx);
   test_mesh_import_all_primitives(ctx);
+  test_mesh_primitives_as_sections(ctx);
   test_folder_settings(ctx);
   ctx.check(engine::core::log_register_sink(&note_warning, nullptr),
             "warning sink");

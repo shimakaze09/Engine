@@ -136,24 +136,31 @@ void apply_material(const cgltf_primitive &primitive,
                      : 1.0F;
 }
 
-/// The mesh component naming the cooked file of mesh `m`'s primitive
-/// `p`; false when that primitive was not cooked.
+/// Matches any primitive of a mesh in primitive_mesh.
+constexpr std::size_t kAnyPrimitive = ~std::size_t{0};
+
+/// The mesh component naming the cooked file of mesh `m`'s primitive `p`
+/// (the first cooked, for kAnyPrimitive) with that primitive's material;
+/// false when no such primitive was cooked.
 bool primitive_mesh(const PrefabBuild &build, std::size_t m, std::size_t p,
                     runtime::MeshComponent *out) {
   for (const CookedPrimitive &cooked : *build.cook.primitives) {
     std::uint64_t localId = 0ULL;
-    if ((cooked.mesh == m) && (cooked.primitive == p) &&
+    if ((cooked.mesh == m) &&
+        ((p == kAnyPrimitive) || (cooked.primitive == p)) &&
         cooked_output_local_id(build.cook.inputPath, cooked.path, &localId)) {
       out->meshRef = core::AssetRef{build.guid, localId};
-      apply_material(build.data.meshes[m].primitives[p], out);
+      apply_material(build.data.meshes[m].primitives[cooked.primitive], out);
       return true;
     }
   }
   return false;
 }
 
-/// Gives `entity` its node's mesh: the one cooked primitive on the entity
-/// itself, or one child per cooked primitive when the mesh has several.
+/// Gives `entity` its node's mesh: one cooked mesh on the entity itself
+/// (the mesh's only primitive, or under primitivesAsSections its mesh of
+/// sections, with its first section's material), or one child per cooked
+/// primitive when the mesh has several.
 bool add_node_meshes(PrefabBuild &build, const cgltf_node &node,
                      Entity entity) {
   if (node.mesh == nullptr) {
@@ -161,9 +168,10 @@ bool add_node_meshes(PrefabBuild &build, const cgltf_node &node,
   }
   const std::size_t m = static_cast<std::size_t>(node.mesh - build.data.meshes);
   const cgltf_mesh &mesh = *node.mesh;
-  if (mesh.primitives_count == 1U) {
+  if ((mesh.primitives_count == 1U) ||
+      build.cook.settings->primitivesAsSections) {
     runtime::MeshComponent component{};
-    return !primitive_mesh(build, m, 0U, &component) ||
+    return !primitive_mesh(build, m, kAnyPrimitive, &component) ||
            build.world.add_mesh_component(entity, component);
   }
   const std::string meshName = ((mesh.name != nullptr) && (mesh.name[0] != '\0'))

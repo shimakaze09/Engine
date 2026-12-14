@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH cae422e4e347db11
-IMPORT_HASH 275ff06c6a9af88b
+IMPORT_HASH 275c8a6c6a981562
 PLATFORM Any
 SOURCE_GUID 77dd680c-0c1d-4ba8-8571-58b8817c2fcf
 DEP_HASH 3e5083e0fe2ecec0 log.bin
@@ -10,4 +10,4 @@ ASSET 432408a2e33116bc log.mesh
 OUTPUT 4561b91168ad0f9d log.mesh.cookmeta
 OUTPUT 329dc08b19aafa7a log.mesh.hull
 OUTPUT 5346bf7efc46ecff .thumbnails/log.mesh.png
-OUTPUT 880c847b31134bd1 .thumbnails/log.mesh.checksum
+OUTPUT 97e118a53e140f78 .thumbnails/log.mesh.checksum
