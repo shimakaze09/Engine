@@ -32,8 +32,8 @@ const Importer kTextureImporter{"texture thumbnail",
                                 false};
 
 /// Every importer; a type appears at most once.
-constexpr std::array<const Importer *, 2U> kImporters{&kGltfMeshImporter,
-                                                      &kTextureImporter};
+constexpr std::array<const Importer *, 3U> kImporters{
+    &kGltfMeshImporter, &kTextureImporter, &kSurfaceImporter};
 
 } // namespace
 

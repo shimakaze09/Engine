@@ -25,10 +25,34 @@ void print_usage() {
                "[--dep <dependency_path>]... "
                "[--force] [--verify] [--sweep-orphans] "
                "[--platform <tag>]\n"
+               "       a .surface also takes --shaderc <path> "
+               "--shader-include <bgfx src dir> --engine-shaders <dir> "
+               "[--profiles <csv>]\n"
                "   or: asset_packer --shader-manifest <shaders.manifest> "
                "--shader-out <dir> --shaderc <path> "
                "--shader-include <dir> [--profiles <csv>] [--force]\n"
                "   or: asset_packer --init-meta <assets-dir>\n");
+}
+
+/// Reads the shader toolchain flag at argv[i] into `shaders`: the number
+/// of arguments it took (flag and value), 0 when argv[i] is not one, or
+/// -1 when its value is missing.
+int take_toolchain_argument(int argc, char **argv, int i,
+                            engine::tools::ShaderToolchain *shaders) {
+  std::string *const targets[] = {&shaders->shaderc, &shaders->bgfxInclude,
+                                  &shaders->engineShaders, &shaders->profiles};
+  const char *const flags[] = {"--shaderc", "--shader-include",
+                               "--engine-shaders", "--profiles"};
+  for (std::size_t f = 0U; f < std::size(flags); ++f) {
+    if (std::strcmp(argv[i], flags[f]) == 0) {
+      if ((i + 1) >= argc) {
+        return -1;
+      }
+      *targets[f] = argv[i + 1];
+      return 2;
+    }
+  }
+  return 0;
 }
 
 } // namespace
@@ -67,7 +91,17 @@ int main(int argc, char **argv) {
   bool sweepOrphans = false;
   const char *platformTag = kAssetCookPlatformTag;
   std::vector<std::string> dependencyPaths{};
+  engine::tools::ShaderToolchain shaders{};
   for (int i = 3; i < argc; ++i) {
+    const int toolchainArgs = take_toolchain_argument(argc, argv, i, &shaders);
+    if (toolchainArgs < 0) {
+      print_usage();
+      return 8;
+    }
+    if (toolchainArgs > 0) {
+      i += toolchainArgs - 1;
+      continue;
+    }
     if (std::strcmp(argv[i], "--dep") == 0) {
       if ((i + 1) >= argc) {
         print_usage();
@@ -138,9 +172,20 @@ int main(int argc, char **argv) {
   if (!build_dependency_digests(dependencyPaths, &dependencyDigests)) {
     return 11;
   }
+  if (importer->compilesShaders &&
+      (shaders.shaderc.empty() || shaders.bgfxInclude.empty() ||
+       shaders.engineShaders.empty())) {
+    std::fprintf(stderr,
+                 "error: %s compiles shaders: give --shaderc, "
+                 "--shader-include and --engine-shaders\n",
+                 inputPath);
+    return 9;
+  }
   if (importer->discover_dependencies != nullptr) {
-    importer->discover_dependencies(inputPath, hash_path_to_asset_id(inputPath),
-                                    &dependencyDigests);
+    importer->discover_dependencies(
+        engine::tools::DependencyQuery{
+            inputPath, hash_path_to_asset_id(inputPath), &shaders},
+        &dependencyDigests);
   }
 
   // From the source's authored sidecar, or an enclosing folder's. The
@@ -159,8 +204,12 @@ int main(int argc, char **argv) {
   // The cook key pairs the settings that change the cooked bytes with the
   // importer's logic revision, so a logic change recooks (and re-renders
   // any thumbnail derived from the cooked data) without a settings edit.
-  const std::uint64_t settingsKey = cook_settings_key(
-      importer->hash_settings(settings), importer->logicRevision);
+  std::uint64_t settingsHash = importer->hash_settings(settings);
+  if (importer->compilesShaders) {
+    settingsHash = engine::tools::fold_shader_profiles(settingsHash, shaders);
+  }
+  const std::uint64_t settingsKey =
+      cook_settings_key(settingsHash, importer->logicRevision);
 
   // Sort dependencies by path for deterministic output.
   sort_dependency_digests(dependencyDigests);
@@ -203,6 +252,7 @@ int main(int argc, char **argv) {
   request.sourceHash = sourceHash;
   request.dependencies = &dependencyDigests;
   request.settingsKey = settingsKey;
+  request.shaders = &shaders;
   const engine::tools::CookResult cooked = importer->cook(request);
   if (cooked.exitCode != 0) {
     return cooked.exitCode;

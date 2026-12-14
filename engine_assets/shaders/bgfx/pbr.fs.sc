@@ -380,10 +380,15 @@ vec3 cook_torrance(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo,
 // fragment wrapped by this pass (surface.sh holds the contract); the
 // light loops, the shadow multiply, the image-based ambient, the fog and
 // the alpha modes below are the pass's, written once for every surface.
+// An authored surface (a .surface asset) is cooked with
+// ENGINE_SHADING_AUTHORED and its fragment as authored_surface.sh on the
+// include path.
 #if ENGINE_SHADING_TOON
 #include "surface_toon.sh"
 #elif ENGINE_SHADING_UNLIT
 #include "surface_unlit.sh"
+#elif ENGINE_SHADING_AUTHORED
+#include "authored_surface.sh"
 #else
 #include "surface_pbr.sh"
 #endif

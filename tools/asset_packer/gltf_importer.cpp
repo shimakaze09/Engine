@@ -280,8 +280,10 @@ hash_mesh_settings(const content::ResolvedImportSettings &settings) {
 /// stamp's dependency lines are where the relationship persists. A source
 /// that will not parse adds nothing; its cook reports the failure.
 void discover_gltf_dependencies(
-    const char *inputPath, std::uint64_t assetId,
+    const DependencyQuery &query,
     std::vector<DependencyDigest> *outDependencies) {
+  const char *inputPath = query.inputPath;
+  const std::uint64_t assetId = query.assetId;
   if (assetId == 0ULL) {
     return;
   }

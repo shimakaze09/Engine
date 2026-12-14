@@ -1,0 +1,31 @@
+// A hand-written surface for the authored-surface tests (surface.sh's
+// contract): the toon preset's two bands with the terminator moved to
+// NdotL 0.6 and a blue shadow tone, so a capture tells it from the preset.
+
+#define SOFT_TOON_TERMINATOR 0.6
+#define SOFT_TOON_SOFTNESS 0.02
+#define SOFT_TOON_SHADED_LEVEL 0.3
+
+// The lit band's step above the shadow tone, for one light, with the
+// Lambertian normalisation a diffuse response keeps.
+vec3 surface_light(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo,
+                   float metallic, float roughness, vec3 F0) {
+    float band = smoothstep(SOFT_TOON_TERMINATOR - SOFT_TOON_SOFTNESS,
+                            SOFT_TOON_TERMINATOR + SOFT_TOON_SOFTNESS,
+                            dot(N, L));
+    float lift = (1.0 - SOFT_TOON_SHADED_LEVEL) * band;
+    return radiance * albedo * lift / 3.14159265359;
+}
+
+// The flat, blue-shifted tone of the whole shadow side, once per surface.
+vec3 surface_ambient(vec3 N, vec3 V, vec3 albedo, float metallic,
+                     float roughness, float ao) {
+    vec3 tone = vec3_splat(0.0);
+    if (int(u_dirLightCount.x) > 0) {
+        vec3 radiance =
+            u_dirLightColorIntensity[0].rgb * u_dirLightColorIntensity[0].w;
+        tone = radiance * albedo * vec3(0.4, 0.5, 1.0) *
+               SOFT_TOON_SHADED_LEVEL / 3.14159265359;
+    }
+    return (vec3_splat(0.03) * albedo + tone) * ao;
+}

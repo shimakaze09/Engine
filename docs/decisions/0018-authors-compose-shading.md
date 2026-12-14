@@ -9,7 +9,8 @@ point 5.
 key still select by `ShadingModel`. Step 2 (#644) has its shape: a
 program is a wrapped surface fragment, and the three presets are already
 fragments behind that contract (`engine_assets/shaders/bgfx/surface.sh`);
-authored fragments are not yet catalogued or cooked.
+an authored fragment is a `.surface` source the packer cooks into the
+forward pass's variants, and materials cannot name one yet.
 
 ## Context
 

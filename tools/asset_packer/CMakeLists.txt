@@ -8,6 +8,7 @@ engine_add_executable_target(asset_packer
     gltf_importer.cpp
     gltf_material_cook.cpp
     gltf_material_cook.h
+    surface_importer.cpp
     model_prefab.cpp
     model_prefab.h
     stb_impl.cpp

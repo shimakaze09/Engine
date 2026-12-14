@@ -3,7 +3,8 @@
 // cooked suffixes back to that row regardless of case, preferring the
 // longest suffix and answering Unknown for anything else. Also pins that a
 // suffix names the kind and not the serialization format, so a document
-// named with its format instead does not classify at all.
+// named with its format instead does not classify at all, and that a
+// surface is catalogued by its source, which a material names.
 
 #include <cstdio>
 #include <cstring>
@@ -58,6 +59,12 @@ int main() {
                 "a derived type has no authored source form");
     }
   }
+
+  // A material names its authored program by the surface's GUID, so the
+  // catalog has to record the surface itself: the runtime loads the
+  // program through the binaries cooked beside it, from its path.
+  ctx.check(ct::asset_is_runtime_form(ct::classify_asset_path("a.surface")),
+            "a surface is catalogued by its source");
 
   ctx.check(ct::asset_type_descriptor(static_cast<ct::AssetTypeTag>(200)).tag ==
                 ct::AssetTypeTag::Unknown,
