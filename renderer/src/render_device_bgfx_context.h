@@ -112,9 +112,11 @@ struct BgfxTextureRecord final {
 
 /// bgfx buffer behind one engine storage buffer handle: a dynamic vertex
 /// buffer of vec4 float elements, compute-readable, and compute-writable
-/// for a GpuWritten buffer (bgfx forbids CPU writes to those).
+/// for a GpuWritten buffer (bgfx forbids CPU writes to those); for an
+/// IndirectArgs buffer, an indirect buffer in `indirect` instead.
 struct BgfxStorageBufferRecord final {
   bgfx::DynamicVertexBufferHandle handle = BGFX_INVALID_HANDLE;
+  bgfx::IndirectBufferHandle indirect = BGFX_INVALID_HANDLE;
   std::uint32_t elementCount = 0U;
   StorageBufferUse use = StorageBufferUse::CpuWritten;
 };
@@ -360,6 +362,29 @@ void leave_compute_pass() noexcept;
 /// `device`'s compute entries and caps.compute. Valid only after
 /// bgfx::init.
 void fill_bgfx_compute_entries(RenderDevice *device) noexcept;
+
+/// Readies the next submit of a draw reading `vertexInput` as `topology`:
+/// the bound program's storage units, pipeline key, render state,
+/// uniforms and samplers. The program to submit, or nullptr, with the drop
+/// recorded, when no draw program may submit; the caller then discards.
+BgfxProgramRecord *prepare_draw_submit(std::uint64_t vertexInput,
+                                       PrimitiveTopology topology) noexcept;
+
+/// Applies `record`'s vertex streams and `indexCount` of its indices from
+/// `firstIndex` for one draw; false, with the drop recorded under `what`,
+/// when its index buffer went stale or the run passes its end.
+bool bgfx_apply_index_range(const BgfxGeometryRecord &record,
+                            std::int32_t firstIndex, std::int32_t indexCount,
+                            const char *what) noexcept;
+
+/// Whether the device draws from indirect buffers a dispatch writes:
+/// compute and indirect draws both (render_device_bgfx_indirect.cpp).
+bool device_has_draw_indirect() noexcept;
+
+/// Indirect draw entries (render_device_bgfx_indirect.cpp): fills
+/// draw_indexed_indirect and caps.drawIndirect. Valid only after
+/// bgfx::init.
+void fill_bgfx_indirect_entries(RenderDevice *device) noexcept;
 
 /// Starts `view` as a pass on `frameBuffer`: no scissor, and no viewport
 /// recorded until one is set (render_device_bgfx_state.cpp).

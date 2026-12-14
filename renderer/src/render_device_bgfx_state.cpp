@@ -5,7 +5,7 @@
 // clips a view's clear to its scissor (Direct3D 11 and OpenGL clear the
 // whole view), so a clear under a scissor gets a view of its own. Each
 // draw's pipeline key, from the state and the bound program and target, is
-// counted here too.
+// counted here too, as each draw readies its submit.
 
 #include "render_device_bgfx_context.h"
 #include "render_device_bgfx_internal.h"
@@ -187,6 +187,22 @@ void fill_bgfx_state_entries(RenderDevice *device) noexcept {
   device->set_viewport = &bgfx_set_viewport;
   device->set_scissor = &bgfx_set_scissor;
   device->clear = &bgfx_clear;
+}
+
+BgfxProgramRecord *prepare_draw_submit(std::uint64_t vertexInput,
+                                       PrimitiveTopology topology) noexcept {
+  BgfxDeviceContext &ctx = device_context();
+  BgfxProgramRecord *program = draw_program_record();
+  if ((program == nullptr) || !apply_storage_bindings(*program)) {
+    return nullptr;
+  }
+  record_draw_pipeline(vertexInput, topology);
+  bgfx::setState(bgfx_detail::bgfx_state_bits(ctx.currentState, topology));
+  bgfx::setStencil(bgfx_detail::bgfx_stencil_bits(ctx.currentState.stencil));
+  ctx.passViewUsed = true;
+  apply_staged_uniforms();
+  apply_program_samplers(*program);
+  return program;
 }
 
 } // namespace engine::renderer::bgfx_backend

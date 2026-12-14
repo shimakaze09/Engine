@@ -481,6 +481,9 @@ struct DeviceCaps final {
   // compute entries below). false on WebGL2, which has no compute stage,
   // and on the null device, which runs nothing.
   bool compute = false;
+  // draw_indexed_indirect and IndirectArgs storage buffers: draws whose
+  // arguments a dispatch wrote. Implies compute; false where compute is.
+  bool drawIndirect = false;
   // Render-target texture origin: true = bottom-left (OpenGL family),
   // false = top-left. Consumers sampling engine render targets outside
   // the pass list (the editor viewport image) flip V accordingly.
@@ -513,11 +516,23 @@ enum class StorageBufferUse : std::uint8_t {
   // A dispatch writes it and the CPU never does. Its contents are
   // undefined until a dispatch writes them.
   GpuWritten = 1,
+  // A dispatch writes draw arguments into it, kIndirectDrawElements per
+  // draw, and draw_indexed_indirect reads them (caps.drawIndirect). Like
+  // GpuWritten, the CPU never writes it.
+  IndirectArgs = 2,
 };
 
 /// Bytes in one storage buffer element: a vec4 of 32-bit floats, the one
 /// element type every compute backend reads and writes alike.
 inline constexpr std::uint32_t kStorageElementBytes = 16U;
+
+/// Elements of an IndirectArgs buffer one indexed draw takes: a uvec4 of
+/// index count, instance count, first index and base vertex, then one
+/// whose x is the first instance. The first index and base vertex count
+/// from the start of the geometry's own index and vertex buffers. A
+/// dispatch writes them as uvec4s itself: bgfx_compute.sh's
+/// drawIndexedIndirect adds a base only the OpenGL backend sets.
+inline constexpr std::uint32_t kIndirectDrawElements = 2U;
 
 /// The device calls one more draw may add, across every pass that draws
 /// it: binds, parameter uploads and the draw itself
@@ -698,6 +713,17 @@ struct RenderDevice final {
                                  std::int32_t firstIndex,
                                  std::int32_t indexCount,
                                  std::int32_t instanceCount) noexcept = nullptr;
+  // Draws `drawCount` indexed draws of `geometry`, each with the arguments
+  // a dispatch wrote at draw firstDraw + i of `arguments`, an IndirectArgs
+  // buffer (caps.drawIndirect). A draw whose instance count is zero draws
+  // nothing, which is how a culling dispatch drops one. Every draw reads
+  // the geometry's whole index buffer, its own run named by its
+  // arguments. A stale geometry, a buffer of another use, or draws past
+  // the buffer's end drop the call.
+  void (*draw_indexed_indirect)(DeviceGeometryHandle geometry,
+                                DeviceStorageBufferHandle arguments,
+                                std::uint32_t firstDraw,
+                                std::uint32_t drawCount) noexcept = nullptr;
 
   // Render targets.
   RenderTargetHandle (*create_render_target)(
@@ -743,9 +769,11 @@ struct RenderDevice final {
   // A storage buffer of `elementCount` vec4 elements
   // (kStorageElementBytes each) written as `use` says. A CpuWritten
   // buffer starts as `initial` (elementCount * 4 floats) when it is set
-  // and zeroed otherwise; a GpuWritten one takes no `initial`. Invalid
-  // handle (logged) for a zero count, `initial` on a GpuWritten buffer,
-  // or when the device refuses it.
+  // and zeroed otherwise; a GpuWritten or IndirectArgs one takes no
+  // `initial`. Invalid handle (logged) for a zero count, `initial` on a
+  // buffer the GPU writes, an IndirectArgs count that is not a whole
+  // number of draws or a device without caps.drawIndirect, or when the
+  // device refuses it.
   DeviceStorageBufferHandle (*create_storage_buffer)(
       std::uint32_t elementCount, StorageBufferUse use,
       const float *initial) noexcept = nullptr;
