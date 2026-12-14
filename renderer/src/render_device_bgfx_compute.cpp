@@ -1,6 +1,6 @@
 // Implements the bgfx backend's compute entries: storage buffers (dynamic
 // vertex buffers of vec4 floats, compute-readable, and compute-writable
-// when the GPU writes them),
+// when the GPU writes them, or indirect buffers for draw arguments),
 // the storage units that bind them and storage images to the next
 // dispatch or draw, and dispatch itself, which records into compute
 // passes -- views of their own, ordered after everything recorded before
@@ -26,6 +26,15 @@ constexpr std::uint32_t kMaxDispatchGroups = 65535U;
 
 bool device_has_compute() noexcept {
   return (bgfx::getCaps()->supported & BGFX_CAPS_COMPUTE) != 0U;
+}
+
+/// Destroys the bgfx buffer behind `record`, whichever kind it holds.
+void destroy_bgfx_storage(const BgfxStorageBufferRecord &record) noexcept {
+  if (bgfx::isValid(record.indirect)) {
+    bgfx::destroy(record.indirect);
+  } else {
+    bgfx::destroy(record.handle);
+  }
 }
 
 bgfx::Access::Enum bgfx_access(StorageAccess access) noexcept {
@@ -75,7 +84,11 @@ bool apply_storage_unit(std::uint8_t unit,
     if (buffer == nullptr) {
       return false;
     }
-    bgfx::setBuffer(unit, buffer->handle, bgfx_access(binding.access));
+    if (buffer->use == StorageBufferUse::IndirectArgs) {
+      bgfx::setBuffer(unit, buffer->indirect, bgfx_access(binding.access));
+    } else {
+      bgfx::setBuffer(unit, buffer->handle, bgfx_access(binding.access));
+    }
     return true;
   }
   const BgfxTextureRecord *texture = ctx.textures.resolve(binding.value);
@@ -113,24 +126,45 @@ create_bgfx_storage(std::uint32_t elementCount, StorageBufferUse use,
                                          BGFX_BUFFER_COMPUTE_READ | kFormat);
 }
 
+/// Why a storage buffer of `elementCount` elements written as `use`, from
+/// `initial`, cannot be made; nullptr when it can.
+const char *storage_refusal(std::uint32_t elementCount, StorageBufferUse use,
+                            const float *initial) noexcept {
+  if (!device_has_compute()) {
+    return "create_storage_buffer: no compute on this device";
+  }
+  if ((elementCount == 0U) || (elementCount > kMaxStorageElements) ||
+      ((use != StorageBufferUse::CpuWritten) && (initial != nullptr))) {
+    return "create_storage_buffer: element count out of range, or initial "
+           "data for a buffer the GPU writes";
+  }
+  if ((use == StorageBufferUse::IndirectArgs) &&
+      (!device_has_draw_indirect() ||
+       ((elementCount % kIndirectDrawElements) != 0U))) {
+    return "create_storage_buffer: no indirect draws on this device, or "
+           "draw arguments that are not whole draws";
+  }
+  return nullptr;
+}
+
 DeviceStorageBufferHandle
 bgfx_create_storage_buffer(std::uint32_t elementCount, StorageBufferUse use,
                            const float *initial) noexcept {
-  if (!device_has_compute()) {
-    drop_operation("create_storage_buffer: no compute on this device");
-    return kInvalidDeviceStorageBuffer;
-  }
-  if ((elementCount == 0U) || (elementCount > kMaxStorageElements) ||
-      ((use == StorageBufferUse::GpuWritten) && (initial != nullptr))) {
-    drop_operation("create_storage_buffer: element count out of range, or "
-                   "initial data for a GPU-written buffer");
+  if (const char *why = storage_refusal(elementCount, use, initial);
+      why != nullptr) {
+    drop_operation(why);
     return kInvalidDeviceStorageBuffer;
   }
   BgfxStorageBufferRecord record{};
   record.elementCount = elementCount;
   record.use = use;
-  record.handle = create_bgfx_storage(elementCount, use, initial);
-  if (!bgfx::isValid(record.handle)) {
+  if (use == StorageBufferUse::IndirectArgs) {
+    record.indirect =
+        bgfx::createIndirectBuffer(elementCount / kIndirectDrawElements);
+  } else {
+    record.handle = create_bgfx_storage(elementCount, use, initial);
+  }
+  if (!bgfx::isValid(record.handle) && !bgfx::isValid(record.indirect)) {
     core::log_message(core::LogLevel::Error, "render_device",
                       "bgfx backend: storage buffer creation failed");
     return kInvalidDeviceStorageBuffer;
@@ -138,7 +172,7 @@ bgfx_create_storage_buffer(std::uint32_t elementCount, StorageBufferUse use,
   BgfxDeviceContext &ctx = device_context();
   const std::uint32_t value = ctx.storageBuffers.allocate(record);
   if (value == 0U) {
-    bgfx::destroy(record.handle);
+    destroy_bgfx_storage(record);
     drop_operation("create_storage_buffer: table full");
     return kInvalidDeviceStorageBuffer;
   }
@@ -178,7 +212,7 @@ void bgfx_destroy_storage_buffer(DeviceStorageBufferHandle buffer) noexcept {
   if (record == nullptr) {
     return; // idempotent destroy
   }
-  bgfx::destroy(record->handle);
+  destroy_bgfx_storage(*record);
   --ctx.stats.liveBuffers;
   ctx.stats.bufferBytes -=
       static_cast<std::uint64_t>(record->elementCount) * kStorageElementBytes;
@@ -360,7 +394,7 @@ void release_storage_buffers() noexcept {
   if (ctx.mode == BgfxBackendMode::Bgfx) {
     ctx.storageBuffers.for_each_live(
         [](BgfxStorageBufferRecord &record) noexcept {
-          bgfx::destroy(record.handle);
+          destroy_bgfx_storage(record);
         });
   }
   ctx.storageBuffers.clear();

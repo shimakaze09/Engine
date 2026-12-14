@@ -68,6 +68,9 @@ struct RenderPrepView final {
   /// of its camera pass and its shadow maps, and still reaches the scene
   /// captures and reflection probes that see it.
   std::uint32_t cullingMask = math::kRenderLayersAll;
+  /// The render layers the view draws over its finished image: a mesh on
+  /// one of them carries kPassOverlay alone, in the auxiliary list.
+  std::uint32_t overlayMask = 0U;
 };
 
 /// The render prep view of `camera` at `aspect`, with the projection and

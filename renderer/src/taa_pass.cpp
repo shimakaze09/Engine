@@ -30,6 +30,18 @@ constexpr std::uint32_t kVelocityUnit = 3U;
 /// jitter positions it converges to the pixel's coverage in a few dozen
 /// frames, and a change shows within a handful.
 constexpr float kCurrentWeight = 0.1F;
+/// The current frame's weight where the motion is a fraction of a pixel,
+/// at its largest half a pixel past a whole one. Every resolve reads the
+/// history between texels there, and each read softens an edge a little,
+/// so at kCurrentWeight a pixel carries the softening of about ten reads.
+/// A 1D model of this resolve (Catmull-Rom history, the eight Halton
+/// jitters, min/max clipping) moving an edge by 0.8 of a pixel a frame
+/// puts the mean error of its edge pixels, against the same edge at rest,
+/// at 0.27 of full coverage with the weight left at 0.1, and at 0.20 with
+/// this weight, which takes most of the gain: 0.5 reaches 0.19 and lets
+/// the jittered frame show through by half. Unreal similarly raises its
+/// current weight with motion.
+constexpr float kFractionalMotionWeight = 0.3F;
 /// The neighbourhood box's half-width in standard deviations (Salvi's
 /// variance clipping uses 1 to 1.5): wide enough to keep a converged edge,
 /// narrow enough to refuse what moved.
@@ -96,7 +108,7 @@ void bind_inputs(const FrameFlushContext &ctx, const TaaPassResources &pass,
   dev->set_param_vec4(pass.params, params);
   const float texel[4] = {1.0F / static_cast<float>(ctx.drawableWidth),
                           1.0F / static_cast<float>(ctx.drawableHeight),
-                          0.0F, 0.0F};
+                          kFractionalMotionWeight, 0.0F};
   dev->set_param_vec4(pass.texel, texel);
   const math::Mat4 reproject =
       reprojection(history, ctx.unjitteredViewProjection);

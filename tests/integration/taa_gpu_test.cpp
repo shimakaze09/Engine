@@ -21,6 +21,12 @@
 //    the same place: each pixel's history is found through the square's
 //    velocity. Reprojected by depth alone, it is read where the square no
 //    longer is, and the edges trail.
+// 6. When it moves on by 0.8 of a pixel a frame, the history is read
+//    between texels every frame, and each read softens it a little, so
+//    the edges cannot match the square at rest pixel for pixel. Their
+//    mean error stays within what the resolve's filter and weights allow
+//    (kMaxFractionalEdgeError): a bilinear read, or the usual weight
+//    where the motion is a fraction of a pixel, softens them past it.
 //
 // Forward, everything is unlit, so a level is the tonemap of an authored
 // value and nothing depends on the light. With the argument "deferred" the
@@ -36,8 +42,10 @@
 // foliage instance swaying in the wind (#1415), its top edge tilting while
 // its base holds. The clock stands still through checks 1 to 4, so the
 // sway does too; for check 5 it runs, then stops, and the frame is
-// compared with the same pose resolved at rest. That holds only if the
-// velocity pass replays the sway.
+// compared with the same pose resolved at rest. The sway shears the edges
+// by fractions of a pixel, so it is held to check 6's bound, which holds
+// only if the velocity pass replays the sway. Check 6 does not run: the
+// wind would keep the square from ever coming to rest.
 
 #include "../gpu_scene_fixture.h"
 
@@ -101,6 +109,20 @@ constexpr double kMotionMismatchLevels = 48.0;
 /// Pixels just after the motion that may differ so, as a fraction of the
 /// resolved edge pixels.
 constexpr double kMaxMotionMismatch = 0.1;
+/// A pixel is on an edge while its coverage, its level over the white's,
+/// lies more than this from 0 and from 1.
+constexpr double kEdgeCoverageMargin = 0.02;
+/// The mean coverage error, over the edge pixels of either frame, that a
+/// frame just after motion by a fraction of a pixel may hold against the
+/// square at rest, per edge pixel at rest. A 1D model of the resolve
+/// (Catmull-Rom history, the eight Halton jitters, min/max clipping, the
+/// current weight rising from 0.1 to 0.3 with the motion's fraction of a
+/// pixel), moving an edge 0.8 of a pixel a frame for 24 frames over 80
+/// sub-pixel starting places, holds 0.197; the same model gives 0.271
+/// with the weight left at 0.1 and 0.307 with a bilinear read. The
+/// square's slanted edges, crossed by both axes, only spread its error
+/// over more pixels (0.170 measured with lavapipe, 2026-12-15).
+constexpr double kMaxFractionalEdgeError = 0.2;
 
 bool write_text(const std::string &path, const std::string &text) {
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -402,13 +424,34 @@ int mismatched_pixels(const CapturedFrame &a, const CapturedFrame &b) noexcept {
   return count;
 }
 
+/// The summed coverage error between `moving` and `rest` over the pixels
+/// on an edge in either, per edge pixel of `rest`.
+double mean_edge_error(const CapturedFrame &moving, const CapturedFrame &rest,
+                       double white) noexcept {
+  double error = 0.0;
+  int edges = 0;
+  for (std::uint32_t y = 0U; y < rest.height; ++y) {
+    for (std::uint32_t x = 0U; x < rest.width; ++x) {
+      const double r = level_at(rest, x, y) / white;
+      const double m = level_at(moving, x, y) / white;
+      const bool restEdge =
+          (r > kEdgeCoverageMargin) && (r < 1.0 - kEdgeCoverageMargin);
+      const bool movingEdge =
+          (m > kEdgeCoverageMargin) && (m < 1.0 - kEdgeCoverageMargin);
+      error += (restEdge || movingEdge) ? std::fabs(m - r) : 0.0;
+      edges += restEdge ? 1 : 0;
+    }
+  }
+  return (edges > 0) ? (error / static_cast<double>(edges)) : 1.0;
+}
+
 /// Moves the square one pixel a frame for kMotionFrames frames; true when
 /// every frame ran.
 bool move_square(engine::EnginePipeline &pipeline, World &world, Entity square,
-                 float pixel) noexcept {
+                 float start, float pixel) noexcept {
   for (int frame = 1; frame <= kMotionFrames; ++frame) {
-    if (!world.add_transform(square,
-                             square_at(pixel * static_cast<float>(frame))) ||
+    if (!world.add_transform(
+            square, square_at(start + (pixel * static_cast<float>(frame)))) ||
         !engine::tests::settle_frames(pipeline, 1)) {
       return false;
     }
@@ -418,8 +461,21 @@ bool move_square(engine::EnginePipeline &pipeline, World &world, Entity square,
 
 /// One fixed step a frame, so each frame draws the square exactly where
 /// that frame put it, with no interpolation between steps.
+/// The square's motion for check 5 or 6: from `start` metres along x, by
+/// `pixels` of a pixel each frame.
+struct Motion final {
+  float start = 0.0F;
+  float pixels = 1.0F;
+};
+
+/// Whether `motion` is the wind's: the foliage square holds its place and
+/// sways, which shears its edges by fractions of a pixel.
+bool swaying(Motion motion) noexcept {
+  return g_foliage && (motion.pixels == 0.0F);
+}
+
 int check_motion(engine::EnginePipeline &pipeline, World &world, Entity square,
-                 double white) noexcept {
+                 double white, Motion motion) noexcept {
   CapturedFrame moving{};
   CapturedFrame rest{};
   const float pixel = 2.0F * kSquareDistance * std::tan(0.5F * 1.0471975512F) /
@@ -428,19 +484,42 @@ int check_motion(engine::EnginePipeline &pipeline, World &world, Entity square,
   // motion stops by holding its transform.
   const bool ran =
       pipeline.set_frame_delta_override(engine::core::kFixedDeltaSeconds) &&
-      (g_foliage ? (engine::tests::settle_frames(pipeline, kMotionFrames) &&
-                    pipeline.set_frame_delta_override(0.0))
-                 : move_square(pipeline, world, square, pixel)) &&
+      (swaying(motion)
+           ? (engine::tests::settle_frames(pipeline, kMotionFrames) &&
+              pipeline.set_frame_delta_override(0.0))
+           : move_square(pipeline, world, square, motion.start,
+                         pixel * motion.pixels)) &&
       capture(pipeline, 0, &moving) && capture(pipeline, 48, &rest);
   pipeline.clear_frame_delta_override();
   if (!ran || (moving.width != rest.width) || (moving.height != rest.height)) {
     return 50;
   }
+  if (swaying(motion) || (motion.pixels != std::round(motion.pixels))) {
+    const double error = mean_edge_error(moving, rest, white);
+    if (swaying(motion)) {
+      std::printf("taa_gpu_test: after swaying in the wind, the edges "
+                  "differ from the square at rest by %.3f of full coverage "
+                  "each\n",
+                  error);
+    } else {
+      std::printf("taa_gpu_test: after moving %.1f pixels a frame, the "
+                  "edges differ from the square at rest by %.3f of full "
+                  "coverage each\n",
+                  static_cast<double>(motion.pixels), error);
+    }
+    if (error > kMaxFractionalEdgeError) {
+      std::fprintf(stderr, "FAIL: the edges moving by a fraction of a pixel "
+                           "softened past what the resolve allows\n");
+      return 52;
+    }
+    return 0;
+  }
   const int mismatched = mismatched_pixels(moving, rest);
   const int edges = edge_pixels(rest, white);
-  std::printf("taa_gpu_test: after moving, %d pixels differ from the square "
-              "resolved at rest, which has %d edge pixels\n",
-              mismatched, edges);
+  std::printf("taa_gpu_test: after moving %.1f pixels a frame, %d pixels "
+              "differ from the square resolved at rest, which has %d edge "
+              "pixels\n",
+              static_cast<double>(motion.pixels), mismatched, edges);
   if (mismatched > static_cast<int>(kMaxMotionMismatch * edges)) {
     std::fprintf(stderr, "FAIL: the moving square's edges were resolved from "
                          "where it no longer was\n");
@@ -503,8 +582,23 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   if (cut != 0) {
     return cut;
   }
-  const int motion = check_motion(pipeline, world, square, white);
-  return (motion != 0) ? motion : check_no_trail(pipeline, world, square);
+  const int motion = check_motion(pipeline, world, square, white,
+                                  Motion{0.0F, g_foliage ? 0.0F : 1.0F});
+  if (motion != 0) {
+    return motion;
+  }
+  if (g_foliage) {
+    // The wind keeps the square from ever being at rest while it moves.
+    return check_no_trail(pipeline, world, square);
+  }
+  // On from where check 5 left it, a fraction of a pixel a frame.
+  const float moved = 2.0F * kSquareDistance * std::tan(0.5F * 1.0471975512F) *
+                      static_cast<float>(kMotionFrames) /
+                      static_cast<float>(g_height);
+  const int fractional =
+      check_motion(pipeline, world, square, white, Motion{moved, 0.8F});
+  return (fractional != 0) ? (fractional + 10)
+                           : check_no_trail(pipeline, world, square);
 }
 
 } // namespace

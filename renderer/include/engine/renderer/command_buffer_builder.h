@@ -122,6 +122,11 @@ inline constexpr std::uint16_t kPassVelocity = 2048U;
 /// camera draw as a caster, skip it (bit 12). Auxiliary draws cast only
 /// under kPassShadowCaster, so they never carry it.
 inline constexpr std::uint16_t kPassNoShadow = 4096U;
+/// A draw on one of its view's overlay layers (math::CameraComponent's
+/// overlayMask): the overlay pass draws it over the finished image, and no
+/// other pass does. It travels in the auxiliary list, without kPassCamera
+/// (bit 13).
+inline constexpr std::uint16_t kPassOverlay = 8192U;
 
 // Field order is cache-conscious: sort key, hot per-draw identity, and
 // material are first. The matrices are appended last because each is

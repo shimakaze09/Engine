@@ -364,7 +364,11 @@ See the `serialization` skill for the procedure.
   storage images and dispatch. Dispatches record into compute passes that
   run after everything recorded before them; a draw inside one is
   dropped, and binding a render target leaves it
-  (`engine_integration_compute_dispatch_gpu`). WebGL2 has no compute
+  (`engine_integration_compute_dispatch_gpu`). With `caps.drawIndirect`
+  a dispatch may also write indexed draws' arguments into an IndirectArgs
+  storage buffer, which `draw_indexed_indirect` draws a run of; a draw a
+  dispatch gave no instances draws nothing, which is how GPU culling drops
+  one (`engine_integration_draw_indirect_gpu`). WebGL2 has no compute
   stage, so the shader cook builds no essl compute binary and a web
   device reports none; a feature that dispatches keeps a CPU path for it.
 - Forward and deferred are peer paths
@@ -800,7 +804,7 @@ which the table's pass set places in fixed blocks, builds before the first view
 draws, rebuilds after a shader reload and releases, so a pass is a row and a
 file with no member on the backend, as the shadow, particle, SSAO, velocity,
 temporal AA, debug overlay, G-buffer, deferred lighting, forward path, depth of
-field, motion blur, bloom, auto exposure, tonemap, FXAA and present passes are
+field, motion blur, bloom, auto exposure, tonemap, FXAA, overlay and present passes are
 (the shadow maps the lighting samples stay on the backend), the frame setup
 choosing the deferred path only while both of its rows can draw
 (`engine_deferred_available`) and the other rows that draw forward (the
@@ -881,7 +885,11 @@ al.'s reconstruction filter over sixteen-pixel tiles:
 view's finishing: its exposure, its display transform -- Reinhard, ACES,
 Uncharted 2 or Khronos PBR Neutral -- and an optional LUT-strip colour grade,
 from the view's `ViewPostSettings` or, with none, the cvars:
-`engine_integration_post_profile_gpu`), GPU profiler, GPU memory accounting
+`engine_integration_post_profile_gpu`), and last the view's overlay
+layers, the draws render prep marks with `kPassOverlay` and keeps out of
+every other pass, drawn in their authored colour over whichever target
+holds the finished image, after FXAA and before the present:
+`engine_integration_overlay_layer_gpu`), GPU profiler, GPU memory accounting
 (the device counts the textures it holds, render targets' included, and the
 bytes bgfx sizes each one's storage at, and the buffers it holds, storage
 buffers' included, and the bytes their GPU storage takes, a vertex buffer's
