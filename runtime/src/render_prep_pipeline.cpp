@@ -327,6 +327,7 @@ void track_motion(DrawMotionHistory *history, Entity entity,
 struct DrawCulling final {
   math::Frustum camera{};
   std::uint32_t cullingMask = math::kRenderLayersAll;
+  std::uint32_t overlayMask = 0U;
   AuxiliaryCulling auxiliary{};
 };
 
@@ -343,9 +344,16 @@ struct DrawBounds final {
 /// auxiliary passes that want it. A draw on none of the camera's layers is
 /// the camera's to hide and so casts no shadow in its view; one that casts
 /// none is in no shadow map, which a camera-visible draw marks with
-/// kPassNoShadow, since the shadow passes take every camera draw.
+/// kPassNoShadow, since the shadow passes take every camera draw. A draw
+/// on one of the view's overlay layers is drawn over the finished image
+/// and nowhere else: kPassOverlay alone while the camera sees it.
 std::uint16_t draw_pass_mask(const DrawCulling &culling,
                              const DrawBounds &draw) noexcept {
+  if ((draw.layers & culling.overlayMask) != 0U) {
+    return math::frustum_excludes_box(culling.camera, draw.center, draw.half)
+               ? std::uint16_t{0U}
+               : renderer::kPassOverlay;
+  }
   const bool layerVisible = (draw.layers & culling.cullingMask) != 0U;
   std::uint16_t mask = 0U;
   if (layerVisible &&
@@ -584,6 +592,7 @@ void render_prep_chunk_job(void *userData) noexcept {
   culling.camera = math::frustum_from_view_projection(view.viewProjection,
                                                       jobData->depthZeroOne);
   culling.cullingMask = view.cullingMask;
+  culling.overlayMask = view.overlayMask;
   prepare_auxiliary_culling(jobData->auxiliary, jobData->depthZeroOne,
                             &culling.auxiliary);
 
@@ -673,6 +682,7 @@ RenderPrepView make_render_prep_view(const renderer::CameraState &camera,
   view.nearPlane = depthRange.nearPlane;
   view.farPlane = depthRange.farPlane;
   view.cullingMask = camera.cullingMask;
+  view.overlayMask = camera.overlayMask;
   return view;
 }
 

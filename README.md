@@ -832,6 +832,16 @@ only when changed (`engine_integration_render_prep_layers`,
 `engine_unit_render_layer_serialization`,
 `engine_unit_shadow_caster_flush`). Render layers are not named yet.
 
+A camera's **Overlay Layers**, none by default, are drawn over its
+finished image instead of into the scene, after exposure, the display
+transform and FXAA, as Unity's Render Objects after post-processing are:
+a mesh on one of them shows its material's colour exactly (albedo times
+its albedo map plus emissive, blended by its opacity), unlit, unshadowed,
+in no capture or probe, and over every scene surface whatever its depth,
+for a UI plane, a mask or a colour key
+(`engine_integration_overlay_layer_gpu`,
+`engine_integration_render_prep_layers`).
+
 A camera's image is finished by its **Post Profile** (a `.postprofile`
 asset, picked in the Camera's Inspector and edited in the Post Profile
 Editor, which opening one in the Assets panel or Edit Post Profile... on

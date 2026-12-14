@@ -6,9 +6,13 @@
 // in no shadow map either; one on layer 1 that a probe reaches is kept for
 // the probe alone; a mesh with Cast Shadows off is drawn marked
 // kPassNoShadow; and one the camera does not see but the sweep reaches
-// casts only when Cast Shadows is on. A camera with the default mask
-// draws every layer, and the culling mask a CameraManager evaluation
-// carries is the one the renderer's camera gets.
+// casts only when Cast Shadows is on. A mesh on one of the camera's
+// overlay layers (#637), whatever its other layers, is drawn by the
+// overlay pass alone: kPassOverlay in the auxiliary list while the camera
+// sees it, in no shadow map, and nowhere once off-screen. A camera with
+// the default mask draws every layer, and the culling and overlay masks a
+// CameraManager evaluation carries are the ones the renderer's camera
+// gets.
 
 #include "../render_prep_harness.h"
 #include "engine/core/job_system.h"
@@ -34,6 +38,9 @@ namespace renderer = engine::renderer;
 
 /// The culling mask the test camera draws: layers 0 and 2.
 constexpr std::uint32_t kCameraMask = 0x5U;
+
+/// The layer the test camera draws over its finished image: layer 3.
+constexpr std::uint32_t kOverlayMask = 0x8U;
 
 /// Pass bits a row expects in a list, or kAbsent for none.
 constexpr std::uint32_t kAbsent = 0xFFFFFFFFU;
@@ -135,9 +142,10 @@ bool prepare(Scene &scene, std::uint32_t cullingMask) noexcept {
   camera.position = Vec3(0.0F, 0.0F, 10.0F);
   camera.target = Vec3(0.0F, 0.0F, 0.0F);
   camera.cullingMask = cullingMask;
+  camera.overlayMask = kOverlayMask;
   const engine::runtime::RenderPrepView view =
       engine::runtime::make_render_prep_view(camera, 1.0F);
-  if (view.cullingMask != cullingMask) {
+  if ((view.cullingMask != cullingMask) || (view.overlayMask != kOverlayMask)) {
     return false;
   }
   const engine::runtime::RenderPrepAuxiliaryInputs inputs = auxiliary_inputs();
@@ -165,12 +173,13 @@ int check_rows(const Scene &scene, const Row *rows,
   return failures;
 }
 
-/// A CameraManager evaluation hands the winning camera's culling mask to
-/// the renderer's camera.
+/// A CameraManager evaluation hands the winning camera's culling and
+/// overlay masks to the renderer's camera.
 int check_camera_mask_reaches_the_renderer() noexcept {
   engine::runtime::CameraManager manager{};
   engine::runtime::CameraEntry entry{};
   entry.cullingMask = kCameraMask;
+  entry.overlayMask = kOverlayMask;
   if (!manager.push_camera(Entity{1U, 1U}, entry, 1.0F)) {
     return 30;
   }
@@ -178,7 +187,10 @@ int check_camera_mask_reaches_the_renderer() noexcept {
   manager.evaluate(0.0F, &evaluated);
   const renderer::CameraState state =
       engine::runtime::camera_state_of(evaluated);
-  return (state.cullingMask == kCameraMask) ? 0 : 31;
+  return ((state.cullingMask == kCameraMask) &&
+          (state.overlayMask == kOverlayMask))
+             ? 0
+             : 31;
 }
 
 } // namespace
@@ -199,6 +211,7 @@ int main() {
       renderer::kPassCamera | renderer::kPassNoShadow;
   constexpr std::uint32_t kCaster = renderer::kPassShadowCaster;
   constexpr std::uint32_t kProbe = renderer::kPassReflectionProbe;
+  constexpr std::uint32_t kOverlay = renderer::kPassOverlay;
   // Above the camera's view at y = 30, the sweep reaches down into it.
   Row rows[] = {
       {"a mesh on layer 0", Vec3(0.0F, 0.0F, 0.0F), 0x1U, true, kCamera,
@@ -218,6 +231,12 @@ int main() {
       {"an off-screen mesh that casts no shadow", Vec3(1.0F, 30.0F, 0.0F), 0x1U,
        false, kAbsent, kAbsent},
       {"an off-screen mesh on a hidden layer", Vec3(-1.0F, 30.0F, 0.0F), 0x2U,
+       true, kAbsent, kAbsent},
+      {"a mesh on the overlay layer", Vec3(0.0F, 1.0F, 0.0F), 0x8U, true,
+       kAbsent, kOverlay},
+      {"a mesh on a drawn and the overlay layer", Vec3(1.0F, 1.0F, 0.0F), 0x9U,
+       true, kAbsent, kOverlay},
+      {"an off-screen mesh on the overlay layer", Vec3(2.0F, 30.0F, 0.0F), 0x8U,
        true, kAbsent, kAbsent},
   };
   for (Row &row : rows) {

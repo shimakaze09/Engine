@@ -261,7 +261,12 @@ void CameraManager::evaluate(float dt, CameraEntry *outCamera) noexcept {
   }
   m_currentProjection = best->projection;
   m_currentCullingMask = best->cullingMask;
+  m_currentOverlayMask = best->overlayMask;
 
+  write_current(advance_shakes(dt), outCamera);
+}
+
+math::Vec3 CameraManager::advance_shakes(float dt) noexcept {
   math::Vec3 shakeOffset(0.0F, 0.0F, 0.0F);
   for (auto &shake : m_shakes) {
     if (!shake.active) {
@@ -279,8 +284,7 @@ void CameraManager::evaluate(float dt, CameraEntry *outCamera) noexcept {
     shakeOffset.y += envelope * noise1d(phase + 100.0F);
     shakeOffset.z += envelope * noise1d(phase + 200.0F);
   }
-
-  write_current(shakeOffset, outCamera);
+  return shakeOffset;
 }
 
 void CameraManager::write_current(const math::Vec3 &shake,
@@ -293,6 +297,7 @@ void CameraManager::write_current(const math::Vec3 &shake,
   out->farPlane = m_currentFar;
   out->projection = m_currentProjection;
   out->cullingMask = m_currentCullingMask;
+  out->overlayMask = m_currentOverlayMask;
   out->orthographicSize = m_currentOrthoSize;
 }
 
@@ -306,6 +311,7 @@ void CameraManager::clear() noexcept {
   m_hasEvaluated = false;
   m_currentProjection = 0U;
   m_currentCullingMask = math::kRenderLayersAll;
+  m_currentOverlayMask = 0U;
   m_currentOrthoSize = 5.0F;
 }
 
