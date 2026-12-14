@@ -20,6 +20,7 @@
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/pass_resources.h"
 #include "engine/renderer/render_device.h"
+#include "present_pass_state.h"
 #include "tonemap_pass.h"
 
 #include "../fake_render_device.h"
@@ -209,6 +210,9 @@ BloomPassResources g_bloom{};
 BloomViewTargets g_bloomChain{};
 AutoExposurePassResources g_exposure{};
 TonemapPassResources g_tonemap{};
+/// The present row's program: none, so the present only clears the back
+/// buffer, as with no blit loaded.
+const PresentProgram g_present{};
 AutoExposureViewTargets g_exposureTargets{};
 
 /// Returns true when every bloom mip texture and render-target slot is
@@ -252,7 +256,7 @@ void run_post_rows(FrameFlushContext &ctx) noexcept {
   ctx.exposure = flush_auto_exposure_pass(ctx, g_exposure, g_exposureTargets);
   flush_tonemap_pass(ctx, g_tonemap);
   if (ctx.ownsBackBuffer) {
-    present_view(ctx);
+    present_view(ctx, g_present);
   }
 }
 

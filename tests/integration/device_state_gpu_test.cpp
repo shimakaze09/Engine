@@ -29,6 +29,7 @@
 #include "../gpu_scene_fixture.h"
 
 #include "command_buffer_context.h"
+#include "present_pass.h"
 
 #include <array>
 #include <cstddef>
@@ -280,10 +281,15 @@ void record_stencil(const r::RenderDevice &dev, const Probe &probe) noexcept {
   const r::BackendState &backend = r::backend_state();
   begin_tile(dev, kStencil, kBlack);
   dev.apply_render_state(flat(r::BlendMode::Disabled, r::CullMode::None));
-  dev.bind_program(backend.presentBlitProgram);
+  // The present row's blit copies the stencil probe's colour into the
+  // tile; without it nothing is drawn there.
+  const r::PresentProgram *present = r::engine_present_program(backend);
+  const r::PresentProgram blit =
+      (present != nullptr) ? *present : r::PresentProgram{};
+  dev.bind_program(blit.program);
   dev.bind_texture_slot(0U, probe.stencilColor);
-  if (backend.presentBlitInputLoc.valid()) {
-    dev.set_param_i32(backend.presentBlitInputLoc, 0);
+  if (blit.inputLoc.valid()) {
+    dev.set_param_i32(blit.inputLoc, 0);
   }
   dev.draw(backend.emptyGeometry, r::PrimitiveTopology::Triangles, 0, 3);
   dev.bind_texture_slot(0U, r::kInvalidDeviceTexture);

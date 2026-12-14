@@ -29,6 +29,7 @@
 #include "../gpu_scene_fixture.h"
 
 #include "command_buffer_context.h"
+#include "present_pass.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -124,6 +125,14 @@ struct Probe final {
   }
 };
 
+/// The present row's blit, which draws the image onto the back buffer;
+/// none before the frame pass set is built.
+r::PresentProgram present_blit() noexcept {
+  const r::PresentProgram *present =
+      r::engine_present_program(r::backend_state());
+  return (present != nullptr) ? *present : r::PresentProgram{};
+}
+
 /// Records the two dispatches, and a draw inside their compute pass;
 /// false when a uniform or a dispatch's resources were refused.
 bool record_dispatches(const r::RenderDevice &dev, const Probe &probe,
@@ -154,7 +163,7 @@ bool record_dispatches(const r::RenderDevice &dev, const Probe &probe,
 
   // A draw in the compute pass is refused, not drawn into the pass.
   *dropsBeforeDraw = dev.debug_stats().droppedOperations;
-  dev.bind_program(r::backend_state().presentBlitProgram);
+  dev.bind_program(present_blit().program);
   dev.draw(r::backend_state().emptyGeometry, r::PrimitiveTopology::Triangles,
            0, 3);
   return true;
@@ -175,10 +184,11 @@ bool show_and_read_back(const r::RenderDevice &dev, const Probe &probe,
   dev.apply_render_state(r::RenderState{r::DepthTest::Disabled, true,
                                         r::BlendMode::Disabled,
                                         r::CullMode::None});
-  dev.bind_program(backend.presentBlitProgram);
+  const r::PresentProgram blit = present_blit();
+  dev.bind_program(blit.program);
   dev.bind_texture_slot(0U, probe.image);
-  if (backend.presentBlitInputLoc.valid()) {
-    dev.set_param_i32(backend.presentBlitInputLoc, 0);
+  if (blit.inputLoc.valid()) {
+    dev.set_param_i32(blit.inputLoc, 0);
   }
   dev.draw(backend.emptyGeometry, r::PrimitiveTopology::Triangles, 0, 3);
   dev.bind_texture_slot(0U, r::kInvalidDeviceTexture);

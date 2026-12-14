@@ -767,8 +767,8 @@ which the table's pass set places in fixed blocks, builds before the first view
 draws, rebuilds after a shader reload and releases, so a pass is a row and a
 file with no member on the backend, as the shadow, particle, SSAO, velocity,
 temporal AA, debug overlay, G-buffer, deferred lighting, forward path, depth of
-field, motion blur, bloom, auto exposure, tonemap and FXAA passes are (the
-shadow maps the lighting samples stay on the backend), the frame setup
+field, motion blur, bloom, auto exposure, tonemap, FXAA and present passes are
+(the shadow maps the lighting samples stay on the backend), the frame setup
 choosing the deferred path only while both of its rows can draw
 (`engine_deferred_available`) and the other rows that draw forward (the
 forward-over pass, the scene captures, the reflection probe bakes) reading the
