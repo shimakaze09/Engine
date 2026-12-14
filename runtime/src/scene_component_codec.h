@@ -75,6 +75,8 @@ bool decode_scene_component(const core::JsonParser &parser,
     return read_material_slots_component(parser, value, out);
   } else if constexpr (std::is_same_v<T, CameraComponent>) {
     return read_camera_component(parser, value, descs, out);
+  } else if constexpr (std::is_same_v<T, PostVolumeComponent>) {
+    return read_post_volume_component(parser, value, descs, out);
   } else if constexpr (std::is_same_v<T, NameComponent>) {
     // Strict copy: an authored name that cannot round-trip through the
     // component's fixed field fails the load instead of silently losing
@@ -130,6 +132,8 @@ bool encode_scene_component(core::JsonWriter &writer, const char *key,
     return true;
   } else if constexpr (std::is_same_v<T, CameraComponent>) {
     return write_camera_component(writer, descs, component);
+  } else if constexpr (std::is_same_v<T, PostVolumeComponent>) {
+    return write_post_volume_component(writer, descs, component);
   } else if constexpr (std::is_same_v<T, NameComponent>) {
     writer.write_string(key, component.name);
     return true;

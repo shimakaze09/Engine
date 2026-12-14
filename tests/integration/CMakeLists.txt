@@ -641,6 +641,21 @@ engine_add_test_executable(engine_integration_post_profile_gpu
 set_tests_properties(engine_integration_post_profile_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_post_volume_gpu
+    SOURCES
+    post_volume_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_post_volume_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_particles_gpu
     SOURCES
     particles_gpu_test.cpp

@@ -13,7 +13,11 @@
 //   rest of the profile applies;
 // - a World whose content is replaced starts over, so a profile that
 //   failed is tried again;
-// - the game view takes the highest-priority camera's profile.
+// - the game view takes the highest-priority camera's profile;
+// - a Post Volume's profile finishes the game view while its camera is in
+//   the box, half of it halfway through the blend distance (blended in
+//   stops), none past it; volumes apply in ascending priority, over the
+//   cvars when the camera names no profile.
 
 #include "../test_harness.h"
 
@@ -22,6 +26,7 @@
 #include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/camera_post_profiles.h"
 
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -220,6 +225,66 @@ void check_game_view(const engine::content::AssetCatalog *catalog) {
                 "a preferred camera with no profile finishes with the cvars");
 }
 
+/// Places the game's one camera at `x` metres along the x axis and
+/// composes the World's transforms, as a frame does.
+void place_camera(World &world, Entity camera, float x) {
+  rt::Transform transform{};
+  transform.position = engine::math::Vec3(x, 0.0F, 0.0F);
+  static_cast<void>(world.add_transform(camera, transform));
+  world.begin_update_phase();
+  world.end_frame_phase();
+  rt::update_persistent_cameras(world, 0.0F);
+}
+
+Entity make_volume(World &world, const AssetRef &profile, float priority,
+                   float weight, bool global) {
+  const Entity entity = world.create_scene_object(rt::Transform{});
+  rt::PostVolumeComponent volume{};
+  volume.profileRef = profile;
+  volume.halfExtents = engine::math::Vec3(1.0F, 1.0F, 1.0F);
+  volume.blendDistance = 2.0F;
+  volume.priority = priority;
+  volume.weight = weight;
+  volume.global = global;
+  return world.add_post_volume(entity, volume) ? entity : rt::kInvalidEntity;
+}
+
+/// The game view's exposure, or -1 when it finishes with the cvars.
+float game_exposure(CameraPostProfiles &profiles, const World &world,
+                    const engine::content::AssetCatalog *catalog) {
+  const rd::ViewPostSettings *settings =
+      profiles.game_view_settings(world, catalog);
+  return (settings != nullptr) ? settings->exposure : -1.0F;
+}
+
+bool near(float a, float b) { return std::fabs(a - b) <= 1e-5F; }
+
+void check_volumes(const engine::content::AssetCatalog *catalog) {
+  std::unique_ptr<World> world(new (std::nothrow) World());
+  CameraPostProfiles profiles{};
+  const Entity camera = make_camera(*world, AssetRef{});
+  // The night profile's exposure is 0.5, one stop under the cvars' 1.
+  g_tests.check(make_volume(*world, kNightRef, 0.0F, 1.0F, false) !=
+                    rt::kInvalidEntity,
+                "a volume is added");
+  place_camera(*world, camera, 0.0F);
+  g_tests.check(near(game_exposure(profiles, *world, catalog), 0.5F),
+                "inside the box the volume's profile finishes the view");
+  place_camera(*world, camera, 2.0F);
+  g_tests.check(near(game_exposure(profiles, *world, catalog), 0.70710678F),
+                "halfway through the blend distance half the stop applies");
+  place_camera(*world, camera, 4.0F);
+  g_tests.check(game_exposure(profiles, *world, catalog) == -1.0F,
+                "past the blend distance the view finishes with the cvars");
+  // The broken-LUT profile's exposure is 2, a stop over; a global volume
+  // of it at half weight and the higher priority applies over the night
+  // volume: half way from -1 stop to +1 stop is 0 stops.
+  static_cast<void>(make_volume(*world, kBrokenLutRef, 1.0F, 0.5F, true));
+  place_camera(*world, camera, 0.0F);
+  g_tests.check(near(game_exposure(profiles, *world, catalog), 1.0F),
+                "volumes apply in ascending priority");
+}
+
 } // namespace
 
 int main() {
@@ -240,6 +305,7 @@ int main() {
   check_profiles(catalog.get());
   check_failures(catalog.get());
   check_game_view(catalog.get());
+  check_volumes(catalog.get());
   engine::core::shutdown_vfs();
   fs::remove_all(scratch, ec);
   return g_tests.finish("camera_post_profiles");

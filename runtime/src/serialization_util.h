@@ -155,6 +155,7 @@ struct ReflectedComponentDescriptors final {
   const core::TypeDescriptor *navAgent = nullptr;
   const core::TypeDescriptor *audioSource = nullptr;
   const core::TypeDescriptor *particleEmitter = nullptr;
+  const core::TypeDescriptor *postVolume = nullptr;
 };
 
 /// Reflection descriptor for a reflected component type (one overload per
@@ -231,6 +232,13 @@ inline const core::TypeDescriptor &
 component_descriptor(const ReflectedComponentDescriptors &descs,
                      const CameraComponent *) noexcept {
   return *descs.camera;
+}
+/// PostVolume descriptor selector: its reflected box and blend; the
+/// profile is written beside them (write_post_volume_component).
+inline const core::TypeDescriptor &
+component_descriptor(const ReflectedComponentDescriptors &descs,
+                     const PostVolumeComponent *) noexcept {
+  return *descs.postVolume;
 }
 
 /// Looks up every reflected component descriptor; logs under `logChannel`
@@ -400,6 +408,22 @@ bool read_audio_source_component(const core::JsonParser &parser,
                                  const core::JsonValue &value,
                                  const ReflectedComponentDescriptors &descs,
                                  AudioSourceComponent *outComponent) noexcept;
+
+// --- PostVolumeComponent (serialization_post_volume.cpp) -----------------
+
+/// Writes the volume under kJsonKeyPostVolumeComponent: its reflected box,
+/// priority and blend, then its Post Profile as an AssetRef under
+/// "profile" when it names one.
+bool write_post_volume_component(core::JsonWriter &writer,
+                                 const ReflectedComponentDescriptors &descs,
+                                 const PostVolumeComponent &component) noexcept;
+/// Reads a volume. An absent field keeps its default; a malformed one, a
+/// "profile" that is not an asset reference, or a volume
+/// post_volume_is_valid refuses, refuses the whole component.
+bool read_post_volume_component(const core::JsonParser &parser,
+                                const core::JsonValue &value,
+                                const ReflectedComponentDescriptors &descs,
+                                PostVolumeComponent *outComponent) noexcept;
 
 // --- CameraComponent (serialization_camera.cpp) ---------------------------
 

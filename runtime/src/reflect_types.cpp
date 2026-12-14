@@ -179,6 +179,15 @@ REFLECT_FIELD(farPlane, Float)
 REFLECT_FIELD(enabled, Bool)
 REFLECT_END()
 
+// The profile is not reflected: the volume codec writes it as an AssetRef.
+REFLECT_TYPE(engine::runtime::PostVolumeComponent)
+REFLECT_FIELD(halfExtents, Vec3)
+REFLECT_FIELD(priority, Float)
+REFLECT_FIELD(blendDistance, Float)
+REFLECT_FIELD(weight, Float)
+REFLECT_FIELD(global, Bool)
+REFLECT_END()
+
 REFLECT_TYPE(engine::runtime::CameraComponent)
 REFLECT_FIELD(projection, Uint32)
 REFLECT_FIELD(fovRadians, Float)

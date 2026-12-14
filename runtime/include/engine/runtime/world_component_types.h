@@ -117,6 +117,27 @@ struct SkyLightComponent final {
   std::uint64_t environmentAssetId = 0ULL;
 };
 
+/// A Post Process Volume, as Unreal's and Unity's Volume are: while the
+/// camera the scene renders from stands in its box, the Post Profile it
+/// names finishes the image over the camera's own by `weight`, and within
+/// `blendDistance` metres outside the box that weight falls linearly to
+/// none. Volumes apply in ascending `priority`, each over the blend of
+/// those before it. A global volume covers the whole scene. The box is
+/// the entity's world position and rotation, `halfExtents` metres along
+/// its axes before the entity's scale (post_volume.h has the rules).
+struct PostVolumeComponent final {
+  core::AssetRef profileRef{};
+  math::Vec3 halfExtents = math::Vec3(5.0F, 5.0F, 5.0F);
+  float priority = 0.0F;
+  /// Metres outside the box over which the weight falls to none; 0 is a
+  /// hard edge.
+  float blendDistance = 0.0F;
+  /// The share of the profile that replaces what it applies over, in
+  /// [0, 1].
+  float weight = 1.0F;
+  bool global = false;
+};
+
 /// Renders the scene from this entity each frame into an offscreen texture
 /// (render-to-texture). View position/orientation come from the entity's
 /// world transform (looks along the rotated -Z axis); the renderer clamps

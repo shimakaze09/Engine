@@ -863,6 +863,20 @@ reported once and the view finishes without it
 `engine_unit_camera_post_profiles`). Import a LUT with its colour space
 left at Auto or Linear: its texels are display colours read as data.
 
+A **Post Volume** (Add Component, Rendering) finishes the Game view with
+its own Post Profile while the camera stands inside its box, as Unreal's
+Post Process Volume and Unity's Volume do: its Half Extents are metres
+along the entity's own axes before its scale, its Weight is how much of
+the profile it applies, and within Blend Distance metres outside the box
+that weight falls linearly to none. A Global volume covers the whole
+scene. Volumes apply over the camera's profile, or the cvars when it has
+none, in ascending Priority: the exposure blends in stops, the grade's
+strength and the depth of field's and motion blur's settings blend
+linearly, and a grade only one side has fades in by its strength. The
+display transform, an effect only one side turns on, and two different
+LUTs switch at half the weight (`engine_integration_post_volume_gpu`,
+`engine_unit_post_volume`, `engine_unit_camera_post_profiles`).
+
 A Post Profile can also give its camera a **depth of field**, as a
 physical lens does: a focus distance in metres, an f-number and a focal
 length in millimetres on a full-frame sensor, set in the Post Profile

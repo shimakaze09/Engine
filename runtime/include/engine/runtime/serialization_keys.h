@@ -40,6 +40,7 @@ inline constexpr const char *kJsonKeyAnimationComponent =
     "AnimationComponent";
 inline constexpr const char *kJsonKeyCameraComponent = "CameraComponent";
 inline constexpr const char *kJsonKeySkyLightComponent = "SkyLightComponent";
+inline constexpr const char *kJsonKeyPostVolumeComponent = "PostVolume";
 inline constexpr const char *kJsonKeyTagSetComponent = "Tags";
 inline constexpr const char *kJsonKeyScriptPropertiesComponent =
     "ScriptProperties";

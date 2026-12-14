@@ -819,6 +819,12 @@ void validate_scene_asset_references(const World &world,
                             AssetTypeTag::Environment, "environment",
                             "missing_environment", id, report);
     }
+    const PostVolumeComponent *volume = world.get_post_volume_ptr(entity);
+    if (volume != nullptr) {
+      check_asset_reference(catalog, volume->profileRef,
+                            AssetTypeTag::PostProfile, "profile",
+                            "missing_post_profile", id, report);
+    }
     const FoliagePatchComponent *foliage =
         world.get_foliage_patch_component_ptr(entity);
     if (foliage != nullptr) {

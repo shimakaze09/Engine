@@ -340,6 +340,10 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
     {"engine::runtime::SkyLightComponent", "Sky Light", "Rendering",
      "Lights the whole scene from an environment map (.hdr): image-based "
      "specular and diffuse light under any sky."},
+    {"engine::runtime::PostVolumeComponent", "Post Volume", "Rendering",
+     "Finishes the image with its Post Profile while the camera stands in "
+     "its box, blending in over Blend Distance outside it; higher Priority "
+     "applies over lower, and Global covers the whole scene."},
     {"engine::runtime::SceneCaptureComponent", "Scene Capture", "Rendering",
      "Renders the scene from this object's transform into a texture."},
     {"engine::runtime::FoliagePatchComponent", "Foliage Patch", "Rendering",

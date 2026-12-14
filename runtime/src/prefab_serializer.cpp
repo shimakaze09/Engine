@@ -10,12 +10,13 @@
 #include <memory>
 #include <new>
 
+#include "component_registry.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
 #include "engine/physics/physics.h"
-#include "component_registry.h"
 #include "engine/runtime/serialization_keys.h"
 #include "engine/runtime/world.h"
+#include "scene_component_codec.h"
 #include "serialization_util.h"
 
 namespace engine::runtime {
@@ -81,30 +82,9 @@ bool decode_prefab_component(const core::JsonParser &parser,
                                        sizeof(out->name));
     }
     return true;
-  } else if constexpr (std::is_same_v<T, Collider>) {
-    return read_collider_component(parser, value, out);
-  } else if constexpr (std::is_same_v<T, MeshComponent>) {
-    return read_mesh_component(parser, value, out);
-  } else if constexpr (std::is_same_v<T, SkyLightComponent>) {
-    return read_sky_light_component(parser, value, out);
-  } else if constexpr (std::is_same_v<T, NavMeshSurfaceComponent>) {
-    return read_nav_mesh_surface_component(parser, value, out);
-  } else if constexpr (std::is_same_v<T, LightComponent>) {
-    return read_light_component(parser, value, out);
-  } else if constexpr (std::is_same_v<T, FoliagePatchComponent>) {
-    return read_foliage_patch_component(parser, value, out);
-  } else if constexpr (std::is_same_v<T, AudioSourceComponent>) {
-    return read_audio_source_component(parser, value, descs, out);
-  } else if constexpr (std::is_same_v<T, ParticleEmitterComponent>) {
-    return read_particle_emitter_component(parser, value, descs, out);
-  } else if constexpr (std::is_same_v<T, MaterialSlotsComponent>) {
-    return read_material_slots_component(parser, value, out);
-  } else if constexpr (std::is_same_v<T, CameraComponent>) {
-    return read_camera_component(parser, value, descs, out);
   } else {
-    static_cast<void>(documentVersion);
-    return read_reflected_component(parser, value,
-                                    component_descriptor(descs, out), out);
+    // Every other row reads as a scene's does.
+    return decode_scene_component(parser, value, descs, documentVersion, out);
   }
 }
 
@@ -120,9 +100,6 @@ bool encode_prefab_component(core::JsonWriter &w, const char *key,
     w.write_string("name", component.name);
     w.end_object();
     return true;
-  } else if constexpr (std::is_same_v<T, ScriptComponent>) {
-    write_script_component(w, key, component);
-    return true;
   } else if constexpr (std::is_same_v<T, Transform>) {
     // Every member's Transform row is written without its parent link: the
     // link is a persistent id of the scene it was captured in and means
@@ -130,48 +107,11 @@ bool encode_prefab_component(core::JsonWriter &w, const char *key,
     // hierarchy instead.
     Transform root = component;
     root.parentId = core::kInvalidPersistentId;
-    return write_reflected_component(
-        w, key, component_descriptor(descs, &root), &root);
-  } else if constexpr (std::is_same_v<T, AnimationComponent>) {
-    write_animation_component(w, key, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, TagSetComponent>) {
-    write_tag_set_component(w, key, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, ScriptPropertiesComponent>) {
-    write_script_properties_component(w, key, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, Collider>) {
-    return write_collider_component(w, component);
-  } else if constexpr (std::is_same_v<T, MeshComponent>) {
-    write_mesh_component(w, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, SkyLightComponent>) {
-    write_sky_light_component(w, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, NavMeshSurfaceComponent>) {
-    write_nav_mesh_surface_component(w, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, LightComponent>) {
-    write_light_component(w, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, FoliagePatchComponent>) {
-    write_foliage_patch_component(w, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, AudioSourceComponent>) {
-    write_audio_source_component(w, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, ParticleEmitterComponent>) {
-    write_particle_emitter_component(w, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, MaterialSlotsComponent>) {
-    write_material_slots_component(w, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, CameraComponent>) {
-    return write_camera_component(w, descs, component);
+    return write_reflected_component(w, key, component_descriptor(descs, &root),
+                                     &root);
   } else {
-    return write_reflected_component(
-        w, key, component_descriptor(descs, &component), &component);
+    // Every other row writes as a scene's does.
+    return encode_scene_component(w, key, descs, component);
   }
 }
 
@@ -188,7 +128,7 @@ constexpr std::uint32_t kPrefabVersion = 5U;
 /// has none, so a one-entity prefab is the file it always was.
 constexpr const char *kDescendantsKey = "descendants";
 constexpr const char *kParentKey = "parent";
-constexpr const char *kComponentsKey = "components";
+// kComponentsKey, a scene's "components", is scene_component_codec.h's.
 
 void log_prefab_error(const char *message) noexcept {
   core::log_message(core::LogLevel::Error, kPrefabLogChannel, message);

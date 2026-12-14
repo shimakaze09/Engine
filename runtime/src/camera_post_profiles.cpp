@@ -6,8 +6,10 @@
 #include <cstdio>
 
 #include "engine/content/asset_identity.h"
+#include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/runtime/camera_manager.h"
+#include "engine/runtime/post_volume.h"
 
 namespace engine::runtime {
 
@@ -33,6 +35,74 @@ const content::AssetMetadata *find_typed(const content::AssetCatalog *catalog,
                            : nullptr;
   return ((metadata != nullptr) && (metadata->typeTag == type)) ? metadata
                                                                 : nullptr;
+}
+
+/// One volume that weighs in on a view, in the order volumes apply.
+struct WeighedVolume final {
+  float priority = 0.0F;
+  std::uint32_t entityIndex = 0U;
+  float weight = 0.0F;
+  core::AssetRef profile{};
+};
+
+bool applies_before(const WeighedVolume &a, const WeighedVolume &b) noexcept {
+  return (a.priority != b.priority) ? (a.priority < b.priority)
+                                    : (a.entityIndex < b.entityIndex);
+}
+
+/// What a view with no profile of its own is finished with: the cvars'
+/// display transform and exposure, as the renderer reads them.
+renderer::ViewPostSettings cvar_settings() noexcept {
+  renderer::ViewPostSettings settings{};
+  const int tonemap = core::cvar_get_int("r_tonemap_operator", 1);
+  settings.tonemap = static_cast<renderer::TonemapOperator>(
+      ((tonemap >= 0) &&
+       (tonemap < static_cast<int>(renderer::kTonemapOperatorCount)))
+          ? tonemap
+          : 1);
+  settings.exposure = core::cvar_get_float("r_exposure", 1.0F);
+  return settings;
+}
+
+/// The World's volumes that give `position` a weight, in the order they
+/// apply; how many through `count`.
+void weigh_volumes(const World &world, const math::Vec3 &position,
+                   WeighedVolume *out, std::size_t *count) noexcept {
+  *count = 0U;
+  world.for_each<PostVolumeComponent>([&](Entity entity,
+                                          const PostVolumeComponent &volume) {
+    const WorldTransform *placed = world.get_world_transform_read_ptr(entity);
+    const float weight =
+        (placed != nullptr)
+            ? post_volume_weight(volume, placed->matrix, position)
+            : (volume.global ? volume.weight : 0.0F);
+    if ((weight <= 0.0F) || !core::asset_ref_is_valid(volume.profileRef) ||
+        (*count >= World::kMaxPostVolumeComponents)) {
+      return;
+    }
+    WeighedVolume next{volume.priority, entity.index, weight,
+                       volume.profileRef};
+    std::size_t at = *count;
+    while ((at > 0U) && applies_before(next, out[at - 1U])) {
+      out[at] = out[at - 1U];
+      --at;
+    }
+    out[at] = next;
+    ++*count;
+  });
+}
+
+/// A loaded profile's settings, with its LUT texture.
+renderer::ViewPostSettings settings_of(const PostProfile &profile,
+                                       renderer::TextureHandle lut) noexcept {
+  renderer::ViewPostSettings settings{};
+  settings.tonemap = profile.tonemap;
+  settings.exposure = profile.exposure;
+  settings.gradingLut = lut;
+  settings.gradingStrength = profile.gradingStrength;
+  settings.depthOfField = profile.depthOfField;
+  settings.motionBlur = profile.motionBlur;
+  return settings;
 }
 
 } // namespace
@@ -139,12 +209,7 @@ CameraPostProfiles::settings_for(const World &world,
   if ((entry == nullptr) || entry->failed) {
     return nullptr;
   }
-  m_settings.tonemap = entry->profile.tonemap;
-  m_settings.exposure = entry->profile.exposure;
-  m_settings.gradingLut = entry->lut;
-  m_settings.gradingStrength = entry->profile.gradingStrength;
-  m_settings.depthOfField = entry->profile.depthOfField;
-  m_settings.motionBlur = entry->profile.motionBlur;
+  m_settings = settings_of(entry->profile, entry->lut);
   return &m_settings;
 }
 
@@ -152,8 +217,36 @@ const renderer::ViewPostSettings *
 CameraPostProfiles::game_view_settings(
     const World &world, const content::AssetCatalog *catalog) noexcept {
   const CameraEntry *active = world.camera_manager().active_camera();
-  return (active != nullptr) ? settings_for(world, catalog, active->ownerEntity)
-                             : nullptr;
+  if (active == nullptr) {
+    return nullptr;
+  }
+  return apply_volumes(world, catalog, active->position,
+                       settings_for(world, catalog, active->ownerEntity));
+}
+
+const renderer::ViewPostSettings *CameraPostProfiles::apply_volumes(
+    const World &world, const content::AssetCatalog *catalog,
+    const math::Vec3 &position,
+    const renderer::ViewPostSettings *camera) noexcept {
+  WeighedVolume volumes[World::kMaxPostVolumeComponents]{};
+  std::size_t count = 0U;
+  weigh_volumes(world, position, volumes, &count);
+  renderer::ViewPostSettings blended =
+      (camera != nullptr) ? *camera : cvar_settings();
+  bool weighed = false;
+  for (std::size_t i = 0U; i < count; ++i) {
+    const LoadedProfile *entry = acquire(catalog, volumes[i].profile);
+    if ((entry != nullptr) && !entry->failed) {
+      blended = blend_view_post(
+          blended, settings_of(entry->profile, entry->lut), volumes[i].weight);
+      weighed = true;
+    }
+  }
+  if (!weighed) {
+    return camera;
+  }
+  m_blended = blended;
+  return &m_blended;
 }
 
 } // namespace engine::runtime

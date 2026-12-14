@@ -6,6 +6,7 @@ engine_add_module_library(engine_runtime
     src/spring_arm_update.cpp
     src/camera_component_update.cpp
     src/camera_post_profiles.cpp
+    src/post_volume.cpp
     src/editor_asset_service.cpp
     src/editor_bridge.cpp
     src/engine.cpp
@@ -68,6 +69,7 @@ engine_add_module_library(engine_runtime
     src/serialization_audio.cpp
     src/serialization_descriptors.cpp
     src/serialization_camera.cpp
+    src/serialization_post_volume.cpp
     src/serialization_mesh.cpp
     src/serialization_effects.cpp
     src/serialization_asset_refs.cpp
@@ -75,6 +77,7 @@ engine_add_module_library(engine_runtime
     src/timer_manager.cpp
     src/world.cpp
     src/world_components.cpp
+    src/world_post_volumes.cpp
     src/world_effect_components.cpp
     src/world_lifecycle.cpp
     src/world_state_hash.cpp

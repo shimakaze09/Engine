@@ -2146,6 +2146,13 @@ engine_add_test_executable(engine_unit_camera_post_profiles
     engine_content
 )
 
+engine_add_test_executable(engine_unit_post_volume
+    SOURCES
+    post_volume_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
 engine_add_test_executable(engine_unit_material_slots_codec
     SOURCES
     material_slots_codec_test.cpp

@@ -42,8 +42,15 @@ public:
   settings_for(const World &world, const content::AssetCatalog *catalog,
                Entity camera) noexcept;
 
-  /// settings_for the camera the World's camera manager renders the game
-  /// from (its highest-priority camera); null while it has none.
+  /// The finishing settings for the camera the World's camera manager
+  /// renders the game from (its highest-priority camera): settings_for it,
+  /// then every Post Volume that gives the camera's position a weight
+  /// (post_volume_weight) blended over them in ascending priority, ties in
+  /// entity order (blend_view_post), over the cvars' settings when the
+  /// camera names no profile. A volume whose profile will not load is
+  /// skipped, reported once. Null while there is no camera, or when
+  /// neither the camera nor any volume brings settings. The pointer is
+  /// valid until the next call or clear(). Main thread.
   const renderer::ViewPostSettings *
   game_view_settings(const World &world,
                      const content::AssetCatalog *catalog) noexcept;
@@ -74,10 +81,18 @@ private:
             LoadedProfile &entry) noexcept;
   void load_lut(const content::AssetCatalog *catalog,
                 LoadedProfile &entry) noexcept;
+  /// `camera`, or the cvars' settings when it is null, with the World's
+  /// volumes blended over it for a view at `position`; `camera` itself
+  /// when no volume weighs in.
+  const renderer::ViewPostSettings *
+  apply_volumes(const World &world, const content::AssetCatalog *catalog,
+                const math::Vec3 &position,
+                const renderer::ViewPostSettings *camera) noexcept;
 
   LoadedProfile m_profiles[kMaxLoadedProfiles]{};
   TextureLoaderHooks m_textures{};
   renderer::ViewPostSettings m_settings{};
+  renderer::ViewPostSettings m_blended{};
   std::uint32_t m_contentEpoch = 0U;
   bool m_fullReported = false;
 };

@@ -60,7 +60,8 @@ namespace engine::runtime {
   X(ScriptPropertiesComponent, m_scriptProperties)                             \
   X(AudioSourceComponent, m_audioSources)                                      \
   X(ParticleEmitterComponent, m_particleEmitters)                              \
-  X(MaterialSlotsComponent, m_materialSlots)
+  X(MaterialSlotsComponent, m_materialSlots)                                   \
+  X(PostVolumeComponent, m_postVolumes)
 
 #ifndef ENGINE_MAX_ENTITIES
 #define ENGINE_MAX_ENTITIES 65536U
@@ -182,6 +183,7 @@ public:
   static constexpr std::size_t kMaxParticleEmitterComponents = 256U;
   /// Meshes whose sections take materials past the first, at once.
   static constexpr std::size_t kMaxMaterialSlotsComponents = 4096U;
+  static constexpr std::size_t kMaxPostVolumeComponents = 64U;
   static constexpr std::size_t kNameLookupCapacity = kMaxNameComponents * 2U;
   static constexpr std::size_t kStateBufferCount = 2U;
   static constexpr std::size_t kPersistentIndexCapacity = kMaxEntities * 2U;
@@ -199,7 +201,8 @@ public:
       FoliagePatchComponent, AnimationComponent, CameraComponent,
       SkyLightComponent, TagSetComponent, CharacterControllerComponent,
       NavMeshSurfaceComponent, NavAgentComponent, ScriptPropertiesComponent,
-      AudioSourceComponent, ParticleEmitterComponent, MaterialSlotsComponent>;
+      AudioSourceComponent, ParticleEmitterComponent, MaterialSlotsComponent,
+      PostVolumeComponent>;
   /// Number of persistent component types, derived from the list above.
   static constexpr std::size_t kPersistentComponentTypeCount =
       std::tuple_size_v<PersistentComponentTypes>;
@@ -347,6 +350,9 @@ public:
   //     for a stale or dead entity or when the component is absent.
   //   get_X_ptr(entity), mutable and const, points at it in place, or is
   //     nullptr without logging for a stale handle or an absent component.
+  //   X_at(index) and X_entity_at(index), where X has them, are the
+  //     component in X's dense slot `index` and its entity, or nullptr and
+  //     kInvalidEntity past the last.
 
   /// Adds or replaces the entity's transform. Requires the Input phase and a
   /// live entity; logs and returns false otherwise, when storage is full,
@@ -423,8 +429,6 @@ public:
   bool get_foliage_patch_component(
       Entity entity, FoliagePatchComponent *outComponent) const noexcept;
   bool has_foliage_patch_component(Entity entity) const noexcept;
-  /// Entity owning the dense foliage patch slot at `index`; kInvalidEntity
-  /// when out of range.
   Entity foliage_patch_entity_at(std::size_t index) const noexcept;
   FoliagePatchComponent *
   get_foliage_patch_component_ptr(Entity entity) noexcept;
@@ -471,10 +475,7 @@ public:
   bool get_light_component(Entity entity,
                            LightComponent *outComponent) const noexcept;
   bool has_light_component(Entity entity) const noexcept;
-  /// Dense-storage light at `index` (0..count-1); nullptr out of range.
   const LightComponent *light_at(std::size_t index) const noexcept;
-  /// Entity owning the dense light slot at `index`; kInvalidEntity
-  /// when out of range.
   Entity light_entity_at(std::size_t index) const noexcept;
 
   bool add_point_light_component(Entity entity,
@@ -499,12 +500,8 @@ public:
   bool get_reflection_probe_component(
       Entity entity, ReflectionProbeComponent *outComponent) const noexcept;
   bool has_reflection_probe_component(Entity entity) const noexcept;
-  /// Dense-storage reflection probe at `index` (0..count-1); nullptr out of
-  /// range.
   const ReflectionProbeComponent *
   reflection_probe_at(std::size_t index) const noexcept;
-  /// Entity owning the dense reflection probe slot at `index`; kInvalidEntity
-  /// when out of range.
   Entity reflection_probe_entity_at(std::size_t index) const noexcept;
   ReflectionProbeComponent *
   get_reflection_probe_component_ptr(Entity entity) noexcept;
@@ -518,11 +515,8 @@ public:
   bool get_scene_capture_component(
       Entity entity, SceneCaptureComponent *outComponent) const noexcept;
   bool has_scene_capture_component(Entity entity) const noexcept;
-  /// Dense-storage scene capture at `index` (0..count-1); nullptr out of range.
   const SceneCaptureComponent *
   scene_capture_at(std::size_t index) const noexcept;
-  /// Entity owning the dense scene capture slot at `index`; kInvalidEntity
-  /// when out of range.
   Entity scene_capture_entity_at(std::size_t index) const noexcept;
   /// Renderer capture slot for the entity's enabled scene capture: its index
   /// among enabled captures in dense order (the request order the runtime
@@ -554,11 +548,8 @@ public:
   get_nav_mesh_surface(Entity entity,
                        NavMeshSurfaceComponent *outComponent) const noexcept;
   bool has_nav_mesh_surface(Entity entity) const noexcept;
-  /// Dense-storage surface at `index` (0..count-1); nullptr out of range.
   const NavMeshSurfaceComponent *
   nav_mesh_surface_at(std::size_t index) const noexcept;
-  /// Entity owning the dense surface slot at `index`; kInvalidEntity out
-  /// of range.
   Entity nav_mesh_surface_entity_at(std::size_t index) const noexcept;
 
   /// Adds or replaces the navigation agent; settings out of range are
@@ -641,15 +632,21 @@ public:
   bool add_sky_light_component(
       Entity entity, const SkyLightComponent &component) noexcept;
   bool remove_sky_light_component(Entity entity) noexcept;
-  bool get_sky_light_component(
-      Entity entity, SkyLightComponent *outComponent) const noexcept;
-  /// Entity owning the dense sky light slot at `index`; kInvalidEntity
-  /// when out of range.
+  bool get_sky_light_component(Entity entity,
+                               SkyLightComponent *outComponent) const noexcept;
   Entity sky_light_entity_at(std::size_t index) const noexcept;
   SkyLightComponent *
   get_sky_light_component_ptr(Entity entity) noexcept;
   const SkyLightComponent *
   get_sky_light_component_ptr(Entity entity) const noexcept;
+  /// add_post_volume also refuses what post_volume_is_valid refuses.
+  bool add_post_volume(Entity entity,
+                       const PostVolumeComponent &component) noexcept;
+  bool remove_post_volume(Entity entity) noexcept;
+  bool get_post_volume(Entity entity,
+                       PostVolumeComponent *outComponent) const noexcept;
+  const PostVolumeComponent *get_post_volume_ptr(Entity entity) const noexcept;
+  PostVolumeComponent *get_post_volume_ptr(Entity entity) noexcept;
 
   /// Adds or replaces the entity's tag set. Requires the Input phase and a
   /// live entity. A set tag_set_is_valid refuses (a tag that is not a name
@@ -928,6 +925,8 @@ private:
       CompactSet<AnimationComponent, kMaxAnimationComponents>;
   using CameraComponentSet = CompactSet<CameraComponent, kMaxCameraComponents>;
   using SkyLightSet = CompactSet<SkyLightComponent, kMaxSkyLightComponents>;
+  using PostVolumeSet =
+      CompactSet<PostVolumeComponent, kMaxPostVolumeComponents>;
   using TagSetSet = CompactSet<TagSetComponent, kMaxTagSetComponents>;
   using ParticleEmitterSet =
       CompactSet<ParticleEmitterComponent, kMaxParticleEmitterComponents>;
@@ -1291,6 +1290,7 @@ private:
   AnimationComponentSet m_animationComponents{};
   CameraComponentSet m_cameraComponents{};
   SkyLightSet m_skyLights{};
+  PostVolumeSet m_postVolumes{};
   TagSetSet m_tagSets{};
   std::array<WorldTransformHistoryEntry, kMaxEntities + 1U>
       m_worldTransformHistory =
