@@ -29,6 +29,8 @@ bool resolve_tonemap_pass(TonemapPassResources &pass,
   pass.autoExposure = dev->shader_param(program, "u_autoExposure");
   pass.grading = dev->shader_param(program, "u_grading");
   pass.gradingLut = dev->shader_param(program, "u_gradingLut");
+  pass.look = dev->shader_param(program, "u_look");
+  pass.lookLut = dev->shader_param(program, "u_lookLut");
   pass.available = ok;
   return ok;
 }
