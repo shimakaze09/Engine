@@ -1,7 +1,8 @@
 // Implements the glTF mesh importer: a .gltf or .glb source cooks to one
 // .mesh (the primitive its import settings select, or under
 // primitivesAsSections every primitive of the selected glTF mesh, a
-// section each) with its .cookmeta, convex hull and thumbnail, and under
+// section each, and each glTF material it uses as a material sub-asset)
+// with its .cookmeta, convex hull and thumbnail, and under
 // importAllPrimitives the rest of the source likewise as sub-assets
 // beside it and a model prefab of its node hierarchy, plus a .skel and
 // one .anim per clip when the source is skinned. The primary's .cookmeta
@@ -22,6 +23,7 @@
 #include "anim_cook.h"
 #include "animation_import.h"
 #include "dependency_graph.h"
+#include "gltf_material_cook.h"
 #include "importer.h"
 #include "model_prefab.h"
 #include "packer_shared.h"
@@ -433,6 +435,8 @@ struct ModelCook final {
   /// first.
   std::vector<CookedPrimitive> *cooked = nullptr;
   SourceContentsRecord *record = nullptr;
+  /// Every glTF material cooked as a material sub-asset.
+  std::vector<CookedMaterial> *materials = nullptr;
 };
 
 /// The readable primitives of one glTF mesh, each with its section's
@@ -657,6 +661,7 @@ int write_model_prefab(const ModelCook &model) {
       std::filesystem::path(model.cook->inputPath).stem().string();
   prefab.settings = model.cook->settings;
   prefab.primitives = model.cooked;
+  prefab.materials = model.materials;
   const int prefabExitCode =
       cook_model_prefab(*model.data, prefab, model.outputs);
   if (prefabExitCode == 0) {
@@ -692,20 +697,27 @@ int cook_selected_primitive(const ModelCook &model,
 }
 
 /// Under primitivesAsSections, the selected glTF mesh cooked as sections
-/// into `outputPath`, leaving it in `primary`; then, under
-/// importAllPrimitives, every other mesh likewise and the model prefab
+/// into `outputPath`, leaving it in `primary`; under importAllPrimitives
+/// every other mesh likewise; then each glTF material they use as a
+/// material sub-asset, and under importAllPrimitives the model prefab
 /// naming them all.
 int cook_selected_mesh(const ModelCook &model, const char *outputPath,
                        const ImportSettings &cooked, PrimitiveData *primary) {
   const auto selected = static_cast<std::size_t>(cooked.meshIndex);
-  const int exitCode =
+  const std::string base = cooked_output_base(outputPath);
+  int exitCode =
       cook_mesh_sections(model, selected, outputPath, cooked, primary);
-  if ((exitCode != 0) || !cooked.importAllPrimitives) {
-    return exitCode;
+  if ((exitCode == 0) && cooked.importAllPrimitives) {
+    exitCode = cook_other_meshes(model, selected, base, cooked);
   }
-  const int othersExitCode = cook_other_meshes(
-      model, selected, cooked_output_base(outputPath), cooked);
-  return (othersExitCode != 0) ? othersExitCode : write_model_prefab(model);
+  if (exitCode == 0) {
+    exitCode =
+        cook_gltf_materials(*model.data, model.cook->inputPath, base,
+                            *model.cooked, model.outputs, model.materials);
+  }
+  return ((exitCode != 0) || !cooked.importAllPrimitives)
+             ? exitCode
+             : write_model_prefab(model);
 }
 
 /// Rewrites the primary output's .cookmeta with what the cook made of
@@ -826,8 +838,10 @@ CookResult cook_gltf(const CookRequest &request) {
                            &importSettings};
   PrimitiveData primitiveData{};
   std::vector<CookedPrimitive> primitives{};
+  std::vector<CookedMaterial> materials{};
   SourceContentsRecord record = begin_source_contents(*data);
-  const ModelCook model{&cook, data, &cookedOutputs, &primitives, &record};
+  const ModelCook model{&cook,       data,    &cookedOutputs,
+                        &primitives, &record, &materials};
   int exitCode =
       importSettings.primitivesAsSections
           ? cook_selected_mesh(model, outputPath, cookedSettings,

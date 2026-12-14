@@ -3223,6 +3223,22 @@ if(ENGINE_BUILD_TOOLS)
     if(WIN32)
         target_compile_definitions(engine_unit_mesh_sections_cook PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
+
+    engine_add_test_executable(engine_unit_gltf_material_cook
+        SOURCES
+        gltf_material_cook_test.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/gltf_material_cook.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/anim_cook.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cgltf_impl.cpp
+        PRIVATE_DEPS
+        engine_renderer
+        engine_content
+        engine_core
+        engine_math
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer
+        ${ENGINE_CGLTF_INCLUDE_DIR}
+    )
 endif()
 
 # ---- P1-M12-A: Platform Paths ----

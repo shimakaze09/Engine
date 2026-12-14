@@ -5,6 +5,7 @@
 
 #include "model_prefab.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <new>
@@ -157,10 +158,65 @@ bool primitive_mesh(const PrefabBuild &build, std::size_t m, std::size_t p,
   return false;
 }
 
+/// The reference to glTF `material`'s material sub-asset, or a nil one
+/// when none was cooked for it.
+core::AssetRef material_ref(const PrefabBuild &build,
+                            const cgltf_material *material) {
+  if ((build.cook.materials == nullptr) || (material == nullptr)) {
+    return core::AssetRef{};
+  }
+  for (const CookedMaterial &cooked : *build.cook.materials) {
+    std::uint64_t localId = 0ULL;
+    if ((cooked.material == material) &&
+        cooked_output_local_id(build.cook.inputPath, cooked.path, &localId)) {
+      return core::AssetRef{build.guid, localId};
+    }
+  }
+  return core::AssetRef{};
+}
+
+/// Adds `component`, naming mesh `m`'s cooked file, to `entity` with each
+/// section's material sub-asset: slot 0's on the component and the rest
+/// in a Material Slots component, added when the mesh has more than one
+/// slot. Slots number the distinct materials of the mesh's cooked
+/// primitives as they first appear, as the cook numbered them; a slot
+/// whose material was not cooked stays empty and draws with slot 0's.
+bool add_mesh_with_slots(PrefabBuild &build, std::size_t m, Entity entity,
+                         runtime::MeshComponent component) {
+  std::vector<const cgltf_material *> slots{};
+  for (const CookedPrimitive &cooked : *build.cook.primitives) {
+    if (cooked.mesh != m) {
+      continue;
+    }
+    const cgltf_material *material =
+        build.data.meshes[m].primitives[cooked.primitive].material;
+    if (std::find(slots.begin(), slots.end(), material) == slots.end()) {
+      slots.push_back(material);
+    }
+  }
+  if (!slots.empty()) {
+    component.materialRef = material_ref(build, slots[0]);
+  }
+  if (!build.world.add_mesh_component(entity, component)) {
+    return false;
+  }
+  if (slots.size() <= 1U) {
+    return true;
+  }
+  runtime::MaterialSlotsComponent extra{};
+  for (std::size_t k = 1U;
+       (k < slots.size()) && (k <= runtime::MaterialSlotsComponent::kSlots);
+       ++k) {
+    extra.materialRefs[k - 1U] = material_ref(build, slots[k]);
+  }
+  return build.world.add_material_slots(entity, extra);
+}
+
 /// Gives `entity` its node's mesh: one cooked mesh on the entity itself
 /// (the mesh's only primitive, or under primitivesAsSections its mesh of
-/// sections, with its first section's material), or one child per cooked
-/// primitive when the mesh has several.
+/// sections, with its first section's material factors and each section's
+/// material sub-asset), or one child per cooked primitive when the mesh
+/// has several.
 bool add_node_meshes(PrefabBuild &build, const cgltf_node &node,
                      Entity entity) {
   if (node.mesh == nullptr) {
@@ -172,7 +228,7 @@ bool add_node_meshes(PrefabBuild &build, const cgltf_node &node,
       build.cook.settings->primitivesAsSections) {
     runtime::MeshComponent component{};
     return !primitive_mesh(build, m, kAnyPrimitive, &component) ||
-           build.world.add_mesh_component(entity, component);
+           add_mesh_with_slots(build, m, entity, component);
   }
   const std::string meshName = ((mesh.name != nullptr) && (mesh.name[0] != '\0'))
                                    ? std::string(mesh.name)

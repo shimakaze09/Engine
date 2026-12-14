@@ -94,10 +94,11 @@ inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-3";
 inline constexpr char kAllPrimitivesOutputRevision[] = "model-prefab-1";
 
 /// Revision of what a cook under primitivesAsSections makes of a source:
-/// which primitives share a mesh, their sections' slots, and the prefab
-/// entity naming each mesh. Fed into the key of those cooks alone; bump
-/// on a change to any of them.
-inline constexpr char kSectionsOutputRevision[] = "mesh-sections-1";
+/// which primitives share a mesh, their sections' slots, the material
+/// sub-assets, and the prefab entity naming each mesh and its slots'
+/// materials. Fed into the key of those cooks alone; bump on a change to
+/// any of them.
+inline constexpr char kSectionsOutputRevision[] = "mesh-sections-2";
 
 #ifndef ENGINE_COOK_PLATFORM
 #define ENGINE_COOK_PLATFORM "Unknown"

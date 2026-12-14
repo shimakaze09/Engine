@@ -6,6 +6,8 @@ engine_add_executable_target(asset_packer
     importer.cpp
     importer.h
     gltf_importer.cpp
+    gltf_material_cook.cpp
+    gltf_material_cook.h
     model_prefab.cpp
     model_prefab.h
     stb_impl.cpp
@@ -42,6 +44,9 @@ engine_add_executable_target(asset_packer
     # The model prefab is written by the runtime's own prefab writer, so a
     # cooked prefab is exactly what the editor saves.
     engine_runtime
+    # The glTF material cook writes through the renderer's own material
+    # writer, so a cooked material is exactly what the editor saves.
+    engine_renderer
     engine_content
     engine_core
     engine_physics

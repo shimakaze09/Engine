@@ -88,6 +88,18 @@ void write_field(core::JsonWriter *writer, const char *key,
   writer->write_string(key, alpha_mode_to_string(value));
 }
 
+/// Writes the fields `written` names (material_field bits) from `params`,
+/// in document order.
+void write_material_fields(core::JsonWriter *writer, const Material &params,
+                           std::uint16_t written) noexcept {
+#define ENGINE_MATERIAL_WRITE_PARAM(name, member, key)                         \
+  if ((written & material_field::k##name) != 0U) {                             \
+    write_field(writer, key, params.member);                                   \
+  }
+  ENGINE_MATERIAL_PARAM_FIELDS(ENGINE_MATERIAL_WRITE_PARAM)
+#undef ENGINE_MATERIAL_WRITE_PARAM
+}
+
 /// Writes `key` as the persistent identity of the asset behind `id`;
 /// false, logged against the material, when the catalog holds no
 /// identity for it. A save that wrote a path, or nothing, in its place
@@ -306,6 +318,30 @@ bool find_material_parent_virtual_path(const content::AssetCatalog *catalog,
   return true;
 }
 
+void write_material_document(core::JsonWriter &writer, const Material &params,
+                             const MaterialTextureRefs &textures) noexcept {
+  writer.begin_object();
+  writer.write_uint("version", kMaterialDocumentVersion);
+  write_material_fields(&writer, params, material_field::kAll);
+  bool hasAnyTexture = false;
+#define ENGINE_MATERIAL_HAS_REF(name, slot, handle, key)                       \
+  hasAnyTexture = hasAnyTexture || core::asset_ref_is_valid(textures.slot);
+  ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_HAS_REF)
+#undef ENGINE_MATERIAL_HAS_REF
+  if (hasAnyTexture) {
+    writer.write_key("textures");
+    writer.begin_object();
+#define ENGINE_MATERIAL_WRITE_REF(name, slot, handle, key)                     \
+  if (core::asset_ref_is_valid(textures.slot)) {                               \
+    content::write_asset_ref(writer, key, textures.slot);                      \
+  }
+    ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_WRITE_REF)
+#undef ENGINE_MATERIAL_WRITE_REF
+    writer.end_object();
+  }
+  writer.end_object();
+}
+
 bool save_material_asset(const content::AssetCatalog *catalog,
                          const char *virtualPath, const Material &params,
                          const MaterialTextureSlots &textureSlots,
@@ -327,9 +363,6 @@ bool save_material_asset(const content::AssetCatalog *catalog,
   // or its parent could never reach it again.
   const std::uint16_t written =
       hasParent ? parent.overriddenFields : material_field::kAll;
-  const auto writes = [written](std::uint16_t bit) noexcept {
-    return (written & bit) != 0U;
-  };
   if (hasParent &&
       !write_catalogued_ref(&writer, catalog, "parent",
                             content::make_asset_id_from_path(parentVirtualPath),
@@ -337,13 +370,7 @@ bool save_material_asset(const content::AssetCatalog *catalog,
     return false;
   }
 
-#define ENGINE_MATERIAL_WRITE_PARAM(name, member, key)                         \
-  if (writes(material_field::k##name)) {                                       \
-    write_field(&writer, key, params.member);                                  \
-  }
-  ENGINE_MATERIAL_PARAM_FIELDS(ENGINE_MATERIAL_WRITE_PARAM)
-#undef ENGINE_MATERIAL_WRITE_PARAM
-
+  write_material_fields(&writer, params, written);
   if (!write_texture_slots(&writer, catalog, textureSlots, written, hasParent,
                            virtualPath) ||
       !write_parameters(&writer, catalog, parameters, virtualPath)) {

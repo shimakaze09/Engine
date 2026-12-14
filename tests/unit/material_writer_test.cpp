@@ -6,7 +6,8 @@
 // out of a mix that also includes texture dependencies. A material a newer
 // build wrote keeps its new top-level keys through this build's save, while
 // a known key the save now omits stays gone, and the load names each key
-// it does not read.
+// it does not read. write_material_document, for a writer with no
+// catalog, gives a parentless material the bytes the save gives it.
 
 #include <cstdio>
 #include <cstring>
@@ -16,6 +17,8 @@
 #include <vector>
 
 #include "engine/content/asset_catalog.h"
+#include "engine/content/asset_identity.h"
+#include "engine/core/json.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 #include "engine/renderer/asset_database.h"
@@ -157,6 +160,58 @@ int verify_save_round_trip(engine::renderer::AssetDatabase *database) {
     return 14;
   }
 
+  return 0;
+}
+
+/// write_material_document gives a parentless material the bytes
+/// save_material_asset saves for it, naming its texture by the identity
+/// it was handed, and leaves "textures" out when it has none.
+int verify_document_matches_save() {
+  constexpr const char *kTextureVirtualPath = "mat/material_writer_doc.png";
+  const engine::tests::MaterialRefText textureRef =
+      engine::tests::catalog_texture(g_catalog, kTextureVirtualPath);
+  engine::renderer::MaterialTextureRefs refs{};
+  if ((textureRef.text[0] == '\0') ||
+      !engine::content::parse_asset_ref(textureRef.text, &refs.albedo)) {
+    return 60;
+  }
+  engine::renderer::Material params{};
+  params.albedo = engine::math::Vec3(0.5F, 0.25F, 0.125F);
+  params.emissive = engine::math::Vec3(1.0F, 0.5F, 0.0F);
+  params.roughness = 0.3F;
+  params.metallic = 0.7F;
+  params.shadingModel = engine::renderer::ShadingModel::Unlit;
+  params.alphaMode = engine::renderer::AlphaMode::Mask;
+  params.alphaCutoff = 0.25F;
+  engine::renderer::MaterialTextureSlots slots{};
+  slots.albedo = engine::content::make_asset_id_from_path(kTextureVirtualPath);
+
+  constexpr const char *kOsPath = "material_writer_doc.mat";
+  std::string saved{};
+  const bool wrote = engine::renderer::save_material_asset(
+                         g_catalog, "mat/material_writer_doc.mat", params,
+                         slots, engine::renderer::MaterialParent{}) &&
+                     read_whole_file(kOsPath, &saved);
+  remove_file(kOsPath);
+  if (!wrote) {
+    return 61;
+  }
+  engine::core::JsonWriter writer{engine::core::JsonLayout::Lines};
+  engine::renderer::write_material_document(writer, params, refs);
+  if (!writer.ok() ||
+      (std::string(writer.result(), writer.result_size()) != saved)) {
+    std::printf("saved:\n%s\nwritten:\n%.*s\n", saved.c_str(),
+                static_cast<int>(writer.result_size()), writer.result());
+    return 62;
+  }
+  engine::core::JsonWriter bare{engine::core::JsonLayout::Lines};
+  engine::renderer::write_material_document(
+      bare, params, engine::renderer::MaterialTextureRefs{});
+  if (!bare.ok() ||
+      (std::string(bare.result(), bare.result_size()).find("textures") !=
+       std::string::npos)) {
+    return 63;
+  }
   return 0;
 }
 
@@ -413,6 +468,9 @@ int main() {
   engine::content::clear_asset_catalog(g_catalog);
 
   int result = verify_save_round_trip(database.get());
+  if (result == 0) {
+    result = verify_document_matches_save();
+  }
   if (result == 0) {
     result = verify_unresolvable_texture_rejects_save();
   }
