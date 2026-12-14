@@ -863,11 +863,6 @@
     "nesting": [5]
    }
   },
-  "runtime/src/camera_manager.cpp": {
-   "evaluate": {
-    "lines": [72]
-   }
-  },
   "runtime/src/character_controller.cpp": {
    "move_character": {
     "lines": [90]

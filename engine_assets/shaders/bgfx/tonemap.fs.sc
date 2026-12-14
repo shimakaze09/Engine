@@ -10,6 +10,7 @@ $input v_texcoord0
 // strip and blends it in by its strength.
 
 #include <bgfx_shader.sh>
+#include "display_encoding.sh"
 
 SAMPLER2D(u_sceneColor, 0);
 SAMPLER2D(u_bloomTexture, 1);
@@ -99,16 +100,6 @@ vec3 apply_grading(vec3 display, float slices) {
     vec3 b = texture2DLod(u_gradingLut, inCell + vec2(cell1 / slices, 0.0),
                           0.0).rgb;
     return mix(a, b, blend);
-}
-
-/// The sRGB transfer function (IEC 61966-2-1) displays expect: linear
-/// below 0.0031308, a 1/2.4 power above. A bare 1/2.2 power darkens the
-/// shadows it should lift.
-vec3 linear_to_srgb(vec3 c) {
-    c = clamp(c, vec3_splat(0.0), vec3_splat(1.0));
-    vec3 low = c * 12.92;
-    vec3 high = 1.055 * pow(c, vec3_splat(1.0 / 2.4)) - 0.055;
-    return mix(low, high, step(vec3_splat(0.0031308), c));
 }
 
 void main() {

@@ -135,6 +135,7 @@ bool camera_component_pose(const World &world, core::Entity entity,
   state.projection = camera->projection;
   state.orthographicSize = camera->orthographicSize;
   state.cullingMask = camera->cullingMask;
+  state.overlayMask = camera->overlayMask;
   *outState = state;
   return true;
 }
@@ -153,6 +154,7 @@ CameraEntry camera_entry_of(const math::CameraComponent &camera,
   entry.projection = camera.projection;
   entry.orthographicSize = camera.orthographicSize;
   entry.cullingMask = camera.cullingMask;
+  entry.overlayMask = camera.overlayMask;
   entry.blendSpeed = camera.blendSpeed;
   return entry;
 }
@@ -168,6 +170,7 @@ renderer::CameraState camera_state_of(const CameraEntry &entry) noexcept {
   state.projection = entry.projection;
   state.orthographicSize = entry.orthographicSize;
   state.cullingMask = entry.cullingMask;
+  state.overlayMask = entry.overlayMask;
   return state;
 }
 

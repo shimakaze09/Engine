@@ -30,6 +30,9 @@ struct CameraState final {
   /// The render layers the camera draws (math::CameraComponent's
   /// cullingMask); render prep leaves out a mesh on none of them.
   std::uint32_t cullingMask = math::kRenderLayersAll;
+  /// The render layers drawn over the finished image (math::CameraComponent's
+  /// overlayMask).
+  std::uint32_t overlayMask = 0U;
 };
 
 /// A camera's near and far planes after the projection's fallbacks: what

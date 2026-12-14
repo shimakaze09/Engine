@@ -17,6 +17,7 @@
 #include "fxaa_pass.h"
 #include "gbuffer_pass.h"
 #include "motion_blur_pass.h"
+#include "overlay_pass.h"
 #include "particle_pass.h"
 #include "present_pass.h"
 #include "shadow_programs.h"
@@ -301,6 +302,16 @@ constexpr FramePassLifecycle kFxaaState =
     make_frame_pass_lifecycle<FxaaPassResources, &init_fxaa_pass,
                               &resolve_fxaa_pass, &release_fxaa_pass>();
 
+/// Draws the view's overlay layers over its finished image.
+void run_overlay(FrameFlushContext &ctx) noexcept {
+  static_cast<void>(flush_overlay_pass(
+      ctx, frame_pass_state<OverlayPassResources>(ctx.passState)));
+}
+
+constexpr FramePassLifecycle kOverlayState =
+    make_frame_pass_lifecycle<OverlayPassResources, &init_overlay_pass,
+                              &resolve_overlay_pass, &release_overlay_pass>();
+
 /// Only the Game view owns the back buffer; another view's image stays in
 /// its own targets for the editor to draw.
 void run_present(FrameFlushContext &ctx) noexcept {
@@ -321,7 +332,7 @@ constexpr const char *kPresentRow = "present";
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 19> kEnginePasses{{
+constexpr std::array<FramePass, 20> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &run_shadows, kShadowState},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &run_scene_captures},
     {kGBufferRow, 0U, kGBuffer, &is_deferred, &run_gbuffer, kGBufferState},
@@ -352,6 +363,7 @@ constexpr std::array<FramePass, 19> kEnginePasses{{
     {"tonemap", kPostInput | kBloom | kExposure, kFinalColor, nullptr,
      &run_tonemap, kTonemapState},
     {"fxaa", kFinalColor, kFinalColor, &anti_aliases, &run_fxaa, kFxaaState},
+    {"overlay", kFinalColor, kFinalColor, nullptr, &run_overlay, kOverlayState},
     {kPresentRow, kFinalColor, 0U, &is_game_view, &run_present, kPresentState},
 }};
 

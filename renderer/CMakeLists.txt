@@ -100,6 +100,8 @@ engine_add_module_library(engine_renderer
     src/forward_programs.cpp
     src/fxaa_pass.cpp
     src/fxaa_pass_programs.cpp
+    src/overlay_pass.cpp
+    src/overlay_pass_programs.cpp
     src/instance_cull.cpp
     src/gbuffer_pass.cpp
     src/gbuffer_pass_programs.cpp

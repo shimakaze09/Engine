@@ -210,6 +210,8 @@ bool draw_camera_fields(runtime::Entity entity, runtime::CameraComponent &camera
              modified;
   draw_layer_mask_field("Culling Mask", camera.cullingMask, &modified,
                         LayerNameSet::Render);
+  draw_layer_mask_field("Overlay Layers", camera.overlayMask, &modified,
+                        LayerNameSet::Render);
   draw_camera_selection(entity, camera);
   draw_camera_preview(entity);
   return modified;
