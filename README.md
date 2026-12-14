@@ -1321,9 +1321,12 @@ Tool behavior:
   `importAllPrimitives` too, every other mesh cooks the same way to
   `<source>.<mesh>.mesh`, and the model prefab gives a node one entity
   for its mesh, its Mesh component naming slot 0's material and a
-  Material Slots component the rest (`engine_unit_mesh_sections_cook`,
+  Material Slots component the rest. Placed, that one entity draws each
+  section with its own material, lit or unlit
+  (`engine_unit_mesh_sections_cook`,
   `engine_integration_asset_packer_mesh_sections`,
-  `engine_integration_asset_packer_model_prefab`)
+  `engine_integration_asset_packer_model_prefab`,
+  `engine_integration_multi_material_model_gpu`)
 - Keys a cook to no host: the stamp reads `PLATFORM Any`, so a cook
   committed on one OS is up to date on every other, and
   `tools/check_asset_identity.py` fails a committed stamp keyed to a

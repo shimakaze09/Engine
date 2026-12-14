@@ -8,6 +8,8 @@
 # - with importAllPrimitives too, the other mesh and its materials cook
 #   the same way, <stem>.<mesh>.mesh named in the cook stamp with a local
 #   id, and nothing is reported as not imported;
+# - a cook from scratch writes every mesh, material and the prefab byte
+#   for byte the same;
 # - with the other mesh selected, it is <stem>.mesh and the first is the
 #   sub-asset;
 # - switched off, the meshes of sections and the materials are retired and
@@ -158,6 +160,25 @@ foreach(sub "${stem}.mesh" "${stem}.Props.mesh" "${stem}.prefab"
 endforeach()
 foreach(sub Body_1 Props_0 Props_1)
     expect_no_file("${WORKDIR}/${stem}.${sub}.mesh" "no per-primitive mesh")
+endforeach()
+
+# From scratch, a cook writes the same bytes: every mesh, material and
+# the prefab, as #988's closure asks of the cooked output.
+set(outputs "${stem}.mesh" "${stem}.Props.mesh" "${stem}.Skin.mat"
+    "${stem}.Hair.mat" "${stem}.Wood.mat" "${stem}.Metal.mat"
+    "${stem}.prefab")
+foreach(output IN LISTS outputs)
+    file(READ "${WORKDIR}/${output}" "first_${output}" HEX)
+    file(REMOVE "${WORKDIR}/${output}" "${WORKDIR}/${output}.cookmeta")
+endforeach()
+file(REMOVE "${primary}.cookstamp")
+file(REMOVE_RECURSE "${WORKDIR}/.thumbnails")
+cook()
+foreach(output IN LISTS outputs)
+    file(READ "${WORKDIR}/${output}" again HEX)
+    if(NOT again STREQUAL "${first_${output}}")
+        message(FATAL_ERROR "a cook from scratch wrote ${output} differently")
+    endif()
 endforeach()
 
 # The other mesh selected: it is the primary, the first the sub-asset.
