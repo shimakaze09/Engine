@@ -8,7 +8,8 @@ $input v_texcoord0
 // through the velocity of the nearest surface in the pixel's 3x3
 // neighbourhood where the velocity pass wrote one (a draw that moved
 // since the last frame), and elsewhere by reprojecting the pixel's depth
-// through the camera's motion. Taking the nearest surface's velocity
+// through the camera's motion, and read through a Catmull-Rom filter, so
+// an edge moving by a fraction of a pixel stays sharp. Taking the nearest surface's velocity
 // (Karis 2014) is what lets background just uncovered behind a moving
 // object follow that object's motion back to where it was uncovered from,
 // rather than read the object from its own place. So that what moved on
@@ -70,6 +71,36 @@ vec3 expand(vec3 c) {
 vec3 current_at(vec2 uv) {
     return rgb_to_ycocg(compress(max(texture2DLod(u_taaCurrent, uv, 0.0).rgb,
                                      vec3_splat(0.0))));
+}
+
+// The previous resolve at `uv`, filtered by a Catmull-Rom spline through
+// the 4 x 4 texels around it, in five bilinear taps with the corners'
+// small weights left out (as Unreal's and Jimenez's resolves take it). A
+// history read between texels through a bilinear tap alone blurs it a
+// little every frame an edge moves by a fraction of a pixel, so a moving
+// edge softens; the spline keeps it as sharp as at rest. Its negative
+// lobes can overshoot, which the neighbourhood clip below removes.
+vec3 history_at(vec2 uv, vec2 texel) {
+    vec2 position = uv / texel;
+    vec2 centre1 = floor(position - 0.5) + 0.5;
+    vec2 f = position - centre1;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 at0 = (centre1 - 1.0) * texel;
+    vec2 at3 = (centre1 + 2.0) * texel;
+    vec2 at12 = (centre1 + w2 / w12) * texel;
+    vec4 taps = vec4(w12.x * w0.y, w0.x * w12.y, w12.x * w12.y, w3.x * w12.y);
+    float last = w12.x * w3.y;
+    vec3 sum =
+        texture2DLod(u_taaHistory, vec2(at12.x, at0.y), 0.0).rgb * taps.x +
+        texture2DLod(u_taaHistory, vec2(at0.x, at12.y), 0.0).rgb * taps.y +
+        texture2DLod(u_taaHistory, at12, 0.0).rgb * taps.z +
+        texture2DLod(u_taaHistory, vec2(at3.x, at12.y), 0.0).rgb * taps.w +
+        texture2DLod(u_taaHistory, vec2(at12.x, at3.y), 0.0).rgb * last;
+    return sum / (taps.x + taps.y + taps.z + taps.w + last);
 }
 
 // Where the history point `h` leaves the box centred on `centre` with
@@ -140,7 +171,7 @@ void main() {
     vec3 result = centre;
     if ((u_taaParams.y > 0.5) && onScreen) {
         vec3 history = rgb_to_ycocg(compress(max(
-            texture2DLod(u_taaHistory, previousUv, 0.0).rgb, vec3_splat(0.0))));
+            history_at(previousUv, texel), vec3_splat(0.0))));
         history = clip_to_box(history, mean, sigma * u_taaParams.z);
         result = mix(history, centre, u_taaParams.x);
     }

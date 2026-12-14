@@ -21,6 +21,10 @@
 //    the same place: each pixel's history is found through the square's
 //    velocity. Reprojected by depth alone, it is read where the square no
 //    longer is, and the edges trail.
+// 6. The same when it moves on by 0.8 of a pixel a frame: the history is
+//    then read between texels every frame, and only a filter that keeps
+//    it sharp there (Catmull-Rom) leaves the edges as they are at rest;
+//    a bilinear read softens them a little every frame.
 //
 // Forward, everything is unlit, so a level is the tonemap of an authored
 // value and nothing depends on the light. With the argument "deferred" the
@@ -296,10 +300,10 @@ int mismatched_pixels(const CapturedFrame &a, const CapturedFrame &b) noexcept {
 /// Moves the square one pixel a frame for kMotionFrames frames; true when
 /// every frame ran.
 bool move_square(engine::EnginePipeline &pipeline, World &world, Entity square,
-                 float pixel) noexcept {
+                 float start, float pixel) noexcept {
   for (int frame = 1; frame <= kMotionFrames; ++frame) {
-    if (!world.add_transform(square,
-                             square_at(pixel * static_cast<float>(frame))) ||
+    if (!world.add_transform(
+            square, square_at(start + (pixel * static_cast<float>(frame)))) ||
         !engine::tests::settle_frames(pipeline, 1)) {
       return false;
     }
@@ -309,15 +313,23 @@ bool move_square(engine::EnginePipeline &pipeline, World &world, Entity square,
 
 /// One fixed step a frame, so each frame draws the square exactly where
 /// that frame put it, with no interpolation between steps.
+/// The square's motion for check 5 or 6: from `start` metres along x, by
+/// `pixels` of a pixel each frame.
+struct Motion final {
+  float start = 0.0F;
+  float pixels = 1.0F;
+};
+
 int check_motion(engine::EnginePipeline &pipeline, World &world, Entity square,
-                 double white) noexcept {
+                 double white, Motion motion) noexcept {
   CapturedFrame moving{};
   CapturedFrame rest{};
   const float pixel = 2.0F * kSquareDistance * std::tan(0.5F * 1.0471975512F) /
                       static_cast<float>(g_height);
   const bool ran =
       pipeline.set_frame_delta_override(engine::core::kFixedDeltaSeconds) &&
-      move_square(pipeline, world, square, pixel) &&
+      move_square(pipeline, world, square, motion.start,
+                  pixel * motion.pixels) &&
       capture(pipeline, 0, &moving) && capture(pipeline, 48, &rest);
   pipeline.clear_frame_delta_override();
   if (!ran || (moving.width != rest.width) || (moving.height != rest.height)) {
@@ -325,9 +337,10 @@ int check_motion(engine::EnginePipeline &pipeline, World &world, Entity square,
   }
   const int mismatched = mismatched_pixels(moving, rest);
   const int edges = edge_pixels(rest, white);
-  std::printf("taa_gpu_test: after moving, %d pixels differ from the square "
-              "resolved at rest, which has %d edge pixels\n",
-              mismatched, edges);
+  std::printf("taa_gpu_test: after moving %.1f pixels a frame, %d pixels "
+              "differ from the square resolved at rest, which has %d edge "
+              "pixels\n",
+              static_cast<double>(motion.pixels), mismatched, edges);
   if (mismatched > static_cast<int>(kMaxMotionMismatch * edges)) {
     std::fprintf(stderr, "FAIL: the moving square's edges were resolved from "
                          "where it no longer was\n");
@@ -388,8 +401,18 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   if (cut != 0) {
     return cut;
   }
-  const int motion = check_motion(pipeline, world, square, white);
-  return (motion != 0) ? motion : check_no_trail(pipeline, world, square);
+  const int motion = check_motion(pipeline, world, square, white, Motion{});
+  if (motion != 0) {
+    return motion;
+  }
+  // On from where check 5 left it, a fraction of a pixel a frame.
+  const float moved = 2.0F * kSquareDistance * std::tan(0.5F * 1.0471975512F) *
+                      static_cast<float>(kMotionFrames) /
+                      static_cast<float>(g_height);
+  const int fractional =
+      check_motion(pipeline, world, square, white, Motion{moved, 0.8F});
+  return (fractional != 0) ? (fractional + 10)
+                           : check_no_trail(pipeline, world, square);
 }
 
 } // namespace
