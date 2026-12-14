@@ -336,17 +336,25 @@ public:
     }
   }
 
+  // Component accessors. Unless a declaration's own comment says more,
+  // each component X has this family, every one of them noexcept:
+  //   add_X(entity, value) adds or replaces it. It requires the Input
+  //     phase and a live entity, and logs and returns false otherwise or
+  //     when the component's storage is full.
+  //   remove_X(entity) removes it under the same requirements, and logs
+  //     and returns false too when the component is absent.
+  //   get_X(entity, out) copies it into `out`, and logs and returns false
+  //     for a stale or dead entity or when the component is absent.
+  //   get_X_ptr(entity), mutable and const, points at it in place, or is
+  //     nullptr without logging for a stale handle or an absent component.
+
   /// Adds or replaces the entity's transform. Requires the Input phase and a
   /// live entity; logs and returns false otherwise, when storage is full,
   /// for a non-finite field or a zero rotation. A rotation whose squared
   /// length is off 1 by more than 1e-3 is stored normalized, with a
   /// Warning; one within that is stored bit for bit.
   bool add_transform(Entity entity, const Transform &transform) noexcept;
-  /// Removes the entity's transform. Requires the Input phase and a live
-  /// entity; logs and returns false otherwise or when the component is absent.
   bool remove_transform(Entity entity) noexcept;
-  /// Copies the entity's transform into the out parameter; logs and returns
-  /// false for stale or dead entities or when the component is absent.
   bool get_transform(Entity entity,
                      Transform *outTransform) const noexcept override;
   /// Copies the hierarchy-composed read-state transform for physics.
@@ -371,14 +379,8 @@ public:
   /// is stale or the component is absent (no logging).
   const WorldTransform *
   get_world_transform_read_ptr(Entity entity) const noexcept;
-  /// Adds or replaces the entity's rigid body. Requires the Input phase and a
-  /// live entity; logs and returns false otherwise or when storage is full.
   bool add_rigid_body(Entity entity, const RigidBody &rigidBody) noexcept;
-  /// Removes the entity's rigid body. Requires the Input phase and a live
-  /// entity; logs and returns false otherwise or when the component is absent.
   bool remove_rigid_body(Entity entity) noexcept;
-  /// Copies the entity's rigid body into the out parameter; logs and returns
-  /// false for stale or dead entities or when the component is absent.
   bool get_rigid_body(Entity entity,
                       RigidBody *outRigidBody) const noexcept override;
   /// Dense mutable rigid-body span used by the serialized physics pass.
@@ -392,14 +394,8 @@ public:
   rigid_body_owner(Entity colliderEntity,
                    const SimulationAccessToken &token) const noexcept override;
 
-  /// Adds or replaces the entity's collider. Requires the Input phase and a
-  /// live entity; logs and returns false otherwise or when storage is full.
   bool add_collider(Entity entity, const Collider &collider) noexcept;
-  /// Removes the entity's collider. Requires the Input phase and a live
-  /// entity; logs and returns false otherwise or when the component is absent.
   bool remove_collider(Entity entity) noexcept;
-  /// Copies the entity's collider into the out parameter; logs and returns
-  /// false for stale or dead entities or when the component is absent.
   bool get_collider(Entity entity, Collider *outCollider) const noexcept;
   /// Dense collider span [startIndex, startIndex+count); false out of range.
   bool
@@ -412,63 +408,34 @@ public:
   /// physics payload store itself.
   bool has_convex_hull_payload(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's mesh component. Requires the Input phase and
-  /// a live entity; logs and returns false otherwise or when storage is full.
   bool add_mesh_component(Entity entity,
                           const MeshComponent &component) noexcept;
-  /// Removes the entity's mesh component. Requires the Input phase and a live
-  /// entity; logs and returns false otherwise or when the component is absent.
   bool remove_mesh_component(Entity entity) noexcept;
-  /// Copies the entity's mesh component into the out parameter; logs and
-  /// returns false for stale or dead entities or when the component is absent.
   bool get_mesh_component(Entity entity,
                           MeshComponent *outComponent) const noexcept;
-  /// Pointer to the entity's mesh component, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   MeshComponent *get_mesh_component_ptr(Entity entity) noexcept;
-  /// Pointer to the entity's mesh component, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   const MeshComponent *get_mesh_component_ptr(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's foliage patch. Requires the Input phase
-  /// and a live entity; logs and returns false otherwise or when full.
   bool
   add_foliage_patch_component(Entity entity,
                               const FoliagePatchComponent &component) noexcept;
-  /// Removes the entity's foliage patch component. Requires the Input phase and
-  /// a live entity; logs and returns false otherwise or when the component is
-  /// absent.
   bool remove_foliage_patch_component(Entity entity) noexcept;
-  /// Copies the entity's foliage patch into the out parameter; logs and
-  /// returns false for stale/dead entities or when absent.
   bool get_foliage_patch_component(
       Entity entity, FoliagePatchComponent *outComponent) const noexcept;
   bool has_foliage_patch_component(Entity entity) const noexcept;
   /// Entity owning the dense foliage patch slot at `index`; kInvalidEntity
   /// when out of range.
   Entity foliage_patch_entity_at(std::size_t index) const noexcept;
-  /// Pointer to the entity's foliage patch component, or nullptr when the
-  /// handle is stale or the component is absent (no logging).
   FoliagePatchComponent *
   get_foliage_patch_component_ptr(Entity entity) noexcept;
-  /// Pointer to the entity's foliage patch component, or nullptr when the
-  /// handle is stale or the component is absent (no logging).
   const FoliagePatchComponent *
   get_foliage_patch_component_ptr(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's name component. Requires the Input phase and
-  /// a live entity; logs and returns false otherwise or when storage is full.
   bool add_name_component(Entity entity,
                           const NameComponent &component) noexcept;
-  /// Removes the entity's name component. Requires the Input phase and a live
-  /// entity; logs and returns false otherwise or when the component is absent.
   bool remove_name_component(Entity entity) noexcept;
-  /// Copies the entity's name component into the out parameter; logs and
-  /// returns false for stale or dead entities or when the component is absent.
   bool get_name_component(Entity entity,
                           NameComponent *outComponent) const noexcept;
-  /// Pointer to the entity's name component, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   const NameComponent *get_name_component_ptr(Entity entity) const noexcept;
   /// Finds the matching object or resource for entity by name.
   Entity find_entity_by_name(const char *name) const noexcept;
@@ -478,18 +445,10 @@ public:
   /// list script_component_is_valid refuses, or when storage is full.
   bool add_script_component(Entity entity,
                             const ScriptComponent &component) noexcept;
-  /// Removes the entity's script component. Requires the Input phase and a live
-  /// entity; logs and returns false otherwise or when the component is absent.
   bool remove_script_component(Entity entity) noexcept;
-  /// Copies the entity's script component into the out parameter; logs and
-  /// returns false for stale or dead entities or when the component is absent.
   bool get_script_component(Entity entity,
                             ScriptComponent *outComponent) const noexcept;
-  /// Pointer to the entity's script component, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   ScriptComponent *get_script_component_ptr(Entity entity) noexcept;
-  /// Pointer to the entity's script component, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   const ScriptComponent *get_script_component_ptr(Entity entity) const noexcept;
 
   /// Adds or replaces the entity's animation component.
@@ -506,16 +465,9 @@ public:
   const AnimationComponent *
   get_animation_component_ptr(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's light component. Requires the Input phase
-  /// and a live entity; logs and returns false otherwise or when storage is
-  /// full.
   bool add_light_component(Entity entity,
                            const LightComponent &component) noexcept;
-  /// Removes the entity's light component. Requires the Input phase and a live
-  /// entity; logs and returns false otherwise or when the component is absent.
   bool remove_light_component(Entity entity) noexcept;
-  /// Copies the entity's light component into the out parameter; logs and
-  /// returns false for stale or dead entities or when the component is absent.
   bool get_light_component(Entity entity,
                            LightComponent *outComponent) const noexcept;
   bool has_light_component(Entity entity) const noexcept;
@@ -525,48 +477,25 @@ public:
   /// when out of range.
   Entity light_entity_at(std::size_t index) const noexcept;
 
-  /// Adds or replaces the entity's point light component. Requires the Input
-  /// phase and a live entity; logs and returns false otherwise or when storage
-  /// is full.
   bool add_point_light_component(Entity entity,
                                  const PointLightComponent &component) noexcept;
-  /// Removes the entity's point light component. Requires the Input phase and a
-  /// live entity; logs and returns false otherwise or when the component is
-  /// absent.
   bool remove_point_light_component(Entity entity) noexcept;
-  /// Copies the entity's point light component into the out parameter; logs and
-  /// returns false for stale or dead entities or when the component is absent.
   bool
   get_point_light_component(Entity entity,
                             PointLightComponent *outComponent) const noexcept;
   bool has_point_light_component(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's spot light component. Requires the Input
-  /// phase and a live entity; logs and returns false otherwise or when storage
-  /// is full.
   bool add_spot_light_component(Entity entity,
                                 const SpotLightComponent &component) noexcept;
-  /// Removes the entity's spot light component. Requires the Input phase and a
-  /// live entity; logs and returns false otherwise or when the component is
-  /// absent.
   bool remove_spot_light_component(Entity entity) noexcept;
-  /// Copies the entity's spot light component into the out parameter; logs and
-  /// returns false for stale or dead entities or when the component is absent.
   bool
   get_spot_light_component(Entity entity,
                            SpotLightComponent *outComponent) const noexcept;
   bool has_spot_light_component(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's reflection probe. Requires the Input
-  /// phase and a live entity; logs and returns false otherwise or when full.
   bool add_reflection_probe_component(
       Entity entity, const ReflectionProbeComponent &component) noexcept;
-  /// Removes the entity's reflection probe component. Requires the Input phase
-  /// and a live entity; logs and returns false otherwise or when the component
-  /// is absent.
   bool remove_reflection_probe_component(Entity entity) noexcept;
-  /// Copies the entity's reflection probe into the out parameter; logs and
-  /// returns false for stale/dead entities or when absent.
   bool get_reflection_probe_component(
       Entity entity, ReflectionProbeComponent *outComponent) const noexcept;
   bool has_reflection_probe_component(Entity entity) const noexcept;
@@ -577,26 +506,15 @@ public:
   /// Entity owning the dense reflection probe slot at `index`; kInvalidEntity
   /// when out of range.
   Entity reflection_probe_entity_at(std::size_t index) const noexcept;
-  /// Pointer to the entity's reflection probe component, or nullptr when the
-  /// handle is stale or the component is absent (no logging).
   ReflectionProbeComponent *
   get_reflection_probe_component_ptr(Entity entity) noexcept;
-  /// Pointer to the entity's reflection probe component, or nullptr when the
-  /// handle is stale or the component is absent (no logging).
   const ReflectionProbeComponent *
   get_reflection_probe_component_ptr(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's scene capture. Requires the Input phase
-  /// and a live entity; logs and returns false otherwise or when full.
   bool
   add_scene_capture_component(Entity entity,
                               const SceneCaptureComponent &component) noexcept;
-  /// Removes the entity's scene capture component. Requires the Input phase and
-  /// a live entity; logs and returns false otherwise or when the component is
-  /// absent.
   bool remove_scene_capture_component(Entity entity) noexcept;
-  /// Copies the entity's scene capture into the out parameter; logs and
-  /// returns false for stale/dead entities or when absent.
   bool get_scene_capture_component(
       Entity entity, SceneCaptureComponent *outComponent) const noexcept;
   bool has_scene_capture_component(Entity entity) const noexcept;
@@ -610,12 +528,8 @@ public:
   /// among enabled captures in dense order (the request order the runtime
   /// submits). -1 when absent or disabled.
   std::int32_t scene_capture_slot_for_entity(Entity entity) const noexcept;
-  /// Pointer to the entity's scene capture component, or nullptr when the
-  /// handle is stale or the component is absent (no logging).
   SceneCaptureComponent *
   get_scene_capture_component_ptr(Entity entity) noexcept;
-  /// Pointer to the entity's scene capture component, or nullptr when the
-  /// handle is stale or the component is absent (no logging).
   const SceneCaptureComponent *
   get_scene_capture_component_ptr(Entity entity) const noexcept;
 
@@ -698,8 +612,6 @@ public:
   /// phase and a live entity; logs and returns false otherwise or when they
   /// are absent.
   bool remove_script_properties(Entity entity) noexcept;
-  /// Copies the entity's script property overrides into the out parameter;
-  /// logs and returns false for stale or dead entities or when absent.
   bool
   get_script_properties(Entity entity,
                         ScriptPropertiesComponent *outComponent) const noexcept;
@@ -708,65 +620,34 @@ public:
   const ScriptPropertiesComponent *
   get_script_properties_ptr(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's spring arm. Requires the Input phase and a
-  /// live entity; logs and returns false otherwise or when storage is full.
   bool add_spring_arm(Entity entity,
                       const SpringArmComponent &component) noexcept;
-  /// Removes the entity's spring arm. Requires the Input phase and a live
-  /// entity; logs and returns false otherwise or when the component is absent.
   bool remove_spring_arm(Entity entity) noexcept;
-  /// Copies the entity's spring arm into the out parameter; logs and returns
-  /// false for stale or dead entities or when the component is absent.
   bool get_spring_arm(Entity entity,
                       SpringArmComponent *outComponent) const noexcept;
   bool has_spring_arm(Entity entity) const noexcept;
-  /// Pointer to the entity's spring arm, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   SpringArmComponent *get_spring_arm_ptr(Entity entity) noexcept;
-  /// Pointer to the entity's spring arm, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   const SpringArmComponent *get_spring_arm_ptr(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's camera. Requires the Input phase and a
-  /// live entity; logs and returns false otherwise or when storage is full.
   bool add_camera_component(Entity entity,
                             const CameraComponent &component) noexcept;
-  /// Removes the entity's camera. Requires the Input phase and a live
-  /// entity; logs and returns false otherwise or when the component is absent.
   bool remove_camera_component(Entity entity) noexcept;
-  /// Copies the entity's camera into the out parameter; logs and returns
-  /// false for stale or dead entities or when the component is absent.
   bool get_camera_component(Entity entity,
                             CameraComponent *outComponent) const noexcept;
   bool has_camera_component(Entity entity) const noexcept;
-  /// Pointer to the entity's camera, or nullptr when the handle is stale or
-  /// the component is absent (no logging).
   CameraComponent *get_camera_component_ptr(Entity entity) noexcept;
-  /// Pointer to the entity's camera, or nullptr when the handle is stale or
-  /// the component is absent (no logging).
   const CameraComponent *get_camera_component_ptr(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's sky light. Requires the Input
-  /// phase and a live entity; logs and returns false otherwise or when full.
   bool add_sky_light_component(
       Entity entity, const SkyLightComponent &component) noexcept;
-  /// Removes the entity's sky light component. Requires the Input phase
-  /// and a live entity; logs and returns false otherwise or when the component
-  /// is absent.
   bool remove_sky_light_component(Entity entity) noexcept;
-  /// Copies the entity's sky light into the out parameter; logs and
-  /// returns false for stale/dead entities or when absent.
   bool get_sky_light_component(
       Entity entity, SkyLightComponent *outComponent) const noexcept;
   /// Entity owning the dense sky light slot at `index`; kInvalidEntity
   /// when out of range.
   Entity sky_light_entity_at(std::size_t index) const noexcept;
-  /// Pointer to the entity's sky light component, or nullptr when the
-  /// handle is stale or the component is absent (no logging).
   SkyLightComponent *
   get_sky_light_component_ptr(Entity entity) noexcept;
-  /// Pointer to the entity's sky light component, or nullptr when the
-  /// handle is stale or the component is absent (no logging).
   const SkyLightComponent *
   get_sky_light_component_ptr(Entity entity) const noexcept;
 
@@ -783,8 +664,6 @@ public:
   /// false for stale or dead entities or when it is absent.
   bool get_tag_set_component(Entity entity,
                              TagSetComponent *outComponent) const noexcept;
-  /// Pointer to the entity's tag set, or nullptr when the handle is stale
-  /// or the component is absent (no logging).
   const TagSetComponent *
   get_tag_set_component_ptr(Entity entity) const noexcept;
   /// Writes up to `capacity` live entities carrying `tag` (compared
@@ -965,17 +844,9 @@ public:
   physics::PhysicsContext &physics_context() noexcept override;
   const physics::PhysicsContext &physics_context() const noexcept override;
 
-  /// Pointer to the entity's rigid body, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   RigidBody *get_rigid_body_ptr(Entity entity) noexcept override;
-  /// Pointer to the entity's rigid body, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   const RigidBody *get_rigid_body_ptr(Entity entity) const noexcept override;
-  /// Pointer to the entity's collider, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   const Collider *get_collider_ptr(Entity entity) const noexcept override;
-  /// Pointer to the entity's collider, or nullptr when the handle is
-  /// stale or the component is absent (no logging).
   Collider *get_collider_ptr(Entity entity) noexcept;
 
   template <typename... Components, typename Fn>
