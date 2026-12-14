@@ -9,7 +9,11 @@ $input v_texcoord0
 // neighbourhood where the velocity pass wrote one (a draw that moved
 // since the last frame), and elsewhere by reprojecting the pixel's depth
 // through the camera's motion, and read through a Catmull-Rom filter, so
-// an edge moving by a fraction of a pixel stays sharp. Taking the nearest surface's velocity
+// an edge moving by a fraction of a pixel stays as sharp as the filter
+// allows. Every read between texels still softens the history a little,
+// so where the motion is a fraction of a pixel the current frame takes a
+// larger share, which caps how many soft reads a pixel carries. Taking
+// the nearest surface's velocity
 // (Karis 2014) is what lets background just uncovered behind a moving
 // object follow that object's motion back to where it was uncovered from,
 // rather than read the object from its own place. So that what moved on
@@ -43,7 +47,8 @@ SAMPLER2D(u_taaVelocity, 3);
 // usable, .z the clipping box's half-width in standard deviations, .w 1
 // while the velocity sampler holds this frame's velocity.
 uniform vec4 u_taaParams;
-// .xy one texel in uv.
+// .xy one texel in uv; .z the current frame's weight where the motion is
+// half a pixel past a whole one, the most a read between texels softens.
 uniform vec4 u_taaTexel;
 // The current frame's unjittered clip space to the previous frame's.
 uniform mat4 u_taaReproject;
@@ -131,6 +136,19 @@ vec2 nearest_in_neighbourhood(vec2 uv, vec2 texel) {
     return nearest;
 }
 
+// The current frame's weight for a pixel that moved `motion` (in uv)
+// since the last frame: u_taaParams.x at rest and for whole-pixel motion,
+// where the history is read on its texels and keeps every detail, rising
+// to u_taaTexel.z as the motion's fraction of a pixel nears one half.
+// A read at fraction f past a texel spreads the history as a bilinear tap
+// would by f(1 - f) of a pixel squared, a quarter at most, in each axis.
+float current_weight(vec2 motion, vec2 texel) {
+    vec2 pixels = motion / texel;
+    vec2 f = abs(pixels - floor(pixels + 0.5));
+    float spread = dot(f * (1.0 - f), vec2_splat(1.0));
+    return mix(u_taaParams.x, u_taaTexel.z, clamp(4.0 * spread, 0.0, 1.0));
+}
+
 void main() {
     vec2 uv = v_texcoord0;
     vec2 texel = u_taaTexel.xy;
@@ -173,7 +191,8 @@ void main() {
         vec3 history = rgb_to_ycocg(compress(max(
             history_at(previousUv, texel), vec3_splat(0.0))));
         history = clip_to_box(history, mean, sigma * u_taaParams.z);
-        result = mix(history, centre, u_taaParams.x);
+        result = mix(history, centre,
+                     current_weight(uv - previousUv, texel));
     }
     gl_FragColor = vec4(expand(max(ycocg_to_rgb(result), vec3_splat(0.0))), 1.0);
 }

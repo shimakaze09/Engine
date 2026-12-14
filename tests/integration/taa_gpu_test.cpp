@@ -21,10 +21,12 @@
 //    the same place: each pixel's history is found through the square's
 //    velocity. Reprojected by depth alone, it is read where the square no
 //    longer is, and the edges trail.
-// 6. The same when it moves on by 0.8 of a pixel a frame: the history is
-//    then read between texels every frame, and only a filter that keeps
-//    it sharp there (Catmull-Rom) leaves the edges as they are at rest;
-//    a bilinear read softens them a little every frame.
+// 6. When it moves on by 0.8 of a pixel a frame, the history is read
+//    between texels every frame, and each read softens it a little, so
+//    the edges cannot match the square at rest pixel for pixel. Their
+//    mean error stays within what the resolve's filter and weights allow
+//    (kMaxFractionalEdgeError): a bilinear read, or the usual weight
+//    where the motion is a fraction of a pixel, softens them past it.
 //
 // Forward, everything is unlit, so a level is the tonemap of an authored
 // value and nothing depends on the light. With the argument "deferred" the
@@ -99,6 +101,20 @@ constexpr double kMotionMismatchLevels = 48.0;
 /// Pixels just after the motion that may differ so, as a fraction of the
 /// resolved edge pixels.
 constexpr double kMaxMotionMismatch = 0.1;
+/// A pixel is on an edge while its coverage, its level over the white's,
+/// lies more than this from 0 and from 1.
+constexpr double kEdgeCoverageMargin = 0.02;
+/// The mean coverage error, over the edge pixels of either frame, that a
+/// frame just after motion by a fraction of a pixel may hold against the
+/// square at rest, per edge pixel at rest. A 1D model of the resolve
+/// (Catmull-Rom history, the eight Halton jitters, min/max clipping, the
+/// current weight rising from 0.1 to 0.3 with the motion's fraction of a
+/// pixel), moving an edge 0.8 of a pixel a frame for 24 frames over 80
+/// sub-pixel starting places, holds 0.197; the same model gives 0.271
+/// with the weight left at 0.1 and 0.307 with a bilinear read. The
+/// square's slanted edges, crossed by both axes, only spread its error
+/// over more pixels (0.170 measured with lavapipe, 2026-12-15).
+constexpr double kMaxFractionalEdgeError = 0.2;
 
 bool write_text(const std::string &path, const std::string &text) {
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -372,6 +388,27 @@ int mismatched_pixels(const CapturedFrame &a, const CapturedFrame &b) noexcept {
   return count;
 }
 
+/// The summed coverage error between `moving` and `rest` over the pixels
+/// on an edge in either, per edge pixel of `rest`.
+double mean_edge_error(const CapturedFrame &moving, const CapturedFrame &rest,
+                       double white) noexcept {
+  double error = 0.0;
+  int edges = 0;
+  for (std::uint32_t y = 0U; y < rest.height; ++y) {
+    for (std::uint32_t x = 0U; x < rest.width; ++x) {
+      const double r = level_at(rest, x, y) / white;
+      const double m = level_at(moving, x, y) / white;
+      const bool restEdge =
+          (r > kEdgeCoverageMargin) && (r < 1.0 - kEdgeCoverageMargin);
+      const bool movingEdge =
+          (m > kEdgeCoverageMargin) && (m < 1.0 - kEdgeCoverageMargin);
+      error += (restEdge || movingEdge) ? std::fabs(m - r) : 0.0;
+      edges += restEdge ? 1 : 0;
+    }
+  }
+  return (edges > 0) ? (error / static_cast<double>(edges)) : 1.0;
+}
+
 /// Moves the square one pixel a frame for kMotionFrames frames; true when
 /// every frame ran.
 bool move_square(engine::EnginePipeline &pipeline, World &world, Entity square,
@@ -409,6 +446,19 @@ int check_motion(engine::EnginePipeline &pipeline, World &world, Entity square,
   pipeline.clear_frame_delta_override();
   if (!ran || (moving.width != rest.width) || (moving.height != rest.height)) {
     return 50;
+  }
+  if (motion.pixels != std::round(motion.pixels)) {
+    const double error = mean_edge_error(moving, rest, white);
+    std::printf("taa_gpu_test: after moving %.1f pixels a frame, the edges "
+                "differ from the square at rest by %.3f of full coverage "
+                "each\n",
+                static_cast<double>(motion.pixels), error);
+    if (error > kMaxFractionalEdgeError) {
+      std::fprintf(stderr, "FAIL: the edges moving by a fraction of a pixel "
+                           "softened past what the resolve allows\n");
+      return 52;
+    }
+    return 0;
   }
   const int mismatched = mismatched_pixels(moving, rest);
   const int edges = edge_pixels(rest, white);
