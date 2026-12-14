@@ -2043,6 +2043,35 @@ if(ENGINE_BUILD_TOOLS)
         PROPERTIES LABELS integration
     )
 
+    # The GPU host places the model the driver cooks into the sample
+    # project; the driver removes it again.
+    engine_add_executable_target(multi_material_model_gpu_host
+        SOURCES
+        multi_material_model_gpu_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/renderer/src
+        PRIVATE_DEPS
+        engine_runtime
+        engine_renderer
+        engine_content
+    )
+
+    add_test(
+        NAME engine_integration_multi_material_model_gpu
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DHOST=$<TARGET_FILE:multi_material_model_gpu_host>"
+            "-DSOURCE_GLTF=${CMAKE_SOURCE_DIR}/tests/data/three_materials.gltf"
+            "-DBUILD_ROOT=${CMAKE_BINARY_DIR}"
+            "-DSOURCE_ROOT=${CMAKE_SOURCE_DIR}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/multi_material_model_gpu_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_multi_material_model_gpu
+        PROPERTIES LABELS "gpu;integration"
+        SKIP_REGULAR_EXPRESSION "SKIPPED:"
+    )
+
     add_test(
         NAME engine_integration_asset_packer_malformed_sidecar
         COMMAND ${CMAKE_COMMAND}
