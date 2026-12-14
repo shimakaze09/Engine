@@ -2,6 +2,9 @@
 // pipeline, an entity whose mesh has three sections submits one draw for
 // each, naming sections 0, 1 and 2 under one model matrix, and an entity
 // whose mesh has one section, as every v1 to v3 mesh does, submits one.
+// With material slots, each section draws with its slot's material: slot
+// 0 the mesh component's own, slot 1 the material its slot names, and
+// slot 2, whose slot names nothing, slot 0's again.
 
 #include "../render_prep_harness.h"
 #include "engine/core/job_system.h"
@@ -62,6 +65,18 @@ Entity add_mesh_entity(engine::runtime::World &world,
   return entity;
 }
 
+/// The albedo red of `entity`'s draw of `section`, or -1 when it has none.
+float drawn_red(const engine::renderer::CommandBufferView &view, Entity entity,
+                std::uint8_t section) noexcept {
+  for (std::uint32_t i = 0U; i < view.count; ++i) {
+    if ((view.data[i].entity == entity.index) &&
+        (view.data[i].section == section)) {
+      return view.data[i].material.albedo.x;
+    }
+  }
+  return -1.0F;
+}
+
 /// The sections of `entity`'s draws, in submission order, and whether
 /// they all share one model matrix.
 std::vector<std::uint8_t>
@@ -114,6 +129,22 @@ int main() {
                               "integration://sections-one.mesh", 1U);
   const Entity sectioned = add_mesh_entity(*world, three, -1.0F);
   const Entity single = add_mesh_entity(*world, one, 1.0F);
+  // A second entity of the three-section mesh whose slot 1 names a red
+  // material; its own albedo, slot 0's, is grey.
+  const Entity slotted = add_mesh_entity(*world, three, 0.0F);
+  engine::renderer::Material red{};
+  red.albedo = Vec3(0.9F, 0.1F, 0.1F);
+  const engine::content::AssetId redId =
+      engine::content::make_asset_id_from_path("integration://red.mat");
+  engine::runtime::MeshComponent grey{};
+  engine::runtime::MaterialSlotsComponent slots{};
+  slots.materialAssetIds[0] = redId;
+  if (!engine::renderer::register_material_asset(
+          assetDatabase.get(), redId, "integration://red.mat", red) ||
+      !world->get_mesh_component(slotted, &grey) ||
+      !world->add_material_slots(slotted, slots)) {
+    return 2;
+  }
   if ((three == engine::content::kInvalidAssetId) ||
       (one == engine::content::kInvalidAssetId) ||
       (sectioned == engine::runtime::kInvalidEntity) ||
@@ -146,6 +177,19 @@ int main() {
                  "per section under one matrix\n",
                  sections.size());
     result = 10;
+  }
+  const float own = grey.albedo.x;
+  if ((drawn_red(view, slotted, 0U) != own) ||
+      (drawn_red(view, slotted, 1U) != 0.9F) ||
+      (drawn_red(view, slotted, 2U) != own)) {
+    std::fprintf(stderr,
+                 "FAIL: sections drew with red %.2f, %.2f, %.2f; slot 1 "
+                 "names red 0.90 and the others draw with %.2f\n",
+                 static_cast<double>(drawn_red(view, slotted, 0U)),
+                 static_cast<double>(drawn_red(view, slotted, 1U)),
+                 static_cast<double>(drawn_red(view, slotted, 2U)),
+                 static_cast<double>(own));
+    result = 12;
   }
   bool singleMatrix = false;
   if (drawn_sections(view, single, &singleMatrix) !=

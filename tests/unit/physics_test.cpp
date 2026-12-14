@@ -183,7 +183,7 @@ int check_overlap_resolution() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 15;
   }
@@ -259,7 +259,7 @@ int check_static_body_immovable() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 25;
   }
@@ -396,7 +396,7 @@ int check_angular_impulse_from_collision() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 45;
   }
@@ -526,7 +526,7 @@ int check_high_restitution_bounce() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 65;
   }
@@ -600,7 +600,7 @@ int check_zero_restitution_no_bounce() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 75;
   }
@@ -679,7 +679,7 @@ int check_friction_slows_sliding() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 85;
   }
@@ -752,7 +752,7 @@ int check_manifold_friction_respects_cone() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F) ||
+  if (!world->update_transforms_range(0U, world->transform_count()) ||
       !engine::runtime::resolve_collisions(*world)) {
     world->end_frame_phase();
     return 913;
@@ -828,7 +828,7 @@ int check_sleeping_body_is_static_to_slow_push() {
   const auto step = [&world]() noexcept -> bool {
     world->begin_update_phase();
     const bool ok =
-        world->update_transforms_range(0U, world->transform_count(), 0.0F) &&
+        world->update_transforms_range(0U, world->transform_count()) &&
         engine::runtime::resolve_collisions(*world);
     if (!ok) {
       world->end_frame_phase();
@@ -1955,7 +1955,7 @@ int check_capsule_vs_aabb_collision() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 305;
   }
@@ -2031,7 +2031,7 @@ int check_capsule_vs_sphere_collision() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 315;
   }
@@ -2103,7 +2103,7 @@ int check_capsule_vs_capsule_collision() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 325;
   }
@@ -2296,7 +2296,7 @@ int check_convex_hull_vs_aabb_collision() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 417;
   }
@@ -2465,7 +2465,7 @@ int check_heightfield_vs_sphere_collision() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 446;
   }
@@ -2554,7 +2554,7 @@ int check_heightfield_object_outside_grid_negative() {
   }
 
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F)) {
+  if (!world->update_transforms_range(0U, world->transform_count())) {
     world->end_frame_phase();
     return 3404;
   }
@@ -3229,7 +3229,7 @@ int check_non_finite_shape_payloads_rejected() {
     return 580;
   }
   world->begin_update_phase();
-  if (!world->update_transforms_range(0U, world->transform_count(), 0.0F) ||
+  if (!world->update_transforms_range(0U, world->transform_count()) ||
       !engine::runtime::resolve_collisions(*world)) {
     world->end_frame_phase();
     return 581;
@@ -3883,7 +3883,7 @@ int verify_resolve_scratch_is_context_owned() {
   auto step_once = [](engine::runtime::World &world) -> bool {
     world.begin_update_phase();
     const bool ok =
-        world.update_transforms_range(0U, world.transform_count(), 0.0F) &&
+        world.update_transforms_range(0U, world.transform_count()) &&
         engine::runtime::resolve_collisions(world);
     world.commit_update_phase();
     world.begin_render_prep_phase();

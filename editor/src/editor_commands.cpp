@@ -592,6 +592,7 @@ ComponentEditSnapshot default_component_snapshot(
   case ComponentEditType::ScriptProperties:
   case ComponentEditType::AudioSource:
   case ComponentEditType::ParticleEmitter:
+  case ComponentEditType::MaterialSlots:
     break;
   }
   return snapshot;

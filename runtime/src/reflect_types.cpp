@@ -195,6 +195,12 @@ static_cast<void>(desc);
 // Fixed instance and LOD arrays are edited/serialized manually.
 REFLECT_END()
 
+REFLECT_TYPE(engine::runtime::MaterialSlotsComponent)
+static_cast<void>(desc);
+// The slots are an array of asset references, serialized and edited by
+// hand.
+REFLECT_END()
+
 REFLECT_TYPE(engine::runtime::SkyLightComponent)
 static_cast<void>(desc);
 // Intentionally registers a zero-field descriptor: the environment is an

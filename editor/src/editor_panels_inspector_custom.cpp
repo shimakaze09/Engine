@@ -98,6 +98,27 @@ bool draw_audio_source_fields(runtime::Entity entity,
   return modified;
 }
 
+bool draw_material_slots_fields(runtime::MaterialSlotsComponent &slots,
+                                bool editable) noexcept {
+  if (!editable) {
+    ImGui::BeginDisabled();
+  }
+  bool modified = false;
+  for (std::size_t i = 0U; i < runtime::MaterialSlotsComponent::kSlots; ++i) {
+    char label[24] = {};
+    std::snprintf(label, sizeof(label), "Slot %zu", i + 1U);
+    modified =
+        draw_asset_reference_picker(
+            label, content::AssetTypeTag::Material, &slots.materialAssetIds[i],
+            &slots.materialRefs[i], "Slot 0's Material") ||
+        modified;
+  }
+  if (!editable) {
+    ImGui::EndDisabled();
+  }
+  return modified;
+}
+
 bool draw_particle_emitter_fields(runtime::ParticleEmitterComponent &emitter,
                                   bool editable, bool showAdvanced) noexcept {
   if (!editable) {

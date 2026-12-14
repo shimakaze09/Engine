@@ -827,6 +827,12 @@ void validate_scene_asset_references(const World &world,
                               "missing_mesh", id, report);
       }
     }
+    const MaterialSlotsComponent *slots = world.get_material_slots_ptr(entity);
+    for (std::size_t i = 0U; (slots != nullptr) && (i < slots->kSlots); ++i) {
+      check_asset_reference(catalog, slots->materialRefs[i],
+                            AssetTypeTag::Material, "material slot",
+                            "missing_material", id, report);
+    }
   });
 }
 

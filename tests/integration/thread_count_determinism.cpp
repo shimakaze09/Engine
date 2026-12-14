@@ -66,8 +66,8 @@ void run_update_chunk(void *userData) noexcept {
     return;
   }
 
-  static_cast<void>(jobData->world->update_transforms_range(
-      jobData->startIndex, jobData->count, jobData->deltaSeconds));
+  static_cast<void>(jobData->world->update_transforms_range(jobData->startIndex,
+                                                            jobData->count));
   static_cast<void>(engine::runtime::step_physics_range(
       *jobData->world, jobData->startIndex, jobData->count,
       jobData->deltaSeconds));

@@ -12,6 +12,7 @@
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_streaming.h"
 #include "engine/core/diagnostic.h"
+#include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 #include "engine/runtime/world.h"
 
@@ -199,6 +200,28 @@ void resolve_reference(runtime::EngineAssetDatabaseService *service,
   ++pass->requested;
 }
 
+/// Binds each entity's material slot references to the ids they name this
+/// session; a slot already bound keeps its id.
+void bind_material_slots(runtime::World &world,
+                         const runtime::EngineAssetDatabaseService *service,
+                         UnresolvedMeshReports *reports,
+                         MeshResolutionPass *pass) noexcept {
+  world.for_each<runtime::MaterialSlotsComponent>(
+      [&](runtime::Entity entity,
+          const runtime::MaterialSlotsComponent &) noexcept {
+        runtime::MaterialSlotsComponent *slots =
+            world.get_material_slots_ptr(entity);
+        const runtime::PersistentId entityId = world.persistent_id(entity);
+        for (std::size_t i = 0U; (slots != nullptr) &&
+                                 (i < runtime::MaterialSlotsComponent::kSlots);
+             ++i) {
+          bind_reference(service, reports, "material slot",
+                         slots->materialRefs[i], entityId, pass,
+                         &slots->materialAssetIds[i]);
+        }
+      });
+}
+
 } // namespace
 
 bool note_mesh_asset_path(content::AssetCatalog *catalog, content::AssetId id,
@@ -252,6 +275,8 @@ MeshResolutionPass request_referenced_mesh_assets(
         resolve_reference(service, reports, mesh->meshAssetId, entityId,
                           &pass);
       });
+
+  bind_material_slots(world, service, reports, &pass);
 
   const std::size_t patchCount =
       world.component_count<runtime::FoliagePatchComponent>();

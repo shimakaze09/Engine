@@ -81,10 +81,10 @@ bool test_lifecycle_tick() {
   world->mark_begin_play_done(e1);
 
   // Simulate 3 update steps.
-  constexpr float kDt = 1.0F / 60.0F;
   for (int step = 0; step < 3; ++step) {
     world->begin_update_phase();
-    static_cast<void>(world->update_transforms(kDt));
+    static_cast<void>(
+        world->update_transforms_range(0U, world->transform_count()));
     world->commit_update_phase();
     world->begin_transform_phase();
     world->begin_render_prep_phase();
@@ -184,7 +184,6 @@ bool test_full_lifecycle_sequence() {
   }
 
   // Tick 3 frames.
-  constexpr float kDt = 1.0F / 60.0F;
   std::size_t tickCount = 0U;
   for (int step = 0; step < 3; ++step) {
     std::size_t extraBeginPlay = 0U;
@@ -198,7 +197,8 @@ bool test_full_lifecycle_sequence() {
     }
 
     world->begin_update_phase();
-    static_cast<void>(world->update_transforms(kDt));
+    static_cast<void>(
+        world->update_transforms_range(0U, world->transform_count()));
     world->commit_update_phase();
 
     ++tickCount;

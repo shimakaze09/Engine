@@ -20,8 +20,7 @@ void mark_failed(const SimulationChunkJob &job) noexcept {
 
 void update_chunk_job(void *userData) noexcept {
   const auto *job = static_cast<const SimulationChunkJob *>(userData);
-  if (!job->world->update_transforms_range(job->startIndex, job->count,
-                                           job->deltaSeconds)) {
+  if (!job->world->update_transforms_range(job->startIndex, job->count)) {
     mark_failed(*job);
   }
 }

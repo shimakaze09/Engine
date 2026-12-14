@@ -94,7 +94,7 @@ rt::Entity make_spark(rt::World &world) noexcept {
 
 void step(rt::ParticleEmitters &emitters, rt::World &world,
           const engine::content::AssetCatalog *catalog, int steps) {
-  static_cast<void>(world.update_transforms(0.0F));
+  static_cast<void>(world.update_transforms_range(0U, world.transform_count()));
   for (int i = 0; i < steps; ++i) {
     emitters.step(world, catalog, kStep);
   }

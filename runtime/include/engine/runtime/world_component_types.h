@@ -34,23 +34,24 @@ using engine::math::PrimitiveShape;
 using engine::math::RigidBody;
 using engine::math::Transform;
 
+using engine::math::AudioSourceCommand;
+using engine::math::AudioSourceComponent;
 using engine::math::CameraComponent;
 using engine::math::CameraProjection;
 using engine::math::character_controller_is_valid;
 using engine::math::CharacterControllerComponent;
+using engine::math::find_script_behaviour;
+using engine::math::kMaxScriptBehaviours;
 using engine::math::kMaxScriptPropertyNameLength;
 using engine::math::LightComponent;
 using engine::math::LightType;
+using engine::math::MaterialSlotsComponent;
 using engine::math::MeshComponent;
 using engine::math::NameComponent;
 using engine::math::nav_agent_is_valid;
 using engine::math::NavAgentComponent;
-using engine::math::AudioSourceCommand;
-using engine::math::AudioSourceComponent;
 using engine::math::ParticleEmitterCommand;
 using engine::math::ParticleEmitterComponent;
-using engine::math::find_script_behaviour;
-using engine::math::kMaxScriptBehaviours;
 using engine::math::PointLightComponent;
 using engine::math::script_behaviour_append;
 using engine::math::script_behaviour_count;
@@ -222,8 +223,5 @@ struct NavMeshSurfaceComponent final {
 /// than one bake samples), and a path that is empty or names a .navmesh
 /// file.
 bool nav_mesh_surface_is_valid(const NavMeshSurfaceComponent &surface) noexcept;
-
-using TransformVisitor = void (*)(Entity entity, const Transform &transform,
-                                  void *userData) noexcept;
 
 } // namespace engine::runtime

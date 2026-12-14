@@ -54,6 +54,7 @@ Symbol component_symbol(ComponentEditType type) noexcept {
   case ComponentEditType::SpotLight:
     return Symbol::Spot;
   case ComponentEditType::ReflectionProbe:
+  case ComponentEditType::MaterialSlots:
     return Symbol::Material;
   case ComponentEditType::SceneCapture:
   case ComponentEditType::Camera:

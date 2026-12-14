@@ -490,6 +490,29 @@ bool components_equal(
          (a.worldSpace == b.worldSpace);
 }
 
+/// Slots 1 and 3 name materials and slot 2 names none, so the positional
+/// array's empty entry is in the round trip; ids stay runtime state.
+void make_test_value(engine::runtime::MaterialSlotsComponent *out) noexcept {
+  out->materialRefs[0] = engine::core::AssetRef{
+      engine::core::AssetGuid{0x51a75100a1b2c3d4ULL, 0x0123456789abcdefULL},
+      0ULL};
+  out->materialRefs[2] = engine::core::AssetRef{
+      engine::core::AssetGuid{0x51a75100a1b2c3d4ULL, 0x0123456789abcdefULL},
+      0x7ULL};
+}
+
+bool components_equal(
+    const engine::runtime::MaterialSlotsComponent &a,
+    const engine::runtime::MaterialSlotsComponent &b) noexcept {
+  for (std::size_t i = 0U; i < engine::runtime::MaterialSlotsComponent::kSlots;
+       ++i) {
+    if (!(a.materialRefs[i] == b.materialRefs[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void make_test_value(engine::runtime::TagSetComponent *out) noexcept {
   static_cast<void>(engine::runtime::tag_set_add(out, "coin"));
   static_cast<void>(engine::runtime::tag_set_add(out, "Pickup.Gold"));
@@ -714,7 +737,7 @@ int verify_prefab_mesh_reference_parity() {
 // Count tripwire: bumping this is an intentional act that accompanies a new
 // registry row, a World::PersistentComponentTypes entry, and the test-value/
 // comparator overloads above.
-static_assert(engine::runtime::kPersistentComponentTypeCount == 23U,
+static_assert(engine::runtime::kPersistentComponentTypeCount == 24U,
               "new persistent component type: extend the registry table, the "
               "World type list, and this suite's overloads together");
 

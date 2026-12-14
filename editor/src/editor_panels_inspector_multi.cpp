@@ -67,6 +67,7 @@ constexpr ComponentEditType kMultiEditDeferredTypes[] = {
     ComponentEditType::Animation,      ComponentEditType::SceneCapture,
     ComponentEditType::SkyLight,       ComponentEditType::Tags,
     ComponentEditType::NavMeshSurface, ComponentEditType::ScriptProperties,
+    ComponentEditType::MaterialSlots,
 };
 
 constexpr bool multi_section_row_exists(ComponentEditType type) noexcept {

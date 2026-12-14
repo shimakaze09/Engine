@@ -420,6 +420,32 @@ bool read_particle_emitter_component(
     const ReflectedComponentDescriptors &descs,
     ParticleEmitterComponent *outComponent) noexcept;
 
+// --- Asset reference arrays and MaterialSlotsComponent
+// (serialization_asset_refs.cpp) ---------------------------------------------
+
+/// Writes `count` references under `key` as an array of their text forms,
+/// a nil one as the empty string, so each keeps its index.
+void write_asset_ref_array(core::JsonWriter &writer, const char *key,
+                           const core::AssetRef *refs,
+                           std::size_t count) noexcept;
+/// Reads such an array into `refs`, leaving an empty entry and every slot
+/// past the array's end nil. False, with `refs` partly read, for a value
+/// that is not an array, one longer than `capacity`, or an entry that is
+/// neither empty nor a reference.
+bool read_asset_ref_array(const core::JsonParser &parser,
+                          const core::JsonValue &value, core::AssetRef *refs,
+                          std::size_t capacity) noexcept;
+
+/// Writes the material slots under kJsonKeyMaterialSlotsComponent: every
+/// slot's reference, in slot order, under "materials".
+void write_material_slots_component(
+    core::JsonWriter &writer, const MaterialSlotsComponent &component) noexcept;
+/// Reads material slots. An absent array leaves every slot nil; a
+/// malformed one refuses the whole component.
+bool read_material_slots_component(
+    const core::JsonParser &parser, const core::JsonValue &value,
+    MaterialSlotsComponent *outComponent) noexcept;
+
 // --- AnimationComponent ----------------------------------------------------
 
 /// Writes the animation component under `key`, carrying every authored

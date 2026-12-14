@@ -59,7 +59,8 @@ namespace engine::runtime {
   X(NavAgentComponent, m_navAgents)                                            \
   X(ScriptPropertiesComponent, m_scriptProperties)                             \
   X(AudioSourceComponent, m_audioSources)                                      \
-  X(ParticleEmitterComponent, m_particleEmitters)
+  X(ParticleEmitterComponent, m_particleEmitters)                              \
+  X(MaterialSlotsComponent, m_materialSlots)
 
 #ifndef ENGINE_MAX_ENTITIES
 #define ENGINE_MAX_ENTITIES 65536U
@@ -179,6 +180,8 @@ public:
   /// Particle emitters at once: each holds a pool of up to 4,096
   /// particles while it plays, so a scene's effects fit with room to spare.
   static constexpr std::size_t kMaxParticleEmitterComponents = 256U;
+  /// Meshes whose sections take materials past the first, at once.
+  static constexpr std::size_t kMaxMaterialSlotsComponents = 4096U;
   static constexpr std::size_t kNameLookupCapacity = kMaxNameComponents * 2U;
   static constexpr std::size_t kStateBufferCount = 2U;
   static constexpr std::size_t kPersistentIndexCapacity = kMaxEntities * 2U;
@@ -196,7 +199,7 @@ public:
       FoliagePatchComponent, AnimationComponent, CameraComponent,
       SkyLightComponent, TagSetComponent, CharacterControllerComponent,
       NavMeshSurfaceComponent, NavAgentComponent, ScriptPropertiesComponent,
-      AudioSourceComponent, ParticleEmitterComponent>;
+      AudioSourceComponent, ParticleEmitterComponent, MaterialSlotsComponent>;
   /// Number of persistent component types, derived from the list above.
   static constexpr std::size_t kPersistentComponentTypeCount =
       std::tuple_size_v<PersistentComponentTypes>;
@@ -295,7 +298,6 @@ public:
   /// from a clock: nothing in the engine reads operating-system entropy
   /// (see docs/decisions/0019).
   core::Rng &random() noexcept;
-  const core::Rng &random() const noexcept;
   /// Replaces the stream with one derived from `seed`, discarding where
   /// the old stream stood. Called at run start and on a scene-load commit.
   void seed_random(std::uint64_t seed) noexcept;
@@ -441,7 +443,6 @@ public:
   /// returns false for stale/dead entities or when absent.
   bool get_foliage_patch_component(
       Entity entity, FoliagePatchComponent *outComponent) const noexcept;
-  /// Returns whether has foliage patch component.
   bool has_foliage_patch_component(Entity entity) const noexcept;
   /// Entity owning the dense foliage patch slot at `index`; kInvalidEntity
   /// when out of range.
@@ -517,7 +518,6 @@ public:
   /// returns false for stale or dead entities or when the component is absent.
   bool get_light_component(Entity entity,
                            LightComponent *outComponent) const noexcept;
-  /// Returns whether has light component.
   bool has_light_component(Entity entity) const noexcept;
   /// Dense-storage light at `index` (0..count-1); nullptr out of range.
   const LightComponent *light_at(std::size_t index) const noexcept;
@@ -539,7 +539,6 @@ public:
   bool
   get_point_light_component(Entity entity,
                             PointLightComponent *outComponent) const noexcept;
-  /// Returns whether has point light component.
   bool has_point_light_component(Entity entity) const noexcept;
 
   /// Adds or replaces the entity's spot light component. Requires the Input
@@ -556,7 +555,6 @@ public:
   bool
   get_spot_light_component(Entity entity,
                            SpotLightComponent *outComponent) const noexcept;
-  /// Returns whether has spot light component.
   bool has_spot_light_component(Entity entity) const noexcept;
 
   /// Adds or replaces the entity's reflection probe. Requires the Input
@@ -571,7 +569,6 @@ public:
   /// returns false for stale/dead entities or when absent.
   bool get_reflection_probe_component(
       Entity entity, ReflectionProbeComponent *outComponent) const noexcept;
-  /// Returns whether has reflection probe component.
   bool has_reflection_probe_component(Entity entity) const noexcept;
   /// Dense-storage reflection probe at `index` (0..count-1); nullptr out of
   /// range.
@@ -602,7 +599,6 @@ public:
   /// returns false for stale/dead entities or when absent.
   bool get_scene_capture_component(
       Entity entity, SceneCaptureComponent *outComponent) const noexcept;
-  /// Returns whether has scene capture component.
   bool has_scene_capture_component(Entity entity) const noexcept;
   /// Dense-storage scene capture at `index` (0..count-1); nullptr out of range.
   const SceneCaptureComponent *
@@ -678,6 +674,18 @@ public:
       Entity entity, ParticleEmitterComponent *outComponent) const noexcept;
   bool has_particle_emitter(Entity entity) const noexcept;
 
+  /// Adds or replaces the materials of the entity's mesh sections past the
+  /// first; any reference is accepted, and one that resolves to nothing
+  /// draws with slot 0's material.
+  bool add_material_slots(Entity entity,
+                          const MaterialSlotsComponent &component) noexcept;
+  bool remove_material_slots(Entity entity) noexcept;
+  bool get_material_slots(Entity entity,
+                          MaterialSlotsComponent *outComponent) const noexcept;
+  MaterialSlotsComponent *get_material_slots_ptr(Entity entity) noexcept;
+  const MaterialSlotsComponent *
+  get_material_slots_ptr(Entity entity) const noexcept;
+
   /// Adds or replaces the entity's script property overrides. Requires the
   /// Input phase and a live entity. A set script_properties_are_valid
   /// refuses (an invalid name or value, a repeated name, more than
@@ -711,7 +719,6 @@ public:
   /// false for stale or dead entities or when the component is absent.
   bool get_spring_arm(Entity entity,
                       SpringArmComponent *outComponent) const noexcept;
-  /// Returns whether has spring arm.
   bool has_spring_arm(Entity entity) const noexcept;
   /// Pointer to the entity's spring arm, or nullptr when the handle is
   /// stale or the component is absent (no logging).
@@ -731,7 +738,6 @@ public:
   /// false for stale or dead entities or when the component is absent.
   bool get_camera_component(Entity entity,
                             CameraComponent *outComponent) const noexcept;
-  /// Returns whether has camera component.
   bool has_camera_component(Entity entity) const noexcept;
   /// Pointer to the entity's camera, or nullptr when the handle is stale or
   /// the component is absent (no logging).
@@ -922,15 +928,11 @@ public:
     }
   }
 
-  /// Invokes the visitor for every local transform in the read state.
-  void for_each_transform(TransformVisitor visitor,
-                          void *userData) const noexcept;
-  /// Advances this system for the current frame or tick for transforms.
-  bool update_transforms(float deltaSeconds) noexcept;
-  // Thread-safety contract: may be called in parallel during Update with
-  // non-overlapping index ranges; the write state index is fixed per update.
-  bool update_transforms_range(std::size_t startIndex, std::size_t count,
-                               float deltaSeconds) noexcept;
+  /// Carries `count` local transforms from `startIndex` from the read state
+  /// to the write state. May run in parallel during Update over
+  /// non-overlapping ranges; the write state index is fixed per update.
+  bool update_transforms_range(std::size_t startIndex,
+                               std::size_t count) noexcept;
   /// Exposes read/write transform spans for one parallel update chunk; the
   /// write buffer index is fixed for the whole update.
   bool
@@ -938,11 +940,6 @@ public:
                              const Entity **outEntities,
                              const Transform **outReadTransforms,
                              Transform **outWriteTransforms) noexcept override;
-  /// Reads transform range data.
-  bool read_transform_range(std::size_t startIndex, std::size_t count,
-                            const Entity **outEntities,
-                            const Transform **outTransforms) const noexcept;
-  /// Reads world transform range data.
   bool read_world_transform_range(
       std::size_t startIndex, std::size_t count, const Entity **outEntities,
       const WorldTransform **outTransforms) const noexcept;
@@ -1063,6 +1060,8 @@ private:
   using TagSetSet = CompactSet<TagSetComponent, kMaxTagSetComponents>;
   using ParticleEmitterSet =
       CompactSet<ParticleEmitterComponent, kMaxParticleEmitterComponents>;
+  using MaterialSlotsSet =
+      CompactSet<MaterialSlotsComponent, kMaxMaterialSlotsComponents>;
 
   /// True for every persistent component type plus the derived
   /// WorldTransform; membership comes from PersistentComponentTypes so the
@@ -1412,6 +1411,7 @@ private:
   ScriptPropertiesSet m_scriptProperties{};
   AudioSourceSet m_audioSources{};
   ParticleEmitterSet m_particleEmitters{};
+  MaterialSlotsSet m_materialSlots{};
   PointLightSet m_pointLights{};
   SpotLightSet m_spotLights{};
   ReflectionProbeSet m_reflectionProbes{};

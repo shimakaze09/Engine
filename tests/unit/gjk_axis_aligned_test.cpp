@@ -322,7 +322,7 @@ void record_collision_pairs(const engine::runtime::Entity * /*pairs*/,
 /// resolution and dispatch.
 [[nodiscard]] bool resolve_frame(engine::runtime::World &world) noexcept {
   world.begin_update_phase();
-  if (!world.update_transforms_range(0U, world.transform_count(), 0.0F) ||
+  if (!world.update_transforms_range(0U, world.transform_count()) ||
       !engine::runtime::resolve_collisions(world)) {
     world.end_frame_phase();
     return false;

@@ -1297,7 +1297,11 @@ Tool behavior:
   (`core/include/engine/core/mesh_asset.h`) is v1 to v3 for what those hold and v4, with a
   table of sections each naming a material slot, for the rest
   (`engine_unit_mesh_streams_cook`, `engine_unit_mesh_asset_layout`,
-  `engine_unit_mesh_loader`)
+  `engine_unit_mesh_loader`). Each section draws on its own, with its
+  slot's material: slot 0 is the Mesh component's, and a Material Slots
+  component (Add Component > Rendering) names slots 1 to 15, an empty one
+  drawing with slot 0's (`engine_integration_render_prep_mesh_sections`,
+  `engine_unit_mesh_section_draw`, `engine_unit_material_slots_codec`)
 - Keys a cook to no host: the stamp reads `PLATFORM Any`, so a cook
   committed on one OS is up to date on every other, and
   `tools/check_asset_identity.py` fails a committed stamp keyed to a

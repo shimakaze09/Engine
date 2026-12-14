@@ -59,13 +59,10 @@ bool stress_create_and_iterate() noexcept {
     return false;
   }
 
-  // ---- flat iteration (visitor over all transforms) ----
+  // ---- flat iteration (every transform) ----
   std::size_t visited = 0U;
-  auto visitor = [](Entity /*e*/, const Transform & /*t*/, void *ud) noexcept {
-    auto *count = static_cast<std::size_t *>(ud);
-    ++(*count);
-  };
-  world->for_each_transform(visitor, &visited);
+  world->for_each<Transform>(
+      [&visited](Entity, const Transform &) noexcept { ++visited; });
 
   const auto t2 = Clock::now(); // wall-clock: diagnostic
 
