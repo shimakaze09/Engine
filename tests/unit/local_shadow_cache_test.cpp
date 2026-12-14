@@ -39,7 +39,7 @@ std::size_t maps_drawn(const SceneLightData &lights, std::size_t view,
   g_backend.currentView = view;
   g_backend.view().camera.position = camera;
   FrameFlushContext ctx = make_context(lights);
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   g_backend.currentView = 0U;
   return g_log.clearsOnTargets;
 }
@@ -95,7 +95,7 @@ void test_views_share_the_local_maps() noexcept {
   ctx.totalCount = 1U;
   ctx.auxiliaryView = {&culled, 1U};
   ctx.auxiliaryOpaqueCount = 1U;
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   g_backend.currentView = 0U;
   CHECK((g_log.bindCount == 0U) && (g_log.drawsOnTargets == 0U),
         "the second view reuses every map the first drew");

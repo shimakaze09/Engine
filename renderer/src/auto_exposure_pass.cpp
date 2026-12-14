@@ -35,7 +35,7 @@ void draw_luminance_chain(const FrameFlushContext &ctx,
   const DeviceGeometryHandle geometry = ctx.backend.emptyGeometry;
   bind_pass_target(dev, targets.mipTargets[0],
                    {0, 0, targets.widths[0], targets.heights[0]},
-                   fullscreen_post_state());
+                   kOverwriteColor, fullscreen_post_state());
   dev->bind_program(pass.luminance);
   dev->bind_texture_slot(0U, post_chain_input(ctx));
   if (pass.luminanceScene.valid()) {
@@ -71,7 +71,8 @@ void draw_exposure_adaptation(const FrameFlushContext &ctx,
   const float adapt[4] = {math::exp_decay_factor(speed, elapsed), minExposure,
                           maxExposure, targets.valid ? 1.0F : 0.0F};
   const int next = 1 - targets.current;
-  bind_pass_target(dev, targets.exposureTargets[next], {0, 0, 1, 1});
+  bind_pass_target(dev, targets.exposureTargets[next], {0, 0, 1, 1},
+                   kOverwriteColor);
   dev->bind_program(pass.adapt);
   dev->bind_texture_slot(0U, targets.mips[kLuminanceMipLevels - 1]);
   dev->set_param_i32(pass.adaptLuminance, 0);

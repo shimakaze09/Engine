@@ -2779,7 +2779,7 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_core.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_environment.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_lighting.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_masked_programs.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/shadow_programs.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_init_post.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/auto_exposure_pass_programs.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/bloom_pass_programs.cpp
@@ -2839,6 +2839,18 @@ engine_add_test_executable(engine_unit_reflection_probe_bake
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_core
+    engine_math
+)
+
+engine_add_test_executable(engine_unit_pass_target
+    SOURCES
+    pass_target_test.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src

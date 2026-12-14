@@ -46,7 +46,7 @@ void test_unflagged_lights_cast_nothing() noexcept {
   lights.spotLightCount = 1U;
   lights.pointLightCount = 1U;
   FrameFlushContext ctx = make_context(lights);
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   CHECK(g_log.bindCount == 0U, "no target bound for unflagged lights");
   CHECK(g_log.drawsOnTargets == 0U, "no depth draws for unflagged lights");
   CHECK(g_backend.spotShadowState.slots[0].lightIndex == -1,
@@ -66,7 +66,7 @@ void test_flagged_spot_light_renders_depth() noexcept {
   lights.spotLights[1].position = engine::math::Vec3(1.0F, 2.0F, 3.0F);
   lights.spotLights[1].radius = 12.0F;
   FrameFlushContext ctx = make_context(lights);
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   CHECK(ctx.doSpotShadows, "spot shadow pass reported active");
   CHECK(g_backend.spotShadowState.slots[0].lightIndex == 1,
         "the flagged light owns slot 0");
@@ -95,7 +95,7 @@ void test_flagged_point_light_renders_six_faces() noexcept {
   lights.pointLights[0].castShadow = true;
   lights.pointLights[0].radius = 8.0F;
   FrameFlushContext ctx = make_context(lights);
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   CHECK(ctx.doPointShadows, "point shadow pass reported active");
   CHECK(g_backend.pointShadowState.slots[0].lightIndex == 0,
         "the flagged light owns slot 0");
@@ -124,7 +124,7 @@ void test_auxiliary_casters_are_drawn() noexcept {
   FrameFlushContext ctx = make_context(lights);
   ctx.auxiliaryView = {auxiliary, 2U};
   ctx.auxiliaryOpaqueCount = 2U;
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   CHECK(g_log.drawsOnTargets == 3U,
         "two visible draws plus the off-screen caster rendered into depth");
   CHECK(g_log.drawsOnBackBuffer == 0U, "nothing drawn to the back buffer");
@@ -153,7 +153,7 @@ void test_slots_go_to_the_nearest_casters() noexcept {
         engine::math::Vec3(camera.x, camera.y + distance, camera.z);
   }
   FrameFlushContext ctx = make_context(lights);
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   for (int s = 0; s < 4; ++s) {
     CHECK(g_backend.spotShadowState.slots[s].lightIndex == (9 - s),
           "spot slots hold the nearest casters, nearest first");
@@ -199,7 +199,7 @@ void test_equidistant_casters_take_slots_in_index_order() noexcept {
     lights.pointLights[i].position = place(i);
   }
   FrameFlushContext ctx = make_context(lights);
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   for (int s = 0; s < 4; ++s) {
     CHECK(g_backend.spotShadowState.slots[s].lightIndex == (2 * s),
           "tied spot casters take the slots in index order");
@@ -218,7 +218,7 @@ void test_cvar_gate_still_disables() noexcept {
   lights.pointLightCount = 1U;
   lights.pointLights[0].castShadow = true;
   FrameFlushContext ctx = make_context(lights);
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   CHECK(!ctx.doPointShadows, "point pass inactive under the cvar");
   CHECK(g_log.bindCount == 0U, "no target bound under the cvar");
   engine::core::cvar_set_bool("r_point_shadows", true);
@@ -234,8 +234,8 @@ void test_cvar_gate_still_disables() noexcept {
 void test_masked_casters_draw_through_the_masked_programs() noexcept {
   reset_backend();
   reset_fake_device();
-  g_backend.shadowMasked = fake_masked_program(11U);
-  g_backend.shadowPointMasked = fake_masked_program(12U);
+  g_shadow.masked = fake_masked_program(11U);
+  g_shadow.pointMasked = fake_masked_program(12U);
   g_draws[1].material.alphaMode = AlphaMode::Mask;
   g_draws[1].material.alphaCutoff = 0.25F;
   g_draws[1].material.opacityTexture = TextureHandle{5U};
@@ -246,7 +246,7 @@ void test_masked_casters_draw_through_the_masked_programs() noexcept {
   lights.pointLights[0].castShadow = true;
   lights.pointLights[0].radius = 8.0F;
   FrameFlushContext ctx = make_context(lights);
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   CHECK(g_log.drawsOnTargets == 14U, "two draws into the spot map and each "
                                      "of the six faces");
   const std::size_t draws = (g_log.drawsOnTargets < FakeDeviceLog::kMaxDraws)
@@ -285,7 +285,7 @@ void test_unmasked_casters_keep_the_pass_program() noexcept {
     reset_backend();
     reset_fake_device();
     if (row.maskedAvailable) {
-      g_backend.shadowMasked = fake_masked_program(11U);
+      g_shadow.masked = fake_masked_program(11U);
     }
     g_draws[1].material.alphaMode = row.mode;
     g_draws[1].material.opacityTexture = TextureHandle{row.mask};
@@ -293,7 +293,7 @@ void test_unmasked_casters_keep_the_pass_program() noexcept {
     lights.spotLightCount = 1U;
     lights.spotLights[0].castShadow = true;
     FrameFlushContext ctx = make_context(lights);
-    flush_shadow_passes(ctx);
+    flush_shadow_passes(ctx, g_shadow);
     CHECK((g_log.drawsOnTargets == 2U) && (g_log.drawPrograms[0] == 1U) &&
               (g_log.drawPrograms[1] == 1U),
           row.what);
@@ -323,10 +323,10 @@ void test_skinned_masked_casters_pick_the_fitting_program() noexcept {
   for (const auto &row : cases) {
     reset_backend();
     reset_fake_device();
-    g_backend.shadowDepthSkinnedProgram = DeviceProgramHandle{3U};
-    g_backend.shadowMasked = fake_masked_program(11U);
+    g_shadow.skinned.program = DeviceProgramHandle{3U};
+    g_shadow.masked = fake_masked_program(11U);
     if (row.skinnedMaskedAvailable) {
-      g_backend.shadowSkinnedMasked = fake_masked_program(13U);
+      g_shadow.skinnedMasked = fake_masked_program(13U);
     }
     g_paletteUploads = row.paletteUploads;
     g_mesh.hasSkin = true;
@@ -337,7 +337,7 @@ void test_skinned_masked_casters_pick_the_fitting_program() noexcept {
     lights.spotLightCount = 1U;
     lights.spotLights[0].castShadow = true;
     FrameFlushContext ctx = make_context(lights);
-    flush_shadow_passes(ctx);
+    flush_shadow_passes(ctx, g_shadow);
     CHECK((g_log.drawsOnTargets == 2U) &&
               (g_log.drawPrograms[1] == row.expected),
           row.what);
@@ -358,8 +358,8 @@ void test_skinned_masked_casters_pick_the_fitting_program() noexcept {
 /// the change.
 void test_directional_cache_follows_what_casters_draw() noexcept {
   reset_backend();
-  g_backend.shadowAvailable = true;
-  g_backend.shadowMasked = fake_masked_program(11U);
+  g_backend.shadowState.initialized = true;
+  g_shadow.masked = fake_masked_program(11U);
   g_draws[1].material.alphaMode = AlphaMode::Mask;
   g_draws[1].material.alphaCutoff = 0.25F;
   g_draws[1].material.opacityTexture = TextureHandle{5U};
@@ -372,13 +372,13 @@ void test_directional_cache_follows_what_casters_draw() noexcept {
   const auto redrawn = [&]() noexcept {
     reset_fake_device();
     FrameFlushContext ctx = make_context(lights);
-    flush_shadow_passes(ctx);
+    flush_shadow_passes(ctx, g_shadow);
     return g_log.clearsOnTargets == kShadowCascadeCount;
   };
   const auto reused = [&]() noexcept {
     reset_fake_device();
     FrameFlushContext ctx = make_context(lights);
-    flush_shadow_passes(ctx);
+    flush_shadow_passes(ctx, g_shadow);
     return g_log.bindCount == 0U;
   };
 
@@ -411,7 +411,7 @@ void test_directional_cache_follows_what_casters_draw() noexcept {
 /// on Direct3D 12 stayed on screen for as long as the scene was still.
 void test_directional_cache_keeps_only_landed_renders() noexcept {
   reset_backend();
-  g_backend.shadowAvailable = true;
+  g_backend.shadowState.initialized = true;
   SceneLightData lights{};
   lights.directionalLightCount = 1U;
   lights.directionalLights[0].direction = engine::math::Vec3(0.3F, -1.0F, 0.2F);
@@ -422,7 +422,7 @@ void test_directional_cache_keeps_only_landed_renders() noexcept {
     engine::tests::fake_device().frame_applies_reset =
         &fake_frame_applies_reset;
     FrameFlushContext ctx = make_context(lights);
-    flush_shadow_passes(ctx);
+    flush_shadow_passes(ctx, g_shadow);
     return g_log.clearsOnTargets == kShadowCascadeCount;
   };
 
@@ -447,13 +447,13 @@ void test_directional_cache_keeps_only_landed_renders() noexcept {
 void test_cascades_render_into_their_own_tiles() noexcept {
   reset_backend();
   reset_fake_device();
-  g_backend.shadowAvailable = true;
+  g_backend.shadowState.initialized = true;
   SceneLightData lights{};
   lights.directionalLightCount = 1U;
   lights.directionalLights[0].direction = engine::math::Vec3(0.3F, -1.0F, 0.2F);
   lights.directionalLights[0].intensity = 1.0F;
   FrameFlushContext ctx = make_context(lights);
-  flush_shadow_passes(ctx);
+  flush_shadow_passes(ctx, g_shadow);
   CHECK(g_log.bindCount == kShadowCascadeCount, "one atlas bind per cascade");
   for (std::size_t i = 0U; i < kShadowCascadeCount; ++i) {
     CHECK(g_log.boundTargets[i] == kCascadeAtlasTarget,
@@ -485,7 +485,7 @@ void test_cascades_render_into_their_own_tiles() noexcept {
 /// each overwrote the other's maps every frame, so neither ever reused.
 void test_each_view_keeps_its_own_cascades() noexcept {
   reset_backend();
-  g_backend.shadowAvailable = true;
+  g_backend.shadowState.initialized = true;
   constexpr std::uint32_t kSecondAtlas = kCascadeAtlasTarget + 1U;
   g_backend.shadowState.atlases[1].target = RenderTargetHandle{kSecondAtlas};
   SceneLightData lights{};
@@ -496,7 +496,7 @@ void test_each_view_keeps_its_own_cascades() noexcept {
     reset_fake_device();
     g_backend.currentView = view;
     FrameFlushContext ctx = make_context(lights);
-    flush_shadow_passes(ctx);
+    flush_shadow_passes(ctx, g_shadow);
     return g_log.clearsOnTargets;
   };
   CHECK((flush_view(0U) == kShadowCascadeCount) &&
@@ -533,7 +533,7 @@ void test_casters_outside_a_pass_are_culled() noexcept {
   spot.spotLights[0].direction = engine::math::Vec3(0.0F, -1.0F, 0.0F);
   spot.spotLights[0].radius = 10.0F;
   FrameFlushContext spotCtx = make_context(spot);
-  flush_shadow_passes(spotCtx);
+  flush_shadow_passes(spotCtx, g_shadow);
   CHECK(g_log.drawsOnTargets == 1U,
         "the spot map draws the caster in its cone and not the far one");
   CHECK(spotCtx.frameStats.drawCalls == 1U,
@@ -548,7 +548,7 @@ void test_casters_outside_a_pass_are_culled() noexcept {
   point.pointLights[0].castShadow = true;
   point.pointLights[0].radius = 5.0F;
   FrameFlushContext pointCtx = make_context(point);
-  flush_shadow_passes(pointCtx);
+  flush_shadow_passes(pointCtx, g_shadow);
   CHECK((g_log.drawsOnTargets >= 1U) && (g_log.drawsOnTargets < 6U),
         "the near caster draws into the faces that see it, not all six");
   CHECK(pointCtx.frameStats.drawCalls == g_log.drawsOnTargets,
@@ -597,7 +597,7 @@ void test_skinned_caster_redraws_only_its_cascades() noexcept {
   const engine::math::Vec3 sceneBounds = g_mesh.boundsHalfExtents;
   g_mesh.boundsHalfExtents = engine::math::Vec3(0.5F, 0.5F, 0.5F);
   reset_backend();
-  g_backend.shadowAvailable = true;
+  g_backend.shadowState.initialized = true;
   SceneLightData lights{};
   lights.directionalLightCount = 1U;
   lights.directionalLights[0].direction = engine::math::Vec3(0.3F, -1.0F, 0.2F);
@@ -616,7 +616,7 @@ void test_skinned_caster_redraws_only_its_cascades() noexcept {
     FrameFlushContext ctx = make_context(lights);
     ctx.viewMat = view;
     ctx.projMat = proj;
-    flush_shadow_passes(ctx);
+    flush_shadow_passes(ctx, g_shadow);
   };
   g_draws[1].modelMatrix = at(engine::math::Vec3(0.0F, 0.0F, 5.0F));
   g_draws[0].skinPalette = 0U;

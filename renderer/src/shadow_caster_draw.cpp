@@ -7,6 +7,7 @@
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
+#include "shadow_programs_state.h"
 
 #include <array>
 #include <cstring>
@@ -147,11 +148,12 @@ std::uint32_t issue_draw(const RenderDevice *dev,
 }
 
 /// Point pass: the world matrix and the face view-projection go up apart.
-std::uint32_t draw_point_caster(BackendState &backend, const RenderDevice *dev,
-                                const GpuMesh &mesh, const DrawCommand &command,
+std::uint32_t draw_point_caster(ShadowPrograms &programs,
+                                const RenderDevice *dev, const GpuMesh &mesh,
+                                const DrawCommand &command,
                                 const ShadowCasterPass &pass) noexcept {
   const DeviceTextureHandle mask = caster_mask_texture(command.material);
-  const MaskedShadowProgram &masked = backend.shadowPointMasked;
+  const MaskedShadowProgram &masked = programs.pointMasked;
   if ((mask != kInvalidDeviceTexture) &&
       (masked.program != kInvalidDeviceProgram)) {
     dev->bind_program(masked.program);
@@ -164,12 +166,12 @@ std::uint32_t draw_point_caster(BackendState &backend, const RenderDevice *dev,
     dev->bind_program(pass.baseProgram);
     return triangles;
   }
-  if (backend.shadowPointLightMvpLoc.valid()) {
-    dev->set_param_mat4(backend.shadowPointLightMvpLoc,
+  if (programs.point.lightMvpLoc.valid()) {
+    dev->set_param_mat4(programs.point.lightMvpLoc,
                         &pass.viewProjection.columns[0].x);
   }
-  if (backend.shadowPointModelLoc.valid()) {
-    dev->set_param_mat4(backend.shadowPointModelLoc,
+  if (programs.point.modelLoc.valid()) {
+    dev->set_param_mat4(programs.point.modelLoc,
                         &command.modelMatrix.columns[0].x);
   }
   return issue_draw(dev, mesh);
@@ -177,12 +179,12 @@ std::uint32_t draw_point_caster(BackendState &backend, const RenderDevice *dev,
 
 } // namespace
 
-std::uint32_t draw_shadow_caster(BackendState &backend, const RenderDevice *dev,
-                                 const GpuMesh &mesh,
+std::uint32_t draw_shadow_caster(ShadowPrograms &programs,
+                                 const RenderDevice *dev, const GpuMesh &mesh,
                                  const DrawCommand &command,
                                  const ShadowCasterPass &pass) noexcept {
   if (pass.point) {
-    return draw_point_caster(backend, dev, mesh, command, pass);
+    return draw_point_caster(programs, dev, mesh, command, pass);
   }
 
   const math::Mat4 lightMvp =
@@ -199,12 +201,12 @@ std::uint32_t draw_shadow_caster(BackendState &backend, const RenderDevice *dev,
   // pass's base program is bound on entry and on every return.
   bool baseBound = true;
   if (posed && masked &&
-      (backend.shadowSkinnedMasked.program != kInvalidDeviceProgram)) {
-    const MaskedShadowProgram &program = backend.shadowSkinnedMasked;
+      (programs.skinnedMasked.program != kInvalidDeviceProgram)) {
+    const MaskedShadowProgram &program = programs.skinnedMasked;
     dev->bind_program(program.program);
     baseBound = false;
     if (upload_bone_palette(dev, command.skinPalette, program.bonesParam,
-                            &backend.lastShadowMaskedBonePalette)) {
+                            &programs.lastMaskedBonePalette)) {
       dev->set_param_mat4(program.lightMvpLoc, &lightMvp.columns[0].x);
       upload_mask(dev, program, command.material, mask);
       const std::uint32_t triangles = issue_draw(dev, mesh);
@@ -212,14 +214,14 @@ std::uint32_t draw_shadow_caster(BackendState &backend, const RenderDevice *dev,
       return triangles;
     }
   }
-  if (posed && (backend.shadowDepthSkinnedProgram != kInvalidDeviceProgram)) {
-    dev->bind_program(backend.shadowDepthSkinnedProgram);
+  if (posed && (programs.skinned.program != kInvalidDeviceProgram)) {
+    dev->bind_program(programs.skinned.program);
     baseBound = false;
     if (upload_bone_palette(dev, command.skinPalette,
-                            backend.shadowSkinnedBonesParam,
-                            &backend.lastShadowBonePalette)) {
-      if (backend.shadowSkinnedLightMvpLoc.valid()) {
-        dev->set_param_mat4(backend.shadowSkinnedLightMvpLoc,
+                            programs.skinned.bonesParam,
+                            &programs.lastBonePalette)) {
+      if (programs.skinned.lightMvpLoc.valid()) {
+        dev->set_param_mat4(programs.skinned.lightMvpLoc,
                             &lightMvp.columns[0].x);
       }
       const std::uint32_t triangles = issue_draw(dev, mesh);
@@ -227,8 +229,8 @@ std::uint32_t draw_shadow_caster(BackendState &backend, const RenderDevice *dev,
       return triangles;
     }
   }
-  if (masked && (backend.shadowMasked.program != kInvalidDeviceProgram)) {
-    const MaskedShadowProgram &program = backend.shadowMasked;
+  if (masked && (programs.masked.program != kInvalidDeviceProgram)) {
+    const MaskedShadowProgram &program = programs.masked;
     dev->bind_program(program.program);
     dev->set_param_mat4(program.lightMvpLoc, &lightMvp.columns[0].x);
     upload_mask(dev, program, command.material, mask);
@@ -240,11 +242,11 @@ std::uint32_t draw_shadow_caster(BackendState &backend, const RenderDevice *dev,
   if (!baseBound) {
     dev->bind_program(pass.baseProgram);
   }
-  if (backend.shadowLightMvpLoc.valid()) {
-    dev->set_param_mat4(backend.shadowLightMvpLoc, &lightMvp.columns[0].x);
+  if (programs.depth.lightMvpLoc.valid()) {
+    dev->set_param_mat4(programs.depth.lightMvpLoc, &lightMvp.columns[0].x);
   }
-  if (backend.shadowModelLoc.valid()) {
-    dev->set_param_mat4(backend.shadowModelLoc,
+  if (programs.depth.modelLoc.valid()) {
+    dev->set_param_mat4(programs.depth.modelLoc,
                         &command.modelMatrix.columns[0].x);
   }
   return issue_draw(dev, mesh);

@@ -133,13 +133,17 @@ DeviceTextureHandle texture_device_handle(TextureHandle handle) noexcept {
 }
 
 BackendState g_backend{};
+ShadowPrograms g_shadow{};
 
 void reset_backend() noexcept {
   g_backend = BackendState{};
-  g_backend.spotShadowAvailable = true;
-  g_backend.pointShadowAvailable = true;
-  g_backend.shadowDepthProgram = DeviceProgramHandle{1U};
-  g_backend.shadowDepthPointProgram = DeviceProgramHandle{2U};
+  g_shadow = ShadowPrograms{};
+  g_shadow.depthAvailable = true;
+  g_shadow.pointAvailable = true;
+  g_backend.spotShadowState.initialized = true;
+  g_backend.pointShadowState.initialized = true;
+  g_shadow.depth.program = DeviceProgramHandle{1U};
+  g_shadow.point.program = DeviceProgramHandle{2U};
   g_backend.spotShadowState.atlasTarget = RenderTargetHandle{kSpotAtlasTarget};
   g_backend.shadowState.atlases[0].target =
       RenderTargetHandle{kCascadeAtlasTarget};

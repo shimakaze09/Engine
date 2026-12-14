@@ -1,6 +1,6 @@
-// Implements the soft-fail post program initialization: the player-mode
-// present blit, and the FXAA, bloom, SSAO and auto exposure cvars their
-// passes and the tonemap read.
+// Implements the post passes' cvars: the FXAA, bloom, SSAO, temporal AA
+// and auto exposure cvars their passes and the tonemap read, and the
+// release of the passes the frame pass set owns.
 #include "command_buffer_ibl.h"
 #include "command_buffer_math.h"
 #include "command_buffer_post_resources.h"
@@ -34,26 +34,6 @@
 
 namespace engine::renderer {
 
-// REQUIRED: the input sampler — the pass is a single fullscreen sample.
-// On failure the cached program id is zeroed because the present draw
-// gates on it rather than on an availability flag.
-bool resolve_present_blit_program_state(BackendState &backend,
-                                        const RenderDevice *dev) noexcept {
-  backend.presentBlitProgram =
-      shader_device_program(backend.presentBlitShaderHandle);
-  const DeviceProgramHandle prog = backend.presentBlitProgram;
-  if (prog == kInvalidDeviceProgram) {
-    return false;
-  }
-  bool ok = true;
-  backend.presentBlitInputLoc =
-      required_param(&ok, dev, prog, "u_inputTexture");
-  if (!ok) {
-    backend.presentBlitProgram = kInvalidDeviceProgram;
-  }
-  return ok;
-}
-
 namespace {
 
 /// r_taa, which the temporal AA pass (taa_pass.h) and the frame setup's
@@ -83,28 +63,9 @@ void register_auto_exposure_cvars() noexcept {
 
 } // namespace
 
-void init_backend_post(BackendState &backend,
-                       const RenderDevice *dev) noexcept {
+void register_post_cvars() noexcept {
   // The FXAA pass (fxaa_pass.h) reads it.
   core::cvar_register_bool("r_fxaa", true, "Enable FXAA anti-aliasing");
-
-  // Present blit (soft-fail: only player mode draws it; the editor
-  // overlay presents the scene otherwise).
-  {
-    const ShaderProgramHandle presentShader = load_configured_shader_program(
-        "fullscreen.vert", "present_blit.frag");
-    if (presentShader != kInvalidShaderProgram) {
-      backend.presentBlitShaderHandle = presentShader;
-      if (!resolve_present_blit_program_state(backend, dev)) {
-        backend.presentBlitShaderHandle = ShaderProgramHandle{};
-        destroy_shader_program(presentShader);
-      }
-    } else {
-      core::log_message(core::LogLevel::Warning, "renderer",
-                        "present blit shader not available — player-mode "
-                        "backbuffer present disabled");
-    }
-  }
 
   // The bloom pass (bloom_pass.h) reads the first two; the tonemap
   // composites its chain by the third.

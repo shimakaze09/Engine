@@ -47,7 +47,7 @@ void flush_forward_over_pass(FrameFlushContext &ctx,
   }
   bind_pass_target(
       dev, pass_resource_target(ctx.passRes.sceneColor),
-      {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+      {0, 0, ctx.drawableWidth, ctx.drawableHeight}, kDrawOver,
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
   ForwardDraws draws = begin_forward_draws(ctx, programs);
   if (ctx.deferred) {

@@ -26,6 +26,7 @@ struct BackendState;
 struct FrameFlushContext;
 struct GpuMesh;
 struct GpuMeshRegistry;
+struct ShadowPrograms;
 
 /// The shadow target one caster draws into.
 struct ShadowCasterPass final {
@@ -47,10 +48,11 @@ struct ShadowCasterPass final {
 /// needs: a mask-mode material with an opacity mask casts through the
 /// MASKED program (discarding below its cutoff, as the lit passes do), a
 /// posed skinned mesh through the skinned one, both through the skinned
-/// masked one. An unavailable program falls back to the next that fits,
-/// the pose ahead of the mask. Returns the triangles drawn.
-std::uint32_t draw_shadow_caster(BackendState &backend, const RenderDevice *dev,
-                                 const GpuMesh &mesh,
+/// masked one, each of `programs`, whose palette caches it updates. An
+/// unavailable program falls back to the next that fits, the pose ahead of
+/// the mask. Returns the triangles drawn.
+std::uint32_t draw_shadow_caster(ShadowPrograms &programs,
+                                 const RenderDevice *dev, const GpuMesh &mesh,
                                  const DrawCommand &command,
                                  const ShadowCasterPass &pass) noexcept;
 

@@ -93,7 +93,10 @@ bool seed_scene_depth(FrameFlushContext &ctx) noexcept {
   if (backend.depthCopyProgram == kInvalidDeviceProgram) {
     return false;
   }
-  bind_pass_target(dev, sceneTarget, rect);
+  // Every pixel's depth is written from the G-buffer's, and the lit colour
+  // is kept.
+  constexpr PassAttachments kSeedDepth{.depthLoad = LoadOp::DontCare};
+  bind_pass_target(dev, sceneTarget, rect, kSeedDepth);
   RenderState seedState{DepthTest::Always, true, BlendMode::Disabled,
                         CullMode::None};
   seedState.colorWrite = false;
@@ -256,7 +259,7 @@ void flush_deferred_path(FrameFlushContext &ctx,
     if (gbufferDebugMode > 0 && pass.debug.program != kInvalidDeviceProgram) {
       gpu_profiler_begin_pass(GpuPassId::GBufferDebug);
       bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
-                       {0, 0, drawableWidth, drawableHeight},
+                       {0, 0, drawableWidth, drawableHeight}, kOverwriteColor,
                        RenderState{DepthTest::Disabled, true,
                                    BlendMode::Disabled, CullMode::Back});
 
@@ -293,7 +296,7 @@ void flush_deferred_path(FrameFlushContext &ctx,
     } else {
       gpu_profiler_begin_pass(GpuPassId::DeferredLighting);
       bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
-                       {0, 0, drawableWidth, drawableHeight},
+                       {0, 0, drawableWidth, drawableHeight}, kOverwriteColor,
                        RenderState{DepthTest::Disabled, true,
                                    BlendMode::Disabled, CullMode::Back});
 

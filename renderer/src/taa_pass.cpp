@@ -185,6 +185,7 @@ DeviceTextureHandle flush_taa_pass(FrameFlushContext &ctx,
   const int next = 1 - history.current;
   bind_pass_target(dev, history.targets[next],
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+                   kOverwriteColor,
                    RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
                                CullMode::Back});
   dev->bind_program(pass.program);

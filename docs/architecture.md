@@ -754,7 +754,9 @@ naming the capacity, before its file is read
 the one way a pass binds its render target (`pass_target.h`: the target with
 the rectangle the pass draws into, and its state when it has one, since every
 bind opens a fresh device view that would otherwise inherit an unrelated pass's
-rectangle; `check_duplicate_primitives` rejects a bare bind; and how it lets go
+rectangle; the load and store ops of its colour and depth, from which the bind
+derives the pass's clears; `check_duplicate_primitives` rejects a bare bind and
+a clear outside the declaration; and how it lets go
 of targets, once for a run of them such as a bake's cube faces, since one frame
 holds a bounded number of views: `engine_unit_command_buffer_ibl_bake`), the
 frame's pass
@@ -765,9 +767,10 @@ writes is reported by name: `engine_unit_frame_pass`; a pass may own state, its
 programs, buffers and scratch, and state for each render view, its targets,
 which the table's pass set places in fixed blocks, builds before the first view
 draws, rebuilds after a shader reload and releases, so a pass is a row and a
-file with no member on the backend, as the particle, SSAO, velocity, temporal
-AA, debug overlay, G-buffer, deferred lighting, forward path, depth of field,
-motion blur, bloom, auto exposure, tonemap and FXAA passes are, the frame setup
+file with no member on the backend, as the shadow, particle, SSAO, velocity,
+temporal AA, debug overlay, G-buffer, deferred lighting, forward path, depth of
+field, motion blur, bloom, auto exposure, tonemap, FXAA and present passes are
+(the shadow maps the lighting samples stay on the backend), the frame setup
 choosing the deferred path only while both of its rows can draw
 (`engine_deferred_available`) and the other rows that draw forward (the
 forward-over pass, the scene captures, the reflection probe bakes) reading the

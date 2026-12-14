@@ -139,8 +139,7 @@ void ensure_view_targets(BackendState &backend, std::size_t viewIndex,
 /// window here, before any pass binds, and the GPU profiler's frame and
 /// any quality preset change start with it. A hot reload replaced device
 /// program objects, so every cached program handle and shader param is
-/// re-resolved before any pass binds one; last frame's bone palettes are
-/// forgotten.
+/// re-resolved before any pass binds one.
 void begin_view_flush(BackendState &backend, const RenderDevice *dev,
                       std::size_t viewIndex, bool gameView) noexcept {
   backend.currentView = viewIndex;
@@ -152,8 +151,6 @@ void begin_view_flush(BackendState &backend, const RenderDevice *dev,
     refresh_backend_program_state(backend, dev);
     backend.programCacheEpoch = reloadEpoch;
   }
-  backend.lastShadowBonePalette = 0xFFFFFFFFU;
-  backend.lastShadowMaskedBonePalette = 0xFFFFFFFFU;
   if (gameView) {
     gpu_profiler_begin_frame();
     apply_quality_preset_if_changed();

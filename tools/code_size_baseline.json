@@ -676,11 +676,6 @@
     "nesting": [5]
    }
   },
-  "renderer/src/command_buffer.cpp": {
-   "destroy_backend_resources": {
-    "lines": [66]
-   }
-  },
   "renderer/src/command_buffer_capture.cpp": {
    "ensure_scene_capture_target": {
     "lines": [68]
@@ -738,9 +733,7 @@
   },
   "renderer/src/command_buffer_init_lighting.cpp": {
    "init_backend_lighting": {
-    "cognitive": [37],
-    "lines": [161],
-    "nesting": [5]
+    "lines": [77]
    }
   },
   "renderer/src/command_buffer_reflection_probes.cpp": {
@@ -748,7 +741,7 @@
     "parameters": [7]
    },
    "capture_faces": {
-    "lines": [69]
+    "lines": [68]
    }
   },
   "renderer/src/gpu_profiler.cpp": {
@@ -847,11 +840,6 @@
    "compute_cascade_matrix": {
     "lines": [117],
     "parameters": [8]
-   }
-  },
-  "renderer/src/shadow_masked_programs.cpp": {
-   "load_masked_program": {
-    "parameters": [7]
    }
   },
   "renderer/src/texel_downsample.cpp": {

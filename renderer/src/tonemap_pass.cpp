@@ -124,7 +124,7 @@ void flush_tonemap_pass(FrameFlushContext &ctx,
   gpu_profiler_begin_pass(GpuPassId::Tonemap);
   bind_pass_target(dev, pass_resource_target(ctx.passRes.finalColor),
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   fullscreen_post_state());
+                   kOverwriteColor, fullscreen_post_state());
   dev->bind_program(pass.program);
   bind_exposure(ctx, pass, post);
   const bool bindsBloomSlot = bind_bloom(ctx, pass, ctx.bloom);

@@ -26,7 +26,7 @@ void draw_threshold(const FrameFlushContext &ctx,
                     const BloomViewTargets &chain) noexcept {
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, chain.targets[0],
-                   {0, 0, chain.widths[0], chain.heights[0]},
+                   {0, 0, chain.widths[0], chain.heights[0]}, kOverwriteColor,
                    fullscreen_post_state());
   dev->bind_program(pass.threshold.program);
   dev->bind_texture_slot(0U, post_chain_input(ctx));

@@ -111,24 +111,6 @@ struct FlushCVars final {
 // r_sky_model so the per-frame selection reads no string.
 enum class SkyModel : std::uint8_t;
 
-/// One alpha-mask shadow program (the MASKED variant of a shadow depth
-/// program): the transform uniforms its opaque counterpart takes, plus the
-/// opacity mask, cutoff and UV transform it discards against. A field the
-/// variant does not declare stays an invalid param.
-struct MaskedShadowProgram final {
-  ShaderProgramHandle shaderHandle{};
-  DeviceProgramHandle program{};
-  ShaderParam lightMvpLoc{};
-  ShaderParam modelLoc{};    // point variant
-  ShaderParam lightPosLoc{}; // point variant
-  ShaderParam farPlaneLoc{}; // point variant
-  ShaderParam bonesParam{};  // skinned variant, mat4[kMaxSkinPaletteJoints]
-  ShaderParam opacityMaskLoc{};
-  ShaderParam alphaCutoffLoc{};
-  ShaderParam uvTilingLoc{};
-  ShaderParam uvOffsetLoc{};
-};
-
 /// What one render view owns: everything sized to its drawable or carrying
 /// history from its own previous frames. Programs, the spot and point
 /// shadow maps, IBL and fallbacks are shared by every view and stay on
@@ -244,14 +226,8 @@ struct BackendState final {
   ShaderProgramHandle defaultShaderHandle{};
   DeviceProgramHandle defaultProgram{};
 
-  // The forward programs are the forward path row's (forward_programs_state.h).
-
-  // Present blit: player mode's final-image draw to the back buffer
-  // — the editor overlay otherwise carries the
-  // scene texture to the swapchain.
-  ShaderProgramHandle presentBlitShaderHandle{};
-  DeviceProgramHandle presentBlitProgram{};
-  ShaderParam presentBlitInputLoc{};
+  // The forward programs are the forward path row's (forward_programs_state.h)
+  // and the present blit the present row's (present_pass_state.h).
 
   // Attribute-less geometry for fullscreen triangles.
   DeviceGeometryHandle emptyGeometry{};
@@ -331,29 +307,11 @@ struct BackendState final {
   core::NothrowBuffer<InstanceAttributes> instanceAttributes;
   core::NothrowBuffer<StaticMeshBatch> staticMeshBatches;
 
-  // Shadow map state.
+  // The shadow maps, which the lighting samples; the programs that draw
+  // them are the shadows row's (shadow_programs_state.h).
   ShadowMapState shadowState{};
-  bool shadowAvailable = false;
-
-  ShaderProgramHandle shadowDepthShaderHandle{};
-  DeviceProgramHandle shadowDepthProgram{};
-  ShaderParam shadowLightMvpLoc{};
-  ShaderParam shadowModelLoc{};
-
-  // Spot shadow state.
   SpotShadowState spotShadowState{};
-  bool spotShadowAvailable = false;
-
-  // Point shadow state.
   PointShadowState pointShadowState{};
-  bool pointShadowAvailable = false;
-
-  ShaderProgramHandle shadowDepthPointShaderHandle{};
-  DeviceProgramHandle shadowDepthPointProgram{};
-  ShaderParam shadowPointLightMvpLoc{};
-  ShaderParam shadowPointModelLoc{};
-  ShaderParam shadowPointLightPosLoc{};
-  ShaderParam shadowPointFarPlaneLoc{};
 
   // Scene capture render targets (slot i backs capture request i).
   std::array<SceneCaptureTarget, kMaxSceneCaptures> sceneCaptureTargets{};
@@ -374,26 +332,6 @@ struct BackendState final {
   DistanceFogMode fogMode = DistanceFogSettings{}.mode;
   std::uint64_t fogColorStamp = 0U;
   math::Vec3 fogColor = DistanceFogSettings{}.color;
-
-  // The skinned shadow-depth program (the skinned G-buffer program is the
-  // G-buffer pass's, gbuffer_pass_state.h). Palettes upload as plain mat4
-  // arrays (set_param_mat4_array), per-program uniform state, so each
-  // skinned program caches the palette it last uploaded; flush start
-  // resets the cache, since palette contents are per frame.
-  ShaderParam shadowSkinnedBonesParam{}; // mat4[kMaxSkinPaletteJoints]
-  std::uint32_t lastShadowBonePalette = 0xFFFFFFFFU;
-  ShaderProgramHandle shadowDepthSkinnedShaderHandle{};
-  DeviceProgramHandle shadowDepthSkinnedProgram{};
-  ShaderParam shadowSkinnedLightMvpLoc{};
-
-  // Alpha-mask shadow casters: a mask-mode material with an opacity mask
-  // casts through these, discarding where the mask falls below its
-  // cutoff; every other caster keeps the empty-fragment programs above.
-  MaskedShadowProgram shadowMasked{};
-  MaskedShadowProgram shadowSkinnedMasked{};
-  MaskedShadowProgram shadowPointMasked{};
-  // The skinned masked program keeps its own palette uniform state.
-  std::uint32_t lastShadowMaskedBonePalette = 0xFFFFFFFFU;
 };
 
 /// Owns renderer state for the default renderer context.

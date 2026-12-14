@@ -12,15 +12,21 @@
 
 namespace engine::renderer {
 
+/// The forward path starts the scene from its clear colour and the far
+/// plane; the passes after it read both.
+constexpr PassAttachments kSceneClear{
+    .colorLoad = LoadOp::Clear,
+    .depthLoad = LoadOp::Clear,
+    .clearColor = {kClearRed, kClearGreen, kClearBlue, 1.0F}};
+
 void flush_forward_path(FrameFlushContext &ctx,
                         const ForwardPrograms &programs) noexcept {
   const RenderDevice *dev = ctx.dev;
   gpu_profiler_begin_pass(GpuPassId::Scene);
   bind_pass_target(
       dev, pass_resource_target(ctx.passRes.sceneColor),
-      {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+      {0, 0, ctx.drawableWidth, ctx.drawableHeight}, kSceneClear,
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
-  dev->clear(ClearFlags::ColorDepth, kClearRed, kClearGreen, kClearBlue, 1.0F);
   ForwardDraws draws = begin_forward_draws(ctx, programs);
   draw_forward_runs(ctx, draws, 0U, ctx.opaqueCount, ForwardRuns::Batched);
   end_forward_draws(ctx);
