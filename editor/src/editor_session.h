@@ -322,6 +322,8 @@ constexpr const char *kParticleEmitterTypeName =
 constexpr const char *kSceneCaptureTypeName =
     "engine::runtime::SceneCaptureComponent";
 constexpr const char *kCameraTypeName = "engine::runtime::CameraComponent";
+constexpr const char *kPostVolumeTypeName =
+    "engine::runtime::PostVolumeComponent";
 constexpr const char *kTransformSectionLabel = "Transform";
 constexpr const char *kRigidBodySectionLabel = "RigidBody";
 constexpr const char *kColliderSectionLabel = "Collider";

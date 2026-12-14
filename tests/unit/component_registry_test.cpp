@@ -513,6 +513,27 @@ bool components_equal(
   return true;
 }
 
+void make_test_value(engine::runtime::PostVolumeComponent *out) noexcept {
+  out->profileRef = engine::core::AssetRef{
+      engine::core::AssetGuid{0x9057b01a2b3c4d5eULL, 0x6f708192a3b4c5d6ULL},
+      0ULL};
+  out->halfExtents = engine::math::Vec3(4.0F, 2.5F, 8.0F);
+  out->priority = 3.0F;
+  out->blendDistance = 1.5F;
+  out->weight = 0.75F;
+  out->global = true;
+}
+
+bool components_equal(const engine::runtime::PostVolumeComponent &a,
+                      const engine::runtime::PostVolumeComponent &b) noexcept {
+  return (a.profileRef == b.profileRef) &&
+         (a.halfExtents.x == b.halfExtents.x) &&
+         (a.halfExtents.y == b.halfExtents.y) &&
+         (a.halfExtents.z == b.halfExtents.z) && (a.priority == b.priority) &&
+         (a.blendDistance == b.blendDistance) && (a.weight == b.weight) &&
+         (a.global == b.global);
+}
+
 void make_test_value(engine::runtime::TagSetComponent *out) noexcept {
   static_cast<void>(engine::runtime::tag_set_add(out, "coin"));
   static_cast<void>(engine::runtime::tag_set_add(out, "Pickup.Gold"));
@@ -737,7 +758,7 @@ int verify_prefab_mesh_reference_parity() {
 // Count tripwire: bumping this is an intentional act that accompanies a new
 // registry row, a World::PersistentComponentTypes entry, and the test-value/
 // comparator overloads above.
-static_assert(engine::runtime::kPersistentComponentTypeCount == 24U,
+static_assert(engine::runtime::kPersistentComponentTypeCount == 25U,
               "new persistent component type: extend the registry table, the "
               "World type list, and this suite's overloads together");
 

@@ -222,6 +222,31 @@ void draw_reflected_section(runtime::Entity entity, ComponentEditType type,
                          });
 }
 
+/// The sections that set how the whole scene looks: the Sky Light, and
+/// the Post Volume; both are asset picks, so Stop-only.
+void draw_scene_look_sections(runtime::Entity entity,
+                              bool authoredEditable) noexcept {
+  draw_component_section(
+      entity, ComponentEditType::SkyLight, "Sky Light",
+      &ComponentEditSnapshot::skyLight, authoredEditable, false, true,
+      [authoredEditable](runtime::SkyLightComponent &c) {
+        return draw_sky_light_component_fields(c, authoredEditable);
+      });
+
+  draw_component_section(
+      entity, ComponentEditType::PostVolume, "Post Volume",
+      &ComponentEditSnapshot::postVolume, authoredEditable, false, true,
+      [](runtime::PostVolumeComponent &c) {
+        std::uint64_t profileId = runtime::editor_asset_id(c.profileRef);
+        const bool picked = draw_asset_reference_picker(
+            "Post Profile", content::AssetTypeTag::PostProfile, &profileId,
+            &c.profileRef);
+        return draw_reflected_component_fields(kPostVolumeTypeName, &c,
+                                               g_showAdvanced) ||
+               picked;
+      });
+}
+
 /// The Mesh section and, under it, the Material Slots of its sections past
 /// the first; both are asset picks, so Stop-only.
 void draw_mesh_sections(runtime::Entity entity,
@@ -288,12 +313,7 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
               modified;
       });
 
-  draw_component_section(
-      entity, ComponentEditType::SkyLight, "Sky Light",
-      &ComponentEditSnapshot::skyLight, authoredEditable, false, true,
-      [authoredEditable](runtime::SkyLightComponent &c) {
-        return draw_sky_light_component_fields(c, authoredEditable);
-      });
+  draw_scene_look_sections(entity, authoredEditable);
 
   draw_mesh_sections(entity, authoredEditable);
 
@@ -395,10 +415,10 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
         return draw_camera_fields(entity, c, g_showAdvanced);
       });
 }
-// 19 sections above cover every registry row except Name, Tags,
+// 20 sections above cover every registry row except Name, Tags,
 // ScriptProperties and Transform; Name and Tags are rows under the entity
 // header, and the Script section draws the script's properties.
-static_assert(kComponentEditTypeCount == 24U,
+static_assert(kComponentEditTypeCount == 25U,
               "a new persistent-component registry row needs both a section "
               "in draw_component_sections and an entry in "
               "editor_inspector_metadata's ComponentMetadata table");
