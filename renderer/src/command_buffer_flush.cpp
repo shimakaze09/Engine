@@ -105,23 +105,29 @@ std::size_t opaque_prefix_count(const CommandBufferView &view) noexcept {
 }
 
 /// Creates or resizes view `viewIndex`'s targets for a drawable of
-/// `width` x `height`, sharing what the engine's passes never need at once
-/// (frame_resources_disjoint). The size is recorded only once the targets
-/// exist at it, so a failed create or resize retries next frame instead of
-/// rendering into stale or missing targets forever.
-void ensure_view_targets(RenderViewResources &view, std::size_t viewIndex,
+/// `width` x `height`, sharing the textures of targets the engine's passes
+/// never need at once (their frame resources' lifetimes in the backend's
+/// pass set). The size is recorded only once the targets exist at it, so
+/// a failed create or resize retries next frame instead of rendering into
+/// stale or missing targets forever.
+void ensure_view_targets(BackendState &backend, std::size_t viewIndex,
                          int width, int height) noexcept {
+  RenderViewResources &view = backend.view();
   if ((view.lastWidth == width) && (view.lastHeight == height)) {
     return;
   }
-  const PassResourceSharing sharing{
-      .finalColorInGBufferAlbedo = frame_resources_disjoint(
-          engine_frame_passes(), FrameResource::GBuffer,
-          FrameResource::FinalColor)};
+  const FramePassSet &passes = backend.framePasses;
+  const PassResourceLifetimes lifetimes{
+      .sceneColor = frame_pass_set_lifetime(passes, FrameResource::SceneColor),
+      .sceneDepth = frame_pass_set_lifetime(passes, FrameResource::SceneDepth),
+      .finalColor = frame_pass_set_lifetime(passes, FrameResource::FinalColor),
+      .gbuffer = frame_pass_set_lifetime(passes, FrameResource::GBuffer),
+      .ambientOcclusion =
+          frame_pass_set_lifetime(passes, FrameResource::AmbientOcclusion)};
   const bool ready =
       ((view.lastWidth == 0) && (view.lastHeight == 0))
-          ? initialize_pass_resources(width, height, viewIndex, sharing)
-          : resize_pass_resources(width, height, viewIndex, sharing);
+          ? initialize_pass_resources(width, height, viewIndex, lifetimes)
+          : resize_pass_resources(width, height, viewIndex, lifetimes);
   if (ready) {
     view.lastWidth = width;
     view.lastHeight = height;
@@ -380,7 +386,7 @@ void flush_renderer_view(const RenderViewDesc &view,
       1,
       static_cast<int>(static_cast<float>(backbufferHeight) * renderScale));
 
-  ensure_view_targets(backend.view(), viewIndex, drawableWidth, drawableHeight);
+  ensure_view_targets(backend, viewIndex, drawableWidth, drawableHeight);
 
   const PassResources &passRes = get_pass_resources(viewIndex);
   const ReflectionProbeBakeSettings environmentBakeSettings =

@@ -66,6 +66,7 @@ engine_add_module_library(engine_renderer
     src/material_writer.cpp
     src/mesh_primitives.cpp
     src/pass_resources.cpp
+    src/view_textures.cpp
     src/post_process_stack.cpp
     src/render_settings.cpp
     src/render_settings_table.cpp

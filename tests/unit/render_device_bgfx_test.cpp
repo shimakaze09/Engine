@@ -10,10 +10,13 @@
 // vertex layouts) pinned exactly, and the device's count of its textures
 // and buffers and their bytes, which follows every create and destroy.
 
+#include "command_buffer_post_resources.h"
 #include "engine/renderer/pass_resources.h"
 #include "engine/renderer/render_device.h"
+#include "frame_pass.h"
 #include "render_device_bgfx.h"
 #include "render_device_bgfx_internal.h"
+#include "view_textures.h"
 
 #include "../test_harness.h"
 
@@ -21,6 +24,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -204,30 +208,78 @@ void test_texture_memory(TestContext &t) {
 
 /// EXPECTATION (#1443): a view's targets take 46 bytes a pixel of the
 /// device's texture memory, the two DEPTH24 targets at 3 bytes each, and
-/// 42 once the final colour shares the G-buffer's albedo, which the
-/// frame pass table's lifetimes allow: one RGBA8 view-sized texture
+/// 42 with the engine table's lifetimes, which let the final colour share
+/// the G-buffer's albedo: one RGBA8 view-sized texture
 /// fewer, counted by the device itself.
 void test_view_target_sharing_bytes(TestContext &t) {
   const RenderDevice *dev = render_device();
   constexpr int kWidth = 64;
   constexpr int kHeight = 32;
   constexpr std::uint64_t kPixels = kWidth * kHeight;
-  const auto bytes_for = [dev](PassResourceSharing sharing) {
+  const auto bytes_for = [dev](const PassResourceLifetimes &lifetimes) {
     const std::uint64_t before = dev->debug_stats().textureBytes;
-    const bool made = initialize_pass_resources(kWidth, kHeight, 0U, sharing);
+    const bool made = initialize_pass_resources(kWidth, kHeight, 0U, lifetimes);
     const std::uint64_t taken = dev->debug_stats().textureBytes - before;
     shutdown_pass_resources();
     return made ? taken : 0U;
   };
-  const std::uint64_t unshared = bytes_for(PassResourceSharing{});
-  const std::uint64_t shared =
-      bytes_for(PassResourceSharing{.finalColorInGBufferAlbedo = true});
+  // The engine table's lifetimes, as the view flush passes them.
+  const auto engine = engine_frame_passes();
+  const PassResourceLifetimes lifetimes{
+      .sceneColor = frame_resource_lifetime(engine, FrameResource::SceneColor),
+      .sceneDepth = frame_resource_lifetime(engine, FrameResource::SceneDepth),
+      .finalColor = frame_resource_lifetime(engine, FrameResource::FinalColor),
+      .gbuffer = frame_resource_lifetime(engine, FrameResource::GBuffer),
+      .ambientOcclusion =
+          frame_resource_lifetime(engine, FrameResource::AmbientOcclusion)};
+  const std::uint64_t unshared = bytes_for(PassResourceLifetimes{});
+  const std::uint64_t shared = bytes_for(lifetimes);
   t.check(unshared == 46U * kPixels,
           "a view's own targets take 46 bytes a pixel");
   t.check(shared == 42U * kPixels,
           "sharing the final colour with the albedo takes 42");
   t.check(unshared - shared == 4U * kPixels,
           "the saving is the final colour's RGBA8 texture");
+}
+
+/// EXPECTATION (#1470): with the engine table's lifetimes, the
+/// depth-of-field and motion-blur resolves, view-sized RGBA16F targets held
+/// for the post input's lifetime, take no device memory of their own: they
+/// take the G-buffer normal's and emissive's textures. A third such target
+/// costs its 8 bytes a pixel.
+void test_pass_resolves_share_bytes(TestContext &t) {
+  const RenderDevice *dev = render_device();
+  constexpr int kWidth = 64;
+  constexpr int kHeight = 32;
+  constexpr std::uint64_t kPixels = kWidth * kHeight;
+  const auto engine = engine_frame_passes();
+  const PassResourceLifetimes lifetimes{
+      .sceneColor = frame_resource_lifetime(engine, FrameResource::SceneColor),
+      .sceneDepth = frame_resource_lifetime(engine, FrameResource::SceneDepth),
+      .finalColor = frame_resource_lifetime(engine, FrameResource::FinalColor),
+      .gbuffer = frame_resource_lifetime(engine, FrameResource::GBuffer),
+      .ambientOcclusion =
+          frame_resource_lifetime(engine, FrameResource::AmbientOcclusion)};
+  const FrameResourceLifetime postInput =
+      frame_resource_lifetime(engine, FrameResource::PostInput);
+  if (!initialize_pass_resources(kWidth, kHeight, 0U, lifetimes)) {
+    t.check(false, "the view's targets are made");
+    return;
+  }
+  const std::uint64_t before = dev->debug_stats().textureBytes;
+  const TextureDesc resolve = post_chain_texture_desc(kWidth, kHeight);
+  const DeviceTextureHandle dof = acquire_view_texture(0U, resolve, postInput);
+  const DeviceTextureHandle blur = acquire_view_texture(0U, resolve, postInput);
+  t.check(dev->debug_stats().textureBytes == before,
+          "the two resolves take the G-buffer's textures, no new memory");
+  const DeviceTextureHandle third =
+      acquire_view_texture(0U, resolve, postInput);
+  t.check(dev->debug_stats().textureBytes == before + (8U * kPixels),
+          "a third resolve takes its own 8 bytes a pixel");
+  for (const DeviceTextureHandle texture : {third, blur, dof}) {
+    release_view_texture(0U, texture, postInput);
+  }
+  shutdown_pass_resources();
 }
 
 /// The device counts each buffer it makes and the bytes its GPU storage
@@ -1168,6 +1220,7 @@ int main() {
   test_textures(t);
   test_texture_memory(t);
   test_view_target_sharing_bytes(t);
+  test_pass_resolves_share_bytes(t);
   test_buffer_memory(t);
   test_wide_texture_uploads(t);
   test_render_targets(t);

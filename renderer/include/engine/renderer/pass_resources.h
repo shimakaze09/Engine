@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/renderer/frame_resource_lifetime.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/render_view.h"
 
@@ -43,29 +44,32 @@ struct PassResources final {
   PassResourceId ssaoBlurTexture; // R32F — blurred ambient occlusion
 };
 
-/// Which of a view's targets share one texture because no pass needs
-/// them at once, as the frame pass table's lifetimes decide
-/// (frame_resources_disjoint).
-struct PassResourceSharing final {
-  /// The final colour, which the tonemap writes after the deferred
-  /// lighting has read the G-buffer for the last time, is drawn into the
-  /// G-buffer's albedo texture: both are RGBA8 at the view's size.
-  bool finalColorInGBufferAlbedo = false;
+/// The lifetimes of the frame resources a view's own targets hold. Two
+/// targets of one description whose lifetimes never overlap share one
+/// texture (acquire_view_texture); left unused, every target has its own.
+struct PassResourceLifetimes final {
+  FrameResourceLifetime sceneColor{};
+  FrameResourceLifetime sceneDepth{};
+  FrameResourceLifetime finalColor{};
+  FrameResourceLifetime gbuffer{};
+  FrameResourceLifetime ambientOcclusion{};
 };
 
-/// Creates a view's targets at the given size, sharing what `sharing`
-/// allows; a no-op for a view that has them. `view` is a
+/// Creates a view's targets at the given size, sharing what `lifetimes`
+/// allow; a no-op for a view that has them. `view` is a
 /// render_view_index; the Game view by default.
-bool initialize_pass_resources(int width, int height, std::size_t view = 0U,
-                               PassResourceSharing sharing = {}) noexcept;
+bool initialize_pass_resources(
+    int width, int height, std::size_t view = 0U,
+    const PassResourceLifetimes &lifetimes = {}) noexcept;
 /// Releases every view's targets.
 void shutdown_pass_resources() noexcept;
 /// Recreates a view's size-dependent targets for the new drawable size,
-/// sharing what `sharing` allows; false when recreation failed and the
+/// sharing what `lifetimes` allow; false when recreation failed and the
 /// previous valid targets were kept so the caller can retry at the next
 /// size change.
-bool resize_pass_resources(int width, int height, std::size_t view = 0U,
-                           PassResourceSharing sharing = {}) noexcept;
+bool resize_pass_resources(
+    int width, int height, std::size_t view = 0U,
+    const PassResourceLifetimes &lifetimes = {}) noexcept;
 
 /// A view's pass-resource set (all ids invalid before it is created).
 const PassResources &get_pass_resources(std::size_t view = 0U) noexcept;

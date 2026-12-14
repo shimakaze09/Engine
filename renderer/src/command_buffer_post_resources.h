@@ -12,8 +12,12 @@
 
 namespace engine::renderer {
 
-/// An RGBA16F post-chain texture `w` x `h`, linearly filtered and clamped
-/// at its edges; kInvalidDeviceTexture when the device refuses it.
+/// The description of an RGBA16F post-chain texture `w` x `h`, linearly
+/// filtered and clamped at its edges; a view-sized one is the G-buffer
+/// normal's and emissive's, so it can share their textures.
+TextureDesc post_chain_texture_desc(int w, int h) noexcept;
+/// An RGBA16F post-chain texture `w` x `h` (post_chain_texture_desc);
+/// kInvalidDeviceTexture when the device refuses it.
 DeviceTextureHandle create_post_chain_texture(const RenderDevice *dev, int w,
                                               int h) noexcept;
 /// A colour-only render target over `color`; an invalid handle when there

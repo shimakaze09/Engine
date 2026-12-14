@@ -1151,8 +1151,10 @@ engine_add_test_executable(engine_unit_pass_resources
     pass_resources_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
+    ${CMAKE_SOURCE_DIR}/renderer/src
     ${CMAKE_SOURCE_DIR}/core/include
     PRIVATE_DEPS
     engine_core
@@ -2582,6 +2584,7 @@ engine_add_test_executable(engine_unit_scene_capture_flush
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_math.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src
@@ -2600,6 +2603,7 @@ engine_add_test_executable(engine_unit_render_target_wrap
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src
@@ -2621,6 +2625,7 @@ engine_add_test_executable(engine_unit_shadow_caster_flush
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src
@@ -2642,6 +2647,7 @@ engine_add_test_executable(engine_unit_local_shadow_cache
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src
@@ -2721,6 +2727,7 @@ engine_add_test_executable(engine_unit_command_buffer_post_chain
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_context.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/texture_loader.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/view_post.cpp
     PRIVATE_INCLUDE_DIRS
@@ -2752,6 +2759,7 @@ engine_add_test_executable(engine_unit_deferred_pass_viewport
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src
@@ -2789,6 +2797,7 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_post_resources.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_resources.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shader_system.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/post_process_stack.cpp

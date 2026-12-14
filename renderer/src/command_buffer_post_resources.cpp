@@ -34,12 +34,7 @@
 
 namespace engine::renderer {
 
-/// RGBA16F post-chain texture with the loader-default linear sampling.
-DeviceTextureHandle create_post_chain_texture(const RenderDevice *dev, int w,
-                                              int h) noexcept {
-  if ((dev == nullptr) || (dev->create_texture == nullptr)) {
-    return kInvalidDeviceTexture;
-  }
+TextureDesc post_chain_texture_desc(int w, int h) noexcept {
   TextureDesc desc{};
   desc.kind = TextureKind::Tex2D;
   desc.format = TextureFormat::RGBA16F;
@@ -47,7 +42,16 @@ DeviceTextureHandle create_post_chain_texture(const RenderDevice *dev, int w,
   desc.height = h;
   desc.filter = TextureFilter::Linear;
   desc.wrap = TextureWrap::ClampEdge;
-  return dev->create_texture(desc);
+  return desc;
+}
+
+/// RGBA16F post-chain texture with the loader-default linear sampling.
+DeviceTextureHandle create_post_chain_texture(const RenderDevice *dev, int w,
+                                              int h) noexcept {
+  if ((dev == nullptr) || (dev->create_texture == nullptr)) {
+    return kInvalidDeviceTexture;
+  }
+  return dev->create_texture(post_chain_texture_desc(w, h));
 }
 
 /// Color-only render target over one post-chain texture.
