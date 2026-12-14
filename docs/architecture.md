@@ -368,7 +368,13 @@ See the `serialization` skill for the procedure.
   a dispatch may also write indexed draws' arguments into an IndirectArgs
   storage buffer, which `draw_indexed_indirect` draws a run of; a draw a
   dispatch gave no instances draws nothing, which is how GPU culling drops
-  one (`engine_integration_draw_indirect_gpu`). WebGL2 has no compute
+  one (`engine_integration_draw_indirect_gpu`). An Instances storage
+  buffer holds a GPU-resident set of instances, the model's columns and
+  parameters an instanced program reads, which a dispatch reads to write
+  each instance a draw of its own, and `draw_instances_indirect` draws
+  those with the set as their instance stream, each from the first
+  instance its arguments name (`engine_integration_instances_indirect_gpu`).
+  WebGL2 has no compute
   stage, so the shader cook builds no essl compute binary and a web
   device reports none; a feature that dispatches keeps a CPU path for it.
 - Forward and deferred are peer paths

@@ -132,6 +132,10 @@ void null_bind_storage_image(std::uint32_t, DeviceTextureHandle, std::int32_t,
 void null_dispatch(std::uint32_t, std::uint32_t, std::uint32_t) noexcept {}
 void null_draw_indexed_indirect(DeviceGeometryHandle, DeviceStorageBufferHandle,
                                 std::uint32_t, std::uint32_t) noexcept {}
+void null_draw_instances_indirect(DeviceGeometryHandle,
+                                  DeviceStorageBufferHandle,
+                                  DeviceStorageBufferHandle, std::uint32_t,
+                                  std::uint32_t) noexcept {}
 
 DeviceQueryHandle null_create_timestamp_query() noexcept {
   return DeviceQueryHandle{next_handle()};
@@ -188,6 +192,7 @@ void fill_null_compute_entries(RenderDevice *device) noexcept {
   device->bind_storage_image = &null_bind_storage_image;
   device->dispatch = &null_dispatch;
   device->draw_indexed_indirect = &null_draw_indexed_indirect;
+  device->draw_instances_indirect = &null_draw_instances_indirect;
 }
 
 } // namespace

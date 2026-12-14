@@ -114,6 +114,18 @@ create_bgfx_storage(std::uint32_t elementCount, StorageBufferUse use,
     return bgfx::createDynamicVertexBuffer(
         elementCount, layout, BGFX_BUFFER_COMPUTE_READ_WRITE | kFormat);
   }
+  // An instance stream advances by its vertex layout's stride, so an
+  // Instances buffer's layout spans a whole instance; a dispatch still
+  // reads it element by element through the compute format.
+  if (use == StorageBufferUse::Instances) {
+    layout.begin()
+        .add(bgfx::Attrib::TexCoord7, 4, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord6, 4, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord5, 4, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord4, 4, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord3, 4, bgfx::AttribType::Float)
+        .end();
+  }
   const std::uint32_t bytes = elementCount * kStorageElementBytes;
   const bgfx::Memory *contents = nullptr;
   if (initial != nullptr) {
@@ -133,8 +145,10 @@ const char *storage_refusal(std::uint32_t elementCount, StorageBufferUse use,
   if (!device_has_compute()) {
     return "create_storage_buffer: no compute on this device";
   }
+  const bool cpuWritten = (use == StorageBufferUse::CpuWritten) ||
+                          (use == StorageBufferUse::Instances);
   if ((elementCount == 0U) || (elementCount > kMaxStorageElements) ||
-      ((use != StorageBufferUse::CpuWritten) && (initial != nullptr))) {
+      (!cpuWritten && (initial != nullptr))) {
     return "create_storage_buffer: element count out of range, or initial "
            "data for a buffer the GPU writes";
   }
@@ -143,6 +157,12 @@ const char *storage_refusal(std::uint32_t elementCount, StorageBufferUse use,
        ((elementCount % kIndirectDrawElements) != 0U))) {
     return "create_storage_buffer: no indirect draws on this device, or "
            "draw arguments that are not whole draws";
+  }
+  if ((use == StorageBufferUse::Instances) &&
+      (!device_has_draw_indirect() ||
+       ((elementCount % kInstanceElements) != 0U))) {
+    return "create_storage_buffer: no indirect draws on this device, or "
+           "instances that are not whole";
   }
   return nullptr;
 }
@@ -191,17 +211,24 @@ void bgfx_update_storage_buffer(DeviceStorageBufferHandle buffer,
     drop_operation("update_storage_buffer: stale buffer");
     return;
   }
-  if (record->use != StorageBufferUse::CpuWritten) {
+  const bool instances = record->use == StorageBufferUse::Instances;
+  if ((record->use != StorageBufferUse::CpuWritten) && !instances) {
     drop_operation("update_storage_buffer: the GPU writes this buffer");
     return;
   }
+  // bgfx counts the start in the buffer's vertices: whole instances for
+  // an Instances buffer.
+  const std::uint32_t perVertex = instances ? kInstanceElements : 1U;
   if ((data == nullptr) || (elementCount == 0U) ||
       (firstElement > record->elementCount) ||
-      (elementCount > (record->elementCount - firstElement))) {
-    drop_operation("update_storage_buffer: range outside the buffer");
+      (elementCount > (record->elementCount - firstElement)) ||
+      ((firstElement % perVertex) != 0U) ||
+      ((elementCount % perVertex) != 0U)) {
+    drop_operation("update_storage_buffer: range outside the buffer or "
+                   "splitting an instance");
     return;
   }
-  bgfx::update(record->handle, firstElement,
+  bgfx::update(record->handle, firstElement / perVertex,
                bgfx::copy(data, elementCount * kStorageElementBytes));
 }
 
@@ -239,7 +266,8 @@ void bgfx_bind_storage_buffer(std::uint32_t unit,
     drop_operation("bind_storage_buffer: stale buffer");
     return;
   }
-  if ((record->use == StorageBufferUse::CpuWritten) &&
+  if (((record->use == StorageBufferUse::CpuWritten) ||
+       (record->use == StorageBufferUse::Instances)) &&
       (access != StorageAccess::Read)) {
     drop_operation("bind_storage_buffer: write access to a CPU-written "
                    "buffer");
