@@ -5,7 +5,18 @@
 
 #pragma once
 
+#include <cstdint>
+
+#include "editor_inspector_metadata.h"
+
 namespace engine::editor {
+
+/// Draws `mask` as one checkbox per bit, labelled with `set`'s layer names,
+/// under a node that summarises it. Sets *modified (when non-null) when a
+/// bit changes; leaves it alone otherwise. UI thread.
+void draw_layer_mask_field(const char *label, std::uint32_t &mask,
+                           bool *modified,
+                           LayerNameSet set = LayerNameSet::Collision) noexcept;
 
 /// Draws every reflected field of `typeName` found at `instance`, applying
 /// editor_inspector_metadata display/range/widget hints; returns true if

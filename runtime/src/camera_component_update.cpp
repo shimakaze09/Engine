@@ -72,17 +72,9 @@ void update_persistent_cameras(World &world, float dt) noexcept {
       return;
     }
 
-    CameraEntry entry{};
-    entry.position = position;
-    entry.target = math::add(position, math::forward(rotation));
-    entry.up = math::up(rotation);
-    entry.fovRadians = camera.fovRadians;
-    entry.nearPlane = camera.nearPlane;
-    entry.farPlane = camera.farPlane;
-    entry.projection = camera.projection;
-    entry.orthographicSize = camera.orthographicSize;
-    entry.blendSpeed = camera.blendSpeed;
-
+    const CameraEntry entry = camera_entry_of(
+        camera, position, math::add(position, math::forward(rotation)),
+        math::up(rotation));
     static_cast<void>(camMgr.push_camera(entity, entry, camera.priority));
   });
 }
@@ -142,8 +134,41 @@ bool camera_component_pose(const World &world, core::Entity entity,
   state.farPlane = camera->farPlane;
   state.projection = camera->projection;
   state.orthographicSize = camera->orthographicSize;
+  state.cullingMask = camera->cullingMask;
   *outState = state;
   return true;
+}
+
+CameraEntry camera_entry_of(const math::CameraComponent &camera,
+                            const math::Vec3 &position,
+                            const math::Vec3 &target,
+                            const math::Vec3 &up) noexcept {
+  CameraEntry entry{};
+  entry.position = position;
+  entry.target = target;
+  entry.up = up;
+  entry.fovRadians = camera.fovRadians;
+  entry.nearPlane = camera.nearPlane;
+  entry.farPlane = camera.farPlane;
+  entry.projection = camera.projection;
+  entry.orthographicSize = camera.orthographicSize;
+  entry.cullingMask = camera.cullingMask;
+  entry.blendSpeed = camera.blendSpeed;
+  return entry;
+}
+
+renderer::CameraState camera_state_of(const CameraEntry &entry) noexcept {
+  renderer::CameraState state{};
+  state.position = entry.position;
+  state.target = entry.target;
+  state.up = entry.up;
+  state.fovRadians = entry.fovRadians;
+  state.nearPlane = entry.nearPlane;
+  state.farPlane = entry.farPlane;
+  state.projection = entry.projection;
+  state.orthographicSize = entry.orthographicSize;
+  state.cullingMask = entry.cullingMask;
+  return state;
 }
 
 bool world_has_active_camera(const World &world) noexcept {

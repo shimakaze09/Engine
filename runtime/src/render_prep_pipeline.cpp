@@ -322,22 +322,49 @@ void track_motion(DrawMotionHistory *history, Entity entity,
   entry.generation = entity.generation;
 }
 
-/// What a chunk job culls by: the camera's frustum and the auxiliary
-/// passes' inputs.
+/// What a chunk job culls by: the camera's frustum and culling mask, and
+/// the auxiliary passes' inputs.
 struct DrawCulling final {
   math::Frustum camera{};
+  std::uint32_t cullingMask = math::kRenderLayersAll;
   AuxiliaryCulling auxiliary{};
 };
 
-/// The pass mask of a draw whose world box is `center`, `half`: the
-/// camera's, else the auxiliary passes that want it.
+/// What a draw is, for culling: its world box (`center`, `half`), the
+/// render layers it is on and whether it casts shadows.
+struct DrawBounds final {
+  math::Vec3 center{};
+  math::Vec3 half{};
+  std::uint32_t layers = math::kRenderLayerDefault;
+  bool castShadows = true;
+};
+
+/// The pass mask of `draw`: the camera's when the camera sees it, else the
+/// auxiliary passes that want it. A draw on none of the camera's layers is
+/// the camera's to hide and so casts no shadow in its view; one that casts
+/// none is in no shadow map, which a camera-visible draw marks with
+/// kPassNoShadow, since the shadow passes take every camera draw.
 std::uint16_t draw_pass_mask(const DrawCulling &culling,
-                             const math::Vec3 &center,
-                             const math::Vec3 &half) noexcept {
-  return math::frustum_excludes_box(culling.camera, center, half)
-             ? auxiliary_pass_mask(culling.auxiliary, culling.camera, center,
-                                   half)
-             : renderer::kPassCamera;
+                             const DrawBounds &draw) noexcept {
+  const bool layerVisible = (draw.layers & culling.cullingMask) != 0U;
+  std::uint16_t mask = 0U;
+  if (layerVisible &&
+      !math::frustum_excludes_box(culling.camera, draw.center, draw.half)) {
+    mask = renderer::kPassCamera;
+  } else {
+    mask = auxiliary_pass_mask(culling.auxiliary, culling.camera, draw.center,
+                               draw.half);
+    if (!layerVisible) {
+      mask = static_cast<std::uint16_t>(mask & ~renderer::kPassShadowCaster);
+    }
+  }
+  if (!draw.castShadows) {
+    mask = static_cast<std::uint16_t>(mask & ~renderer::kPassShadowCaster);
+    if ((mask & renderer::kPassCamera) != 0U) {
+      mask |= renderer::kPassNoShadow;
+    }
+  }
+  return mask;
 }
 
 /// The material of material slot `slot`: the entity's resolved material
@@ -401,12 +428,13 @@ void emit_mesh_draw(const RenderPrepChunkJobData &jobData,
   if (peeked == nullptr) {
     return;
   }
-  math::Vec3 center{};
-  math::Vec3 half{};
+  DrawBounds draw{};
   math::transform_aabb(transform.matrix, peeked->boundsCenter,
-                       peeked->boundsHalfExtents, &center, &half);
-  const std::uint16_t passMask =
-      draw_pass_mask(culling, center, half);
+                       peeked->boundsHalfExtents, &draw.center, &draw.half);
+  draw.layers = meshComponent.layers;
+  draw.castShadows = meshComponent.castShadows;
+  const math::Vec3 &center = draw.center;
+  const std::uint16_t passMask = draw_pass_mask(culling, draw);
   const renderer::MeshHandle runtimeMesh = (passMask != 0U)
       ? renderer::resolve_mesh_asset(jobData.assetDatabase,
                                      meshComponent.meshAssetId)
@@ -437,6 +465,90 @@ void emit_mesh_draw(const RenderPrepChunkJobData &jobData,
   track_motion(jobData.motion, entity, command);
   submit_mesh_sections(jobData, localBuffer, command, *mesh, center,
                        jobData.world->get_material_slots_ptr(entity));
+}
+
+/// The mesh LOD `lodIndex` of `foliage` draws with, resolved, and its
+/// handle in *outHandle; nullptr when it has none or it is not loaded.
+const renderer::GpuMesh *
+foliage_lod_mesh(const RenderPrepChunkJobData &jobData,
+                 const FoliagePatchComponent &foliage, std::uint32_t lodIndex,
+                 renderer::MeshHandle *outHandle) noexcept {
+  const content::AssetId meshAsset =
+      fallback_foliage_mesh_asset(foliage, lodIndex);
+  if (meshAsset == content::kInvalidAssetId) {
+    return nullptr;
+  }
+  *outHandle = renderer::resolve_mesh_asset(jobData.assetDatabase, meshAsset);
+  return (*outHandle != renderer::kInvalidMeshHandle)
+             ? renderer::lookup_gpu_mesh(jobData.meshRegistry, *outHandle)
+             : nullptr;
+}
+
+/// Submits each instance of `foliage`, on the default render layer and
+/// casting shadows, that a pass wants: its LOD's mesh under the instance's
+/// offset and scale in the patch's transform, culled by bounds the wind
+/// sway can reach.
+void emit_foliage_draws(const RenderPrepChunkJobData &jobData,
+                        renderer::CommandBufferBuilder &localBuffer,
+                        Entity entity, const WorldTransform &transform,
+                        const FoliagePatchComponent &foliage,
+                        const DrawCulling &culling) noexcept {
+  std::uint32_t instanceCount = foliage.instanceCount;
+  if (instanceCount >
+      static_cast<std::uint32_t>(FoliagePatchComponent::kMaxInstances)) {
+    instanceCount =
+        static_cast<std::uint32_t>(FoliagePatchComponent::kMaxInstances);
+  }
+
+  for (std::uint32_t instanceIndex = 0U; instanceIndex < instanceCount;
+       ++instanceIndex) {
+    const FoliageInstance &instance = foliage.instances[instanceIndex];
+    std::uint32_t lodIndex = instance.lodIndex;
+    if (lodIndex >=
+        static_cast<std::uint32_t>(FoliagePatchComponent::kMaxLods)) {
+      lodIndex = 0U;
+    }
+
+    renderer::MeshHandle runtimeMesh = renderer::kInvalidMeshHandle;
+    const renderer::GpuMesh *mesh =
+        foliage_lod_mesh(jobData, foliage, lodIndex, &runtimeMesh);
+    if (mesh == nullptr) {
+      continue;
+    }
+
+    const float safeScale = (instance.scale > 0.0F) ? instance.scale : 1.0F;
+    const math::Mat4 instanceLocal =
+        math::compose_trs(instance.offset, math::Quat(),
+                          math::Vec3(safeScale, safeScale, safeScale));
+    const math::Mat4 model = math::mul(transform.matrix, instanceLocal);
+    // Foliage is on the default render layer and casts shadows.
+    DrawBounds draw{};
+    renderer::draw_world_bounds(model, mesh->boundsCenter,
+                                mesh->boundsHalfExtents, foliage.windStrength,
+                                &draw.center, &draw.half);
+    const math::Vec3 &center = draw.center;
+    const std::uint16_t passMask = draw_pass_mask(culling, draw);
+    if (passMask == 0U) {
+      continue;
+    }
+
+    renderer::DrawCommand command{};
+    command.entity = entity.index;
+    command.mesh = runtimeMesh;
+    command.passMask = passMask;
+    command.material.albedo = foliage.albedo;
+    command.material.roughness = foliage.roughness;
+    command.material.metallic = foliage.metallic;
+    command.material.opacity = foliage.opacity;
+    command.modelMatrix = model;
+    command.foliageWindStrength = foliage.windStrength;
+    command.foliageWindFrequency = foliage.windFrequency;
+    command.foliageWindPhase = instance.phase;
+    command.foliageLodIndex = lodIndex;
+    command.sortKey.value = build_draw_sort_key(command.material, runtimeMesh,
+                                                center, jobData.view);
+    submit_mesh_sections(jobData, localBuffer, command, *mesh, center);
+  }
 }
 
 void render_prep_chunk_job(void *userData) noexcept {
@@ -471,6 +583,7 @@ void render_prep_chunk_job(void *userData) noexcept {
   DrawCulling culling{};
   culling.camera = math::frustum_from_view_projection(view.viewProjection,
                                                       jobData->depthZeroOne);
+  culling.cullingMask = view.cullingMask;
   prepare_auxiliary_culling(jobData->auxiliary, jobData->depthZeroOne,
                             &culling.auxiliary);
 
@@ -484,75 +597,9 @@ void render_prep_chunk_job(void *userData) noexcept {
 
     const FoliagePatchComponent *foliage =
         jobData->world->get_foliage_patch_component_ptr(entities[i]);
-    if (foliage == nullptr) {
-      continue;
-    }
-
-    std::uint32_t instanceCount = foliage->instanceCount;
-    if (instanceCount >
-        static_cast<std::uint32_t>(FoliagePatchComponent::kMaxInstances)) {
-      instanceCount =
-          static_cast<std::uint32_t>(FoliagePatchComponent::kMaxInstances);
-    }
-
-    for (std::uint32_t instanceIndex = 0U; instanceIndex < instanceCount;
-         ++instanceIndex) {
-      const FoliageInstance &instance = foliage->instances[instanceIndex];
-      std::uint32_t lodIndex = instance.lodIndex;
-      if (lodIndex >=
-          static_cast<std::uint32_t>(FoliagePatchComponent::kMaxLods)) {
-        lodIndex = 0U;
-      }
-
-      const content::AssetId meshAsset =
-          fallback_foliage_mesh_asset(*foliage, lodIndex);
-      if (meshAsset == content::kInvalidAssetId) {
-        continue;
-      }
-
-      const renderer::MeshHandle runtimeMesh =
-          renderer::resolve_mesh_asset(jobData->assetDatabase, meshAsset);
-      if (runtimeMesh == renderer::kInvalidMeshHandle) {
-        continue;
-      }
-
-      const renderer::GpuMesh *mesh =
-          renderer::lookup_gpu_mesh(jobData->meshRegistry, runtimeMesh);
-      if (mesh == nullptr) {
-        continue;
-      }
-
-      const float safeScale = (instance.scale > 0.0F) ? instance.scale : 1.0F;
-      const math::Mat4 instanceLocal =
-          math::compose_trs(instance.offset, math::Quat(),
-                            math::Vec3(safeScale, safeScale, safeScale));
-      const math::Mat4 model = math::mul(transforms[i].matrix, instanceLocal);
-      math::Vec3 center{};
-      math::Vec3 half{};
-      renderer::draw_world_bounds(model, mesh->boundsCenter,
-                                  mesh->boundsHalfExtents,
-                                  foliage->windStrength, &center, &half);
-      const std::uint16_t passMask = draw_pass_mask(culling, center, half);
-      if (passMask == 0U) {
-        continue;
-      }
-
-      renderer::DrawCommand command{};
-      command.entity = entities[i].index;
-      command.mesh = runtimeMesh;
-      command.passMask = passMask;
-      command.material.albedo = foliage->albedo;
-      command.material.roughness = foliage->roughness;
-      command.material.metallic = foliage->metallic;
-      command.material.opacity = foliage->opacity;
-      command.modelMatrix = model;
-      command.foliageWindStrength = foliage->windStrength;
-      command.foliageWindFrequency = foliage->windFrequency;
-      command.foliageWindPhase = instance.phase;
-      command.foliageLodIndex = lodIndex;
-      command.sortKey.value =
-          build_draw_sort_key(command.material, runtimeMesh, center, view);
-      submit_mesh_sections(*jobData, localBuffer, command, *mesh, center);
+    if (foliage != nullptr) {
+      emit_foliage_draws(*jobData, localBuffer, entities[i], transforms[i],
+                         *foliage, culling);
     }
   }
 }
@@ -625,6 +672,7 @@ RenderPrepView make_render_prep_view(const renderer::CameraState &camera,
       renderer::camera_depth_range(camera);
   view.nearPlane = depthRange.nearPlane;
   view.farPlane = depthRange.farPlane;
+  view.cullingMask = camera.cullingMask;
   return view;
 }
 

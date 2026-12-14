@@ -113,6 +113,18 @@ void write_quat(core::JsonWriter &writer, const char *key,
 bool read_float_array(const core::JsonParser &parser,
                       const core::JsonValue &arrayValue, float *outValues,
                       std::size_t expectedCount) noexcept;
+/// Reads an optional float field strictly: absent leaves `*out` (the
+/// caller's default), present and a number assigns it, present and anything
+/// else fails with an Error naming the field, because loading the default
+/// would overwrite the authored value on the next save.
+bool read_optional_float_strict(const core::JsonParser &parser,
+                                const core::JsonValue &object, const char *key,
+                                float *out) noexcept;
+
+/// Wire keys of the mesh and material references a component carries.
+inline constexpr const char *kMeshRefField = "mesh";
+inline constexpr const char *kMaterialRefField = "material";
+
 /// Reads a Vec2 from a 2-element float array.
 bool read_vec2(const core::JsonParser &parser, const core::JsonValue &value,
                math::Vec2 *outVec) noexcept;

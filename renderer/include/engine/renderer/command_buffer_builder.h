@@ -118,6 +118,10 @@ inline constexpr std::uint16_t kPassReflectionProbe = 1024U;
 /// pass draws it (bit 11). Without the bit a draw's motion is its view's
 /// camera motion alone.
 inline constexpr std::uint16_t kPassVelocity = 2048U;
+/// A camera draw that casts no shadow: the shadow passes, which take every
+/// camera draw as a caster, skip it (bit 12). Auxiliary draws cast only
+/// under kPassShadowCaster, so they never carry it.
+inline constexpr std::uint16_t kPassNoShadow = 4096U;
 
 // Field order is cache-conscious: sort key, hot per-draw identity, and
 // material are first. The matrices are appended last because each is
