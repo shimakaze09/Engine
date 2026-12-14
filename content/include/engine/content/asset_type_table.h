@@ -14,7 +14,11 @@ namespace engine::content {
 
 /// How an asset of a type reaches the runtime.
 enum class AssetSourcePolicy : std::uint8_t {
-  /// The authored file is loaded as it is.
+  /// The authored file is what the runtime addresses, so it is the form
+  /// the catalog records: loaded as it is, or, for a surface, through
+  /// the shader binaries its cook writes beside it, which the shader
+  /// system finds from the surface's own path as it finds the engine's
+  /// from theirs.
   Source,
   /// The authored source is cooked by the packer into the runtime form.
   Cooked,
@@ -61,7 +65,7 @@ enum class AssetPrimaryAction : std::uint8_t {
   X(ParticleSystem, "Particle System", Source, EditInPlace, (".particles"),    \
     ())                                                                        \
   X(PostProfile, "Post Profile", Source, EditInPlace, (".postprofile"), ())    \
-  X(Surface, "Surface", Cooked, Select, (".surface"), ())
+  X(Surface, "Surface", Source, Select, (".surface"), ())
 
 /// Tags every asset record, index entry and query carries.
 enum class AssetTypeTag : std::uint8_t {
