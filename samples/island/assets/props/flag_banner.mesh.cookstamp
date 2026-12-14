@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH fbc6f17792caaa53
-IMPORT_HASH 275ff06c6a9af88b
+IMPORT_HASH 275c8a6c6a981562
 PLATFORM Any
 SOURCE_GUID d9c47a7e-ef99-47b1-81a2-0941c8ce7e5b
 DEP_HASH 5f97b349be197405 flag_banner.bin
@@ -10,4 +10,4 @@ ASSET 432408a2e33116bc flag_banner.mesh
 OUTPUT 3cf8c14dd152333b flag_banner.mesh.cookmeta
 OUTPUT 1d94786231bae354 flag_banner.mesh.hull
 OUTPUT fc2ed59c11191d2c .thumbnails/flag_banner.mesh.png
-OUTPUT 4ab66ca6f73eaec6 .thumbnails/flag_banner.mesh.checksum
+OUTPUT 6cd98e4adfaaaff5 .thumbnails/flag_banner.mesh.checksum

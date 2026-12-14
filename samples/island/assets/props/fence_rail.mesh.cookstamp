@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH f3bc10817a2e0c49
-IMPORT_HASH 275ff06c6a9af88b
+IMPORT_HASH 275c8a6c6a981562
 PLATFORM Any
 SOURCE_GUID fd9d2695-0d7f-432e-9f87-ec1c78ac0a83
 DEP_HASH 77b111fdac8ae865 fence_rail.bin
@@ -10,4 +10,4 @@ ASSET 432408a2e33116bc fence_rail.mesh
 OUTPUT a5ed1aaaffa607d4 fence_rail.mesh.cookmeta
 OUTPUT 060326448b751528 fence_rail.mesh.hull
 OUTPUT c25e45247bd7a303 .thumbnails/fence_rail.mesh.png
-OUTPUT b7359fb1ce7ef140 .thumbnails/fence_rail.mesh.checksum
+OUTPUT 8c80bdbdaea6364f .thumbnails/fence_rail.mesh.checksum

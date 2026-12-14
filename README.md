@@ -1301,7 +1301,19 @@ Tool behavior:
   slot's material: slot 0 is the Mesh component's, and a Material Slots
   component (Add Component > Rendering) names slots 1 to 15, an empty one
   drawing with slot 0's (`engine_integration_render_prep_mesh_sections`,
-  `engine_unit_mesh_section_draw`, `engine_unit_material_slots_codec`)
+  `engine_unit_mesh_section_draw`, `engine_unit_material_slots_codec`).
+  With `primitivesAsSections` (Primitives As Sections in the Inspector) a
+  cook takes the whole selected glTF mesh instead of one primitive: its
+  primitives become one mesh's sections in order, the vertices taking
+  every stream any of them has (a primitive without UVs gets zeros, one
+  without colours white), and a section's slot numbers its glTF material
+  among the mesh's distinct ones as they first appear. Under
+  `importAllPrimitives` too, every other mesh cooks the same way to
+  `<source>.<mesh>.mesh`, and the model prefab gives a node one entity
+  for its mesh, with its first section's material
+  (`engine_unit_mesh_sections_cook`,
+  `engine_integration_asset_packer_mesh_sections`,
+  `engine_integration_asset_packer_model_prefab`)
 - Keys a cook to no host: the stamp reads `PLATFORM Any`, so a cook
   committed on one OS is up to date on every other, and
   `tools/check_asset_identity.py` fails a committed stamp keyed to a

@@ -5,7 +5,8 @@
 //
 // Usage: asset_model_prefab_host <prefab> <source guid> <mode>, where mode
 // is "y" (model_hierarchy.gltf cooked Y-up at scale 1), "z" (the same,
-// cooked as Z-up at scale 0.5) or "skinned" (character.gltf).
+// cooked as Z-up at scale 0.5), "sections" (the same, Y-up with its
+// primitives as sections) or "skinned" (character.gltf).
 
 #include <cmath>
 #include <cstdio>
@@ -155,6 +156,27 @@ void check_hierarchy(const World &world, const engine::core::AssetGuid &guid,
         "a node without a mesh carries none");
 }
 
+/// model_hierarchy.gltf cooked Y-up under primitivesAsSections: the
+/// crate mesh's two primitives are one mesh of sections on Load itself.
+void check_sections(const World &world, const engine::core::AssetGuid &guid) {
+  check(alive(world) == 7U, "the root and six nodes, no member per primitive");
+  check(named(world, "Crate_0") == kInvalidEntity,
+        "a primitive of a mesh of sections is not an entity");
+  check(under(world, "Lamp", "Load") && under(world, "Load", "Cart"),
+        "the nodes hang where the glTF puts them");
+  const engine::runtime::MeshComponent crate = mesh_of(world, "Load");
+  check(crate.meshRef ==
+            engine::core::AssetRef{
+                guid, engine::content::asset_local_id("Crate.mesh")},
+        "the node names its mesh of sections");
+  check(vec_is(crate.albedo, 0.5F, 0.25F, 0.125F) && (crate.opacity == 1.0F),
+        "it takes its first section's material's factors");
+  check(
+      mesh_of(world, "Wheel").meshRef ==
+          engine::core::AssetRef{guid, engine::content::asset_local_id("mesh")},
+      "the selected mesh's node names the primary");
+}
+
 void check_skinned(const World &world, const engine::core::AssetGuid &guid) {
   check(alive(world) == 2U, "the root and the skinned mesh node, no joints");
   check(under(world, "characterMesh", "character"),
@@ -170,7 +192,8 @@ void check_skinned(const World &world, const engine::core::AssetGuid &guid) {
 
 int main(int argc, char **argv) {
   if (argc != 4) {
-    std::fprintf(stderr, "usage: %s <prefab> <source guid> <y|z|skinned>\n",
+    std::fprintf(stderr,
+                 "usage: %s <prefab> <source guid> <y|z|skinned|sections>\n",
                  argv[0]);
     return 2;
   }
@@ -186,6 +209,8 @@ int main(int argc, char **argv) {
   }
   if (std::strcmp(argv[3], "skinned") == 0) {
     check_skinned(*world, guid);
+  } else if (std::strcmp(argv[3], "sections") == 0) {
+    check_sections(*world, guid);
   } else {
     check_hierarchy(*world, guid, std::strcmp(argv[3], "z") == 0);
   }

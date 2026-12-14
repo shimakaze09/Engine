@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH 5705a945f17ab190
-IMPORT_HASH 275ff06c6a9af88b
+IMPORT_HASH 275c8a6c6a981562
 PLATFORM Any
 SOURCE_GUID 0a4354b0-f3c6-4086-9fb8-a14e61e121f3
 DEP_HASH 11ecd16fae9916ab mushroom.bin
@@ -10,4 +10,4 @@ ASSET 432408a2e33116bc mushroom.mesh
 OUTPUT 72edca25b9d5e940 mushroom.mesh.cookmeta
 OUTPUT 650744432c0ad81b mushroom.mesh.hull
 OUTPUT 838ba8a64decea62 .thumbnails/mushroom.mesh.png
-OUTPUT 68a5c60a0b028622 .thumbnails/mushroom.mesh.checksum
+OUTPUT df60231db71f7f7f .thumbnails/mushroom.mesh.checksum

@@ -1,10 +1,12 @@
 // Implements the glTF mesh importer: a .gltf or .glb source cooks to one
-// .mesh (the primitive its import settings select) with its .cookmeta,
-// convex hull and thumbnail, and under importAllPrimitives every other
-// primitive likewise as a sub-asset beside it and a model prefab of its
-// node hierarchy, plus a .skel and one .anim per clip when the source is
-// skinned. The primary's .cookmeta records what became of each primitive
-// of a source that holds more than one.
+// .mesh (the primitive its import settings select, or under
+// primitivesAsSections every primitive of the selected glTF mesh, a
+// section each) with its .cookmeta, convex hull and thumbnail, and under
+// importAllPrimitives the rest of the source likewise as sub-assets
+// beside it and a model prefab of its node hierarchy, plus a .skel and
+// one .anim per clip when the source is skinned. The primary's .cookmeta
+// records what became of each primitive of a source that holds more than
+// one.
 
 #include <cstddef>
 #include <cstdint>
@@ -32,23 +34,15 @@ namespace {
 /// A .mesh holds one primitive, so unless importAllPrimitives cooks the
 /// rest as sub-assets, a cook takes one mesh's one primitive and nothing
 /// else of the file. Says so, naming what it leaves behind and how to
-/// choose another or take them all, and says when a requested index is
-/// out of range and the first is cooked instead, so no part of a model
-/// goes missing without a word -- Unreal's importer reports what it
+/// choose another or take them all, and says when a requested primitive
+/// index is out of range and the first is cooked instead, so no part of a
+/// model goes missing without a word -- Unreal's importer reports what it
 /// skipped in the same way. At most kListed parts are named; the rest are
 /// counted.
 void report_uncooked_primitives(const cgltf_data &data,
                                 const ImportSettings &requested,
                                 cgltf_size meshIdx, cgltf_size primIdx,
                                 const char *inputPath) noexcept {
-  if (static_cast<cgltf_size>(requested.meshIndex) != meshIdx) {
-    std::fprintf(stderr,
-                 "warning: importSettings.meshIndex %d is out of range (%s "
-                 "holds %zu meshes); mesh %zu is cooked\n",
-                 requested.meshIndex, inputPath,
-                 static_cast<std::size_t>(data.meshes_count),
-                 static_cast<std::size_t>(meshIdx));
-  }
   if ((static_cast<cgltf_size>(requested.meshIndex) == meshIdx) &&
       (static_cast<cgltf_size>(requested.primitiveIndex) != primIdx)) {
     std::fprintf(
@@ -101,6 +95,64 @@ void report_uncooked_primitives(const cgltf_data &data,
               : "");
       ++listed;
     }
+  }
+}
+
+/// Under primitivesAsSections a .mesh holds one glTF mesh, so unless
+/// importAllPrimitives cooks the rest as sub-assets, a cook takes the
+/// selected mesh and nothing else of the file. Says so as
+/// report_uncooked_primitives does, naming each mesh left out.
+void report_uncooked_meshes(const cgltf_data &data,
+                            const ImportSettings &requested, cgltf_size meshIdx,
+                            const char *inputPath) noexcept {
+  if ((data.meshes_count <= 1U) || requested.importAllPrimitives) {
+    return;
+  }
+  std::fprintf(stderr,
+               "warning: %s holds %zu meshes; a .mesh of sections holds one, "
+               "so mesh %zu is cooked and the other %zu are not imported "
+               "(choose one with importSettings.meshIndex in %s.meta, or cook "
+               "them all with importSettings.importAllPrimitives):\n",
+               inputPath, static_cast<std::size_t>(data.meshes_count),
+               static_cast<std::size_t>(meshIdx),
+               static_cast<std::size_t>(data.meshes_count) - 1U, inputPath);
+  constexpr std::size_t kListed = 16U;
+  std::size_t listed = 0U;
+  for (cgltf_size m = 0U; m < data.meshes_count; ++m) {
+    if (m == meshIdx) {
+      continue;
+    }
+    if (listed == kListed) {
+      std::fprintf(stderr, "  ... and %zu more\n",
+                   static_cast<std::size_t>(data.meshes_count) - 1U - kListed);
+      return;
+    }
+    std::fprintf(stderr, "  not imported: mesh %zu '%s' (%zu primitives)\n",
+                 static_cast<std::size_t>(m),
+                 (data.meshes[m].name != nullptr) ? data.meshes[m].name : "",
+                 static_cast<std::size_t>(data.meshes[m].primitives_count));
+    ++listed;
+  }
+}
+
+/// Says what of the file a cook leaves out: a requested mesh out of range
+/// and the first cooked instead, then what report_uncooked_meshes or
+/// report_uncooked_primitives says for the settings.
+void report_uncooked(const cgltf_data &data, const ImportSettings &requested,
+                     cgltf_size meshIdx, cgltf_size primIdx,
+                     const char *inputPath) noexcept {
+  if (static_cast<cgltf_size>(requested.meshIndex) != meshIdx) {
+    std::fprintf(stderr,
+                 "warning: importSettings.meshIndex %d is out of range (%s "
+                 "holds %zu meshes); mesh %zu is cooked\n",
+                 requested.meshIndex, inputPath,
+                 static_cast<std::size_t>(data.meshes_count),
+                 static_cast<std::size_t>(meshIdx));
+  }
+  if (requested.primitivesAsSections) {
+    report_uncooked_meshes(data, requested, meshIdx, inputPath);
+  } else {
+    report_uncooked_primitives(data, requested, meshIdx, primIdx, inputPath);
   }
 }
 
@@ -270,27 +322,36 @@ struct PrimitiveCook final {
 /// distinct from a write that failed.
 constexpr int kPrimitiveUnreadable = 5;
 
-/// Cooks one primitive into `outputPath` with its .cookmeta, convex hull
-/// and thumbnail, appending each committed file to `outputs` and leaving
-/// the primitive in `outData`. `recorded` is what its .cookmeta says was
-/// cooked: the primitive's own mesh and primitive index. Returns 0, or
-/// the packer's exit code after explaining the failure on stderr.
-int cook_primitive(const PrimitiveCook &cook, const cgltf_primitive &primitive,
-                   const char *outputPath, const ImportSettings &recorded,
-                   std::vector<std::string> *outputs, PrimitiveData *outData) {
+/// Reads one primitive into `out` as the source holds it. Returns 0, or
+/// kPrimitiveUnreadable after explaining on stderr why it cannot cook.
+int read_primitive(const PrimitiveCook &cook, const cgltf_primitive &primitive,
+                   PrimitiveData *out) {
   const ImportSettings &settings = *cook.settings;
-  PrimitiveData &primitiveData = *outData;
-  if (!extract_primitive(&primitive, &primitiveData, cook.jointRemap,
+  if (!extract_primitive(&primitive, out, cook.jointRemap,
                          settings.generateNormals)) {
     return kPrimitiveUnreadable;
   }
-  if (primitiveData.hasSkin && (settings.upAxis != 1)) {
+  if (out->hasSkin && (settings.upAxis != 1)) {
     // The skeleton's inverse binds are not rotated with the mesh, so an
     // axis conversion would desync the two; reject rather than desync.
     std::fprintf(stderr, "error: upAxis conversion is unsupported for skinned "
                          "meshes — re-export the source Y-up\n");
     return kPrimitiveUnreadable;
   }
+  return 0;
+}
+
+/// Converts `outData` as the import settings say and cooks it into
+/// `outputPath` with its .cookmeta, convex hull and thumbnail, appending
+/// each committed file to `outputs`. `recorded` is what its .cookmeta
+/// says was cooked. Returns 0, or the packer's exit code after explaining
+/// the failure on stderr.
+int write_primitive_outputs(const PrimitiveCook &cook, const char *outputPath,
+                            const ImportSettings &recorded,
+                            std::vector<std::string> *outputs,
+                            PrimitiveData *outData) {
+  const ImportSettings &settings = *cook.settings;
+  PrimitiveData &primitiveData = *outData;
   apply_up_axis_to_primitive(&primitiveData, settings.upAxis);
   if (settings.generateNormals) {
     generate_normals_for_primitive(&primitiveData);
@@ -346,6 +407,167 @@ int cook_primitive(const PrimitiveCook &cook, const cgltf_primitive &primitive,
     if (file_exists(thumbChecksumPath)) {
       outputs->emplace_back(thumbChecksumPath);
     }
+  }
+  return 0;
+}
+
+/// Cooks one primitive into `outputPath` as write_primitive_outputs does,
+/// leaving it in `outData`. `recorded` is what its .cookmeta says was
+/// cooked: the primitive's own mesh and primitive index.
+int cook_primitive(const PrimitiveCook &cook, const cgltf_primitive &primitive,
+                   const char *outputPath, const ImportSettings &recorded,
+                   std::vector<std::string> *outputs, PrimitiveData *outData) {
+  const int readExitCode = read_primitive(cook, primitive, outData);
+  return (readExitCode != 0)
+             ? readExitCode
+             : write_primitive_outputs(cook, outputPath, recorded, outputs,
+                                       outData);
+}
+
+/// What cooking a glTF's meshes shares.
+struct ModelCook final {
+  const PrimitiveCook *cook = nullptr;
+  const cgltf_data *data = nullptr;
+  std::vector<std::string> *outputs = nullptr;
+  /// Every primitive cooked, with the file it went into; the primary's
+  /// first.
+  std::vector<CookedPrimitive> *cooked = nullptr;
+  SourceContentsRecord *record = nullptr;
+};
+
+/// The readable primitives of one glTF mesh, each with its section's
+/// material slot.
+struct MeshParts final {
+  std::vector<PrimitiveData> parts{};
+  std::vector<std::uint32_t> slots{};
+  /// Each part's primitive index in the mesh.
+  std::vector<std::size_t> primitives{};
+  /// The mesh's distinct materials in the order they first appear; a
+  /// material's index here is its slot.
+  std::vector<const cgltf_material *> materials{};
+};
+
+/// The name a diagnostic gives glTF mesh `m`.
+const char *mesh_label(const cgltf_data &data, std::size_t m) {
+  return (data.meshes[m].name != nullptr) ? data.meshes[m].name : "";
+}
+
+/// Reads every primitive of glTF mesh `m` into `out`. One that cannot be
+/// read is named on stderr and in the record as not imported, and the
+/// rest still cook.
+void read_mesh_parts(const ModelCook &model, std::size_t m, MeshParts *out) {
+  const cgltf_mesh &mesh = model.data->meshes[m];
+  for (cgltf_size p = 0U; p < mesh.primitives_count; ++p) {
+    PrimitiveData part{};
+    if (read_primitive(*model.cook, mesh.primitives[p], &part) != 0) {
+      std::fprintf(stderr,
+                   "warning: not imported: mesh %zu '%s' primitive %zu: it "
+                   "cannot be cooked (see the error above)\n",
+                   m, mesh_label(*model.data, m), static_cast<std::size_t>(p));
+      mark_not_imported(model.record, m, p,
+                        "it cannot be cooked (the cook log says why)");
+      continue;
+    }
+    const cgltf_material *material = mesh.primitives[p].material;
+    std::uint32_t slot = 0U;
+    while ((slot < out->materials.size()) &&
+           (out->materials[slot] != material)) {
+      ++slot;
+    }
+    if (slot == out->materials.size()) {
+      out->materials.push_back(material);
+    }
+    out->parts.push_back(std::move(part));
+    out->slots.push_back(slot);
+    out->primitives.push_back(p);
+  }
+}
+
+/// Cooks every primitive of glTF mesh `m` into `outputPath` as one mesh,
+/// a section each, as write_primitive_outputs does, leaving it in
+/// `outData` and naming each primitive as cooked there. `recorded` is what
+/// its .cookmeta says was cooked. Returns kPrimitiveUnreadable, with the
+/// primitives it read named as not imported, when none can be read or
+/// they cannot share one mesh.
+int cook_mesh_sections(const ModelCook &model, std::size_t m,
+                       const char *outputPath, const ImportSettings &recorded,
+                       PrimitiveData *outData) {
+  MeshParts parts{};
+  read_mesh_parts(model, m, &parts);
+  if (parts.parts.empty()) {
+    return kPrimitiveUnreadable;
+  }
+  if (!combine_primitives(parts.parts, parts.slots, outData)) {
+    for (const std::size_t p : parts.primitives) {
+      mark_not_imported(model.record, m, p,
+                        "its mesh's primitives cannot be cooked as one mesh "
+                        "(the cook log says why)");
+    }
+    return kPrimitiveUnreadable;
+  }
+  const int exitCode = write_primitive_outputs(
+      *model.cook, outputPath, recorded, model.outputs, outData);
+  if (exitCode != 0) {
+    return exitCode;
+  }
+  for (const std::size_t p : parts.primitives) {
+    mark_cooked(model.record, m, p, outputPath);
+    model.cooked->push_back(CookedPrimitive{m, p, outputPath});
+  }
+  return 0;
+}
+
+/// Under importSettings.importAllPrimitives, cooks every glTF mesh but
+/// the selected one as sections into "<base>.<mesh name>.mesh" beside the
+/// selected one's output. A mesh with no name, or one whose sanitized
+/// name another mesh already took, is named "mesh<index>" instead. A mesh
+/// none of whose primitives can cook, or whose name still collides, is
+/// named on stderr as not imported and the rest still cook; a failed
+/// write fails the cook.
+int cook_other_meshes(const ModelCook &model, std::size_t selectedMesh,
+                      const std::string &base, const ImportSettings &cooked) {
+  std::unordered_set<std::string> usedNames{};
+  for (std::size_t m = 0U; m < model.data->meshes_count; ++m) {
+    if (m == selectedMesh) {
+      continue;
+    }
+    const char *label = mesh_label(*model.data, m);
+    std::string name{};
+    if (!derive_unique_clip_name((label[0] != '\0')
+                                     ? std::string(label)
+                                     : "mesh" + std::to_string(m),
+                                 m, &usedNames, &name) &&
+        !derive_unique_clip_name("mesh" + std::to_string(m), m, &usedNames,
+                                 &name)) {
+      std::fprintf(stderr,
+                   "warning: not imported: mesh %zu '%s': its sub-asset name "
+                   "\"%s\" is taken by another mesh\n",
+                   m, label, name.c_str());
+      for (std::size_t p = 0U; p < model.data->meshes[m].primitives_count;
+           ++p) {
+        mark_not_imported(model.record, m, p,
+                          "its sub-asset name is taken by another mesh");
+      }
+      continue;
+    }
+    const std::string subPath = base + "." + name + ".mesh";
+    ImportSettings recorded = cooked;
+    recorded.meshIndex = static_cast<std::int32_t>(m);
+    PrimitiveData meshData{};
+    const int exitCode =
+        cook_mesh_sections(model, m, subPath.c_str(), recorded, &meshData);
+    if (exitCode == kPrimitiveUnreadable) {
+      std::fprintf(stderr,
+                   "warning: not imported: mesh %zu '%s': it cannot be cooked "
+                   "(see the error above)\n",
+                   m, label);
+      continue;
+    }
+    if (exitCode != 0) {
+      return exitCode;
+    }
+    std::printf("cooked mesh: %s (mesh %zu '%s', %u sections)\n",
+                subPath.c_str(), m, label, section_count(meshData));
   }
   return 0;
 }
@@ -424,34 +646,66 @@ int cook_other_primitives(const PrimitiveCook &cook, const cgltf_data &data,
   return 0;
 }
 
-/// Everything a cook under importAllPrimitives writes beside the selected
-/// primitive: every other primitive, then the model prefab of the node
-/// hierarchy naming them all.
-int cook_all_primitives_outputs(const PrimitiveCook &cook,
-                                const cgltf_data &data,
-                                const ImportSettings &cooked,
-                                std::vector<std::string> *outputs,
-                                std::vector<CookedPrimitive> *primitives,
-                                SourceContentsRecord *record) {
-  const int exitCode =
-      cook_other_primitives(cook, data, cooked, outputs, primitives, record);
+/// Writes the model prefab of the node hierarchy, naming every cooked
+/// primitive, beside the primary, and records it.
+int write_model_prefab(const ModelCook &model) {
+  ModelPrefabCook prefab{};
+  prefab.inputPath = model.cook->inputPath;
+  prefab.prefabPath =
+      cooked_output_base((*model.cooked)[0].path.c_str()) + ".prefab";
+  prefab.rootName =
+      std::filesystem::path(model.cook->inputPath).stem().string();
+  prefab.settings = model.cook->settings;
+  prefab.primitives = model.cooked;
+  const int prefabExitCode =
+      cook_model_prefab(*model.data, prefab, model.outputs);
+  if (prefabExitCode == 0) {
+    model.record->modelPrefab =
+        std::filesystem::path(prefab.prefabPath).filename().generic_string();
+  }
+  return prefabExitCode;
+}
+
+/// The selected primitive cooked into `outputPath`, leaving it in
+/// `primary`; then, under importAllPrimitives, every other primitive and
+/// the model prefab naming them all.
+int cook_selected_primitive(const ModelCook &model,
+                            const cgltf_primitive &selected,
+                            const char *outputPath,
+                            const ImportSettings &cooked,
+                            PrimitiveData *primary) {
+  const int exitCode = cook_primitive(*model.cook, selected, outputPath, cooked,
+                                      model.outputs, primary);
   if (exitCode != 0) {
     return exitCode;
   }
-  ModelPrefabCook prefab{};
-  prefab.inputPath = cook.inputPath;
-  prefab.prefabPath = cooked_output_base((*primitives)[0].path.c_str()) +
-                      ".prefab";
-  prefab.rootName = std::filesystem::path(cook.inputPath).stem().string();
-  prefab.settings = cook.settings;
-  prefab.primitives = primitives;
-  const int prefabExitCode = cook_model_prefab(data, prefab, outputs);
-  if (prefabExitCode == 0) {
-    record->modelPrefab = std::filesystem::path(prefab.prefabPath)
-                              .filename()
-                              .generic_string();
+  model.cooked->push_back(CookedPrimitive{
+      static_cast<std::size_t>(cooked.meshIndex),
+      static_cast<std::size_t>(cooked.primitiveIndex), outputPath});
+  if (!cooked.importAllPrimitives) {
+    return 0;
   }
-  return prefabExitCode;
+  const int othersExitCode =
+      cook_other_primitives(*model.cook, *model.data, cooked, model.outputs,
+                            model.cooked, model.record);
+  return (othersExitCode != 0) ? othersExitCode : write_model_prefab(model);
+}
+
+/// Under primitivesAsSections, the selected glTF mesh cooked as sections
+/// into `outputPath`, leaving it in `primary`; then, under
+/// importAllPrimitives, every other mesh likewise and the model prefab
+/// naming them all.
+int cook_selected_mesh(const ModelCook &model, const char *outputPath,
+                       const ImportSettings &cooked, PrimitiveData *primary) {
+  const auto selected = static_cast<std::size_t>(cooked.meshIndex);
+  const int exitCode =
+      cook_mesh_sections(model, selected, outputPath, cooked, primary);
+  if ((exitCode != 0) || !cooked.importAllPrimitives) {
+    return exitCode;
+  }
+  const int othersExitCode = cook_other_meshes(
+      model, selected, cooked_output_base(outputPath), cooked);
+  return (othersExitCode != 0) ? othersExitCode : write_model_prefab(model);
 }
 
 /// Rewrites the primary output's .cookmeta with what the cook made of
@@ -552,8 +806,7 @@ CookResult cook_gltf(const CookRequest &request) {
           ? static_cast<cgltf_size>(importSettings.primitiveIndex)
           : 0U;
 
-  report_uncooked_primitives(*data, importSettings, meshIdx, primIdx,
-                             inputPath);
+  report_uncooked(*data, importSettings, meshIdx, primIdx, inputPath);
   if ((importSettings.upAxis < 0) || (importSettings.upAxis > 2)) {
     std::fprintf(stderr, "warning: unknown upAxis %d ignored (treated Y-up)\n",
                  importSettings.upAxis);
@@ -561,50 +814,49 @@ CookResult cook_gltf(const CookRequest &request) {
 
   // What was cooked, which the sidecar records: an index out of range
   // falls back to the first, and the sidecar must not claim the request.
+  // A mesh of sections holds every primitive, so it records the first.
   ImportSettings cookedSettings = importSettings;
   cookedSettings.meshIndex = static_cast<std::int32_t>(meshIdx);
-  cookedSettings.primitiveIndex = static_cast<std::int32_t>(primIdx);
+  cookedSettings.primitiveIndex = static_cast<std::int32_t>(
+      importSettings.primitivesAsSections ? 0U : primIdx);
 
   const PrimitiveCook cook{inputPath, sourceHash, &dependencyDigests,
                            importSettingsHash,
                            jointRemap.empty() ? nullptr : &jointRemap,
                            &importSettings};
   PrimitiveData primitiveData{};
-  const int primaryExitCode =
-      cook_primitive(cook, selectedMesh.primitives[primIdx], outputPath,
-                     cookedSettings, &cookedOutputs, &primitiveData);
-  if (primaryExitCode != 0) {
-    cgltf_free(data);
-    return failed(&result, primaryExitCode);
-  }
-  std::vector<CookedPrimitive> primitives{
-      CookedPrimitive{meshIdx, primIdx, outputPath}};
+  std::vector<CookedPrimitive> primitives{};
   SourceContentsRecord record = begin_source_contents(*data);
-  int subExitCode = 0;
-  if (importSettings.importAllPrimitives) {
-    subExitCode = cook_all_primitives_outputs(
-        cook, *data, cookedSettings, &cookedOutputs, &primitives, &record);
-  }
-  if (subExitCode == 0) {
-    subExitCode = record_source_contents(cook, primitiveData, cookedSettings,
-                                         primitives[0], &record);
+  const ModelCook model{&cook, data, &cookedOutputs, &primitives, &record};
+  int exitCode =
+      importSettings.primitivesAsSections
+          ? cook_selected_mesh(model, outputPath, cookedSettings,
+                               &primitiveData)
+          : cook_selected_primitive(model, selectedMesh.primitives[primIdx],
+                                    outputPath, cookedSettings, &primitiveData);
+  if (exitCode == 0) {
+    exitCode = record_source_contents(cook, primitiveData, cookedSettings,
+                                      primitives[0], &record);
   }
   cgltf_free(data);
-  if (subExitCode != 0) {
-    return failed(&result, subExitCode);
+  if (exitCode != 0) {
+    return failed(&result, exitCode);
   }
-  const std::size_t subAssets = primitives.size() - 1U;
+  std::size_t subAssets = 0U;
+  for (const CookedPrimitive &cooked : primitives) {
+    subAssets += (cooked.path != outputPath) ? 1U : 0U;
+  }
 
   char summary[320] = {};
   std::snprintf(summary, sizeof(summary),
-                "packed mesh: vertices=%zu indices=%zu uvs=%s skin=%s -> %s "
-                "(+ .cookmeta)%s",
+                "packed mesh: vertices=%zu indices=%zu sections=%u uvs=%s "
+                "skin=%s -> %s (+ .cookmeta)%s",
                 primitiveData.interleavedVertices.size() /
                     primitive_stride_floats(primitiveData),
-                primitiveData.indices.size(),
+                primitiveData.indices.size(), section_count(primitiveData),
                 primitiveData.hasUVs ? "yes" : "no",
                 primitiveData.hasSkin ? "yes" : "no", outputPath,
-                (subAssets > 0U) ? " and its other primitives as sub-assets"
+                (subAssets > 0U) ? " and the rest of the source as sub-assets"
                                  : "");
   result.summary = summary;
   return result;

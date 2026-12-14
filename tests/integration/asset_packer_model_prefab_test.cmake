@@ -9,6 +9,8 @@
 # - cooked as Z-up at half scale, every node is turned and scaled as its
 #   mesh is;
 # - character.gltf's skin joints are left out of its prefab;
+# - under primitivesAsSections a node's mesh of several primitives is one
+#   entity naming its mesh of sections;
 # - switched off, the prefab is retired with the other sub-assets.
 
 foreach(var ASSET_PACKER HOST HIERARCHY_GLTF SKINNED_GLTF SKINNED_BIN WORKDIR)
@@ -111,6 +113,14 @@ fresh("${skinned}" "${SKINNED_GLTF}" "${SKINNED_BIN}")
 cook("${skinned}" character.gltf "${all}")
 check_prefab("${skinned}/character.prefab" skinned)
 message(STATUS "skinned: the joints are not entities")
+
+# Primitives as sections: a node's mesh of two primitives is one entity
+# naming its mesh of sections, with its first section's material.
+set(sections "${WORKDIR}/sections")
+fresh("${sections}" "${HIERARCHY_GLTF}")
+cook("${sections}" model_hierarchy.gltf "${all},\"primitivesAsSections\":true")
+check_prefab("${sections}/model_hierarchy.prefab" sections)
+message(STATUS "sections: a node's mesh of sections is one entity")
 
 # Switched off: the prefab is retired.
 cook("${y}" model_hierarchy.gltf "")

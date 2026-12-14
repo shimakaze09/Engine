@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH a8aa4fe38d06afb5
-IMPORT_HASH 275ff06c6a9af88b
+IMPORT_HASH 275c8a6c6a981562
 PLATFORM Any
 SOURCE_GUID 31ea8c88-1729-4512-9dee-34df3e9f7d40
 DEP_HASH aa4060f669fbc50d gem.bin
@@ -10,4 +10,4 @@ ASSET 432408a2e33116bc gem.mesh
 OUTPUT 7cb302227622e221 gem.mesh.cookmeta
 OUTPUT b8516516becdd8d7 gem.mesh.hull
 OUTPUT e134dfbb616f473f .thumbnails/gem.mesh.png
-OUTPUT bac44bb024ca00d7 .thumbnails/gem.mesh.checksum
+OUTPUT 1e85e5f54ba78eea .thumbnails/gem.mesh.checksum

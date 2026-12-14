@@ -52,6 +52,15 @@ struct MeshImportSettings final {
   /// Off cooks the selected primitive alone. The sidecar writes it only
   /// when on, so a sidecar that never set it is unchanged.
   bool importAllPrimitives = false;
+  /// Cook all of the selected glTF mesh's primitives into one mesh, a
+  /// section each, as Unity's and Unreal's importers make one mesh of a
+  /// model's submeshes: a section's material slot numbers its glTF
+  /// material among the mesh's distinct ones, in the order they first
+  /// appear. primitiveIndex is then unused. Under importAllPrimitives
+  /// every other glTF mesh is cooked the same way, one sub-asset each,
+  /// and the model prefab gives each node one entity for its mesh. Off
+  /// cooks one primitive per mesh. Written only when on.
+  bool primitivesAsSections = false;
 
   friend constexpr bool operator==(const MeshImportSettings &,
                                    const MeshImportSettings &) = default;

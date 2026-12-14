@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH b2fa255653e955b4
-IMPORT_HASH 275ff06c6a9af88b
+IMPORT_HASH 275c8a6c6a981562
 PLATFORM Any
 SOURCE_GUID c659e8df-e320-4adf-a05a-157a00c29630
 DEP_HASH c50d904c70adeb79 rock_small.bin
@@ -10,4 +10,4 @@ ASSET 432408a2e33116bc rock_small.mesh
 OUTPUT 0dfe569d306e0e62 rock_small.mesh.cookmeta
 OUTPUT a73bf92092ff7fb0 rock_small.mesh.hull
 OUTPUT 63f37b329a017bc1 .thumbnails/rock_small.mesh.png
-OUTPUT 6c4323f5a3053bbe .thumbnails/rock_small.mesh.checksum
+OUTPUT e81e66e998785e2e .thumbnails/rock_small.mesh.checksum

@@ -152,7 +152,9 @@ bool read_mesh_block(const core::JsonParser &parser,
          read_bool_field(parser, block, "generateNormals",
                          &out->generateNormals) &&
          read_bool_field(parser, block, "importAllPrimitives",
-                         &out->importAllPrimitives);
+                         &out->importAllPrimitives) &&
+         read_bool_field(parser, block, "primitivesAsSections",
+                         &out->primitivesAsSections);
 }
 
 /// Reads a texture importSettings block's fields over `out`'s defaults.
@@ -538,6 +540,29 @@ struct SidecarText final {
   }
 };
 
+/// Appends a mesh block's fields, each on its own line at `indent`.
+void append_mesh_fields(SidecarText &text, const MeshImportSettings &mesh,
+                        const char *indent) noexcept {
+  text.append("\n%s\"meshIndex\": %d,"
+              "\n%s\"primitiveIndex\": %d,"
+              "\n%s\"scaleFactor\": %.9g,"
+              "\n%s\"upAxis\": %d,"
+              "\n%s\"generateNormals\": %s",
+              indent, static_cast<int>(mesh.meshIndex), indent,
+              static_cast<int>(mesh.primitiveIndex), indent,
+              static_cast<double>(mesh.scaleFactor), indent,
+              static_cast<int>(mesh.upAxis), indent,
+              mesh.generateNormals ? "true" : "false");
+  // Written only when on: every sidecar from before each setting stays
+  // byte for byte what it was.
+  if (mesh.importAllPrimitives) {
+    text.append(",\n%s\"importAllPrimitives\": true", indent);
+  }
+  if (mesh.primitivesAsSections) {
+    text.append(",\n%s\"primitivesAsSections\": true", indent);
+  }
+}
+
 /// Writes the import settings blocks, one field per line, so a merge
 /// between two branches that each tuned one setting resolves to both
 /// edits rather than one winning. A folder's blocks nest one level
@@ -558,23 +583,8 @@ void append_import_blocks(SidecarText &text,
     opened = true;
   };
   if (sidecar.hasMeshImport) {
-    const MeshImportSettings &mesh = sidecar.meshImport;
     open_block(ImportSettingsKind::Mesh);
-    text.append("\n%s\"meshIndex\": %d,"
-                "\n%s\"primitiveIndex\": %d,"
-                "\n%s\"scaleFactor\": %.9g,"
-                "\n%s\"upAxis\": %d,"
-                "\n%s\"generateNormals\": %s",
-                indent, static_cast<int>(mesh.meshIndex), indent,
-                static_cast<int>(mesh.primitiveIndex), indent,
-                static_cast<double>(mesh.scaleFactor), indent,
-                static_cast<int>(mesh.upAxis), indent,
-                mesh.generateNormals ? "true" : "false");
-    // Written only when on: every sidecar from before the setting stays
-    // byte for byte what it was.
-    if (mesh.importAllPrimitives) {
-      text.append(",\n%s\"importAllPrimitives\": true", indent);
-    }
+    append_mesh_fields(text, sidecar.meshImport, indent);
     text.append("%s", close);
   }
   if (sidecar.hasTextureImport) {

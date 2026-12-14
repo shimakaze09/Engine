@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH e432b5c62177b5d1
-IMPORT_HASH 275ff06c6a9af88b
+IMPORT_HASH 275c8a6c6a981562
 PLATFORM Any
 SOURCE_GUID cd16eb58-97de-4b55-bf55-aa193a64392c
 DEP_HASH 9fe49d586e5b84dd platform_square.bin
@@ -10,4 +10,4 @@ ASSET 432408a2e33116bc platform_square.mesh
 OUTPUT 31f0ec799e931575 platform_square.mesh.cookmeta
 OUTPUT d796cdb66134c0ec platform_square.mesh.hull
 OUTPUT 032cf4200ba82a9e .thumbnails/platform_square.mesh.png
-OUTPUT 1fe4fa07798f2697 .thumbnails/platform_square.mesh.checksum
+OUTPUT 714f832aa7179cb4 .thumbnails/platform_square.mesh.checksum

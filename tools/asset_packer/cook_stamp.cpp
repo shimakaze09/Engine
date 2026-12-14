@@ -247,6 +247,10 @@ std::uint64_t hash_import_settings(const ImportSettings &settings) {
     feed(&settings.importAllPrimitives, sizeof(settings.importAllPrimitives));
     feed(kAllPrimitivesOutputRevision, sizeof(kAllPrimitivesOutputRevision));
   }
+  if (settings.primitivesAsSections) {
+    feed(&settings.primitivesAsSections, sizeof(settings.primitivesAsSections));
+    feed(kSectionsOutputRevision, sizeof(kSectionsOutputRevision));
+  }
   return hash;
 }
 
