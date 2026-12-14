@@ -13,6 +13,7 @@
 
 #include "engine/core/logging.h"
 #include "engine/renderer/render_device.h"
+#include "target_formats.h"
 #include "view_textures.h"
 
 namespace engine::renderer {
@@ -156,17 +157,17 @@ RenderTargetHandle make_color_target(const RenderDevice *dev,
   return dev->create_render_target(desc);
 }
 
-/// The scene's RGBA16F colour and DEPTH24 depth and their target; the
+/// The scene's colour and depth (kSceneFormats) and their target; the
 /// message of what failed, or null.
 const char *create_scene(PassResourceState &next,
                          const RenderDevice *dev) noexcept {
   next.sceneColorTexture =
-      acquire_texture(next, TextureFormat::RGBA16F, next.lifetimes.sceneColor);
+      acquire_texture(next, kSceneFormats.colors[0], next.lifetimes.sceneColor);
   if (next.sceneColorTexture == kInvalidDeviceTexture) {
     return "failed to create scene color texture";
   }
   next.sceneDepthTexture =
-      acquire_texture(next, TextureFormat::Depth24, next.lifetimes.sceneDepth);
+      acquire_texture(next, kSceneFormats.depth, next.lifetimes.sceneDepth);
   if (next.sceneDepthTexture == kInvalidDeviceTexture) {
     return "failed to create scene depth texture";
   }
@@ -176,31 +177,28 @@ const char *create_scene(PassResourceState &next,
                                         : nullptr;
 }
 
-/// The G-buffer: RT0 albedo RGBA8, RT1 normals and roughness RGBA16F, RT2
-/// emissive and AO, and DEPTH24, bound as one MRT target; the message of
-/// what failed, or null.
+/// The G-buffer: RT0 albedo, RT1 normals and roughness, RT2 emissive and
+/// AO, and depth (kGBufferFormats), bound as one MRT target; the message
+/// of what failed, or null.
 const char *create_gbuffer(PassResourceState &next,
                            const RenderDevice *dev) noexcept {
   next.gbufferAlbedoTex =
-      acquire_texture(next, TextureFormat::RGBA8, next.lifetimes.gbuffer);
+      acquire_texture(next, kGBufferFormats.colors[0], next.lifetimes.gbuffer);
   if (next.gbufferAlbedoTex == kInvalidDeviceTexture) {
     return "failed to create G-Buffer albedo texture";
   }
   next.gbufferNormalTex =
-      acquire_texture(next, TextureFormat::RGBA16F, next.lifetimes.gbuffer);
+      acquire_texture(next, kGBufferFormats.colors[1], next.lifetimes.gbuffer);
   if (next.gbufferNormalTex == kInvalidDeviceTexture) {
     return "failed to create G-Buffer normal texture";
   }
-  // HDR, as the forward path's scene target is: emission above 1 is what
-  // bloom picks up, and an 8-bit target would clamp it on every deferred
-  // surface while the same material glows when forward-shaded.
   next.gbufferEmissiveTex =
-      acquire_texture(next, TextureFormat::RGBA16F, next.lifetimes.gbuffer);
+      acquire_texture(next, kGBufferFormats.colors[2], next.lifetimes.gbuffer);
   if (next.gbufferEmissiveTex == kInvalidDeviceTexture) {
     return "failed to create G-Buffer emissive texture";
   }
   next.gbufferDepthTex =
-      acquire_texture(next, TextureFormat::Depth24, next.lifetimes.gbuffer);
+      acquire_texture(next, kGBufferFormats.depth, next.lifetimes.gbuffer);
   if (next.gbufferDepthTex == kInvalidDeviceTexture) {
     return "failed to create G-Buffer depth texture";
   }
@@ -216,14 +214,14 @@ const char *create_gbuffer(PassResourceState &next,
              : nullptr;
 }
 
-/// The final colour, RGBA8 LDR, the tonemapped view without depth. Made
-/// after the G-buffer, so it can share the albedo's texture, which the
-/// lighting is done with before the tonemap writes. The message of what
-/// failed, or null.
+/// The final colour (kFinalColorFormats), the tonemapped view. Made after
+/// the G-buffer, so it can share the albedo's texture, which the lighting
+/// is done with before the tonemap writes. The message of what failed, or
+/// null.
 const char *create_final(PassResourceState &next,
                          const RenderDevice *dev) noexcept {
-  next.finalColorTexture =
-      acquire_texture(next, TextureFormat::RGBA8, next.lifetimes.finalColor);
+  next.finalColorTexture = acquire_texture(next, kFinalColorFormats.colors[0],
+                                           next.lifetimes.finalColor);
   if (next.finalColorTexture == kInvalidDeviceTexture) {
     return "failed to create final color texture";
   }
@@ -233,11 +231,11 @@ const char *create_final(PassResourceState &next,
                                         : nullptr;
 }
 
-/// The raw and the blurred ambient occlusion, R32F, and their targets; the
-/// message of what failed, or null.
+/// The raw and the blurred ambient occlusion (kOcclusionFormats) and
+/// their targets; the message of what failed, or null.
 const char *create_ssao(PassResourceState &next,
                         const RenderDevice *dev) noexcept {
-  next.ssaoTex = acquire_texture(next, TextureFormat::R32F,
+  next.ssaoTex = acquire_texture(next, kOcclusionFormats.colors[0],
                                  next.lifetimes.ambientOcclusion);
   if (next.ssaoTex == kInvalidDeviceTexture) {
     return "failed to create SSAO texture";
@@ -246,7 +244,7 @@ const char *create_ssao(PassResourceState &next,
   if (next.ssaoTarget.value == 0U) {
     return "failed to create SSAO render target";
   }
-  next.ssaoBlurTex = acquire_texture(next, TextureFormat::R32F,
+  next.ssaoBlurTex = acquire_texture(next, kOcclusionFormats.colors[0],
                                      next.lifetimes.ambientOcclusion);
   if (next.ssaoBlurTex == kInvalidDeviceTexture) {
     return "failed to create SSAO blur texture";

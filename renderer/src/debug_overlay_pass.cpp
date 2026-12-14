@@ -9,6 +9,7 @@
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "engine/core/logging.h"
 #include "engine/math/mat4.h"
@@ -105,7 +106,8 @@ void begin_lines(const FrameFlushContext &ctx,
                  const DebugOverlayPassResources &pass) noexcept {
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.sceneColor),
-                   {0, 0, ctx.drawableWidth, ctx.drawableHeight}, kDrawOver);
+                   {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+                   with_formats(kDrawOver, kSceneFormats));
   dev->apply_render_state(
       RenderState{DepthTest::Less, true, BlendMode::Alpha, CullMode::Back});
   dev->bind_program(pass.program);

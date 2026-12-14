@@ -2,6 +2,7 @@
 
 #include "dof_pass.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
@@ -103,7 +104,8 @@ struct DofFrame final {
 void begin_stage(const DofFrame &frame, const DofProgram &program,
                  RenderTargetHandle target, int width, int height) noexcept {
   const RenderDevice *dev = frame.ctx->dev;
-  bind_pass_target(dev, target, {0, 0, width, height}, kOverwriteColor,
+  bind_pass_target(dev, target, {0, 0, width, height},
+                   with_formats(kOverwriteColor, kPostChainFormats),
                    RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
                                CullMode::Back});
   dev->bind_program(program.program);

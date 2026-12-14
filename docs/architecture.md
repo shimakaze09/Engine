@@ -756,7 +756,11 @@ the rectangle the pass draws into, and its state when it has one, since every
 bind opens a fresh device view that would otherwise inherit an unrelated pass's
 rectangle; the load and store ops of its colour and depth, from which the bind
 derives the pass's clears; `check_duplicate_primitives` rejects a bare bind and
-a clear outside the declaration; and how it lets go
+a clear outside the declaration; the formats of its target, one of
+`target_formats.h`'s declarations, which each target is made with too, so a
+format has one owner, and which the bind asserts equal what the device reports
+of the target (`engine_unit_pass_target`, `engine_unit_render_device_bgfx`, and
+every pass the GPU tier runs on bgfx); and how it lets go
 of targets, once for a run of them such as a bake's cube faces, since one frame
 holds a bounded number of views: `engine_unit_command_buffer_ibl_bake`), the
 frame's pass
@@ -867,7 +871,14 @@ a probe bake and particles -- stays inside:
 bind, parameter upload and draw is an indirect call through the device's
 table; the device counts each frame's, `device_calls` shows them, and what one
 more draw adds stays inside `kDeviceCallsPerDrawBudget` on the forward and the
-deferred path: `engine_integration_device_call_budget_gpu`), screenshots (the next presented
+deferred path: `engine_integration_device_call_budget_gpu`), pipeline keys
+(`pipeline_key.h`: what a backend that builds pipeline objects ahead of time,
+as Vulkan, Direct3D 12, Metal and the SDL3 GPU API do, builds one from, the
+program, the vertex input, the topology, the render state without the stencil
+reference, and the bound target's formats, which the pass declared; the bgfx
+device derives each draw's from its records of the binds and counts each
+frame's distinct keys, which `device_pipelines` shows:
+`engine_unit_pipeline_key`, `engine_unit_render_device_bgfx`), screenshots (the next presented
 frame, or a rectangle of it, read back and saved as a PNG through the staged
 atomic write, with the result reported and logged).
 

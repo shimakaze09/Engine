@@ -5,6 +5,7 @@
 #include "command_buffer_post_resources.h"
 
 #include "command_buffer_context.h"
+#include "target_formats.h"
 
 #include <algorithm>
 #include <array>
@@ -37,7 +38,7 @@ namespace engine::renderer {
 TextureDesc post_chain_texture_desc(int w, int h) noexcept {
   TextureDesc desc{};
   desc.kind = TextureKind::Tex2D;
-  desc.format = TextureFormat::RGBA16F;
+  desc.format = kPostChainFormats.colors[0];
   desc.width = w;
   desc.height = h;
   desc.filter = TextureFilter::Linear;

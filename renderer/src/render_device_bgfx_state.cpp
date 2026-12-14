@@ -3,10 +3,14 @@
 // viewport, scissor and clear, which bgfx holds per view, so each applies
 // to the whole pass a render-target bind began. Not every bgfx renderer
 // clips a view's clear to its scissor (Direct3D 11 and OpenGL clear the
-// whole view), so a clear under a scissor gets a view of its own.
+// whole view), so a clear under a scissor gets a view of its own. Each
+// draw's pipeline key, from the state and the bound program and target, is
+// counted here too.
 
 #include "render_device_bgfx_context.h"
 #include "render_device_bgfx_internal.h"
+
+#include "engine/renderer/pipeline_key.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -164,6 +168,17 @@ void begin_pass_view(std::uint16_t view,
 void set_pass_viewport(std::uint16_t view, BgfxPassRect rect) noexcept {
   device_context().passViewport = rect;
   bgfx::setViewRect(view, rect.x, rect.y, rect.width, rect.height);
+}
+
+void record_draw_pipeline(std::uint64_t vertexInput,
+                          PrimitiveTopology topology) noexcept {
+  BgfxDeviceContext &ctx = device_context();
+  const PipelineKey key =
+      make_pipeline_key(ctx.currentProgram, vertexInput, topology,
+                        ctx.currentState, ctx.passFormats);
+  // A full table refuses the key, and the frame's count holds at its
+  // capacity, as DeviceDebugStats::framePipelines says.
+  static_cast<void>(ctx.framePipelineKeys.insert(pipeline_key_hash(key), 0U));
 }
 
 void fill_bgfx_state_entries(RenderDevice *device) noexcept {

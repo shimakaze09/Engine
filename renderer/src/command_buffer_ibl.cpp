@@ -8,6 +8,7 @@
 
 #include "command_buffer_context.h"
 #include "command_buffer_sky.h"
+#include "target_formats.h"
 
 #include <algorithm>
 #include <array>
@@ -59,7 +60,8 @@ std::uint32_t positive_cvar_u32(const core::CVarRef &cvar,
 /// bake's fullscreen draw covers.
 void bind_bake_face(const RenderDevice *dev, RenderTargetHandle face,
                     int size) noexcept {
-  bind_pass_target(dev, face, {0, 0, size, size}, kOverwriteColor);
+  bind_pass_target(dev, face, {0, 0, size, size},
+                   with_formats(kOverwriteColor, kBakeFaceFormats));
 }
 
 /// Returns the device to the engine's ambient scene state after an
@@ -86,12 +88,12 @@ RenderTargetHandle create_face_target(const RenderDevice *dev,
   return dev->create_render_target(desc);
 }
 
-/// Empty RGB16F bake cubemap with an explicit mip count.
+/// Empty bake cubemap (kBakeFaceFormats) with an explicit mip count.
 DeviceTextureHandle create_bake_cubemap(const RenderDevice *dev, int faceSize,
                                         int mipLevels) noexcept {
   TextureDesc desc{};
   desc.kind = TextureKind::Cube;
-  desc.format = TextureFormat::RGB16F;
+  desc.format = kBakeFaceFormats.colors[0];
   desc.width = faceSize;
   desc.mipLevels = mipLevels;
   desc.filter =
@@ -417,7 +419,7 @@ ensure_brdf_lut(BackendState &backend, const RenderDevice *dev,
 
   TextureDesc lutDesc{};
   lutDesc.kind = TextureKind::Tex2D;
-  lutDesc.format = TextureFormat::RG16F;
+  lutDesc.format = kBrdfLutFormats.colors[0];
   lutDesc.width = lutSize;
   lutDesc.height = lutSize;
   lutDesc.filter = TextureFilter::Linear;
@@ -436,7 +438,8 @@ ensure_brdf_lut(BackendState &backend, const RenderDevice *dev,
     return kInvalidDeviceTexture;
   }
 
-  bind_pass_target(dev, lutTarget, {0, 0, lutSize, lutSize}, kOverwriteColor,
+  bind_pass_target(dev, lutTarget, {0, 0, lutSize, lutSize},
+                   with_formats(kOverwriteColor, kBrdfLutFormats),
                    RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
                                CullMode::None});
   dev->bind_program(backend.environmentBrdfLutProgram);

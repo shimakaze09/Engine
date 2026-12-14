@@ -15,6 +15,7 @@
 #include "engine/math/vec4.h"
 #include "engine/renderer/device_conventions.h"
 #include "engine/renderer/render_device.h"
+#include "target_formats.h"
 
 namespace engine::renderer {
 
@@ -41,7 +42,7 @@ bool create_shadow_depth_atlas(const RenderDevice *dev, int tileResolution,
     return false;
   }
   TextureDesc desc{};
-  desc.format = TextureFormat::Depth24;
+  desc.format = kShadowDepthFormats.depth;
   desc.width = side;
   desc.height = side;
   desc.filter = TextureFilter::Nearest;
@@ -423,7 +424,7 @@ bool initialize_point_shadow_maps(PointShadowState &state) noexcept {
   for (std::size_t i = 0U; i < kMaxPointShadowLights; ++i) {
     TextureDesc cubeDesc{};
     cubeDesc.kind = TextureKind::Cube;
-    cubeDesc.format = TextureFormat::Depth24;
+    cubeDesc.format = kShadowDepthFormats.depth;
     cubeDesc.width = kPointShadowMapResolution;
     cubeDesc.filter = TextureFilter::Nearest;
     cubeDesc.wrap = TextureWrap::ClampEdge;

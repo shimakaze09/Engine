@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -289,6 +290,19 @@ struct RenderTargetAttachment final {
 
 inline constexpr std::size_t kMaxColorAttachments = 4U;
 
+/// The formats of a render target's attachments: each colour's, in
+/// attachment order, and the depth's when it has one. Entries past
+/// colorCount stay at their default, so two equal sets compare equal.
+struct TargetFormats final {
+  std::size_t colorCount = 0U;
+  std::array<TextureFormat, kMaxColorAttachments> colors{};
+  bool hasDepth = false;
+  TextureFormat depth = TextureFormat::Depth24;
+
+  friend constexpr bool operator==(const TargetFormats &,
+                                   const TargetFormats &) = default;
+};
+
 /// Creation parameters for a render target. Attachments are fixed for
 /// the target's lifetime; completeness is validated at creation and
 /// creation fails (invalid handle, counted as a dropped operation) when
@@ -376,6 +390,9 @@ struct StencilState final {
   StencilOp stencilFail = StencilOp::Keep;
   StencilOp depthFail = StencilOp::Keep; // stencil passed, depth failed
   StencilOp pass = StencilOp::Keep;      // both passed
+
+  friend constexpr bool operator==(const StencilState &,
+                                   const StencilState &) = default;
 };
 
 /// Whole render state applied at pass boundaries; every field is applied
@@ -391,6 +408,9 @@ struct RenderState final {
   // keep their meaning.
   bool colorWrite = true;
   StencilState stencil{};
+
+  friend constexpr bool operator==(const RenderState &,
+                                   const RenderState &) = default;
 };
 
 /// A pixel rectangle in the bound target, with the top-left origin
@@ -542,7 +562,17 @@ struct DeviceDebugStats final {
   std::uint32_t frameBinds = 0U;
   std::uint32_t frameParamUploads = 0U;
   std::uint32_t frameDraws = 0U;
+  /// The distinct pipeline keys (pipeline_key.h) the last finished frame's
+  /// draws used: the pipeline objects a backend that builds them would
+  /// have needed for it. Counts up to kMaxFramePipelineKeys, and holds
+  /// there when a frame uses more.
+  std::uint32_t framePipelines = 0U;
 };
+
+/// The distinct pipeline keys one frame's count holds: four for each of the
+/// 512 programs a device holds, more states and targets than a frame draws
+/// one program with.
+inline constexpr std::uint32_t kMaxFramePipelineKeys = 2048U;
 
 /// Function table over the active backend; null entries mean the entry is
 /// unavailable (partial tables appear in tests; production backends fill
@@ -670,6 +700,10 @@ struct RenderDevice final {
   void (*destroy_render_target)(RenderTargetHandle target) noexcept = nullptr;
   // kBackBufferTarget selects the window back buffer.
   void (*bind_render_target)(RenderTargetHandle target) noexcept = nullptr;
+  // The formats of `target`'s attachments, as it was made with them; false
+  // for the back buffer or a handle the device does not hold.
+  bool (*target_formats)(RenderTargetHandle target,
+                         TargetFormats *out) noexcept = nullptr;
   // Copies the depth attachment contents between equal-sized targets.
   void (*copy_depth)(RenderTargetHandle source, RenderTargetHandle destination,
                      std::int32_t width,

@@ -5,6 +5,7 @@
 // transparent tail over the deferred depth.
 #include "engine/renderer/command_buffer.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -45,6 +46,11 @@
 namespace engine::renderer {
 
 namespace {
+
+/// The lighting's fullscreen draws write every pixel of the scene's colour
+/// and keep the depth the G-buffer's was copied into.
+constexpr PassAttachments kOverwriteScene =
+    with_formats(kOverwriteColor, kSceneFormats);
 
 /// R32F data texture (tile/per-light lookup tables): exact texel
 /// fetches, so nearest filtering and edge clamping. Created empty and
@@ -95,7 +101,8 @@ bool seed_scene_depth(FrameFlushContext &ctx) noexcept {
   }
   // Every pixel's depth is written from the G-buffer's, and the lit colour
   // is kept.
-  constexpr PassAttachments kSeedDepth{.depthLoad = LoadOp::DontCare};
+  constexpr PassAttachments kSeedDepth{.depthLoad = LoadOp::DontCare,
+                                       .formats = &kSceneFormats};
   bind_pass_target(dev, sceneTarget, rect, kSeedDepth);
   RenderState seedState{DepthTest::Always, true, BlendMode::Disabled,
                         CullMode::None};
@@ -259,7 +266,7 @@ void flush_deferred_path(FrameFlushContext &ctx,
     if (gbufferDebugMode > 0 && pass.debug.program != kInvalidDeviceProgram) {
       gpu_profiler_begin_pass(GpuPassId::GBufferDebug);
       bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
-                       {0, 0, drawableWidth, drawableHeight}, kOverwriteColor,
+                       {0, 0, drawableWidth, drawableHeight}, kOverwriteScene,
                        RenderState{DepthTest::Disabled, true,
                                    BlendMode::Disabled, CullMode::Back});
 
@@ -296,7 +303,7 @@ void flush_deferred_path(FrameFlushContext &ctx,
     } else {
       gpu_profiler_begin_pass(GpuPassId::DeferredLighting);
       bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
-                       {0, 0, drawableWidth, drawableHeight}, kOverwriteColor,
+                       {0, 0, drawableWidth, drawableHeight}, kOverwriteScene,
                        RenderState{DepthTest::Disabled, true,
                                    BlendMode::Disabled, CullMode::Back});
 

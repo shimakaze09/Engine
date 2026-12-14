@@ -8,6 +8,7 @@
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/pass_resources.h"
@@ -124,7 +125,8 @@ void flush_tonemap_pass(FrameFlushContext &ctx,
   gpu_profiler_begin_pass(GpuPassId::Tonemap);
   bind_pass_target(dev, pass_resource_target(ctx.passRes.finalColor),
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   kOverwriteColor, fullscreen_post_state());
+                   with_formats(kOverwriteColor, kFinalColorFormats),
+                   fullscreen_post_state());
   dev->bind_program(pass.program);
   bind_exposure(ctx, pass, post);
   const bool bindsBloomSlot = bind_bloom(ctx, pass, ctx.bloom);
