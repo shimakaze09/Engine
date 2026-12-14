@@ -31,9 +31,15 @@
 // same checks run on the deferred path with emissive surfaces of no albedo
 // and no sky, so the G-buffer holds every surface and the scene depth is
 // never carried over: the resolve must reproject by the G-buffer's depth.
+// With the argument "masked" they run forward with the square alpha-masked
+// (#1415): an opacity mask cuts its four corners out, so the wall shows
+// through them. Check 5 then holds only if the velocity pass draws the
+// masked square, cut-outs and all; left to the depth reprojection, as a
+// masked surface was, its edges trail like any surface with no velocity.
 
 #include "../gpu_scene_fixture.h"
 
+#include "engine/core/mesh_asset.h"
 #include "engine/core/simulation_clock.h"
 #include "engine/math/quat.h"
 
@@ -57,6 +63,9 @@ constexpr const char *kWhitePath = "assets/materials/taa_white.mat";
 constexpr const char *kBlackPath = "assets/materials/taa_black.mat";
 constexpr const char *kWhiteGuid = "8f3e2a71-4b6c-4d95-a1e8-2c7b9d0f6a11";
 constexpr const char *kBlackGuid = "1c9d4e82-6a3f-4b17-9e5c-7d2a8b4f0c22";
+constexpr const char *kMaskPath = "assets/textures/taa_mask.tga";
+constexpr const char *kQuadPath = "assets/meshes/taa_mask_quad.mesh";
+constexpr const char *kMaskGuid = "4e7b1c93-2d5a-4f8e-b6c1-9a3d5f7e2b48";
 
 /// Levels from black or white within which a pixel counts as one of the
 /// two rather than between them: well past rounding and the tonemap of a
@@ -103,8 +112,9 @@ std::string meta(const char *guid) {
 }
 
 /// The test's run: forward with unlit surfaces, or deferred with emissive
-/// ones the G-buffer holds.
+/// ones the G-buffer holds; and, forward, the square alpha-masked.
 bool g_deferred = false;
+bool g_masked = false;
 /// The presented frame's height in pixels, read from the first capture.
 std::uint32_t g_height = 1U;
 
@@ -121,29 +131,93 @@ std::string material(const char *value) {
          value + "," + value + "," + value + "]}";
 }
 
+/// The square's material: white, and for the masked run cut by the mask.
+std::string square_material() {
+  if (!g_masked) {
+    return material("1");
+  }
+  return std::string("{\"version\":4,\"shadingModel\":\"unlit\","
+                     "\"albedo\":[1,1,1],\"alphaMode\":\"mask\","
+                     "\"alphaCutoff\":0.5,\"textures\":{\"opacity\":\"") +
+         kMaskGuid + "\"}}";
+}
+
+/// A 4 x 4 true-colour TGA, opaque white but for its four corner texels,
+/// which are black: the mask that cuts the square's corners out.
+bool write_mask() {
+  std::string tga(18U, '\0');
+  tga[2] = 2;   // uncompressed true colour
+  tga[12] = 4;  // width
+  tga[14] = 4;  // height
+  tga[16] = 24; // bits per texel
+  for (int y = 0; y < 4; ++y) {
+    for (int x = 0; x < 4; ++x) {
+      const bool corner = ((x == 0) || (x == 3)) && ((y == 0) || (y == 3));
+      tga.append(3U, corner ? '\0' : static_cast<char>(255));
+    }
+  }
+  return write_text(kMaskPath, tga);
+}
+
+/// A cooked v4 mesh of the builtin cube's front face, which the square
+/// shows, with the texture coordinates the builtin cube lacks: u 0 to 1
+/// left to right and v 0 to 1 top to bottom, so the mask lies across it.
+bool write_quad_mesh() {
+  engine::core::MeshAssetHeader header{};
+  header.magic = engine::core::kMeshAssetMagic;
+  header.version = engine::core::kMeshAssetVersion4;
+  header.vertexCount = 4U;
+  header.indexCount = 6U;
+  const engine::core::MeshAssetStreams streams{
+      engine::core::kMeshStreamTexCoord0 | engine::core::kMeshStreamTexCoord1,
+      1U};
+  const engine::core::MeshAssetSection section{0U, 6U, 0U};
+  // clang-format off
+  const float vertices[4 * 10] = {
+      -0.5F, -0.5F, 0.5F,  0.0F, 0.0F, 1.0F,  0.0F, 1.0F,  0.0F, 1.0F,
+       0.5F, -0.5F, 0.5F,  0.0F, 0.0F, 1.0F,  1.0F, 1.0F,  1.0F, 1.0F,
+       0.5F,  0.5F, 0.5F,  0.0F, 0.0F, 1.0F,  1.0F, 0.0F,  1.0F, 0.0F,
+      -0.5F,  0.5F, 0.5F,  0.0F, 0.0F, 1.0F,  0.0F, 0.0F,  0.0F, 0.0F,
+  };
+  // clang-format on
+  const std::uint32_t indices[6] = {0U, 1U, 2U, 0U, 2U, 3U};
+  std::string bytes{};
+  bytes.append(reinterpret_cast<const char *>(&header), sizeof(header));
+  bytes.append(reinterpret_cast<const char *>(&streams), sizeof(streams));
+  bytes.append(reinterpret_cast<const char *>(&section), sizeof(section));
+  bytes.append(reinterpret_cast<const char *>(vertices), sizeof(vertices));
+  bytes.append(reinterpret_cast<const char *>(indices), sizeof(indices));
+  return write_text(kQuadPath, bytes);
+}
+
 bool write_project_files() {
   std::error_code ec{};
   std::filesystem::create_directories("assets/materials", ec);
+  std::filesystem::create_directories("assets/textures", ec);
+  std::filesystem::create_directories("assets/meshes", ec);
   return !ec &&
          write_text(std::string(kWhitePath) + ".meta", meta(kWhiteGuid)) &&
          write_text(std::string(kBlackPath) + ".meta", meta(kBlackGuid)) &&
-         write_text(kWhitePath, material("1")) &&
+         (!g_masked ||
+          (write_mask() && write_quad_mesh() &&
+           write_text(std::string(kMaskPath) + ".meta", meta(kMaskGuid)))) &&
+         write_text(kWhitePath, square_material()) &&
          write_text(kBlackPath, material("0"));
 }
 
 void remove_project_files() {
   std::error_code ec{};
-  for (const char *path : {kWhitePath, kBlackPath}) {
+  for (const char *path : {kWhitePath, kBlackPath, kMaskPath, kQuadPath}) {
     std::filesystem::remove(path, ec);
     std::filesystem::remove(std::string(path) + ".meta", ec);
   }
 }
 
 Entity add_cube(World &world, const engine::runtime::Transform &transform,
-                const char *material) {
+                const char *material, const char *meshPath = "builtin://cube") {
   const Entity cube = world.create_scene_object(transform);
   engine::runtime::MeshComponent mesh{};
-  mesh.meshAssetId = engine::content::make_asset_id_from_path("builtin://cube");
+  mesh.meshAssetId = engine::content::make_asset_id_from_path(meshPath);
   mesh.materialAssetId = engine::content::make_asset_id_from_path(material);
   return ((cube != kInvalidEntity) && world.add_mesh_component(cube, mesh))
              ? cube
@@ -172,7 +246,8 @@ Entity author_scene(World &world) {
   if (add_cube(world, wall, kBlackPath) == kInvalidEntity) {
     return kInvalidEntity;
   }
-  return add_cube(world, square_at(0.0F), kWhitePath);
+  return add_cube(world, square_at(0.0F), kWhitePath,
+                  g_masked ? kQuadPath : "builtin://cube");
 }
 
 /// A Camera at `x` on the X axis looking down -Z at `priority`; cuts to
@@ -419,6 +494,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
 
 int main(int argc, char **argv) {
   g_deferred = (argc > 1) && (std::string(argv[1]) == "deferred");
+  g_masked = (argc > 1) && (std::string(argv[1]) == "masked");
   if (!engine::tests::enter_asset_root() || !write_project_files()) {
     std::fprintf(stderr, "FAIL: could not write the test materials\n");
     remove_project_files();

@@ -226,7 +226,7 @@ engine_add_test_executable(engine_integration_post_edge_wrap_gpu
 set_tests_properties(engine_integration_post_edge_wrap_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
-# The compute and device-state tests cook their own shaders
+# The compute, indirect-draw and device-state tests cook their own shaders
 # (tests/gpu_shaders) with the production packer into this build tree, so
 # the engine's content carries no test shader. Only a tree that cooks the
 # engine's shaders has the packer and shaderc to do it.
@@ -342,6 +342,27 @@ if(TARGET bgfx_shader_cook)
     add_dependencies(engine_integration_compute_dispatch_gpu
         engine_test_shader_cook)
     set_tests_properties(engine_integration_compute_dispatch_gpu PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+    # Indirect draws whose arguments a dispatch wrote, drawn with the
+    # tests' own compute and solid-colour probes.
+    engine_add_test_executable(engine_integration_draw_indirect_gpu
+        SOURCES
+        draw_indirect_gpu_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/renderer/src
+        PRIVATE_DEPS
+        engine_runtime
+        engine_renderer
+        engine_content
+        LABELS
+        gpu;integration
+    )
+    target_compile_definitions(engine_integration_draw_indirect_gpu PRIVATE
+        ENGINE_TEST_SHADER_DIR="${_engine_test_shader_dir}")
+    add_dependencies(engine_integration_draw_indirect_gpu
+        engine_test_shader_cook)
+    set_tests_properties(engine_integration_draw_indirect_gpu PROPERTIES
         SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
     # Blend, scissor, cull and stencil state drawn with the tests' own
@@ -554,7 +575,7 @@ engine_add_test_executable(engine_integration_taa_gpu
     LABELS
     gpu;integration
 )
-# Both runs write, read and remove the same materials and capture under
+# The runs write, read and remove the same materials and capture under
 # the sample's asset root, so ctest never runs them at once.
 set_tests_properties(engine_integration_taa_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:"
@@ -563,6 +584,14 @@ set_tests_properties(engine_integration_taa_gpu PROPERTIES
 add_test(NAME engine_integration_taa_deferred_gpu
     COMMAND engine_integration_taa_gpu deferred)
 set_tests_properties(engine_integration_taa_deferred_gpu PROPERTIES
+    LABELS "gpu;integration"
+    SKIP_REGULAR_EXPRESSION "SKIPPED:"
+    RESOURCE_LOCK taa_gpu_assets)
+# The same checks forward with the square alpha-masked: the velocity pass
+# must draw its cut-outs.
+add_test(NAME engine_integration_taa_masked_gpu
+    COMMAND engine_integration_taa_gpu masked)
+set_tests_properties(engine_integration_taa_masked_gpu PROPERTIES
     LABELS "gpu;integration"
     SKIP_REGULAR_EXPRESSION "SKIPPED:"
     RESOURCE_LOCK taa_gpu_assets)

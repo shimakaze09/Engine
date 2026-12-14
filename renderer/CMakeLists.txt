@@ -9,6 +9,7 @@ engine_add_module_library(engine_renderer
     src/render_device_bgfx.cpp
     src/render_device_bgfx_capture.cpp
     src/render_device_bgfx_compute.cpp
+    src/render_device_bgfx_indirect.cpp
     src/render_device_bgfx_programs.cpp
     src/render_device_bgfx_state.cpp
     src/render_device_bgfx_swapchain.cpp

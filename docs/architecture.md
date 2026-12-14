@@ -364,7 +364,11 @@ See the `serialization` skill for the procedure.
   storage images and dispatch. Dispatches record into compute passes that
   run after everything recorded before them; a draw inside one is
   dropped, and binding a render target leaves it
-  (`engine_integration_compute_dispatch_gpu`). WebGL2 has no compute
+  (`engine_integration_compute_dispatch_gpu`). With `caps.drawIndirect`
+  a dispatch may also write indexed draws' arguments into an IndirectArgs
+  storage buffer, which `draw_indexed_indirect` draws a run of; a draw a
+  dispatch gave no instances draws nothing, which is how GPU culling drops
+  one (`engine_integration_draw_indirect_gpu`). WebGL2 has no compute
   stage, so the shader cook builds no essl compute binary and a web
   device reports none; a feature that dispatches keeps a CPU path for it.
 - Forward and deferred are peer paths

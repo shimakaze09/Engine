@@ -8,11 +8,14 @@
 // camera's motion everywhere else, which is the whole of a still
 // surface's motion.
 //
+// An alpha-mask surface draws through a MASKED program, which discards
+// its cut-outs against its opacity mask as the shadow casters do, so they
+// keep the motion of what is seen through them.
+//
 // Left to the depth reprojection: foliage, whose wind sway the pass does
-// not replay; alpha-masked surfaces, whose cut-outs it would fill; and
-// the change of a skinned mesh's pose, since the pass poses both frames
-// with this frame's palette and so carries only its model matrix's
-// motion.
+// not replay, and the change of a skinned mesh's pose, since the pass
+// poses both frames with this frame's palette and so carries only its
+// model matrix's motion.
 
 #pragma once
 
