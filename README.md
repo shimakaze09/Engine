@@ -1337,7 +1337,9 @@ Tool behavior:
   shading program is asked for and each profile, into `bgfx/cooked/`
   beside it, with an index recording the parameters it declares
   (`ENGINE_PARAM_FLOAT(u_name, 0.6);` and its two- to four-component
-  siblings, surface.sh's contract). An edit to the forward pass, or to the
+  siblings, and up to two textures, `ENGINE_PARAM_TEXTURE(s_ramp);`,
+  which sample on units 5 and 6, the forward pass's free ones; surface.sh's
+  contract). An edit to the forward pass, or to the
   profiles, recooks it; a malformed declaration fails the cook naming its
   line, and a surface that does not compile fails with the compiler's
   message, both keeping its previous binaries
@@ -1345,8 +1347,10 @@ Tool behavior:
   `engine_integration_asset_packer_surface`). A material that names the
   surface as its program (`"program": "<guid>"`, the material editor's
   Program row) draws through it, with its values for the surface's
-  parameters under "parameters", and in the editor a recook reaches the
-  viewport without a restart (`engine_integration_authored_surface_gpu`)
+  parameters under "parameters" (a texture asset for a texture, white
+  when it names none: `engine_integration_surface_texture_gpu`), and in
+  the editor a recook reaches the viewport without a restart
+  (`engine_integration_authored_surface_gpu`)
 - Keys a cook to no host: the stamp reads `PLATFORM Any`, so a cook
   committed on one OS is up to date on every other, and
   `tools/check_asset_identity.py` fails a committed stamp keyed to a

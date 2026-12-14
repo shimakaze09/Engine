@@ -42,16 +42,24 @@
 //     ENGINE_PARAM_VEC2(u_name, x, y);
 //     ENGINE_PARAM_VEC3(u_name, x, y, z);
 //     ENGINE_PARAM_VEC4(u_name, x, y, z, w);
+//     ENGINE_PARAM_TEXTURE(s_name);
 //
-// Each declares a vec4 uniform the surface reads (.x, .xy, .xyz or all of
-// it), and its numbers are what a material with no value for it draws
-// with. The cook records the declarations beside the binaries, for the
+// Each number declares a vec4 uniform the surface reads (.x, .xy, .xyz or
+// all of it), and its numbers are what a material with no value for it
+// draws with. A texture declares a 2-D sampler the surface reads with
+// texture2D; a material names a texture asset for it, and one that names
+// none samples white. A surface has no texture coordinates, so it samples
+// by what it is given, e.g. a ramp by N.L or a matcap by the view-space
+// normal. The cook records the declarations beside the binaries, for the
 // renderer to register when a material first names the surface: at most
-// sixteen, each name an identifier of at most 31 characters that no other
-// uniform of the pass uses. This file defines the four for the pass to
-// include ahead of an authored surface.
+// sixteen, at most two of them textures, each name an identifier of at
+// most 31 characters that no other uniform of the pass uses. This file
+// defines the five for the pass to include ahead of an authored surface.
 
 #define ENGINE_PARAM_FLOAT(name, x) uniform vec4 name
 #define ENGINE_PARAM_VEC2(name, x, y) uniform vec4 name
 #define ENGINE_PARAM_VEC3(name, x, y, z) uniform vec4 name
 #define ENGINE_PARAM_VEC4(name, x, y, z, w) uniform vec4 name
+// The sampler's unit is the one the cook gave the texture, defined as
+// ENGINE_TEXTURE_UNIT_<name> in authored_surface_units.sh.
+#define ENGINE_PARAM_TEXTURE(name) SAMPLER2D(name, ENGINE_TEXTURE_UNIT_##name)

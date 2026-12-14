@@ -18,8 +18,8 @@ inline constexpr std::size_t kMaxSurfaceParameterName = 31U;
 inline constexpr std::size_t kMaxSurfaceParameters = 16U;
 
 /// One declared parameter: its uniform's name, its type as the index
-/// names it ("float", "vec2", "vec3" or "vec4"), and its default, one
-/// number per component.
+/// names it ("float", "vec2", "vec3", "vec4" or "texture"), and its
+/// default, one number per component and none for a texture.
 struct SurfaceParameter final {
   std::string name;
   std::string type;
@@ -32,7 +32,8 @@ struct SurfaceParameter final {
 /// finite number per component, a closing parenthesis and at most a
 /// semicolon and a comment after it. False, with `*outError` naming the
 /// line and what is wrong, for a malformed declaration, a name declared
-/// twice, or more than sixteen.
+/// twice, more than sixteen, or more textures than the units an authored
+/// surface has (renderer::kAuthoredSurfaceTextureUnits).
 bool parse_surface_parameters(const std::string &text,
                               std::vector<SurfaceParameter> *outParameters,
                               std::string *outError);
@@ -43,5 +44,12 @@ bool parse_surface_parameters(const std::string &text,
 std::string
 surface_index_document(const std::vector<std::string> &binaries,
                        const std::vector<SurfaceParameter> &parameters);
+
+/// The include the cook gives the pass ahead of the surface: a
+/// "#define ENGINE_TEXTURE_UNIT_<name> <unit>" line per texture in
+/// `parameters`, the units of kAuthoredSurfaceTextureUnits in declaration
+/// order, as the renderer registers them.
+std::string
+surface_texture_units(const std::vector<SurfaceParameter> &parameters);
 
 } // namespace engine::tools

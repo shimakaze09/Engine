@@ -26,10 +26,12 @@ struct IndexType final {
   std::size_t components;
 };
 
-constexpr IndexType kIndexTypes[] = {{"float", ProgramParameterType::Float, 1U},
-                                     {"vec2", ProgramParameterType::Vec2, 2U},
-                                     {"vec3", ProgramParameterType::Vec3, 3U},
-                                     {"vec4", ProgramParameterType::Vec4, 4U}};
+constexpr IndexType kIndexTypes[] = {
+    {"float", ProgramParameterType::Float, 1U},
+    {"vec2", ProgramParameterType::Vec2, 2U},
+    {"vec3", ProgramParameterType::Vec3, 3U},
+    {"vec4", ProgramParameterType::Vec4, 4U},
+    {"texture", ProgramParameterType::Texture, 0U}};
 
 /// The declarations an index holds, with the names they point into.
 struct ReadDeclarations final {
@@ -57,13 +59,16 @@ bool read_declaration(const core::JsonParser &parser,
       !parser.get_object_field(object, "type", &type) ||
       !parser.get_object_field(object, "default", &defaults) ||
       !parser.copy_string_strict(name, nameText.data(), nameText.size()) ||
-      !parser.copy_string_strict(type, typeName, sizeof(typeName))) {
+      !parser.copy_string_strict(type, typeName, sizeof(typeName)) ||
+      (defaults.type != core::JsonValue::Type::Array)) {
     return false;
   }
   for (const IndexType &candidate : kIndexTypes) {
     float values[4] = {};
     if ((std::strcmp(typeName, candidate.name) != 0) ||
-        !parser.as_float_array(defaults, values, candidate.components)) {
+        (parser.array_size(defaults) != candidate.components) ||
+        ((candidate.components != 0U) &&
+         !parser.as_float_array(defaults, values, candidate.components))) {
       continue;
     }
     ProgramParameter &parameter = out->parameters[out->count++];
@@ -144,7 +149,8 @@ bool register_authored_parameters(ProgramParameterStore &store,
       (register_program_parameters(
            store, programId,
            std::span<const ProgramParameter>(declarations.parameters.data(),
-                                             declarations.count)) ==
+                                             declarations.count),
+           kAuthoredSurfaceTextureUnits) ==
        ProgramParametersResult::Registered)) {
     return true;
   }
