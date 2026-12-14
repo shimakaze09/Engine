@@ -8,7 +8,12 @@ $input v_texcoord0
 // through the velocity of the nearest surface in the pixel's 3x3
 // neighbourhood where the velocity pass wrote one (a draw that moved
 // since the last frame), and elsewhere by reprojecting the pixel's depth
-// through the camera's motion. Taking the nearest surface's velocity
+// through the camera's motion, and read through a Catmull-Rom filter, so
+// an edge moving by a fraction of a pixel stays as sharp as the filter
+// allows. Every read between texels still softens the history a little,
+// so where the motion is a fraction of a pixel the current frame takes a
+// larger share, which caps how many soft reads a pixel carries. Taking
+// the nearest surface's velocity
 // (Karis 2014) is what lets background just uncovered behind a moving
 // object follow that object's motion back to where it was uncovered from,
 // rather than read the object from its own place. So that what moved on
@@ -42,7 +47,8 @@ SAMPLER2D(u_taaVelocity, 3);
 // usable, .z the clipping box's half-width in standard deviations, .w 1
 // while the velocity sampler holds this frame's velocity.
 uniform vec4 u_taaParams;
-// .xy one texel in uv.
+// .xy one texel in uv; .z the current frame's weight where the motion is
+// half a pixel past a whole one, the most a read between texels softens.
 uniform vec4 u_taaTexel;
 // The current frame's unjittered clip space to the previous frame's.
 uniform mat4 u_taaReproject;
@@ -72,6 +78,36 @@ vec3 current_at(vec2 uv) {
                                      vec3_splat(0.0))));
 }
 
+// The previous resolve at `uv`, filtered by a Catmull-Rom spline through
+// the 4 x 4 texels around it, in five bilinear taps with the corners'
+// small weights left out (as Unreal's and Jimenez's resolves take it). A
+// history read between texels through a bilinear tap alone blurs it a
+// little every frame an edge moves by a fraction of a pixel, so a moving
+// edge softens; the spline keeps it as sharp as at rest. Its negative
+// lobes can overshoot, which the neighbourhood clip below removes.
+vec3 history_at(vec2 uv, vec2 texel) {
+    vec2 position = uv / texel;
+    vec2 centre1 = floor(position - 0.5) + 0.5;
+    vec2 f = position - centre1;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 at0 = (centre1 - 1.0) * texel;
+    vec2 at3 = (centre1 + 2.0) * texel;
+    vec2 at12 = (centre1 + w2 / w12) * texel;
+    vec4 taps = vec4(w12.x * w0.y, w0.x * w12.y, w12.x * w12.y, w3.x * w12.y);
+    float last = w12.x * w3.y;
+    vec3 sum =
+        texture2DLod(u_taaHistory, vec2(at12.x, at0.y), 0.0).rgb * taps.x +
+        texture2DLod(u_taaHistory, vec2(at0.x, at12.y), 0.0).rgb * taps.y +
+        texture2DLod(u_taaHistory, at12, 0.0).rgb * taps.z +
+        texture2DLod(u_taaHistory, vec2(at3.x, at12.y), 0.0).rgb * taps.w +
+        texture2DLod(u_taaHistory, vec2(at12.x, at3.y), 0.0).rgb * last;
+    return sum / (taps.x + taps.y + taps.z + taps.w + last);
+}
+
 // Where the history point `h` leaves the box centred on `centre` with
 // half-extent `extent`: the point itself when inside, else the box's
 // surface on the line from the centre to it.
@@ -98,6 +134,19 @@ vec2 nearest_in_neighbourhood(vec2 uv, vec2 texel) {
         }
     }
     return nearest;
+}
+
+// The current frame's weight for a pixel that moved `motion` (in uv)
+// since the last frame: u_taaParams.x at rest and for whole-pixel motion,
+// where the history is read on its texels and keeps every detail, rising
+// to u_taaTexel.z as the motion's fraction of a pixel nears one half.
+// A read at fraction f past a texel spreads the history as a bilinear tap
+// would by f(1 - f) of a pixel squared, a quarter at most, in each axis.
+float current_weight(vec2 motion, vec2 texel) {
+    vec2 pixels = motion / texel;
+    vec2 f = abs(pixels - floor(pixels + 0.5));
+    float spread = dot(f * (1.0 - f), vec2_splat(1.0));
+    return mix(u_taaParams.x, u_taaTexel.z, clamp(4.0 * spread, 0.0, 1.0));
 }
 
 void main() {
@@ -140,9 +189,10 @@ void main() {
     vec3 result = centre;
     if ((u_taaParams.y > 0.5) && onScreen) {
         vec3 history = rgb_to_ycocg(compress(max(
-            texture2DLod(u_taaHistory, previousUv, 0.0).rgb, vec3_splat(0.0))));
+            history_at(previousUv, texel), vec3_splat(0.0))));
         history = clip_to_box(history, mean, sigma * u_taaParams.z);
-        result = mix(history, centre, u_taaParams.x);
+        result = mix(history, centre,
+                     current_weight(uv - previousUv, texel));
     }
     gl_FragColor = vec4(expand(max(ycocg_to_rgb(result), vec3_splat(0.0))), 1.0);
 }
