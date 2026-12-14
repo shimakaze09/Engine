@@ -118,6 +118,9 @@ void CameraPostProfiles::clear() noexcept {
     entry = LoadedProfile{};
   }
   m_fullReported = false;
+  // What the view last showed may hold a LUT released above.
+  m_lastCamera = kInvalidEntity;
+  m_handingOver = false;
 }
 
 const PostProfile *
@@ -220,8 +223,31 @@ CameraPostProfiles::game_view_settings(
   if (active == nullptr) {
     return nullptr;
   }
-  return apply_volumes(world, catalog, active->position,
-                       settings_for(world, catalog, active->ownerEntity));
+  return ease_hand_over(
+      *active,
+      apply_volumes(world, catalog, active->position,
+                    settings_for(world, catalog, active->ownerEntity)));
+}
+
+const renderer::ViewPostSettings *CameraPostProfiles::ease_hand_over(
+    const CameraEntry &active,
+    const renderer::ViewPostSettings *finished) noexcept {
+  const renderer::ViewPostSettings target =
+      (finished != nullptr) ? *finished : cvar_settings();
+  if ((m_lastCamera != kInvalidEntity) &&
+      (active.ownerEntity != m_lastCamera)) {
+    m_handOverFrom = m_lastShown;
+    m_handingOver = true;
+  }
+  m_lastCamera = active.ownerEntity;
+  if (!m_handingOver || (active.blendWeight >= 1.0F)) {
+    m_handingOver = false;
+    m_lastShown = target;
+    return finished;
+  }
+  m_handOver = blend_view_post(m_handOverFrom, target, active.blendWeight);
+  m_lastShown = m_handOver;
+  return &m_handOver;
 }
 
 const renderer::ViewPostSettings *CameraPostProfiles::apply_volumes(
