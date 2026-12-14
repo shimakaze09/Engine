@@ -4,6 +4,7 @@
 // state; this TU owns everything that is not per-frame pass code.
 
 #include "command_buffer_capture.h"
+#include "target_formats.h"
 
 #include <algorithm>
 
@@ -141,7 +142,7 @@ bool ensure_scene_capture_target(BackendState &backend,
   // sampling clamps to the rendered level instead.
   TextureDesc colorDesc{};
   colorDesc.kind = TextureKind::Tex2D;
-  colorDesc.format = TextureFormat::RGBA8;
+  colorDesc.format = kCaptureFormats.colors[0];
   colorDesc.width = width;
   colorDesc.height = height;
   colorDesc.filter = TextureFilter::Linear;
@@ -156,7 +157,7 @@ bool ensure_scene_capture_target(BackendState &backend,
 
   TextureDesc depthDesc{};
   depthDesc.kind = TextureKind::Tex2D;
-  depthDesc.format = TextureFormat::Depth24;
+  depthDesc.format = kCaptureFormats.depth;
   depthDesc.width = width;
   depthDesc.height = height;
   depthDesc.filter = TextureFilter::Nearest;

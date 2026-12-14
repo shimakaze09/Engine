@@ -756,7 +756,11 @@ the rectangle the pass draws into, and its state when it has one, since every
 bind opens a fresh device view that would otherwise inherit an unrelated pass's
 rectangle; the load and store ops of its colour and depth, from which the bind
 derives the pass's clears; `check_duplicate_primitives` rejects a bare bind and
-a clear outside the declaration; and how it lets go
+a clear outside the declaration; the formats of its target, one of
+`target_formats.h`'s declarations, which each target is made with too, so a
+format has one owner, and which the bind asserts equal what the device reports
+of the target (`engine_unit_pass_target`, `engine_unit_render_device_bgfx`, and
+every pass the GPU tier runs on bgfx); and how it lets go
 of targets, once for a run of them such as a bake's cube faces, since one frame
 holds a bounded number of views: `engine_unit_command_buffer_ibl_bake`), the
 frame's pass

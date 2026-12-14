@@ -4,6 +4,7 @@
 
 #include "bloom_pass.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
@@ -26,7 +27,8 @@ void draw_threshold(const FrameFlushContext &ctx,
                     const BloomViewTargets &chain) noexcept {
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, chain.targets[0],
-                   {0, 0, chain.widths[0], chain.heights[0]}, kOverwriteColor,
+                   {0, 0, chain.widths[0], chain.heights[0]},
+                   with_formats(kOverwriteColor, kPostChainFormats),
                    fullscreen_post_state());
   dev->bind_program(pass.threshold.program);
   dev->bind_texture_slot(0U, post_chain_input(ctx));

@@ -2,6 +2,8 @@
 
 #include "pass_target.h"
 
+#include "engine/core/assertion.h"
+
 namespace engine::renderer {
 
 namespace {
@@ -38,12 +40,23 @@ void clear_declared(const RenderDevice *dev,
 
 } // namespace
 
+bool declares_target_formats(const RenderDevice *dev, RenderTargetHandle target,
+                             const PassAttachments &attachments) noexcept {
+  TargetFormats made{};
+  if ((dev == nullptr) || (dev->target_formats == nullptr) ||
+      !dev->target_formats(target, &made)) {
+    return true;
+  }
+  return (attachments.formats != nullptr) && (*attachments.formats == made);
+}
+
 void bind_pass_target(const RenderDevice *dev, RenderTargetHandle target,
                       TargetRect rect,
                       const PassAttachments &attachments) noexcept {
   if (dev == nullptr) {
     return;
   }
+  ENGINE_ASSERT(declares_target_formats(dev, target, attachments));
   bind_target_rect(dev, target, rect);
   clear_declared(dev, attachments);
 }
@@ -54,6 +67,7 @@ void bind_pass_target(const RenderDevice *dev, RenderTargetHandle target,
   if (dev == nullptr) {
     return;
   }
+  ENGINE_ASSERT(declares_target_formats(dev, target, attachments));
   bind_target_rect(dev, target, rect);
   if (dev->apply_render_state != nullptr) {
     dev->apply_render_state(state);

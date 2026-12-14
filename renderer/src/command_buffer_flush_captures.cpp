@@ -3,6 +3,7 @@
 // targets, deliberately without sky, shadows, or the post stack.
 #include "engine/renderer/command_buffer.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "command_buffer_capture.h"
 #include "command_buffer_context.h"
@@ -48,7 +49,8 @@ constexpr PassAttachments kCaptureAttachments{
     .colorLoad = LoadOp::Clear,
     .depthLoad = LoadOp::Clear,
     .depthStore = StoreOp::DontCare,
-    .clearColor = {kClearRed, kClearGreen, kClearBlue, 1.0F}};
+    .clearColor = {kClearRed, kClearGreen, kClearBlue, 1.0F},
+    .formats = &kCaptureFormats};
 
 OffscreenSceneInputs offscreen_scene_inputs(FrameFlushContext &ctx) noexcept {
   OffscreenSceneInputs inputs{};

@@ -3,7 +3,7 @@
 // chain), validating a texture descriptor against the engine contract and
 // the device, and creating, updating, destroying and binding textures in
 // the device's generational table. Render targets attach these textures
-// in render_device_bgfx.cpp.
+// in render_device_bgfx_targets.cpp.
 
 #include "render_device_bgfx_context.h"
 

@@ -7,6 +7,7 @@
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_init_internal.h"
 #include "command_buffer_post_resources.h"
+#include "target_formats.h"
 #include "view_textures.h"
 
 #include "engine/core/logging.h"
@@ -73,7 +74,7 @@ bool resolve_program(MotionBlurProgram &program, const RenderDevice *dev,
 DeviceTextureHandle create_tile_texture(const RenderDevice *dev, int width,
                                         int height) noexcept {
   TextureDesc desc{};
-  desc.format = TextureFormat::RGBA16F;
+  desc.format = kPostChainFormats.colors[0];
   desc.width = width;
   desc.height = height;
   desc.filter = TextureFilter::Nearest;
@@ -193,7 +194,8 @@ void draw_stage(const MotionBlurFrame &frame, const MotionBlurProgram &program,
                 const StageInputs &inputs, RenderTargetHandle target,
                 int width, int height) noexcept {
   const RenderDevice *dev = frame.ctx->dev;
-  bind_pass_target(dev, target, {0, 0, width, height}, kOverwriteColor,
+  bind_pass_target(dev, target, {0, 0, width, height},
+                   with_formats(kOverwriteColor, kPostChainFormats),
                    RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
                                CullMode::Back});
   dev->bind_program(program.program);

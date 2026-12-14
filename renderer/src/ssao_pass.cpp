@@ -4,6 +4,7 @@
 
 #include "ssao_pass.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "command_buffer_flush_internal.h"
 
@@ -51,7 +52,8 @@ void draw_occlusion(const FrameFlushContext &ctx,
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.ssaoTexture),
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   kOverwriteColor, fullscreen_post_state());
+                   with_formats(kOverwriteColor, kOcclusionFormats),
+                   fullscreen_post_state());
   dev->bind_program(pass.program);
   dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.gbufferDepth));
   dev->bind_texture_slot(1U, pass_resource_texture(ctx.passRes.gbufferNormal));
@@ -74,7 +76,7 @@ void draw_blur(const FrameFlushContext &ctx,
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, pass_resource_target(ctx.passRes.ssaoBlurTexture),
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
-                   kOverwriteColor);
+                   with_formats(kOverwriteColor, kOcclusionFormats));
   dev->bind_program(pass.blurProgram);
   dev->bind_texture_slot(0U, pass_resource_texture(ctx.passRes.ssaoTexture));
   dev->set_param_i32(pass.blurInput, 0);

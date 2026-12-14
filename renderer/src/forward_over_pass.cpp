@@ -6,6 +6,7 @@
 #include "command_buffer_context.h"
 #include "forward_draws.h"
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "engine/renderer/pass_resources.h"
 
@@ -47,7 +48,8 @@ void flush_forward_over_pass(FrameFlushContext &ctx,
   }
   bind_pass_target(
       dev, pass_resource_target(ctx.passRes.sceneColor),
-      {0, 0, ctx.drawableWidth, ctx.drawableHeight}, kDrawOver,
+      {0, 0, ctx.drawableWidth, ctx.drawableHeight},
+      with_formats(kDrawOver, kSceneFormats),
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
   ForwardDraws draws = begin_forward_draws(ctx, programs);
   if (ctx.deferred) {

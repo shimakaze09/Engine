@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -288,6 +289,19 @@ struct RenderTargetAttachment final {
 };
 
 inline constexpr std::size_t kMaxColorAttachments = 4U;
+
+/// The formats of a render target's attachments: each colour's, in
+/// attachment order, and the depth's when it has one. Entries past
+/// colorCount stay at their default, so two equal sets compare equal.
+struct TargetFormats final {
+  std::size_t colorCount = 0U;
+  std::array<TextureFormat, kMaxColorAttachments> colors{};
+  bool hasDepth = false;
+  TextureFormat depth = TextureFormat::Depth24;
+
+  friend constexpr bool operator==(const TargetFormats &,
+                                   const TargetFormats &) = default;
+};
 
 /// Creation parameters for a render target. Attachments are fixed for
 /// the target's lifetime; completeness is validated at creation and
@@ -670,6 +684,10 @@ struct RenderDevice final {
   void (*destroy_render_target)(RenderTargetHandle target) noexcept = nullptr;
   // kBackBufferTarget selects the window back buffer.
   void (*bind_render_target)(RenderTargetHandle target) noexcept = nullptr;
+  // The formats of `target`'s attachments, as it was made with them; false
+  // for the back buffer or a handle the device does not hold.
+  bool (*target_formats)(RenderTargetHandle target,
+                         TargetFormats *out) noexcept = nullptr;
   // Copies the depth attachment contents between equal-sized targets.
   void (*copy_depth)(RenderTargetHandle source, RenderTargetHandle destination,
                      std::int32_t width,

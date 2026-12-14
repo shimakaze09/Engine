@@ -510,6 +510,60 @@ void test_render_targets(TestContext &t) {
   render_device_bgfx_frame();
 }
 
+/// target_formats reports the formats a target was made with: every
+/// colour in attachment order and the depth, a depth-only target with no
+/// colour, and nothing for the back buffer or a destroyed target.
+void test_target_formats(TestContext &t) {
+  const RenderDevice *dev = render_device();
+  t.check(dev->target_formats != nullptr, "target_formats entry installed");
+  const auto make = [dev](TextureFormat format) {
+    TextureDesc desc{};
+    desc.format = format;
+    desc.width = 8;
+    desc.height = 8;
+    return dev->create_texture(desc);
+  };
+  const DeviceTextureHandle albedo = make(TextureFormat::RGBA8);
+  const DeviceTextureHandle normal = make(TextureFormat::RGBA16F);
+  const DeviceTextureHandle occlusion = make(TextureFormat::R32F);
+  const DeviceTextureHandle depth = make(TextureFormat::Depth24);
+  RenderTargetDesc mrtDesc{};
+  mrtDesc.colorCount = 3U;
+  mrtDesc.colors[0].texture = albedo;
+  mrtDesc.colors[1].texture = normal;
+  mrtDesc.colors[2].texture = occlusion;
+  mrtDesc.depth.texture = depth;
+  const RenderTargetHandle mrt = dev->create_render_target(mrtDesc);
+  RenderTargetDesc depthOnlyDesc{};
+  depthOnlyDesc.depth.texture = depth;
+  const RenderTargetHandle depthOnly = dev->create_render_target(depthOnlyDesc);
+
+  constexpr TargetFormats kMrt{.colorCount = 3U,
+                               .colors = {TextureFormat::RGBA8,
+                                          TextureFormat::RGBA16F,
+                                          TextureFormat::R32F},
+                               .hasDepth = true,
+                               .depth = TextureFormat::Depth24};
+  TargetFormats reported{};
+  t.check(dev->target_formats(mrt, &reported) && (reported == kMrt),
+          "an MRT target reports its colours in order and its depth");
+  constexpr TargetFormats kDepthOnly{.hasDepth = true,
+                                     .depth = TextureFormat::Depth24};
+  t.check(dev->target_formats(depthOnly, &reported) && (reported == kDepthOnly),
+          "a depth-only target reports no colour");
+  t.check(!dev->target_formats(kBackBufferTarget, &reported),
+          "the back buffer reports no formats");
+  dev->destroy_render_target(mrt);
+  t.check(!dev->target_formats(mrt, &reported),
+          "a destroyed target reports no formats");
+
+  dev->destroy_render_target(depthOnly);
+  for (const DeviceTextureHandle texture : {albedo, normal, occlusion, depth}) {
+    dev->destroy_texture(texture);
+  }
+  render_device_bgfx_frame();
+}
+
 /// CPU-updatable textures: created empty but mutable — updates are
 /// accepted; a texture created WITH pixels is immutable (bgfx would
 /// silently discard its updates, which froze the per-frame tile/light
@@ -1224,6 +1278,7 @@ int main() {
   test_buffer_memory(t);
   test_wide_texture_uploads(t);
   test_render_targets(t);
+  test_target_formats(t);
   test_cpu_updatable_textures(t);
   test_texture_arrays(t);
   test_attachment_bounds(t);

@@ -27,6 +27,7 @@
 #include "engine/renderer/reflection_probes.h"
 #include "engine/renderer/render_settings.h"
 #include "engine/renderer/renderer_frame_stats.h"
+#include "target_formats.h"
 
 namespace engine::renderer {
 
@@ -37,7 +38,8 @@ namespace {
 constexpr PassAttachments kProbeFace{.colorLoad = LoadOp::Clear,
                                      .depthLoad = LoadOp::Clear,
                                      .depthStore = StoreOp::DontCare,
-                                     .clearColor = {0.0F, 0.0F, 0.0F, 1.0F}};
+                                     .clearColor = {0.0F, 0.0F, 0.0F, 1.0F},
+                                     .formats = &kProbeFaceFormats};
 
 constexpr const char *kProbeLogChannel = "renderer";
 constexpr float kProbeNearPlane = 0.05F;
@@ -181,10 +183,10 @@ bool ensure_capture_targets(ReflectionProbeSlot &slot, const RenderDevice *dev,
   destroy_texture(dev, &slot.captureDepth);
   slot.captureFaceSize = 0;
 
-  // HDR, one level: the environment bake reads it as a sky cubemap.
+  // One level: the environment bake reads it as a sky cubemap.
   TextureDesc cubeDesc{};
   cubeDesc.kind = TextureKind::Cube;
-  cubeDesc.format = TextureFormat::RGB16F;
+  cubeDesc.format = kProbeFaceFormats.colors[0];
   cubeDesc.width = faceSize;
   cubeDesc.mipLevels = 1;
   cubeDesc.filter = TextureFilter::Linear;
@@ -193,7 +195,7 @@ bool ensure_capture_targets(ReflectionProbeSlot &slot, const RenderDevice *dev,
 
   TextureDesc depthDesc{};
   depthDesc.kind = TextureKind::Tex2D;
-  depthDesc.format = TextureFormat::Depth24;
+  depthDesc.format = kProbeFaceFormats.depth;
   depthDesc.width = faceSize;
   depthDesc.height = faceSize;
   depthDesc.filter = TextureFilter::Nearest;

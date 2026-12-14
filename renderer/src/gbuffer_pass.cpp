@@ -8,6 +8,7 @@
 #include "gbuffer_pass.h"
 
 #include "pass_target.h"
+#include "target_formats.h"
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
@@ -29,7 +30,8 @@ namespace {
 /// The G-buffer starts from zero in every channel and the far plane; the
 /// lighting reads them all.
 constexpr PassAttachments kGBufferClear{.colorLoad = LoadOp::Clear,
-                                        .depthLoad = LoadOp::Clear};
+                                        .depthLoad = LoadOp::Clear,
+                                        .formats = &kGBufferFormats};
 
 /// What every draw of one G-buffer pass reads, and the textures it last
 /// bound, so a run of draws sharing a texture binds it once.

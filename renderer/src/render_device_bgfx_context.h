@@ -155,6 +155,8 @@ struct BgfxTargetRecord final {
   /// as anything upstream changes how many views it claims.
   std::int32_t width = 0;
   std::int32_t height = 0;
+  /// The formats it was made with, which target_formats reports.
+  TargetFormats formats{};
 };
 
 // The global uniform registry can hold every distinct uniform name the
@@ -356,6 +358,10 @@ void fill_bgfx_state_entries(RenderDevice *device) noexcept;
 /// Texture device entries (render_device_bgfx_textures.cpp): fills
 /// `device`'s texture entries.
 void fill_bgfx_texture_entries(RenderDevice *device) noexcept;
+
+/// Render-target device entries (render_device_bgfx_targets.cpp): fills
+/// `device`'s create, destroy and target_formats entries.
+void fill_bgfx_target_entries(RenderDevice *device) noexcept;
 
 /// Buffer device entries (render_device_bgfx_buffers.cpp): fills
 /// `device`'s buffer entries.

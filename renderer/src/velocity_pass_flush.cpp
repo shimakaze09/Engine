@@ -7,6 +7,7 @@
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
+#include "target_formats.h"
 
 #include "engine/core/logging.h"
 #include "engine/renderer/command_buffer.h"
@@ -22,7 +23,8 @@ namespace {
 
 /// The velocity target starts from no motion, which the pixels no moving
 /// surface covers keep.
-constexpr PassAttachments kVelocityClear{.colorLoad = LoadOp::Clear};
+constexpr PassAttachments kVelocityClear{.colorLoad = LoadOp::Clear,
+                                         .formats = &kVelocityFormats};
 
 /// The sampler unit the scene depth is read from.
 constexpr std::uint32_t kDepthUnit = 0U;
@@ -52,9 +54,7 @@ bool ensure_target(VelocityViewTarget &target, const RenderDevice *dev,
   }
   release_velocity_target(target, dev);
   TextureDesc desc{};
-  // RGBA, not RG: the device clears to 8-bit values, so a texel cannot be
-  // cleared to a mark outside any motion, and .z says it was written.
-  desc.format = TextureFormat::RGBA16F;
+  desc.format = kVelocityFormats.colors[0];
   desc.width = width;
   desc.height = height;
   desc.filter = TextureFilter::Nearest;
