@@ -24,13 +24,13 @@ inline constexpr std::size_t kMaxViewTextures = 32U;
 /// with release_view_texture. Render thread; allocates nothing.
 DeviceTextureHandle
 acquire_view_texture(std::size_t view, const TextureDesc &desc,
-                     FrameResourceLifetime lifetime) noexcept;
+                     const FrameResourceLifetime &lifetime) noexcept;
 
 /// Gives back the hold on `texture` taken for `lifetime`; the texture is
 /// destroyed with its last hold, so a render target over it goes first.
 /// A texture the view does not hold is ignored. Render thread.
 void release_view_texture(std::size_t view, DeviceTextureHandle texture,
-                          FrameResourceLifetime lifetime) noexcept;
+                          const FrameResourceLifetime &lifetime) noexcept;
 
 /// The device textures view `view` holds, counted once however many hold
 /// each. Cannot fail.

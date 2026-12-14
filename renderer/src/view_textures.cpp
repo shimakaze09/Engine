@@ -46,15 +46,15 @@ bool same_description(const TextureDesc &a, const TextureDesc &b) noexcept {
          (a.facePixels == nullptr) && (b.facePixels == nullptr);
 }
 
-bool lifetimes_overlap(FrameResourceLifetime a,
-                       FrameResourceLifetime b) noexcept {
+bool lifetimes_overlap(const FrameResourceLifetime &a,
+                       const FrameResourceLifetime &b) noexcept {
   // A lifetime nothing gave overlaps every other.
   return !a.used || !b.used || ((a.first <= b.last) && (b.first <= a.last));
 }
 
 /// Whether `entry` can take a holder for `lifetime` with `desc`.
 bool can_share(const ViewTexture &entry, const TextureDesc &desc,
-               FrameResourceLifetime lifetime) noexcept {
+               const FrameResourceLifetime &lifetime) noexcept {
   if ((entry.texture == kInvalidDeviceTexture) ||
       (entry.holderCount == kMaxTextureHolders) ||
       !same_description(entry.desc, desc)) {
@@ -69,9 +69,9 @@ bool can_share(const ViewTexture &entry, const TextureDesc &desc,
 }
 
 /// A new texture for `lifetime` in a free entry of `textures`.
-DeviceTextureHandle make_view_texture(ViewTextures &textures,
-                                      const TextureDesc &desc,
-                                      FrameResourceLifetime lifetime) noexcept {
+DeviceTextureHandle
+make_view_texture(ViewTextures &textures, const TextureDesc &desc,
+                  const FrameResourceLifetime &lifetime) noexcept {
   const RenderDevice *dev = render_device();
   if ((dev == nullptr) || (dev->create_texture == nullptr)) {
     return kInvalidDeviceTexture;
@@ -109,7 +109,7 @@ void destroy_entry(ViewTexture &entry) noexcept {
 
 DeviceTextureHandle
 acquire_view_texture(std::size_t view, const TextureDesc &desc,
-                     FrameResourceLifetime lifetime) noexcept {
+                     const FrameResourceLifetime &lifetime) noexcept {
   if (view >= kMaxRenderViews) {
     return kInvalidDeviceTexture;
   }
@@ -125,7 +125,7 @@ acquire_view_texture(std::size_t view, const TextureDesc &desc,
 }
 
 void release_view_texture(std::size_t view, DeviceTextureHandle texture,
-                          FrameResourceLifetime lifetime) noexcept {
+                          const FrameResourceLifetime &lifetime) noexcept {
   if ((view >= kMaxRenderViews) || (texture == kInvalidDeviceTexture)) {
     return;
   }

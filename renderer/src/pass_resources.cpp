@@ -131,9 +131,9 @@ bool fail_create(PassResourceState &state, const char *message) noexcept {
 /// exact fetches and comparisons, and WebGL2 treats those formats with
 /// linear filtering as incomplete (all-zero samples), so they stay
 /// point-sampled.
-DeviceTextureHandle acquire_texture(const PassResourceState &next,
-                                    TextureFormat format,
-                                    FrameResourceLifetime lifetime) noexcept {
+DeviceTextureHandle
+acquire_texture(const PassResourceState &next, TextureFormat format,
+                const FrameResourceLifetime &lifetime) noexcept {
   TextureDesc desc{};
   desc.kind = TextureKind::Tex2D;
   desc.format = format;
