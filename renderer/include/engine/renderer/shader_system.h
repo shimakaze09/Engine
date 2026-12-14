@@ -93,15 +93,13 @@ std::size_t shader_program_capacity() noexcept;
 // Call once per frame.
 void check_shader_reload() noexcept;
 
-/// The modification time (core::vfs_file_mtime) of the cooked binary a
-/// load of the stage whose source is `sourcePath`, with `defines`, would
-/// read in the live device's profile: its flagged cook, else its default
-/// one, as a load falls back. 0 when neither exists, or with no device
-/// that loads cooked programs. A watcher of a program that has not loaded
-/// compares it to learn when a cook wrote what it needs. Main thread.
-std::int64_t cooked_shader_stamp(const char *sourcePath,
-                                 const ShaderDefine *defines,
-                                 std::size_t defineCount) noexcept;
+/// Writes "<dir>/bgfx/cooked/<file>" for the source at `sourcePath`: the
+/// stem every cooked file of that source shares, its binaries
+/// ("<stem>.<variant>.<profile>.bin") and, for an authored surface, the
+/// cook's index ("<stem>.index"). False when it does not fit `capacity`.
+/// Cannot fail otherwise; allocates nothing.
+bool cooked_shader_base_path(const char *sourcePath, char *out,
+                             std::size_t capacity) noexcept;
 
 /// Monotonic count of successful program (re)links. Caches that store
 /// device program handles or resolved ShaderParams snapshot this and

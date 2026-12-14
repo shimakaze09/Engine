@@ -56,8 +56,9 @@ register_skinned_shading_program(ForwardPrograms &programs,
 /// forward vertex stage; every later call for the surface answers the
 /// same id. An id whose program did not load stays the surface's and
 /// reports loaded false, and a later call loads it once a cook has
-/// written its fragment since the last try (cooked_shader_stamp), so a
-/// surface cooked after a material named it draws without a restart. A
+/// finished since the last try (its index, which the cook writes after
+/// every binary, has moved), so a surface cooked after a material named
+/// it draws without a restart. A
 /// loaded program follows its recook through the shader system's own
 /// reload. {0, false}, logged once, when every id past the presets is
 /// claimed. Main thread.

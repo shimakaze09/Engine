@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <initializer_list>
 #include <system_error>
 #include <thread>
 
@@ -220,14 +221,14 @@ int check_after(const CapturedFrame &frame) {
   return 0;
 }
 
-/// Copies every cooked binary out of the out-of-project cook over the
-/// project's, as a recook writes them.
-bool recook() {
+/// Copies every file of the out-of-project cook ending in `extension`
+/// over the project's.
+bool copy_cooked(const char *extension) {
   namespace fs = std::filesystem;
   std::error_code ec;
   for (fs::directory_iterator it(g_recook.staged, ec), end; !ec && (it != end);
        it.increment(ec)) {
-    if (it->path().extension() != ".bin") {
+    if (it->path().extension() != extension) {
       continue;
     }
     fs::copy_file(it->path(), fs::path(g_recook.cooked) / it->path().filename(),
@@ -237,6 +238,17 @@ bool recook() {
     }
   }
   return !ec;
+}
+
+/// Copies the out-of-project cook over the project's, as a recook
+/// writes it: every binary, then the index, which a cook writes last.
+bool recook() {
+  for (const char *extension : {".bin", ".index"}) {
+    if (!copy_cooked(extension)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// Runs frames past several hot reload polls.

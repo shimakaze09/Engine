@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <initializer_list>
 #include <memory>
 #include <new>
 
@@ -247,13 +246,6 @@ bool build_cooked_shader_path(const char *sourcePath,
                               const ShaderDefineCopy *defines,
                               std::size_t defineCount, const char *profile,
                               char *out, std::size_t outSize) noexcept {
-  const char *slash = std::strrchr(sourcePath, '/');
-  const std::size_t dirLength =
-      (slash != nullptr)
-          ? static_cast<std::size_t>(slash - sourcePath) + 1U
-          : 0U;
-  const char *file = (slash != nullptr) ? (slash + 1U) : sourcePath;
-
   if (defineCount > kMaxShaderDefines) {
     return false;
   }
@@ -295,10 +287,12 @@ bool build_cooked_shader_path(const char *sourcePath,
     }
   }
 
+  char base[kMaxPathLength * 2U] = {};
+  if (!cooked_shader_base_path(sourcePath, base, sizeof(base))) {
+    return false;
+  }
   const int written =
-      std::snprintf(out, outSize, "%.*sbgfx/cooked/%s.%s.%s.bin",
-                    static_cast<int>(dirLength), sourcePath, file, key,
-                    profile);
+      std::snprintf(out, outSize, "%s.%s.%s.bin", base, key, profile);
   return (written > 0) && (static_cast<std::size_t>(written) < outSize);
 }
 
@@ -701,34 +695,20 @@ DeviceProgramHandle shader_device_program(ShaderProgramHandle handle) noexcept {
 
 std::uint64_t shader_reload_epoch() noexcept { return g_reloadEpoch; }
 
-std::int64_t cooked_shader_stamp(const char *sourcePath,
-                                 const ShaderDefine *defines,
-                                 std::size_t defineCount) noexcept {
-  const RenderDevice *dev = render_device();
-  if ((sourcePath == nullptr) || (defineCount > kMaxShaderDefines) ||
-      ((defineCount > 0U) && (defines == nullptr)) || (dev == nullptr) ||
-      !dev->caps.cookedPrograms || (dev->cooked_program_profile == nullptr)) {
-    return 0;
+bool cooked_shader_base_path(const char *sourcePath, char *out,
+                             std::size_t capacity) noexcept {
+  if ((sourcePath == nullptr) || (out == nullptr) || (capacity == 0U)) {
+    return false;
   }
-  ShaderDefineCopy copies[kMaxShaderDefines] = {};
-  for (std::size_t i = 0U; i < defineCount; ++i) {
-    core::copy_string(copies[i].name, kMaxDefineNameLength, defines[i].name);
-    core::copy_string(copies[i].value, kMaxDefineValueLength,
-                      normalized_define_value(defines[i]));
-  }
-  const char *profile = dev->cooked_program_profile();
-  char path[kMaxPathLength * 2U] = {};
-  // In the order read_cooked_stage tries them.
-  for (const std::size_t count : {defineCount, std::size_t{0U}}) {
-    if (build_cooked_shader_path(sourcePath, copies, count, profile, path,
-                                 sizeof(path))) {
-      const std::int64_t stamp = core::vfs_file_mtime(path);
-      if (stamp != 0) {
-        return stamp;
-      }
-    }
-  }
-  return 0;
+  const char *slash = std::strrchr(sourcePath, '/');
+  const std::size_t dirLength =
+      (slash != nullptr) ? static_cast<std::size_t>(slash - sourcePath) + 1U
+                         : 0U;
+  const char *file = (slash != nullptr) ? (slash + 1U) : sourcePath;
+  const int written =
+      std::snprintf(out, capacity, "%.*sbgfx/cooked/%s",
+                    static_cast<int>(dirLength), sourcePath, file);
+  return (written > 0) && (static_cast<std::size_t>(written) < capacity);
 }
 
 void check_shader_reload() noexcept {

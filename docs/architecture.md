@@ -405,7 +405,8 @@ See the `serialization` skill for the procedure.
   that does not load keeps its id, is logged naming the material and the
   surface, and its draws fall back to physically based until it does: the
   editor's hot reload poll asks again for every material's program, which
-  loads one whose cooked fragment a cook has written since its last try,
+  loads one whose surface a cook has finished since its last try (the
+  cook's index, written after every binary, has moved),
   and a loaded program follows its recook through the shader system's own
   reload. The material editor picks a material's program among the
   catalogued surfaces (`engine_unit_material_program`,

@@ -9,6 +9,7 @@
 #include "texture_units.h"
 
 #include "engine/core/logging.h"
+#include "engine/core/vfs.h"
 #include "engine/renderer/material.h"
 
 #include <cstddef>
@@ -368,13 +369,17 @@ ShaderProgramHandle load_authored_variant(const ForwardPrograms &programs,
                                         count);
 }
 
-/// The stamp of the fragment binary `surfacePath`'s program reads.
-std::int64_t authored_stamp(const ForwardPrograms &programs,
-                            const char *surfacePath) noexcept {
-  ShaderDefine defines[3] = {};
-  const std::size_t count =
-      variant_defines(defines, nullptr, nullptr, programs.fullVariants);
-  return cooked_shader_stamp(surfacePath, defines, count);
+/// The stamp of `surfacePath`'s last finished cook: the modification time
+/// of the cook's index, which the surface cook writes after every binary,
+/// so a cook caught halfway has not moved it. 0 for none.
+std::int64_t authored_stamp(const char *surfacePath) noexcept {
+  char base[512] = {};
+  char index[520] = {};
+  if (!cooked_shader_base_path(surfacePath, base, sizeof(base)) ||
+      (std::snprintf(index, sizeof(index), "%s.index", base) <= 0)) {
+    return 0;
+  }
+  return core::vfs_file_mtime(index);
 }
 
 /// Loads and registers id `id`'s program and skinned sibling from
@@ -382,7 +387,7 @@ std::int64_t authored_stamp(const ForwardPrograms &programs,
 /// loaded.
 bool load_authored_program(ForwardPrograms &programs, std::uint8_t id,
                            const char *surfacePath) noexcept {
-  programs.authoredStamps[id] = authored_stamp(programs, surfacePath);
+  programs.authoredStamps[id] = authored_stamp(surfacePath);
   const bool loaded =
       register_shading_program(
           programs, id,
@@ -397,7 +402,7 @@ bool load_authored_program(ForwardPrograms &programs, std::uint8_t id,
 /// fragment since the last try; whether it is loaded now.
 bool retry_authored_program(ForwardPrograms &programs, std::uint8_t id,
                             const char *surfacePath) noexcept {
-  if (authored_stamp(programs, surfacePath) == programs.authoredStamps[id]) {
+  if (authored_stamp(surfacePath) == programs.authoredStamps[id]) {
     return false;
   }
   if (!load_authored_program(programs, id, surfacePath)) {
