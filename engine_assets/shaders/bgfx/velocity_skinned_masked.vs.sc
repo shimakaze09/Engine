@@ -2,20 +2,12 @@ $input a_position, a_texcoord0, a_indices, a_weight
 $output v_velocityCurrent, v_velocityPrevious, v_texcoord0
 
 // SKINNED MASKED velocity vertex stage: velocity_skinned.vs.sc, plus the
-// texture coordinate the fragment stage tests the opacity mask at. As
-// that stage: velocity.vs.sc after four-joint
-// linear-blend skinning from this frame's palette, which the previous
-// position takes too, so a posed mesh carries the motion of its model
-// matrix and not yet its pose's. Separate source because shaderc cannot
-// guard $input lines.
+// texture coordinate the fragment stage tests the opacity mask at.
+// Separate source because shaderc cannot guard $input lines.
 
 #include <bgfx_shader.sh>
+#include "velocity_vertex.sh"
 
-uniform mat4 uModel;
-uniform mat4 uView;
-uniform mat4 uProjection;
-uniform mat4 u_velocityCurrent;
-uniform mat4 u_velocityPrevious;
 uniform mat4 u_velocityBones[128];
 
 void main() {
@@ -28,8 +20,11 @@ void main() {
                     a_weight.w * u_velocityBones[int(a_indices.w)];
         local = vec4(mul(skin, local).xyz, 1.0);
     }
-    gl_Position = mul(uProjection, mul(uView, mul(uModel, local)));
-    v_velocityCurrent = mul(u_velocityCurrent, local);
-    v_velocityPrevious = mul(u_velocityPrevious, local);
+    vec4 world = velocity_world(uModel, local, a_position.y, u_velocityTime.x);
+    vec4 previous = velocity_world(u_velocityPreviousModel, local, a_position.y,
+                                   u_velocityTime.y);
+    gl_Position = mul(uProjection, mul(uView, world));
+    v_velocityCurrent = mul(u_velocityViewProjection, world);
+    v_velocityPrevious = mul(u_velocityPreviousViewProjection, previous);
     v_texcoord0 = a_texcoord0;
 }

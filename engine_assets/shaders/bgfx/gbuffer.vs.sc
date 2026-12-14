@@ -8,6 +8,7 @@ $output v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 // become vec4 read through .x.
 
 #include <bgfx_shader.sh>
+#include "foliage_sway.sh"
 
 uniform mat4 uModel;
 uniform mat4 uView;
@@ -22,17 +23,8 @@ uniform vec4 uMeshStreams; // .x: the mesh carries vertex colours,
 
 void main() {
     vec4 worldPos = mul(uModel, vec4(a_position, 1.0));
-    float windStrength = uFoliageWindStrength.x;
-    if (windStrength > 0.0) {
-        float heightFactor = clamp(a_position.y * 2.0, 0.0, 1.0);
-        float bend = heightFactor * heightFactor;
-        float waveArg = ((worldPos.x + worldPos.z) *
-                         uFoliageWindFrequency.x) +
-                        uTime.x + uFoliagePhase.x;
-        float sway = sin(waveArg) * windStrength * bend;
-        worldPos.x += sway;
-        worldPos.z += cos(waveArg * 0.73) * windStrength * 0.35 * bend;
-    }
+    worldPos = foliage_sway(worldPos, a_position.y, uFoliageWindStrength.x,
+                            uFoliageWindFrequency.x, uTime.x + uFoliagePhase.x);
     v_worldpos = worldPos.xyz;
     v_normal = normalize(mul(uNormalMatrix, a_normal));
     v_texcoord0 = a_texcoord0;

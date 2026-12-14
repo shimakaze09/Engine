@@ -8,12 +8,8 @@ $output v_velocityCurrent, v_velocityPrevious
 // guard $input lines.
 
 #include <bgfx_shader.sh>
+#include "velocity_vertex.sh"
 
-uniform mat4 uModel;
-uniform mat4 uView;
-uniform mat4 uProjection;
-uniform mat4 u_velocityCurrent;
-uniform mat4 u_velocityPrevious;
 uniform mat4 u_velocityBones[128];
 
 void main() {
@@ -26,7 +22,10 @@ void main() {
                     a_weight.w * u_velocityBones[int(a_indices.w)];
         local = vec4(mul(skin, local).xyz, 1.0);
     }
-    gl_Position = mul(uProjection, mul(uView, mul(uModel, local)));
-    v_velocityCurrent = mul(u_velocityCurrent, local);
-    v_velocityPrevious = mul(u_velocityPrevious, local);
+    vec4 world = velocity_world(uModel, local, a_position.y, u_velocityTime.x);
+    vec4 previous = velocity_world(u_velocityPreviousModel, local, a_position.y,
+                                   u_velocityTime.y);
+    gl_Position = mul(uProjection, mul(uView, world));
+    v_velocityCurrent = mul(u_velocityViewProjection, world);
+    v_velocityPrevious = mul(u_velocityPreviousViewProjection, previous);
 }

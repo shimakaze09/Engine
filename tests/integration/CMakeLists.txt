@@ -637,6 +637,14 @@ set_tests_properties(engine_integration_taa_masked_gpu PROPERTIES
     LABELS "gpu;integration"
     SKIP_REGULAR_EXPRESSION "SKIPPED:"
     RESOURCE_LOCK taa_gpu_assets)
+# The same checks forward with the square a foliage instance swaying in the
+# wind: the velocity pass must replay the sway.
+add_test(NAME engine_integration_taa_foliage_gpu
+    COMMAND engine_integration_taa_gpu foliage)
+set_tests_properties(engine_integration_taa_foliage_gpu PROPERTIES
+    LABELS "gpu;integration"
+    SKIP_REGULAR_EXPRESSION "SKIPPED:"
+    RESOURCE_LOCK taa_gpu_assets)
 
 engine_add_test_executable(engine_integration_motion_blur_gpu
     SOURCES
