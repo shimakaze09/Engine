@@ -374,6 +374,12 @@ See the `serialization` skill for the procedure.
   each instance a draw of its own, and `draw_instances_indirect` draws
   those with the set as their instance stream, each from the first
   instance its arguments name (`engine_integration_instances_indirect_gpu`).
+  The engine's own such dispatch (`instance_cull.h`, a compute program the
+  shader system loads and reloads as it does a draw program) keeps an
+  instance while its bounds reach inside every plane of a view's frustum,
+  the CPU's `frustum_excludes_box` test, so 100,000 instances are culled
+  and drawn with the same device calls as 1,000
+  (`engine_integration_instance_cull_gpu`).
   WebGL2 has no compute
   stage, so the shader cook builds no essl compute binary and a web
   device reports none; a feature that dispatches keeps a CPU path for it.

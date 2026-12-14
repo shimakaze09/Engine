@@ -63,6 +63,13 @@ void shutdown_shader_system() noexcept;
 ShaderProgramHandle load_shader_program(const char *vertPath,
                                         const char *fragPath) noexcept;
 
+/// Loads the compute program cooked from the source at VFS path
+/// `computePath` (caps.compute), a program only dispatch runs; it reloads
+/// with a recook as a draw program does. kInvalidShaderProgram, with the
+/// reason logged, when the device has no compute or the cooked binary is
+/// missing. Main thread.
+ShaderProgramHandle load_compute_program(const char *computePath) noexcept;
+
 /// Computes a stable key for a shader path pair and unordered define set.
 ShaderVariantKey shader_variant_key(const ShaderVariantDesc &desc) noexcept;
 

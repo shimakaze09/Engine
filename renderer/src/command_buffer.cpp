@@ -71,6 +71,15 @@ ShaderProgramHandle load_configured_shader_program(
   return load_shader_program(vertexPath, fragmentPath);
 }
 
+ShaderProgramHandle
+load_configured_compute_program(const char *computeShader) noexcept {
+  char computePath[512]{};
+  if (!make_shader_path(computeShader, computePath, sizeof(computePath))) {
+    return ShaderProgramHandle{};
+  }
+  return load_compute_program(computePath);
+}
+
 /// Loads a shader-pair variant from the configured shader root with the
 /// given preprocessor defines.
 ShaderProgramHandle load_configured_shader_variant(
