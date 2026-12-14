@@ -3,7 +3,9 @@
 
 #include "packer_shared.h"
 
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -21,13 +23,26 @@
 #include "gltf_bounds.h"
 #include "source_contents_record.h"
 
-std::size_t primitive_stride_floats(const PrimitiveData &data) {
-  if (data.hasSkin) {
-    return 16U;
+std::uint32_t primitive_streams(const PrimitiveData &data) {
+  std::uint32_t streams = 0U;
+  if (data.hasUVs || data.hasSkin) {
+    streams |= engine::core::kMeshStreamTexCoord0;
   }
-  return data.hasUVs ? 8U : 6U;
+  if (data.hasUV1) {
+    streams |= engine::core::kMeshStreamTexCoord1;
+  }
+  if (data.hasColor) {
+    streams |= engine::core::kMeshStreamColor;
+  }
+  if (data.hasSkin) {
+    streams |= engine::core::kMeshStreamSkin;
+  }
+  return streams;
 }
 
+std::size_t primitive_stride_floats(const PrimitiveData &data) {
+  return engine::core::mesh_vertex_layout(primitive_streams(data)).strideFloats;
+}
 
 void apply_up_axis_to_primitive(PrimitiveData *data, int upAxis) {
   if ((data == nullptr) || ((upAxis != 0) && (upAxis != 2))) {
@@ -146,14 +161,16 @@ void apply_scale_to_primitive(PrimitiveData *data, float scaleFactor) {
 }
 
 const cgltf_accessor *find_attribute_accessor(const cgltf_primitive *primitive,
-                                              cgltf_attribute_type type) {
+                                              cgltf_attribute_type type,
+                                              cgltf_int set) {
   if (primitive == nullptr) {
     return nullptr;
   }
 
   for (cgltf_size i = 0; i < primitive->attributes_count; ++i) {
     const cgltf_attribute &attribute = primitive->attributes[i];
-    if ((attribute.type == type) && (attribute.data != nullptr)) {
+    if ((attribute.type == type) && (attribute.index == set) &&
+        (attribute.data != nullptr)) {
       return attribute.data;
     }
   }
@@ -161,8 +178,215 @@ const cgltf_accessor *find_attribute_accessor(const cgltf_primitive *primitive,
   return nullptr;
 }
 
-bool extract_primitive(const cgltf_primitive *primitive,
-                       PrimitiveData *outData,
+namespace {
+
+/// The accessors of one primitive's attributes, null where it has none.
+struct PrimitiveAccessors final {
+  const cgltf_accessor *positions = nullptr;
+  const cgltf_accessor *normals = nullptr;
+  const cgltf_accessor *texcoords = nullptr;
+  const cgltf_accessor *texcoords1 = nullptr;
+  const cgltf_accessor *colors = nullptr;
+  const cgltf_accessor *joints = nullptr;
+  const cgltf_accessor *weights = nullptr;
+};
+
+/// Whether `accessor` holds a `type` value for each of `count` vertices.
+bool per_vertex(const cgltf_accessor *accessor, cgltf_type type,
+                cgltf_size count) {
+  return (accessor != nullptr) && (accessor->type == type) &&
+         (accessor->count == count);
+}
+
+PrimitiveAccessors find_accessors(const cgltf_primitive *primitive) {
+  PrimitiveAccessors found{};
+  found.positions =
+      find_attribute_accessor(primitive, cgltf_attribute_type_position, 0);
+  found.normals =
+      find_attribute_accessor(primitive, cgltf_attribute_type_normal, 0);
+  found.texcoords =
+      find_attribute_accessor(primitive, cgltf_attribute_type_texcoord, 0);
+  found.texcoords1 =
+      find_attribute_accessor(primitive, cgltf_attribute_type_texcoord, 1);
+  found.colors =
+      find_attribute_accessor(primitive, cgltf_attribute_type_color, 0);
+  found.joints =
+      find_attribute_accessor(primitive, cgltf_attribute_type_joints, 0);
+  found.weights =
+      find_attribute_accessor(primitive, cgltf_attribute_type_weights, 0);
+  return found;
+}
+
+/// Checks the position and normal accessors; false, with the reason
+/// printed, when the primitive cannot cook.
+bool positions_and_normals_cook(const PrimitiveAccessors &found,
+                                bool allowMissingNormals) {
+  // A missing NORMAL accessor is acceptable only when the caller will
+  // generate normals afterwards; the fields stay zero-initialized until
+  // then (generateNormals exists for sources without normals).
+  if ((found.positions == nullptr) ||
+      ((found.normals == nullptr) && !allowMissingNormals)) {
+    std::fprintf(stderr,
+                 "error: primitive must have POSITION and NORMAL accessors\n");
+    return false;
+  }
+  if ((found.positions->type != cgltf_type_vec3) ||
+      ((found.normals != nullptr) &&
+       (found.normals->type != cgltf_type_vec3))) {
+    std::fprintf(stderr, "error: POSITION and NORMAL must be vec3\n");
+    return false;
+  }
+  if ((found.normals != nullptr) &&
+      (found.positions->count != found.normals->count)) {
+    std::fprintf(stderr,
+                 "error: POSITION and NORMAL vertex counts do not match\n");
+    return false;
+  }
+  return true;
+}
+
+/// Sets which optional streams `found` gives every vertex of.
+void detect_streams(const PrimitiveAccessors &found,
+                    const std::vector<std::uint32_t> *jointRemap,
+                    PrimitiveData *outData) {
+  const cgltf_size count = found.positions->count;
+  outData->hasUVs = per_vertex(found.texcoords, cgltf_type_vec2, count);
+  outData->hasUV1 = per_vertex(found.texcoords1, cgltf_type_vec2, count);
+  outData->hasColor = per_vertex(found.colors, cgltf_type_vec4, count) ||
+                      per_vertex(found.colors, cgltf_type_vec3, count);
+  outData->hasSkin = (jointRemap != nullptr) &&
+                     per_vertex(found.joints, cgltf_type_vec4, count) &&
+                     per_vertex(found.weights, cgltf_type_vec4, count);
+}
+
+/// Reads vertex `i`'s position and normal into `out`; false, with the
+/// reason printed, when either fails to decode or is not finite.
+bool read_position_normal(const PrimitiveAccessors &found, std::size_t i,
+                          float *out) {
+  std::array<float, 3U> position{};
+  std::array<float, 3U> normal{};
+  const auto at = static_cast<cgltf_size>(i);
+  if (!cgltf_accessor_read_float(found.positions, at, position.data(),
+                                 position.size()) ||
+      ((found.normals != nullptr) &&
+       !cgltf_accessor_read_float(found.normals, at, normal.data(),
+                                  normal.size()))) {
+    std::fprintf(stderr, "error: failed to decode vertex attributes\n");
+    return false;
+  }
+  // A non-finite position is not a mesh: it would be cast to int by the
+  // thumbnail rasterizer (undefined) and fed to the hull builder.
+  for (std::size_t c = 0U; c < 3U; ++c) {
+    if (!std::isfinite(position[c]) || !std::isfinite(normal[c])) {
+      std::fprintf(stderr,
+                   "error: vertex %zu has a non-finite position or normal\n",
+                   i);
+      return false;
+    }
+    out[c] = position[c];
+    out[3U + c] = normal[c];
+  }
+  return true;
+}
+
+/// Reads `floats` components of vertex `i` from `accessor` into `out`;
+/// a vec3 colour gets alpha 1. False, with `what` printed, on failure.
+bool read_stream(const cgltf_accessor *accessor, std::size_t i,
+                 std::size_t floats, float *out, const char *what) {
+  std::array<float, 4U> value{0.0F, 0.0F, 0.0F, 1.0F};
+  const cgltf_size components = cgltf_num_components(accessor->type);
+  if (!cgltf_accessor_read_float(accessor, static_cast<cgltf_size>(i),
+                                 value.data(), components)) {
+    std::fprintf(stderr, "error: failed to decode %s attributes\n", what);
+    return false;
+  }
+  for (std::size_t c = 0U; c < floats; ++c) {
+    out[c] = value[c];
+  }
+  return true;
+}
+
+/// Reads vertex `i`'s joints, remapped to the skeleton's order, and its
+/// weights, normalized to sum to 1, into `joints` and `weights`.
+bool read_skin(const PrimitiveAccessors &found, std::size_t i,
+               const std::vector<std::uint32_t> &jointRemap, float *joints,
+               float *weights) {
+  std::array<cgltf_uint, 4U> jointIndices{};
+  std::array<float, 4U> jointWeights{};
+  const auto at = static_cast<cgltf_size>(i);
+  if (!cgltf_accessor_read_uint(found.joints, at, jointIndices.data(),
+                                jointIndices.size()) ||
+      !cgltf_accessor_read_float(found.weights, at, jointWeights.data(),
+                                 jointWeights.size())) {
+    std::fprintf(stderr, "error: failed to decode skin attributes\n");
+    return false;
+  }
+  const float weightSum =
+      jointWeights[0U] + jointWeights[1U] + jointWeights[2U] + jointWeights[3U];
+  for (std::size_t c = 0U; c < 4U; ++c) {
+    const auto joint = static_cast<std::uint32_t>(jointIndices[c]);
+    if (joint >= jointRemap.size()) {
+      std::fprintf(stderr, "error: vertex joint index out of range\n");
+      return false;
+    }
+    joints[c] = static_cast<float>(jointRemap[joint]);
+    weights[c] = (weightSum > 0.0F) ? (jointWeights[c] / weightSum) : 0.0F;
+  }
+  return true;
+}
+
+/// Reads every stream of vertex `i` into `vertex`, laid out as `layout`.
+bool read_vertex(const PrimitiveAccessors &found, std::size_t i,
+                 const PrimitiveData &data,
+                 const engine::core::MeshVertexLayout &layout,
+                 const std::vector<std::uint32_t> *jointRemap, float *vertex) {
+  if (!read_position_normal(found, i, vertex)) {
+    return false;
+  }
+  if (data.hasUVs &&
+      !read_stream(found.texcoords, i, 2U, vertex + layout.texCoord0, "UV")) {
+    return false;
+  }
+  if (data.hasUV1 && !read_stream(found.texcoords1, i, 2U,
+                                  vertex + layout.texCoord1, "second UV")) {
+    return false;
+  }
+  if (data.hasColor &&
+      !read_stream(found.colors, i, 4U, vertex + layout.color, "colour")) {
+    return false;
+  }
+  return !data.hasSkin ||
+         read_skin(found, i, *jointRemap, vertex + layout.joints,
+                   vertex + layout.weights);
+}
+
+/// Reads the primitive's indices into `outData`, checking each addresses
+/// one of `vertexCount` vertices.
+bool read_indices(const cgltf_accessor *indices, cgltf_size vertexCount,
+                  PrimitiveData *outData) {
+  if (indices == nullptr) {
+    return true;
+  }
+  if (!accessor_count_is_cookable(indices, 1U, "index")) {
+    return false;
+  }
+  const auto indexCount = static_cast<std::size_t>(indices->count);
+  outData->indices.assign(indexCount, 0U);
+  for (std::size_t i = 0U; i < indexCount; ++i) {
+    const auto index = static_cast<cgltf_uint>(
+        cgltf_accessor_read_index(indices, static_cast<cgltf_size>(i)));
+    if (index >= vertexCount) {
+      std::fprintf(stderr, "error: index out of range\n");
+      return false;
+    }
+    outData->indices[i] = static_cast<std::uint32_t>(index);
+  }
+  return true;
+}
+
+} // namespace
+
+bool extract_primitive(const cgltf_primitive *primitive, PrimitiveData *outData,
                        const std::vector<std::uint32_t> *jointRemap,
                        bool allowMissingNormals) {
   if ((primitive == nullptr) || (outData == nullptr)) {
@@ -179,158 +403,28 @@ bool extract_primitive(const cgltf_primitive *primitive,
     return false;
   }
 
-  const cgltf_accessor *positions =
-      find_attribute_accessor(primitive, cgltf_attribute_type_position);
-  const cgltf_accessor *normals =
-      find_attribute_accessor(primitive, cgltf_attribute_type_normal);
-  const cgltf_accessor *texcoords =
-      find_attribute_accessor(primitive, cgltf_attribute_type_texcoord);
-  // A missing NORMAL accessor is acceptable only when the caller will
-  // generate normals afterwards; the fields stay zero-initialized until
-  // then (generateNormals exists for sources without normals).
-  if ((positions == nullptr) ||
-      ((normals == nullptr) && !allowMissingNormals)) {
-    std::fprintf(stderr,
-                 "error: primitive must have POSITION and NORMAL accessors\n");
+  const PrimitiveAccessors found = find_accessors(primitive);
+  if (!positions_and_normals_cook(found, allowMissingNormals)) {
+    return false;
+  }
+  detect_streams(found, jointRemap, outData);
+  const engine::core::MeshVertexLayout layout =
+      engine::core::mesh_vertex_layout(primitive_streams(*outData));
+  if (!accessor_count_is_cookable(found.positions, layout.strideFloats,
+                                  "POSITION")) {
     return false;
   }
 
-  if ((positions->type != cgltf_type_vec3) ||
-      ((normals != nullptr) && (normals->type != cgltf_type_vec3))) {
-    std::fprintf(stderr, "error: POSITION and NORMAL must be vec3\n");
-    return false;
-  }
-
-  if ((normals != nullptr) && (positions->count != normals->count)) {
-    std::fprintf(stderr,
-                 "error: POSITION and NORMAL vertex counts do not match\n");
-    return false;
-  }
-
-  const bool hasUVs = (texcoords != nullptr) &&
-                      (texcoords->type == cgltf_type_vec2) &&
-                      (texcoords->count == positions->count);
-  outData->hasUVs = hasUVs;
-
-  const cgltf_accessor *joints =
-      find_attribute_accessor(primitive, cgltf_attribute_type_joints);
-  const cgltf_accessor *weights =
-      find_attribute_accessor(primitive, cgltf_attribute_type_weights);
-  const bool hasSkin = (jointRemap != nullptr) && (joints != nullptr) &&
-                       (weights != nullptr) &&
-                       (joints->type == cgltf_type_vec4) &&
-                       (weights->type == cgltf_type_vec4) &&
-                       (joints->count == positions->count) &&
-                       (weights->count == positions->count);
-  outData->hasSkin = hasSkin;
-  const std::size_t strideFloats = primitive_stride_floats(*outData);
-
-  if (!accessor_count_is_cookable(positions, strideFloats, "POSITION")) {
-    return false;
-  }
-
-  const std::size_t vertexCount = static_cast<std::size_t>(positions->count);
-  outData->interleavedVertices.assign(vertexCount * strideFloats, 0.0F);
-
-  std::array<float, 3U> position{};
-  std::array<float, 3U> normal{};
-  std::array<float, 2U> uv{};
-  std::array<cgltf_uint, 4U> jointIndices{};
-  std::array<float, 4U> jointWeights{};
-
+  const auto vertexCount = static_cast<std::size_t>(found.positions->count);
+  outData->interleavedVertices.assign(vertexCount * layout.strideFloats, 0.0F);
   for (std::size_t i = 0U; i < vertexCount; ++i) {
-    if (!cgltf_accessor_read_float(positions, static_cast<cgltf_size>(i),
-                                   position.data(), position.size()) ||
-        ((normals != nullptr) &&
-         !cgltf_accessor_read_float(normals, static_cast<cgltf_size>(i),
-                                    normal.data(), normal.size()))) {
-      std::fprintf(stderr, "error: failed to decode vertex attributes\n");
+    float *vertex = outData->interleavedVertices.data() +
+                    (i * static_cast<std::size_t>(layout.strideFloats));
+    if (!read_vertex(found, i, *outData, layout, jointRemap, vertex)) {
       return false;
-    }
-
-    // A non-finite position is not a mesh: it would be cast to int by the
-    // thumbnail rasterizer (undefined) and fed to the hull builder.
-    if (!std::isfinite(position[0U]) || !std::isfinite(position[1U]) ||
-        !std::isfinite(position[2U]) ||
-        ((normals != nullptr) &&
-         (!std::isfinite(normal[0U]) || !std::isfinite(normal[1U]) ||
-          !std::isfinite(normal[2U])))) {
-      std::fprintf(stderr,
-                   "error: vertex %zu has a non-finite position or normal\n",
-                   i);
-      return false;
-    }
-
-    const std::size_t base = i * strideFloats;
-    outData->interleavedVertices[base + 0U] = position[0U];
-    outData->interleavedVertices[base + 1U] = position[1U];
-    outData->interleavedVertices[base + 2U] = position[2U];
-    if (normals != nullptr) {
-      outData->interleavedVertices[base + 3U] = normal[0U];
-      outData->interleavedVertices[base + 4U] = normal[1U];
-      outData->interleavedVertices[base + 5U] = normal[2U];
-    }
-
-    if (hasUVs) {
-      if (!cgltf_accessor_read_float(texcoords, static_cast<cgltf_size>(i),
-                                     uv.data(), uv.size())) {
-        std::fprintf(stderr, "error: failed to decode UV attributes\n");
-        return false;
-      }
-      outData->interleavedVertices[base + 6U] = uv[0U];
-      outData->interleavedVertices[base + 7U] = uv[1U];
-    }
-
-    if (hasSkin) {
-      if (!cgltf_accessor_read_uint(joints, static_cast<cgltf_size>(i),
-                                    jointIndices.data(),
-                                    jointIndices.size()) ||
-          !cgltf_accessor_read_float(weights, static_cast<cgltf_size>(i),
-                                     jointWeights.data(),
-                                     jointWeights.size())) {
-        std::fprintf(stderr, "error: failed to decode skin attributes\n");
-        return false;
-      }
-      const float weightSum = jointWeights[0U] + jointWeights[1U] +
-                              jointWeights[2U] + jointWeights[3U];
-      for (std::size_t c = 0U; c < 4U; ++c) {
-        const std::uint32_t joint =
-            static_cast<std::uint32_t>(jointIndices[c]);
-        if (joint >= jointRemap->size()) {
-          std::fprintf(stderr, "error: vertex joint index out of range\n");
-          return false;
-        }
-        outData->interleavedVertices[base + 8U + c] =
-            static_cast<float>((*jointRemap)[joint]);
-        outData->interleavedVertices[base + 12U + c] =
-            (weightSum > 0.0F) ? (jointWeights[c] / weightSum) : 0.0F;
-      }
     }
   }
-
-  if (primitive->indices != nullptr) {
-    if (!accessor_count_is_cookable(primitive->indices, 1U, "index")) {
-      return false;
-    }
-
-    const std::size_t indexCount =
-        static_cast<std::size_t>(primitive->indices->count);
-    outData->indices.assign(indexCount, 0U);
-
-    for (std::size_t i = 0U; i < indexCount; ++i) {
-      const cgltf_uint index =
-          static_cast<cgltf_uint>(cgltf_accessor_read_index(
-              primitive->indices, static_cast<cgltf_size>(i)));
-      if (index >= positions->count) {
-        std::fprintf(stderr, "error: index out of range\n");
-        return false;
-      }
-
-      outData->indices[i] = static_cast<std::uint32_t>(index);
-    }
-  }
-
-  return true;
+  return read_indices(primitive->indices, found.positions->count, outData);
 }
 
 /// Writes mesh file data.
@@ -353,14 +447,16 @@ bool write_mesh_file(const char *outputPath, const PrimitiveData &data) {
     return false;
   }
 
+  // One section of every index: a primitive is drawn with one material.
+  const std::uint32_t streams = primitive_streams(data);
   engine::core::MeshAssetHeader header{};
   header.magic = engine::core::kMeshAssetMagic;
-  header.version = data.hasSkin
-                       ? engine::core::kMeshAssetVersion3
-                       : (data.hasUVs ? engine::core::kMeshAssetVersion2
-                                      : engine::core::kMeshAssetVersion);
+  header.version = engine::core::mesh_file_version(streams, 1U);
   header.vertexCount = static_cast<std::uint32_t>(vertexCount);
   header.indexCount = static_cast<std::uint32_t>(data.indices.size());
+  const engine::core::MeshAssetStreams streamBlock{streams, 1U};
+  const engine::core::MeshAssetSection section{0U, header.indexCount, 0U};
+  const bool sectioned = (header.version == engine::core::kMeshAssetVersion4);
 
   // Streamed atomic commit: chunks go straight to the
   // staged temporary, so the resident payload is never double-buffered.
@@ -369,6 +465,10 @@ bool write_mesh_file(const char *outputPath, const PrimitiveData &data) {
   const std::size_t indexBytes = data.indices.size() * sizeof(std::uint32_t);
   engine::core::AtomicFileWriter writer{};
   bool ok = writer.begin(outputPath) && writer.write(&header, sizeof(header));
+  if (ok && sectioned) {
+    ok = writer.write(&streamBlock, sizeof(streamBlock)) &&
+         writer.write(&section, sizeof(section));
+  }
   if (ok && (vertexBytes > 0U)) {
     ok = writer.write(data.interleavedVertices.data(), vertexBytes);
   }

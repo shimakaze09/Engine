@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH a198e1f5fc503231
-IMPORT_HASH 2755be6c6a924f10
+IMPORT_HASH 275ff06c6a9af88b
 PLATFORM Any
 SOURCE_GUID b18011ca-5219-4db9-a4cf-84499fc117c5
 DEP_HASH c966a5c8dca3c545 platform_round.bin
@@ -9,5 +9,5 @@ OUTPUT e9f4e2ce4f799b43 platform_round.mesh
 ASSET 432408a2e33116bc platform_round.mesh
 OUTPUT f424fcef345cf5ef platform_round.mesh.cookmeta
 OUTPUT 78e3b97f3284f09f platform_round.mesh.hull
-OUTPUT aec7779e60b101ce .thumbnails/platform_round.mesh.png
-OUTPUT ee981015613b1e86 .thumbnails/platform_round.mesh.checksum
+OUTPUT 147389e79a6b3986 .thumbnails/platform_round.mesh.png
+OUTPUT 234162da23302211 .thumbnails/platform_round.mesh.checksum

@@ -4,9 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <new>
+#include <vector>
 
 #include "engine/core/mesh_asset.h"
 #include "engine/renderer/mesh_loader.h"
@@ -469,6 +471,176 @@ int check_v3_cpu_decode() {
   for (std::size_t i = 0U; i < vertexData.size(); ++i) {
     if (meshData.vertices[i] != vertexData[i]) {
       return 144;
+    }
+  }
+  return 0;
+}
+
+constexpr const char *kV4Path = "mesh_loader_v4.mesh";
+
+/// The variable parts of a v4 test file.
+struct V4File final {
+  std::uint32_t streams = engine::core::kMeshStreamTexCoord0 |
+                          engine::core::kMeshStreamTexCoord1 |
+                          engine::core::kMeshStreamColor;
+  std::vector<engine::core::MeshAssetSection> sections{{0U, 3U, 0U},
+                                                       {3U, 3U, 1U}};
+  std::uint32_t declaredSections = 2U;
+  bool dropLastIndex = false;
+};
+
+/// Writes a v4 mesh of three vertices and six indices to kV4Path, laid
+/// out for `file.streams`, each float the index of its place in the
+/// vertex buffer.
+bool write_v4_file(const V4File &file) noexcept {
+  const engine::core::MeshVertexLayout layout =
+      engine::core::mesh_vertex_layout(file.streams);
+  engine::core::MeshAssetHeader header{};
+  header.version = engine::core::kMeshAssetVersion4;
+  header.vertexCount = 3U;
+  header.indexCount = 6U;
+  const engine::core::MeshAssetStreams block{file.streams,
+                                             file.declaredSections};
+  std::vector<std::uint8_t> payload;
+  const auto append = [&payload](const void *data, std::size_t size) {
+    const auto *begin = static_cast<const std::uint8_t *>(data);
+    payload.insert(payload.end(), begin, begin + size);
+  };
+  append(&block, sizeof(block));
+  append(file.sections.data(),
+         file.sections.size() * sizeof(engine::core::MeshAssetSection));
+  for (std::uint32_t i = 0U; i < (3U * layout.strideFloats); ++i) {
+    const auto value = static_cast<float>(i);
+    append(&value, sizeof(value));
+  }
+  const std::array<std::uint32_t, 6U> indices = {0U, 1U, 2U, 2U, 1U, 0U};
+  append(indices.data(),
+         (file.dropLastIndex ? 5U : 6U) * sizeof(std::uint32_t));
+  return write_mesh_file(kV4Path, header, payload.data(), payload.size());
+}
+
+engine::renderer::VertexLayout g_capturedLayout{};
+
+engine::renderer::DeviceGeometryHandle
+capture_geometry(const engine::renderer::GeometryDesc &desc) noexcept {
+  g_capturedLayout = desc.layout;
+  return engine::renderer::DeviceGeometryHandle{7U};
+}
+
+/// EXPECTATION: a v4 file decodes its streams, stride and sections, and
+/// uploads with a device layout placing each stream where
+/// core::mesh_vertex_layout says and with its sections.
+int check_v4_streams_and_sections() {
+  remove_file(kV4Path);
+  if (!write_v4_file(V4File{})) {
+    return 400;
+  }
+  engine::renderer::CpuMeshData meshData{};
+  const bool loaded =
+      engine::renderer::load_mesh_data_from_file(kV4Path, &meshData);
+  remove_file(kV4Path);
+  if (!loaded || (meshData.strideFloats != 14U) || !meshData.hasUVs ||
+      !meshData.hasUV1 || !meshData.hasColor || meshData.hasSkin ||
+      (meshData.vertices.size() != 42U) || (meshData.vertices[41] != 41.0F) ||
+      (meshData.indices.size() != 6U)) {
+    return 401;
+  }
+  if ((meshData.sectionCount != 2U) ||
+      (meshData.sections[1].firstIndex != 3U) ||
+      (meshData.sections[1].indexCount != 3U) ||
+      (meshData.sections[1].materialSlot != 1U)) {
+    return 402;
+  }
+
+  configure_fake_render_device(10U, 11U, 12U);
+  engine::tests::fake_device().create_geometry = &capture_geometry;
+  engine::renderer::GpuMesh mesh{};
+  if (!engine::renderer::upload_mesh_data_to_gpu(meshData, &mesh) ||
+      (mesh.sectionCount != 2U) || (mesh.sections[1].materialSlot != 1U) ||
+      !mesh.hasUV1 || !mesh.hasColor) {
+    return 403;
+  }
+  const engine::renderer::VertexLayout &layout = g_capturedLayout;
+  if ((layout.strideBytes != 56) || (layout.attributeCount != 5U) ||
+      (layout.attributes[3].semantic !=
+       engine::renderer::VertexSemantic::TexCoord1) ||
+      (layout.attributes[3].offsetBytes != 32) ||
+      (layout.attributes[4].semantic !=
+       engine::renderer::VertexSemantic::Color) ||
+      (layout.attributes[4].componentCount != 4) ||
+      (layout.attributes[4].offsetBytes != 40)) {
+    return 404;
+  }
+  return 0;
+}
+
+/// EXPECTATION: a v1 to v3 file is one section of every index, slot 0.
+int check_legacy_file_is_one_section() {
+  remove_file(kV3ValidPath);
+  engine::core::MeshAssetHeader header{};
+  header.version = engine::core::kMeshAssetVersion2;
+  header.vertexCount = 3U;
+  header.indexCount = 3U;
+  std::array<std::uint8_t, (24U * sizeof(float)) + (3U * 4U)> payload{};
+  const std::array<std::uint32_t, 3U> indices = {0U, 1U, 2U};
+  std::memcpy(payload.data() + (24U * sizeof(float)), indices.data(),
+              sizeof(indices));
+  if (!write_mesh_file(kV3ValidPath, header, payload.data(), payload.size())) {
+    return 410;
+  }
+  engine::renderer::CpuMeshData meshData{};
+  const bool loaded =
+      engine::renderer::load_mesh_data_from_file(kV3ValidPath, &meshData);
+  remove_file(kV3ValidPath);
+  return (loaded && (meshData.sectionCount == 1U) &&
+          (meshData.sections[0].firstIndex == 0U) &&
+          (meshData.sections[0].indexCount == 3U) &&
+          (meshData.sections[0].materialSlot == 0U) && !meshData.hasUV1 &&
+          !meshData.hasColor)
+             ? 0
+             : 411;
+}
+
+/// Whether a v4 file written from `file` fails to load.
+bool v4_refused(const V4File &file) noexcept {
+  remove_file(kV4Path);
+  if (!write_v4_file(file)) {
+    return false;
+  }
+  engine::renderer::CpuMeshData meshData{};
+  const bool loaded =
+      engine::renderer::load_mesh_data_from_file(kV4Path, &meshData);
+  remove_file(kV4Path);
+  return !loaded;
+}
+
+/// EXPECTATION: a v4 file is refused for sections that leave a gap, that
+/// overrun the indices, that name a slot past the last, for no sections
+/// or more than a mesh holds, for a stream the format does not define, for
+/// a skin without texcoord 0, and for a payload of the wrong length.
+int check_v4_refusals() {
+  V4File gap{};
+  gap.sections = {{0U, 3U, 0U}, {4U, 2U, 1U}};
+  V4File overrun{};
+  overrun.sections = {{0U, 3U, 0U}, {3U, 4U, 1U}};
+  V4File slot{};
+  slot.sections = {{0U, 3U, 0U}, {3U, 3U, engine::core::kMaxMeshSections}};
+  V4File none{};
+  none.sections = {};
+  none.declaredSections = 0U;
+  V4File tooMany{};
+  tooMany.declaredSections = engine::core::kMaxMeshSections + 1U;
+  V4File unknown{};
+  unknown.streams = 1U << 5U;
+  V4File bareSkin{};
+  bareSkin.streams = engine::core::kMeshStreamSkin;
+  V4File truncated{};
+  truncated.dropLastIndex = true;
+  const std::array<const V4File *, 8U> refused = {
+      &gap, &overrun, &slot, &none, &tooMany, &unknown, &bareSkin, &truncated};
+  for (std::size_t i = 0U; i < refused.size(); ++i) {
+    if (!v4_refused(*refused[i])) {
+      return 420 + static_cast<int>(i);
     }
   }
   return 0;
@@ -971,6 +1143,21 @@ int main() {
   }
 
   result = check_v3_file_size_validation();
+  if (result != 0) {
+    return result;
+  }
+
+  result = check_v4_streams_and_sections();
+  if (result != 0) {
+    return result;
+  }
+
+  result = check_legacy_file_is_one_section();
+  if (result != 0) {
+    return result;
+  }
+
+  result = check_v4_refusals();
   if (result != 0) {
     return result;
   }

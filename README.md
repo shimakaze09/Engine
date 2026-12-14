@@ -1291,7 +1291,13 @@ Tool behavior:
   `engine_unit_asset_catalog_cooked_documents`)
 - Writes `.mesh`, `.cookmeta`, `.cookstamp` and a collision `.hull`, plus
   `.skel` and `<clip>.anim` for rigged input and the model `.prefab` under
-  `importAllPrimitives`
+  `importAllPrimitives`. A mesh carries its primitive's position, normal,
+  UVs and skin, and its second UV set (`TEXCOORD_1`) and vertex colours
+  (`COLOR_0`, RGB given alpha 1) when the source has them; the format
+  (`core/include/engine/core/mesh_asset.h`) is v1 to v3 for what those hold and v4, with a
+  table of sections each naming a material slot, for the rest
+  (`engine_unit_mesh_streams_cook`, `engine_unit_mesh_asset_layout`,
+  `engine_unit_mesh_loader`)
 - Keys a cook to no host: the stamp reads `PLATFORM Any`, so a cook
   committed on one OS is up to date on every other, and
   `tools/check_asset_identity.py` fails a committed stamp keyed to a

@@ -400,6 +400,13 @@ if(TARGET asset_packer)
         engine_test_fake_shaderc)
 endif()
 
+engine_add_test_executable(engine_unit_mesh_asset_layout
+    SOURCES
+    mesh_asset_layout_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_mesh_loader
     SOURCES
     mesh_loader_test.cpp
@@ -3139,6 +3146,31 @@ if(ENGINE_BUILD_TOOLS)
 
     if(WIN32)
         target_compile_definitions(engine_unit_skinned_mesh_cook PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+
+    engine_add_test_executable(engine_unit_mesh_streams_cook
+        SOURCES
+        mesh_streams_cook_test.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/mesh_cook.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/source_contents_record.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/gltf_bounds.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/dependency_graph.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cgltf_impl.cpp
+        PRIVATE_DEPS
+        engine_content
+        engine_core
+        engine_math
+        engine_physics
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer
+        ${ENGINE_CGLTF_INCLUDE_DIR}
+    )
+
+    # The packer's cook stamp parser uses sscanf, which the Windows CRT
+    # deprecates, as engine_unit_skinned_mesh_cook does.
+    if(WIN32)
+        target_compile_definitions(engine_unit_mesh_streams_cook PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
 endif()
 

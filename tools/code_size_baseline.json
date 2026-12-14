@@ -773,19 +773,6 @@
     "parameters": [7]
    }
   },
-  "renderer/src/mesh_loader.cpp": {
-   "load_mesh_data_from_file": {
-    "cognitive": [36],
-    "lines": [157]
-   },
-   "mesh_data_valid": {
-    "cognitive": [26],
-    "nesting": [5]
-   },
-   "upload_mesh_streams": {
-    "parameters": [10]
-   }
-  },
   "renderer/src/mesh_primitives.cpp": {
    "build_capsule_mesh": {
     "lines": [63]

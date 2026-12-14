@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/core/mesh_asset.h"
 #include "engine/core/nothrow_buffer.h"
 #include "engine/math/vec3.h"
 #include "engine/renderer/command_buffer_builder.h"
@@ -13,7 +14,12 @@
 
 namespace engine::renderer {
 
-/// Uploaded mesh: device geometry plus its owned vertex/index buffers.
+/// The sections of a mesh: runs of its indices, each drawn with the
+/// material of its slot (core::MeshAssetSection), in index order.
+using MeshSections = std::array<core::MeshAssetSection, core::kMaxMeshSections>;
+
+/// Uploaded mesh: device geometry plus its owned vertex/index buffers, and
+/// its sections, at least one, tiling its indices.
 struct GpuMesh final {
   DeviceGeometryHandle geometry{};
   DeviceBufferHandle vertexBuffer{};
@@ -21,7 +27,11 @@ struct GpuMesh final {
   std::uint32_t vertexCount = 0U;
   std::uint32_t indexCount = 0U;
   bool hasUVs = false;
+  bool hasUV1 = false;
+  bool hasColor = false;
   bool hasSkin = false;
+  MeshSections sections{};
+  std::uint32_t sectionCount = 0U;
   /// Object-space box around the vertex positions, computed at upload.
   /// Render prep culls a draw with it transformed by the draw's matrix. A
   /// skinned mesh's box is its bind pose widened by kSkinnedBoundsMargin,
@@ -58,14 +68,29 @@ using MeshBuffer = core::NothrowBuffer<T>;
 /// copy a compile error (review follow-up to — the former
 /// raw-array fields carried independently editable counts with no
 /// capacity).
+/// The streams are the flags' (mesh_data_streams), laid out as
+/// core::mesh_vertex_layout gives. No sections is one section of every
+/// index, material slot 0.
 struct CpuMeshData final {
   MeshBuffer<float> vertices{};
   MeshBuffer<std::uint32_t> indices{};
   std::uint32_t vertexCount = 0U;
   std::size_t strideFloats = 6U;
   bool hasUVs = false;
+  bool hasUV1 = false;
+  bool hasColor = false;
   bool hasSkin = false;
+  MeshSections sections{};
+  std::uint32_t sectionCount = 0U;
 };
+
+/// The core::kMeshStream* bits `meshData`'s flags name.
+std::uint32_t mesh_data_streams(const CpuMeshData &meshData) noexcept;
+
+/// The bytes `mesh`'s vertices, in the layout its streams name, and its
+/// 32-bit indices take: the cache budget's account of a mesh whose file
+/// size it was not given.
+std::uint64_t gpu_mesh_payload_bytes(const GpuMesh &mesh) noexcept;
 
 /// Claims a free slot and returns a generation-encoded handle, or
 /// kInvalidMeshHandle when the registry is full.
@@ -84,12 +109,13 @@ bool load_mesh_from_file(const char *path, GpuMesh *outMesh) noexcept;
 /// Decodes a cooked mesh file without touching GPU state.
 bool load_mesh_data_from_file(const char *path, CpuMeshData *outData,
                               std::uint64_t *outSizeBytes = nullptr) noexcept;
-/// Validates a CpuMeshData payload against its declared layout: stride
-/// matches the UV/skin flags exactly (6/8/16 floats), vertices.size()
-/// equals vertexCount times stride under checked multiplication, indices
-/// (an empty buffer selects the non-indexed drawArrays path) address live
-/// vertices, and skinned joint indices are finite and inside the bone
-/// palette with finite weights.
+/// Validates a CpuMeshData payload against its declared layout: the
+/// streams are valid (a skin carries texcoord 0) and the stride is their
+/// layout's exactly, vertices.size() equals vertexCount times stride under
+/// checked multiplication, indices (an empty buffer selects the
+/// non-indexed drawArrays path) address live vertices, any sections tile
+/// the indices (core::mesh_sections_tile), and skinned joint indices are
+/// finite and inside the bone palette with finite weights.
 bool mesh_data_valid(const CpuMeshData &meshData) noexcept;
 /// Uploads decoded CPU mesh data to the current render context.
 bool upload_mesh_data_to_gpu(const CpuMeshData &meshData,

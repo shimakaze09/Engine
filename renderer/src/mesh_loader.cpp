@@ -25,14 +25,6 @@ namespace engine::renderer {
 
 namespace {
 
-constexpr std::size_t kVertexStrideV1Floats = 6U;
-constexpr std::size_t kVertexStrideV2Floats = 8U;
-constexpr std::size_t kVertexStrideV3Floats = 16U;
-
-/// Float offsets of the joint-index and weight attributes inside a
-/// stride-16 skinned vertex (position 0-2, normal 3-5, uv 6-7).
-constexpr std::size_t kSkinJointOffsetFloats = 8U;
-constexpr std::size_t kSkinWeightOffsetFloats = 12U;
 constexpr std::uint32_t kMaxMeshVertexCount = 1000000U;
 constexpr std::uint32_t kMaxMeshIndexCount = 3000000U;
 
@@ -119,32 +111,32 @@ bool mesh_upload_device_ready(const RenderDevice *dev) noexcept {
          (dev->destroy_geometry != nullptr);
 }
 
-/// Builds the interleaved-float layout matching the mesh's UV/skin shape.
-VertexLayout mesh_vertex_layout(bool hasUVs, bool hasSkin,
-                                std::size_t strideFloats) noexcept {
+/// Appends one attribute of `components` floats at float `offset` to
+/// `layout`, when the stream is present.
+void add_attribute(VertexLayout &layout, VertexSemantic semantic,
+                   std::int32_t components, std::uint32_t offset) noexcept {
+  if (offset == core::kMeshStreamAbsent) {
+    return;
+  }
+  layout.attributes[layout.attributeCount] = {
+      semantic, components, static_cast<std::int32_t>(sizeof(float) * offset)};
+  ++layout.attributeCount;
+}
+
+/// The device layout of a vertex carrying `streams`, as
+/// core::mesh_vertex_layout interleaves them.
+VertexLayout mesh_vertex_layout(std::uint32_t streams) noexcept {
+  const core::MeshVertexLayout floats = core::mesh_vertex_layout(streams);
   VertexLayout layout{};
   layout.strideBytes =
-      static_cast<std::int32_t>(strideFloats * sizeof(float));
-  layout.attributes[0] = {VertexSemantic::Position, 3, 0};
-  layout.attributes[1] = {VertexSemantic::Normal, 3,
-                          static_cast<std::int32_t>(sizeof(float) * 3U)};
-  layout.attributeCount = 2U;
-  if (hasUVs) {
-    layout.attributes[layout.attributeCount] = {
-        VertexSemantic::TexCoord0, 2,
-        static_cast<std::int32_t>(sizeof(float) * 6U)};
-    ++layout.attributeCount;
-  }
-  if (hasSkin) {
-    layout.attributes[layout.attributeCount] = {
-        VertexSemantic::Joints, 4,
-        static_cast<std::int32_t>(sizeof(float) * kSkinJointOffsetFloats)};
-    ++layout.attributeCount;
-    layout.attributes[layout.attributeCount] = {
-        VertexSemantic::Weights, 4,
-        static_cast<std::int32_t>(sizeof(float) * kSkinWeightOffsetFloats)};
-    ++layout.attributeCount;
-  }
+      static_cast<std::int32_t>(floats.strideFloats * sizeof(float));
+  add_attribute(layout, VertexSemantic::Position, 3, 0U);
+  add_attribute(layout, VertexSemantic::Normal, 3, 3U);
+  add_attribute(layout, VertexSemantic::TexCoord0, 2, floats.texCoord0);
+  add_attribute(layout, VertexSemantic::TexCoord1, 2, floats.texCoord1);
+  add_attribute(layout, VertexSemantic::Color, 4, floats.color);
+  add_attribute(layout, VertexSemantic::Joints, 4, floats.joints);
+  add_attribute(layout, VertexSemantic::Weights, 4, floats.weights);
   return layout;
 }
 
@@ -159,32 +151,37 @@ bool fail_mesh_upload(const RenderDevice *dev, GpuMesh *mesh,
   return false;
 }
 
+/// The interleaved vertices and the indices one upload makes buffers of.
+struct MeshStreams final {
+  const float *vertices = nullptr;
+  std::size_t vertexFloatCount = 0U;
+  const std::uint32_t *indices = nullptr;
+  std::size_t indexCount = 0U;
+  std::uint32_t streams = 0U;
+};
+
 /// Uploads interleaved vertices (plus optional indices) as device buffers
 /// and geometry; shared by the cooked-asset and in-memory entry points.
-bool upload_mesh_streams(const RenderDevice *dev, const float *vertices,
-                         std::size_t vertexFloatCount,
-                         const std::uint32_t *indices,
-                         std::size_t indexCount, bool hasUVs, bool hasSkin,
-                         std::size_t strideFloats, GpuMesh *mesh,
-                         GpuMesh *outMesh) noexcept {
+bool upload_mesh_streams(const RenderDevice *dev, const MeshStreams &data,
+                         GpuMesh *mesh, GpuMesh *outMesh) noexcept {
   BufferDesc vertexDesc{};
   vertexDesc.usage = BufferUsage::Vertex;
   vertexDesc.access = BufferAccess::Static;
   vertexDesc.sizeBytes =
-      static_cast<std::ptrdiff_t>(vertexFloatCount * sizeof(float));
-  vertexDesc.data = vertices;
+      static_cast<std::ptrdiff_t>(data.vertexFloatCount * sizeof(float));
+  vertexDesc.data = data.vertices;
   mesh->vertexBuffer = dev->create_buffer(vertexDesc);
   if (mesh->vertexBuffer == kInvalidDeviceBuffer) {
     return fail_mesh_upload(dev, mesh, outMesh);
   }
 
-  if (indexCount > 0U) {
+  if (data.indexCount > 0U) {
     BufferDesc indexDesc{};
     indexDesc.usage = BufferUsage::Index;
     indexDesc.access = BufferAccess::Static;
     indexDesc.sizeBytes =
-        static_cast<std::ptrdiff_t>(indexCount * sizeof(std::uint32_t));
-    indexDesc.data = indices;
+        static_cast<std::ptrdiff_t>(data.indexCount * sizeof(std::uint32_t));
+    indexDesc.data = data.indices;
     mesh->indexBuffer = dev->create_buffer(indexDesc);
     if (mesh->indexBuffer == kInvalidDeviceBuffer) {
       return fail_mesh_upload(dev, mesh, outMesh);
@@ -193,7 +190,7 @@ bool upload_mesh_streams(const RenderDevice *dev, const float *vertices,
 
   GeometryDesc geometryDesc{};
   geometryDesc.vertexBuffer = mesh->vertexBuffer;
-  geometryDesc.layout = mesh_vertex_layout(hasUVs, hasSkin, strideFloats);
+  geometryDesc.layout = mesh_vertex_layout(data.streams);
   geometryDesc.indexBuffer = mesh->indexBuffer;
   mesh->geometry = dev->create_geometry(geometryDesc);
   if (mesh->geometry == kInvalidDeviceGeometry) {
@@ -203,6 +200,174 @@ bool upload_mesh_streams(const RenderDevice *dev, const float *vertices,
 }
 
 } // namespace
+
+namespace {
+
+/// What a cooked mesh file's header and section table say about it, before
+/// its payload is read: its streams and sections, and where each part of
+/// the file lies.
+struct MeshFileLayout final {
+  core::MeshAssetHeader header{};
+  std::uint32_t streams = 0U;
+  MeshSections sections{};
+  std::uint32_t sectionCount = 0U;
+  std::size_t strideFloats = 0U;
+  std::size_t vertexFloatCount = 0U;
+  std::size_t vertexBytes = 0U;
+  std::size_t indexBytes = 0U;
+  std::size_t payloadOffset = 0U;
+  std::size_t fileBytes = 0U;
+};
+
+struct FileCloser final {
+  void operator()(FILE *file) const noexcept {
+    if (file != nullptr) {
+      std::fclose(file);
+    }
+  }
+};
+using MeshFile = std::unique_ptr<FILE, FileCloser>;
+
+MeshFile open_mesh_file(const char *path) noexcept {
+  FILE *file = nullptr;
+#ifdef _WIN32
+  if (fopen_s(&file, path, "rb") != 0) {
+    file = nullptr;
+  }
+#else
+  file = std::fopen(path, "rb");
+#endif
+  return MeshFile(file);
+}
+
+/// Reads a v4 file's streams block and section table into `layout`; false
+/// for streams the format does not define or sections that do not tile
+/// the indices.
+bool read_section_table(FILE *file, MeshFileLayout *layout) noexcept {
+  core::MeshAssetStreams block{};
+  if (!read_exact(file, &block, sizeof(block)) ||
+      !core::mesh_streams_valid(block.streams) || (block.sectionCount == 0U) ||
+      (block.sectionCount > core::kMaxMeshSections)) {
+    return false;
+  }
+  layout->streams = block.streams;
+  layout->sectionCount = block.sectionCount;
+  return read_exact(file, layout->sections.data(),
+                    sizeof(core::MeshAssetSection) * block.sectionCount) &&
+         core::mesh_sections_tile(layout->sections.data(), block.sectionCount,
+                                  layout->header.indexCount);
+}
+
+/// Reads the header, and a v4 file's section table, into `layout`. A v1
+/// to v3 file is one section of every index with its version's streams.
+bool read_mesh_header(FILE *file, MeshFileLayout *layout) noexcept {
+  core::MeshAssetHeader &header = layout->header;
+  if (!read_exact(file, &header, sizeof(header)) ||
+      (header.magic != core::kMeshAssetMagic) || (header.vertexCount == 0U) ||
+      (header.vertexCount > kMaxMeshVertexCount) ||
+      (header.indexCount > kMaxMeshIndexCount)) {
+    return false;
+  }
+  if (header.version == core::kMeshAssetVersion4) {
+    if (!read_section_table(file, layout)) {
+      return false;
+    }
+    layout->payloadOffset =
+        sizeof(header) + sizeof(core::MeshAssetStreams) +
+        (sizeof(core::MeshAssetSection) * layout->sectionCount);
+    return true;
+  }
+  layout->streams = core::mesh_legacy_streams(header.version);
+  layout->sections[0] = core::MeshAssetSection{0U, header.indexCount, 0U};
+  layout->sectionCount = 1U;
+  layout->payloadOffset = sizeof(header);
+  return layout->streams != core::kMeshStreamAbsent;
+}
+
+/// Sizes the payload `layout`'s header describes, under checked
+/// arithmetic; false when a size overflows.
+bool size_mesh_payload(MeshFileLayout *layout) noexcept {
+  layout->strideFloats = core::mesh_vertex_layout(layout->streams).strideFloats;
+  return checked_mul(layout->header.vertexCount, layout->strideFloats,
+                     &layout->vertexFloatCount) &&
+         checked_mul(layout->vertexFloatCount, sizeof(float),
+                     &layout->vertexBytes) &&
+         checked_mul(layout->header.indexCount, sizeof(std::uint32_t),
+                     &layout->indexBytes) &&
+         checked_add(layout->payloadOffset, layout->vertexBytes,
+                     &layout->fileBytes) &&
+         checked_add(layout->fileBytes, layout->indexBytes, &layout->fileBytes);
+}
+
+/// Whether the file is exactly as long as `layout` says, leaving it at the
+/// start of the vertices.
+bool file_length_matches(FILE *file, const MeshFileLayout &layout) noexcept {
+  if (std::fseek(file, 0, SEEK_END) != 0) {
+    return false;
+  }
+  const long fileSize = std::ftell(file);
+  return (fileSize >= 0L) &&
+         (static_cast<std::size_t>(fileSize) == layout.fileBytes) &&
+         (std::fseek(file, static_cast<long>(layout.payloadOffset), SEEK_SET) ==
+          0);
+}
+
+/// Reads the vertices and indices `layout` describes into `decoded`,
+/// checking every index addresses a vertex. Heap allocation here is
+/// intentional: mesh data is variable-size, and a load runs off the hot
+/// path. The buffers are the allocation truth for every later bounds
+/// check, and allocation failure stays a recoverable load failure.
+bool read_mesh_payload(FILE *file, const MeshFileLayout &layout,
+                       CpuMeshData *decoded) noexcept {
+  const auto indexCount = static_cast<std::size_t>(layout.header.indexCount);
+  if (!decoded->vertices.allocate(layout.vertexFloatCount) ||
+      !read_exact(file, decoded->vertices.data(), layout.vertexBytes) ||
+      !decoded->indices.allocate(indexCount)) {
+    return false;
+  }
+  return (indexCount == 0U) ||
+         (read_exact(file, decoded->indices.data(), layout.indexBytes) &&
+          mesh_indices_in_range(decoded->indices.data(),
+                                layout.header.indexCount,
+                                layout.header.vertexCount));
+}
+
+/// Gives `decoded` the streams and sections `layout` names.
+void apply_mesh_layout(const MeshFileLayout &layout,
+                       CpuMeshData *decoded) noexcept {
+  decoded->vertexCount = layout.header.vertexCount;
+  decoded->strideFloats = layout.strideFloats;
+  decoded->hasUVs = (layout.streams & core::kMeshStreamTexCoord0) != 0U;
+  decoded->hasUV1 = (layout.streams & core::kMeshStreamTexCoord1) != 0U;
+  decoded->hasColor = (layout.streams & core::kMeshStreamColor) != 0U;
+  decoded->hasSkin = (layout.streams & core::kMeshStreamSkin) != 0U;
+  decoded->sections = layout.sections;
+  decoded->sectionCount = layout.sectionCount;
+}
+
+} // namespace
+
+std::uint32_t mesh_data_streams(const CpuMeshData &meshData) noexcept {
+  std::uint32_t streams = 0U;
+  streams |= meshData.hasUVs ? core::kMeshStreamTexCoord0 : 0U;
+  streams |= meshData.hasUV1 ? core::kMeshStreamTexCoord1 : 0U;
+  streams |= meshData.hasColor ? core::kMeshStreamColor : 0U;
+  streams |= meshData.hasSkin ? core::kMeshStreamSkin : 0U;
+  return streams;
+}
+
+std::uint64_t gpu_mesh_payload_bytes(const GpuMesh &mesh) noexcept {
+  std::uint32_t streams = 0U;
+  streams |= (mesh.hasUVs || mesh.hasSkin) ? core::kMeshStreamTexCoord0 : 0U;
+  streams |= mesh.hasUV1 ? core::kMeshStreamTexCoord1 : 0U;
+  streams |= mesh.hasColor ? core::kMeshStreamColor : 0U;
+  streams |= mesh.hasSkin ? core::kMeshStreamSkin : 0U;
+  const std::uint64_t vertexFloats =
+      core::mesh_vertex_layout(streams).strideFloats;
+  return (static_cast<std::uint64_t>(mesh.vertexCount) * vertexFloats *
+          sizeof(float)) +
+         (static_cast<std::uint64_t>(mesh.indexCount) * sizeof(std::uint32_t));
+}
 
 /// Decodes a cooked mesh file without touching GPU state.
 bool load_mesh_data_from_file(const char *path, CpuMeshData *outData,
@@ -223,133 +388,15 @@ bool load_mesh_data_from_file(const char *path, CpuMeshData *outData,
   }
   content::warn_if_cooked_asset_stale(path);
 
-  FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, path, "rb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(path, "rb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-
-  core::MeshAssetHeader header{};
-  if (!read_exact(file, &header, sizeof(header))) {
-    std::fclose(file);
-    return false;
-  }
-
-  if (header.magic != core::kMeshAssetMagic) {
-    std::fclose(file);
-    return false;
-  }
-
-  const bool isV1 = (header.version == core::kMeshAssetVersion);
-  const bool isV2 = (header.version == core::kMeshAssetVersion2);
-  const bool isV3 = (header.version == core::kMeshAssetVersion3);
-  if (!isV1 && !isV2 && !isV3) {
-    std::fclose(file);
-    return false;
-  }
-
-  const std::size_t strideFloats =
-      isV3 ? kVertexStrideV3Floats
-           : (isV2 ? kVertexStrideV2Floats : kVertexStrideV1Floats);
-
-  if ((header.vertexCount == 0U) ||
-      (header.vertexCount > kMaxMeshVertexCount) ||
-      (header.indexCount > kMaxMeshIndexCount)) {
-    std::fclose(file);
-    return false;
-  }
-
-  std::size_t vertexFloatCount = 0U;
-  if (!checked_mul(static_cast<std::size_t>(header.vertexCount), strideFloats,
-                   &vertexFloatCount)) {
-    std::fclose(file);
-    return false;
-  }
-
-  std::size_t vertexBytes = 0U;
-  if (!checked_mul(vertexFloatCount, sizeof(float), &vertexBytes)) {
-    std::fclose(file);
-    return false;
-  }
-
-  std::size_t indexBytes = 0U;
-  if (!checked_mul(static_cast<std::size_t>(header.indexCount),
-                   sizeof(std::uint32_t), &indexBytes)) {
-    std::fclose(file);
-    return false;
-  }
-
-  std::size_t expectedSize = 0U;
-  if (!checked_add(sizeof(core::MeshAssetHeader), vertexBytes, &expectedSize) ||
-      !checked_add(expectedSize, indexBytes, &expectedSize)) {
-    std::fclose(file);
-    return false;
-  }
-
-  if (std::fseek(file, 0, SEEK_END) != 0) {
-    std::fclose(file);
-    return false;
-  }
-
-  const long fileSizeLong = std::ftell(file);
-  if (fileSizeLong < 0L) {
-    std::fclose(file);
-    return false;
-  }
-
-  const std::size_t fileSize = static_cast<std::size_t>(fileSizeLong);
-  if ((fileSize != expectedSize) ||
-      (std::fseek(file, sizeof(header), SEEK_SET) != 0)) {
-    std::fclose(file);
-    return false;
-  }
-
-  // Heap allocation here is intentional: mesh data is variable-size, and a
-  // load runs off the hot path. This function performs CPU IO only.
-  // The buffers are the allocation truth for every later bounds check, and
-  // allocation failure stays a recoverable load failure.
+  const MeshFile file = open_mesh_file(path);
+  MeshFileLayout layout{};
   CpuMeshData decoded{};
-  if (!decoded.vertices.allocate(vertexFloatCount)) {
-    std::fclose(file);
+  if (!file || !read_mesh_header(file.get(), &layout) ||
+      !size_mesh_payload(&layout) || !file_length_matches(file.get(), layout) ||
+      !read_mesh_payload(file.get(), layout, &decoded)) {
     return false;
   }
-  if (vertexFloatCount > 0U) {
-    if (!read_exact(file, decoded.vertices.data(), vertexBytes)) {
-      std::fclose(file);
-      return false;
-    }
-  }
-
-  const std::size_t indexCount = static_cast<std::size_t>(header.indexCount);
-  if (!decoded.indices.allocate(indexCount)) {
-    std::fclose(file);
-    return false;
-  }
-  if (indexCount > 0U) {
-    if (!read_exact(file, decoded.indices.data(), indexBytes)) {
-      std::fclose(file);
-      return false;
-    }
-
-    if (!mesh_indices_in_range(decoded.indices.data(), header.indexCount,
-                               header.vertexCount)) {
-      std::fclose(file);
-      return false;
-    }
-  }
-
-  std::fclose(file);
-
-  decoded.vertexCount = header.vertexCount;
-  decoded.strideFloats = strideFloats;
-  decoded.hasUVs = isV2 || isV3;
-  decoded.hasSkin = isV3;
+  apply_mesh_layout(layout, &decoded);
   if (!mesh_data_valid(decoded)) {
     char message[640] = {};
     std::snprintf(message, sizeof(message),
@@ -360,7 +407,7 @@ bool load_mesh_data_from_file(const char *path, CpuMeshData *outData,
 
   *outData = std::move(decoded);
   if (outSizeBytes != nullptr) {
-    *outSizeBytes = static_cast<std::uint64_t>(expectedSize);
+    *outSizeBytes = static_cast<std::uint64_t>(layout.fileBytes);
   }
   return true;
 }
@@ -387,66 +434,75 @@ bool load_mesh_from_file(const char *path, GpuMesh *outMesh) noexcept {
   return upload_mesh_data_to_gpu(meshData, outMesh);
 }
 
-bool mesh_data_valid(const CpuMeshData &meshData) noexcept {
-  if ((meshData.vertexCount == 0U) || meshData.vertices.empty()) {
-    return false;
-  }
+namespace {
 
-  // Skinned vertices carry joints/weights behind the UV slot, so a skin
-  // flag without UVs would misdeclare the attribute offsets.
-  if (meshData.hasSkin && !meshData.hasUVs) {
+/// Whether the vertex buffer holds exactly `meshData`'s vertices in the
+/// layout its streams name.
+bool mesh_vertices_fit(const CpuMeshData &meshData) noexcept {
+  const std::uint32_t streams = mesh_data_streams(meshData);
+  if ((meshData.vertexCount == 0U) || meshData.vertices.empty() ||
+      !core::mesh_streams_valid(streams) ||
+      (meshData.strideFloats !=
+       core::mesh_vertex_layout(streams).strideFloats)) {
     return false;
   }
-  std::size_t expectedStride = kVertexStrideV1Floats;
-  if (meshData.hasSkin) {
-    expectedStride = kVertexStrideV3Floats;
-  } else if (meshData.hasUVs) {
-    expectedStride = kVertexStrideV2Floats;
-  }
-  if (meshData.strideFloats != expectedStride) {
-    return false;
-  }
-
   // The vector size IS the allocation, so this equality proves every
   // per-vertex access below (and the GPU upload) stays in bounds.
   std::size_t expectedFloatCount = 0U;
-  if (!checked_mul(static_cast<std::size_t>(meshData.vertexCount),
-                   meshData.strideFloats, &expectedFloatCount) ||
-      (meshData.vertices.size() != expectedFloatCount)) {
-    return false;
-  }
+  return checked_mul(static_cast<std::size_t>(meshData.vertexCount),
+                     meshData.strideFloats, &expectedFloatCount) &&
+         (meshData.vertices.size() == expectedFloatCount);
+}
 
+/// Whether every index addresses a vertex and any sections tile them.
+bool mesh_indices_fit(const CpuMeshData &meshData) noexcept {
   if (meshData.indices.size() >
       static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max())) {
     return false;
   }
-  if (!mesh_indices_in_range(
-          meshData.indices.data(),
-          static_cast<std::uint32_t>(meshData.indices.size()),
-          meshData.vertexCount)) {
-    return false;
-  }
+  const auto indexCount = static_cast<std::uint32_t>(meshData.indices.size());
+  return mesh_indices_in_range(meshData.indices.data(), indexCount,
+                               meshData.vertexCount) &&
+         ((meshData.sectionCount == 0U) ||
+          core::mesh_sections_tile(meshData.sections.data(),
+                                   meshData.sectionCount, indexCount));
+}
 
-  if (meshData.hasSkin) {
-    const float *vertices = meshData.vertices.data();
-    const float paletteBound = static_cast<float>(kMaxSkinPaletteJoints);
-    for (std::size_t vertex = 0U; vertex < meshData.vertexCount; ++vertex) {
-      const float *joints =
-          vertices + (vertex * meshData.strideFloats) + kSkinJointOffsetFloats;
-      const float *weights =
-          vertices + (vertex * meshData.strideFloats) + kSkinWeightOffsetFloats;
-      for (std::size_t component = 0U; component < 4U; ++component) {
-        if (!std::isfinite(joints[component]) || (joints[component] < 0.0F) ||
-            (joints[component] >= paletteBound)) {
-          return false;
-        }
-        if (!std::isfinite(weights[component])) {
-          return false;
-        }
-      }
+/// Whether one skinned vertex's joints are finite and inside the bone
+/// palette, and its weights finite.
+bool skin_vertex_valid(const float *joints, const float *weights) noexcept {
+  const float paletteBound = static_cast<float>(kMaxSkinPaletteJoints);
+  for (std::size_t component = 0U; component < 4U; ++component) {
+    if (!std::isfinite(joints[component]) || (joints[component] < 0.0F) ||
+        (joints[component] >= paletteBound) ||
+        !std::isfinite(weights[component])) {
+      return false;
     }
   }
   return true;
+}
+
+bool mesh_skin_valid(const CpuMeshData &meshData) noexcept {
+  if (!meshData.hasSkin) {
+    return true;
+  }
+  const core::MeshVertexLayout layout =
+      core::mesh_vertex_layout(mesh_data_streams(meshData));
+  for (std::size_t vertex = 0U; vertex < meshData.vertexCount; ++vertex) {
+    const float *base =
+        meshData.vertices.data() + (vertex * meshData.strideFloats);
+    if (!skin_vertex_valid(base + layout.joints, base + layout.weights)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+} // namespace
+
+bool mesh_data_valid(const CpuMeshData &meshData) noexcept {
+  return mesh_vertices_fit(meshData) && mesh_indices_fit(meshData) &&
+         mesh_skin_valid(meshData);
 }
 
 // Precondition: caller must own the render context before this call.
@@ -480,6 +536,19 @@ void compute_mesh_bounds(const float *vertices, std::uint32_t vertexCount,
                                        (high.z - low.z) * 0.5F * widen);
 }
 
+/// Gives `mesh` `sectionCount` of `sections`, or none given, one section
+/// of every index with material slot 0.
+void set_mesh_sections(const MeshSections &sections, std::uint32_t sectionCount,
+                       GpuMesh *mesh) noexcept {
+  if (sectionCount == 0U) {
+    mesh->sections[0] = core::MeshAssetSection{0U, mesh->indexCount, 0U};
+    mesh->sectionCount = 1U;
+    return;
+  }
+  mesh->sections = sections;
+  mesh->sectionCount = sectionCount;
+}
+
 } // namespace
 
 bool upload_mesh_data_to_gpu(const CpuMeshData &meshData,
@@ -506,17 +575,19 @@ bool upload_mesh_data_to_gpu(const CpuMeshData &meshData,
 
   GpuMesh mesh{};
   mesh.hasUVs = meshData.hasUVs;
+  mesh.hasUV1 = meshData.hasUV1;
+  mesh.hasColor = meshData.hasColor;
   mesh.hasSkin = meshData.hasSkin;
-  if (!upload_mesh_streams(dev, meshData.vertices.data(),
-                           meshData.vertices.size(), meshData.indices.data(),
-                           meshData.indices.size(), meshData.hasUVs,
-                           meshData.hasSkin, meshData.strideFloats, &mesh,
-                           outMesh)) {
+  const MeshStreams streams{meshData.vertices.data(), meshData.vertices.size(),
+                            meshData.indices.data(), meshData.indices.size(),
+                            mesh_data_streams(meshData)};
+  if (!upload_mesh_streams(dev, streams, &mesh, outMesh)) {
     return false;
   }
 
   mesh.vertexCount = meshData.vertexCount;
   mesh.indexCount = static_cast<std::uint32_t>(meshData.indices.size());
+  set_mesh_sections(meshData.sections, meshData.sectionCount, &mesh);
   compute_mesh_bounds(meshData.vertices.data(), meshData.vertexCount,
                       meshData.strideFloats, meshData.hasSkin, &mesh);
   *outMesh = mesh;
@@ -548,20 +619,22 @@ bool build_gpu_mesh_from_data(const float *vertices, std::uint32_t vertexCount,
   if ((indexCount > 0U) && (indices == nullptr)) {
     return false;
   }
+  const std::uint32_t streamBits = hasUVs ? core::kMeshStreamTexCoord0 : 0U;
   const std::size_t strideFloats =
-      hasUVs ? kVertexStrideV2Floats : kVertexStrideV1Floats;
+      core::mesh_vertex_layout(streamBits).strideFloats;
 
   GpuMesh mesh{};
   mesh.hasUVs = hasUVs;
-  if (!upload_mesh_streams(dev, vertices,
-                           static_cast<std::size_t>(vertexCount) * strideFloats,
-                           indices, indexCount, hasUVs, false, strideFloats,
-                           &mesh, outMesh)) {
+  const MeshStreams streams{
+      vertices, static_cast<std::size_t>(vertexCount) * strideFloats, indices,
+      indexCount, streamBits};
+  if (!upload_mesh_streams(dev, streams, &mesh, outMesh)) {
     return false;
   }
 
   mesh.vertexCount = vertexCount;
   mesh.indexCount = indexCount;
+  set_mesh_sections(MeshSections{}, 0U, &mesh);
   compute_mesh_bounds(vertices, vertexCount, strideFloats, false, &mesh);
   *outMesh = mesh;
   return true;

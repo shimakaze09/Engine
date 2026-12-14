@@ -67,15 +67,6 @@ void unload_record_mesh(MeshAssetRecord *record,
   record->runtimeMesh = kInvalidMeshHandle;
 }
 
-/// Estimated payload size (positions/normals + optional UVs, 32-bit
-/// indices) for cache-budget accounting; streamed loads store exact sizes.
-std::uint64_t estimated_mesh_size_bytes(const GpuMesh &mesh) noexcept {
-  const std::uint64_t vertexFloats = mesh.hasUVs ? 8ULL : 6ULL;
-  return (static_cast<std::uint64_t>(mesh.vertexCount) * vertexFloats *
-          sizeof(float)) +
-         (static_cast<std::uint64_t>(mesh.indexCount) * sizeof(std::uint32_t));
-}
-
 void sync_requested_residency(AssetManager *manager,
                               AssetDatabase *database) noexcept {
   if ((manager == nullptr) || (database == nullptr)) {
@@ -189,7 +180,7 @@ bool process_load_like_request(AssetDatabase *database,
     record.state = content::AssetState::Ready;
     record.lastAccessFrame.store(database->currentFrame,
                                  std::memory_order_relaxed);
-    record.sizeBytes = estimated_mesh_size_bytes(replacementMesh);
+    record.sizeBytes = gpu_mesh_payload_bytes(replacementMesh);
     return true;
   }
 
@@ -252,7 +243,7 @@ bool process_load_like_request(AssetDatabase *database,
   record.state = content::AssetState::Ready;
   record.lastAccessFrame.store(database->currentFrame,
                                std::memory_order_relaxed);
-  record.sizeBytes = estimated_mesh_size_bytes(mesh);
+  record.sizeBytes = gpu_mesh_payload_bytes(mesh);
   return true;
 }
 

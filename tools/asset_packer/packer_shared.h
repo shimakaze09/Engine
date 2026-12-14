@@ -16,16 +16,25 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/cook_contract.h"
 
-/// Interleaved vertex/index payload extracted from one glTF primitive.
+/// Interleaved vertex/index payload extracted from one glTF primitive,
+/// laid out as core::mesh_vertex_layout gives for primitive_streams.
 struct PrimitiveData final {
   std::vector<float> interleavedVertices{};
   std::vector<std::uint32_t> indices{};
   bool hasUVs = false;
+  /// A second UV set (TEXCOORD_1) and vertex colours (COLOR_0, RGBA, an
+  /// RGB source with alpha 1).
+  bool hasUV1 = false;
+  bool hasColor = false;
   bool hasSkin = false;
 };
 
-/// Interleaved floats per vertex for a primitive's layout: 16 skinned
-/// (uv slot always present), 8 with UVs, 6 bare.
+/// The core::kMeshStream* bits of a primitive's layout. A skinned one
+/// carries texcoord 0 whether or not the source has UVs.
+std::uint32_t primitive_streams(const PrimitiveData &data);
+
+/// Interleaved floats per vertex for a primitive's layout: 6 bare, 8 with
+/// UVs, 16 skinned, and 2 more for a second UV set and 4 more for colour.
 std::size_t primitive_stride_floats(const PrimitiveData &data);
 
 
@@ -54,7 +63,7 @@ using engine::content::kMaxCookStampLineBytes;
 /// rotation, normal generation, or scaling recooks an existing tree even
 /// though the source bytes and settings are unchanged. Bump on any such
 /// change; kCookToolVersion covers output format changes.
-inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-1";
+inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-2";
 
 /// Revision of what a cook under importAllPrimitives writes beside the
 /// meshes, the model prefab, fed into the key of those cooks alone. Bump
@@ -176,15 +185,18 @@ void generate_normals_for_primitive(PrimitiveData *data);
 /// Uniform scale applied in place to an extracted primitive.
 void apply_scale_to_primitive(PrimitiveData *data, float scaleFactor);
 /// Extracts one glTF primitive into interleaved vertices and indices.
-/// When jointRemap is non-null and the primitive carries JOINTS_0 and
-/// WEIGHTS_0, cooks the skinned v3 layout with joint indices remapped to
-/// the reordered skeleton. allowMissingNormals accepts sources without a
+/// Extracts the primitive's vertices, in the layout of every stream it
+/// carries for each vertex (TEXCOORD_0, TEXCOORD_1, COLOR_0), and its
+/// indices. When jointRemap is non-null and the primitive carries JOINTS_0
+/// and WEIGHTS_0, it cooks the skinned layout with joint indices remapped
+/// to the reordered skeleton. allowMissingNormals accepts sources without a
 /// NORMAL accessor, leaving zeroed normals for the caller to generate.
 bool extract_primitive(const cgltf_primitive *primitive,
                        PrimitiveData *outData,
                        const std::vector<std::uint32_t> *jointRemap = nullptr,
                        bool allowMissingNormals = false);
-/// Writes the cooked .mesh file.
+/// Writes the cooked .mesh file: v1 to v3 when one of them holds the
+/// primitive's streams, else v4 of one section (core::mesh_file_version).
 bool write_mesh_file(const char *outputPath, const PrimitiveData &data);
 namespace engine::tools {
 struct SourceContentsRecord;
