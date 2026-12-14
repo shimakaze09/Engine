@@ -554,7 +554,7 @@ engine_add_test_executable(engine_integration_taa_gpu
     LABELS
     gpu;integration
 )
-# Both runs write, read and remove the same materials and capture under
+# The runs write, read and remove the same materials and capture under
 # the sample's asset root, so ctest never runs them at once.
 set_tests_properties(engine_integration_taa_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:"
@@ -563,6 +563,14 @@ set_tests_properties(engine_integration_taa_gpu PROPERTIES
 add_test(NAME engine_integration_taa_deferred_gpu
     COMMAND engine_integration_taa_gpu deferred)
 set_tests_properties(engine_integration_taa_deferred_gpu PROPERTIES
+    LABELS "gpu;integration"
+    SKIP_REGULAR_EXPRESSION "SKIPPED:"
+    RESOURCE_LOCK taa_gpu_assets)
+# The same checks forward with the square alpha-masked: the velocity pass
+# must draw its cut-outs.
+add_test(NAME engine_integration_taa_masked_gpu
+    COMMAND engine_integration_taa_gpu masked)
+set_tests_properties(engine_integration_taa_masked_gpu PROPERTIES
     LABELS "gpu;integration"
     SKIP_REGULAR_EXPRESSION "SKIPPED:"
     RESOURCE_LOCK taa_gpu_assets)

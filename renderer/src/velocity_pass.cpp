@@ -11,8 +11,14 @@ namespace engine::renderer {
 
 namespace {
 
+/// Which parameters a program takes beyond the rigid set.
+struct ProgramKind final {
+  bool skinned = false;
+  bool masked = false;
+};
+
 bool resolve_program(VelocityProgram &program, const RenderDevice *dev,
-                     bool skinned) noexcept {
+                     ProgramKind kind) noexcept {
   program.program = shader_device_program(program.shader);
   if (program.program == kInvalidDeviceProgram) {
     return false;
@@ -28,8 +34,14 @@ bool resolve_program(VelocityProgram &program, const RenderDevice *dev,
       required_param(&ok, dev, p, "u_velocityInverseProjection");
   program.texel = required_param(&ok, dev, p, "u_velocityTexel");
   program.depthSampler = required_param(&ok, dev, p, "u_velocityDepth");
-  if (skinned) {
+  if (kind.skinned) {
     program.bones = required_param(&ok, dev, p, "u_velocityBones");
+  }
+  if (kind.masked) {
+    program.mask = required_param(&ok, dev, p, "s_velocityMask");
+    program.alphaCutoff = required_param(&ok, dev, p, "u_alphaCutoff");
+    program.uvTiling = required_param(&ok, dev, p, "u_uvTiling");
+    program.uvOffset = required_param(&ok, dev, p, "u_uvOffset");
   }
   if (!ok) {
     program.program = kInvalidDeviceProgram;
@@ -50,9 +62,13 @@ bool init_velocity_pass(VelocityPassResources &pass,
                         const RenderDevice *dev) noexcept {
   pass.rigid.shader =
       load_configured_shader_program("velocity.vert", "velocity.frag");
-  const ShaderDefine skinned{"SKINNED", "1"};
+  const ShaderDefine defines[] = {{"MASKED", "1"}, {"SKINNED", "1"}};
   pass.skinned.shader = load_configured_shader_variant(
-      "velocity.vert", "velocity.frag", &skinned, 1U);
+      "velocity.vert", "velocity.frag", &defines[1], 1U);
+  pass.rigidMasked.shader = load_configured_shader_variant(
+      "velocity.vert", "velocity.frag", &defines[0], 1U);
+  pass.skinnedMasked.shader = load_configured_shader_variant(
+      "velocity.vert", "velocity.frag", defines, 2U);
   static_cast<void>(resolve_velocity_pass(pass, dev));
   if (!pass.available) {
     core::log_message(core::LogLevel::Warning, "renderer",
@@ -68,10 +84,12 @@ bool init_velocity_pass(VelocityPassResources &pass,
 
 bool resolve_velocity_pass(VelocityPassResources &pass,
                            const RenderDevice *dev) noexcept {
-  // A missing skinned program only leaves posed meshes to the depth
-  // reprojection; it does not take the pass down.
-  static_cast<void>(resolve_program(pass.skinned, dev, true));
-  pass.available = resolve_program(pass.rigid, dev, false);
+  // A missing skinned or MASKED program only leaves the draws it would
+  // have drawn to the depth reprojection; it does not take the pass down.
+  static_cast<void>(resolve_program(pass.skinned, dev, {true, false}));
+  static_cast<void>(resolve_program(pass.rigidMasked, dev, {false, true}));
+  static_cast<void>(resolve_program(pass.skinnedMasked, dev, {true, true}));
+  pass.available = resolve_program(pass.rigid, dev, {});
   return true;
 }
 
@@ -79,6 +97,8 @@ void release_velocity_pass(VelocityPassResources &pass,
                            const RenderDevice *) noexcept {
   release_program(pass.rigid);
   release_program(pass.skinned);
+  release_program(pass.rigidMasked);
+  release_program(pass.skinnedMasked);
   pass = VelocityPassResources{};
 }
 

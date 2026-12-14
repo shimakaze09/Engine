@@ -4,6 +4,7 @@
 #include "pass_target.h"
 #include "velocity_pass.h"
 
+#include "alpha_mask.h"
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
@@ -27,8 +28,10 @@ namespace {
 constexpr PassAttachments kVelocityClear{.colorLoad = LoadOp::Clear,
                                          .formats = &kVelocityFormats};
 
-/// The sampler unit the scene depth is read from.
+/// The sampler units the scene depth and a MASKED draw's opacity mask
+/// are read from.
 constexpr std::uint32_t kDepthUnit = 0U;
+constexpr std::uint32_t kMaskUnit = 1U;
 constexpr std::uint32_t kNoPalette = 0xFFFFFFFFU;
 
 /// What every draw of one view's pass shares.
@@ -79,17 +82,37 @@ bool ensure_target(VelocityViewTarget &target, const RenderDevice *dev,
 }
 
 /// Whether the pass draws `command`: an opaque draw render prep saw move,
-/// unless the pass cannot replay where the scene drew it (foliage sway, an
-/// alpha mask's cut-outs).
+/// unless the pass cannot replay where the scene drew it (foliage sway).
 bool draws_velocity(const DrawCommand &command) noexcept {
-  const bool masked = (command.material.alphaMode == AlphaMode::Mask) &&
-                      (command.material.opacityTexture != kInvalidTextureHandle);
   return ((command.passMask & kPassVelocity) != 0U) &&
-         (command.foliageWindStrength == 0.0F) && !masked;
+         (command.foliageWindStrength == 0.0F);
+}
+
+/// The program `command` draws through: skinned when it is posed, MASKED
+/// when `mask` is a texture.
+const VelocityProgram &program_for(const VelocityPassResources &pass,
+                                   bool posed,
+                                   DeviceTextureHandle mask) noexcept {
+  if (mask != kInvalidDeviceTexture) {
+    return posed ? pass.skinnedMasked : pass.rigidMasked;
+  }
+  return posed ? pass.skinned : pass.rigid;
+}
+
+/// Uploads the opacity mask, cutoff and UV transform a bound MASKED
+/// program discards by.
+void upload_mask(const RenderDevice *dev, const VelocityProgram &program,
+                 const Material &material, DeviceTextureHandle mask) noexcept {
+  dev->bind_texture_slot(kMaskUnit, mask);
+  dev->set_param_i32(program.mask, static_cast<int>(kMaskUnit));
+  dev->set_param_f32(program.alphaCutoff, material.alphaCutoff);
+  dev->set_param_vec2(program.uvTiling, &material.uvTiling.x);
+  dev->set_param_vec2(program.uvOffset, &material.uvOffset.x);
 }
 
 /// Binds the program `command` draws through, with its palette when it is
-/// posed; null when there is none or the palette will not upload.
+/// posed and its mask when it is MASKED; null when there is none or the
+/// palette will not upload.
 const VelocityProgram *bind_program_for(VelocityPassResources &pass,
                                         const RenderDevice *dev,
                                         const GpuMesh &mesh,
@@ -97,7 +120,8 @@ const VelocityProgram *bind_program_for(VelocityPassResources &pass,
                                         DeviceProgramHandle *bound) noexcept {
   const bool posed =
       mesh.hasSkin && (command.skinPalette != kInvalidSkinPalette);
-  const VelocityProgram &program = posed ? pass.skinned : pass.rigid;
+  const DeviceTextureHandle mask = alpha_mask_texture(command.material);
+  const VelocityProgram &program = program_for(pass, posed, mask);
   if (program.program == kInvalidDeviceProgram) {
     return nullptr;
   }
@@ -108,6 +132,9 @@ const VelocityProgram *bind_program_for(VelocityPassResources &pass,
   if (posed && !upload_bone_palette(dev, command.skinPalette, program.bones,
                                     &pass.lastBonePalette)) {
     return nullptr;
+  }
+  if (mask != kInvalidDeviceTexture) {
+    upload_mask(dev, program, command.material, mask);
   }
   return &program;
 }
@@ -187,6 +214,7 @@ void draw_velocity(FrameFlushContext &ctx, VelocityPassResources &pass,
   ctx.frameStats.drawCalls += static_cast<std::uint32_t>(
       draw_moved_draws(ctx, pass, velocity_frame(ctx, previousViewProjection)));
   dev->bind_texture_slot(kDepthUnit, kInvalidDeviceTexture);
+  dev->bind_texture_slot(kMaskUnit, kInvalidDeviceTexture);
   dev->bind_program(kInvalidDeviceProgram);
 }
 
