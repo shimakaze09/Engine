@@ -3166,6 +3166,12 @@ if(ENGINE_BUILD_TOOLS)
         ${CMAKE_SOURCE_DIR}/tools/asset_packer
         ${ENGINE_CGLTF_INCLUDE_DIR}
     )
+
+    # The packer's cook stamp parser uses sscanf, which the Windows CRT
+    # deprecates, as engine_unit_skinned_mesh_cook does.
+    if(WIN32)
+        target_compile_definitions(engine_unit_mesh_streams_cook PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
 endif()
 
 # ---- P1-M12-A: Platform Paths ----
