@@ -26,6 +26,7 @@
 #include "../gpu_scene_fixture.h"
 
 #include "command_buffer_context.h"
+#include "present_pass.h"
 
 #include <cmath>
 #include <cstddef>
@@ -104,10 +105,11 @@ SplitSum integrate_split_sum(double nDotV, double roughness,
 }
 
 /// Draws the baked lookup onto the back buffer one texel to a pixel, at
-/// the window's top-left, and reads the frame back. It goes through the
-/// device's present rather than a pipeline frame, whose own present pass
-/// would clear what was drawn.
-bool read_back_lookup(int lutSize, CapturedFrame *out) noexcept {
+/// the window's top-left, with `present`, and reads the frame back. It
+/// goes through the device's present rather than a pipeline frame, whose
+/// own present pass would clear what was drawn.
+bool read_back_lookup(const engine::renderer::PresentProgram &present,
+                      int lutSize, CapturedFrame *out) noexcept {
   namespace r = engine::renderer;
   const r::BackendState &backend = r::backend_state();
   const r::RenderDevice *dev = r::render_device();
@@ -121,10 +123,10 @@ bool read_back_lookup(int lutSize, CapturedFrame *out) noexcept {
   dev->apply_render_state(r::RenderState{r::DepthTest::Disabled, true,
                                          r::BlendMode::Disabled,
                                          r::CullMode::None});
-  dev->bind_program(backend.presentBlitProgram);
+  dev->bind_program(present.program);
   dev->bind_texture_slot(0U, backend.brdfLutTexture);
-  if (backend.presentBlitInputLoc.valid()) {
-    dev->set_param_i32(backend.presentBlitInputLoc, 0);
+  if (present.inputLoc.valid()) {
+    dev->set_param_i32(present.inputLoc, 0);
   }
   dev->draw(backend.emptyGeometry, r::PrimitiveTopology::Triangles, 0, 3);
   dev->bind_texture_slot(0U, r::kInvalidDeviceTexture);
@@ -152,14 +154,18 @@ int run(engine::EnginePipeline &pipeline, engine::runtime::World &) noexcept {
   const engine::renderer::BackendState &backend =
       engine::renderer::backend_state();
   const int lutSize = backend.brdfLutSize;
+  // The present row's blit draws the lookup to the back buffer.
+  const engine::renderer::PresentProgram *present =
+      engine::renderer::engine_present_program(backend);
   if ((backend.brdfLutTexture == engine::renderer::kInvalidDeviceTexture) ||
-      (backend.presentBlitProgram == engine::renderer::kInvalidDeviceProgram) ||
+      (present == nullptr) ||
+      (present->program == engine::renderer::kInvalidDeviceProgram) ||
       (lutSize < 64)) {
     std::fprintf(stderr, "FAIL: the renderer baked no BRDF lookup\n");
     return 11;
   }
   CapturedFrame frame{};
-  if (!read_back_lookup(lutSize, &frame)) {
+  if (!read_back_lookup(*present, lutSize, &frame)) {
     std::printf("SKIPPED: the device returned no back-buffer readback\n");
     return 0;
   }

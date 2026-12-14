@@ -226,14 +226,8 @@ struct BackendState final {
   ShaderProgramHandle defaultShaderHandle{};
   DeviceProgramHandle defaultProgram{};
 
-  // The forward programs are the forward path row's (forward_programs_state.h).
-
-  // Present blit: player mode's final-image draw to the back buffer
-  // — the editor overlay otherwise carries the
-  // scene texture to the swapchain.
-  ShaderProgramHandle presentBlitShaderHandle{};
-  DeviceProgramHandle presentBlitProgram{};
-  ShaderParam presentBlitInputLoc{};
+  // The forward programs are the forward path row's (forward_programs_state.h)
+  // and the present blit the present row's (present_pass_state.h).
 
   // Attribute-less geometry for fullscreen triangles.
   DeviceGeometryHandle emptyGeometry{};

@@ -94,6 +94,7 @@ engine_add_module_library(engine_renderer
     src/gbuffer_pass.cpp
     src/gbuffer_pass_programs.cpp
     src/motion_blur_pass.cpp
+    src/present_pass_programs.cpp
     src/taa_jitter.cpp
     src/velocity_pass.cpp
     src/velocity_pass_flush.cpp

@@ -54,11 +54,10 @@ void init_backend_environment(BackendState &backend,
 void init_backend_lighting(BackendState &backend,
                            const RenderDevice *dev) noexcept;
 
-/// Soft-fail post setup: the player-mode present blit and the cvars the
-/// post passes read. The passes' own programs, the debug overlay's
-/// included, are the frame pass set's (frame_pass.h).
-void init_backend_post(BackendState &backend,
-                       const RenderDevice *dev) noexcept;
+/// Registers the cvars the post passes read. The passes' own programs,
+/// the debug overlay's and the present's included, are the frame pass
+/// set's (frame_pass.h). Cannot fail.
+void register_post_cvars() noexcept;
 
 /// Releases the state the frame pass set's passes own, and their state
 /// for every view.
@@ -145,10 +144,6 @@ bool resolve_environment_irradiance_program_state(
 /// Split-sum BRDF LUT program: id only, no cached uniforms.
 bool resolve_environment_brdf_lut_program_state(
     BackendState &backend, const RenderDevice *dev) noexcept;
-
-/// Player-mode present blit program.
-bool resolve_present_blit_program_state(BackendState &backend,
-                                        const RenderDevice *dev) noexcept;
 
 /// Re-resolves every cached device program, shader param, and uniform-
 /// block binding from the shader-system handles after a hot reload, and

@@ -29,6 +29,7 @@ namespace engine::renderer {
 
 struct DeferredLightingProgram;
 struct ForwardPrograms;
+struct PresentProgram;
 struct ShadowPrograms;
 
 // Scene clear color shared by the forward path and scene captures.
@@ -266,9 +267,10 @@ bool seed_scene_depth(FrameFlushContext &ctx) noexcept;
 
 /// The Game view's present: clears the back buffer for the editor overlay
 /// and, in player mode (r_present_scene), draws the view's image, the
-/// final target or the scene colour the FXAA pass drew it into, onto it.
-/// Render thread.
-void present_view(const FrameFlushContext &ctx) noexcept;
+/// final target or the scene colour the FXAA pass drew it into, onto it,
+/// with `present`, which draws nothing while unavailable. Render thread.
+void present_view(const FrameFlushContext &ctx,
+                  const PresentProgram &present) noexcept;
 
 /// What the post passes read as the scene: the temporal, depth-of-field
 /// and motion-blur resolve while one ran this frame, else the scene colour.

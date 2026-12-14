@@ -21,6 +21,7 @@
 #include <cstring>
 #include <vector>
 
+#include "command_buffer_flush_internal.h"
 #include "engine/core/cvar.h"
 #include "engine/core/debug_draw.h"
 #include "engine/core/logging.h"
@@ -37,7 +38,7 @@
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
-#include "command_buffer_flush_internal.h"
+#include "present_pass_state.h"
 
 namespace engine::renderer {
 
@@ -46,22 +47,23 @@ namespace {
 /// Player mode: no editor overlay follows, so the final image is drawn
 /// onto the back buffer here (FXAA pings back into sceneColor; otherwise
 /// the tonemapped LDR target is current).
-void present_final_image(const FrameFlushContext &ctx) noexcept {
+void present_final_image(const FrameFlushContext &ctx,
+                         const PresentProgram &present) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   if (!backend.cvars.presentScene.get_bool(false) ||
-      (backend.presentBlitProgram == kInvalidDeviceProgram)) {
+      (present.program == kInvalidDeviceProgram)) {
     return;
   }
   dev->apply_render_state(fullscreen_post_state());
-  dev->bind_program(backend.presentBlitProgram);
+  dev->bind_program(present.program);
   const DeviceTextureHandle finalTexture =
       backend.view().fxaaApplied
           ? pass_resource_texture(ctx.passRes.sceneColor)
           : pass_resource_texture(ctx.passRes.finalColor);
   dev->bind_texture_slot(0U, finalTexture);
-  if (backend.presentBlitInputLoc.valid()) {
-    dev->set_param_i32(backend.presentBlitInputLoc, 0);
+  if (present.inputLoc.valid()) {
+    dev->set_param_i32(present.inputLoc, 0);
   }
   dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
   dev->bind_texture_slot(0U, kInvalidDeviceTexture);
@@ -86,9 +88,10 @@ void draw_mip_step(const RenderDevice *dev, DeviceGeometryHandle geometry,
   dev->draw(geometry, PrimitiveTopology::Triangles, 0, 3);
 }
 
-void present_view(const FrameFlushContext &ctx) noexcept {
+void present_view(const FrameFlushContext &ctx,
+                  const PresentProgram &present) noexcept {
   clear_back_buffer(ctx.dev);
-  present_final_image(ctx);
+  present_final_image(ctx, present);
 }
 
 void clear_back_buffer(const RenderDevice *dev) noexcept {

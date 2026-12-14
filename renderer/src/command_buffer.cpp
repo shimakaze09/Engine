@@ -118,7 +118,7 @@ bool initialize_backend() noexcept {
   const RenderDevice *dev = render_device();
   init_backend_environment(backend, dev);
   init_backend_lighting(backend, dev);
-  init_backend_post(backend, dev);
+  register_post_cvars();
 
   backend.programCacheEpoch = shader_reload_epoch();
   backend.initialized = true;
@@ -165,20 +165,6 @@ void refresh_sky_program_state(BackendState &backend,
       true, "BRDF LUT");
 }
 
-/// The post families after a shader reload: the player-mode present and
-/// the frame passes that own their programs, each recomputing its
-/// availability as refresh_backend_program_state's other families do.
-void refresh_post_program_state(BackendState &backend,
-                                const RenderDevice *dev) noexcept {
-  if ((backend.presentBlitShaderHandle != kInvalidShaderProgram) &&
-      !resolve_present_blit_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "present blit lost required uniforms on shader "
-                      "reload — player-mode present disabled");
-  }
-  resolve_frame_pass_set(backend.framePasses, dev);
-}
-
 } // namespace
 
 void refresh_backend_program_state(BackendState &backend,
@@ -202,7 +188,9 @@ void refresh_backend_program_state(BackendState &backend,
   // its feature instead of latching it off.
   refresh_sky_program_state(backend, dev);
 
-  refresh_post_program_state(backend, dev);
+  // The frame passes re-read the programs they own, each recomputing its
+  // availability as the families above do.
+  resolve_frame_pass_set(backend.framePasses, dev);
 }
 
 namespace {
@@ -273,9 +261,6 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   backend->staticMeshBatches.clear();
 
   release_shader(backend->depthCopyShaderHandle, &backend->depthCopyProgram);
-
-  release_shader(backend->presentBlitShaderHandle,
-                 &backend->presentBlitProgram);
 
   release_shader(backend->defaultShaderHandle);
   release_texture(backend->fallbackTexture2D, dev);

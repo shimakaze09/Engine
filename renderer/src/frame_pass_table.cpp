@@ -18,6 +18,7 @@
 #include "gbuffer_pass.h"
 #include "motion_blur_pass.h"
 #include "particle_pass.h"
+#include "present_pass.h"
 #include "shadow_programs.h"
 #include "sky_pass.h"
 #include "ssao_pass.h"
@@ -302,7 +303,20 @@ constexpr FramePassLifecycle kFxaaState =
 
 /// Only the Game view owns the back buffer; another view's image stays in
 /// its own targets for the editor to draw.
-void run_present(FrameFlushContext &ctx) noexcept { present_view(ctx); }
+void run_present(FrameFlushContext &ctx) noexcept {
+  present_view(ctx, frame_pass_state<PresentProgram>(ctx.passState));
+}
+
+/// The present blit, the present row's state. Not required: without it
+/// only player mode loses its present, and the row still clears the back
+/// buffer for the editor overlay.
+constexpr FramePassLifecycle kPresentState =
+    make_frame_pass_lifecycle<PresentProgram, &init_present_program,
+                              &resolve_present_program,
+                              &release_present_program>();
+
+/// The present row, whose state engine_present_program finds.
+constexpr const char *kPresentRow = "present";
 
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
@@ -338,7 +352,7 @@ constexpr std::array<FramePass, 19> kEnginePasses{{
     {"tonemap", kPostInput | kBloom | kExposure, kFinalColor, nullptr,
      &run_tonemap, kTonemapState},
     {"fxaa", kFinalColor, kFinalColor, &anti_aliases, &run_fxaa, kFxaaState},
-    {"present", kFinalColor, 0U, &is_game_view, &run_present},
+    {kPresentRow, kFinalColor, 0U, &is_game_view, &run_present, kPresentState},
 }};
 
 /// Where the row named `name` sits in the table; past the end for none.
@@ -355,6 +369,10 @@ constexpr std::size_t kTemporalAaIndex = row_index(kTemporalAaRow);
 constexpr std::size_t kGBufferIndex = row_index(kGBufferRow);
 constexpr std::size_t kDeferredPathIndex = row_index(kDeferredPathRow);
 constexpr std::size_t kForwardPathIndex = row_index(kForwardPathRow);
+constexpr std::size_t kPresentIndex = row_index(kPresentRow);
+static_assert(kPresentIndex < kEnginePasses.size(),
+              "the suites that blit to the back buffer read the present "
+              "row's state");
 static_assert(kForwardPathIndex < kEnginePasses.size(),
               "the rows that draw forward read the forward path row's state");
 static_assert((kGBufferIndex < kEnginePasses.size()) &&
@@ -362,6 +380,19 @@ static_assert((kGBufferIndex < kEnginePasses.size()) &&
               "the frame setup reads the deferred rows' availability");
 static_assert(kTemporalAaIndex < kEnginePasses.size(),
               "the frame setup reads the temporal AA row's state");
+
+/// Row `index`'s state, constructed as a `State` when `set` was built,
+/// while the row can run; null before the set is built or while the row
+/// is unavailable.
+template <typename State>
+const State *available_row_state(const FramePassSet &set,
+                                 std::size_t index) noexcept {
+  if (!set.initialized || !set.available[index]) {
+    return nullptr;
+  }
+  return std::launder(static_cast<const State *>(
+      static_cast<const void *>(set.storage.data() + set.offsets[index])));
+}
 
 } // namespace
 
@@ -371,15 +402,14 @@ std::span<const FramePass> engine_frame_passes() noexcept {
 
 const ForwardPrograms *
 engine_forward_programs(const BackendState &backend) noexcept {
-  const FramePassSet &set = backend.framePasses;
-  if (!set.initialized || !set.available[kForwardPathIndex]) {
-    return nullptr;
-  }
-  // The row's state was constructed as a ForwardPrograms when the set
-  // was built.
-  return std::launder(
-      static_cast<const ForwardPrograms *>(static_cast<const void *>(
-          set.storage.data() + set.offsets[kForwardPathIndex])));
+  return available_row_state<ForwardPrograms>(backend.framePasses,
+                                              kForwardPathIndex);
+}
+
+const PresentProgram *
+engine_present_program(const BackendState &backend) noexcept {
+  return available_row_state<PresentProgram>(backend.framePasses,
+                                             kPresentIndex);
 }
 
 bool engine_deferred_available(const BackendState &backend) noexcept {
