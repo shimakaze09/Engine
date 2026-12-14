@@ -10,6 +10,7 @@
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
+#include "mesh_draw.h"
 
 #include <array>
 
@@ -94,6 +95,7 @@ struct ForwardPrograms final {
   ShaderParam viewLocation{};
   ShaderParam viewProjectionLocation{};
   ShaderParam useInstancingLocation{};
+  MeshStreamParams meshStreams{};
   ShaderParam foliageWindStrengthLocation{};
   ShaderParam foliageWindFrequencyLocation{};
   ShaderParam foliagePhaseLocation{};

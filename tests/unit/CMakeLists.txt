@@ -2412,6 +2412,17 @@ engine_add_test_executable(engine_unit_collider_mesh_resolution
     engine_physics
 )
 
+engine_add_test_executable(engine_unit_material_reference_load
+    SOURCES
+    material_reference_load_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_physics_query
     SOURCES
     physics_query_test.cpp

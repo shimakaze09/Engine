@@ -135,6 +135,7 @@ void draw_batch(FrameFlushContext &ctx, ForwardDraws &draws,
   }
   upload_forward_material(draws.program, ctx.backend, ctx.dev,
                           view.data[batch.first], &bindings);
+  upload_mesh_streams(ctx.dev, draws.program.programs->meshStreams, *mesh);
   if (draw_instanced(ctx, draws, batch, *mesh, model, bindings)) {
     return;
   }
@@ -181,6 +182,7 @@ void draw_command_range(FrameFlushContext &ctx, ForwardDraws &draws,
                                   *mesh, &bindings);
     upload_forward_material(draws.program, ctx.backend, ctx.dev, command,
                             &bindings);
+    upload_mesh_streams(ctx.dev, draws.program.programs->meshStreams, *mesh);
     draw_forward_command(draws.program, ctx.dev, model, command, *mesh,
                          ctx.viewProjection, &ctx.frameStats);
   }

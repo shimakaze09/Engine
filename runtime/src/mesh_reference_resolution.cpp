@@ -14,6 +14,7 @@
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
+#include "engine/renderer/material_loader.h"
 #include "engine/runtime/world.h"
 
 namespace engine {
@@ -32,13 +33,12 @@ bool already_reported(const UnresolvedMeshReports &reports,
   return false;
 }
 
-/// Logs one record for an id the catalog cannot place, the first time the
-/// id is met for this content; the table full is itself said once.
-void report_unresolved(UnresolvedMeshReports *reports, content::AssetId id,
-                       runtime::PersistentId entityId, const char *path,
-                       const char *reason) noexcept {
+/// Records `id` as reported for this content; false when it already is,
+/// or the table is full (said once), so nothing is to be logged.
+bool claim_report(UnresolvedMeshReports *reports,
+                  content::AssetId id) noexcept {
   if (already_reported(*reports, id)) {
-    return;
+    return false;
   }
   if (reports->count >= UnresolvedMeshReports::kMaxReported) {
     if (!reports->overflowReported) {
@@ -47,15 +47,16 @@ void report_unresolved(UnresolvedMeshReports *reports, content::AssetId id,
                         "mesh references: more ids than the report table "
                         "holds are unplaceable; later ones are not listed");
     }
-    return;
+    return false;
   }
   reports->ids[reports->count] = id;
   ++reports->count;
+  return true;
+}
 
-  char message[192] = {};
-  std::snprintf(message, sizeof(message),
-                "mesh reference 0x%016llX %s; the entity draws nothing",
-                static_cast<unsigned long long>(id), reason);
+/// Logs the record of `message` for `id`, met on `entityId`.
+void log_unresolved(const char *message, content::AssetId id,
+                    runtime::PersistentId entityId, const char *path) noexcept {
   core::Diagnostic record =
       core::make_diagnostic(core::LogLevel::Warning, kChannel, message);
   record.assetId = id;
@@ -64,6 +65,38 @@ void report_unresolved(UnresolvedMeshReports *reports, content::AssetId id,
     core::diagnostic_set_path(&record, path);
   }
   core::log_diagnostic(record);
+}
+
+/// Logs one record for a mesh id the catalog cannot place, the first time
+/// the id is met for this content.
+void report_unresolved(UnresolvedMeshReports *reports, content::AssetId id,
+                       runtime::PersistentId entityId, const char *path,
+                       const char *reason) noexcept {
+  if (!claim_report(reports, id)) {
+    return;
+  }
+  char message[192] = {};
+  std::snprintf(message, sizeof(message),
+                "mesh reference 0x%016llX %s; the entity draws nothing",
+                static_cast<unsigned long long>(id), reason);
+  log_unresolved(message, id, entityId, path);
+}
+
+/// Logs one record for a material id that does not load, the first time
+/// the id is met for this content.
+void report_unloaded_material(UnresolvedMeshReports *reports,
+                              content::AssetId id,
+                              runtime::PersistentId entityId, const char *path,
+                              const char *reason) noexcept {
+  if (!claim_report(reports, id)) {
+    return;
+  }
+  char message[192] = {};
+  std::snprintf(message, sizeof(message),
+                "material reference 0x%016llX %s; the entity draws with its "
+                "mesh's own colours",
+                static_cast<unsigned long long>(id), reason);
+  log_unresolved(message, id, entityId, path);
 }
 
 /// True when `ref` was already reported for this content.
@@ -200,10 +233,49 @@ void resolve_reference(runtime::EngineAssetDatabaseService *service,
   ++pass->requested;
 }
 
+/// Loads the material `id` names from the catalog's path for it when it is
+/// not loaded, wherever under the mount the file lives: the materials
+/// folder the bootstrap loads is a convention, not the only place a
+/// material is (a model's cooked materials sit beside it). A material is a
+/// small document, so it loads here on the main thread, and the pipeline
+/// resolves its textures after this pass. One that is not catalogued as a
+/// material, or does not load, is reported once and not tried again for
+/// this content.
+void load_material(runtime::EngineAssetDatabaseService *service,
+                   UnresolvedMeshReports *reports, content::AssetId id,
+                   runtime::PersistentId entityId,
+                   MeshResolutionPass *pass) noexcept {
+  if ((id == content::kInvalidAssetId) ||
+      (renderer::material_asset_state(service->database, id) !=
+       content::AssetState::Unloaded) ||
+      already_reported(*reports, id)) {
+    return;
+  }
+  const content::AssetMetadata *metadata =
+      content::find_asset_metadata(service->catalog, id);
+  if ((metadata == nullptr) ||
+      (metadata->typeTag != content::AssetTypeTag::Material) ||
+      (metadata->filePath[0] == '\0')) {
+    ++pass->unresolved;
+    report_unloaded_material(reports, id, entityId, nullptr,
+                             "names no catalogued material");
+    return;
+  }
+  if (!renderer::load_material_asset(service->database, service->catalog,
+                                     metadata->filePath.data())
+           .has_value()) {
+    ++pass->unresolved;
+    report_unloaded_material(reports, id, entityId, metadata->filePath.data(),
+                             "names a material that does not load");
+    return;
+  }
+  ++pass->materialsLoaded;
+}
+
 /// Binds each entity's material slot references to the ids they name this
-/// session; a slot already bound keeps its id.
+/// session, a slot already bound keeping its id, and loads each.
 void bind_material_slots(runtime::World &world,
-                         const runtime::EngineAssetDatabaseService *service,
+                         runtime::EngineAssetDatabaseService *service,
                          UnresolvedMeshReports *reports,
                          MeshResolutionPass *pass) noexcept {
   world.for_each<runtime::MaterialSlotsComponent>(
@@ -218,6 +290,8 @@ void bind_material_slots(runtime::World &world,
           bind_reference(service, reports, "material slot",
                          slots->materialRefs[i], entityId, pass,
                          &slots->materialAssetIds[i]);
+          load_material(service, reports, slots->materialAssetIds[i], entityId,
+                        pass);
         }
       });
 }
@@ -274,6 +348,7 @@ MeshResolutionPass request_referenced_mesh_assets(
                        entityId, &pass, &mesh->materialAssetId);
         resolve_reference(service, reports, mesh->meshAssetId, entityId,
                           &pass);
+        load_material(service, reports, mesh->materialAssetId, entityId, &pass);
       });
 
   bind_material_slots(world, service, reports, &pass);
