@@ -166,44 +166,49 @@ bool read_field(const core::JsonParser &parser, const core::JsonValue &object,
   return read_optional_shading_model(parser, object, key, out);
 }
 
-/// Reads an optional texture slot from the "textures" object: strict when
-/// present, keeps the parent-inherited slot id when absent (matching every
-/// other override field in this schema). A present slot is the texture's
-/// reference, resolved through the catalog to the id this session knows
-/// the texture by, and recorded as a dependency edge on the owning
-/// material's in-progress metadata record.
-bool read_optional_texture_ref(const DocumentReader &reader,
-                               const core::JsonValue &object, const char *key,
-                               content::AssetMetadata *metadata,
-                               content::AssetId *outId) noexcept {
+/// Reads an optional reference to an asset the material depends on -- a
+/// texture slot in the "textures" object, or the "program" surface:
+/// strict when present, keeps the parent-inherited id when absent
+/// (matching every other override field in this schema). A present
+/// value is the asset's reference, resolved through the catalog to the
+/// id this session knows it by and checked to be of `type`, and recorded
+/// as a dependency edge on the owning material's in-progress metadata
+/// record.
+bool read_optional_dependency_ref(const DocumentReader &reader,
+                                  const core::JsonValue &object,
+                                  const char *key, content::AssetTypeTag type,
+                                  content::AssetMetadata *metadata,
+                                  content::AssetId *outId) noexcept {
   core::JsonValue field{};
   if (!reader.parser.get_object_field(object, key, &field)) {
     return true;
   }
-  // null clears a slot the parent would otherwise supply. Only a child
-  // has anything to clear: in a root material an absent slot is already
-  // empty, so null there is not a second spelling of it but a mistake.
+  // null clears a reference the parent would otherwise supply. Only a
+  // child has anything to clear: in a root material an absent reference
+  // is already empty, so null there is not a second spelling of it but a
+  // mistake.
   if (field.type == core::JsonValue::Type::Null) {
     if (!reader.hasParent) {
-      return log_material_error(reader.virtualPath,
-                                "null texture slot in a material with no "
-                                "parent");
+      char message[96] = {};
+      std::snprintf(message, sizeof(message),
+                    "null %s in a material with no parent", key);
+      return log_material_error(reader.virtualPath, message);
     }
     *outId = content::kInvalidAssetId;
     return true;
   }
 
-  const content::AssetMetadata *texture =
-      read_catalogued_ref(reader, field, content::AssetTypeTag::Texture, key);
-  if (texture == nullptr) {
+  const content::AssetMetadata *dependency =
+      read_catalogued_ref(reader, field, type, key);
+  if (dependency == nullptr) {
     return false;
   }
-  if (!content::asset_metadata_add_dependency(metadata, texture->assetId)) {
+  if (!content::asset_metadata_add_dependency(metadata, dependency->assetId)) {
     return log_material_error(reader.virtualPath,
                               "material dependency table is full");
   }
 
-  *outId = texture->assetId;
+  *outId = dependency->assetId;
   return true;
 }
 
@@ -222,9 +227,10 @@ bool read_texture_refs(const DocumentReader &reader,
   }
   bool texturesOk = true;
 #define ENGINE_MATERIAL_READ_TEXTURE(name, slot, handle, key)                  \
-  texturesOk =                                                                 \
-      texturesOk && read_optional_texture_ref(reader, texturesValue, key,      \
-                                              metadata, &slots->slot);
+  texturesOk = texturesOk &&                                                   \
+               read_optional_dependency_ref(reader, texturesValue, key,        \
+                                            content::AssetTypeTag::Texture,    \
+                                            metadata, &slots->slot);
   ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_READ_TEXTURE)
 #undef ENGINE_MATERIAL_READ_TEXTURE
   return texturesOk;
@@ -277,7 +283,26 @@ std::uint16_t authored_fields(const core::JsonParser &parser,
     ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_AUTHORED_TEXTURE)
 #undef ENGINE_MATERIAL_AUTHORED_TEXTURE
   }
+  if (parser.get_object_field(root, "program", &value)) {
+    authored = static_cast<std::uint16_t>(authored | material_field::kProgram);
+  }
   return authored;
+}
+
+/// Clears what a material inherits from its parent's record but must
+/// resolve for itself. Texture GPU handles are re-derived by
+/// resolve_material_textures from the slots every sync, so a slot the
+/// document overrides cannot keep showing a stale parent texture; the
+/// parameter block is bind_material_parameters' to give each material
+/// for the values it resolves to; and the id an authored program was
+/// registered under is resolve_material_programs' to find again.
+void clear_runtime_state(Material *params) noexcept {
+#define ENGINE_MATERIAL_CLEAR_HANDLE(name, slot, handle, key)                  \
+  params->handle = kInvalidTextureHandle;
+  ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_CLEAR_HANDLE)
+#undef ENGINE_MATERIAL_CLEAR_HANDLE
+  params->parameters = MaterialParametersHandle{};
+  params->authoredProgram = 0U;
 }
 
 /// Parses one material file's JSON text and registers the resolved record;
@@ -371,16 +396,7 @@ bool parse_material_text(AssetDatabase *database,
                                 "parent chain would become a cycle");
     }
   }
-  // Texture GPU handles are never inherited directly: they are re-derived
-  // by resolve_material_textures from `slots` every sync, so a slot that
-  // this file overrides (below) cannot keep showing a stale parent texture.
-#define ENGINE_MATERIAL_CLEAR_HANDLE(name, slot, handle, key)                  \
-  params.handle = kInvalidTextureHandle;
-  ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_CLEAR_HANDLE)
-#undef ENGINE_MATERIAL_CLEAR_HANDLE
-  // Nor is a parent's parameter block: bind_material_parameters gives each
-  // material its own, for the values it resolves to.
-  params.parameters = MaterialParametersHandle{};
+  clear_runtime_state(&params);
 
   bool fieldsOk = true;
 #define ENGINE_MATERIAL_READ_PARAM(name, member, key)                          \
@@ -416,6 +432,9 @@ bool parse_material_text(AssetDatabase *database,
   MaterialParameterValues parameters{};
   const DocumentReader reader{parser, *catalog, virtualPath, hasParent};
   if (!read_texture_refs(reader, *root, &metadata, &slots) ||
+      !read_optional_dependency_ref(reader, *root, "program",
+                                    content::AssetTypeTag::Surface, &metadata,
+                                    &params.program) ||
       !read_material_parameters(reader, *root, &metadata, &parameters)) {
     return false;
   }

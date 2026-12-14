@@ -7,6 +7,7 @@
 
 #include "forward_programs_state.h"
 
+#include "engine/renderer/material.h"
 #include "engine/renderer/render_device.h"
 
 #include <cstdint>
@@ -49,6 +50,18 @@ register_skinned_shading_program(ForwardPrograms &programs,
                                  std::uint8_t programId,
                                  ShaderProgramHandle handle) noexcept;
 
+/// The program id `surface`'s authored program draws through, claimed the
+/// first time it is asked for, when its program and skinned sibling load
+/// from the cooked fragment variants beside `surfacePath` with the
+/// forward vertex stage; every later call for the surface answers the
+/// same id without loading. An id whose program did not load stays the
+/// surface's and reports loaded false. {0, false}, logged once, when
+/// every id past the presets is claimed. Main thread.
+AcquiredProgram
+acquire_authored_shading_program(ForwardPrograms &programs,
+                                 std::uint64_t surface,
+                                 const char *surfacePath) noexcept;
+
 /// Loads the physically-based program (its PBR_FULL variant where the
 /// device has the samplers its shadow and IBL sampling needs), resolves
 /// its parameters, registers it and each shading model's program, and
@@ -77,5 +90,8 @@ void release_forward_programs(ForwardPrograms &programs,
 /// Cannot fail.
 const ForwardPrograms *
 engine_forward_programs(const BackendState &backend) noexcept;
+
+/// The same, for registering a program into them.
+ForwardPrograms *engine_forward_programs(BackendState &backend) noexcept;
 
 } // namespace engine::renderer

@@ -75,11 +75,18 @@ constexpr std::uint8_t draw_key_shading_model(const DrawKey &key) noexcept {
                                    kDrawKeyShadingModelMask);
 }
 
-/// A key's shading-model field packed for composition.
+/// A key's shading field packed for composition, naming program
+/// `programId` (material_program_id).
+constexpr std::uint64_t
+draw_key_shading_program_bits(std::uint8_t programId) noexcept {
+  return (static_cast<std::uint64_t>(programId) & kDrawKeyShadingModelMask)
+         << kDrawKeyShadingModelShift;
+}
+
+/// A key's shading field for a preset shading model.
 constexpr std::uint64_t
 draw_key_shading_model_bits(ShadingModel model) noexcept {
-  return (static_cast<std::uint64_t>(model) & kDrawKeyShadingModelMask)
-         << kDrawKeyShadingModelShift;
+  return draw_key_shading_program_bits(shading_program_id(model));
 }
 
 /// The state bits a key carries above its depth, which is what decides

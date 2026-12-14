@@ -65,6 +65,8 @@ engine_add_module_library(engine_renderer
     src/material_loader.cpp
     src/material_document_reader.cpp
     src/material_parameter_binding.cpp
+    src/material_program_resolution.cpp
+    src/authored_programs.cpp
     src/material_parameter_values.cpp
     src/material_writer.cpp
     src/mesh_primitives.cpp

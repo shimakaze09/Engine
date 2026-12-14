@@ -338,7 +338,69 @@ void load_skinned(ForwardPrograms &programs, const RenderDevice *dev,
   }
 }
 
+/// The program id past the presets `surface` was claimed under, or 0.
+std::uint8_t find_authored_id(const ForwardPrograms &programs,
+                              std::uint64_t surface) noexcept {
+  for (std::size_t id = kShadingModelCount; id < kMaxShadingPrograms; ++id) {
+    if (programs.authoredSurfaces[id] == surface) {
+      return static_cast<std::uint8_t>(id);
+    }
+  }
+  return 0U;
+}
+
+/// The first program id past the presets no surface has claimed, or 0.
+std::uint8_t free_authored_id(const ForwardPrograms &programs) noexcept {
+  return find_authored_id(programs, 0U);
+}
+
+/// Loads `surfacePath`'s forward variant, `sibling`'s where set: the
+/// shared vertex stage with the surface's cooked fragment.
+ShaderProgramHandle load_authored_variant(const ForwardPrograms &programs,
+                                          const char *surfacePath,
+                                          const char *sibling) noexcept {
+  ShaderDefine defines[3] = {};
+  const std::size_t count =
+      variant_defines(defines, nullptr, sibling, programs.fullVariants);
+  return load_configured_vertex_variant("pbr.vert", surfacePath, defines,
+                                        count);
+}
+
 } // namespace
+
+AcquiredProgram
+acquire_authored_shading_program(ForwardPrograms &programs,
+                                 std::uint64_t surface,
+                                 const char *surfacePath) noexcept {
+  if ((surface == 0U) || (surfacePath == nullptr)) {
+    return AcquiredProgram{};
+  }
+  if (const std::uint8_t claimed = find_authored_id(programs, surface);
+      claimed != 0U) {
+    return AcquiredProgram{claimed, programs.shadingShaders[claimed] !=
+                                        kInvalidShaderProgram};
+  }
+  const std::uint8_t id = free_authored_id(programs);
+  if (id == 0U) {
+    if (!programs.authoredIdsExhaustedLogged) {
+      programs.authoredIdsExhaustedLogged = true;
+      core::log_message(core::LogLevel::Warning, "renderer",
+                        "every shading program id is claimed; materials "
+                        "naming another authored surface draw with their "
+                        "shading model");
+    }
+    return AcquiredProgram{};
+  }
+  programs.authoredSurfaces[id] = surface;
+  const bool loaded =
+      register_shading_program(
+          programs, id,
+          load_authored_variant(programs, surfacePath, nullptr)) ==
+      ShadingProgramRegistration::Registered;
+  static_cast<void>(register_skinned_shading_program(
+      programs, id, load_authored_variant(programs, surfacePath, "SKINNED")));
+  return AcquiredProgram{id, loaded};
+}
 
 ShadingProgramRegistration
 register_shading_program(ForwardPrograms &programs, std::uint8_t programId,
@@ -392,6 +454,7 @@ bool init_forward_programs(ForwardPrograms &programs,
   // constant-ambient paths stay correct.
   const bool full = dev->caps.maxTextureSamplers >
                     static_cast<std::uint16_t>(kIblBrdfLutUnit);
+  programs.fullVariants = full;
   ShaderDefine defines[3] = {};
   const std::size_t count = variant_defines(defines, nullptr, nullptr, full);
   programs.shader =

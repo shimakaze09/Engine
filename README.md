@@ -1331,8 +1331,9 @@ Tool behavior:
   beside it. An edit to the forward pass, or to the profiles, recooks it,
   and a surface that does not compile fails with the compiler's message
   and keeps its previous binaries
-  (`engine_integration_asset_packer_surface`). Materials cannot name a
-  surface yet (#644)
+  (`engine_integration_asset_packer_surface`). A material that names the
+  surface as its program (`"program": "<guid>"`) draws through it
+  (`engine_integration_authored_surface_gpu`)
 - Keys a cook to no host: the stamp reads `PLATFORM Any`, so a cook
   committed on one OS is up to date on every other, and
   `tools/check_asset_identity.py` fails a committed stamp keyed to a

@@ -9,7 +9,7 @@
   "physics/src/physics_query.cpp": 1260,
   "renderer/src/command_buffer_flush_uniforms.cpp": 1030,
   "runtime/include/engine/runtime/world.h": 1446,
-  "runtime/src/engine_pipeline.cpp": 2150,
+  "runtime/src/engine_pipeline.cpp": 2141,
   "runtime/src/scripting_bridge.cpp": 1303,
   "runtime/src/serialization_util.cpp": 1540,
   "runtime/src/world_components.cpp": 1548,
@@ -765,7 +765,7 @@
    },
    "parse_material_text": {
     "cognitive": [53],
-    "lines": [168],
+    "lines": [162],
     "parameters": [10]
    },
    "resolve_one_texture_slot": {
@@ -910,9 +910,6 @@
    },
    "initialize": {
     "lines": [174]
-   },
-   "stage_assets": {
-    "lines": [63]
    },
    "stage_diagnostics": {
     "lines": [120]

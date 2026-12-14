@@ -168,6 +168,28 @@ std::size_t resolve_material_textures(AssetDatabase *database,
                                       MaterialTextureLoadFn loadFn,
                                       void *userData) noexcept;
 
+/// Claims the shading program id for the authored surface `surface`,
+/// whose cooked variants sit beside `surfacePath`, loading its program
+/// the first time it is asked for and answering every later call for the
+/// same surface with the same id; production hands it
+/// acquire_authored_program (authored_programs.h).
+using MaterialProgramAcquireFn = AcquiredProgram (*)(content::AssetId surface,
+                                                     const char *surfacePath,
+                                                     void *userData) noexcept;
+
+/// Gives every loaded material that names an authored program
+/// (Material::program) the id it draws through (Material::authoredProgram),
+/// asking acquireFn once per material until an id is claimed: a reload
+/// clears the id, and the next call finds it again. A claimed program
+/// that did not load is logged as a Warning naming the material and the
+/// surface. Main thread, before bind_material_parameters, which binds a
+/// material's values for the program it draws through; allocates nothing.
+/// Returns how many materials it gave an id.
+std::size_t resolve_material_programs(AssetDatabase *database,
+                                      const content::AssetCatalog *catalog,
+                                      MaterialProgramAcquireFn acquireFn,
+                                      void *userData) noexcept;
+
 /// Brings every loaded material's parameter block in `store` up to date
 /// (material_parameter_values.h, program_parameters.h): each material
 /// whose parent chain authors values gets a block for the program its

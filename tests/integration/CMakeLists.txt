@@ -259,6 +259,38 @@ if(TARGET bgfx_shader_cook)
         PROPERTIES LABELS integration
     )
 
+    # The GPU host draws a material naming the surface the driver cooks
+    # into the sample project; the driver removes both again.
+    engine_add_executable_target(authored_surface_gpu_host
+        SOURCES
+        authored_surface_gpu_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/renderer/src
+        PRIVATE_DEPS
+        engine_runtime
+        engine_renderer
+        engine_content
+    )
+
+    add_test(
+        NAME engine_integration_authored_surface_gpu
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DSHADERC=$<TARGET_FILE:shaderc>"
+            "-DBGFX_INCLUDE=${bgfx_SOURCE_DIR}/bgfx/src"
+            "-DENGINE_SHADERS=${CMAKE_SOURCE_DIR}/engine_assets/shaders/bgfx"
+            "-DHOST=$<TARGET_FILE:authored_surface_gpu_host>"
+            "-DSURFACE=${CMAKE_SOURCE_DIR}/tests/data/soft_toon.surface"
+            "-DBUILD_ROOT=${CMAKE_BINARY_DIR}"
+            "-DSOURCE_ROOT=${CMAKE_SOURCE_DIR}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/authored_surface_gpu_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_authored_surface_gpu
+        PROPERTIES LABELS "gpu;integration"
+        SKIP_REGULAR_EXPRESSION "SKIPPED:"
+    )
+
     engine_add_test_executable(engine_integration_compute_dispatch_gpu
         SOURCES
         compute_dispatch_gpu_test.cpp

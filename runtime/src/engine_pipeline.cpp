@@ -99,6 +99,7 @@ namespace engine {
 using runtime::load_material_texture_production;
 using runtime::load_scene_environment_production;
 using runtime::release_material_texture_production;
+using runtime::resolve_materials_production;
 
 namespace {
 
@@ -1285,18 +1286,8 @@ void EnginePipeline::Impl::stage_assets() noexcept {
   const bool updatedAssets = renderer::update_asset_manager(
       assetManager.get(), assetDatabase.get(), assetCatalog.get(),
       meshRegistry.get(), 16U);
-  // A texture no material names gives its record and device texture back
-  // first, so the resolve below finds the room before render prep reads.
-  static_cast<void>(renderer::release_unreferenced_textures(
-      assetDatabase.get(), &release_material_texture_production, nullptr));
-  // One lookup per set texture slot of every loaded material, loading only
-  // a texture no material has tried yet; then each material's parameter
-  // block follows its values and its program's declaration.
-  static_cast<void>(renderer::resolve_material_textures(
-      assetDatabase.get(), assetCatalog.get(),
-      &load_material_texture_production, nullptr));
-  renderer::bind_material_parameters(assetDatabase.get(), assetCatalog.get(),
-                                     renderer::program_parameter_store());
+  // Each material's textures, program and parameters, before render prep.
+  resolve_materials_production(assetDatabase.get(), assetCatalog.get());
 
   // Runs with no byte budget too: a refused mesh claim is answered by
   // eviction whatever the cache size, or a full table would stay full.

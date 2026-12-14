@@ -42,6 +42,10 @@ void inherit_from(const Material &parent,
   }
   ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_INHERIT_TEXTURE)
 #undef ENGINE_MATERIAL_INHERIT_TEXTURE
+  if ((overridden & material_field::kProgram) == 0U) {
+    params->program = parent.program;
+    params->authoredProgram = parent.authoredProgram;
+  }
 }
 
 } // namespace
@@ -62,6 +66,9 @@ std::uint16_t material_changed_fields(
   }
   ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_MARK_TEXTURE)
 #undef ENGINE_MATERIAL_MARK_TEXTURE
+  if (current.program != next.program) {
+    changed = static_cast<std::uint16_t>(changed | material_field::kProgram);
+  }
   return changed;
 }
 
