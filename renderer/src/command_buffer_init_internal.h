@@ -95,6 +95,29 @@ inline ShaderParam required_param(bool *ok, const RenderDevice *dev,
   return param;
 }
 
+/// Recomputes one family's availability from this reload's reflection
+/// result and its (reload-invariant) resource readiness, logging only on
+/// transitions so a broken edit warns once and a corrected reload
+/// restores the feature.
+inline void recompute_availability(bool *availability, bool reflectionOk,
+                                   bool resourcesReady,
+                                   const char *familyName) noexcept {
+  const bool nowAvailable = reflectionOk && resourcesReady;
+  if (*availability && !nowAvailable) {
+    char message[128] = {};
+    std::snprintf(message, sizeof(message),
+                  "%s lost required state on shader reload — disabled",
+                  familyName);
+    core::log_message(core::LogLevel::Warning, "renderer", message);
+  } else if (!*availability && nowAvailable) {
+    char message[128] = {};
+    std::snprintf(message, sizeof(message),
+                  "%s restored by shader reload — re-enabled", familyName);
+    core::log_message(core::LogLevel::Info, "renderer", message);
+  }
+  *availability = nowAvailable;
+}
+
 /// Default fallback program: id only, no cached uniforms.
 bool resolve_default_program_state(BackendState &backend,
                                    const RenderDevice *dev) noexcept;
@@ -121,18 +144,6 @@ bool resolve_environment_irradiance_program_state(
 
 /// Split-sum BRDF LUT program: id only, no cached uniforms.
 bool resolve_environment_brdf_lut_program_state(
-    BackendState &backend, const RenderDevice *dev) noexcept;
-
-/// Cascade shadow depth program.
-bool resolve_shadow_depth_program_state(BackendState &backend,
-                                        const RenderDevice *dev) noexcept;
-
-/// Point-light cubemap shadow depth program.
-bool resolve_shadow_depth_point_program_state(
-    BackendState &backend, const RenderDevice *dev) noexcept;
-
-/// Skinned shadow depth variant; rebinds the BonePalette uniform block.
-bool resolve_shadow_depth_skinned_program_state(
     BackendState &backend, const RenderDevice *dev) noexcept;
 
 /// Player-mode present blit program.

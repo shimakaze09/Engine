@@ -29,6 +29,7 @@ namespace engine::renderer {
 
 struct DeferredLightingProgram;
 struct ForwardPrograms;
+struct ShadowPrograms;
 
 // Scene clear color shared by the forward path and scene captures.
 constexpr float kClearRed = 0.18F;
@@ -235,9 +236,10 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
                           const OffscreenCamera &camera,
                           const IblSelection &ibl) noexcept;
 
-/// Cascade, spot, and point shadow-map passes; writes the shadow feature
-/// toggles into the context.
-void flush_shadow_passes(FrameFlushContext &ctx) noexcept;
+/// Cascade, spot, and point shadow-map passes through the shadows row's
+/// `programs`; writes the shadow feature toggles into the context.
+void flush_shadow_passes(FrameFlushContext &ctx,
+                         ShadowPrograms &programs) noexcept;
 
 /// Scene-capture render-to-texture passes (forward-lit, no sky/shadow/post
 /// by design; they run before the main passes so they cannot disturb the

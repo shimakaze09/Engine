@@ -34,7 +34,6 @@
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
-#include "shadow_masked_programs.h"
 
 namespace engine::renderer {
 
@@ -128,28 +127,6 @@ bool initialize_backend() noexcept {
 
 namespace {
 
-/// Recomputes one family's availability from this reload's reflection
-/// result and its (reload-invariant) resource readiness, logging only on
-/// transitions so a broken edit warns once and a corrected reload
-/// restores the feature.
-void recompute_availability(bool *availability, bool reflectionOk,
-                            bool resourcesReady, const char *familyName) {
-  const bool nowAvailable = reflectionOk && resourcesReady;
-  if (*availability && !nowAvailable) {
-    char message[128] = {};
-    std::snprintf(message, sizeof(message),
-                  "%s lost required state on shader reload — disabled",
-                  familyName);
-    core::log_message(core::LogLevel::Warning, "renderer", message);
-  } else if (!*availability && nowAvailable) {
-    char message[128] = {};
-    std::snprintf(message, sizeof(message),
-                  "%s restored by shader reload — re-enabled", familyName);
-    core::log_message(core::LogLevel::Info, "renderer", message);
-  }
-  *availability = nowAvailable;
-}
-
 /// The sky and environment families: each sky model, and the IBL bakes
 /// that run on the sky's cube geometry.
 void refresh_sky_program_state(BackendState &backend,
@@ -225,27 +202,6 @@ void refresh_backend_program_state(BackendState &backend,
   // its feature instead of latching it off.
   refresh_sky_program_state(backend, dev);
 
-  recompute_availability(
-      &backend.shadowAvailable,
-      (backend.shadowDepthShaderHandle != kInvalidShaderProgram) &&
-          resolve_shadow_depth_program_state(backend, dev),
-      backend.shadowState.initialized, "cascade shadows");
-  recompute_availability(&backend.spotShadowAvailable,
-                         backend.shadowAvailable,
-                         backend.spotShadowState.initialized, "spot shadows");
-  recompute_availability(
-      &backend.pointShadowAvailable,
-      (backend.shadowDepthPointShaderHandle != kInvalidShaderProgram) &&
-          resolve_shadow_depth_point_program_state(backend, dev),
-      backend.pointShadowState.initialized, "point shadows");
-  if ((backend.shadowDepthSkinnedShaderHandle != kInvalidShaderProgram) &&
-      !resolve_shadow_depth_skinned_program_state(backend, dev)) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "skinned shadow variant lost required state on shader "
-                      "reload — skinned meshes cast bind-pose shadows");
-  }
-  refresh_masked_shadow_programs(backend, dev);
-
   refresh_post_program_state(backend, dev);
 }
 
@@ -289,25 +245,13 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   // Destroy scene capture render targets.
   destroy_scene_capture_targets(*backend, dev);
 
-  // Destroy shadow map resources.
+  // The shadow maps; their programs are the shadows row's.
   shutdown_shadow_maps(backend->shadowState);
-  backend->shadowAvailable = false;
   for (RenderViewResources &view : backend->views) {
     view.cascadeCacheValid.fill(false);
   }
-  release_shader(backend->shadowDepthShaderHandle,
-                 &backend->shadowDepthProgram);
-  release_masked_shadow_programs(*backend);
-
-  // Destroy spot shadow resources.
   shutdown_spot_shadow_maps(backend->spotShadowState);
-  backend->spotShadowAvailable = false;
-
-  // Destroy point shadow resources.
   shutdown_point_shadow_maps(backend->pointShadowState);
-  backend->pointShadowAvailable = false;
-  release_shader(backend->shadowDepthPointShaderHandle,
-                 &backend->shadowDepthPointProgram);
 
   destroy_brdf_lut_resources(*backend);
   destroy_environment_irradiance_resources(*backend);
@@ -327,8 +271,6 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   }
   backend->instanceAttributes.clear();
   backend->staticMeshBatches.clear();
-
-  release_shader(backend->shadowDepthSkinnedShaderHandle);
 
   release_shader(backend->depthCopyShaderHandle, &backend->depthCopyProgram);
 
