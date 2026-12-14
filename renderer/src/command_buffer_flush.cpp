@@ -1,7 +1,8 @@
 // Implements the renderer frame flush orchestration: per-frame setup
-// (targets, camera, environment IBL baked before any lighting pass so
-// both paths can sample it, opaque/transparent partition) and dispatch
-// through the pass TUs sharing FrameFlushContext.
+// (targets, camera, the fog settings read from their cvars, environment
+// IBL baked before any lighting pass so both paths can sample it,
+// opaque/transparent partition) and dispatch through the pass TUs sharing
+// FrameFlushContext.
 
 #include "engine/renderer/command_buffer.h"
 
@@ -13,6 +14,7 @@
 #include "command_buffer_reflection_probes.h"
 #include "command_buffer_sky.h"
 #include "dof_pass.h"
+#include "forward_programs.h"
 #include "taa_pass.h"
 #include "velocity_pass.h"
 
@@ -78,6 +80,16 @@ ViewMatrices view_matrices(BackendState &backend, const CameraState &camera,
       projection, engine_view_jitter(backend, drawableWidth, drawableHeight));
   m.viewProjection = math::mul(m.projection, m.view);
   return m;
+}
+
+/// How many draws `view` holds; a view with a count and no data is
+/// logged and holds none.
+std::size_t checked_draw_count(const CommandBufferView &view) noexcept {
+  if ((view.count > 0U) && (view.data == nullptr)) {
+    core::log_message(core::LogLevel::Error, "renderer",
+                      "draw command view is invalid");
+  }
+  return (view.data != nullptr) ? static_cast<std::size_t>(view.count) : 0U;
 }
 
 /// Length of the opaque run a sorted draw list starts with.
@@ -225,6 +237,51 @@ bool prepare_backend() noexcept {
 
 } // namespace
 
+DistanceFogSettings
+distance_fog_settings_from_cvars(BackendState &backend) noexcept {
+  const FlushCVars &cvars = backend.cvars;
+  DistanceFogSettings settings{};
+
+  // String cvars are read under the registry lock, so the flush re-parses
+  // each one only when its change stamp moved and otherwise serves the
+  // cached value; the fallbacks are the DistanceFogSettings defaults, the
+  // same values an unregistered cvar (stamp 0) leaves in the cache.
+  const std::uint64_t modeStamp = cvars.fogMode.change_stamp();
+  if (modeStamp != backend.fogModeStamp) {
+    backend.fogMode = parse_distance_fog_mode(cvars.fogMode.get_string("exp2"));
+    backend.fogModeStamp = modeStamp;
+  }
+  settings.mode = backend.fogMode;
+
+  const std::uint64_t colorStamp = cvars.fogColor.change_stamp();
+  if (colorStamp != backend.fogColorStamp) {
+    math::Vec3 color = settings.color;
+    backend.fogColor = parse_distance_fog_color(
+                           cvars.fogColor.get_string("0.55 0.65 0.75"), &color)
+                           ? color
+                           : settings.color;
+    backend.fogColorStamp = colorStamp;
+  }
+  settings.color = backend.fogColor;
+
+  settings.start = cvars.fogStart.get_float(settings.start);
+  settings.end = cvars.fogEnd.get_float(settings.end);
+  settings.density = cvars.fogDensity.get_float(settings.density);
+
+  return normalize_distance_fog_settings(settings);
+}
+
+HeightFogSettings
+height_fog_settings_from_cvars(const FlushCVars &cvars) noexcept {
+  HeightFogSettings settings{};
+  settings.enabled = cvars.heightFog.get_bool(settings.enabled);
+  settings.baseHeight = cvars.heightFogBase.get_float(settings.baseHeight);
+  settings.density = cvars.heightFogDensity.get_float(settings.density);
+  settings.falloff = cvars.heightFogFalloff.get_float(settings.falloff);
+  settings.stepCount = cvars.heightFogSteps.get_int(settings.stepCount);
+  return normalize_height_fog_settings(settings);
+}
+
 const SceneLightData &
 sanitize_scene_light_counts(const SceneLightData &lights,
                             SceneLightData &storage) noexcept {
@@ -342,14 +399,7 @@ void flush_renderer_view(const RenderViewDesc &view,
   const ViewMatrices matrices = view_matrices(backend, camera, aspect,
                                               drawableWidth, drawableHeight);
 
-  if ((commandBufferView.count > 0U) && (commandBufferView.data == nullptr)) {
-    core::log_message(core::LogLevel::Error, "renderer",
-                      "draw command view is invalid");
-  }
-  const std::size_t totalCount =
-      (commandBufferView.data != nullptr)
-          ? static_cast<std::size_t>(commandBufferView.count)
-          : 0U;
+  const std::size_t totalCount = checked_draw_count(commandBufferView);
   const std::size_t opaqueCount = opaque_prefix_count(commandBufferView);
   const std::size_t auxiliaryOpaqueCount = opaque_prefix_count(auxiliaryView);
 
@@ -370,6 +420,7 @@ void flush_renderer_view(const RenderViewDesc &view,
     probeInputs.fogSettings = fogSettings;
     probeInputs.heightFogSettings = heightFogSettings;
     probeInputs.frameStats = &frameStats;
+    probeInputs.programs = engine_forward_programs(backend);
     bake_pending_reflection_probe(probeInputs, skyIbl, envSkyboxTexture);
   }
 

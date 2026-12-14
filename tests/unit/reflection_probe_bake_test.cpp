@@ -20,6 +20,7 @@
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
+#include "forward_programs_state.h"
 
 #include "../fake_render_device.h"
 
@@ -181,12 +182,16 @@ ReflectionProbeRequest make_probe(std::uint64_t id, const math::Vec3 &at,
 
 SceneLightData g_lights{};
 RendererFrameStats g_stats{};
+/// The forward programs a frame's probe pass draws with; null as while the
+/// forward path row is unavailable.
+ForwardPrograms g_programs{};
 
 /// One frame's probe pass over an empty scene.
-void bake_frame() noexcept {
+void bake_frame(const ForwardPrograms *programs = &g_programs) noexcept {
   OffscreenSceneInputs inputs{};
   inputs.backend = &backend_state();
   inputs.dev = render_device();
+  inputs.programs = programs;
   inputs.lights = &g_lights;
   inputs.frameStats = &g_stats;
   IblSelection sky{};
@@ -433,6 +438,27 @@ void test_failure_and_release() noexcept {
 } // namespace
 
 /// Runs this executable or test program.
+/// EXPECTATION: a frame without the forward programs, as while a shader
+/// reload has left the forward path row unavailable, captures nothing and
+/// leaves the probe pending rather than baking a capture of an empty
+/// scene; the next frame with them bakes it.
+void test_no_capture_without_forward_programs() noexcept {
+  reset_renderer();
+  const ReflectionProbeRequest probe =
+      make_probe(11U, math::Vec3(0.0F, 1.0F, 0.0F), 4.0F);
+  set_reflection_probe_requests(&probe, 1U);
+  ReflectionProbeStatus status{};
+
+  bake_frame(nullptr);
+  CHECK((g_faceCount == 0) && get_reflection_probe_status(0U, &status) &&
+            !status.baked,
+        "a frame without the forward programs leaves the probe pending");
+  bake_frame();
+  CHECK((g_faceCount == 6) && get_reflection_probe_status(0U, &status) &&
+            status.baked && (status.bakeCount == 1U),
+        "the next frame with them captures and bakes it");
+}
+
 int main() {
   std::printf("=== Reflection Probe Bake Unit Tests ===\n");
 
@@ -442,6 +468,7 @@ int main() {
   test_view_selection();
   test_failure_and_release();
   test_no_capture_on_a_reset_frame();
+  test_no_capture_without_forward_programs();
   engine::core::shutdown_cvars();
 
   std::printf("\n%s (%d failure(s))\n",

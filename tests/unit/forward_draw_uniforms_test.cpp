@@ -16,6 +16,7 @@
 // shades a draw as something the material never asked for.
 
 #include "command_buffer_flush_internal.h"
+#include "forward_programs_state.h"
 
 #include <cstdio>
 #include <cstring>
@@ -260,7 +261,10 @@ int main() {
                           &missingProgramReports);
 
   const RenderDevice device = make_recording_device();
-  const ForwardDrawProgram program = make_program();
+  // No program registered: the draws below bind none of their own.
+  const ForwardPrograms forward{};
+  ForwardDrawProgram program = make_program();
+  program.programs = &forward;
   const std::uint8_t kPbrId = shading_program_id(ShadingModel::Pbr);
 
   BackendState backend{};
@@ -285,7 +289,7 @@ int main() {
     reset();
     ForwardDrawBindings bindings{};
     upload_forward_material(program, backend, &device, command, &bindings);
-    draw_forward_command(program, backend, &device, kPbrId, command, mesh,
+    draw_forward_command(program, &device, kPbrId, command, mesh,
                          engine::math::Mat4(), nullptr);
     check(g_drawIndexed == 0,
           "a null stats pointer draws nothing rather than crashing");
@@ -295,7 +299,7 @@ int main() {
     ForwardDrawBindings drawBindings{};
     upload_forward_material(program, backend, &device, command,
                             &drawBindings);
-    draw_forward_command(program, backend, &device, kPbrId, command, mesh,
+    draw_forward_command(program, &device, kPbrId, command, mesh,
                          engine::math::Mat4(), &stats);
 
     check(wrote(program.albedo.value), "the draw writes albedo");
@@ -366,7 +370,7 @@ int main() {
     reset();
     ForwardDrawBindings bindings{};
     upload_forward_material(partial, backend, &device, command, &bindings);
-    draw_forward_command(partial, backend, &device, kPbrId, command, mesh,
+    draw_forward_command(partial, &device, kPbrId, command, mesh,
                          engine::math::Mat4(), &stats);
     check(write_count(kInvalidShaderParam.value) == 0,
           "an undeclared location is never written");
@@ -382,7 +386,7 @@ int main() {
     unindexed.indexCount = 0U;
     unindexed.vertexCount = 6U;
     reset();
-    draw_forward_command(program, backend, &device, kPbrId, command, unindexed,
+    draw_forward_command(program, &device, kPbrId, command, unindexed,
                          engine::math::Mat4(), &stats);
     check((g_drawIndexed == 0) && (g_draw == 1) && (stats.drawCalls == 1U) &&
               (stats.triangleCount == 2U),
@@ -403,15 +407,16 @@ int main() {
 
     const std::uint8_t toonId = shading_program_id(ShadingModel::Toon);
     const std::uint8_t unlitId = shading_program_id(ShadingModel::Unlit);
-    BackendState skin{};
-    skin.fallbackTexture2D = DeviceTextureHandle{7};
-    skin.pbrProgram = DeviceProgramHandle{11};
-    skin.shadingPrograms[kPbrId] = skin.pbrProgram;
+    ForwardPrograms skin{};
+    skin.program = DeviceProgramHandle{11};
+    skin.shadingPrograms[kPbrId] = skin.program;
     skin.shadingPrograms[toonId] = DeviceProgramHandle{22};
     skin.shadingPrograms[unlitId] = DeviceProgramHandle{33};
-    skin.shadingSkinnedPrograms[kPbrId] = DeviceProgramHandle{111};
-    skin.shadingSkinnedPrograms[toonId] = DeviceProgramHandle{222};
-    skin.forwardBonesParam = ShaderParam{900};
+    skin.skinnedPrograms[kPbrId] = DeviceProgramHandle{111};
+    skin.skinnedPrograms[toonId] = DeviceProgramHandle{222};
+    skin.bonesParam = ShaderParam{900};
+    ForwardDrawProgram skinProgram = program;
+    skinProgram.programs = &skin;
 
     SkinPalette palettes[2] = {};
     palettes[0].jointCount = 3U;
@@ -426,7 +431,7 @@ int main() {
 
     reset();
     g_boundProgram = 22U;
-    draw_forward_command(program, skin, &skinDevice, toonId, posed, skinned,
+    draw_forward_command(skinProgram, &skinDevice, toonId, posed, skinned,
                          engine::math::Mat4(), &stats);
     check((g_drawPrograms.size() == 1U) && (g_drawPrograms[0] == 222U),
           "a skinned Toon draw is issued with the Toon skinned program");
@@ -443,7 +448,7 @@ int main() {
 
     reset();
     g_boundProgram = 11U;
-    draw_forward_command(program, skin, &skinDevice, kPbrId, posed, skinned,
+    draw_forward_command(skinProgram, &skinDevice, kPbrId, posed, skinned,
                          engine::math::Mat4(), &stats);
     check((g_drawPrograms.size() == 1U) && (g_drawPrograms[0] == 111U) &&
               (g_boundProgram == 11U),
@@ -454,11 +459,11 @@ int main() {
     // names no palette, never leaves the run's program.
     reset();
     g_boundProgram = 22U;
-    draw_forward_command(program, skin, &skinDevice, toonId, command, mesh,
+    draw_forward_command(skinProgram, &skinDevice, toonId, command, mesh,
                          engine::math::Mat4(), &stats);
     DrawCommand unposed = command;
     unposed.skinPalette = kInvalidSkinPalette;
-    draw_forward_command(program, skin, &skinDevice, toonId, unposed, skinned,
+    draw_forward_command(skinProgram, &skinDevice, toonId, unposed, skinned,
                          engine::math::Mat4(), &stats);
     check(g_programBinds.empty() && g_paletteUploads.empty() &&
               (g_drawPrograms.size() == 2U) && (g_drawPrograms[0] == 22U) &&
@@ -470,7 +475,7 @@ int main() {
     // than borrowing another model's shading.
     reset();
     g_boundProgram = 33U;
-    draw_forward_command(program, skin, &skinDevice, unlitId, posed, skinned,
+    draw_forward_command(skinProgram, &skinDevice, unlitId, posed, skinned,
                          engine::math::Mat4(), &stats);
     check(g_programBinds.empty() && g_paletteUploads.empty() &&
               (g_drawPrograms.size() == 1U) && (g_drawPrograms[0] == 33U),
@@ -483,7 +488,7 @@ int main() {
     g_boundProgram = 22U;
     DrawCommand stale = command;
     stale.skinPalette = 7U;
-    draw_forward_command(program, skin, &skinDevice, toonId, stale, skinned,
+    draw_forward_command(skinProgram, &skinDevice, toonId, stale, skinned,
                          engine::math::Mat4(), &stats);
     check(g_paletteUploads.empty() && (g_drawPrograms.size() == 1U) &&
               (g_drawPrograms[0] == 22U) && (g_boundProgram == 22U),
@@ -716,10 +721,10 @@ int main() {
   // based; drawing with an empty handle or refusing the frame are both
   // worse than a wrong-looking surface.
   {
-    BackendState resolve{};
-    resolve.pbrProgram = DeviceProgramHandle{11};
+    ForwardPrograms resolve{};
+    resolve.program = DeviceProgramHandle{11};
     resolve.shadingPrograms[shading_program_id(ShadingModel::Pbr)] =
-        resolve.pbrProgram;
+        resolve.program;
     resolve.shadingPrograms[shading_program_id(ShadingModel::Toon)] =
         DeviceProgramHandle{22};
 
@@ -727,11 +732,11 @@ int main() {
               DeviceProgramHandle{22},
           "a registered program id resolves to its own program");
     check(shading_program(resolve, shading_program_id(ShadingModel::Unlit)) ==
-              resolve.pbrProgram,
+              resolve.program,
           "a program that did not load falls back to physically based");
-    check(shading_program(resolve, static_cast<std::uint8_t>(
-                                       kMaxShadingPrograms - 1U)) ==
-              resolve.pbrProgram,
+    check(shading_program(
+              resolve, static_cast<std::uint8_t>(kMaxShadingPrograms - 1U)) ==
+              resolve.program,
           "the last addressable id falls back rather than reading past the "
           "table");
 
@@ -739,7 +744,7 @@ int main() {
     // program itself failed to load has already refused to start, so this
     // pins that the resolution reports what it has rather than inventing
     // a handle.
-    BackendState empty{};
+    ForwardPrograms empty{};
     check(shading_program(empty, shading_program_id(ShadingModel::Toon)) ==
               kInvalidDeviceProgram,
           "with nothing registered the resolution reports no program");

@@ -33,6 +33,7 @@
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/render_settings_table.h"
 #include "engine/renderer/shader_system.h"
+#include "forward_programs.h"
 #include "fxaa_pass.h"
 #include "gbuffer_pass.h"
 #include "ssao_pass.h"
@@ -577,6 +578,10 @@ int check_shading_programs_follow_a_reload() {
 
   BackendState &backend = backend_state();
   const RenderDevice *dev = render_device();
+  // Built as the frame pass set builds the forward path row's state, and
+  // re-read on the reload as the set's resolve does.
+  ForwardPrograms programs{};
+  static_cast<void>(init_forward_programs(programs, dev));
   const std::uint8_t ids[3] = {shading_program_id(ShadingModel::Pbr),
                                shading_program_id(ShadingModel::Toon),
                                shading_program_id(ShadingModel::Unlit)};
@@ -587,11 +592,11 @@ int check_shading_programs_follow_a_reload() {
   // case it skips.
   DeviceProgramHandle before[3] = {};
   for (std::size_t i = 0U; i < 3U; ++i) {
-    before[i] = backend.shadingPrograms[ids[i]];
+    before[i] = programs.shadingPrograms[ids[i]];
     if (before[i] == kInvalidDeviceProgram) {
       return 371;
     }
-    if (backend.shadingProgramShaderHandles[ids[i]] == kInvalidShaderProgram) {
+    if (programs.shadingShaders[ids[i]] == kInvalidShaderProgram) {
       return 372;
     }
   }
@@ -611,9 +616,10 @@ int check_shading_programs_follow_a_reload() {
     return 375; // nothing relinked, so the refresh below proves nothing
   }
   refresh_backend_program_state(backend, dev);
+  static_cast<void>(resolve_forward_programs(programs, dev));
 
   for (std::size_t i = 0U; i < 3U; ++i) {
-    const DeviceProgramHandle now = backend.shadingPrograms[ids[i]];
+    const DeviceProgramHandle now = programs.shadingPrograms[ids[i]];
     if (now == kInvalidDeviceProgram) {
       return 376;
     }
@@ -622,17 +628,19 @@ int check_shading_programs_follow_a_reload() {
     if (now == before[i]) {
       return 377;
     }
-    if (now != shader_device_program(backend.shadingProgramShaderHandles[
-            ids[i]])) {
+    if (now != shader_device_program(programs.shadingShaders[ids[i]])) {
       return 378;
     }
   }
-  // The physically-based entry and the program the rest of the backend
-  // caches are one fact held twice; a refresh that moved only one of
+  // The physically-based entry and the program the forward rows bind
+  // are one fact held twice; a refresh that moved only one of
   // them would shade the same material differently depending on which
   // the pass read.
-  if (backend.shadingPrograms[shading_program_id(ShadingModel::Pbr)] !=
-      backend.pbrProgram) {
+  const bool shared =
+      programs.shadingPrograms[shading_program_id(ShadingModel::Pbr)] ==
+      programs.program;
+  release_forward_programs(programs, dev);
+  if (!shared) {
     return 379;
   }
   return 0;
@@ -651,46 +659,46 @@ int check_registration_refuses_what_cannot_be_drawn() {
   if (!initialize_backend()) {
     return 380;
   }
-  BackendState &backend = backend_state();
+  ForwardPrograms programs{};
+  static_cast<void>(init_forward_programs(programs, render_device()));
   const ShaderProgramHandle loaded =
-      backend.shadingProgramShaderHandles[shading_program_id(
-          ShadingModel::Toon)];
+      programs.shadingShaders[shading_program_id(ShadingModel::Toon)];
   if (loaded == kInvalidShaderProgram) {
     return 381;
   }
 
   if (register_shading_program(
-          backend, static_cast<std::uint8_t>(kMaxShadingPrograms), loaded) !=
+          programs, static_cast<std::uint8_t>(kMaxShadingPrograms), loaded) !=
       ShadingProgramRegistration::NotAddressable) {
     return 382;
   }
-  if (register_shading_program(backend, 255U, loaded) !=
+  if (register_shading_program(programs, 255U, loaded) !=
       ShadingProgramRegistration::NotAddressable) {
     return 383;
   }
   // The last id a key can carry, which is inside the table by one.
   if (register_shading_program(
-          backend, static_cast<std::uint8_t>(kMaxShadingPrograms - 1U),
+          programs, static_cast<std::uint8_t>(kMaxShadingPrograms - 1U),
           loaded) != ShadingProgramRegistration::Registered) {
     return 384;
   }
   // A program that did not load leaves its id unregistered: an entry
   // holding nothing is how the flush knows to fall back, so claiming the
   // id with one would be indistinguishable from never registering.
-  if (register_shading_program(backend, 5U, kInvalidShaderProgram) !=
+  if (register_shading_program(programs, 5U, kInvalidShaderProgram) !=
       ShadingProgramRegistration::ProgramUnavailable) {
     return 385;
   }
-  if (backend.shadingProgramShaderHandles[5] != kInvalidShaderProgram) {
+  if (programs.shadingShaders[5] != kInvalidShaderProgram) {
     return 386;
   }
   // A second registration replaces, which is how a reauthored program
   // takes over its own id rather than needing a separate release.
-  if (register_shading_program(backend, 5U, loaded) !=
+  if (register_shading_program(programs, 5U, loaded) !=
       ShadingProgramRegistration::Registered) {
     return 387;
   }
-  if (backend.shadingPrograms[5] != shader_device_program(loaded)) {
+  if (programs.shadingPrograms[5] != shader_device_program(loaded)) {
     return 388;
   }
   return 0;

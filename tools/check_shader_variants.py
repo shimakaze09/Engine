@@ -12,7 +12,7 @@ Two tables have to agree for that not to happen, and until this gate they
 agreed only by hand:
 
 - **What the engine asks for.** `ShadingModel` enumerates the models, and
-  the variant table in `command_buffer_init_core.cpp` gives each
+  the variant table in `forward_programs.cpp` gives each
   non-default model the define that selects its program. A model missing
   from that table gets no program at all and silently draws as
   physically based.
@@ -43,7 +43,7 @@ import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 MATERIAL_HEADER = "renderer/include/engine/renderer/material.h"
-VARIANT_SOURCE = "renderer/src/command_buffer_init_core.cpp"
+VARIANT_SOURCE = "renderer/src/forward_programs.cpp"
 MANIFEST = "engine_assets/shaders/bgfx/shaders.manifest"
 FORWARD_SOURCE = "pbr.fs.sc"
 # The model whose program is the forward default: it needs no define,

@@ -31,6 +31,7 @@
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
 #include "forward_over_pass.h"
+#include "forward_programs_state.h"
 #include "sky_pass.h"
 
 #include "../fake_render_device.h"
@@ -183,6 +184,9 @@ BackendState g_backend{};
 DeferredLightingResources g_light{};
 DeferredLightingViewTargets g_targets{};
 std::array<float, kLightDataBufferSize> g_lightData{};
+/// The forward path row's programs, which the forward-over pass draws
+/// with.
+ForwardPrograms g_programs{};
 DrawCommand g_draws[3] = {};
 
 /// A backend whose deferred resources all report usable, so the path runs
@@ -200,11 +204,12 @@ void reset_backend() noexcept {
   g_light.lightDataBuffer = g_lightData.data();
   g_targets = DeferredLightingViewTargets{};
   g_backend.depthCopyProgram = DeviceProgramHandle{3U};
-  g_backend.pbrProgram = DeviceProgramHandle{4U};
+  g_programs = ForwardPrograms{};
+  g_programs.program = DeviceProgramHandle{4U};
   g_backend.emptyGeometry = DeviceGeometryHandle{5U};
   for (std::size_t i = 0U; i < kShadingModelCount; ++i) {
-    g_backend.shadingPrograms[i] = DeviceProgramHandle{
-        static_cast<std::uint32_t>(10U + i)};
+    g_programs.shadingPrograms[i] =
+        DeviceProgramHandle{static_cast<std::uint32_t>(10U + i)};
   }
 }
 
@@ -294,7 +299,7 @@ void flush_deferred_rows(FrameFlushContext &ctx) noexcept {
     flush_sky_pass(ctx);
   }
   if (draws_forward_over(ctx)) {
-    flush_forward_over_pass(ctx);
+    flush_forward_over_pass(ctx, g_programs);
   }
 }
 
@@ -329,7 +334,7 @@ void test_forward_over_uploads_camera_forward() noexcept {
   reset_backend();
   reset_draws();
   reset_fake_device(true);
-  g_backend.pbrCameraForwardOrthoLocation = kForwardOrtho;
+  g_programs.cameraForwardOrthoLocation = kForwardOrtho;
   CameraState &camera = g_backend.view().camera;
   camera.position = engine::math::Vec3(0.0F, 0.0F, 5.0F);
   camera.target = engine::math::Vec3(0.0F, 0.0F, 0.0F);

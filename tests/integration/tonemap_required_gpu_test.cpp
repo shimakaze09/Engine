@@ -1,10 +1,10 @@
-// Keeps the tonemap required now that it is a row of the frame pass set: a
-// shader root holding every cooked program but the tonemap's builds the
-// rest of the backend, and the renderer then reports that it draws no
-// scene, naming the tonemap program and the folder it was read from, as it
-// did when the tonemap loaded with the backend's core. The report is clear
-// before the backend tries and after shutdown. Skipped where no render
-// device runs cooked programs.
+// Keeps the frame pass set's required rows required: a shader root holding
+// every cooked program but the tonemap's, or but the forward path's
+// physically-based program, builds the rest of the backend, and the
+// renderer then reports that it draws no scene, naming the row's program
+// and the folder it was read from, as it did when those programs loaded
+// with the backend's core. The report is clear before the backend tries
+// and after shutdown. Skipped where no render device runs cooked programs.
 
 #include "../asset_root.h"
 #include "engine/core/vfs.h"
@@ -26,10 +26,17 @@ namespace fs = std::filesystem;
 /// the same name for the renderer to read.
 constexpr const char *kShaderRoot = "tonemap_required_shaders";
 
+/// A required row, by the cooked binaries left out of the shader root and
+/// the words the report names its program by.
+struct RequiredRow final {
+  const char *binaryPrefix = nullptr;
+  const char *program = nullptr;
+};
+
 /// Copies the engine's cooked programs into kShaderRoot, leaving out every
-/// cooked binary of the tonemap's fragment program. False when the engine's
+/// cooked binary whose name starts with `left`. False when the engine's
 /// cooked folder is missing or a copy fails.
-bool write_shader_root_without_tonemap() noexcept {
+bool write_shader_root_without(const char *left) noexcept {
   fs::path workspace;
   if (!engine::tests::find_workspace_root(&workspace)) {
     return false;
@@ -45,7 +52,7 @@ bool write_shader_root_without_tonemap() noexcept {
   int copied = 0;
   for (const fs::directory_entry &entry : fs::directory_iterator(source, ec)) {
     const std::string name = entry.path().filename().string();
-    if (!entry.is_regular_file(ec) || (name.rfind("tonemap.frag.", 0) == 0)) {
+    if (!entry.is_regular_file(ec) || (name.rfind(left, 0) == 0)) {
       continue;
     }
     if (!fs::copy_file(entry.path(), target / name, ec)) {
@@ -56,17 +63,15 @@ bool write_shader_root_without_tonemap() noexcept {
   return !ec && (copied > 0);
 }
 
-/// Whether `failure` names the tonemap program and the folder it was read
-/// from.
-bool names_tonemap(const char *failure) noexcept {
-  return (failure != nullptr) &&
-         (std::strstr(failure, "tonemap shader program") != nullptr) &&
+/// Whether `failure` names `program` and the folder it was read from.
+bool names_program(const char *failure, const char *program) noexcept {
+  return (failure != nullptr) && (std::strstr(failure, program) != nullptr) &&
          (std::strstr(failure, "tonemap_required_shaders/bgfx/cooked") !=
           nullptr);
 }
 
 /// Boots on the copied root, runs three frames and checks the report.
-int run_without_tonemap() noexcept {
+int run_without(const RequiredRow &row) noexcept {
   engine::EngineConfig config{};
   config.shaderRootPath = kShaderRoot;
   if (!engine::bootstrap(config)) {
@@ -97,12 +102,13 @@ int run_without_tonemap() noexcept {
   const char *failure = engine::renderer::scene_rendering_failure();
   std::printf("scene rendering failure: %s\n",
               (failure != nullptr) ? failure : "(none)");
-  const bool named = names_tonemap(failure);
+  const bool named = names_program(failure, row.program);
   engine::shutdown();
   if (!named) {
-    std::fprintf(stderr, "FAIL: a renderer without its tonemap program does "
-                         "not report that it draws no scene, naming the "
-                         "program and its folder\n");
+    std::fprintf(stderr,
+                 "FAIL: a renderer without its %s does not report that it "
+                 "draws no scene, naming the program and its folder\n",
+                 row.program);
     return 5;
   }
   if (engine::renderer::scene_rendering_failure() != nullptr) {
@@ -120,16 +126,23 @@ int main() {
     std::fprintf(stderr, "FAIL: bundled assets not found\n");
     return 1;
   }
-  if (!write_shader_root_without_tonemap()) {
-    std::fprintf(stderr, "FAIL: could not copy the cooked programs\n");
-    return 2;
+  const RequiredRow rows[] = {
+      {"tonemap.frag.", "tonemap shader program"},
+      // Every shading model's program is a variant of this one source.
+      {"pbr.frag.", "forward path shader program"}};
+  for (const RequiredRow &row : rows) {
+    if (!write_shader_root_without(row.binaryPrefix)) {
+      std::fprintf(stderr, "FAIL: could not copy the cooked programs\n");
+      return 2;
+    }
+    const int result = run_without(row);
+    std::error_code ec{};
+    fs::remove_all(kShaderRoot, ec);
+    if (result != 0) {
+      return result;
+    }
+    std::printf("a renderer without its %s reports why it draws no scene\n",
+                row.program);
   }
-  const int result = run_without_tonemap();
-  std::error_code ec{};
-  fs::remove_all(kShaderRoot, ec);
-  if (result == 0) {
-    std::printf("a renderer without its tonemap program reports why it "
-                "draws no scene\n");
-  }
-  return result;
+  return 0;
 }

@@ -7,7 +7,7 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "renderer/src/command_buffer_flush_uniforms.cpp": 1071,
+  "renderer/src/command_buffer_flush_uniforms.cpp": 1037,
   "renderer/src/render_device_bgfx.cpp": 1120,
   "runtime/include/engine/runtime/world.h": 1446,
   "runtime/src/engine_pipeline.cpp": 2150,
@@ -678,7 +678,7 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "lines": [70]
+    "lines": [66]
    }
   },
   "renderer/src/command_buffer_capture.cpp": {
@@ -688,13 +688,13 @@
   },
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
-    "lines": [175]
+    "lines": [169]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
    "draw_offscreen_scene": {
-    "cognitive": [38],
-    "lines": [122],
+    "cognitive": [32],
+    "lines": [100],
     "nesting": [5]
    }
   },
@@ -708,13 +708,13 @@
   "renderer/src/command_buffer_flush_uniforms.cpp": {
    "bind_pbr_shadow_uniforms": {
     "cognitive": [31],
-    "lines": [97]
+    "lines": [94]
    },
    "draw_forward_command": {
-    "parameters": [8]
+    "parameters": [7]
    },
    "upload_forward_light_selection": {
-    "lines": [68]
+    "lines": [67]
    }
   },
   "renderer/src/command_buffer_ibl.cpp": {
@@ -727,11 +727,7 @@
   },
   "renderer/src/command_buffer_init_core.cpp": {
    "init_backend_core": {
-    "cognitive": [42],
-    "lines": [262]
-   },
-   "resolve_pbr_program_state": {
-    "lines": [104]
+    "lines": [92]
    }
   },
   "renderer/src/command_buffer_init_environment.cpp": {

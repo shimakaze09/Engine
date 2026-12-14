@@ -16,6 +16,7 @@
 #include "engine/core/logging.h"
 #include "engine/renderer/command_buffer_builder.h"
 #include "engine/renderer/render_device.h"
+#include "forward_programs_state.h"
 
 #include "../fake_render_device.h"
 #include "../test_harness.h"
@@ -168,7 +169,8 @@ void check_registration() noexcept {
 /// flush's material upload.
 void upload(std::uint8_t programId, const r::Material &material) noexcept {
   r::BackendState backend{};
-  backend.shadingPrograms[kRimProgram] = kRimDeviceProgram;
+  r::ForwardPrograms programs{};
+  programs.shadingPrograms[kRimProgram] = kRimDeviceProgram;
   backend.fallbackTexture2D = r::DeviceTextureHandle{7U};
   r::DrawCommand command{};
   command.sortKey.value =
@@ -177,9 +179,8 @@ void upload(std::uint8_t programId, const r::Material &material) noexcept {
   command.material = material;
   r::ForwardDrawBindings bindings{};
   g_sent = Sent{};
-  r::upload_forward_material(r::pbr_forward_draw_program(backend), backend,
-                             &engine::tests::fake_device(), command,
-                             &bindings);
+  r::upload_forward_material(r::pbr_forward_draw_program(programs), backend,
+                             &engine::tests::fake_device(), command, &bindings);
 }
 
 void check_upload() noexcept {

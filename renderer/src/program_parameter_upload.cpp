@@ -4,6 +4,7 @@
 #include "program_parameter_upload.h"
 
 #include "command_buffer_context.h"
+#include "forward_programs_state.h"
 
 #include "engine/renderer/command_buffer_builder.h"
 #include "engine/renderer/material.h"
@@ -60,24 +61,23 @@ ProgramParameterStore &program_parameter_store() noexcept {
   return renderer_context().programParameters;
 }
 
-void upload_program_parameters(const RenderDevice *dev,
-                               const BackendState &backend,
+bool upload_program_parameters(const RenderDevice *dev,
+                               const ForwardPrograms &programs,
+                               DeviceTextureHandle fallback,
                                const DrawCommand &command,
-                               ProgramParameterTokens *cache,
-                               DeviceTextureHandle *boundAlbedo,
-                               std::span<DeviceTextureHandle> boundSlots) noexcept {
+                               ProgramParameterTokens *cache) noexcept {
   const ProgramParameterStore &store = program_parameter_store();
   const std::uint8_t programId = draw_key_shading_model(command.sortKey);
   if ((dev == nullptr) || (cache == nullptr) ||
       (program_parameter_count(store, programId) == 0U)) {
-    return;
+    return false;
   }
   const ProgramParameterLayout &layout = store.layouts[programId];
   // An unregistered program draws as physically based, which reads none
   // of these.
-  const DeviceProgramHandle program = backend.shadingPrograms[programId];
+  const DeviceProgramHandle program = programs.shadingPrograms[programId];
   if (program == kInvalidDeviceProgram) {
-    return;
+    return false;
   }
   if ((cache->programId != programId) || (cache->program != program)) {
     cache->programId = programId;
@@ -93,25 +93,21 @@ void upload_program_parameters(const RenderDevice *dev,
   if ((block != nullptr) && (block->programId != programId)) {
     block = nullptr;
   }
+  bool boundTexture = false;
   for (std::size_t i = 0U; i < layout.count; ++i) {
     const ProgramParameterDeclaration &declared = layout.parameters[i];
     const MaterialParameterValue *set =
         ((block != nullptr) && block->values[i].isSet) ? &block->values[i]
                                                         : nullptr;
     if (declared.type == ProgramParameterType::Texture) {
-      bind_declared_texture(dev, declared, cache->tokens[i], set,
-                            backend.fallbackTexture2D);
-      if (boundAlbedo != nullptr) {
-        *boundAlbedo = DeviceTextureHandle{};
-      }
-      for (DeviceTextureHandle &slot : boundSlots) {
-        slot = DeviceTextureHandle{};
-      }
+      bind_declared_texture(dev, declared, cache->tokens[i], set, fallback);
+      boundTexture = true;
     } else if (cache->tokens[i].valid()) {
       upload_value(dev, cache->tokens[i], declared.type,
                    (set != nullptr) ? set->value : declared.defaultValue);
     }
   }
+  return boundTexture;
 }
 
 } // namespace engine::renderer

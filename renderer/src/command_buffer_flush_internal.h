@@ -22,30 +22,18 @@
 #include "engine/renderer/scene_lights.h"
 #include "engine/renderer/view_post.h"
 #include "program_parameter_upload.h"
+#include "texture_units.h"
 #include "velocity_pass_state.h"
 
 namespace engine::renderer {
 
 struct DeferredLightingProgram;
+struct ForwardPrograms;
 
 // Scene clear color shared by the forward path and scene captures.
 constexpr float kClearRed = 0.18F;
 constexpr float kClearGreen = 0.28F;
 constexpr float kClearBlue = 0.60F;
-
-// Shared texture unit map: the whole forward/deferred set fits
-// in 16 sampler registers (DXBC's hard cap, also WebGL2's floor).
-// Units 0-4 are per-pass (forward material maps / deferred G-buffer +
-// tile), 5 the deferred SSAO input, then the shared tail below. The
-// cascade and spot shadow sets each collapse into one depth atlas, so
-// four maps cost one register.
-constexpr int kDeferredLightDataUnit = 6;
-constexpr int kShadowCascadeAtlasUnit = 7;
-constexpr int kSpotShadowAtlasUnit = 8;
-constexpr int kPointShadowUnitBase = 9; // 9-12: four cube slots
-constexpr int kIblIrradianceUnit = 13;
-constexpr int kIblPrefilteredUnit = 14;
-constexpr int kIblBrdfLutUnit = 15;
 
 /// The image-based light one view's geometry samples, and the prefilter
 /// chain length its roughness lookup spans; unavailable means the constant
@@ -218,6 +206,9 @@ struct OffscreenSceneInputs final {
   DistanceFogSettings fogSettings{};
   HeightFogSettings heightFogSettings{};
   RendererFrameStats *frameStats = nullptr;
+  /// The forward programs it draws with: the forward path row's, so a
+  /// caller draws nothing offscreen while that row is unavailable.
+  const ForwardPrograms *programs = nullptr;
 };
 
 /// One offscreen camera: its matrices and position, which auxiliary draws
@@ -237,8 +228,9 @@ struct OffscreenCamera final {
 OffscreenSceneInputs offscreen_scene_inputs(FrameFlushContext &ctx) noexcept;
 
 /// Forward-draws the opaque then the transparent commands for `camera` into
-/// the bound target with the PBR program, lit by the scene lights and `ibl`,
-/// without shadows. Leaves the program and texture unit 0 unbound.
+/// the bound target with `inputs.programs`, which must be set, lit by the
+/// scene lights and `ibl`, without shadows. Leaves the program and texture
+/// unit 0 unbound.
 void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
                           const OffscreenCamera &camera,
                           const IblSelection &ibl) noexcept;
@@ -250,10 +242,12 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept;
 /// Scene-capture render-to-texture passes (forward-lit, no sky/shadow/post
 /// by design; they run before the main passes so they cannot disturb the
 /// shadow/tile state computed for the active camera).
-void flush_scene_captures(FrameFlushContext &ctx) noexcept;
+void flush_scene_captures(FrameFlushContext &ctx,
+                          const ForwardPrograms &programs) noexcept;
 
 /// Forward path: the scene target cleared and its opaque surfaces drawn.
-void flush_forward_path(FrameFlushContext &ctx) noexcept;
+void flush_forward_path(FrameFlushContext &ctx,
+                        const ForwardPrograms &programs) noexcept;
 
 /// Seeds the scene target's depth with the deferred path's G-buffer depth,
 /// once a frame (ctx.sceneDepthSeeded), for what draws into the scene
@@ -324,13 +318,14 @@ void upload_probe_uniforms(const RenderDevice *dev, ShaderParam boxMinLoc,
                            ShaderParam boxMaxLoc, ShaderParam centerLoc,
                            const IblSelection &ibl) noexcept;
 
-/// Uploads the environment IBL uniforms for the forward PBR program and
-/// binds its textures when enabled; every pbrProgram pass must call this so
-/// stale program state never leaks between passes. The sampler units are
-/// assigned even when IBL is off: a samplerCube uniform left at its default
-/// unit 0 aliases the sampler2D albedo there, which is a draw-time
-/// GL_INVALID_OPERATION that corrupts every draw.
-void apply_pbr_ibl_uniforms(const BackendState &backend,
+/// Uploads the environment IBL uniforms for `programs`' physically-based
+/// program and binds its textures when enabled; every pass drawing with it
+/// must call this so stale program state never leaks between passes. The
+/// sampler units are assigned even when IBL is off: a samplerCube uniform left
+/// at its default unit 0 aliases the sampler2D albedo there, which is a
+/// draw-time GL_INVALID_OPERATION that corrupts every draw.
+void apply_pbr_ibl_uniforms(const ForwardPrograms &programs,
+                            const BackendState &backend,
                             const RenderDevice *dev,
                             const IblSelection &ibl) noexcept;
 
@@ -364,14 +359,15 @@ select_forward_lights_for_bounds(const SceneLightData &lights,
 /// Uploads a selection's point and spot arrays and counts, and the
 /// positions the shadow slots' lights hold in them.
 void upload_forward_light_selection(
-    const BackendState &backend, const RenderDevice *dev,
-    const SceneLightData &lights,
+    const ForwardPrograms &programs, const BackendState &backend,
+    const RenderDevice *dev, const SceneLightData &lights,
     const ForwardLightSelection &selection) noexcept;
 
 /// Uploads the forward PBR light arrays and counts: the directional
 /// lights, and the local lights nearest the view's camera, which a pass
 /// that selects per draw replaces draw by draw.
-void upload_pbr_lighting_uniforms(const BackendState &backend,
+void upload_pbr_lighting_uniforms(const ForwardPrograms &programs,
+                                  const BackendState &backend,
                                   const RenderDevice *dev,
                                   const SceneLightData &lights) noexcept;
 
@@ -385,16 +381,16 @@ sanitize_scene_light_counts(const SceneLightData &lights,
 
 /// Uploads distance fog settings to the forward PBR program.
 void upload_pbr_distance_fog_uniforms(
-    const BackendState &backend, const RenderDevice *dev,
+    const ForwardPrograms &programs, const RenderDevice *dev,
     const DistanceFogSettings &settings) noexcept;
 
 /// Uploads height fog settings to the forward PBR program.
-void upload_pbr_height_fog_uniforms(const BackendState &backend,
+void upload_pbr_height_fog_uniforms(const ForwardPrograms &programs,
                                     const RenderDevice *dev,
                                     const HeightFogSettings &settings) noexcept;
 
 /// Uploads per-draw foliage wind uniforms to the forward PBR program.
-void upload_pbr_foliage_uniforms(const BackendState &backend,
+void upload_pbr_foliage_uniforms(const ForwardPrograms &programs,
                                  const RenderDevice *dev,
                                  const DrawCommand &command) noexcept;
 
@@ -440,13 +436,21 @@ void upload_deferred_height_fog_uniforms(
     const DeferredLightingProgram &program, const RenderDevice *dev,
     const HeightFogSettings &settings) noexcept;
 
+/// Which shadow families a pass draws with: the directional cascades, the
+/// spot maps and the point cubes.
+struct ShadowFamilies final {
+  bool directional = false;
+  bool spot = false;
+  bool point = false;
+};
+
 /// Binds the cascade/spot/point shadow maps and matrices for the forward
 /// PBR program (or their disabled state when a family is off).
-void bind_pbr_shadow_uniforms(const BackendState &backend,
+void bind_pbr_shadow_uniforms(const ForwardPrograms &programs,
+                              const BackendState &backend,
                               const RenderDevice *dev,
-                              const SceneLightData &lights, bool shadowEnabled,
-                              bool spotShadowsEnabled,
-                              bool pointShadowsEnabled) noexcept;
+                              const SceneLightData &lights,
+                              ShadowFamilies families) noexcept;
 
 /// Unbinds every shadow texture unit the forward PBR pass bound.
 void unbind_pbr_shadow_textures(const RenderDevice *dev) noexcept;
@@ -503,11 +507,15 @@ struct ForwardDrawProgram final {
   /// toggle; invalid where the pass never instances.
   ShaderParam useInstancing{};
   MaterialTextureUniformLocs materialTextures{};
+  /// The forward programs the locations were read from, whose run
+  /// programs, skinned siblings and palette a draw binds.
+  const ForwardPrograms *programs = nullptr;
 };
 
 /// The physically-based program's forward-draw locations. The one place
-/// the pbr* members are read for a per-draw upload.
-ForwardDrawProgram pbr_forward_draw_program(const BackendState &backend) noexcept;
+/// the forward programs' parameters are read for a per-draw upload.
+ForwardDrawProgram
+pbr_forward_draw_program(const ForwardPrograms &programs) noexcept;
 
 /// The device textures a range of draws last bound, so consecutive draws
 /// sharing a material do not rebind. One instance per range, never
@@ -540,14 +548,16 @@ void forward_draw_bounds(const DrawCommand &command, const GpuMesh &mesh,
 /// Selects and, when it differs from the last, uploads the local lights
 /// for a draw bounded by (`center`, `radius`). Does nothing when the
 /// bindings carry no lights.
-void select_forward_draw_lights(const BackendState &backend,
+void select_forward_draw_lights(const ForwardDrawProgram &program,
+                                const BackendState &backend,
                                 const RenderDevice *dev,
                                 const math::Vec3 &center, float radius,
                                 ForwardDrawBindings *bindings) noexcept;
 
 /// select_forward_draw_lights for one command's bounds: what every
 /// forward pass calls before drawing a command on its own.
-void select_forward_command_lights(const BackendState &backend,
+void select_forward_command_lights(const ForwardDrawProgram &program,
+                                   const BackendState &backend,
                                    const RenderDevice *dev,
                                    const DrawCommand &command,
                                    const GpuMesh &mesh,
@@ -580,7 +590,7 @@ bool next_program_run(const CommandBufferView &view, std::size_t *cursor,
 /// physically-based program when nothing is registered there, saying so
 /// once per process rather than per draw or not at all: an author who
 /// picks a program and sees a physically-lit surface is owed the reason.
-DeviceProgramHandle shading_program(const BackendState &backend,
+DeviceProgramHandle shading_program(const ForwardPrograms &programs,
                                     std::uint8_t programId) noexcept;
 
 /// Uploads everything about a draw that does not depend on its
@@ -614,9 +624,9 @@ void upload_forward_material(const ForwardDrawProgram &program,
 /// differ only in which range they walk, which program they pass, and
 /// their render state.
 void draw_forward_command(const ForwardDrawProgram &program,
-                          const BackendState &backend, const RenderDevice *dev,
-                          std::uint8_t programId, const DrawCommand &command,
-                          const GpuMesh &mesh, const math::Mat4 &viewProjection,
+                          const RenderDevice *dev, std::uint8_t programId,
+                          const DrawCommand &command, const GpuMesh &mesh,
+                          const math::Mat4 &viewProjection,
                           RendererFrameStats *frameStats) noexcept;
 
 } // namespace engine::renderer

@@ -12,7 +12,8 @@
 
 namespace engine::renderer {
 
-void flush_forward_path(FrameFlushContext &ctx) noexcept {
+void flush_forward_path(FrameFlushContext &ctx,
+                        const ForwardPrograms &programs) noexcept {
   const RenderDevice *dev = ctx.dev;
   gpu_profiler_begin_pass(GpuPassId::Scene);
   bind_pass_target(
@@ -20,7 +21,7 @@ void flush_forward_path(FrameFlushContext &ctx) noexcept {
       {0, 0, ctx.drawableWidth, ctx.drawableHeight},
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
   dev->clear(ClearFlags::ColorDepth, kClearRed, kClearGreen, kClearBlue, 1.0F);
-  ForwardDraws draws = begin_forward_draws(ctx);
+  ForwardDraws draws = begin_forward_draws(ctx, programs);
   draw_forward_runs(ctx, draws, 0U, ctx.opaqueCount, ForwardRuns::Batched);
   end_forward_draws(ctx);
   gpu_profiler_end_pass(GpuPassId::Scene);

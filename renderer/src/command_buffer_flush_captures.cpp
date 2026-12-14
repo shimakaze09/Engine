@@ -20,6 +20,7 @@
 #include <cstring>
 #include <vector>
 
+#include "command_buffer_flush_internal.h"
 #include "engine/core/cvar.h"
 #include "engine/core/debug_draw.h"
 #include "engine/core/logging.h"
@@ -37,7 +38,7 @@
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
-#include "command_buffer_flush_internal.h"
+#include "forward_programs_state.h"
 
 namespace engine::renderer {
 
@@ -59,11 +60,55 @@ OffscreenSceneInputs offscreen_scene_inputs(FrameFlushContext &ctx) noexcept {
   return inputs;
 }
 
+namespace {
+
+/// Binds `inputs`' physically-based program and uploads what every draw of
+/// one offscreen camera shares: the time, the camera, the lights, the fog,
+/// the shadows (none: no capture's camera has a shadow map of its own) and
+/// the image-based light.
+void begin_offscreen_programs(const OffscreenSceneInputs &inputs,
+                              const OffscreenCamera &camera,
+                              const math::Mat4 &viewProjection,
+                              const IblSelection &ibl) noexcept {
+  const ForwardPrograms &programs = *inputs.programs;
+  BackendState &backend = *inputs.backend;
+  const RenderDevice *dev = inputs.dev;
+  dev->bind_program(programs.program);
+  if (programs.timeLocation.valid()) {
+    dev->set_param_f32(programs.timeLocation, inputs.timeSeconds);
+  }
+  if (programs.cameraPosLocation.valid()) {
+    dev->set_param_vec3(programs.cameraPosLocation, &camera.position.x);
+  }
+  if (programs.viewLocation.valid()) {
+    dev->set_param_mat4(programs.viewLocation, &camera.view.columns[0].x);
+  }
+  if (programs.viewProjectionLocation.valid()) {
+    dev->set_param_mat4(programs.viewProjectionLocation,
+                        &viewProjection.columns[0].x);
+  }
+  if (programs.useInstancingLocation.valid()) {
+    dev->set_param_i32(programs.useInstancingLocation, 0);
+  }
+  upload_pbr_lighting_uniforms(programs, backend, dev, *inputs.lights);
+  upload_pbr_distance_fog_uniforms(programs, dev, inputs.fogSettings);
+  upload_pbr_height_fog_uniforms(programs, dev, inputs.heightFogSettings);
+  bind_pbr_shadow_uniforms(programs, backend, dev, *inputs.lights,
+                           ShadowFamilies{});
+  apply_pbr_ibl_uniforms(programs, backend, dev, ibl);
+  if (programs.albedoMapLocation.valid()) {
+    dev->set_param_i32(programs.albedoMapLocation, 0);
+  }
+}
+
+} // namespace
+
 void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
                           const OffscreenCamera &camera,
                           const IblSelection &ibl) noexcept {
   BackendState &backend = *inputs.backend;
   const RenderDevice *dev = inputs.dev;
+  const ForwardPrograms &programs = *inputs.programs;
   const std::size_t auxiliaryTotal =
       static_cast<std::size_t>(inputs.auxiliaryView.count);
   if (((inputs.mainView.data == nullptr) || (inputs.mainTotalCount == 0U)) &&
@@ -72,31 +117,7 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
   }
 
   const math::Mat4 viewProjection = math::mul(camera.projection, camera.view);
-  dev->bind_program(backend.pbrProgram);
-  if (backend.pbrTimeLocation.valid()) {
-    dev->set_param_f32(backend.pbrTimeLocation, inputs.timeSeconds);
-  }
-  if (backend.pbrCameraPosLocation.valid()) {
-    dev->set_param_vec3(backend.pbrCameraPosLocation, &camera.position.x);
-  }
-  if (backend.pbrViewLocation.valid()) {
-    dev->set_param_mat4(backend.pbrViewLocation, &camera.view.columns[0].x);
-  }
-  if (backend.pbrViewProjectionLocation.valid()) {
-    dev->set_param_mat4(backend.pbrViewProjectionLocation,
-                        &viewProjection.columns[0].x);
-  }
-  if (backend.pbrUseInstancingLocation.valid()) {
-    dev->set_param_i32(backend.pbrUseInstancingLocation, 0);
-  }
-  upload_pbr_lighting_uniforms(backend, dev, *inputs.lights);
-  upload_pbr_distance_fog_uniforms(backend, dev, inputs.fogSettings);
-  upload_pbr_height_fog_uniforms(backend, dev, inputs.heightFogSettings);
-  bind_pbr_shadow_uniforms(backend, dev, *inputs.lights, false, false, false);
-  apply_pbr_ibl_uniforms(backend, dev, ibl);
-  if (backend.pbrAlbedoMapLocation.valid()) {
-    dev->set_param_i32(backend.pbrAlbedoMapLocation, 0);
-  }
+  begin_offscreen_programs(inputs, camera, viewProjection, ibl);
 
   // Offscreen renders share their programs, and their GL uniform state,
   // with the main forward pass, so every draw here sets its own material
@@ -104,22 +125,22 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
   // would silently keep whatever texture the last forward draw left bound.
   // Parameter locations are registry-global by name, so one location set
   // serves every shading program.
-  const ForwardDrawProgram program = pbr_forward_draw_program(backend);
+  const ForwardDrawProgram program = pbr_forward_draw_program(programs);
 
   // A capture shades each material with its own program, as the main view
   // does: the key groups draws by program, so each run binds its program
   // once. A newly bound program gets its sampler units again, since a
   // sampler left at its default unit aliases whatever sits there.
-  DeviceProgramHandle boundProgram = backend.pbrProgram;
+  DeviceProgramHandle boundProgram = programs.program;
   auto bindProgramForRun = [&](DeviceProgramHandle runProgram) {
     if (runProgram == boundProgram) {
       return;
     }
     dev->bind_program(runProgram);
     boundProgram = runProgram;
-    apply_pbr_ibl_uniforms(backend, dev, ibl);
-    if (backend.pbrAlbedoMapLocation.valid()) {
-      dev->set_param_i32(backend.pbrAlbedoMapLocation, 0);
+    apply_pbr_ibl_uniforms(programs, backend, dev, ibl);
+    if (programs.albedoMapLocation.valid()) {
+      dev->set_param_i32(programs.albedoMapLocation, 0);
     }
   };
 
@@ -148,13 +169,14 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
           continue;
         }
         if (!bound) {
-          bindProgramForRun(shading_program(backend, run.programId));
+          bindProgramForRun(shading_program(programs, run.programId));
           bound = true;
         }
-        select_forward_command_lights(backend, dev, command, *mesh, &bindings);
+        select_forward_command_lights(program, backend, dev, command, *mesh,
+                                      &bindings);
         upload_forward_material(program, backend, dev, command, &bindings);
-        draw_forward_command(program, backend, dev, run.programId, command,
-                             *mesh, viewProjection, inputs.frameStats);
+        draw_forward_command(program, dev, run.programId, command, *mesh,
+                             viewProjection, inputs.frameStats);
       }
     }
   };
@@ -185,10 +207,12 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
   dev->bind_program(kInvalidDeviceProgram);
 }
 
-void flush_scene_captures(FrameFlushContext &ctx) noexcept {
+void flush_scene_captures(FrameFlushContext &ctx,
+                          const ForwardPrograms &programs) noexcept {
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
-  const OffscreenSceneInputs inputs = offscreen_scene_inputs(ctx);
+  OffscreenSceneInputs inputs = offscreen_scene_inputs(ctx);
+  inputs.programs = &programs;
   const std::size_t captureCount = scene_capture_request_count();
   for (std::size_t captureIndex = 0U; captureIndex < captureCount;
        ++captureIndex) {

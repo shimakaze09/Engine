@@ -1079,7 +1079,7 @@ def write_variant_fixture(root, models, rows, variants):
         '        {ShadingModel::%s, "%s", "%s"}' % (model, define,
                                                     model.lower())
         for model, define in rows)
-    (source / "command_buffer_init_core.cpp").write_text(
+    (source / "forward_programs.cpp").write_text(
         "    const ModelVariant kModelVariants[] = {\n%s};\n" % table,
         encoding="utf-8")
 

@@ -39,6 +39,7 @@
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
+#include "forward_programs_state.h"
 
 namespace engine::renderer {
 
@@ -63,33 +64,33 @@ void upload_probe_uniforms(const RenderDevice *dev, ShaderParam boxMinLoc,
   }
 }
 
-/// Uploads the environment IBL uniforms for the forward PBR program and
-/// binds its textures when enabled; every pbrProgram pass must call this so
-/// stale program state never leaks between passes. The sampler units are
-/// assigned even when IBL is off: a samplerCube uniform left at its default
-/// unit 0 aliases the sampler2D albedo there, which is a draw-time
-/// GL_INVALID_OPERATION that corrupts every draw.
-void apply_pbr_ibl_uniforms(const BackendState &backend,
+/// Uploads the environment IBL uniforms for `programs`' physically-based
+/// program and binds its textures when enabled; every pass drawing with it
+/// must call this so stale program state never leaks between passes. The
+/// sampler units are assigned even when IBL is off: a samplerCube uniform left
+/// at its default unit 0 aliases the sampler2D albedo there, which is a
+/// draw-time GL_INVALID_OPERATION that corrupts every draw.
+void apply_pbr_ibl_uniforms(const ForwardPrograms &programs,
+                            const BackendState &backend,
                             const RenderDevice *dev,
                             const IblSelection &ibl) noexcept {
-  if (backend.pbrIrradianceMapLoc.valid()) {
-    dev->set_param_i32(backend.pbrIrradianceMapLoc, kIblIrradianceUnit);
+  if (programs.irradianceMapLoc.valid()) {
+    dev->set_param_i32(programs.irradianceMapLoc, kIblIrradianceUnit);
   }
-  if (backend.pbrPrefilteredMapLoc.valid()) {
-    dev->set_param_i32(backend.pbrPrefilteredMapLoc, kIblPrefilteredUnit);
+  if (programs.prefilteredMapLoc.valid()) {
+    dev->set_param_i32(programs.prefilteredMapLoc, kIblPrefilteredUnit);
   }
-  if (backend.pbrBrdfLutLoc.valid()) {
-    dev->set_param_i32(backend.pbrBrdfLutLoc, kIblBrdfLutUnit);
+  if (programs.brdfLutLoc.valid()) {
+    dev->set_param_i32(programs.brdfLutLoc, kIblBrdfLutUnit);
   }
 
-  const bool enabled = ibl.available && (backend.pbrIblEnabledLoc.valid()) &&
+  const bool enabled = ibl.available && (programs.iblEnabledLoc.valid()) &&
                        (dev->bind_texture_slot != nullptr);
-  if (backend.pbrIblEnabledLoc.valid()) {
-    dev->set_param_i32(backend.pbrIblEnabledLoc, enabled ? 1 : 0);
+  if (programs.iblEnabledLoc.valid()) {
+    dev->set_param_i32(programs.iblEnabledLoc, enabled ? 1 : 0);
   }
-  upload_probe_uniforms(dev, backend.pbrProbeBoxMinLoc,
-                        backend.pbrProbeBoxMaxLoc, backend.pbrProbeCenterLoc,
-                        ibl);
+  upload_probe_uniforms(dev, programs.probeBoxMinLoc, programs.probeBoxMaxLoc,
+                        programs.probeCenterLoc, ibl);
   if (!enabled) {
     if (dev->bind_texture_slot != nullptr) {
       // Vulkan-family backends need valid descriptors on the declared
@@ -104,8 +105,8 @@ void apply_pbr_ibl_uniforms(const BackendState &backend,
   dev->bind_texture_slot(kIblIrradianceUnit, ibl.irradiance);
   dev->bind_texture_slot(kIblPrefilteredUnit, ibl.prefiltered);
   dev->bind_texture_slot(kIblBrdfLutUnit, backend.brdfLutTexture);
-  if (backend.pbrPrefilteredMipsLoc.valid()) {
-    dev->set_param_f32(backend.pbrPrefilteredMipsLoc,
+  if (programs.prefilteredMipsLoc.valid()) {
+    dev->set_param_f32(programs.prefilteredMipsLoc,
                        static_cast<float>(ibl.prefilteredMipLevels));
   }
 }
@@ -217,16 +218,16 @@ float forward_slot_index(const std::uint32_t *selected, std::size_t count,
 /// The positions the shadow slots' lights hold in the uploaded arrays,
 /// which the forward shader matches against its loop index.
 void upload_forward_shadow_light_indices(
-    const BackendState &backend, const RenderDevice *dev,
-    const ForwardLightSelection &selection) noexcept {
+    const ForwardPrograms &programs, const BackendState &backend,
+    const RenderDevice *dev, const ForwardLightSelection &selection) noexcept {
   float spotLightIdx[4] = {};
   for (std::size_t s = 0U; s < kMaxSpotShadowLights; ++s) {
     spotLightIdx[s] =
         forward_slot_index(selection.spot.data(), selection.spotCount,
                            backend.spotShadowState.slots[s].lightIndex);
   }
-  if (backend.pbrSpotShadowLightIdxParam.valid()) {
-    dev->set_param_vec4(backend.pbrSpotShadowLightIdxParam, spotLightIdx);
+  if (programs.spotShadowLightIdxParam.valid()) {
+    dev->set_param_vec4(programs.spotShadowLightIdxParam, spotLightIdx);
   }
   float pointLightIdx[4] = {};
   for (std::size_t s = 0U; s < kMaxPointShadowLights; ++s) {
@@ -234,14 +235,15 @@ void upload_forward_shadow_light_indices(
         forward_slot_index(selection.point.data(), selection.pointCount,
                            backend.pointShadowState.slots[s].lightIndex);
   }
-  if (backend.pbrPointShadowLightIdxParam.valid()) {
-    dev->set_param_vec4(backend.pbrPointShadowLightIdxParam, pointLightIdx);
+  if (programs.pointShadowLightIdxParam.valid()) {
+    dev->set_param_vec4(programs.pointShadowLightIdxParam, pointLightIdx);
   }
 }
 
 } // namespace
 
-void upload_pbr_lighting_uniforms(const BackendState &backend,
+void upload_pbr_lighting_uniforms(const ForwardPrograms &programs,
+                                  const BackendState &backend,
                                   const RenderDevice *dev,
                                   const SceneLightData &lights) noexcept {
   // Flat array vocabulary: pack per-light vec4 elements into fixed
@@ -252,9 +254,9 @@ void upload_pbr_lighting_uniforms(const BackendState &backend,
 
   const std::size_t dirCount =
       std::min(lights.directionalLightCount, kMaxDirectionalLights);
-  if (backend.pbrDirLightCountLocation.valid()) {
-    dev->set_param_i32(backend.pbrDirLightCountLocation,
-                         static_cast<std::int32_t>(dirCount));
+  if (programs.dirLightCountLocation.valid()) {
+    dev->set_param_i32(programs.dirLightCountLocation,
+                       static_cast<std::int32_t>(dirCount));
   }
   if (dirCount > 0U) {
     float direction[kMaxDirectionalLights * 4U] = {};
@@ -269,28 +271,28 @@ void upload_pbr_lighting_uniforms(const BackendState &backend,
       colorIntensity[i * 4U + 2U] = dl.color.z;
       colorIntensity[i * 4U + 3U] = dl.intensity;
     }
-    dev->set_param_vec4_array(backend.pbrDirLightDirectionParam, direction,
+    dev->set_param_vec4_array(programs.dirLightDirectionParam, direction,
                               static_cast<std::int32_t>(dirCount));
-    dev->set_param_vec4_array(backend.pbrDirLightColorParam, colorIntensity,
+    dev->set_param_vec4_array(programs.dirLightColorParam, colorIntensity,
                               static_cast<std::int32_t>(dirCount));
   }
 
   upload_forward_light_selection(
-      backend, dev, lights,
+      programs, backend, dev, lights,
       select_forward_lights(lights, backend.view().camera.position));
 }
 
 void upload_forward_light_selection(
-    const BackendState &backend, const RenderDevice *dev,
-    const SceneLightData &lights,
+    const ForwardPrograms &programs, const BackendState &backend,
+    const RenderDevice *dev, const SceneLightData &lights,
     const ForwardLightSelection &selection) noexcept {
   if (dev->set_param_vec4_array == nullptr) {
     return;
   }
   const std::size_t pointCount = selection.pointCount;
-  if (backend.pbrPointLightCountLocation.valid()) {
-    dev->set_param_i32(backend.pbrPointLightCountLocation,
-                         static_cast<std::int32_t>(pointCount));
+  if (programs.pointLightCountLocation.valid()) {
+    dev->set_param_i32(programs.pointLightCountLocation,
+                       static_cast<std::int32_t>(pointCount));
   }
   if (pointCount > 0U) {
     float posRadius[kForwardMaxPointLights * 4U] = {};
@@ -306,17 +308,16 @@ void upload_forward_light_selection(
       colorIntensity[i * 4U + 2U] = pl.color.z;
       colorIntensity[i * 4U + 3U] = pl.intensity;
     }
-    dev->set_param_vec4_array(backend.pbrPointLightPosRadiusParam, posRadius,
+    dev->set_param_vec4_array(programs.pointLightPosRadiusParam, posRadius,
                               static_cast<std::int32_t>(pointCount));
-    dev->set_param_vec4_array(backend.pbrPointLightColorParam,
-                              colorIntensity,
+    dev->set_param_vec4_array(programs.pointLightColorParam, colorIntensity,
                               static_cast<std::int32_t>(pointCount));
   }
 
   const std::size_t spotCount = selection.spotCount;
-  if (backend.pbrSpotLightCountLocation.valid()) {
-    dev->set_param_i32(backend.pbrSpotLightCountLocation,
-                         static_cast<std::int32_t>(spotCount));
+  if (programs.spotLightCountLocation.valid()) {
+    dev->set_param_i32(programs.spotLightCountLocation,
+                       static_cast<std::int32_t>(spotCount));
   }
   if (spotCount > 0U) {
     float posRadius[kForwardMaxSpotLights * 4U] = {};
@@ -341,16 +342,16 @@ void upload_forward_light_selection(
       colorIntensity[i * 4U + 3U] = sl.intensity;
       params[i * 4U + 0U] = std::cos(sl.outerConeAngle);
     }
-    dev->set_param_vec4_array(backend.pbrSpotLightPosRadiusParam, posRadius,
+    dev->set_param_vec4_array(programs.spotLightPosRadiusParam, posRadius,
                               static_cast<std::int32_t>(spotCount));
-    dev->set_param_vec4_array(backend.pbrSpotLightDirInnerParam, dirInner,
+    dev->set_param_vec4_array(programs.spotLightDirInnerParam, dirInner,
                               static_cast<std::int32_t>(spotCount));
-    dev->set_param_vec4_array(backend.pbrSpotLightColorParam, colorIntensity,
+    dev->set_param_vec4_array(programs.spotLightColorParam, colorIntensity,
                               static_cast<std::int32_t>(spotCount));
-    dev->set_param_vec4_array(backend.pbrSpotLightParamsParam, params,
+    dev->set_param_vec4_array(programs.spotLightParamsParam, params,
                               static_cast<std::int32_t>(spotCount));
   }
-  upload_forward_shadow_light_indices(backend, dev, selection);
+  upload_forward_shadow_light_indices(programs, backend, dev, selection);
 }
 
 struct DistanceFogUniformLocations final {
@@ -412,45 +413,43 @@ void upload_height_fog_uniforms(
 }
 
 void upload_pbr_distance_fog_uniforms(
-    const BackendState &backend, const RenderDevice *dev,
+    const ForwardPrograms &programs, const RenderDevice *dev,
     const DistanceFogSettings &settings) noexcept {
   upload_distance_fog_uniforms(
       dev,
-      DistanceFogUniformLocations{backend.pbrFogModeLocation,
-                                  backend.pbrFogStartLocation,
-                                  backend.pbrFogEndLocation,
-                                  backend.pbrFogDensityLocation,
-                                  backend.pbrFogColorLocation},
+      DistanceFogUniformLocations{
+          programs.fogModeLocation, programs.fogStartLocation,
+          programs.fogEndLocation, programs.fogDensityLocation,
+          programs.fogColorLocation},
       settings);
 }
 
 void upload_pbr_height_fog_uniforms(
-    const BackendState &backend, const RenderDevice *dev,
+    const ForwardPrograms &programs, const RenderDevice *dev,
     const HeightFogSettings &settings) noexcept {
   upload_height_fog_uniforms(
       dev,
-      HeightFogUniformLocations{backend.pbrHeightFogEnabledLocation,
-                                backend.pbrHeightFogBaseHeightLocation,
-                                backend.pbrHeightFogDensityLocation,
-                                backend.pbrHeightFogFalloffLocation,
-                                backend.pbrHeightFogStepCountLocation},
+      HeightFogUniformLocations{programs.heightFogEnabledLocation,
+                                programs.heightFogBaseHeightLocation,
+                                programs.heightFogDensityLocation,
+                                programs.heightFogFalloffLocation,
+                                programs.heightFogStepCountLocation},
       settings);
 }
 
-void upload_pbr_foliage_uniforms(const BackendState &backend,
+void upload_pbr_foliage_uniforms(const ForwardPrograms &programs,
                                  const RenderDevice *dev,
                                  const DrawCommand &command) noexcept {
-  if (backend.pbrFoliageWindStrengthLocation.valid()) {
-    dev->set_param_f32(backend.pbrFoliageWindStrengthLocation,
-                           command.foliageWindStrength);
+  if (programs.foliageWindStrengthLocation.valid()) {
+    dev->set_param_f32(programs.foliageWindStrengthLocation,
+                       command.foliageWindStrength);
   }
-  if (backend.pbrFoliageWindFrequencyLocation.valid()) {
-    dev->set_param_f32(backend.pbrFoliageWindFrequencyLocation,
-                           command.foliageWindFrequency);
+  if (programs.foliageWindFrequencyLocation.valid()) {
+    dev->set_param_f32(programs.foliageWindFrequencyLocation,
+                       command.foliageWindFrequency);
   }
-  if (backend.pbrFoliagePhaseLocation.valid()) {
-    dev->set_param_f32(backend.pbrFoliagePhaseLocation,
-                           command.foliageWindPhase);
+  if (programs.foliagePhaseLocation.valid()) {
+    dev->set_param_f32(programs.foliagePhaseLocation, command.foliageWindPhase);
   }
 }
 
@@ -533,11 +532,11 @@ void upload_deferred_height_fog_uniforms(
       settings);
 }
 
-void bind_pbr_shadow_uniforms(const BackendState &backend,
+void bind_pbr_shadow_uniforms(const ForwardPrograms &programs,
+                              const BackendState &backend,
                               const RenderDevice *dev,
-                              const SceneLightData &lights, bool shadowEnabled,
-                              bool spotShadowEnabled,
-                              bool pointShadowEnabled) noexcept {
+                              const SceneLightData &lights,
+                              ShadowFamilies families) noexcept {
   if ((dev == nullptr) || (dev->set_param_i32 == nullptr)) {
     return;
   }
@@ -548,10 +547,10 @@ void bind_pbr_shadow_uniforms(const BackendState &backend,
   // The disabled state still binds the 2-D fallback: Vulkan-family
   // backends need every declared sampler descriptor valid at draw.
   dev->bind_texture_slot(static_cast<std::uint32_t>(kShadowCascadeAtlasUnit),
-                         shadowEnabled ? backend.cascade_atlas()
-                                       : backend.fallbackTexture2D);
-  if (backend.pbrShadowAtlasLoc.valid()) {
-    dev->set_param_i32(backend.pbrShadowAtlasLoc, kShadowCascadeAtlasUnit);
+                         families.directional ? backend.cascade_atlas()
+                                              : backend.fallbackTexture2D);
+  if (programs.shadowAtlasLoc.valid()) {
+    dev->set_param_i32(programs.shadowAtlasLoc, kShadowCascadeAtlasUnit);
   }
   float shadowMatrices[kShadowCascadeCount * 16U] = {};
   float cascadeSplits[4] = {};
@@ -563,23 +562,23 @@ void bind_pbr_shadow_uniforms(const BackendState &backend,
     cascadeSplits[c] = backend.shadowState.cascades[c].splitDistance;
   }
   if ((dev->set_param_mat4_array != nullptr) &&
-      backend.pbrShadowMatrixParam.valid()) {
-    dev->set_param_mat4_array(backend.pbrShadowMatrixParam, shadowMatrices,
+      programs.shadowMatrixParam.valid()) {
+    dev->set_param_mat4_array(programs.shadowMatrixParam, shadowMatrices,
                               static_cast<std::int32_t>(kShadowCascadeCount));
   }
-  if (backend.pbrCascadeSplitsParam.valid()) {
-    dev->set_param_vec4(backend.pbrCascadeSplitsParam, cascadeSplits);
+  if (programs.cascadeSplitsParam.valid()) {
+    dev->set_param_vec4(programs.cascadeSplitsParam, cascadeSplits);
   }
-  if (backend.pbrShadowEnabledLoc.valid()) {
-    dev->set_param_i32(backend.pbrShadowEnabledLoc, shadowEnabled ? 1 : 0);
+  if (programs.shadowEnabledLoc.valid()) {
+    dev->set_param_i32(programs.shadowEnabledLoc, families.directional ? 1 : 0);
   }
 
   dev->bind_texture_slot(static_cast<std::uint32_t>(kSpotShadowAtlasUnit),
-                         spotShadowEnabled
+                         families.spot
                              ? backend.spotShadowState.depthAtlasTexture
                              : backend.fallbackTexture2D);
-  if (backend.pbrSpotShadowAtlasLoc.valid()) {
-    dev->set_param_i32(backend.pbrSpotShadowAtlasLoc, kSpotShadowAtlasUnit);
+  if (programs.spotShadowAtlasLoc.valid()) {
+    dev->set_param_i32(programs.spotShadowAtlasLoc, kSpotShadowAtlasUnit);
   }
   float spotMatrices[kMaxSpotShadowLights * 16U] = {};
   for (std::size_t s = 0U; s < kMaxSpotShadowLights; ++s) {
@@ -588,13 +587,12 @@ void bind_pbr_shadow_uniforms(const BackendState &backend,
                 sizeof(float) * 16U);
   }
   if ((dev->set_param_mat4_array != nullptr) &&
-      backend.pbrSpotShadowMatrixParam.valid()) {
-    dev->set_param_mat4_array(backend.pbrSpotShadowMatrixParam, spotMatrices,
+      programs.spotShadowMatrixParam.valid()) {
+    dev->set_param_mat4_array(programs.spotShadowMatrixParam, spotMatrices,
                               static_cast<std::int32_t>(kMaxSpotShadowLights));
   }
-  if (backend.pbrSpotShadowEnabledLoc.valid()) {
-    dev->set_param_i32(backend.pbrSpotShadowEnabledLoc,
-                         spotShadowEnabled ? 1 : 0);
+  if (programs.spotShadowEnabledLoc.valid()) {
+    dev->set_param_i32(programs.spotShadowEnabledLoc, families.spot ? 1 : 0);
   }
 
   float pointPosFar[kMaxPointShadowLights * 4U] = {};
@@ -602,13 +600,13 @@ void bind_pbr_shadow_uniforms(const BackendState &backend,
     const auto &slot = backend.pointShadowState.slots[s];
     const auto texUnit = static_cast<std::uint32_t>(kPointShadowUnitBase) +
                          static_cast<std::uint32_t>(s);
-    if (pointShadowEnabled && (dev->bind_texture_slot != nullptr)) {
+    if (families.point && (dev->bind_texture_slot != nullptr)) {
       dev->bind_texture_slot(texUnit, slot.depthCubemap);
     } else if (dev->bind_texture_slot != nullptr) {
       dev->bind_texture_slot(texUnit, backend.fallbackCubemap);
     }
-    if (backend.pbrPointShadowMapLocs[s].valid()) {
-      dev->set_param_i32(backend.pbrPointShadowMapLocs[s],
+    if (programs.pointShadowMapLocs[s].valid()) {
+      dev->set_param_i32(programs.pointShadowMapLocs[s],
                          static_cast<std::int32_t>(texUnit));
     }
     const math::Vec3 lightPos =
@@ -619,20 +617,18 @@ void bind_pbr_shadow_uniforms(const BackendState &backend,
     pointPosFar[s * 4U + 3U] = slot.farPlane;
   }
   if ((dev->set_param_vec4_array != nullptr) &&
-      backend.pbrPointShadowPosFarParam.valid()) {
-    dev->set_param_vec4_array(
-        backend.pbrPointShadowPosFarParam, pointPosFar,
-        static_cast<std::int32_t>(kMaxPointShadowLights));
+      programs.pointShadowPosFarParam.valid()) {
+    dev->set_param_vec4_array(programs.pointShadowPosFarParam, pointPosFar,
+                              static_cast<std::int32_t>(kMaxPointShadowLights));
   }
   // Slot indices are scene indices; the forward shader compares them
   // against its position in the uploaded light arrays, the pass-wide set
   // until a per-draw selection replaces it.
   upload_forward_shadow_light_indices(
-      backend, dev,
+      programs, backend, dev,
       select_forward_lights(lights, backend.view().camera.position));
-  if (backend.pbrPointShadowEnabledLoc.valid()) {
-    dev->set_param_i32(backend.pbrPointShadowEnabledLoc,
-                         pointShadowEnabled ? 1 : 0);
+  if (programs.pointShadowEnabledLoc.valid()) {
+    dev->set_param_i32(programs.pointShadowEnabledLoc, families.point ? 1 : 0);
   }
 }
 
@@ -660,52 +656,6 @@ void unbind_pbr_ibl_textures(const RenderDevice *dev) noexcept {
   dev->bind_texture_slot(kIblIrradianceUnit, kInvalidDeviceTexture);
   dev->bind_texture_slot(kIblPrefilteredUnit, kInvalidDeviceTexture);
   dev->bind_texture_slot(kIblBrdfLutUnit, kInvalidDeviceTexture);
-}
-
-DistanceFogSettings
-distance_fog_settings_from_cvars(BackendState &backend) noexcept {
-  const FlushCVars &cvars = backend.cvars;
-  DistanceFogSettings settings{};
-
-  // String cvars are read under the registry lock, so the flush re-parses
-  // each one only when its change stamp moved and otherwise serves the
-  // cached value; the fallbacks are the DistanceFogSettings defaults, the
-  // same values an unregistered cvar (stamp 0) leaves in the cache.
-  const std::uint64_t modeStamp = cvars.fogMode.change_stamp();
-  if (modeStamp != backend.fogModeStamp) {
-    backend.fogMode = parse_distance_fog_mode(cvars.fogMode.get_string("exp2"));
-    backend.fogModeStamp = modeStamp;
-  }
-  settings.mode = backend.fogMode;
-
-  const std::uint64_t colorStamp = cvars.fogColor.change_stamp();
-  if (colorStamp != backend.fogColorStamp) {
-    math::Vec3 color = settings.color;
-    backend.fogColor =
-        parse_distance_fog_color(cvars.fogColor.get_string("0.55 0.65 0.75"),
-                                 &color)
-            ? color
-            : settings.color;
-    backend.fogColorStamp = colorStamp;
-  }
-  settings.color = backend.fogColor;
-
-  settings.start = cvars.fogStart.get_float(settings.start);
-  settings.end = cvars.fogEnd.get_float(settings.end);
-  settings.density = cvars.fogDensity.get_float(settings.density);
-
-  return normalize_distance_fog_settings(settings);
-}
-
-HeightFogSettings
-height_fog_settings_from_cvars(const FlushCVars &cvars) noexcept {
-  HeightFogSettings settings{};
-  settings.enabled = cvars.heightFog.get_bool(settings.enabled);
-  settings.baseHeight = cvars.heightFogBase.get_float(settings.baseHeight);
-  settings.density = cvars.heightFogDensity.get_float(settings.density);
-  settings.falloff = cvars.heightFogFalloff.get_float(settings.falloff);
-  settings.stepCount = cvars.heightFogSteps.get_int(settings.stepCount);
-  return normalize_height_fog_settings(settings);
 }
 
 /// Returns whether can upload instance matrices.
@@ -783,31 +733,33 @@ bool upload_instance_matrices(BackendState &backend, const RenderDevice *dev,
 
 // --- One forward draw -----------------------------------------------------
 
-ForwardDrawProgram pbr_forward_draw_program(const BackendState &backend) noexcept {
+ForwardDrawProgram
+pbr_forward_draw_program(const ForwardPrograms &programs) noexcept {
   ForwardDrawProgram program{};
-  program.albedo = backend.pbrAlbedoLocation;
-  program.roughness = backend.pbrRoughnessLocation;
-  program.metallic = backend.pbrMetallicLocation;
-  program.opacity = backend.pbrOpacityLocation;
-  program.emissive = backend.pbrEmissiveLocation;
-  program.hasAlbedoTexture = backend.pbrHasAlbedoTextureLocation;
-  program.model = backend.pbrModelLocation;
-  program.mvp = backend.pbrMvpLocation;
-  program.normalMatrix = backend.pbrNormalMatrixLocation;
-  program.useInstancing = backend.pbrUseInstancingLocation;
-  program.materialTextures = MaterialTextureUniformLocs{
-      backend.pbrHasMetallicRoughnessTextureLocation,
-      backend.pbrMetallicRoughnessMapLocation,
-      backend.pbrHasEmissiveTextureLocation,
-      backend.pbrEmissiveMapLocation,
-      backend.pbrHasOcclusionTextureLocation,
-      backend.pbrOcclusionMapLocation,
-      backend.pbrHasOpacityTextureLocation,
-      backend.pbrOpacityMapLocation,
-      backend.pbrAlphaModeLocation,
-      backend.pbrAlphaCutoffLocation,
-      backend.pbrUvTilingLocation,
-      backend.pbrUvOffsetLocation};
+  program.programs = &programs;
+  program.albedo = programs.albedoLocation;
+  program.roughness = programs.roughnessLocation;
+  program.metallic = programs.metallicLocation;
+  program.opacity = programs.opacityLocation;
+  program.emissive = programs.emissiveLocation;
+  program.hasAlbedoTexture = programs.hasAlbedoTextureLocation;
+  program.model = programs.modelLocation;
+  program.mvp = programs.mvpLocation;
+  program.normalMatrix = programs.normalMatrixLocation;
+  program.useInstancing = programs.useInstancingLocation;
+  program.materialTextures =
+      MaterialTextureUniformLocs{programs.hasMetallicRoughnessTextureLocation,
+                                 programs.metallicRoughnessMapLocation,
+                                 programs.hasEmissiveTextureLocation,
+                                 programs.emissiveMapLocation,
+                                 programs.hasOcclusionTextureLocation,
+                                 programs.occlusionMapLocation,
+                                 programs.hasOpacityTextureLocation,
+                                 programs.opacityMapLocation,
+                                 programs.alphaModeLocation,
+                                 programs.alphaCutoffLocation,
+                                 programs.uvTilingLocation,
+                                 programs.uvOffsetLocation};
   return program;
 }
 
@@ -836,9 +788,9 @@ bool next_program_run(const CommandBufferView &view, std::size_t *cursor,
   return true;
 }
 
-DeviceProgramHandle shading_program(const BackendState &backend,
+DeviceProgramHandle shading_program(const ForwardPrograms &programs,
                                     std::uint8_t programId) noexcept {
-  const DeviceProgramHandle fallback = backend.pbrProgram;
+  const DeviceProgramHandle fallback = programs.program;
   // Addressable, not registered: the table is as wide as the key's field,
   // so an id the key can carry always reads a slot, and an id no program
   // was registered for reads an empty one and falls back below.
@@ -846,7 +798,7 @@ DeviceProgramHandle shading_program(const BackendState &backend,
     return fallback;
   }
   const DeviceProgramHandle program =
-      backend.shadingPrograms[static_cast<std::size_t>(programId)];
+      programs.shadingPrograms[static_cast<std::size_t>(programId)];
   if (program != kInvalidDeviceProgram) {
     return program;
   }
@@ -883,7 +835,9 @@ void upload_forward_material(const ForwardDrawProgram &program,
   if (program.emissive.valid()) {
     dev->set_param_vec3(program.emissive, &material.emissive.x);
   }
-  upload_pbr_foliage_uniforms(backend, dev, command);
+  if (program.programs != nullptr) {
+    upload_pbr_foliage_uniforms(*program.programs, dev, command);
+  }
 
   const DeviceTextureHandle albedoTex =
       texture_device_handle(material.albedoTexture);
@@ -905,8 +859,13 @@ void upload_forward_material(const ForwardDrawProgram &program,
   upload_material_texture_slots(program.materialTextures, dev, material,
                                 backend.fallbackTexture2D,
                                 bindings->materialSlots);
-  upload_program_parameters(dev, backend, command, &bindings->programParameters,
-                            &bindings->albedo, bindings->materialSlots);
+  if ((program.programs != nullptr) &&
+      upload_program_parameters(dev, *program.programs,
+                                backend.fallbackTexture2D, command,
+                                &bindings->programParameters)) {
+    bindings->albedo = DeviceTextureHandle{};
+    std::ranges::fill(bindings->materialSlots, DeviceTextureHandle{});
+  }
 }
 
 namespace {
@@ -914,14 +873,13 @@ namespace {
 /// The skinned sibling `programId` draws a posed mesh with, or invalid
 /// when there is none, said once per process: an author whose animated
 /// character stands in bind pose is owed the reason.
-DeviceProgramHandle skinned_shading_program(const BackendState &backend,
+DeviceProgramHandle skinned_shading_program(const ForwardPrograms &programs,
                                             std::uint8_t programId) noexcept {
   const DeviceProgramHandle program =
       shading_program_id_is_addressable(programId)
-          ? backend.shadingSkinnedPrograms[static_cast<std::size_t>(programId)]
+          ? programs.skinnedPrograms[static_cast<std::size_t>(programId)]
           : kInvalidDeviceProgram;
-  if ((program == kInvalidDeviceProgram) ||
-      !backend.forwardBonesParam.valid()) {
+  if ((program == kInvalidDeviceProgram) || !programs.bonesParam.valid()) {
     static bool warnedMissingSkinned = false;
     if (!warnedMissingSkinned) {
       warnedMissingSkinned = true;
@@ -938,13 +896,15 @@ DeviceProgramHandle skinned_shading_program(const BackendState &backend,
 } // namespace
 
 void draw_forward_command(const ForwardDrawProgram &program,
-                          const BackendState &backend, const RenderDevice *dev,
-                          std::uint8_t programId, const DrawCommand &command,
-                          const GpuMesh &mesh, const math::Mat4 &viewProjection,
+                          const RenderDevice *dev, std::uint8_t programId,
+                          const DrawCommand &command, const GpuMesh &mesh,
+                          const math::Mat4 &viewProjection,
                           RendererFrameStats *frameStats) noexcept {
-  if ((dev == nullptr) || (frameStats == nullptr)) {
+  if ((dev == nullptr) || (frameStats == nullptr) ||
+      (program.programs == nullptr)) {
     return;
   }
+  const ForwardPrograms &programs = *program.programs;
   // Parameter tokens are global-registry indices, so the uploads below
   // reach the skinned sibling as they reach the run's program. The
   // palette is uploaded for every posed draw rather than cached: skinned
@@ -952,13 +912,13 @@ void draw_forward_command(const ForwardDrawProgram &program,
   // programs a run rebinds between them.
   DeviceProgramHandle skinned = kInvalidDeviceProgram;
   if (mesh.hasSkin && (command.skinPalette != kInvalidSkinPalette)) {
-    skinned = skinned_shading_program(backend, programId);
+    skinned = skinned_shading_program(programs, programId);
     if (skinned != kInvalidDeviceProgram) {
       dev->bind_program(skinned);
       std::uint32_t uploaded = kInvalidSkinPalette;
-      if (!upload_bone_palette(dev, command.skinPalette,
-                               backend.forwardBonesParam, &uploaded)) {
-        dev->bind_program(shading_program(backend, programId));
+      if (!upload_bone_palette(dev, command.skinPalette, programs.bonesParam,
+                               &uploaded)) {
+        dev->bind_program(shading_program(programs, programId));
         skinned = kInvalidDeviceProgram;
       }
     }
@@ -990,7 +950,7 @@ void draw_forward_command(const ForwardDrawProgram &program,
               static_cast<std::int32_t>(mesh.vertexCount));
   }
   if (skinned != kInvalidDeviceProgram) {
-    dev->bind_program(shading_program(backend, programId));
+    dev->bind_program(shading_program(programs, programId));
   }
 }
 
@@ -1037,7 +997,8 @@ void forward_draw_bounds(const DrawCommand &command, const GpuMesh &mesh,
   *outRadius = math::length(mesh.boundsHalfExtents) * maxScale;
 }
 
-void select_forward_draw_lights(const BackendState &backend,
+void select_forward_draw_lights(const ForwardDrawProgram &program,
+                                const BackendState &backend,
                                 const RenderDevice *dev,
                                 const math::Vec3 &center, float radius,
                                 ForwardDrawBindings *bindings) noexcept {
@@ -1049,12 +1010,17 @@ void select_forward_draw_lights(const BackendState &backend,
   if (bindings->lightsUploaded && (selection == bindings->uploadedLights)) {
     return;
   }
-  upload_forward_light_selection(backend, dev, *bindings->lights, selection);
+  if (program.programs == nullptr) {
+    return;
+  }
+  upload_forward_light_selection(*program.programs, backend, dev,
+                                 *bindings->lights, selection);
   bindings->uploadedLights = selection;
   bindings->lightsUploaded = true;
 }
 
-void select_forward_command_lights(const BackendState &backend,
+void select_forward_command_lights(const ForwardDrawProgram &program,
+                                   const BackendState &backend,
                                    const RenderDevice *dev,
                                    const DrawCommand &command,
                                    const GpuMesh &mesh,
@@ -1065,7 +1031,7 @@ void select_forward_command_lights(const BackendState &backend,
   math::Vec3 center{};
   float radius = 0.0F;
   forward_draw_bounds(command, mesh, &center, &radius);
-  select_forward_draw_lights(backend, dev, center, radius, bindings);
+  select_forward_draw_lights(program, backend, dev, center, radius, bindings);
 }
 
 } // namespace engine::renderer
