@@ -226,6 +226,8 @@ struct OffscreenCamera final {
   math::Mat4 projection{};
   math::Vec3 position{};
   std::uint16_t auxiliaryMask = 0U;
+  /// The render layers the view draws: a draw on none of them is skipped.
+  std::uint32_t cullingMask = math::kRenderLayersAll;
   DeviceTextureHandle renderTarget{};
   CullMode cull = CullMode::Back;
 };

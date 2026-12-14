@@ -111,6 +111,16 @@ void begin_offscreen_programs(const OffscreenSceneInputs &inputs,
   }
 }
 
+/// Whether `camera` draws `command`: one of `requiredMask`'s passes wants
+/// it, when that is set, and it is on a layer the camera's culling mask
+/// takes in.
+bool offscreen_view_draws(const OffscreenCamera &camera,
+                          const DrawCommand &command,
+                          std::uint16_t requiredMask) noexcept {
+  return ((requiredMask == 0U) || ((command.passMask & requiredMask) != 0U)) &&
+         ((command.layers & camera.cullingMask) != 0U);
+}
+
 } // namespace
 
 void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
@@ -169,7 +179,7 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
          next_program_run(view, &cursor, end, &run);) {
       for (std::size_t i = run.first; i < (run.first + run.count); ++i) {
         const DrawCommand &command = view.data[i];
-        if ((requiredMask != 0U) && ((command.passMask & requiredMask) == 0U)) {
+        if (!offscreen_view_draws(camera, command, requiredMask)) {
           continue;
         }
         const GpuMesh *mesh = lookup_gpu_mesh(inputs.registry, command.mesh);
@@ -250,6 +260,7 @@ void flush_scene_captures(FrameFlushContext &ctx,
     camera.position = request.camera.position;
     camera.auxiliaryMask = static_cast<std::uint16_t>(
         kPassCaptureBase << static_cast<unsigned int>(captureIndex));
+    camera.cullingMask = request.camera.cullingMask;
     camera.renderTarget = target.colorTexture;
     // Captures skip sky and IBL by design.
     draw_offscreen_scene(inputs, camera, IblSelection{});

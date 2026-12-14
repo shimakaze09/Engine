@@ -222,6 +222,41 @@ void draw_reflected_section(runtime::Entity entity, ComponentEditType type,
                          });
 }
 
+/// The sections of the views that render the scene off screen, the
+/// Reflection Probe and the Scene Capture, each with its culling mask.
+void draw_offscreen_view_sections(runtime::Entity entity, bool authoredEditable,
+                                  bool liveEditable) noexcept {
+  draw_component_section(
+      entity, ComponentEditType::ReflectionProbe, "Reflection Probe",
+      &ComponentEditSnapshot::reflectionProbe, authoredEditable, liveEditable,
+      true, [](runtime::ReflectionProbeComponent &c) {
+        bool changed = draw_reflected_component_fields(
+            "engine::runtime::ReflectionProbeComponent", &c, g_showAdvanced);
+        draw_layer_mask_field("Culling Mask", c.cullingMask, &changed,
+                              LayerNameSet::Render);
+        // A probe keeps what it saw when it baked; moving it or changing
+        // its settings bakes it again, and this covers a changed scene.
+        if (ImGui::Button("Bake")) {
+          renderer::request_reflection_probe_bake();
+        }
+        ImGui::SetItemTooltip("Capture every reflection probe again, after "
+                              "the scene around them has changed");
+        return changed;
+      });
+
+  draw_component_section(
+      entity, ComponentEditType::SceneCapture, "Scene Capture",
+      &ComponentEditSnapshot::sceneCapture, authoredEditable, false, true,
+      [entity](runtime::SceneCaptureComponent &c) {
+        bool modified = draw_reflected_component_fields(
+            "engine::runtime::SceneCaptureComponent", &c, g_showAdvanced);
+        draw_layer_mask_field("Culling Mask", c.cullingMask, &modified,
+                              LayerNameSet::Render);
+        draw_scene_capture_preview(entity, c);
+        return modified;
+      });
+}
+
 /// The sections that set how the whole scene looks: the Sky Light, and
 /// the Post Volume; both are asset picks, so Stop-only.
 void draw_scene_look_sections(runtime::Entity entity,
@@ -333,31 +368,7 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
                          &ComponentEditSnapshot::spotLight, kSpotLightTypeName,
                          access);
 
-  draw_component_section(
-      entity, ComponentEditType::ReflectionProbe, "Reflection Probe",
-      &ComponentEditSnapshot::reflectionProbe, authoredEditable, liveEditable,
-      true, [](runtime::ReflectionProbeComponent &c) {
-        const bool changed = draw_reflected_component_fields(
-            "engine::runtime::ReflectionProbeComponent", &c, g_showAdvanced);
-        // A probe keeps what it saw when it baked; moving it or changing
-        // its settings bakes it again, and this covers a changed scene.
-        if (ImGui::Button("Bake")) {
-          renderer::request_reflection_probe_bake();
-        }
-        ImGui::SetItemTooltip("Capture every reflection probe again, after "
-                              "the scene around them has changed");
-        return changed;
-      });
-
-  draw_component_section(
-      entity, ComponentEditType::SceneCapture, "Scene Capture",
-      &ComponentEditSnapshot::sceneCapture, authoredEditable, false, true,
-      [entity](runtime::SceneCaptureComponent &c) {
-        const bool modified = draw_reflected_component_fields(
-            "engine::runtime::SceneCaptureComponent", &c, g_showAdvanced);
-        draw_scene_capture_preview(entity, c);
-        return modified;
-      });
+  draw_offscreen_view_sections(entity, authoredEditable, liveEditable);
 
   draw_component_section(entity, ComponentEditType::Script, "Script",
                          &ComponentEditSnapshot::script, authoredEditable,

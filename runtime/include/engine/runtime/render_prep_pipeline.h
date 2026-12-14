@@ -21,6 +21,16 @@ namespace engine::runtime {
 /// by `sweepDistance` reaches the camera frustum, when a shadow-casting
 /// local light's range overlaps it, when a capture camera sees it, or when
 /// a reflection probe's capture sphere reaches it.
+/// `N` culling masks of every render layer: an offscreen view's default.
+template <std::size_t N>
+constexpr std::array<std::uint32_t, N> every_render_layer() noexcept {
+  std::array<std::uint32_t, N> masks{};
+  for (std::uint32_t &mask : masks) {
+    mask = math::kRenderLayersAll;
+  }
+  return masks;
+}
+
 struct RenderPrepAuxiliaryInputs final {
   struct LocalCaster final {
     math::Vec3 position{};
@@ -34,9 +44,15 @@ struct RenderPrepAuxiliaryInputs final {
       localCasters{};
   std::size_t captureCount = 0U;
   std::array<math::Mat4, renderer::kMaxSceneCaptures> captureViewProjections{};
-  /// Each probe's capture position and distance.
+  /// Each capture's culling mask: a draw on none of its layers gets no
+  /// capture bit for it.
+  std::array<std::uint32_t, renderer::kMaxSceneCaptures> captureMasks =
+      every_render_layer<renderer::kMaxSceneCaptures>();
+  /// Each probe's capture position and distance, and its culling mask.
   std::size_t probeCount = 0U;
   std::array<LocalCaster, renderer::kMaxReflectionProbes> probeSpheres{};
+  std::array<std::uint32_t, renderer::kMaxReflectionProbes> probeMasks =
+      every_render_layer<renderer::kMaxReflectionProbes>();
 };
 
 /// What render prep must keep beyond the camera frustum for the frame's

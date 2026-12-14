@@ -409,6 +409,25 @@ bool read_audio_source_component(const core::JsonParser &parser,
                                  const ReflectedComponentDescriptors &descs,
                                  AudioSourceComponent *outComponent) noexcept;
 
+// --- ReflectionProbe / SceneCapture (serialization_culled_views.cpp) ------
+
+/// Writes an offscreen view, `instance` of type `descriptor`, under `key`:
+/// its reflected fields, then its culling mask as "cullingMask" only when
+/// it leaves out a render layer, so a view that sets none keeps the form
+/// the reflected writer alone gave it.
+bool write_culled_view_component(core::JsonWriter &writer, const char *key,
+                                 const core::TypeDescriptor &descriptor,
+                                 const void *instance,
+                                 std::uint32_t cullingMask) noexcept;
+/// Reads an offscreen view written so into `instance` and `*cullingMask`:
+/// an absent mask is every layer; a malformed field refuses the whole
+/// component.
+bool read_culled_view_component(const core::JsonParser &parser,
+                                const core::JsonValue &value,
+                                const core::TypeDescriptor &descriptor,
+                                void *instance,
+                                std::uint32_t *cullingMask) noexcept;
+
 // --- PostVolumeComponent (serialization_post_volume.cpp) -----------------
 
 /// Writes the volume under kJsonKeyPostVolumeComponent: its reflected box,

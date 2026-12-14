@@ -1,10 +1,11 @@
-// Pins how scenes carry render layers (#937, #637): a mesh's layers and
+// Pins how scenes carry render layers (#937, #637, #1492): a mesh's layers and
 // Cast Shadows and a camera's culling and overlay masks round-trip exactly
 // through the production scene writer and reader, and save
 // byte-identically twice; a mesh and a camera left at their defaults write
 // none of the four keys,
 // so scenes that never set them keep their form; and a present value of the
 // wrong type refuses the load and leaves the destination World unchanged.
+// A reflection probe's and a scene capture's culling masks do the same.
 
 #include "engine/core/json.h"
 #include "engine/runtime/scene_serializer.h"
@@ -198,6 +199,77 @@ int check_malformed_values_refuse() noexcept {
   return 0;
 }
 
+/// A reflection probe's and a scene capture's culling masks round-trip,
+/// are written only when they leave out a layer, and refuse a malformed
+/// value (#1492).
+int check_offscreen_view_masks() noexcept {
+  std::unique_ptr<World> source = make_world();
+  std::unique_ptr<World> loaded = make_world();
+  if ((source == nullptr) || (loaded == nullptr)) {
+    return 60;
+  }
+  const engine::runtime::Entity masked = source->create_scene_object();
+  const engine::runtime::Entity plain = source->create_scene_object();
+  engine::runtime::ReflectionProbeComponent probe{};
+  probe.cullingMask = 0x00000003U;
+  engine::runtime::SceneCaptureComponent capture{};
+  capture.cullingMask = 0x80000001U;
+  if (!source->add_reflection_probe_component(masked, probe) ||
+      !source->add_scene_capture_component(masked, capture) ||
+      !source->add_reflection_probe_component(
+          plain, engine::runtime::ReflectionProbeComponent{}) ||
+      !source->add_scene_capture_component(
+          plain, engine::runtime::SceneCaptureComponent{})) {
+    return 61;
+  }
+  static SceneBuffer buffer{};
+  std::size_t size = 0U;
+  if (!save(*source, &buffer, &size) ||
+      !engine::runtime::load_scene(*loaded, buffer.data(), size)) {
+    return 62;
+  }
+  int written = 0;
+  for (std::size_t i = 0U; (i + 13U) <= size; ++i) {
+    written +=
+        (std::memcmp(buffer.data() + i, "\"cullingMask\"", 13U) == 0) ? 1 : 0;
+  }
+  std::uint32_t probeMasks = 0U;
+  std::uint32_t captureMasks = 0U;
+  loaded->for_each<engine::runtime::ReflectionProbeComponent>(
+      [&](engine::runtime::Entity,
+          const engine::runtime::ReflectionProbeComponent &c) {
+        probeMasks ^= c.cullingMask;
+      });
+  loaded->for_each<engine::runtime::SceneCaptureComponent>(
+      [&](engine::runtime::Entity,
+          const engine::runtime::SceneCaptureComponent &c) {
+        captureMasks ^= c.cullingMask;
+      });
+  // Each set holds the authored mask and the default every-layer one.
+  if ((written != 2) || (probeMasks != (0x00000003U ^ 0xFFFFFFFFU)) ||
+      (captureMasks != (0x80000001U ^ 0xFFFFFFFFU))) {
+    std::fprintf(stderr, "FAIL: %d masks written, probe %08x, capture %08x\n",
+                 written, probeMasks, captureMasks);
+    return 63;
+  }
+  static constexpr const char *kRefused[] = {
+      "{\"version\":6,\"entities\":[{\"components\":{"
+      "\"ReflectionProbeComponent\":{\"cullingMask\":\"all\"}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{"
+      "\"SceneCaptureComponent\":{\"cullingMask\":-2}}}]}",
+  };
+  int code = 63;
+  for (const char *scene : kRefused) {
+    ++code;
+    std::unique_ptr<World> world = make_world();
+    if ((world == nullptr) ||
+        engine::runtime::load_scene(*world, scene, std::strlen(scene))) {
+      return code;
+    }
+  }
+  return 0;
+}
+
 } // namespace
 
 int main() {
@@ -207,6 +279,9 @@ int main() {
   }
   if (result == 0) {
     result = check_malformed_values_refuse();
+  }
+  if (result == 0) {
+    result = check_offscreen_view_masks();
   }
   if (result != 0) {
     std::fprintf(stderr, "render_layer_serialization_test failed: %d\n",

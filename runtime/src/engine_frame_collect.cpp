@@ -184,6 +184,33 @@ float squared_distance_to_box(const math::Vec3 &point, const math::Vec3 &boxMin,
   return (dx * dx) + (dy * dy) + (dz * dz);
 }
 
+/// The request for `entity`'s probe: its box centred on the entity's world
+/// position, its capture and bake settings and its culling mask.
+renderer::ReflectionProbeRequest
+probe_request(const runtime::World &world, runtime::Entity entity,
+              const runtime::ReflectionProbeComponent &probe) noexcept {
+  const runtime::WorldTransform *wt =
+      world.get_world_transform_read_ptr(entity);
+  const math::Vec3 position =
+      (wt != nullptr) ? wt->position : math::Vec3(0.0F, 0.0F, 0.0F);
+  const math::Vec3 half(std::fabs(probe.boxExtents.x),
+                        std::fabs(probe.boxExtents.y),
+                        std::fabs(probe.boxExtents.z));
+  renderer::ReflectionProbeRequest request{};
+  request.id = world.persistent_id(entity);
+  request.position = position;
+  request.boxMin = math::sub(position, half);
+  request.boxMax = math::add(position, half);
+  request.captureDistance = probe.radius;
+  request.intensity = probe.intensity;
+  request.boxProjection = probe.boxProjection;
+  request.faceSize = probe.prefilteredResolution;
+  request.mipLevels = probe.mipLevels;
+  request.irradianceFaceSize = probe.irradianceResolution;
+  request.cullingMask = probe.cullingMask;
+  return request;
+}
+
 } // namespace
 
 // A probe's box is centred on its entity's world position, spans its
@@ -209,27 +236,9 @@ std::size_t collect_reflection_probes(const runtime::World &world,
     if (probe == nullptr) {
       continue;
     }
-    const runtime::Entity entity = world.reflection_probe_entity_at(i);
-    const runtime::WorldTransform *wt =
-        world.get_world_transform_read_ptr(entity);
-    const math::Vec3 position =
-        (wt != nullptr) ? wt->position : math::Vec3(0.0F, 0.0F, 0.0F);
-    const math::Vec3 half(std::fabs(probe->boxExtents.x),
-                          std::fabs(probe->boxExtents.y),
-                          std::fabs(probe->boxExtents.z));
-
-    renderer::ReflectionProbeRequest &request = candidates[candidateCount];
-    request = renderer::ReflectionProbeRequest{};
-    request.id = world.persistent_id(entity);
-    request.position = position;
-    request.boxMin = math::sub(position, half);
-    request.boxMax = math::add(position, half);
-    request.captureDistance = probe->radius;
-    request.intensity = probe->intensity;
-    request.boxProjection = probe->boxProjection;
-    request.faceSize = probe->prefilteredResolution;
-    request.mipLevels = probe->mipLevels;
-    request.irradianceFaceSize = probe->irradianceResolution;
+    const renderer::ReflectionProbeRequest &request =
+        candidates[candidateCount] =
+            probe_request(world, world.reflection_probe_entity_at(i), *probe);
     distances[candidateCount] =
         squared_distance_to_box(cameraPosition, request.boxMin, request.boxMax);
     ++candidateCount;
@@ -298,6 +307,7 @@ std::size_t collect_scene_captures(const runtime::World &world,
     request.camera.fovRadians = capture->fovRadians;
     request.camera.nearPlane = capture->nearPlane;
     request.camera.farPlane = capture->farPlane;
+    request.camera.cullingMask = capture->cullingMask;
     request.width = capture->width;
     request.height = capture->height;
     ++requestCount;

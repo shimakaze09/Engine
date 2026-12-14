@@ -278,7 +278,7 @@
     "parameters": [8]
    },
    "draw_component_sections": {
-    "lines": [136]
+    "lines": [112]
    }
   },
   "editor/src/editor_panels_inspector_custom.cpp": {
@@ -686,7 +686,7 @@
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
    "draw_offscreen_scene": {
-    "cognitive": [28],
+    "cognitive": [27],
     "lines": [99],
     "nesting": [5]
    }
@@ -737,9 +737,6 @@
   "renderer/src/command_buffer_reflection_probes.cpp": {
    "bake_probe": {
     "parameters": [7]
-   },
-   "capture_faces": {
-    "lines": [68]
    }
   },
   "renderer/src/gpu_profiler.cpp": {
@@ -891,9 +888,6 @@
    }
   },
   "runtime/src/engine_frame_collect.cpp": {
-   "collect_reflection_probes": {
-    "lines": [67]
-   },
    "collect_scene_lights": {
     "lines": [67]
    }

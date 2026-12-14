@@ -84,7 +84,8 @@ bool same_request(const ReflectionProbeRequest &a,
          (a.captureDistance == b.captureDistance) &&
          (a.intensity == b.intensity) && (a.boxProjection == b.boxProjection) &&
          (a.faceSize == b.faceSize) && (a.mipLevels == b.mipLevels) &&
-         (a.irradianceFaceSize == b.irradianceFaceSize);
+         (a.irradianceFaceSize == b.irradianceFaceSize) &&
+         (a.cullingMask == b.cullingMask);
 }
 
 void destroy_texture(const RenderDevice *dev,
@@ -251,6 +252,23 @@ RenderTargetHandle create_capture_target(const RenderDevice *dev,
   return dev->create_render_target(desc);
 }
 
+/// One cube face a probe captures: its forward and up vectors.
+struct FaceBasis final {
+  math::Vec3 forward;
+  math::Vec3 up;
+};
+
+/// +X, -X, +Y, -Y, +Z, -Z with the cubemap convention's up vectors, the
+/// same as the environment bake and the point shadow faces.
+constexpr std::array<FaceBasis, 6> kFaces = {{
+    {math::Vec3(1.0F, 0.0F, 0.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
+    {math::Vec3(-1.0F, 0.0F, 0.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
+    {math::Vec3(0.0F, 1.0F, 0.0F), math::Vec3(0.0F, 0.0F, 1.0F)},
+    {math::Vec3(0.0F, -1.0F, 0.0F), math::Vec3(0.0F, 0.0F, -1.0F)},
+    {math::Vec3(0.0F, 0.0F, 1.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
+    {math::Vec3(0.0F, 0.0F, -1.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
+}};
+
 /// Renders the six faces of the probe's surroundings into its capture
 /// cube: sky first, then the scene within the capture distance, in the
 /// cubemap face order and orientation the environment bake samples.
@@ -264,21 +282,6 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
   if (!ensure_capture_targets(slot, dev, faceSize)) {
     return false;
   }
-
-  // +X, -X, +Y, -Y, +Z, -Z with the cubemap convention's up vectors, the
-  // same as the environment bake and the point shadow faces.
-  struct FaceBasis final {
-    math::Vec3 forward;
-    math::Vec3 up;
-  };
-  constexpr std::array<FaceBasis, 6> kFaces = {{
-      {math::Vec3(1.0F, 0.0F, 0.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
-      {math::Vec3(-1.0F, 0.0F, 0.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
-      {math::Vec3(0.0F, 1.0F, 0.0F), math::Vec3(0.0F, 0.0F, 1.0F)},
-      {math::Vec3(0.0F, -1.0F, 0.0F), math::Vec3(0.0F, 0.0F, -1.0F)},
-      {math::Vec3(0.0F, 0.0F, 1.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
-      {math::Vec3(0.0F, 0.0F, -1.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
-  }};
 
   CameraState camera{};
   camera.position = request.position;
@@ -307,6 +310,7 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
         kFaces[face].up);
     faceCamera.projection = projection;
     faceCamera.auxiliaryMask = kPassReflectionProbe;
+    faceCamera.cullingMask = request.cullingMask;
     faceCamera.renderTarget = slot.captureCube;
     // Both sides of every triangle: a probe inside a single-sided mesh (a
     // room built from planes facing outward) still sees its walls, and a

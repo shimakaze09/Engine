@@ -12,11 +12,15 @@
 // sees it, in no shadow map, and nowhere once off-screen. A camera with
 // the default mask draws every layer, and the culling and overlay masks a
 // CameraManager evaluation carries are the ones the renderer's camera
-// gets.
+// gets. A scene capture's and a reflection probe's culling masks (#1492)
+// keep a hidden mesh for them only when they take in its layers, and a
+// camera-visible draw carries its mesh's layers for their flushes.
 
 #include "../render_prep_harness.h"
 #include "engine/core/job_system.h"
+#include "engine/math/transform.h"
 #include "engine/renderer/asset_database.h"
+#include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/runtime/camera_component_update.h"
@@ -137,7 +141,9 @@ struct Scene final {
   }
 };
 
-bool prepare(Scene &scene, std::uint32_t cullingMask) noexcept {
+bool prepare(Scene &scene, std::uint32_t cullingMask,
+             const engine::runtime::RenderPrepAuxiliaryInputs &inputs =
+                 auxiliary_inputs()) noexcept {
   renderer::CameraState camera{};
   camera.position = Vec3(0.0F, 0.0F, 10.0F);
   camera.target = Vec3(0.0F, 0.0F, 0.0F);
@@ -148,7 +154,6 @@ bool prepare(Scene &scene, std::uint32_t cullingMask) noexcept {
   if ((view.cullingMask != cullingMask) || (view.overlayMask != kOverlayMask)) {
     return false;
   }
-  const engine::runtime::RenderPrepAuxiliaryInputs inputs = auxiliary_inputs();
   return engine::tests::run_render_prep(scene.world.get(), scene.context.get(),
                                         scene.main.get(), scene.database.get(),
                                         scene.registry.get(), view, 256U,
@@ -171,6 +176,63 @@ int check_rows(const Scene &scene, const Row *rows,
     }
   }
   return failures;
+}
+
+/// The layers `entity`'s draw in `view` carries, or 0 when it has none.
+std::uint32_t layers_of(const renderer::CommandBufferView &view,
+                        Entity entity) noexcept {
+  for (std::uint32_t i = 0U; i < view.count; ++i) {
+    if (view.data[i].entity == entity.index) {
+      return view.data[i].layers;
+    }
+  }
+  return 0U;
+}
+
+/// The auxiliary inputs with a scene capture at (0, 0, -30) facing the
+/// probe's mesh at (0, 0, -40), and the capture's and the probe's culling
+/// masks set to `captureMask` and `probeMask`.
+engine::runtime::RenderPrepAuxiliaryInputs
+offscreen_inputs(std::uint32_t captureMask, std::uint32_t probeMask) noexcept {
+  engine::runtime::RenderPrepAuxiliaryInputs inputs = auxiliary_inputs();
+  renderer::CameraState capture{};
+  capture.position = Vec3(0.0F, 0.0F, -30.0F);
+  capture.target = Vec3(0.0F, 0.0F, -40.0F);
+  inputs.captureCount = 1U;
+  inputs.captureViewProjections[0] = engine::math::mul(
+      renderer::camera_projection_matrix(capture, 1.0F),
+      engine::math::look_at(capture.position, capture.target, capture.up));
+  inputs.captureMasks[0] = captureMask;
+  inputs.probeMasks[0] = probeMask;
+  return inputs;
+}
+
+/// A capture and a probe whose culling masks take in the hidden mesh's
+/// layer 1 keep it for themselves; masks of layer 0 alone leave it out,
+/// and a camera-visible draw carries its mesh's layers, which an
+/// offscreen view's flush culls the main list by.
+int check_offscreen_masks(Scene &scene, Entity hidden, Entity shared) {
+  const std::uint32_t capture = renderer::kPassCaptureBase;
+  const std::uint32_t probe = renderer::kPassReflectionProbe;
+  if (!prepare(scene, kCameraMask, offscreen_inputs(0x2U, 0x2U))) {
+    return 40;
+  }
+  const std::uint32_t kept = bits_of(scene.auxiliary->view(), hidden);
+  const std::uint32_t sharedLayers = layers_of(scene.main->view(), shared);
+  if (!prepare(scene, kCameraMask, offscreen_inputs(0x1U, 0x1U))) {
+    return 41;
+  }
+  const std::uint32_t left = bits_of(scene.auxiliary->view(), hidden);
+  std::printf("render_prep_layers: masks taking layer 1 %08x, leaving it out "
+              "%08x; a shared draw's layers %08x\n",
+              kept, left, sharedLayers);
+  if (kept != (capture | probe)) {
+    return 42;
+  }
+  if (left != kAbsent) {
+    return 43;
+  }
+  return (sharedLayers == 0x6U) ? 0 : 44;
 }
 
 /// A CameraManager evaluation hands the winning camera's culling and
@@ -255,7 +317,12 @@ int main() {
   // Every layer drawn: the layer-1 mesh is the camera's again.
   const bool everything = prepare(scene, engine::math::kRenderLayersAll);
   const std::uint32_t hiddenBits = bits_of(scene.main->view(), rows[2].entity);
+  const int offscreen =
+      check_offscreen_masks(scene, rows[4].entity, rows[1].entity);
   engine::core::shutdown_job_system();
+  if (offscreen != 0) {
+    return offscreen;
+  }
   if (!masked || !everything) {
     return 5;
   }
