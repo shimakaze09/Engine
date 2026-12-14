@@ -1,0 +1,187 @@
+// Implements the glTF material cook declared in gltf_material_cook.h:
+// each glTF material becomes the renderer's own material document,
+// written by its material writer, with each texture named by the
+// identity of the image's .meta, so the material is exactly what the
+// editor would save.
+
+#include "gltf_material_cook.h"
+
+#include <cstdio>
+#include <filesystem>
+#include <unordered_set>
+
+#include "anim_cook.h"
+#include "engine/content/asset_sidecar.h"
+#include "engine/core/atomic_file.h"
+#include "engine/core/json.h"
+
+namespace engine::tools {
+namespace {
+
+/// Exit code for a material sub-asset that cannot be written.
+constexpr int kMaterialCookFailed = 25;
+
+/// The identity of the image `view` samples: the GUID of the .meta beside
+/// it, or a nil ref (named on stderr by `material` and `slot`) when it is
+/// embedded or has none. An empty view is a nil ref and says nothing.
+core::AssetRef texture_ref(const cgltf_texture_view &view,
+                           const cgltf_material &material, const char *slot,
+                           const char *inputPath) {
+  const char *name = (material.name != nullptr) ? material.name : "";
+  if ((view.texture == nullptr) || (view.texture->image == nullptr)) {
+    return core::AssetRef{};
+  }
+  if (view.texcoord != 0) {
+    std::fprintf(stderr,
+                 "warning: material '%s' %s texture samples TEXCOORD_%d; a "
+                 "material samples the first UV set\n",
+                 name, slot, static_cast<int>(view.texcoord));
+  }
+  const cgltf_image &image = *view.texture->image;
+  if ((image.uri == nullptr) || (image.buffer_view != nullptr) ||
+      (std::string(image.uri).rfind("data:", 0U) == 0U)) {
+    std::fprintf(stderr,
+                 "warning: material '%s' %s texture: an embedded image has no "
+                 "identity to name; import it as a file beside the source\n",
+                 name, slot);
+    return core::AssetRef{};
+  }
+  std::string uri(image.uri);
+  uri.resize(cgltf_decode_uri(uri.data()));
+  const std::filesystem::path imagePath =
+      std::filesystem::path(inputPath).parent_path() / uri;
+  content::AssetSidecar sidecar{};
+  if (content::read_asset_sidecar(imagePath.string().c_str(), &sidecar) !=
+      content::SidecarReadResult::Ok) {
+    std::fprintf(stderr,
+                 "warning: material '%s' %s texture: %s has no readable "
+                 ".meta, so it has no identity to name; import it "
+                 "(asset_packer --init-meta)\n",
+                 name, slot, imagePath.generic_string().c_str());
+    return core::AssetRef{};
+  }
+  return core::asset_ref_primary(sidecar.guid);
+}
+
+/// The name a material's sub-asset takes, recorded in `usedNames`; false
+/// when it collides with one another material took.
+bool material_name(const cgltf_data &data, const cgltf_material &material,
+                   std::unordered_set<std::string> *usedNames,
+                   std::string *outName) {
+  const auto index = static_cast<std::size_t>(&material - data.materials);
+  const std::string fallback = "material" + std::to_string(index);
+  const bool named = (material.name != nullptr) && (material.name[0] != '\0');
+  return derive_unique_clip_name(named ? std::string(material.name) : fallback,
+                                 index, usedNames, outName) ||
+         derive_unique_clip_name(fallback, index, usedNames, outName);
+}
+
+/// Writes `material` as the material document at `path`, committed
+/// atomically; false after naming the failure on stderr.
+bool write_material_file(const cgltf_material &material, const char *inputPath,
+                         const std::string &path) {
+  renderer::Material params{};
+  renderer::MaterialTextureRefs textures{};
+  material_from_gltf(material, inputPath, &params, &textures);
+  core::JsonWriter writer{core::JsonLayout::Lines};
+  renderer::write_material_document(writer, params, textures);
+  if (!writer.ok() || !core::atomic_write_file(path.c_str(), writer.result(),
+                                               writer.result_size())) {
+    std::fprintf(stderr, "error: failed to write material: %s\n", path.c_str());
+    return false;
+  }
+  return true;
+}
+
+/// Whether `material` is among `cooked` already.
+bool cooked_already(const std::vector<CookedMaterial> &cooked,
+                    const cgltf_material *material) {
+  for (const CookedMaterial &entry : cooked) {
+    if (entry.material == material) {
+      return true;
+    }
+  }
+  return false;
+}
+
+} // namespace
+
+void material_from_gltf(const cgltf_material &material, const char *inputPath,
+                        renderer::Material *outParams,
+                        renderer::MaterialTextureRefs *outTextures) {
+  renderer::Material &params = *outParams;
+  renderer::MaterialTextureRefs &textures = *outTextures;
+  params = renderer::Material{};
+  textures = renderer::MaterialTextureRefs{};
+  // cgltf gives a material without pbrMetallicRoughness the spec's
+  // defaults, so the factors are read either way.
+  const cgltf_pbr_metallic_roughness &pbr = material.pbr_metallic_roughness;
+  params.albedo = math::Vec3(pbr.base_color_factor[0], pbr.base_color_factor[1],
+                             pbr.base_color_factor[2]);
+  params.metallic = pbr.metallic_factor;
+  params.roughness = pbr.roughness_factor;
+  const float strength = material.has_emissive_strength
+                             ? material.emissive_strength.emissive_strength
+                             : 1.0F;
+  params.emissive = math::Vec3(material.emissive_factor[0] * strength,
+                               material.emissive_factor[1] * strength,
+                               material.emissive_factor[2] * strength);
+  if (material.alpha_mode == cgltf_alpha_mode_mask) {
+    params.alphaMode = renderer::AlphaMode::Mask;
+    params.alphaCutoff = material.alpha_cutoff;
+  } else if (material.alpha_mode == cgltf_alpha_mode_blend) {
+    params.alphaMode = renderer::AlphaMode::Blend;
+    params.opacity = pbr.base_color_factor[3];
+  }
+  if (material.unlit) {
+    params.shadingModel = renderer::ShadingModel::Unlit;
+  }
+  if (pbr.base_color_texture.has_transform) {
+    const cgltf_texture_transform &transform = pbr.base_color_texture.transform;
+    params.uvTiling = math::Vec2(transform.scale[0], transform.scale[1]);
+    params.uvOffset = math::Vec2(transform.offset[0], transform.offset[1]);
+  }
+  textures.albedo =
+      texture_ref(pbr.base_color_texture, material, "albedo", inputPath);
+  textures.metallicRoughness = texture_ref(
+      pbr.metallic_roughness_texture, material, "metallicRoughness", inputPath);
+  textures.emissive =
+      texture_ref(material.emissive_texture, material, "emissive", inputPath);
+  textures.occlusion =
+      texture_ref(material.occlusion_texture, material, "occlusion", inputPath);
+}
+
+int cook_gltf_materials(const cgltf_data &data, const char *inputPath,
+                        const std::string &base,
+                        const std::vector<CookedPrimitive> &primitives,
+                        std::vector<std::string> *outputs,
+                        std::vector<CookedMaterial> *outMaterials) {
+  std::unordered_set<std::string> usedNames{};
+  for (const CookedPrimitive &primitive : primitives) {
+    const cgltf_material *material =
+        data.meshes[primitive.mesh].primitives[primitive.primitive].material;
+    if ((material == nullptr) || cooked_already(*outMaterials, material)) {
+      continue;
+    }
+    std::string name{};
+    if (!material_name(data, *material, &usedNames, &name)) {
+      std::fprintf(stderr,
+                   "warning: not imported: material %zu: its sub-asset name "
+                   "\"%s\" is taken by another material, so its sections "
+                   "draw with slot 0's\n",
+                   static_cast<std::size_t>(material - data.materials),
+                   name.c_str());
+      continue;
+    }
+    const std::string path = base + "." + name + ".mat";
+    if (!write_material_file(*material, inputPath, path)) {
+      return kMaterialCookFailed;
+    }
+    std::printf("cooked material: %s\n", path.c_str());
+    outputs->push_back(path);
+    outMaterials->push_back(CookedMaterial{material, path});
+  }
+  return 0;
+}
+
+} // namespace engine::tools

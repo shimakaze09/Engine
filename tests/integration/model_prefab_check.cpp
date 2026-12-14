@@ -156,8 +156,15 @@ void check_hierarchy(const World &world, const engine::core::AssetGuid &guid,
         "a node without a mesh carries none");
 }
 
+/// The reference to the source's sub-asset `name`.
+engine::core::AssetRef sub_asset(const engine::core::AssetGuid &guid,
+                                 const char *name) {
+  return engine::core::AssetRef{guid, engine::content::asset_local_id(name)};
+}
+
 /// model_hierarchy.gltf cooked Y-up under primitivesAsSections: the
-/// crate mesh's two primitives are one mesh of sections on Load itself.
+/// crate mesh's two primitives are one mesh of sections on Load itself,
+/// each section naming its glTF material's material sub-asset.
 void check_sections(const World &world, const engine::core::AssetGuid &guid) {
   check(alive(world) == 7U, "the root and six nodes, no member per primitive");
   check(named(world, "Crate_0") == kInvalidEntity,
@@ -165,16 +172,23 @@ void check_sections(const World &world, const engine::core::AssetGuid &guid) {
   check(under(world, "Lamp", "Load") && under(world, "Load", "Cart"),
         "the nodes hang where the glTF puts them");
   const engine::runtime::MeshComponent crate = mesh_of(world, "Load");
-  check(crate.meshRef ==
-            engine::core::AssetRef{
-                guid, engine::content::asset_local_id("Crate.mesh")},
+  check(crate.meshRef == sub_asset(guid, "Crate.mesh"),
         "the node names its mesh of sections");
   check(vec_is(crate.albedo, 0.5F, 0.25F, 0.125F) && (crate.opacity == 1.0F),
         "it takes its first section's material's factors");
-  check(
-      mesh_of(world, "Wheel").meshRef ==
-          engine::core::AssetRef{guid, engine::content::asset_local_id("mesh")},
-      "the selected mesh's node names the primary");
+  check(crate.materialRef == sub_asset(guid, "Wood.mat"),
+        "slot 0 names the first section's material sub-asset");
+  engine::runtime::MaterialSlotsComponent slots{};
+  check(world.get_material_slots(named(world, "Load"), &slots) &&
+            (slots.materialRefs[0] == sub_asset(guid, "Glass.mat")) &&
+            !engine::core::asset_ref_is_valid(slots.materialRefs[1]),
+        "slot 1 names the second's, and no slot past the mesh's is set");
+  const engine::runtime::MeshComponent wheel = mesh_of(world, "Wheel");
+  check(wheel.meshRef == sub_asset(guid, "mesh"),
+        "the selected mesh's node names the primary");
+  check((wheel.materialRef == sub_asset(guid, "Red.mat")) &&
+            !world.get_material_slots(named(world, "Wheel"), &slots),
+        "a mesh of one section names its material and has no more slots");
 }
 
 void check_skinned(const World &world, const engine::core::AssetGuid &guid) {

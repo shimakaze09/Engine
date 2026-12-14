@@ -1307,11 +1307,17 @@ Tool behavior:
   primitives become one mesh's sections in order, the vertices taking
   every stream any of them has (a primitive without UVs gets zeros, one
   without colours white), and a section's slot numbers its glTF material
-  among the mesh's distinct ones as they first appear. Under
+  among the mesh's distinct ones as they first appear. Each of those glTF
+  materials cooks to `<source>.<material>.mat`, written by the
+  renderer's own material writer: its factors (the spec's defaults where
+  it gives none), emissive strength, alpha mode, unlit shading and base
+  colour texture transform, and each texture named by its image's
+  `.meta`; an embedded image, or one not imported, is named on stderr
+  and left out (`engine_unit_gltf_material_cook`). Under
   `importAllPrimitives` too, every other mesh cooks the same way to
   `<source>.<mesh>.mesh`, and the model prefab gives a node one entity
-  for its mesh, with its first section's material
-  (`engine_unit_mesh_sections_cook`,
+  for its mesh, its Mesh component naming slot 0's material and a
+  Material Slots component the rest (`engine_unit_mesh_sections_cook`,
   `engine_integration_asset_packer_mesh_sections`,
   `engine_integration_asset_packer_model_prefab`)
 - Keys a cook to no host: the stamp reads `PLATFORM Any`, so a cook

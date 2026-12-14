@@ -24,6 +24,13 @@ struct CookedPrimitive final {
   std::string path{};
 };
 
+/// One glTF material the cook wrote as a material sub-asset, and the
+/// file it went to.
+struct CookedMaterial final {
+  const cgltf_material *material = nullptr;
+  std::string path{};
+};
+
 /// What the model prefab is built from.
 struct ModelPrefabCook final {
   /// The source, whose ".meta" identity names every cooked mesh.
@@ -37,6 +44,9 @@ struct ModelPrefabCook final {
   const ImportSettings *settings = nullptr;
   /// Every primitive cooked, so a node's primitive names its mesh.
   const std::vector<CookedPrimitive> *primitives = nullptr;
+  /// Every glTF material cooked as a material sub-asset, so a mesh of
+  /// sections names each section's; null when none was.
+  const std::vector<CookedMaterial> *materials = nullptr;
 };
 
 /// Writes the prefab of `data`'s default scene (else its first, else

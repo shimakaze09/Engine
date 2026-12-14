@@ -56,10 +56,12 @@ struct MeshImportSettings final {
   /// section each, as Unity's and Unreal's importers make one mesh of a
   /// model's submeshes: a section's material slot numbers its glTF
   /// material among the mesh's distinct ones, in the order they first
-  /// appear. primitiveIndex is then unused. Under importAllPrimitives
+  /// appear. primitiveIndex is then unused. Each glTF material a cooked
+  /// mesh uses becomes a material sub-asset. Under importAllPrimitives
   /// every other glTF mesh is cooked the same way, one sub-asset each,
-  /// and the model prefab gives each node one entity for its mesh. Off
-  /// cooks one primitive per mesh. Written only when on.
+  /// and the model prefab gives each node one entity for its mesh, naming
+  /// each section's material. Off cooks one primitive per mesh. Written
+  /// only when on.
   bool primitivesAsSections = false;
 
   friend constexpr bool operator==(const MeshImportSettings &,

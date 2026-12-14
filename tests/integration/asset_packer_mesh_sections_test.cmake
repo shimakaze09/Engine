@@ -2,15 +2,16 @@
 # a file of 2 meshes x 2 primitives, each primitive its own material:
 # - on, the selected mesh's two primitives cook into <stem>.mesh, a v4
 #   mesh of two sections with slots 0 and 1, its .cookmeta recording the
-#   format, the layout and both primitives as cooked there, and the other
-#   mesh named on stderr as not imported;
-# - with importAllPrimitives too, the other mesh cooks the same way into
-#   <stem>.<mesh>.mesh, named in the cook stamp with a local id, and
-#   nothing is reported as not imported;
+#   format, the layout and both primitives as cooked there, its two glTF
+#   materials into <stem>.<material>.mat, named in the cook stamp, and the
+#   other mesh named on stderr as not imported;
+# - with importAllPrimitives too, the other mesh and its materials cook
+#   the same way, <stem>.<mesh>.mesh named in the cook stamp with a local
+#   id, and nothing is reported as not imported;
 # - with the other mesh selected, it is <stem>.mesh and the first is the
 #   sub-asset;
-# - switched off, the meshes of sections are retired and one primitive
-#   per .mesh cooks again.
+# - switched off, the meshes of sections and the materials are retired and
+#   one primitive per .mesh cooks again.
 
 if(NOT DEFINED ASSET_PACKER OR NOT DEFINED MULTI_GLTF OR NOT DEFINED WORKDIR)
     message(FATAL_ERROR "ASSET_PACKER, MULTI_GLTF, WORKDIR required")
@@ -124,6 +125,16 @@ expect("${cook_error}" "not imported: mesh 1 'Props' (2 primitives)"
        "the mesh left out")
 expect_not("${cook_error}" "(material 'Hair')"
            "the selected mesh's second primitive")
+expect_file("${WORKDIR}/${stem}.Skin.mat" "the first section's material")
+expect_file("${WORKDIR}/${stem}.Hair.mat" "the second section's material")
+expect_no_file("${WORKDIR}/${stem}.Wood.mat" "a material of the mesh left out")
+file(STRINGS "${primary}.cookstamp" assets REGEX "^ASSET ")
+foreach(sub "${stem}.Skin.mat" "${stem}.Hair.mat")
+    string(REGEX MATCH "ASSET [0-9a-f]+ ${sub}" hit "${assets}")
+    if(hit STREQUAL "")
+        message(FATAL_ERROR "the stamp names no local id for ${sub}:\n${assets}")
+    endif()
+endforeach()
 
 # With importAllPrimitives, the other mesh is a mesh of sections too.
 write_meta("\"primitivesAsSections\":true,\"importAllPrimitives\":true")
@@ -138,7 +149,8 @@ expect_json("${meta}" "${stem}.Props.mesh" "mesh 1 primitive 1"
             sourceContents 3 output)
 expect_json("${meta}" "${stem}.prefab" "the model prefab" modelPrefab)
 file(STRINGS "${primary}.cookstamp" assets REGEX "^ASSET ")
-foreach(sub "${stem}.mesh" "${stem}.Props.mesh" "${stem}.prefab")
+foreach(sub "${stem}.mesh" "${stem}.Props.mesh" "${stem}.prefab"
+        "${stem}.Wood.mat" "${stem}.Metal.mat")
     string(REGEX MATCH "ASSET [0-9a-f]+ ${sub}" hit "${assets}")
     if(hit STREQUAL "")
         message(FATAL_ERROR "the stamp names no local id for ${sub}:\n${assets}")
@@ -162,10 +174,14 @@ write_meta("\"importAllPrimitives\":true")
 cook()
 expect_no_file("${WORKDIR}/${stem}.Body.mesh" "off")
 expect_no_file("${WORKDIR}/${stem}.Body.mesh.cookmeta" "off")
+foreach(material Skin Hair Wood Metal)
+    expect_no_file("${WORKDIR}/${stem}.${material}.mat" "off: the materials")
+endforeach()
 expect_file("${WORKDIR}/${stem}.Body_1.mesh" "off: one primitive per mesh")
 file(READ "${primary}" words OFFSET 4 LIMIT 4 HEX)
 if(NOT words STREQUAL "01000000")
     message(FATAL_ERROR "off: the primary is version ${words}, not 1")
 endif()
 
-message(STATUS "a mesh's primitives cook as its sections, and off retires them")
+message(STATUS "a mesh's primitives cook as its sections with their "
+    "materials, and off retires them")

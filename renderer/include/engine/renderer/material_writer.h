@@ -5,13 +5,16 @@
 // atomic replacement (core::atomic_write_file): a write, flush, or rename
 // failure leaves the previous file on disk completely untouched. Members it
 // does not write, a newer build's, are carried from the file on disk
-// verbatim.
+// verbatim. A tool with no catalog serializes a parentless material from
+// its textures' identities through the same field writer.
 
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/core/asset_identity.h"
+#include "engine/core/json.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/material.h"
 #include "engine/renderer/material_parameter_values.h"
@@ -56,5 +59,27 @@ bool save_material_asset(
     const Material &params, const MaterialTextureSlots &textureSlots,
     const MaterialParent &parent,
     const MaterialParameterValues *parameters = nullptr) noexcept;
+
+/// The persistent identity of each texture a material samples, by
+/// MaterialTextureSlots member; a nil ref leaves that slot empty.
+struct MaterialTextureRefs final {
+  core::AssetRef albedo{};
+  core::AssetRef metallicRoughness{};
+  core::AssetRef emissive{};
+  core::AssetRef occlusion{};
+  core::AssetRef opacity{};
+};
+
+/// Serializes a material with no parent and no parameters into `writer`
+/// as the whole document, byte for byte what save_material_asset writes
+/// for the same values: every field of `params`, one per line, then a
+/// "textures" object naming each valid ref of `textures` (left out when
+/// none is). For a writer with no catalog to resolve textures through,
+/// such as the asset packer's glTF material cook; the caller checks
+/// writer.ok() and commits writer.result() itself. `writer` must be
+/// empty and use JsonLayout::Lines for the bytes to match. Cannot fail
+/// otherwise; allocates as JsonWriter does.
+void write_material_document(core::JsonWriter &writer, const Material &params,
+                             const MaterialTextureRefs &textures) noexcept;
 
 } // namespace engine::renderer

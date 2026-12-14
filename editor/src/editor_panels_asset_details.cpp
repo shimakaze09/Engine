@@ -138,8 +138,9 @@ void draw_mesh_import_settings(const char *path,
       ImGui::Checkbox("Primitives As Sections", &edited.primitivesAsSections);
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip("Cook all of a mesh's primitives into one .mesh, a "
-                      "section each with its own material slot, instead of "
-                      "one primitive per .mesh.");
+                      "section each with its own material slot, and each "
+                      "of its materials into a .mat, instead of one "
+                      "primitive per .mesh.");
   }
 
   if (!changed) {
