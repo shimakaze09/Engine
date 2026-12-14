@@ -64,7 +64,8 @@ bool resolve_surface_params(ForwardPrograms &programs, const RenderDevice *dev,
 /// The view, time and environment parameters, all optional: the view
 /// matrix only the cascade selection reads, the instancing toggle (the
 /// bgfx port has none), the camera's forward direction, image-based
-/// lighting and the reflection probe, the foliage wind and both fogs.
+/// lighting and the reflection probe, the mesh's optional streams, the
+/// foliage wind and both fogs.
 void resolve_scene_params(ForwardPrograms &programs, const RenderDevice *dev,
                           DeviceProgramHandle p) noexcept {
   programs.viewLocation = dev->shader_param(p, "u_viewMatrix");
@@ -80,6 +81,7 @@ void resolve_scene_params(ForwardPrograms &programs, const RenderDevice *dev,
   programs.probeBoxMinLoc = dev->shader_param(p, "uProbeBoxMin");
   programs.probeBoxMaxLoc = dev->shader_param(p, "uProbeBoxMax");
   programs.probeCenterLoc = dev->shader_param(p, "uProbeCenter");
+  programs.meshStreams = mesh_stream_params(dev, p);
   programs.foliageWindStrengthLocation =
       dev->shader_param(p, "uFoliageWindStrength");
   programs.foliageWindFrequencyLocation =

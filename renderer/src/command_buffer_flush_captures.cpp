@@ -167,7 +167,6 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
     for (std::size_t cursor = start;
          (view.data != nullptr) &&
          next_program_run(view, &cursor, end, &run);) {
-      bool bound = false;
       for (std::size_t i = run.first; i < (run.first + run.count); ++i) {
         const DrawCommand &command = view.data[i];
         if ((requiredMask != 0U) && ((command.passMask & requiredMask) == 0U)) {
@@ -178,13 +177,13 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
             (mesh->vertexCount == 0U)) {
           continue;
         }
-        if (!bound) {
-          bindProgramForRun(shading_program(programs, run.programId));
-          bound = true;
-        }
+        // Bound at the run's first drawable command; the rest find it
+        // bound already.
+        bindProgramForRun(shading_program(programs, run.programId));
         select_forward_command_lights(program, backend, dev, command, *mesh,
                                       &bindings);
         upload_forward_material(program, backend, dev, command, &bindings);
+        upload_mesh_streams(dev, programs.meshStreams, *mesh);
         draw_forward_command(program, dev, run.programId, command, *mesh,
                              viewProjection, inputs.frameStats);
       }

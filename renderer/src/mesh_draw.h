@@ -1,7 +1,8 @@
 // Declares how a pass draws one section of an uploaded mesh: its run of
 // indices, or every vertex of a mesh without indices, once or instanced.
 // Every pass that draws a mesh goes through here, so a section's range
-// has one place it turns into a device draw.
+// has one place it turns into a device draw. A surface program also reads
+// which optional vertex streams the mesh carries, uploaded from here.
 
 #pragma once
 
@@ -11,6 +12,34 @@
 #include <cstdint>
 
 namespace engine::renderer {
+
+/// The parameters through which a surface program reads which optional
+/// vertex streams the drawn mesh carries: uHasVertexColor, nonzero when
+/// it has colours. A program reads a stream only when its flag is set,
+/// since a missing stream's attribute reads other vertex data.
+struct MeshStreamParams final {
+  ShaderParam hasVertexColor{};
+};
+
+/// Resolves `program`'s; a parameter the program lacks stays invalid,
+/// and uploading through it does nothing. Inline, as the program loaders
+/// that call it are built into test binaries that draw nothing. Render
+/// thread.
+inline MeshStreamParams
+mesh_stream_params(const RenderDevice *dev,
+                   DeviceProgramHandle program) noexcept {
+  return MeshStreamParams{dev->shader_param(program, "uHasVertexColor")};
+}
+
+/// Uploads which streams `mesh` carries through `params`, for the draws
+/// of `mesh` that follow. Render thread.
+inline void upload_mesh_streams(const RenderDevice *dev,
+                                const MeshStreamParams &params,
+                                const GpuMesh &mesh) noexcept {
+  if (params.hasVertexColor.valid()) {
+    dev->set_param_f32(params.hasVertexColor, mesh.hasColor ? 1.0F : 0.0F);
+  }
+}
 
 /// Draws section `section` of `mesh` once with the bound program and
 /// state, and returns the triangles it drew. Render thread.

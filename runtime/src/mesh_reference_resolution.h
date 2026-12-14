@@ -1,5 +1,5 @@
-// Declares the pass that turns the mesh references a World carries into
-// streaming loads by way of the asset catalog, and the catalog note a
+// Declares the pass that turns the mesh and material references a World
+// carries into loads by way of the asset catalog, and the catalog note a
 // path-driven load leaves behind. A saved scene stores mesh identity as an
 // id; the catalog maps the id back to the path the bytes live at, so a
 // reopened scene draws its meshes with no script naming them. A reference
@@ -62,12 +62,16 @@ struct MeshResolutionPass final {
   std::size_t bound = 0U;
   /// Authored references that named no catalogued asset.
   std::size_t unbound = 0U;
+  /// Materials loaded this pass, from wherever the catalog places them.
+  std::size_t materialsLoaded = 0U;
 };
 
 /// Binds every authored asset reference the World carries to the id the
 /// catalog currently gives that asset, then requests a streaming load for
 /// every mesh so bound whose asset is Unloaded and whose id the catalog
-/// maps to a mesh path.
+/// maps to a mesh path, and loads every material a Mesh or Material Slots
+/// component names that is not loaded, from the catalog's path for it
+/// wherever it lives.
 ///
 /// The World is mutable because binding is the point: a reference is the
 /// authored identity a document carries, and the id beside it is this
@@ -76,10 +80,12 @@ struct MeshResolutionPass final {
 /// — a runtime load by path, or a built-in the bootstrap placed — carries
 /// no reference and keeps the id it has.
 ///
-/// Loading, Ready and Failed ids are left as they are, so a failed load is
-/// not retried every frame. Runs once per frame; its cost is one table
-/// probe per reference and it never allocates. `reports` keeps the
-/// references and ids already logged.
+/// Loading, Ready and Failed ids are left as they are, and a material that
+/// failed to load is in `reports`, so a failed load is not retried every
+/// frame. Runs once per frame on the main thread; its cost is one table
+/// probe per reference, and it allocates only to read a material's file
+/// the first time it is met. `reports` keeps the references and ids
+/// already logged.
 MeshResolutionPass request_referenced_mesh_assets(
     runtime::World &world, runtime::EngineAssetDatabaseService *service,
     UnresolvedMeshReports *reports) noexcept;
