@@ -6,10 +6,9 @@
 
 #include <cstddef>
 
-#include "engine/core/logging.h"
-#include "engine/renderer/texture_loader.h"
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
+#include "engine/core/logging.h"
 
 namespace engine::renderer {
 
@@ -74,92 +73,6 @@ bool upload_bone_palette(const RenderDevice *dev, std::uint32_t paletteIndex,
       bonesParam, &palette.joints[0].columns[0].x,
       static_cast<std::int32_t>(palette.jointCount));
   return true;
-}
-
-void upload_skinned_gbuffer_uniforms(
-    const BackendState &backend, const RenderDevice *dev,
-    const math::Mat4 &view, const math::Mat4 &projection, float timeSeconds,
-    const DrawCommand &command, const math::Mat4 &model,
-    const float *normalMatrix, DeviceTextureHandle *inOutBoundAlbedoTex,
-    DeviceTextureHandle inOutBoundMaterialTex[4]) noexcept {
-  if (backend.gbufSkinnedViewLoc.valid()) {
-    dev->set_param_mat4(backend.gbufSkinnedViewLoc, &view.columns[0].x);
-  }
-  if (backend.gbufSkinnedProjectionLoc.valid()) {
-    dev->set_param_mat4(backend.gbufSkinnedProjectionLoc,
-                          &projection.columns[0].x);
-  }
-  if (backend.gbufSkinnedTimeLoc.valid()) {
-    dev->set_param_f32(backend.gbufSkinnedTimeLoc, timeSeconds);
-  }
-  if (backend.gbufSkinnedUseInstancingLoc.valid()) {
-    dev->set_param_i32(backend.gbufSkinnedUseInstancingLoc, 0);
-  }
-  if (backend.gbufSkinnedModelLoc.valid()) {
-    dev->set_param_mat4(backend.gbufSkinnedModelLoc, &model.columns[0].x);
-  }
-  if ((backend.gbufSkinnedNormalMatrixLoc.valid()) && (normalMatrix != nullptr)) {
-    dev->set_param_mat3(backend.gbufSkinnedNormalMatrixLoc, normalMatrix);
-  }
-  if (backend.gbufSkinnedAlbedoLoc.valid()) {
-    dev->set_param_vec3(backend.gbufSkinnedAlbedoLoc,
-                          &command.material.albedo.x);
-  }
-  if (backend.gbufSkinnedMetallicLoc.valid()) {
-    dev->set_param_f32(backend.gbufSkinnedMetallicLoc,
-                           command.material.metallic);
-  }
-  if (backend.gbufSkinnedRoughnessLoc.valid()) {
-    dev->set_param_f32(backend.gbufSkinnedRoughnessLoc,
-                           command.material.roughness);
-  }
-  if (backend.gbufSkinnedAOLoc.valid()) {
-    dev->set_param_f32(backend.gbufSkinnedAOLoc, 1.0F);
-  }
-  if (backend.gbufSkinnedEmissiveLoc.valid()) {
-    dev->set_param_vec3(backend.gbufSkinnedEmissiveLoc,
-                          &command.material.emissive.x);
-  }
-
-  const DeviceTextureHandle albedoTex =
-      texture_device_handle(command.material.albedoTexture);
-  const bool hasAlbedoTex =
-      (command.material.albedoTexture != kInvalidTextureHandle) &&
-      (albedoTex != kInvalidDeviceTexture);
-  if (backend.gbufSkinnedAlbedoTextureLoc.valid()) {
-    dev->set_param_i32(backend.gbufSkinnedAlbedoTextureLoc, 0);
-  }
-  if (backend.gbufSkinnedHasAlbedoTextureLoc.valid()) {
-    dev->set_param_i32(backend.gbufSkinnedHasAlbedoTextureLoc,
-                         hasAlbedoTex ? 1 : 0);
-  }
-  if (inOutBoundAlbedoTex != nullptr) {
-    const DeviceTextureHandle wanted =
-        hasAlbedoTex ? albedoTex : kInvalidDeviceTexture;
-    if (*inOutBoundAlbedoTex != wanted) {
-      dev->bind_texture_slot(0U, wanted);
-      *inOutBoundAlbedoTex = wanted;
-    }
-  }
-
-  if (inOutBoundMaterialTex != nullptr) {
-    const MaterialTextureUniformLocs locs{
-        backend.gbufSkinnedHasMetallicRoughnessTextureLoc,
-        backend.gbufSkinnedMetallicRoughnessTextureLoc,
-        backend.gbufSkinnedHasEmissiveTextureLoc,
-        backend.gbufSkinnedEmissiveTextureLoc,
-        backend.gbufSkinnedHasOcclusionTextureLoc,
-        backend.gbufSkinnedOcclusionTextureLoc,
-        backend.gbufSkinnedHasOpacityTextureLoc,
-        backend.gbufSkinnedOpacityTextureLoc,
-        backend.gbufSkinnedAlphaModeLoc,
-        backend.gbufSkinnedAlphaCutoffLoc,
-        backend.gbufSkinnedUvTilingLoc,
-        backend.gbufSkinnedUvOffsetLoc};
-    upload_material_texture_slots(locs, dev, command.material,
-                                  backend.fallbackTexture2D,
-                                  inOutBoundMaterialTex);
-  }
 }
 
 } // namespace engine::renderer

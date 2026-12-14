@@ -13,6 +13,7 @@
 #include "dof_pass.h"
 #include "forward_over_pass.h"
 #include "fxaa_pass.h"
+#include "gbuffer_pass.h"
 #include "motion_blur_pass.h"
 #include "particle_pass.h"
 #include "sky_pass.h"
@@ -57,6 +58,20 @@ bool is_game_view(const FrameFlushContext &ctx) noexcept {
   return ctx.ownsBackBuffer;
 }
 bool is_deferred(const FrameFlushContext &ctx) noexcept { return ctx.deferred; }
+
+/// Draws the deferred path's opaque, physically based batches into the
+/// G-buffer.
+void run_gbuffer(FrameFlushContext &ctx) noexcept {
+  flush_gbuffer_pass(ctx,
+                     frame_pass_state<GBufferPassResources>(ctx.passState));
+}
+
+constexpr FramePassLifecycle kGBufferState =
+    make_frame_pass_lifecycle<GBufferPassResources, &init_gbuffer_pass,
+                              &resolve_gbuffer_pass, &release_gbuffer_pass>();
+
+/// The G-buffer row's name, which engine_gbuffer_available finds it by.
+constexpr const char *kGBufferRow = "g-buffer";
 bool is_forward(const FrameFlushContext &ctx) noexcept { return !ctx.deferred; }
 bool occludes(const FrameFlushContext &ctx) noexcept {
   return ctx.deferred &&
@@ -235,7 +250,7 @@ void run_present(FrameFlushContext &ctx) noexcept { present_view(ctx); }
 constexpr std::array<FramePass, 19> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &flush_shadow_passes},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &flush_scene_captures},
-    {"g-buffer", 0U, kGBuffer, &is_deferred, &flush_gbuffer_pass},
+    {kGBufferRow, 0U, kGBuffer, &is_deferred, &run_gbuffer, kGBufferState},
     {"ssao", kGBuffer, kAmbientOcclusion, &occludes, &run_ssao, kSsaoState},
     {"deferred path", kShadowMaps | kGBuffer | kAmbientOcclusion,
      kSceneColor | kSceneDepth, &is_deferred, &flush_deferred_path},
@@ -276,6 +291,9 @@ constexpr std::size_t row_index(const char *name) noexcept {
 }
 
 constexpr std::size_t kTemporalAaIndex = row_index(kTemporalAaRow);
+constexpr std::size_t kGBufferIndex = row_index(kGBufferRow);
+static_assert(kGBufferIndex < kEnginePasses.size(),
+              "the frame setup reads the G-buffer row's availability");
 static_assert(kTemporalAaIndex < kEnginePasses.size(),
               "the frame setup reads the temporal AA row's state");
 
@@ -283,6 +301,11 @@ static_assert(kTemporalAaIndex < kEnginePasses.size(),
 
 std::span<const FramePass> engine_frame_passes() noexcept {
   return kEnginePasses;
+}
+
+bool engine_gbuffer_available(const BackendState &backend) noexcept {
+  const FramePassSet &set = backend.framePasses;
+  return set.initialized && set.available[kGBufferIndex];
 }
 
 math::Vec2 engine_view_jitter(BackendState &backend, int width,

@@ -220,8 +220,6 @@ void refresh_backend_program_state(BackendState &backend,
   // refresh only re-reads their device programs.
   backend.pbrInstancedProgram =
       shader_device_program(backend.pbrInstancedShaderHandle);
-  backend.gbufferInstancedProgram =
-      shader_device_program(backend.gbufferInstancedShaderHandle);
   backend.depthCopyProgram =
       shader_device_program(backend.depthCopyShaderHandle);
   if ((backend.depthCopyProgram != kInvalidDeviceProgram) &&
@@ -240,15 +238,11 @@ void refresh_backend_program_state(BackendState &backend,
   // its feature instead of latching it off.
   refresh_sky_program_state(backend, dev);
 
-  const bool gbufferOk =
-      (backend.gbufferShaderHandle != kInvalidShaderProgram) &&
-      resolve_gbuffer_program_state(backend, dev);
-  const bool deferredLightOk =
+  recompute_availability(
+      &backend.deferredAvailable,
       (backend.deferredLightShaderHandle != kInvalidShaderProgram) &&
-      resolve_deferred_light_program_state(backend, dev);
-  recompute_availability(&backend.deferredAvailable,
-                         gbufferOk && deferredLightOk, true,
-                         "deferred path");
+          resolve_deferred_light_program_state(backend, dev),
+      true, "deferred lighting");
   // Program-gated families (no availability flag): their resolvers zero
   // the cached program id on a broken interface, which is what their
   // draw paths gate on, so a failure here disables the pass and a
@@ -273,11 +267,6 @@ void refresh_backend_program_state(BackendState &backend,
       (backend.shadowDepthPointShaderHandle != kInvalidShaderProgram) &&
           resolve_shadow_depth_point_program_state(backend, dev),
       backend.pointShadowState.initialized, "point shadows");
-  recompute_availability(
-      &backend.skinningAvailable,
-      (backend.gbufferSkinnedShaderHandle != kInvalidShaderProgram) &&
-          resolve_gbuffer_skinned_program_state(backend, dev),
-      backend.gbufSkinnedBonesParam.valid(), "GPU skinning");
   if ((backend.shadowDepthSkinnedShaderHandle != kInvalidShaderProgram) &&
       !resolve_shadow_depth_skinned_program_state(backend, dev)) {
     core::log_message(core::LogLevel::Warning, "renderer",
@@ -382,17 +371,11 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   backend->instanceAttributes.clear();
   backend->staticMeshBatches.clear();
 
-  // GPU skinning state is per-program uniform data; nothing to destroy.
-  release_shader(backend->gbufferSkinnedShaderHandle);
   release_shader(backend->shadowDepthSkinnedShaderHandle);
-  backend->skinningAvailable = false;
 
   // Destroy deferred shaders.
   release_shader(backend->gbufferDebugShaderHandle);
   release_shader(backend->deferredLightShaderHandle);
-  release_shader(backend->gbufferShaderHandle);
-  release_shader(backend->gbufferInstancedShaderHandle,
-                 &backend->gbufferInstancedProgram);
   release_shader(backend->depthCopyShaderHandle, &backend->depthCopyProgram);
   backend->deferredAvailable = false;
 

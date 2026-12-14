@@ -453,23 +453,6 @@ void upload_pbr_foliage_uniforms(const BackendState &backend,
   }
 }
 
-void upload_gbuffer_foliage_uniforms(const BackendState &backend,
-                                     const RenderDevice *dev,
-                                     const DrawCommand &command) noexcept {
-  if (backend.gbufFoliageWindStrengthLoc.valid()) {
-    dev->set_param_f32(backend.gbufFoliageWindStrengthLoc,
-                           command.foliageWindStrength);
-  }
-  if (backend.gbufFoliageWindFrequencyLoc.valid()) {
-    dev->set_param_f32(backend.gbufFoliageWindFrequencyLoc,
-                           command.foliageWindFrequency);
-  }
-  if (backend.gbufFoliagePhaseLoc.valid()) {
-    dev->set_param_f32(backend.gbufFoliagePhaseLoc,
-                           command.foliageWindPhase);
-  }
-}
-
 void upload_material_texture_slots(
     const MaterialTextureUniformLocs &locs, const RenderDevice *dev,
     const Material &material, DeviceTextureHandle fallbackTex,

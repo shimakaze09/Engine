@@ -250,11 +250,6 @@ void flush_shadow_passes(FrameFlushContext &ctx) noexcept;
 /// shadow/tile state computed for the active camera).
 void flush_scene_captures(FrameFlushContext &ctx) noexcept;
 
-/// G-buffer pass: the deferred path's opaque, physically based batches
-/// into the G-buffer's targets, instanced where a batch allows it and
-/// posed where a command carries a palette. Render thread.
-void flush_gbuffer_pass(FrameFlushContext &ctx) noexcept;
-
 /// Deferred path, over the G-buffer and the SSAO pass's occlusion (where
 /// it ran): CPU tile light culling and data-texture uploads, then G-Buffer
 /// debug or deferred lighting into the scene colour.
@@ -406,11 +401,6 @@ void upload_pbr_foliage_uniforms(const BackendState &backend,
                                  const RenderDevice *dev,
                                  const DrawCommand &command) noexcept;
 
-/// Uploads per-draw foliage wind uniforms to the G-Buffer program.
-void upload_gbuffer_foliage_uniforms(const BackendState &backend,
-                                     const RenderDevice *dev,
-                                     const DrawCommand &command) noexcept;
-
 /// Cached uniform locations for one program variant's texture-backed PBR
 /// material slots: metallicRoughness/emissive/occlusion/
 /// opacity samplers plus alpha-mode/cutoff and the UV transform. Albedo
@@ -483,17 +473,6 @@ bool upload_instance_matrices(BackendState &backend, const RenderDevice *dev,
 bool upload_bone_palette(const RenderDevice *dev, std::uint32_t paletteIndex,
                          ShaderParam bonesParam,
                          std::uint32_t *lastUploaded) noexcept;
-
-/// Uploads every uniform the bound skinned G-buffer program needs for one
-/// draw (camera, material, model) and rebinds unit 0 plus units 1-4 (the
-/// texture-backed material slots) to the command's textures,
-/// keeping the caller's binding caches in sync.
-void upload_skinned_gbuffer_uniforms(
-    const BackendState &backend, const RenderDevice *dev,
-    const math::Mat4 &view, const math::Mat4 &projection, float timeSeconds,
-    const DrawCommand &command, const math::Mat4 &model,
-    const float *normalMatrix, DeviceTextureHandle *inOutBoundAlbedoTex,
-    DeviceTextureHandle inOutBoundMaterialTex[4]) noexcept;
 
 /// The sky is direction-only; an orthographic camera's parallel rays
 /// would all sample one sky direction, so the sky pass keeps perspective

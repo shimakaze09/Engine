@@ -453,50 +453,16 @@ struct BackendState final {
   ShaderParam dlProbeBoxMaxLoc{};
   ShaderParam dlProbeCenterLoc{};
 
-  // Deferred rendering state.
+  // The deferred lighting program resolved; the G-buffer pass's own
+  // availability is the frame pass set's (engine_gbuffer_available).
   bool deferredAvailable = false;
 
-  // G-Buffer shader.
-  ShaderProgramHandle gbufferShaderHandle{};
-  DeviceProgramHandle gbufferProgram{};
-  // Instanced sibling; same selection rule as pbrInstancedProgram.
-  ShaderProgramHandle gbufferInstancedShaderHandle{};
-  DeviceProgramHandle gbufferInstancedProgram{};
   // Depth-seed pass (loaded when !caps.depthBlit): copies the G-buffer
   // depth into the scene target with a fullscreen draw before the
   // depth-tested sky pass.
   ShaderProgramHandle depthCopyShaderHandle{};
   DeviceProgramHandle depthCopyProgram{};
   ShaderParam depthCopyDepthLoc{};
-  ShaderParam gbufModelLoc{};
-  ShaderParam gbufViewLoc{};
-  ShaderParam gbufProjectionLoc{};
-  ShaderParam gbufNormalMatrixLoc{};
-  ShaderParam gbufUseInstancingLoc{};
-  ShaderParam gbufTimeLoc{};
-  ShaderParam gbufFoliageWindStrengthLoc{};
-  ShaderParam gbufFoliageWindFrequencyLoc{};
-  ShaderParam gbufFoliagePhaseLoc{};
-  ShaderParam gbufAlbedoLoc{};
-  ShaderParam gbufHasAlbedoTextureLoc{};
-  ShaderParam gbufAlbedoTextureLoc{};
-  ShaderParam gbufMetallicLoc{};
-  ShaderParam gbufRoughnessLoc{};
-  ShaderParam gbufAOLoc{};
-  ShaderParam gbufEmissiveLoc{};
-  //: texture-backed PBR material slots (static G-buffer program).
-  ShaderParam gbufHasMetallicRoughnessTextureLoc{};
-  ShaderParam gbufMetallicRoughnessTextureLoc{};
-  ShaderParam gbufHasEmissiveTextureLoc{};
-  ShaderParam gbufEmissiveTextureLoc{};
-  ShaderParam gbufHasOcclusionTextureLoc{};
-  ShaderParam gbufOcclusionTextureLoc{};
-  ShaderParam gbufHasOpacityTextureLoc{};
-  ShaderParam gbufOpacityTextureLoc{};
-  ShaderParam gbufAlphaModeLoc{};
-  ShaderParam gbufAlphaCutoffLoc{};
-  ShaderParam gbufUvTilingLoc{};
-  ShaderParam gbufUvOffsetLoc{};
   // Deferred lighting shader.
   ShaderProgramHandle deferredLightShaderHandle{};
   DeviceProgramHandle deferredLightProgram{};
@@ -632,49 +598,13 @@ struct BackendState final {
   std::uint64_t fogColorStamp = 0U;
   math::Vec3 fogColor = DistanceFogSettings{}.color;
 
-  // GPU skinning state: skinned G-buffer and shadow-depth program
-  // variants plus the shared bone-palette uniform buffer they sample.
-  // lastUploadedBonePalette dedupes uploads within one flush (palette
-  // contents are per-frame, so flush start resets it to invalid).
-  bool skinningAvailable = false;
-  // Palettes upload as plain mat4 arrays (set_param_mat4_array) —
-  // per-program uniform state, so each skinned program caches its last
-  // palette separately.
-  ShaderParam gbufSkinnedBonesParam{};   // mat4[kMaxSkinPaletteJoints]
+  // The skinned shadow-depth program (the skinned G-buffer program is the
+  // G-buffer pass's, gbuffer_pass_state.h). Palettes upload as plain mat4
+  // arrays (set_param_mat4_array), per-program uniform state, so each
+  // skinned program caches the palette it last uploaded; flush start
+  // resets the cache, since palette contents are per frame.
   ShaderParam shadowSkinnedBonesParam{}; // mat4[kMaxSkinPaletteJoints]
-  std::uint32_t lastGbufferBonePalette = 0xFFFFFFFFU;
   std::uint32_t lastShadowBonePalette = 0xFFFFFFFFU;
-
-  ShaderProgramHandle gbufferSkinnedShaderHandle{};
-  DeviceProgramHandle gbufferSkinnedProgram{};
-  ShaderParam gbufSkinnedModelLoc{};
-  ShaderParam gbufSkinnedViewLoc{};
-  ShaderParam gbufSkinnedProjectionLoc{};
-  ShaderParam gbufSkinnedNormalMatrixLoc{};
-  ShaderParam gbufSkinnedUseInstancingLoc{};
-  ShaderParam gbufSkinnedTimeLoc{};
-  ShaderParam gbufSkinnedAlbedoLoc{};
-  ShaderParam gbufSkinnedHasAlbedoTextureLoc{};
-  ShaderParam gbufSkinnedAlbedoTextureLoc{};
-  ShaderParam gbufSkinnedMetallicLoc{};
-  ShaderParam gbufSkinnedRoughnessLoc{};
-  ShaderParam gbufSkinnedAOLoc{};
-  ShaderParam gbufSkinnedEmissiveLoc{};
-  //: texture-backed PBR material slots (skinned G-buffer
-  // program). Shares gbuffer.frag with the static program, so the uniform
-  // names match; only the cached locations differ per linked program.
-  ShaderParam gbufSkinnedHasMetallicRoughnessTextureLoc{};
-  ShaderParam gbufSkinnedMetallicRoughnessTextureLoc{};
-  ShaderParam gbufSkinnedHasEmissiveTextureLoc{};
-  ShaderParam gbufSkinnedEmissiveTextureLoc{};
-  ShaderParam gbufSkinnedHasOcclusionTextureLoc{};
-  ShaderParam gbufSkinnedOcclusionTextureLoc{};
-  ShaderParam gbufSkinnedHasOpacityTextureLoc{};
-  ShaderParam gbufSkinnedOpacityTextureLoc{};
-  ShaderParam gbufSkinnedAlphaModeLoc{};
-  ShaderParam gbufSkinnedAlphaCutoffLoc{};
-  ShaderParam gbufSkinnedUvTilingLoc{};
-  ShaderParam gbufSkinnedUvOffsetLoc{};
   ShaderProgramHandle shadowDepthSkinnedShaderHandle{};
   DeviceProgramHandle shadowDepthSkinnedProgram{};
   ShaderParam shadowSkinnedLightMvpLoc{};

@@ -7,7 +7,7 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "renderer/src/command_buffer_flush_uniforms.cpp": 1088,
+  "renderer/src/command_buffer_flush_uniforms.cpp": 1071,
   "renderer/src/render_device_bgfx.cpp": 1120,
   "runtime/include/engine/runtime/world.h": 1446,
   "runtime/src/engine_pipeline.cpp": 2150,
@@ -678,10 +678,10 @@
   },
   "renderer/src/command_buffer.cpp": {
    "destroy_backend_resources": {
-    "lines": [94]
+    "lines": [88]
    },
    "refresh_backend_program_state": {
-    "lines": [82]
+    "lines": [71]
    }
   },
   "renderer/src/command_buffer_capture.cpp": {
@@ -691,8 +691,7 @@
   },
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
-    "cognitive": [26],
-    "lines": [176]
+    "lines": [175]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
@@ -746,15 +745,12 @@
   },
   "renderer/src/command_buffer_init_lighting.cpp": {
    "init_backend_lighting": {
-    "cognitive": [80],
-    "lines": [278],
+    "cognitive": [57],
+    "lines": [211],
     "nesting": [5]
    },
    "resolve_deferred_light_program_state": {
     "lines": [99]
-   },
-   "resolve_gbuffer_skinned_program_state": {
-    "lines": [65]
    }
   },
   "renderer/src/command_buffer_reflection_probes.cpp": {
@@ -763,12 +759,6 @@
    },
    "capture_faces": {
     "lines": [69]
-   }
-  },
-  "renderer/src/command_buffer_skinning.cpp": {
-   "upload_skinned_gbuffer_uniforms": {
-    "lines": [79],
-    "parameters": [10]
    }
   },
   "renderer/src/gpu_profiler.cpp": {
