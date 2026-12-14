@@ -9,6 +9,7 @@
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
 #include "engine/physics/physics_query.h"
+#include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/camera_manager.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/world.h"
@@ -101,19 +102,10 @@ void update_spring_arm_cameras(World &world, float dt) noexcept {
     const math::Vec3 camPos(pivot.x + armDir.x * len, pivot.y + armDir.y * len,
                             pivot.z + armDir.z * len);
 
-    CameraEntry entry{};
-    entry.position = camPos;
-    entry.target = pivot;
-    entry.up = math::Vec3(0.0F, 1.0F, 0.0F);
-    entry.fovRadians = camComp->fovRadians;
-    entry.nearPlane = camComp->nearPlane;
-    entry.farPlane = camComp->farPlane;
-    entry.projection = camComp->projection;
-    entry.orthographicSize = camComp->orthographicSize;
-    entry.cullingMask = camComp->cullingMask;
-    entry.blendSpeed = camComp->blendSpeed;
-
-    camMgr.push_camera(entity, entry, camComp->priority);
+    camMgr.push_camera(
+        entity,
+        camera_entry_of(*camComp, camPos, pivot, math::Vec3(0.0F, 1.0F, 0.0F)),
+        camComp->priority);
   });
 }
 
