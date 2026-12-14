@@ -38,6 +38,14 @@
 // through them. Check 5 then holds only if the velocity pass draws the
 // masked square, cut-outs and all; left to the depth reprojection, as a
 // masked surface was, its edges trail like any surface with no velocity.
+// With the argument "foliage" they run forward with the square a lit
+// foliage instance swaying in the wind (#1415), its top edge tilting while
+// its base holds. The clock stands still through checks 1 to 4, so the
+// sway does too; for check 5 it runs, then stops, and the frame is
+// compared with the same pose resolved at rest. The sway shears the edges
+// by fractions of a pixel, so it is held to check 6's bound, which holds
+// only if the velocity pass replays the sway. Check 6 does not run: the
+// wind would keep the square from ever coming to rest.
 
 #include "../gpu_scene_fixture.h"
 
@@ -131,6 +139,9 @@ std::string meta(const char *guid) {
 /// ones the G-buffer holds; and, forward, the square alpha-masked.
 bool g_deferred = false;
 bool g_masked = false;
+bool g_foliage = false;
+/// The wind the foliage square sways in for check 5, in metres.
+constexpr float kFoliageWind = 0.3F;
 /// The presented frame's height in pixels, read from the first capture.
 std::uint32_t g_height = 1U;
 
@@ -254,6 +265,28 @@ engine::runtime::Transform square_at(float x) {
   return square;
 }
 
+/// The square as one foliage instance of the builtin cube, white, lit by a
+/// light from the camera, in the wind.
+Entity add_foliage_square(World &world) {
+  const Entity square = world.create_scene_object(square_at(0.0F));
+  engine::runtime::FoliagePatchComponent foliage{};
+  foliage.meshAssetIds[0] =
+      engine::content::make_asset_id_from_path("builtin://cube");
+  foliage.instanceCount = 1U;
+  foliage.albedo = engine::math::Vec3(1.0F, 1.0F, 1.0F);
+  foliage.windStrength = kFoliageWind;
+  foliage.windFrequency = 0.0F;
+  const Entity sun = world.create_scene_object();
+  engine::runtime::LightComponent light{};
+  light.direction = engine::math::Vec3(0.0F, 0.0F, -1.0F);
+  light.intensity = 3.0F;
+  return ((square != kInvalidEntity) && (sun != kInvalidEntity) &&
+          world.add_foliage_patch_component(square, foliage) &&
+          world.add_light_component(sun, light))
+             ? square
+             : kInvalidEntity;
+}
+
 /// The black wall far behind, and the white square in front of it.
 Entity author_scene(World &world) {
   engine::runtime::Transform wall{};
@@ -261,6 +294,9 @@ Entity author_scene(World &world) {
   wall.scale = engine::math::Vec3(40.0F, 40.0F, 1.0F);
   if (add_cube(world, wall, kBlackPath) == kInvalidEntity) {
     return kInvalidEntity;
+  }
+  if (g_foliage) {
+    return add_foliage_square(world);
   }
   return add_cube(world, square_at(0.0F), kWhitePath,
                   g_masked ? kQuadPath : "builtin://cube");
@@ -432,27 +468,45 @@ struct Motion final {
   float pixels = 1.0F;
 };
 
+/// Whether `motion` is the wind's: the foliage square holds its place and
+/// sways, which shears its edges by fractions of a pixel.
+bool swaying(Motion motion) noexcept {
+  return g_foliage && (motion.pixels == 0.0F);
+}
+
 int check_motion(engine::EnginePipeline &pipeline, World &world, Entity square,
                  double white, Motion motion) noexcept {
   CapturedFrame moving{};
   CapturedFrame rest{};
   const float pixel = 2.0F * kSquareDistance * std::tan(0.5F * 1.0471975512F) /
                       static_cast<float>(g_height);
+  // The sway stops where it is by stopping the clock, as the square's
+  // motion stops by holding its transform.
   const bool ran =
       pipeline.set_frame_delta_override(engine::core::kFixedDeltaSeconds) &&
-      move_square(pipeline, world, square, motion.start,
-                  pixel * motion.pixels) &&
+      (swaying(motion)
+           ? (engine::tests::settle_frames(pipeline, kMotionFrames) &&
+              pipeline.set_frame_delta_override(0.0))
+           : move_square(pipeline, world, square, motion.start,
+                         pixel * motion.pixels)) &&
       capture(pipeline, 0, &moving) && capture(pipeline, 48, &rest);
   pipeline.clear_frame_delta_override();
   if (!ran || (moving.width != rest.width) || (moving.height != rest.height)) {
     return 50;
   }
-  if (motion.pixels != std::round(motion.pixels)) {
+  if (swaying(motion) || (motion.pixels != std::round(motion.pixels))) {
     const double error = mean_edge_error(moving, rest, white);
-    std::printf("taa_gpu_test: after moving %.1f pixels a frame, the edges "
-                "differ from the square at rest by %.3f of full coverage "
-                "each\n",
-                static_cast<double>(motion.pixels), error);
+    if (swaying(motion)) {
+      std::printf("taa_gpu_test: after swaying in the wind, the edges "
+                  "differ from the square at rest by %.3f of full coverage "
+                  "each\n",
+                  error);
+    } else {
+      std::printf("taa_gpu_test: after moving %.1f pixels a frame, the "
+                  "edges differ from the square at rest by %.3f of full "
+                  "coverage each\n",
+                  static_cast<double>(motion.pixels), error);
+    }
     if (error > kMaxFractionalEdgeError) {
       std::fprintf(stderr, "FAIL: the edges moving by a fraction of a pixel "
                            "softened past what the resolve allows\n");
@@ -476,7 +530,8 @@ int check_motion(engine::EnginePipeline &pipeline, World &world, Entity square,
 
 int check_no_trail(engine::EnginePipeline &pipeline, World &world,
                    Entity square) noexcept {
-  if (!world.remove_mesh_component(square)) {
+  if (!(g_foliage ? world.remove_foliage_patch_component(square)
+                  : world.remove_mesh_component(square))) {
     return 40;
   }
   CapturedFrame after{};
@@ -510,7 +565,8 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   checked(engine::core::cvar_set_float("r_exposure", 1.0F), "r_exposure");
 
   const Entity square = author_scene(world);
-  if ((square == kInvalidEntity) || !add_camera(world, 0.0F, 10.0F)) {
+  if ((square == kInvalidEntity) || !add_camera(world, 0.0F, 10.0F) ||
+      (g_foliage && !pipeline.set_frame_delta_override(0.0))) {
     return 10;
   }
   double white = 0.0;
@@ -526,9 +582,14 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   if (cut != 0) {
     return cut;
   }
-  const int motion = check_motion(pipeline, world, square, white, Motion{});
+  const int motion = check_motion(pipeline, world, square, white,
+                                  Motion{0.0F, g_foliage ? 0.0F : 1.0F});
   if (motion != 0) {
     return motion;
+  }
+  if (g_foliage) {
+    // The wind keeps the square from ever being at rest while it moves.
+    return check_no_trail(pipeline, world, square);
   }
   // On from where check 5 left it, a fraction of a pixel a frame.
   const float moved = 2.0F * kSquareDistance * std::tan(0.5F * 1.0471975512F) *
@@ -545,6 +606,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
 int main(int argc, char **argv) {
   g_deferred = (argc > 1) && (std::string(argv[1]) == "deferred");
   g_masked = (argc > 1) && (std::string(argv[1]) == "masked");
+  g_foliage = (argc > 1) && (std::string(argv[1]) == "foliage");
   if (!engine::tests::enter_asset_root() || !write_project_files()) {
     std::fprintf(stderr, "FAIL: could not write the test materials\n");
     remove_project_files();

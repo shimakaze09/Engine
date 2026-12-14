@@ -42,6 +42,8 @@ struct VelocityFrame final {
   math::Mat4 previousViewProjection{};
   math::Mat4 inverseProjection{};
   float texel[4] = {0.0F, 0.0F, 0.0F, 0.0F};
+  /// .x this frame's time, .y the previous frame's: the foliage sway's.
+  float time[4] = {0.0F, 0.0F, 0.0F, 0.0F};
 };
 
 /// (Re)creates `target` at `width` x `height`; true when it exists at that
@@ -81,11 +83,10 @@ bool ensure_target(VelocityViewTarget &target, const RenderDevice *dev,
   return true;
 }
 
-/// Whether the pass draws `command`: an opaque draw render prep saw move,
-/// unless the pass cannot replay where the scene drew it (foliage sway).
+/// Whether the pass draws `command`: an opaque draw render prep saw move
+/// or sway.
 bool draws_velocity(const DrawCommand &command) noexcept {
-  return ((command.passMask & kPassVelocity) != 0U) &&
-         (command.foliageWindStrength == 0.0F);
+  return (command.passMask & kPassVelocity) != 0U;
 }
 
 /// The program `command` draws through: skinned when it is posed, MASKED
@@ -142,15 +143,20 @@ const VelocityProgram *bind_program_for(VelocityPassResources &pass,
 void draw_moved(const RenderDevice *dev, const VelocityProgram &program,
                 const VelocityFrame &frame, const GpuMesh &mesh,
                 const DrawCommand &command) noexcept {
-  const math::Mat4 current =
-      math::mul(frame.currentViewProjection, command.modelMatrix);
-  const math::Mat4 previous =
-      math::mul(frame.previousViewProjection, command.previousModelMatrix);
+  const float foliage[4] = {command.foliageWindStrength,
+                            command.foliageWindFrequency,
+                            command.foliageWindPhase, 0.0F};
   dev->set_param_mat4(program.model, &command.modelMatrix.columns[0].x);
+  dev->set_param_mat4(program.previousModel,
+                      &command.previousModelMatrix.columns[0].x);
   dev->set_param_mat4(program.view, &frame.view.columns[0].x);
   dev->set_param_mat4(program.projection, &frame.projection.columns[0].x);
-  dev->set_param_mat4(program.current, &current.columns[0].x);
-  dev->set_param_mat4(program.previous, &previous.columns[0].x);
+  dev->set_param_mat4(program.viewProjection,
+                      &frame.currentViewProjection.columns[0].x);
+  dev->set_param_mat4(program.previousViewProjection,
+                      &frame.previousViewProjection.columns[0].x);
+  dev->set_param_vec4(program.foliage, foliage);
+  dev->set_param_vec4(program.time, frame.time);
   dev->set_param_mat4(program.inverseProjection,
                       &frame.inverseProjection.columns[0].x);
   dev->set_param_vec4(program.texel, frame.texel);
@@ -158,13 +164,21 @@ void draw_moved(const RenderDevice *dev, const VelocityProgram &program,
   static_cast<void>(draw_mesh_section(dev, mesh, command.section));
 }
 
+/// What the view drew its previous frame with.
+struct PreviousFrame final {
+  math::Mat4 viewProjection{};
+  float time = 0.0F;
+};
+
 VelocityFrame velocity_frame(const FrameFlushContext &ctx,
-                             const math::Mat4 &previousViewProjection) noexcept {
+                             const PreviousFrame &previous) noexcept {
   VelocityFrame frame{};
   frame.view = ctx.viewMat;
   frame.projection = ctx.projMat;
   frame.currentViewProjection = ctx.unjitteredViewProjection;
-  frame.previousViewProjection = previousViewProjection;
+  frame.previousViewProjection = previous.viewProjection;
+  frame.time[0] = ctx.timeSeconds;
+  frame.time[1] = previous.time;
   if (!math::inverse(ctx.projMat, &frame.inverseProjection)) {
     frame.inverseProjection = math::Mat4{};
   }
@@ -202,7 +216,7 @@ std::size_t draw_moved_draws(FrameFlushContext &ctx,
 /// Clears `target` and draws the view's moved draws into it.
 void draw_velocity(FrameFlushContext &ctx, VelocityPassResources &pass,
                    const VelocityViewTarget &target,
-                   const math::Mat4 &previousViewProjection) noexcept {
+                   const PreviousFrame &previous) noexcept {
   const RenderDevice *dev = ctx.dev;
   bind_pass_target(dev, target.target,
                    {0, 0, ctx.drawableWidth, ctx.drawableHeight},
@@ -212,7 +226,7 @@ void draw_velocity(FrameFlushContext &ctx, VelocityPassResources &pass,
   dev->bind_texture_slot(kDepthUnit,
                          pass_resource_texture(current_scene_depth(ctx)));
   ctx.frameStats.drawCalls += static_cast<std::uint32_t>(
-      draw_moved_draws(ctx, pass, velocity_frame(ctx, previousViewProjection)));
+      draw_moved_draws(ctx, pass, velocity_frame(ctx, previous)));
   dev->bind_texture_slot(kDepthUnit, kInvalidDeviceTexture);
   dev->bind_texture_slot(kMaskUnit, kInvalidDeviceTexture);
   dev->bind_program(kInvalidDeviceProgram);
@@ -227,18 +241,20 @@ ViewMotion flush_velocity_pass(FrameFlushContext &ctx,
   ViewMotion motion{};
   motion.measured = target.hasPrevious;
   // Read before ensure_target, which starts a recreated target afresh.
-  const math::Mat4 previousViewProjection = target.previousViewProjection;
+  const PreviousFrame previous{target.previousViewProjection,
+                               target.previousTime};
   math::Mat4 inverse{};
   if (motion.measured &&
       math::inverse(ctx.unjitteredViewProjection, &inverse)) {
-    motion.reprojection = math::mul(previousViewProjection, inverse);
+    motion.reprojection = math::mul(previous.viewProjection, inverse);
   }
   if (wanted && motion.measured && pass.available &&
       ensure_target(target, ctx.dev, ctx.drawableWidth, ctx.drawableHeight)) {
-    draw_velocity(ctx, pass, target, previousViewProjection);
+    draw_velocity(ctx, pass, target, previous);
     motion.velocity = target.texture;
   }
   target.previousViewProjection = ctx.unjitteredViewProjection;
+  target.previousTime = ctx.timeSeconds;
   target.hasPrevious = true;
   return motion;
 }

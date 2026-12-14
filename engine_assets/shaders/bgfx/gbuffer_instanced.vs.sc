@@ -9,6 +9,7 @@ $output v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 // cannot guard $input lines.
 
 #include <bgfx_shader.sh>
+#include "foliage_sway.sh"
 
 uniform mat4 uView;
 uniform mat4 uProjection;
@@ -32,17 +33,8 @@ void main() {
              invDet;
 
     vec4 worldPos = mul(model, vec4(a_position, 1.0));
-    float windStrength = uFoliageWindStrength.x;
-    if (windStrength > 0.0) {
-        float heightFactor = clamp(a_position.y * 2.0, 0.0, 1.0);
-        float bend = heightFactor * heightFactor;
-        float waveArg = ((worldPos.x + worldPos.z) *
-                         uFoliageWindFrequency.x) +
-                        uTime.x + i_data4.x;
-        float sway = sin(waveArg) * windStrength * bend;
-        worldPos.x += sway;
-        worldPos.z += cos(waveArg * 0.73) * windStrength * 0.35 * bend;
-    }
+    worldPos = foliage_sway(worldPos, a_position.y, uFoliageWindStrength.x,
+                            uFoliageWindFrequency.x, uTime.x + i_data4.x);
     v_worldpos = worldPos.xyz;
     v_normal = normalize(n);
     v_texcoord0 = a_texcoord0;

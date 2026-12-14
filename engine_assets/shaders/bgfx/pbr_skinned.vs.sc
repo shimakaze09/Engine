@@ -11,6 +11,7 @@ $output v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 // caches never describe each other's value.
 
 #include <bgfx_shader.sh>
+#include "foliage_sway.sh"
 
 uniform mat4 u_modelMatrix;
 uniform mat4 u_mvp;
@@ -37,17 +38,8 @@ void main() {
         localNormal = mul(skin, vec4(a_normal, 0.0)).xyz;
     }
     vec4 worldPos = mul(u_modelMatrix, vec4(localPosition, 1.0));
-    float windStrength = uFoliageWindStrength.x;
-    if (windStrength > 0.0) {
-        float heightFactor = clamp(a_position.y * 2.0, 0.0, 1.0);
-        float bend = heightFactor * heightFactor;
-        float waveArg = ((worldPos.x + worldPos.z) *
-                         uFoliageWindFrequency.x) +
-                        u_time.x + uFoliagePhase.x;
-        float sway = sin(waveArg) * windStrength * bend;
-        worldPos.x += sway;
-        worldPos.z += cos(waveArg * 0.73) * windStrength * 0.35 * bend;
-    }
+    worldPos = foliage_sway(worldPos, a_position.y, uFoliageWindStrength.x,
+                            uFoliageWindFrequency.x, u_time.x + uFoliagePhase.x);
     v_worldpos = worldPos.xyz;
     v_normal = normalize(mul(u_normalMatrix, localNormal));
     v_texcoord0 = a_texcoord0;
@@ -57,7 +49,7 @@ void main() {
     // A mesh without colours has no stream behind a_color0, so the
     // backend reads other vertex data there; it multiplies as white.
     v_color0 = (uMeshStreams.x != 0.0) ? a_color0 : vec4_splat(1.0);
-    gl_Position = (windStrength > 0.0)
+    gl_Position = (uFoliageWindStrength.x > 0.0)
         ? mul(u_viewProjection, worldPos)
         : mul(u_mvp, vec4(localPosition, 1.0));
 }

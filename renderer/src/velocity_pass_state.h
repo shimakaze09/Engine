@@ -22,8 +22,11 @@ struct VelocityProgram final {
   ShaderParam model{};
   ShaderParam view{};
   ShaderParam projection{};
-  ShaderParam current{};
-  ShaderParam previous{};
+  ShaderParam previousModel{};
+  ShaderParam viewProjection{};
+  ShaderParam previousViewProjection{};
+  ShaderParam foliage{};
+  ShaderParam time{};
   ShaderParam inverseProjection{};
   ShaderParam texel{};
   ShaderParam depthSampler{};
@@ -59,6 +62,8 @@ struct VelocityViewTarget final {
   int height = 0;
   /// The unjittered view-projection of the view's last flushed frame.
   math::Mat4 previousViewProjection{};
+  /// That frame's time, in seconds, which the foliage sway was drawn at.
+  float previousTime = 0.0F;
   bool hasPrevious = false;
   /// The size a creation last failed at, so a format the device cannot
   /// render is tried once per size rather than every frame.

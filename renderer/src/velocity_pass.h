@@ -12,10 +12,12 @@
 // its cut-outs against its opacity mask as the shadow casters do, so they
 // keep the motion of what is seen through them.
 //
-// Left to the depth reprojection: foliage, whose wind sway the pass does
-// not replay, and the change of a skinned mesh's pose, since the pass
-// poses both frames with this frame's palette and so carries only its
-// model matrix's motion.
+// Swaying foliage draws too: render prep marks it as moved, and the pass
+// sways its previous position by the view's previous frame's time.
+//
+// Left to the depth reprojection: the change of a skinned mesh's pose,
+// since the pass poses both frames with this frame's palette and so
+// carries only its model matrix's motion.
 
 #pragma once
 
