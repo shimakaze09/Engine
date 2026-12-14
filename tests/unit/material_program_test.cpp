@@ -77,7 +77,9 @@ FileText read_file(const char *path) noexcept {
   file = std::fopen(path, "rb");
 #endif
   if (file != nullptr) {
-    static_cast<void>(std::fread(out.text, 1U, sizeof(out.text) - 1U, file));
+    const std::size_t read =
+        std::fread(out.text, 1U, sizeof(out.text) - 1U, file);
+    out.text[read] = '\0';
     std::fclose(file);
   }
   return out;
