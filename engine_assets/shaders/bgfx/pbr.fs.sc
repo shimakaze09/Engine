@@ -1,4 +1,4 @@
-$input v_worldpos, v_normal, v_texcoord0
+$input v_worldpos, v_normal, v_texcoord0, v_color0
 
 // PBR forward fragment stage: Cook-Torrance direct lighting over the
 // flat light-array vocabulary, the
@@ -446,7 +446,8 @@ void main() {
     vec3 V = mix(normalize(u_cameraPos.xyz - v_worldpos),
                  -u_cameraForwardOrtho.xyz, u_cameraForwardOrtho.w);
 
-    vec3 albedo = u_albedo.xyz;
+    // glTF's COLOR_0 multiplies the base colour, alpha included.
+    vec3 albedo = u_albedo.xyz * v_color0.rgb;
     if (u_hasAlbedoTexture.x != 0.0) {
         albedo *= texture2D(u_albedoMap, uv).rgb;
     }
@@ -471,9 +472,9 @@ void main() {
         emissive *= texture2D(u_emissiveMap, uv).rgb;
     }
 
-    float maskAlpha = 1.0;
+    float maskAlpha = v_color0.a;
     if (u_hasOpacityTexture.x != 0.0) {
-        maskAlpha = texture2D(u_opacityMap, uv).r;
+        maskAlpha *= texture2D(u_opacityMap, uv).r;
     }
     if ((int(u_alphaMode.x) == 1) && (maskAlpha < u_alphaCutoff.x)) {
         discard;

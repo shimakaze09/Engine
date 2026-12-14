@@ -1293,7 +1293,11 @@ Tool behavior:
   `.skel` and `<clip>.anim` for rigged input and the model `.prefab` under
   `importAllPrimitives`. A mesh carries its primitive's position, normal,
   UVs and skin, and its second UV set (`TEXCOORD_1`) and vertex colours
-  (`COLOR_0`, RGB given alpha 1) when the source has them; the format
+  (`COLOR_0`, RGB given alpha 1) when the source has them. Vertex colours
+  multiply the material's base colour and alpha, as glTF's do, whether
+  the surface draws forward or into the G-buffer, and a mesh without
+  them draws as before (`engine_integration_vertex_colour_gpu`); the
+  format
   (`core/include/engine/core/mesh_asset.h`) is v1 to v3 for what those hold and v4, with a
   table of sections each naming a material slot, for the rest
   (`engine_unit_mesh_streams_cook`, `engine_unit_mesh_asset_layout`,
@@ -1317,9 +1321,12 @@ Tool behavior:
   `importAllPrimitives` too, every other mesh cooks the same way to
   `<source>.<mesh>.mesh`, and the model prefab gives a node one entity
   for its mesh, its Mesh component naming slot 0's material and a
-  Material Slots component the rest (`engine_unit_mesh_sections_cook`,
+  Material Slots component the rest. Placed, that one entity draws each
+  section with its own material, lit or unlit
+  (`engine_unit_mesh_sections_cook`,
   `engine_integration_asset_packer_mesh_sections`,
-  `engine_integration_asset_packer_model_prefab`)
+  `engine_integration_asset_packer_model_prefab`,
+  `engine_integration_multi_material_model_gpu`)
 - Cooks an authored surface: a `.surface` file is a shading fragment
   written to the contract in `engine_assets/shaders/bgfx/surface.sh` (how
   a surface answers one light and what it shows where none reaches it, or
