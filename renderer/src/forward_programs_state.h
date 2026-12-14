@@ -49,6 +49,22 @@ struct ForwardPrograms final {
   std::array<DeviceProgramHandle, kMaxShadingPrograms> skinnedPrograms{};
   /// The skinned siblings' palette, u_bones.
   ShaderParam bonesParam{};
+  /// The authored surface (its content::AssetId) each program id past the
+  /// presets was claimed for, 0 where unclaimed: an id stays its
+  /// surface's for the backend's lifetime, loaded or not, so every
+  /// material naming the surface draws through one entry
+  /// (acquire_authored_shading_program).
+  std::array<std::uint64_t, kMaxShadingPrograms> authoredSurfaces{};
+  /// Each claimed id's surface cook as its last load found it: the
+  /// modification time of the cook's index, which the cook writes after
+  /// every binary, so a program that did not load is tried again only
+  /// once a cook has finished anew.
+  std::array<std::int64_t, kMaxShadingPrograms> authoredStamps{};
+  /// Whether the variants load with PBR_FULL, decided once from the
+  /// device's samplers, so an authored program matches the presets.
+  bool fullVariants = false;
+  /// Whether running out of ids for authored surfaces was logged.
+  bool authoredIdsExhaustedLogged = false;
 
   ShaderParam modelLocation{};
   ShaderParam mvpLocation{};

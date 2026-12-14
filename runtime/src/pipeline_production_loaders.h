@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "engine/renderer/asset_database.h"
 #include "engine/renderer/texture_loader.h"
 #include "engine/runtime/texture_loader_hooks.h"
 
@@ -21,6 +22,25 @@ load_material_texture_production(const char *virtualPath,
 /// The release paired with load_material_texture_production.
 void release_material_texture_production(renderer::TextureHandle handle,
                                          void *userData) noexcept;
+
+/// Brings every loaded material up to date for render prep, with the
+/// loaders above and the live backend's programs, in the order each step
+/// needs: a texture no material names gives its record and device
+/// texture back first, so the texture resolve finds the room; each set
+/// texture slot then resolves, loading only a texture no material has
+/// tried; each material naming an authored surface finds the program it
+/// draws through; and each material's parameter block follows its values
+/// and that program's declaration. Main thread, once per frame.
+void resolve_materials_production(
+    renderer::AssetDatabase *database,
+    const content::AssetCatalog *catalog) noexcept;
+
+/// The editor's shader hot reload: every program whose cooked binaries
+/// changed relinks, and a material's authored program that had not
+/// loaded loads once its surface has cooked. Main thread, on the hot
+/// reload poll.
+void reload_shaders_production(renderer::AssetDatabase *database,
+                               const content::AssetCatalog *catalog) noexcept;
 
 /// EnvironmentLoadFn: the equirectangular .hdr at `virtualPath` as a
 /// cubemap of 256-pixel faces, which the prefilter and irradiance bakes

@@ -23,6 +23,14 @@ ShaderProgramHandle load_configured_shader_variant(
     const char *vertFileName, const char *fragFileName,
     const ShaderDefine *defines, std::size_t defineCount) noexcept;
 
+/// Loads a variant pairing the configured root's `vertFileName` with the
+/// fragment stage at the VFS path `fragPath` -- an authored surface's,
+/// which cooks beside the surface rather than under the root.
+ShaderProgramHandle
+load_configured_vertex_variant(const char *vertFileName, const char *fragPath,
+                               const ShaderDefine *defines,
+                               std::size_t defineCount) noexcept;
+
 /// Hard-fail core: render device, shader system, the default program, and
 /// the fullscreen attribute-less geometry. On any failure the partial state is
 /// unwound and the backend is marked failed.

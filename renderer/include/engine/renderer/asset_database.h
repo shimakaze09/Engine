@@ -131,7 +131,10 @@ enum FieldIndex : std::uint8_t {
   ENGINE_MATERIAL_PARAM_FIELDS(ENGINE_MATERIAL_FIELD_INDEX)
       ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_FIELD_INDEX)
 #undef ENGINE_MATERIAL_FIELD_INDEX
-          kFieldCount
+  /// The authored shading program ("program", Material::program), the
+  /// one field that is neither a parameter nor a texture.
+  kProgramIndex,
+  kFieldCount
 };
 static_assert(kFieldCount <= 16U, "overriddenFields holds one bit per field");
 
@@ -141,6 +144,8 @@ static_assert(kFieldCount <= 16U, "overriddenFields holds one bit per field");
 ENGINE_MATERIAL_PARAM_FIELDS(ENGINE_MATERIAL_FIELD_BIT)
 ENGINE_MATERIAL_TEXTURE_FIELDS(ENGINE_MATERIAL_FIELD_BIT)
 #undef ENGINE_MATERIAL_FIELD_BIT
+inline constexpr std::uint16_t kProgram =
+    static_cast<std::uint16_t>(1U << kProgramIndex);
 
 inline constexpr std::uint16_t kAll =
     static_cast<std::uint16_t>((1U << kFieldCount) - 1U);

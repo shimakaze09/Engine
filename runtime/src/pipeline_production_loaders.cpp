@@ -3,6 +3,11 @@
 
 #include "pipeline_production_loaders.h"
 
+#include "engine/renderer/authored_programs.h"
+#include "engine/renderer/material_loader.h"
+#include "engine/renderer/program_parameters.h"
+#include "engine/renderer/shader_system.h"
+
 #include <cstdint>
 
 namespace engine::runtime {
@@ -12,6 +17,15 @@ namespace {
 /// Face size of the cubemap a scene's environment map loads to; the
 /// prefilter and irradiance bakes read from it.
 constexpr std::int32_t kSceneEnvironmentFaceSize = 256;
+
+/// MaterialProgramAcquireFn: the live backend's program id for the
+/// authored surface `surface` cooked beside `surfacePath`.
+renderer::AcquiredProgram
+acquire_material_program_production(std::uint64_t surface,
+                                    const char *surfacePath,
+                                    void * /*userData*/) noexcept {
+  return renderer::acquire_authored_program(surface, surfacePath);
+}
 
 } // namespace
 
@@ -62,6 +76,26 @@ TextureLoaderHooks production_particle_textures() noexcept {
 TextureLoaderHooks production_grading_lut_textures() noexcept {
   return TextureLoaderHooks{&load_grading_lut, &release_loaded_texture,
                             nullptr};
+}
+
+void resolve_materials_production(
+    renderer::AssetDatabase *database,
+    const content::AssetCatalog *catalog) noexcept {
+  static_cast<void>(renderer::release_unreferenced_textures(
+      database, &release_material_texture_production, nullptr));
+  static_cast<void>(renderer::resolve_material_textures(
+      database, catalog, &load_material_texture_production, nullptr));
+  static_cast<void>(renderer::resolve_material_programs(
+      database, catalog, &acquire_material_program_production, nullptr));
+  static_cast<void>(renderer::bind_material_parameters(
+      database, catalog, renderer::program_parameter_store()));
+}
+
+void reload_shaders_production(renderer::AssetDatabase *database,
+                               const content::AssetCatalog *catalog) noexcept {
+  renderer::check_shader_reload();
+  static_cast<void>(renderer::recheck_material_programs(
+      database, catalog, &acquire_material_program_production, nullptr));
 }
 
 } // namespace engine::runtime

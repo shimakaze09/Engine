@@ -137,6 +137,27 @@ bool write_texture_slot(core::JsonWriter *writer,
   return write_catalogued_ref(writer, catalog, key, textureId, virtualPath);
 }
 
+/// Writes "program" when `written` names it: the authored surface's
+/// identity, or, in a child clearing its parent's, null. A material with
+/// neither writes no key, so a preset-shaded document stays as it was.
+/// False when the program has no identity.
+bool write_program(core::JsonWriter *writer,
+                   const content::AssetCatalog *catalog, const Material &params,
+                   std::uint16_t written, bool hasParent,
+                   const char *virtualPath) noexcept {
+  if ((written & material_field::kProgram) == 0U) {
+    return true;
+  }
+  if (params.program == content::kInvalidAssetId) {
+    if (hasParent) {
+      writer->write_null("program");
+    }
+    return true;
+  }
+  return write_catalogued_ref(writer, catalog, "program", params.program,
+                              virtualPath);
+}
+
 /// Writes the texture slots `written` names, from `textureSlots`; a child
 /// names an emptied slot as null. False when a texture has no identity.
 bool write_texture_slots(core::JsonWriter *writer,
@@ -245,6 +266,7 @@ void mark_known_material_keys(const core::JsonParser &parser,
   core::JsonValue value{};
   static_cast<void>(parser.get_object_field(root, "version", &value));
   static_cast<void>(parser.get_object_field(root, "parent", &value));
+  static_cast<void>(parser.get_object_field(root, "program", &value));
 #define ENGINE_MATERIAL_MARK_PARAM(name, member, key)                          \
   static_cast<void>(parser.get_object_field(root, key, &value));
   ENGINE_MATERIAL_PARAM_FIELDS(ENGINE_MATERIAL_MARK_PARAM)
@@ -371,7 +393,9 @@ bool save_material_asset(const content::AssetCatalog *catalog,
   }
 
   write_material_fields(&writer, params, written);
-  if (!write_texture_slots(&writer, catalog, textureSlots, written, hasParent,
+  if (!write_program(&writer, catalog, params, written, hasParent,
+                     virtualPath) ||
+      !write_texture_slots(&writer, catalog, textureSlots, written, hasParent,
                            virtualPath) ||
       !write_parameters(&writer, catalog, parameters, virtualPath)) {
     return false;

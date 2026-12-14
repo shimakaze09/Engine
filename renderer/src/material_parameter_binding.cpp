@@ -63,7 +63,7 @@ bool bind_record(AssetDatabase *database, const content::AssetCatalog *catalog,
       (values.count == 0U)) {
     return false;
   }
-  const std::uint8_t programId = shading_program_id(record.params.shadingModel);
+  const std::uint8_t programId = material_program_id(record.params);
   const MaterialParametersHandle block =
       create_material_parameters(store, programId);
   if (block.value == 0U) {
@@ -82,8 +82,7 @@ bool binding_stale(const ProgramParameterStore &store,
   const MaterialParameters *block =
       material_parameters(store, record.boundParameters);
   return (block != nullptr) &&
-         ((block->programId !=
-           shading_program_id(record.params.shadingModel)) ||
+         ((block->programId != material_program_id(record.params)) ||
           (record.params.parameters != record.boundParameters));
 }
 

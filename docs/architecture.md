@@ -396,18 +396,34 @@ See the `serialization` skill for the procedure.
   `pbr.fs.sc` around it (under `ENGINE_SHADING_AUTHORED`, the fragment on
   the include path as `authored_surface.sh`) in each variant a program is
   asked for, into `bgfx/cooked/` beside it, behind its cook stamp
-  (`engine_integration_asset_packer_surface`). A pass binds one program per run;
+  (`engine_integration_asset_packer_surface`). A material names one by
+  the surface's identity under "program", written only when set,
+  inherited through its parent chain and cleared by null in a child; the
+  renderer gives a surface the next free program id past the presets the
+  first time a material names it, loading the cooked fragment with the
+  shared forward vertex stage, and the draw key carries that id. A program
+  that does not load keeps its id, is logged naming the material and the
+  surface, and its draws fall back to physically based until it does: the
+  editor's hot reload poll asks again for every material's program, which
+  loads one whose surface a cook has finished since its last try (the
+  cook's index, written after every binary, has moved),
+  and a loaded program follows its recook through the shader system's own
+  reload. The material editor picks a material's program among the
+  catalogued surfaces (`engine_unit_material_program`,
+  `engine_unit_editor_material_edit`,
+  `engine_integration_authored_surface_gpu`). A pass binds one program per run;
   scene captures and reflection-probe faces do too, so a capture shades a
   material as the main view does (`engine_unit_scene_capture_flush`).
   Adding a program means registering it and its run, never a global mode,
   a cvar or an engine code change
-  ([0018](decisions/0018-authors-compose-shading.md); materials still
-  select by the `ShadingModel` enum until its first step completes). A model's program is the shared forward source
+  ([0018](decisions/0018-authors-compose-shading.md)). A model's program is the shared forward source
   cooked with that model's define, which picks its surface fragment. Every
   define set the engine can request must be cooked: a missing stage
   variant falls back to that stage's default binary in silence, which
   would shade a model physically based while the engine believed
-  otherwise; `tools/check_shader_variants.py` enforces it. The G-buffer carries no shading-model channel, so a model
+  otherwise; `tools/check_shader_variants.py` enforces it, for the
+  presets against the manifest and for an authored surface's program
+  against the surface cook's variant list. The G-buffer carries no shading-model channel, so a model
   the deferred path cannot express draws forward over the deferred
   depth, and instanced batching belongs to the model whose instanced
   sibling program is cooked.

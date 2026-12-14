@@ -76,10 +76,19 @@ ShaderProgramHandle load_configured_shader_program(
 ShaderProgramHandle load_configured_shader_variant(
     const char *vertexShader, const char *fragmentShader,
     const ShaderDefine *defines, std::size_t defineCount) noexcept {
-  char vertexPath[512]{};
   char fragmentPath[512]{};
-  if (!make_shader_path(vertexShader, vertexPath, sizeof(vertexPath)) ||
-      !make_shader_path(fragmentShader, fragmentPath, sizeof(fragmentPath))) {
+  if (!make_shader_path(fragmentShader, fragmentPath, sizeof(fragmentPath))) {
+    return ShaderProgramHandle{};
+  }
+  return load_configured_vertex_variant(vertexShader, fragmentPath, defines,
+                                        defineCount);
+}
+
+ShaderProgramHandle load_configured_vertex_variant(
+    const char *vertexShader, const char *fragmentPath,
+    const ShaderDefine *defines, std::size_t defineCount) noexcept {
+  char vertexPath[512]{};
+  if (!make_shader_path(vertexShader, vertexPath, sizeof(vertexPath))) {
     return ShaderProgramHandle{};
   }
   ShaderVariantDesc desc{};

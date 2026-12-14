@@ -77,8 +77,12 @@ bool edit_material_asset(AssetDatabase *database,
 
 /// Sets a loaded material to exactly this state, overrides included -- an
 /// editor undo or redo, which must also restore which fields the material
-/// authors -- and re-resolves its dependents. False when the id is not a
-/// loaded material.
+/// authors -- and re-resolves its dependents. `params.authoredProgram` is
+/// not taken: the record keeps the id its program is registered under
+/// while the program stays, and a changed program has none until
+/// resolve_material_programs finds it. The catalog's edges follow the
+/// references the material authors. False when the id is not a loaded
+/// material.
 bool restore_material_asset(AssetDatabase *database,
                             content::AssetCatalog *catalog,
                             content::AssetId materialId, const Material &params,

@@ -99,7 +99,39 @@ struct Material final {
   /// Values for the parameters the material's program declares beyond
   /// this set (program_parameters.h); zero draws with the defaults.
   MaterialParametersHandle parameters{};
+
+  /// The authored shading program the material names: the content::AssetId
+  /// of a .surface asset, or 0 for none, when its shadingModel's preset
+  /// shades it.
+  std::uint64_t program = 0U;
+  /// The program id `program` is registered under (kShadingModelCount up
+  /// to kMaxShadingPrograms - 1) once resolve_material_programs has found
+  /// it; 0 until then, and for good when it does not load, which leaves
+  /// the material shaded by its shadingModel's preset. Runtime only.
+  std::uint8_t authoredProgram = 0U;
 };
+
+/// What acquiring one authored surface's program reports.
+struct AcquiredProgram final {
+  /// The program id the surface is registered under, for every material
+  /// naming it from now on (kShadingModelCount up to
+  /// kMaxShadingPrograms - 1); 0 when no id could be claimed -- no live
+  /// render backend, or every id taken -- which leaves a material to its
+  /// shading model's preset, to be asked again.
+  std::uint8_t programId = 0U;
+  /// Whether the program behind programId loaded. A claimed id whose
+  /// program did not load is still the surface's: its draws fall back to
+  /// the physically-based program, said once by the flush, until it does.
+  bool loaded = false;
+};
+
+/// The shading program a draw of `material` binds: its authored program
+/// once registered, else its shading model's preset.
+constexpr std::uint8_t material_program_id(const Material &material) noexcept {
+  return (material.authoredProgram != 0U)
+             ? material.authoredProgram
+             : shading_program_id(material.shadingModel);
+}
 
 /// Whether a draw of `material` blends: its alpha mode is Blend, or its
 /// opacity is below 1. Render prep keys the transparent half of the draw

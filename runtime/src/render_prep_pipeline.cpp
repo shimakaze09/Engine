@@ -120,7 +120,8 @@ std::uint64_t build_draw_sort_key(const renderer::Material &material,
       transparent ? renderer::kDrawKeyTransparentBit : 0ULL;
 
   const std::uint64_t shadingModelBits =
-      renderer::draw_key_shading_model_bits(material.shadingModel);
+      renderer::draw_key_shading_program_bits(
+          renderer::material_program_id(material));
 
   const std::uint64_t textureBits =
       (static_cast<std::uint64_t>(material.albedoTexture.id) &

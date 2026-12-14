@@ -270,7 +270,7 @@ void material_editor_apply_frame(
 const renderer::ProgramParameterLayout *
 material_editor_declared_parameters() noexcept {
   return runtime::editor_program_parameters(
-      renderer::shading_program_id(g_state.buffer.shadingModel));
+      renderer::material_program_id(g_state.buffer));
 }
 
 bool save_material_editor() noexcept {

@@ -4,13 +4,17 @@
 [0017](0017-materials-carry-a-shading-model.md) and superseding its
 point 5.
 
-**Status:** Step 1 in progress: shading-program ids and the
-`kMaxShadingPrograms` limit of 128 exist, while materials and the draw
-key still select by `ShadingModel`. Step 2 (#644) has its shape: a
-program is a wrapped surface fragment, and the three presets are already
+**Status:** Step 1 done: shading-program ids and the
+`kMaxShadingPrograms` limit of 128 exist, and the draw key carries the
+program a material draws through. Step 2 (#644) in progress: a program
+is a wrapped surface fragment, and the three presets are already
 fragments behind that contract (`engine_assets/shaders/bgfx/surface.sh`);
 an authored fragment is a `.surface` source the packer cooks into the
-forward pass's variants, and materials cannot name one yet.
+forward pass's variants, a material names one as its "program" (in the
+material editor too), the renderer registers it past the presets, and
+the editor's hot reload follows its recook. A surface cannot yet declare
+parameters of its own for a material to carry, and its variants still
+cook from the command line rather than on demand (#421).
 
 ## Context
 

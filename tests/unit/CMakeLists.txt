@@ -3394,6 +3394,13 @@ engine_add_test_executable(engine_unit_material_live_edges
     engine_renderer
 )
 
+engine_add_test_executable(engine_unit_material_program
+    SOURCES
+    material_program_test.cpp
+    PRIVATE_DEPS
+    engine_renderer
+)
+
 engine_add_test_executable(engine_unit_texture_hot_reload
     SOURCES
     texture_hot_reload_test.cpp

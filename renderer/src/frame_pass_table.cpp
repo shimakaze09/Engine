@@ -406,6 +406,15 @@ engine_forward_programs(const BackendState &backend) noexcept {
                                               kForwardPathIndex);
 }
 
+ForwardPrograms *engine_forward_programs(BackendState &backend) noexcept {
+  FramePassSet &set = backend.framePasses;
+  if (!set.initialized || !set.available[kForwardPathIndex]) {
+    return nullptr;
+  }
+  return std::launder(static_cast<ForwardPrograms *>(
+      frame_pass_set_state(set, kForwardPathIndex)));
+}
+
 const PresentProgram *
 engine_present_program(const BackendState &backend) noexcept {
   return available_row_state<PresentProgram>(backend.framePasses,

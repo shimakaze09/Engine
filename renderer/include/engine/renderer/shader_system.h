@@ -93,6 +93,14 @@ std::size_t shader_program_capacity() noexcept;
 // Call once per frame.
 void check_shader_reload() noexcept;
 
+/// Writes "<dir>/bgfx/cooked/<file>" for the source at `sourcePath`: the
+/// stem every cooked file of that source shares, its binaries
+/// ("<stem>.<variant>.<profile>.bin") and, for an authored surface, the
+/// cook's index ("<stem>.index"). False when it does not fit `capacity`.
+/// Cannot fail otherwise; allocates nothing.
+bool cooked_shader_base_path(const char *sourcePath, char *out,
+                             std::size_t capacity) noexcept;
+
 /// Monotonic count of successful program (re)links. Caches that store
 /// device program handles or resolved ShaderParams snapshot this and
 /// re-resolve when it changes — a relink replaces the device program, so

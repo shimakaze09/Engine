@@ -9,6 +9,7 @@
 #include "texture_units.h"
 
 #include "engine/core/logging.h"
+#include "engine/core/vfs.h"
 #include "engine/renderer/material.h"
 
 #include <cstddef>
@@ -340,7 +341,111 @@ void load_skinned(ForwardPrograms &programs, const RenderDevice *dev,
   }
 }
 
+/// The program id past the presets `surface` was claimed under, or 0.
+std::uint8_t find_authored_id(const ForwardPrograms &programs,
+                              std::uint64_t surface) noexcept {
+  for (std::size_t id = kShadingModelCount; id < kMaxShadingPrograms; ++id) {
+    if (programs.authoredSurfaces[id] == surface) {
+      return static_cast<std::uint8_t>(id);
+    }
+  }
+  return 0U;
+}
+
+/// The first program id past the presets no surface has claimed, or 0.
+std::uint8_t free_authored_id(const ForwardPrograms &programs) noexcept {
+  return find_authored_id(programs, 0U);
+}
+
+/// Loads `surfacePath`'s forward variant, `sibling`'s where set: the
+/// shared vertex stage with the surface's cooked fragment.
+ShaderProgramHandle load_authored_variant(const ForwardPrograms &programs,
+                                          const char *surfacePath,
+                                          const char *sibling) noexcept {
+  ShaderDefine defines[3] = {};
+  const std::size_t count =
+      variant_defines(defines, nullptr, sibling, programs.fullVariants);
+  return load_configured_vertex_variant("pbr.vert", surfacePath, defines,
+                                        count);
+}
+
+/// The stamp of `surfacePath`'s last finished cook: the modification time
+/// of the cook's index, which the surface cook writes after every binary,
+/// so a cook caught halfway has not moved it. 0 for none.
+std::int64_t authored_stamp(const char *surfacePath) noexcept {
+  char base[512] = {};
+  char index[520] = {};
+  if (!cooked_shader_base_path(surfacePath, base, sizeof(base)) ||
+      (std::snprintf(index, sizeof(index), "%s.index", base) <= 0)) {
+    return 0;
+  }
+  return core::vfs_file_mtime(index);
+}
+
+/// Loads and registers id `id`'s program and skinned sibling from
+/// `surfacePath`'s cook, noting the cook it read; whether the program
+/// loaded.
+bool load_authored_program(ForwardPrograms &programs, std::uint8_t id,
+                           const char *surfacePath) noexcept {
+  programs.authoredStamps[id] = authored_stamp(surfacePath);
+  const bool loaded =
+      register_shading_program(
+          programs, id,
+          load_authored_variant(programs, surfacePath, nullptr)) ==
+      ShadingProgramRegistration::Registered;
+  static_cast<void>(register_skinned_shading_program(
+      programs, id, load_authored_variant(programs, surfacePath, "SKINNED")));
+  return loaded;
+}
+
+/// Tries claimed id `id`'s program again, if a cook has written its
+/// fragment since the last try; whether it is loaded now.
+bool retry_authored_program(ForwardPrograms &programs, std::uint8_t id,
+                            const char *surfacePath) noexcept {
+  if (authored_stamp(surfacePath) == programs.authoredStamps[id]) {
+    return false;
+  }
+  if (!load_authored_program(programs, id, surfacePath)) {
+    return false;
+  }
+  char message[384] = {};
+  std::snprintf(message, sizeof(message),
+                "authored surface '%s' loaded once its cook appeared",
+                surfacePath);
+  core::log_message(core::LogLevel::Info, "renderer", message);
+  return true;
+}
+
 } // namespace
+
+AcquiredProgram
+acquire_authored_shading_program(ForwardPrograms &programs,
+                                 std::uint64_t surface,
+                                 const char *surfacePath) noexcept {
+  if ((surface == 0U) || (surfacePath == nullptr)) {
+    return AcquiredProgram{};
+  }
+  if (const std::uint8_t claimed = find_authored_id(programs, surface);
+      claimed != 0U) {
+    const bool loaded =
+        (programs.shadingShaders[claimed] != kInvalidShaderProgram) ||
+        retry_authored_program(programs, claimed, surfacePath);
+    return AcquiredProgram{claimed, loaded};
+  }
+  const std::uint8_t id = free_authored_id(programs);
+  if (id == 0U) {
+    if (!programs.authoredIdsExhaustedLogged) {
+      programs.authoredIdsExhaustedLogged = true;
+      core::log_message(core::LogLevel::Warning, "renderer",
+                        "every shading program id is claimed; materials "
+                        "naming another authored surface draw with their "
+                        "shading model");
+    }
+    return AcquiredProgram{};
+  }
+  programs.authoredSurfaces[id] = surface;
+  return AcquiredProgram{id, load_authored_program(programs, id, surfacePath)};
+}
 
 ShadingProgramRegistration
 register_shading_program(ForwardPrograms &programs, std::uint8_t programId,
@@ -394,6 +499,7 @@ bool init_forward_programs(ForwardPrograms &programs,
   // constant-ambient paths stay correct.
   const bool full = dev->caps.maxTextureSamplers >
                     static_cast<std::uint16_t>(kIblBrdfLutUnit);
+  programs.fullVariants = full;
   ShaderDefine defines[3] = {};
   const std::size_t count = variant_defines(defines, nullptr, nullptr, full);
   programs.shader =
