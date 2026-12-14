@@ -520,6 +520,10 @@ enum class StorageBufferUse : std::uint8_t {
   // draw, and draw_indexed_indirect reads them (caps.drawIndirect). Like
   // GpuWritten, the CPU never writes it.
   IndirectArgs = 2,
+  // The CPU fills it as a CpuWritten buffer, kInstanceElements per
+  // instance; a dispatch reads it, and draw_instances_indirect draws it as
+  // its draws' instance stream.
+  Instances = 3,
 };
 
 /// Bytes in one storage buffer element: a vec4 of 32-bit floats, the one
@@ -533,6 +537,12 @@ inline constexpr std::uint32_t kStorageElementBytes = 16U;
 /// dispatch writes them as uvec4s itself: bgfx_compute.sh's
 /// drawIndexedIndirect adds a base only the OpenGL backend sets.
 inline constexpr std::uint32_t kIndirectDrawElements = 2U;
+
+/// Elements of an Instances buffer one instance takes: the four columns
+/// of its model matrix, the InstanceModel0 to InstanceModel3 attributes,
+/// then its InstanceParams, the per-instance stream an instanced program
+/// reads. A dispatch reads instance i's columns at elements 5i to 5i + 3.
+inline constexpr std::uint32_t kInstanceElements = 5U;
 
 /// The device calls one more draw may add, across every pass that draws
 /// it: binds, parameter uploads and the draw itself
@@ -724,6 +734,17 @@ struct RenderDevice final {
                                 DeviceStorageBufferHandle arguments,
                                 std::uint32_t firstDraw,
                                 std::uint32_t drawCount) noexcept = nullptr;
+  // draw_indexed_indirect's draws with `instances`, an Instances buffer,
+  // as their instance stream: each draw's instances take their attributes
+  // from the instance its arguments name as the first on, so a dispatch
+  // that writes one draw per instance, of one instance or none, culls the
+  // set with no CPU work per instance. An instances buffer of another use
+  // or a stale one drops the call, as draw_indexed_indirect drops its own.
+  void (*draw_instances_indirect)(DeviceGeometryHandle geometry,
+                                  DeviceStorageBufferHandle instances,
+                                  DeviceStorageBufferHandle arguments,
+                                  std::uint32_t firstDraw,
+                                  std::uint32_t drawCount) noexcept = nullptr;
 
   // Render targets.
   RenderTargetHandle (*create_render_target)(
@@ -767,22 +788,24 @@ struct RenderDevice final {
       const void *data, std::ptrdiff_t size, const void *meta,
       std::ptrdiff_t metaSize) noexcept = nullptr;
   // A storage buffer of `elementCount` vec4 elements
-  // (kStorageElementBytes each) written as `use` says. A CpuWritten
-  // buffer starts as `initial` (elementCount * 4 floats) when it is set
-  // and zeroed otherwise; a GpuWritten or IndirectArgs one takes no
-  // `initial`. Invalid handle (logged) for a zero count, `initial` on a
+  // (kStorageElementBytes each) written as `use` says. A CpuWritten or
+  // Instances buffer starts as `initial` (elementCount * 4 floats) when
+  // it is set and zeroed otherwise; a GpuWritten or IndirectArgs one takes
+  // no `initial`. Invalid handle (logged) for a zero count, `initial` on a
   // buffer the GPU writes, an IndirectArgs count that is not a whole
-  // number of draws or a device without caps.drawIndirect, or when the
-  // device refuses it.
+  // number of draws, an Instances count that is not a whole number of
+  // instances, either without caps.drawIndirect, or when the device
+  // refuses it.
   DeviceStorageBufferHandle (*create_storage_buffer)(
       std::uint32_t elementCount, StorageBufferUse use,
       const float *initial) noexcept = nullptr;
   // Overwrites elements [firstElement, firstElement + elementCount) of a
-  // CpuWritten buffer from `data` (4 floats per element). The write lands
-  // at the start of the frame it is recorded in, before any of that
-  // frame's dispatches and draws, so within one frame the last update to
-  // an element wins. A GpuWritten buffer, or a range past the end, is
-  // dropped whole.
+  // CpuWritten or Instances buffer from `data` (4 floats per element); an
+  // Instances buffer's range is whole instances. The write lands at the
+  // start of the frame it is recorded in, before any of that frame's
+  // dispatches and draws, so within one frame the last update to an
+  // element wins. A buffer the GPU writes, a range past the end, or one
+  // that splits an instance is dropped whole.
   void (*update_storage_buffer)(DeviceStorageBufferHandle buffer,
                                 std::uint32_t firstElement, const float *data,
                                 std::uint32_t elementCount) noexcept = nullptr;
