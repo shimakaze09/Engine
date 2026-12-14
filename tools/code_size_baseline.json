@@ -809,7 +809,7 @@
     "parameters": [8]
    },
    "try_cooked_program": {
-    "lines": [72]
+    "lines": [63]
    }
   },
   "renderer/src/shadow_caster_draw.cpp": {

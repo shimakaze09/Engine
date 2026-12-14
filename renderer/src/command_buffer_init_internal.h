@@ -17,6 +17,10 @@ namespace engine::renderer {
 ShaderProgramHandle load_configured_shader_program(
     const char *vertFileName, const char *fragFileName) noexcept;
 
+/// Loads a compute program from the configured shader root.
+ShaderProgramHandle
+load_configured_compute_program(const char *computeFileName) noexcept;
+
 /// Loads a shader-pair variant from the configured shader root with the
 /// given preprocessor defines.
 ShaderProgramHandle load_configured_shader_variant(

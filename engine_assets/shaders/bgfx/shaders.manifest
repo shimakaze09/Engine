@@ -31,6 +31,7 @@
     { "source": "fxaa.fs.sc", "type": "fragment", "output": "fxaa.frag", "variants": [[]] },
     { "source": "overlay.vs.sc", "type": "vertex", "output": "overlay.vert", "variants": [[]] },
     { "source": "overlay.fs.sc", "type": "fragment", "output": "overlay.frag", "variants": [[]] },
+    { "source": "instance_cull.cs.sc", "type": "compute", "output": "instance_cull.comp", "variants": [[]] },
     { "source": "taa.fs.sc", "type": "fragment", "output": "taa.frag", "variants": [[]] },
     { "source": "dof_prefilter.fs.sc", "type": "fragment", "output": "dof_prefilter.frag", "variants": [[]] },
     { "source": "dof_bokeh.fs.sc", "type": "fragment", "output": "dof_bokeh.frag", "variants": [[]] },
