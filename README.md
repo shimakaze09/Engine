@@ -28,7 +28,7 @@ Each fact has one home. Nothing mirrors anything else.
 - Generated Lua binding pipeline for annotated scripting accessors
 - A sample game, `samples/island/`: a project of its own (`island.project` and its `assets/`)
 - Test suites (unit, integration, smoke, benchmark, CMake configure-rejection) wired into CTest
-- Asset tooling: `asset_packer` (mesh, skeleton and animation cook, shader cook, metadata init) and the `engine_validate` content checker (`--project <dir>` catalogues the project as the engine does, checks every scene it lists, and loads every catalogued prefab, material and animation controller through its own loader; any reference that names no file or catalogued asset, a document that does not load, or a mount that does not index cleanly, fails it; `--bake-navmesh` writes each scene's navigation meshes, `--check-navmesh` fails on a stale one, and `--list-dependencies` prints every asset each scene needs, directly or through the documents it names)
+- Asset tooling: `asset_packer` (mesh, skeleton and animation cook, shader cook, authored surface cook, metadata init) and the `engine_validate` content checker (`--project <dir>` catalogues the project as the engine does, checks every scene it lists, and loads every catalogued prefab, material and animation controller through its own loader; any reference that names no file or catalogued asset, a document that does not load, or a mount that does not index cleanly, fails it; `--bake-navmesh` writes each scene's navigation meshes, `--check-navmesh` fails on a stale one, and `--list-dependencies` prints every asset each scene needs, directly or through the documents it names)
 - GitHub Actions CI under `.github/workflows/ci.yml`
 
 ## Core goals
@@ -1320,6 +1320,19 @@ Tool behavior:
   Material Slots component the rest (`engine_unit_mesh_sections_cook`,
   `engine_integration_asset_packer_mesh_sections`,
   `engine_integration_asset_packer_model_prefab`)
+- Cooks an authored surface: a `.surface` file is a shading fragment
+  written to the contract in `engine_assets/shaders/bgfx/surface.sh` (how
+  a surface answers one light and what it shows where none reaches it, or
+  that it is unlit). `asset_packer shaders/x.surface
+  shaders/bgfx/cooked/x.surface.index --shaderc <path> --shader-include
+  <bgfx src> --engine-shaders engine_assets/shaders/bgfx [--profiles
+  <csv>]` compiles the forward pass around it, in the four variants a
+  shading program is asked for and each profile, into `bgfx/cooked/`
+  beside it. An edit to the forward pass, or to the profiles, recooks it,
+  and a surface that does not compile fails with the compiler's message
+  and keeps its previous binaries
+  (`engine_integration_asset_packer_surface`). Materials cannot name a
+  surface yet (#644)
 - Keys a cook to no host: the stamp reads `PLATFORM Any`, so a cook
   committed on one OS is up to date on every other, and
   `tools/check_asset_identity.py` fails a committed stamp keyed to a

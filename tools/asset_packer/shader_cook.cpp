@@ -425,40 +425,54 @@ bool append_engine_includes(const std::filesystem::path &manifestDir,
   return true;
 }
 
-/// Builds the argument vector for one shaderc invocation. Each element is
-/// one argument the child receives verbatim, so a value carrying spaces or
-/// a host shell's metacharacters stays a single argument.
-std::vector<std::string> build_shaderc_arguments(
-    const std::string &sourcePath, const std::string &stagedPath,
-    const std::string &varyingPath, const std::string &includeDir,
-    ShaderStage stage, const std::vector<std::string> &defines,
-    const ShaderProfile &profile) {
-  std::vector<std::string> arguments{"-f",
-                                     sourcePath,
-                                     "-o",
-                                     stagedPath,
-                                     "--type",
-                                     shaderc_stage_letter(stage),
-                                     "--platform",
-                                     profile.platform,
-                                     "-p",
-                                     profile.profile,
-                                     "-i",
-                                     includeDir,
-                                     "--varyingdef",
-                                     varyingPath};
+/// One shaderc invocation: the source and its stage, the variant's
+/// defines and profile, the include directories searched in order, and
+/// where the binary goes.
+struct ShadercInvocation final {
+  std::string shaderc{};
+  std::string source{};
+  std::string varying{};
+  std::vector<std::string> includeDirs{};
+  ShaderStage stage = ShaderStage::Fragment;
+  std::vector<std::string> defines{};
+  const ShaderProfile *profile = nullptr;
+  std::string finalPath{};
+  /// Whether shaderc's own standard error reaches the cook's: an authored
+  /// source's compile error is the author's to read.
+  bool showDiagnostics = !kDiscardShadercDiagnostics;
+};
+
+/// Builds the argument vector for `job`, staging its binary at
+/// `stagedPath`. Each element is one argument the child receives
+/// verbatim, so a value carrying spaces or a host shell's metacharacters
+/// stays a single argument.
+std::vector<std::string>
+build_shaderc_arguments(const ShadercInvocation &job,
+                        const std::string &stagedPath) {
+  std::vector<std::string> arguments{
+      "-f",           job.source,
+      "-o",           stagedPath,
+      "--type",       shaderc_stage_letter(job.stage),
+      "--platform",   job.profile->platform,
+      "-p",           job.profile->profile,
+      "--varyingdef", job.varying};
+  // shaderc reads every -i in order (unlike --define).
+  for (const std::string &includeDir : job.includeDirs) {
+    arguments.emplace_back("-i");
+    arguments.push_back(includeDir);
+  }
   // shaderc reads --define once (bx's findOption returns the first
   // occurrence only) and splits that single value on ';', so a variant's
   // defines must ride one option value; repeating the option would
   // silently drop every define after the first. The manifest define
   // grammar excludes ';', so the join introduces no ambiguity.
-  if (!defines.empty()) {
+  if (!job.defines.empty()) {
     std::string joined;
-    for (std::size_t i = 0U; i < defines.size(); ++i) {
+    for (std::size_t i = 0U; i < job.defines.size(); ++i) {
       if (i > 0U) {
         joined += ";";
       }
-      joined += defines[i];
+      joined += job.defines[i];
     }
     arguments.emplace_back("--define");
     arguments.push_back(std::move(joined));
@@ -466,24 +480,22 @@ std::vector<std::string> build_shaderc_arguments(
   return arguments;
 }
 
-/// Invokes shaderc for one source/variant/profile into a staged sibling
-/// and returns the finished binary in `outBytes`; false on any failure
-/// with the stage cleaned up. Nothing at `finalPath` is touched: the cook
-/// commits every output together once all of them have compiled.
-bool cook_one(const std::string &shadercPath, const std::string &sourcePath,
-              const std::string &varyingPath, const std::string &includeDir,
-              ShaderStage stage, const std::vector<std::string> &defines,
-              const ShaderProfile &profile, const std::string &finalPath,
-              std::vector<char> *outBytes) {
-  const std::string stagedPath = finalPath + ".cooking";
-  const std::vector<std::string> arguments = build_shaderc_arguments(
-      sourcePath, stagedPath, varyingPath, includeDir, stage, defines,
-      profile);
+/// Invokes shaderc for `job` into a staged sibling and returns the
+/// finished binary in `outBytes`; false on any failure with the stage
+/// cleaned up. Nothing at the final path is touched: the cook commits
+/// every output together once all of them have compiled.
+bool cook_one(const ShadercInvocation &job, std::vector<char> *outBytes) {
+  const std::string &sourcePath = job.source;
+  const ShaderProfile &profile = *job.profile;
+  const ShaderStage stage = job.stage;
+  const std::string stagedPath = job.finalPath + ".cooking";
+  const std::vector<std::string> arguments =
+      build_shaderc_arguments(job, stagedPath);
   const ProcessResult run =
-      run_process(shadercPath, arguments, kDiscardShadercDiagnostics);
+      run_process(job.shaderc, arguments, !job.showDiagnostics);
   if (!run.launched) {
     std::fprintf(stderr, "shader cook: cannot launch %s\n",
-                 shadercPath.c_str());
+                 job.shaderc.c_str());
   }
   bool ok = run.launched && (run.exitCode == 0);
   std::vector<char> bytes;
@@ -576,6 +588,41 @@ bool commit_outputs(const std::vector<std::string> &outputs,
   return true;
 }
 
+/// The profiles a comma-separated list names, in its order; false, with
+/// the unknown tag or the empty list named on stderr, otherwise.
+bool parse_profiles(const std::string &csv,
+                    std::vector<ShaderProfile> *outProfiles) {
+  std::size_t start = 0U;
+  while (start <= csv.size()) {
+    std::size_t end = csv.find(',', start);
+    if (end == std::string::npos) {
+      end = csv.size();
+    }
+    const std::string tag = csv.substr(start, end - start);
+    start = end + 1U;
+    if (tag.empty()) {
+      continue;
+    }
+    bool known = false;
+    for (const ShaderProfile &profile : kKnownProfiles) {
+      if (tag == profile.tag) {
+        outProfiles->push_back(profile);
+        known = true;
+        break;
+      }
+    }
+    if (!known) {
+      std::fprintf(stderr, "shader cook: unknown profile %s\n", tag.c_str());
+      return false;
+    }
+  }
+  if (outProfiles->empty()) {
+    std::fprintf(stderr, "shader cook: no profiles requested\n");
+    return false;
+  }
+  return true;
+}
+
 } // namespace
 
 int run_shader_cook(int argc, char **argv) {
@@ -583,13 +630,7 @@ int run_shader_cook(int argc, char **argv) {
   const char *outDir = nullptr;
   const char *shadercPath = nullptr;
   const char *includeDir = nullptr;
-#if defined(_WIN32)
-  std::string profilesCsv = "glsl,essl,spirv,metal,dx11,dxil";
-#elif defined(__APPLE__)
-  std::string profilesCsv = "glsl,essl,spirv,metal";
-#else
-  std::string profilesCsv = "glsl,essl,spirv,metal,dxil";
-#endif
+  std::string profilesCsv = engine::tools::kHostShaderProfiles;
   const char *platformTag = kCookPlatformTag;
   bool force = false;
 
@@ -658,36 +699,7 @@ int run_shader_cook(int argc, char **argv) {
   outDir = outDirAbsolute.c_str();
 
   std::vector<ShaderProfile> profiles;
-  {
-    std::string csv = profilesCsv;
-    std::size_t start = 0U;
-    while (start <= csv.size()) {
-      std::size_t end = csv.find(',', start);
-      if (end == std::string::npos) {
-        end = csv.size();
-      }
-      const std::string tag = csv.substr(start, end - start);
-      start = end + 1U;
-      if (tag.empty()) {
-        continue;
-      }
-      bool known = false;
-      for (const ShaderProfile &profile : kKnownProfiles) {
-        if (tag == profile.tag) {
-          profiles.push_back(profile);
-          known = true;
-          break;
-        }
-      }
-      if (!known) {
-        std::fprintf(stderr, "shader cook: unknown profile %s\n",
-                     tag.c_str());
-        return 1;
-      }
-    }
-  }
-  if (profiles.empty()) {
-    std::fprintf(stderr, "shader cook: no profiles requested\n");
+  if (!parse_profiles(profilesCsv, &profiles)) {
     return 1;
   }
 
@@ -785,10 +797,17 @@ int run_shader_cook(int argc, char **argv) {
         }
         const std::string &finalPath = outputs[outputIndex];
         ++outputIndex;
+        ShadercInvocation job{};
+        job.shaderc = shadercPath;
+        job.source = (manifestDir / entry.source).string();
+        job.varying = varyingPath;
+        job.includeDirs = {includeDir};
+        job.stage = entry.stage;
+        job.defines = variant;
+        job.profile = &profile;
+        job.finalPath = finalPath;
         std::vector<char> bytes;
-        if (!cook_one(shadercPath, (manifestDir / entry.source).string(),
-                      varyingPath, includeDir, entry.stage, variant, profile,
-                      finalPath, &bytes)) {
+        if (!cook_one(job, &bytes)) {
           // Nothing was written: the previous set and the stamp that
           // certifies it are exactly as they were.
           return 1;
@@ -829,3 +848,71 @@ int run_shader_cook(int argc, char **argv) {
   std::printf("shader cook: %zu outputs committed\n", outputs.size());
   return 0;
 }
+
+namespace engine::tools {
+
+std::uint64_t fold_shader_profiles(std::uint64_t settingsHash,
+                                   const ShaderToolchain &toolchain) {
+  return fnv_append(settingsHash, toolchain.profiles.c_str());
+}
+
+bool fragment_cook_inputs(const ShaderToolchain &toolchain,
+                          const std::string &source,
+                          std::vector<std::string> *outPaths) {
+  const std::filesystem::path engineDir(toolchain.engineShaders);
+  outPaths->push_back((engineDir / source).string());
+  outPaths->push_back((engineDir / "varying.def.sc").string());
+  outPaths->push_back(
+      (std::filesystem::path(toolchain.bgfxInclude) / "bgfx_shader.sh")
+          .string());
+  return append_engine_includes(engineDir, outPaths);
+}
+
+bool cook_fragment_variants(const ShaderToolchain &toolchain,
+                            const FragmentVariantCook &cook,
+                            std::vector<std::string> *outOutputs) {
+  std::vector<ShaderProfile> profiles;
+  if (!parse_profiles(toolchain.profiles, &profiles)) {
+    return false;
+  }
+  const std::filesystem::path engineDir(toolchain.engineShaders);
+  ShadercInvocation job{};
+  job.shaderc = toolchain.shaderc;
+  job.source = (engineDir / cook.source).string();
+  job.varying = (engineDir / "varying.def.sc").string();
+  job.includeDirs = cook.includeDirs;
+  job.includeDirs.push_back(engineDir.string());
+  job.includeDirs.push_back(toolchain.bgfxInclude);
+  job.stage = ShaderStage::Fragment;
+  job.showDiagnostics = true;
+  std::vector<std::string> outputs;
+  std::vector<std::vector<char>> binaries;
+  for (const std::vector<std::string> &variant : cook.variants) {
+    // The key is the variant's own defines, the ones the runtime asks
+    // for; the always-on defines select what the source wraps.
+    job.defines = cook.alwaysDefined;
+    job.defines.insert(job.defines.end(), variant.begin(), variant.end());
+    for (const ShaderProfile &profile : profiles) {
+      job.profile = &profile;
+      job.finalPath = cook.outputBase + "." + variant_key(variant) + "." +
+                      profile.tag + ".bin";
+      std::vector<char> bytes;
+      if (!cook_one(job, &bytes)) {
+        return false;
+      }
+      outputs.push_back(job.finalPath);
+      binaries.push_back(std::move(bytes));
+    }
+  }
+  if (!ensure_directory_exists(std::filesystem::path(cook.outputBase)
+                                   .parent_path()
+                                   .string()
+                                   .c_str()) ||
+      !commit_outputs(outputs, binaries)) {
+    return false;
+  }
+  outOutputs->insert(outOutputs->end(), outputs.begin(), outputs.end());
+  return true;
+}
+
+} // namespace engine::tools

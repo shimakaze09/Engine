@@ -50,7 +50,8 @@ inline constexpr std::uint32_t kAudioImportSettingsVersion = 1U;
   X(Environment, None)                                                         \
   X(NavMesh, None)                                                             \
   X(ParticleSystem, None)                                                      \
-  X(PostProfile, None)
+  X(PostProfile, None)                                                         \
+  X(Surface, None)
 
 namespace detail {
 

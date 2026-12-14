@@ -20,6 +20,7 @@
 #include "engine/content/import_settings_resolve.h"
 
 #include "packer_shared.h"
+#include "shader_cook.h"
 
 namespace engine::tools {
 
@@ -36,6 +37,17 @@ struct CookRequest final {
   /// The cook key the stamp records: the settings hash with the
   /// importer's logic revision folded in.
   std::uint64_t settingsKey = 0ULL;
+  /// The shaderc toolchain, for an importer that compiles shaders; null
+  /// for the others.
+  const ShaderToolchain *shaders = nullptr;
+};
+
+/// What an importer's dependency discovery reads.
+struct DependencyQuery final {
+  const char *inputPath = nullptr;
+  std::uint64_t assetId = 0ULL;
+  /// As CookRequest::shaders.
+  const ShaderToolchain *shaders = nullptr;
 };
 
 /// What a cook produced.
@@ -63,12 +75,13 @@ struct Importer final {
   /// those: a field that does not change them must not recook.
   std::uint64_t (*hash_settings)(
       const content::ResolvedImportSettings &settings) = nullptr;
-  /// Appends the files the source pulls in (a glTF's buffers and images)
-  /// to `outDependencies`, each with its content hash, so a change to one
+  /// Appends the files the source pulls in (a glTF's buffers and images,
+  /// the engine shader sources a surface is compiled into) to
+  /// `outDependencies`, each with its content hash, so a change to one
   /// recooks; may be null. A source that will not parse appends nothing,
   /// and the cook reports it.
   void (*discover_dependencies)(
-      const char *inputPath, std::uint64_t assetId,
+      const DependencyQuery &query,
       std::vector<DependencyDigest> *outDependencies) = nullptr;
   /// Cooks the source.
   CookResult (*cook)(const CookRequest &request) = nullptr;
@@ -76,6 +89,10 @@ struct Importer final {
   /// which also lets an unchanged source skip its cook. A texture's
   /// thumbnail carries its own checksum and has no stamp.
   bool stamped = true;
+  /// Whether the cook compiles shaders, and so needs the toolchain: the
+  /// packer refuses the cook without it, and the profiles it cooks join
+  /// the cook key.
+  bool compilesShaders = false;
 };
 
 /// The importer that claims `tag`, or nullptr when no type of that tag is
@@ -84,5 +101,8 @@ const Importer *find_importer(content::AssetTypeTag tag) noexcept;
 
 /// The glTF mesh importer (gltf_importer.cpp).
 extern const Importer kGltfMeshImporter;
+
+/// The authored surface importer (surface_importer.cpp).
+extern const Importer kSurfaceImporter;
 
 } // namespace engine::tools

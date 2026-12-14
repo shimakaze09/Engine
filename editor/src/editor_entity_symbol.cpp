@@ -112,6 +112,8 @@ Symbol asset_type_symbol(content::AssetTypeTag type) noexcept {
     return Symbol::Sparkle;
   case content::AssetTypeTag::PostProfile:
     return Symbol::Camera;
+  case content::AssetTypeTag::Surface:
+    return Symbol::Paint;
   case content::AssetTypeTag::Unknown:
     return Symbol::File;
   }

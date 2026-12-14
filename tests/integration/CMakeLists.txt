@@ -243,6 +243,22 @@ if(TARGET bgfx_shader_cook)
     )
     add_dependencies(engine_test_shader_cook asset_packer shaderc)
 
+    add_test(
+        NAME engine_integration_asset_packer_surface
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DSHADERC=$<TARGET_FILE:shaderc>"
+            "-DBGFX_INCLUDE=${bgfx_SOURCE_DIR}/bgfx/src"
+            "-DENGINE_SHADERS=${CMAKE_SOURCE_DIR}/engine_assets/shaders/bgfx"
+            "-DSURFACE=${CMAKE_SOURCE_DIR}/tests/data/soft_toon.surface"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/surface_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_surface_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_surface
+        PROPERTIES LABELS integration
+    )
+
     engine_add_test_executable(engine_integration_compute_dispatch_gpu
         SOURCES
         compute_dispatch_gpu_test.cpp

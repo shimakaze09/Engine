@@ -391,7 +391,12 @@ See the `serialization` skill for the procedure.
   surface answers one light and what it shows where none reaches it, or
   that it is unlit, and `pbr.fs.sc` owns the light loops, the shadow
   multiply, the image-based ambient, the fog and the alpha modes; the
-  presets' look is held by `engine_integration_shading_models_gpu`. A pass binds one program per run;
+  presets' look is held by `engine_integration_shading_models_gpu`. An
+  authored fragment is a `.surface` source asset: the packer compiles
+  `pbr.fs.sc` around it (under `ENGINE_SHADING_AUTHORED`, the fragment on
+  the include path as `authored_surface.sh`) in each variant a program is
+  asked for, into `bgfx/cooked/` beside it, behind its cook stamp
+  (`engine_integration_asset_packer_surface`). A pass binds one program per run;
   scene captures and reflection-probe faces do too, so a capture shades a
   material as the main view does (`engine_unit_scene_capture_flush`).
   Adding a program means registering it and its run, never a global mode,
