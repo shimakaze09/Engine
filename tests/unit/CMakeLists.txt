@@ -3235,6 +3235,16 @@ if(ENGINE_BUILD_TOOLS)
         target_compile_definitions(engine_unit_mesh_sections_cook PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
 
+    engine_add_test_executable(engine_unit_surface_parameters
+        SOURCES
+        surface_parameters_test.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/surface_parameters.cpp
+        PRIVATE_DEPS
+        engine_core
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer
+    )
+
     engine_add_test_executable(engine_unit_gltf_material_cook
         SOURCES
         gltf_material_cook_test.cpp

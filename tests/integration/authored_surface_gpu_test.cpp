@@ -7,9 +7,10 @@
 // the sample project, beside a toon material that names it, and a second
 // toon material naming a surface it leaves uncooked; and it cooks, out of
 // the project, the first surface with a warm shadow tone in place of the
-// blue and the second as soft_toon. This host draws the preset's
-// toon_example, which shares their albedo, above the two, and reads each
-// across its centre row.
+// blue and the second as soft_toon; and it writes a third material naming
+// the first surface with its terminator parameter moved to NdotL 0.2.
+// This host draws the preset's toon_example, which shares their albedo,
+// above the three, and reads each across its centre row.
 //
 // Before the recook:
 // - At NdotL 0.45, between the two terminators, the preset is in its lit
@@ -18,13 +19,16 @@
 // - The authored shadow tone is blue, where the preset's is warm.
 // - The material whose surface has not cooked draws physically based: its
 //   light falls off between 0.8 and 0.45.
+// - The material that moves the terminator is lit at 0.45 where the one
+//   drawing the surface's default is not: two materials, one surface.
 //
 // The host then copies the out-of-project cooks over the project's, as a
 // recook writes them, and runs frames past the editor's hot reload poll:
-// the first material's shadow tone turns warm, and the second draws its
-// surface's flat blue shadow tone.
+// the first material's shadow tone turns warm, the second draws its
+// surface's flat blue shadow tone, and the third keeps its terminator
+// through the recook, with the warm tone.
 //
-// Three spheres in a column face the camera, lit by one directional light
+// Four spheres in a column face the camera, lit by one directional light
 // from the right, level with them, so none shades another.
 
 #include "../gpu_scene_fixture.h"
@@ -35,6 +39,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
+#include <iterator>
 #include <system_error>
 #include <thread>
 
@@ -47,7 +52,9 @@ using engine::tests::CapturedFrame;
 
 constexpr float kDepth = 4.0F;
 constexpr float kRadius = 0.5F;
-constexpr float kRowHeight = 1.2F;
+/// Each sphere's centre height, top to bottom: the preset, the authored
+/// surface, the uncooked one and the tuned one.
+constexpr float kRows[] = {1.65F, 0.55F, -0.55F, -1.65F};
 /// The Camera's default vertical field of view.
 constexpr float kFovRadians = 1.0471975512F;
 /// Points across a sphere's centre row, as a fraction of its radius,
@@ -77,6 +84,7 @@ constexpr std::chrono::milliseconds kReloadFramePause{25};
 const char *const kPreset = "assets/materials/toon_example.mat";
 const char *const kAuthored = "assets/materials/authored_surface_test.mat";
 const char *const kLate = "assets/materials/authored_surface_late.mat";
+const char *const kTuned = "assets/materials/authored_surface_tuned.mat";
 
 /// The out-of-project cooks and the project's cooked folder they replace,
 /// from the driver's arguments.
@@ -100,10 +108,11 @@ Entity add_sphere(World &world, float height, const char *material) {
 }
 
 bool author_scene(World &world) {
-  if ((add_sphere(world, kRowHeight, kPreset) == kInvalidEntity) ||
-      (add_sphere(world, 0.0F, kAuthored) == kInvalidEntity) ||
-      (add_sphere(world, -kRowHeight, kLate) == kInvalidEntity)) {
-    return false;
+  const char *const materials[] = {kPreset, kAuthored, kLate, kTuned};
+  for (std::size_t row = 0U; row < std::size(kRows); ++row) {
+    if (add_sphere(world, kRows[row], materials[row]) == kInvalidEntity) {
+      return false;
+    }
   }
   const Entity sun = world.create_scene_object();
   engine::runtime::LightComponent light{};
@@ -173,10 +182,18 @@ bool past_terminator(const Profile &p) noexcept {
          ((p.lit.sum() - p.between.sum()) >= kBandStep);
 }
 
+/// Whether `p` reads as two bands with the terminator below NdotL 0.45:
+/// lit there as at 0.8, and clear of the shadow tone.
+bool before_terminator(const Profile &p) noexcept {
+  return (std::abs(p.lit.sum() - p.between.sum()) <= kFlat) &&
+         ((p.between.sum() - p.shadow.sum()) >= kBandStep);
+}
+
 int check_before(const CapturedFrame &frame) {
-  const Profile preset = profile(frame, kRowHeight, "preset");
-  const Profile authored = profile(frame, 0.0F, "authored");
-  const Profile late = profile(frame, -kRowHeight, "uncooked");
+  const Profile preset = profile(frame, kRows[0], "preset");
+  const Profile authored = profile(frame, kRows[1], "authored");
+  const Profile late = profile(frame, kRows[2], "uncooked");
+  const Profile tuned = profile(frame, kRows[3], "tuned");
   if ((preset.between.sum() - preset.shadow.sum()) < kBandStep) {
     std::fprintf(stderr, "FAIL: the preset is not lit at NdotL 0.45\n");
     return 11;
@@ -200,12 +217,19 @@ int check_before(const CapturedFrame &frame) {
                          "does not draw physically based\n");
     return 15;
   }
+  if (!before_terminator(tuned) ||
+      ((tuned.shadow.blue - tuned.shadow.red) < kTint)) {
+    std::fprintf(stderr, "FAIL: the material's terminator parameter did not "
+                         "reach the surface\n");
+    return 16;
+  }
   return 0;
 }
 
 int check_after(const CapturedFrame &frame) {
-  const Profile authored = profile(frame, 0.0F, "recooked");
-  const Profile late = profile(frame, -kRowHeight, "cooked late");
+  const Profile authored = profile(frame, kRows[1], "recooked");
+  const Profile late = profile(frame, kRows[2], "cooked late");
+  const Profile tuned = profile(frame, kRows[3], "tuned, recooked");
   if (!past_terminator(authored) ||
       ((authored.shadow.red - authored.shadow.blue) < kTint)) {
     std::fprintf(stderr, "FAIL: the recooked surface's warm shadow tone did "
@@ -217,6 +241,12 @@ int check_after(const CapturedFrame &frame) {
     std::fprintf(stderr, "FAIL: the surface cooked after its material named "
                          "it does not draw\n");
     return 22;
+  }
+  if (!before_terminator(tuned) ||
+      ((tuned.shadow.red - tuned.shadow.blue) < kTint)) {
+    std::fprintf(stderr, "FAIL: the terminator parameter did not survive the "
+                         "recook\n");
+    return 24;
   }
   return 0;
 }

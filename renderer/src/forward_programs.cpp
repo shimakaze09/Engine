@@ -398,16 +398,28 @@ bool load_authored_program(ForwardPrograms &programs, std::uint8_t id,
   return loaded;
 }
 
-/// Tries claimed id `id`'s program again, if a cook has written its
-/// fragment since the last try; whether it is loaded now.
-bool retry_authored_program(ForwardPrograms &programs, std::uint8_t id,
-                            const char *surfacePath) noexcept {
-  if (authored_stamp(surfacePath) == programs.authoredStamps[id]) {
-    return false;
+/// Brings claimed id `id` up to its surface's latest cook, once per cook
+/// (authoredStamps): a program that did not load is tried again, and a
+/// loaded one the shader system relinks from the new binaries on its own
+/// poll. `*outNewCook` is whether the id is loaded on a cook it was not
+/// on before. Whether the program is loaded.
+bool refresh_authored_program(ForwardPrograms &programs, std::uint8_t id,
+                              const char *surfacePath,
+                              bool *outNewCook) noexcept {
+  const bool loaded = programs.shadingShaders[id] != kInvalidShaderProgram;
+  const std::int64_t stamp = authored_stamp(surfacePath);
+  if (stamp == programs.authoredStamps[id]) {
+    return loaded;
+  }
+  if (loaded) {
+    programs.authoredStamps[id] = stamp;
+    *outNewCook = true;
+    return true;
   }
   if (!load_authored_program(programs, id, surfacePath)) {
     return false;
   }
+  *outNewCook = true;
   char message[384] = {};
   std::snprintf(message, sizeof(message),
                 "authored surface '%s' loaded once its cook appeared",
@@ -418,19 +430,19 @@ bool retry_authored_program(ForwardPrograms &programs, std::uint8_t id,
 
 } // namespace
 
-AcquiredProgram
-acquire_authored_shading_program(ForwardPrograms &programs,
-                                 std::uint64_t surface,
-                                 const char *surfacePath) noexcept {
+AcquiredProgram acquire_authored_shading_program(ForwardPrograms &programs,
+                                                 std::uint64_t surface,
+                                                 const char *surfacePath,
+                                                 bool *outNewCook) noexcept {
+  *outNewCook = false;
   if ((surface == 0U) || (surfacePath == nullptr)) {
     return AcquiredProgram{};
   }
   if (const std::uint8_t claimed = find_authored_id(programs, surface);
       claimed != 0U) {
-    const bool loaded =
-        (programs.shadingShaders[claimed] != kInvalidShaderProgram) ||
-        retry_authored_program(programs, claimed, surfacePath);
-    return AcquiredProgram{claimed, loaded};
+    return AcquiredProgram{
+        claimed,
+        refresh_authored_program(programs, claimed, surfacePath, outNewCook)};
   }
   const std::uint8_t id = free_authored_id(programs);
   if (id == 0U) {
@@ -444,7 +456,8 @@ acquire_authored_shading_program(ForwardPrograms &programs,
     return AcquiredProgram{};
   }
   programs.authoredSurfaces[id] = surface;
-  return AcquiredProgram{id, load_authored_program(programs, id, surfacePath)};
+  *outNewCook = load_authored_program(programs, id, surfacePath);
+  return AcquiredProgram{id, *outNewCook};
 }
 
 ShadingProgramRegistration

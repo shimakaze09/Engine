@@ -1,8 +1,11 @@
 // A hand-written surface for the authored-surface tests (surface.sh's
 // contract): the toon preset's two bands with the terminator moved to
 // NdotL 0.6 and a blue shadow tone, so a capture tells it from the preset.
+// Both are parameters, so a material can move them.
 
-#define SOFT_TOON_TERMINATOR 0.6
+ENGINE_PARAM_FLOAT(u_terminator, 0.6);
+ENGINE_PARAM_VEC3(u_shadowTone, 0.4, 0.5, 1.0);
+
 #define SOFT_TOON_SOFTNESS 0.02
 #define SOFT_TOON_SHADED_LEVEL 0.3
 
@@ -10,9 +13,8 @@
 // Lambertian normalisation a diffuse response keeps.
 vec3 surface_light(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 albedo,
                    float metallic, float roughness, vec3 F0) {
-    float band = smoothstep(SOFT_TOON_TERMINATOR - SOFT_TOON_SOFTNESS,
-                            SOFT_TOON_TERMINATOR + SOFT_TOON_SOFTNESS,
-                            dot(N, L));
+    float band = smoothstep(u_terminator.x - SOFT_TOON_SOFTNESS,
+                            u_terminator.x + SOFT_TOON_SOFTNESS, dot(N, L));
     float lift = (1.0 - SOFT_TOON_SHADED_LEVEL) * band;
     return radiance * albedo * lift / 3.14159265359;
 }
@@ -24,7 +26,7 @@ vec3 surface_ambient(vec3 N, vec3 V, vec3 albedo, float metallic,
     if (int(u_dirLightCount.x) > 0) {
         vec3 radiance =
             u_dirLightColorIntensity[0].rgb * u_dirLightColorIntensity[0].w;
-        tone = radiance * albedo * vec3(0.4, 0.5, 1.0) *
+        tone = radiance * albedo * u_shadowTone.xyz *
                SOFT_TOON_SHADED_LEVEL / 3.14159265359;
     }
     return (vec3_splat(0.03) * albedo + tone) * ao;
