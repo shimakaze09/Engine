@@ -60,6 +60,7 @@ bool resolve_program(GBufferProgram &program, const RenderDevice *dev,
   program.ambientOcclusion = dev->shader_param(p, "uAO");
   program.emissive = dev->shader_param(p, "uEmissive");
   program.material = material_params(dev, p);
+  program.streams = mesh_stream_params(dev, p);
   if (skinned) {
     program.bones = required_param(&ok, dev, p, "uBones");
   }

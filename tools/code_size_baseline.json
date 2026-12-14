@@ -687,8 +687,8 @@
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
    "draw_offscreen_scene": {
-    "cognitive": [32],
-    "lines": [100],
+    "cognitive": [28],
+    "lines": [99],
     "nesting": [5]
    }
   },

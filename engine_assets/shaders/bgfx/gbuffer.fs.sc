@@ -1,4 +1,4 @@
-$input v_worldpos, v_normal, v_texcoord0
+$input v_worldpos, v_normal, v_texcoord0, v_color0
 
 // G-buffer fragment stage: writes the
 // three MRT targets (albedo+metallic, packed normal+roughness,
@@ -33,7 +33,8 @@ void main() {
     vec2 uv = v_texcoord0 * uUvTiling.xy + uUvOffset.xy;
     vec3 N = normalize(v_normal);
 
-    vec3 albedo = uAlbedo.xyz;
+    // glTF's COLOR_0 multiplies the base colour, alpha included.
+    vec3 albedo = uAlbedo.xyz * v_color0.rgb;
     if (uHasAlbedoTexture.x != 0.0) {
         albedo *= texture2D(uAlbedoTexture, uv).rgb;
     }
@@ -60,6 +61,7 @@ void main() {
     if (uHasOpacityTexture.x != 0.0) {
         opacity = texture2D(uOpacityTexture, uv).r;
     }
+    opacity *= v_color0.a;
     if ((int(uAlphaMode.x) == 1) && (opacity < uAlphaCutoff.x)) {
         discard;
     }

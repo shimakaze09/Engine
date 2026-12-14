@@ -245,6 +245,9 @@ void draw_gbuffer_batch(GBufferDraw &draw,
     return;
   }
   upload_material(draw, draw.pass.base, command);
+  // Parameter tokens are global-registry indices, so this reaches the
+  // instanced and skinned programs too.
+  upload_mesh_streams(ctx.dev, draw.pass.base.streams, *mesh);
   if (draw_batch_instanced(draw, batch, *mesh)) {
     return;
   }

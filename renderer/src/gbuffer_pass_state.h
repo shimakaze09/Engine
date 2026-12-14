@@ -5,6 +5,7 @@
 #pragma once
 
 #include "command_buffer_flush_internal.h"
+#include "mesh_draw.h"
 
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
@@ -20,8 +21,8 @@ namespace engine::renderer {
 /// skinned program. The rest are optional: the instancing toggle (bgfx's
 /// ports omit it, and instanced submission is gated on it), time and the
 /// foliage wind, the albedo texture (uHasAlbedoTexture 0 falls back to the
-/// flat colour), the scalar material channels and the texture-backed
-/// material slots.
+/// flat colour), the scalar material channels, the texture-backed
+/// material slots and the mesh's optional streams.
 struct GBufferProgram final {
   ShaderProgramHandle shader{};
   DeviceProgramHandle program{};
@@ -42,6 +43,7 @@ struct GBufferProgram final {
   ShaderParam ambientOcclusion{};
   ShaderParam emissive{};
   MaterialTextureUniformLocs material{};
+  MeshStreamParams streams{};
   ShaderParam bones{};
 };
 
