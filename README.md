@@ -836,8 +836,12 @@ which leaves the meshes on no layer of it out of their bake or capture,
 so a mirror can leave out the player's own body
 (`engine_integration_render_prep_layers`,
 `engine_integration_offscreen_draws_gpu`,
-`engine_unit_render_layer_serialization`). Render layers are not named
-yet.
+`engine_unit_render_layer_serialization`). A project names its render
+layers in Edit > Project Settings... > Rendering, as Godot's
+`layer_names/3d_render` do, apart from its collision layers; the names
+only label the bits, and the Inspector's render layer and culling mask
+checkboxes show them (`engine_unit_project_document`,
+`engine_unit_editor_project_settings`).
 
 A camera's **Overlay Layers**, none by default, are drawn over its
 finished image instead of into the scene, after exposure, the display

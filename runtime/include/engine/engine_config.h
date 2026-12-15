@@ -90,6 +90,10 @@ struct EngineConfig final {
   /// (runtime::project_collision_layers) and installed on the run's World.
   /// open_project sets them from the project's document.
   content::ProjectCollisionLayers collisionLayers{};
+  /// The project's render layer names, applied at bootstrap
+  /// (runtime::project_render_layers). open_project sets them from the
+  /// project's document.
+  content::ProjectRenderLayers renderLayers{};
   /// The largest save slot the game may write, in bytes, within [1,
   /// runtime::kSaveSlotCeilingBytes]; bootstrap refuses any other.
   /// open_project sets it from the project's "saves" setting.

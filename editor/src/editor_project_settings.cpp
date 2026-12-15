@@ -77,6 +77,16 @@ bool layers_equal(const content::ProjectCollisionLayers &a,
   return true;
 }
 
+bool render_layers_equal(const content::ProjectRenderLayers &a,
+                         const content::ProjectRenderLayers &b) noexcept {
+  for (std::size_t i = 0U; i < content::kMaxRenderLayers; ++i) {
+    if (std::strcmp(a.names[i], b.names[i]) != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void seed_window(const char *projectFile) noexcept {
   g_window = ProjectSettingsWindow{};
   g_window.seeded = true;
@@ -102,6 +112,7 @@ void seed_window(const char *projectFile) noexcept {
 struct SettingsParts final {
   const ProjectSettingsDraft *scripting = nullptr;
   const content::ProjectCollisionLayers *layers = nullptr;
+  const content::ProjectRenderLayers *renderLayers = nullptr;
   const int *saveMiB = nullptr;
 };
 
@@ -121,8 +132,10 @@ bool parts_problem(const SettingsParts &parts, char *out,
     std::snprintf(out, capacity, "%s", text);
     return true;
   }
-  return (parts.layers != nullptr) &&
-         project_physics_problem(*parts.layers, out, capacity);
+  return ((parts.layers != nullptr) &&
+          project_physics_problem(*parts.layers, out, capacity)) ||
+         ((parts.renderLayers != nullptr) &&
+          project_rendering_problem(*parts.renderLayers, out, capacity));
 }
 
 /// Puts `draft` in `limits`, leaving unset each limit equal to the engine's
@@ -161,6 +174,9 @@ void stage_parts(content::ProjectDocument &document,
   if (parts.layers != nullptr) {
     document.collisionLayers = *parts.layers;
   }
+  if (parts.renderLayers != nullptr) {
+    document.renderLayers = *parts.renderLayers;
+  }
   if (parts.saveMiB != nullptr) {
     stage_save_settings(document.saveSettings, *parts.saveMiB);
   }
@@ -178,6 +194,9 @@ void apply_parts(const SettingsParts &parts, runtime::World *world) noexcept {
     if (world != nullptr) {
       static_cast<void>(runtime::apply_project_collision_layers(*world));
     }
+  }
+  if (parts.renderLayers != nullptr) {
+    runtime::set_project_render_layers(*parts.renderLayers);
   }
   if (parts.saveMiB != nullptr) {
     static_cast<void>(runtime::set_save_slot_limit(
@@ -226,6 +245,9 @@ SettingsParts changed_parts(const ProjectSettingsDrafts &drafts,
   }
   if (!layers_equal(drafts.layers, saved.layers)) {
     parts.layers = &drafts.layers;
+  }
+  if (!render_layers_equal(drafts.renderLayers, saved.renderLayers)) {
+    parts.renderLayers = &drafts.renderLayers;
   }
   if (drafts.saveMiB != saved.saveMiB) {
     parts.saveMiB = &drafts.saveMiB;
@@ -333,11 +355,12 @@ void draw_layer_matrix(content::ProjectCollisionLayers &layers) noexcept {
   ImGui::EndTable();
 }
 
-/// The 32 layer names, two to a row, each its bit's number and a field.
-void draw_layer_names(content::ProjectCollisionLayers &layers) noexcept {
-  ImGui::TextDisabled("Names label the 32 collision layer bits; a scene "
-                      "keeps its bits whatever they are called.");
-  for (std::uint32_t bit = 0U; bit < content::kMaxCollisionLayers; ++bit) {
+/// The 32 layer names of `names`, two to a row, each its bit's number and
+/// a field, under `note`.
+void draw_layer_names(char (&names)[32][content::kCollisionLayerNameCapacity],
+                      const char *note) noexcept {
+  ImGui::TextDisabled("%s", note);
+  for (std::uint32_t bit = 0U; bit < 32U; ++bit) {
     if ((bit % 2U) != 0U) {
       ImGui::SameLine(editor_px(260.0F));
     }
@@ -346,8 +369,8 @@ void draw_layer_names(content::ProjectCollisionLayers &layers) noexcept {
     ImGui::TextDisabled("%2u", bit);
     ImGui::SameLine();
     ImGui::SetNextItemWidth(editor_px(200.0F));
-    ImGui::InputTextWithHint("##name", "unnamed", layers.names[bit],
-                             sizeof(layers.names[bit]));
+    ImGui::InputTextWithHint("##name", "unnamed", names[bit],
+                             sizeof(names[bit]));
     ImGui::PopID();
   }
 }
@@ -355,10 +378,21 @@ void draw_layer_names(content::ProjectCollisionLayers &layers) noexcept {
 void draw_physics() noexcept {
   content::ProjectCollisionLayers &layers = g_window.draft.layers;
   if (section_header("Layer Names", Symbol::Variable, false)) {
-    draw_layer_names(layers);
+    draw_layer_names(layers.names,
+                     "Names label the 32 collision layer bits; a scene "
+                     "keeps its bits whatever they are called.");
   }
   if (section_header("Layer Collision Matrix", Symbol::Grid, false)) {
     draw_layer_matrix(layers);
+  }
+}
+
+void draw_rendering() noexcept {
+  if (section_header("Render Layer Names", Symbol::Variable, false)) {
+    draw_layer_names(g_window.draft.renderLayers.names,
+                     "Names label the 32 render layer bits that meshes are "
+                     "on and culling masks select; a scene keeps its bits "
+                     "whatever they are called.");
   }
 }
 
@@ -377,6 +411,10 @@ bool scripting_changed() noexcept {
 bool physics_changed() noexcept {
   return !layers_equal(g_window.draft.layers, g_window.saved.layers);
 }
+bool rendering_changed() noexcept {
+  return !render_layers_equal(g_window.draft.renderLayers,
+                              g_window.saved.renderLayers);
+}
 bool saves_changed() noexcept {
   return g_window.draft.saveMiB != g_window.saved.saveMiB;
 }
@@ -386,6 +424,9 @@ void restore_scripting() noexcept {
 }
 void restore_physics() noexcept {
   g_window.draft.layers = content::ProjectCollisionLayers{};
+}
+void restore_rendering() noexcept {
+  g_window.draft.renderLayers = content::ProjectRenderLayers{};
 }
 void restore_saves() noexcept {
   g_window.draft.saveMiB = project_saves_draft(content::ProjectSaveSettings{});
@@ -407,6 +448,8 @@ constexpr SettingsCategory kCategories[] = {
      &scripting_changed, &restore_scripting},
     {"Physics", "physics", Symbol::Physics, &draw_physics, &physics_changed,
      &restore_physics},
+    {"Rendering", "rendering", Symbol::Eye, &draw_rendering, &rendering_changed,
+     &restore_rendering},
     {"Saves", "saves", Symbol::Save, &draw_saves, &saves_changed,
      &restore_saves},
 };
@@ -496,6 +539,12 @@ bool changed_problem(char *out, std::size_t capacity) noexcept {
       project_physics_problem(*parts.layers, physics, sizeof(physics))) {
     text = physics;
     category = "Physics";
+  }
+  if ((text == nullptr) && (parts.renderLayers != nullptr) &&
+      project_rendering_problem(*parts.renderLayers, physics,
+                                sizeof(physics))) {
+    text = physics;
+    category = "Rendering";
   }
   if ((text == nullptr) && (parts.saveMiB != nullptr)) {
     text = project_saves_problem(*parts.saveMiB);
@@ -669,29 +718,53 @@ void draw_settings() noexcept {
 
 } // namespace
 
+namespace {
+
+/// Writes `error`, a refused layer name under `section` ("physics" or
+/// "rendering"), into `out` as the window numbers layers: by bit. False
+/// when the field names no layer.
+bool describe_layer_name_problem(const content::ProjectReadFailure &error,
+                                 const char *section, char *out,
+                                 std::size_t capacity) noexcept {
+  char prefix[24] = {};
+  std::snprintf(prefix, sizeof(prefix), "%s.layers[", section);
+  const std::size_t prefixLength = std::strlen(prefix);
+  if (std::strncmp(error.field, prefix, prefixLength) != 0) {
+    return false;
+  }
+  const char *digits = error.field + prefixLength;
+  const char *close = std::strchr(digits, ']');
+  const int length = (close != nullptr) ? static_cast<int>(close - digits) : 0;
+  std::snprintf(out, capacity, "Layer %.*s's name %s.", length, digits,
+                error.reason);
+  return true;
+}
+
+} // namespace
+
 bool project_physics_problem(const content::ProjectCollisionLayers &layers,
                              char *out, std::size_t capacity) noexcept {
   const auto valid = content::validate_collision_layers(layers);
   if (valid.has_value()) {
     return false;
   }
+  if ((out != nullptr) && (capacity > 0U) &&
+      !describe_layer_name_problem(valid.error(), "physics", out, capacity)) {
+    std::snprintf(out, capacity, "The collision matrix %s.",
+                  valid.error().reason);
+  }
+  return true;
+}
+
+bool project_rendering_problem(const content::ProjectRenderLayers &layers,
+                               char *out, std::size_t capacity) noexcept {
+  const auto valid = content::validate_render_layers(layers);
+  if (valid.has_value()) {
+    return false;
+  }
   if ((out != nullptr) && (capacity > 0U)) {
-    // The document's field names a layer by its bit, which is how the
-    // window numbers them.
-    constexpr const char *kPrefix = "physics.layers[";
-    const char *field = valid.error().field;
-    const std::size_t prefixLength = std::strlen(kPrefix);
-    if (std::strncmp(field, kPrefix, prefixLength) == 0) {
-      const char *digits = field + prefixLength;
-      const char *close = std::strchr(digits, ']');
-      const int length =
-          (close != nullptr) ? static_cast<int>(close - digits) : 0;
-      std::snprintf(out, capacity, "Layer %.*s's name %s.", length, digits,
-                    valid.error().reason);
-    } else {
-      std::snprintf(out, capacity, "The collision matrix %s.",
-                    valid.error().reason);
-    }
+    static_cast<void>(
+        describe_layer_name_problem(valid.error(), "rendering", out, capacity));
   }
   return true;
 }
@@ -769,6 +842,7 @@ project_settings_drafts(const content::ProjectDocument &document) noexcept {
   ProjectSettingsDrafts drafts{};
   drafts.scripting = project_settings_draft(document.scriptLimits);
   drafts.layers = document.collisionLayers;
+  drafts.renderLayers = document.renderLayers;
   drafts.saveMiB = project_saves_draft(document.saveSettings);
   return drafts;
 }
@@ -779,7 +853,7 @@ bool save_project_settings_drafts(const char *projectFile,
                                   runtime::World *world) noexcept {
   const SettingsParts parts = changed_parts(drafts, saved);
   if ((parts.scripting == nullptr) && (parts.layers == nullptr) &&
-      (parts.saveMiB == nullptr)) {
+      (parts.renderLayers == nullptr) && (parts.saveMiB == nullptr)) {
     return true;
   }
   return commit_parts(projectFile, parts, world);
@@ -791,7 +865,8 @@ void register_project_settings() noexcept {
       "Toggle the Project Settings window (Edit menu)"));
   static_cast<void>(core::cvar_register_string(
       kPageCvar, "all",
-      "Project Settings category shown: all, scripting, physics or saves"));
+      "Project Settings category shown: all, scripting, physics, rendering "
+      "or saves"));
 }
 
 void draw_project_settings_panel() noexcept {

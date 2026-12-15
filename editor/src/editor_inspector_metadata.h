@@ -119,12 +119,12 @@ math::Quat quat_from_euler_degrees(const math::Vec3 &degrees) noexcept;
 /// Number of collision-layer bit slots the LayerMask widget offers: one
 /// checkbox per bit, so the author never computes a bitmask by hand.
 inline constexpr std::size_t kInspectorLayerCount = 32U;
-/// Which layers a mask's bits are: physics collision layers, which the
-/// project names, or render layers, which it does not yet.
+/// Which layers a mask's bits are: physics collision layers or render
+/// layers, each set named by the project.
 enum class LayerNameSet : std::uint8_t { Collision, Render };
 /// Returns the display label for bit `index` of `set`: the name the
-/// project gives a collision layer (Project Settings > Physics), else
-/// "Layer N"; nullptr when index is out of range.
+/// project gives that layer (Project Settings > Physics or Rendering),
+/// else "Layer N"; nullptr when index is out of range.
 const char *
 inspector_layer_name(std::uint32_t index,
                      LayerNameSet set = LayerNameSet::Collision) noexcept;

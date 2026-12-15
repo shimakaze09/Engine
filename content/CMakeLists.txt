@@ -11,6 +11,7 @@ engine_add_module_library(engine_content
     src/asset_sidecar.cpp
     src/import_settings_resolve.cpp
     src/project_document.cpp
+    src/project_layers.cpp
     src/asset_request_queue.cpp
     src/asset_stale_check.cpp
     src/asset_streaming.cpp

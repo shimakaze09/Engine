@@ -226,6 +226,7 @@ open_project(const char *path, ProjectStorage *storage,
   config->scriptInstructionLimit = limits.instructionLimit;
   config->scriptMemoryLimitBytes = limits.memoryLimitBytes;
   config->collisionLayers = storage->document.collisionLayers;
+  config->renderLayers = storage->document.renderLayers;
   const content::ProjectSaveSettings &saves = storage->document.saveSettings;
   config->saveSlotLimitBytes =
       saves.maxSlotMiBSet
@@ -294,6 +295,7 @@ void configure_without_project(EngineConfig *config) noexcept {
   config->scriptInstructionLimit = defaults.instructionLimit;
   config->scriptMemoryLimitBytes = defaults.memoryLimitBytes;
   config->collisionLayers = content::ProjectCollisionLayers{};
+  config->renderLayers = content::ProjectRenderLayers{};
   config->saveSlotLimitBytes = runtime::kDefaultSaveSlotLimitBytes;
   config->core.projectGuid = core::AssetGuid{};
 }

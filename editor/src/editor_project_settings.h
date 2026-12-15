@@ -59,6 +59,12 @@ bool save_project_settings(const char *projectFile,
 bool project_physics_problem(const content::ProjectCollisionLayers &layers,
                              char *out, std::size_t capacity) noexcept;
 
+/// Writes why render layer names `layers` cannot be applied into `out` and
+/// returns true, or returns false when they can: a name that is not a name
+/// token or repeats another ignoring case.
+bool project_rendering_problem(const content::ProjectRenderLayers &layers,
+                               char *out, std::size_t capacity) noexcept;
+
 /// Saves `layers` into the document at `projectFile` and, once it is
 /// written, makes them the project's layers for Lua and the Inspector and
 /// installs their matrix on `world` (when not null). The document is read
@@ -90,6 +96,7 @@ bool save_project_saves(const char *projectFile, int maxSlotMiB) noexcept;
 struct ProjectSettingsDrafts final {
   ProjectSettingsDraft scripting{};
   content::ProjectCollisionLayers layers{};
+  content::ProjectRenderLayers renderLayers{};
   int saveMiB = 0; // the largest save slot
 };
 
