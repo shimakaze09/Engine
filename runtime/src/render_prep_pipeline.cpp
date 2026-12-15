@@ -581,8 +581,10 @@ void emit_foliage_draws(const RenderPrepChunkJobData &jobData,
 
 /// The pass mask of a scatter instance its GPU instance set draws for the
 /// camera: the passes other than the camera's that want it, as
-/// draw_pass_mask gives a draw the camera does not see. An instance on an
-/// overlay layer keeps draw_pass_mask's, which the set leaves to it.
+/// draw_pass_mask gives a draw the camera does not see, a caster marked
+/// kPassSetInstance since the set casts into the directional cascades. An
+/// instance on an overlay layer keeps draw_pass_mask's, which the set
+/// leaves to it.
 std::uint16_t set_instance_pass_mask(const DrawCulling &culling,
                                      const DrawBounds &draw) noexcept {
   if ((draw.layers & culling.overlayMask) != 0U) {
@@ -592,6 +594,9 @@ std::uint16_t set_instance_pass_mask(const DrawCulling &culling,
                                            draw.center, draw.half, draw.layers);
   if (((draw.layers & culling.cullingMask) == 0U) || !draw.castShadows) {
     mask = static_cast<std::uint16_t>(mask & ~renderer::kPassShadowCaster);
+  }
+  if ((mask & renderer::kPassShadowCaster) != 0U) {
+    mask = static_cast<std::uint16_t>(mask | renderer::kPassSetInstance);
   }
   return mask;
 }

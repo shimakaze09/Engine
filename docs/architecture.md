@@ -385,10 +385,15 @@ See the `serialization` skill for the procedure.
   changes, the renderer's "instance sets" row keeps a buffer per set
   under its key, uploads on a changed hash and records each set's
   dispatch against the view's frustum before the G-buffer pass, which
-  draws the survivors indirectly; render prep then leaves the camera
-  draws to the set and keeps the scatter's commands for the shadow,
-  probe and capture passes only (`engine_integration_mesh_scatter_gpu`,
-  which compares a set with its commands pixel for pixel).
+  draws the survivors indirectly. The row runs before the shadows row,
+  whose directional cascades record a dispatch per set and cascade
+  against the cascade's caster frustum and draw each set with the
+  instanced depth program; render prep leaves the camera draws to the
+  set and marks the scatter's remaining shadow casters `kPassSetInstance`,
+  which the cascades skip while they draw the set and the spot, point,
+  probe and capture passes still take (`engine_integration_mesh_scatter_gpu`,
+  which compares a set with its commands, every covered pixel exact and
+  shadows within one filter tap).
   WebGL2 has no compute
   stage, so the shader cook builds no essl compute binary and a web
   device reports none; a feature that dispatches keeps a CPU path for it.

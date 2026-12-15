@@ -36,6 +36,7 @@ struct InstanceSetDraw final {
   /// A physically based, opaque material: the G-buffer draws the set.
   Material material{};
   std::uint32_t layers = 1U;
+  bool castShadows = true;
   bool receiveShadows = true;
 };
 

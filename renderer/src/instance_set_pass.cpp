@@ -20,12 +20,39 @@ namespace engine::renderer {
 
 namespace {
 
+void destroy_buffers(const RenderDevice *dev, InstanceSetSlot &slot) noexcept {
+  dev->destroy_storage_buffer(slot.instances);
+  dev->destroy_storage_buffer(slot.arguments);
+  for (DeviceStorageBufferHandle &cascade : slot.cascadeArguments) {
+    dev->destroy_storage_buffer(cascade);
+  }
+}
+
 void release_slot(const RenderDevice *dev, InstanceSetSlot &slot) noexcept {
   if (dev != nullptr) {
-    dev->destroy_storage_buffer(slot.instances);
-    dev->destroy_storage_buffer(slot.arguments);
+    destroy_buffers(dev, slot);
   }
   slot = InstanceSetSlot{};
+}
+
+/// Creates `slot`'s buffers for `set`; false when the device refuses any.
+bool create_buffers(const RenderDevice *dev, InstanceSetSlot &slot,
+                    const InstanceSetDraw &set) noexcept {
+  slot.instances =
+      dev->create_storage_buffer(set.count * kInstanceElements,
+                                 StorageBufferUse::Instances, set.instances);
+  slot.arguments =
+      dev->create_storage_buffer(set.count * kIndirectDrawElements,
+                                 StorageBufferUse::IndirectArgs, nullptr);
+  bool created = (slot.instances != kInvalidDeviceStorageBuffer) &&
+                 (slot.arguments != kInvalidDeviceStorageBuffer);
+  for (DeviceStorageBufferHandle &cascade : slot.cascadeArguments) {
+    cascade =
+        dev->create_storage_buffer(set.count * kIndirectDrawElements,
+                                   StorageBufferUse::IndirectArgs, nullptr);
+    created = created && (cascade != kInvalidDeviceStorageBuffer);
+  }
+  return created;
 }
 
 /// The slot holding `key`, else a free one claimed for it; null when every
@@ -55,16 +82,8 @@ InstanceSetSlot *find_slot(InstanceSetStorage &storage,
 bool upload_set(const RenderDevice *dev, InstanceSetSlot &slot,
                 const InstanceSetDraw &set) noexcept {
   if (slot.capacity < set.count) {
-    dev->destroy_storage_buffer(slot.instances);
-    dev->destroy_storage_buffer(slot.arguments);
-    slot.instances =
-        dev->create_storage_buffer(set.count * kInstanceElements,
-                                   StorageBufferUse::Instances, set.instances);
-    slot.arguments =
-        dev->create_storage_buffer(set.count * kIndirectDrawElements,
-                                   StorageBufferUse::IndirectArgs, nullptr);
-    if ((slot.instances == kInvalidDeviceStorageBuffer) ||
-        (slot.arguments == kInvalidDeviceStorageBuffer)) {
+    destroy_buffers(dev, slot);
+    if (!create_buffers(dev, slot, set)) {
       release_slot(dev, slot);
       return false;
     }
@@ -203,6 +222,8 @@ void flush_instance_set_pass(FrameFlushContext &ctx, InstanceSetResources &pass,
     const InstanceCullDraw draw = cull_draw(*slot, set, *mesh);
     if (record_instance_cull(ctx.dev, pass.cull, draw, frustum)) {
       storage.viewDraws[i] = draw;
+      storage.viewSlots[i] =
+          static_cast<std::uint16_t>(slot - storage.slots.data());
     }
   }
   storage.viewCount = count;

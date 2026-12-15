@@ -23,6 +23,9 @@ struct RendererFrameStats final {
   std::uint32_t decalDraws = 0U;
   /// The instance sets the G-buffer drew, one indirect draw each.
   std::uint32_t instanceSetDraws = 0U;
+  /// The instance sets the directional cascades drew, one indirect draw
+  /// per set and cascade.
+  std::uint32_t instanceSetShadowDraws = 0U;
   float gpuDecalMs = 0.0F;
   /// False when the device cannot measure pass times, so every gpu*Ms
   /// above reads 0 without being a measurement.
