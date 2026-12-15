@@ -840,8 +840,10 @@ so a mirror can leave out the player's own body
 Spot Light have a **Culling Mask** too, every layer by default, and light
 only the meshes on a layer of it, as Unity's light culling mask and
 Godot's `light_cull_mask` do, on the deferred and the forward path alike;
-a mesh outside it still casts that light's shadow
-(`engine_integration_light_culling_mask_gpu`,
+a mesh outside it casts none of that light's shadow either
+(`engine_integration_light_mask_shadows_gpu`,
+`engine_unit_shadow_caster_flush`,
+`engine_integration_light_culling_mask_gpu`,
 `engine_unit_forward_light_selection`, `engine_unit_light_culling`,
 `engine_unit_render_layer_serialization`). Render layers are not named
 yet.

@@ -17,7 +17,9 @@
 // it reaches, every frame, while the rest stay cached (#1365).
 // Each pass draws only the casters whose box reaches its map, a cascade
 // keeping those between it and the light, and every shadow draw is counted
-// in the frame's stats (#920).
+// in the frame's stats (#920). A caster outside a light's culling mask is
+// in none of that light's maps, and a mask that changes which casters a
+// cascade draws redraws it (#1511).
 
 #include "shadow_flush_harness.h"
 
@@ -678,6 +680,65 @@ void test_skinned_caster_redraws_only_its_cascades() noexcept {
   g_mesh.boundsHalfExtents = sceneBounds;
 }
 
+/// EXPECTATION (#1511): a caster outside a light's culling mask is in none
+/// of its maps (the spot map, the point faces and the cascades), the other
+/// caster still is; the cascades redraw when the sun's mask changes which
+/// casters they draw, and are reused while it does not.
+void test_casters_outside_a_light_mask_cast_nothing() noexcept {
+  g_draws[0].layers = 0x1U;
+  g_draws[1].layers = 0x2U;
+  reset_backend();
+  reset_fake_device();
+  SceneLightData spot{};
+  spot.spotLightCount = 1U;
+  spot.spotLights[0].castShadow = true;
+  spot.spotLights[0].layers = 0x1U;
+  FrameFlushContext spotCtx = make_context(spot);
+  flush_shadow_passes(spotCtx, g_shadow);
+  CHECK(g_log.drawsOnTargets == 1U,
+        "the spot map draws only the caster in its light's mask");
+
+  reset_backend();
+  reset_fake_device();
+  SceneLightData point{};
+  point.pointLightCount = 1U;
+  point.pointLights[0].castShadow = true;
+  point.pointLights[0].radius = 8.0F;
+  point.pointLights[0].layers = 0x2U;
+  FrameFlushContext pointCtx = make_context(point);
+  flush_shadow_passes(pointCtx, g_shadow);
+  CHECK(g_log.drawsOnTargets == 6U,
+        "each point face draws only the caster in its light's mask");
+
+  reset_backend();
+  g_backend.shadowState.initialized = true;
+  SceneLightData sun{};
+  sun.directionalLightCount = 1U;
+  sun.directionalLights[0].direction = engine::math::Vec3(0.3F, -1.0F, 0.2F);
+  sun.directionalLights[0].intensity = 1.0F;
+  sun.directionalLights[0].layers = 0x1U;
+  const auto run = [&]() noexcept {
+    reset_fake_device();
+    FrameFlushContext ctx = make_context(sun);
+    flush_shadow_passes(ctx, g_shadow);
+  };
+  run();
+  CHECK((g_log.clearsOnTargets == kShadowCascadeCount) &&
+            (g_log.drawsOnTargets == kShadowCascadeCount),
+        "each cascade draws only the caster in the sun's mask");
+  sun.directionalLights[0].layers = 0x5U;
+  run();
+  CHECK(g_log.bindCount == 0U,
+        "a mask change that keeps the same casters reuses the cascades");
+  sun.directionalLights[0].layers = 0x3U;
+  run();
+  CHECK((g_log.clearsOnTargets == kShadowCascadeCount) &&
+            (g_log.drawsOnTargets == 2U * kShadowCascadeCount),
+        "a mask that takes the other caster in redraws them with both");
+  g_draws[0].layers = engine::math::kRenderLayersAll;
+  g_draws[1].layers = engine::math::kRenderLayersAll;
+}
+
 int main() {
   init_shadow_flush_harness();
 
@@ -699,6 +760,7 @@ int main() {
   test_cascade_keeps_casters_toward_the_light();
   test_each_view_keeps_its_own_cascades();
   test_skinned_caster_redraws_only_its_cascades();
+  test_casters_outside_a_light_mask_cast_nothing();
 
   if (g_failures != 0) {
     std::fprintf(stderr, "shadow_caster_flush_test: %d failure(s)\n",
