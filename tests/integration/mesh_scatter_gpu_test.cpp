@@ -160,6 +160,14 @@ std::size_t differing_pixels(const CapturedFrame &a,
       for (std::uint32_t c = 0U; c < 3U; ++c) {
         same = same && (a.channel(x, y, c) == b.channel(x, y, c));
       }
+      if (!same && (differ < 4U)) {
+        // Where and how they differ, for a failure on another device.
+        std::printf("  differs at (%u, %u): %d %d %d against %d %d "
+                    "%d\n",
+                    x, y, a.channel(x, y, 2U), a.channel(x, y, 1U),
+                    a.channel(x, y, 0U), b.channel(x, y, 2U),
+                    b.channel(x, y, 1U), b.channel(x, y, 0U));
+      }
       differ += same ? 0U : 1U;
     }
   }
@@ -167,14 +175,22 @@ std::size_t differing_pixels(const CapturedFrame &a,
 }
 
 /// The set path against the command path, then 100,000 instances.
-int check_instance_sets(engine::EnginePipeline &pipeline,
+int check_instance_sets(engine::EnginePipeline &pipeline, World &world,
+                        Entity entity,
                         engine::runtime::MeshScatterComponent &scatter) {
   if (!engine::renderer::renderer_draws_instance_sets()) {
     std::printf("SKIPPED: the device draws no GPU instance sets\n");
     return 0;
   }
-  // No turn: overlapping cubes then meet in faces of one normal, which
-  // shade alike whichever draws first.
+  // The two paths draw in different orders, so a pixel where two
+  // surfaces meet at one depth goes to whichever draws first. Lifted off
+  // the floor and unturned, the cubes meet the floor nowhere and each
+  // other only in faces of one normal, which shade alike.
+  engine::runtime::Transform lifted{};
+  lifted.position = engine::math::Vec3(0.0F, 1.0F, 0.0F);
+  if (!world.add_transform(entity, lifted)) {
+    return 61;
+  }
   scatter.randomYaw = false;
   CapturedFrame commands{};
   CapturedFrame sets{};
@@ -244,7 +260,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     return 50;
   }
   scatter->count = 300U;
-  return check_instance_sets(pipeline, *scatter);
+  return check_instance_sets(pipeline, world, entity, *scatter);
 }
 
 } // namespace
