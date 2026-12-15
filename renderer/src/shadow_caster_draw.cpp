@@ -276,7 +276,8 @@ math::Frustum cascade_caster_frustum(const math::Mat4 &lightVP) noexcept {
 
 CascadeCacheKeys directional_cascade_cache_keys(
     const FrameFlushContext &ctx,
-    const std::array<math::Mat4, kShadowCascadeCount> &matrices) noexcept {
+    const std::array<math::Mat4, kShadowCascadeCount> &matrices,
+    const InstanceSetList *castingSets) noexcept {
   const DirectionalLightData &light = ctx.lights.directionalLights[0];
   std::uint64_t base = core::kFnv1a64Offset;
   base = hash_vec3(base, light.direction);
@@ -288,8 +289,17 @@ CascadeCacheKeys directional_cascade_cache_keys(
     out.keys[c] = hash_mat4(base, matrices[c]);
     frusta[c] = cascade_caster_frustum(matrices[c]);
   }
+  for (std::size_t s = 0U; (castingSets != nullptr) && (s < castingSets->count);
+       ++s) {
+    for (std::uint64_t &key : out.keys) {
+      key = hash_u64(hash_u64(key, castingSets->sets[s].key),
+                     castingSets->sets[s].contentHash);
+    }
+  }
   for_each_shadow_caster(ctx, [&](const DrawCommand &command) noexcept {
-    if (!caster_in_light_mask(command, light.layers)) {
+    if (!caster_in_light_mask(command, light.layers) ||
+        ((castingSets != nullptr) &&
+         ((command.passMask & kPassSetInstance) != 0U))) {
       return;
     }
     const std::uint64_t caster =

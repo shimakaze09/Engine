@@ -76,10 +76,14 @@ struct CascadeCacheKeys final {
 /// mask texture, cutoff and UV transform. A caster that resolves to no
 /// geometry yet keys every cascade, so the frame its geometry arrives
 /// redraws the ones it reaches. A caster that moves changes only the keys
-/// of the cascades it reaches before or after. Allocates nothing.
+/// of the cascades it reaches before or after. With `castingSets`, the GPU
+/// instance sets that cast into the cascades, a kPassSetInstance draw is
+/// not a caster and every cascade's key folds each set's key and content
+/// hash instead. Allocates nothing.
 CascadeCacheKeys directional_cascade_cache_keys(
     const FrameFlushContext &ctx,
-    const std::array<math::Mat4, kShadowCascadeCount> &matrices) noexcept;
+    const std::array<math::Mat4, kShadowCascadeCount> &matrices,
+    const InstanceSetList *castingSets) noexcept;
 
 /// The space a spot map or one point face covers: the map's frustum
 /// (shadow_caster_frustum), cut to the light's range. A caster beyond the

@@ -8,10 +8,12 @@
 //
 // With the frame's GPU instance sets (SceneInstanceSets) given to render
 // prep, a scatter in a set keeps no camera draw but keeps its shadow
-// casters; the set holds every instance in world space, its content hash
-// holds while nothing moves and changes when the scatter does; a scatter
-// whose material is not physically based and opaque stays with render
-// prep; and with sets disabled the list is empty.
+// casters, each marked kPassSetInstance so the directional cascades that
+// draw the set skip it, and the set casts as the scatter does; the set holds
+// every instance in world space, its content hash holds while nothing moves and
+// changes when the scatter does; a scatter whose material is not physically
+// based and opaque stays with render prep; and with sets disabled the list is
+// empty.
 
 #include "../render_prep_harness.h"
 #include "engine/core/job_system.h"
@@ -225,6 +227,10 @@ int check_sets(Scene &scene, rt::SceneInstanceSets &sets, Entity wideEntity,
                            true) &&
                 every_draw(auxiliary, wideEntity, renderer::kPassCamera, false),
             "a set's scatter keeps only its shadow casters");
+  failures += check(
+      every_draw(auxiliary, wideEntity, renderer::kPassSetInstance, true) &&
+          (wideSet->castShadows == wide.castShadows),
+      "a set's casters are marked as the set's, and the set casts");
   MeshScatterComponent *moved = scene.world->get_mesh_scatter_ptr(wideEntity);
   moved->seed = 10U;
   sets.collect(*scene.world, scene.database.get(), 1.0F, true);
@@ -244,6 +250,14 @@ int check_sets(Scene &scene, rt::SceneInstanceSets &sets, Entity wideEntity,
   failures += check(
       registered && !sets.draws(wideEntity) && (sets.draw_list().count == 2U),
       "a scatter of another shading model stays with render prep");
+  if (!prepare(scene, &sets)) {
+    return failures + 1;
+  }
+  failures += check(every_draw(scene.auxiliary->view(), wideEntity,
+                               renderer::kPassSetInstance, false) &&
+                        every_draw(scene.main->view(), wideEntity,
+                                   renderer::kPassSetInstance, false),
+                    "a scatter outside the sets casts as its own commands");
   return failures;
 }
 

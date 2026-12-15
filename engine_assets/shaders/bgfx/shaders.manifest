@@ -56,6 +56,7 @@
     { "source": "prefilter_environment.fs.sc", "type": "fragment", "output": "prefilter_environment.frag", "variants": [[]] },
     { "source": "shadow_depth.vs.sc", "type": "vertex", "output": "shadow_depth.vert", "variants": [[]] },
     { "source": "shadow_depth_skinned.vs.sc", "type": "vertex", "output": "shadow_depth.vert", "variants": [["SKINNED"]] },
+    { "source": "shadow_depth_instanced.vs.sc", "type": "vertex", "output": "shadow_depth.vert", "variants": [["INSTANCED"]] },
     { "source": "shadow_depth_masked.vs.sc", "type": "vertex", "output": "shadow_depth.vert", "variants": [["MASKED"]] },
     { "source": "shadow_depth_skinned_masked.vs.sc", "type": "vertex", "output": "shadow_depth.vert", "variants": [["MASKED", "SKINNED"]] },
     { "source": "shadow_depth.fs.sc", "type": "fragment", "output": "shadow_depth.frag", "variants": [[]] },

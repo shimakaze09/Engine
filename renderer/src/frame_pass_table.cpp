@@ -66,12 +66,6 @@ bool is_game_view(const FrameFlushContext &ctx) noexcept {
 }
 bool is_deferred(const FrameFlushContext &ctx) noexcept { return ctx.deferred; }
 
-/// Draws the cascade, spot and point maps of the families whose programs
-/// and maps are there.
-void run_shadows(FrameFlushContext &ctx) noexcept {
-  flush_shadow_passes(ctx, frame_pass_state<ShadowPrograms>(ctx.passState));
-}
-
 /// The shadow programs, the shadows row's state. Not required: each
 /// family is soft, so the row runs with whichever came up.
 constexpr FramePassLifecycle kShadowState =
@@ -100,6 +94,14 @@ constexpr FramePassLifecycle kInstanceSetState =
     make_frame_pass_lifecycle<InstanceSetResources, &init_instance_set_pass,
                               &resolve_instance_set_pass,
                               &release_instance_set_pass>();
+
+/// Draws the cascade, spot and point maps of the families whose programs
+/// and maps are there, the cascades with the instance sets the view draws.
+void run_shadows(FrameFlushContext &ctx) noexcept {
+  flush_shadow_passes(
+      ctx, frame_pass_state<ShadowPrograms>(ctx.passState),
+      draws_instance_sets(ctx) ? engine_instance_sets(ctx.backend) : nullptr);
+}
 
 /// Draws the deferred path's opaque, physically based batches into the
 /// G-buffer, then the instance sets the set row culled.
@@ -379,10 +381,10 @@ constexpr const char *kPresentRow = "present";
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
 constexpr std::array<FramePass, 22> kEnginePasses{{
-    {"shadows", 0U, kShadowMaps, nullptr, &run_shadows, kShadowState},
-    {"scene captures", kShadowMaps, 0U, &is_game_view, &run_scene_captures},
     {kInstanceSetRow, 0U, 0U, &draws_instance_sets, &run_instance_sets,
      kInstanceSetState},
+    {"shadows", 0U, kShadowMaps, nullptr, &run_shadows, kShadowState},
+    {"scene captures", kShadowMaps, 0U, &is_game_view, &run_scene_captures},
     {kGBufferRow, 0U, kGBuffer, &is_deferred, &run_gbuffer, kGBufferState},
     {"decals", kGBuffer, kGBuffer, &draws_decals, &run_decals, kDecalState},
     {"ssao", kGBuffer, kAmbientOcclusion, &occludes, &run_ssao, kSsaoState},

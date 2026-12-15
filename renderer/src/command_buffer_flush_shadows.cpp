@@ -42,6 +42,7 @@
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
+#include "instance_set_pass.h"
 #include "shadow_caster_draw.h"
 #include "shadow_programs_state.h"
 
@@ -163,11 +164,35 @@ place_cascades(FrameFlushContext &ctx) noexcept {
   return matrices;
 }
 
-/// Draws cascade `c` through `lightVP` into its tile of `atlas`; true when
-/// the device kept every operation of the draw.
+/// Draws cascade `c`'s culled instance-set casters through the instanced
+/// depth program, each with one indirect draw.
+void draw_cascade_sets(FrameFlushContext &ctx, const ShadowPrograms &programs,
+                       const InstanceSetResources &sets, std::size_t c,
+                       const math::Mat4 &lightVP) noexcept {
+  const InstanceSetList *list = ctx.viewDesc->instanceSets;
+  const RenderDevice *dev = ctx.dev;
+  dev->bind_program(programs.instanced.program);
+  dev->set_param_mat4(programs.instanced.lightMvpLoc, &lightVP.columns[0].x);
+  for (std::size_t i = 0U; i < sets.storage->viewCount; ++i) {
+    const InstanceCullDraw &draw = sets.storage->cascadeDraws[c][i];
+    const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, list->sets[i].mesh);
+    if ((draw.instanceCount != 0U) && (mesh != nullptr)) {
+      draw_culled_instances(dev, mesh->geometry, draw);
+      ++ctx.frameStats.drawCalls;
+      ++ctx.frameStats.instanceSetShadowDraws;
+    }
+  }
+  dev->bind_program(programs.depth.program);
+}
+
+/// Draws cascade `c` through `lightVP` into its tile of `atlas`, with the
+/// instance sets `sets` culled for it when not null (their kPassSetInstance
+/// draws then skipped); true when the device kept every operation of the
+/// draw.
 bool draw_cascade(FrameFlushContext &ctx, ShadowPrograms &programs,
                   RenderTargetHandle atlas, std::size_t c,
-                  const math::Mat4 &lightVP) noexcept {
+                  const math::Mat4 &lightVP,
+                  const InstanceSetResources *sets) noexcept {
   const RenderDevice *dev = ctx.dev;
   const std::uint64_t droppedBefore = dropped_device_operations(dev);
   const int resolution = shadow_cascade_resolution(c);
@@ -179,19 +204,42 @@ bool draw_cascade(FrameFlushContext &ctx, ShadowPrograms &programs,
   pass.baseProgram = programs.depth.program;
   const math::Frustum frustum = cascade_caster_frustum(lightVP);
   const std::uint32_t mask = ctx.lights.directionalLights[0].layers;
-  draw_reaching_casters(ctx, programs, pass,
-                        [&](const GpuMesh &mesh, const DrawCommand &command) {
-                          return caster_in_light_mask(command, mask) &&
-                                 shadow_caster_reaches(frustum, mesh, command);
-                        });
+  draw_reaching_casters(
+      ctx, programs, pass,
+      [&](const GpuMesh &mesh, const DrawCommand &command) {
+        return caster_in_light_mask(command, mask) &&
+               ((sets == nullptr) ||
+                ((command.passMask & kPassSetInstance) == 0U)) &&
+               shadow_caster_reaches(frustum, mesh, command);
+      });
+  if (sets != nullptr) {
+    draw_cascade_sets(ctx, programs, *sets, c, lightVP);
+  }
   dev->bind_program(kInvalidDeviceProgram);
   return dropped_device_operations(dev) == droppedBefore;
+}
+
+/// The instance sets that cast into this view's cascades, their culls
+/// recorded for `matrices` before any tile binds; null when the instanced
+/// depth program is unavailable or the view draws no sets, and then their
+/// instances cast as draw commands.
+const InstanceSetResources *casting_instance_sets(
+    FrameFlushContext &ctx, const ShadowPrograms &programs,
+    const InstanceSetResources *sets,
+    const std::array<math::Mat4, kShadowCascadeCount> &matrices) noexcept {
+  const bool cast =
+      (programs.instanced.program != kInvalidDeviceProgram) &&
+      (sets != nullptr) &&
+      record_instance_set_cascades(
+          ctx, *sets, ctx.lights.directionalLights[0].layers, matrices);
+  return cast ? sets : nullptr;
 }
 
 /// Draws this view's directional cascades into its own atlas, each only
 /// when its cached map would not redraw the same (CascadeCacheKeys).
 /// Returns whether the lighting passes sample them.
 bool flush_directional_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
+                               const InstanceSetResources *drawnSets,
                                bool ready) noexcept {
   BackendState &backend = ctx.backend;
   RenderViewResources &view = backend.view();
@@ -207,7 +255,10 @@ bool flush_directional_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
   }
   const std::array<math::Mat4, kShadowCascadeCount> matrices =
       place_cascades(ctx);
-  const CascadeCacheKeys keys = directional_cascade_cache_keys(ctx, matrices);
+  const InstanceSetResources *sets =
+      casting_instance_sets(ctx, programs, drawnSets, matrices);
+  const CascadeCacheKeys keys = directional_cascade_cache_keys(
+      ctx, matrices, (sets != nullptr) ? ctx.viewDesc->instanceSets : nullptr);
   const bool cache = backend.cvars.shadowCache.get_bool(true);
   // A frame a swapchain reset applies to is drawn, never kept: its
   // off-screen output has been seen not to land on Direct3D 12.
@@ -226,7 +277,8 @@ bool flush_directional_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
     }
     // Kept unless the device dropped something from the draw: such a map
     // is drawn again next frame rather than kept while the scene is still.
-    const bool landed = draw_cascade(ctx, programs, atlas, c, matrices[c]);
+    const bool landed =
+        draw_cascade(ctx, programs, atlas, c, matrices[c], sets);
     view.cascadeCacheKeys[c] = keys.keys[c];
     view.cascadeCacheValid[c] = landed && keep && !keys.animated[c];
   }
@@ -489,15 +541,15 @@ bool flush_point_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
 
 } // namespace
 
-void flush_shadow_passes(FrameFlushContext &ctx,
-                         ShadowPrograms &programs) noexcept {
+void flush_shadow_passes(FrameFlushContext &ctx, ShadowPrograms &programs,
+                         const InstanceSetResources *sets) noexcept {
   // Palette contents are per frame, so no upload from an earlier run of
   // the row stands.
   programs.lastBonePalette = 0xFFFFFFFFU;
   programs.lastMaskedBonePalette = 0xFFFFFFFFU;
   const ShadowFamilies ready = shadow_families_ready(programs, ctx.backend);
   ctx.shadowEnabled =
-      flush_directional_shadows(ctx, programs, ready.directional);
+      flush_directional_shadows(ctx, programs, sets, ready.directional);
   ctx.doSpotShadows = flush_spot_shadows(ctx, programs, ready.spot);
   ctx.doPointShadows = flush_point_shadows(ctx, programs, ready.point);
 }

@@ -5,9 +5,12 @@
 // and the same seed again covers the same ones.
 //
 // Where the device draws GPU instance sets (renderer_draws_instance_sets),
-// the scatter drawn as a set, culled and drawn indirectly, equals pixel
-// for pixel the same scatter drawn as draw commands (r_instance_sets
-// off), and the frame counts one set draw; and a scatter of 100,000
+// the scatter drawn as a set, culled and drawn indirectly, covers exactly
+// the pixels the same scatter drawn as draw commands covers
+// (r_instance_sets off), and every other pixel matches within one shadow
+// filter tap, the set's shadows cast into the directional cascades by the
+// set itself; the frame counts one set draw and at least one cascade set
+// draw. And a scatter of 100,000
 // instances, far past the 2,048 draw commands draw, covers more of the
 // floor as a set than as commands. A device without sets is a stated
 // skip of those checks.
@@ -128,28 +131,44 @@ Entity build_scene(World &world) {
 }
 
 /// The frame read with r_instance_sets set to `sets`, and the set draws it
-/// counted.
+/// counted: the camera's, and in `shadowDraws` when given the cascades'.
 std::vector<bool> read_with_sets(engine::EnginePipeline &pipeline, bool sets,
                                  const char *name, CapturedFrame *frame,
-                                 std::uint32_t *setDraws) {
+                                 std::uint32_t *setDraws,
+                                 std::uint32_t *shadowDraws = nullptr) {
   engine::tests::checked(engine::core::cvar_set_bool("r_instance_sets", sets),
                          "r_instance_sets");
   if (!engine::tests::settle_frames(pipeline, 12) ||
       !engine::tests::capture_presented_frame(pipeline, name, frame)) {
     return {};
   }
-  *setDraws =
-      engine::renderer::renderer_get_last_frame_stats().instanceSetDraws;
+  const engine::renderer::RendererFrameStats stats =
+      engine::renderer::renderer_get_last_frame_stats();
+  *setDraws = stats.instanceSetDraws;
+  if (shadowDraws != nullptr) {
+    *shadowDraws = stats.instanceSetShadowDraws;
+  }
   std::vector<bool> red = red_pixels(*frame);
   std::printf("%s: %zu red pixels, %u set draws\n", name, count_set(red),
               *setDraws);
   return red;
 }
 
-/// Pixels whose colour differs between `a` and `b`; every pixel when
-/// their sizes differ.
-std::size_t differing_pixels(const CapturedFrame &a,
-                             const CapturedFrame &b) noexcept {
+/// One of the 3x3 shadow filter's nine taps of an 8-bit channel. A set's
+/// cascade depth is lightVP * (model * p) on the device where a draw
+/// command's is (lightVP * model) * p from the CPU, so a caster's edge may
+/// round into the neighbouring shadow-map texel, which moves one tap.
+constexpr int kShadowTapDelta = (255 + 8) / 9;
+
+/// The pixels such a texel may move: shadow outlines only. A caster
+/// missing from the cascades, or misplaced, changes its whole shadow,
+/// thousands of pixels in this frame.
+constexpr std::size_t kMaxShadowEdgePixels = 256U;
+
+/// Pixels whose colour differs between `a` and `b` by more than `delta` in
+/// a channel; every pixel when their sizes differ.
+std::size_t differing_pixels(const CapturedFrame &a, const CapturedFrame &b,
+                             int delta = 0) noexcept {
   if ((a.width != b.width) || (a.height != b.height)) {
     return static_cast<std::size_t>(a.width) * a.height;
   }
@@ -158,7 +177,8 @@ std::size_t differing_pixels(const CapturedFrame &a,
     for (std::uint32_t x = 0U; x < a.width; ++x) {
       bool same = true;
       for (std::uint32_t c = 0U; c < 3U; ++c) {
-        same = same && (a.channel(x, y, c) == b.channel(x, y, c));
+        const int d = a.channel(x, y, c) - b.channel(x, y, c);
+        same = same && (d <= delta) && (d >= -delta);
       }
       if (!same && (differ < 4U)) {
         // Where and how they differ, for a failure on another device.
@@ -192,21 +212,36 @@ int check_instance_sets(engine::EnginePipeline &pipeline, World &world,
     return 61;
   }
   scatter.randomYaw = false;
+  // Every frame redraws its cascades, so the captured one counts the set's
+  // cascade draws rather than reusing a cached map.
+  engine::tests::checked(engine::core::cvar_set_bool("r_shadow_cache", false),
+                         "r_shadow_cache");
   CapturedFrame commands{};
   CapturedFrame sets{};
   std::uint32_t commandSetDraws = 0U;
   std::uint32_t setDraws = 0U;
+  std::uint32_t shadowDraws = 0U;
   const std::vector<bool> asCommands = read_with_sets(
       pipeline, false, "scatter_commands.tga", &commands, &commandSetDraws);
-  const std::vector<bool> asSets =
-      read_with_sets(pipeline, true, "scatter_sets.tga", &sets, &setDraws);
-  const std::size_t differ = differing_pixels(commands, sets);
-  std::printf("the set and the commands differ in %zu pixels\n", differ);
-  if (asCommands.empty() || asSets.empty() || (commandSetDraws != 0U) ||
-      (setDraws != 1U) || (differ != 0U)) {
+  const std::vector<bool> asSets = read_with_sets(
+      pipeline, true, "scatter_sets.tga", &sets, &setDraws, &shadowDraws);
+  const std::size_t edges = differing_pixels(commands, sets);
+  const std::size_t differ = differing_pixels(commands, sets, kShadowTapDelta);
+  std::printf("the set and the commands differ in %zu pixels, %zu past one "
+              "shadow tap; %u cascade set draws\n",
+              edges, differ, shadowDraws);
+  if (asCommands.empty() || asSets.empty() || (asCommands != asSets) ||
+      (commandSetDraws != 0U) || (setDraws != 1U) || (shadowDraws == 0U) ||
+      (edges > kMaxShadowEdgePixels) || (differ != 0U)) {
     std::fprintf(stderr, "FAIL: the set does not draw as the commands do\n");
     return 60;
   }
+  engine::tests::checked(engine::core::cvar_set_bool("r_shadow_cache", true),
+                         "r_shadow_cache");
+  // The cap check counts covered pixels only. Without casting, 100,000
+  // instances do not add four cascade rasterizations per frame, which a
+  // software device (WARP) spends minutes and gigabytes on.
+  scatter.castShadows = false;
   scatter.count = 100000U;
   scatter.minScale = 0.02F;
   scatter.maxScale = 0.04F;

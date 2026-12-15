@@ -910,9 +910,11 @@ instance draws and the CPU's cost does not grow with the count.
 Elsewhere (`r_instance_sets` off, the forward path, another shading
 model or alpha mode, a device without compute) render prep draws the
 first 2,048 instances, each culled by its own bounds and batched into
-instanced draws, and the Inspector says so past that count. Shadow
-maps, probes and captures still take those first 2,048 as draw
-commands; culling them on the GPU too is the rest of #1260. Instances
+instanced draws, and the Inspector says so past that count. A set
+casts into the directional light's cascades itself, every instance
+culled against each cascade on the GPU; spot and point shadow maps,
+probes and captures still take the first 2,048 as draw commands, and
+culling them on the GPU too is the rest of #1260. Instances
 carry no motion, so a moving scatter gives temporal anti-aliasing no
 velocity (`engine_integration_render_prep_scatter`,
 `engine_integration_mesh_scatter_gpu`, `engine_unit_mesh_scatter`).

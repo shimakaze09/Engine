@@ -29,6 +29,7 @@ namespace engine::renderer {
 
 struct DeferredLightingProgram;
 struct ForwardPrograms;
+struct InstanceSetResources;
 struct PresentProgram;
 struct ShadowPrograms;
 
@@ -244,9 +245,11 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
                           const IblSelection &ibl) noexcept;
 
 /// Cascade, spot, and point shadow-map passes through the shadows row's
-/// `programs`; writes the shadow feature toggles into the context.
-void flush_shadow_passes(FrameFlushContext &ctx,
-                         ShadowPrograms &programs) noexcept;
+/// `programs`; writes the shadow feature toggles into the context. `sets`,
+/// when not null, are the instance sets this view draws: the cascades cull
+/// and draw them and skip the draw commands they stand for.
+void flush_shadow_passes(FrameFlushContext &ctx, ShadowPrograms &programs,
+                         const InstanceSetResources *sets = nullptr) noexcept;
 
 /// Scene-capture render-to-texture passes (forward-lit, no sky/shadow/post
 /// by design; they run before the main passes so they cannot disturb the

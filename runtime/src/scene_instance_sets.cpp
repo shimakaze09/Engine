@@ -156,6 +156,7 @@ void SceneInstanceSets::collect(const World &world,
           set.instances = slot->instances.get();
           set.count = scatter.count;
           set.layers = scatter.layers;
+          set.castShadows = scatter.castShadows;
           set.receiveShadows = scatter.receiveShadows;
           m_sets[count++] = set;
           m_drawn[entity.index / 64U] |= 1ULL << (entity.index % 64U);

@@ -128,6 +128,10 @@ inline constexpr std::uint16_t kPassNoShadow = 4096U;
 /// other pass does. It travels in the auxiliary list, without kPassCamera
 /// (bit 13).
 inline constexpr std::uint16_t kPassOverlay = 8192U;
+/// A caster that a GPU instance set (instance_set.h) also casts: the
+/// directional cascades cull and draw the set and skip this draw, while
+/// local shadows, probes and captures still take it (bit 14).
+inline constexpr std::uint16_t kPassSetInstance = 16384U;
 
 // Field order is cache-conscious: sort key, hot per-draw identity, and
 // material are first. The matrices are appended last because each is

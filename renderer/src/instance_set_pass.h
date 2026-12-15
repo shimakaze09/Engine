@@ -12,6 +12,7 @@
 #include "instance_cull.h"
 
 #include "engine/renderer/instance_set.h"
+#include "engine/renderer/shadow_map.h"
 
 namespace engine::renderer {
 
@@ -24,6 +25,10 @@ struct InstanceSetSlot final {
   std::uint64_t contentHash = 0ULL;
   DeviceStorageBufferHandle instances{};
   DeviceStorageBufferHandle arguments{};
+  /// One argument buffer per directional cascade, which each culls into
+  /// apart from the camera's, so no dispatch overwrites what a draw still
+  /// reads.
+  std::array<DeviceStorageBufferHandle, kShadowCascadeCount> cascadeArguments{};
   /// Instances the buffers hold room for.
   std::uint32_t capacity = 0U;
   /// Views prepared since a list last named this set; at
@@ -43,6 +48,15 @@ struct InstanceSetStorage final {
   std::array<InstanceCullDraw, kMaxInstanceSets> viewDraws =
       std::array<InstanceCullDraw, kMaxInstanceSets>();
   std::size_t viewCount = 0U;
+  /// For each entry the camera culled: its slot, for its cascade buffers.
+  std::array<std::uint16_t, kMaxInstanceSets> viewSlots =
+      std::array<std::uint16_t, kMaxInstanceSets>();
+  /// For each cascade and entry: its culled caster draw, valid only when
+  /// that cascade's dispatch was recorded.
+  std::array<std::array<InstanceCullDraw, kMaxInstanceSets>,
+             kShadowCascadeCount>
+      cascadeDraws = std::array<std::array<InstanceCullDraw, kMaxInstanceSets>,
+                                kShadowCascadeCount>();
 };
 
 /// The pass's state: the culling program and the storage.
@@ -75,6 +89,18 @@ void release_instance_set_pass(InstanceSetResources &pass,
 /// The instance-set row's state, or null when the row is unavailable.
 const InstanceSetResources *
 engine_instance_sets(const BackendState &backend) noexcept;
+
+/// Records, for each set the camera culled this view that casts shadows on
+/// one of `lightLayers`, a culling dispatch per cascade against the
+/// cascade's caster frustum (`lightViewProjections`), before any cascade
+/// tile is bound. Returns whether the cascades draw the sets, which is
+/// then also whether they skip kPassSetInstance draws; false when the pass
+/// is unavailable or the view drew no sets.
+bool record_instance_set_cascades(
+    FrameFlushContext &ctx, const InstanceSetResources &pass,
+    std::uint32_t lightLayers,
+    const std::array<math::Mat4, kShadowCascadeCount>
+        &lightViewProjections) noexcept;
 
 /// Whether `list` holds a set to draw.
 bool instance_set_list_draws(const InstanceSetList *list) noexcept;

@@ -203,6 +203,29 @@ void load_skinned(ShadowPrograms &programs, const RenderDevice *dev) noexcept {
                     "meshes cast bind-pose shadows");
 }
 
+/// The INSTANCED depth variant, which only needs the depth family; without
+/// it a GPU instance set's casters draw as draw commands.
+void load_instanced(ShadowPrograms &programs,
+                    const RenderDevice *dev) noexcept {
+  if (!programs.depthAvailable) {
+    return;
+  }
+  const ShaderDefine instancedDefine{"INSTANCED", "1"};
+  programs.instanced.shader = load_configured_shader_variant(
+      "shadow_depth.vert", "shadow_depth.frag", &instancedDefine, 1U);
+  if ((programs.instanced.shader != kInvalidShaderProgram) &&
+      resolve_depth(programs.instanced, dev)) {
+    return;
+  }
+  if (programs.instanced.shader != kInvalidShaderProgram) {
+    destroy_shader_program(programs.instanced.shader);
+  }
+  programs.instanced = ShadowDepthProgram{};
+  core::log_message(core::LogLevel::Warning, "renderer",
+                    "instanced shadow shader not available — instance sets "
+                    "cast through draw commands");
+}
+
 /// The alpha-mask variants, for whichever families came up.
 void load_masked(ShadowPrograms &programs, const RenderDevice *dev) noexcept {
   if (programs.depthAvailable) {
@@ -233,6 +256,7 @@ bool init_shadow_programs(ShadowPrograms &programs,
           "shadow_depth_point.frag",
           "point shadow shader not available — disabled");
   load_skinned(programs, dev);
+  load_instanced(programs, dev);
   load_masked(programs, dev);
   return true;
 }
@@ -250,6 +274,10 @@ bool resolve_shadow_programs(ShadowPrograms &programs,
                          (programs.point.shader != kInvalidShaderProgram) &&
                              resolve_point(programs.point, dev),
                          true, "point shadows");
+  if ((programs.instanced.shader != kInvalidShaderProgram) &&
+      !resolve_depth(programs.instanced, dev)) {
+    programs.instanced.program = kInvalidDeviceProgram;
+  }
   if ((programs.skinned.shader != kInvalidShaderProgram) &&
       !resolve_skinned(programs.skinned, dev)) {
     core::log_message(core::LogLevel::Warning, "renderer",
@@ -265,8 +293,8 @@ bool resolve_shadow_programs(ShadowPrograms &programs,
 void release_shadow_programs(ShadowPrograms &programs,
                              const RenderDevice *) noexcept {
   for (const ShaderProgramHandle shader :
-       {programs.depth.shader, programs.point.shader,
-        programs.skinned.shader}) {
+       {programs.depth.shader, programs.point.shader, programs.skinned.shader,
+        programs.instanced.shader}) {
     if (shader != kInvalidShaderProgram) {
       destroy_shader_program(shader);
     }
