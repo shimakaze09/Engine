@@ -886,9 +886,10 @@ that weight falls linearly to none. A Global volume covers the whole
 scene. Volumes apply over the camera's profile, or the cvars when it has
 none, in ascending Priority: the exposure blends in stops, the grade's
 strength and the depth of field's and motion blur's settings blend
-linearly, and a grade only one side has fades in by its strength. The
-display transform, an effect only one side turns on, and two different
-LUTs switch at half the weight (`engine_integration_post_volume_gpu`,
+linearly, a grade only one side has fades in by its strength, and two
+display transforms or two LUTs are each applied and their images mixed.
+An effect only one side turns on, and a third look over a blend of two,
+switch at half the weight (`engine_integration_post_volume_gpu`,
 `engine_unit_post_volume`, `engine_unit_camera_post_profiles`). When the
 Game view hands over to another camera, its finishing blends from what
 the last camera showed to the new camera's by the new camera's blend
