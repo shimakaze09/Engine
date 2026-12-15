@@ -157,6 +157,7 @@ struct ReflectedComponentDescriptors final {
   const core::TypeDescriptor *particleEmitter = nullptr;
   const core::TypeDescriptor *postVolume = nullptr;
   const core::TypeDescriptor *decal = nullptr;
+  const core::TypeDescriptor *meshScatter = nullptr;
 };
 
 /// Reflection descriptor for a reflected component type (one overload per
@@ -247,6 +248,13 @@ inline const core::TypeDescriptor &
 component_descriptor(const ReflectedComponentDescriptors &descs,
                      const DecalComponent *) noexcept {
   return *descs.decal;
+}
+/// The scatter's reflected settings; its mesh, material and layers are
+/// written beside them (write_mesh_scatter_component).
+inline const core::TypeDescriptor &
+component_descriptor(const ReflectedComponentDescriptors &descs,
+                     const MeshScatterComponent *) noexcept {
+  return *descs.meshScatter;
 }
 
 /// Looks up every reflected component descriptor; logs under `logChannel`
@@ -481,6 +489,24 @@ bool read_decal_component(const core::JsonParser &parser,
                           const core::JsonValue &value,
                           const ReflectedComponentDescriptors &descs,
                           DecalComponent *outComponent) noexcept;
+
+// --- MeshScatterComponent (serialization_mesh_scatter.cpp) ----------------
+
+/// Writes the scatter under kJsonKeyMeshScatterComponent: its reflected
+/// settings, its mesh and material as AssetRefs under "mesh" and
+/// "material" (each absent when nil), and its render layers under
+/// "layers" only when they are not the default layer. The resolved ids are
+/// runtime state and are never written.
+bool write_mesh_scatter_component(
+    core::JsonWriter &writer, const ReflectedComponentDescriptors &descs,
+    const MeshScatterComponent &component) noexcept;
+/// Reads a scatter. An absent field keeps its default; a malformed one, a
+/// reference that is not an asset reference, or settings
+/// mesh_scatter_is_valid refuses, refuses the whole component.
+bool read_mesh_scatter_component(const core::JsonParser &parser,
+                                 const core::JsonValue &value,
+                                 const ReflectedComponentDescriptors &descs,
+                                 MeshScatterComponent *outComponent) noexcept;
 
 // --- CameraComponent (serialization_camera.cpp) ---------------------------
 

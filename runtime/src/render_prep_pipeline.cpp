@@ -16,6 +16,7 @@
 #include "engine/math/vec4.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/shadow_map.h"
+#include "engine/runtime/mesh_scatter.h"
 #include "interpolated_transform.h"
 
 namespace engine::runtime {
@@ -577,6 +578,64 @@ void emit_foliage_draws(const RenderPrepChunkJobData &jobData,
   }
 }
 
+/// The material a scatter's instances draw with: the one it references,
+/// or the default material while it names none or that one is not loaded.
+renderer::Material
+scatter_material(const RenderPrepChunkJobData &jobData,
+                 const MeshScatterComponent &scatter) noexcept {
+  const renderer::Material *referenced =
+      (scatter.materialAssetId != 0ULL)
+          ? renderer::find_material_params(jobData.assetDatabase,
+                                           scatter.materialAssetId)
+          : nullptr;
+  return (referenced != nullptr) ? *referenced : renderer::Material{};
+}
+
+/// Submits each of the first kMeshScatterCpuInstances instances of
+/// `scatter` that a pass wants, one draw command each, culled by its own
+/// bounds; the passes batch them into instanced draws. Instances do not
+/// track motion, so a moving scatter carries no velocity.
+void emit_scatter_draws(const RenderPrepChunkJobData &jobData,
+                        renderer::CommandBufferBuilder &localBuffer,
+                        Entity entity, const WorldTransform &transform,
+                        const MeshScatterComponent &scatter,
+                        const DrawCulling &culling) noexcept {
+  const renderer::MeshHandle runtimeMesh =
+      renderer::resolve_mesh_asset(jobData.assetDatabase, scatter.meshAssetId);
+  const renderer::GpuMesh *mesh =
+      (runtimeMesh != renderer::kInvalidMeshHandle)
+          ? renderer::lookup_gpu_mesh(jobData.meshRegistry, runtimeMesh)
+          : nullptr;
+  if (mesh == nullptr) {
+    return;
+  }
+  const math::Mat4 model = interpolated_world_matrix(
+      *jobData.world, entity, transform, jobData.interpolationAlpha);
+  renderer::DrawCommand command{};
+  command.entity = entity.index;
+  command.mesh = runtimeMesh;
+  command.material = scatter_material(jobData, scatter);
+  command.layers = scatter.layers;
+  command.receiveShadows = scatter.receiveShadows;
+  const std::uint32_t count = std::min(scatter.count, kMeshScatterCpuInstances);
+  for (std::uint32_t i = 0U; i < count; ++i) {
+    command.modelMatrix = math::mul(
+        model, mesh_scatter_instance_matrix(mesh_scatter_instance(scatter, i)));
+    DrawBounds draw{};
+    math::transform_aabb(command.modelMatrix, mesh->boundsCenter,
+                         mesh->boundsHalfExtents, &draw.center, &draw.half);
+    draw.layers = scatter.layers;
+    draw.castShadows = scatter.castShadows;
+    command.passMask = draw_pass_mask(culling, draw);
+    if (command.passMask == 0U) {
+      continue;
+    }
+    command.sortKey.value = build_draw_sort_key(command.material, runtimeMesh,
+                                                draw.center, jobData.view);
+    submit_mesh_sections(jobData, localBuffer, command, *mesh, draw.center);
+  }
+}
+
 void render_prep_chunk_job(void *userData) noexcept {
   auto *jobData = static_cast<RenderPrepChunkJobData *>(userData);
   if ((jobData == nullptr) || (jobData->world == nullptr) ||
@@ -620,6 +679,13 @@ void render_prep_chunk_job(void *userData) noexcept {
     if (meshComponent != nullptr) {
       emit_mesh_draw(*jobData, localBuffer, entities[i], transforms[i],
                      *meshComponent, culling);
+    }
+
+    const MeshScatterComponent *scatter =
+        jobData->world->get_mesh_scatter_ptr(entities[i]);
+    if (scatter != nullptr) {
+      emit_scatter_draws(*jobData, localBuffer, entities[i], transforms[i],
+                         *scatter, culling);
     }
 
     const FoliagePatchComponent *foliage =

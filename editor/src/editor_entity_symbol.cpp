@@ -62,6 +62,7 @@ Symbol component_symbol(ComponentEditType type) noexcept {
   case ComponentEditType::PostVolume:
     return Symbol::Camera;
   case ComponentEditType::FoliagePatch:
+  case ComponentEditType::MeshScatter:
     return Symbol::Foliage;
   case ComponentEditType::Animation:
     return Symbol::Keyframe;

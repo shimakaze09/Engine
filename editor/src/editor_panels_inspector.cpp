@@ -28,6 +28,7 @@
 
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
+#include "engine/runtime/mesh_scatter.h"
 
 #include <cstdint>
 
@@ -317,9 +318,51 @@ void draw_scene_look_sections(runtime::Entity entity,
       });
 }
 
+/// The Decal and the Mesh Scatter, which put a material or a mesh on
+/// screen beside the entity's own Mesh; both are asset picks, so
+/// Stop-only. The pickers write each id with its reference, so a new pick
+/// is never left bound to the previous asset.
+void draw_projected_sections(runtime::Entity entity,
+                             bool authoredEditable) noexcept {
+  draw_component_section(
+      entity, ComponentEditType::Decal, "Decal", &ComponentEditSnapshot::decal,
+      authoredEditable, false, true, [](runtime::DecalComponent &c) {
+        bool modified = draw_asset_reference_picker(
+            "Material", content::AssetTypeTag::Material, &c.materialAssetId,
+            &c.materialRef);
+        modified = draw_reflected_component_fields(kDecalTypeName, &c,
+                                                   g_showAdvanced) ||
+                   modified;
+        draw_layer_mask_field("Render Layers", c.layers, &modified,
+                              LayerNameSet::Render);
+        return modified;
+      });
+  draw_component_section(
+      entity, ComponentEditType::MeshScatter, "Mesh Scatter",
+      &ComponentEditSnapshot::meshScatter, authoredEditable, false, true,
+      [](runtime::MeshScatterComponent &c) {
+        bool modified = draw_asset_reference_picker(
+            "Mesh", content::AssetTypeTag::Mesh, &c.meshAssetId, &c.meshRef);
+        modified = draw_asset_reference_picker(
+                       "Material", content::AssetTypeTag::Material,
+                       &c.materialAssetId, &c.materialRef) ||
+                   modified;
+        modified = draw_reflected_component_fields(kMeshScatterTypeName, &c,
+                                                   g_showAdvanced) ||
+                   modified;
+        draw_layer_mask_field("Render Layers", c.layers, &modified,
+                              LayerNameSet::Render);
+        if (c.count > runtime::kMeshScatterCpuInstances) {
+          ImGui::TextDisabled("Draws the first %u instances",
+                              runtime::kMeshScatterCpuInstances);
+        }
+        return modified;
+      });
+}
+
 /// The sections that put a surface on screen: the Mesh, under it the
-/// Material Slots of its sections past the first, and the Decal; all are
-/// asset picks, so Stop-only.
+/// Material Slots of its sections past the first, then the Decal and the
+/// Mesh Scatter; all are asset picks, so Stop-only.
 void draw_mesh_sections(runtime::Entity entity,
                         bool authoredEditable) noexcept {
   draw_component_section(
@@ -334,21 +377,7 @@ void draw_mesh_sections(runtime::Entity entity,
       [authoredEditable](runtime::MaterialSlotsComponent &c) {
         return draw_material_slots_fields(c, authoredEditable);
       });
-  draw_component_section(
-      entity, ComponentEditType::Decal, "Decal", &ComponentEditSnapshot::decal,
-      authoredEditable, false, true, [](runtime::DecalComponent &c) {
-        // The picker writes the id with the reference, so a new pick is
-        // never left bound to the previous material.
-        bool modified = draw_asset_reference_picker(
-            "Material", content::AssetTypeTag::Material, &c.materialAssetId,
-            &c.materialRef);
-        modified = draw_reflected_component_fields(kDecalTypeName, &c,
-                                                   g_showAdvanced) ||
-                   modified;
-        draw_layer_mask_field("Render Layers", c.layers, &modified,
-                              LayerNameSet::Render);
-        return modified;
-      });
+  draw_projected_sections(entity, authoredEditable);
 }
 
 /// Renders every non-identity persistent-component section. One row per
@@ -470,10 +499,10 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
         return draw_camera_fields(entity, c, g_showAdvanced);
       });
 }
-// 21 sections above cover every registry row except Name, Tags,
+// 22 sections above cover every registry row except Name, Tags,
 // ScriptProperties and Transform; Name and Tags are rows under the entity
 // header, and the Script section draws the script's properties.
-static_assert(kComponentEditTypeCount == 26U,
+static_assert(kComponentEditTypeCount == 27U,
               "a new persistent-component registry row needs both a section "
               "in draw_component_sections and an entry in "
               "editor_inspector_metadata's ComponentMetadata table");

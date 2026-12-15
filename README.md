@@ -890,6 +890,24 @@ surface's layers out of a decal that should not slide across it. The
 and the time their pass took (`engine_integration_decal_gpu`,
 `engine_unit_decal`, `engine_unit_console_command_specs`).
 
+A **Mesh Scatter** (Add Component, Rendering) scatters copies of one mesh
+through a box around its entity, as Unreal's Procedural Foliage Spawner
+and Godot's MultiMesh populate do. Each of its Count instances
+(up to 1,048,576) takes a random place in the box (its Size, in metres
+along the entity's own axes before its scale), a random turn about the
+entity's Y axis when Random Turn is on, and a uniform scale between Min
+Scale and Max Scale. Its Seed decides every one, the same on every
+machine and each from its own index, so raising the Count adds
+instances without moving the ones already placed. The instances take
+the scatter's mesh, material, Render Layers and Cast and Receive
+Shadows. Render prep draws the first 2,048 instances, each culled by its
+own bounds and batched into instanced draws, and the Inspector says so
+past that count; drawing every instance from GPU-resident data is the
+GPU-driven work of #1260. Instances carry no motion, so a moving scatter
+gives temporal anti-aliasing no velocity
+(`engine_integration_render_prep_scatter`,
+`engine_integration_mesh_scatter_gpu`, `engine_unit_mesh_scatter`).
+
 A camera's image is finished by its **Post Profile** (a `.postprofile`
 asset, picked in the Camera's Inspector and edited in the Post Profile
 Editor, which opening one in the Assets panel or Edit Post Profile... on

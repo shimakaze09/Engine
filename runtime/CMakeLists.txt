@@ -83,6 +83,8 @@ engine_add_module_library(engine_runtime
     src/world_components.cpp
     src/world_post_volumes.cpp
     src/world_decals.cpp
+    src/world_mesh_scatters.cpp
+    src/serialization_mesh_scatter.cpp
     src/serialization_decal.cpp
     src/serialization_reflected.cpp
     src/world_effect_components.cpp

@@ -162,6 +162,34 @@ struct DecalComponent final {
   std::int32_t sortOrder = 0;
 };
 
+/// Many copies of one mesh scattered through a box centred on the entity,
+/// as Unreal's Procedural Foliage Spawner and Godot's MultiMesh populate
+/// do: `count` instances, each at a random point of the box (`size`
+/// metres along the entity's axes before its scale), turned a random
+/// amount about the entity's Y axis when `randomYaw` is on, and scaled
+/// uniformly between `minScale` and `maxScale`. The instances follow from
+/// `seed` alone, each from its own index, so a larger count keeps every
+/// instance a smaller one had (mesh_scatter.h). The references are the
+/// authored identities; the ids beside them are the catalog's current
+/// answers, runtime state that is never serialized.
+struct MeshScatterComponent final {
+  core::AssetRef meshRef{};
+  core::AssetRef materialRef{};
+  std::uint64_t meshAssetId = 0ULL;
+  std::uint64_t materialAssetId = 0ULL;
+  std::uint32_t count = 100U;
+  math::Vec3 size = math::Vec3(10.0F, 0.0F, 10.0F);
+  std::uint32_t seed = 1U;
+  float minScale = 1.0F;
+  float maxScale = 1.0F;
+  bool randomYaw = true;
+  /// As a MeshComponent's: the render layers the instances are on, and
+  /// whether they cast and receive shadows.
+  std::uint32_t layers = math::kRenderLayerDefault;
+  bool castShadows = true;
+  bool receiveShadows = true;
+};
+
 /// Renders the scene from this entity each frame into an offscreen texture
 /// (render-to-texture). View position/orientation come from the entity's
 /// world transform (looks along the rotated -Z axis); the renderer clamps

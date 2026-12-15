@@ -62,7 +62,8 @@ namespace engine::runtime {
   X(ParticleEmitterComponent, m_particleEmitters)                              \
   X(MaterialSlotsComponent, m_materialSlots)                                   \
   X(PostVolumeComponent, m_postVolumes)                                        \
-  X(DecalComponent, m_decals)
+  X(DecalComponent, m_decals)                                                  \
+  X(MeshScatterComponent, m_meshScatters)
 
 #ifndef ENGINE_MAX_ENTITIES
 #define ENGINE_MAX_ENTITIES 65536U
@@ -186,6 +187,7 @@ public:
   static constexpr std::size_t kMaxMaterialSlotsComponents = 4096U;
   static constexpr std::size_t kMaxPostVolumeComponents = 64U;
   static constexpr std::size_t kMaxDecalComponents = 1024U;
+  static constexpr std::size_t kMaxMeshScatterComponents = 256U;
   static constexpr std::size_t kNameLookupCapacity = kMaxNameComponents * 2U;
   static constexpr std::size_t kStateBufferCount = 2U;
   static constexpr std::size_t kPersistentIndexCapacity = kMaxEntities * 2U;
@@ -204,7 +206,7 @@ public:
       SkyLightComponent, TagSetComponent, CharacterControllerComponent,
       NavMeshSurfaceComponent, NavAgentComponent, ScriptPropertiesComponent,
       AudioSourceComponent, ParticleEmitterComponent, MaterialSlotsComponent,
-      PostVolumeComponent, DecalComponent>;
+      PostVolumeComponent, DecalComponent, MeshScatterComponent>;
   /// Number of persistent component types, derived from the list above.
   static constexpr std::size_t kPersistentComponentTypeCount =
       std::tuple_size_v<PersistentComponentTypes>;
@@ -283,14 +285,13 @@ public:
   /// One 64-bit fold over the state the determinism scenarios compare, in
   /// dense storage order: every alive entity's index, generation and
   /// persistent id; each transform's TRS bits and parent; each rigid
-  /// body's velocities and sleep state; world gravity; the collision
-  /// pairs of the last step and the trigger overlaps it left standing;
-  /// the active timers; and each animation
-  /// component's state-machine position and times. It does not fold
-  /// masses, inertia, colliders, joints, materials or script state, so
-  /// equal hashes mean the observed subset evolved identically, not that
-  /// two worlds are the same world. Reads the committed state; never call
-  /// it during Simulation.
+  /// body's velocities and sleep state; world gravity; the collision pairs
+  /// of the last step and the trigger overlaps it left standing; the
+  /// active timers; and each animation component's state-machine position
+  /// and times. It does not fold masses, inertia, colliders, joints,
+  /// materials or script state, so equal hashes mean the observed subset
+  /// evolved identically, not that two worlds are the same world. Reads
+  /// the committed state; never call it during Simulation.
   std::uint64_t state_hash(StateHashSections *outSections = nullptr) const noexcept;
 
   /// The gameplay random stream. One per world, so a run is reproducible
@@ -457,17 +458,12 @@ public:
   ScriptComponent *get_script_component_ptr(Entity entity) noexcept;
   const ScriptComponent *get_script_component_ptr(Entity entity) const noexcept;
 
-  /// Adds or replaces the entity's animation component.
   bool add_animation_component(Entity entity,
                                const AnimationComponent &component) noexcept;
-  /// Removes the entity's animation component.
   bool remove_animation_component(Entity entity) noexcept;
-  /// Copies the entity's animation component into outComponent.
   bool get_animation_component(Entity entity,
                                AnimationComponent *outComponent) const noexcept;
-  /// Writable pointer to the entity's animation component, or nullptr.
   AnimationComponent *get_animation_component_ptr(Entity entity) noexcept;
-  /// Read-only pointer to the entity's animation component, or nullptr.
   const AnimationComponent *
   get_animation_component_ptr(Entity entity) const noexcept;
 
@@ -601,15 +597,10 @@ public:
   bool
   add_script_properties(Entity entity,
                         const ScriptPropertiesComponent &component) noexcept;
-  /// Removes the entity's script property overrides. Requires the Input
-  /// phase and a live entity; logs and returns false otherwise or when they
-  /// are absent.
   bool remove_script_properties(Entity entity) noexcept;
   bool
   get_script_properties(Entity entity,
                         ScriptPropertiesComponent *outComponent) const noexcept;
-  /// Pointer to the entity's script property overrides, or nullptr when the
-  /// handle is stale or they are absent (no logging).
   const ScriptPropertiesComponent *
   get_script_properties_ptr(Entity entity) const noexcept;
 
@@ -653,6 +644,14 @@ public:
   bool remove_decal(Entity entity) noexcept;
   bool get_decal(Entity entity, DecalComponent *outComponent) const noexcept;
   DecalComponent *get_decal_ptr(Entity entity) noexcept;
+  bool add_mesh_scatter(Entity entity,
+                        const MeshScatterComponent &component) noexcept;
+  bool remove_mesh_scatter(Entity entity) noexcept;
+  bool get_mesh_scatter(Entity entity,
+                        MeshScatterComponent *outComponent) const noexcept;
+  const MeshScatterComponent *
+  get_mesh_scatter_ptr(Entity entity) const noexcept;
+  MeshScatterComponent *get_mesh_scatter_ptr(Entity entity) noexcept;
 
   /// Adds or replaces the entity's tag set. Requires the Input phase and a
   /// live entity. A set tag_set_is_valid refuses (a tag that is not a name
@@ -660,11 +659,7 @@ public:
   /// whole with an Error and the entity's tags unchanged.
   bool add_tag_set_component(Entity entity,
                              const TagSetComponent &component) noexcept;
-  /// Removes the entity's tag set. Requires the Input phase and a live
-  /// entity; logs and returns false otherwise or when it is absent.
   bool remove_tag_set_component(Entity entity) noexcept;
-  /// Copies the entity's tag set into the out parameter; logs and returns
-  /// false for stale or dead entities or when it is absent.
   bool get_tag_set_component(Entity entity,
                              TagSetComponent *outComponent) const noexcept;
   const TagSetComponent *
@@ -926,6 +921,8 @@ private:
   using PostVolumeSet =
       CompactSet<PostVolumeComponent, kMaxPostVolumeComponents>;
   using DecalSet = CompactSet<DecalComponent, kMaxDecalComponents>;
+  using MeshScatterSet =
+      CompactSet<MeshScatterComponent, kMaxMeshScatterComponents>;
   using TagSetSet = CompactSet<TagSetComponent, kMaxTagSetComponents>;
   using ParticleEmitterSet =
       CompactSet<ParticleEmitterComponent, kMaxParticleEmitterComponents>;
@@ -1291,6 +1288,7 @@ private:
   SkyLightSet m_skyLights{};
   PostVolumeSet m_postVolumes{};
   DecalSet m_decals{};
+  MeshScatterSet m_meshScatters{};
   TagSetSet m_tagSets{};
   std::array<WorldTransformHistoryEntry, kMaxEntities + 1U>
       m_worldTransformHistory =

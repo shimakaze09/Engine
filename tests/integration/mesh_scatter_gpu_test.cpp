@@ -1,0 +1,172 @@
+// Verifies on a real render device that a Mesh Scatter draws its instances
+// (#1260): red cubes scattered over a white floor seen from straight
+// above cover part of the frame, and no pixel is red with the count at 0.
+// A second scatter with another seed covers a different set of pixels,
+// and the same seed again covers the same ones.
+
+#include "../gpu_scene_fixture.h"
+
+#include "engine/content/asset_identity.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace {
+
+using engine::runtime::Entity;
+using engine::runtime::kInvalidEntity;
+using engine::runtime::World;
+using engine::tests::CapturedFrame;
+
+constexpr const char *kRedPath = "assets/materials/scatter_red.mat";
+constexpr const char *kRedGuid = "4c5d6e7f-8091-42a3-b4c5-d6e7f8091a2b";
+
+bool write_material() {
+  std::error_code ec{};
+  std::filesystem::create_directories("assets/materials", ec);
+  std::ofstream meta(std::string(kRedPath) + ".meta",
+                     std::ios::binary | std::ios::trunc);
+  meta << "{\"schemaVersion\": 1, \"guid\": \"" << kRedGuid << "\"}\n";
+  meta.close();
+  std::ofstream material(kRedPath, std::ios::binary | std::ios::trunc);
+  material << "{\"version\":4,\"shadingModel\":\"pbr\",\"albedo\":[1,0,0],"
+              "\"metallic\":0,\"roughness\":1}";
+  material.close();
+  return !ec && !meta.fail() && !material.fail();
+}
+
+void remove_material() {
+  std::error_code ec{};
+  std::filesystem::remove(kRedPath, ec);
+  std::filesystem::remove(std::string(kRedPath) + ".meta", ec);
+}
+
+/// One bit per pixel: red clearly above green, as the lit red cubes are
+/// and the white floor is not.
+std::vector<bool> red_pixels(const CapturedFrame &frame) {
+  std::vector<bool> red(static_cast<std::size_t>(frame.width) * frame.height);
+  for (std::uint32_t y = 0U; y < frame.height; ++y) {
+    for (std::uint32_t x = 0U; x < frame.width; ++x) {
+      // CapturedFrame channels are blue, green, red.
+      red[(static_cast<std::size_t>(y) * frame.width) + x] =
+          frame.channel(x, y, 2U) > (frame.channel(x, y, 1U) + 48.0);
+    }
+  }
+  return red;
+}
+
+std::size_t count_set(const std::vector<bool> &bits) noexcept {
+  std::size_t count = 0U;
+  for (const bool bit : bits) {
+    count += bit ? 1U : 0U;
+  }
+  return count;
+}
+
+/// The red pixels of the next settled frame; empty when the device returned
+/// no readback.
+std::vector<bool> read_red(engine::EnginePipeline &pipeline, const char *name) {
+  CapturedFrame frame{};
+  if (!engine::tests::settle_frames(pipeline, 12) ||
+      !engine::tests::capture_presented_frame(pipeline, name, &frame)) {
+    return {};
+  }
+  std::vector<bool> red = red_pixels(frame);
+  std::printf("%s: %zu red pixels\n", name, count_set(red));
+  return red;
+}
+
+/// The white floor, the sun and the camera straight above, then the
+/// scatter of small red cubes over the floor; the scatter's entity.
+Entity build_scene(World &world) {
+  using engine::math::Vec3;
+  engine::runtime::Transform floorTransform{};
+  floorTransform.position = Vec3(0.0F, -0.05F, 0.0F);
+  floorTransform.scale = Vec3(12.0F, 0.1F, 12.0F);
+  const Entity floor = world.create_scene_object(floorTransform);
+  engine::runtime::MeshComponent floorMesh{};
+  floorMesh.meshAssetId =
+      engine::content::make_asset_id_from_path("builtin://cube");
+  const Entity sun = world.create_scene_object();
+  engine::runtime::LightComponent light{};
+  light.direction = Vec3(0.2F, -1.0F, 0.1F);
+  light.intensity = 2.0F;
+  const Entity scatterEntity = world.create_scene_object();
+  engine::runtime::MeshScatterComponent scatter{};
+  scatter.meshAssetId = floorMesh.meshAssetId;
+  scatter.materialAssetId = engine::content::make_asset_id_from_path(kRedPath);
+  scatter.count = 300U;
+  scatter.size = Vec3(10.0F, 0.0F, 10.0F);
+  scatter.minScale = 0.15F;
+  scatter.maxScale = 0.3F;
+  if ((floor == kInvalidEntity) || (sun == kInvalidEntity) ||
+      (scatterEntity == kInvalidEntity) ||
+      !world.add_mesh_component(floor, floorMesh) ||
+      !world.add_light_component(sun, light) ||
+      !world.add_mesh_scatter(scatterEntity, scatter) ||
+      !engine::tests::look_from(world, Vec3(0.0F, 14.0F, 0.01F),
+                                Vec3(0.0F, 0.0F, 0.0F))) {
+    return kInvalidEntity;
+  }
+  return scatterEntity;
+}
+
+int run(engine::EnginePipeline &pipeline, World &world) noexcept {
+  const Entity entity = build_scene(world);
+  if (entity == kInvalidEntity) {
+    return 10;
+  }
+  const std::vector<bool> first = read_red(pipeline, "scatter_seed1.tga");
+  if (first.empty()) {
+    std::printf("SKIPPED: the device returned no back-buffer readback\n");
+    return 0;
+  }
+  engine::runtime::MeshScatterComponent *scatter =
+      world.get_mesh_scatter_ptr(entity);
+  if (scatter == nullptr) {
+    return 11;
+  }
+  scatter->seed = 2U;
+  const std::vector<bool> second = read_red(pipeline, "scatter_seed2.tga");
+  scatter->seed = 1U;
+  const std::vector<bool> again = read_red(pipeline, "scatter_seed1b.tga");
+  scatter->count = 0U;
+  const std::vector<bool> none = read_red(pipeline, "scatter_none.tga");
+  const std::size_t drawn = count_set(first);
+  if ((drawn < 500U) || (drawn > (first.size() / 2U))) {
+    std::fprintf(stderr, "FAIL: the scatter covers %zu pixels\n", drawn);
+    return 20;
+  }
+  if ((second == first) || (count_set(second) < 500U)) {
+    std::fprintf(stderr, "FAIL: another seed drew the same instances\n");
+    return 30;
+  }
+  if (again != first) {
+    std::fprintf(stderr, "FAIL: the same seed drew different instances\n");
+    return 40;
+  }
+  if (count_set(none) != 0U) {
+    std::fprintf(stderr, "FAIL: a scatter of no instances drew some\n");
+    return 50;
+  }
+  return 0;
+}
+
+} // namespace
+
+int main() {
+  if (!engine::tests::enter_asset_root() || !write_material()) {
+    std::fprintf(stderr, "FAIL: could not write the test material\n");
+    remove_material();
+    return 1;
+  }
+  const int result =
+      engine::tests::run_gpu_scene_test("mesh_scatter_gpu_test", &run);
+  remove_material();
+  return result;
+}

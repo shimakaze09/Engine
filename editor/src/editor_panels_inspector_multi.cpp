@@ -58,6 +58,8 @@ constexpr MultiSectionDesc kMultiSections[] = {
     {ComponentEditType::Camera, kCameraTypeName, "Camera", true},
     {ComponentEditType::PostVolume, kPostVolumeTypeName, "Post Volume", true},
     {ComponentEditType::Decal, kDecalTypeName, "Decal", true},
+    {ComponentEditType::MeshScatter, kMeshScatterTypeName, "Mesh Scatter",
+     true},
 };
 
 // Custom-drawer components explicitly deferred from per-field multi-edit;

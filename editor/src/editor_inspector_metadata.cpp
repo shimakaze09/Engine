@@ -135,6 +135,33 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "or hull bounds.",
      0.02F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
 
+    {"engine::runtime::MeshScatterComponent", "count", "Count", "Scatter",
+     "How many instances to scatter, up to 1,048,576.", 0.0F, 0.0F, 1048576.0F,
+     InspectorWidget::Auto, false, false},
+    {"engine::runtime::MeshScatterComponent", "size", "Size", "Scatter",
+     "The box's width, height and length in metres along the object's X, Y "
+     "and Z, before its scale; a zero side scatters in a plane.",
+     0.05F, 0.0F, 100000.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::MeshScatterComponent", "seed", "Seed", "Scatter",
+     "Picks the arrangement: the same seed places every instance the same "
+     "way on every machine.",
+     0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
+    {"engine::runtime::MeshScatterComponent", "minScale", "Min Scale",
+     "Scatter", "The smallest uniform scale an instance takes.", 0.01F, 0.001F,
+     1000.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::MeshScatterComponent", "maxScale", "Max Scale",
+     "Scatter", "The largest uniform scale an instance takes.", 0.01F, 0.001F,
+     1000.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::MeshScatterComponent", "randomYaw", "Random Turn",
+     "Scatter",
+     "Turns each instance a random amount about the object's Y "
+     "axis.",
+     0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
+    {"engine::runtime::MeshScatterComponent", "castShadows", "Cast Shadows",
+     "Scatter", nullptr, 0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
+    {"engine::runtime::MeshScatterComponent", "receiveShadows",
+     "Receive Shadows", "Scatter", nullptr, 0.0F, 0.0F, 0.0F,
+     InspectorWidget::Auto, false, false},
     {"engine::runtime::DecalComponent", "size", "Size", "Decal",
      "The box's width, depth and length in metres along the object's X, Y "
      "and Z, before its scale; it projects down Y.",
@@ -352,6 +379,10 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
      "Finishes the image with its Post Profile while the camera stands in "
      "its box, blending in over Blend Distance outside it; higher Priority "
      "applies over lower, and Global covers the whole scene."},
+    {"engine::runtime::MeshScatterComponent", "Mesh Scatter", "Rendering",
+     "Scatters copies of a mesh through a box around the object, each at "
+     "a random place, turn and size its Seed decides; a larger Count keeps "
+     "the instances a smaller one placed."},
     {"engine::runtime::DecalComponent", "Decal", "Rendering",
      "Projects its material's colour onto the surfaces inside its box, "
      "down the object's -Y axis; Render Layers limit which surfaces it "

@@ -2162,6 +2162,13 @@ engine_add_test_executable(engine_unit_decal
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_mesh_scatter
+    SOURCES
+    mesh_scatter_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
 engine_add_test_executable(engine_unit_material_slots_codec
     SOURCES
     material_slots_codec_test.cpp

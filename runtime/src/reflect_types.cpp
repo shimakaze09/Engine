@@ -201,6 +201,19 @@ REFLECT_FIELD(size, Vec3)
 REFLECT_FIELD(sortOrder, Int32)
 REFLECT_END()
 
+// The mesh and material are not reflected: the scatter codec writes them
+// as AssetRefs, and the layers only when they are not the default.
+REFLECT_TYPE(engine::runtime::MeshScatterComponent)
+REFLECT_FIELD(count, Uint32)
+REFLECT_FIELD(size, Vec3)
+REFLECT_FIELD(seed, Uint32)
+REFLECT_FIELD(minScale, Float)
+REFLECT_FIELD(maxScale, Float)
+REFLECT_FIELD(randomYaw, Bool)
+REFLECT_FIELD(castShadows, Bool)
+REFLECT_FIELD(receiveShadows, Bool)
+REFLECT_END()
+
 REFLECT_TYPE(engine::runtime::CameraComponent)
 REFLECT_FIELD(projection, Uint32)
 REFLECT_FIELD(fovRadians, Float)

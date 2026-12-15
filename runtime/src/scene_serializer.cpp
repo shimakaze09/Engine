@@ -828,6 +828,14 @@ void validate_scene_asset_references(const World &world,
                             AssetTypeTag::PostProfile, "profile",
                             "missing_post_profile", id, report);
     }
+    const MeshScatterComponent *scatter = world.get_mesh_scatter_ptr(entity);
+    if (scatter != nullptr) {
+      check_asset_reference(catalog, scatter->meshRef, AssetTypeTag::Mesh,
+                            "scatter mesh", "missing_mesh", id, report);
+      check_asset_reference(catalog, scatter->materialRef,
+                            AssetTypeTag::Material, "scatter material",
+                            "missing_material", id, report);
+    }
     DecalComponent decal{};
     if (world.get_decal(entity, &decal)) {
       check_asset_reference(catalog, decal.materialRef, AssetTypeTag::Material,
