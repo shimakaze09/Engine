@@ -110,6 +110,16 @@ normalize_view_post_settings(const ViewPostSettings &settings) noexcept {
   out.gradingStrength = std::isfinite(out.gradingStrength)
                             ? std::clamp(out.gradingStrength, 0.0F, 1.0F)
                             : 0.0F;
+  if (static_cast<std::uint32_t>(out.lookTonemap) >= kTonemapOperatorCount) {
+    out.lookTonemap = TonemapOperator::Aces;
+  }
+  out.lookGradingStrength =
+      std::isfinite(out.lookGradingStrength)
+          ? std::clamp(out.lookGradingStrength, 0.0F, 1.0F)
+          : 0.0F;
+  out.lookBlend = std::isfinite(out.lookBlend)
+                      ? std::clamp(out.lookBlend, 0.0F, 1.0F)
+                      : 0.0F;
   out.depthOfField = clamp_depth_of_field(out.depthOfField);
   out.motionBlur = clamp_motion_blur(out.motionBlur);
   return out;

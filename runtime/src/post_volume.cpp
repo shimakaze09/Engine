@@ -69,22 +69,50 @@ renderer::MotionBlur blend_motion_blur(const renderer::MotionBlur &a,
   return out;
 }
 
-/// The grade of `under` and `over` blended by `t` into `out`.
-void blend_grade(const renderer::ViewPostSettings &under,
+bool grades(const renderer::ViewPostSettings &look) noexcept {
+  return look.gradingLut != renderer::kInvalidTextureHandle;
+}
+
+/// Copies `from`'s look, its transform, grade and any second look, into
+/// `out`.
+void take_look(const renderer::ViewPostSettings &from,
+               renderer::ViewPostSettings *out) noexcept {
+  out->tonemap = from.tonemap;
+  out->gradingLut = from.gradingLut;
+  out->gradingStrength = from.gradingStrength;
+  out->lookTonemap = from.lookTonemap;
+  out->lookGradingLut = from.lookGradingLut;
+  out->lookGradingStrength = from.lookGradingStrength;
+  out->lookBlend = from.lookBlend;
+}
+
+/// The looks of `under` and `over` blended by `t` into `out`. One
+/// transform and at most one LUT between them blend as one look, the
+/// grade's strength fading (a side with no grade counts as strength 0),
+/// which is what mixing the two graded images would give. Two transforms
+/// or two LUTs become two looks the tonemap pass mixes. A side that
+/// already carries two looks cannot take a third: the side with the
+/// larger share is taken whole.
+void blend_looks(const renderer::ViewPostSettings &under,
                  const renderer::ViewPostSettings &over, float t,
                  renderer::ViewPostSettings *out) noexcept {
-  const bool underGrades = under.gradingLut != renderer::kInvalidTextureHandle;
-  const bool overGrades = over.gradingLut != renderer::kInvalidTextureHandle;
-  if (underGrades && overGrades && (under.gradingLut != over.gradingLut)) {
-    out->gradingLut = by_half(under, over, t).gradingLut;
-    out->gradingStrength = lerp(under.gradingStrength, over.gradingStrength, t);
+  if ((under.lookBlend > 0.0F) || (over.lookBlend > 0.0F)) {
+    take_look(by_half(under, over, t), out);
     return;
   }
-  // One LUT, or the same one: fade its strength between the sides, a side
-  // with no grade counting as strength 0.
-  out->gradingLut = overGrades ? over.gradingLut : under.gradingLut;
-  out->gradingStrength = lerp(underGrades ? under.gradingStrength : 0.0F,
-                              overGrades ? over.gradingStrength : 0.0F, t);
+  const bool twoLuts =
+      grades(under) && grades(over) && (under.gradingLut != over.gradingLut);
+  if ((under.tonemap == over.tonemap) && !twoLuts) {
+    out->gradingLut = grades(over) ? over.gradingLut : under.gradingLut;
+    out->gradingStrength = lerp(grades(under) ? under.gradingStrength : 0.0F,
+                                grades(over) ? over.gradingStrength : 0.0F, t);
+    return;
+  }
+  take_look(under, out);
+  out->lookTonemap = over.tonemap;
+  out->lookGradingLut = over.gradingLut;
+  out->lookGradingStrength = grades(over) ? over.gradingStrength : 0.0F;
+  out->lookBlend = t;
 }
 
 } // namespace
@@ -120,10 +148,9 @@ blend_view_post(const renderer::ViewPostSettings &under,
                 const renderer::ViewPostSettings &over, float weight) noexcept {
   const float t = std::clamp(weight, 0.0F, 1.0F);
   renderer::ViewPostSettings out = under;
-  out.tonemap = by_half(under, over, t).tonemap;
   out.exposure =
       std::exp2(lerp(std::log2(under.exposure), std::log2(over.exposure), t));
-  blend_grade(under, over, t, &out);
+  blend_looks(under, over, t, &out);
   out.depthOfField = blend_dof(under.depthOfField, over.depthOfField, t);
   out.motionBlur = blend_motion_blur(under.motionBlur, over.motionBlur, t);
   return out;

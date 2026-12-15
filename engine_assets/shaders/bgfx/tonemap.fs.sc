@@ -7,7 +7,9 @@ $input v_texcoord0
 // set_param_i32. u_exposure is the manual exposure, or the compensation
 // applied on top of the adapted one when u_autoExposure.x is set. The
 // colour grade, when on, looks the display-encoded colour up in a LUT
-// strip and blends it in by its strength.
+// strip and blends it in by its strength. A second look (stage 4) maps
+// and grades the same exposed colour its own way, and the two display
+// colours are mixed by its blend.
 
 #include <bgfx_shader.sh>
 #include "display_encoding.sh"
@@ -16,11 +18,14 @@ SAMPLER2D(u_sceneColor, 0);
 SAMPLER2D(u_bloomTexture, 1);
 SAMPLER2D(u_exposureTexture, 2);
 SAMPLER2D(u_gradingLut, 3);
+SAMPLER2D(u_lookLut, 4);
 
 uniform vec4 u_exposure;
 uniform vec4 u_tonemapOperator; // .x: 0=Reinhard, 1=ACES, 2=Uncharted2,
                                 //     3=Neutral
 uniform vec4 u_grading; // .x strength (0 is off), .y slices per side
+uniform vec4 u_look;    // the second look: .x its blend (0 is off), .y its
+                        // operator, .z its grade's strength, .w its slices
 uniform vec4 u_bloomIntensity;
 uniform vec4 u_bloomEnabled;
 uniform vec4 u_autoExposure;
@@ -80,26 +85,51 @@ vec3 tonemap_neutral(vec3 color) {
     return mix(color, vec3_splat(newPeak), g);
 }
 
-// The colour grade: `display` (in [0, 1], display-encoded) looked up in
-// the LUT strip, `slices` cells of `slices` x `slices` texels laid side
+// Where the colour grade reads `display` (in [0, 1], display-encoded) in
+// a LUT strip of `slices` cells of `slices` x `slices` texels laid side
 // by side, blue choosing the cell, red running across it and green down
-// it from the top row. Texel centres are sampled, so bilinear filtering
-// never reaches into the next cell, and the two blue cells around the
-// colour are blended.
-vec3 apply_grading(vec3 display, float slices) {
+// it from the top row: the texel centres in the two blue cells around the
+// colour, and the blend between them. Texel centres are sampled, so
+// bilinear filtering never reaches into the next cell.
+vec3 grading_coords(vec3 display, float slices, out vec2 at0, out vec2 at1) {
     vec3 c = clamp(display, vec3_splat(0.0), vec3_splat(1.0));
     float last = slices - 1.0;
     float scaledBlue = c.b * last;
     float cell0 = floor(scaledBlue);
     float cell1 = min(cell0 + 1.0, last);
-    float blend = scaledBlue - cell0;
     vec2 inCell = vec2((c.r * last + 0.5) / (slices * slices),
                        (c.g * last + 0.5) / slices);
-    vec3 a = texture2DLod(u_gradingLut, inCell + vec2(cell0 / slices, 0.0),
-                          0.0).rgb;
-    vec3 b = texture2DLod(u_gradingLut, inCell + vec2(cell1 / slices, 0.0),
-                          0.0).rgb;
-    return mix(a, b, blend);
+    at0 = inCell + vec2(cell0 / slices, 0.0);
+    at1 = inCell + vec2(cell1 / slices, 0.0);
+    return vec3_splat(scaledBlue - cell0);
+}
+
+vec3 apply_grading(vec3 display, float slices) {
+    vec2 at0;
+    vec2 at1;
+    vec3 blend = grading_coords(display, slices, at0, at1);
+    return mix(texture2DLod(u_gradingLut, at0, 0.0).rgb,
+               texture2DLod(u_gradingLut, at1, 0.0).rgb, blend);
+}
+
+vec3 apply_look_grading(vec3 display, float slices) {
+    vec2 at0;
+    vec2 at1;
+    vec3 blend = grading_coords(display, slices, at0, at1);
+    return mix(texture2DLod(u_lookLut, at0, 0.0).rgb,
+               texture2DLod(u_lookLut, at1, 0.0).rgb, blend);
+}
+
+// The display transform `op` (u_tonemapOperator's codes) of `hdr`.
+vec3 tonemap_with(vec3 hdr, float op) {
+    if (op >= 2.5) {
+        return tonemap_neutral(hdr);
+    } else if (op >= 1.5) {
+        return tonemap_uncharted2(hdr);
+    } else if (op >= 0.5) {
+        return tonemap_aces(hdr);
+    }
+    return tonemap_reinhard(hdr);
 }
 
 void main() {
@@ -114,20 +144,18 @@ void main() {
     }
     hdr *= exposure;
 
-    vec3 mapped;
-    if (u_tonemapOperator.x >= 2.5) {
-        mapped = tonemap_neutral(hdr);
-    } else if (u_tonemapOperator.x >= 1.5) {
-        mapped = tonemap_uncharted2(hdr);
-    } else if (u_tonemapOperator.x >= 0.5) {
-        mapped = tonemap_aces(hdr);
-    } else {
-        mapped = tonemap_reinhard(hdr);
-    }
-    vec3 display = linear_to_srgb(mapped);
+    vec3 display = linear_to_srgb(tonemap_with(hdr, u_tonemapOperator.x));
     if (u_grading.x > 0.0) {
         display = mix(display, apply_grading(display, u_grading.y),
                       u_grading.x);
+    }
+    if (u_look.x > 0.0) {
+        vec3 second = linear_to_srgb(tonemap_with(hdr, u_look.y));
+        if (u_look.z > 0.0) {
+            second = mix(second, apply_look_grading(second, u_look.w),
+                         u_look.z);
+        }
+        display = mix(display, second, u_look.x);
     }
     gl_FragColor = vec4(display, 1.0);
 }

@@ -94,6 +94,15 @@ struct ViewPostSettings final {
   /// How much of the grade replaces the ungraded colour, from 0 (none)
   /// to 1 (all of it).
   float gradingStrength = 1.0F;
+  /// A second look the image blends toward by `lookBlend`, in [0, 1]: the
+  /// display transform and grade above give one display colour, these
+  /// another, and the two are mixed, so two looks with different
+  /// transforms or LUTs blend as one image would through each (a Post
+  /// Volume's edge, a camera hand-over). 0 shows the first look alone.
+  TonemapOperator lookTonemap = TonemapOperator::Aces;
+  TextureHandle lookGradingLut = kInvalidTextureHandle;
+  float lookGradingStrength = 0.0F;
+  float lookBlend = 0.0F;
   /// The lens blur ahead of bloom and the tonemap; off by default.
   DepthOfField depthOfField{};
   /// The shutter's blur after the lens blur; off by default.

@@ -29,12 +29,13 @@ float post_volume_weight(const PostVolumeComponent &volume,
                          const math::Vec3 &position) noexcept;
 
 /// `over` applied over `under` by `weight` in [0, 1]: the exposure
-/// blends in stops (its logarithm), the grade's strength and the depth of
-/// field's and motion blur's settings linearly. A grade only one side has
-/// fades in or out by its strength. What cannot blend in one pass takes
-/// `over`'s from half its weight on: the display transform, an effect
-/// only one side turns on, and a grade both sides have with different
-/// LUTs. Cannot fail.
+/// blends in stops (its logarithm), the depth of field's and motion
+/// blur's settings linearly. Their looks blend as the two finished images
+/// would mix: one display transform and one LUT by the grade's strength,
+/// two transforms or two LUTs as a second look the tonemap pass mixes in
+/// (ViewPostSettings::lookBlend). An effect only one side turns on, and a
+/// third look over a blend of two, take `over`'s from half its weight on.
+/// Cannot fail.
 renderer::ViewPostSettings
 blend_view_post(const renderer::ViewPostSettings &under,
                 const renderer::ViewPostSettings &over, float weight) noexcept;
