@@ -289,6 +289,9 @@ CascadeCacheKeys directional_cascade_cache_keys(
     frusta[c] = cascade_caster_frustum(matrices[c]);
   }
   for_each_shadow_caster(ctx, [&](const DrawCommand &command) noexcept {
+    if (!caster_in_light_mask(command, light.layers)) {
+      return;
+    }
     const std::uint64_t caster =
         hash_caster(ctx.registry, command, command.sortKey.value);
     const GpuMesh *mesh = drawn_mesh(ctx.registry, command);
@@ -314,7 +317,8 @@ bool local_caster_reaches(const LocalShadowVolume &volume, const GpuMesh &mesh,
   draw_world_bounds(command.modelMatrix, mesh.boundsCenter,
                     mesh.boundsHalfExtents, command.foliageWindStrength,
                     &center, &half);
-  return math::sphere_intersects_box(volume.range, center, half) &&
+  return caster_in_light_mask(command, volume.layers) &&
+         math::sphere_intersects_box(volume.range, center, half) &&
          !math::frustum_excludes_box(volume.frustum, center, half);
 }
 
@@ -335,7 +339,8 @@ local_shadow_cache_key(const FrameFlushContext &ctx,
     const GpuMesh *mesh = drawn_mesh(ctx.registry, command);
     // A caster that draws nothing yet keys the map, so the frame its
     // geometry arrives redraws it.
-    if ((mesh != nullptr) && !local_caster_reaches(volume, *mesh, command)) {
+    if (!caster_in_light_mask(command, volume.layers) ||
+        ((mesh != nullptr) && !local_caster_reaches(volume, *mesh, command))) {
       return;
     }
     // Mixed before summing, so the sum does not cancel structure in the
