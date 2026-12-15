@@ -845,8 +845,12 @@ Godot's `light_cull_mask` do, on the deferred and the forward path alike;
 a mesh outside it still casts that light's shadow
 (`engine_integration_light_culling_mask_gpu`,
 `engine_unit_forward_light_selection`, `engine_unit_light_culling`,
-`engine_unit_render_layer_serialization`). Render layers are not named
-yet.
+`engine_unit_render_layer_serialization`). Scripts read and write all
+of these: `engine.set_render_layers(e, mask)`, `set_cast_shadows(e, on)`,
+`set_receive_shadows(e, on)`, `set_camera_culling_mask(e, mask)` and
+`set_light_culling_mask(e, mask)`, each with its `get_` twin, a mask being
+an integer of 32 bits (`engine_integration_lua_render_layers`). Render
+layers are not named yet.
 
 A camera's **Overlay Layers**, none by default, are drawn over its
 finished image instead of into the scene, after exposure, the display
