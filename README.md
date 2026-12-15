@@ -830,7 +830,14 @@ Shadows**, on by default, takes it out of every shadow map and leaves it
 lit and shadowed. All three are in the Inspector and written to a scene
 only when changed (`engine_integration_render_prep_layers`,
 `engine_unit_render_layer_serialization`,
-`engine_unit_shadow_caster_flush`). Render layers are not named yet.
+`engine_unit_shadow_caster_flush`). A Reflection Probe and a Scene
+Capture have a **Culling Mask** of their own, every layer by default,
+which leaves the meshes on no layer of it out of their bake or capture,
+so a mirror can leave out the player's own body
+(`engine_integration_render_prep_layers`,
+`engine_integration_offscreen_draws_gpu`,
+`engine_unit_render_layer_serialization`). Render layers are not named
+yet.
 
 A camera's **Overlay Layers**, none by default, are drawn over its
 finished image instead of into the scene, after exposure, the display

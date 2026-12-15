@@ -9,6 +9,7 @@
 
 #include "engine/math/aabb.h"
 #include "engine/math/mat4.h"
+#include "engine/math/world_component_types.h"
 #include "engine/renderer/material.h"
 
 namespace engine::renderer {
@@ -145,6 +146,10 @@ struct DrawCommand final {
   std::uint32_t foliageLodIndex = 0U;
   std::uint32_t skinPalette = kInvalidSkinPalette;
   std::uint16_t passMask = kPassCamera;
+  /// The render layers the draw is on (math::MeshComponent's layers): an
+  /// offscreen view draws it only when they share a bit with its culling
+  /// mask.
+  std::uint32_t layers = math::kRenderLayersAll;
   math::Mat4 modelMatrix = math::Mat4();
   /// The model matrix the view drew this draw with a frame before; read
   /// only under kPassVelocity.

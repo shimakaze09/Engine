@@ -12,7 +12,10 @@
 // that cube on a panel in front of the player. The built-in meshes carry
 // no texture coordinates, so the panel shows a single texel of the
 // capture; the cube therefore fills the capture's whole view, and any
-// texel of it is red only if the capture drew what it faces.
+// texel of it is red only if the capture drew what it faces. Then the
+// cube moves to render layer 1 and the capture's culling mask to layer 0
+// alone (#1492): the capture leaves the cube out and the panel loses its
+// red.
 
 #include "../gpu_scene_fixture.h"
 
@@ -34,6 +37,47 @@ double mean_brightness(const CapturedFrame &frame, std::uint32_t x0,
           engine::tests::mean_channel(frame, 1U, x0, y0, x1, y1) +
           engine::tests::mean_channel(frame, 2U, x0, y0, x1, y1)) /
          3.0;
+}
+
+/// The panel's red over green once the cube is on layer 1 and the capture
+/// draws layer 0 alone: the capture leaves the cube out, as it leaves out
+/// everything on a layer its culling mask does not take in.
+int check_masked_capture(engine::EnginePipeline &pipeline, World &world,
+                         Entity capture, Entity subject,
+                         double shownRedness) noexcept {
+  engine::runtime::SceneCaptureComponent *view =
+      world.get_scene_capture_component_ptr(capture);
+  engine::runtime::MeshComponent *cube = world.get_mesh_component_ptr(subject);
+  if ((view == nullptr) || (cube == nullptr)) {
+    return 30;
+  }
+  cube->layers = 0x2U;
+  view->cullingMask = 0x1U;
+  CapturedFrame masked{};
+  if (!engine::tests::settle_frames(pipeline, 20) ||
+      !engine::tests::capture_presented_frame(pipeline, "offscreen_masked.tga",
+                                              &masked)) {
+    return 31;
+  }
+  const std::uint32_t w = masked.width;
+  const std::uint32_t h = masked.height;
+  const std::uint32_t px0 = (w * 9U) / 20U;
+  const std::uint32_t px1 = (w * 11U) / 20U;
+  const std::uint32_t py0 = (h * 7U) / 20U;
+  const std::uint32_t py1 = (h * 10U) / 20U;
+  const double redness =
+      engine::tests::mean_channel(masked, 2U, px0, py0, px1, py1) -
+      engine::tests::mean_channel(masked, 1U, px0, py0, px1, py1);
+  std::printf("offscreen_draws_gpu_test: panel R-G %.1f with the cube on a "
+              "layer the capture leaves out (%.1f shown)\n",
+              redness, shownRedness);
+  // The same threshold the shown cube clears: sky reads under it.
+  if (redness >= 20.0) {
+    std::fprintf(stderr, "FAIL: the capture drew a mesh on a layer its "
+                         "culling mask leaves out\n");
+    return 32;
+  }
+  return 0;
 }
 
 /// The player looks from (0, 6, 10) at the origin, so everything with z
@@ -126,12 +170,12 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   engine::runtime::MeshComponent panelMesh{};
   panelMesh.meshAssetId =
       engine::content::make_asset_id_from_path("builtin://cube");
+  const Entity subject =
+      engine::tests::add_builtin_mesh(world, "builtin://cube", subjectTransform,
+                                      engine::math::Vec3(1.0F, 0.02F, 0.02F));
   if ((capture == kInvalidEntity) || (panel == kInvalidEntity) ||
       !world.add_scene_capture_component(capture, captureComponent) ||
-      (engine::tests::add_builtin_mesh(world, "builtin://cube",
-                                       subjectTransform,
-                                       engine::math::Vec3(1.0F, 0.02F, 0.02F)) ==
-       kInvalidEntity)) {
+      (subject == kInvalidEntity)) {
     return 13;
   }
   panelMesh.sceneCaptureSourceId = world.persistent_id(capture);
@@ -176,7 +220,9 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
                  panelRed - panelGreen);
     result = 21;
   }
-  return result;
+  return (result != 0) ? result
+                       : check_masked_capture(pipeline, world, capture, subject,
+                                              panelRed - panelGreen);
 }
 
 } // namespace

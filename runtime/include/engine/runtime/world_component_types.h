@@ -104,6 +104,10 @@ struct ReflectionProbeComponent final {
   std::uint32_t irradianceResolution = 32U;
   std::uint32_t mipLevels = 5U;
   bool boxProjection = false;
+  /// The render layers the probe captures: a mesh on none of them is left
+  /// out of its bake (math::MeshComponent's layers), as Unity's probe
+  /// Culling Mask leaves it out. Every layer by default.
+  std::uint32_t cullingMask = math::kRenderLayersAll;
 };
 
 /// The scene's sky light: an environment map (an Environment asset, a
@@ -149,6 +153,9 @@ struct SceneCaptureComponent final {
   float nearPlane = 0.1F;
   float farPlane = 100.0F;
   bool enabled = true;
+  /// The render layers the capture draws, as a camera's culling mask does:
+  /// a mirror can leave out the player's own body. Every layer by default.
+  std::uint32_t cullingMask = math::kRenderLayersAll;
 };
 
 /// One foliage instance: offset from the patch origin, scale, wind

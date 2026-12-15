@@ -47,11 +47,49 @@ void prepare_auxiliary_culling(const RenderPrepAuxiliaryInputs *inputs,
   }
 }
 
-/// Which auxiliary passes want a draw the camera culled: zero drops it.
+/// Which scene captures and reflection probes want a draw on `layers`: a
+/// capture whose frustum it reaches, a probe whose sphere it does, each
+/// only when its culling mask shares a layer with the draw.
+std::uint16_t offscreen_pass_mask(const AuxiliaryCulling &aux,
+                                  const math::Vec3 &center,
+                                  const math::Vec3 &half,
+                                  std::uint32_t layers) noexcept {
+  std::uint16_t mask = 0U;
+  const std::size_t captureCount =
+      (aux.inputs->captureCount < renderer::kMaxSceneCaptures)
+          ? aux.inputs->captureCount
+          : renderer::kMaxSceneCaptures;
+  for (std::size_t i = 0U; i < captureCount; ++i) {
+    if (((layers & aux.inputs->captureMasks[i]) != 0U) &&
+        !math::frustum_excludes_box(aux.captureFrusta[i], center, half)) {
+      mask |= static_cast<std::uint16_t>(renderer::kPassCaptureBase
+                                         << static_cast<unsigned int>(i));
+    }
+  }
+  const std::size_t probeCount =
+      (aux.inputs->probeCount < aux.inputs->probeSpheres.size())
+          ? aux.inputs->probeCount
+          : aux.inputs->probeSpheres.size();
+  for (std::size_t i = 0U; i < probeCount; ++i) {
+    const RenderPrepAuxiliaryInputs::LocalCaster &probe =
+        aux.inputs->probeSpheres[i];
+    if (((layers & aux.inputs->probeMasks[i]) != 0U) &&
+        math::sphere_intersects_box({probe.position, probe.radius}, center,
+                                    half)) {
+      mask |= renderer::kPassReflectionProbe;
+      break;
+    }
+  }
+  return mask;
+}
+
+/// Which auxiliary passes want a draw on `layers` the camera culled: zero
+/// drops it.
 std::uint16_t auxiliary_pass_mask(const AuxiliaryCulling &aux,
                                   const math::Frustum &cameraFrustum,
                                   const math::Vec3 &center,
-                                  const math::Vec3 &half) noexcept {
+                                  const math::Vec3 &half,
+                                  std::uint32_t layers) noexcept {
   if (aux.inputs == nullptr) {
     return 0U;
   }
@@ -76,30 +114,7 @@ std::uint16_t auxiliary_pass_mask(const AuxiliaryCulling &aux,
       }
     }
   }
-  const std::size_t captureCount =
-      (aux.inputs->captureCount < renderer::kMaxSceneCaptures)
-          ? aux.inputs->captureCount
-          : renderer::kMaxSceneCaptures;
-  for (std::size_t i = 0U; i < captureCount; ++i) {
-    if (!math::frustum_excludes_box(aux.captureFrusta[i], center, half)) {
-      mask |= static_cast<std::uint16_t>(renderer::kPassCaptureBase
-                                         << static_cast<unsigned int>(i));
-    }
-  }
-  const std::size_t probeCount =
-      (aux.inputs->probeCount < aux.inputs->probeSpheres.size())
-          ? aux.inputs->probeCount
-          : aux.inputs->probeSpheres.size();
-  for (std::size_t i = 0U; i < probeCount; ++i) {
-    const RenderPrepAuxiliaryInputs::LocalCaster &probe =
-        aux.inputs->probeSpheres[i];
-    if (math::sphere_intersects_box({probe.position, probe.radius}, center,
-                                    half)) {
-      mask |= renderer::kPassReflectionProbe;
-      break;
-    }
-  }
-  return mask;
+  return mask | offscreen_pass_mask(aux, center, half, layers);
 }
 
 /// Builds the 64-bit draw sort key, MSB→LSB:
@@ -361,7 +376,7 @@ std::uint16_t draw_pass_mask(const DrawCulling &culling,
     mask = renderer::kPassCamera;
   } else {
     mask = auxiliary_pass_mask(culling.auxiliary, culling.camera, draw.center,
-                               draw.half);
+                               draw.half, draw.layers);
     if (!layerVisible) {
       mask = static_cast<std::uint16_t>(mask & ~renderer::kPassShadowCaster);
     }
@@ -470,6 +485,7 @@ void emit_mesh_draw(const RenderPrepChunkJobData &jobData,
   command.sortKey.value =
       build_draw_sort_key(command.material, runtimeMesh, center, jobData.view);
   command.passMask = passMask;
+  command.layers = meshComponent.layers;
   track_motion(jobData.motion, entity, command);
   submit_mesh_sections(jobData, localBuffer, command, *mesh, center,
                        jobData.world->get_material_slots_ptr(entity));
@@ -505,6 +521,8 @@ renderer::DrawCommand foliage_draw(const FoliagePatchComponent &foliage,
                                    std::uint16_t passMask) noexcept {
   renderer::DrawCommand command{};
   command.passMask = passMask;
+  // Foliage is on the default render layer.
+  command.layers = math::kRenderLayerDefault;
   command.material.albedo = foliage.albedo;
   command.material.roughness = foliage.roughness;
   command.material.metallic = foliage.metallic;
@@ -849,6 +867,7 @@ RenderPrepAuxiliaryInputs derive_render_prep_auxiliary_inputs(
   for (std::size_t i = 0U;
        (i < probeCount) && (inputs.probeCount < inputs.probeSpheres.size());
        ++i) {
+    inputs.probeMasks[inputs.probeCount] = probes[i].cullingMask;
     inputs.probeSpheres[inputs.probeCount++] = {
         probes[i].position, probes[i].captureDistance};
   }
@@ -862,6 +881,7 @@ RenderPrepAuxiliaryInputs derive_render_prep_auxiliary_inputs(
             ? (static_cast<float>(request.width) /
                static_cast<float>(request.height))
             : 1.0F;
+    inputs.captureMasks[inputs.captureCount] = request.camera.cullingMask;
     inputs.captureViewProjections[inputs.captureCount++] = math::mul(
         renderer::camera_projection_matrix(request.camera, aspect),
         math::look_at(request.camera.position, request.camera.target,

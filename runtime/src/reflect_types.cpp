@@ -168,6 +168,8 @@ REFLECT_FIELD(prefilteredResolution, Uint32)
 REFLECT_FIELD(irradianceResolution, Uint32)
 REFLECT_FIELD(mipLevels, Uint32)
 REFLECT_FIELD(boxProjection, Bool)
+// cullingMask is not reflected: the probe codec writes it only when it
+// differs from its default (write_culled_view_component).
 REFLECT_END()
 
 REFLECT_TYPE(engine::runtime::SceneCaptureComponent)
@@ -177,6 +179,7 @@ REFLECT_FIELD(fovRadians, Float)
 REFLECT_FIELD(nearPlane, Float)
 REFLECT_FIELD(farPlane, Float)
 REFLECT_FIELD(enabled, Bool)
+// cullingMask is not reflected, as the probe's is not.
 REFLECT_END()
 
 // The profile is not reflected: the volume codec writes it as an AssetRef.

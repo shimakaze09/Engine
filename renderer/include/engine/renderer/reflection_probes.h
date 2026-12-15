@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "engine/math/vec3.h"
+#include "engine/math/world_component_types.h"
 #include "engine/renderer/render_view.h"
 
 namespace engine::renderer {
@@ -41,6 +42,9 @@ struct ReflectionProbeRequest final {
   std::uint32_t faceSize = 128U;
   std::uint32_t mipLevels = 5U;
   std::uint32_t irradianceFaceSize = 32U;
+  /// The render layers the probe captures (math::ReflectionProbeComponent's
+  /// cullingMask): a mesh on none of them is left out of its bake.
+  std::uint32_t cullingMask = math::kRenderLayersAll;
 };
 
 /// Stores up to kMaxReflectionProbes probes for the coming flushes. More
