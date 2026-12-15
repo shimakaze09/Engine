@@ -236,6 +236,12 @@ int check_instance_sets(engine::EnginePipeline &pipeline, World &world,
     std::fprintf(stderr, "FAIL: the set does not draw as the commands do\n");
     return 60;
   }
+  engine::tests::checked(engine::core::cvar_set_bool("r_shadow_cache", true),
+                         "r_shadow_cache");
+  // The cap check counts covered pixels only. Without casting, 100,000
+  // instances do not add four cascade rasterizations per frame, which a
+  // software device (WARP) spends minutes and gigabytes on.
+  scatter.castShadows = false;
   scatter.count = 100000U;
   scatter.minScale = 0.02F;
   scatter.maxScale = 0.04F;
