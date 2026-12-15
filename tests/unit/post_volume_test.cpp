@@ -6,8 +6,8 @@
 //   box's own axes, so a box turned 90 degrees and scaled twice blends as
 //   placed;
 // - blending moves the exposure in stops, fades a grade only one side has
-//   by its strength, and switches what cannot blend (the display
-//   transform, a LUT both sides have) at half the weight;
+//   by its strength, makes two transforms or two LUTs two looks mixed by
+//   the weight, and takes the larger share whole over a blend of two;
 // - the World and the scene reader refuse a volume with a negative
 //   extent, a negative blend distance or a weight outside [0, 1], and the
 //   reader's refusal leaves the World as it was.
@@ -98,21 +98,36 @@ void check_blend() {
   bright.gradingStrength = 0.8F;
   const rd::ViewPostSettings half = rt::blend_view_post(dark, bright, 0.5F);
   g_tests.check(near(half.exposure, 1.0F), "exposure blends in stops");
-  g_tests.check((half.gradingLut == bright.gradingLut) &&
-                    near(half.gradingStrength, 0.4F),
-                "a grade one side has fades in by its strength");
-  g_tests.check(half.tonemap == rd::TonemapOperator::Neutral,
-                "the display transform switches at half");
-  const rd::ViewPostSettings little = rt::blend_view_post(dark, bright, 0.25F);
-  g_tests.check(little.tonemap == rd::TonemapOperator::Aces,
-                "below half the transform stays");
+  g_tests.check((half.tonemap == rd::TonemapOperator::Aces) &&
+                    (half.lookTonemap == rd::TonemapOperator::Neutral) &&
+                    (half.lookGradingLut == bright.gradingLut) &&
+                    near(half.lookGradingStrength, 0.8F) &&
+                    near(half.lookBlend, 0.5F),
+                "two transforms become two looks mixed by the weight");
+  rd::ViewPostSettings brightAces = bright;
+  brightAces.tonemap = rd::TonemapOperator::Aces;
+  const rd::ViewPostSettings faded =
+      rt::blend_view_post(dark, brightAces, 0.5F);
+  g_tests.check((faded.gradingLut == bright.gradingLut) &&
+                    near(faded.gradingStrength, 0.4F) &&
+                    (faded.lookBlend == 0.0F),
+                "one transform and one LUT fade the grade in by strength");
   rd::ViewPostSettings other = bright;
   other.gradingLut = rd::TextureHandle{9U};
   other.gradingStrength = 0.4F;
   const rd::ViewPostSettings mixed = rt::blend_view_post(bright, other, 0.75F);
-  g_tests.check((mixed.gradingLut == other.gradingLut) &&
-                    near(mixed.gradingStrength, 0.5F),
-                "two LUTs switch at half and their strengths blend");
+  g_tests.check((mixed.gradingLut == bright.gradingLut) &&
+                    near(mixed.gradingStrength, 0.8F) &&
+                    (mixed.lookGradingLut == other.gradingLut) &&
+                    near(mixed.lookGradingStrength, 0.4F) &&
+                    near(mixed.lookBlend, 0.75F),
+                "two LUTs become two looks mixed by the weight");
+  const rd::ViewPostSettings kept = rt::blend_view_post(half, other, 0.25F);
+  const rd::ViewPostSettings taken = rt::blend_view_post(half, other, 0.75F);
+  g_tests.check(near(kept.lookBlend, 0.5F) &&
+                    (taken.gradingLut == other.gradingLut) &&
+                    (taken.lookBlend == 0.0F),
+                "a third look takes the side with the larger share");
 }
 
 constexpr const char *kRefusedScenes[] = {

@@ -69,22 +69,51 @@ ViewPostSettings resolve_view_post(const BackendState &backend,
 /// count; a view with no usable LUT samples the fallback texture at zero
 /// strength, because Metal rejects a draw that leaves a declared sampler
 /// unbound.
+/// One grade's LUT and strength as the shader takes them: the device
+/// texture to bind (the fallback when it does not grade), the strength (0
+/// when it does not) and the strip's cell count.
+struct BoundGrade final {
+  DeviceTextureHandle texture{};
+  float strength = 0.0F;
+  float cells = 0.0F;
+};
+
+BoundGrade bound_grade(const FrameFlushContext &ctx, TextureHandle handle,
+                       float strength) noexcept {
+  int width = 0;
+  int height = 0;
+  const DeviceTextureHandle lut = texture_device_handle(handle);
+  const std::uint32_t cells =
+      ((lut != kInvalidDeviceTexture) && texture_size(handle, &width, &height))
+          ? grading_lut_cells(width, height)
+          : 0U;
+  const bool grades = (cells != 0U) && (strength > 0.0F);
+  return BoundGrade{grades ? lut : ctx.backend.fallbackTexture2D,
+                    grades ? strength : 0.0F, static_cast<float>(cells)};
+}
+
 void bind_grading(const FrameFlushContext &ctx,
                   const TonemapPassResources &pass,
                   const ViewPostSettings &post) noexcept {
-  int width = 0;
-  int height = 0;
-  const DeviceTextureHandle lut = texture_device_handle(post.gradingLut);
-  const std::uint32_t cells = ((lut != kInvalidDeviceTexture) &&
-                               texture_size(post.gradingLut, &width, &height))
-                                  ? grading_lut_cells(width, height)
-                                  : 0U;
-  const bool grades = (cells != 0U) && (post.gradingStrength > 0.0F);
-  ctx.dev->bind_texture_slot(3U, grades ? lut : ctx.backend.fallbackTexture2D);
+  const BoundGrade grade =
+      bound_grade(ctx, post.gradingLut, post.gradingStrength);
+  ctx.dev->bind_texture_slot(3U, grade.texture);
   ctx.dev->set_param_i32(pass.gradingLut, 3);
-  const float grading[4] = {grades ? post.gradingStrength : 0.0F,
-                            static_cast<float>(cells), 0.0F, 0.0F};
+  const float grading[4] = {grade.strength, grade.cells, 0.0F, 0.0F};
   ctx.dev->set_param_vec4(pass.grading, grading);
+}
+
+/// Binds the second look at stage 4: its LUT, or the fallback, and its
+/// blend, operator, strength and cell count; a blend of 0 leaves it unused.
+void bind_look(const FrameFlushContext &ctx, const TonemapPassResources &pass,
+               const ViewPostSettings &post) noexcept {
+  const BoundGrade grade =
+      bound_grade(ctx, post.lookGradingLut, post.lookGradingStrength);
+  ctx.dev->bind_texture_slot(4U, grade.texture);
+  ctx.dev->set_param_i32(pass.lookLut, 4);
+  const float look[4] = {post.lookBlend, static_cast<float>(post.lookTonemap),
+                         grade.strength, grade.cells};
+  ctx.dev->set_param_vec4(pass.look, look);
 }
 
 /// Binds the scene, exposure and operator inputs: the frame's adapted
@@ -134,6 +163,10 @@ void flush_tonemap_pass(FrameFlushContext &ctx,
   if (grades) {
     bind_grading(ctx, pass, post);
   }
+  const bool looks = pass.look.valid() && pass.lookLut.valid();
+  if (looks) {
+    bind_look(ctx, pass, post);
+  }
   dev->draw(ctx.backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
   dev->bind_texture_slot(0U, kInvalidDeviceTexture);
   if (bindsBloomSlot) {
@@ -144,6 +177,9 @@ void flush_tonemap_pass(FrameFlushContext &ctx,
   }
   if (grades) {
     dev->bind_texture_slot(3U, kInvalidDeviceTexture);
+  }
+  if (looks) {
+    dev->bind_texture_slot(4U, kInvalidDeviceTexture);
   }
   dev->bind_program(kInvalidDeviceProgram);
   gpu_profiler_end_pass(GpuPassId::Tonemap);
