@@ -15,12 +15,19 @@
 //     weight, one of the profile's two stops over the cvar's, so the level
 //     at exposure 2.
 //
+// Then the camera, far from the volume, names the same profile itself, and
+// a preferred camera naming none takes over at blend speed 1 (#1505).
+// Half a second of fixed steps in, with the clock then held, the view is
+// half way from the profile's exposure to the cvar's: the level at
+// exposure 2 again. Once the hand-over is done, the level at exposure 1.
+//
 // The profile and its sidecar are written into the asset directory before
 // bootstrap, where the catalogue finds them.
 
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
+#include "engine/core/simulation_clock.h"
 
 #include <cmath>
 #include <cstdint>
@@ -168,10 +175,49 @@ bool reference_levels(engine::EnginePipeline &pipeline, World &world,
   return true;
 }
 
+/// The level after `steps` fixed steps, the clock then held so the
+/// readback's frames move nothing; negative without a readback.
+double level_after_steps(engine::EnginePipeline &pipeline, int steps) noexcept {
+  CapturedFrame frame{};
+  const bool ran =
+      pipeline.set_frame_delta_override(engine::core::kFixedDeltaSeconds) &&
+      engine::tests::settle_frames(pipeline, steps) &&
+      pipeline.set_frame_delta_override(0.0) &&
+      engine::tests::settle_frames(pipeline, 4) &&
+      engine::tests::capture_presented_frame(pipeline, "post_volume.tga",
+                                             &frame);
+  pipeline.clear_frame_delta_override();
+  return ran ? centre_level(frame) : -1.0;
+}
+
 int check(const char *name, double level, double expected) noexcept {
   std::printf("post_volume_gpu_test: %s -> %.2f (expected %.2f)\n", name, level,
               expected);
   return (std::fabs(level - expected) > kLevelTolerance) ? 1 : 0;
+}
+
+/// The hand-over: `camera` at the origin names the bright profile, then a
+/// preferred camera naming none takes over at blend speed 1.
+int check_hand_over(engine::EnginePipeline &pipeline, World &world,
+                    Entity camera, const double reference[3]) noexcept {
+  static_cast<void>(engine::content::parse_asset_guid(
+      kProfileGuid,
+      &world.get_camera_component_ptr(camera)->postProfileRef.guid));
+  int failures = check("camera naming the profile",
+                       level_at(pipeline, world, camera, 0.0F), reference[2]);
+  const Entity next = add_camera(world);
+  engine::runtime::CameraComponent *preferred =
+      world.get_camera_component_ptr(next);
+  if (preferred == nullptr) {
+    return failures + 1;
+  }
+  preferred->priority = 20.0F;
+  preferred->blendSpeed = 1.0F;
+  failures += check("half way through the hand-over",
+                    level_after_steps(pipeline, 30), reference[1]);
+  failures += check("after the hand-over", level_after_steps(pipeline, 60),
+                    reference[0]);
+  return failures;
 }
 
 int run(engine::EnginePipeline &pipeline, World &world) noexcept {
@@ -209,8 +255,9 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   failures +=
       check("camera half way through the blend",
             level_at(pipeline, world, camera, kVolumeX + 2.0F), reference[1]);
+  failures += check_hand_over(pipeline, world, camera, reference);
   if (failures != 0) {
-    std::fprintf(stderr, "FAIL: %d position(s) finished the image wrongly\n",
+    std::fprintf(stderr, "FAIL: %d phase(s) finished the image wrongly\n",
                  failures);
     return 13;
   }

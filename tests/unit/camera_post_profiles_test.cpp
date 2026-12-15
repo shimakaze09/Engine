@@ -17,7 +17,11 @@
 // - a Post Volume's profile finishes the game view while its camera is in
 //   the box, half of it halfway through the blend distance (blended in
 //   stops), none past it; volumes apply in ascending priority, over the
-//   cvars when the camera names no profile.
+//   cvars when the camera names no profile;
+// - when the camera manager hands over to another camera, the view blends
+//   from the last camera's settings to the new one's by the new camera's
+//   blend weight, holds that blend while the weight holds, and finishes
+//   as the new camera does once the weight reaches 1.
 
 #include "../test_harness.h"
 
@@ -206,6 +210,14 @@ void check_failures(const engine::content::AssetCatalog *catalog) {
                 "replaced content tries a failed profile again");
 }
 
+/// Publishes the World's cameras and evaluates the camera manager over
+/// `dt` seconds, as a frame does.
+void step_cameras(World &world, float dt) {
+  rt::update_persistent_cameras(world, dt);
+  rt::CameraEntry evaluated{};
+  world.camera_manager().evaluate(dt, &evaluated);
+}
+
 void check_game_view(const engine::content::AssetCatalog *catalog) {
   std::unique_ptr<World> world(new (std::nothrow) World());
   CameraPostProfiles profiles{};
@@ -220,7 +232,8 @@ void check_game_view(const engine::content::AssetCatalog *catalog) {
                 "the game view takes its camera's profile (no loader, no "
                 "LUT)");
   static_cast<void>(make_camera(*world, AssetRef{}, 5.0F));
-  rt::update_persistent_cameras(*world, 0.0F);
+  // Once the hand-over to it is done (a second at the default speed).
+  step_cameras(*world, 1.0F);
   g_tests.check(profiles.game_view_settings(*world, catalog) == nullptr,
                 "a preferred camera with no profile finishes with the cvars");
 }
@@ -285,6 +298,28 @@ void check_volumes(const engine::content::AssetCatalog *catalog) {
                 "volumes apply in ascending priority");
 }
 
+void check_hand_over(const engine::content::AssetCatalog *catalog) {
+  std::unique_ptr<World> world(new (std::nothrow) World());
+  CameraPostProfiles profiles{};
+  static_cast<void>(make_camera(*world, kNightRef, 1.0F));
+  step_cameras(*world, 0.0F);
+  g_tests.check(near(game_exposure(profiles, *world, catalog), 0.5F),
+                "the first camera finishes the view at once");
+  const Entity next = make_camera(*world, AssetRef{}, 5.0F);
+  world->get_camera_component_ptr(next)->blendSpeed = 1.0F;
+  // Half a second at blend speed 1: the new camera is half way in, half
+  // of the night profile's stop under the cvars' exposure of 1.
+  step_cameras(*world, 0.5F);
+  g_tests.check(near(game_exposure(profiles, *world, catalog), 0.70710678F),
+                "half way through a hand-over the exposure is half way");
+  step_cameras(*world, 0.0F);
+  g_tests.check(near(game_exposure(profiles, *world, catalog), 0.70710678F),
+                "the blend holds while the weight holds");
+  step_cameras(*world, 1.0F);
+  g_tests.check(game_exposure(profiles, *world, catalog) == -1.0F,
+                "a finished hand-over finishes as the new camera does");
+}
+
 } // namespace
 
 int main() {
@@ -306,6 +341,7 @@ int main() {
   check_failures(catalog.get());
   check_game_view(catalog.get());
   check_volumes(catalog.get());
+  check_hand_over(catalog.get());
   engine::core::shutdown_vfs();
   fs::remove_all(scratch, ec);
   return g_tests.finish("camera_post_profiles");
