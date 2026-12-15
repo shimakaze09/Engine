@@ -7,6 +7,7 @@
     { "source": "instance_args.cs.sc", "type": "compute", "output": "instance_args.comp", "variants": [[]] },
     { "source": "solid_color.vs.sc", "type": "vertex", "output": "solid_color.vert", "variants": [[]] },
     { "source": "solid_instanced.vs.sc", "type": "vertex", "output": "solid_instanced.vert", "variants": [[]] },
+    { "source": "solid_view.vs.sc", "type": "vertex", "output": "solid_view.vert", "variants": [[]] },
     { "source": "solid_color.fs.sc", "type": "fragment", "output": "solid_color.frag", "variants": [[]] }
   ]
 }

@@ -3,24 +3,19 @@ $output v_velocityCurrent, v_velocityPrevious
 
 // Velocity pass vertex stage: rasterizes a draw that moved since its
 // view's previous frame where the scene pass drew it (the G-buffer's
-// uModel, uView and jittered uProjection), and hands the fragment stage
-// the vertex in this frame's and the previous frame's unjittered clip
-// space, the previous one through the draw's previous model matrix.
+// uModel, uView and jittered uProjection, and the scene's sway), and
+// hands the fragment stage the vertex in this frame's and the previous
+// frame's unjittered clip space (velocity_vertex.sh).
 
 #include <bgfx_shader.sh>
-
-uniform mat4 uModel;
-uniform mat4 uView;
-uniform mat4 uProjection;
-// This frame's unjittered view-projection times the model matrix.
-uniform mat4 u_velocityCurrent;
-// The previous frame's unjittered view-projection times the draw's
-// previous model matrix.
-uniform mat4 u_velocityPrevious;
+#include "velocity_vertex.sh"
 
 void main() {
     vec4 local = vec4(a_position, 1.0);
-    gl_Position = mul(uProjection, mul(uView, mul(uModel, local)));
-    v_velocityCurrent = mul(u_velocityCurrent, local);
-    v_velocityPrevious = mul(u_velocityPrevious, local);
+    vec4 world = velocity_world(uModel, local, a_position.y, u_velocityTime.x);
+    vec4 previous = velocity_world(u_velocityPreviousModel, local, a_position.y,
+                                   u_velocityTime.y);
+    gl_Position = mul(uProjection, mul(uView, world));
+    v_velocityCurrent = mul(u_velocityViewProjection, world);
+    v_velocityPrevious = mul(u_velocityPreviousViewProjection, previous);
 }

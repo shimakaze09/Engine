@@ -28,8 +28,14 @@ bool resolve_program(VelocityProgram &program, const RenderDevice *dev,
   program.model = required_param(&ok, dev, p, "uModel");
   program.view = required_param(&ok, dev, p, "uView");
   program.projection = required_param(&ok, dev, p, "uProjection");
-  program.current = required_param(&ok, dev, p, "u_velocityCurrent");
-  program.previous = required_param(&ok, dev, p, "u_velocityPrevious");
+  program.previousModel =
+      required_param(&ok, dev, p, "u_velocityPreviousModel");
+  program.viewProjection =
+      required_param(&ok, dev, p, "u_velocityViewProjection");
+  program.previousViewProjection =
+      required_param(&ok, dev, p, "u_velocityPreviousViewProjection");
+  program.foliage = required_param(&ok, dev, p, "u_velocityFoliage");
+  program.time = required_param(&ok, dev, p, "u_velocityTime");
   program.inverseProjection =
       required_param(&ok, dev, p, "u_velocityInverseProjection");
   program.texel = required_param(&ok, dev, p, "u_velocityTexel");

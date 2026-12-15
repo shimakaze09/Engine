@@ -386,6 +386,27 @@ if(TARGET bgfx_shader_cook)
     set_tests_properties(engine_integration_instances_indirect_gpu PROPERTIES
         SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+    # The engine's culling dispatch over 100,000 instances, against the
+    # CPU's choice of them.
+    engine_add_test_executable(engine_integration_instance_cull_gpu
+        SOURCES
+        instance_cull_gpu_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/renderer/src
+        PRIVATE_DEPS
+        engine_runtime
+        engine_renderer
+        engine_content
+        LABELS
+        gpu;integration
+    )
+    target_compile_definitions(engine_integration_instance_cull_gpu PRIVATE
+        ENGINE_TEST_SHADER_DIR="${_engine_test_shader_dir}")
+    add_dependencies(engine_integration_instance_cull_gpu
+        engine_test_shader_cook)
+    set_tests_properties(engine_integration_instance_cull_gpu PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
     # Blend, scissor, cull and stencil state drawn with the tests' own
     # solid-colour probe and read back from the back buffer.
     engine_add_test_executable(engine_integration_device_state_gpu
@@ -613,6 +634,14 @@ set_tests_properties(engine_integration_taa_deferred_gpu PROPERTIES
 add_test(NAME engine_integration_taa_masked_gpu
     COMMAND engine_integration_taa_gpu masked)
 set_tests_properties(engine_integration_taa_masked_gpu PROPERTIES
+    LABELS "gpu;integration"
+    SKIP_REGULAR_EXPRESSION "SKIPPED:"
+    RESOURCE_LOCK taa_gpu_assets)
+# The same checks forward with the square a foliage instance swaying in the
+# wind: the velocity pass must replay the sway.
+add_test(NAME engine_integration_taa_foliage_gpu
+    COMMAND engine_integration_taa_gpu foliage)
+set_tests_properties(engine_integration_taa_foliage_gpu PROPERTIES
     LABELS "gpu;integration"
     SKIP_REGULAR_EXPRESSION "SKIPPED:"
     RESOURCE_LOCK taa_gpu_assets)

@@ -329,6 +329,57 @@ bool read_cooked_stage(const char *sourcePath,
   return false;
 }
 
+/// Whether the backend's `profile` binaries need their spirv siblings as
+/// introspection sidecars. GLSL-family binaries embed no uniform table,
+/// and the D3D tables are incomplete: fxc (dx11) and DXC (dxil) both drop
+/// the sampler of any texture read only through Load/texelFetch, so the
+/// tile/light-data samplers vanish and the deferred path would disable
+/// itself on D3D. Spirv stays the canonical table; Metal keeps a full one.
+bool needs_spirv_sidecar(const char *profile) noexcept {
+  return (std::strcmp(profile, "glsl") == 0) ||
+         (std::strcmp(profile, "essl") == 0) ||
+         (std::strcmp(profile, "dx11") == 0) ||
+         (std::strcmp(profile, "dxil") == 0);
+}
+
+/// Cooked-binary compute path: loads the compute stage's cooked binary
+/// for the backend's profile, with its spirv sidecar where the profile
+/// needs one, and links it via create_compute_program_binary. Invalid
+/// when the backend has no compute or a binary is missing.
+DeviceProgramHandle try_cooked_compute(const char *computePath,
+                                       char *outCooked) noexcept {
+  const RenderDevice *dev = render_device();
+  if ((dev == nullptr) || !dev->caps.compute || !dev->caps.cookedPrograms ||
+      (dev->create_compute_program_binary == nullptr) ||
+      (dev->cooked_program_profile == nullptr)) {
+    return kInvalidDeviceProgram;
+  }
+  const char *profile = dev->cooked_program_profile();
+  bool usedDefault = false;
+  void *data = nullptr;
+  std::size_t size = 0U;
+  if (!read_cooked_stage(computePath, nullptr, 0U, profile, &data, &size,
+                         &usedDefault, outCooked)) {
+    return kInvalidDeviceProgram;
+  }
+  void *meta = nullptr;
+  std::size_t metaSize = 0U;
+  char metaPath[kMaxPathLength * 2U] = {};
+  if (needs_spirv_sidecar(profile) &&
+      build_cooked_shader_path(computePath, nullptr, 0U, "spirv", metaPath,
+                               sizeof(metaPath)) &&
+      !core::vfs_read_binary(metaPath, &meta, &metaSize)) {
+    meta = nullptr;
+    metaSize = 0U;
+  }
+  const DeviceProgramHandle program = dev->create_compute_program_binary(
+      data, static_cast<std::ptrdiff_t>(size), meta,
+      static_cast<std::ptrdiff_t>(metaSize));
+  core::vfs_free(data);
+  core::vfs_free(meta);
+  return program;
+}
+
 /// Cooked-binary program path: loads both stages'
 /// cooked binaries for the backend's profile through the VFS and links
 /// them via create_program_binary. Invalid when the backend does not
@@ -363,16 +414,7 @@ DeviceProgramHandle try_cooked_program(const char *vertPath,
     return kInvalidDeviceProgram;
   }
 
-  // GLSL-family binaries embed no uniform table, and the D3D tables are
-  // incomplete: fxc (dx11) and DXC (dxil) both drop the sampler of any
-  // texture read only through Load/texelFetch, so the tile/light-data
-  // samplers vanish and the deferred path would disable itself on D3D.
-  // All of them hand the spirv siblings to the backend as introspection
-  // sidecars — spirv stays the canonical table. Metal keeps a full table.
-  const bool needsSidecar = (std::strcmp(profile, "glsl") == 0) ||
-                            (std::strcmp(profile, "essl") == 0) ||
-                            (std::strcmp(profile, "dx11") == 0) ||
-                            (std::strcmp(profile, "dxil") == 0);
+  const bool needsSidecar = needs_spirv_sidecar(profile);
   DeviceProgramHandle program = kInvalidDeviceProgram;
   if (needsSidecar && (dev->create_program_binary_introspected != nullptr)) {
     char vertMetaPath[kMaxPathLength * 2U] = {};
@@ -424,9 +466,13 @@ bool try_reload_entry(ShaderEntry &entry) noexcept {
   // runtime source-compile fallback. The watched paths are the
   // cooked binaries the successful link read, so
   // a recook hot-reloads; a failed load keeps the old program.
-  const DeviceProgramHandle cooked = try_cooked_program(
-      entry.vertPath, entry.fragPath, entry.defines, entry.defineCount,
-      entry.watchVertPath, entry.watchFragPath);
+  // A compute program is an entry with no fragment stage.
+  const DeviceProgramHandle cooked =
+      (entry.fragPath[0] == '\0')
+          ? try_cooked_compute(entry.vertPath, entry.watchVertPath)
+          : try_cooked_program(entry.vertPath, entry.fragPath, entry.defines,
+                               entry.defineCount, entry.watchVertPath,
+                               entry.watchFragPath);
   if (cooked == kInvalidDeviceProgram) {
     // The failed generation is recorded as attempted so the per-frame
     // watcher does not retry (and re-log) it every frame; the next recook
@@ -565,6 +611,14 @@ ShaderProgramHandle load_shader_program(const char *vertPath,
   }
 
   return load_shader_program_internal(vertPath, fragPath, nullptr, 0U);
+}
+
+ShaderProgramHandle load_compute_program(const char *computePath) noexcept {
+  if ((computePath == nullptr) || (computePath[0] == '\0') || !g_initialized ||
+      !string_fits(computePath, kMaxPathLength)) {
+    return kInvalidShaderProgram;
+  }
+  return load_shader_program_internal(computePath, "", nullptr, 0U);
 }
 
 /// Computes a stable key for a shader path pair and unordered define set.
