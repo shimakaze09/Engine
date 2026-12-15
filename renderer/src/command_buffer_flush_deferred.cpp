@@ -75,6 +75,127 @@ DeviceTextureHandle create_r32f_data_texture(const RenderDevice *dev,
   return dev->create_texture(desc);
 }
 
+/// What the lighting draw reads of this view's light table: the tile grid
+/// and the table's row length in tiles. All zero when there is no table.
+struct LightTableFrame final {
+  int tileCountX = 0;
+  int tileCountY = 0;
+  int tilesPerRow = 0;
+};
+
+/// The largest texture side the light table may take: the device's, or
+/// the lower r_tile_table_max_dimension. The cvar can only lower it: a
+/// wrapped tile table is reachable natively only on a drawable wider than
+/// any common display, so this is how that layout is exercised on one.
+int light_table_limit(const FrameFlushContext &ctx) noexcept {
+  const int limit = static_cast<int>(ctx.dev->caps.maxTextureDimension);
+  const int lowered = ctx.backend.cvars.tileTableMaxDimension.get_int(0);
+  return ((lowered > 0) && (lowered < limit)) ? lowered : limit;
+}
+
+/// Logs once that a view lights without its local lights, and why.
+void warn_no_light_table(const char *reason, const FrameFlushContext &ctx,
+                         int limit) noexcept {
+  static bool warned = false;
+  if (warned) {
+    return;
+  }
+  char message[224] = {};
+  std::snprintf(message, sizeof(message),
+                "%s for a %dx%d drawable (texture limit %d); deferred "
+                "lighting renders without local lights",
+                reason, ctx.drawableWidth, ctx.drawableHeight, limit);
+  core::log_message(core::LogLevel::Warning, "renderer", message);
+  warned = true;
+}
+
+/// Releases the view's light table: without one the lighting reads no
+/// local lights.
+void drop_light_table(const RenderDevice *dev,
+                      DeferredLightingViewTargets &targets) noexcept {
+  if (targets.lightTable != kInvalidDeviceTexture) {
+    dev->destroy_texture(targets.lightTable);
+  }
+  targets = DeferredLightingViewTargets{};
+}
+
+/// Fills `table` (layout.texelCount floats): the packed per-light rows at
+/// the table's row stride, then the culled tile table. The tile table is
+/// the flat tile array, which reinterprets exactly as rows of tilesPerRow
+/// tiles, so nothing is repacked; a wrapped table's padded last row is
+/// never addressed, it only has to exist for the upload.
+bool fill_light_table(const FrameFlushContext &ctx,
+                      DeferredLightingResources &pass,
+                      const LightTableLayout &layout, float *table,
+                      TileLightData &tiles) noexcept {
+  if (!pack_light_data(ctx.lights, pass.lightDataBuffer,
+                       kLightDataBufferSize)) {
+    return false;
+  }
+  const auto stride = static_cast<std::size_t>(layout.width);
+  const auto lightRow = static_cast<std::size_t>(kLightDataTexWidth);
+  const auto lightRows = static_cast<std::size_t>(kLightTableTileRow);
+  std::memset(table, 0, lightRows * stride * sizeof(float));
+  for (std::size_t row = 0U; row < lightRows; ++row) {
+    std::memcpy(table + (row * stride), pass.lightDataBuffer + (row * lightRow),
+                lightRow * sizeof(float));
+  }
+  tiles.data = table + (lightRows * stride);
+  tiles.dataSize = layout.texelCount - (lightRows * stride);
+  return cull_lights_tiled(ctx.lights, &ctx.viewMat.columns[0].x,
+                           &ctx.projMat.columns[0].x, device_depth_zero_one(),
+                           ctx.drawableWidth, ctx.drawableHeight, tiles);
+}
+
+/// Lays out, fills and uploads this view's light table. A table that
+/// cannot be laid out inside the texture limit, filled or created leaves
+/// the view without one, which the lighting reads as no local lights.
+LightTableFrame
+upload_light_table(const FrameFlushContext &ctx,
+                   DeferredLightingResources &pass,
+                   DeferredLightingViewTargets &targets) noexcept {
+  const RenderDevice *dev = ctx.dev;
+  const int limit = light_table_limit(ctx);
+  LightTableLayout layout{};
+  if (!compute_light_table_layout(
+          (ctx.drawableWidth + kTileSize - 1) / kTileSize,
+          (ctx.drawableHeight + kTileSize - 1) / kTileSize, limit, layout)) {
+    warn_no_light_table("the light table does not fit", ctx, limit);
+    drop_light_table(dev, targets);
+    return {};
+  }
+  // A failed grow leaves the buffer short instead of terminating the
+  // process, and the size check below reads that as a failed fill.
+  if (pass.tiles.size() < layout.texelCount) {
+    static_cast<void>(pass.tiles.allocate(layout.texelCount));
+  }
+  TileLightData tiles{};
+  if ((pass.tiles.size() < layout.texelCount) ||
+      !fill_light_table(ctx, pass, layout, pass.tiles.data(), tiles)) {
+    warn_no_light_table("light culling failed", ctx, limit);
+    drop_light_table(dev, targets);
+    return {};
+  }
+  if ((targets.lightTable != kInvalidDeviceTexture) &&
+      ((layout.width != targets.lightTableWidth) ||
+       (layout.height != targets.lightTableHeight))) {
+    drop_light_table(dev, targets);
+  }
+  if (targets.lightTable == kInvalidDeviceTexture) {
+    targets.lightTable =
+        create_r32f_data_texture(dev, layout.width, layout.height);
+    if (targets.lightTable == kInvalidDeviceTexture) {
+      warn_no_light_table("light table creation failed", ctx, limit);
+      return {};
+    }
+    targets.lightTableWidth = layout.width;
+    targets.lightTableHeight = layout.height;
+  }
+  dev->update_texture(targets.lightTable, pass.tiles.data(), layout.width,
+                      layout.height);
+  return {tiles.tileCountX, tiles.tileCountY, layout.tiles.tilesPerRow};
+}
+
 } // namespace
 
 bool seed_scene_depth(FrameFlushContext &ctx) noexcept {
@@ -144,162 +265,44 @@ void flush_deferred_path(FrameFlushContext &ctx,
   // The SSAO pass ran ahead of this one when it is on (ssao_pass.h).
   const bool ssaoEnabled = ctx.ambientOcclusion != kInvalidDeviceTexture;
 
-  // The table's shape is settled before the buffer is sized: a wrapped
-  // table ends in a partial row, and the upload covers the whole
-  // rectangle, so the buffer must reach past the last tile to the end
-  // of that row. The padding is never addressed — the shader's flat
-  // tile index stays inside the grid — it only has to exist.
-  // The diagnostic cvar can only lower the limit: a wrapped table is
-  // reachable natively only on a drawable wider than any common
-  // display, so this is how that layout is exercised on one.
-  int tileTableLimit = static_cast<int>(dev->caps.maxTextureDimension);
-  const int tileTableLimitOverride =
-      backend.cvars.tileTableMaxDimension.get_int(0);
-  if ((tileTableLimitOverride > 0) &&
-      (tileTableLimitOverride < tileTableLimit)) {
-    tileTableLimit = tileTableLimitOverride;
-  }
-    TileTextureLayout tileLayout{};
-    const bool tileLayoutValid = compute_tile_texture_layout(
-        (drawableWidth + kTileSize - 1) / kTileSize,
-        (drawableHeight + kTileSize - 1) / kTileSize, tileTableLimit,
-        tileLayout);
+  const LightTableFrame table = upload_light_table(ctx, pass, targets);
 
-    std::size_t tileBufferSize =
-        compute_tile_buffer_size(drawableWidth, drawableHeight);
-    if (tileLayoutValid && (tileLayout.texelCount > tileBufferSize)) {
-      tileBufferSize = tileLayout.texelCount;
-    }
-    if (pass.tiles.size() < tileBufferSize) {
-      // A failed grow leaves the buffer at zero capacity instead of
-      // terminating the process; the
-      // dataSize < requiredSize check inside cull_lights_tiled below
-      // already treats an undersized buffer as a graceful cull failure.
-      static_cast<void>(pass.tiles.allocate(tileBufferSize));
-    }
+  if (gbufferDebugMode > 0 && pass.debug.program != kInvalidDeviceProgram) {
+    gpu_profiler_begin_pass(GpuPassId::GBufferDebug);
+    bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
+                     {0, 0, drawableWidth, drawableHeight}, kOverwriteScene,
+                     RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
+                                 CullMode::Back});
 
-    TileLightData tileData{};
-    tileData.data = pass.tiles.data();
-    tileData.dataSize = pass.tiles.size();
+    dev->bind_program(pass.debug.program);
 
-    // A table that cannot be laid out inside the device's texture limit
-    // is the same outcome as a failed cull: no tile table this frame.
-    const bool tileDataValid =
-        tileLayoutValid &&
-        cull_lights_tiled(lights, &viewMat.columns[0].x, &projMat.columns[0].x,
-                          device_depth_zero_one(), drawableWidth,
-                          drawableHeight, tileData);
-    if (!tileDataValid) {
-      static bool warnedCullFailure = false;
-      if (!warnedCullFailure) {
-        char message[192] = {};
-        std::snprintf(message, sizeof(message),
-                      "tiled light culling failed for a %dx%d drawable "
-                      "(texture limit %d); deferred lighting renders without "
-                      "local lights",
-                      drawableWidth, drawableHeight, tileTableLimit);
-        core::log_message(core::LogLevel::Warning, "renderer", message);
-        warnedCullFailure = true;
-      }
-      if (targets.tileLightTex != kInvalidDeviceTexture) {
-        dev->destroy_texture(targets.tileLightTex);
-        targets.tileLightTex = kInvalidDeviceTexture;
-        targets.tileLightTexWidth = 0;
-        targets.tileLightTexHeight = 0;
-      }
-    } else {
-      // The flat CPU buffer (tileIdx * kTileDataWidth) reinterprets
-      // exactly as rows of tilesPerRow tiles, so nothing is repacked:
-      // the layout only chooses the rectangle, and the shader recovers
-      // the row from the flat tile index with the same tilesPerRow.
-      const int tileTexWidth = tileLayout.width;
-      const int tileTexHeight = tileLayout.height;
-      if ((targets.tileLightTex != kInvalidDeviceTexture) &&
-          ((tileTexWidth != targets.tileLightTexWidth) ||
-           (tileTexHeight != targets.tileLightTexHeight))) {
-        dev->destroy_texture(targets.tileLightTex);
-        targets.tileLightTex = kInvalidDeviceTexture;
-        targets.tileLightTexWidth = 0;
-        targets.tileLightTexHeight = 0;
-      }
-      if (targets.tileLightTex == kInvalidDeviceTexture) {
-        targets.tileLightTex =
-            create_r32f_data_texture(dev, tileTexWidth, tileTexHeight);
-        if (targets.tileLightTex != kInvalidDeviceTexture) {
-          targets.tileLightTexWidth = tileTexWidth;
-          targets.tileLightTexHeight = tileTexHeight;
-        } else {
-          static bool warnedTileTexFailure = false;
-          if (!warnedTileTexFailure) {
-            core::log_message(core::LogLevel::Warning, "renderer",
-                              "tile light texture creation failed; deferred "
-                              "lighting renders without local lights");
-            warnedTileTexFailure = true;
-          }
-        }
-      }
-      if (targets.tileLightTex != kInvalidDeviceTexture) {
-        dev->update_texture(targets.tileLightTex, pass.tiles.data(),
-                            tileTexWidth, tileTexHeight);
-      }
-    }
+    dev->bind_texture_slot(0U, pass_resource_texture(passRes.gbufferAlbedo));
+    dev->bind_texture_slot(1U, pass_resource_texture(passRes.gbufferNormal));
+    dev->bind_texture_slot(2U, pass_resource_texture(passRes.gbufferEmissive));
+    dev->bind_texture_slot(3U, pass_resource_texture(passRes.gbufferDepth));
 
-    if (!pack_light_data(lights, pass.lightDataBuffer, kLightDataBufferSize)) {
-      static bool warnedPackFailure = false;
-      if (!warnedPackFailure) {
-        core::log_message(core::LogLevel::Warning, "renderer",
-                          "light data packing failed; per-light texture "
-                          "keeps its previous contents");
-        warnedPackFailure = true;
-      }
-    } else {
-      if (pass.lightData == kInvalidDeviceTexture) {
-        pass.lightData = create_r32f_data_texture(dev, kLightDataTexWidth,
-                                                  kLightDataTexHeight);
-      }
-      if (pass.lightData != kInvalidDeviceTexture) {
-        dev->update_texture(pass.lightData, pass.lightDataBuffer,
-                            kLightDataTexWidth, kLightDataTexHeight);
-      }
-    }
+    if (pass.debug.albedoLoc.valid())
+      dev->set_param_i32(pass.debug.albedoLoc, 0);
+    if (pass.debug.normalLoc.valid())
+      dev->set_param_i32(pass.debug.normalLoc, 1);
+    if (pass.debug.emissiveLoc.valid())
+      dev->set_param_i32(pass.debug.emissiveLoc, 2);
+    if (pass.debug.depthLoc.valid())
+      dev->set_param_i32(pass.debug.depthLoc, 3);
+    // Debug mode:
+    // 0=albedo,1=normals,2=metallic,3=roughness,4=emissive,5=AO,6=depth CVar
+    // value 1..7 maps to shader 0..6.
+    if (pass.debug.modeLoc.valid())
+      dev->set_param_i32(pass.debug.modeLoc, gbufferDebugMode - 1);
 
-    if (gbufferDebugMode > 0 && pass.debug.program != kInvalidDeviceProgram) {
-      gpu_profiler_begin_pass(GpuPassId::GBufferDebug);
-      bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
-                       {0, 0, drawableWidth, drawableHeight}, kOverwriteScene,
-                       RenderState{DepthTest::Disabled, true,
-                                   BlendMode::Disabled, CullMode::Back});
+    dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
 
-      dev->bind_program(pass.debug.program);
-
-      dev->bind_texture_slot(0U, pass_resource_texture(passRes.gbufferAlbedo));
-      dev->bind_texture_slot(1U, pass_resource_texture(passRes.gbufferNormal));
-      dev->bind_texture_slot(2U,
-                             pass_resource_texture(passRes.gbufferEmissive));
-      dev->bind_texture_slot(3U, pass_resource_texture(passRes.gbufferDepth));
-
-      if (pass.debug.albedoLoc.valid())
-        dev->set_param_i32(pass.debug.albedoLoc, 0);
-      if (pass.debug.normalLoc.valid())
-        dev->set_param_i32(pass.debug.normalLoc, 1);
-      if (pass.debug.emissiveLoc.valid())
-        dev->set_param_i32(pass.debug.emissiveLoc, 2);
-      if (pass.debug.depthLoc.valid())
-        dev->set_param_i32(pass.debug.depthLoc, 3);
-      // Debug mode:
-      // 0=albedo,1=normals,2=metallic,3=roughness,4=emissive,5=AO,6=depth CVar
-      // value 1..7 maps to shader 0..6.
-      if (pass.debug.modeLoc.valid())
-        dev->set_param_i32(pass.debug.modeLoc, gbufferDebugMode - 1);
-
-      dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
-
-      dev->bind_texture_slot(0U, kInvalidDeviceTexture);
-      dev->bind_texture_slot(1U, kInvalidDeviceTexture);
-      dev->bind_texture_slot(2U, kInvalidDeviceTexture);
-      dev->bind_texture_slot(3U, kInvalidDeviceTexture);
-      dev->bind_program(kInvalidDeviceProgram);
-      gpu_profiler_end_pass(GpuPassId::GBufferDebug);
+    dev->bind_texture_slot(0U, kInvalidDeviceTexture);
+    dev->bind_texture_slot(1U, kInvalidDeviceTexture);
+    dev->bind_texture_slot(2U, kInvalidDeviceTexture);
+    dev->bind_texture_slot(3U, kInvalidDeviceTexture);
+    dev->bind_program(kInvalidDeviceProgram);
+    gpu_profiler_end_pass(GpuPassId::GBufferDebug);
     } else {
       gpu_profiler_begin_pass(GpuPassId::DeferredLighting);
       bind_pass_target(dev, pass_resource_target(passRes.sceneColor),
@@ -309,17 +312,15 @@ void flush_deferred_path(FrameFlushContext &ctx,
 
       dev->bind_program(light.program);
 
-      // Bind G-Buffer textures on slots 0-3, tile on slot 4, SSAO on
-      // slot 5, per-light data on slot 6 (the shadow arrays and point
-      // cubes hold 7-12, IBL 13-15).
+      // Bind G-Buffer textures on slots 0-3, the light table on slot 4,
+      // SSAO on slot 5 (the shadow arrays and point cubes hold 7-12, IBL
+      // 13-15).
       dev->bind_texture_slot(0U, pass_resource_texture(passRes.gbufferAlbedo));
       dev->bind_texture_slot(1U, pass_resource_texture(passRes.gbufferNormal));
       dev->bind_texture_slot(2U,
                              pass_resource_texture(passRes.gbufferEmissive));
       dev->bind_texture_slot(3U, pass_resource_texture(passRes.gbufferDepth));
-      dev->bind_texture_slot(4U, targets.tileLightTex);
-      dev->bind_texture_slot(static_cast<std::uint32_t>(kDeferredLightDataUnit),
-                             pass.lightData);
+      dev->bind_texture_slot(4U, targets.lightTable);
 
       dev->bind_texture_slot(5U, ssaoEnabled ? ctx.ambientOcclusion
                                              : backend.fallbackTexture2D);
@@ -332,10 +333,8 @@ void flush_deferred_path(FrameFlushContext &ctx,
         dev->set_param_i32(light.gbufferEmissiveLoc, 2);
       if (light.gbufferDepthLoc.valid())
         dev->set_param_i32(light.gbufferDepthLoc, 3);
-      if (light.tileLightTexLoc.valid())
-        dev->set_param_i32(light.tileLightTexLoc, 4);
-      if (light.lightDataTexLoc.valid())
-        dev->set_param_i32(light.lightDataTexLoc, kDeferredLightDataUnit);
+      if (light.lightTableLoc.valid())
+        dev->set_param_i32(light.lightTableLoc, 4);
 
       // Sampler units are assigned even when IBL is off: a samplerCube
       // uniform left at its default unit 0 aliases the sampler2D G-buffer
@@ -499,11 +498,11 @@ void flush_deferred_path(FrameFlushContext &ctx,
       }
 
       if (light.tileCountXLoc.valid())
-        dev->set_param_i32(light.tileCountXLoc, tileData.tileCountX);
+        dev->set_param_i32(light.tileCountXLoc, table.tileCountX);
       if (light.tileCountYLoc.valid())
-        dev->set_param_i32(light.tileCountYLoc, tileData.tileCountY);
+        dev->set_param_i32(light.tileCountYLoc, table.tileCountY);
       if (light.tileTableRowTilesLoc.valid())
-        dev->set_param_i32(light.tileTableRowTilesLoc, tileLayout.tilesPerRow);
+        dev->set_param_i32(light.tileTableRowTilesLoc, table.tilesPerRow);
 
       math::Mat4 invProj{};
       if (math::inverse(projMat, &invProj)) {
@@ -591,9 +590,6 @@ void flush_deferred_path(FrameFlushContext &ctx,
       for (std::uint32_t slot = 0U; slot <= 4U; ++slot) {
         dev->bind_texture_slot(slot, kInvalidDeviceTexture);
       }
-      dev->bind_texture_slot(
-          static_cast<std::uint32_t>(kDeferredLightDataUnit),
-          kInvalidDeviceTexture);
       if (dlIblEnabled) {
         dev->bind_texture_slot(kIblIrradianceUnit, kInvalidDeviceTexture);
         dev->bind_texture_slot(kIblPrefilteredUnit, kInvalidDeviceTexture);

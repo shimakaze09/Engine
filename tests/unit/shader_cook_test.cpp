@@ -159,9 +159,8 @@ int main() {
   const std::vector<char> deferredMetal =
       read_file(outA / "deferred_lighting.frag.default.metal.bin");
   t.check(!deferredMetal.empty(), "metal profile cooked");
-  t.check(contains(deferredMetal, "uTileLightTexSampler") &&
-              contains(deferredMetal, "uLightDataTexSampler"),
-          "metal keeps the fetch-only samplers in its uniform table");
+  t.check(contains(deferredMetal, "uLightTableSampler"),
+          "metal keeps the fetch-only sampler in its uniform table");
 #if !defined(__APPLE__)
   // DXIL, for Direct3D 12: the whole manifest must compile under DXC,
   // which is stricter than fxc.

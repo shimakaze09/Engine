@@ -27,7 +27,7 @@ bool resolve_scene_params(DeferredLightingProgram &program,
   program.gbufferNormalLoc = required_param(&ok, dev, p, "uGBufferNormal");
   program.gbufferEmissiveLoc = required_param(&ok, dev, p, "uGBufferEmissive");
   program.gbufferDepthLoc = required_param(&ok, dev, p, "uGBufferDepth");
-  program.tileLightTexLoc = required_param(&ok, dev, p, "uTileLightTex");
+  program.lightTableLoc = required_param(&ok, dev, p, "uLightTable");
   program.tileCountXLoc = required_param(&ok, dev, p, "uTileCountX");
   program.tileCountYLoc = dev->shader_param(p, "uTileCountY");
   // Required: the shader divides the flat tile index by it to find the
@@ -45,7 +45,6 @@ bool resolve_scene_params(DeferredLightingProgram &program,
   program.screenSizeLoc = dev->shader_param(p, "uScreenSize");
   program.pointLightCountLoc = required_param(&ok, dev, p, "uPointLightCount");
   program.spotLightCountLoc = required_param(&ok, dev, p, "uSpotLightCount");
-  program.lightDataTexLoc = required_param(&ok, dev, p, "uLightDataTex");
   return ok;
 }
 
@@ -179,26 +178,22 @@ bool init_deferred_lighting_pass(DeferredLightingResources &pass,
 }
 
 void release_deferred_lighting_pass(DeferredLightingResources &pass,
-                                    const RenderDevice *dev) noexcept {
+                                    [[maybe_unused]] const RenderDevice *dev) noexcept {
   for (const ShaderProgramHandle shader :
        {pass.lighting.shader, pass.debug.shader}) {
     if (shader != kInvalidShaderProgram) {
       destroy_shader_program(shader);
     }
   }
-  if ((pass.lightData != kInvalidDeviceTexture) && (dev != nullptr)) {
-    dev->destroy_texture(pass.lightData);
-  }
   delete[] pass.lightDataBuffer;
   pass.lightDataBuffer = nullptr;
-  pass.lightData = kInvalidDeviceTexture;
   pass.available = false;
 }
 
 void release_deferred_lighting_targets(DeferredLightingViewTargets &targets,
                                        const RenderDevice *dev) noexcept {
-  if ((targets.tileLightTex != kInvalidDeviceTexture) && (dev != nullptr)) {
-    dev->destroy_texture(targets.tileLightTex);
+  if ((targets.lightTable != kInvalidDeviceTexture) && (dev != nullptr)) {
+    dev->destroy_texture(targets.lightTable);
   }
   targets = DeferredLightingViewTargets{};
 }

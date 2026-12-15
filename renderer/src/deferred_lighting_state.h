@@ -20,8 +20,8 @@ struct DeferredLightingProgram final {
   ShaderProgramHandle shader{};
   DeviceProgramHandle program{};
   /// REQUIRED: the four G-buffer samplers (samplers default to unit 0, so
-  /// a dropped binding reads the wrong texture), the tile and light-data
-  /// textures with the tile counts the shader divides by, the inverse
+  /// a dropped binding reads the wrong texture), the light table with the
+  /// tile counts the shader divides by, the inverse
   /// view and projection it reconstructs positions with, the directional
   /// lights, the camera and the light counts. uTileCountY and uScreenSize
   /// are read by no shader today, and a conforming compiler may strip
@@ -30,7 +30,7 @@ struct DeferredLightingProgram final {
   ShaderParam gbufferNormalLoc{};
   ShaderParam gbufferEmissiveLoc{};
   ShaderParam gbufferDepthLoc{};
-  ShaderParam tileLightTexLoc{};
+  ShaderParam lightTableLoc{};
   ShaderParam tileCountXLoc{};
   ShaderParam tileCountYLoc{};
   ShaderParam tileTableRowTilesLoc{};
@@ -44,7 +44,6 @@ struct DeferredLightingProgram final {
   ShaderParam screenSizeLoc{};
   ShaderParam pointLightCountLoc{};
   ShaderParam spotLightCountLoc{};
-  ShaderParam lightDataTexLoc{};
 
   /// Optional: distance and height fog, off without their parameters.
   ShaderParam fogModeLoc{};
@@ -106,24 +105,24 @@ struct DeferredLightingResources final {
   bool available = false;
   DeferredLightingProgram lighting{};
   GBufferDebugProgram debug{};
-  /// The per-light data texture the lighting reads (light_culling.h), and
-  /// the kLightDataBufferSize floats it is packed from.
-  DeviceTextureHandle lightData{};
+  /// The kLightDataBufferSize floats the per-light rows are packed into
+  /// before they are copied into a view's light table.
   float *lightDataBuffer = nullptr;
-  /// The tile table light culling fills: grow-only and allocated without
-  /// throwing, so a failed grow leaves it empty and the frame draws without
-  /// its local lights rather than terminating.
+  /// A view's light table as it is uploaded (LightTableLayout): the
+  /// per-light rows, then the tile table light culling fills. Grow-only and
+  /// allocated without throwing, so a failed grow leaves it short and the
+  /// frame draws without its local lights rather than terminating.
   core::NothrowBuffer<float> tiles;
 };
 
-/// One view's tile light texture, sized to its tile table: one texel row
-/// per tile row, kTileDataWidth texels per tile along x, since one row per
-/// tile overflowed Direct3D's 16384 dimension cap at 4K. A changed size
-/// recreates it.
+/// One view's light table texture (LightTableLayout), sized to its tile
+/// table: kTileDataWidth texels per tile along x and the tile rows under
+/// the per-light rows, wrapped so no side passes the device's texture
+/// limit (Direct3D's 16384 at 4K and up). A changed size recreates it.
 struct DeferredLightingViewTargets final {
-  DeviceTextureHandle tileLightTex{};
-  int tileLightTexWidth = 0;
-  int tileLightTexHeight = 0;
+  DeviceTextureHandle lightTable{};
+  int lightTableWidth = 0;
+  int lightTableHeight = 0;
 };
 
 } // namespace engine::renderer

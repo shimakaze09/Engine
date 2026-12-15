@@ -91,6 +91,27 @@ bool compute_tile_texture_layout(int tileCountX, int tileCountY,
   return true;
 }
 
+bool compute_light_table_layout(int tileCountX, int tileCountY,
+                                int maxTextureDimension,
+                                LightTableLayout &outLayout) noexcept {
+  outLayout = LightTableLayout{};
+  TileTextureLayout tiles{};
+  if (!compute_tile_texture_layout(tileCountX, tileCountY, maxTextureDimension,
+                                   tiles) ||
+      (tiles.height > (maxTextureDimension - kLightTableTileRow))) {
+    return false;
+  }
+  // The tile rows set the width: the flat tile buffer reinterprets as
+  // rows exactly tiles.width long, and every one is wider than a light row.
+  static_assert(kTileDataWidth >= kLightDataTexWidth);
+  outLayout.tiles = tiles;
+  outLayout.width = tiles.width;
+  outLayout.height = kLightTableTileRow + tiles.height;
+  outLayout.texelCount = static_cast<std::size_t>(outLayout.width) *
+                         static_cast<std::size_t>(outLayout.height);
+  return true;
+}
+
 bool cull_lights_tiled(const SceneLightData &lightData, const float *viewMatrix,
                        const float *projMatrix, bool depthZeroToOne,
                        int screenW, int screenH,
