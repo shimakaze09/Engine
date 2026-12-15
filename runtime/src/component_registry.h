@@ -91,7 +91,10 @@
     get_material_slots, add_material_slots, remove_material_slots)             \
   X(PostVolumeComponent, kJsonKeyPostVolumeComponent, get_post_volume,         \
     add_post_volume, remove_post_volume)                                       \
-  X(DecalComponent, kJsonKeyDecalComponent, get_decal, add_decal, remove_decal)
+  X(DecalComponent, kJsonKeyDecalComponent, get_decal, add_decal,              \
+    remove_decal)                                                              \
+  X(MeshScatterComponent, kJsonKeyMeshScatterComponent, get_mesh_scatter,      \
+    add_mesh_scatter, remove_mesh_scatter)
 
 namespace engine::runtime {
 

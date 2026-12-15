@@ -79,6 +79,8 @@ bool decode_scene_component(const core::JsonParser &parser,
     return read_post_volume_component(parser, value, descs, out);
   } else if constexpr (std::is_same_v<T, DecalComponent>) {
     return read_decal_component(parser, value, descs, out);
+  } else if constexpr (std::is_same_v<T, MeshScatterComponent>) {
+    return read_mesh_scatter_component(parser, value, descs, out);
   } else if constexpr (std::is_same_v<T, ReflectionProbeComponent> ||
                        std::is_same_v<T, SceneCaptureComponent> ||
                        std::is_same_v<T, PointLightComponent> ||
@@ -111,6 +113,41 @@ bool decode_scene_component(const core::JsonParser &parser,
   }
 }
 
+/// The components whose writer cannot fail, so it returns nothing.
+template <typename T>
+inline constexpr bool kWriterCannotFail =
+    std::is_same_v<T, MeshComponent> || std::is_same_v<T, SkyLightComponent> ||
+    std::is_same_v<T, NavMeshSurfaceComponent> ||
+    std::is_same_v<T, LightComponent> ||
+    std::is_same_v<T, FoliagePatchComponent> ||
+    std::is_same_v<T, AudioSourceComponent> ||
+    std::is_same_v<T, ParticleEmitterComponent> ||
+    std::is_same_v<T, MaterialSlotsComponent>;
+
+/// Writes one of the kWriterCannotFail components under its key.
+template <typename T>
+void write_infallible_component(core::JsonWriter &writer,
+                                const T &component) noexcept {
+  if constexpr (std::is_same_v<T, MeshComponent>) {
+    write_mesh_component(writer, component);
+  } else if constexpr (std::is_same_v<T, SkyLightComponent>) {
+    write_sky_light_component(writer, component);
+  } else if constexpr (std::is_same_v<T, NavMeshSurfaceComponent>) {
+    write_nav_mesh_surface_component(writer, component);
+  } else if constexpr (std::is_same_v<T, LightComponent>) {
+    write_light_component(writer, component);
+  } else if constexpr (std::is_same_v<T, FoliagePatchComponent>) {
+    write_foliage_patch_component(writer, component);
+  } else if constexpr (std::is_same_v<T, AudioSourceComponent>) {
+    write_audio_source_component(writer, component);
+  } else if constexpr (std::is_same_v<T, ParticleEmitterComponent>) {
+    write_particle_emitter_component(writer, component);
+  } else {
+    static_assert(std::is_same_v<T, MaterialSlotsComponent>);
+    write_material_slots_component(writer, component);
+  }
+}
+
 /// Encodes one component under its key; mirrors decode_scene_component's
 /// shape split. Empty Script/Animation paths write nothing, matching the
 /// pre-registry writer.
@@ -120,29 +157,8 @@ bool encode_scene_component(core::JsonWriter &writer, const char *key,
                             const T &component) noexcept {
   if constexpr (std::is_same_v<T, Collider>) {
     return write_collider_component(writer, component);
-  } else if constexpr (std::is_same_v<T, MeshComponent>) {
-    write_mesh_component(writer, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, SkyLightComponent>) {
-    write_sky_light_component(writer, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, NavMeshSurfaceComponent>) {
-    write_nav_mesh_surface_component(writer, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, LightComponent>) {
-    write_light_component(writer, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, FoliagePatchComponent>) {
-    write_foliage_patch_component(writer, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, AudioSourceComponent>) {
-    write_audio_source_component(writer, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, ParticleEmitterComponent>) {
-    write_particle_emitter_component(writer, component);
-    return true;
-  } else if constexpr (std::is_same_v<T, MaterialSlotsComponent>) {
-    write_material_slots_component(writer, component);
+  } else if constexpr (kWriterCannotFail<T>) {
+    write_infallible_component(writer, component);
     return true;
   } else if constexpr (std::is_same_v<T, CameraComponent>) {
     return write_camera_component(writer, descs, component);
@@ -150,6 +166,8 @@ bool encode_scene_component(core::JsonWriter &writer, const char *key,
     return write_post_volume_component(writer, descs, component);
   } else if constexpr (std::is_same_v<T, DecalComponent>) {
     return write_decal_component(writer, descs, component);
+  } else if constexpr (std::is_same_v<T, MeshScatterComponent>) {
+    return write_mesh_scatter_component(writer, descs, component);
   } else if constexpr (std::is_same_v<T, ReflectionProbeComponent> ||
                        std::is_same_v<T, SceneCaptureComponent> ||
                        std::is_same_v<T, PointLightComponent> ||

@@ -550,6 +550,35 @@ bool components_equal(const engine::runtime::DecalComponent &a,
          (a.layers == b.layers) && (a.sortOrder == b.sortOrder);
 }
 
+void make_test_value(engine::runtime::MeshScatterComponent *out) noexcept {
+  out->meshRef = engine::core::AssetRef{
+      engine::core::AssetGuid{0x5ca7a1b2c3d4e5f6ULL, 0x0718293a4b5c6d7eULL},
+      0ULL};
+  out->materialRef = engine::core::AssetRef{
+      engine::core::AssetGuid{0x5ca7b1b2c3d4e5f6ULL, 0x0718293a4b5c6d7fULL},
+      0ULL};
+  out->count = 5000U;
+  out->size = engine::math::Vec3(40.0F, 0.0F, 30.0F);
+  out->seed = 77U;
+  out->minScale = 0.5F;
+  out->maxScale = 2.0F;
+  out->randomYaw = false;
+  out->layers = 0x6U;
+  out->castShadows = false;
+  out->receiveShadows = false;
+}
+
+bool components_equal(const engine::runtime::MeshScatterComponent &a,
+                      const engine::runtime::MeshScatterComponent &b) noexcept {
+  return (a.meshRef == b.meshRef) && (a.materialRef == b.materialRef) &&
+         (a.count == b.count) && (a.size.x == b.size.x) &&
+         (a.size.y == b.size.y) && (a.size.z == b.size.z) &&
+         (a.seed == b.seed) && (a.minScale == b.minScale) &&
+         (a.maxScale == b.maxScale) && (a.randomYaw == b.randomYaw) &&
+         (a.layers == b.layers) && (a.castShadows == b.castShadows) &&
+         (a.receiveShadows == b.receiveShadows);
+}
+
 void make_test_value(engine::runtime::TagSetComponent *out) noexcept {
   static_cast<void>(engine::runtime::tag_set_add(out, "coin"));
   static_cast<void>(engine::runtime::tag_set_add(out, "Pickup.Gold"));
@@ -774,7 +803,7 @@ int verify_prefab_mesh_reference_parity() {
 // Count tripwire: bumping this is an intentional act that accompanies a new
 // registry row, a World::PersistentComponentTypes entry, and the test-value/
 // comparator overloads above.
-static_assert(engine::runtime::kPersistentComponentTypeCount == 26U,
+static_assert(engine::runtime::kPersistentComponentTypeCount == 27U,
               "new persistent component type: extend the registry table, the "
               "World type list, and this suite's overloads together");
 

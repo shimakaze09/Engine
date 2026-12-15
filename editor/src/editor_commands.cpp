@@ -595,6 +595,7 @@ ComponentEditSnapshot default_component_snapshot(
   case ComponentEditType::MaterialSlots:
   case ComponentEditType::PostVolume:
   case ComponentEditType::Decal:
+  case ComponentEditType::MeshScatter:
     break;
   }
   return snapshot;

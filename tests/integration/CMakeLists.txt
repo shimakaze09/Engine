@@ -620,6 +620,21 @@ engine_add_test_executable(engine_integration_receive_shadows_gpu
 set_tests_properties(engine_integration_receive_shadows_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_mesh_scatter_gpu
+    SOURCES
+    mesh_scatter_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_mesh_scatter_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_decal_gpu
     SOURCES
     decal_gpu_test.cpp
@@ -2992,6 +3007,15 @@ engine_add_test_executable(engine_integration_render_prep_mesh_bounds
 engine_add_test_executable(engine_integration_render_prep_layers
     SOURCES
     render_prep_layers_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    integration
+)
+
+engine_add_test_executable(engine_integration_render_prep_scatter
+    SOURCES
+    render_prep_scatter_test.cpp
     PRIVATE_DEPS
     engine_runtime
     LABELS

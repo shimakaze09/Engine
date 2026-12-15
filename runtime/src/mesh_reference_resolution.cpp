@@ -315,6 +315,33 @@ void bind_decal_materials(runtime::World &world,
       });
 }
 
+/// Binds each scatter's mesh and material references and loads both, as
+/// a mesh's are.
+void bind_scatter_references(runtime::World &world,
+                             runtime::EngineAssetDatabaseService *service,
+                             UnresolvedMeshReports *reports,
+                             MeshResolutionPass *pass) noexcept {
+  world.for_each<runtime::MeshScatterComponent>(
+      [&](runtime::Entity entity,
+          const runtime::MeshScatterComponent &) noexcept {
+        runtime::MeshScatterComponent *scatter =
+            world.get_mesh_scatter_ptr(entity);
+        if (scatter == nullptr) {
+          return;
+        }
+        const runtime::PersistentId entityId = world.persistent_id(entity);
+        bind_reference(service, reports, "scatter mesh", scatter->meshRef,
+                       entityId, pass, &scatter->meshAssetId);
+        bind_reference(service, reports, "scatter material",
+                       scatter->materialRef, entityId, pass,
+                       &scatter->materialAssetId);
+        resolve_reference(service, reports, scatter->meshAssetId, entityId,
+                          pass);
+        load_material(service, reports, scatter->materialAssetId, entityId,
+                      pass);
+      });
+}
+
 } // namespace
 
 bool note_mesh_asset_path(content::AssetCatalog *catalog, content::AssetId id,
@@ -372,6 +399,7 @@ MeshResolutionPass request_referenced_mesh_assets(
 
   bind_material_slots(world, service, reports, &pass);
   bind_decal_materials(world, service, reports, &pass);
+  bind_scatter_references(world, service, reports, &pass);
 
   const std::size_t patchCount =
       world.component_count<runtime::FoliagePatchComponent>();
