@@ -230,9 +230,9 @@ REFLECT_TYPE(engine::runtime::MeshComponent)
 static_cast<void>(desc);
 // Intentionally registers a zero-field descriptor: the asset-id
 // fields are 64-bit and TypeField::Kind has no Uint64 case, and albedo/
-// roughness/metallic/opacity/sceneCaptureSourceId/layers/castShadows are
-// edited through the editor's typed pickers and rows rather than the
-// generic field loop.
+// roughness/metallic/opacity/sceneCaptureSourceId/layers/castShadows/
+// receiveShadows are edited through the editor's typed pickers and rows
+// rather than the generic field loop.
 REFLECT_END()
 
 REFLECT_TYPE(engine::runtime::LightComponent)

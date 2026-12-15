@@ -486,6 +486,7 @@ void emit_mesh_draw(const RenderPrepChunkJobData &jobData,
       build_draw_sort_key(command.material, runtimeMesh, center, jobData.view);
   command.passMask = passMask;
   command.layers = meshComponent.layers;
+  command.receiveShadows = meshComponent.receiveShadows;
   track_motion(jobData.motion, entity, command);
   submit_mesh_sections(jobData, localBuffer, command, *mesh, center,
                        jobData.world->get_material_slots_ptr(entity));

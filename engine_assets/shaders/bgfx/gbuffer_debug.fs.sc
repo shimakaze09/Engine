@@ -4,6 +4,7 @@ $input v_texcoord0
 // visualization of the deferred targets, selected by r_gbuffer_debug.
 
 #include <bgfx_shader.sh>
+#include "gbuffer_normal.sh"
 
 // Clip-depth convention: the GLSL-family profiles (glsl/essl) run on GL
 // APIs with NDC z in [-1, 1]; every other profile (spirv/metal) runs a
@@ -37,7 +38,7 @@ void main() {
     if (mode == 0) {
         result = albedoMetallic.rgb;
     } else if (mode == 1) {
-        result = normalRoughness.rgb;
+        result = gbuffer_decode_normal(normalRoughness.rg) * 0.5 + 0.5;
     } else if (mode == 2) {
         result = vec3_splat(albedoMetallic.a);
     } else if (mode == 3) {

@@ -55,7 +55,7 @@ struct PassResourceState final {
 
   // G-Buffer textures (deferred path).
   DeviceTextureHandle gbufferAlbedoTex{};   // RGBA8 — albedo.rgb + metallic.a
-  DeviceTextureHandle gbufferNormalTex{};   // RGBA16F — normal.xyz+roughness.a
+  DeviceTextureHandle gbufferNormalTex{}; // RGBA16F — oct normal, flags, rough
   DeviceTextureHandle gbufferEmissiveTex{}; // RGBA16F — emissive.rgb + AO.a
   DeviceTextureHandle gbufferLayersTex{};   // RGBA8 — render layer bytes
   DeviceTextureHandle gbufferDepthTex{};    // DEPTH24
@@ -180,9 +180,9 @@ const char *create_scene(PassResourceState &next,
                                         : nullptr;
 }
 
-/// The G-buffer: RT0 albedo, RT1 normals and roughness, RT2 emissive and
-/// AO, RT3 render layers, and depth (kGBufferFormats), bound as one MRT
-/// target; the message of what failed, or null.
+/// The G-buffer: RT0 albedo, RT1 normal, flags and roughness, RT2
+/// emissive and AO, RT3 render layers, and depth (kGBufferFormats), bound
+/// as one MRT target; the message of what failed, or null.
 const char *create_gbuffer(PassResourceState &next,
                            const RenderDevice *dev) noexcept {
   next.gbufferAlbedoTex =

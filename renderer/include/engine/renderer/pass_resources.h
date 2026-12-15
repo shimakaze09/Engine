@@ -35,7 +35,9 @@ struct PassResources final {
 
   // G-Buffer pass writes (deferred path):
   PassResourceId gbufferAlbedo;   // RGBA8  — rgb=albedo, a=metallic
-  PassResourceId gbufferNormal;   // RGBA16F — rgb=worldNormal, a=roughness
+  /// RGBA16F: rg the octahedron-encoded world normal, b the surface's
+  /// flags (shadow receiving), a roughness.
+  PassResourceId gbufferNormal;
   PassResourceId gbufferEmissive; // RGBA16F — rgb=emissive (HDR), a=AO
   PassResourceId gbufferDepth;    // DEPTH24 — shared with deferred lighting
   /// RGBA8: the surface's render layers, one byte a channel, low byte in
