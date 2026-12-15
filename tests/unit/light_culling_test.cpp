@@ -741,6 +741,71 @@ int verify_tile_texture_layout() {
   return 0;
 }
 
+/// The deferred light table: the per-light rows, then the tile table at its
+/// own layout, under one texture limit. The tile rows set the width, and
+/// a tile table that fits the limit alone but not under the per-light
+/// rows is refused with the output zeroed.
+int verify_light_table_layout() {
+  using engine::renderer::compute_light_table_layout;
+  using engine::renderer::compute_tile_texture_layout;
+  using engine::renderer::kLightTableTileRow;
+  using engine::renderer::LightTableLayout;
+  using engine::renderer::TileTextureLayout;
+  static_assert(kLightTableTileRow == engine::renderer::kLightDataTexHeight);
+  constexpr int kDesktopLimit = 16384;
+
+  // 4K at render scale 1.5: the wrapped tile table, 224 rows under 192.
+  {
+    TileTextureLayout tiles{};
+    LightTableLayout table{};
+    if (!compute_tile_texture_layout(360, 203, kDesktopLimit, tiles) ||
+        !compute_light_table_layout(360, 203, kDesktopLimit, table)) {
+      return 860;
+    }
+    if ((table.tiles.tilesPerRow != tiles.tilesPerRow) ||
+        (table.tiles.height != tiles.height) || (table.width != 16350) ||
+        (table.height != 192 + 224) ||
+        (table.texelCount != static_cast<std::size_t>(16350) * 416U)) {
+      return 861;
+    }
+  }
+
+  // 4096 limit, 1080p: the tile table is 101 rows (above), 293 in all.
+  {
+    LightTableLayout fits{};
+    if (!compute_light_table_layout(tiles_for(1920), tiles_for(1080), 4096,
+                                    fits) ||
+        (fits.width != 4050) || (fits.height != 293)) {
+      return 862;
+    }
+  }
+
+  // 10x10 tiles under a 217 limit: 4 tiles across, 25 rows, 217 in all,
+  // which exactly fits. At 216 the tile table alone still fits and the
+  // two together do not, which refuses with the output zeroed.
+  {
+    LightTableLayout edge{};
+    if (!compute_light_table_layout(10, 10, 217, edge) ||
+        (edge.height != 217) || (edge.width != 200) ||
+        (edge.tiles.tilesPerRow != 4)) {
+      return 863;
+    }
+    TileTextureLayout alone{};
+    LightTableLayout refused{};
+    refused.width = 7;
+    refused.height = 7;
+    refused.texelCount = 7U;
+    refused.tiles.tilesPerRow = 7;
+    if (!compute_tile_texture_layout(10, 10, 216, alone) ||
+        compute_light_table_layout(10, 10, 216, refused) ||
+        (refused.width != 0) || (refused.height != 0) ||
+        (refused.texelCount != 0U) || (refused.tiles.tilesPerRow != 0)) {
+      return 864;
+    }
+  }
+  return 0;
+}
+
 // ---------------------------------------------------------------------------
 // Test 9: The per-tile cap — a tile holds 32 point and 16 spot lights
 // (issue #565 row 3). Past that a light is dropped from that tile, which
@@ -933,7 +998,12 @@ int run_cases() {
     return result;
   }
 
-  return verify_tile_texture_layout();
+  result = verify_tile_texture_layout();
+  if (result != 0) {
+    return result;
+  }
+
+  return verify_light_table_layout();
 }
 
 } // namespace

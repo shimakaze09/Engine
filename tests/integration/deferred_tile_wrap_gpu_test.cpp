@@ -96,9 +96,10 @@ struct FloorSides final {
   }
 };
 
-/// The smallest texture limit the production layout still accepts for a
-/// width x height drawable, which wraps the table onto the most rows. A
-/// fixed limit cannot serve every window: the drawable is in pixels, so a
+/// The smallest texture limit the production light table layout still
+/// accepts for a width x height drawable, which wraps the tile table onto
+/// the most rows. A fixed limit cannot serve every window: the drawable is
+/// in pixels, so a
 /// display scale above 100% grows it past what a small limit can hold.
 /// Returns 0 when no limit both lays the table out and wraps it.
 int smallest_wrapping_limit(std::uint32_t width,
@@ -108,10 +109,10 @@ int smallest_wrapping_limit(std::uint32_t width,
   const int tilesX = (static_cast<int>(width) + kTileSize - 1) / kTileSize;
   const int tilesY = (static_cast<int>(height) + kTileSize - 1) / kTileSize;
   for (int limit = kTileDataWidth; limit < tilesX * kTileDataWidth; ++limit) {
-    engine::renderer::TileTextureLayout layout{};
-    if (engine::renderer::compute_tile_texture_layout(tilesX, tilesY, limit,
-                                                      layout) &&
-        (layout.tilesPerRow < tilesX)) {
+    engine::renderer::LightTableLayout layout{};
+    if (engine::renderer::compute_light_table_layout(tilesX, tilesY, limit,
+                                                     layout) &&
+        (layout.tiles.tilesPerRow < tilesX)) {
       return limit;
     }
   }

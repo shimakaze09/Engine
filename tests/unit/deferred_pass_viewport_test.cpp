@@ -148,9 +148,9 @@ bool is_texture_cubemap(TextureHandle) noexcept { return false; }
 void destroy_shader_program(ShaderProgramHandle) noexcept {}
 bool initialize_backend() noexcept { return true; }
 float gpu_profiler_pass_ms(GpuPassId) noexcept { return 0.0F; }
-bool compute_tile_texture_layout(int, int, int,
-                                 TileTextureLayout &outLayout) noexcept {
-  outLayout = TileTextureLayout{};
+bool compute_light_table_layout(int, int, int,
+                                LightTableLayout &outLayout) noexcept {
+  outLayout = LightTableLayout{};
   return false;
 }
 std::size_t compute_tile_buffer_size(int, int) noexcept { return 0U; }
