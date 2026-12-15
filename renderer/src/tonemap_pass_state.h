@@ -29,6 +29,10 @@ struct TonemapPassResources final {
   /// The grade's strength and cell count, and the LUT strip's sampler.
   ShaderParam grading{};
   ShaderParam gradingLut{};
+  /// The second look's blend, operator, grade strength and cell count,
+  /// and its LUT strip's sampler.
+  ShaderParam look{};
+  ShaderParam lookLut{};
 };
 
 } // namespace engine::renderer
