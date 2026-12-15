@@ -237,13 +237,6 @@ void record_device_frame_stats(const RenderDevice *dev,
   }
 }
 
-/// Whether the view draws the deferred path: r_deferred is on and both of
-/// its rows can draw.
-bool view_uses_deferred(const BackendState &backend) noexcept {
-  return engine_deferred_available(backend) &&
-         backend.cvars.deferred.get_bool(true);
-}
-
 /// Builds the backend, then its frame pass set, once each, before its
 /// first view draws. The pass table is fixed at build time, so a pass
 /// reading what no earlier pass writes is a programming error reported
@@ -264,6 +257,11 @@ bool prepare_backend() noexcept {
 }
 
 } // namespace
+
+bool view_uses_deferred(const BackendState &backend) noexcept {
+  return engine_deferred_available(backend) &&
+         backend.cvars.deferred.get_bool(true);
+}
 
 DistanceFogSettings
 distance_fog_settings_from_cvars(BackendState &backend) noexcept {

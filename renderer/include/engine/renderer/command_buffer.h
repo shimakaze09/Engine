@@ -17,6 +17,7 @@
 #include "engine/renderer/decal_draw.h"
 #include "engine/renderer/device_conventions.h"
 #include "engine/renderer/environment_lighting.h"
+#include "engine/renderer/instance_set.h"
 #include "engine/renderer/material.h"
 #include "engine/renderer/particle_draw.h"
 #include "engine/renderer/reflection_probes.h"
@@ -72,6 +73,11 @@ struct RenderViewDesc final {
   /// deferred path keeps the surfaces' albedo apart from their light.
   /// The list must outlive the flush.
   const DecalDrawList *decals = nullptr;
+  /// The GPU instance sets it draws in its G-buffer, culled for its camera
+  /// (instance_set.h); null draws none. A view drawn forward draws none:
+  /// the runtime gives sets only while renderer_draws_instance_sets()
+  /// holds. The list must outlive the flush.
+  const InstanceSetList *instanceSets = nullptr;
   /// How its image is finished; null finishes it with the
   /// r_tonemap_operator and r_exposure cvars and no grade. Read during
   /// the flush only.

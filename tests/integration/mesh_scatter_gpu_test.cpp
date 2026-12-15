@@ -3,10 +3,21 @@
 // above cover part of the frame, and no pixel is red with the count at 0.
 // A second scatter with another seed covers a different set of pixels,
 // and the same seed again covers the same ones.
+//
+// Where the device draws GPU instance sets (renderer_draws_instance_sets),
+// the scatter drawn as a set, culled and drawn indirectly, equals pixel
+// for pixel the same scatter drawn as draw commands (r_instance_sets
+// off), and the frame counts one set draw; and a scatter of 100,000
+// instances, far past the 2,048 draw commands draw, covers more of the
+// floor as a set than as commands. A device without sets is a stated
+// skip of those checks.
 
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
+#include "engine/core/cvar.h"
+#include "engine/renderer/instance_set.h"
+#include "engine/renderer/renderer_frame_stats.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -116,6 +127,84 @@ Entity build_scene(World &world) {
   return scatterEntity;
 }
 
+/// The frame read with r_instance_sets set to `sets`, and the set draws it
+/// counted.
+std::vector<bool> read_with_sets(engine::EnginePipeline &pipeline, bool sets,
+                                 const char *name, CapturedFrame *frame,
+                                 std::uint32_t *setDraws) {
+  engine::tests::checked(engine::core::cvar_set_bool("r_instance_sets", sets),
+                         "r_instance_sets");
+  if (!engine::tests::settle_frames(pipeline, 12) ||
+      !engine::tests::capture_presented_frame(pipeline, name, frame)) {
+    return {};
+  }
+  *setDraws =
+      engine::renderer::renderer_get_last_frame_stats().instanceSetDraws;
+  std::vector<bool> red = red_pixels(*frame);
+  std::printf("%s: %zu red pixels, %u set draws\n", name, count_set(red),
+              *setDraws);
+  return red;
+}
+
+/// Pixels whose colour differs between `a` and `b`; every pixel when
+/// their sizes differ.
+std::size_t differing_pixels(const CapturedFrame &a,
+                             const CapturedFrame &b) noexcept {
+  if ((a.width != b.width) || (a.height != b.height)) {
+    return static_cast<std::size_t>(a.width) * a.height;
+  }
+  std::size_t differ = 0U;
+  for (std::uint32_t y = 0U; y < a.height; ++y) {
+    for (std::uint32_t x = 0U; x < a.width; ++x) {
+      bool same = true;
+      for (std::uint32_t c = 0U; c < 3U; ++c) {
+        same = same && (a.channel(x, y, c) == b.channel(x, y, c));
+      }
+      differ += same ? 0U : 1U;
+    }
+  }
+  return differ;
+}
+
+/// The set path against the command path, then 100,000 instances.
+int check_instance_sets(engine::EnginePipeline &pipeline,
+                        engine::runtime::MeshScatterComponent &scatter) {
+  if (!engine::renderer::renderer_draws_instance_sets()) {
+    std::printf("SKIPPED: the device draws no GPU instance sets\n");
+    return 0;
+  }
+  // No turn: overlapping cubes then meet in faces of one normal, which
+  // shade alike whichever draws first.
+  scatter.randomYaw = false;
+  CapturedFrame commands{};
+  CapturedFrame sets{};
+  std::uint32_t commandSetDraws = 0U;
+  std::uint32_t setDraws = 0U;
+  const std::vector<bool> asCommands = read_with_sets(
+      pipeline, false, "scatter_commands.tga", &commands, &commandSetDraws);
+  const std::vector<bool> asSets =
+      read_with_sets(pipeline, true, "scatter_sets.tga", &sets, &setDraws);
+  const std::size_t differ = differing_pixels(commands, sets);
+  std::printf("the set and the commands differ in %zu pixels\n", differ);
+  if (asCommands.empty() || asSets.empty() || (commandSetDraws != 0U) ||
+      (setDraws != 1U) || (differ != 0U)) {
+    std::fprintf(stderr, "FAIL: the set does not draw as the commands do\n");
+    return 60;
+  }
+  scatter.count = 100000U;
+  scatter.minScale = 0.02F;
+  scatter.maxScale = 0.04F;
+  const std::vector<bool> manyCommands = read_with_sets(
+      pipeline, false, "scatter_many_commands.tga", &commands, &setDraws);
+  const std::vector<bool> manySets =
+      read_with_sets(pipeline, true, "scatter_many_sets.tga", &sets, &setDraws);
+  if (count_set(manySets) <= (count_set(manyCommands) * 2U)) {
+    std::fprintf(stderr, "FAIL: the set did not draw past the commands' cap\n");
+    return 70;
+  }
+  return 0;
+}
+
 int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   const Entity entity = build_scene(world);
   if (entity == kInvalidEntity) {
@@ -154,7 +243,8 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     std::fprintf(stderr, "FAIL: a scatter of no instances drew some\n");
     return 50;
   }
-  return 0;
+  scatter->count = 300U;
+  return check_instance_sets(pipeline, *scatter);
 }
 
 } // namespace

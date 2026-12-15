@@ -18,6 +18,7 @@
 #include "engine/renderer/shadow_map.h"
 #include "engine/runtime/mesh_scatter.h"
 #include "interpolated_transform.h"
+#include "scene_instance_sets.h"
 
 namespace engine::runtime {
 
@@ -578,6 +579,31 @@ void emit_foliage_draws(const RenderPrepChunkJobData &jobData,
   }
 }
 
+/// The pass mask of a scatter instance its GPU instance set draws for the
+/// camera: the passes other than the camera's that want it, as
+/// draw_pass_mask gives a draw the camera does not see. An instance on an
+/// overlay layer keeps draw_pass_mask's, which the set leaves to it.
+std::uint16_t set_instance_pass_mask(const DrawCulling &culling,
+                                     const DrawBounds &draw) noexcept {
+  if ((draw.layers & culling.overlayMask) != 0U) {
+    return draw_pass_mask(culling, draw);
+  }
+  std::uint16_t mask = auxiliary_pass_mask(culling.auxiliary, culling.camera,
+                                           draw.center, draw.half, draw.layers);
+  if (((draw.layers & culling.cullingMask) == 0U) || !draw.castShadows) {
+    mask = static_cast<std::uint16_t>(mask & ~renderer::kPassShadowCaster);
+  }
+  return mask;
+}
+
+/// Whether `entity`'s scatter is drawn for the camera by its instance set.
+bool scatter_in_set(const RenderPrepChunkJobData &jobData,
+                    Entity entity) noexcept {
+  return (jobData.auxiliary != nullptr) &&
+         (jobData.auxiliary->instanceSets != nullptr) &&
+         jobData.auxiliary->instanceSets->draws(entity);
+}
+
 /// The material a scatter's instances draw with: the one it references,
 /// or the default material while it names none or that one is not loaded.
 renderer::Material
@@ -593,8 +619,9 @@ scatter_material(const RenderPrepChunkJobData &jobData,
 
 /// Submits each of the first kMeshScatterCpuInstances instances of
 /// `scatter` that a pass wants, one draw command each, culled by its own
-/// bounds; the passes batch them into instanced draws. Instances do not
-/// track motion, so a moving scatter carries no velocity.
+/// bounds; the passes batch them into instanced draws. A scatter its GPU
+/// instance set draws for the camera keeps only its other passes' draws.
+/// Instances do not track motion, so a moving scatter carries no velocity.
 void emit_scatter_draws(const RenderPrepChunkJobData &jobData,
                         renderer::CommandBufferBuilder &localBuffer,
                         Entity entity, const WorldTransform &transform,
@@ -618,6 +645,7 @@ void emit_scatter_draws(const RenderPrepChunkJobData &jobData,
   command.layers = scatter.layers;
   command.receiveShadows = scatter.receiveShadows;
   const std::uint32_t count = std::min(scatter.count, kMeshScatterCpuInstances);
+  const bool inSet = scatter_in_set(jobData, entity);
   for (std::uint32_t i = 0U; i < count; ++i) {
     command.modelMatrix = math::mul(
         model, mesh_scatter_instance_matrix(mesh_scatter_instance(scatter, i)));
@@ -626,7 +654,8 @@ void emit_scatter_draws(const RenderPrepChunkJobData &jobData,
                          mesh->boundsHalfExtents, &draw.center, &draw.half);
     draw.layers = scatter.layers;
     draw.castShadows = scatter.castShadows;
-    command.passMask = draw_pass_mask(culling, draw);
+    command.passMask = inSet ? set_instance_pass_mask(culling, draw)
+                             : draw_pass_mask(culling, draw);
     if (command.passMask == 0U) {
       continue;
     }

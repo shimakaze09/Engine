@@ -60,6 +60,7 @@ struct SceneCaptureTarget final {
 /// which each reference re-resolves on its next use.
 struct FlushCVars final {
   core::CVarRef deferred{"r_deferred"};
+  core::CVarRef instanceSets{"r_instance_sets"};
   core::CVarRef gbufferDebug{"r_gbuffer_debug"};
   core::CVarRef tileTableMaxDimension{"r_tile_table_max_dimension"};
   core::CVarRef ssao{"r_ssao"};

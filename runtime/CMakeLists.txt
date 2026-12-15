@@ -55,6 +55,7 @@ engine_add_module_library(engine_runtime
     src/render_prep_pipeline.cpp
     src/interpolated_transform.cpp
     src/scene_decals.cpp
+    src/scene_instance_sets.cpp
     src/play_recording.cpp
     src/save_data.cpp
     src/reflect_types.cpp

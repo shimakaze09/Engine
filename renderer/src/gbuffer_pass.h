@@ -6,6 +6,7 @@
 #pragma once
 
 #include "gbuffer_pass_state.h"
+#include "instance_set_pass.h"
 
 #include "engine/renderer/render_device.h"
 
@@ -37,9 +38,10 @@ void release_gbuffer_pass(GBufferPassResources &pass,
 /// batches into it: a batch at a time, instanced where it can be, and a
 /// skinned command posed through the skinned program. A batch of another
 /// shading model is left for the forward-over pass, since the G-buffer
-/// carries no channel saying which model lit a pixel. Render thread;
+/// carries no channel saying which model lit a pixel. Then the view's
+/// instance sets `sets` culled, when it is not null. Render thread;
 /// allocates nothing.
-void flush_gbuffer_pass(FrameFlushContext &ctx,
-                        GBufferPassResources &pass) noexcept;
+void flush_gbuffer_pass(FrameFlushContext &ctx, GBufferPassResources &pass,
+                        const InstanceSetResources *sets) noexcept;
 
 } // namespace engine::renderer

@@ -5,6 +5,13 @@
 // instances at most; instances outside the view culled one by one; and an
 // off-screen scatter's instances kept for the directional shadow sweep
 // that reaches them.
+//
+// With the frame's GPU instance sets (SceneInstanceSets) given to render
+// prep, a scatter in a set keeps no camera draw but keeps its shadow
+// casters; the set holds every instance in world space, its content hash
+// holds while nothing moves and changes when the scatter does; a scatter
+// whose material is not physically based and opaque stays with render
+// prep; and with sets disabled the list is empty.
 
 #include "../render_prep_harness.h"
 #include "engine/core/job_system.h"
@@ -15,6 +22,7 @@
 #include "engine/runtime/mesh_scatter.h"
 #include "engine/runtime/render_prep_pipeline.h"
 #include "engine/runtime/world.h"
+#include "scene_instance_sets.h"
 
 #include <algorithm>
 #include <cmath>
@@ -82,8 +90,10 @@ Entity add_scatter(rt::World &world, const Vec3 &position,
 }
 
 /// The camera at (0, 0, 10) looking at the origin; the sun sweeps every
-/// box 100 units down.
-bool prepare(Scene &scene) noexcept {
+/// box 100 units down; `sets`, when given, draws its scatters for the
+/// camera.
+bool prepare(Scene &scene,
+             const rt::SceneInstanceSets *sets = nullptr) noexcept {
   renderer::CameraState camera{};
   camera.position = Vec3(0.0F, 0.0F, 10.0F);
   camera.target = Vec3(0.0F, 0.0F, 0.0F);
@@ -91,6 +101,7 @@ bool prepare(Scene &scene) noexcept {
   inputs.directionalShadow = true;
   inputs.lightDirection = Vec3(0.0F, -1.0F, 0.0F);
   inputs.sweepDistance = 100.0F;
+  inputs.instanceSets = sets;
   return engine::tests::run_render_prep(scene.world.get(), scene.context.get(),
                                         scene.main.get(), scene.database.get(),
                                         scene.registry.get(),
@@ -142,12 +153,98 @@ bool draws_match(const renderer::CommandBufferView &view, Entity entity,
   return true;
 }
 
+/// Whether the draws of `entity` in `view` all carry `bit` or all lack it.
+bool every_draw(const renderer::CommandBufferView &view, Entity entity,
+                std::uint32_t bit, bool set) noexcept {
+  for (std::uint32_t i = 0U; i < view.count; ++i) {
+    if ((view.data[i].entity == entity.index) &&
+        (((view.data[i].passMask & bit) != 0U) != set)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 int check(bool ok, const char *what) noexcept {
   if (!ok) {
     std::fprintf(stderr, "FAIL: %s\n", what);
     return 1;
   }
   return 0;
+}
+
+/// The checks of render prep given the frame's instance sets. Collects
+/// them as the pipeline does, before the prep, while every scatter is
+/// placed as the first prep left it.
+int check_sets(Scene &scene, rt::SceneInstanceSets &sets, Entity wideEntity,
+               const MeshScatterComponent &wide) noexcept {
+  int failures = 0;
+  sets.collect(*scene.world, scene.database.get(), 1.0F, false);
+  failures += check(sets.draw_list().count == 0U, "disabled sets list nothing");
+  sets.collect(*scene.world, scene.database.get(), 1.0F, true);
+  const renderer::InstanceSetList &list = sets.draw_list();
+  const renderer::InstanceSetDraw *wideSet = nullptr;
+  for (std::size_t i = 0U; i < list.count; ++i) {
+    if (list.sets[i].key ==
+        (static_cast<std::uint64_t>(wideEntity.generation) << 32U |
+         wideEntity.index)) {
+      wideSet = &list.sets[i];
+    }
+  }
+  failures +=
+      check((list.count == 3U) && (wideSet != nullptr) &&
+                sets.draws(wideEntity) && (wideSet->count == wide.count),
+            "every scatter with a loaded mesh is a set");
+  if (wideSet == nullptr) {
+    return failures + 1;
+  }
+  const rt::MeshScatterInstance last =
+      rt::mesh_scatter_instance(wide, wide.count - 1U);
+  const float *lastColumns =
+      wideSet->instances + (static_cast<std::size_t>(wide.count - 1U) * 20U);
+  failures += check(
+      (std::fabs(lastColumns[12] - last.position.x) <= 1e-5F) &&
+          (std::fabs(lastColumns[14] - (last.position.z - 5.0F)) <= 1e-5F) &&
+          (lastColumns[15] == 1.0F) && (lastColumns[16] == 0.0F),
+      "a set holds every instance in world space");
+  const std::uint64_t still = wideSet->contentHash;
+  sets.collect(*scene.world, scene.database.get(), 1.0F, true);
+  // The list's storage is rewritten in place, in the same entity order.
+  failures +=
+      check(wideSet->contentHash == still, "a still scatter keeps its hash");
+  failures += check(still != 0ULL, "a set carries a hash");
+  if (!prepare(scene, &sets)) {
+    return failures + 1;
+  }
+  const renderer::CommandBufferView main = scene.main->view();
+  const renderer::CommandBufferView auxiliary = scene.auxiliary->view();
+  failures +=
+      check((count_of(main, wideEntity) == 0U) &&
+                (count_of(auxiliary, wideEntity) > 0U) &&
+                every_draw(auxiliary, wideEntity, renderer::kPassShadowCaster,
+                           true) &&
+                every_draw(auxiliary, wideEntity, renderer::kPassCamera, false),
+            "a set's scatter keeps only its shadow casters");
+  MeshScatterComponent *moved = scene.world->get_mesh_scatter_ptr(wideEntity);
+  moved->seed = 10U;
+  sets.collect(*scene.world, scene.database.get(), 1.0F, true);
+  bool changed = false;
+  for (std::size_t i = 0U; i < sets.draw_list().count; ++i) {
+    changed = changed || (sets.draw_list().sets[i].contentHash != still &&
+                          sets.draw_list().sets[i].count == wide.count);
+  }
+  failures += check(changed, "a changed scatter changes its hash");
+  renderer::Material toon{};
+  toon.shadingModel = renderer::ShadingModel::Toon;
+  constexpr std::uint64_t kToon = 77ULL;
+  moved->materialAssetId = kToon;
+  const bool registered = renderer::register_material_asset(
+      scene.database.get(), kToon, "integration://toon.mat", toon);
+  sets.collect(*scene.world, scene.database.get(), 1.0F, true);
+  failures += check(
+      registered && !sets.draws(wideEntity) && (sets.draw_list().count == 2U),
+      "a scatter of another shading model stays with render prep");
+  return failures;
 }
 
 } // namespace
@@ -196,9 +293,8 @@ int main() {
   if (!engine::core::initialize_job_system(0U)) {
     return 3;
   }
-  const bool ran = prepare(scene);
-  engine::core::shutdown_job_system();
-  if (!ran) {
+  if (!prepare(scene)) {
+    engine::core::shutdown_job_system();
     return 4;
   }
   const renderer::CommandBufferView main = scene.main->view();
@@ -224,5 +320,10 @@ int main() {
                         draws_match(auxiliary, aboveEntity, aboveAt, above,
                                     renderer::kPassShadowCaster),
                     "an off-screen scatter casts into the sun's shadow");
+  std::unique_ptr<rt::SceneInstanceSets> sets(new (std::nothrow)
+                                                  rt::SceneInstanceSets());
+  failures +=
+      (sets != nullptr) ? check_sets(scene, *sets, wideEntity, wide) : 1;
+  engine::core::shutdown_job_system();
   return (failures == 0) ? 0 : 10;
 }

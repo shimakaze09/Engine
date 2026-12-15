@@ -31,6 +31,8 @@ constexpr std::array<std::uint32_t, N> every_render_layer() noexcept {
   return masks;
 }
 
+class SceneInstanceSets;
+
 struct RenderPrepAuxiliaryInputs final {
   struct LocalCaster final {
     math::Vec3 position{};
@@ -53,6 +55,10 @@ struct RenderPrepAuxiliaryInputs final {
   std::array<LocalCaster, renderer::kMaxReflectionProbes> probeSpheres{};
   std::array<std::uint32_t, renderer::kMaxReflectionProbes> probeMasks =
       every_render_layer<renderer::kMaxReflectionProbes>();
+  /// The scatters the views draw as GPU instance sets: render prep leaves
+  /// their camera draws to the sets and keeps their instances for these
+  /// passes only. Null draws every scatter as commands.
+  const SceneInstanceSets *instanceSets = nullptr;
 };
 
 /// What render prep must keep beyond the camera frustum for the frame's

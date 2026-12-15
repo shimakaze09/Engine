@@ -88,6 +88,7 @@
 #include "pipeline_production_loaders.h"
 #include "scene_decals.h"
 #include "scene_environment.h"
+#include "scene_instance_sets.h"
 #include "simulation_step.h"
 #include "stage_failure_injector.h"
 
@@ -173,9 +174,7 @@ static_assert(kMaxUpdateStepsPerFrame <= physics::kMaxCollisionFrameSteps,
 constexpr std::size_t kMaxPhaseJobs = 3U;
 constexpr std::uint32_t kSliceDiagnosticsPeriodFrames = 60U;
 
-// ---------------------------------------------------------------------------
-// Job data structures
-// ---------------------------------------------------------------------------
+// --- Job data structures ---------------------------------------------------
 
 struct WorldPhaseJobData final {
   runtime::World *world = nullptr;
@@ -191,9 +190,7 @@ struct FrameContext final {
   std::atomic<std::uint32_t> droppedDrawCommands = 0U;
 };
 
-// ---------------------------------------------------------------------------
-// Utility helpers
-// ---------------------------------------------------------------------------
+// --- Utility helpers -------------------------------------------------------
 
 /// A frame-graph job that moves the World into the phase `Phase` begins.
 template <void (runtime::World::*Phase)() noexcept>
@@ -235,9 +232,7 @@ core::JobHandle submit_world_phase_job(FrameContext *frameContext,
   return core::submit(job);
 }
 
-// ---------------------------------------------------------------------------
-// Play state helpers
-// ---------------------------------------------------------------------------
+// --- Play state helpers ----------------------------------------------------
 
 enum class LoopPlayState : std::uint8_t { Stopped, Playing, Paused };
 
@@ -258,9 +253,7 @@ LoopPlayState query_editor_play_state() noexcept {
   return LoopPlayState::Stopped;
 }
 
-// ---------------------------------------------------------------------------
-// Diagnostic helpers
-// ---------------------------------------------------------------------------
+// --- Diagnostic helpers ----------------------------------------------------
 
 const char *world_phase_to_string(runtime::WorldPhase phase) noexcept {
   switch (phase) {
@@ -416,6 +409,7 @@ struct EnginePipeline::Impl final {
   // nor a draw naming an index the flush recycled.
   renderer::SceneLightData frameSceneLights{};
   runtime::SceneDecals frameDecals{};
+  runtime::SceneInstanceSets frameInstanceSets{};
   std::array<renderer::SceneCaptureRequest, renderer::kMaxSceneCaptures>
       frameCaptureRequests{};
   std::size_t frameCaptureRequestCount = 0U;
@@ -539,6 +533,7 @@ struct EnginePipeline::Impl final {
   void apply_render_scale() noexcept;
   void stage_render() noexcept;
   void collect_frame_scene_data() noexcept;
+  void attach_scene_lists(renderer::RenderViewDesc *view) const noexcept;
   /// Whether the linked editor shows its own Scene view.
   bool editor_has_scene_view() const noexcept;
   /// The editor's Scene view for this frame, with its cull buffers ready;
@@ -555,9 +550,7 @@ std::uint64_t EnginePipeline::Impl::s_publishingRunId = 0U;
 
 EnginePipeline::Impl::Impl() noexcept : serviceRegistry(serviceLocator) {}
 
-// ---------------------------------------------------------------------------
-// Impl::initialize
-// ---------------------------------------------------------------------------
+// --- Impl::initialize ------------------------------------------------------
 
 bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
   maxFrames = maxFrameCount;
@@ -735,9 +728,7 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// Impl::execute_frame
-// ---------------------------------------------------------------------------
+// --- Impl::execute_frame ---------------------------------------------------
 
 void EnginePipeline::Impl::publish_world() noexcept {
   bridge = runtime::editor_bridge();
@@ -863,9 +854,7 @@ bool EnginePipeline::Impl::execute_frame() noexcept {
   return running;
 }
 
-// ---------------------------------------------------------------------------
-// Impl::teardown
-// ---------------------------------------------------------------------------
+// --- Impl::teardown --------------------------------------------------------
 
 namespace {
 
@@ -1125,9 +1114,7 @@ void EnginePipeline::Impl::stage_play_transitions() noexcept {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Stage: timing
-// ---------------------------------------------------------------------------
+// --- Stage: timing ---------------------------------------------------------
 
 void EnginePipeline::Impl::stage_timing() noexcept {
   if (isPlaying && !singleStepping) {
@@ -1241,9 +1228,7 @@ void EnginePipeline::Impl::stage_scripting() noexcept {
   scripting::flush_deferred_mutations();
 }
 
-// ---------------------------------------------------------------------------
-// Stage: assets
-// ---------------------------------------------------------------------------
+// --- Stage: assets ---------------------------------------------------------
 
 void EnginePipeline::Impl::stage_assets() noexcept {
   renderer::advance_asset_database_frame(assetDatabase.get());
@@ -1300,9 +1285,7 @@ void EnginePipeline::Impl::stage_assets() noexcept {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Stage: hot reload
-// ---------------------------------------------------------------------------
+// --- Stage: hot reload -----------------------------------------------------
 
 void EnginePipeline::Impl::stage_hot_reload() noexcept {
   frameHotReloadPolls = 0U;
@@ -1331,9 +1314,7 @@ void EnginePipeline::Impl::stage_hot_reload() noexcept {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Stage: audio
-// ---------------------------------------------------------------------------
+// --- Stage: audio ----------------------------------------------------------
 
 void EnginePipeline::Impl::stage_audio() noexcept {
   // isPlaying holds on every frame that steps the simulation, a held
@@ -1685,17 +1666,27 @@ bool EnginePipeline::Impl::request_scene_view(
     }
   }
   view.id = renderer::RenderViewId::Scene;
-  view.decals = &frameDecals.draw_list();
+  attach_scene_lists(&view);
   *outView = view;
   return true;
 }
 
 /// Snapshots the lights and capture requests the draw list is built
 /// against, before the post-frame flush can change the world.
+/// Gives `view` the frame's decals and instance sets, which both views
+/// draw.
+void EnginePipeline::Impl::attach_scene_lists(
+    renderer::RenderViewDesc *view) const noexcept {
+  view->decals = &frameDecals.draw_list();
+  view->instanceSets = &frameInstanceSets.draw_list();
+}
+
 void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
   frameSceneLights = collect_scene_lights(*world);
-  frameDecals.collect(*world, assetDatabase.get(),
-                      isPlaying ? static_cast<float>(clock.renderAlpha) : 1.0F);
+  const float alpha = isPlaying ? static_cast<float>(clock.renderAlpha) : 1.0F;
+  frameDecals.collect(*world, assetDatabase.get(), alpha);
+  frameInstanceSets.collect(*world, assetDatabase.get(), alpha,
+                            renderer::renderer_draws_instance_sets());
   frameCaptureRequestCount = collect_scene_captures(
       *world, frameCaptureRequests.data(), renderer::kMaxSceneCaptures);
   frameProbeRequestCount = collect_reflection_probes(
@@ -1704,6 +1695,7 @@ void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
   frameAuxiliaryInputs = runtime::derive_render_prep_auxiliary_inputs(
       frameSceneLights, frameProbeRequests.data(), frameProbeRequestCount,
       frameCaptureRequests.data(), frameCaptureRequestCount);
+  frameAuxiliaryInputs.instanceSets = &frameInstanceSets;
   if (frameProbeRequestCount == 0U) {
     return;
   }
@@ -1721,9 +1713,7 @@ void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
   probeAssetsWereLoading = assetsLoading;
 }
 
-// ---------------------------------------------------------------------------
-// Stage: post-frame (collision callbacks, end-play, deferred mutations)
-// ---------------------------------------------------------------------------
+// --- Stage: post-frame (collision callbacks, end-play, deferred mutations) -
 
 void EnginePipeline::Impl::stage_post_frame() noexcept {
   if (runPhysics) {
@@ -1741,9 +1731,7 @@ void EnginePipeline::Impl::stage_post_frame() noexcept {
   scripting::flush_deferred_mutations();
 }
 
-// ---------------------------------------------------------------------------
-// Stage: measure frame
-// ---------------------------------------------------------------------------
+// --- Stage: measure frame --------------------------------------------------
 
 void EnginePipeline::Impl::stage_measure_frame() noexcept {
   const auto frameGraphEnd = Clock::now();
@@ -1765,9 +1753,7 @@ void EnginePipeline::Impl::stage_measure_frame() noexcept {
           : 0.0;
 }
 
-// ---------------------------------------------------------------------------
-// Stage: render
-// ---------------------------------------------------------------------------
+// --- Stage: render ---------------------------------------------------------
 
 // Device reach: the effective scene render scale is the user's base scale
 // times the dynamic controller's factor; the controller steps against the
@@ -1832,7 +1818,7 @@ void EnginePipeline::Impl::stage_render() noexcept {
        bridge->game_view_visible());
   gameView.drawOverlays = !sceneViewThisFrame;
   gameView.particles = &particleEmitters.draw_list();
-  gameView.decals = &frameDecals.draw_list();
+  attach_scene_lists(&gameView);
   gameView.post = cameraPost.game_view_settings(*world, assetCatalog.get());
   sceneView.particles = gameView.particles;
   renderer::flush_renderer_view(
@@ -1858,9 +1844,7 @@ void EnginePipeline::Impl::stage_render() noexcept {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Stage: scene commit (pending script scene op)
-// ---------------------------------------------------------------------------
+// --- Stage: scene commit (pending script scene op) -------------------------
 
 // A queued load_scene/new_scene commits only after the frame's render
 // submission is complete. Every scene-derived input to one submitted frame
@@ -1877,9 +1861,7 @@ void EnginePipeline::Impl::stage_scene_commit() noexcept {
   static_cast<void>(runtime::process_pending_scene_op(*world));
 }
 
-// ---------------------------------------------------------------------------
-// Stage: diagnostics
-// ---------------------------------------------------------------------------
+// --- Stage: diagnostics ----------------------------------------------------
 
 void EnginePipeline::Impl::stage_diagnostics() noexcept {
   // Performance numbers are published in core::EngineStats every frame for
@@ -2003,9 +1985,7 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
   core::set_engine_stats(frameStats);
 }
 
-// ---------------------------------------------------------------------------
-// Stage: frame cleanup
-// ---------------------------------------------------------------------------
+// --- Stage: frame cleanup --------------------------------------------------
 
 void EnginePipeline::Impl::stage_frame_cleanup() noexcept {
   previousPlayState = playState;
@@ -2020,9 +2000,7 @@ void EnginePipeline::Impl::stage_frame_cleanup() noexcept {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Stage: frame pacing (must stay last: waits out the r_max_fps budget)
-// ---------------------------------------------------------------------------
+// --- Stage: frame pacing (must stay last: waits out the r_max_fps budget) --
 
 void EnginePipeline::Impl::stage_frame_pacing() noexcept {
   // Where the OS owns the loop (the browser's animation frame) it paces

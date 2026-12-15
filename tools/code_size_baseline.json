@@ -7,7 +7,7 @@
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1315,
-  "runtime/src/engine_pipeline.cpp": 2131,
+  "runtime/src/engine_pipeline.cpp": 2109,
   "runtime/src/scripting_bridge.cpp": 1303,
   "runtime/src/serialization_util.cpp": 1170,
   "runtime/src/world_components.cpp": 1548,
