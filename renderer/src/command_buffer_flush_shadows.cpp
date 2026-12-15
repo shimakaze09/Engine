@@ -178,9 +178,11 @@ bool draw_cascade(FrameFlushContext &ctx, ShadowPrograms &programs,
   pass.viewProjection = lightVP;
   pass.baseProgram = programs.depth.program;
   const math::Frustum frustum = cascade_caster_frustum(lightVP);
+  const std::uint32_t mask = ctx.lights.directionalLights[0].layers;
   draw_reaching_casters(ctx, programs, pass,
                         [&](const GpuMesh &mesh, const DrawCommand &command) {
-                          return shadow_caster_reaches(frustum, mesh, command);
+                          return caster_in_light_mask(command, mask) &&
+                                 shadow_caster_reaches(frustum, mesh, command);
                         });
   dev->bind_program(kInvalidDeviceProgram);
   return dropped_device_operations(dev) == droppedBefore;
@@ -403,7 +405,8 @@ bool flush_spot_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
                  kSpotShadowMapResolution,
                  {},
                  {shadow_caster_frustum(slot.lightViewProjection),
-                  {light.position, light.radius}}};
+                  {light.position, light.radius},
+                  light.layers}};
     map.pass.viewProjection = slot.lightViewProjection;
     map.pass.baseProgram = programs.depth.program;
     LocalShadowCacheKey key{};
@@ -428,6 +431,7 @@ void refresh_point_slot(FrameFlushContext &ctx, LocalMapBatch &batch,
   map.pass.farPlane = slot.farPlane;
   map.pass.baseProgram = batch.programs->point.program;
   map.volume.range = {light.position, light.radius};
+  map.volume.layers = light.layers;
   bool uploaded = false;
   for (std::size_t face = 0U; face < 6U; ++face) {
     map.target = slot.faceTargets[face];
