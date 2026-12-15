@@ -758,6 +758,10 @@ void upload_forward_material(const ForwardDrawProgram &program,
   }
   if (program.programs != nullptr) {
     upload_pbr_foliage_uniforms(*program.programs, dev, command);
+    if (program.programs->receiveShadowsLocation.valid()) {
+      dev->set_param_f32(program.programs->receiveShadowsLocation,
+                         command.receiveShadows ? 1.0F : 0.0F);
+    }
   }
 
   const DeviceTextureHandle albedoTex =

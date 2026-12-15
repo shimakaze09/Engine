@@ -133,6 +133,9 @@ struct ForwardPrograms final {
   // splits and shadow-light indices packed into single vec4s; the
   // cascade and spot maps are depth atlases behind one sampler
   // each; only the point cubes stay per-slot).
+  /// Per draw: 0 when shadow maps leave the draw unshadowed (the draw
+  /// command's receiveShadows). Optional; absent, every draw receives.
+  ShaderParam receiveShadowsLocation{};
   ShaderParam shadowEnabledLoc{};
   ShaderParam shadowAtlasLoc{};
   ShaderParam shadowMatrixParam{};  // mat4[kShadowCascadeCount]

@@ -50,6 +50,7 @@ bool resolve_program(GBufferProgram &program, const RenderDevice *dev,
   program.normalMatrix = required_param(&ok, dev, p, "uNormalMatrix");
   program.albedo = required_param(&ok, dev, p, "uAlbedo");
   program.renderLayers = required_param(&ok, dev, p, "uRenderLayers");
+  program.surfaceFlags = required_param(&ok, dev, p, "uSurfaceFlags");
   program.useInstancing = dev->shader_param(p, "uUseInstancing");
   program.time = dev->shader_param(p, "uTime");
   program.foliageWindStrength = dev->shader_param(p, "uFoliageWindStrength");

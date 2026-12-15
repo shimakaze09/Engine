@@ -827,8 +827,10 @@ default, as Unity's layers and Godot's `layers` and `cull_mask` are; a
 mesh the camera hides casts no shadow in its view, and still shows in the
 scene captures and reflection probes that see it. A mesh's **Cast
 Shadows**, on by default, takes it out of every shadow map and leaves it
-lit and shadowed. All three are in the Inspector and written to a scene
-only when changed (`engine_integration_render_prep_layers`,
+lit and shadowed; its **Receive Shadows**, on by default, lets no shadow
+map darken it while it still casts its own, on the deferred and the
+forward path alike (`engine_integration_receive_shadows_gpu`). All four
+are in the Inspector and written to a scene only when changed (`engine_integration_render_prep_layers`,
 `engine_unit_render_layer_serialization`,
 `engine_unit_shadow_caster_flush`). A Reflection Probe and a Scene
 Capture have a **Culling Mask** of their own, every layer by default,

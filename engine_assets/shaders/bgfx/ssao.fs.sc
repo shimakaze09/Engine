@@ -9,6 +9,7 @@ $input v_texcoord0
 // rolled instead of force-unrolling around a gradient instruction.
 
 #include <bgfx_shader.sh>
+#include "gbuffer_normal.sh"
 
 // Clip-depth convention: the GLSL-family profiles (glsl/essl) run on GL
 // APIs with NDC z in [-1, 1]; every other profile (spirv/metal) runs a
@@ -61,7 +62,7 @@ void main() {
 
     vec3 fragPos = reconstruct_view_pos(v_texcoord0, depth);
     vec3 worldNormal =
-        texture2D(u_gBufferNormal, v_texcoord0).rgb * 2.0 - 1.0;
+        gbuffer_decode_normal(texture2D(u_gBufferNormal, v_texcoord0).rg);
     // w = 0 applies the view rotation alone, the same on every profile.
     vec3 normal = normalize(mul(u_viewMat, vec4(worldNormal, 0.0)).xyz);
 
