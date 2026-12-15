@@ -82,6 +82,21 @@ std::filesystem::path content_os_path(const std::filesystem::path &contentRoot,
   }
   return contentRoot / (virtualPath + mountLength + 1U);
 }
+/// Puts the settings `document` sets into `config`: the script limits,
+/// the collision and render layers and the save limit.
+void configure_project_settings(
+    EngineConfig *config, const content::ProjectDocument &document) noexcept {
+  const ScriptLimits limits = project_script_limits(document.scriptLimits);
+  config->scriptInstructionLimit = limits.instructionLimit;
+  config->scriptMemoryLimitBytes = limits.memoryLimitBytes;
+  config->collisionLayers = document.collisionLayers;
+  config->renderLayers = document.renderLayers;
+  const content::ProjectSaveSettings &saves = document.saveSettings;
+  config->saveSlotLimitBytes =
+      saves.maxSlotMiBSet
+          ? static_cast<std::size_t>(saves.maxSlotMiB) * 1024U * 1024U
+          : runtime::kDefaultSaveSlotLimitBytes;
+}
 
 } // namespace
 
@@ -221,16 +236,7 @@ open_project(const char *path, ProjectStorage *storage,
   config->editorAssetRoot = storage->contentRoot;
   config->editorScenePath = storage->document.startupScene;
   config->mainScriptPath = storage->document.mainScript;
-  const ScriptLimits limits =
-      project_script_limits(storage->document.scriptLimits);
-  config->scriptInstructionLimit = limits.instructionLimit;
-  config->scriptMemoryLimitBytes = limits.memoryLimitBytes;
-  config->collisionLayers = storage->document.collisionLayers;
-  const content::ProjectSaveSettings &saves = storage->document.saveSettings;
-  config->saveSlotLimitBytes =
-      saves.maxSlotMiBSet
-          ? static_cast<std::size_t>(saves.maxSlotMiB) * 1024U * 1024U
-          : runtime::kDefaultSaveSlotLimitBytes;
+  configure_project_settings(config, storage->document);
   config->core.projectGuid = storage->document.guid;
 
   char message[512] = {};
@@ -294,6 +300,7 @@ void configure_without_project(EngineConfig *config) noexcept {
   config->scriptInstructionLimit = defaults.instructionLimit;
   config->scriptMemoryLimitBytes = defaults.memoryLimitBytes;
   config->collisionLayers = content::ProjectCollisionLayers{};
+  config->renderLayers = content::ProjectRenderLayers{};
   config->saveSlotLimitBytes = runtime::kDefaultSaveSlotLimitBytes;
   config->core.projectGuid = core::AssetGuid{};
 }

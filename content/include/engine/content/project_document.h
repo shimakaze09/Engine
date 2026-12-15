@@ -184,6 +184,29 @@ int find_collision_layer(const ProjectCollisionLayers &layers,
 void set_collision_layer_pair(ProjectCollisionLayers *layers, std::uint32_t a,
                               std::uint32_t b, bool collide) noexcept;
 
+/// Render layers: the 32 bits of a mesh's layers and of every culling
+/// mask, as Godot's and Unity's are.
+inline constexpr std::size_t kMaxRenderLayers = 32U;
+
+/// The project's render layer names (Godot's layer_names/3d_render), one
+/// for each bit the author named. Names only label the bits a mesh or a
+/// culling mask already carries, so naming, renaming or clearing one
+/// changes no scene. Written as the optional "rendering" object, omitted
+/// while every name is empty.
+struct ProjectRenderLayers final {
+  /// The name of each bit, or empty; the same tokens as collision layer
+  /// names, unique ignoring case.
+  char names[kMaxRenderLayers][kCollisionLayerNameCapacity] = {};
+};
+
+/// True when no render layer is named.
+bool render_layers_are_default(const ProjectRenderLayers &layers) noexcept;
+
+/// The render layer bit named `name` (matched ignoring case), or -1 when
+/// no layer has that name.
+int find_render_layer(const ProjectRenderLayers &layers,
+                      const char *name) noexcept;
+
 /// A project document's contents.
 struct ProjectDocument final {
   /// The project's name, also its file name: "<name>.project". No path
@@ -221,6 +244,8 @@ struct ProjectDocument final {
   ProjectScriptLimits scriptLimits{};
   /// The project's collision layer names and matrix.
   ProjectCollisionLayers collisionLayers{};
+  /// The project's render layer names.
+  ProjectRenderLayers renderLayers{};
   /// The project's game-save settings, if any.
   ProjectSaveSettings saveSettings{};
   /// The packages the project depends on, in the author's order; none is
@@ -267,6 +292,11 @@ read_project_document(const char *osPath, ProjectDocument *out) noexcept;
 /// names the field as the document spells it ("physics.layers[3].name").
 std::expected<void, ProjectReadFailure>
 validate_collision_layers(const ProjectCollisionLayers &layers) noexcept;
+
+/// Refuses render layer names that are not name tokens or that repeat
+/// ignoring case, naming the field as "rendering.layers[<bit>].name".
+std::expected<void, ProjectReadFailure>
+validate_render_layers(const ProjectRenderLayers &layers) noexcept;
 
 /// Checks `document` against every rule the reader enforces, so a writer
 /// never produces a file its own reader would refuse.

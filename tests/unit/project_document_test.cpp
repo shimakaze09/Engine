@@ -882,6 +882,98 @@ void check_collision_layers(engine::tests::TestContext &t) {
           "the writer refuses a name its reader would refuse");
 }
 
+/// The reference document with `rendering` appended as its last member.
+std::string with_rendering(const char *rendering) {
+  return replaced(reference_text(), "\"assets/main.lua\"\n}",
+                  (std::string("\"assets/main.lua\",\n  \"rendering\": ") +
+                   rendering + "\n}")
+                      .c_str());
+}
+
+/// Render layer names (#1492): absent leaves every layer unnamed; names
+/// read by bit, are found ignoring case and write back in one canonical
+/// order beside the physics section; the writer omits them while none is
+/// set; and the reader and writer refuse what the collision names refuse.
+void check_render_layers(engine::tests::TestContext &t) {
+  std::unique_ptr<char[]> out(
+      new (std::nothrow) char[ct::kMaxProjectDocumentBytes]);
+  std::size_t length = 0U;
+  const std::string plain = reference_text();
+  std::unique_ptr<ct::ProjectDocument> none = fresh();
+  t.check(ct::parse_project_document(plain.data(), plain.size(), none.get())
+                  .has_value() &&
+              ct::render_layers_are_default(none->renderLayers),
+          "a document with no rendering section names no render layer");
+
+  const std::string canonical = with_rendering(
+      "{\n    \"layers\": [\n      {\"bit\": 1, \"name\": \"FirstPerson\"},"
+      "\n      {\"bit\": 30, \"name\": \"UI.World\"}\n    ]\n  }");
+  std::unique_ptr<ct::ProjectDocument> read = fresh();
+  const bool parsed =
+      ct::parse_project_document(canonical.data(), canonical.size(), read.get())
+          .has_value();
+  t.check(parsed &&
+              (ct::find_render_layer(read->renderLayers, "firstperson") == 1) &&
+              (ct::find_render_layer(read->renderLayers, "UI.WORLD") == 30) &&
+              (ct::find_render_layer(read->renderLayers, "Player") == -1) &&
+              ct::collision_layers_are_default(read->collisionLayers),
+          "render names read by bit, apart from the collision names");
+  t.check(ct::format_project_document(*read, out.get(),
+                                      ct::kMaxProjectDocumentBytes, &length) &&
+              (std::string(out.get(), length) == canonical),
+          "render names write exactly their canonical text");
+  const std::string shuffled = with_rendering(
+      "{\"layers\": [{\"name\": \"UI.World\", \"bit\": 30}, {\"bit\": 1, "
+      "\"name\": \"FirstPerson\"}]}");
+  std::unique_ptr<ct::ProjectDocument> reordered = fresh();
+  t.check(ct::parse_project_document(shuffled.data(), shuffled.size(),
+                                     reordered.get())
+                  .has_value() &&
+              ct::format_project_document(*reordered, out.get(),
+                                          ct::kMaxProjectDocumentBytes,
+                                          &length) &&
+              (std::string(out.get(), length) == canonical),
+          "any order reads, and writes back in the canonical order");
+
+  struct Refusal final {
+    const char *rendering;
+    const char *field;
+    const char *what;
+  };
+  const Refusal refusals[] = {
+      {"{}", "rendering", "an empty rendering section"},
+      {"[]", "rendering", "a rendering section that is not an object"},
+      {"{\"exposure\": 1}", "rendering.exposure", "an unknown rendering key"},
+      {"{\"layers\": []}", "rendering.layers", "an empty layer list"},
+      {"{\"layers\": [{\"bit\": 32, \"name\": \"A\"}]}",
+       "rendering.layers[0].bit", "a bit past 31"},
+      {"{\"layers\": [{\"bit\": 1, \"name\": \"\"}]}",
+       "rendering.layers[0].name", "an empty name"},
+      {"{\"layers\": [{\"bit\": 1, \"name\": \"A\"}, {\"bit\": 1, "
+       "\"name\": \"B\"}]}",
+       "rendering.layers[1].bit", "a repeated bit"},
+      {"{\"layers\": [{\"bit\": 1, \"name\": \"a/b\"}]}",
+       "rendering.layers[1].name", "a name that is not a token"},
+      {"{\"layers\": [{\"bit\": 1, \"name\": \"Sky\"}, {\"bit\": 2, "
+       "\"name\": \"SKY\"}]}",
+       "rendering.layers[2].name", "a name repeated ignoring case"},
+  };
+  for (const Refusal &refusal : refusals) {
+    char label[160] = {};
+    std::snprintf(label, sizeof(label),
+                  "a render layer section with %s is "
+                  "refused",
+                  refusal.what);
+    t.check(refused_for(with_rendering(refusal.rendering), refusal.field),
+            label);
+  }
+  std::snprintf(read->renderLayers.names[9],
+                sizeof(read->renderLayers.names[9]), "%s", "a/b");
+  t.check(!ct::format_project_document(*read, out.get(),
+                                       ct::kMaxProjectDocumentBytes, &length),
+          "the writer refuses a render name its reader would refuse");
+}
+
 int main() {
   engine::tests::TestContext t;
   check_round_trip(t);
@@ -889,6 +981,7 @@ int main() {
   check_save_settings(t);
   check_packages(t);
   check_collision_layers(t);
+  check_render_layers(t);
   check_refusals(t);
   check_engine_stamp(t);
   check_scene_bounds(t);

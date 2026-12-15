@@ -851,8 +851,12 @@ a mesh outside it casts none of that light's shadow either
 of these: `engine.set_render_layers(e, mask)`, `set_cast_shadows(e, on)`,
 `set_receive_shadows(e, on)`, `set_camera_culling_mask(e, mask)` and
 `set_light_culling_mask(e, mask)`, each with its `get_` twin, a mask being
-an integer of 32 bits (`engine_integration_lua_render_layers`). Render
-layers are not named yet.
+an integer of 32 bits (`engine_integration_lua_render_layers`). A project
+names its render layers in Edit > Project Settings... > Rendering, as
+Godot's `layer_names/3d_render` do, apart from its collision layers; the
+names only label the bits, and the Inspector's render layer and culling
+mask checkboxes show them (`engine_unit_project_document`,
+`engine_unit_editor_project_settings`).
 
 A camera's **Overlay Layers**, none by default, are drawn over its
 finished image instead of into the scene, after exposure, the display

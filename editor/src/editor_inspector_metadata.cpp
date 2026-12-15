@@ -455,10 +455,9 @@ const char *inspector_layer_name(std::uint32_t index,
   if (index >= kInspectorLayerCount) {
     return nullptr;
   }
-  if (set == LayerNameSet::Render) {
-    return kNames[index];
-  }
-  const char *name = runtime::project_collision_layers().names[index];
+  const char *name = (set == LayerNameSet::Render)
+                         ? runtime::project_render_layers().names[index]
+                         : runtime::project_collision_layers().names[index];
   return (name[0] != '\0') ? name : kNames[index];
 }
 

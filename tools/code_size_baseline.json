@@ -1,7 +1,6 @@
 {
  "files": {
   "audio/src/audio.cpp": 1032,
-  "content/src/project_document.cpp": 1155,
   "core/src/json.cpp": 1911,
   "physics/src/convex_hull.cpp": 1108,
   "physics/src/narrow_phase.cpp": 1064,
@@ -85,21 +84,12 @@
   },
   "content/src/project_document.cpp": {
    "format_project_document": {
-    "cognitive": [66],
-    "lines": [138],
-    "nesting": [5]
+    "cognitive": [26],
+    "lines": [92]
    },
    "parse_project_document": {
-    "cognitive": [70],
-    "lines": [237]
-   },
-   "read_physics": {
-    "cognitive": [59],
-    "lines": [101],
-    "nesting": [5]
-   },
-   "validate_collision_layers": {
-    "nesting": [5]
+    "cognitive": [68],
+    "lines": [235]
    },
    "validate_project_document": {
     "cognitive": [44],
@@ -951,8 +941,8 @@
   },
   "runtime/src/project.cpp": {
    "open_project": {
-    "cognitive": [45],
-    "lines": [151]
+    "cognitive": [44],
+    "lines": [142]
    }
   },
   "runtime/src/project_create.cpp": {

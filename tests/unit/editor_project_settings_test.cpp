@@ -50,6 +50,7 @@
 #include <system_error>
 
 #include "../test_harness.h"
+#include "editor_inspector_metadata.h"
 #include "editor_project_settings.h"
 #include "engine/content/project_document.h"
 #include "engine/core/cvar.h"
@@ -527,6 +528,59 @@ void check_combined_save(const fs::path &root) {
       engine::runtime::kDefaultSaveSlotLimitBytes));
 }
 
+/// Render layer names (#1492): a refused name stops the save with nothing
+/// written or applied; a valid set is written, becomes the project's render
+/// layers and labels the Inspector's render bits; clearing them back
+/// leaves the document byte-identical.
+void check_rendering(const fs::path &root) {
+  const fs::path file = root / "Rendering.project";
+  const std::string original = write_plain_project(file);
+  check(!original.empty(), "write a project for the render names");
+  const std::string path = file.string();
+  engine::runtime::set_project_render_layers(ct::ProjectRenderLayers{});
+  std::unique_ptr<ct::ProjectDocument> doc(new (std::nothrow)
+                                               ct::ProjectDocument());
+  if ((doc == nullptr) ||
+      !ct::read_project_document(path.c_str(), doc.get()).has_value()) {
+    check(false, "read the project for its render drafts");
+    return;
+  }
+  const ProjectSettingsDrafts saved = project_settings_drafts(*doc);
+  ProjectSettingsDrafts drafts = saved;
+  std::snprintf(drafts.renderLayers.names[1],
+                sizeof(drafts.renderLayers.names[1]), "%s", "Body");
+  std::snprintf(drafts.renderLayers.names[2],
+                sizeof(drafts.renderLayers.names[2]), "%s", "BODY");
+  char problem[160] = {};
+  check(project_rendering_problem(drafts.renderLayers, problem,
+                                  sizeof(problem)) &&
+            (std::strncmp(problem, "Layer 2's name", 14U) == 0),
+        "a repeated render name is a problem naming its layer");
+  check(!save_project_settings_drafts(path.c_str(), drafts, saved, nullptr) &&
+            (read_all(file) == original) &&
+            ct::render_layers_are_default(
+                engine::runtime::project_render_layers()),
+        "a refused render name stops the save: nothing written or applied");
+  drafts.renderLayers.names[2][0] = '\0';
+  check(save_project_settings_drafts(path.c_str(), drafts, saved, nullptr) &&
+            ct::read_project_document(path.c_str(), doc.get()).has_value() &&
+            (ct::find_render_layer(doc->renderLayers, "body") == 1) &&
+            ct::collision_layers_are_default(doc->collisionLayers),
+        "render names are written to the document's rendering section");
+  check((ct::find_render_layer(engine::runtime::project_render_layers(),
+                               "Body") == 1) &&
+            (std::strcmp(inspector_layer_name(1U, LayerNameSet::Render),
+                         "Body") == 0) &&
+            (std::strcmp(inspector_layer_name(2U, LayerNameSet::Render),
+                         "Layer 2") == 0),
+        "the saved names label the Inspector's render bits");
+  const ProjectSettingsDrafts now = project_settings_drafts(*doc);
+  check(save_project_settings_drafts(path.c_str(), saved, now, nullptr) &&
+            (read_all(file) == original),
+        "clearing the render names leaves the document byte-identical");
+  engine::runtime::set_project_render_layers(ct::ProjectRenderLayers{});
+}
+
 } // namespace
 
 int main() {
@@ -558,6 +612,7 @@ int main() {
   check_window(root);
   check_window_layout(root);
   check_combined_save(root);
+  check_rendering(root);
 
   fs::remove_all(root, ec);
   ImGui::DestroyContext();
