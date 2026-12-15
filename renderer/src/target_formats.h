@@ -19,15 +19,16 @@ inline constexpr TargetFormats kSceneFormats{.colorCount = 1U,
                                              .hasDepth = true,
                                              .depth = TextureFormat::Depth24};
 
-/// The G-buffer: albedo, normals and roughness, then emissive and
-/// occlusion, over depth. The emissive is HDR, as the scene is: emission
-/// above 1 is what bloom picks up, and an 8-bit target would clamp it on
-/// every deferred surface while the same material glows when
-/// forward-shaded.
+/// The G-buffer: albedo, normals and roughness, emissive and occlusion,
+/// then the surface's render layers, over depth. The emissive is HDR, as
+/// the scene is: emission above 1 is what bloom picks up, and an 8-bit
+/// target would clamp it on every deferred surface while the same material
+/// glows when forward-shaded. The layers are the mesh's 32-bit mask a byte
+/// a channel, which UNORM8 stores exactly (n / 255 reads back as n).
 inline constexpr TargetFormats kGBufferFormats{
-    .colorCount = 3U,
+    .colorCount = 4U,
     .colors = {TextureFormat::RGBA8, TextureFormat::RGBA16F,
-               TextureFormat::RGBA16F},
+               TextureFormat::RGBA16F, TextureFormat::RGBA8},
     .hasDepth = true,
     .depth = TextureFormat::Depth24};
 

@@ -379,10 +379,12 @@ int verify_pack_light_data() {
   namespace er = engine::renderer;
 
   // The shader hardcodes these as TILE_MAX_POINT_LIGHTS=32 and
-  // LIGHT_DATA_SPOT_ROW=128 with 13-float rows; lock them here.
+  // LIGHT_DATA_SPOT_ROW=128 with 15-float rows, the culling mask's halves
+  // at 13 and 14; lock them here.
   static_assert(er::kMaxPointLightsPerTile == 32);
   static_assert(er::kMaxSpotLightsPerTile == 16);
-  static_assert(er::kLightDataTexWidth == 13);
+  static_assert(er::kLightDataTexWidth == 15);
+  static_assert(er::kLightDataLayersColumn == 13);
   static_assert(er::kLightDataSpotRow == 128);
   static_assert(er::kLightDataTexHeight == 192);
 
@@ -396,6 +398,7 @@ int verify_pack_light_data() {
   lights.pointLights[1].color = engine::math::Vec3(1.0F, 0.0F, 1.0F);
   lights.pointLights[1].intensity = 2.5F;
   lights.pointLights[1].radius = 7.5F;
+  lights.pointLights[1].layers = 0x80010003U;
 
   lights.spotLightCount = 1U;
   lights.spotLights[0].position = engine::math::Vec3(10.0F, 20.0F, 30.0F);
@@ -405,6 +408,7 @@ int verify_pack_light_data() {
   lights.spotLights[0].radius = 15.0F;
   lights.spotLights[0].innerConeAngle = 0.25F;
   lights.spotLights[0].outerConeAngle = 0.5F;
+  lights.spotLights[0].layers = 0xFFFF0000U;
 
   std::vector<float> buffer(er::kLightDataBufferSize, -1.0F);
 
@@ -422,20 +426,21 @@ int verify_pack_light_data() {
 
   const auto rowW = static_cast<std::size_t>(er::kLightDataTexWidth);
 
-  // Point light row 0: posXYZ, colorRGB, intensity, radius, zero padding.
-  const float expectedPoint0[13] = {1.0F, 2.0F,  3.0F,   0.5F, 0.25F,
-                                    0.125F, 4.0F, 9.0F, 0.0F, 0.0F,
-                                    0.0F,   0.0F, 0.0F};
+  // Point light row 0: posXYZ, colorRGB, intensity, radius, zero
+  // padding, then the default every-layer mask as its two 16-bit halves.
+  const float expectedPoint0[15] = {1.0F,   2.0F, 3.0F, 0.5F,     0.25F,
+                                    0.125F, 4.0F, 9.0F, 0.0F,     0.0F,
+                                    0.0F,   0.0F, 0.0F, 65535.0F, 65535.0F};
   for (std::size_t x = 0U; x < rowW; ++x) {
     if (buffer[x] != expectedPoint0[x]) {
       return 503;
     }
   }
 
-  // Point light row 1.
-  const float expectedPoint1[13] = {-1.0F, -2.0F, -3.0F, 1.0F, 0.0F,
+  // Point light row 1, its mask 0x80010003 as 0x0003 and 0x8001.
+  const float expectedPoint1[15] = {-1.0F, -2.0F, -3.0F, 1.0F, 0.0F,
                                     1.0F,  2.5F,  7.5F,  0.0F, 0.0F,
-                                    0.0F,  0.0F,  0.0F};
+                                    0.0F,  0.0F,  0.0F,  3.0F, 32769.0F};
   for (std::size_t x = 0U; x < rowW; ++x) {
     if (buffer[rowW + x] != expectedPoint1[x]) {
       return 504;
@@ -449,12 +454,13 @@ int verify_pack_light_data() {
     }
   }
 
-  // Spot light row: posXYZ, dirXYZ, colorRGB, intensity, radius, cones.
-  // Cone texels hold cosines of the stored radian angles because the shader
-  // compares them against dot(L, -spotDir).
-  const float expectedSpot0[13] = {10.0F, 20.0F, 30.0F, 0.0F,  -1.0F,
-                                   0.0F,  0.75F, 0.5F,  0.25F, 6.0F,
-                                   15.0F, std::cos(0.25F), std::cos(0.5F)};
+  // Spot light row: posXYZ, dirXYZ, colorRGB, intensity, radius, cones,
+  // mask. Cone texels hold cosines of the stored radian angles because the
+  // shader compares them against dot(L, -spotDir).
+  const float expectedSpot0[15] = {
+      10.0F, 20.0F,           30.0F,          0.0F,  -1.0F,
+      0.0F,  0.75F,           0.5F,           0.25F, 6.0F,
+      15.0F, std::cos(0.25F), std::cos(0.5F), 0.0F,  65535.0F};
   const std::size_t spotBase =
       static_cast<std::size_t>(er::kLightDataSpotRow) * rowW;
   for (std::size_t x = 0U; x < rowW; ++x) {

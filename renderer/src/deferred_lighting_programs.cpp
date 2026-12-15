@@ -27,6 +27,7 @@ bool resolve_scene_params(DeferredLightingProgram &program,
   program.gbufferNormalLoc = required_param(&ok, dev, p, "uGBufferNormal");
   program.gbufferEmissiveLoc = required_param(&ok, dev, p, "uGBufferEmissive");
   program.gbufferDepthLoc = required_param(&ok, dev, p, "uGBufferDepth");
+  program.gbufferLayersLoc = required_param(&ok, dev, p, "uGBufferLayers");
   program.lightTableLoc = required_param(&ok, dev, p, "uLightTable");
   program.tileCountXLoc = required_param(&ok, dev, p, "uTileCountX");
   program.tileCountYLoc = dev->shader_param(p, "uTileCountY");

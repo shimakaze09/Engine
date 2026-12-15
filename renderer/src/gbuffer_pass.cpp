@@ -128,6 +128,12 @@ void upload_material(GBufferDraw &draw, const GBufferProgram &program,
   if (program.emissive.valid()) {
     dev->set_param_vec3(program.emissive, &material.emissive.x);
   }
+  // Batches share one draw's layers: commands on different layers never
+  // instance together (draw_commands_instance_compatible).
+  const float layers[4] = {static_cast<float>(command.layers & 0xFFFFU),
+                           static_cast<float>(command.layers >> 16U), 0.0F,
+                           0.0F};
+  dev->set_param_vec4(program.renderLayers, layers);
   bind_albedo(draw, program, command);
   upload_material_texture_slots(program.material, dev, material,
                                 draw.ctx.backend.fallbackTexture2D,

@@ -222,6 +222,41 @@ void draw_reflected_section(runtime::Entity entity, ComponentEditType type,
                          });
 }
 
+/// The directional-or-point Light section: its type, its reflected rows
+/// and the render layers it lights.
+void draw_light_section(runtime::Entity entity, SectionAccess access) noexcept {
+  draw_component_section(
+      entity, ComponentEditType::Light, "Light", &ComponentEditSnapshot::light,
+      access.authored, access.live, true, [](runtime::LightComponent &c) {
+        bool modified = draw_light_type_combo(c);
+        modified = draw_reflected_component_fields(
+                       "engine::runtime::LightComponent", &c, g_showAdvanced) ||
+                   modified;
+        draw_layer_mask_field("Culling Mask", c.cullingMask, &modified,
+                              LayerNameSet::Render);
+        return modified;
+      });
+}
+
+/// A point or spot light section: the reflected rows of `typeName`, then
+/// the render layers the light lights.
+template <typename Component>
+void draw_masked_light_section(runtime::Entity entity, ComponentEditType type,
+                               const char *sectionLabel,
+                               Component ComponentEditSnapshot::*member,
+                               const char *typeName,
+                               SectionAccess access) noexcept {
+  draw_component_section(
+      entity, type, sectionLabel, member, access.authored, access.live, true,
+      [typeName](Component &c) {
+        bool modified =
+            draw_reflected_component_fields(typeName, &c, g_showAdvanced);
+        draw_layer_mask_field("Culling Mask", c.cullingMask, &modified,
+                              LayerNameSet::Render);
+        return modified;
+      });
+}
+
 /// The sections of the views that render the scene off screen, the
 /// Reflection Probe and the Scene Capture, each with its culling mask.
 void draw_offscreen_view_sections(runtime::Entity entity, bool authoredEditable,
@@ -339,14 +374,7 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
               modified;
       });
 
-  draw_component_section(
-      entity, ComponentEditType::Light, "Light", &ComponentEditSnapshot::light,
-      authoredEditable, liveEditable, true, [](runtime::LightComponent &c) {
-        bool modified = draw_light_type_combo(c);
-        return draw_reflected_component_fields("engine::runtime::LightComponent",
-                                               &c, g_showAdvanced) ||
-              modified;
-      });
+  draw_light_section(entity, access);
 
   draw_scene_look_sections(entity, authoredEditable);
 
@@ -361,12 +389,12 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
         return modified;
       });
 
-  draw_reflected_section(entity, ComponentEditType::PointLight, "Point Light",
-                         &ComponentEditSnapshot::pointLight,
-                         kPointLightTypeName, access);
-  draw_reflected_section(entity, ComponentEditType::SpotLight, "Spot Light",
-                         &ComponentEditSnapshot::spotLight, kSpotLightTypeName,
-                         access);
+  draw_masked_light_section(entity, ComponentEditType::PointLight,
+                            "Point Light", &ComponentEditSnapshot::pointLight,
+                            kPointLightTypeName, access);
+  draw_masked_light_section(entity, ComponentEditType::SpotLight, "Spot Light",
+                            &ComponentEditSnapshot::spotLight,
+                            kSpotLightTypeName, access);
 
   draw_offscreen_view_sections(entity, authoredEditable, liveEditable);
 

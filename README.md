@@ -836,6 +836,13 @@ which leaves the meshes on no layer of it out of their bake or capture,
 so a mirror can leave out the player's own body
 (`engine_integration_render_prep_layers`,
 `engine_integration_offscreen_draws_gpu`,
+`engine_unit_render_layer_serialization`). A Light, Point Light and
+Spot Light have a **Culling Mask** too, every layer by default, and light
+only the meshes on a layer of it, as Unity's light culling mask and
+Godot's `light_cull_mask` do, on the deferred and the forward path alike;
+a mesh outside it still casts that light's shadow
+(`engine_integration_light_culling_mask_gpu`,
+`engine_unit_forward_light_selection`, `engine_unit_light_culling`,
 `engine_unit_render_layer_serialization`). A project names its render
 layers in Edit > Project Settings... > Rendering, as Godot's
 `layer_names/3d_render` do, apart from its collision layers; the names

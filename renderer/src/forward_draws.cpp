@@ -102,11 +102,13 @@ bool draw_instanced(FrameFlushContext &ctx, ForwardDraws &draws,
                                 batch)) {
     return false;
   }
-  math::Vec3 center{};
-  float radius = 0.0F;
-  batch_light_bounds(ctx.commandBufferView, batch, mesh, &center, &radius);
-  select_forward_draw_lights(draws.program, backend, dev, center, radius,
-                             &bindings);
+  // Every command of a batch is on the same layers
+  // (draw_commands_instance_compatible).
+  ForwardDrawReach reach{};
+  reach.layers = ctx.commandBufferView.data[batch.first].layers;
+  batch_light_bounds(ctx.commandBufferView, batch, mesh, &reach.center,
+                     &reach.radius);
+  select_forward_draw_lights(draws.program, backend, dev, reach, &bindings);
   if (viaProgram) {
     dev->bind_program(programs.instancedProgram);
   } else {

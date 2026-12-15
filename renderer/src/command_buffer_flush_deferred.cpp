@@ -75,6 +75,46 @@ DeviceTextureHandle create_r32f_data_texture(const RenderDevice *dev,
   return dev->create_texture(desc);
 }
 
+/// Uploads the directional lights the deferred lighting shades: the
+/// count always, so a scene that loses its suns stops shading them, then
+/// each sun's direction and its colour with the intensity premultiplied.
+/// The two w components carry the sun's culling mask, low and high 16
+/// bits.
+void upload_deferred_suns(const RenderDevice *dev,
+                          const DeferredLightingProgram &light,
+                          const SceneLightData &lights) noexcept {
+  const std::size_t dirCount =
+      std::min(lights.directionalLightCount, kMaxDirectionalLights);
+  if (light.dirLightCountLoc.valid()) {
+    dev->set_param_i32(light.dirLightCountLoc,
+                       static_cast<std::int32_t>(dirCount));
+  }
+  if ((dirCount == 0U) || (dev->set_param_vec4_array == nullptr)) {
+    return;
+  }
+  float direction[kMaxDirectionalLights * 4U] = {};
+  float color[kMaxDirectionalLights * 4U] = {};
+  for (std::size_t i = 0U; i < dirCount; ++i) {
+    const auto &sun = lights.directionalLights[i];
+    direction[(i * 4U) + 0U] = sun.direction.x;
+    direction[(i * 4U) + 1U] = sun.direction.y;
+    direction[(i * 4U) + 2U] = sun.direction.z;
+    direction[(i * 4U) + 3U] = static_cast<float>(sun.layers & 0xFFFFU);
+    color[(i * 4U) + 0U] = sun.color.x * sun.intensity;
+    color[(i * 4U) + 1U] = sun.color.y * sun.intensity;
+    color[(i * 4U) + 2U] = sun.color.z * sun.intensity;
+    color[(i * 4U) + 3U] = static_cast<float>(sun.layers >> 16U);
+  }
+  if (light.dirLightDirLoc.valid()) {
+    dev->set_param_vec4_array(light.dirLightDirLoc, direction,
+                              static_cast<std::int32_t>(dirCount));
+  }
+  if (light.dirLightColorLoc.valid()) {
+    dev->set_param_vec4_array(light.dirLightColorLoc, color,
+                              static_cast<std::int32_t>(dirCount));
+  }
+}
+
 /// What the lighting draw reads of this view's light table: the tile grid
 /// and the table's row length in tiles. All zero when there is no table.
 struct LightTableFrame final {
@@ -313,14 +353,16 @@ void flush_deferred_path(FrameFlushContext &ctx,
       dev->bind_program(light.program);
 
       // Bind G-Buffer textures on slots 0-3, the light table on slot 4,
-      // SSAO on slot 5 (the shadow arrays and point cubes hold 7-12, IBL
-      // 13-15).
+      // SSAO on slot 5, the G-buffer's render layers on 6 (the shadow
+      // arrays and point cubes hold 7-12, IBL 13-15).
       dev->bind_texture_slot(0U, pass_resource_texture(passRes.gbufferAlbedo));
       dev->bind_texture_slot(1U, pass_resource_texture(passRes.gbufferNormal));
       dev->bind_texture_slot(2U,
                              pass_resource_texture(passRes.gbufferEmissive));
       dev->bind_texture_slot(3U, pass_resource_texture(passRes.gbufferDepth));
       dev->bind_texture_slot(4U, targets.lightTable);
+      dev->bind_texture_slot(static_cast<std::uint32_t>(kDeferredLayersUnit),
+                             pass_resource_texture(passRes.gbufferLayers));
 
       dev->bind_texture_slot(5U, ssaoEnabled ? ctx.ambientOcclusion
                                              : backend.fallbackTexture2D);
@@ -335,6 +377,8 @@ void flush_deferred_path(FrameFlushContext &ctx,
         dev->set_param_i32(light.gbufferDepthLoc, 3);
       if (light.lightTableLoc.valid())
         dev->set_param_i32(light.lightTableLoc, 4);
+      if (light.gbufferLayersLoc.valid())
+        dev->set_param_i32(light.gbufferLayersLoc, kDeferredLayersUnit);
 
       // Sampler units are assigned even when IBL is off: a samplerCube
       // uniform left at its default unit 0 aliases the sampler2D G-buffer
@@ -521,35 +565,7 @@ void flush_deferred_path(FrameFlushContext &ctx,
       // colour here (the forward path multiplies it in the shader from a
       // packed colour+intensity array). The count always uploads, so a
       // scene that loses its suns stops shading them.
-      {
-        const std::size_t dirCount =
-            std::min(lights.directionalLightCount, kMaxDirectionalLights);
-        if (light.dirLightCountLoc.valid()) {
-          dev->set_param_i32(light.dirLightCountLoc,
-                             static_cast<std::int32_t>(dirCount));
-        }
-        if ((dirCount > 0U) && (dev->set_param_vec4_array != nullptr)) {
-          float direction[kMaxDirectionalLights * 4U] = {};
-          float color[kMaxDirectionalLights * 4U] = {};
-          for (std::size_t i = 0U; i < dirCount; ++i) {
-            const auto &sun = lights.directionalLights[i];
-            direction[(i * 4U) + 0U] = sun.direction.x;
-            direction[(i * 4U) + 1U] = sun.direction.y;
-            direction[(i * 4U) + 2U] = sun.direction.z;
-            color[(i * 4U) + 0U] = sun.color.x * sun.intensity;
-            color[(i * 4U) + 1U] = sun.color.y * sun.intensity;
-            color[(i * 4U) + 2U] = sun.color.z * sun.intensity;
-          }
-          if (light.dirLightDirLoc.valid()) {
-            dev->set_param_vec4_array(light.dirLightDirLoc, direction,
-                                      static_cast<std::int32_t>(dirCount));
-          }
-          if (light.dirLightColorLoc.valid()) {
-            dev->set_param_vec4_array(light.dirLightColorLoc, color,
-                                      static_cast<std::int32_t>(dirCount));
-          }
-        }
-      }
+      upload_deferred_suns(dev, light, lights);
 
       if (light.cameraPosLoc.valid()) {
         dev->set_param_vec3(light.cameraPosLoc,
@@ -590,6 +606,8 @@ void flush_deferred_path(FrameFlushContext &ctx,
       for (std::uint32_t slot = 0U; slot <= 4U; ++slot) {
         dev->bind_texture_slot(slot, kInvalidDeviceTexture);
       }
+      dev->bind_texture_slot(static_cast<std::uint32_t>(kDeferredLayersUnit),
+                             kInvalidDeviceTexture);
       if (dlIblEnabled) {
         dev->bind_texture_slot(kIblIrradianceUnit, kInvalidDeviceTexture);
         dev->bind_texture_slot(kIblPrefilteredUnit, kInvalidDeviceTexture);
