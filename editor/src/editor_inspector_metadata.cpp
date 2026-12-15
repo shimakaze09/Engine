@@ -135,6 +135,14 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "or hull bounds.",
      0.02F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
 
+    {"engine::runtime::DecalComponent", "size", "Size", "Decal",
+     "The box's width, depth and length in metres along the object's X, Y "
+     "and Z, before its scale; it projects down Y.",
+     0.02F, 0.001F, 1000.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::DecalComponent", "sortOrder", "Sort Order", "Decal",
+     "Where decals overlap, a higher order draws over a lower.", 0.0F, 0.0F,
+     0.0F, InspectorWidget::Auto, false, false},
+
     {"engine::runtime::PointLightComponent", "color", "Color", "Light", nullptr,
      0.0F, 0.0F, 0.0F, InspectorWidget::Color, false, false},
     {"engine::runtime::PointLightComponent", "radius", "Range", "Light",
@@ -344,6 +352,10 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
      "Finishes the image with its Post Profile while the camera stands in "
      "its box, blending in over Blend Distance outside it; higher Priority "
      "applies over lower, and Global covers the whole scene."},
+    {"engine::runtime::DecalComponent", "Decal", "Rendering",
+     "Projects its material's colour onto the surfaces inside its box, "
+     "down the object's -Y axis; Render Layers limit which surfaces it "
+     "covers, and a higher Sort Order draws over a lower."},
     {"engine::runtime::SceneCaptureComponent", "Scene Capture", "Rendering",
      "Renders the scene from this object's transform into a texture."},
     {"engine::runtime::FoliagePatchComponent", "Foliage Patch", "Rendering",

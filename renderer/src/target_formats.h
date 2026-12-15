@@ -37,6 +37,11 @@ inline constexpr TargetFormats kGBufferFormats{
 inline constexpr TargetFormats kFinalColorFormats{
     .colorCount = 1U, .colors = {TextureFormat::RGBA8}};
 
+/// The G-buffer's albedo alone, which the decal pass draws into while it
+/// samples the G-buffer's depth and layers.
+inline constexpr TargetFormats kGBufferAlbedoFormats{
+    .colorCount = 1U, .colors = {TextureFormat::RGBA8}};
+
 /// The raw and the blurred ambient occlusion, one channel each.
 inline constexpr TargetFormats kOcclusionFormats{
     .colorCount = 1U, .colors = {TextureFormat::R32F}};

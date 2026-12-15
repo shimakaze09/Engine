@@ -116,7 +116,8 @@ void check_engine_commands_are_described() noexcept {
                                        "gpu_memory",
                                        "frame_passes",
                                        "device_calls",
-                                       "device_pipelines"};
+                                       "device_pipelines",
+                                       "decal_draws"};
   ConsoleCommandSpec specs[128] = {};
   const std::size_t count = engine::core::console_get_specs(specs, 128U);
   expect(count == std::size(kExpected), "exactly the engine's commands");
@@ -165,6 +166,11 @@ void check_engine_commands_are_described() noexcept {
              (pipelines.type == ConsoleValueType::Integer) &&
              (pipelines.integer >= 0),
          "device_pipelines returns the last frame's pipeline keys");
+  const ConsoleResult decals = run("decal_draws");
+  expect(decals.ran && decals.ok &&
+             (decals.type == ConsoleValueType::Integer) &&
+             (decals.integer >= 0),
+         "decal_draws returns the last frame's decals");
   if (emitters != nullptr) {
     engine::runtime::unregister_agent_particle_commands(*emitters);
   }

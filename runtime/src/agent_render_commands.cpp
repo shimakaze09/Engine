@@ -5,8 +5,9 @@
 // same for its buffers; frame_passes, how many passes the last frame
 // opened against how many one frame may; device_calls, the binds,
 // parameter uploads and draws the last frame made through the device's
-// table against the calls one more draw may add; and device_pipelines, the
-// distinct pipeline keys its draws used.
+// table against the calls one more draw may add; device_pipelines, the
+// distinct pipeline keys its draws used; and decal_draws, the decals the
+// last frame drew and the time their pass took.
 
 #include "agent_commands.h"
 
@@ -115,6 +116,25 @@ void cmd_device_pipelines(const char *const *, int, void *) noexcept {
       static_cast<std::int64_t>(stats.devicePipelines));
 }
 
+constexpr core::ConsoleCommandSpec kDecalDrawsSpec{
+    "decal_draws",
+    "Report the decals the last frame drew and the GPU time their pass took",
+    nullptr,
+    0U,
+    core::ConsoleValueType::Integer,
+    "The decals the last frame drew; 0 before a frame or on a forward frame",
+    false};
+
+void cmd_decal_draws(const char *const *, int, void *) noexcept {
+  const renderer::RendererFrameStats stats =
+      renderer::renderer_get_last_frame_stats();
+  char text[96] = {};
+  std::snprintf(text, sizeof(text), "%u decals, %.3f ms", stats.decalDraws,
+                static_cast<double>(stats.gpuDecalMs));
+  core::console_print(text);
+  core::console_return_integer(static_cast<std::int64_t>(stats.decalDraws));
+}
+
 } // namespace
 
 void register_agent_render_commands() noexcept {
@@ -126,6 +146,8 @@ void register_agent_render_commands() noexcept {
       core::console_register(kDeviceCallsSpec, &cmd_device_calls, nullptr));
   static_cast<void>(core::console_register(kDevicePipelinesSpec,
                                            &cmd_device_pipelines, nullptr));
+  static_cast<void>(
+      core::console_register(kDecalDrawsSpec, &cmd_decal_draws, nullptr));
 }
 
 } // namespace engine::runtime

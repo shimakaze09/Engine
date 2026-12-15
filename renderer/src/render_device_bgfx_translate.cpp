@@ -68,11 +68,15 @@ constexpr std::array<std::uint64_t, 4> kDepthTestBits = {
     BGFX_STATE_DEPTH_TEST_ALWAYS};
 
 // Indexed by BlendMode.
-constexpr std::array<std::uint64_t, 5> kBlendBits = {
-    0U, BGFX_STATE_BLEND_ALPHA,
+constexpr std::array<std::uint64_t, 6> kBlendBits = {
+    0U,
+    BGFX_STATE_BLEND_ALPHA,
     BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_ONE),
     BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA),
-    BGFX_STATE_BLEND_MULTIPLY};
+    BGFX_STATE_BLEND_MULTIPLY,
+    BGFX_STATE_BLEND_FUNC_SEPARATE(
+        BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_INV_SRC_ALPHA,
+        BGFX_STATE_BLEND_ZERO, BGFX_STATE_BLEND_ONE)};
 
 // Indexed by CullMode. Engine meshes wind counter-clockwise front faces
 // (GL default), so culling back faces means culling clockwise triangles.

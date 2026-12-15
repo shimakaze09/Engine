@@ -16,6 +16,7 @@
 #include "engine/math/vec4.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/shadow_map.h"
+#include "interpolated_transform.h"
 
 namespace engine::runtime {
 
@@ -252,30 +253,6 @@ renderer::Material draw_material(const RenderPrepChunkJobData &jobData,
   return material;
 }
 
-/// The entity's model matrix at the frame's interpolation point between
-/// its previous fixed step and this one.
-math::Mat4 interpolated_model(const RenderPrepChunkJobData &jobData,
-                              Entity entity,
-                              const WorldTransform &current) noexcept {
-  math::Vec3 previousPosition{};
-  math::Quat previousRotation{};
-  math::Vec3 previousScale{};
-  if ((jobData.interpolationAlpha >= 1.0F) ||
-      !jobData.world->get_previous_world_trs(entity, &previousPosition,
-                                             &previousRotation,
-                                             &previousScale)) {
-    return current.matrix;
-  }
-  const float alpha = jobData.interpolationAlpha;
-  return math::compose_trs(
-      math::add(previousPosition,
-                math::mul(math::sub(current.position, previousPosition),
-                          alpha)),
-      math::slerp(previousRotation, current.rotation, alpha),
-      math::add(previousScale,
-                math::mul(math::sub(current.scale, previousScale), alpha)));
-}
-
 bool same_matrix(const math::Mat4 &a, const math::Mat4 &b) noexcept {
   for (std::size_t c = 0U; c < 4U; ++c) {
     const math::Vec4 &x = a.columns[c];
@@ -473,7 +450,8 @@ void emit_mesh_draw(const RenderPrepChunkJobData &jobData,
   command.entity = entity.index;
   command.mesh = runtimeMesh;
   command.material = draw_material(jobData, meshComponent);
-  command.modelMatrix = interpolated_model(jobData, entity, transform);
+  command.modelMatrix = interpolated_world_matrix(
+      *jobData.world, entity, transform, jobData.interpolationAlpha);
   static_assert(renderer::kInvalidSkinPalette == kInvalidAnimSlot,
                 "paletteSlot passes through to DrawCommand unchanged, so the "
                 "two invalid sentinels must stay numerically equal");

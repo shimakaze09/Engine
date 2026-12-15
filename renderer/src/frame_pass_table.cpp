@@ -10,6 +10,7 @@
 #include "command_buffer_flush_internal.h"
 #include "command_buffer_post_resources.h"
 #include "debug_overlay_pass.h"
+#include "decal_pass.h"
 #include "deferred_lighting_pass.h"
 #include "dof_pass.h"
 #include "forward_over_pass.h"
@@ -87,6 +88,25 @@ void run_gbuffer(FrameFlushContext &ctx) noexcept {
 constexpr FramePassLifecycle kGBufferState =
     make_frame_pass_lifecycle<GBufferPassResources, &init_gbuffer_pass,
                               &resolve_gbuffer_pass, &release_gbuffer_pass>();
+
+const DecalDrawList *view_decals(const FrameFlushContext &ctx) noexcept {
+  return (ctx.viewDesc != nullptr) ? ctx.viewDesc->decals : nullptr;
+}
+
+/// Decals draw only into the deferred path's G-buffer.
+bool draws_decals(const FrameFlushContext &ctx) noexcept {
+  return ctx.deferred && decal_list_draws(view_decals(ctx));
+}
+
+/// Covers the G-buffer's albedo with the view's decals.
+void run_decals(FrameFlushContext &ctx) noexcept {
+  flush_decal_pass(ctx, frame_pass_state<DecalPassResources>(ctx.passState),
+                   *view_decals(ctx));
+}
+
+constexpr FramePassLifecycle kDecalState =
+    make_frame_pass_lifecycle<DecalPassResources, &init_decal_pass,
+                              &resolve_decal_pass, &release_decal_pass>();
 
 /// Lights the G-buffer into the scene colour.
 void run_deferred_lighting(FrameFlushContext &ctx) noexcept {
@@ -332,10 +352,11 @@ constexpr const char *kPresentRow = "present";
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 20> kEnginePasses{{
+constexpr std::array<FramePass, 21> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &run_shadows, kShadowState},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &run_scene_captures},
     {kGBufferRow, 0U, kGBuffer, &is_deferred, &run_gbuffer, kGBufferState},
+    {"decals", kGBuffer, kGBuffer, &draws_decals, &run_decals, kDecalState},
     {"ssao", kGBuffer, kAmbientOcclusion, &occludes, &run_ssao, kSsaoState},
     {kDeferredPathRow, kShadowMaps | kGBuffer | kAmbientOcclusion,
      kSceneColor | kSceneDepth, &is_deferred, &run_deferred_lighting,

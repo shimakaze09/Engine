@@ -124,7 +124,16 @@ void test_success_shutdown_releases_all() noexcept {
   // Scene colour and depth, final colour, the G-buffer's albedo, normal,
   // emissive, render layers and depth, and the two occlusion textures.
   CHECK(alive_textures() == 10, "all textures tracked alive");
-  CHECK(alive_render_targets() == 5, "all render targets tracked alive");
+  // The scene, final, G-buffer, its albedo alone for the decals, and the
+  // two occlusion targets.
+  CHECK(alive_render_targets() == 6, "all render targets tracked alive");
+  CHECK((pass_resource_texture(resources.gbufferDecals) ==
+         pass_resource_texture(resources.gbufferAlbedo)) &&
+            (pass_resource_target(resources.gbufferDecals) !=
+             RenderTargetHandle{}) &&
+            (pass_resource_target(resources.gbufferDecals) !=
+             pass_resource_target(resources.gbufferAlbedo)),
+        "the decal target draws into the G-buffer's albedo alone");
   // Issue #229: only mip 0 is ever rendered, so no pass texture may ask
   // for a mip chain that would hold stale data forever.
   CHECK(g_mipChainTextures == 0,
@@ -256,7 +265,7 @@ void test_final_color_shares_gbuffer_albedo() noexcept {
             pass_resource_texture(resources.gbufferAlbedo),
         "the final colour is the G-buffer's albedo texture");
   CHECK(alive_textures() == 9, "one texture fewer");
-  CHECK(alive_render_targets() == 5, "every target still exists");
+  CHECK(alive_render_targets() == 6, "every target still exists");
   CHECK(unsharedBytes - g_requestedBytes == 640U * 480U * 4U,
         "the device is asked for one RGBA8 view-sized texture fewer");
   CHECK(pass_resource_target(resources.finalColor) !=

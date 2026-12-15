@@ -19,6 +19,9 @@ struct RendererFrameStats final {
   float gpuSpotShadowMs = 0.0F;
   float gpuPointShadowMs = 0.0F;
   float gpuAutoExposureMs = 0.0F;
+  /// The decals the decal pass drew, one draw each, and the time it took.
+  std::uint32_t decalDraws = 0U;
+  float gpuDecalMs = 0.0F;
   /// False when the device cannot measure pass times, so every gpu*Ms
   /// above reads 0 without being a measurement.
   bool gpuTimingAvailable = false;

@@ -53,6 +53,8 @@ engine_add_module_library(engine_runtime
     src/prefab_serializer.cpp
     src/primitive_collider.cpp
     src/render_prep_pipeline.cpp
+    src/interpolated_transform.cpp
+    src/scene_decals.cpp
     src/play_recording.cpp
     src/save_data.cpp
     src/reflect_types.cpp
@@ -80,6 +82,9 @@ engine_add_module_library(engine_runtime
     src/world.cpp
     src/world_components.cpp
     src/world_post_volumes.cpp
+    src/world_decals.cpp
+    src/serialization_decal.cpp
+    src/serialization_reflected.cpp
     src/world_effect_components.cpp
     src/world_lifecycle.cpp
     src/world_state_hash.cpp

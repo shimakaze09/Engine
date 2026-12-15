@@ -61,7 +61,8 @@ namespace engine::runtime {
   X(AudioSourceComponent, m_audioSources)                                      \
   X(ParticleEmitterComponent, m_particleEmitters)                              \
   X(MaterialSlotsComponent, m_materialSlots)                                   \
-  X(PostVolumeComponent, m_postVolumes)
+  X(PostVolumeComponent, m_postVolumes)                                        \
+  X(DecalComponent, m_decals)
 
 #ifndef ENGINE_MAX_ENTITIES
 #define ENGINE_MAX_ENTITIES 65536U
@@ -184,6 +185,7 @@ public:
   /// Meshes whose sections take materials past the first, at once.
   static constexpr std::size_t kMaxMaterialSlotsComponents = 4096U;
   static constexpr std::size_t kMaxPostVolumeComponents = 64U;
+  static constexpr std::size_t kMaxDecalComponents = 1024U;
   static constexpr std::size_t kNameLookupCapacity = kMaxNameComponents * 2U;
   static constexpr std::size_t kStateBufferCount = 2U;
   static constexpr std::size_t kPersistentIndexCapacity = kMaxEntities * 2U;
@@ -202,7 +204,7 @@ public:
       SkyLightComponent, TagSetComponent, CharacterControllerComponent,
       NavMeshSurfaceComponent, NavAgentComponent, ScriptPropertiesComponent,
       AudioSourceComponent, ParticleEmitterComponent, MaterialSlotsComponent,
-      PostVolumeComponent>;
+      PostVolumeComponent, DecalComponent>;
   /// Number of persistent component types, derived from the list above.
   static constexpr std::size_t kPersistentComponentTypeCount =
       std::tuple_size_v<PersistentComponentTypes>;
@@ -647,6 +649,10 @@ public:
                        PostVolumeComponent *outComponent) const noexcept;
   const PostVolumeComponent *get_post_volume_ptr(Entity entity) const noexcept;
   PostVolumeComponent *get_post_volume_ptr(Entity entity) noexcept;
+  bool add_decal(Entity entity, const DecalComponent &component) noexcept;
+  bool remove_decal(Entity entity) noexcept;
+  bool get_decal(Entity entity, DecalComponent *outComponent) const noexcept;
+  DecalComponent *get_decal_ptr(Entity entity) noexcept;
 
   /// Adds or replaces the entity's tag set. Requires the Input phase and a
   /// live entity. A set tag_set_is_valid refuses (a tag that is not a name
@@ -681,37 +687,29 @@ public:
   /// from the committed state, so the next step's gameplay reads and
   /// mutates the pose this step produced.
   void end_update_phase() noexcept;
-  /// Begins the requested operation or profiling range for transform phase.
+  /// Enter the frame's later phases in order, the last returning to Input.
   void begin_transform_phase() noexcept;
-  /// Begins the requested operation or profiling range for render prep phase.
   void begin_render_prep_phase() noexcept;
-  /// Begins the requested operation or profiling range for render phase.
   void begin_render_phase() noexcept;
-  /// Ends the requested operation or profiling range for frame phase.
   void end_frame_phase() noexcept;
   /// Current WorldPhase; component mutation is only legal in Input.
   WorldPhase current_phase() const noexcept;
 
-  // Per-World timer manager (reset on scene load). -------------------------
+  /// The World's timers (reset on scene load) and its camera manager
+  /// (priority stack and shake).
   TimerManager &timer_manager() noexcept { return m_timerManager; }
   const TimerManager &timer_manager() const noexcept { return m_timerManager; }
-
-  // Per-World camera manager (priority stack + shake). ---------------------
   CameraManager &camera_manager() noexcept { return m_cameraManager; }
   const CameraManager &camera_manager() const noexcept {
     return m_cameraManager;
   }
 
-  // Lifecycle phase helpers ------------------------------------------------
-  // BeginPlay needs no phase of its own: dispatch runs in Input, iterating
-  // new entities via for_each_needs_begin_play and marking each done.
-
+  // Lifecycle: BeginPlay needs no phase of its own; dispatch runs in Input,
+  // iterating new entities via for_each_needs_begin_play, marking each done.
   // EndPlay: transition Render → EndPlay. Iterate pending-destroy entities
   // via for_each_pending_destroy, then call end_end_play_phase which flushes.
   void begin_end_play_phase() noexcept;
-  /// Ends the requested operation or profiling range for end play phase.
   void end_end_play_phase() noexcept;
-
   // Mark entity as having received its begin_play callback.
   void mark_begin_play_done(Entity entity) noexcept;
 
@@ -927,6 +925,7 @@ private:
   using SkyLightSet = CompactSet<SkyLightComponent, kMaxSkyLightComponents>;
   using PostVolumeSet =
       CompactSet<PostVolumeComponent, kMaxPostVolumeComponents>;
+  using DecalSet = CompactSet<DecalComponent, kMaxDecalComponents>;
   using TagSetSet = CompactSet<TagSetComponent, kMaxTagSetComponents>;
   using ParticleEmitterSet =
       CompactSet<ParticleEmitterComponent, kMaxParticleEmitterComponents>;
@@ -1291,6 +1290,7 @@ private:
   CameraComponentSet m_cameraComponents{};
   SkyLightSet m_skyLights{};
   PostVolumeSet m_postVolumes{};
+  DecalSet m_decals{};
   TagSetSet m_tagSets{};
   std::array<WorldTransformHistoryEntry, kMaxEntities + 1U>
       m_worldTransformHistory =

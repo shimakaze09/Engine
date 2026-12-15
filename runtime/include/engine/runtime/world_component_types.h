@@ -142,6 +142,26 @@ struct PostVolumeComponent final {
   bool global = false;
 };
 
+/// A projected decal, as Unity's Decal Projector and Unreal's Deferred
+/// Decal are: its material's albedo and opacity (colour times texture)
+/// cover the opaque surfaces inside its box, `size` metres along the
+/// entity's axes before its scale, centred on the entity. It projects down
+/// its local -Y axis: a surface point's place across the box's X and Z
+/// is where it samples the texture. `materialRef` is the authored identity
+/// a scene carries; `materialAssetId` is the catalog's current answer for
+/// it, runtime state that is never serialized.
+struct DecalComponent final {
+  core::AssetRef materialRef{};
+  std::uint64_t materialAssetId = 0ULL;
+  math::Vec3 size = math::Vec3(1.0F, 1.0F, 1.0F);
+  /// The render layers the decal covers: a surface on none of them is
+  /// left as it is (math::MeshComponent's layers). Every layer by default.
+  std::uint32_t layers = math::kRenderLayersAll;
+  /// Draw order among overlapping decals: a higher one draws over a lower,
+  /// equal ones in entity order.
+  std::int32_t sortOrder = 0;
+};
+
 /// Renders the scene from this entity each frame into an offscreen texture
 /// (render-to-texture). View position/orientation come from the entity's
 /// world transform (looks along the rotated -Z axis); the renderer clamps

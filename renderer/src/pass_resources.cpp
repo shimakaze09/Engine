@@ -33,6 +33,7 @@ constexpr std::uint32_t kGBufferDepthSlot = 7U;
 constexpr std::uint32_t kSsaoTextureSlot = 8U;
 constexpr std::uint32_t kSsaoBlurTextureSlot = 9U;
 constexpr std::uint32_t kGBufferLayersSlot = 10U;
+constexpr std::uint32_t kGBufferDecalsSlot = 11U;
 /// A resource id is its slot plus kViewStride times its view, so an id
 /// names the view whose target it is.
 constexpr std::uint32_t kViewStride = 16U;
@@ -60,6 +61,8 @@ struct PassResourceState final {
   DeviceTextureHandle gbufferLayersTex{};   // RGBA8 — render layer bytes
   DeviceTextureHandle gbufferDepthTex{};    // DEPTH24
   RenderTargetHandle gbufferTarget{};
+  /// The albedo alone, for the decal pass.
+  RenderTargetHandle gbufferDecalTarget{};
 
   // SSAO textures.
   DeviceTextureHandle ssaoTex{};     // R32F — raw AO
@@ -94,8 +97,8 @@ void destroy_gpu_resources(PassResourceState &state) noexcept {
   // Every target before any texture: a texture may back another target
   // of this view or of a pass.
   for (RenderTargetHandle *target :
-       {&state.ssaoBlurTarget, &state.ssaoTarget, &state.gbufferTarget,
-        &state.finalTarget, &state.sceneTarget}) {
+       {&state.ssaoBlurTarget, &state.ssaoTarget, &state.gbufferDecalTarget,
+        &state.gbufferTarget, &state.finalTarget, &state.sceneTarget}) {
     if (target->value != 0U) {
       dev->destroy_render_target(*target);
       *target = RenderTargetHandle{};
@@ -182,7 +185,8 @@ const char *create_scene(PassResourceState &next,
 
 /// The G-buffer: RT0 albedo, RT1 normal, flags and roughness, RT2
 /// emissive and AO, RT3 render layers, and depth (kGBufferFormats), bound
-/// as one MRT target; the message of what failed, or null.
+/// as one MRT target, and the albedo alone as the decal pass's target
+/// (kGBufferAlbedoFormats); the message of what failed, or null.
 const char *create_gbuffer(PassResourceState &next,
                            const RenderDevice *dev) noexcept {
   next.gbufferAlbedoTex =
@@ -218,8 +222,13 @@ const char *create_gbuffer(PassResourceState &next,
   desc.colors[3].texture = next.gbufferLayersTex;
   desc.depth.texture = next.gbufferDepthTex;
   next.gbufferTarget = dev->create_render_target(desc);
-  return (next.gbufferTarget.value == 0U)
-             ? "failed to create G-Buffer render target"
+  if (next.gbufferTarget.value == 0U) {
+    return "failed to create G-Buffer render target";
+  }
+  next.gbufferDecalTarget =
+      make_color_target(dev, next.gbufferAlbedoTex, kInvalidDeviceTexture);
+  return (next.gbufferDecalTarget.value == 0U)
+             ? "failed to create G-Buffer decal render target"
              : nullptr;
 }
 
@@ -279,6 +288,7 @@ void assign_resource_ids(PassResources &resources, std::size_t view) noexcept {
   resources.gbufferEmissive = id(kGBufferEmissiveSlot);
   resources.gbufferDepth = id(kGBufferDepthSlot);
   resources.gbufferLayers = id(kGBufferLayersSlot);
+  resources.gbufferDecals = id(kGBufferDecalsSlot);
   resources.ssaoTexture = id(kSsaoTextureSlot);
   resources.ssaoBlurTexture = id(kSsaoBlurTextureSlot);
 }
@@ -423,6 +433,8 @@ DeviceTextureHandle pass_resource_texture(PassResourceId resource) noexcept {
     return state->gbufferDepthTex;
   case kGBufferLayersSlot:
     return state->gbufferLayersTex;
+  case kGBufferDecalsSlot:
+    return state->gbufferAlbedoTex;
   case kSsaoTextureSlot:
     return state->ssaoTex;
   case kSsaoBlurTextureSlot:
@@ -446,6 +458,8 @@ pass_resource_target(PassResourceId colorAttachment) noexcept {
     return state->finalTarget;
   case kGBufferAlbedoSlot:
     return state->gbufferTarget;
+  case kGBufferDecalsSlot:
+    return state->gbufferDecalTarget;
   case kSsaoTextureSlot:
     return state->ssaoTarget;
   case kSsaoBlurTextureSlot:

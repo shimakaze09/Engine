@@ -868,6 +868,28 @@ for a UI plane, a mask or a colour key
 (`engine_integration_overlay_layer_gpu`,
 `engine_integration_render_prep_layers`).
 
+A **Decal** (Add Component, Rendering) projects its material onto the
+opaque surfaces inside its box, as Unreal's Deferred Decal and Unity's
+Decal Projector do: its Size is the box's metres along the entity's own
+axes before its scale, centred on the entity, and it projects down the
+entity's -Y axis, its material's albedo map running along the box's X
+(U) and Z (V). It covers the surface's colour by its material's albedo
+times that map, by the material's opacity times the map's alpha, and
+keeps the surface's metallic, roughness and normal, so the decal is lit,
+shadowed and occluded as the surface under it is. Its Render Layers,
+every layer by default, are the layers whose surfaces it covers, so a
+road marking can leave the cars on it alone; where decals overlap, a
+higher Sort Order draws over a lower and equal ones draw in entity
+order. Decals draw on the deferred path; a view drawn forward
+(`r_deferred` off, or a device the deferred path is unavailable on)
+shows none, and neither do the transparent and non-physically-based
+surfaces the deferred path draws forward. A decal covers whatever stands
+in its box, a skinned or moving mesh included, so leave a moving
+surface's layers out of a decal that should not slide across it. The
+`decal_draws` console command reports the decals the last frame drew
+and the time their pass took (`engine_integration_decal_gpu`,
+`engine_unit_decal`, `engine_unit_console_command_specs`).
+
 A camera's image is finished by its **Post Profile** (a `.postprofile`
 asset, picked in the Camera's Inspector and edited in the Post Profile
 Editor, which opening one in the Assets panel or Edit Post Profile... on

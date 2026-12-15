@@ -43,6 +43,10 @@ struct PassResources final {
   /// RGBA8: the surface's render layers, one byte a channel, low byte in
   /// r, so the deferred lighting can apply each light's culling mask.
   PassResourceId gbufferLayers;
+  /// The G-buffer's albedo alone, as the target the decal pass draws into
+  /// while it samples the G-buffer's depth and layers; its texture is
+  /// gbufferAlbedo's.
+  PassResourceId gbufferDecals;
 
   // SSAO pass (deferred path):
   PassResourceId ssaoTexture;     // R32F — raw ambient occlusion

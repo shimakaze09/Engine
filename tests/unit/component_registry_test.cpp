@@ -534,6 +534,22 @@ bool components_equal(const engine::runtime::PostVolumeComponent &a,
          (a.global == b.global);
 }
 
+void make_test_value(engine::runtime::DecalComponent *out) noexcept {
+  out->materialRef = engine::core::AssetRef{
+      engine::core::AssetGuid{0xdeca1a2b3c4d5e6fULL, 0x708192a3b4c5d6e7ULL},
+      0ULL};
+  out->size = engine::math::Vec3(2.0F, 0.5F, 3.0F);
+  out->layers = 0x5U;
+  out->sortOrder = -2;
+}
+
+bool components_equal(const engine::runtime::DecalComponent &a,
+                      const engine::runtime::DecalComponent &b) noexcept {
+  return (a.materialRef == b.materialRef) && (a.size.x == b.size.x) &&
+         (a.size.y == b.size.y) && (a.size.z == b.size.z) &&
+         (a.layers == b.layers) && (a.sortOrder == b.sortOrder);
+}
+
 void make_test_value(engine::runtime::TagSetComponent *out) noexcept {
   static_cast<void>(engine::runtime::tag_set_add(out, "coin"));
   static_cast<void>(engine::runtime::tag_set_add(out, "Pickup.Gold"));
@@ -758,7 +774,7 @@ int verify_prefab_mesh_reference_parity() {
 // Count tripwire: bumping this is an intentional act that accompanies a new
 // registry row, a World::PersistentComponentTypes entry, and the test-value/
 // comparator overloads above.
-static_assert(engine::runtime::kPersistentComponentTypeCount == 25U,
+static_assert(engine::runtime::kPersistentComponentTypeCount == 26U,
               "new persistent component type: extend the registry table, the "
               "World type list, and this suite's overloads together");
 

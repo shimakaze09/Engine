@@ -7,9 +7,9 @@
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1317,
-  "runtime/src/engine_pipeline.cpp": 2132,
+  "runtime/src/engine_pipeline.cpp": 2131,
   "runtime/src/scripting_bridge.cpp": 1303,
-  "runtime/src/serialization_util.cpp": 1398,
+  "runtime/src/serialization_util.cpp": 1170,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
   "scripting/src/entity_script_bindings.cpp": 1432,
@@ -1035,11 +1035,6 @@
    "read_foliage_patch_component": {
     "cognitive": [53],
     "lines": [114]
-   },
-   "read_reflected_component": {
-    "cognitive": [47],
-    "lines": [88],
-    "nesting": [5]
    },
    "write_behaviour_property_members": {
     "nesting": [5]
