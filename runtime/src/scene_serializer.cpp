@@ -4,6 +4,7 @@
 
 #include "engine/runtime/animation_system.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -280,12 +281,14 @@ bool world_component_counts_match(const World &sourceWorld,
     return count_components(sourceWorld, getComponent) ==
            count_components(targetWorld, getComponent);
   };
-  bool countsMatch = true;
+  // One entry per row rather than a chain of &&, which would add to the
+  // function's complexity with every component the registry gains.
 #define ENGINE_PCR_COUNT_MATCH(Type, Key, GetFn, AddFn, RemoveFn)              \
-  countsMatch = countsMatch && matches(&World::GetFn);
-  ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_PCR_COUNT_MATCH)
+  matches(&World::GetFn),
+  const bool rowMatches[] = {
+      ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_PCR_COUNT_MATCH)};
 #undef ENGINE_PCR_COUNT_MATCH
-  return countsMatch;
+  return std::ranges::all_of(rowMatches, [](bool match) { return match; });
 }
 
 /// Copies one component type between worlds through the World get/add pair.
@@ -824,6 +827,11 @@ void validate_scene_asset_references(const World &world,
       check_asset_reference(catalog, volume->profileRef,
                             AssetTypeTag::PostProfile, "profile",
                             "missing_post_profile", id, report);
+    }
+    DecalComponent decal{};
+    if (world.get_decal(entity, &decal)) {
+      check_asset_reference(catalog, decal.materialRef, AssetTypeTag::Material,
+                            "decal material", "missing_material", id, report);
     }
     const FoliagePatchComponent *foliage =
         world.get_foliage_patch_component_ptr(entity);

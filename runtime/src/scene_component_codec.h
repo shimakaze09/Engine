@@ -77,6 +77,8 @@ bool decode_scene_component(const core::JsonParser &parser,
     return read_camera_component(parser, value, descs, out);
   } else if constexpr (std::is_same_v<T, PostVolumeComponent>) {
     return read_post_volume_component(parser, value, descs, out);
+  } else if constexpr (std::is_same_v<T, DecalComponent>) {
+    return read_decal_component(parser, value, descs, out);
   } else if constexpr (std::is_same_v<T, ReflectionProbeComponent> ||
                        std::is_same_v<T, SceneCaptureComponent> ||
                        std::is_same_v<T, PointLightComponent> ||
@@ -146,6 +148,8 @@ bool encode_scene_component(core::JsonWriter &writer, const char *key,
     return write_camera_component(writer, descs, component);
   } else if constexpr (std::is_same_v<T, PostVolumeComponent>) {
     return write_post_volume_component(writer, descs, component);
+  } else if constexpr (std::is_same_v<T, DecalComponent>) {
+    return write_decal_component(writer, descs, component);
   } else if constexpr (std::is_same_v<T, ReflectionProbeComponent> ||
                        std::is_same_v<T, SceneCaptureComponent> ||
                        std::is_same_v<T, PointLightComponent> ||

@@ -14,6 +14,7 @@
 #include "engine/math/vec3.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer_builder.h"
+#include "engine/renderer/decal_draw.h"
 #include "engine/renderer/device_conventions.h"
 #include "engine/renderer/environment_lighting.h"
 #include "engine/renderer/material.h"
@@ -66,6 +67,11 @@ struct RenderViewDesc final {
   /// The particles it draws after the scene's surfaces, before
   /// post-processing; null draws none. The list must outlive the flush.
   const ParticleDrawList *particles = nullptr;
+  /// The decals it draws over its opaque surfaces before they are lit;
+  /// null draws none. A view drawn forward draws none either: only the
+  /// deferred path keeps the surfaces' albedo apart from their light.
+  /// The list must outlive the flush.
+  const DecalDrawList *decals = nullptr;
   /// How its image is finished; null finishes it with the
   /// r_tonemap_operator and r_exposure cvars and no grade. Read during
   /// the flush only.

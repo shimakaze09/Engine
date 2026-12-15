@@ -156,6 +156,7 @@ struct ReflectedComponentDescriptors final {
   const core::TypeDescriptor *audioSource = nullptr;
   const core::TypeDescriptor *particleEmitter = nullptr;
   const core::TypeDescriptor *postVolume = nullptr;
+  const core::TypeDescriptor *decal = nullptr;
 };
 
 /// Reflection descriptor for a reflected component type (one overload per
@@ -239,6 +240,13 @@ inline const core::TypeDescriptor &
 component_descriptor(const ReflectedComponentDescriptors &descs,
                      const PostVolumeComponent *) noexcept {
   return *descs.postVolume;
+}
+/// The decal's reflected box and sort order; its material and receiver
+/// layers are written beside them (write_decal_component).
+inline const core::TypeDescriptor &
+component_descriptor(const ReflectedComponentDescriptors &descs,
+                     const DecalComponent *) noexcept {
+  return *descs.decal;
 }
 
 /// Looks up every reflected component descriptor; logs under `logChannel`
@@ -456,6 +464,23 @@ bool read_post_volume_component(const core::JsonParser &parser,
                                 const core::JsonValue &value,
                                 const ReflectedComponentDescriptors &descs,
                                 PostVolumeComponent *outComponent) noexcept;
+
+// --- DecalComponent (serialization_decal.cpp) -----------------------------
+
+/// Writes the decal under kJsonKeyDecalComponent: its reflected box and
+/// sort order, its material as an AssetRef under "material", and its
+/// receiver layers under "layers" only when they leave out a layer. The
+/// resolved material id is runtime state and is never written.
+bool write_decal_component(core::JsonWriter &writer,
+                           const ReflectedComponentDescriptors &descs,
+                           const DecalComponent &component) noexcept;
+/// Reads a decal. An absent field keeps its default; a malformed one, a
+/// "material" that is not an asset reference, or a box decal_is_valid
+/// refuses, refuses the whole component.
+bool read_decal_component(const core::JsonParser &parser,
+                          const core::JsonValue &value,
+                          const ReflectedComponentDescriptors &descs,
+                          DecalComponent *outComponent) noexcept;
 
 // --- CameraComponent (serialization_camera.cpp) ---------------------------
 

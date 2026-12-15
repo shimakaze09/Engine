@@ -23,7 +23,8 @@ enum class GpuPassId : std::uint8_t {
   AutoExposure = 8U,
   SpotShadowMap = 9U,
   PointShadowMap = 10U,
-  Count = 11U,
+  Decals = 11U,
+  Count = 12U,
 };
 
 /// Query-pool bookkeeping counters for debugging the GPU profiler.

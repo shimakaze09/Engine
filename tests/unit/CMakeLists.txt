@@ -2153,6 +2153,15 @@ engine_add_test_executable(engine_unit_post_volume
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_decal
+    SOURCES
+    decal_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_runtime
+)
+
 engine_add_test_executable(engine_unit_material_slots_codec
     SOURCES
     material_slots_codec_test.cpp

@@ -24,7 +24,6 @@
 
 #include "agent_commands.h"
 #include "collider_mesh_resolution.h"
-#include "pipeline_production_loaders.h"
 #include "engine/audio/audio.h"
 #include "engine/content/asset_staleness.h"
 #include "engine/content/asset_streaming.h"
@@ -59,15 +58,15 @@
 #include "engine/renderer/texture_hot_reload.h"
 #include "engine/renderer/texture_loader.h"
 #include "engine/runtime/animation_system.h"
+#include "engine/runtime/audio_sources.h"
 #include "engine/runtime/camera_component_update.h"
 #include "engine/runtime/camera_post_profiles.h"
 #include "engine/runtime/collision_layers.h"
-#include "engine/runtime/audio_sources.h"
-#include "engine/runtime/particle_emitters.h"
 #include "engine/runtime/content_catalog.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/nav_agent.h"
+#include "engine/runtime/particle_emitters.h"
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/play_recording.h"
 #include "engine/runtime/render_prep_pipeline.h"
@@ -86,15 +85,15 @@
 #include "engine_runtime_streaming.h"
 #include "frame_pacing.h"
 #include "mesh_reference_resolution.h"
+#include "pipeline_production_loaders.h"
+#include "scene_decals.h"
 #include "scene_environment.h"
 #include "simulation_step.h"
 #include "stage_failure_injector.h"
 
 namespace engine {
 
-// ===========================================================================
-// Anonymous-namespace helpers (moved verbatim from engine.cpp)
-// ===========================================================================
+// --- Production loaders and frame helpers ---------------------------------
 
 using runtime::load_material_texture_production;
 using runtime::load_scene_environment_production;
@@ -411,11 +410,12 @@ struct EnginePipeline::Impl final {
   // Draw-command overflow is reported once per run, not once per frame.
   bool droppedDrawsLogged = false;
   std::uint32_t lastDroppedDrawCommands = 0U;
-  // Lights and captures are collected right after render prep, in the same
-  // mutation epoch as the draw list, so a submission never carries draws
-  // from one side of the post-frame flush and lights from the other, nor
-  // a draw naming an index the flush recycled.
+  // Lights, captures and decals are collected right after render prep, in
+  // the same mutation epoch as the draw list, so a submission never carries
+  // draws from one side of the post-frame flush and lights from the other,
+  // nor a draw naming an index the flush recycled.
   renderer::SceneLightData frameSceneLights{};
+  runtime::SceneDecals frameDecals{};
   std::array<renderer::SceneCaptureRequest, renderer::kMaxSceneCaptures>
       frameCaptureRequests{};
   std::size_t frameCaptureRequestCount = 0U;
@@ -952,9 +952,7 @@ void EnginePipeline::Impl::teardown() noexcept {
                                    meshRegistry.get());
 }
 
-// ---------------------------------------------------------------------------
-// Stage: input
-// ---------------------------------------------------------------------------
+// --- Stage: input ----------------------------------------------------------
 
 void EnginePipeline::Impl::stage_input() noexcept {
   if (runtime::pump_frame_input()) {
@@ -962,9 +960,7 @@ void EnginePipeline::Impl::stage_input() noexcept {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Stage: play transitions
-// ---------------------------------------------------------------------------
+// --- Stage: play transitions -----------------------------------------------
 
 namespace {
 
@@ -1689,6 +1685,7 @@ bool EnginePipeline::Impl::request_scene_view(
     }
   }
   view.id = renderer::RenderViewId::Scene;
+  view.decals = &frameDecals.draw_list();
   *outView = view;
   return true;
 }
@@ -1697,6 +1694,8 @@ bool EnginePipeline::Impl::request_scene_view(
 /// against, before the post-frame flush can change the world.
 void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
   frameSceneLights = collect_scene_lights(*world);
+  frameDecals.collect(*world, assetDatabase.get(),
+                      isPlaying ? static_cast<float>(clock.renderAlpha) : 1.0F);
   frameCaptureRequestCount = collect_scene_captures(
       *world, frameCaptureRequests.data(), renderer::kMaxSceneCaptures);
   frameProbeRequestCount = collect_reflection_probes(
@@ -1824,16 +1823,16 @@ void EnginePipeline::Impl::stage_render() noexcept {
   // without one the Game view draws them.
   renderer::RenderViewDesc gameView{}; // RenderViewId::Game
   gameView.camera = renderer::get_active_camera();
-  // Only a Camera renders the game: with none published the view draws
-  // nothing but its clear, as Unity's "No cameras rendering" and Godot's
-  // camera-less viewport do, rather than the scene from a pose no camera
-  // holds.
+  // Only a Camera renders the game: with none, the view draws only its
+  // clear (Unity's "No cameras rendering", Godot's camera-less viewport)
+  // rather than the scene from a pose no camera holds.
   gameView.drawScene =
       gameCameraPresent &&
       ((bridge == nullptr) || (bridge->game_view_visible == nullptr) ||
        bridge->game_view_visible());
   gameView.drawOverlays = !sceneViewThisFrame;
   gameView.particles = &particleEmitters.draw_list();
+  gameView.decals = &frameDecals.draw_list();
   gameView.post = cameraPost.game_view_settings(*world, assetCatalog.get());
   sceneView.particles = gameView.particles;
   renderer::flush_renderer_view(

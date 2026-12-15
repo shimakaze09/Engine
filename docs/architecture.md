@@ -755,6 +755,12 @@ blooms when deferred-shaded as it does forward-shaded
 billboards after either path's surfaces and before post-processing, alpha
 batches far to near, depth tested against the opaque scene and softened against
 the G-buffer's depth on the deferred path: `engine_integration_particles_gpu`),
+the decal pass (a view's `DecalDrawList`, filled by the runtime's
+`SceneDecals`, drawn after the G-buffer as each decal's box, which finds the
+surface behind each pixel from the G-buffer's depth and layers and covers its
+albedo's colour while its alpha keeps the metallic, so the lighting shades
+the decal as the surface; the forward path draws none:
+`engine_integration_decal_gpu`),
 the cluster DAG a dense mesh cooks into for virtualized geometry
 (`cluster_dag.h`: clusters of up to 128 triangles, groups of up to four
 simplified together by quadric edge collapse with their outer border and the
@@ -814,7 +820,7 @@ writes is reported by name: `engine_unit_frame_pass`; a pass may own state, its
 programs, buffers and scratch, and state for each render view, its targets,
 which the table's pass set places in fixed blocks, builds before the first view
 draws, rebuilds after a shader reload and releases, so a pass is a row and a
-file with no member on the backend, as the shadow, particle, SSAO, velocity,
+file with no member on the backend, as the shadow, particle, decal, SSAO, velocity,
 temporal AA, debug overlay, G-buffer, deferred lighting, forward path, depth of
 field, motion blur, bloom, auto exposure, tonemap, FXAA, overlay and present passes are
 (the shadow maps the lighting samples stay on the backend), the frame setup

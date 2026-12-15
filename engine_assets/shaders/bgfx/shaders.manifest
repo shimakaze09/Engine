@@ -19,6 +19,8 @@
     { "source": "debug_line.fs.sc", "type": "fragment", "output": "debug_line.frag", "variants": [[]] },
     { "source": "particle.vs.sc", "type": "vertex", "output": "particle.vert", "variants": [[]] },
     { "source": "particle.fs.sc", "type": "fragment", "output": "particle.frag", "variants": [[]] },
+    { "source": "decal.vs.sc", "type": "vertex", "output": "decal.vert", "variants": [[]] },
+    { "source": "decal.fs.sc", "type": "fragment", "output": "decal.frag", "variants": [[]] },
     { "source": "fullscreen.vs.sc", "type": "vertex", "output": "fullscreen.vert", "variants": [[]] },
     { "source": "tonemap.fs.sc", "type": "fragment", "output": "tonemap.frag", "variants": [[]] },
     { "source": "bloom_threshold.fs.sc", "type": "fragment", "output": "bloom_threshold.frag", "variants": [[]] },

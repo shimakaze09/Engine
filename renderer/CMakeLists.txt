@@ -44,6 +44,7 @@ engine_add_module_library(engine_renderer
     src/forward_light_selection.cpp
     src/material_texture_upload.cpp
     src/particle_pass.cpp
+    src/decal_pass.cpp
     src/command_buffer_ibl.cpp
     src/command_buffer_reflection_probes.cpp
     src/command_buffer_math.cpp

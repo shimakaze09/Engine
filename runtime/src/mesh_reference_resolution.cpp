@@ -296,6 +296,25 @@ void bind_material_slots(runtime::World &world,
       });
 }
 
+/// Binds each decal's material reference to the id it names this session
+/// and loads it, as a mesh's material is.
+void bind_decal_materials(runtime::World &world,
+                          runtime::EngineAssetDatabaseService *service,
+                          UnresolvedMeshReports *reports,
+                          MeshResolutionPass *pass) noexcept {
+  world.for_each<runtime::DecalComponent>(
+      [&](runtime::Entity entity, const runtime::DecalComponent &) noexcept {
+        runtime::DecalComponent *decal = world.get_decal_ptr(entity);
+        if (decal == nullptr) {
+          return;
+        }
+        const runtime::PersistentId entityId = world.persistent_id(entity);
+        bind_reference(service, reports, "decal material", decal->materialRef,
+                       entityId, pass, &decal->materialAssetId);
+        load_material(service, reports, decal->materialAssetId, entityId, pass);
+      });
+}
+
 } // namespace
 
 bool note_mesh_asset_path(content::AssetCatalog *catalog, content::AssetId id,
@@ -352,6 +371,7 @@ MeshResolutionPass request_referenced_mesh_assets(
       });
 
   bind_material_slots(world, service, reports, &pass);
+  bind_decal_materials(world, service, reports, &pass);
 
   const std::size_t patchCount =
       world.component_count<runtime::FoliagePatchComponent>();

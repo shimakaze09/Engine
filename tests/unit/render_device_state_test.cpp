@@ -43,7 +43,7 @@ void test_cull_and_blend_bits(TestContext &t) {
   t.check(bits() == BGFX_STATE_CULL_CCW, "Front culls counter-clockwise");
   state.cull = CullMode::None;
 
-  const std::array<std::pair<BlendMode, std::uint64_t>, 5> blends = {{
+  const std::array<std::pair<BlendMode, std::uint64_t>, 6> blends = {{
       {BlendMode::Disabled, 0U},
       {BlendMode::Alpha, BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA,
                                                BGFX_STATE_BLEND_INV_SRC_ALPHA)},
@@ -54,6 +54,10 @@ void test_cull_and_blend_bits(TestContext &t) {
                              BGFX_STATE_BLEND_INV_SRC_ALPHA)},
       {BlendMode::Multiply, BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_DST_COLOR,
                                                   BGFX_STATE_BLEND_ZERO)},
+      {BlendMode::AlphaColorOnly,
+       BGFX_STATE_BLEND_FUNC_SEPARATE(
+           BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_INV_SRC_ALPHA,
+           BGFX_STATE_BLEND_ZERO, BGFX_STATE_BLEND_ONE)},
   }};
   bool blendsExact = true;
   for (const auto &[mode, expected] : blends) {

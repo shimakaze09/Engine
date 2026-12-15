@@ -194,6 +194,13 @@ REFLECT_FIELD(weight, Float)
 REFLECT_FIELD(global, Bool)
 REFLECT_END()
 
+// The material is not reflected: the decal codec writes it as an AssetRef,
+// and the layers as a mask only when it leaves one out.
+REFLECT_TYPE(engine::runtime::DecalComponent)
+REFLECT_FIELD(size, Vec3)
+REFLECT_FIELD(sortOrder, Int32)
+REFLECT_END()
+
 REFLECT_TYPE(engine::runtime::CameraComponent)
 REFLECT_FIELD(projection, Uint32)
 REFLECT_FIELD(fovRadians, Float)

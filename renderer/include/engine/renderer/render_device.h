@@ -343,6 +343,10 @@ enum class BlendMode : std::uint8_t {
   // its coverage, so one state composes glows and soft edges.
   Premultiplied = 3,
   Multiply = 4, // dst-colour / zero: the source tints what is behind
+  // src-alpha / one-minus-src-alpha on the colour, and the destination's
+  // alpha kept: a decal covers the G-buffer albedo's colour by its
+  // opacity and leaves the metallic its alpha holds.
+  AlphaColorOnly = 5,
 };
 
 /// Face-culling intent for subsequent draws. Front faces wind counter-

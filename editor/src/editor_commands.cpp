@@ -594,6 +594,7 @@ ComponentEditSnapshot default_component_snapshot(
   case ComponentEditType::ParticleEmitter:
   case ComponentEditType::MaterialSlots:
   case ComponentEditType::PostVolume:
+  case ComponentEditType::Decal:
     break;
   }
   return snapshot;
