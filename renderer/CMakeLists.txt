@@ -105,6 +105,7 @@ engine_add_module_library(engine_renderer
     src/overlay_pass.cpp
     src/overlay_pass_programs.cpp
     src/instance_cull.cpp
+    src/instance_set_pass.cpp
     src/gbuffer_pass.cpp
     src/gbuffer_pass_programs.cpp
     src/motion_blur_pass.cpp

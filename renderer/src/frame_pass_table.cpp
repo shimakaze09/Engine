@@ -17,6 +17,7 @@
 #include "forward_programs.h"
 #include "fxaa_pass.h"
 #include "gbuffer_pass.h"
+#include "instance_set_pass.h"
 #include "motion_blur_pass.h"
 #include "overlay_pass.h"
 #include "particle_pass.h"
@@ -78,11 +79,34 @@ constexpr FramePassLifecycle kShadowState =
                               &resolve_shadow_programs,
                               &release_shadow_programs>();
 
+const InstanceSetList *
+view_instance_sets(const FrameFlushContext &ctx) noexcept {
+  return (ctx.viewDesc != nullptr) ? ctx.viewDesc->instanceSets : nullptr;
+}
+
+/// Instance sets draw only into the deferred path's G-buffer.
+bool draws_instance_sets(const FrameFlushContext &ctx) noexcept {
+  return ctx.deferred && instance_set_list_draws(view_instance_sets(ctx));
+}
+
+/// Uploads the view's changed instance sets and culls them for its camera.
+void run_instance_sets(FrameFlushContext &ctx) noexcept {
+  flush_instance_set_pass(ctx,
+                          frame_pass_state<InstanceSetResources>(ctx.passState),
+                          *view_instance_sets(ctx));
+}
+
+constexpr FramePassLifecycle kInstanceSetState =
+    make_frame_pass_lifecycle<InstanceSetResources, &init_instance_set_pass,
+                              &resolve_instance_set_pass,
+                              &release_instance_set_pass>();
+
 /// Draws the deferred path's opaque, physically based batches into the
-/// G-buffer.
+/// G-buffer, then the instance sets the set row culled.
 void run_gbuffer(FrameFlushContext &ctx) noexcept {
-  flush_gbuffer_pass(ctx,
-                     frame_pass_state<GBufferPassResources>(ctx.passState));
+  flush_gbuffer_pass(
+      ctx, frame_pass_state<GBufferPassResources>(ctx.passState),
+      draws_instance_sets(ctx) ? engine_instance_sets(ctx.backend) : nullptr);
 }
 
 constexpr FramePassLifecycle kGBufferState =
@@ -154,6 +178,8 @@ constexpr const char *kGBufferRow = "g-buffer";
 constexpr const char *kDeferredPathRow = "deferred path";
 /// The forward path row, whose state engine_forward_programs finds.
 constexpr const char *kForwardPathRow = "forward path";
+/// The instance-set row, whose state engine_instance_sets finds.
+constexpr const char *kInstanceSetRow = "instance sets";
 bool is_forward(const FrameFlushContext &ctx) noexcept { return !ctx.deferred; }
 bool occludes(const FrameFlushContext &ctx) noexcept {
   return ctx.deferred &&
@@ -352,9 +378,11 @@ constexpr const char *kPresentRow = "present";
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 21> kEnginePasses{{
+constexpr std::array<FramePass, 22> kEnginePasses{{
     {"shadows", 0U, kShadowMaps, nullptr, &run_shadows, kShadowState},
     {"scene captures", kShadowMaps, 0U, &is_game_view, &run_scene_captures},
+    {kInstanceSetRow, 0U, 0U, &draws_instance_sets, &run_instance_sets,
+     kInstanceSetState},
     {kGBufferRow, 0U, kGBuffer, &is_deferred, &run_gbuffer, kGBufferState},
     {"decals", kGBuffer, kGBuffer, &draws_decals, &run_decals, kDecalState},
     {"ssao", kGBuffer, kAmbientOcclusion, &occludes, &run_ssao, kSsaoState},
@@ -402,6 +430,7 @@ constexpr std::size_t kTemporalAaIndex = row_index(kTemporalAaRow);
 constexpr std::size_t kGBufferIndex = row_index(kGBufferRow);
 constexpr std::size_t kDeferredPathIndex = row_index(kDeferredPathRow);
 constexpr std::size_t kForwardPathIndex = row_index(kForwardPathRow);
+constexpr std::size_t kInstanceSetIndex = row_index(kInstanceSetRow);
 constexpr std::size_t kPresentIndex = row_index(kPresentRow);
 static_assert(kPresentIndex < kEnginePasses.size(),
               "the suites that blit to the back buffer read the present "
@@ -446,6 +475,19 @@ ForwardPrograms *engine_forward_programs(BackendState &backend) noexcept {
   }
   return std::launder(static_cast<ForwardPrograms *>(
       frame_pass_set_state(set, kForwardPathIndex)));
+}
+
+const InstanceSetResources *
+engine_instance_sets(const BackendState &backend) noexcept {
+  return available_row_state<InstanceSetResources>(backend.framePasses,
+                                                   kInstanceSetIndex);
+}
+
+bool renderer_draws_instance_sets() noexcept {
+  const BackendState &backend = backend_state();
+  return backend.cvars.instanceSets.get_bool(true) &&
+         view_uses_deferred(backend) &&
+         (engine_instance_sets(backend) != nullptr);
 }
 
 const PresentProgram *

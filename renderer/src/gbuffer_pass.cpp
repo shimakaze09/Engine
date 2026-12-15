@@ -6,6 +6,7 @@
 // (GBufferProgram), so one set of uploads serves both.
 
 #include "gbuffer_pass.h"
+#include "instance_set_pass.h"
 
 #include "pass_target.h"
 #include "target_formats.h"
@@ -16,6 +17,7 @@
 #include "mesh_draw.h"
 
 #include "engine/math/mat4.h"
+#include "engine/renderer/command_buffer.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
@@ -271,10 +273,45 @@ void draw_gbuffer_batch(GBufferDraw &draw,
   }
 }
 
+/// Draws the view's instance sets the set pass culled, each with one
+/// indirect draw through the instanced program, whose per-instance stream
+/// the set's buffer is. A set the pass did not cull is not drawn.
+void draw_instance_sets(GBufferDraw &draw,
+                        const InstanceSetResources &sets) noexcept {
+  const FrameFlushContext &ctx = draw.ctx;
+  const InstanceSetList *list = ctx.viewDesc->instanceSets;
+  const RenderDevice *dev = ctx.dev;
+  if ((draw.pass.instancedProgram == kInvalidDeviceProgram) ||
+      (sets.storage == nullptr) || !instance_set_list_draws(list)) {
+    return;
+  }
+  const InstanceSetStorage &storage = *sets.storage;
+  for (std::size_t i = 0U; (i < storage.viewCount) && (i < list->count); ++i) {
+    const InstanceCullDraw &culled = storage.viewDraws[i];
+    const InstanceSetDraw &set = list->sets[i];
+    const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, set.mesh);
+    if ((culled.instanceCount == 0U) || (mesh == nullptr)) {
+      continue;
+    }
+    DrawCommand command{};
+    command.mesh = set.mesh;
+    command.material = set.material;
+    command.layers = set.layers;
+    command.receiveShadows = set.receiveShadows;
+    upload_material(draw, draw.pass.base, command);
+    upload_mesh_streams(dev, draw.pass.base.streams, *mesh);
+    dev->bind_program(draw.pass.instancedProgram);
+    draw_culled_instances(dev, mesh->geometry, culled);
+    dev->bind_program(draw.pass.base.program);
+    ++draw.ctx.frameStats.drawCalls;
+    ++draw.ctx.frameStats.instanceSetDraws;
+  }
+}
+
 } // namespace
 
-void flush_gbuffer_pass(FrameFlushContext &ctx,
-                        GBufferPassResources &pass) noexcept {
+void flush_gbuffer_pass(FrameFlushContext &ctx, GBufferPassResources &pass,
+                        const InstanceSetResources *sets) noexcept {
   const RenderDevice *dev = ctx.dev;
   gpu_profiler_begin_pass(GpuPassId::GBuffer);
   bind_pass_target(
@@ -288,6 +325,9 @@ void flush_gbuffer_pass(FrameFlushContext &ctx,
   GBufferDraw draw{ctx, pass};
   for (std::size_t i = 0U; i < ctx.opaqueBatchCount; ++i) {
     draw_gbuffer_batch(draw, ctx.backend.staticMeshBatches[i]);
+  }
+  if ((sets != nullptr) && (ctx.viewDesc != nullptr)) {
+    draw_instance_sets(draw, *sets);
   }
   dev->bind_program(kInvalidDeviceProgram);
   gpu_profiler_end_pass(GpuPassId::GBuffer);

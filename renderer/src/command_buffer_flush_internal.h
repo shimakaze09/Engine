@@ -312,6 +312,10 @@ void draw_mip_step(const RenderDevice *dev, DeviceGeometryHandle geometry,
                    const MipStep &step, const ShaderParam &inputLoc,
                    const ShaderParam &texelLoc) noexcept;
 
+/// Whether the views draw the deferred path: r_deferred is on and both
+/// of its rows can draw.
+bool view_uses_deferred(const BackendState &backend) noexcept;
+
 /// Reads the distance fog settings through the flush's cvar handles; the
 /// two string cvars come from the backend's stamp-gated parse cache, so a
 /// steady-state call takes no lock.

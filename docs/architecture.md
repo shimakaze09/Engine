@@ -379,7 +379,16 @@ See the `serialization` skill for the procedure.
   instance while its bounds reach inside every plane of a view's frustum,
   the CPU's `frustum_excludes_box` test, so 100,000 instances are culled
   and drawn with the same device calls as 1,000
-  (`engine_integration_instance_cull_gpu`).
+  (`engine_integration_instance_cull_gpu`). Its first producer is the
+  Mesh Scatter: the runtime's `SceneInstanceSets` writes each scatter's
+  instances into an `InstanceSetList` only when their content hash
+  changes, the renderer's "instance sets" row keeps a buffer per set
+  under its key, uploads on a changed hash and records each set's
+  dispatch against the view's frustum before the G-buffer pass, which
+  draws the survivors indirectly; render prep then leaves the camera
+  draws to the set and keeps the scatter's commands for the shadow,
+  probe and capture passes only (`engine_integration_mesh_scatter_gpu`,
+  which compares a set with its commands pixel for pixel).
   WebGL2 has no compute
   stage, so the shader cook builds no essl compute binary and a web
   device reports none; a feature that dispatches keeps a CPU path for it.

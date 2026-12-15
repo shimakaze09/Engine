@@ -3016,6 +3016,8 @@ engine_add_test_executable(engine_integration_render_prep_layers
 engine_add_test_executable(engine_integration_render_prep_scatter
     SOURCES
     render_prep_scatter_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
     PRIVATE_DEPS
     engine_runtime
     LABELS
