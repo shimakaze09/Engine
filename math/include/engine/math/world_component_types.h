@@ -138,12 +138,21 @@ inline constexpr std::uint32_t kLightTypeCount = 2U;
   return type < kLightTypeCount;
 }
 
+/// The render layer a new mesh is on: bit 0.
+inline constexpr std::uint32_t kRenderLayerDefault = 1U;
+/// A culling mask that draws every render layer, a camera's default.
+inline constexpr std::uint32_t kRenderLayersAll = 0xFFFFFFFFU;
+
 /// Directional or point light: color, direction, and intensity.
 struct LightComponent final {
   math::Vec3 color = math::Vec3(1.0F, 1.0F, 1.0F);
   math::Vec3 direction = math::Vec3(0.4F, -1.0F, 0.6F);
   float intensity = 1.0F;
   LightType type = LightType::Directional;
+  /// The render layers the light reaches (Unity's Light.cullingMask,
+  /// Godot's Light3D.light_cull_mask): it lights a mesh only when the
+  /// mesh's layers share a bit with it. Every layer by default.
+  std::uint32_t cullingMask = kRenderLayersAll;
 };
 
 /// Point light with color, intensity, and attenuation radius.
@@ -154,6 +163,10 @@ struct PointLightComponent final {
   /// Renders a cubemap depth pass for this light when set; the four
   /// nearest flagged lights cast per frame.
   bool castShadow = false;
+  /// The render layers the light reaches (Unity's Light.cullingMask,
+  /// Godot's Light3D.light_cull_mask): it lights a mesh only when the
+  /// mesh's layers share a bit with it. Every layer by default.
+  std::uint32_t cullingMask = kRenderLayersAll;
 };
 
 /// Spot light: color, direction, cone angles (radians), and radius.
@@ -167,12 +180,11 @@ struct SpotLightComponent final {
   /// Renders a depth pass for this light when set; the four nearest
   /// flagged lights cast per frame.
   bool castShadow = false;
+  /// The render layers the light reaches (Unity's Light.cullingMask,
+  /// Godot's Light3D.light_cull_mask): it lights a mesh only when the
+  /// mesh's layers share a bit with it. Every layer by default.
+  std::uint32_t cullingMask = kRenderLayersAll;
 };
-
-/// The render layer a new mesh is on: bit 0.
-inline constexpr std::uint32_t kRenderLayerDefault = 1U;
-/// A culling mask that draws every render layer, a camera's default.
-inline constexpr std::uint32_t kRenderLayersAll = 0xFFFFFFFFU;
 
 // Renderer-facing component; keep minimal to avoid bloating draw commands.
 // When the material reference resolves, render prep uses that material

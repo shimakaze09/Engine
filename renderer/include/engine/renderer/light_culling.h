@@ -95,7 +95,12 @@ std::size_t compute_tile_buffer_size(int screenW, int screenH) noexcept;
 /// Rows [0, kMaxPointLights): point light [posXYZ, colorRGB, intensity,
 /// radius]. Rows [kLightDataSpotRow, kLightDataTexHeight): spot light
 /// [posXYZ, dirXYZ, colorRGB, intensity, radius, innerCone, outerCone].
-constexpr int kLightDataTexWidth = 13;
+/// Both kinds hold the light's culling mask at kLightDataLayersColumn and
+/// the one after it: its low and its high 16 bits, each a whole number a
+/// float holds exactly.
+constexpr int kLightDataTexWidth = 15;
+/// Column of a light row's culling mask, low half; the high half follows.
+constexpr int kLightDataLayersColumn = 13;
 constexpr int kLightDataSpotRow = static_cast<int>(kMaxPointLights);
 constexpr int kLightDataTexHeight =
     kLightDataSpotRow + static_cast<int>(kMaxSpotLights);

@@ -3,7 +3,9 @@
 // nearest the active camera (ties by index), not the first eight by
 // index, and the shadow-slot indices the forward shader compares against
 // its loop position are remapped to positions in that selection (or -1
-// for a light that was not selected).
+// for a light that was not selected). A light whose culling mask shares
+// no bit with a draw's render layers is never selected for it, and a
+// directional one is uploaded unreaching (#1492).
 
 #include "command_buffer_context.h"
 #include "command_buffer_flush_internal.h"
@@ -27,6 +29,7 @@ constexpr std::int32_t kSpotPosRadiusParam = 12;
 constexpr std::int32_t kPointCountParam = 13;
 constexpr std::int32_t kPointShadowIdxParam = 14;
 constexpr std::int32_t kSpotShadowIdxParam = 15;
+constexpr std::int32_t kDirDirectionParam = 16;
 
 /// What the fake device records from the light and shadow uploads.
 struct Uploads final {
@@ -36,6 +39,8 @@ struct Uploads final {
   std::int32_t spotCount = -1;
   float pointShadowIdx[4] = {-2.0F, -2.0F, -2.0F, -2.0F};
   float spotShadowIdx[4] = {-2.0F, -2.0F, -2.0F, -2.0F};
+  float dirDirection[kMaxDirectionalLights * 4U] = {};
+  std::int32_t dirCount = -1;
 };
 
 Uploads g_uploads{};
@@ -51,6 +56,11 @@ void fake_set_param_vec4_array(ShaderParam param, const float *values,
     g_uploads.spotCount = count;
     for (std::int32_t i = 0; i < count * 4; ++i) {
       g_uploads.spotPosRadius[i] = values[i];
+    }
+  } else if (param.value == kDirDirectionParam) {
+    g_uploads.dirCount = count;
+    for (std::int32_t i = 0; i < count * 4; ++i) {
+      g_uploads.dirDirection[i] = values[i];
     }
   }
 }
@@ -113,6 +123,7 @@ void reset_backend() noexcept {
   g_programs.pointLightCountLocation = ShaderParam{kPointCountParam};
   g_programs.pointShadowLightIdxParam = ShaderParam{kPointShadowIdxParam};
   g_programs.spotShadowLightIdxParam = ShaderParam{kSpotShadowIdxParam};
+  g_programs.dirLightDirectionParam = ShaderParam{kDirDirectionParam};
   // Lights are selected nearest the camera of the view being rendered.
   g_backend.view().camera.position = engine::math::Vec3(0.0F, 0.0F, 0.0F);
 }
@@ -212,6 +223,72 @@ void test_ties_break_by_index() noexcept {
   CHECK(ascending, "equidistant lights upload in index order");
 }
 
+/// EXPECTATION: a draw is shaded only by the lights whose culling mask
+/// shares a bit with its render layers. Within the program's capacity the
+/// candidates keep scene order; past it the nearest candidates win, and an
+/// excluded light frees its slot rather than taking it. Every directional
+/// light is uploaded, the unreaching ones with a w of 0.
+void test_culling_masks_select_per_layers() noexcept {
+  reset_backend();
+  reset_fake_device();
+  SceneLightData lights = make_lights();
+  // Odd point lights on layer 1 only, even ones on every layer.
+  for (std::size_t i = 0U; i < 12U; ++i) {
+    lights.pointLights[i].layers = ((i % 2U) == 1U) ? 0x2U : 0xFFFFFFFFU;
+  }
+  lights.spotLightCount = 3U;
+  lights.spotLights[1].layers = 0x2U;
+  lights.directionalLightCount = 2U;
+  lights.directionalLights[0].layers = 0x2U;
+  lights.directionalLights[1].layers = 0x5U;
+
+  ForwardDrawReach reach{};
+  reach.radius = 1000.0F;
+  reach.layers = 0x1U;
+  const ForwardLightSelection onDefault =
+      select_forward_lights_for_bounds(lights, reach);
+  // Six even point lights reach layer 0: within capacity, in scene order.
+  bool evensInOrder = onDefault.pointCount == 6U;
+  for (std::size_t i = 0U; evensInOrder && (i < 6U); ++i) {
+    evensInOrder = onDefault.point[i] == (i * 2U);
+  }
+  CHECK(evensInOrder, "only the lights reaching layer 0, in scene order");
+  CHECK((onDefault.spotCount == 2U) && (onDefault.spot[0] == 0U) &&
+            (onDefault.spot[1] == 2U),
+        "the spot light on layer 1 only is left out");
+  CHECK(onDefault.directionalReach == 0x2U,
+        "only the second sun reaches layer 0");
+
+  reach.layers = 0x2U;
+  const ForwardLightSelection onLayerOne =
+      select_forward_lights_for_bounds(lights, reach);
+  // All twelve reach layer 1: past capacity, the eight nearest.
+  CHECK((onLayerOne.pointCount == 8U) && (onLayerOne.point[0] == 11U) &&
+            (onLayerOne.point[7] == 4U),
+        "past capacity, the nearest reaching lights");
+  CHECK(onLayerOne.directionalReach == 0x1U,
+        "only the first sun reaches layer 1");
+
+  reach.layers = 0U;
+  const ForwardLightSelection onNoLayer =
+      select_forward_lights_for_bounds(lights, reach);
+  CHECK((onNoLayer.pointCount == 0U) && (onNoLayer.spotCount == 0U) &&
+            (onNoLayer.directionalReach == 0U),
+        "a draw on no layer is lit by nothing");
+
+  upload_forward_light_selection(
+      g_programs, g_backend, &engine::tests::fake_device(), lights, onDefault);
+  CHECK((g_uploads.dirCount == 2) && (g_uploads.dirDirection[3] == 0.0F) &&
+            (g_uploads.dirDirection[7] == 1.0F),
+        "each sun uploads with its reach in w");
+  reset_fake_device();
+  upload_pbr_lighting_uniforms(g_programs, g_backend,
+                               &engine::tests::fake_device(), lights);
+  CHECK((g_uploads.dirDirection[3] == 1.0F) &&
+            (g_uploads.dirDirection[7] == 1.0F),
+        "the pass-wide upload has every sun reaching");
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -219,6 +296,7 @@ int main() {
   test_nearest_point_lights_uploaded();
   test_shadow_slots_remap_to_upload_positions();
   test_ties_break_by_index();
+  test_culling_masks_select_per_layers();
   if (g_failures != 0) {
     std::fprintf(stderr, "forward_light_selection_test: %d failure(s)\n",
                  g_failures);

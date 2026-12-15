@@ -148,6 +148,8 @@ REFLECT_FIELD(color, Vec3)
 REFLECT_FIELD(intensity, Float)
 REFLECT_FIELD(radius, Float)
 REFLECT_FIELD(castShadow, Bool)
+// cullingMask is not reflected: the light codec writes it only when it
+// differs from its default (write_culling_mask_component).
 REFLECT_END()
 
 REFLECT_TYPE(engine::runtime::SpotLightComponent)
@@ -158,6 +160,7 @@ REFLECT_FIELD(radius, Float)
 REFLECT_FIELD(innerConeAngle, Float)
 REFLECT_FIELD(outerConeAngle, Float)
 REFLECT_FIELD(castShadow, Bool)
+// cullingMask: as the point light's.
 REFLECT_END()
 
 REFLECT_TYPE(engine::runtime::ReflectionProbeComponent)
@@ -169,7 +172,7 @@ REFLECT_FIELD(irradianceResolution, Uint32)
 REFLECT_FIELD(mipLevels, Uint32)
 REFLECT_FIELD(boxProjection, Bool)
 // cullingMask is not reflected: the probe codec writes it only when it
-// differs from its default (write_culled_view_component).
+// differs from its default (write_culling_mask_component).
 REFLECT_END()
 
 REFLECT_TYPE(engine::runtime::SceneCaptureComponent)
@@ -238,4 +241,6 @@ REFLECT_FIELD(direction, Vec3)
 REFLECT_FIELD(intensity, Float)
 // `type` (LightType) is not reflected: Kind has no enum case, so the editor
 // draws it with a small dedicated combo box ahead of the generic fields.
+// cullingMask is written by the light codec only when it leaves out a
+// layer, and edited with a layer mask field.
 REFLECT_END()

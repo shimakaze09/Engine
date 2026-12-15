@@ -41,6 +41,7 @@ engine_add_module_library(engine_renderer
     src/shadow_caster_draw.cpp
     src/shadow_programs.cpp
     src/command_buffer_flush_uniforms.cpp
+    src/forward_light_selection.cpp
     src/material_texture_upload.cpp
     src/particle_pass.cpp
     src/command_buffer_ibl.cpp

@@ -198,7 +198,7 @@ int main() {
   // emits a bodyless prototype GL rejects).
   const std::vector<char> gbufferEssl =
       read_file(outA / "gbuffer.frag.default.essl.bin");
-  t.check(contains(gbufferEssl, "bgfx_FragData[3];"),
+  t.check(contains(gbufferEssl, "bgfx_FragData[4];"),
           "essl G-buffer declares only the written MRT slots");
   t.check(!contains(gbufferEssl, "bgfx_FragData[8];"),
           "essl G-buffer sheds shaderc's hardcoded MRT count");

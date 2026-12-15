@@ -10,7 +10,7 @@
   "runtime/include/engine/runtime/world.h": 1317,
   "runtime/src/engine_pipeline.cpp": 2132,
   "runtime/src/scripting_bridge.cpp": 1303,
-  "runtime/src/serialization_util.cpp": 1464,
+  "runtime/src/serialization_util.cpp": 1398,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
   "scripting/src/entity_script_bindings.cpp": 1432,
@@ -278,7 +278,7 @@
     "parameters": [8]
    },
    "draw_component_sections": {
-    "lines": [112]
+    "lines": [105]
    }
   },
   "editor/src/editor_panels_inspector_custom.cpp": {
@@ -693,8 +693,8 @@
   },
   "renderer/src/command_buffer_flush_deferred.cpp": {
    "flush_deferred_path": {
-    "cognitive": [166],
-    "lines": [368],
+    "cognitive": [154],
+    "lines": [346],
     "nesting": [5]
    }
   },
@@ -705,9 +705,6 @@
    },
    "draw_forward_command": {
     "parameters": [7]
-   },
-   "upload_forward_light_selection": {
-    "lines": [67]
    }
   },
   "renderer/src/command_buffer_ibl.cpp": {
@@ -885,11 +882,6 @@
   "runtime/src/engine_config_strings.cpp": {
    "adopt_config_strings": {
     "lines": [78]
-   }
-  },
-  "runtime/src/engine_frame_collect.cpp": {
-   "collect_scene_lights": {
-    "lines": [67]
    }
   },
   "runtime/src/engine_pipeline.cpp": {

@@ -78,11 +78,13 @@ bool decode_scene_component(const core::JsonParser &parser,
   } else if constexpr (std::is_same_v<T, PostVolumeComponent>) {
     return read_post_volume_component(parser, value, descs, out);
   } else if constexpr (std::is_same_v<T, ReflectionProbeComponent> ||
-                       std::is_same_v<T, SceneCaptureComponent>) {
+                       std::is_same_v<T, SceneCaptureComponent> ||
+                       std::is_same_v<T, PointLightComponent> ||
+                       std::is_same_v<T, SpotLightComponent>) {
     T component{};
-    if (!read_culled_view_component(parser, value,
-                                    component_descriptor(descs, out),
-                                    &component, &component.cullingMask)) {
+    if (!read_culling_mask_component(parser, value,
+                                     component_descriptor(descs, out),
+                                     &component, &component.cullingMask)) {
       return false;
     }
     *out = component;
@@ -145,10 +147,12 @@ bool encode_scene_component(core::JsonWriter &writer, const char *key,
   } else if constexpr (std::is_same_v<T, PostVolumeComponent>) {
     return write_post_volume_component(writer, descs, component);
   } else if constexpr (std::is_same_v<T, ReflectionProbeComponent> ||
-                       std::is_same_v<T, SceneCaptureComponent>) {
-    return write_culled_view_component(writer, key,
-                                       component_descriptor(descs, &component),
-                                       &component, component.cullingMask);
+                       std::is_same_v<T, SceneCaptureComponent> ||
+                       std::is_same_v<T, PointLightComponent> ||
+                       std::is_same_v<T, SpotLightComponent>) {
+    return write_culling_mask_component(writer, key,
+                                        component_descriptor(descs, &component),
+                                        &component, component.cullingMask);
   } else if constexpr (std::is_same_v<T, NameComponent>) {
     writer.write_string(key, component.name);
     return true;

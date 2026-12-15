@@ -17,12 +17,13 @@ namespace engine::renderer {
 /// One G-buffer program and its parameters. The static and the skinned
 /// program both build gbuffer.frag, so they read the same names; the
 /// skinned one also reads its bone palette. REQUIRED: the model, view,
-/// projection and normal matrices and the albedo, and the palette for the
-/// skinned program. The rest are optional: the instancing toggle (bgfx's
-/// ports omit it, and instanced submission is gated on it), time and the
-/// foliage wind, the albedo texture (uHasAlbedoTexture 0 falls back to the
-/// flat colour), the scalar material channels, the texture-backed
-/// material slots and the mesh's optional streams.
+/// projection and normal matrices, the albedo and the render layers (left
+/// unset, every surface would read as on no layer, which no light
+/// reaches), and the palette for the skinned program. The rest are optional:
+/// the instancing toggle (bgfx's ports omit it, and instanced submission is
+/// gated on it), time and the foliage wind, the albedo texture
+/// (uHasAlbedoTexture 0 falls back to the flat colour), the scalar material
+/// channels, the texture-backed material slots and the mesh's optional streams.
 struct GBufferProgram final {
   ShaderProgramHandle shader{};
   DeviceProgramHandle program{};
@@ -36,6 +37,8 @@ struct GBufferProgram final {
   ShaderParam foliageWindFrequency{};
   ShaderParam foliagePhase{};
   ShaderParam albedo{};
+  /// The draw's render layers, low and high 16 bits in x and y.
+  ShaderParam renderLayers{};
   ShaderParam hasAlbedoTexture{};
   ShaderParam albedoTexture{};
   ShaderParam metallic{};

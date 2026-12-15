@@ -5,13 +5,15 @@ $input v_texcoord0
 // spot lights fetched from the R32F light table (texelFetch; the
 // per-light rows, then the tile table, as LightTableLayout in
 // light_culling.h lays them). Sampler stages are baked to the flush's
-// unit assignment (G-buffer 0-3, light table 4, SSAO 5, cascade atlas 7, spot atlas 8, point cubes 9-12, IBL
+// unit assignment (G-buffer 0-3, light table 4, SSAO 5, the G-buffer's
+// render layers 6, cascade atlas 7, spot atlas 8, point cubes 9-12, IBL
 // irradiance 13, prefiltered 14, BRDF table 15 — max register 15, inside
 // DXBC's 16-sampler cap) with full CSM/spot/point shadow sampling and,
 // when an environment is set, split-sum image-based ambient.
 // Scalar and integer GL uniforms become vec4 read through .x.
 
 #include <bgfx_shader.sh>
+#include "render_layers.sh"
 
 // Clip-depth convention: the GLSL-family profiles (glsl/essl) run on GL
 // APIs with NDC z in [-1, 1]; every other profile (spirv/metal) runs a
@@ -43,6 +45,9 @@ $input v_texcoord0
 // (1 + point cap + 1 + spot cap) in light_culling.h.
 #define TILE_DATA_WIDTH (1 + TILE_MAX_POINT_LIGHTS + 1 + TILE_MAX_SPOT_LIGHTS)
 #define LIGHT_DATA_SPOT_ROW 128
+// Column of a light row's culling mask, low half; the high half follows.
+// Mirrors kLightDataLayersColumn.
+#define LIGHT_DATA_LAYERS_COLUMN 13
 // First tile row of the light table; mirrors kLightTableTileRow (the
 // per-light rows, 128 point + 64 spot, come first).
 #define LIGHT_TABLE_TILE_ROW 192
@@ -55,8 +60,9 @@ SAMPLER2D(uLightTable, 4);
 SAMPLER2D(uSsaoTexture, 5);
 // Unit map: the cascade and spot sets are one atlas each (one
 // register each), and the light table holds both lookups in one, so the
-// map fits DXBC's 16-sampler cap and WebGL2's 16-unit floor with unit 6
-// to spare.
+// map, the render layers at 6 included, fits DXBC's 16-sampler cap and
+// WebGL2's 16-unit floor.
+SAMPLER2D(uGBufferLayers, 6);
 SAMPLER2D(uShadowAtlas, 7);
 SAMPLER2D(uSpotShadowAtlas, 8);
 SAMPLERCUBE(uPointShadowMap0, 9);
@@ -80,8 +86,8 @@ uniform mat4 uInvView;
 // carries the intensity premultiplied; only the first casts the cascades.
 #define MAX_DIR_LIGHTS 4
 uniform vec4 uDirLightCount;                    // .x
-uniform vec4 uDirLightDirection[MAX_DIR_LIGHTS]; // .xyz
-uniform vec4 uDirLightColor[MAX_DIR_LIGHTS];     // .rgb
+uniform vec4 uDirLightDirection[MAX_DIR_LIGHTS]; // .xyz, w mask low half
+uniform vec4 uDirLightColor[MAX_DIR_LIGHTS];     // .rgb, w mask high half
 uniform vec4 uCameraPos;          // .xyz
 uniform vec4 uCameraForwardOrtho; // xyz forward, w 1 when orthographic
 uniform vec4 uTileCountX;         // .x
@@ -143,6 +149,13 @@ float light_data(int x, int row) {
 vec3 light_data3(int x, int row) {
     return vec3(light_data(x, row), light_data(x + 1, row),
                 light_data(x + 2, row));
+}
+
+// The culling mask of the light in `row`.
+uint light_layers(int row) {
+    return render_layers_from_halves(
+        vec2(light_data(LIGHT_DATA_LAYERS_COLUMN, row),
+             light_data(LIGHT_DATA_LAYERS_COLUMN + 1, row)));
 }
 
 float distribution_ggx(vec3 N, vec3 H, float roughness) {
@@ -464,6 +477,11 @@ void main() {
     vec3 emissive = emissiveAO.rgb;
     float ao = emissiveAO.a;
 
+    // The surface's render layers: a light whose culling mask shares no
+    // bit with them adds nothing here.
+    uint layers =
+        render_layers_from_unorm8(texture2D(uGBufferLayers, v_texcoord0));
+
     vec3 worldPos = reconstruct_world_pos(v_texcoord0, depth);
     vec3 V = mix(normalize(uCameraPos.xyz - worldPos),
                  -uCameraForwardOrtho.xyz, uCameraForwardOrtho.w);
@@ -474,6 +492,11 @@ void main() {
     for (int i = 0; i < MAX_DIR_LIGHTS; ++i) {
         if (i >= dirCount) {
             break;
+        }
+        uint sunMask = render_layers_from_halves(
+            vec2(uDirLightDirection[i].w, uDirLightColor[i].w));
+        if (!render_layers_share(layers, sunMask)) {
+            continue;
         }
         vec3 L_dir = normalize(-uDirLightDirection[i].xyz);
         float shadowFactor = (i == 0) ? compute_shadow(worldPos, depth) : 1.0;
@@ -515,7 +538,8 @@ void main() {
         }
         int lightIdx =
             int(texelFetch(uLightTable, ivec2(tileBase + 1 + i, tileRow), 0).r);
-        if ((lightIdx < 0) || (lightIdx >= pointLightCount)) {
+        if ((lightIdx < 0) || (lightIdx >= pointLightCount) ||
+            !render_layers_share(layers, light_layers(lightIdx))) {
             continue;
         }
         vec3 Lpos = light_data3(0, lightIdx);
@@ -550,6 +574,9 @@ void main() {
             continue;
         }
         int row = LIGHT_DATA_SPOT_ROW + lightIdx;
+        if (!render_layers_share(layers, light_layers(row))) {
+            continue;
+        }
         vec3 Lpos = light_data3(0, row);
         vec3 toLight = Lpos - worldPos;
         float dist = length(toLight);

@@ -342,40 +342,53 @@ void apply_pbr_ibl_uniforms(const ForwardPrograms &programs,
 /// Which scene lights fill the forward program's fixed arrays, as
 /// indices into the scene arrays. The program holds kForwardMax* of each
 /// kind, so a scene with more picks per draw (see
-/// select_forward_lights_for_bounds).
+/// select_forward_lights_for_bounds). Every directional light fills its
+/// array, and `directionalReach` says, a bit per light, which of them
+/// reach the draw's render layers.
 struct ForwardLightSelection final {
   std::array<std::uint32_t, kForwardMaxPointLights> point{};
   std::size_t pointCount = 0U;
   std::array<std::uint32_t, kForwardMaxSpotLights> spot{};
   std::size_t spotCount = 0U;
+  std::uint32_t directionalReach = 0xFFFFFFFFU;
+};
+
+/// What a forward draw's light selection reads of it: its world bounding
+/// sphere and its render layers, which a light's culling mask must share a
+/// bit with to light it.
+struct ForwardDrawReach final {
+  math::Vec3 center{};
+  float radius = 0.0F;
+  std::uint32_t layers = 0xFFFFFFFFU;
 };
 
 /// Same lights, same order.
 bool operator==(const ForwardLightSelection &a,
                 const ForwardLightSelection &b) noexcept;
 
-/// The lights a forward draw bounded by the sphere (`center`, `radius`)
-/// is shaded with, per object as Unity's forward path picks them. A kind
-/// with no more lights than the program holds takes all of them, in scene
-/// order, so a scene within the limit uploads one set for every draw.
-/// Past the limit, a draw takes the lights whose range reaches its
-/// bounds, nearest its centre first (ties by index), so a surface is lit
-/// by the lights beside it wherever the camera is.
+/// The lights a forward draw is shaded with, per object as Unity's
+/// forward path picks them. Only a light whose culling mask shares a bit
+/// with the draw's layers is a candidate. A kind with no more candidates
+/// than the program holds takes all of them, in scene order, so a scene
+/// within the limit uploads one set for every draw on the same layers.
+/// Past the limit, a draw takes the candidates whose range reaches its
+/// bounding sphere, nearest its centre first (ties by index), so a surface
+/// is lit by the lights beside it wherever the camera is.
 ForwardLightSelection
 select_forward_lights_for_bounds(const SceneLightData &lights,
-                                 const math::Vec3 &center,
-                                 float radius) noexcept;
+                                 const ForwardDrawReach &reach) noexcept;
 
-/// Uploads a selection's point and spot arrays and counts, and the
-/// positions the shadow slots' lights hold in them.
+/// Uploads a selection: the directional arrays and count, each light's
+/// reach in its direction's w, the point and spot arrays and counts, and
+/// the positions the shadow slots' lights hold in them.
 void upload_forward_light_selection(
     const ForwardPrograms &programs, const BackendState &backend,
     const RenderDevice *dev, const SceneLightData &lights,
     const ForwardLightSelection &selection) noexcept;
 
-/// Uploads the forward PBR light arrays and counts: the directional
-/// lights, and the local lights nearest the view's camera, which a pass
-/// that selects per draw replaces draw by draw.
+/// Uploads the forward PBR light arrays and counts: every directional
+/// light, reaching, and the local lights nearest the view's camera, which a
+/// pass that selects per draw replaces draw by draw.
 void upload_pbr_lighting_uniforms(const ForwardPrograms &programs,
                                   const BackendState &backend,
                                   const RenderDevice *dev,
@@ -558,13 +571,12 @@ struct ForwardDrawBindings final {
 void forward_draw_bounds(const DrawCommand &command, const GpuMesh &mesh,
                          math::Vec3 *outCenter, float *outRadius) noexcept;
 
-/// Selects and, when it differs from the last, uploads the local lights
-/// for a draw bounded by (`center`, `radius`). Does nothing when the
-/// bindings carry no lights.
+/// Selects and, when it differs from the last, uploads the lights for a
+/// draw `reach` describes. Does nothing when the bindings carry no lights.
 void select_forward_draw_lights(const ForwardDrawProgram &program,
                                 const BackendState &backend,
                                 const RenderDevice *dev,
-                                const math::Vec3 &center, float radius,
+                                const ForwardDrawReach &reach,
                                 ForwardDrawBindings *bindings) noexcept;
 
 /// select_forward_draw_lights for one command's bounds: what every

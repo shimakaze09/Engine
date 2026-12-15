@@ -206,9 +206,10 @@ void test_texture_memory(TestContext &t) {
           "destroying them gives the count and bytes back");
 }
 
-/// EXPECTATION (#1443): a view's targets take 46 bytes a pixel of the
-/// device's texture memory, the two DEPTH24 targets at 3 bytes each, and
-/// 42 with the engine table's lifetimes, which let the final colour share
+/// EXPECTATION (#1443): a view's targets take 50 bytes a pixel of the
+/// device's texture memory, the two DEPTH24 targets at 3 bytes each and
+/// the G-buffer's RGBA8 render layers (#1492) among them, and 46 with the
+/// engine table's lifetimes, which let the final colour share
 /// the G-buffer's albedo: one RGBA8 view-sized texture
 /// fewer, counted by the device itself.
 void test_view_target_sharing_bytes(TestContext &t) {
@@ -234,10 +235,10 @@ void test_view_target_sharing_bytes(TestContext &t) {
           frame_resource_lifetime(engine, FrameResource::AmbientOcclusion)};
   const std::uint64_t unshared = bytes_for(PassResourceLifetimes{});
   const std::uint64_t shared = bytes_for(lifetimes);
-  t.check(unshared == 46U * kPixels,
-          "a view's own targets take 46 bytes a pixel");
-  t.check(shared == 42U * kPixels,
-          "sharing the final colour with the albedo takes 42");
+  t.check(unshared == 50U * kPixels,
+          "a view's own targets take 50 bytes a pixel");
+  t.check(shared == 46U * kPixels,
+          "sharing the final colour with the albedo takes 46");
   t.check(unshared - shared == 4U * kPixels,
           "the saving is the final colour's RGBA8 texture");
 }

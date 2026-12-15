@@ -40,6 +40,13 @@ math::Frustum tile_frustum(int x0, int y0, int x1, int y1, int screenW,
                                             depthZeroToOne);
 }
 
+/// Writes a culling mask into a light row as two 16-bit halves.
+void pack_layers(std::uint32_t layers, float *row) noexcept {
+  constexpr std::uint32_t kHalf = 0xFFFFU;
+  row[kLightDataLayersColumn] = static_cast<float>(layers & kHalf);
+  row[kLightDataLayersColumn + 1] = static_cast<float>(layers >> 16U);
+}
+
 } // namespace
 
 std::size_t compute_tile_buffer_size(int screenW, int screenH) noexcept {
@@ -246,6 +253,7 @@ bool pack_light_data(const SceneLightData &lights, float *out,
     row[5] = pl.color.z;
     row[6] = pl.intensity;
     row[7] = pl.radius;
+    pack_layers(pl.layers, row);
   }
 
   const std::size_t spotCount = std::min(lights.spotLightCount, kMaxSpotLights);
@@ -266,6 +274,7 @@ bool pack_light_data(const SceneLightData &lights, float *out,
     row[10] = sl.radius;
     row[11] = std::cos(sl.innerConeAngle);
     row[12] = std::cos(sl.outerConeAngle);
+    pack_layers(sl.layers, row);
   }
 
   return true;
