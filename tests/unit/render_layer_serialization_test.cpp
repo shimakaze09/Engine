@@ -5,13 +5,15 @@
 // none of the four keys,
 // so scenes that never set them keep their form; and a present value of the
 // wrong type refuses the load and leaves the destination World unchanged.
-// A reflection probe's and a scene capture's culling masks do the same.
+// A reflection probe's and a scene capture's culling masks do the same,
+// and so do the directional, point and spot lights' culling masks.
 
 #include "engine/core/json.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -270,6 +272,128 @@ int check_offscreen_view_masks() noexcept {
   return 0;
 }
 
+/// Counts the "cullingMask" keys in the first `size` bytes of `buffer`.
+int count_masks(const SceneBuffer &buffer, std::size_t size) noexcept {
+  int written = 0;
+  for (std::size_t i = 0U; (i + 13U) <= size; ++i) {
+    written +=
+        (std::memcmp(buffer.data() + i, "\"cullingMask\"", 13U) == 0) ? 1 : 0;
+  }
+  return written;
+}
+
+/// The XOR of the culling masks of every light of `world`, by kind.
+struct LightMasks final {
+  std::uint32_t light = 0U;
+  std::uint32_t point = 0U;
+  std::uint32_t spot = 0U;
+};
+
+LightMasks light_masks(World &world) noexcept {
+  LightMasks masks{};
+  world.for_each<engine::runtime::LightComponent>(
+      [&](engine::runtime::Entity, const engine::runtime::LightComponent &c) {
+        masks.light ^= c.cullingMask;
+      });
+  world.for_each<engine::runtime::PointLightComponent>(
+      [&](engine::runtime::Entity,
+          const engine::runtime::PointLightComponent &c) {
+        masks.point ^= c.cullingMask;
+      });
+  world.for_each<engine::runtime::SpotLightComponent>(
+      [&](engine::runtime::Entity,
+          const engine::runtime::SpotLightComponent &c) {
+        masks.spot ^= c.cullingMask;
+      });
+  return masks;
+}
+
+/// Adds a light of every kind to `entity`, each with `mask`.
+bool add_lights(World &world, engine::runtime::Entity entity,
+                std::uint32_t mask) noexcept {
+  engine::runtime::LightComponent light{};
+  light.cullingMask = mask;
+  engine::runtime::PointLightComponent point{};
+  point.cullingMask = mask;
+  engine::runtime::SpotLightComponent spot{};
+  spot.cullingMask = mask;
+  return world.add_light_component(entity, light) &&
+         world.add_point_light_component(entity, point) &&
+         world.add_spot_light_component(entity, spot);
+}
+
+/// A light's culling mask, of every kind, round-trips, is written only
+/// when it leaves out a layer, saves byte-identically twice, and refuses a
+/// malformed value (#1492).
+int check_light_masks() noexcept {
+  std::unique_ptr<World> source = make_world();
+  std::unique_ptr<World> loaded = make_world();
+  if ((source == nullptr) || (loaded == nullptr)) {
+    return 70;
+  }
+  const engine::runtime::Entity masked = source->create_scene_object();
+  const engine::runtime::Entity plain = source->create_scene_object();
+  if (!add_lights(*source, masked, 0x40000002U) ||
+      !add_lights(*source, plain, 0xFFFFFFFFU)) {
+    return 71;
+  }
+  static SceneBuffer first{};
+  static SceneBuffer second{};
+  std::size_t firstSize = 0U;
+  std::size_t secondSize = 0U;
+  if (!save(*source, &first, &firstSize) ||
+      !engine::runtime::load_scene(*loaded, first.data(), firstSize) ||
+      !save(*loaded, &second, &secondSize)) {
+    return 72;
+  }
+  // Each kind's set holds the authored mask and the default one.
+  constexpr std::uint32_t kBoth = 0x40000002U ^ 0xFFFFFFFFU;
+  const LightMasks masks = light_masks(*loaded);
+  if ((count_masks(first, firstSize) != 3) || (masks.light != kBoth) ||
+      (masks.point != kBoth) || (masks.spot != kBoth)) {
+    std::fprintf(stderr,
+                 "FAIL: %d masks written, light %08x point %08x "
+                 "spot %08x\n",
+                 count_masks(first, firstSize), masks.light, masks.point,
+                 masks.spot);
+    return 73;
+  }
+  if ((firstSize != secondSize) ||
+      (std::memcmp(first.data(), second.data(), firstSize) != 0)) {
+    return 74;
+  }
+  static constexpr const char *kRefused[] = {
+      "{\"version\":6,\"entities\":[{\"components\":{"
+      "\"LightComponent\":{\"cullingMask\":true}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{"
+      "\"PointLightComponent\":{\"cullingMask\":\"2\"}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{"
+      "\"SpotLightComponent\":{\"cullingMask\":4294967296}}}]}",
+  };
+  // The same shape with a valid mask loads, so each refusal is the mask's.
+  static constexpr const char *kAccepted =
+      "{\"version\":6,\"entities\":[{\"components\":{"
+      "\"LightComponent\":{\"cullingMask\":3},"
+      "\"PointLightComponent\":{\"cullingMask\":2},"
+      "\"SpotLightComponent\":{\"cullingMask\":4294967295}}}]}";
+  std::unique_ptr<World> control = make_world();
+  if ((control == nullptr) ||
+      !engine::runtime::load_scene(*control, kAccepted,
+                                   std::strlen(kAccepted))) {
+    return 79;
+  }
+  int code = 74;
+  for (const char *scene : kRefused) {
+    ++code;
+    std::unique_ptr<World> world = make_world();
+    if ((world == nullptr) ||
+        engine::runtime::load_scene(*world, scene, std::strlen(scene))) {
+      return code;
+    }
+  }
+  return 0;
+}
+
 } // namespace
 
 int main() {
@@ -282,6 +406,9 @@ int main() {
   }
   if (result == 0) {
     result = check_offscreen_view_masks();
+  }
+  if (result == 0) {
+    result = check_light_masks();
   }
   if (result != 0) {
     std::fprintf(stderr, "render_layer_serialization_test failed: %d\n",

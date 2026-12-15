@@ -96,39 +96,45 @@ count_mesh_asset_states(const renderer::AssetDatabase *assets) noexcept {
   return counts;
 }
 
-renderer::SceneLightData
-collect_scene_lights(const runtime::World &world) noexcept {
-  renderer::SceneLightData sceneLights{};
+namespace {
 
+/// Appends the directional and point LightComponents, in storage order,
+/// while the renderer's fixed arrays have room.
+void collect_light_components(const runtime::World &world,
+                              renderer::SceneLightData &sceneLights) noexcept {
   const auto lightCount = world.component_count<LightComponent>();
   for (std::size_t li = 0U; li < lightCount; ++li) {
     const runtime::LightComponent *lc = world.light_at(li);
     if (lc == nullptr) {
       continue;
     }
-    if (lc->type == runtime::LightType::Directional) {
-      if (sceneLights.directionalLightCount < renderer::kMaxDirectionalLights) {
-        auto &dl =
-            sceneLights.directionalLights[sceneLights.directionalLightCount];
-        dl.direction = runtime::light_world_pose(
-                           world, world.light_entity_at(li), lc->direction)
-                           .direction;
-        dl.color = lc->color;
-        dl.intensity = lc->intensity;
-        ++sceneLights.directionalLightCount;
-      }
-    } else if (lc->type == runtime::LightType::Point) {
-      if (sceneLights.pointLightCount < renderer::kMaxPointLights) {
-        auto &pl = sceneLights.pointLights[sceneLights.pointLightCount];
-        pl.position = runtime::light_world_pose(
-                          world, world.light_entity_at(li), lc->direction)
-                          .position;
-        pl.color = lc->color;
-        pl.intensity = lc->intensity;
-        ++sceneLights.pointLightCount;
-      }
+    const runtime::LightPose pose = runtime::light_world_pose(
+        world, world.light_entity_at(li), lc->direction);
+    if ((lc->type == runtime::LightType::Directional) &&
+        (sceneLights.directionalLightCount < renderer::kMaxDirectionalLights)) {
+      auto &dl =
+          sceneLights.directionalLights[sceneLights.directionalLightCount++];
+      dl.direction = pose.direction;
+      dl.color = lc->color;
+      dl.intensity = lc->intensity;
+      dl.layers = lc->cullingMask;
+    } else if ((lc->type == runtime::LightType::Point) &&
+               (sceneLights.pointLightCount < renderer::kMaxPointLights)) {
+      auto &pl = sceneLights.pointLights[sceneLights.pointLightCount++];
+      pl.position = pose.position;
+      pl.color = lc->color;
+      pl.intensity = lc->intensity;
+      pl.layers = lc->cullingMask;
     }
   }
+}
+
+} // namespace
+
+renderer::SceneLightData
+collect_scene_lights(const runtime::World &world) noexcept {
+  renderer::SceneLightData sceneLights{};
+  collect_light_components(world, sceneLights);
 
   // The first lights in storage order fill the renderer's fixed arrays.
   world.for_each<runtime::PointLightComponent>(
@@ -144,6 +150,7 @@ collect_scene_lights(const runtime::World &world) noexcept {
         pl.intensity = plc.intensity;
         pl.radius = plc.radius;
         pl.castShadow = plc.castShadow;
+        pl.layers = plc.cullingMask;
       });
   world.for_each<runtime::SpotLightComponent>(
       [&](runtime::Entity entity, const runtime::SpotLightComponent &slc) {
@@ -161,6 +168,7 @@ collect_scene_lights(const runtime::World &world) noexcept {
         sl.innerConeAngle = slc.innerConeAngle;
         sl.outerConeAngle = slc.outerConeAngle;
         sl.castShadow = slc.castShadow;
+        sl.layers = slc.cullingMask;
       });
 
   return sceneLights;

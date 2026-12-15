@@ -156,50 +156,6 @@ ForwardLightSelection select_forward_lights(const SceneLightData &lights,
   return selection;
 }
 
-/// Every light of a kind, in scene order, when the program holds them
-/// all; otherwise the ones whose range reaches the sphere, nearest its
-/// centre first, ties by index.
-template <typename Light>
-std::size_t select_reaching(const Light *lights, std::size_t count,
-                            std::size_t limit, const math::Vec3 &center,
-                            float radius, std::uint32_t *out) noexcept {
-  if (count <= limit) {
-    for (std::size_t i = 0U; i < count; ++i) {
-      out[i] = static_cast<std::uint32_t>(i);
-    }
-    return count;
-  }
-  std::array<std::uint32_t, kMaxPointLights> order{};
-  std::array<float, kMaxPointLights> distSq{};
-  const std::size_t total = std::min(count, order.size());
-  std::size_t reaching = 0U;
-  for (std::size_t i = 0U; i < total; ++i) {
-    const math::Vec3 offset = math::sub(lights[i].position, center);
-    const float d2 = math::dot(offset, offset);
-    const float reach = lights[i].radius + radius;
-    if ((lights[i].radius > 0.0F) && (d2 <= (reach * reach))) {
-      order[reaching] = static_cast<std::uint32_t>(i);
-      distSq[i] = d2;
-      ++reaching;
-    }
-  }
-  const std::size_t selected = std::min(reaching, limit);
-  std::partial_sort(order.data(), order.data() + selected,
-                    order.data() + reaching,
-                    [&](std::uint32_t a, std::uint32_t b) noexcept {
-                      const float da = distSq[a];
-                      const float db = distSq[b];
-                      if (da != db) {
-                        return da < db;
-                      }
-                      return a < b;
-                    });
-  for (std::size_t i = 0U; i < selected; ++i) {
-    out[i] = order[i];
-  }
-  return selected;
-}
-
 /// The forward shader matches a shadow slot against its loop position
 /// over the uploaded lights, so a slot's scene index maps to that
 /// position, or -1 when its light was not among the nearest.
@@ -241,55 +197,46 @@ void upload_forward_shadow_light_indices(
   }
 }
 
-} // namespace
-
-void upload_pbr_lighting_uniforms(const ForwardPrograms &programs,
-                                  const BackendState &backend,
-                                  const RenderDevice *dev,
-                                  const SceneLightData &lights) noexcept {
-  // Flat array vocabulary: pack per-light vec4 elements into fixed
-  // scratch and upload each array in one set_param_vec4_array call.
-  if (dev->set_param_vec4_array == nullptr) {
-    return;
-  }
-
+/// Uploads every directional light and their count, each light's
+/// direction carrying in w whether bit i of `reach` lets it light the draw
+/// (the shader skips a light whose w is 0). Flat vec4 element arrays, one
+/// set_param_vec4_array call each.
+void upload_forward_suns(const ForwardPrograms &programs,
+                         const RenderDevice *dev, const SceneLightData &lights,
+                         std::uint32_t reach) noexcept {
   const std::size_t dirCount =
       std::min(lights.directionalLightCount, kMaxDirectionalLights);
   if (programs.dirLightCountLocation.valid()) {
     dev->set_param_i32(programs.dirLightCountLocation,
                        static_cast<std::int32_t>(dirCount));
   }
-  if (dirCount > 0U) {
-    float direction[kMaxDirectionalLights * 4U] = {};
-    float colorIntensity[kMaxDirectionalLights * 4U] = {};
-    for (std::size_t i = 0U; i < dirCount; ++i) {
-      const auto &dl = lights.directionalLights[i];
-      direction[i * 4U + 0U] = dl.direction.x;
-      direction[i * 4U + 1U] = dl.direction.y;
-      direction[i * 4U + 2U] = dl.direction.z;
-      colorIntensity[i * 4U + 0U] = dl.color.x;
-      colorIntensity[i * 4U + 1U] = dl.color.y;
-      colorIntensity[i * 4U + 2U] = dl.color.z;
-      colorIntensity[i * 4U + 3U] = dl.intensity;
-    }
-    dev->set_param_vec4_array(programs.dirLightDirectionParam, direction,
-                              static_cast<std::int32_t>(dirCount));
-    dev->set_param_vec4_array(programs.dirLightColorParam, colorIntensity,
-                              static_cast<std::int32_t>(dirCount));
-  }
-
-  upload_forward_light_selection(
-      programs, backend, dev, lights,
-      select_forward_lights(lights, backend.view().camera.position));
-}
-
-void upload_forward_light_selection(
-    const ForwardPrograms &programs, const BackendState &backend,
-    const RenderDevice *dev, const SceneLightData &lights,
-    const ForwardLightSelection &selection) noexcept {
-  if (dev->set_param_vec4_array == nullptr) {
+  if (dirCount == 0U) {
     return;
   }
+  float direction[kMaxDirectionalLights * 4U] = {};
+  float colorIntensity[kMaxDirectionalLights * 4U] = {};
+  for (std::size_t i = 0U; i < dirCount; ++i) {
+    const auto &dl = lights.directionalLights[i];
+    direction[i * 4U + 0U] = dl.direction.x;
+    direction[i * 4U + 1U] = dl.direction.y;
+    direction[i * 4U + 2U] = dl.direction.z;
+    direction[i * 4U + 3U] = (((reach >> i) & 1U) != 0U) ? 1.0F : 0.0F;
+    colorIntensity[i * 4U + 0U] = dl.color.x;
+    colorIntensity[i * 4U + 1U] = dl.color.y;
+    colorIntensity[i * 4U + 2U] = dl.color.z;
+    colorIntensity[i * 4U + 3U] = dl.intensity;
+  }
+  dev->set_param_vec4_array(programs.dirLightDirectionParam, direction,
+                            static_cast<std::int32_t>(dirCount));
+  dev->set_param_vec4_array(programs.dirLightColorParam, colorIntensity,
+                            static_cast<std::int32_t>(dirCount));
+}
+
+/// Uploads the selection's point lights and their count.
+void upload_forward_points(const ForwardPrograms &programs,
+                           const RenderDevice *dev,
+                           const SceneLightData &lights,
+                           const ForwardLightSelection &selection) noexcept {
   const std::size_t pointCount = selection.pointCount;
   if (programs.pointLightCountLocation.valid()) {
     dev->set_param_i32(programs.pointLightCountLocation,
@@ -314,7 +261,12 @@ void upload_forward_light_selection(
     dev->set_param_vec4_array(programs.pointLightColorParam, colorIntensity,
                               static_cast<std::int32_t>(pointCount));
   }
+}
 
+/// Uploads the selection's spot lights and their count.
+void upload_forward_spots(const ForwardPrograms &programs,
+                          const RenderDevice *dev, const SceneLightData &lights,
+                          const ForwardLightSelection &selection) noexcept {
   const std::size_t spotCount = selection.spotCount;
   if (programs.spotLightCountLocation.valid()) {
     dev->set_param_i32(programs.spotLightCountLocation,
@@ -352,6 +304,29 @@ void upload_forward_light_selection(
     dev->set_param_vec4_array(programs.spotLightParamsParam, params,
                               static_cast<std::int32_t>(spotCount));
   }
+}
+
+} // namespace
+
+void upload_pbr_lighting_uniforms(const ForwardPrograms &programs,
+                                  const BackendState &backend,
+                                  const RenderDevice *dev,
+                                  const SceneLightData &lights) noexcept {
+  upload_forward_light_selection(
+      programs, backend, dev, lights,
+      select_forward_lights(lights, backend.view().camera.position));
+}
+
+void upload_forward_light_selection(
+    const ForwardPrograms &programs, const BackendState &backend,
+    const RenderDevice *dev, const SceneLightData &lights,
+    const ForwardLightSelection &selection) noexcept {
+  if (dev->set_param_vec4_array == nullptr) {
+    return;
+  }
+  upload_forward_suns(programs, dev, lights, selection.directionalReach);
+  upload_forward_points(programs, dev, lights, selection);
+  upload_forward_spots(programs, dev, lights, selection);
   upload_forward_shadow_light_indices(programs, backend, dev, selection);
 }
 
@@ -892,32 +867,6 @@ void draw_forward_command(const ForwardDrawProgram &program,
   }
 }
 
-bool operator==(const ForwardLightSelection &a,
-                const ForwardLightSelection &b) noexcept {
-  return (a.pointCount == b.pointCount) && (a.spotCount == b.spotCount) &&
-         std::equal(a.point.begin(),
-                    a.point.begin() + static_cast<std::ptrdiff_t>(a.pointCount),
-                    b.point.begin()) &&
-         std::equal(a.spot.begin(),
-                    a.spot.begin() + static_cast<std::ptrdiff_t>(a.spotCount),
-                    b.spot.begin());
-}
-
-ForwardLightSelection
-select_forward_lights_for_bounds(const SceneLightData &lights,
-                                 const math::Vec3 &center,
-                                 float radius) noexcept {
-  ForwardLightSelection selection{};
-  selection.pointCount = select_reaching(
-      lights.pointLights.data(),
-      std::min(lights.pointLightCount, kMaxPointLights), kForwardMaxPointLights,
-      center, radius, selection.point.data());
-  selection.spotCount = select_reaching(
-      lights.spotLights.data(), std::min(lights.spotLightCount, kMaxSpotLights),
-      kForwardMaxSpotLights, center, radius, selection.spot.data());
-  return selection;
-}
-
 void forward_draw_bounds(const DrawCommand &command, const GpuMesh &mesh,
                          math::Vec3 *outCenter, float *outRadius) noexcept {
   const math::Mat4 &model = command.modelMatrix;
@@ -938,13 +887,13 @@ void forward_draw_bounds(const DrawCommand &command, const GpuMesh &mesh,
 void select_forward_draw_lights(const ForwardDrawProgram &program,
                                 const BackendState &backend,
                                 const RenderDevice *dev,
-                                const math::Vec3 &center, float radius,
+                                const ForwardDrawReach &reach,
                                 ForwardDrawBindings *bindings) noexcept {
   if ((bindings == nullptr) || (bindings->lights == nullptr)) {
     return;
   }
   const ForwardLightSelection selection =
-      select_forward_lights_for_bounds(*bindings->lights, center, radius);
+      select_forward_lights_for_bounds(*bindings->lights, reach);
   if (bindings->lightsUploaded && (selection == bindings->uploadedLights)) {
     return;
   }
@@ -966,10 +915,10 @@ void select_forward_command_lights(const ForwardDrawProgram &program,
   if ((bindings == nullptr) || (bindings->lights == nullptr)) {
     return;
   }
-  math::Vec3 center{};
-  float radius = 0.0F;
-  forward_draw_bounds(command, mesh, &center, &radius);
-  select_forward_draw_lights(program, backend, dev, center, radius, bindings);
+  ForwardDrawReach reach{};
+  reach.layers = command.layers;
+  forward_draw_bounds(command, mesh, &reach.center, &reach.radius);
+  select_forward_draw_lights(program, backend, dev, reach, bindings);
 }
 
 } // namespace engine::renderer

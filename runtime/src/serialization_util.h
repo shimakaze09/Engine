@@ -289,10 +289,13 @@ void write_mesh_component(core::JsonWriter &writer,
 bool read_mesh_component(const core::JsonParser &parser,
                          const core::JsonValue &meshObject,
                          MeshComponent *outComponent) noexcept;
-/// Writes the light component under kJsonKeyLightComponent.
+/// Writes the light component under kJsonKeyLightComponent, its culling
+/// mask only when it leaves out a render layer
+/// (serialization_light.cpp).
 void write_light_component(core::JsonWriter &writer,
                            const LightComponent &component) noexcept;
-/// Reads a light component; `type` clamps to a valid LightType on load.
+/// Reads a light component; a type this build does not know, or any
+/// malformed field, refuses it.
 bool read_light_component(const core::JsonParser &parser,
                           const core::JsonValue &lightObject,
                           LightComponent *outComponent) noexcept;
@@ -409,24 +412,34 @@ bool read_audio_source_component(const core::JsonParser &parser,
                                  const ReflectedComponentDescriptors &descs,
                                  AudioSourceComponent *outComponent) noexcept;
 
-// --- ReflectionProbe / SceneCapture (serialization_culled_views.cpp) ------
+// --- Culling masks (serialization_culling_mask.cpp) -------------------------
 
-/// Writes an offscreen view, `instance` of type `descriptor`, under `key`:
-/// its reflected fields, then its culling mask as "cullingMask" only when
-/// it leaves out a render layer, so a view that sets none keeps the form
-/// the reflected writer alone gave it.
-bool write_culled_view_component(core::JsonWriter &writer, const char *key,
+/// Writes a render-layer culling mask as "cullingMask" into the open
+/// object, only when it leaves out a layer, so a component that sets none
+/// keeps the form it had without one.
+void write_culling_mask(core::JsonWriter &writer,
+                        std::uint32_t cullingMask) noexcept;
+/// Reads the "cullingMask" member of `object` into `*cullingMask`: absent
+/// is every layer; a present value that is not an unsigned 32-bit integer
+/// returns false and leaves `*cullingMask` unchanged.
+bool read_culling_mask(const core::JsonParser &parser,
+                       const core::JsonValue &object,
+                       std::uint32_t *cullingMask) noexcept;
+/// Writes `instance`, of type `descriptor`, under `key`: its reflected
+/// fields, then its culling mask as write_culling_mask writes it. For the
+/// components whose other fields are all reflected: the reflection probe,
+/// the scene capture, the point and spot lights.
+bool write_culling_mask_component(core::JsonWriter &writer, const char *key,
+                                  const core::TypeDescriptor &descriptor,
+                                  const void *instance,
+                                  std::uint32_t cullingMask) noexcept;
+/// Reads a component written so into `instance` and `*cullingMask`; a
+/// malformed field refuses the whole component.
+bool read_culling_mask_component(const core::JsonParser &parser,
+                                 const core::JsonValue &value,
                                  const core::TypeDescriptor &descriptor,
-                                 const void *instance,
-                                 std::uint32_t cullingMask) noexcept;
-/// Reads an offscreen view written so into `instance` and `*cullingMask`:
-/// an absent mask is every layer; a malformed field refuses the whole
-/// component.
-bool read_culled_view_component(const core::JsonParser &parser,
-                                const core::JsonValue &value,
-                                const core::TypeDescriptor &descriptor,
-                                void *instance,
-                                std::uint32_t *cullingMask) noexcept;
+                                 void *instance,
+                                 std::uint32_t *cullingMask) noexcept;
 
 // --- PostVolumeComponent (serialization_post_volume.cpp) -----------------
 

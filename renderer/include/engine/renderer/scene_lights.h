@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 #include "engine/math/vec3.h"
 
@@ -19,6 +20,8 @@ struct DirectionalLightData final {
   math::Vec3 direction{};
   math::Vec3 color{};
   float intensity = 0.0F;
+  /// The render layers the light reaches (the light's culling mask).
+  std::uint32_t layers = 0xFFFFFFFFU;
 };
 
 /// One point light in the frame's light upload.
@@ -28,6 +31,8 @@ struct PointLightData final {
   float intensity = 0.0F;
   float radius = 10.0F;
   bool castShadow = false;
+  /// The render layers the light reaches (the light's culling mask).
+  std::uint32_t layers = 0xFFFFFFFFU;
 };
 
 /// One spot light in the frame's light upload.
@@ -40,6 +45,8 @@ struct SpotLightData final {
   float innerConeAngle = 0.3491F; // ~20 degrees
   float outerConeAngle = 0.5236F; // ~30 degrees
   bool castShadow = false;
+  /// The render layers the light reaches (the light's culling mask).
+  std::uint32_t layers = 0xFFFFFFFFU;
 };
 
 /// All lights collected from the world for one frame.

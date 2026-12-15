@@ -75,6 +75,8 @@ uniform vec4 uHeightFogFalloff;    // .x
 uniform vec4 uHeightFogStepCount;  // .x
 
 uniform vec4 u_dirLightCount;      // .x
+// xyz direction, w 1 when the light's culling mask reaches the draw's
+// render layers, else 0 (the CPU tests the masks per draw).
 uniform vec4 u_dirLightDirection[MAX_DIR_LIGHTS];
 uniform vec4 u_dirLightColorIntensity[MAX_DIR_LIGHTS];
 uniform vec4 u_pointLightCount;    // .x
@@ -523,6 +525,9 @@ void main() {
     for (int i = 0; i < MAX_DIR_LIGHTS; ++i) {
         if (i >= dirCount) {
             break;
+        }
+        if (u_dirLightDirection[i].w == 0.0) {
+            continue;
         }
         vec3 L = normalize(-u_dirLightDirection[i].xyz);
         vec3 radiance = u_dirLightColorIntensity[i].rgb *

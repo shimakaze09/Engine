@@ -2594,6 +2594,7 @@ engine_add_test_executable(engine_unit_forward_light_selection
     forward_light_selection_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/material_texture_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/mesh_draw.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
@@ -2619,6 +2620,7 @@ engine_add_test_executable(engine_unit_scene_capture_flush
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_captures.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/material_texture_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/mesh_draw.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
@@ -2797,6 +2799,7 @@ engine_add_test_executable(engine_unit_deferred_pass_viewport
     ${CMAKE_SOURCE_DIR}/renderer/src/forward_over_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/sky_pass.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/material_texture_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/program_parameter_upload.cpp
@@ -2953,6 +2956,7 @@ engine_add_test_executable(engine_unit_command_buffer_alloc_safety
     command_buffer_alloc_safety_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/material_texture_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/mesh_draw.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp
@@ -3499,6 +3503,7 @@ engine_add_test_executable(engine_unit_forward_draw_uniforms
     forward_draw_uniforms_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/material_texture_upload.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/mesh_draw.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/program_parameters.cpp

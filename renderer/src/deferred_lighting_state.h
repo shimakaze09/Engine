@@ -19,7 +19,7 @@ namespace engine::renderer {
 struct DeferredLightingProgram final {
   ShaderProgramHandle shader{};
   DeviceProgramHandle program{};
-  /// REQUIRED: the four G-buffer samplers (samplers default to unit 0, so
+  /// REQUIRED: the five G-buffer samplers (samplers default to unit 0, so
   /// a dropped binding reads the wrong texture), the light table with the
   /// tile counts the shader divides by, the inverse
   /// view and projection it reconstructs positions with, the directional
@@ -30,6 +30,7 @@ struct DeferredLightingProgram final {
   ShaderParam gbufferNormalLoc{};
   ShaderParam gbufferEmissiveLoc{};
   ShaderParam gbufferDepthLoc{};
+  ShaderParam gbufferLayersLoc{};
   ShaderParam lightTableLoc{};
   ShaderParam tileCountXLoc{};
   ShaderParam tileCountYLoc{};

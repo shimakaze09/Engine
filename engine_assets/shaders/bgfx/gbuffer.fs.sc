@@ -1,13 +1,14 @@
 $input v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 
 // G-buffer fragment stage: writes the
-// three MRT targets (albedo+metallic, packed normal+roughness,
-// emissive+AO) from the five material texture slots (baked stages 0-4
+// four MRT targets (albedo+metallic, packed normal+roughness,
+// emissive+AO, the mesh's render layers) from the five material texture slots (baked stages 0-4
 // matching the flush's unit assignment) with the opaque-path alpha-test
 // contract. Scalar and integer GL uniforms become vec4 read through .x.
 
 #include <bgfx_shader.sh>
 #include "material_uv.sh"
+#include "render_layers.sh"
 
 SAMPLER2D(uAlbedoTexture, 0);
 SAMPLER2D(uMetallicRoughnessTexture, 1);
@@ -30,6 +31,7 @@ uniform vec4 uAlphaCutoff; // .x
 uniform vec4 uUvTiling;    // .xy
 uniform vec4 uUvOffset;    // .xy
 uniform vec4 uTextureUvSets; // .x: the slots on the second UV set
+uniform vec4 uRenderLayers;  // .xy: the mesh's layers, low and high 16 bits
 
 void main() {
     vec2 uv0 = v_texcoord0 * uUvTiling.xy + uUvOffset.xy;
@@ -78,4 +80,6 @@ void main() {
     gl_FragData[0] = vec4(albedo, metallic);
     gl_FragData[1] = vec4(N * 0.5 + 0.5, roughness);
     gl_FragData[2] = vec4(emissive, ao);
+    gl_FragData[3] =
+        render_layers_to_unorm8(render_layers_from_halves(uRenderLayers.xy));
 }

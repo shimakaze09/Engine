@@ -121,7 +121,9 @@ void test_success_shutdown_releases_all() noexcept {
   CHECK(pass_resource_texture(resources.sceneColor) !=
             kInvalidDeviceTexture,
         "scene color texture is assigned");
-  CHECK(alive_textures() == 9, "all textures tracked alive");
+  // Scene colour and depth, final colour, the G-buffer's albedo, normal,
+  // emissive, render layers and depth, and the two occlusion textures.
+  CHECK(alive_textures() == 10, "all textures tracked alive");
   CHECK(alive_render_targets() == 5, "all render targets tracked alive");
   // Issue #229: only mip 0 is ever rendered, so no pass texture may ask
   // for a mip chain that would hold stale data forever.
@@ -253,7 +255,7 @@ void test_final_color_shares_gbuffer_albedo() noexcept {
   CHECK(pass_resource_texture(resources.finalColor) ==
             pass_resource_texture(resources.gbufferAlbedo),
         "the final colour is the G-buffer's albedo texture");
-  CHECK(alive_textures() == 8, "one texture fewer");
+  CHECK(alive_textures() == 9, "one texture fewer");
   CHECK(alive_render_targets() == 5, "every target still exists");
   CHECK(unsharedBytes - g_requestedBytes == 640U * 480U * 4U,
         "the device is asked for one RGBA8 view-sized texture fewer");
@@ -300,14 +302,14 @@ void test_pass_targets_share_the_gbuffer() noexcept {
             (third != second) &&
             (third != pass_resource_texture(resources.sceneColor)),
         "a third, overlapping both, gets a texture of its own");
-  CHECK(view_texture_count(0U) == 9U, "the view holds one texture more");
+  CHECK(view_texture_count(0U) == 10U, "the view holds one texture more");
   constexpr FrameResourceLifetime kUnknown{};
   CHECK(acquire_view_texture(0U, desc, kUnknown) != normal,
         "a hold whose lifetime is unknown shares with nothing");
   release_view_texture(0U, third, kPostInput);
   release_view_texture(0U, second, kPostInput);
   release_view_texture(0U, first, kPostInput);
-  CHECK(view_texture_count(0U) == 9U,
+  CHECK(view_texture_count(0U) == 10U,
         "giving the resolves back destroys only the one of their own");
   shutdown_pass_resources();
   CHECK(no_live_resources(), "shutdown leaves no texture or target");
