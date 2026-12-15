@@ -499,9 +499,8 @@ bool bootstrap(const EngineConfig &config) noexcept {
   scripting::set_instruction_limit(
       active_config_storage().scriptInstructionLimit);
   // Likewise the layers: the run's World and its scripts see this project's.
-  runtime::set_project_collision_layers(
-      active_config_storage().collisionLayers);
-  runtime::set_project_render_layers(active_config_storage().renderLayers);
+  runtime::set_project_layers(active_config_storage().collisionLayers,
+                              active_config_storage().renderLayers);
   // And the save limit, so a previous project's bound never applies here.
   if (!runtime::set_save_slot_limit(
           active_config_storage().saveSlotLimitBytes)) {

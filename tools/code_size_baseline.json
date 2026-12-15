@@ -949,8 +949,8 @@
   },
   "runtime/src/project.cpp": {
    "open_project": {
-    "cognitive": [45],
-    "lines": [151]
+    "cognitive": [44],
+    "lines": [142]
    }
   },
   "runtime/src/project_create.cpp": {

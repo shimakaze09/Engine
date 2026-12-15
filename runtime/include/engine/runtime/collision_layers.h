@@ -30,6 +30,11 @@ void set_project_render_layers(
 /// The project's render layer names; none named until a project sets them.
 const content::ProjectRenderLayers &project_render_layers() noexcept;
 
+/// set_project_collision_layers and set_project_render_layers at once, as
+/// bootstrap installs an opened project's.
+void set_project_layers(const content::ProjectCollisionLayers &collision,
+                        const content::ProjectRenderLayers &render) noexcept;
+
 /// The physics matrix the layers describe.
 physics::CollisionLayerMatrix
 collision_matrix_from(const content::ProjectCollisionLayers &layers) noexcept;

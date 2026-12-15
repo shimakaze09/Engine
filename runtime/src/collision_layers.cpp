@@ -36,6 +36,12 @@ void set_project_render_layers(
   g_layers.render = layers;
 }
 
+void set_project_layers(const content::ProjectCollisionLayers &collision,
+                        const content::ProjectRenderLayers &render) noexcept {
+  g_layers.collision = collision;
+  g_layers.render = render;
+}
+
 const content::ProjectRenderLayers &project_render_layers() noexcept {
   return g_layers.render;
 }
