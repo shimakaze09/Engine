@@ -14,6 +14,7 @@ $input v_texcoord0
 
 #include <bgfx_shader.sh>
 #include "render_layers.sh"
+#include "gbuffer_normal.sh"
 
 // Clip-depth convention: the GLSL-family profiles (glsl/essl) run on GL
 // APIs with NDC z in [-1, 1]; every other profile (spirv/metal) runs a
@@ -472,7 +473,12 @@ void main() {
 
     vec3 albedo = albedoMetallic.rgb;
     float metallic = albedoMetallic.a;
-    vec3 N = normalize(normalRoughness.rgb * 2.0 - 1.0);
+    vec3 N = gbuffer_decode_normal(normalRoughness.rg);
+    // A surface that receives no shadow takes every shadow term as 1.
+    float receives =
+        gbuffer_has_flag(normalRoughness.b, GBUFFER_FLAG_RECEIVES_SHADOWS)
+            ? 1.0
+            : 0.0;
     float roughness = normalRoughness.a;
     vec3 emissive = emissiveAO.rgb;
     float ao = emissiveAO.a;
@@ -499,7 +505,9 @@ void main() {
             continue;
         }
         vec3 L_dir = normalize(-uDirLightDirection[i].xyz);
-        float shadowFactor = (i == 0) ? compute_shadow(worldPos, depth) : 1.0;
+        float shadowFactor = ((i == 0) && (receives != 0.0))
+                                 ? compute_shadow(worldPos, depth)
+                                 : 1.0;
         Lo += cook_torrance(N, V, L_dir, albedo, metallic, roughness,
                             uDirLightColor[i].xyz, 1.0) * shadowFactor;
     }
@@ -556,7 +564,8 @@ void main() {
         Lo += cook_torrance(N, V, L, albedo, metallic, roughness,
                             light_data3(3, lightIdx),
                             light_data(6, lightIdx) * attenuation) *
-              compute_point_shadow(worldPos, lightIdx);
+              ((receives != 0.0) ? compute_point_shadow(worldPos, lightIdx)
+                                 : 1.0);
     }
 
     int spotLightCount = int(uSpotLightCount.x);
@@ -598,7 +607,8 @@ void main() {
         Lo += cook_torrance(N, V, L, albedo, metallic, roughness,
                             light_data3(6, row),
                             light_data(9, row) * attenuation * spotFactor) *
-              compute_spot_shadow(worldPos, lightIdx);
+              ((receives != 0.0) ? compute_spot_shadow(worldPos, lightIdx)
+                                 : 1.0);
     }
 
     float ssaoFactor =

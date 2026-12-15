@@ -19,8 +19,9 @@ inline constexpr TargetFormats kSceneFormats{.colorCount = 1U,
                                              .hasDepth = true,
                                              .depth = TextureFormat::Depth24};
 
-/// The G-buffer: albedo, normals and roughness, emissive and occlusion,
-/// then the surface's render layers, over depth. The emissive is HDR, as
+/// The G-buffer: albedo, the octahedral normal with the surface's flags
+/// and roughness, emissive and occlusion, then the surface's render
+/// layers, over depth. The emissive is HDR, as
 /// the scene is: emission above 1 is what bloom picks up, and an 8-bit
 /// target would clamp it on every deferred surface while the same material
 /// glows when forward-shaded. The layers are the mesh's 32-bit mask a byte

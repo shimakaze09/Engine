@@ -69,7 +69,8 @@ struct CascadeCacheKeys final {
 
 /// The keys of the cascades `matrices` place for `ctx`'s directional
 /// light. A cascade's key covers the light, its matrix and, per caster
-/// that reaches it (cascade_caster_frustum), the caster's identity and
+/// in the light's culling mask that reaches it (cascade_caster_frustum),
+/// the caster's identity and
 /// transform and what draw_shadow_caster resolves for it now: the geometry
 /// its mesh handle finds in the registry and, for a masked caster, the
 /// mask texture, cutoff and UV transform. A caster that resolves to no
@@ -88,10 +89,20 @@ CascadeCacheKeys directional_cascade_cache_keys(
 struct LocalShadowVolume final {
   math::Frustum frustum{};
   math::Sphere range{};
+  /// The light's culling mask: a caster on none of its layers is not in
+  /// the light's map, as it is not lit by it.
+  std::uint32_t layers = 0xFFFFFFFFU;
 };
 
-/// Whether `command`'s box (draw_world_bounds) meets both the frustum and
-/// the range of `volume`.
+/// Whether `command` is on a layer of `mask`, a light's culling mask: a
+/// caster outside it casts none of that light's shadow.
+inline bool caster_in_light_mask(const DrawCommand &command,
+                                 std::uint32_t mask) noexcept {
+  return (command.layers & mask) != 0U;
+}
+
+/// Whether `command` is in `volume`'s light mask and its box
+/// (draw_world_bounds) meets both the frustum and the range of `volume`.
 bool local_caster_reaches(const LocalShadowVolume &volume, const GpuMesh &mesh,
                           const DrawCommand &command) noexcept;
 

@@ -131,6 +131,7 @@ SAMPLER2D(uBrdfLut, 15);
 
 uniform mat4 u_viewMatrix; // cascade selection needs the view depth
 uniform vec4 uShadowEnabled;          // .x
+uniform vec4 u_receiveShadows;        // .x: 0 when no shadow falls on the draw
 uniform mat4 uShadowMatrix[SHADOW_CASCADE_COUNT];
 uniform vec4 uCascadeSplits;
 uniform vec4 uSpotShadowEnabled;      // .x
@@ -205,7 +206,7 @@ float sample_point_shadow_depth(int shadowIdx, vec3 sampleVector) {
 // depth (the GL pbr.frag shape; deferred linearizes the depth buffer
 // instead).
 float compute_directional_shadow(vec3 worldPos) {
-    if (uShadowEnabled.x == 0.0) {
+    if ((uShadowEnabled.x == 0.0) || (u_receiveShadows.x == 0.0)) {
         return 1.0;
     }
     float viewDepth = -(mul(u_viewMatrix, vec4(worldPos, 1.0))).z;
@@ -240,7 +241,7 @@ float compute_directional_shadow(vec3 worldPos) {
 }
 
 float compute_spot_shadow(vec3 worldPos, int lightIdx) {
-    if (uSpotShadowEnabled.x == 0.0) {
+    if ((uSpotShadowEnabled.x == 0.0) || (u_receiveShadows.x == 0.0)) {
         return 1.0;
     }
     for (int s = 0; s < MAX_SPOT_SHADOW_LIGHTS; ++s) {
@@ -257,7 +258,7 @@ float compute_spot_shadow(vec3 worldPos, int lightIdx) {
 }
 
 float compute_point_shadow(vec3 worldPos, int lightIdx) {
-    if (uPointShadowEnabled.x == 0.0) {
+    if ((uPointShadowEnabled.x == 0.0) || (u_receiveShadows.x == 0.0)) {
         return 1.0;
     }
     for (int s = 0; s < MAX_POINT_SHADOW_LIGHTS; ++s) {

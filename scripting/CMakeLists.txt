@@ -36,6 +36,7 @@ engine_add_module_library(engine_scripting
     src/light_bindings.cpp
     src/random_bindings.cpp
     src/mesh_material_bindings.cpp
+    src/render_layer_bindings.cpp
     src/physics_bindings.cpp
     src/navigation_bindings.cpp
     src/component_view_bindings.cpp

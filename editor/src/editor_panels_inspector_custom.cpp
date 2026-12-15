@@ -302,14 +302,18 @@ bool draw_mesh_material(runtime::MeshComponent &mesh) noexcept {
   return modified;
 }
 
-/// The render layers the mesh is on and whether it casts shadows. Returns
-/// whether either changed.
+/// The render layers the mesh is on and whether it casts and receives
+/// shadows. Returns whether any changed.
 bool draw_mesh_visibility(runtime::MeshComponent &mesh) noexcept {
   bool modified = false;
   draw_layer_mask_field("Render Layers", mesh.layers, &modified,
                         LayerNameSet::Render);
   begin_property("Cast Shadows");
   mark_modified(&modified, toggle_switch(kPropertyValueId, &mesh.castShadows));
+  end_property();
+  begin_property("Receive Shadows");
+  mark_modified(&modified,
+                toggle_switch(kPropertyValueId, &mesh.receiveShadows));
   end_property();
   return modified;
 }

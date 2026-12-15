@@ -827,8 +827,10 @@ default, as Unity's layers and Godot's `layers` and `cull_mask` are; a
 mesh the camera hides casts no shadow in its view, and still shows in the
 scene captures and reflection probes that see it. A mesh's **Cast
 Shadows**, on by default, takes it out of every shadow map and leaves it
-lit and shadowed. All three are in the Inspector and written to a scene
-only when changed (`engine_integration_render_prep_layers`,
+lit and shadowed; its **Receive Shadows**, on by default, lets no shadow
+map darken it while it still casts its own, on the deferred and the
+forward path alike (`engine_integration_receive_shadows_gpu`). All four
+are in the Inspector and written to a scene only when changed (`engine_integration_render_prep_layers`,
 `engine_unit_render_layer_serialization`,
 `engine_unit_shadow_caster_flush`). A Reflection Probe and a Scene
 Capture have a **Culling Mask** of their own, every layer by default,
@@ -840,14 +842,20 @@ so a mirror can leave out the player's own body
 Spot Light have a **Culling Mask** too, every layer by default, and light
 only the meshes on a layer of it, as Unity's light culling mask and
 Godot's `light_cull_mask` do, on the deferred and the forward path alike;
-a mesh outside it still casts that light's shadow
-(`engine_integration_light_culling_mask_gpu`,
+a mesh outside it casts none of that light's shadow either
+(`engine_integration_light_mask_shadows_gpu`,
+`engine_unit_shadow_caster_flush`,
+`engine_integration_light_culling_mask_gpu`,
 `engine_unit_forward_light_selection`, `engine_unit_light_culling`,
-`engine_unit_render_layer_serialization`). A project names its render
-layers in Edit > Project Settings... > Rendering, as Godot's
-`layer_names/3d_render` do, apart from its collision layers; the names
-only label the bits, and the Inspector's render layer and culling mask
-checkboxes show them (`engine_unit_project_document`,
+`engine_unit_render_layer_serialization`). Scripts read and write all
+of these: `engine.set_render_layers(e, mask)`, `set_cast_shadows(e, on)`,
+`set_receive_shadows(e, on)`, `set_camera_culling_mask(e, mask)` and
+`set_light_culling_mask(e, mask)`, each with its `get_` twin, a mask being
+an integer of 32 bits (`engine_integration_lua_render_layers`). A project
+names its render layers in Edit > Project Settings... > Rendering, as
+Godot's `layer_names/3d_render` do, apart from its collision layers; the
+names only label the bits, and the Inspector's render layer and culling
+mask checkboxes show them (`engine_unit_project_document`,
 `engine_unit_editor_project_settings`).
 
 A camera's **Overlay Layers**, none by default, are drawn over its

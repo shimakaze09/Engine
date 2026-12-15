@@ -1,9 +1,9 @@
 // Implements the Mesh component's scene and prefab codec declared in
 // serialization_util.h: its mesh and material references, the inline
 // material it falls back to, and the capture source, render layers and
-// shadow casting it carries. Each optional field is written only when it
-// differs from the component's default, so a mesh that sets none keeps the
-// form older files have.
+// shadow casting and receiving it carries. Each optional field is written only
+// when it differs from the component's default, so a mesh that sets none keeps
+// the form older files have.
 
 #include "serialization_util.h"
 
@@ -17,6 +17,7 @@ namespace {
 constexpr const char *kCaptureSourceField = "sceneCaptureSourceId";
 constexpr const char *kLayersField = "layers";
 constexpr const char *kCastShadowsField = "castShadows";
+constexpr const char *kReceiveShadowsField = "receiveShadows";
 
 bool read_mesh_references(const core::JsonParser &parser,
                           const core::JsonValue &meshObject,
@@ -46,8 +47,9 @@ bool read_inline_material(const core::JsonParser &parser,
                                     &component->opacity);
 }
 
-/// The capture source, render layers and shadow casting: each absent takes
-/// the default, and each present with the wrong type fails the read.
+/// The capture source, render layers and shadow casting and receiving:
+/// each absent takes the default, and each present with the wrong type
+/// fails the read.
 bool read_mesh_options(const core::JsonParser &parser,
                        const core::JsonValue &meshObject,
                        MeshComponent *component) noexcept {
@@ -60,8 +62,12 @@ bool read_mesh_options(const core::JsonParser &parser,
       !parser.as_uint(value, &component->layers)) {
     return false;
   }
-  return !parser.get_object_field(meshObject, kCastShadowsField, &value) ||
-         parser.as_bool(value, &component->castShadows);
+  if (parser.get_object_field(meshObject, kCastShadowsField, &value) &&
+      !parser.as_bool(value, &component->castShadows)) {
+    return false;
+  }
+  return !parser.get_object_field(meshObject, kReceiveShadowsField, &value) ||
+         parser.as_bool(value, &component->receiveShadows);
 }
 
 } // namespace
@@ -84,6 +90,9 @@ void write_mesh_component(core::JsonWriter &writer,
   }
   if (!component.castShadows) {
     writer.write_bool(kCastShadowsField, false);
+  }
+  if (!component.receiveShadows) {
+    writer.write_bool(kReceiveShadowsField, false);
   }
   writer.end_object();
 }

@@ -112,12 +112,13 @@ bool material_less(const Material &lhs, const Material &rhs) noexcept {
 }
 
 /// Returns whether two adjacent draw commands can share one instance batch:
-/// a batch uploads its first command's render layers too, which the
-/// lights' culling masks are tested against.
+/// a batch uploads its first command's render layers and shadow receiving
+/// too, which its lighting reads.
 bool draw_commands_instance_compatible(const DrawCommand &lhs,
                                        const DrawCommand &rhs) noexcept {
   return (lhs.mesh == rhs.mesh) && (lhs.section == rhs.section) &&
          (lhs.layers == rhs.layers) &&
+         (lhs.receiveShadows == rhs.receiveShadows) &&
          materials_equal(lhs.material, rhs.material) &&
          (lhs.foliageWindStrength == rhs.foliageWindStrength) &&
          (lhs.foliageWindFrequency == rhs.foliageWindFrequency);

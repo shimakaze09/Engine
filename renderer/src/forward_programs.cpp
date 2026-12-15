@@ -156,6 +156,7 @@ void resolve_shadow_params(ForwardPrograms &programs,
   char name[64] = {};
 
   programs.shadowEnabledLoc = dev->shader_param(prog, "uShadowEnabled");
+  programs.receiveShadowsLocation = dev->shader_param(prog, "u_receiveShadows");
   programs.shadowAtlasLoc = dev->shader_param(prog, "uShadowAtlas");
   programs.shadowMatrixParam = dev->shader_param(prog, "uShadowMatrix");
   programs.cascadeSplitsParam = dev->shader_param(prog, "uCascadeSplits");

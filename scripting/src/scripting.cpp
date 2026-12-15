@@ -8,16 +8,16 @@
 #include "body_bindings.h"
 #include "camera_bindings.h"
 #include "collision_bindings.h"
-#include "console_commands.h"
 #include "component_view_bindings.h"
+#include "console_commands.h"
 #include "coroutine_bindings.h"
 #include "debug_bindings.h"
 #include "deferred_mutations.h"
 #include "deterministic_math_library.h"
+#include "effects_bindings.h"
 #include "engine/scripting/bindable_api.h"
 #include "engine/scripting/dap_server.h"
 #include "engine/scripting/script_limits.h"
-#include "effects_bindings.h"
 #include "entity_handle.h"
 #include "entity_lifecycle_bindings.h"
 #include "entity_pool_bindings.h"
@@ -34,10 +34,11 @@
 #include "physics_bindings.h"
 #include "random_bindings.h"
 #include "reload_transaction.h"
+#include "render_layer_bindings.h"
 #include "runtime_binding.h"
 #include "scene_bindings.h"
-#include "script_property_bindings.h"
 #include "script_namespaces.h"
+#include "script_property_bindings.h"
 #include "script_reload.h"
 #include "service_namespaces.h"
 #include "timer_bindings.h"
@@ -208,6 +209,7 @@ void register_engine_bindings(lua_State *state) noexcept {
   register_entity_lifecycle_bindings(state);
   register_body_bindings(state);
   register_mesh_material_bindings(state);
+  register_render_layer_bindings(state);
   register_physics_bindings(state);
   register_navigation_bindings(state);
   register_input_bindings(state);

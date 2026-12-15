@@ -217,6 +217,10 @@ struct MeshComponent final {
   /// Whether the mesh casts shadows (Unity's Cast Shadows, Unreal's Cast
   /// Shadow). Off, it is in no shadow map and still lit and shadowed.
   bool castShadows = true;
+  /// Whether shadows fall on the mesh (Unity's Receive Shadows, Godot's
+  /// per-material shadow receiving). Off, no shadow map darkens it, and it
+  /// still casts its own.
+  bool receiveShadows = true;
 };
 
 // The materials of a mesh's sections past the first: entry k - 1 is

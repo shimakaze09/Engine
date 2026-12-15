@@ -6,7 +6,8 @@
 // so scenes that never set them keep their form; and a present value of the
 // wrong type refuses the load and leaves the destination World unchanged.
 // A reflection probe's and a scene capture's culling masks do the same,
-// and so do the directional, point and spot lights' culling masks.
+// and so do the directional, point and spot lights' culling masks and a
+// mesh's Receive Shadows.
 
 #include "engine/core/json.h"
 #include "engine/runtime/scene_serializer.h"
@@ -394,6 +395,57 @@ int check_light_masks() noexcept {
   return 0;
 }
 
+/// A mesh's Receive Shadows round-trips when off, is written only then,
+/// and refuses a value that is not a boolean (#1492).
+int check_receive_shadows() noexcept {
+  std::unique_ptr<World> source = make_world();
+  std::unique_ptr<World> loaded = make_world();
+  if ((source == nullptr) || (loaded == nullptr)) {
+    return 90;
+  }
+  const engine::runtime::Entity off = source->create_scene_object();
+  const engine::runtime::Entity on = source->create_scene_object();
+  MeshComponent mesh{};
+  mesh.receiveShadows = false;
+  if (!source->add_mesh_component(off, mesh) ||
+      !source->add_mesh_component(on, MeshComponent{})) {
+    return 91;
+  }
+  static SceneBuffer buffer{};
+  std::size_t size = 0U;
+  if (!save(*source, &buffer, &size) ||
+      !engine::runtime::load_scene(*loaded, buffer.data(), size)) {
+    return 92;
+  }
+  int written = 0;
+  for (std::size_t i = 0U; (i + 16U) <= size; ++i) {
+    written += (std::memcmp(buffer.data() + i, "\"receiveShadows\"", 16U) == 0)
+                   ? 1
+                   : 0;
+  }
+  int receiving = 0;
+  int total = 0;
+  loaded->for_each<MeshComponent>(
+      [&](engine::runtime::Entity, const MeshComponent &component) {
+        receiving += component.receiveShadows ? 1 : 0;
+        ++total;
+      });
+  if ((written != 1) || (total != 2) || (receiving != 1)) {
+    std::fprintf(stderr, "FAIL: %d written, %d of %d receiving\n", written,
+                 receiving, total);
+    return 93;
+  }
+  static constexpr const char *kRefused =
+      "{\"version\":6,\"entities\":[{\"components\":{"
+      "\"MeshComponent\":{\"receiveShadows\":0}}}]}";
+  std::unique_ptr<World> world = make_world();
+  if ((world == nullptr) ||
+      engine::runtime::load_scene(*world, kRefused, std::strlen(kRefused))) {
+    return 94;
+  }
+  return 0;
+}
+
 } // namespace
 
 int main() {
@@ -409,6 +461,9 @@ int main() {
   }
   if (result == 0) {
     result = check_light_masks();
+  }
+  if (result == 0) {
+    result = check_receive_shadows();
   }
   if (result != 0) {
     std::fprintf(stderr, "render_layer_serialization_test failed: %d\n",
