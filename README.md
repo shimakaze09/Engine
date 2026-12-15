@@ -889,7 +889,10 @@ strength and the depth of field's and motion blur's settings blend
 linearly, and a grade only one side has fades in by its strength. The
 display transform, an effect only one side turns on, and two different
 LUTs switch at half the weight (`engine_integration_post_volume_gpu`,
-`engine_unit_post_volume`, `engine_unit_camera_post_profiles`).
+`engine_unit_post_volume`, `engine_unit_camera_post_profiles`). When the
+Game view hands over to another camera, its finishing blends from what
+the last camera showed to the new camera's by the new camera's blend
+weight, as its pose does, so a cutscene camera's grade eases in with it.
 
 A Post Profile can also give its camera a **depth of field**, as a
 physical lens does: a focus distance in metres, an f-number and a focal

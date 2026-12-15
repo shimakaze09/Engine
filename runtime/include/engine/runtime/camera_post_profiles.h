@@ -48,9 +48,13 @@ public:
   /// (post_volume_weight) blended over them in ascending priority, ties in
   /// entity order (blend_view_post), over the cvars' settings when the
   /// camera names no profile. A volume whose profile will not load is
-  /// skipped, reported once. Null while there is no camera, or when
-  /// neither the camera nor any volume brings settings. The pointer is
-  /// valid until the next call or clear(). Main thread.
+  /// skipped, reported once. When the camera manager hands over to
+  /// another camera, the view blends from what it last showed to the new
+  /// camera's settings by the new camera's blend weight
+  /// (CameraEntry::blendWeight), as its pose blends. Null while there is
+  /// no camera, or when neither the camera nor any volume brings settings
+  /// and no hand-over is under way. The pointer is valid until the next
+  /// call or clear(). Main thread.
   const renderer::ViewPostSettings *
   game_view_settings(const World &world,
                      const content::AssetCatalog *catalog) noexcept;
@@ -88,11 +92,23 @@ private:
   apply_volumes(const World &world, const content::AssetCatalog *catalog,
                 const math::Vec3 &position,
                 const renderer::ViewPostSettings *camera) noexcept;
+  /// `finished`, the settings of the camera `active` now, or the blend
+  /// toward them from what the view showed when the manager handed over.
+  const renderer::ViewPostSettings *
+  ease_hand_over(const CameraEntry &active,
+                 const renderer::ViewPostSettings *finished) noexcept;
 
   LoadedProfile m_profiles[kMaxLoadedProfiles]{};
   TextureLoaderHooks m_textures{};
   renderer::ViewPostSettings m_settings{};
   renderer::ViewPostSettings m_blended{};
+  /// The camera hand-over: the camera the view last finished, what it
+  /// showed, and while a hand-over is under way, what it blends from.
+  Entity m_lastCamera = kInvalidEntity;
+  renderer::ViewPostSettings m_lastShown{};
+  renderer::ViewPostSettings m_handOverFrom{};
+  renderer::ViewPostSettings m_handOver{};
+  bool m_handingOver = false;
   std::uint32_t m_contentEpoch = 0U;
   bool m_fullReported = false;
 };
