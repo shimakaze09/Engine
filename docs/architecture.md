@@ -382,10 +382,12 @@ See the `serialization` skill for the procedure.
   (`engine_integration_instance_cull_gpu`). Its first producer is the
   Mesh Scatter: the runtime's `SceneInstanceSets` writes each scatter's
   instances into an `InstanceSetList` only when their content hash
-  changes, the renderer's "instance sets" row keeps a buffer per set
-  under its key, uploads on a changed hash and records each set's
-  dispatch against the view's frustum before the G-buffer pass, which
-  draws the survivors indirectly. The row runs before the shadows row,
+  changes, the renderer's "instance sets" row keeps two buffers per set
+  under its key (the instances, and the draw arguments with a run of a
+  draw per instance for each view that culls the set), uploads on a
+  changed hash and records each set's dispatch against the view's
+  frustum before the G-buffer pass, which draws the survivors
+  indirectly. The row runs before the shadows row,
   whose directional cascades record a dispatch per set and cascade
   against the cascade's caster frustum and draw each set with the
   instanced depth program; render prep leaves the camera draws to the

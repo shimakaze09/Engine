@@ -12,8 +12,10 @@
 // set itself; the frame counts one set draw and at least one cascade set
 // draw. And a scatter of 100,000
 // instances, far past the 2,048 draw commands draw, covers more of the
-// floor as a set than as commands. A device without sets is a stated
-// skip of those checks.
+// floor as a set than as commands. Then, with the World's scatters filled
+// to kMaxInstanceSets, every one draws as a set: the device holds the
+// buffers of as many sets as render prep may hand it. A device without
+// sets is a stated skip of those checks.
 
 #include "../gpu_scene_fixture.h"
 
@@ -256,6 +258,37 @@ int check_instance_sets(engine::EnginePipeline &pipeline, World &world,
   return 0;
 }
 
+/// Fills the World's scatters to kMaxInstanceSets, each a few instances,
+/// and requires every one drawn as a set: the device holds the buffers of
+/// as many sets as render prep may hand it.
+int check_set_capacity(engine::EnginePipeline &pipeline, World &world,
+                       const engine::runtime::MeshScatterComponent &first) {
+  engine::runtime::MeshScatterComponent small = first;
+  small.count = 4U;
+  small.castShadows = true;
+  for (std::size_t i = 1U; i < engine::renderer::kMaxInstanceSets; ++i) {
+    small.seed = static_cast<std::uint32_t>(i + 1U);
+    const Entity extra = world.create_scene_object();
+    if ((extra == kInvalidEntity) || !world.add_mesh_scatter(extra, small)) {
+      std::fprintf(stderr, "FAIL: could not add scatter %zu\n", i);
+      return 80;
+    }
+  }
+  CapturedFrame frame{};
+  std::uint32_t setDraws = 0U;
+  std::uint32_t shadowDraws = 0U;
+  const std::vector<bool> red = read_with_sets(
+      pipeline, true, "scatter_capacity.tga", &frame, &setDraws, &shadowDraws);
+  std::printf("%zu scatters: %u set draws, %u cascade set draws\n",
+              engine::renderer::kMaxInstanceSets, setDraws, shadowDraws);
+  if (red.empty() || (setDraws != engine::renderer::kMaxInstanceSets)) {
+    std::fprintf(stderr, "FAIL: the device drew %u of %zu sets\n", setDraws,
+                 engine::renderer::kMaxInstanceSets);
+    return 81;
+  }
+  return 0;
+}
+
 int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   const Entity entity = build_scene(world);
   if (entity == kInvalidEntity) {
@@ -295,7 +328,12 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     return 50;
   }
   scatter->count = 300U;
-  return check_instance_sets(pipeline, world, entity, *scatter);
+  if (const int result = check_instance_sets(pipeline, world, entity, *scatter);
+      (result != 0) || !engine::renderer::renderer_draws_instance_sets()) {
+    return result;
+  }
+  scatter->count = 4U;
+  return check_set_capacity(pipeline, world, *scatter);
 }
 
 } // namespace

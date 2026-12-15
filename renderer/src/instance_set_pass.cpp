@@ -23,9 +23,6 @@ namespace {
 void destroy_buffers(const RenderDevice *dev, InstanceSetSlot &slot) noexcept {
   dev->destroy_storage_buffer(slot.instances);
   dev->destroy_storage_buffer(slot.arguments);
-  for (DeviceStorageBufferHandle &cascade : slot.cascadeArguments) {
-    dev->destroy_storage_buffer(cascade);
-  }
 }
 
 void release_slot(const RenderDevice *dev, InstanceSetSlot &slot) noexcept {
@@ -41,18 +38,11 @@ bool create_buffers(const RenderDevice *dev, InstanceSetSlot &slot,
   slot.instances =
       dev->create_storage_buffer(set.count * kInstanceElements,
                                  StorageBufferUse::Instances, set.instances);
-  slot.arguments =
-      dev->create_storage_buffer(set.count * kIndirectDrawElements,
-                                 StorageBufferUse::IndirectArgs, nullptr);
-  bool created = (slot.instances != kInvalidDeviceStorageBuffer) &&
-                 (slot.arguments != kInvalidDeviceStorageBuffer);
-  for (DeviceStorageBufferHandle &cascade : slot.cascadeArguments) {
-    cascade =
-        dev->create_storage_buffer(set.count * kIndirectDrawElements,
-                                   StorageBufferUse::IndirectArgs, nullptr);
-    created = created && (cascade != kInvalidDeviceStorageBuffer);
-  }
-  return created;
+  slot.arguments = dev->create_storage_buffer(
+      set.count * kInstanceSetViews * kIndirectDrawElements,
+      StorageBufferUse::IndirectArgs, nullptr);
+  return (slot.instances != kInvalidDeviceStorageBuffer) &&
+         (slot.arguments != kInvalidDeviceStorageBuffer);
 }
 
 /// The slot holding `key`, else a free one claimed for it; null when every
@@ -212,7 +202,9 @@ void flush_instance_set_pass(FrameFlushContext &ctx, InstanceSetResources &pass,
         (mesh->indexCount == 0U) || !view_draws_set(ctx, set)) {
       continue;
     }
-    InstanceSetSlot *slot = find_slot(storage, set.key);
+    InstanceSetSlot *slot = (set.count <= kMaxInstanceSetInstances)
+                                ? find_slot(storage, set.key)
+                                : nullptr;
     if ((slot == nullptr) || !upload_set(ctx.dev, *slot, set)) {
       warn_skipped(&pass.warnedSkipped,
                    "instance sets: a set's buffers could not be "

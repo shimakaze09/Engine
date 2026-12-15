@@ -19,6 +19,11 @@ namespace engine::renderer {
 /// for: one per Mesh Scatter the World holds.
 inline constexpr std::size_t kMaxInstanceSets = 256U;
 
+/// The most instances one set holds: every view that culls the set writes
+/// its own run of a draw per instance into one buffer, and the run's start
+/// travels as a float, whole only up to 2^24. A set past it is not drawn.
+inline constexpr std::uint32_t kMaxInstanceSetInstances = 1U << 20U;
+
 /// One set as the renderer draws it.
 struct InstanceSetDraw final {
   /// Names the set across frames: the renderer keeps its buffers under it.

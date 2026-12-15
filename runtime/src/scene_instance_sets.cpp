@@ -14,6 +14,9 @@
 
 namespace engine::runtime {
 
+static_assert(kMaxMeshScatterInstances <= renderer::kMaxInstanceSetInstances,
+              "every valid scatter fits one instance set");
+
 namespace {
 
 /// Floats one instance takes in a set: kInstanceElements vec4s.

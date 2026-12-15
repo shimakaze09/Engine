@@ -39,10 +39,12 @@ inline constexpr std::size_t kMaxDeviceTargets = 256U;
 // claim's count fits the 16-bit view id. View 0 holds the frame's state
 // calls before its first bind, which leaves passes the other 254.
 inline constexpr std::uint16_t kMaxFrameViews = 255U;
-// Storage buffers live at once. Each is a whole simulation's state (a
-// particle pool, a cluster list), so a few hundred is far past any
-// scene's need, and well inside bgfx's dynamic vertex buffer table.
-inline constexpr std::size_t kMaxDeviceStorageBuffers = 256U;
+// Storage buffers live at once: the two of each of kMaxInstanceSets GPU
+// instance sets (its instances and its draw arguments), and as many
+// again for whole simulations' state (a particle pool, a cluster list).
+// Well inside bgfx's dynamic vertex buffer table, which also holds the
+// indirect buffers (4,096 handles each).
+inline constexpr std::size_t kMaxDeviceStorageBuffers = 1024U;
 // Matches BGFX_CONFIG_MAX_TEXTURE_SAMPLERS=16 set by the build: bgfx's
 // D3D11 backend hands that count straight to *SetSamplers (hard 16-slot
 // API), so the config must never exceed 16 — and the engine unit map

@@ -19,6 +19,7 @@ constexpr std::uint32_t kGroupSize = 64U;
 bool fits_uniform(const InstanceCullDraw &draw) noexcept {
   return (draw.instanceCount != 0U) &&
          (draw.instanceCount <= kMaxInstanceCullValue) &&
+         (draw.firstDraw <= (kMaxInstanceCullValue - draw.instanceCount)) &&
          (draw.section.indexCount <= kMaxInstanceCullValue) &&
          (draw.section.firstIndex <= kMaxInstanceCullValue);
 }
@@ -42,7 +43,7 @@ bool record_instance_cull(const RenderDevice *dev,
   }
   const math::Vec3 &c = draw.boundsCenter;
   const math::Vec3 &h = draw.boundsHalfExtents;
-  const float center[4] = {c.x, c.y, c.z, 0.0F};
+  const float center[4] = {c.x, c.y, c.z, static_cast<float>(draw.firstDraw)};
   const float extents[4] = {h.x, h.y, h.z, 0.0F};
   const float run[4] = {static_cast<float>(draw.section.indexCount),
                         static_cast<float>(draw.section.firstIndex), 0.0F,
@@ -70,8 +71,8 @@ void draw_culled_instances(const RenderDevice *dev,
   if (draw.instanceCount == 0U) {
     return;
   }
-  dev->draw_instances_indirect(geometry, draw.instances, draw.arguments, 0U,
-                               draw.instanceCount);
+  dev->draw_instances_indirect(geometry, draw.instances, draw.arguments,
+                               draw.firstDraw, draw.instanceCount);
 }
 
 } // namespace engine::renderer

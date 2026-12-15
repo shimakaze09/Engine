@@ -8,6 +8,9 @@
 //     math::frustum_excludes_box on the same frustum, drawn unculled;
 //   * it differs from all 100,000 drawn unculled, which the wider camera
 //     sees past the narrow frustum's edges, so the dispatch culled;
+//   * two views culling one set into disjoint runs of one arguments
+//     buffer (InstanceCullDraw::firstDraw) each draw their own: the second
+//     run, culled after the first, still draws the CPU's choice;
 //   * recording the cull and the draw makes the same number of device
 //     calls for 100,000 instances as for 1,000: the CPU's cost does not
 //     grow with the set.
@@ -132,17 +135,19 @@ m::Frustum keep_everything() noexcept {
   return frustum;
 }
 
-/// A GPU instance set and its arguments.
+/// A GPU instance set and its arguments: two runs of a draw per instance.
 struct InstanceSet final {
   r::DeviceStorageBufferHandle instances{};
   r::DeviceStorageBufferHandle arguments{};
   std::uint32_t count = 0U;
 
-  r::InstanceCullDraw draw() const noexcept {
+  /// The cull and draw of run `run` (0 or 1).
+  r::InstanceCullDraw draw(std::uint32_t run = 0U) const noexcept {
     r::InstanceCullDraw d{};
     d.instances = instances;
     d.arguments = arguments;
     d.instanceCount = count;
+    d.firstDraw = run * count;
     d.section.indexCount = static_cast<std::uint32_t>(kIndices.size());
     d.boundsHalfExtents = m::Vec3(0.5F, 0.5F, 0.5F);
     return d;
@@ -157,7 +162,7 @@ InstanceSet create_set(const r::RenderDevice &dev,
                                             r::StorageBufferUse::Instances,
                                             elements.front().data());
   set.arguments =
-      dev.create_storage_buffer(set.count * r::kIndirectDrawElements,
+      dev.create_storage_buffer(2U * set.count * r::kIndirectDrawElements,
                                 r::StorageBufferUse::IndirectArgs, nullptr);
   return set;
 }
@@ -284,14 +289,14 @@ std::uint64_t last_frame_calls(const r::RenderDevice &dev) noexcept {
          stats.frameParamUploads + stats.frameDraws;
 }
 
-/// Records one frame: `set` culled against `cull`, then its survivors
-/// drawn white over black through `camera`. False when the cull was not
-/// recorded.
+/// Records one frame: `set` culled against `cull` into run `run`, then
+/// that run's survivors drawn white over black through `camera`. False
+/// when the cull was not recorded.
 bool record_frame(const r::RenderDevice &dev, const Probe &probe,
                   const InstanceSet &set, const m::Frustum &cull,
-                  const m::Mat4 &camera) noexcept {
+                  const m::Mat4 &camera, std::uint32_t run = 0U) noexcept {
   const bool recorded =
-      r::record_instance_cull(&dev, probe.cull, set.draw(), cull);
+      r::record_instance_cull(&dev, probe.cull, set.draw(run), cull);
   dev.bind_render_target(r::kBackBufferTarget);
   dev.set_viewport(0, 0, kSize, kSize);
   dev.clear(r::ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
@@ -301,7 +306,7 @@ bool record_frame(const r::RenderDevice &dev, const Probe &probe,
   dev.set_param_mat4(probe.viewProjection, &camera.columns[0].x);
   const float white[4] = {1.0F, 1.0F, 1.0F, 1.0F};
   dev.set_param_vec4(probe.color, white);
-  r::draw_culled_instances(&dev, probe.cube, set.draw());
+  r::draw_culled_instances(&dev, probe.cube, set.draw(run));
   dev.bind_program(r::kInvalidDeviceProgram);
   return recorded;
 }
@@ -353,12 +358,27 @@ bool render(const r::RenderDevice &dev, const Probe &probe,
   return read_back("instance_cull.tga", out);
 }
 
+/// Renders `set` culled against `cull` into its second run, after the
+/// first run is culled keeping everything, and reads it back; false when
+/// the device gave no readback.
+bool render_second_run(const r::RenderDevice &dev, const Probe &probe,
+                       const InstanceSet &set, const m::Frustum &cull,
+                       const m::Mat4 &camera, CapturedFrame *out) noexcept {
+  static_cast<void>(r::record_instance_cull(&dev, probe.cull, set.draw(0U),
+                                            keep_everything()));
+  static_cast<void>(record_frame(dev, probe, set, cull, camera, 1U));
+  return read_back("instance_cull.tga", out);
+}
+
 int check_images(const r::RenderDevice &dev, const Probe &probe,
                  const View &camera, const m::Frustum &cull) noexcept {
   CapturedFrame culled{};
   CapturedFrame chosen{};
   CapturedFrame unculled{};
+  CapturedFrame second{};
   if (!render(dev, probe, probe.all, cull, camera.viewProjection, &culled) ||
+      !render_second_run(dev, probe, probe.all, cull, camera.viewProjection,
+                         &second) ||
       !render(dev, probe, probe.kept, keep_everything(), camera.viewProjection,
               &chosen) ||
       !render(dev, probe, probe.all, keep_everything(), camera.viewProjection,
@@ -379,6 +399,15 @@ int check_images(const r::RenderDevice &dev, const Probe &probe,
     std::fprintf(stderr, "FAIL: the dispatch culled nothing the camera "
                          "sees\n");
     return 22;
+  }
+  const Comparison run = compare(second, chosen);
+  std::printf("instance_cull_gpu_test: the second run differs from the "
+              "CPU's choice in %d pixels\n",
+              run.differing);
+  if (run.differing != 0) {
+    std::fprintf(stderr, "FAIL: a set's second run does not draw its own "
+                         "cull\n");
+    return 24;
   }
   return 0;
 }
