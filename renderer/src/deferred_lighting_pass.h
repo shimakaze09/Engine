@@ -30,19 +30,20 @@ bool init_deferred_lighting_pass(DeferredLightingResources &pass,
 bool resolve_deferred_lighting_pass(DeferredLightingResources &pass,
                                     const RenderDevice *dev) noexcept;
 
-/// Destroys the programs and the light data texture and frees the light
-/// data.
+/// Destroys the programs and frees the light data buffer. The device is
+/// unused: the pass owns no device object, each view's light table being
+/// its targets'.
 void release_deferred_lighting_pass(DeferredLightingResources &pass,
                                     const RenderDevice *dev) noexcept;
 
-/// Destroys one view's tile light texture.
+/// Destroys one view's light table texture.
 void release_deferred_lighting_targets(DeferredLightingViewTargets &targets,
                                        const RenderDevice *dev) noexcept;
 
 /// The deferred path, over the G-buffer and the SSAO pass's occlusion
-/// (where it ran): CPU tile light culling and the tile and light data
-/// uploads, then the G-buffer debug view or the deferred lighting into
-/// the scene colour. Render thread; allocates only when the view's tile
+/// (where it ran): CPU tile light culling and the light table upload,
+/// then the G-buffer debug view or the deferred lighting into
+/// the scene colour. Render thread; allocates only when the view's light
 /// table outgrows its texture.
 void flush_deferred_path(FrameFlushContext &ctx,
                          DeferredLightingResources &pass,

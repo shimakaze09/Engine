@@ -111,4 +111,34 @@ constexpr std::size_t kLightDataBufferSize =
 bool pack_light_data(const SceneLightData &lights, float *out,
                      std::size_t outSize) noexcept;
 
+/// First row of the tile table inside the deferred light table: the
+/// per-light rows come first, so both sit at fixed offsets.
+constexpr int kLightTableTileRow = kLightDataTexHeight;
+
+/// Shape of the deferred light table, the one R32F texture the deferred
+/// lighting reads its lookups from: the per-light rows above at
+/// [0, kLightTableTileRow), their texels in columns
+/// [0, kLightDataTexWidth), then the tile table from kLightTableTileRow
+/// down, laid out as `tiles` says. One texture rather than two keeps the
+/// lighting program's lookups on one sampler unit of its sixteen (DXBC's
+/// cap, WebGL2's floor).
+struct LightTableLayout final {
+  TileTextureLayout tiles{};
+  /// tiles.width: wider than a per-light row, so the tile rows set it.
+  int width = 0;
+  /// kLightTableTileRow + tiles.height.
+  int height = 0;
+  /// width * height floats, the size of the upload buffer.
+  std::size_t texelCount = 0;
+};
+
+/// Lays the light table out inside maxTextureDimension on both axes: the
+/// tile table as compute_tile_texture_layout lays it, under the per-light
+/// rows.
+/// @return false, with outLayout zeroed, when the tile table cannot be
+/// laid out or the two together are taller than the limit.
+bool compute_light_table_layout(int tileCountX, int tileCountY,
+                                int maxTextureDimension,
+                                LightTableLayout &outLayout) noexcept;
+
 } // namespace engine::renderer

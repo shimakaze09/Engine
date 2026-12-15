@@ -2,10 +2,10 @@ $input v_texcoord0
 
 // Deferred lighting fragment stage: Cook-Torrance shading of the
 // G-buffer with tile-culled point/
-// spot lights fetched from the R32F light-data and tile textures
-// (texelFetch; layouts match light_culling.h). Sampler stages are baked
-// to the flush's unit assignment (G-buffer 0-3, tile 4, SSAO 5, light
-// data 6, cascade atlas 7, spot atlas 8, point cubes 9-12, IBL
+// spot lights fetched from the R32F light table (texelFetch; the
+// per-light rows, then the tile table, as LightTableLayout in
+// light_culling.h lays them). Sampler stages are baked to the flush's
+// unit assignment (G-buffer 0-3, light table 4, SSAO 5, cascade atlas 7, spot atlas 8, point cubes 9-12, IBL
 // irradiance 13, prefiltered 14, BRDF table 15 — max register 15, inside
 // DXBC's 16-sampler cap) with full CSM/spot/point shadow sampling and,
 // when an environment is set, split-sum image-based ambient.
@@ -43,17 +43,20 @@ $input v_texcoord0
 // (1 + point cap + 1 + spot cap) in light_culling.h.
 #define TILE_DATA_WIDTH (1 + TILE_MAX_POINT_LIGHTS + 1 + TILE_MAX_SPOT_LIGHTS)
 #define LIGHT_DATA_SPOT_ROW 128
+// First tile row of the light table; mirrors kLightTableTileRow (the
+// per-light rows, 128 point + 64 spot, come first).
+#define LIGHT_TABLE_TILE_ROW 192
 
 SAMPLER2D(uGBufferAlbedo, 0);
 SAMPLER2D(uGBufferNormal, 1);
 SAMPLER2D(uGBufferEmissive, 2);
 SAMPLER2D(uGBufferDepth, 3);
-SAMPLER2D(uTileLightTex, 4);
+SAMPLER2D(uLightTable, 4);
 SAMPLER2D(uSsaoTexture, 5);
 // Unit map: the cascade and spot sets are one atlas each (one
-// register each), so the deferred map tops out at register 12 and fits
-// DXBC's 16-sampler cap and WebGL2's 16-unit floor.
-SAMPLER2D(uLightDataTex, 6);
+// register each), and the light table holds both lookups in one, so the
+// map fits DXBC's 16-sampler cap and WebGL2's 16-unit floor with unit 6
+// to spare.
 SAMPLER2D(uShadowAtlas, 7);
 SAMPLER2D(uSpotShadowAtlas, 8);
 SAMPLERCUBE(uPointShadowMap0, 9);
@@ -134,7 +137,7 @@ uniform vec4 uPointShadowPosFar[MAX_POINT_SHADOW_LIGHTS]; // xyz pos, w far
 uniform vec4 uPointShadowLightIdxVec; // light index per slot
 
 float light_data(int x, int row) {
-    return texelFetch(uLightDataTex, ivec2(x, row), 0).r;
+    return texelFetch(uLightTable, ivec2(x, row), 0).r;
 }
 
 vec3 light_data3(int x, int row) {
@@ -494,22 +497,24 @@ void main() {
     // rows of uTileTableRowTiles tiles (TileTextureLayout, CPU side). The
     // row length is not the screen's tile-column count: a table as wide
     // as the screen passes the 16384 texture dimension cap on a drawable
-    // wider than about 5232 px. Whole-number division recovers the row;
-    // the max() keeps an unset uniform from dividing by zero.
+    // wider than about 5232 px. Whole-number division recovers the row,
+    // counted from the first tile row under the per-light rows; the max()
+    // keeps an unset uniform from dividing by zero.
     int tileFlat = tileY * int(uTileCountX.x) + tileX;
     int tileRowTiles = max(int(uTileTableRowTiles.x), 1);
-    int tileRow = tileFlat / tileRowTiles;
-    int tileBase = (tileFlat - tileRow * tileRowTiles) * TILE_DATA_WIDTH;
+    int tileIndexRow = tileFlat / tileRowTiles;
+    int tileRow = LIGHT_TABLE_TILE_ROW + tileIndexRow;
+    int tileBase = (tileFlat - tileIndexRow * tileRowTiles) * TILE_DATA_WIDTH;
 
     int pointLightCount = int(uPointLightCount.x);
     int tilePointCount =
-        int(texelFetch(uTileLightTex, ivec2(tileBase, tileRow), 0).r);
+        int(texelFetch(uLightTable, ivec2(tileBase, tileRow), 0).r);
     for (int i = 0; i < TILE_MAX_POINT_LIGHTS; ++i) {
         if (i >= tilePointCount) {
             break;
         }
         int lightIdx =
-            int(texelFetch(uTileLightTex, ivec2(tileBase + 1 + i, tileRow), 0).r);
+            int(texelFetch(uLightTable, ivec2(tileBase + 1 + i, tileRow), 0).r);
         if ((lightIdx < 0) || (lightIdx >= pointLightCount)) {
             continue;
         }
@@ -533,13 +538,13 @@ void main() {
     int spotLightCount = int(uSpotLightCount.x);
     int spotOffset = TILE_MAX_POINT_LIGHTS + 1;
     int tileSpotCount =
-        int(texelFetch(uTileLightTex, ivec2(tileBase + spotOffset, tileRow), 0).r);
+        int(texelFetch(uLightTable, ivec2(tileBase + spotOffset, tileRow), 0).r);
     for (int i = 0; i < 16; ++i) {
         if (i >= tileSpotCount) {
             break;
         }
         int lightIdx = int(
-            texelFetch(uTileLightTex, ivec2(tileBase + spotOffset + 1 + i, tileRow), 0)
+            texelFetch(uLightTable, ivec2(tileBase + spotOffset + 1 + i, tileRow), 0)
                 .r);
         if ((lightIdx < 0) || (lightIdx >= spotLightCount)) {
             continue;
