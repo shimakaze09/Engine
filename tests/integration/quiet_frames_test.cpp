@@ -1,8 +1,9 @@
-// Verifies the pipeline's slice diagnostics line is an engine diagnostic,
-// not a user message: it logs at Trace, which the editor Console hides by
-// default, once every 60 frames, and never at a higher level. The run
-// boots the empty startup scene headless at a fixed 60 Hz frame delta, so
-// frames 0, 60 and 120 of 121 carry the line and no others do.
+// Verifies a running engine is quiet: once its first frame has run, the
+// frames of a steady scene log nothing at any level. Frame, entity and
+// asset counts belong to the stats overlay and the profiler, never to the
+// log, which holds what happened, as Unity's Console and Unreal's output
+// log do. The run boots the empty startup scene headless at a fixed 60 Hz
+// frame delta and plays 120 frames after the first.
 
 #include "../asset_root.h"
 #include "engine/core/logging.h"
@@ -10,13 +11,12 @@
 #include "engine/runtime/engine_pipeline.h"
 
 #include <cstdio>
-#include <cstring>
 
 namespace {
 
 int g_failures = 0;
-int g_traceLines = 0;
-int g_otherLevelLines = 0;
+int g_lines = 0;
+bool g_counting = false;
 
 #define CHECK(cond, msg)                                                       \
   do {                                                                         \
@@ -26,16 +26,14 @@ int g_otherLevelLines = 0;
     }                                                                          \
   } while (false)
 
-/// Counts the "slice" channel's lines by level.
-void count_slice_lines(engine::core::LogLevel level, const char *channel,
-                       const char *, void *) noexcept {
-  if ((channel == nullptr) || (std::strcmp(channel, "slice") != 0)) {
-    return;
-  }
-  if (level == engine::core::LogLevel::Trace) {
-    ++g_traceLines;
-  } else {
-    ++g_otherLevelLines;
+/// Counts every line logged while counting is on, and names it.
+void count_lines(engine::core::LogLevel, const char *channel,
+                 const char *message, void *) noexcept {
+  if (g_counting) {
+    ++g_lines;
+    std::fprintf(stderr, "logged in a steady frame: [%s] %s\n",
+                 (channel != nullptr) ? channel : "",
+                 (message != nullptr) ? message : "");
   }
 }
 
@@ -54,12 +52,14 @@ int main() {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     return 2;
   }
-  const bool sinkOk =
-      engine::core::log_register_sink(&count_slice_lines, nullptr);
+  const bool sinkOk = engine::core::log_register_sink(&count_lines, nullptr);
   CHECK(sinkOk, "register the log sink");
 
   {
     engine::EnginePipeline pipeline;
+    const engine::MeshReadiness before = pipeline.mesh_readiness();
+    CHECK((before.meshComponents == 0U) && (before.ready == 0U),
+          "a pipeline with no run counts no meshes");
     if (!pipeline.initialize(0U)) {
       std::fprintf(stderr, "FAIL: pipeline initialize\n");
       pipeline.teardown();
@@ -68,30 +68,29 @@ int main() {
     }
     CHECK(pipeline.set_frame_delta_override(1.0 / 60.0),
           "fix the frame delta");
-    for (int frame = 0; frame <= 120; ++frame) {
+    CHECK(pipeline.execute_frame(), "the first frame");
+    g_counting = true;
+    for (int frame = 1; frame <= 120; ++frame) {
       CHECK(pipeline.execute_frame(), "frame");
     }
+    g_counting = false;
     pipeline.teardown();
   }
 
   if (sinkOk) {
-    engine::core::log_unregister_sink(&count_slice_lines, nullptr);
+    engine::core::log_unregister_sink(&count_lines, nullptr);
   }
   engine::shutdown();
 
-  CHECK(g_otherLevelLines == 0, "no slice line logs above Trace");
-  if (g_traceLines != 3) {
-    std::fprintf(stderr,
-                 "FAIL: %d slice lines in 121 frames, expected 3 (frames "
-                 "0, 60 and 120)\n",
-                 g_traceLines);
+  if (g_lines != 0) {
+    std::fprintf(stderr, "FAIL: %d lines logged in 120 steady frames\n",
+                 g_lines);
     ++g_failures;
   }
   if (g_failures != 0) {
-    std::fprintf(stderr, "slice_diagnostics_test: %d failure(s)\n",
-                 g_failures);
+    std::fprintf(stderr, "quiet_frames_test: %d failure(s)\n", g_failures);
     return 1;
   }
-  std::printf("slice_diagnostics_test: all checks passed\n");
+  std::printf("quiet_frames_test: all checks passed\n");
   return 0;
 }

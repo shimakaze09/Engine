@@ -125,9 +125,16 @@ void ingest_locked(ConsoleEntry candidate) noexcept {
 
 /// The registered core diagnostic sink. The entry is built before the
 /// lock is taken so the critical section stays a fixed-size copy/compare,
-/// matching the lock-light contract.
+/// matching the lock-light contract. Trace is the engine's own bookkeeping
+/// (what started, what was counted, what was reset): it goes to the
+/// terminal and the log file, never to the Console, which holds what a
+/// game's author needs (script output, warnings and errors) as Unity's
+/// Console does.
 void console_capture_sink(const core::Diagnostic &record,
                           void * /*userData*/) noexcept {
+  if (record.level == core::LogLevel::Trace) {
+    return;
+  }
   ConsoleEntry candidate{};
   candidate.level = record.level;
   candidate.category = classify_category(record.channel);
@@ -332,10 +339,7 @@ bool console_filter_matches(const ConsoleFilter &filter,
                             const ConsoleEntry &entry) noexcept {
   switch (entry.level) {
   case core::LogLevel::Trace:
-    if (!filter.showTrace) {
-      return false;
-    }
-    break;
+    return false;
   case core::LogLevel::Info:
     if (!filter.showInfo) {
       return false;

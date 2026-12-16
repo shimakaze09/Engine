@@ -532,7 +532,7 @@ void apply_env_override(CVarEntry &entry) noexcept {
   char msg[160] = {};
   std::snprintf(msg, sizeof(msg), "environment override: %.63s = %.63s",
                 entry.name, value);
-  log_message(LogLevel::Info, "cvar", msg);
+  log_message(LogLevel::Trace, "cvar", msg);
 }
 
 bool cvar_set_from_string(const char *name, const char *valueStr) noexcept {

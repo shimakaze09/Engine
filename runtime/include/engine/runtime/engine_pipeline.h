@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 
@@ -41,6 +42,13 @@ bool process_pending_scene_op(World &world) noexcept;
 ///   if (!pipeline.initialize(maxFrames)) return;
 ///   while (pipeline.execute_frame()) {}
 ///   pipeline.teardown();
+/// How many of a World's mesh components there are, and how many of them
+/// have their mesh loaded and Ready to draw.
+struct MeshReadiness final {
+  std::size_t meshComponents = 0U;
+  std::size_t ready = 0U;
+};
+
 class EnginePipeline final {
 public:
   EnginePipeline() noexcept;
@@ -68,6 +76,12 @@ public:
   /// The pipeline-owned World, for bridge-less embeddings (player mode)
   /// and tests; null before initialize() and after teardown().
   runtime::World *world() noexcept;
+
+  /// The World's mesh components and how many are Ready, counted now, so a
+  /// caller can wait for a scene's meshes to load; both zero before
+  /// initialize() and after teardown(). Walks every mesh component: call
+  /// it between frames, from the main thread, never every frame of a run.
+  MeshReadiness mesh_readiness() const noexcept;
 
   /// The navigation meshes the World's surfaces name, as of the last
   /// frame; null before initialize() and after teardown().

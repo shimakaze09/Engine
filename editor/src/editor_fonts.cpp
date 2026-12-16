@@ -157,7 +157,7 @@ void log_cjk_result(const EditorFontResult &result) noexcept {
     char message[640] = {};
     std::snprintf(message, sizeof(message), "editor CJK font: %s",
                   result.cjkPath);
-    core::log_message(core::LogLevel::Info, "editor", message);
+    core::log_message(core::LogLevel::Trace, "editor", message);
     return;
   }
   core::log_message(core::LogLevel::Warning, "editor",

@@ -449,9 +449,8 @@ struct LogLevelSegment final {
 };
 
 /// The level filter's segments, over `filter`.
-std::array<LogLevelSegment, 5> level_segments(ConsoleFilter &filter) noexcept {
-  std::array<LogLevelSegment, 5> segments{{
-      {"Trace", &filter.showTrace, core::LogLevel::Trace, {}},
+std::array<LogLevelSegment, 4> level_segments(ConsoleFilter &filter) noexcept {
+  std::array<LogLevelSegment, 4> segments{{
       {"Info", &filter.showInfo, core::LogLevel::Info, {}},
       {"Warn", &filter.showWarning, core::LogLevel::Warning, {}},
       {"Error", &filter.showError, core::LogLevel::Error, {}},

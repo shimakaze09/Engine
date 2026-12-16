@@ -74,7 +74,7 @@ void load_content(renderer::AssetDatabase *assetDatabase,
     char logBuffer[128] = {};
     std::snprintf(logBuffer, sizeof(logBuffer), "loaded %zu material assets",
                   materialCount);
-    core::log_message(core::LogLevel::Info, "assets", logBuffer);
+    core::log_message(core::LogLevel::Trace, "assets", logBuffer);
   }
 }
 
