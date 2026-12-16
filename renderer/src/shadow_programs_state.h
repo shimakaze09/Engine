@@ -39,6 +39,20 @@ struct PointShadowDepthProgram final {
   ShaderParam farPlaneLoc{};
 };
 
+/// An INSTANCE_LIST depth program a GPU instance set casts through, each
+/// instance fetched through a view's list. REQUIRED: the light MVP (the
+/// light's view-projection alone) and the list; on the point variant the
+/// light position and far plane too. Invalid program when it did not load,
+/// and the sets' casters then draw as commands.
+struct ListedShadowProgram final {
+  ShaderProgramHandle shader{};
+  DeviceProgramHandle program{};
+  ShaderParam lightMvpLoc{};
+  ShaderParam listLoc{};
+  ShaderParam lightPosLoc{}; // point variant
+  ShaderParam farPlaneLoc{}; // point variant
+};
+
 /// The SKINNED variant of the depth program. REQUIRED: the light MVP and
 /// the bone palette, without which it would draw the bind pose the static
 /// program already draws. Its program stays invalid while either is
@@ -74,13 +88,10 @@ struct ShadowPrograms final {
   ShadowDepthProgram depth{};
   PointShadowDepthProgram point{};
   SkinnedShadowDepthProgram skinned{};
-  /// The INSTANCE_LIST depth variant a GPU instance set casts through, each
-  /// instance fetched through a view's list (`instancedList` its
-  /// u_instanceList); its u_lightMVP is the light's view-projection alone.
-  /// Invalid program when it did not load, and the set's casters then draw
-  /// as commands.
-  ShadowDepthProgram instanced{};
-  ShaderParam instancedList{};
+  /// The cascade and spot maps' INSTANCE_LIST depth program, and the point
+  /// maps'.
+  ListedShadowProgram listed{};
+  ListedShadowProgram pointListed{};
   /// Mask-mode casters draw through these, discarding where the mask
   /// falls below its cutoff; every other caster keeps the programs above.
   MaskedShadowProgram masked{};
