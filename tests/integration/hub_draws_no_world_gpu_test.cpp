@@ -1,11 +1,12 @@
 // Verifies the project hub loads only what it shows, through the editor's
-// real bridge on SDL's dummy video driver (bgfx's Noop renderer, as
-// engine_integration_renderer_backend_failure runs): with no project open
-// the Game view never renders the world, and the renderer makes none of
-// its programs' targets, shadow maps or environment bakes, so the hub's
-// frames are the editor's UI over a cleared back buffer. A project opened
-// in the same process does render its Game view and does hold textures,
-// so the checks are not passing on a renderer that renders nothing.
+// real bridge on SDL's dummy video driver and the GPU tier's device: with
+// no project open the Game view never renders the world, and the renderer
+// makes none of its programs, targets, shadow maps or environment bakes,
+// so the hub's frames are the editor's UI over a cleared back buffer. A
+// project opened in the same process does render its Game view and does
+// hold textures, so the checks are not passing on a renderer that renders
+// nothing; that control is why this is a GPU test, needing the cooked
+// shaders and a device that runs them.
 
 #include "../asset_root.h"
 #include "engine/engine.h"
@@ -85,10 +86,10 @@ int main() {
         "a project's Game view renders its world and holds its textures");
 
   if (g_failures != 0) {
-    std::fprintf(stderr, "hub_draws_no_world_test: %d failure(s)\n",
+    std::fprintf(stderr, "hub_draws_no_world_gpu_test: %d failure(s)\n",
                  g_failures);
     return 1;
   }
-  std::printf("hub_draws_no_world_test: passed\n");
+  std::printf("hub_draws_no_world_gpu_test: passed\n");
   return 0;
 }

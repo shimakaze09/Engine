@@ -2852,20 +2852,22 @@ target_link_libraries(engine_integration_project_loading_screen PRIVATE
 set_tests_properties(engine_integration_project_loading_screen PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
-# The project hub draws no world: its Game view never renders.
-engine_add_test_executable(engine_integration_hub_draws_no_world
+# The project hub draws no world: its Game view never renders. A gpu test,
+# though the hub itself needs no device: its control, a project rendering
+# its world, needs the cooked shaders and a device that runs them.
+engine_add_test_executable(engine_integration_hub_draws_no_world_gpu
     SOURCES
-    hub_draws_no_world_test.cpp
+    hub_draws_no_world_gpu_test.cpp
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
     LABELS
-    integration
+    gpu;integration
 )
-target_link_libraries(engine_integration_hub_draws_no_world PRIVATE
+target_link_libraries(engine_integration_hub_draws_no_world_gpu PRIVATE
     $<LINK_LIBRARY:WHOLE_ARCHIVE,engine_editor>
 )
-set_tests_properties(engine_integration_hub_draws_no_world PROPERTIES
+set_tests_properties(engine_integration_hub_draws_no_world_gpu PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
 # #518: a world at entity capacity survives a maximum catch-up frame.

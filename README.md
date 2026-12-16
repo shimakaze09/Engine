@@ -247,7 +247,7 @@ do:
 The hub loads only what it shows, so it starts quickly: it opens no audio
 device, and its frames are its UI over a cleared window, the renderer
 making none of the programs, targets, shadow maps or environment bakes a
-world needs (`engine_integration_hub_draws_no_world`).
+world needs (`engine_integration_hub_draws_no_world_gpu`).
 
 A project opens behind a splash, as Unity's and Unreal's editors open
 theirs: a small window naming the project, the stage the load has reached
