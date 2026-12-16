@@ -689,6 +689,9 @@ void platform_note_frame_presented() noexcept {
   if (g_window == nullptr) {
     return;
   }
+  if (platform_splash_shown()) {
+    return;
+  }
   if (g_presentedFrames < kPresentsBeforeWindowShown) {
     ++g_presentedFrames;
   }

@@ -47,6 +47,7 @@
 #include "engine/core/profiler.h"
 #include "engine/editor/editor_camera.h"
 #include "engine/engine.h"
+#include "engine/engine_config.h"
 #include "engine/math/frustum.h"
 #include "engine/math/transform.h"
 #include "engine/math/vec2.h"
@@ -900,7 +901,8 @@ bool editor_scene_view(renderer::RenderViewDesc *outView) noexcept {
 }
 
 bool editor_game_view_visible() noexcept {
-  return editor_session().gameViewShown;
+  // The project hub draws no world: its frames are the editor's UI alone.
+  return has_open_project() && editor_session().gameViewShown;
 }
 
 } // namespace engine::editor
