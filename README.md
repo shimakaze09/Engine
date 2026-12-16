@@ -249,11 +249,12 @@ device, and its frames are its UI over a cleared window, the renderer
 making none of the programs, targets, shadow maps or environment bakes a
 world needs (`engine_integration_hub_draws_no_world`).
 
-A project opens behind a loading screen: its name, the stage the load has
-reached (starting audio, indexing assets, loading materials, opening the
-scene) and a bar of how far it has come, until the editor has drawn its
-panels (`engine_integration_project_loading_screen`). The hub opens without
-one.
+A project opens behind a splash, as Unity's and Unreal's editors open
+theirs: a small window naming the project, the stage the load has reached
+(starting audio, indexing assets, loading materials, opening the scene) and
+a bar of how far it has come. Once the editor has drawn its first frames
+the splash closes and the main window appears at its stored size
+(`engine_integration_project_loading_screen`). The hub opens without one.
 
 File > Open Project... and File > Close Project leave the open project for
 another or for the hub, asking about unsaved changes first. A project named
@@ -309,7 +310,13 @@ box naming it. With `ENGINE_LOG_FORMAT=json` the terminal and the log file
 get one JSON object per line instead (`time`, `level`, `channel`, `message`,
 `frame`, `thread`), for an agent or a CI step to parse rather than match
 prose (`engine_unit_logging_json`); an unknown value keeps text and says so.
-The same messages appear in the editor's own Log panel, whose
+The editor's own Log panel holds what a game's author needs: script
+output, warnings and errors, and the replies of the commands run there, as
+Unity's Console does. The engine's own bookkeeping (what started, what
+it counted, a swapchain reset) is logged at Trace, which reaches the
+terminal and the log file but never the panel, and a running frame logs
+nothing at all (`engine_unit_editor_console_capture`,
+`engine_integration_quiet_frames`). The panel's
 command line runs console commands (`help` lists them, `get` and `set` read and
 write cvars; Tab completes, Up and Down recall), as Unreal's Output Log does. A
 quoted value is one argument, and a text cvar takes the rest of the line, so

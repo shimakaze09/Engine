@@ -42,6 +42,7 @@
 #include "engine/math/vec4.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer.h"
+#include "engine/renderer/render_device.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
@@ -295,7 +296,7 @@ bool initialize_editor(void *sdlWindow) noexcept {
   register_window_frame();
   register_project_settings();
   static_cast<void>(editor_layout_initialize());
-  apply_stored_window_geometry();
+  open_editor_window();
 
   static_cast<void>(core::cvar_register_float(
       "editor.ui_scale", 1.0F, "Editor UI scale multiplier"));
@@ -427,6 +428,9 @@ void begin_imgui_frame() noexcept {
 
 void present_loading_screen(runtime::LoadingStage stage) noexcept {
   if (loading_screen_shown()) {
+    // The back buffer follows the window here, as a frame's begin makes it
+    // follow, so the splash is drawn at the splash's own size.
+    renderer::device_begin_frame(renderer::render_device());
     begin_imgui_frame();
     present_loading_frame(stage);
   }
@@ -438,6 +442,7 @@ void editor_new_frame() noexcept {
   if (!editor_session().initialized) {
     return;
   }
+  end_splash_when_loaded();
 
   // Applies any native file-dialog result queued since the last frame and
   // refreshes the title bar before drawing, so both reflect this frame's

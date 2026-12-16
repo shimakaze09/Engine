@@ -1,12 +1,13 @@
-// Verifies the loading screen a project opens behind, through the editor's
-// real bridge on SDL's dummy video driver (bgfx's Noop renderer, as
+// Verifies the splash a project opens behind, through the editor's real
+// bridge on SDL's dummy video driver (bgfx's Noop renderer, as
 // engine_integration_renderer_backend_failure runs): bootstrap and the
 // pipeline name Starting audio, Indexing assets, Loading materials and
-// Opening the scene, once each and in that order, before the first frame;
-// the screens the editor presents for them are what reveal the window, so
-// it is showing by the time the scene opens. The hub opens no project: it
-// names the stages but materials, presents no screen, and its window waits
-// for its own frames.
+// Opening the scene, once each and in that order, before the first frame,
+// each drawn on the splash while the main window stays hidden. The splash
+// stays over the editor's first two frames; the third ends it, and the
+// main window is revealed by the frames after it. The hub opens no
+// project: it names the stages but materials, shows no splash, and its
+// window is revealed by its own first frames.
 
 #include "../asset_root.h"
 #include "engine/core/platform.h"
@@ -16,6 +17,7 @@
 #include "engine/runtime/loading_progress.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <initializer_list>
 #include <string>
@@ -33,6 +35,10 @@ const engine::runtime::EditorBridge *g_editor = nullptr;
 engine::runtime::EditorBridge g_recording{};
 LoadingStage g_stages[kMaxStages] = {};
 bool g_revealed[kMaxStages] = {};
+bool g_splash[kMaxStages] = {};
+/// The window as a run of the editor left it, before shutting down.
+bool g_endRevealed = false;
+bool g_endSplash = false;
 std::size_t g_count = 0U;
 int g_failures = 0;
 
@@ -41,6 +47,7 @@ void record(LoadingStage stage) noexcept {
   if (g_count < kMaxStages) {
     g_stages[g_count] = stage;
     g_revealed[g_count] = engine::core::platform_window_revealed();
+    g_splash[g_count] = engine::core::platform_splash_shown();
   }
   ++g_count;
 }
@@ -52,14 +59,18 @@ void check(bool ok, const char *what) noexcept {
   }
 }
 
-/// Boots the editor on `config`, runs two frames and shuts down, recording
-/// the stages it names. False when it does not boot or run.
-bool open_and_run(const engine::EngineConfig &config) noexcept {
+/// Boots the editor on `config`, runs `frames` frames and shuts down,
+/// recording the stages it names and the window it ended on. False when it
+/// does not boot or run.
+bool open_and_run(const engine::EngineConfig &config,
+                  std::uint32_t frames) noexcept {
   g_count = 0U;
   if (!engine::bootstrap(config)) {
     return false;
   }
-  const engine::RunResult result = engine::run(2U);
+  const engine::RunResult result = engine::run(frames);
+  g_endRevealed = engine::core::platform_window_revealed();
+  g_endSplash = engine::core::platform_splash_shown();
   engine::shutdown();
   return result == engine::RunResult::Stopped;
 }
@@ -83,23 +94,33 @@ void check_project() noexcept {
   const std::string sample = engine::tests::sample_project_path();
   check(engine::open_project(sample.c_str(), &storage, &config).has_value(),
         "the sample project opens");
-  check(open_and_run(config), "the editor runs on the sample project");
+  check(open_and_run(config, 2U), "the editor runs on the sample project");
   check(stages_are({LoadingStage::Audio, LoadingStage::Assets,
                     LoadingStage::Materials, LoadingStage::Scene}),
         "a project names audio, assets, materials and the scene, in order");
-  check((g_count == 4U) && !g_revealed[0] && g_revealed[1] && g_revealed[3],
-        "the loading screens reveal the window before the scene opens");
+  bool onSplash = (g_count == 4U);
+  for (std::size_t i = 0U; onSplash && (i < g_count); ++i) {
+    onSplash = g_splash[i] && !g_revealed[i];
+  }
+  check(onSplash, "each stage is drawn on the splash, the main window hidden");
+  check(g_endSplash && !g_endRevealed,
+        "the splash stays over the editor's first two frames");
+  check(open_and_run(config, 4U), "the editor runs on again");
+  check(!g_endSplash && g_endRevealed,
+        "the third frame ends the splash and the main window is revealed");
 }
 
 void check_hub() noexcept {
   engine::EngineConfig config{};
   engine::configure_without_project(&config);
-  check(open_and_run(config), "the editor runs on the hub");
+  check(open_and_run(config, 2U), "the editor runs on the hub");
   check(stages_are(
             {LoadingStage::Audio, LoadingStage::Assets, LoadingStage::Scene}),
         "the hub names audio, assets and the scene, and no materials");
-  check((g_count == 3U) && !g_revealed[2],
-        "the hub presents no loading screen");
+  check((g_count == 3U) && !g_splash[0] && !g_splash[2] && !g_revealed[2],
+        "the hub shows no splash");
+  check(!g_endSplash && g_endRevealed,
+        "the hub's own first frames reveal its window");
 }
 
 } // namespace

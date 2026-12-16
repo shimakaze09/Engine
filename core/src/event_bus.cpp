@@ -169,7 +169,7 @@ bool initialize_event_bus() noexcept {
     slot = ChannelSlot{};
   }
   g_eventBusInitialized = true;
-  log_message(LogLevel::Info, "events", "Event bus initialized");
+  log_message(LogLevel::Trace, "events", "Event bus initialized");
   return true;
 }
 

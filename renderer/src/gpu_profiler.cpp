@@ -122,7 +122,7 @@ bool initialize_gpu_profiler() noexcept {
                   "GPU profiler: the %s render device exposes no timestamp "
                   "queries; per-pass GPU timings read 0",
                   (dev != nullptr) ? dev->name : "absent");
-    core::log_message(core::LogLevel::Info, "renderer", message);
+    core::log_message(core::LogLevel::Trace, "renderer", message);
     g_gpuProfiler.initialized = true;
     g_gpuProfiler.supported = false;
     return true;

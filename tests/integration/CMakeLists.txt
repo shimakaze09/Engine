@@ -1401,9 +1401,9 @@ engine_add_test_executable(engine_integration_engine_mount
     integration
 )
 
-engine_add_test_executable(engine_integration_slice_diagnostics
+engine_add_test_executable(engine_integration_quiet_frames
     SOURCES
-    slice_diagnostics_test.cpp
+    quiet_frames_test.cpp
     PRIVATE_DEPS
     engine_runtime
     LABELS

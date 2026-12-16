@@ -172,7 +172,6 @@ static_assert(kMaxUpdateStepsPerFrame <= physics::kMaxCollisionFrameSteps,
               "accumulation alone never drops callbacks (#103)");
 // Render prep's World phase changes: render prep, render, and frame end.
 constexpr std::size_t kMaxPhaseJobs = 3U;
-constexpr std::uint32_t kSliceDiagnosticsPeriodFrames = 60U;
 
 // --- Job data structures ---------------------------------------------------
 
@@ -251,25 +250,6 @@ LoopPlayState query_editor_play_state() noexcept {
   }
 
   return LoopPlayState::Stopped;
-}
-
-// --- Diagnostic helpers ----------------------------------------------------
-
-const char *world_phase_to_string(runtime::WorldPhase phase) noexcept {
-  switch (phase) {
-  case runtime::WorldPhase::Input:
-    return "Input";
-  case runtime::WorldPhase::Simulation:
-    return "Simulation";
-  case runtime::WorldPhase::TransformPropagation:
-    return "Transform";
-  case runtime::WorldPhase::RenderSubmission:
-    return "RenderPrep";
-  case runtime::WorldPhase::Render:
-    return "Render";
-  default:
-    return "Unknown";
-  }
 }
 
 /// Whether a pending scene change commits this frame. It waits out an
@@ -428,13 +408,6 @@ struct EnginePipeline::Impl final {
   // bootstrap World.
   bool startupSceneFailed = false;
   LoopPlayState previousPlayState = LoopPlayState::Playing;
-  std::size_t previousAliveCount = 0U;
-  // Entities spawned and destroyed since the last slice diagnostics line,
-  // and the failed-asset count that line reported; the line is periodic
-  // and repeats early only when the failure count moves.
-  std::size_t sliceSpawnedSinceLine = 0U;
-  std::size_t sliceDestroyedSinceLine = 0U;
-  std::size_t sliceReportedFailedAssets = 0U;
   std::size_t frameThreadCount = 0U;
 
   // --- Per-frame computed state ---
@@ -684,10 +657,6 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
   clock = core::SimulationClock{};
   running = true;
   previousPlayState = query_editor_play_state();
-  previousAliveCount = world->alive_entity_count();
-  sliceSpawnedSinceLine = 0U;
-  sliceDestroyedSinceLine = 0U;
-  sliceReportedFailedAssets = 0U;
   core::reset_engine_stats();
 
   // Player mode: load the configured startup scene now, through the
@@ -1865,59 +1834,6 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
   // second cannot show where a frame spiked, as Unity's Profiler and
   // Unreal's stat graphs show it.
   const std::size_t aliveCount = world->alive_entity_count();
-  if (aliveCount >= previousAliveCount) {
-    sliceSpawnedSinceLine += aliveCount - previousAliveCount;
-  } else {
-    sliceDestroyedSinceLine += previousAliveCount - aliveCount;
-  }
-
-  const MeshAssetStateCounts assetCounts =
-      count_mesh_asset_states(assetDatabase.get());
-
-  // An engine diagnostic, not a user message: Trace, so the Console hides
-  // it by default, once a second of frames, and early only when the
-  // failed-asset count changes so a lasting failure is reported once
-  // rather than every frame.
-  const bool shouldLogSliceDiagnostics =
-      ((clock.frameIndex % kSliceDiagnosticsPeriodFrames) == 0U) ||
-      (assetCounts.failed != sliceReportedFailedAssets);
-  if (shouldLogSliceDiagnostics) {
-    const std::size_t movingRigidBodyCount = count_moving_rigid_bodies(*world);
-    const std::size_t meshComponentCount = count_mesh_components(*world);
-    const std::size_t readyMeshComponentCount =
-        count_ready_mesh_components(*world, assetDatabase.get());
-    const std::size_t pendingAssetRequests =
-        renderer::pending_asset_request_count(assetManager.get()) +
-        content::pending_load_count(assetStreamingQueue.get());
-
-    char diagnostics[640] = {};
-    std::snprintf(
-        diagnostics, sizeof(diagnostics),
-        "frame=%u phase=%s alive=%llu spawned=%llu destroyed=%llu "
-        "transforms=%llu worldTransforms=%llu movingBodies=%llu "
-        "meshComponents=%llu readyMeshComponents=%llu drawCommands=%llu "
-        "assetsReady=%llu assetsLoading=%llu assetsFailed=%llu "
-        "assetRequests=%llu updateSteps=%llu",
-        clock.frameIndex, world_phase_to_string(world->current_phase()),
-        static_cast<unsigned long long>(aliveCount),
-        static_cast<unsigned long long>(sliceSpawnedSinceLine),
-        static_cast<unsigned long long>(sliceDestroyedSinceLine),
-        static_cast<unsigned long long>(world->transform_count()),
-        static_cast<unsigned long long>(world->world_transform_count()),
-        static_cast<unsigned long long>(movingRigidBodyCount),
-        static_cast<unsigned long long>(meshComponentCount),
-        static_cast<unsigned long long>(readyMeshComponentCount),
-        static_cast<unsigned long long>(commandBuffer->command_count()),
-        static_cast<unsigned long long>(assetCounts.ready),
-        static_cast<unsigned long long>(assetCounts.loading),
-        static_cast<unsigned long long>(assetCounts.failed),
-        static_cast<unsigned long long>(pendingAssetRequests),
-        static_cast<unsigned long long>(clock.stepsThisFrame));
-    core::log_message(core::LogLevel::Trace, "slice", diagnostics);
-    sliceSpawnedSinceLine = 0U;
-    sliceDestroyedSinceLine = 0U;
-    sliceReportedFailedAssets = assetCounts.failed;
-  }
 
   renderer::RendererFrameStats rendererStats =
       renderer::renderer_get_last_frame_stats();
@@ -1985,7 +1901,6 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
 
 void EnginePipeline::Impl::stage_frame_cleanup() noexcept {
   previousPlayState = playState;
-  previousAliveCount = world->alive_entity_count();
   ++clock.frameIndex;
   if ((maxFrames != 0U) && (clock.frameIndex >= maxFrames)) {
     running = false;
@@ -2059,6 +1974,16 @@ bool EnginePipeline::had_fatal_error() const noexcept {
 
 runtime::World *EnginePipeline::world() noexcept {
   return m_impl ? m_impl->world.get() : nullptr;
+}
+
+MeshReadiness EnginePipeline::mesh_readiness() const noexcept {
+  MeshReadiness readiness{};
+  if (m_impl && m_impl->world) {
+    readiness.meshComponents = count_mesh_components(*m_impl->world);
+    readiness.ready = count_ready_mesh_components(
+        *m_impl->world, m_impl->assetDatabase.get());
+  }
+  return readiness;
 }
 
 const runtime::SceneNavigation *
