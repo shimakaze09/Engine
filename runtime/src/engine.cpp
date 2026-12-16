@@ -569,7 +569,7 @@ bool bootstrap(const EngineConfig &config) noexcept {
   }
 
   g_bootstrapped = true;
-  core::log_message(core::LogLevel::Info, "engine", "bootstrap complete");
+  core::log_message(core::LogLevel::Trace, "engine", "bootstrap complete");
   return true;
 }
 
@@ -675,7 +675,7 @@ void shutdown() noexcept {
   }
   g_bootstrapped = false;
   unwind_stages();
-  core::log_message(core::LogLevel::Info, "engine", "shutdown complete");
+  core::log_message(core::LogLevel::Trace, "engine", "shutdown complete");
 }
 
 } // namespace engine

@@ -286,7 +286,7 @@ void log_mount_summary(const MountRegistration &result,
                 "skipped, %zu refused under '%s'",
                 result.registered, result.alreadyKnown, result.skipped,
                 result.refused, mountPrefix);
-  core::log_message(core::LogLevel::Info, "assets", message);
+  core::log_message(core::LogLevel::Trace, "assets", message);
   if (!result.ok) {
     char failure[320] = {};
     std::snprintf(failure, sizeof(failure),

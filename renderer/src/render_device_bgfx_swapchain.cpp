@@ -57,7 +57,7 @@ void bgfx_begin_frame() noexcept {
   std::snprintf(message, sizeof(message), "swapchain reset to %dx%d, vsync %s",
                 ctx.backBufferWidth, ctx.backBufferHeight,
                 vsync ? "on" : "off");
-  core::log_message(core::LogLevel::Info, "render_device", message);
+  core::log_message(core::LogLevel::Trace, "render_device", message);
 }
 
 void bgfx_back_buffer_size(std::int32_t *width, std::int32_t *height) noexcept {

@@ -1,9 +1,9 @@
 // Verifies the GPU profiler on a device that offers no timestamp
 // queries: it degrades to zero timings rather than failing, and it
-// reports the absence exactly once at Info. The level and the count are
+// reports the absence exactly once at Trace. The level and the count are
 // the contract, not decoration — this fires on a supported backend, so
-// at Warning or Error it reads as a fault the user should act on, and
-// per frame it drowns the log.
+// it is the engine's bookkeeping, not news for a game's author: above
+// Trace it reaches the editor's Log, and per frame it drowns the log.
 
 #include "engine/renderer/gpu_profiler.h"
 
@@ -15,8 +15,8 @@ namespace {
 
 /// What the log sink saw about timestamp queries.
 struct TimestampMessages final {
-  int atInfo = 0;
-  int aboveInfo = 0;
+  int atTrace = 0;
+  int aboveTrace = 0;
 };
 
 TimestampMessages g_messages;
@@ -31,10 +31,10 @@ void count_sink(engine::core::LogLevel level, const char *channel,
       (std::strstr(message, "timestamp queries") == nullptr)) {
     return;
   }
-  if (level == engine::core::LogLevel::Info) {
-    ++g_messages.atInfo;
-  } else if (level > engine::core::LogLevel::Info) {
-    ++g_messages.aboveInfo;
+  if (level == engine::core::LogLevel::Trace) {
+    ++g_messages.atTrace;
+  } else {
+    ++g_messages.aboveTrace;
   }
 }
 
@@ -84,14 +84,14 @@ int main() {
     return finish(5);
   }
 
-  // Said once, and at Info. A repeat initialization must not say it
+  // Said once, and at Trace. A repeat initialization must not say it
   // again, and neither must a frame: the absence is a property of the
   // device, so it is news exactly once.
-  if (g_messages.atInfo != 1) {
+  if (g_messages.atTrace != 1) {
     shutdown_gpu_profiler();
     return finish(6);
   }
-  if (g_messages.aboveInfo != 0) {
+  if (g_messages.aboveTrace != 0) {
     shutdown_gpu_profiler();
     return finish(7);
   }
@@ -105,7 +105,7 @@ int main() {
     gpu_profiler_begin_pass(GpuPassId::Scene);
     gpu_profiler_end_pass(GpuPassId::Scene);
   }
-  if ((g_messages.atInfo != 1) || (g_messages.aboveInfo != 0)) {
+  if ((g_messages.atTrace != 1) || (g_messages.aboveTrace != 0)) {
     shutdown_gpu_profiler();
     return finish(9);
   }

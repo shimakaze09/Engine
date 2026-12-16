@@ -156,7 +156,7 @@ void start_play_mode() noexcept {
   editor_session().pendingViewFocus = kGameViewWindow;
   // "Current session" in the Console's filter reads as "since I hit Play."
   console_capture_begin_session();
-  core::log_message(core::LogLevel::Info, "editor", "play");
+  core::log_message(core::LogLevel::Trace, "editor", "play");
 }
 
 void pause_play_mode() noexcept {
@@ -171,7 +171,7 @@ void pause_play_mode() noexcept {
     record_play_transition(runtime::PlayTransition::Resume);
     session.playState = PlayState::Playing;
     session.stepRequested = false;
-    core::log_message(core::LogLevel::Info, "editor", "resume");
+    core::log_message(core::LogLevel::Trace, "editor", "resume");
     return;
   }
   if (session.playState != PlayState::Playing) {
@@ -180,7 +180,7 @@ void pause_play_mode() noexcept {
 
   record_play_transition(runtime::PlayTransition::Pause);
   session.playState = PlayState::Paused;
-  core::log_message(core::LogLevel::Info, "editor", "pause");
+  core::log_message(core::LogLevel::Trace, "editor", "pause");
 }
 
 void stop_play_mode() noexcept {
@@ -198,7 +198,7 @@ void stop_play_mode() noexcept {
   // the world the restore will bring back.
   inspector_abandon_pending_edit();
   gizmo_abandon_gesture();
-  core::log_message(core::LogLevel::Info, "editor", "stop");
+  core::log_message(core::LogLevel::Trace, "editor", "stop");
 }
 
 void finish_play_stop() noexcept {

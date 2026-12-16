@@ -480,7 +480,7 @@ DocumentIndexReport index_catalogued_documents(AssetCatalog *catalog) noexcept {
                 "indexed",
                 report.documents, report.references, report.dangling,
                 report.failed);
-  core::log_message(core::LogLevel::Info, kLogChannel, message);
+  core::log_message(core::LogLevel::Trace, kLogChannel, message);
   return report;
 }
 

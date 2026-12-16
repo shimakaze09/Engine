@@ -107,12 +107,12 @@ bool one_row() noexcept {
 
 void check_layout() noexcept {
   check(one_row(), "the toolbar is one row at 700 px");
-  g_panelWidth = 480.0F;
+  g_panelWidth = 440.0F;
   frame();
   check(find_on_toolbar("##log_filters").x < 0.0F &&
             find_on_toolbar("##log_filters", 1).x >= 0.0F &&
-            find_on_toolbar("Trace", 1).x >= 0.0F,
-        "at 480 px the filters move to a second row, all within the panel");
+            find_on_toolbar("Info", 1).x >= 0.0F,
+        "at 440 px the filters move to a second row, all within the panel");
   g_panelWidth = 700.0F;
   frame();
 }
@@ -148,10 +148,8 @@ void check_levels() noexcept {
   check(filter.showWarning != before, "clicking Warn hides warnings");
   click(warn);
   check(filter.showWarning == before, "and clicking it again shows them");
-  const ImVec2 trace = find_on_toolbar("Trace");
-  click(trace);
-  check(filter.showTrace, "clicking Trace shows trace lines");
-  click(trace);
+  check(find_on_toolbar("Trace").x < 0.0F,
+        "the level filter has no Trace segment: Trace is never captured");
 }
 
 void check_toggles() noexcept {

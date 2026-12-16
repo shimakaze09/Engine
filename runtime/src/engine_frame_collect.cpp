@@ -1,5 +1,6 @@
 // Implements per-frame scene data collection for the pipeline: light and
-// scene-capture gathering for the renderer plus the diagnostics counters.
+// scene-capture gathering for the renderer plus the mesh readiness
+// counters.
 
 #include "engine_frame_collect.h"
 
@@ -17,25 +18,6 @@ namespace engine {
 using runtime::LightComponent;
 using runtime::ReflectionProbeComponent;
 using runtime::SceneCaptureComponent;
-
-bool vec3_has_motion(const math::Vec3 &value) noexcept {
-  constexpr float kEpsilon = 0.0001F;
-  return (value.x > kEpsilon) || (value.x < -kEpsilon) ||
-         (value.y > kEpsilon) || (value.y < -kEpsilon) ||
-         (value.z > kEpsilon) || (value.z < -kEpsilon);
-}
-
-std::size_t count_moving_rigid_bodies(const runtime::World &world) noexcept {
-  std::size_t count = 0U;
-  world.for_each<runtime::RigidBody>(
-      [&count](runtime::Entity, const runtime::RigidBody &rigidBody) noexcept {
-        if (vec3_has_motion(rigidBody.velocity) ||
-            vec3_has_motion(rigidBody.acceleration)) {
-          ++count;
-        }
-      });
-  return count;
-}
 
 std::size_t count_mesh_components(const runtime::World &world) noexcept {
   std::size_t count = 0U;

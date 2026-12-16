@@ -11,11 +11,11 @@
 // resolves in-session but writes no reference loses its material silently
 // the next time the scene opens (#634).
 //
-// Readiness is observed through the pipeline's own slice diagnostics line;
-// the loop is bounded by a frame count, never by time.
+// Readiness is read from the pipeline after each frame
+// (EnginePipeline::mesh_readiness); the loop is bounded by a frame count,
+// never by time.
 
 #include "../asset_root.h"
-#include "engine/core/logging.h"
 #include "engine/engine.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/material.h"
@@ -28,8 +28,6 @@
 #include "engine/scripting/scripting.h"
 
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <filesystem>
 #include <system_error>
 
@@ -38,8 +36,7 @@ namespace {
 constexpr const char *kScene = "assets/shading_models.scene";
 constexpr const char *kSavedScene = "scene_material_resolution_saved.scene";
 constexpr double kStepSeconds = 1.0 / 60.0;
-/// The slice diagnostics line comes every 60 frames; this bounds a run
-/// that never becomes ready, it is not a duration.
+/// Bounds a run that never becomes ready; it is not a duration.
 constexpr int kMaxFrames = 6000;
 
 /// One authored surface: the entity the scene names, the material it
@@ -69,23 +66,6 @@ bool bridge_is_paused() noexcept { return false; }
 std::size_t g_meshComponents = 0U;
 std::size_t g_readyMeshComponents = 0U;
 
-/// Reads the two mesh counts from the pipeline's slice diagnostics line.
-void watch_log(engine::core::LogLevel, const char *, const char *message,
-               void *) noexcept {
-  if (message == nullptr) {
-    return;
-  }
-  const char *meshes = std::strstr(message, "meshComponents=");
-  const char *ready = std::strstr(message, "readyMeshComponents=");
-  if ((meshes == nullptr) || (ready == nullptr)) {
-    return;
-  }
-  g_meshComponents = static_cast<std::size_t>(
-      std::strtoull(meshes + std::strlen("meshComponents="), nullptr, 10));
-  g_readyMeshComponents = static_cast<std::size_t>(std::strtoull(
-      ready + std::strlen("readyMeshComponents="), nullptr, 10));
-}
-
 void remove_files() noexcept {
   std::error_code ec{};
   std::filesystem::remove(kSavedScene, ec);
@@ -104,7 +84,7 @@ void check(bool condition, const char *what) noexcept {
   }
 }
 
-/// Runs frames until the slice diagnostics report every mesh component
+/// Runs frames until the pipeline reports every mesh component
 /// Ready, or the frame bound is spent. Returns the frames run.
 int pump_until_ready(engine::EnginePipeline &pipeline) noexcept {
   int frames = 0;
@@ -113,6 +93,9 @@ int pump_until_ready(engine::EnginePipeline &pipeline) noexcept {
       return -1;
     }
     ++frames;
+    const engine::MeshReadiness readiness = pipeline.mesh_readiness();
+    g_meshComponents = readiness.meshComponents;
+    g_readyMeshComponents = readiness.ready;
     if ((g_meshComponents > 0U) &&
         (g_readyMeshComponents == g_meshComponents)) {
       return frames;
@@ -284,22 +267,17 @@ int main() {
     remove_files();
     return 2;
   }
-  const bool sinkRegistered =
-      engine::core::log_register_sink(&watch_log, nullptr);
-
   {
     engine::EnginePipeline pipeline;
     if (!pipeline.initialize(0U) || (g_world == nullptr)) {
       std::fprintf(stderr, "FAIL: pipeline initialize\n");
       g_failures = 1;
     } else {
-      check(sinkRegistered, "the log sink registered");
       run(pipeline);
     }
     pipeline.teardown();
   }
 
-  engine::core::log_unregister_sink(&watch_log, nullptr);
   engine::runtime::set_editor_bridge(nullptr);
   engine::shutdown();
   remove_files();

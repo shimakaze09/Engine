@@ -83,7 +83,7 @@ bool set_project_data_root(const char *projectRoot) noexcept {
     std::snprintf(message, sizeof(message),
                   "project data for %.600s lives in %.700s", resolved,
                   directory);
-    log_message(LogLevel::Info, "project", message);
+    log_message(LogLevel::Trace, "project", message);
   }
   return true;
 }
@@ -105,7 +105,7 @@ bool set_project_data_guid(const AssetGuid &guid) noexcept {
     char message[1100] = {};
     std::snprintf(message, sizeof(message), "project data lives in %.1000s",
                   directory);
-    log_message(LogLevel::Info, "project", message);
+    log_message(LogLevel::Trace, "project", message);
   }
   return true;
 }

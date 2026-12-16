@@ -544,7 +544,7 @@ bool initialize_audio(const AudioConfig &audioConfig) noexcept {
 
   g_audio.initialized = true;
   g_audio.nullDevice = audioConfig.nullDevice;
-  core::log_message(core::LogLevel::Info, "audio",
+  core::log_message(core::LogLevel::Trace, "audio",
                     audioConfig.nullDevice ? "audio initialized (no device)"
                                            : "audio initialized");
   return true;
@@ -602,7 +602,7 @@ void shutdown_audio() noexcept {
   g_audio.engine = ma_engine{};
   g_audio.initialized = false;
 
-  core::log_message(core::LogLevel::Info, "audio", "audio shut down");
+  core::log_message(core::LogLevel::Trace, "audio", "audio shut down");
 }
 
 /// Per-frame audio hook: recycles finished one-shot instances so the

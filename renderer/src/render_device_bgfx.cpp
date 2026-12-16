@@ -193,7 +193,7 @@ public:
     if ((len > 0U) && (msg[len - 1U] == '\n')) {
       msg[len - 1U] = '\0';
     }
-    core::log_message(core::LogLevel::Info, "bgfx", msg);
+    core::log_message(core::LogLevel::Trace, "bgfx", msg);
   }
 
   void profilerBegin(const char *, std::uint32_t, const char *,
@@ -690,7 +690,7 @@ bool initialize_render_device() noexcept {
     fill_null_render_device(&ctx.device);
     ctx.mode = BgfxBackendMode::Null;
     ctx.initialized = true;
-    core::log_message(core::LogLevel::Info, "renderer",
+    core::log_message(core::LogLevel::Trace, "renderer",
                       "render device: null backend (r_null_device)");
     return true;
   }
@@ -801,7 +801,7 @@ bool initialize_render_device() noexcept {
   char msg[128] = {};
   std::snprintf(msg, sizeof(msg), "render device: bgfx backend (%s, #138)",
                 bgfx::getRendererName(bgfx::getRendererType()));
-  core::log_message(core::LogLevel::Info, "renderer", msg);
+  core::log_message(core::LogLevel::Trace, "renderer", msg);
   return true;
 }
 
