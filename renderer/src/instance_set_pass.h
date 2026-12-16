@@ -19,16 +19,31 @@ namespace engine::renderer {
 struct BackendState;
 struct FrameFlushContext;
 
+/// The views that cull a set, each into its own run of the set's draws:
+/// the camera (run 0), then the directional cascades (run 1 + cascade).
+inline constexpr std::uint32_t kInstanceSetViews = 1U + kShadowCascadeCount;
+
+static_assert(kInstanceSetViews * kMaxInstanceSetInstances <=
+                  kMaxInstanceCullValue,
+              "every view's run of a full set must start where a float "
+              "uniform holds it whole");
+
+/// The first draw of `view`'s run in a set's arguments holding `capacity`
+/// draws a run.
+constexpr std::uint32_t instance_set_first_draw(std::uint32_t view,
+                                                std::uint32_t capacity) {
+  return view * capacity;
+}
+
 /// One set's buffers, kept across frames under its key.
 struct InstanceSetSlot final {
   std::uint64_t key = 0ULL;
   std::uint64_t contentHash = 0ULL;
   DeviceStorageBufferHandle instances{};
+  /// kInstanceSetViews runs of `capacity` draws, one a view: the camera's
+  /// first, then each directional cascade's, so no dispatch overwrites
+  /// what another view's draw reads.
   DeviceStorageBufferHandle arguments{};
-  /// One argument buffer per directional cascade, which each culls into
-  /// apart from the camera's, so no dispatch overwrites what a draw still
-  /// reads.
-  std::array<DeviceStorageBufferHandle, kShadowCascadeCount> cascadeArguments{};
   /// Instances the buffers hold room for.
   std::uint32_t capacity = 0U;
   /// Views prepared since a list last named this set; at
@@ -109,8 +124,9 @@ bool instance_set_list_draws(const InstanceSetList *list) noexcept;
 /// visible set's culling dispatch against the view's frustum, before any
 /// target of the view's G-buffer is bound. A set on none of the view's
 /// layers, or on an overlay layer, is not culled and so not drawn. A set
-/// the slots cannot hold, or whose buffers the device refuses, is skipped
-/// with one warning a session. Render thread; allocates no host memory.
+/// past kMaxInstanceSetInstances, one the slots cannot hold, or one whose
+/// buffers the device refuses is skipped with one warning a session. Render
+/// thread; allocates no host memory.
 void flush_instance_set_pass(FrameFlushContext &ctx, InstanceSetResources &pass,
                              const InstanceSetList &list) noexcept;
 

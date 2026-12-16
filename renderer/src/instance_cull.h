@@ -45,14 +45,16 @@ void release_instance_cull(InstanceCullProgram &cull,
 
 /// One mesh section drawn over a GPU instance set: the set (an Instances
 /// buffer of `instanceCount` instances), the arguments the dispatch
-/// writes (an IndirectArgs buffer of a draw per instance), the section's
-/// run of indices, and the mesh's local bounds every instance is culled
-/// by. The run and the count each fit 2^24, the range a float uniform
-/// carries whole.
+/// writes (an IndirectArgs buffer of a draw per instance, from draw
+/// `firstDraw` on, so views culling one set write disjoint runs of one
+/// buffer), the section's run of indices, and the mesh's local bounds
+/// every instance is culled by. The run, the count and `firstDraw` plus
+/// the count each fit 2^24, the range a float uniform carries whole.
 struct InstanceCullDraw final {
   DeviceStorageBufferHandle instances{};
   DeviceStorageBufferHandle arguments{};
   std::uint32_t instanceCount = 0U;
+  std::uint32_t firstDraw = 0U;
   core::MeshAssetSection section{};
   math::Vec3 boundsCenter{};
   math::Vec3 boundsHalfExtents{};
@@ -74,8 +76,8 @@ bool record_instance_cull(const RenderDevice *dev,
                           const math::Frustum &frustum) noexcept;
 
 /// Draws `draw`'s section of `geometry` for every instance the last
-/// dispatch kept, in one draw_instances_indirect call, with the bound
-/// program and state. Render thread.
+/// dispatch kept, in one draw_instances_indirect call reading its run of
+/// draws, with the bound program and state. Render thread.
 void draw_culled_instances(const RenderDevice *dev,
                            DeviceGeometryHandle geometry,
                            const InstanceCullDraw &draw) noexcept;

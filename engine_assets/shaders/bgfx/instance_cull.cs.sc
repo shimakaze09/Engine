@@ -2,7 +2,8 @@
 // at unit 0 (render_device.h's kInstanceElements vec4s each, the model's
 // columns first) tests the instance's world-space bounds against the six
 // planes of a view's frustum, and writes its own indexed draw into the
-// IndirectArgs buffer at unit 1: the mesh section's run of indices, one
+// IndirectArgs buffer at unit 1, at the view's first draw plus its own
+// index: the mesh section's run of indices, one
 // instance when any of the box lies inside every plane and none when it
 // lies wholly behind one, and itself as the draw's first instance. The
 // test is math::frustum_excludes_box's, on the box math::transform_aabb
@@ -10,7 +11,8 @@
 //
 // u_cullPlanes: the frustum's planes, normal in .xyz and offset in .w, as
 // math::Frustum holds them. u_cullCenter.xyz and u_cullExtents.xyz: the
-// mesh's local bounds. u_cullDraw: the section's index count, first index
+// mesh's local bounds; u_cullCenter.w: the view's first draw, as a float a
+// uint holds whole. u_cullDraw: the section's index count, first index
 // and base vertex, then the instance count, as floats a uint holds whole.
 
 #include <bgfx_compute.sh>
@@ -48,7 +50,8 @@ void main()
 			visible = 0u;
 		}
 	}
-	drawArgs[i * 2u] = uvec4(uint(u_cullDraw.x), visible, uint(u_cullDraw.y),
-	                         uint(u_cullDraw.z));
-	drawArgs[i * 2u + 1u] = uvec4(i, 0u, 0u, 0u);
+	uint slot = (uint(u_cullCenter.w) + i) * 2u;
+	drawArgs[slot] = uvec4(uint(u_cullDraw.x), visible, uint(u_cullDraw.y),
+	                       uint(u_cullDraw.z));
+	drawArgs[slot + 1u] = uvec4(i, 0u, 0u, 0u);
 }
