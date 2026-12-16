@@ -1,8 +1,9 @@
 // Verifies engine::open_project on scratch projects: a project opens from
 // its directory and from its .project document alike, filling exactly the
-// config's content fields; each refusal (no path, nothing found, not a
+// config's content fields, and one an older engine wrote, naming the
+// retired main script, still opens; each refusal (no path, nothing found, not a
 // project file, two documents, a malformed document, a missing content
-// root, startup scene or main script) names its reason and leaves the
+// root or startup scene) names its reason and leaves the
 // caller's storage and config untouched; and a project opened this way
 // bootstraps headless with its per-user data named by its GUID. A
 // project's script limits reach the config (the engine's defaults where it
@@ -60,7 +61,7 @@ bool write_text(const fs::path &path, const char *text) {
   return out.good();
 }
 
-engine::content::ProjectDocument make_document(const char *mainScript) {
+engine::content::ProjectDocument make_document() {
   engine::content::ProjectDocument doc{};
   std::snprintf(doc.name, sizeof(doc.name), "%s", "Island");
   std::snprintf(doc.version, sizeof(doc.version), "%s", "0.1.0");
@@ -72,22 +73,18 @@ engine::content::ProjectDocument make_document(const char *mainScript) {
   doc.sceneCount = 1U;
   std::snprintf(doc.startupScene, sizeof(doc.startupScene), "%s",
                 "assets/main.scene");
-  std::snprintf(doc.mainScript, sizeof(doc.mainScript), "%s", mainScript);
   return doc;
 }
 
-/// A complete project in `dir`: Island.project, assets/main.scene and,
-/// when `withScript`, assets/main.lua named by the document.
-bool make_project(const fs::path &dir, bool withScript) {
+/// A complete project in `dir`: Island.project and assets/main.scene.
+bool make_project(const fs::path &dir) {
   std::error_code ec{};
   fs::remove_all(dir, ec);
   fs::create_directories(dir / "assets", ec);
-  const engine::content::ProjectDocument doc =
-      make_document(withScript ? "assets/main.lua" : "");
+  const engine::content::ProjectDocument doc = make_document();
   const std::string file = (dir / "Island.project").string();
   return !ec && engine::content::write_project_document(file.c_str(), doc) &&
-         write_text(dir / "assets" / "main.scene", "{}") &&
-         (!withScript || write_text(dir / "assets" / "main.lua", "-- main"));
+         write_text(dir / "assets" / "main.scene", "{}");
 }
 
 /// The config and storage a refusal must leave exactly as they were.
@@ -102,7 +99,6 @@ struct Untouched final {
     return (config.assetRoot == defaults.assetRoot) &&
            (config.editorAssetRoot == defaults.editorAssetRoot) &&
            (config.editorScenePath == defaults.editorScenePath) &&
-           (config.mainScriptPath == defaults.mainScriptPath) &&
            !engine::core::asset_guid_is_valid(config.core.projectGuid) &&
            (config.scriptInstructionLimit == defaults.scriptInstructionLimit) &&
            (config.scriptMemoryLimitBytes == defaults.scriptMemoryLimitBytes) &&
@@ -160,7 +156,7 @@ void test_engine_stamp(const fs::path &root) {
       engine::content::running_engine_version();
   const std::string newer = std::to_string(running.majorVersion + 1U) + ".0.0";
 
-  g_tests.check(make_project(dir, true) && restamp(file, newer),
+  g_tests.check(make_project(dir) && restamp(file, newer),
                 "a project stamped by a newer engine");
   expect_refusal(dir.string().c_str(), ProjectOpenFailureKind::NewerEngine,
                  "a project a newer engine saved is refused, nothing changed, "
@@ -195,7 +191,7 @@ void test_engine_stamp(const fs::path &root) {
 
 void test_opens(const fs::path &root) {
   const fs::path dir = root / "island";
-  g_tests.check(make_project(dir, true), "write a complete project");
+  g_tests.check(make_project(dir), "write a complete project");
   const std::string dirText = dir.string();
   const std::string expectedRoot = (dir / "assets").generic_string();
 
@@ -209,7 +205,6 @@ void test_opens(const fs::path &root) {
           (std::strcmp(config.assetRoot, expectedRoot.c_str()) == 0) &&
           (std::strcmp(config.editorAssetRoot, expectedRoot.c_str()) == 0) &&
           (std::strcmp(config.editorScenePath, "assets/main.scene") == 0) &&
-          (std::strcmp(config.mainScriptPath, "assets/main.lua") == 0) &&
           (config.core.projectGuid == kGuid) &&
           (std::strcmp(config.engineRoot, "kept") == 0),
       "the content fields point at the project and the rest are kept");
@@ -232,16 +227,30 @@ void test_opens(const fs::path &root) {
                                  expectedRoot.c_str()) == 0),
                 "the same project opens from its document");
 
-  const fs::path noScript = root / "no_script";
-  g_tests.check(make_project(noScript, false), "write a scriptless project");
-  engine::EngineConfig scriptless{};
-  engine::ProjectStorage scriptlessStorage{};
-  const std::string noScriptText = noScript.string();
-  g_tests.check(engine::open_project(noScriptText.c_str(), &scriptlessStorage,
-                                     &scriptless)
-                        .has_value() &&
-                    (scriptless.mainScriptPath[0] == '\0'),
-                "a project without a main script opens with none");
+  // A document an older engine wrote names a main script, which is no
+  // longer used: it still opens.
+  const fs::path retired = root / "retired_main_script";
+  const fs::path retiredFile = retired / "Island.project";
+  g_tests.check(make_project(retired), "write a project to age");
+  std::string text{};
+  {
+    std::ifstream in(retiredFile, std::ios::binary);
+    text.assign(std::istreambuf_iterator<char>(in),
+                std::istreambuf_iterator<char>());
+  }
+  const std::size_t startup = text.find("\"startupScene\"");
+  g_tests.check(startup != std::string::npos, "the document names a scene");
+  if (startup != std::string::npos) {
+    text.insert(startup, "\"mainScript\": \"assets/main.lua\",\n  ");
+  }
+  engine::EngineConfig aged{};
+  engine::ProjectStorage agedStorage{};
+  const std::string retiredText = retired.string();
+  g_tests.check(write_text(retiredFile, text.c_str()) &&
+                    engine::open_project(retiredText.c_str(), &agedStorage,
+                                         &aged)
+                        .has_value(),
+                "a document naming a retired main script still opens");
 }
 
 void test_refusals(const fs::path &root) {
@@ -268,7 +277,7 @@ void test_refusals(const fs::path &root) {
                  "a file that is not a .project document is refused");
 
   const fs::path two = root / "two";
-  g_tests.check(make_project(two, true), "write a project to duplicate");
+  g_tests.check(make_project(two), "write a project to duplicate");
   fs::copy_file(two / "Island.project", two / "Copy.project", ec);
   const std::string twoText = two.string();
   expect_refusal(twoText.c_str(), ProjectOpenFailureKind::Ambiguous,
@@ -302,7 +311,7 @@ void test_refusals(const fs::path &root) {
       "the refusal's detail");
 
   const fs::path noContent = root / "no_content";
-  g_tests.check(make_project(noContent, true), "write a project to strip");
+  g_tests.check(make_project(noContent), "write a project to strip");
   fs::remove_all(noContent / "assets", ec);
   const std::string noContentText = noContent.string();
   expect_refusal(noContentText.c_str(),
@@ -310,22 +319,13 @@ void test_refusals(const fs::path &root) {
                  "a missing content root is refused, naming it", "assets");
 
   const fs::path noScene = root / "no_scene";
-  g_tests.check(make_project(noScene, true), "write a project to strip");
+  g_tests.check(make_project(noScene), "write a project to strip");
   fs::remove(noScene / "assets" / "main.scene", ec);
   const std::string noSceneText = noScene.string();
   expect_refusal(noSceneText.c_str(),
                  ProjectOpenFailureKind::StartupSceneMissing,
                  "a missing startup scene is refused, naming it", "main.scene");
 
-  const fs::path noScript = root / "script_gone";
-  g_tests.check(make_project(noScript, true), "write a project to strip");
-  fs::remove(noScript / "assets" / "main.lua", ec);
-  const std::string noScriptText = noScript.string();
-  expect_refusal(noScriptText.c_str(),
-                 ProjectOpenFailureKind::MainScriptMissing,
-                 "a main script the document names but is missing is "
-                 "refused, naming it",
-                 "main.lua");
 }
 
 /// A project opened by path bootstraps, and its per-user data is named by
@@ -362,10 +362,10 @@ void test_bootstrap(const fs::path &root) {
 /// unlimited allocator and 16 MiB save slots; it also names layer 3
 /// "Player" and ignores the Player-layer 4 pair.
 bool make_limited_project(const fs::path &dir) {
-  if (!make_project(dir, false)) {
+  if (!make_project(dir)) {
     return false;
   }
-  engine::content::ProjectDocument doc = make_document("");
+  engine::content::ProjectDocument doc = make_document();
   doc.scriptLimits.instructionLimitSet = true;
   doc.scriptLimits.instructionLimit = 2500000U;
   doc.scriptLimits.memoryLimitSet = true;
@@ -392,7 +392,7 @@ void test_script_limits(const fs::path &root) {
   namespace sc = engine::scripting;
   const fs::path plainDir = root / "plain";
   const fs::path limitedDir = root / "limited";
-  g_tests.check(make_project(plainDir, false) &&
+  g_tests.check(make_project(plainDir) &&
                     make_limited_project(limitedDir),
                 "write a project with limits and one without");
   const std::string plainText = plainDir.string();
@@ -489,7 +489,7 @@ void test_script_limits(const fs::path &root) {
 /// empty-project template's, so a pipeline can open it.
 bool make_packaged_project(const fs::path &dir, bool withFolder,
                            engine::core::AssetGuid *outGuid) {
-  if (!make_project(dir, false)) {
+  if (!make_project(dir)) {
     return false;
   }
   std::error_code ec{};
@@ -497,7 +497,7 @@ bool make_packaged_project(const fs::path &dir, bool withFolder,
                                  "templates~/empty_project/assets/main.scene";
   fs::copy_file(templateScene, dir / "assets" / "main.scene",
                 fs::copy_options::overwrite_existing, ec);
-  engine::content::ProjectDocument doc = make_document("");
+  engine::content::ProjectDocument doc = make_document();
   std::snprintf(doc.packages[0].name, sizeof(doc.packages[0].name), "%s",
                 "ui_kit");
   std::snprintf(doc.packages[0].source, sizeof(doc.packages[0].source), "%s",
@@ -625,7 +625,7 @@ void test_path_too_long(const fs::path &root) {
       root / std::string(kDirectoryLength - rootLength - 1U, 'p');
   std::error_code ec{};
   fs::create_directories(dir, ec);
-  engine::content::ProjectDocument doc = make_document("");
+  engine::content::ProjectDocument doc = make_document();
   std::snprintf(doc.contentRoot, sizeof(doc.contentRoot), "%s",
                 std::string(120U, 'c').c_str());
   const std::string file = (dir / "Long.project").string();
@@ -652,7 +652,6 @@ void test_failure_text() {
       ProjectOpenFailureKind::DocumentRefused,
       ProjectOpenFailureKind::ContentRootMissing,
       ProjectOpenFailureKind::StartupSceneMissing,
-      ProjectOpenFailureKind::MainScriptMissing,
       ProjectOpenFailureKind::PackageMissing,
       ProjectOpenFailureKind::PathTooLong,
       ProjectOpenFailureKind::NewerEngine};

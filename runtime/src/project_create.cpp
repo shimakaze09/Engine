@@ -26,7 +26,6 @@ namespace fs = std::filesystem;
 
 constexpr const char *kLogChannel = "project";
 constexpr const char *kStartupScene = "assets/main.scene";
-constexpr const char *kMainScript = "assets/main.lua";
 
 /// Logs why `name` was not created and returns the refusal.
 std::unexpected<ProjectCreateFailureKind>
@@ -111,10 +110,9 @@ bool copy_template(const fs::path &from, const fs::path &stage,
   return true;
 }
 
-/// The new project's document: `name`, a fresh GUID, the template's
-/// startup scene, and its main script when it has one.
-content::ProjectDocument new_document(const char *name,
-                                      bool hasMainScript) noexcept {
+/// The new project's document: `name`, a fresh GUID and the template's
+/// startup scene.
+content::ProjectDocument new_document(const char *name) noexcept {
   content::ProjectDocument document{};
   std::snprintf(document.name, sizeof(document.name), "%s", name);
   std::snprintf(document.version, sizeof(document.version), "0.1.0");
@@ -127,10 +125,6 @@ content::ProjectDocument new_document(const char *name,
   document.sceneCount = 1U;
   std::snprintf(document.startupScene, sizeof(document.startupScene), "%s",
                 kStartupScene);
-  if (hasMainScript) {
-    std::snprintf(document.mainScript, sizeof(document.mainScript), "%s",
-                  kMainScript);
-  }
   return document;
 }
 
@@ -156,9 +150,7 @@ create_project(const char *location, const char *name,
   }
   const fs::path templateRoot(templateDirectory);
   std::error_code ec{};
-  const bool hasMainScript =
-      fs::is_regular_file(templateRoot / kMainScript, ec);
-  content::ProjectDocument document = new_document(name, hasMainScript);
+  content::ProjectDocument document = new_document(name);
   const auto valid = content::validate_project_document(document);
   if (!valid.has_value()) {
     return refuse(name,

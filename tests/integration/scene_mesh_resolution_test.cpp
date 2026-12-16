@@ -29,13 +29,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <system_error>
 
 namespace {
 
 constexpr const char *kScene = "assets/coin_run.scene";
-constexpr const char *kMainScript = "scene_mesh_resolution_main.lua";
 constexpr const char *kCoinPath = "assets/props/coin.mesh";
 constexpr const char *kCubePath = "builtin://cube";
 constexpr double kStepSeconds = 1.0 / 60.0;
@@ -78,29 +76,6 @@ void watch_diagnostics(const engine::core::Diagnostic &record,
     ++g_unknownReports;
     g_unknownReportEntity = record.entityPersistentId;
   }
-}
-
-bool write_empty_main_script() noexcept {
-  std::FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, kMainScript, "wb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(kMainScript, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-  const char text[] = "-- Empty on purpose: nothing may request a mesh.\n";
-  const bool ok = std::fwrite(text, 1U, sizeof(text) - 1U, file) ==
-                  (sizeof(text) - 1U);
-  return (std::fclose(file) == 0) && ok;
-}
-
-void remove_files() noexcept {
-  std::error_code ec{};
-  std::filesystem::remove(kMainScript, ec);
 }
 
 bool frame(engine::EnginePipeline &pipeline) noexcept {
@@ -218,10 +193,6 @@ int main() {
     std::fprintf(stderr, "FAIL: could not locate %s\n", kScene);
     return 1;
   }
-  if (!write_empty_main_script()) {
-    std::fprintf(stderr, "FAIL: could not write the main script\n");
-    return 1;
-  }
 
   engine::runtime::EditorBridge bridge{};
   bridge.set_world = &capture_world;
@@ -231,10 +202,8 @@ int main() {
 
   engine::EngineConfig config{};
   config.core.platform.headless = true;
-  config.mainScriptPath = kMainScript;
   if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
-    remove_files();
     return 2;
   }
   const bool sinksRegistered =
@@ -257,7 +226,6 @@ int main() {
   engine::core::log_unregister_sink(&watch_log, nullptr);
   engine::runtime::set_editor_bridge(nullptr);
   engine::shutdown();
-  remove_files();
 
   if (g_failures != 0) {
     return 10;

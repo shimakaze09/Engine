@@ -36,7 +36,6 @@
 namespace {
 
 constexpr const char *kScene = "assets/shading_models.scene";
-constexpr const char *kMainScript = "scene_material_resolution_main.lua";
 constexpr const char *kSavedScene = "scene_material_resolution_saved.scene";
 constexpr double kStepSeconds = 1.0 / 60.0;
 /// The slice diagnostics line comes every 60 frames; this bounds a run
@@ -87,28 +86,8 @@ void watch_log(engine::core::LogLevel, const char *, const char *message,
       ready + std::strlen("readyMeshComponents="), nullptr, 10));
 }
 
-bool write_empty_main_script() noexcept {
-  std::FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, kMainScript, "wb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(kMainScript, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-  const char text[] = "-- Empty on purpose: nothing may bind a material.\n";
-  const bool ok = std::fwrite(text, 1U, sizeof(text) - 1U, file) ==
-                  (sizeof(text) - 1U);
-  return (std::fclose(file) == 0) && ok;
-}
-
 void remove_files() noexcept {
   std::error_code ec{};
-  std::filesystem::remove(kMainScript, ec);
-  ec.clear();
   std::filesystem::remove(kSavedScene, ec);
 }
 
@@ -291,10 +270,6 @@ int main() {
     std::fprintf(stderr, "FAIL: could not locate %s\n", kScene);
     return 1;
   }
-  if (!write_empty_main_script()) {
-    std::fprintf(stderr, "FAIL: could not write the main script\n");
-    return 1;
-  }
 
   engine::runtime::EditorBridge bridge{};
   bridge.set_world = &capture_world;
@@ -304,7 +279,6 @@ int main() {
 
   engine::EngineConfig config{};
   config.core.platform.headless = true;
-  config.mainScriptPath = kMainScript;
   if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     remove_files();

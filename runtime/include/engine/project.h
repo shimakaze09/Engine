@@ -2,8 +2,8 @@
 // share. open_project turns a project on disk (its directory, or its
 // .project document) into the EngineConfig that runs it: the document is
 // read and validated, its content root must exist, and so must the
-// startup scene and main script it names, so a project that cannot run is
-// refused here with a reason rather than half-starting.
+// startup scene it names, so a project that cannot run is refused here
+// with a reason rather than half-starting.
 // configure_without_project points a config at no project, as the project
 // hub runs. create_project makes a new project from a template, whole or
 // not at all. The project-switch handoff carries the choice of the next
@@ -64,8 +64,6 @@ enum class ProjectOpenFailureKind : std::uint8_t {
   ContentRootMissing,
   /// The startup scene the document names is not a file.
   StartupSceneMissing,
-  /// The document names a main script that is not a file.
-  MainScriptMissing,
   /// A package the document depends on has no directory.
   PackageMissing,
   /// A resolved path does not fit kProjectOsPathCapacity.
@@ -120,11 +118,10 @@ project_script_limits(const content::ProjectScriptLimits &limits) noexcept;
 const char *project_open_failure_text(ProjectOpenFailureKind kind) noexcept;
 
 /// Points `*config` at no project: empties the asset root, the .project
-/// file, the editor's asset root and startup scene and the main script,
-/// restores the default script limits, drops the packages, and clears the
-/// project GUID, so
-/// bootstrap mounts only the engine's content. Every other field is left as the
-/// caller set it.
+/// file and the editor's asset root and startup scene, restores the
+/// default script limits, drops the packages, and clears the project GUID,
+/// so bootstrap mounts only the engine's content. Every other field is
+/// left as the caller set it.
 void configure_without_project(EngineConfig *config) noexcept;
 
 /// Why a project was not created.
@@ -148,13 +145,12 @@ enum class ProjectCreateFailureKind : std::uint8_t {
 };
 
 /// Longest template file create_project copies; a template holds a
-/// starting scene and script, far below it.
+/// starting scene, far below it.
 inline constexpr std::size_t kMaxProjectTemplateFileBytes = 1024U * 1024U;
 
 /// Creates the project `name` in the directory `location`: the directory
 /// `<location>/<name>` holding a copy of `templateDirectory` (its content
-/// root is "assets", with the startup scene "assets/main.scene" and, when
-/// the template has it, the main script "assets/main.lua") and a new
+/// root is "assets", with the startup scene "assets/main.scene") and a new
 /// "<name>.project" with a fresh GUID. Everything is written into the
 /// hidden sibling "<location>/.<name>.creating", each file durably, and
 /// renamed into place only when complete, so a failure (logged with the

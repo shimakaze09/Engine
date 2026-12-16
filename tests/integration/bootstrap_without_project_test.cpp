@@ -1,13 +1,12 @@
 // Verifies the engine runs with no project open, as the project hub does:
 // a config from configure_without_project bootstraps headless with only
 // the engine's content mounted (nothing at assets/), builds the startup
-// world with a Scene Controller that runs no script, and runs frames
-// without logging an Error. A config with no asset root that still names
-// a main script, a startup scene or an editor asset root is refused by
-// name. The project-switch handoff carries a request out of a run (and
-// ends it), is taken once, and refuses a path that does not fit. After
-// all of that the same process opens the sample project and runs it,
-// with its content mounted and its .project file in the active config.
+// world of a camera and a sun, and runs frames without logging an Error.
+// A config with no asset root that still names a startup scene or an
+// editor asset root is refused by name. The project-switch handoff carries a
+// request out of a run (and ends it), is taken once, and refuses a path that
+// does not fit. After all of that the same process opens the sample project and
+// runs it, with its content mounted and its .project file in the active config.
 
 #include "../asset_root.h"
 #include "engine/core/logging.h"
@@ -62,7 +61,7 @@ void count_errors(engine::core::LogLevel level, const char *channel,
   }
   ++g_errors;
   if ((message != nullptr) &&
-      (std::strstr(message, "'mainScriptPath' but no project") != nullptr)) {
+      (std::strstr(message, "'editorScenePath' but no project") != nullptr)) {
     g_namedField = true;
   }
 }
@@ -72,8 +71,7 @@ struct WorldSeen final {
   bool seen = false;
   std::size_t entities = 0U;
   bool camera = false;
-  bool controller = false;
-  bool controllerScript = false;
+  bool sun = false;
 };
 WorldSeen g_seen{};
 
@@ -89,12 +87,8 @@ void inspect_world() noexcept {
   g_seen.entities = g_world->alive_entity_count();
   g_seen.camera = g_world->find_entity_by_name("Main Camera") !=
                   engine::runtime::kInvalidEntity;
-  const engine::runtime::Entity controller =
-      g_world->find_entity_by_name("Scene Controller");
-  g_seen.controller = controller != engine::runtime::kInvalidEntity;
-  engine::runtime::ScriptComponent script{};
-  g_seen.controllerScript =
-      g_seen.controller && g_world->get_script_component(controller, &script);
+  g_seen.sun = g_world->find_entity_by_name("Directional Light") !=
+               engine::runtime::kInvalidEntity;
 }
 
 /// Logging drops messages until it is initialized and forgets its sinks
@@ -134,9 +128,8 @@ void check_runs_without_project() {
         "and nothing is mounted at assets/");
   CHECK(engine::run(30U) == engine::RunResult::Stopped, "it runs 30 frames");
   CHECK(g_seen.seen, "a frame saw the pipeline's world");
-  CHECK((g_seen.entities == 3U) && g_seen.camera && g_seen.controller,
+  CHECK((g_seen.entities == 2U) && g_seen.camera && g_seen.sun,
         "the world is the startup template");
-  CHECK(!g_seen.controllerScript, "whose Scene Controller runs no script");
   engine::shutdown();
   engine::runtime::set_editor_bridge(nullptr);
   CHECK(g_errors == 0, "no Error is logged running without a project");
@@ -145,16 +138,13 @@ void check_runs_without_project() {
 /// A config with no asset root that names project content is refused.
 void check_inconsistent_config_refused() {
   engine::EngineConfig config = projectless_config();
-  config.mainScriptPath = "assets/main.lua";
+  config.editorScenePath = "assets/main.scene";
   watch_errors();
   g_namedField = false;
-  CHECK(!engine::bootstrap(config), "no project with a main script is refused");
+  CHECK(!engine::bootstrap(config),
+        "no project with a startup scene is refused");
   CHECK(g_namedField, "and the refusal names the field");
   CHECK(!engine::is_bootstrapped(), "leaving nothing running");
-
-  config = projectless_config();
-  config.editorScenePath = "assets/main.scene";
-  CHECK(!engine::bootstrap(config), "no project with a startup scene too");
   config = projectless_config();
   config.editorAssetRoot = "assets";
   CHECK(!engine::bootstrap(config), "no project with an editor asset root too");

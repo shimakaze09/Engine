@@ -13,6 +13,7 @@
 // most a frame catches up) fixed steps per frame must read the same state
 // in the same ticks, so the checksums must match exactly.
 
+#include "../script_host.h"
 #include "../asset_root.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
@@ -68,7 +69,9 @@ bool write_script() noexcept {
 /// returns the published "ticks sum" text, or "" when a frame failed.
 std::string run(int stepsPerFrame, int totalSteps) noexcept {
   engine::EnginePipeline pipeline;
-  if (!pipeline.initialize(0U)) {
+  if (!pipeline.initialize(0U) ||
+      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+       engine::runtime::kInvalidEntity)) {
     pipeline.teardown();
     return {};
   }
@@ -100,7 +103,6 @@ int main() {
   engine::EngineConfig config{};
   config.core.platform.headless = true;
   config.core.workerThreads = 1U;
-  config.mainScriptPath = kScriptPath;
   if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     std::remove(kScriptPath);

@@ -74,7 +74,6 @@ bool bootstrap_project(const char *root) {
   config.assetRoot = root;
   const std::string engineRoot = engine::tests::engine_root_path();
   config.engineRoot = engineRoot.c_str();
-  config.mainScriptPath = "project_save_scope_missing_main.lua";
   config.bootstrapMeshPath = "project_save_scope_missing.mesh";
   config.editorScenePath = "project_save_scope_missing.scene";
   config.editorAssetRoot = root;

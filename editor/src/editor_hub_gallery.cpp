@@ -22,15 +22,13 @@ namespace {
 constexpr std::array kEmptyItems{
     TemplateItem{Symbol::Camera, "Main Camera", "Looking at the origin"},
     TemplateItem{Symbol::Sun, "Directional Light", "The sun"},
-    TemplateItem{Symbol::Script, "main.lua",
-                 "The scene's script, empty and ready for gameplay"},
 };
 
 constexpr std::array kTemplates{
     ProjectTemplate{"templates~/empty_project", "Empty 3D",
-                    "Camera, sun and a main script.",
-                    "A scene with a camera and a sun, and an empty script "
-                    "on a Scene Controller to start the game in.",
+                    "A camera and a sun.",
+                    "A scene with a camera and a sun, ready for the "
+                    "entities and scripts of your game.",
                     "Starter", HubPicture::Empty3D,
                     std::span<const TemplateItem>(kEmptyItems)},
 };

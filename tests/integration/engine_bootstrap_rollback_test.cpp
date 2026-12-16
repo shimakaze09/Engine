@@ -52,7 +52,7 @@ void check_failed_stage_rolls_back(engine::BootstrapStage stage,
   const int initializedBefore = g_bridgeInitialized;
   const int shutdownBefore = g_bridgeShutdown;
   engine::EngineConfig config = headless_config(false);
-  config.mainScriptPath = "assets/probe_main.lua";
+  config.editorScenePath = "assets/probe.scene";
 
   engine::inject_bootstrap_failure(stage);
   const bool booted = engine::bootstrap(config);
@@ -61,8 +61,8 @@ void check_failed_stage_rolls_back(engine::BootstrapStage stage,
   check(!engine::is_bootstrapped(), "a failed bootstrap is not bootstrapped");
   check(!engine::core::is_core_initialized(),
         "a failed bootstrap closes core again");
-  check(std::strcmp(engine::active_config().mainScriptPath,
-                    "assets/main.lua") == 0,
+  check(std::strcmp(engine::active_config().editorScenePath,
+                    "assets/main.scene") == 0,
         "a failed bootstrap returns the active configuration to defaults");
   check(engine::runtime::editor_bridge() == bridge,
         "a failed bootstrap leaves the editor bridge registered");
@@ -74,8 +74,8 @@ void check_failed_stage_rolls_back(engine::BootstrapStage stage,
 
   check(engine::bootstrap(config), "the retry bootstraps");
   check(engine::is_bootstrapped(), "the retry is bootstrapped");
-  check(std::strcmp(engine::active_config().mainScriptPath,
-                    "assets/probe_main.lua") == 0,
+  check(std::strcmp(engine::active_config().editorScenePath,
+                    "assets/probe.scene") == 0,
         "the retry adopts its own configuration");
   engine::shutdown();
   check(!engine::is_bootstrapped(), "shutdown clears the bootstrap");

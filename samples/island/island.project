@@ -18,6 +18,5 @@
     "assets/samples/playground.scene",
     "assets/templates/island_hopper.scene"
   ],
-  "startupScene": "assets/main.scene",
-  "mainScript": "assets/main.lua"
+  "startupScene": "assets/main.scene"
 }

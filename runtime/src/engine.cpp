@@ -231,8 +231,8 @@ const char *resolve_engine_root(char *out, std::size_t capacity) noexcept {
 namespace {
 
 /// False, with an Error naming the field, when `config` runs no project
-/// (an empty asset root) yet names project content: a main script, a
-/// startup scene, an editor asset root or packages would resolve against
+/// (an empty asset root) yet names project content: a startup scene, an
+/// editor asset root or packages would resolve against
 /// whatever happens to be in the working directory. Its strings are the
 /// adopted, non-null copies.
 bool project_fields_consistent(const EngineConfig &config) noexcept {
@@ -242,8 +242,6 @@ bool project_fields_consistent(const EngineConfig &config) noexcept {
   const char *field = nullptr;
   if (config.packageCount > 0U) {
     field = "packages";
-  } else if (config.mainScriptPath[0] != '\0') {
-    field = "mainScriptPath";
   } else if (config.editorScenePath[0] != '\0') {
     field = "editorScenePath";
   } else if (config.editorAssetRoot[0] != '\0') {

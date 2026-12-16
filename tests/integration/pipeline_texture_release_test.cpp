@@ -174,7 +174,6 @@ int main() {
   const std::string engineRoot = engine::tests::engine_root_path();
   config.engineRoot = engineRoot.c_str();
   config.editorAssetRoot = kProject;
-  config.mainScriptPath = "pipeline_texture_release_missing_main.lua";
   config.editorScenePath = "pipeline_texture_release_missing.scene";
   if (!engine::bootstrap(config)) {
     g_tests.fail("bootstrap");

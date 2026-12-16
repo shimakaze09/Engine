@@ -21,6 +21,7 @@
 // simulation time scale rather than a longer frame, and must meet the
 // recording too: the scale changes the frame schedule, never a step.
 
+#include "../script_host.h"
 #include "../asset_root.h"
 #include "engine/core/cvar.h"
 #include "engine/core/input.h"
@@ -130,7 +131,9 @@ enum class Mode { Record, Replay, Live };
 TickHashes run(Mode mode, int stepsPerFrame, float timeScale = 1.0F) noexcept {
   TickHashes hashes{};
   engine::EnginePipeline pipeline;
-  if (!pipeline.initialize(0U)) {
+  if (!pipeline.initialize(0U) ||
+      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+       engine::runtime::kInvalidEntity)) {
     CHECK(false, "pipeline initialize");
     pipeline.teardown();
     return hashes;
@@ -214,7 +217,6 @@ int main() {
   engine::EngineConfig config{};
   config.core.platform.headless = true;
   config.core.workerThreads = 1U;
-  config.mainScriptPath = kScriptPath;
   if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     std::remove(kScriptPath);

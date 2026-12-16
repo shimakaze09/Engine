@@ -40,19 +40,6 @@
           "type": 0
         }
       }
-    },
-    {
-      "persistentId": 3,
-      "components": {
-        "Transform": {
-          "position": [0, 0, 0],
-          "rotation": [0, 0, 0, 1],
-          "scale": [1, 1, 1],
-          "parentId": 0
-        },
-        "name": "Scene Controller",
-        "ScriptComponent": "assets/main.lua"
-      }
     }
   ]
 }

@@ -1,7 +1,8 @@
 // The finite acceptance sequence, run headless through production entry
 // points: author a scene, save it, load it through the deferred scene
-// operation, Play, Stop, Play and Stop again, a failed main-script hot
-// reload that leaves the world untouched, a successful one that applies
+// operation, Play, Stop, Play and Stop again, a failed hot reload of a
+// watched script that leaves the world untouched, a successful one that
+// applies
 // exactly once, then teardown, reopen, reload the saved scene and replay
 // the same gameplay slice to the same World::state_hash. Everything a GPU
 // would show (the rendered frame, the editor panels) is outside this
@@ -24,7 +25,7 @@
 
 namespace {
 
-constexpr const char *kMainScript = "acceptance_sequence_main.lua";
+constexpr const char *kWatchedScript = "acceptance_sequence_watched.lua";
 constexpr const char *kEntityScript = "acceptance_sequence_probe.lua";
 constexpr const char *kSceneFile = "acceptance_sequence.scene";
 constexpr double kStepSeconds = 1.0 / 60.0;
@@ -65,15 +66,15 @@ bool write_text_file(const char *path, const char *contents) noexcept {
   return written == length;
 }
 
-/// Rewrites the watched main script after an mtime-visible delay so the
+/// Rewrites the watched script after an mtime-visible delay so the
 /// watcher sees a changed timestamp rather than skipping the reload.
-bool rewrite_main_script(const char *contents) noexcept {
+bool rewrite_watched_script(const char *contents) noexcept {
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  return write_text_file(kMainScript, contents);
+  return write_text_file(kWatchedScript, contents);
 }
 
 void remove_files() noexcept {
-  static_cast<void>(std::remove(kMainScript));
+  static_cast<void>(std::remove(kWatchedScript));
   static_cast<void>(std::remove(kEntityScript));
   static_cast<void>(std::remove(kSceneFile));
 }
@@ -95,10 +96,10 @@ constexpr const char *kProbeScript =
     "end\n"
     "return M\n";
 
-constexpr const char *kMainV1 = "MainVersion = 1\n";
+constexpr const char *kWatchedV1 = "WatchedVersion = 1\n";
 
 /// Mutates the marker and spawns, then fails: nothing of it may remain.
-constexpr const char *kMainFailing =
+constexpr const char *kWatchedFailing =
     "local m = engine.find_entity_by_name('Marker')\n"
     "if m == nil then error('marker missing') end\n"
     "engine.set_position(m, 9, 9, 9)\n"
@@ -107,7 +108,7 @@ constexpr const char *kMainFailing =
     "error('intentional reload failure')\n";
 
 /// The same shape of effects, committed: applied once.
-constexpr const char *kMainGood =
+constexpr const char *kWatchedGood =
     "local m = engine.find_entity_by_name('Marker')\n"
     "if m == nil then error('marker missing') end\n"
     "engine.set_position(m, 7, 7, 7)\n"
@@ -204,7 +205,7 @@ int main() {
     std::fprintf(stderr, "FAIL: could not locate bundled assets\n");
     return 1;
   }
-  if (!write_text_file(kMainScript, kMainV1) ||
+  if (!write_text_file(kWatchedScript, kWatchedV1) ||
       !write_text_file(kEntityScript, kProbeScript)) {
     std::fprintf(stderr, "FAIL: write scripts\n");
     remove_files();
@@ -219,7 +220,6 @@ int main() {
 
   engine::EngineConfig config{};
   config.core.platform.headless = true;
-  config.mainScriptPath = kMainScript;
   if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     remove_files();
@@ -297,13 +297,16 @@ int main() {
               engine::runtime::kInvalidEntity,
           "the probe receives end-play on the second stop");
 
-    // --- 7. A failed main-script reload leaves the world untouched. ---
+    // --- 7. A failed reload of a watched script leaves the world
+    // untouched. ---
     g_playing = true;
     CHECK(frame(pipeline), "play frame before the reloads");
+    engine::scripting::watch_script_file(kWatchedScript);
     engine::math::Vec3 before{};
     CHECK(marker_position(&before), "marker position before the reload");
     const std::size_t aliveBefore = g_world->alive_entity_count();
-    CHECK(rewrite_main_script(kMainFailing), "write the failing main script");
+    CHECK(rewrite_watched_script(kWatchedFailing),
+          "write the failing watched script");
     engine::scripting::check_script_reload();
     CHECK(marker_position(&position) && (position.x == before.x) &&
               (position.y == before.y) && (position.z == before.z),
@@ -315,7 +318,7 @@ int main() {
           "a failed reload leaves no spawned entity");
 
     // --- 8. A successful reload applies exactly once. ---
-    CHECK(rewrite_main_script(kMainGood), "write the good main script");
+    CHECK(rewrite_watched_script(kWatchedGood), "write the good watched script");
     engine::scripting::check_script_reload();
     CHECK(marker_position(&position) && (position.x == 7.0F) &&
               (position.y == 7.0F) && (position.z == 7.0F),

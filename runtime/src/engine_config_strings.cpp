@@ -25,7 +25,6 @@ struct ConfigStringStorage final {
   char projectFile[kMaxConfigStringLength + 1U] = {};
   char engineMount[kMaxConfigStringLength + 1U] = {};
   char engineRoot[kMaxConfigStringLength + 1U] = {};
-  char mainScriptPath[kMaxConfigStringLength + 1U] = {};
   char bootstrapMeshPath[kMaxConfigStringLength + 1U] = {};
   char shaderRootPath[kMaxConfigStringLength + 1U] = {};
   char editorScenePath[kMaxConfigStringLength + 1U] = {};
@@ -84,13 +83,12 @@ bool adopt_config_strings(EngineConfig &config) noexcept {
   // configuration cannot leave the active one half-overwritten.
   ConfigStringStorage staged{};
 
-  const std::array<AdoptionRow, 10U> rows{{
+  const std::array<AdoptionRow, 9U> rows{{
       {"assetMount", config.assetMount, staged.assetMount},
       {"assetRoot", config.assetRoot, staged.assetRoot},
       {"projectFile", config.projectFile, staged.projectFile},
       {"engineMount", config.engineMount, staged.engineMount},
       {"engineRoot", config.engineRoot, staged.engineRoot},
-      {"mainScriptPath", config.mainScriptPath, staged.mainScriptPath},
       {"bootstrapMeshPath", config.bootstrapMeshPath, staged.bootstrapMeshPath},
       {"shaderRootPath", config.shaderRootPath, staged.shaderRootPath},
       {"editorScenePath", config.editorScenePath, staged.editorScenePath},
@@ -141,7 +139,6 @@ bool adopt_config_strings(EngineConfig &config) noexcept {
   config.projectFile = g_strings.projectFile;
   config.engineMount = g_strings.engineMount;
   config.engineRoot = g_strings.engineRoot;
-  config.mainScriptPath = g_strings.mainScriptPath;
   config.bootstrapMeshPath = g_strings.bootstrapMeshPath;
   config.shaderRootPath = g_strings.shaderRootPath;
   config.editorScenePath = g_strings.editorScenePath;

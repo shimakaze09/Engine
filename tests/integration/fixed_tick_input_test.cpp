@@ -10,6 +10,7 @@
 // frame and at three; both must count one press, and both must have run
 // the same number of steps.
 
+#include "../script_host.h"
 #include "../asset_root.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
@@ -103,7 +104,9 @@ Counts read_counts() noexcept {
 Counts run(int stepsPerFrame, int totalSteps) noexcept {
   Counts counts{};
   engine::EnginePipeline pipeline;
-  if (!pipeline.initialize(0U)) {
+  if (!pipeline.initialize(0U) ||
+      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+       engine::runtime::kInvalidEntity)) {
     pipeline.teardown();
     return counts;
   }
@@ -139,7 +142,6 @@ int main() {
   engine::EngineConfig config{};
   config.core.platform.headless = true;
   config.core.workerThreads = 1U;
-  config.mainScriptPath = kScriptPath;
   if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     std::remove(kScriptPath);

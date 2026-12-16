@@ -39,9 +39,9 @@ bool load_bootstrap_meshes(renderer::AssetManager *assetManager,
                            renderer::GpuMeshRegistry *meshRegistry,
                            BootstrapMeshIds *out) noexcept;
 
-/// Creates the startup scene, matching assets/main.scene: a "Main Camera",
-/// a "Directional Light" and a "Scene Controller" running the configured
-/// main script, and nothing else, as Unity's empty 3D template.
+/// Creates the startup scene, matching assets/main.scene: a "Main Camera"
+/// and a "Directional Light", and nothing else, as Unity's empty 3D
+/// template holds.
 void create_bootstrap_scene(runtime::World *world) noexcept;
 
 } // namespace engine

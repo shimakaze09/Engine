@@ -503,8 +503,8 @@ struct EnginePipeline::Impl final {
 
   void stage_input() noexcept;
   void stage_play_transitions() noexcept;
-  /// Starts a play session: the main script goes under the reload watch
-  /// and the entity modules get their session-start hook.
+  /// Starts a play session: the entity modules get their session-start
+  /// hook.
   void begin_play_session() noexcept;
   /// Ends one: the end hooks dispatch, the modules and the scripting VM
   /// are recycled, and simulated time restarts from zero.
@@ -977,10 +977,6 @@ void EnginePipeline::Impl::begin_play_session() noexcept {
   runtime::PersistentIdPolicy playIds = authoringIdPolicy;
   playIds.source = runtime::PersistentIdSource::Sequential;
   world->set_persistent_id_policy(playIds);
-  const char *mainScriptPath = active_config().mainScriptPath;
-  if (mainScriptPath != nullptr) {
-    scripting::watch_script_file(mainScriptPath);
-  }
   scripting::dispatch_entity_scripts_start();
 }
 

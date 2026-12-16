@@ -2,6 +2,7 @@
 // writer:
 // - a valid document round-trips, and formats to the same bytes each time,
 //   pinned against the exact text;
+// - the retired main script member still reads and is not written back;
 // - every rule the schema states refuses its violation, naming the field
 //   and leaving the caller's document untouched;
 // - the scene list holds 1 to kMaxProjectScenes;
@@ -64,8 +65,7 @@ std::string reference_text() {
          "    \"assets/coin_run.scene\",\n"
          "    \"assets/main.scene\"\n"
          "  ],\n"
-         "  \"startupScene\": \"assets/coin_run.scene\",\n"
-         "  \"mainScript\": \"assets/main.lua\"\n"
+         "  \"startupScene\": \"assets/coin_run.scene\"\n"
          "}\n";
 }
 
@@ -136,8 +136,7 @@ void check_round_trip(engine::tests::TestContext &t) {
           (std::strcmp(document->cacheRoot, ".cache") == 0) &&
           (document->sceneCount == 2U) &&
           (std::strcmp(document->scenes[1], "assets/main.scene") == 0) &&
-          (std::strcmp(document->startupScene, "assets/coin_run.scene") == 0) &&
-          (std::strcmp(document->mainScript, "assets/main.lua") == 0),
+          (std::strcmp(document->startupScene, "assets/coin_run.scene") == 0),
       "every field reads back as written");
 
   std::unique_ptr<char[]> out(
@@ -148,17 +147,20 @@ void check_round_trip(engine::tests::TestContext &t) {
               (std::string(out.get(), length) == text),
           "the writer produces exactly the reference text");
 
-  const std::string noScript =
-      replaced(text, ",\n  \"mainScript\": \"assets/main.lua\"", "");
-  std::unique_ptr<ct::ProjectDocument> bare = fresh();
+  // An older engine wrote a main script; the member is retired, so it
+  // still reads and the next write drops it.
+  const std::string retired =
+      replaced(text, "\"assets/coin_run.scene\"\n}",
+               "\"assets/coin_run.scene\",\n  \"mainScript\": "
+               "\"assets/main.lua\"\n}");
+  std::unique_ptr<ct::ProjectDocument> aged = fresh();
   t.check(
-      ct::parse_project_document(noScript.data(), noScript.size(), bare.get())
+      ct::parse_project_document(retired.data(), retired.size(), aged.get())
               .has_value() &&
-          (bare->mainScript[0] == '\0') &&
-          ct::format_project_document(*bare, out.get(),
+          ct::format_project_document(*aged, out.get(),
                                       ct::kMaxProjectDocumentBytes, &length) &&
-          (std::string(out.get(), length) == noScript),
-      "a project without a main script omits the field both ways");
+          (std::string(out.get(), length) == text),
+      "a retired main script reads and is not written back");
 
   const std::filesystem::path path =
       std::filesystem::temp_directory_path() / "engine_project_test.project";
@@ -241,10 +243,6 @@ void check_refusals(engine::tests::TestContext &t) {
       {"\"assets/main.scene\"", "4", "scenes[1]"},
       {"\"startupScene\": \"assets/coin_run.scene\"",
        "\"startupScene\": \"assets/elsewhere.scene\"", "startupScene"},
-      {"\"mainScript\": \"assets/main.lua\"", "\"mainScript\": \"\"",
-       "mainScript"},
-      {"\"mainScript\": \"assets/main.lua\"",
-       "\"mainScript\": \"assets/main.txt\"", "mainScript"},
       {kEngineStamp, "\"engine\": \"1.2\"", "identity.engine"},
       {kEngineStamp, "\"engine\": \"1.2.3.4\"", "identity.engine"},
       {kEngineStamp, "\"engine\": \"1..3\"", "identity.engine"},
@@ -263,8 +261,8 @@ void check_refusals(engine::tests::TestContext &t) {
 
   const std::string twice =
       replaced(text, "\"startupScene\"",
-               "\"mainScript\": \"assets/main.lua\",\n  \"startupScene\"");
-  t.check(refused_for(twice, "mainScript"), "a repeated key is refused");
+               "\"startupScene\": \"assets/main.scene\",\n  \"startupScene\"");
+  t.check(refused_for(twice, "startupScene"), "a repeated key is refused");
   t.check(refused_for(text.substr(0U, text.size() / 2U), ""),
           "a truncated document is refused");
   t.check(refused_for("[1,2]", ""), "a non-object document is refused");
@@ -384,8 +382,8 @@ void check_file_outcomes(engine::tests::TestContext &t) {
 
 /// The reference document with `scripting` appended as its last member.
 std::string with_scripting(const char *scripting) {
-  return replaced(reference_text(), "\"assets/main.lua\"\n}",
-                  (std::string("\"assets/main.lua\",\n  \"scripting\": ") +
+  return replaced(reference_text(), "\"assets/coin_run.scene\"\n}",
+                  (std::string("\"assets/coin_run.scene\",\n  \"scripting\": ") +
                    scripting + "\n}")
                       .c_str());
 }
@@ -502,8 +500,9 @@ void check_script_limits(engine::tests::TestContext &t) {
 /// The reference document with `saves` appended as its last member.
 std::string with_saves(const char *saves) {
   return replaced(
-      reference_text(), "\"assets/main.lua\"\n}",
-      (std::string("\"assets/main.lua\",\n  \"saves\": ") + saves + "\n}")
+      reference_text(), "\"assets/coin_run.scene\"\n}",
+      (std::string("\"assets/coin_run.scene\",\n  \"saves\": ") + saves +
+       "\n}")
           .c_str());
 }
 
@@ -578,8 +577,8 @@ void check_save_settings(engine::tests::TestContext &t) {
 
 /// The reference document with `dependencies` appended as its last member.
 std::string with_dependencies(const char *dependencies) {
-  return replaced(reference_text(), "\"assets/main.lua\"\n}",
-                  (std::string("\"assets/main.lua\",\n  \"dependencies\": ") +
+  return replaced(reference_text(), "\"assets/coin_run.scene\"\n}",
+                  (std::string("\"assets/coin_run.scene\",\n  \"dependencies\": ") +
                    dependencies + "\n}")
                       .c_str());
 }
@@ -700,8 +699,8 @@ void check_packages(engine::tests::TestContext &t) {
 /// The reference document with `physics` appended as its last member.
 std::string with_physics(const char *physics) {
   return replaced(
-      reference_text(), "\"assets/main.lua\"\n}",
-      (std::string("\"assets/main.lua\",\n  \"physics\": ") + physics + "\n}")
+      reference_text(), "\"assets/coin_run.scene\"\n}",
+      (std::string("\"assets/coin_run.scene\",\n  \"physics\": ") + physics + "\n}")
           .c_str());
 }
 
@@ -884,8 +883,8 @@ void check_collision_layers(engine::tests::TestContext &t) {
 
 /// The reference document with `rendering` appended as its last member.
 std::string with_rendering(const char *rendering) {
-  return replaced(reference_text(), "\"assets/main.lua\"\n}",
-                  (std::string("\"assets/main.lua\",\n  \"rendering\": ") +
+  return replaced(reference_text(), "\"assets/coin_run.scene\"\n}",
+                  (std::string("\"assets/coin_run.scene\",\n  \"rendering\": ") +
                    rendering + "\n}")
                       .c_str());
 }

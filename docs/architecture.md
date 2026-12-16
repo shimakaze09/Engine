@@ -673,7 +673,7 @@ root, else the defaults (`engine_unit_import_settings_resolve`); and a block on
 a type with none, or a block version newer than the build's, is malformed
 (`engine_unit_asset_sidecar`); labels become the catalog record's tags at
 mount), the `.project` document (a project's identity, roots, scene list,
-startup scene, main script, optional Lua sandbox limits, optional collision
+startup scene, optional Lua sandbox limits, optional collision
 layer names and layer collision matrix, an optional largest save slot, and the
 packages it depends on; refused whole on any unknown, repeated, missing or
 ill-fitting field), the asset catalog (the one record of every asset's path,
