@@ -994,16 +994,6 @@
           "scale": [1, 1, 1],
           "parentId": 0
         },
-        "RigidBody": {
-          "velocity": [0, 0, 0],
-          "acceleration": [0, 0, 0],
-          "angularVelocity": [0, 0, 0],
-          "inverseMass": 1,
-          "inverseInertia": [0, 0, 0],
-          "inertiaAuthored": true,
-          "sleeping": false,
-          "gravityScale": 1
-        },
         "Collider": {
           "shape": 2,
           "hullSource": 0,
@@ -1026,7 +1016,12 @@
         },
         "name": "Player",
         "ScriptComponent": "assets/scripts/island_player.lua",
-        "AnimationComponent": "assets/character.animctrl"
+        "AnimationComponent": "assets/character.animctrl",
+        "CharacterController": {
+          "slopeLimit": 45,
+          "stepOffset": 0.3,
+          "skinWidth": 0.02
+        }
       }
     },
     {
