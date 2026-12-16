@@ -59,8 +59,16 @@ struct RenderViewDesc final {
   int width = 0;
   int height = 0;
   /// False draws no scene: the Game view whose panel is hidden still
-  /// clears the back buffer for the editor UI and does nothing else.
+  /// clears the back buffer for the editor UI.
   bool drawScene = true;
+  /// Whether the Game view's flush prepares the backend and the frame's
+  /// lighting (the environment, the reflection probes) even when it draws
+  /// no scene: for a Scene view drawn after it, which they light, or for a
+  /// Game view shown without a camera. False with drawScene false makes the
+  /// flush a clear of the back buffer and nothing else, for an editor
+  /// showing no view of the world, as the project hub. Read for the Game
+  /// view only.
+  bool preparesFrame = true;
   /// Draws and ages the debug-draw queue (editor gizmos, script lines).
   /// Exactly one view per frame should: the Scene view when one renders,
   /// else the Game view.

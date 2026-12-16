@@ -1774,13 +1774,13 @@ void EnginePipeline::Impl::stage_render() noexcept {
   // without one the Game view draws them.
   renderer::RenderViewDesc gameView{}; // RenderViewId::Game
   gameView.camera = renderer::get_active_camera();
-  // Only a Camera renders the game: with none, the view draws only its
-  // clear (Unity's "No cameras rendering", Godot's camera-less viewport)
-  // rather than the scene from a pose no camera holds.
-  gameView.drawScene =
-      gameCameraPresent &&
-      ((bridge == nullptr) || (bridge->game_view_visible == nullptr) ||
-       bridge->game_view_visible());
+  // Only a Camera renders the game (Unity's "No cameras rendering"). An
+  // editor showing no view of the world only clears: the hub's frames.
+  const bool gameShown = (bridge == nullptr) ||
+                         (bridge->game_view_visible == nullptr) ||
+                         bridge->game_view_visible();
+  gameView.drawScene = gameCameraPresent && gameShown;
+  gameView.preparesFrame = gameShown || sceneViewThisFrame;
   gameView.drawOverlays = !sceneViewThisFrame;
   gameView.particles = &particleEmitters.draw_list();
   attach_scene_lists(&gameView);

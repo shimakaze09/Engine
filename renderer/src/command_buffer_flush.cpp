@@ -324,6 +324,53 @@ sanitize_scene_light_counts(const SceneLightData &lights,
   return storage;
 }
 
+namespace {
+
+/// A view's back-buffer size, at least 1x1, and the size its scene passes
+/// render at.
+struct ViewSize final {
+  int backbufferWidth = 1;
+  int backbufferHeight = 1;
+  int drawableWidth = 1;
+  int drawableHeight = 1;
+};
+
+/// `view`'s sizes: its own, or the Game view's when it names none.
+ViewSize view_size(const RenderViewDesc &view) noexcept {
+  ViewSize size{};
+  int width = view.width;
+  int height = view.height;
+  if ((width <= 0) || (height <= 0)) {
+    game_view_size(&width, &height);
+  }
+  size.backbufferWidth = std::max(1, width);
+  size.backbufferHeight = std::max(1, height);
+  // Device reach: scene passes render at the effective render
+  // scale and the final present upsamples; the back buffer (and the
+  // camera aspect, to avoid rounding drift) stays at full size.
+  const float renderScale = render_scale();
+  size.drawableWidth =
+      std::max(1, static_cast<int>(static_cast<float>(size.backbufferWidth) *
+                                   renderScale));
+  size.drawableHeight =
+      std::max(1, static_cast<int>(static_cast<float>(size.backbufferHeight) *
+                                   renderScale));
+  return size;
+}
+
+/// The Game view's frame when it draws nothing: the back buffer follows
+/// the window and is cleared, and the view holds no image.
+void clear_for_ui(std::size_t viewIndex) noexcept {
+  const RenderDevice *dev = render_device();
+  device_begin_frame(dev);
+  backend_state().views[viewIndex].hasImage = false;
+  if (dev != nullptr) {
+    clear_back_buffer(dev);
+  }
+}
+
+} // namespace
+
 void flush_renderer(CommandBufferView commandBufferView,
                     const GpuMeshRegistry *registry, float timeSeconds,
                     const SceneLightData &lights,
@@ -341,7 +388,18 @@ void flush_renderer_view(const RenderViewDesc &view,
                          const SceneLightData &rawLights,
                          CommandBufferView auxiliaryView) noexcept {
   const std::size_t viewIndex = render_view_index(view.id);
-  if ((viewIndex >= kMaxRenderViews) || !prepare_backend()) {
+  if (viewIndex >= kMaxRenderViews) {
+    return;
+  }
+  // A Game view that draws no scene and prepares nothing only clears the
+  // back buffer for the editor's UI: the backend's programs, targets and
+  // bakes are never made, as the project hub's frames need.
+  if ((view.id == RenderViewId::Game) && !view.drawScene &&
+      !view.preparesFrame) {
+    clear_for_ui(viewIndex);
+    return;
+  }
+  if (!prepare_backend()) {
     return;
   }
   // The Game view owns the frame: its flush runs first and does the
@@ -360,27 +418,11 @@ void flush_renderer_view(const RenderViewDesc &view,
   begin_view_flush(backend, dev, viewIndex, gameView);
   RendererFrameStats frameStats{};
 
-  int backbufferWidth = view.width;
-  int backbufferHeight = view.height;
-  if ((backbufferWidth <= 0) || (backbufferHeight <= 0)) {
-    game_view_size(&backbufferWidth, &backbufferHeight);
-  }
-  if (backbufferWidth <= 0) {
-    backbufferWidth = 1;
-  }
-  if (backbufferHeight <= 0) {
-    backbufferHeight = 1;
-  }
-
-  // Device reach: scene passes render at the effective render
-  // scale and the final present upsamples; the back buffer (and the
-  // camera aspect, to avoid rounding drift) stays at full size.
-  const float renderScale = render_scale();
-  const int drawableWidth = std::max(
-      1, static_cast<int>(static_cast<float>(backbufferWidth) * renderScale));
-  const int drawableHeight = std::max(
-      1,
-      static_cast<int>(static_cast<float>(backbufferHeight) * renderScale));
+  const ViewSize size = view_size(view);
+  const int backbufferWidth = size.backbufferWidth;
+  const int backbufferHeight = size.backbufferHeight;
+  const int drawableWidth = size.drawableWidth;
+  const int drawableHeight = size.drawableHeight;
 
   ensure_view_targets(backend, viewIndex, drawableWidth, drawableHeight);
 
