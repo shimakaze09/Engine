@@ -1,6 +1,7 @@
 // The editor bridge's registration: the one EditorBridge the editor
-// registers, and whether the game has the author's focus. What the editor
-// asks of the runtime's assets lives in editor_asset_service.cpp.
+// registers, the loading stages handed to it, and whether the game has the
+// author's focus. What the editor asks of the runtime's assets lives in
+// editor_asset_service.cpp.
 
 #include "engine/runtime/editor_bridge.h"
 #include "engine/core/platform.h"
@@ -20,6 +21,13 @@ void set_editor_bridge(const EditorBridge *bridge) noexcept {
 
 const EditorBridge *editor_bridge() noexcept {
   return g_editorBridge;
+}
+
+void present_loading_stage(const EditorBridge *bridge,
+                           LoadingStage stage) noexcept {
+  if ((bridge != nullptr) && (bridge->present_loading != nullptr)) {
+    bridge->present_loading(stage);
+  }
 }
 
 bool game_has_focus(const EditorBridge *bridge) noexcept {

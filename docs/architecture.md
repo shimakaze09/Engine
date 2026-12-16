@@ -584,7 +584,11 @@ of one module meet on different lines.
 Editor entry point; whole-archives the editor so its bridge registers before
 bootstrap. Its loop boots the engine on the project named on the command line,
 or on none (the project hub), and after each run boots it again on the project
-the run switched to, until a run ends by quitting.
+the run switched to, until a run ends by quitting. Bootstrap and the pipeline
+name each stage of opening a run as it begins
+(`engine/runtime/loading_progress.h`), and the editor bridge's
+`present_loading` draws and presents a loading screen for it, so the screen is
+what first shows the window.
 
 ### `player/`
 

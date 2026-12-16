@@ -30,6 +30,7 @@
 #include "engine/runtime/collision_layers.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
+#include "engine/runtime/loading_progress.h"
 #include "engine/scripting/dap_server.h"
 #include "engine/scripting/scripting.h"
 #include "engine_config_storage.h"
@@ -307,6 +308,25 @@ bool mount_configured_content(bool engineRootSearched) noexcept {
   return true;
 }
 
+/// Opens audio, on the null device when the run asks for it or is
+/// headless, naming the stage on the loading screen first: some devices
+/// take a moment to open. False, logged, when it does not open.
+bool open_audio() noexcept {
+  runtime::present_loading_stage(runtime::editor_bridge(),
+                                 runtime::LoadingStage::Audio);
+  audio::AudioConfig audioConfig{};
+  audioConfig.nullDevice = active_config_storage().audioNullDevice ||
+                           active_config_storage().core.platform.headless;
+  if (consume_injected_failure(BootstrapStage::Audio) ||
+      !audio::initialize_audio(audioConfig)) {
+    core::log_message(core::LogLevel::Error, "audio",
+                      "failed to initialize audio");
+    return false;
+  }
+  open_stage(&close_audio);
+  return true;
+}
+
 } // namespace
 
 bool bootstrap() noexcept {
@@ -527,16 +547,9 @@ bool bootstrap(const EngineConfig &config) noexcept {
     }
   }
 
-  audio::AudioConfig audioConfig{};
-  audioConfig.nullDevice = active_config_storage().audioNullDevice ||
-                           active_config_storage().core.platform.headless;
-  if (consume_injected_failure(BootstrapStage::Audio) ||
-      !audio::initialize_audio(audioConfig)) {
-    core::log_message(core::LogLevel::Error, "audio",
-                      "failed to initialize audio");
+  if (!open_audio()) {
     return fail_bootstrap();
   }
-  open_stage(&close_audio);
 
   // Bootstrap owns the texture registry's lifetime; every production
   // texture consumer is gated on it and shutdown tears it down.
@@ -628,6 +641,10 @@ RunResult run(std::uint32_t maxFrames) noexcept {
     state->pipeline.teardown();
     return RunResult::FatalInitialization;
   }
+  // The first frame loads the scene and builds the pipelines it draws
+  // with, so the loading screen names it before it starts.
+  runtime::present_loading_stage(runtime::editor_bridge(),
+                                 runtime::LoadingStage::Scene);
   core::platform_run_loop(&run_frame, &end_run, state);
   return state->result; // where the OS owns the loop, unreachable
 }

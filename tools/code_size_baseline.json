@@ -859,13 +859,13 @@
   },
   "runtime/src/engine.cpp": {
    "bootstrap": {
-    "cognitive": [37],
-    "lines": [241]
+    "cognitive": [35],
+    "lines": [234]
    }
   },
   "runtime/src/engine_bootstrap_content.cpp": {
    "load_bootstrap_meshes": {
-    "lines": [91]
+    "lines": [62]
    }
   },
   "runtime/src/engine_config_strings.cpp": {

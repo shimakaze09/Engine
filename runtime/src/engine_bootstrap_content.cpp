@@ -19,6 +19,8 @@
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/mesh_primitives.h"
 #include "engine/runtime/content_catalog.h"
+#include "engine/runtime/editor_bridge.h"
+#include "engine/runtime/loading_progress.h"
 #include "engine/runtime/world.h"
 
 namespace engine {
@@ -36,6 +38,44 @@ std::size_t load_materials_of(renderer::AssetDatabase *assetDatabase,
                 mount);
   return renderer::load_material_assets_in_directory(
       assetDatabase, catalog, materialsDir, materialsPrefix);
+}
+
+/// Catalogues the mounts, then loads the project's and its packages'
+/// materials, naming each stage on `bridge`'s loading screen.
+void load_content(renderer::AssetDatabase *assetDatabase,
+                  content::AssetCatalog *catalog,
+                  const runtime::EditorBridge *bridge) noexcept {
+  // Catalogue the mounts so a saved mesh id maps back to the path its
+  // bytes live at and a picker can list what exists before it loads. A
+  // loader's own record wins: the walk never replaces one that exists,
+  // and the material loader below updates the walk's in place. The walk
+  // logs its own outcome, an Error naming every offending path when the
+  // mount does not index cleanly, so nothing here repeats it. With no
+  // project open the engine's own content is all there is.
+  runtime::present_loading_stage(bridge, runtime::LoadingStage::Assets);
+  static_cast<void>(
+      runtime::catalogue_engine_content(catalog, active_config()));
+  if (!has_open_project()) {
+    return;
+  }
+
+  // Discover the material JSONs of the project and of each package so
+  // MeshComponent.materialAssetId references resolve during render prep.
+  runtime::present_loading_stage(bridge, runtime::LoadingStage::Materials);
+  std::size_t materialCount =
+      load_materials_of(assetDatabase, catalog, active_config().assetMount,
+                        active_config().assetRoot);
+  for (std::size_t i = 0U; i < active_config().packageCount; ++i) {
+    materialCount += load_materials_of(assetDatabase, catalog,
+                                       active_config().packages[i].mount,
+                                       active_config().packages[i].root);
+  }
+  if (materialCount > 0U) {
+    char logBuffer[128] = {};
+    std::snprintf(logBuffer, sizeof(logBuffer), "loaded %zu material assets",
+                  materialCount);
+    core::log_message(core::LogLevel::Info, "assets", logBuffer);
+  }
 }
 
 } // namespace
@@ -88,7 +128,8 @@ bool load_bootstrap_meshes(renderer::AssetManager *assetManager,
                            renderer::AssetDatabase *assetDatabase,
                            content::AssetCatalog *catalog,
                            renderer::GpuMeshRegistry *meshRegistry,
-                           BootstrapMeshIds *out) noexcept {
+                           BootstrapMeshIds *out,
+                           const runtime::EditorBridge *bridge) noexcept {
   char meshPath[512]{};
   if (!resolve_mesh_asset_path(meshPath, sizeof(meshPath))) {
     core::log_message(core::LogLevel::Error, "engine",
@@ -148,36 +189,7 @@ bool load_bootstrap_meshes(renderer::AssetManager *assetManager,
                                        content::BuiltinMesh::GrassTuft);
   }
 
-  // Catalogue the mounts so a saved mesh id maps back to the path its
-  // bytes live at and a picker can list what exists before it loads. A
-  // loader's own record wins: the walk never replaces one that exists,
-  // and the material loader below updates the walk's in place. The walk
-  // logs its own outcome, an Error naming every offending path when the
-  // mount does not index cleanly, so nothing here repeats it. With no
-  // project open the engine's own content is all there is.
-  static_cast<void>(
-      runtime::catalogue_engine_content(catalog, active_config()));
-  if (!has_open_project()) {
-    return true;
-  }
-
-  // Discover the material JSONs of the project and of each package so
-  // MeshComponent.materialAssetId references resolve during render prep.
-  std::size_t materialCount =
-      load_materials_of(assetDatabase, catalog, active_config().assetMount,
-                        active_config().assetRoot);
-  for (std::size_t i = 0U; i < active_config().packageCount; ++i) {
-    materialCount += load_materials_of(assetDatabase, catalog,
-                                       active_config().packages[i].mount,
-                                       active_config().packages[i].root);
-  }
-  if (materialCount > 0U) {
-    char logBuffer[128] = {};
-    std::snprintf(logBuffer, sizeof(logBuffer), "loaded %zu material assets",
-                  materialCount);
-    core::log_message(core::LogLevel::Info, "assets", logBuffer);
-  }
-
+  load_content(assetDatabase, catalog, bridge);
   return true;
 }
 

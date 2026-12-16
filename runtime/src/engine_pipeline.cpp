@@ -637,8 +637,8 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
   publish_world();
 
   if (!load_bootstrap_meshes(assetManager.get(), assetDatabase.get(),
-                             assetCatalog.get(), meshRegistry.get(),
-                             &meshIds)) {
+                             assetCatalog.get(), meshRegistry.get(), &meshIds,
+                             bridge)) {
     teardown();
     return false;
   }
