@@ -9,7 +9,6 @@
   "runtime/include/engine/runtime/world.h": 1315,
   "runtime/src/engine_pipeline.cpp": 2030,
   "runtime/src/scripting_bridge.cpp": 1303,
-  "runtime/src/serialization_util.cpp": 1170,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
   "scripting/src/entity_script_bindings.cpp": 1432,
@@ -940,7 +939,7 @@
   },
   "runtime/src/project.cpp": {
    "open_project": {
-    "cognitive": [40],
+    "cognitive": [38],
     "lines": [132]
    }
   },
@@ -1023,10 +1022,6 @@
    }
   },
   "runtime/src/serialization_util.cpp": {
-   "read_behaviour_property_object": {
-    "cognitive": [35],
-    "nesting": [5]
-   },
    "read_collider_component": {
     "cognitive": [33],
     "lines": [73]
@@ -1034,9 +1029,6 @@
    "read_foliage_patch_component": {
     "cognitive": [53],
     "lines": [114]
-   },
-   "write_behaviour_property_members": {
-    "nesting": [5]
    }
   },
   "runtime/src/service_registry.cpp": {

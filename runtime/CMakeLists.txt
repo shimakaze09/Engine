@@ -89,6 +89,7 @@ engine_add_module_library(engine_runtime
     src/serialization_mesh_scatter.cpp
     src/serialization_decal.cpp
     src/serialization_reflected.cpp
+    src/serialization_script_properties.cpp
     src/world_effect_components.cpp
     src/world_lifecycle.cpp
     src/world_state_hash.cpp

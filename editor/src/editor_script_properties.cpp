@@ -83,6 +83,19 @@ void format_value(const ScriptPropertyValue &value, char *out,
   case ScriptPropertyType::String:
     std::snprintf(out, capacity, "\"%s\"", value.text);
     return;
+  case ScriptPropertyType::Vec3:
+    std::snprintf(out, capacity, "(%g, %g, %g)",
+                  static_cast<double>(value.vector[0]),
+                  static_cast<double>(value.vector[1]),
+                  static_cast<double>(value.vector[2]));
+    return;
+  case ScriptPropertyType::Color:
+    std::snprintf(out, capacity, "rgba(%g, %g, %g, %g)",
+                  static_cast<double>(value.vector[0]),
+                  static_cast<double>(value.vector[1]),
+                  static_cast<double>(value.vector[2]),
+                  static_cast<double>(value.vector[3]));
+    return;
   }
   std::snprintf(out, capacity, "?");
 }
@@ -169,13 +182,32 @@ bool draw_value(const ScriptPropertyDecl &decl,
     std::memcpy(value->text, text, sizeof(value->text));
     return true;
   }
+  case ScriptPropertyType::Vec3:
+  case ScriptPropertyType::Color:
+    // draw_field gives these a row of their own.
+    return false;
   }
   return false;
 }
 
-/// Draws one declared property as a row: `label`, then its typed field.
+/// Draws one declared property as a row: `label`, then its typed field. A
+/// vec3 or color opens the row itself, with its channels' width, so its
+/// label moves above it in a panel too narrow for both, as the
+/// Transform's vectors do.
 bool draw_field(const char *label, const ScriptPropertyDecl &decl,
                 ScriptPropertyValue *value) noexcept {
+  if (decl.defaultValue.type == ScriptPropertyType::Vec3) {
+    return inspector_drag_float3(
+        label, value->vector, 0.01F,
+        decl.hasMin ? static_cast<float>(decl.minValue) : 0.0F,
+        decl.hasMax ? static_cast<float>(decl.maxValue) : 0.0F);
+  }
+  if (decl.defaultValue.type == ScriptPropertyType::Color) {
+    // Stored linear, as every colour the engine takes is, so a tint a
+    // script hands to a light or material shows the swatch it renders;
+    // shown as 8-bit codes, as those colours are, so four channels fit.
+    return inspector_linear_color4(label, value->vector);
+  }
   begin_property(label);
   const bool changed = draw_value(decl, value);
   end_property();

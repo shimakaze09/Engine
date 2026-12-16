@@ -94,4 +94,11 @@ bool inspector_slider_float3(const char *label, float *values, float min,
 bool inspector_linear_color3(const char *label, float *linear,
                              int flags = 0) noexcept;
 
+/// inspector_linear_color3 with a fourth, alpha channel: the swatch shows
+/// it over a checkerboard, the picker adds an alpha bar, and the A field
+/// is shown and written back as stored, since alpha is coverage rather
+/// than light and has no sRGB encoding. `linear` points at four floats.
+bool inspector_linear_color4(const char *label, float *linear,
+                             int flags = 0) noexcept;
+
 } // namespace engine::editor

@@ -694,6 +694,8 @@ M.properties = {
     enabled = true,                     -- bool
     amplitude = { type = "float", default = 2.0, min = 0.0, max = 10.0,
                   tooltip = "How far the platform travels" },
+    offset = { type = "vec3", default = { 0, 1, 0 } },
+    tint = { type = "color", default = { 1, 0.5, 0 } },  -- alpha 1
 }
 
 function M.on_tick(self, dt)
@@ -720,7 +722,8 @@ end
   - A value the script no longer declares is kept and listed with Remove,
     never dropped (`engine_unit_world_script_properties`).
 - **Reading in Lua.** `engine.get_property` keeps Lua's integer or float
-  subtype (`engine_integration_lua_script_properties`).
+  subtype, returns a vec3 as an `engine.vec3` and a color as a table with
+  `r`, `g`, `b` and `a` (`engine_integration_lua_script_properties`).
   - Inside a behaviour's own hook it reads that behaviour's value, so two
     behaviours may declare the same name. Read for another entity, a name
     resolves to the first of its behaviours that declares it.
@@ -728,10 +731,16 @@ end
     default.
   - An undeclared name reads `nil`.
   - Each such problem logs one Warning per script and property.
+- **Vectors and colors** are declared in the table form with `type =
+  "vec3"` or `"color"`; a default lists three numbers, or for a color three
+  (alpha 1) or four. A color is in linear light, as every colour the
+  engine takes is; the Inspector shows and picks its sRGB encoding, as the
+  material and light colours do, and edits a vec3 as three fields. A scene
+  stores them as a three- or four-number array.
 - **Limits.** A script declares up to 16 properties of the types bool,
-  integer, float and string. A string holds up to 47 bytes. Vector,
-  colour, entity and asset properties come with #134's later slices and
-  #1122.
+  integer, float, string, vec3 and color. A string holds up to 47 bytes.
+  Enum, entity, asset and component-reference properties come with #1319's
+  later slices.
 
 Current script conventions in the sample's `assets/`:
 
