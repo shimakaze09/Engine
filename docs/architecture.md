@@ -397,14 +397,18 @@ See the `serialization` skill for the procedure.
   and a draw per view), uploads on a changed hash and records each set's
   dispatches against the view's frustum before the G-buffer pass, which
   draws the camera's list indirectly. The row runs before the shadows
-  row, whose directional cascades record dispatches per set and cascade
-  against the cascade's caster frustum and draw each cascade's list with
-  the instance-list depth program; render prep leaves the camera draws to the
-  set and marks the scatter's remaining shadow casters `kPassSetInstance`,
-  which the cascades skip while they draw the set and the spot, point,
-  probe and capture passes still take (`engine_integration_mesh_scatter_gpu`,
-  which compares a set with its commands, every covered pixel exact and
-  shadows within one filter tap).
+  row, whose shadow maps are views of the set too: the directional
+  cascades record dispatches per set and cascade against the cascade's
+  caster frustum before any tile, and each spot map and point face that
+  redraws records its own before binding its tile; each draws its list
+  with the family's instance-list depth program, and the set's key and
+  content hash fold into the maps' cache keys. Render prep leaves the
+  camera draws to the set and marks the scatter's remaining shadow
+  casters `kPassSetInstance`, which the shadow maps skip while they draw
+  the set and the probe and capture passes still take
+  (`engine_integration_mesh_scatter_gpu`, which compares a set with its
+  commands under a sun, a spot and a point light, every covered pixel
+  exact and shadows within one filter tap).
   WebGL2 has no compute
   stage, so the shader cook builds no essl compute binary, nor an essl
   binary of a draw stage its manifest entry marks `"storage": true`, and

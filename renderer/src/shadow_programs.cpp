@@ -203,39 +203,67 @@ void load_skinned(ShadowPrograms &programs, const RenderDevice *dev) noexcept {
                     "meshes cast bind-pose shadows");
 }
 
-/// Resolves the instance-list depth program and its list parameter.
-bool resolve_instanced(ShadowPrograms &programs,
-                       const RenderDevice *dev) noexcept {
-  if (!resolve_depth(programs.instanced, dev)) {
+/// Which INSTANCE_LIST program: its stages and whether it is the point
+/// family's.
+struct ListedVariant final {
+  const char *vertex;
+  const char *fragment;
+  bool point;
+};
+
+constexpr ListedVariant kListedDepth{"shadow_depth.vert", "shadow_depth.frag",
+                                     false};
+constexpr ListedVariant kListedPoint{"shadow_depth_point.vert",
+                                     "shadow_depth_point.frag", true};
+
+/// Resolves an instance-list program's interface; false, the program
+/// invalid, when a required parameter is gone.
+bool resolve_listed(ListedShadowProgram &listed, const RenderDevice *dev,
+                    const ListedVariant &variant) noexcept {
+  listed.program = shader_device_program(listed.shader);
+  if (listed.program == kInvalidDeviceProgram) {
     return false;
   }
   bool ok = true;
-  programs.instancedList =
-      required_param(&ok, dev, programs.instanced.program, "u_instanceList");
+  listed.lightMvpLoc = required_param(&ok, dev, listed.program, "u_lightMVP");
+  listed.listLoc = required_param(&ok, dev, listed.program, "u_instanceList");
+  if (variant.point) {
+    listed.lightPosLoc = required_param(&ok, dev, listed.program, "u_lightPos");
+    listed.farPlaneLoc = required_param(&ok, dev, listed.program, "u_farPlane");
+  }
+  if (!ok) {
+    listed.program = kInvalidDeviceProgram;
+  }
   return ok;
 }
 
-/// The INSTANCE_LIST depth variant, which only needs the depth family;
-/// without it a GPU instance set's casters draw as draw commands.
-void load_instanced(ShadowPrograms &programs,
-                    const RenderDevice *dev) noexcept {
-  if (!programs.depthAvailable) {
-    return;
-  }
+/// An INSTANCE_LIST variant, loaded where its family came up; without it
+/// a GPU instance set's casters draw as draw commands into that family's
+/// maps.
+void load_listed(ListedShadowProgram &listed, const RenderDevice *dev,
+                 const ListedVariant &variant) noexcept {
   const ShaderDefine listDefine{"INSTANCE_LIST", "1"};
-  programs.instanced.shader = load_configured_shader_variant(
-      "shadow_depth.vert", "shadow_depth.frag", &listDefine, 1U);
-  if ((programs.instanced.shader != kInvalidShaderProgram) &&
-      resolve_instanced(programs, dev)) {
+  listed.shader = load_configured_shader_variant(
+      variant.vertex, variant.fragment, &listDefine, 1U);
+  if ((listed.shader != kInvalidShaderProgram) &&
+      resolve_listed(listed, dev, variant)) {
     return;
   }
-  if (programs.instanced.shader != kInvalidShaderProgram) {
-    destroy_shader_program(programs.instanced.shader);
+  if (listed.shader != kInvalidShaderProgram) {
+    destroy_shader_program(listed.shader);
   }
-  programs.instanced = ShadowDepthProgram{};
+  listed = ListedShadowProgram{};
   core::log_message(core::LogLevel::Warning, "renderer",
-                    "instanced shadow shader not available — instance sets "
-                    "cast through draw commands");
+                    "instance-list shadow shader not available — instance "
+                    "sets cast through draw commands");
+}
+
+/// Re-resolves an instance-list variant after a shader reload.
+void refresh_listed(ListedShadowProgram &listed, const RenderDevice *dev,
+                    const ListedVariant &variant) noexcept {
+  if (listed.shader != kInvalidShaderProgram) {
+    static_cast<void>(resolve_listed(listed, dev, variant));
+  }
 }
 
 /// The alpha-mask variants, for whichever families came up.
@@ -268,7 +296,12 @@ bool init_shadow_programs(ShadowPrograms &programs,
           "shadow_depth_point.frag",
           "point shadow shader not available — disabled");
   load_skinned(programs, dev);
-  load_instanced(programs, dev);
+  if (programs.depthAvailable) {
+    load_listed(programs.listed, dev, kListedDepth);
+  }
+  if (programs.pointAvailable) {
+    load_listed(programs.pointListed, dev, kListedPoint);
+  }
   load_masked(programs, dev);
   return true;
 }
@@ -286,10 +319,8 @@ bool resolve_shadow_programs(ShadowPrograms &programs,
                          (programs.point.shader != kInvalidShaderProgram) &&
                              resolve_point(programs.point, dev),
                          true, "point shadows");
-  if ((programs.instanced.shader != kInvalidShaderProgram) &&
-      !resolve_instanced(programs, dev)) {
-    programs.instanced.program = kInvalidDeviceProgram;
-  }
+  refresh_listed(programs.listed, dev, kListedDepth);
+  refresh_listed(programs.pointListed, dev, kListedPoint);
   if ((programs.skinned.shader != kInvalidShaderProgram) &&
       !resolve_skinned(programs.skinned, dev)) {
     core::log_message(core::LogLevel::Warning, "renderer",
@@ -306,7 +337,7 @@ void release_shadow_programs(ShadowPrograms &programs,
                              const RenderDevice *) noexcept {
   for (const ShaderProgramHandle shader :
        {programs.depth.shader, programs.point.shader, programs.skinned.shader,
-        programs.instanced.shader}) {
+        programs.listed.shader, programs.pointListed.shader}) {
     if (shader != kInvalidShaderProgram) {
       destroy_shader_program(shader);
     }

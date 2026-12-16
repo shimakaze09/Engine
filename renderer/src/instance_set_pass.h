@@ -19,12 +19,19 @@ namespace engine::renderer {
 struct BackendState;
 struct FrameFlushContext;
 
-/// The views that cull a set, each into its own list and draw: the camera
-/// (view 0), then the directional cascades (view 1 + cascade).
-inline constexpr std::uint32_t kInstanceSetViews = 1U + kShadowCascadeCount;
-
-/// The first cascade's view.
+/// The first cascade's view, the first spot map's, and the first point
+/// face's: a set is culled by the camera (view 0), each directional
+/// cascade, each spot slot's map, and each point slot's six faces (view
+/// kInstanceSetPointView + slot * 6 + face), each into its own list and
+/// draw.
 inline constexpr std::uint32_t kInstanceSetCascadeView = 1U;
+inline constexpr std::uint32_t kInstanceSetSpotView =
+    kInstanceSetCascadeView + static_cast<std::uint32_t>(kShadowCascadeCount);
+inline constexpr std::uint32_t kInstanceSetPointView =
+    kInstanceSetSpotView + static_cast<std::uint32_t>(kMaxSpotShadowLights);
+inline constexpr std::uint32_t kInstanceSetViews =
+    kInstanceSetPointView +
+    (6U * static_cast<std::uint32_t>(kMaxPointShadowLights));
 
 static_assert(kMaxInstanceSetInstances <= kMaxInstanceCullValue,
               "a full set's count travels as a float uniform held whole");
@@ -60,12 +67,12 @@ struct InstanceSetStorage final {
   std::array<InstanceCullDraw, kMaxInstanceSets> viewDraws =
       std::array<InstanceCullDraw, kMaxInstanceSets>();
   std::size_t viewCount = 0U;
-  /// For each cascade and entry: its culled caster draw, valid only when
-  /// that cascade's dispatch was recorded.
-  std::array<std::array<InstanceCullDraw, kMaxInstanceSets>,
-             kShadowCascadeCount>
-      cascadeDraws = std::array<std::array<InstanceCullDraw, kMaxInstanceSets>,
-                                kShadowCascadeCount>();
+  /// For each shadow view (view - 1) and entry: whether that view's
+  /// dispatch was recorded this frame, so its list holds the entry's
+  /// casters.
+  std::array<std::array<bool, kMaxInstanceSets>, kInstanceSetViews - 1U>
+      shadowCulled = std::array<std::array<bool, kMaxInstanceSets>,
+                                kInstanceSetViews - 1U>();
 };
 
 /// The pass's state: the culling program and the storage.
@@ -100,16 +107,22 @@ const InstanceSetResources *
 engine_instance_sets(const BackendState &backend) noexcept;
 
 /// Records, for each set the camera culled this view that casts shadows on
-/// one of `lightLayers`, a culling dispatch per cascade against the
-/// cascade's caster frustum (`lightViewProjections`), before any cascade
-/// tile is bound. Returns whether the cascades draw the sets, which is
-/// then also whether they skip kPassSetInstance draws; false when the pass
-/// is unavailable or the view drew no sets.
-bool record_instance_set_cascades(
-    FrameFlushContext &ctx, const InstanceSetResources &pass,
-    std::uint32_t lightLayers,
-    const std::array<math::Mat4, kShadowCascadeCount>
-        &lightViewProjections) noexcept;
+/// one of `lightLayers`, the culling dispatches of shadow view `view`
+/// against `frustum`, outside any target, before the view's tile is bound.
+/// Returns whether that view draws the sets, which is then also whether
+/// it skips kPassSetInstance draws; false when the pass is unavailable or
+/// the view drew no sets.
+bool record_instance_set_shadow_view(FrameFlushContext &ctx,
+                                     const InstanceSetResources &pass,
+                                     std::uint32_t view,
+                                     std::uint32_t lightLayers,
+                                     const math::Frustum &frustum) noexcept;
+
+/// Whether shadow view `view`'s dispatch for entry `i` of the view's list
+/// was recorded this frame; `*draw` then receives its draw.
+bool instance_set_shadow_draw(const InstanceSetResources &pass,
+                              std::uint32_t view, std::size_t i,
+                              InstanceCullDraw *draw) noexcept;
 
 /// Whether `list` holds a set to draw.
 bool instance_set_list_draws(const InstanceSetList *list) noexcept;

@@ -2681,7 +2681,7 @@ engine_add_test_executable(engine_unit_shadow_caster_flush
     shadow_flush_harness.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_shadows.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/instance_set_cascades.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/instance_set_shadows.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/instance_cull_record.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_caster_draw.cpp
@@ -2706,7 +2706,7 @@ engine_add_test_executable(engine_unit_local_shadow_cache
     shadow_flush_harness.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_shadows.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/instance_set_cascades.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/instance_set_shadows.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/instance_cull_record.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_caster_draw.cpp

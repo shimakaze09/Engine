@@ -11,11 +11,12 @@
 // draw commands covers
 // (r_instance_sets off), and every other pixel matches within one shadow
 // filter tap, the set's shadows cast into the directional cascades by the
-// set itself; the frame counts one set draw and at least one cascade set
-// draw. And a scatter of 100,000
-// instances, far past the 2,048 draw commands draw, covers more of the
-// floor as a set than as commands. Then, with the World's scatters filled
-// to kMaxInstanceSets, every one draws as a set: the device holds the
+// set itself, and the frame counts one set draw and a shadow set draw per
+// cascade; then the same with a spot and a point light casting too, the
+// set drawn into the spot map and each of the point light's six faces. And a
+// scatter of 100,000 instances, far past the 2,048 draw commands draw, covers
+// more of the floor as a set than as commands. Then, with the World's scatters
+// filled to kMaxInstanceSets, every one draws as a set: the device holds the
 // buffers of as many sets as render prep may hand it. A device without
 // sets is a stated skip of those checks.
 
@@ -198,6 +199,76 @@ std::size_t differing_pixels(const CapturedFrame &a, const CapturedFrame &b,
   return differ;
 }
 
+/// The directional light's four cascades, each drawing the set once.
+constexpr std::uint32_t kShadowCascadeViews = 4U;
+
+/// Reads the scatter as draw commands, then as a set, and requires the set
+/// to draw as the commands do: the same pixels red, every other pixel
+/// within one shadow tap and at most kMaxShadowEdgePixels of them off at
+/// all, one camera set draw, and `shadowViews` shadow set draws, one per
+/// shadow map the set casts into. Returns 0, or `code`.
+int compare_set_with_commands(engine::EnginePipeline &pipeline,
+                              const char *label, std::uint32_t shadowViews,
+                              int code) {
+  CapturedFrame commands{};
+  CapturedFrame sets{};
+  std::uint32_t commandSetDraws = 0U;
+  std::uint32_t setDraws = 0U;
+  std::uint32_t shadowDraws = 0U;
+  const std::vector<bool> asCommands = read_with_sets(
+      pipeline, false, "scatter_commands.tga", &commands, &commandSetDraws);
+  const std::vector<bool> asSets = read_with_sets(
+      pipeline, true, "scatter_sets.tga", &sets, &setDraws, &shadowDraws);
+  const std::size_t edges = differing_pixels(commands, sets);
+  const std::size_t differ = differing_pixels(commands, sets, kShadowTapDelta);
+  std::printf("%s: the set and the commands differ in %zu pixels, %zu past "
+              "one shadow tap; %u shadow set draws\n",
+              label, edges, differ, shadowDraws);
+  if (asCommands.empty() || asSets.empty() || (asCommands != asSets) ||
+      (commandSetDraws != 0U) || (setDraws != 1U) ||
+      (shadowDraws != shadowViews) || (edges > kMaxShadowEdgePixels) ||
+      (differ != 0U)) {
+    std::fprintf(stderr,
+                 "FAIL: under the %s, the set does not draw as the "
+                 "commands do\n",
+                 label);
+    return code;
+  }
+  return 0;
+}
+
+/// Adds a shadow-casting point light and spot light over the scatter and
+/// compares the set with its commands: the set also casts into the spot
+/// map and the point light's six faces. The lights are removed after.
+int check_local_shadows(engine::EnginePipeline &pipeline, World &world) {
+  engine::runtime::Transform at{};
+  at.position = engine::math::Vec3(2.0F, 4.0F, 1.0F);
+  const Entity bulb = world.create_scene_object(at);
+  at.position = engine::math::Vec3(-2.0F, 6.0F, -1.0F);
+  const Entity lamp = world.create_scene_object(at);
+  engine::runtime::PointLightComponent point{};
+  point.intensity = 4.0F;
+  point.radius = 8.0F;
+  point.castShadow = true;
+  engine::runtime::SpotLightComponent spot{};
+  spot.direction = engine::math::Vec3(0.0F, -1.0F, 0.0F);
+  spot.intensity = 6.0F;
+  spot.radius = 10.0F;
+  spot.innerConeAngle = 0.6F;
+  spot.outerConeAngle = 0.8F;
+  spot.castShadow = true;
+  if ((bulb == kInvalidEntity) || (lamp == kInvalidEntity) ||
+      !world.add_point_light_component(bulb, point) ||
+      !world.add_spot_light_component(lamp, spot)) {
+    return 62;
+  }
+  const int result =
+      compare_set_with_commands(pipeline, "sun, spot and point lights",
+                                kShadowCascadeViews + 1U + 6U, 63);
+  const bool removed = world.destroy_entity(bulb) && world.destroy_entity(lamp);
+  return (removed || (result != 0)) ? result : 64;
+}
+
 /// The set path against the command path, then 100,000 instances.
 int check_instance_sets(engine::EnginePipeline &pipeline, World &world,
                         Entity entity,
@@ -220,29 +291,17 @@ int check_instance_sets(engine::EnginePipeline &pipeline, World &world,
   // the instances, and a draw that fetched instances by anything but the
   // list would place them elsewhere.
   scatter.size = engine::math::Vec3(30.0F, 0.0F, 30.0F);
-  // Every frame redraws its cascades, so the captured one counts the set's
-  // cascade draws rather than reusing a cached map.
+  // Every frame redraws its shadow maps, so the captured one counts the
+  // set's shadow draws rather than reusing a cached map.
   engine::tests::checked(engine::core::cvar_set_bool("r_shadow_cache", false),
                          "r_shadow_cache");
-  CapturedFrame commands{};
-  CapturedFrame sets{};
-  std::uint32_t commandSetDraws = 0U;
-  std::uint32_t setDraws = 0U;
-  std::uint32_t shadowDraws = 0U;
-  const std::vector<bool> asCommands = read_with_sets(
-      pipeline, false, "scatter_commands.tga", &commands, &commandSetDraws);
-  const std::vector<bool> asSets = read_with_sets(
-      pipeline, true, "scatter_sets.tga", &sets, &setDraws, &shadowDraws);
-  const std::size_t edges = differing_pixels(commands, sets);
-  const std::size_t differ = differing_pixels(commands, sets, kShadowTapDelta);
-  std::printf("the set and the commands differ in %zu pixels, %zu past one "
-              "shadow tap; %u cascade set draws\n",
-              edges, differ, shadowDraws);
-  if (asCommands.empty() || asSets.empty() || (asCommands != asSets) ||
-      (commandSetDraws != 0U) || (setDraws != 1U) || (shadowDraws == 0U) ||
-      (edges > kMaxShadowEdgePixels) || (differ != 0U)) {
-    std::fprintf(stderr, "FAIL: the set does not draw as the commands do\n");
-    return 60;
+  if (const int sun =
+          compare_set_with_commands(pipeline, "sun", kShadowCascadeViews, 60);
+      sun != 0) {
+    return sun;
+  }
+  if (const int local = check_local_shadows(pipeline, world); local != 0) {
+    return local;
   }
   engine::tests::checked(engine::core::cvar_set_bool("r_shadow_cache", true),
                          "r_shadow_cache");
@@ -250,6 +309,9 @@ int check_instance_sets(engine::EnginePipeline &pipeline, World &world,
   // instances do not add four cascade rasterizations per frame, which a
   // software device (WARP) spends minutes and gigabytes on.
   scatter.castShadows = false;
+  CapturedFrame commands{};
+  CapturedFrame sets{};
+  std::uint32_t setDraws = 0U;
   scatter.count = 100000U;
   scatter.minScale = 0.02F;
   scatter.maxScale = 0.04F;

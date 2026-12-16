@@ -66,6 +66,7 @@
     { "source": "shadow_depth_masked.fs.sc", "type": "fragment", "output": "shadow_depth.frag", "variants": [["MASKED"], ["MASKED", "SKINNED"]] },
     { "source": "shadow_depth_point.vs.sc", "type": "vertex", "output": "shadow_depth_point.vert", "variants": [[]] },
     { "source": "shadow_depth_point_masked.vs.sc", "type": "vertex", "output": "shadow_depth_point.vert", "variants": [["MASKED"]] },
+    { "source": "shadow_depth_point_instance_list.vs.sc", "type": "vertex", "output": "shadow_depth_point.vert", "variants": [["INSTANCE_LIST"]], "storage": true },
     { "source": "shadow_depth_point.fs.sc", "type": "fragment", "output": "shadow_depth_point.frag", "variants": [[]] },
     { "source": "shadow_depth_point_masked.fs.sc", "type": "fragment", "output": "shadow_depth_point.frag", "variants": [["MASKED"]] }
   ]
