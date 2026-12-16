@@ -14,6 +14,7 @@
 #include "imgui.h"
 
 #include <cinttypes>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -66,6 +67,12 @@ void scan_into(SchemaCacheEntry &entry, const char *path,
   core::vfs_free(data);
   entry.readable = true;
 }
+
+/// Room for the longest value format_value writes: a quoted string of
+/// kMaxTextLength bytes, or a color's "rgba(" and four %g numbers of up to
+/// 13 bytes each with their separators, plus the terminator.
+constexpr std::size_t kValueTextCapacity = 96U;
+static_assert(kValueTextCapacity >= ScriptPropertyValue::kMaxTextLength + 8U);
 
 /// Writes a value as the Inspector shows it in text.
 void format_value(const ScriptPropertyValue &value, char *out,
@@ -233,7 +240,7 @@ void draw_kept_values(runtime::Entity entity, std::size_t behaviour,
                          "Kept values the script does not declare:");
       header = true;
     }
-    char text[ScriptPropertyValue::kMaxTextLength + 8U] = {};
+    char text[kValueTextCapacity] = {};
     format_value(entry.value, text, sizeof(text));
     ImGui::PushID(entry.name);
     ImGui::BulletText("%s = %s", entry.name, text);
@@ -348,7 +355,7 @@ void draw_script_property_fields(runtime::Entity entity, std::size_t behaviour,
         ImGui::PopStyleColor();
       }
       if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-        char shown[ScriptPropertyValue::kMaxTextLength + 8U] = {};
+        char shown[kValueTextCapacity] = {};
         format_value(decl.defaultValue, shown, sizeof(shown));
         ImGui::SetTooltip(
             "%s%s%s (%s, default %s)%s", decl.tooltip,
