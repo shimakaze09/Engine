@@ -1,7 +1,8 @@
 // Implements the editor's top bar (editor_chrome.h): the Facet mark, the
-// menus, the centred play controls and the document and Preferences group
-// on the right. Whether an agent is connected over MCP is the server's
-// business, not the chrome's, so the bar does not show it.
+// menus, the centred play controls and, on the right, the Log's unseen
+// problems and the open project's name. Whether an agent is connected over
+// MCP is the server's business, not the chrome's, so the bar does not show
+// it.
 
 #include "editor_chrome.h"
 
@@ -203,17 +204,24 @@ void draw_transport(float menusEnd, float barHeight) noexcept {
   draw_time_scale_combo();
   ImGui::PopStyleVar();
   cursor.advance(comboWidth, editor_px(10.0F));
-  cursor.place_text();
-  draw_recording_status();
+  // Placed only before a cue: a cursor moved with no item after it is an
+  // ImGui error.
+  if (recording_status_shown()) {
+    cursor.place_text();
+    draw_recording_status();
+  }
   caption_control(x, barPos.y, x + groupWidth, barPos.y + barHeight);
 }
 
-/// The document chip: the scene's name, and while it has unsaved changes
-/// "Edited" and its Save button, so a saved scene shows no Save at all.
-/// The button is the chip's height, so the capsule hugs it.
-void draw_document_chip(BarCursor &cursor, float side, float gap) noexcept {
+/// The project chip: the open project's name, as Unreal's title bar shows
+/// it at its right. The scene's name and unsaved mark head the Entities
+/// panel, as Unity's Hierarchy shows them.
+void draw_project_chip(BarCursor &cursor, float side) noexcept {
   const float inner = editor_px(8.0F);
-  const char *name = scene_document_display_name();
+  const char *name = editor_session().projectName;
+  if (name[0] == '\0') {
+    return;
+  }
   cursor.place(side);
   begin_capsule();
   ImGui::Dummy(ImVec2(inner, side));
@@ -221,41 +229,23 @@ void draw_document_chip(BarCursor &cursor, float side, float gap) noexcept {
   cursor.place_text();
   ImGui::TextUnformatted(name);
   cursor.advance(ImGui::CalcTextSize(name).x, inner);
-  if (scene_document_is_dirty()) {
-    cursor.place_text();
-    ImGui::TextDisabled("Edited");
-    cursor.advance(ImGui::CalcTextSize("Edited").x, inner);
-    cursor.place(side);
-    SymbolButton save{};
-    save.id = "##save_scene";
-    save.symbol = Symbol::Save;
-    save.on = true;
-    action_button(save, EditorAction::SaveScene, "Save");
-    cursor.advance(side, gap);
-  } else {
-    // The trailing margin, so the capsule's edge clears the name.
-    cursor.place(side);
-    ImGui::Dummy(ImVec2(0.0F, side));
-    cursor.advance(0.0F, gap);
-  }
+  // The trailing margin, so the capsule's edge clears the name.
+  cursor.place(side);
+  ImGui::Dummy(ImVec2(0.0F, side));
   end_capsule();
 }
 
-/// The width draw_document_chip takes.
-float document_chip_width(float side) noexcept {
-  const float inner = editor_px(8.0F);
-  const float name = ImGui::CalcTextSize(scene_document_display_name()).x;
-  return inner + name +
-         (scene_document_is_dirty()
-              ? (inner + ImGui::CalcTextSize("Edited").x + inner + side)
-              : inner);
+/// The width draw_project_chip takes; none without a project.
+float project_chip_width() noexcept {
+  const char *name = editor_session().projectName;
+  return (name[0] == '\0') ? 0.0F
+                           : (editor_px(16.0F) + ImGui::CalcTextSize(name).x);
 }
 
 /// The right-hand group, laid out against the bar's right edge: unseen
 /// Log warnings and errors, a failed save's refusal (File > Save As opens
-/// no prompt, so this is where it is seen), the document chip and
-/// Preferences.
-void draw_document_group(float barHeight) noexcept {
+/// no prompt, so this is where it is seen), and the project chip.
+void draw_status_group(float barHeight) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                       ImVec2(style.FramePadding.x, editor_px(kControlPadding)));
@@ -265,14 +255,19 @@ void draw_document_group(float barHeight) noexcept {
   const float consoleWidth = console_status_indicator_width();
   const float errorWidth =
       (saveError[0] != '\0') ? ImGui::CalcTextSize(saveError).x : 0.0F;
-  float width = document_chip_width(side) + gap + side;
+  float width = project_chip_width();
   width += (consoleWidth > 0.0F) ? (consoleWidth + gap) : 0.0F;
   width += (errorWidth > 0.0F) ? (errorWidth + gap) : 0.0F;
   const ImVec2 barPos = ImGui::GetWindowPos();
   const float right = barPos.x + ImGui::GetWindowWidth() -
                       window_controls_width() - editor_px(10.0F);
   BarCursor cursor{right - width, barPos.y, barHeight};
-  caption_control(right - width, barPos.y, right, barPos.y + barHeight);
+  // Only the Log's indicator takes the mouse: the refusal and the project
+  // chip are labels, so the bar moves the window from them too.
+  if (consoleWidth > 0.0F) {
+    caption_control(right - width, barPos.y, right - width + consoleWidth,
+                    barPos.y + barHeight);
+  }
 
   if (consoleWidth > 0.0F) {
     cursor.place_text();
@@ -284,18 +279,7 @@ void draw_document_group(float barHeight) noexcept {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", saveError);
     cursor.advance(errorWidth, gap);
   }
-  draw_document_chip(cursor, side, gap);
-
-  cursor.place(side);
-  SymbolButton preferences{};
-  preferences.id = "##preferences";
-  preferences.symbol = Symbol::Gear;
-  preferences.on = core::cvar_get_bool("editor.show_preferences", false);
-  preferences.tooltip = "Preferences";
-  if (symbol_button(preferences)) {
-    static_cast<void>(core::cvar_set_bool("editor.show_preferences",
-                                          !preferences.on));
-  }
+  draw_project_chip(cursor, side);
   ImGui::PopStyleVar();
 }
 
@@ -487,7 +471,7 @@ void draw_top_bar() noexcept {
   const float barTop = ImGui::GetWindowPos().y;
   caption_control(menusStart, barTop, menusEnd, barTop + barHeight);
   draw_transport(menusEnd, barHeight);
-  draw_document_group(barHeight);
+  draw_status_group(barHeight);
   end_caption_with_controls();
   ImGui::EndMainMenuBar();
   draw_document_prompts();
