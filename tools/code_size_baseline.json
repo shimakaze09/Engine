@@ -7,7 +7,7 @@
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1315,
-  "runtime/src/engine_pipeline.cpp": 2105,
+  "runtime/src/engine_pipeline.cpp": 2030,
   "runtime/src/scripting_bridge.cpp": 1303,
   "runtime/src/serialization_util.cpp": 1170,
   "runtime/src/world_components.cpp": 1548,
@@ -878,10 +878,10 @@
     "lines": [92]
    },
    "initialize": {
-    "lines": [174]
+    "lines": [170]
    },
    "stage_diagnostics": {
-    "lines": [120]
+    "lines": [67]
    },
    "stage_play_transitions": {
     "lines": [91]

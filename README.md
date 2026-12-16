@@ -305,7 +305,13 @@ box naming it. With `ENGINE_LOG_FORMAT=json` the terminal and the log file
 get one JSON object per line instead (`time`, `level`, `channel`, `message`,
 `frame`, `thread`), for an agent or a CI step to parse rather than match
 prose (`engine_unit_logging_json`); an unknown value keeps text and says so.
-The same messages appear in the editor's own Log panel, whose
+The editor's own Log panel holds what a game's author needs: script
+output, warnings and errors, and the replies of the commands run there, as
+Unity's Console does. The engine's own bookkeeping (what started, what
+it counted, a swapchain reset) is logged at Trace, which reaches the
+terminal and the log file but never the panel, and a running frame logs
+nothing at all (`engine_unit_editor_console_capture`,
+`engine_integration_quiet_frames`). The panel's
 command line runs console commands (`help` lists them, `get` and `set` read and
 write cvars; Tab completes, Up and Down recall), as Unreal's Output Log does. A
 quoted value is one argument, and a text cvar takes the rest of the line, so

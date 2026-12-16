@@ -35,9 +35,9 @@ function(check_report text context require_live)
     if(NOT require_live)
         return()
     endif()
-    if(NOT text MATCHES "stage=diagnostics")
+    if(NOT text MATCHES "stage=render([^-]|$)")
         message(FATAL_ERROR
-            "${context}: the fault was raised inside stage_diagnostics, but "
+            "${context}: the fault was raised inside stage_render, but "
             "the report names another stage -- the stage the pipeline "
             "publishes is not reaching the report:\n${text}")
     endif()

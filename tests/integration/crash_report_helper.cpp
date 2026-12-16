@@ -5,19 +5,20 @@
 //
 // The fault has to happen while a stage is running, not between frames --
 // reporting "between-frames" would not distinguish a working stage
-// publication from no publication at all. A log sink is the seam: sinks
-// run inside log_message, so a sink that faults on the "slice" channel
-// faults inside stage_diagnostics, which is the stage that logs it. The
-// report must then name that stage and a non-zero frame.
+// publication from no publication at all. The editor bridge is the seam:
+// the render stage calls the bridge's render hook every frame, so a hook
+// that faults faults inside stage_render. The report must then name that
+// stage and a non-zero frame.
 //
 // argv[1] selects what to do, so one binary covers every case the driver
 // needs:
 //   report   write a report directly, without faulting
-//   segv     fault inside the diagnostics stage
+//   segv     fault inside the render stage
 
 #include "engine/core/crash_report.h"
 #include "engine/core/logging.h"
 #include "engine/engine.h"
+#include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
 
 #include <cstdio>
@@ -27,8 +28,8 @@ namespace {
 
 bool g_armed = false;
 
-/// Raises the fault from inside a stage. Reached through the log sink,
-/// which the scripting stage drives when a script logs.
+/// Raises the fault from inside a stage. Reached through the bridge's
+/// render hook, which the render stage calls.
 void fault_now() noexcept {
   // Volatile so the store is not optimised away, and through a null
   // pointer so this is a genuine SIGSEGV rather than a raise() that could
@@ -37,19 +38,21 @@ void fault_now() noexcept {
   *target = 1;
 }
 
-void arming_sink(engine::core::LogLevel /*level*/, const char *channel,
-                 const char * /*message*/, void * /*userData*/) noexcept {
-  if (!g_armed || (channel == nullptr)) {
-    return;
-  }
-  // "slice" is emitted by stage_diagnostics, and only once a frame has
-  // been counted, so both facts the report prints are non-trivial.
-  if ((std::strcmp(channel, "slice") == 0) &&
-      (engine::core::log_current_frame_index() >= 1U)) {
+/// Faults once a frame has been counted, so both facts the report prints
+/// are non-trivial.
+void arming_render(float /*frameMs*/, float /*utilizationPct*/) noexcept {
+  if (g_armed && (engine::core::log_current_frame_index() >= 1U)) {
     g_armed = false;
     fault_now();
   }
 }
+
+/// A bridge holding only the faulting render hook.
+const engine::runtime::EditorBridge kArmingBridge = [] {
+  engine::runtime::EditorBridge bridge{};
+  bridge.render = &arming_render;
+  return bridge;
+}();
 
 } // namespace
 
@@ -75,6 +78,7 @@ int main(int argc, char **argv) {
     return 0;
   }
 
+  engine::runtime::set_editor_bridge(&kArmingBridge);
   engine::EnginePipeline pipeline;
   if (!pipeline.initialize(0U)) {
     std::printf("HELPER-FAILED pipeline\n");
@@ -84,28 +88,19 @@ int main(int argc, char **argv) {
   }
   static_cast<void>(pipeline.set_frame_delta_override(1.0 / 60.0));
 
-  if (!engine::core::log_register_sink(&arming_sink, nullptr)) {
-    std::printf("HELPER-FAILED sink\n");
-    std::fflush(stdout);
-    pipeline.teardown();
-    engine::shutdown();
-    return 1;
-  }
-
   // Everything buffered so far is flushed before the fault, so the parent
   // can tell a helper that never got here from one whose report is
   // missing.
   std::printf("HELPER-READY\n");
   std::fflush(stdout);
 
-  // Enough frames that stage_diagnostics logs its periodic line at least
-  // once past frame 0; the fault ends the loop long before the bound.
+  // The fault comes in frame 1's render stage, long before the bound.
   g_armed = true;
   for (int i = 0; i < 240; ++i) {
     static_cast<void>(pipeline.execute_frame());
   }
 
-  // Only reached if the sink never fired.
+  // Only reached if the render hook never fired.
   std::printf("HELPER-FAILED no fault\n");
   std::fflush(stdout);
   pipeline.teardown();

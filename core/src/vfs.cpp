@@ -234,7 +234,7 @@ bool initialize_vfs() noexcept {
     entry = MountEntry{};
   }
   g_vfsInitialized = true;
-  log_message(LogLevel::Info, "vfs", "VFS initialized");
+  log_message(LogLevel::Trace, "vfs", "VFS initialized");
   return true;
 }
 
@@ -267,7 +267,7 @@ bool mount(const char *virtualPrefix, const char *osDirectoryPath) noexcept {
     if (entry.active && (std::strcmp(entry.prefix, normalizedPrefix) == 0)) {
       std::memcpy(entry.osPath, osDirectoryPath, osLen + 1U);
       normalize_path(entry.osPath, osLen);
-      log_message(LogLevel::Info, "vfs", "remounted prefix");
+      log_message(LogLevel::Trace, "vfs", "remounted prefix");
       return true;
     }
   }
@@ -279,7 +279,7 @@ bool mount(const char *virtualPrefix, const char *osDirectoryPath) noexcept {
       std::memcpy(entry.osPath, osDirectoryPath, osLen + 1U);
       normalize_path(entry.osPath, osLen);
       entry.active = true;
-      log_message(LogLevel::Info, "vfs", "mounted prefix");
+      log_message(LogLevel::Trace, "vfs", "mounted prefix");
       return true;
     }
   }

@@ -21,9 +21,6 @@ struct MeshAssetStateCounts final {
   std::size_t failed = 0U;
 };
 
-/// Rigid bodies with non-zero motion, for diagnostics.
-std::size_t count_moving_rigid_bodies(const runtime::World &world) noexcept;
-
 /// Total mesh components, for diagnostics.
 std::size_t count_mesh_components(const runtime::World &world) noexcept;
 

@@ -2,7 +2,7 @@
 // render device's timestamp queries. A device without timestamp queries
 // (the bgfx backend exposes none in its model; bgfx keeps per-view GPU
 // timers that this profiler does not read yet) reports the profiler
-// unsupported once at Info, and every per-pass timing then reads 0.
+// unsupported once at Trace, and every per-pass timing then reads 0.
 
 #pragma once
 

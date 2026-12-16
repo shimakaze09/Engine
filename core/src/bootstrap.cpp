@@ -174,8 +174,8 @@ bool initialize_core(const CoreConfig &config) noexcept {
     // every pasted excerpt then names the binary it came from, including
     // whether the tree was dirty and which float flags were in force, so
     // a report never has to be traced back by asking.
-    log_message(LogLevel::Info, "core", engine_build_id());
-    log_message(LogLevel::Info, "core", "core initialized");
+    log_message(LogLevel::Trace, "core", engine_build_id());
+    log_message(LogLevel::Trace, "core", "core initialized");
     return true;
   }
 

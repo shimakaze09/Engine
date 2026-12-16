@@ -199,7 +199,7 @@ void check_filtering() noexcept {
   }
 
   ConsoleFilter severityOnly{};
-  severityOnly.showTrace = severityOnly.showInfo = false;
+  severityOnly.showInfo = false;
   check(!console_filter_matches(severityOnly, entries[0]),
        "Info hidden when showInfo is false");
   check(console_filter_matches(severityOnly, entries[1]),
@@ -231,33 +231,29 @@ void check_filtering() noexcept {
        "entry after begin_session included");
 }
 
-/// EXPECTATION: the default filter hides Trace, the engine's periodic
-/// diagnostics, and shows every other severity; the entry is still
-/// captured, so ticking Trace shows it.
-void check_default_filter_hides_trace() noexcept {
+/// EXPECTATION: Trace, the engine's own bookkeeping, never reaches the
+/// Console, and nothing counts it; every other severity is captured and
+/// the default filter shows it.
+void check_trace_is_not_captured() noexcept {
   console_capture_clear();
-  log_message(LogLevel::Trace, "slice", "frame=60 alive=3");
+  log_message(LogLevel::Trace, "assets", "asset catalog: 57 registered");
   log_message(LogLevel::Info, "scripting", "player spawned");
   log_message(LogLevel::Warning, "audio", "voice pool exhausted");
   log_message(LogLevel::Error, "scripting", "lua error: nil index");
 
-  check(console_capture_entry_count() == 4U, "every severity is captured");
+  check(console_capture_entry_count() == 3U, "Trace is not captured");
+  check(console_capture_level_count(LogLevel::Trace) == 0U,
+        "no Trace line is counted");
   const ConsoleFilter defaults{};
-  ConsoleEntry entry{};
-  check(console_capture_get_entry(0U, &entry) &&
-            (entry.level == LogLevel::Trace) &&
-            !console_filter_matches(defaults, entry),
-        "the default filter hides a Trace entry");
-  for (std::size_t i = 1U; i < 4U; ++i) {
+  const LogLevel expected[3] = {LogLevel::Info, LogLevel::Warning,
+                                LogLevel::Error};
+  for (std::size_t i = 0U; i < 3U; ++i) {
+    ConsoleEntry entry{};
     check(console_capture_get_entry(i, &entry) &&
+              (entry.level == expected[i]) &&
               console_filter_matches(defaults, entry),
           "the default filter shows Info, Warning and Error");
   }
-  ConsoleFilter withTrace{};
-  withTrace.showTrace = true;
-  check(console_capture_get_entry(0U, &entry) &&
-            console_filter_matches(withTrace, entry),
-        "ticking Trace shows the captured Trace entry");
 }
 
 /// EXPECTATION: the menu-bar status says nothing while no warning or
@@ -476,7 +472,7 @@ void check_unseen_badge_counters() noexcept {
 void check_frame_index_context() noexcept {
   console_capture_clear();
   engine::core::log_set_frame_index(123U);
-  log_message(LogLevel::Trace, "jobs", "frame-context probe");
+  log_message(LogLevel::Info, "jobs", "frame-context probe");
 
   ConsoleEntry entry{};
   check(console_capture_get_entry(0U, &entry), "get frame-context entry");
@@ -499,7 +495,7 @@ void check_concurrent_ingest_is_safe() noexcept {
       for (int i = 0; i < kMessagesPerThread; ++i) {
         char message[64] = {};
         std::snprintf(message, sizeof(message), "thread %d message %d", t, i);
-        log_message(LogLevel::Trace, "jobs", message);
+        log_message(LogLevel::Info, "jobs", message);
       }
     });
   }
@@ -564,7 +560,7 @@ int main() {
   check_bounded_overflow();
   check_level_counts();
   check_filtering();
-  check_default_filter_hides_trace();
+  check_trace_is_not_captured();
   check_console_status_text();
   check_script_location_navigation();
   check_asset_path_navigation();
