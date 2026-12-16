@@ -782,7 +782,10 @@ end
 /// true speed step after step, reading it in on_fixed_tick with the fixed
 /// delta so how the steps fall into frames cannot change it, and that two
 /// players keep independent carry samples (#107, #101). The player moved
-/// from on_tick to on_fixed_tick so a play recording replays it (#1333).
+/// from on_tick to on_fixed_tick so a play recording replays it (#1333),
+/// and onto a Character Controller (#1181): the carry is the ground's
+/// displacement added to the character's move, and a jump rises and falls
+/// under the script's own gravity.
 bool verify_island_player_carry(engine::runtime::World *world) noexcept {
   if (!reset_world_for_island_tests(world)) {
     return false;
@@ -790,7 +793,7 @@ bool verify_island_player_carry(engine::runtime::World *world) noexcept {
 
   const char *driver = R"lua(
 island_positions = {}
-island_velocity = {}
+island_moves = {}
 island_ground1 = 3001
 island_ground2 = 3002
 engine.get_position = function(e)
@@ -798,30 +801,29 @@ engine.get_position = function(e)
     if p == nil then return nil end
     return p.x, p.y, p.z
 end
-engine.set_velocity = function(e, x, y, z)
-    island_velocity[e] = { x = x, y = y, z = z }
-    return true
+local real_is_alive = engine.is_alive
+engine.is_alive = function(e)
+    if e == island_ground1 or e == island_ground2 then return true end
+    return real_is_alive(e)
 end
-engine.get_velocity = function(_e) return 0.0, 0.0, 0.0 end
-engine.wake_body = function(_) return true end
+engine.is_grounded = function(_) return true end
+engine.get_gravity = function() return 0.0, -9.81, 0.0 end
+-- Each player stands on its own ground entity, selected by where it is.
+engine.move_character = function(e, dx, dy, dz)
+    island_moves[e] = { x = dx, y = dy, z = dz }
+    if island_positions[e].x < 25.0 then
+        return true, engine.COLLIDED_BELOW, island_ground1
+    end
+    return true, engine.COLLIDED_BELOW, island_ground2
+end
 engine.is_key_down = function(_) return false end
 engine.is_key_pressed = function(_) return false end
 engine.set_anim_param = function(...) return true end
 engine.look_at = function(...) return true end
-engine.set_restitution = function(...) return true end
-engine.set_friction = function(...) return true end
-engine.set_lock_rotation = function(...) return true end
 engine.load_sound = function(_) return 7 end
 engine.play_sound_at = function(...) return true end
 engine.on_anim_event_handler = function(_) return 1 end
 engine.remove_anim_event_handler = function(_) return true end
--- Each player stands on its own ground entity, selected by query origin.
-engine.raycast_all = function(x, ...)
-    if x < 25.0 then
-        return { { entity = island_ground1, ny = 1.0 } }
-    end
-    return { { entity = island_ground2, ny = 1.0 } }
-end
 
 function island_setup_two_riders()
     island_p1 = engine.spawn_entity()
@@ -850,14 +852,16 @@ function island_advance_grounds_one_step()
     g2.x = g2.x + 0.5 * (1.0 / 60.0)
 end
 
--- 1e-4 separates the correct carry (1.5 / 0.5, reproduced to ~1e-7 across
--- the float dt round-trip) from a carry divided by the wrong step's delta
--- (3.0 / 0.75 for a step counted twice).
+-- The carry is the ground's displacement over one step, read back here as
+-- a speed. 1e-4 m/s separates the correct carry (1.5 / 0.5, reproduced to
+-- ~1e-7 across the float dt round-trip) from a step counted twice (3.0 /
+-- 1.0).
 local function check_carry(e, expected, label)
-    local v = island_velocity[e]
-    if v == nil then error(label .. ': no velocity write') end
-    if math.abs(v.x - expected) > 1e-4 then
-        error(label .. ': carried vx ' .. v.x .. ' expected ' .. expected)
+    local move = island_moves[e]
+    if move == nil then error(label .. ': no move') end
+    local speed = move.x * 60.0
+    if math.abs(speed - expected) > 1e-4 then
+        error(label .. ': carried ' .. speed .. ' m/s, expected ' .. expected)
     end
 end
 
@@ -869,6 +873,40 @@ end
 function island_verify_carry_speeds()
     check_carry(island_p1, 1.5, 'rider1')
     check_carry(island_p2, 0.5, 'rider2')
+end
+
+-- Space on the ground: the next move rises at the jump's speed, less one
+-- step of gravity, as a body integrates; off the ground, the speed falls
+-- by gravity each step. The step arrives as a float, 1/60 to about 1e-9,
+-- so a move is good to about 1e-8 m; 1e-6 m still tells a step of gravity
+-- missed or counted twice (g * dt * dt, 0.0027 m) apart.
+local STEP = 1.0 / 60.0
+local JUMP = 6.5
+local GRAVITY = -9.81
+function island_press_jump()
+    engine.is_key_pressed = function(key) return key == engine.KEY_SPACE end
+end
+function island_leave_ground()
+    engine.is_key_pressed = function(_) return false end
+    engine.is_grounded = function(_) return false end
+    engine.move_character = function(e, dx, dy, dz)
+        island_moves[e] = { x = dx, y = dy, z = dz }
+        return false, 0, nil
+    end
+end
+local function check_rise(steps, label)
+    local expected = (JUMP + GRAVITY * STEP * steps) * STEP
+    local move = island_moves[island_p1]
+    if move == nil or math.abs(move.y - expected) > 1e-6 then
+        error(label .. ': rose ' .. tostring(move and move.y) ..
+              ', expected ' .. expected)
+    end
+end
+function island_verify_jump()
+    check_rise(1, 'take-off')
+end
+function island_verify_fall()
+    check_rise(2, 'in the air')
 end
 )lua";
 
@@ -896,6 +934,18 @@ end
     engine::scripting::dispatch_entity_scripts_fixed_update(kFixedStep);
     if (!engine::scripting::call_script_function(
             "island_verify_carry_speeds")) {
+      return false;
+    }
+  }
+  // A jump from the ground, then a step in the air, with the script's own
+  // gravity: the controller is not a rigid body.
+  const char *const kJump[] = {"island_press_jump", nullptr,
+                               "island_verify_jump", "island_leave_ground",
+                               nullptr, "island_verify_fall"};
+  for (const char *call : kJump) {
+    if (call == nullptr) {
+      engine::scripting::dispatch_entity_scripts_fixed_update(kFixedStep);
+    } else if (!engine::scripting::call_script_function(call)) {
       return false;
     }
   }

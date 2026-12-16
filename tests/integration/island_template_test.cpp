@@ -1,8 +1,9 @@
 // Loads the real Island Hopper template JSON and verifies its authored
-// per-body gravity semantics against the production physics step:
-// normal bodies accelerate at exactly world gravity, and the bodies
-// authored with gravity scale 0 (MovingPlatform, FallingRock) hold
-// position with zero total acceleration.
+// gravity semantics against the production physics step: the Player is a
+// Character Controller with no rigid body, so the step never moves it (its
+// script falls under gravity itself, #1181), and the bodies authored with
+// gravity scale 0 (MovingPlatform, FallingRock) hold position with zero
+// total acceleration.
 
 #include <cmath>
 #include <cstdio>
@@ -81,24 +82,24 @@ int main() {
     return 1;
   }
 
-  engine::runtime::Entity player{};
+  const engine::runtime::Entity player = world->find_entity_by_name("Player");
   engine::runtime::Entity platform{};
   engine::runtime::Entity rock{};
-  engine::runtime::RigidBody playerBody{};
   engine::runtime::RigidBody platformBody{};
   engine::runtime::RigidBody rockBody{};
-  if (!named_rigid_body(*world, "Player", &player, &playerBody) ||
+  if ((player == engine::runtime::kInvalidEntity) ||
       !named_rigid_body(*world, "MovingPlatform", &platform, &platformBody) ||
       !named_rigid_body(*world, "FallingRock", &rock, &rockBody)) {
     return 1;
   }
 
-  // --- Authored gravity: the player feels it, the driven bodies do not ---
+  // --- The player is a controller; the driven bodies feel no gravity ---
   {
-    std::printf("  %-40s ", "authored gravity scale values");
+    std::printf("  %-40s ", "authored controller and gravity scales");
+    engine::runtime::RigidBody playerBody{};
     const bool ok =
-        vec3_equals(playerBody.acceleration, 0.0F, 0.0F, 0.0F) &&
-        (playerBody.gravityScale == 1.0F) &&
+        world->has_character_controller(player) &&
+        !world->get_rigid_body(player, &playerBody) &&
         vec3_equals(platformBody.acceleration, 0.0F, 0.0F, 0.0F) &&
         (platformBody.gravityScale == 0.0F) &&
         vec3_equals(rockBody.acceleration, 0.0F, 0.0F, 0.0F) &&
@@ -106,32 +107,34 @@ int main() {
     if (ok) {
       std::printf("PASS\n");
     } else {
-      std::printf("FAIL (player scale %g, platform scale %g accel %g, rock "
-                  "scale %g accel %g)\n",
-                  playerBody.gravityScale, platformBody.gravityScale,
-                  platformBody.acceleration.y, rockBody.gravityScale,
-                  rockBody.acceleration.y);
+      std::printf("FAIL (platform scale %g accel %g, rock scale %g accel "
+                  "%g)\n",
+                  platformBody.gravityScale, platformBody.acceleration.y,
+                  rockBody.gravityScale, rockBody.acceleration.y);
       ++failures;
     }
   }
 
+  engine::runtime::Transform playerBefore{};
   engine::runtime::Transform platformBefore{};
   engine::runtime::Transform rockBefore{};
-  if (!world->get_transform(platform, &platformBefore) ||
+  if (!world->get_transform(player, &playerBefore) ||
+      !world->get_transform(platform, &platformBefore) ||
       !world->get_transform(rock, &rockBefore)) {
     return 1;
   }
 
   step_once(*world);
 
-  // --- One step: a normal body gains exactly gravity * dt ---
+  // --- One step: the physics step leaves the controller where it is ---
   {
-    std::printf("  %-40s ", "player accelerates at world gravity");
-    engine::runtime::RigidBody body{};
-    // The integrator computes v += (acceleration + gravity) * dt in float;
-    // with zero additional acceleration the result is exactly gravity * dt.
-    const bool ok = world->get_rigid_body(player, &body) &&
-                    vec3_equals(body.velocity, 0.0F, gravityY * kDt, 0.0F);
+    std::printf("  %-40s ", "the step never moves the player");
+    engine::runtime::Transform playerPose{};
+    const bool ok = (gravityY < 0.0F) &&
+                    world->get_transform(player, &playerPose) &&
+                    vec3_equals(playerPose.position, playerBefore.position.x,
+                                playerBefore.position.y,
+                                playerBefore.position.z);
     if (ok) {
       std::printf("PASS\n");
     } else {

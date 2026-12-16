@@ -176,9 +176,9 @@ int main() {
   std::printf("[parity] %zu scripts, %zu declared properties\n", scripts.size(),
               declared);
   g_tests.check(scripts.size() >= 5U, "the shipped scripts are found");
-  // The samples' 19: the platform's 2, the rock's 3, the island player's
-  // 5, the controller's 6 and the playground player's 3.
-  g_tests.check(declared >= 19U,
+  // The samples' 18: the platform's 2, the rock's 3, the island player's
+  // 4, the controller's 6 and the playground player's 3.
+  g_tests.check(declared >= 18U,
                 "the samples declare properties, so the suite is not vacuous");
   return g_tests.finish("script property parity");
 }
