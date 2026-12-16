@@ -11,11 +11,11 @@
 // a field name reads as a label; a field's label names no unit; a
 // vector's and a colour's components are named by their letters, in one
 // joined field filling the row, under its label when the row is too
-// narrow to hold it beside; a card insets its rows from both edges; a
-// switch flips its value on a click and a dashed button reports its
-// click; and every component the Inspector can
-// show and every asset type the Assets panel lists has a symbol, a
-// component's the same one an entity with only that component shows.
+// narrow to hold it beside, and inside the row however narrow; a card insets
+// its rows from both edges; a switch flips its value on a click and a dashed
+// button reports its click; and every component the Inspector can show and
+// every asset type the Assets panel lists has a symbol, a component's the same
+// one an entity with only that component shows.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -366,6 +366,25 @@ void check_component_letters() noexcept {
         "a lettered field fills its row's value column");
 }
 
+/// A field too narrow for its values stays inside its row and clips them,
+/// rather than running past the panel (#1536: four colour channels ran
+/// past the default Inspector's card).
+void check_narrow_fit() noexcept {
+  ImGui::NewFrame();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(120.0F, 400.0F));
+  ImGui::Begin("Narrow");
+  const float right =
+      ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+  float values[4] = {};
+  static_cast<void>(
+      inspector_input_floats("Plane", values, 4, ComponentLetters::Xyzw));
+  const ImVec2 fourMax = ImGui::GetItemRectMax();
+  ImGui::End();
+  ImGui::Render();
+  check(fourMax.x <= right, "a narrow lettered field ends inside its row");
+}
+
 /// Where a Position row's field starts in a window `width` wide.
 ImVec2 vector_field_origin(float width) noexcept {
   ImGui::NewFrame();
@@ -663,6 +682,7 @@ int main() {
   check_projection_rows();
   check_unitless_labels();
   check_component_letters();
+  check_narrow_fit();
   check_narrow_stacking();
   check_card_switch_and_button();
   check_component_symbols();
