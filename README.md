@@ -244,6 +244,11 @@ do:
   light, as Unity's 3D template holds, and no script) in a folder you pick,
   and opens it.
 
+The hub loads only what it shows, so it starts quickly: it opens no audio
+device, and its frames are its UI over a cleared window, the renderer
+making none of the programs, targets, shadow maps or environment bakes a
+world needs (`engine_integration_hub_draws_no_world`).
+
 A project opens behind a loading screen: its name, the stage the load has
 reached (starting audio, indexing assets, loading materials, opening the
 scene) and a bar of how far it has come, until the editor has drawn its

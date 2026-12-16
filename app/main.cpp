@@ -140,6 +140,14 @@ int run_hosted(std::uint32_t maxFrames) noexcept {
   return engine::run_result_exit_code(result);
 }
 
+/// Fills `config` for the project hub, which loads only what it shows: it
+/// draws no world (its Game view reports hidden) and plays nothing, so it
+/// opens the null audio device rather than the system's.
+void configure_hub(engine::EngineConfig *config) noexcept {
+  engine::configure_without_project(config);
+  config->audioNullDevice = true;
+}
+
 /// Fills `config` for the project at `next`, or for the hub when `next` is
 /// empty. The project the user named at launch is the one they wanted, so
 /// one that will not open fails the start (false, with `*exitCode` set
@@ -149,7 +157,7 @@ bool configure_session(const char *next, bool fromCommandLine,
                        engine::ProjectStorage *project,
                        engine::EngineConfig *config, int *exitCode) noexcept {
   if (next[0] == '\0') {
-    engine::configure_without_project(config);
+    configure_hub(config);
     return true;
   }
   const auto opened = engine::open_project(next, project, config);
@@ -160,7 +168,7 @@ bool configure_session(const char *next, bool fromCommandLine,
     *exitCode = fail_to_open(next, opened.error().kind);
     return false;
   }
-  engine::configure_without_project(config);
+  configure_hub(config);
   return true;
 }
 

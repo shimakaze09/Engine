@@ -18,7 +18,8 @@ void draw_game_view_panel() noexcept;
 /// The Scene view the pipeline renders next frame: the editor camera at
 /// the Scene panel's pixel size; false while the panel is hidden.
 bool editor_scene_view(renderer::RenderViewDesc *outView) noexcept;
-/// Whether the Game panel was shown last frame.
+/// Whether the Game panel was shown last frame; never while the project
+/// hub shows, which draws no world.
 bool editor_game_view_visible() noexcept;
 
 } // namespace engine::editor

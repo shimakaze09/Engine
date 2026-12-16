@@ -2852,6 +2852,22 @@ target_link_libraries(engine_integration_project_loading_screen PRIVATE
 set_tests_properties(engine_integration_project_loading_screen PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
+# The project hub draws no world: its Game view never renders.
+engine_add_test_executable(engine_integration_hub_draws_no_world
+    SOURCES
+    hub_draws_no_world_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    LABELS
+    integration
+)
+target_link_libraries(engine_integration_hub_draws_no_world PRIVATE
+    $<LINK_LIBRARY:WHOLE_ARCHIVE,engine_editor>
+)
+set_tests_properties(engine_integration_hub_draws_no_world PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+
 # #518: a world at entity capacity survives a maximum catch-up frame.
 engine_add_test_executable(engine_integration_pipeline_full_world_catchup
     SOURCES
