@@ -125,10 +125,14 @@ struct LocalShadowCacheKey final {
 /// hashes of it, but its sort key without the view's depth. The casters
 /// are combined in an order-independent sum, so two views that list them
 /// in different orders, or one in its camera list and the other in its
-/// auxiliary list, find the same key. Allocates nothing.
+/// auxiliary list, find the same key. With `castingSets`, the GPU instance
+/// sets that cast into the map, a kPassSetInstance draw is not a caster
+/// and the key folds the key and content hash of each set casting on one
+/// of the volume's layers instead. Allocates nothing.
 LocalShadowCacheKey
 local_shadow_cache_key(const FrameFlushContext &ctx,
                        const ShadowCasterPass &pass,
-                       const LocalShadowVolume &volume) noexcept;
+                       const LocalShadowVolume &volume,
+                       const InstanceSetList *castingSets) noexcept;
 
 } // namespace engine::renderer

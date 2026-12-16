@@ -335,17 +335,29 @@ bool local_caster_reaches(const LocalShadowVolume &volume, const GpuMesh &mesh,
 LocalShadowCacheKey
 local_shadow_cache_key(const FrameFlushContext &ctx,
                        const ShadowCasterPass &pass,
-                       const LocalShadowVolume &volume) noexcept {
+                       const LocalShadowVolume &volume,
+                       const InstanceSetList *castingSets) noexcept {
   std::uint64_t base = core::kFnv1a64Offset;
   base = hash_mat4(base, pass.viewProjection);
   base = hash_u64(base, pass.point ? 1U : 0U);
   base = hash_vec3(base, pass.lightPosition);
   base = hash_float(base, pass.farPlane);
   base = hash_u64(base, pass.baseProgram.value);
+  for (std::size_t s = 0U; (castingSets != nullptr) && (s < castingSets->count);
+       ++s) {
+    const InstanceSetDraw &set = castingSets->sets[s];
+    if (set.castShadows && ((set.layers & volume.layers) != 0U)) {
+      base = hash_u64(hash_u64(base, set.key), set.contentHash);
+    }
+  }
   std::uint64_t sum = 0U;
   std::uint64_t count = 0U;
   LocalShadowCacheKey out{};
   for_each_shadow_caster(ctx, [&](const DrawCommand &command) noexcept {
+    if ((castingSets != nullptr) &&
+        ((command.passMask & kPassSetInstance) != 0U)) {
+      return;
+    }
     const GpuMesh *mesh = drawn_mesh(ctx.registry, command);
     // A caster that draws nothing yet keys the map, so the frame its
     // geometry arrives redraws it.
