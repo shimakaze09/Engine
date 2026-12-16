@@ -244,11 +244,12 @@ do:
   light, as Unity's 3D template holds, and no script) in a folder you pick,
   and opens it.
 
-A project opens behind a loading screen: its name, the stage the load has
-reached (starting audio, indexing assets, loading materials, opening the
-scene) and a bar of how far it has come, until the editor has drawn its
-panels (`engine_integration_project_loading_screen`). The hub opens without
-one.
+A project opens behind a splash, as Unity's and Unreal's editors open
+theirs: a small window naming the project, the stage the load has reached
+(starting audio, indexing assets, loading materials, opening the scene) and
+a bar of how far it has come. Once the editor has drawn its first frames
+the splash closes and the main window appears at its stored size
+(`engine_integration_project_loading_screen`). The hub opens without one.
 
 File > Open Project... and File > Close Project leave the open project for
 another or for the hub, asking about unsaved changes first. A project named
