@@ -7,7 +7,7 @@
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1315,
-  "runtime/src/engine_pipeline.cpp": 2109,
+  "runtime/src/engine_pipeline.cpp": 2105,
   "runtime/src/scripting_bridge.cpp": 1303,
   "runtime/src/serialization_util.cpp": 1170,
   "runtime/src/world_components.cpp": 1548,
@@ -84,16 +84,15 @@
   },
   "content/src/project_document.cpp": {
    "format_project_document": {
-    "cognitive": [26],
-    "lines": [92]
+    "lines": [88]
    },
    "parse_project_document": {
-    "cognitive": [68],
-    "lines": [235]
+    "cognitive": [64],
+    "lines": [225]
    },
    "validate_project_document": {
-    "cognitive": [44],
-    "lines": [104]
+    "cognitive": [41],
+    "lines": [98]
    }
   },
   "core/src/bootstrap.cpp": {
@@ -860,18 +859,18 @@
   },
   "runtime/src/engine.cpp": {
    "bootstrap": {
-    "cognitive": [37],
-    "lines": [241]
+    "cognitive": [35],
+    "lines": [234]
    }
   },
   "runtime/src/engine_bootstrap_content.cpp": {
    "load_bootstrap_meshes": {
-    "lines": [91]
+    "lines": [62]
    }
   },
   "runtime/src/engine_config_strings.cpp": {
    "adopt_config_strings": {
-    "lines": [78]
+    "lines": [76]
    }
   },
   "runtime/src/engine_pipeline.cpp": {
@@ -941,13 +940,13 @@
   },
   "runtime/src/project.cpp": {
    "open_project": {
-    "cognitive": [44],
-    "lines": [142]
+    "cognitive": [40],
+    "lines": [132]
    }
   },
   "runtime/src/project_create.cpp": {
    "create_project": {
-    "lines": [100]
+    "lines": [98]
    }
   },
   "runtime/src/render_prep_pipeline.cpp": {

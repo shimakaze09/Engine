@@ -194,15 +194,6 @@ open_project(const char *path, ProjectStorage *storage,
     return refuse(path, ProjectOpenFailureKind::StartupSceneMissing,
                   staged->document.startupScene);
   }
-  if (staged->document.mainScript[0] != '\0') {
-    const std::filesystem::path script =
-        content_os_path(contentRoot, staged->document.mainScript);
-    if (script.empty() || !std::filesystem::is_regular_file(script, ec) ||
-        ec) {
-      return refuse(path, ProjectOpenFailureKind::MainScriptMissing,
-                    staged->document.mainScript);
-    }
-  }
 
   static_assert(content::kMaxProjectPackages <= kMaxPackageMounts);
   for (std::size_t i = 0U; i < staged->document.packageCount; ++i) {
@@ -235,7 +226,6 @@ open_project(const char *path, ProjectStorage *storage,
   config->projectFile = storage->projectFile;
   config->editorAssetRoot = storage->contentRoot;
   config->editorScenePath = storage->document.startupScene;
-  config->mainScriptPath = storage->document.mainScript;
   configure_project_settings(config, storage->document);
   config->core.projectGuid = storage->document.guid;
 
@@ -273,8 +263,6 @@ const char *project_open_failure_text(ProjectOpenFailureKind kind) noexcept {
     return "the content root is missing";
   case ProjectOpenFailureKind::StartupSceneMissing:
     return "the startup scene is missing";
-  case ProjectOpenFailureKind::MainScriptMissing:
-    return "the main script is missing";
   case ProjectOpenFailureKind::PackageMissing:
     return "a package the project depends on is missing";
   case ProjectOpenFailureKind::PathTooLong:
@@ -293,7 +281,6 @@ void configure_without_project(EngineConfig *config) noexcept {
   config->projectFile = "";
   config->editorAssetRoot = "";
   config->editorScenePath = "";
-  config->mainScriptPath = "";
   config->packages = nullptr;
   config->packageCount = 0U;
   const ScriptLimits defaults{};

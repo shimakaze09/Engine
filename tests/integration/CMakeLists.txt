@@ -1410,16 +1410,6 @@ engine_add_test_executable(engine_integration_slice_diagnostics
     integration
 )
 
-engine_add_test_executable(engine_integration_main_script_setup
-    SOURCES
-    main_script_setup_test.cpp
-    PRIVATE_DEPS
-    engine_runtime
-    engine_scripting
-    LABELS
-    integration
-)
-
 engine_add_test_executable(engine_integration_pipeline_lifetime
     SOURCES
     pipeline_lifetime_test.cpp
@@ -2846,6 +2836,22 @@ target_link_libraries(engine_integration_renderer_backend_failure PRIVATE
 set_tests_properties(engine_integration_renderer_backend_failure PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
+# A project opens behind the editor's loading screen, which names each
+# stage and is what first shows the window; the hub shows none.
+engine_add_test_executable(engine_integration_project_loading_screen
+    SOURCES
+    project_loading_screen_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    LABELS
+    integration
+)
+target_link_libraries(engine_integration_project_loading_screen PRIVATE
+    $<LINK_LIBRARY:WHOLE_ARCHIVE,engine_editor>
+)
+set_tests_properties(engine_integration_project_loading_screen PROPERTIES
+    ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+
 # #518: a world at entity capacity survives a maximum catch-up frame.
 engine_add_test_executable(engine_integration_pipeline_full_world_catchup
     SOURCES
@@ -3281,7 +3287,7 @@ if(TARGET engine_validate)
             --project ${CMAKE_SOURCE_DIR}/samples/island)
     set_tests_properties(engine_validate_cli_lists_dependencies
         PROPERTIES PASS_REGULAR_EXPRESSION
-            "dependency assets/main.scene assets/main.lua.*dependency assets/coin_run.scene assets/character.animctrl.*dependency assets/coin_run.scene assets/character.idle.anim.*dependency assets/shading_models.scene assets/materials/pbr_example.mat"
+            "dependency assets/coin_run.scene assets/scripts/island_player.lua.*dependency assets/coin_run.scene assets/character.animctrl.*dependency assets/coin_run.scene assets/character.idle.anim.*dependency assets/shading_models.scene assets/materials/pbr_example.mat"
         FAIL_REGULAR_EXPRESSION
             "did not load|does not index cleanly|[1-9][0-9]* finding\\(s\\)|[1-9][0-9]* documents not indexed")
     # A scene naming a material, a mesh and an environment the catalog does

@@ -35,7 +35,7 @@ file(COPY "${SAMPLE_SOURCE}/" DESTINATION "${game}")
 file(READ "${game}/island.project" project)
 string(REPLACE "\"startupScene\": \"assets/main.scene\""
     "\"startupScene\": \"assets/coin_run.scene\"" project "${project}")
-if(NOT project MATCHES "assets/coin_run.scene\"[^\n]*\n[^\n]*mainScript")
+if(NOT project MATCHES "\"startupScene\": \"assets/coin_run.scene\"")
     message(FATAL_ERROR "the startup scene was not replaced:\n${project}")
 endif()
 file(WRITE "${game}/island.project" "${project}")

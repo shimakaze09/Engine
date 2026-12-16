@@ -240,8 +240,15 @@ do:
   stays listed as Missing, with Open off, until you Remove it, as Unity Hub
   and Godot's project manager keep one (`engine_unit_editor_project_hub`);
 - **Open...** picks a `.project` file;
-- **New Project...** makes one from the empty 3D template (a camera, a light
-  and an empty main script) in a folder you pick, and opens it.
+- **New Project...** makes one from the empty 3D template (a camera and a
+  light, as Unity's 3D template holds, and no script) in a folder you pick,
+  and opens it.
+
+A project opens behind a loading screen: its name, the stage the load has
+reached (starting audio, indexing assets, loading materials, opening the
+scene) and a bar of how far it has come, until the editor has drawn its
+panels (`engine_integration_project_loading_screen`). The hub opens without
+one.
 
 File > Open Project... and File > Close Project leave the open project for
 another or for the hub, asking about unsaved changes first. A project named
@@ -446,9 +453,10 @@ Labels are kept in the asset's `.meta` sidecar, so they are committed with the
 project, and `l:<label>` in the Assets search keeps the assets carrying it
 (`l:env rock` also needs "rock" in the name).
 
-It starts on an empty 3D scene, as a new Unity project does. The scene holds a
-Main Camera, a Directional Light, and a Scene Controller entity running
-`assets/main.lua`, whose hooks start empty. The player boots
+The island sample starts on an empty 3D scene, as a new Unity project does: a
+Main Camera and a Directional Light, and no script. A project has no entry-point
+script; game code runs from scripts attached to entities, as Unity's
+MonoBehaviours do. The player boots
 `assets/main.scene`, the same scene; `engine_integration_startup_template`
 keeps the two identical. File > New Scene from Template lists the Island
 Hopper template (`assets/templates/island_hopper.scene`), and File > Open
@@ -715,7 +723,8 @@ end
 
 Current script conventions in the sample's `assets/`:
 
-- Scene-level module (`assets/main.lua`)
+- A script attached to an entity (its `ScriptComponent`) is a module
+  returning a table of hooks
 	- `M.on_begin_play(self)` is called once when play starts, or when
 	  the entity is created during play. It may spawn entities and attach
 	  scripts; an entity spawned there begins play later in the same frame

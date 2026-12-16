@@ -69,23 +69,35 @@ set(broken "${SCRATCH}/broken")
 file(MAKE_DIRECTORY "${broken}/assets")
 file(COPY "${SAMPLE}/island.project" DESTINATION "${broken}")
 file(WRITE "${broken}/assets/main.scene" "{ not a scene")
-file(WRITE "${broken}/assets/main.lua" "return {}\n")
 expect_player(broken_startup_scene 3
     "the startup scene 'assets/main.scene' could not load; the player stops"
     "" --headless --max-frames 120 "${broken}")
 
-# The startup scene's main script begins play exactly once at boot. The
-# player used to play its first frame on the bootstrap World, so the
-# script's on_begin_play ran there and then again in the loaded scene, and
-# every side effect it had outside the World happened twice.
+# A script on an entity of the startup scene begins play exactly once at
+# boot. The player used to play its first frame on the bootstrap World, so
+# the script's on_begin_play ran there and then again in the loaded scene,
+# and every side effect it had outside the World happened twice.
 set(once "${SCRATCH}/once")
 file(COPY "${SAMPLE_SOURCE}/" DESTINATION "${once}")
-file(WRITE "${once}/assets/main.lua"
+file(WRITE "${once}/assets/begin_mark.lua"
     "local M = {}\n"
     "function M.on_begin_play(_self)\n"
     "  engine.log('BEGIN_PLAY_MARK')\n"
     "end\n"
     "return M\n")
+file(WRITE "${once}/assets/main.scene"
+    "{\n"
+    "  \"version\": 6,\n"
+    "  \"entities\": [\n"
+    "    {\n"
+    "      \"persistentId\": 1,\n"
+    "      \"components\": {\n"
+    "        \"name\": \"Marker\",\n"
+    "        \"ScriptComponent\": \"assets/begin_mark.lua\"\n"
+    "      }\n"
+    "    }\n"
+    "  ]\n"
+    "}\n")
 execute_process(
     COMMAND "${PLAYER}" --headless --max-frames 30 "${once}"
     WORKING_DIRECTORY "${SCRATCH}"

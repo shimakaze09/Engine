@@ -108,7 +108,6 @@ int main() {
   char *engineMount = heap_string("engine");
   const std::string engineRootPath = engine::tests::engine_root_path();
   char *engineRoot = heap_string(engineRootPath.c_str());
-  char *mainScriptPath = heap_string("assets/probe_main.lua");
   char *bootstrapMeshPath = heap_string("assets/probe.mesh");
   char *shaderRootPath = heap_string("assets/probe_shaders");
   char *editorScenePath = heap_string("assets/probe_scene.json");
@@ -116,7 +115,7 @@ int main() {
   char *windowTitle = heap_string("config strings probe");
   if ((assetMount == nullptr) || (assetRoot == nullptr) ||
       (engineMount == nullptr) || (engineRoot == nullptr) ||
-      (mainScriptPath == nullptr) || (bootstrapMeshPath == nullptr) ||
+      (bootstrapMeshPath == nullptr) ||
       (shaderRootPath == nullptr) || (editorScenePath == nullptr) ||
       (editorAssetRoot == nullptr) || (windowTitle == nullptr)) {
     std::fprintf(stderr, "FAIL: could not allocate the caller's strings\n");
@@ -132,7 +131,6 @@ int main() {
     config.assetRoot = assetRoot;
     config.engineMount = engineMount;
     config.engineRoot = engineRoot;
-    config.mainScriptPath = mainScriptPath;
     config.bootstrapMeshPath = bootstrapMeshPath;
     config.shaderRootPath = shaderRootPath;
     config.editorScenePath = editorScenePath;
@@ -155,7 +153,6 @@ int main() {
     scribble(assetRoot);
     scribble(engineMount);
     scribble(engineRoot);
-    scribble(mainScriptPath);
     scribble(bootstrapMeshPath);
     scribble(shaderRootPath);
     scribble(editorScenePath);
@@ -170,8 +167,6 @@ int main() {
           "engineMount survives the caller overwriting its buffer");
     CHECK(adopted_equals(active.engineRoot, engineRootPath.c_str()),
           "engineRoot survives the caller overwriting its buffer");
-    CHECK(adopted_equals(active.mainScriptPath, "assets/probe_main.lua"),
-          "mainScriptPath survives the caller overwriting its buffer");
     CHECK(adopted_equals(active.bootstrapMeshPath, "assets/probe.mesh"),
           "bootstrapMeshPath survives the caller overwriting its buffer");
     CHECK(adopted_equals(active.shaderRootPath, "assets/probe_shaders"),
@@ -189,7 +184,6 @@ int main() {
     std::free(assetRoot);
     std::free(engineMount);
     std::free(engineRoot);
-    std::free(mainScriptPath);
     std::free(bootstrapMeshPath);
     std::free(shaderRootPath);
     std::free(editorScenePath);
@@ -198,8 +192,8 @@ int main() {
 
     CHECK(adopted_equals(active.assetMount, "assets"),
           "assetMount survives the caller freeing its buffer");
-    CHECK(adopted_equals(active.mainScriptPath, "assets/probe_main.lua"),
-          "mainScriptPath survives the caller freeing its buffer");
+    CHECK(adopted_equals(active.bootstrapMeshPath, "assets/probe.mesh"),
+          "bootstrapMeshPath survives the caller freeing its buffer");
     CHECK(adopted_equals(active.editorScenePath, "assets/probe_scene.json"),
           "editorScenePath survives the caller freeing its buffer");
     CHECK(adopted_equals(active.core.platform.title, "config strings probe"),
@@ -218,20 +212,20 @@ int main() {
     // reads carries its default — different text from what the block
     // above adopted. An implementation that wrote each field into the
     // live storage as it validated would leave that default behind,
-    // which is what the mainScriptPath assertion catches.
+    // which is what the bootstrapMeshPath assertion catches.
     engine::EngineConfig config{};
     config.core.platform.headless = true;
-    config.bootstrapMeshPath = overlong;
+    config.shaderRootPath = overlong;
 
     const bool booted = engine::bootstrap(config);
     CHECK(!booted, "a path one character past the limit is rejected");
     CHECK(!engine::core::is_core_initialized(),
           "a rejected configuration initializes no subsystem");
-    CHECK(adopted_equals(engine::active_config().mainScriptPath,
-                         "assets/probe_main.lua"),
-          "rejection leaves a field validated before it untouched");
     CHECK(adopted_equals(engine::active_config().bootstrapMeshPath,
                          "assets/probe.mesh"),
+          "rejection leaves a field validated before it untouched");
+    CHECK(adopted_equals(engine::active_config().shaderRootPath,
+                         "assets/probe_shaders"),
           "rejection keeps the rejected field's adopted value");
     if (booted) {
       engine::shutdown();
@@ -252,8 +246,8 @@ int main() {
     // The widest partial-write window: a failure on the final field
     // means every earlier one had already passed validation.
     const engine::EngineConfig &active = engine::active_config();
-    CHECK(adopted_equals(active.mainScriptPath, "assets/probe_main.lua"),
-          "a late rejection leaves mainScriptPath untouched");
+    CHECK(adopted_equals(active.bootstrapMeshPath, "assets/probe.mesh"),
+          "a late rejection leaves bootstrapMeshPath untouched");
     CHECK(adopted_equals(active.shaderRootPath, "assets/probe_shaders"),
           "a late rejection leaves shaderRootPath untouched");
     CHECK(adopted_equals(active.editorScenePath, "assets/probe_scene.json"),
@@ -373,7 +367,6 @@ int main() {
     engine::EngineConfig noProject{};
     noProject.core.platform.headless = true;
     noProject.assetRoot = "";
-    noProject.mainScriptPath = "";
     noProject.editorScenePath = "";
     noProject.editorAssetRoot = "";
     noProject.packages = one;

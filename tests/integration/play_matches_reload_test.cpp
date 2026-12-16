@@ -33,7 +33,6 @@
 
 namespace {
 
-constexpr const char *kMainScriptPath = "play_matches_reload_main.lua";
 constexpr const char *kOrderScriptPath = "play_matches_reload_order.lua";
 constexpr int kPlayFrames = 90;
 
@@ -56,8 +55,7 @@ bool write_file(const char *path, const char *text) noexcept {
 /// Logs each hook as it runs, naming its entity. Stop restarts the
 /// scripting VM, so the order is read back through the log.
 bool write_scripts() noexcept {
-  return write_file(kMainScriptPath, "local M = {}\nreturn M\n") &&
-         write_file(kOrderScriptPath,
+  return write_file(kOrderScriptPath,
                     "local M = {}\n"
                     "function M.on_begin_play(self)\n"
                     "  engine.log('hook begin ' .. engine.get_name(self))\n"
@@ -214,10 +212,8 @@ int main() {
   engine::EngineConfig config{};
   config.core.platform.headless = true;
   config.core.workerThreads = 1U;
-  config.mainScriptPath = kMainScriptPath;
   if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
-    std::remove(kMainScriptPath);
     std::remove(kOrderScriptPath);
     return 2;
   }
@@ -227,8 +223,7 @@ int main() {
     if (!pipeline.initialize(0U)) {
       pipeline.teardown();
       engine::shutdown();
-      std::remove(kMainScriptPath);
-      std::remove(kOrderScriptPath);
+        std::remove(kOrderScriptPath);
       return 3;
     }
     CHECK(pipeline.set_frame_delta_override(1.0 / 60.0), "delta override");
@@ -263,7 +258,6 @@ int main() {
 
   engine::shutdown();
   engine::runtime::set_editor_bridge(nullptr);
-  std::remove(kMainScriptPath);
   std::remove(kOrderScriptPath);
 
   if (g_failures != 0) {

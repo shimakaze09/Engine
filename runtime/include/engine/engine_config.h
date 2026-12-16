@@ -42,10 +42,10 @@ struct EngineConfig final {
   /// The game's content: mounted at `assetMount` from the OS directory
   /// `assetRoot`, and addressed as `assets/...` by every authored path.
   /// An empty `assetRoot` runs with no project, as the project hub does:
-  /// only the engine's content is mounted, and no main script, startup
-  /// scene or per-project data is used. Bootstrap refuses such a config
-  /// if it still names a main script, a startup scene or an editor asset
-  /// root (configure_without_project in engine/project.h clears them).
+  /// only the engine's content is mounted, and no startup scene or
+  /// per-project data is used. Bootstrap refuses such a config if it still
+  /// names a startup scene or an editor asset root
+  /// (configure_without_project in engine/project.h clears them).
   const char *assetMount = "assets";
   const char *assetRoot = "assets";
   /// The project's .project document, absolute, when it was opened from
@@ -70,7 +70,6 @@ struct EngineConfig final {
   /// project, and a root that is not a directory.
   const ContentMount *packages = nullptr;
   std::size_t packageCount = 0U;
-  const char *mainScriptPath = "assets/main.lua";
   const char *bootstrapMeshPath = "engine/triangle.mesh";
   const char *shaderRootPath = "engine/shaders";
   const char *editorScenePath = "assets/main.scene";

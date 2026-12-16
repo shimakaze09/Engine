@@ -325,7 +325,7 @@ int open_libraries_trampoline(lua_State *state) noexcept {
   return 0;
 }
 
-/// Modification time of a script (the watched main script, an entity or a
+/// Modification time of a script (a watched script, an entity or a
 /// required module) read where its chunk is loaded from: through the mount
 /// when the path is mounted, so a script under a content root away from
 /// the cwd, as every opened project's is, hot-reloads like one beside it.

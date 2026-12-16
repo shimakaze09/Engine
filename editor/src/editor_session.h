@@ -284,6 +284,12 @@ struct EditorSession final {
   /// stem when the document cannot be read); empty without a project. Read
   /// once at startup, since opening another project restarts the editor.
   char projectName[content::kProjectNameCapacity] = {};
+  /// The loading stage last presented while the project opened, and how
+  /// many of the editor's first frames still draw the loading screen over
+  /// themselves (editor_loading_screen.h): ImGui shows a window only from
+  /// its second frame, so the screen stays until the panels are drawn.
+  runtime::LoadingStage loadingStage = runtime::LoadingStage::Audio;
+  std::uint8_t loadingOverlayFrames = 0U;
   SceneDocumentState document{};
   ContentBrowserState contentBrowser{};
   ReferencePickerState pickers{};

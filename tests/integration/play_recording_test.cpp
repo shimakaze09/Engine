@@ -19,6 +19,7 @@
 // tick 0 and the last tick on a doubled stride, and its replay compares
 // all of them.
 
+#include "../script_host.h"
 #include "../asset_root.h"
 #include "engine/core/cvar.h"
 #include "engine/core/input.h"
@@ -140,7 +141,9 @@ rt::PlayReplayReport run(Mode mode, int stepsPerFrame, float timeScale = 1.0F,
                          bool reseed = false) noexcept {
   rt::PlayReplayReport report{};
   engine::EnginePipeline pipeline;
-  if (!pipeline.initialize(0U)) {
+  if (!pipeline.initialize(0U) ||
+      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+       engine::runtime::kInvalidEntity)) {
     CHECK(false, "pipeline initialize");
     pipeline.teardown();
     return report;
@@ -360,7 +363,6 @@ int main() {
   engine::EngineConfig config{};
   config.core.platform.headless = true;
   config.core.workerThreads = 1U;
-  config.mainScriptPath = kScriptPath;
   if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     std::remove(kScriptPath);

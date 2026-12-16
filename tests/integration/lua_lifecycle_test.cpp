@@ -263,7 +263,6 @@ bool verify_shipped_module_manifest() noexcept {
   const char *script = R"lua(
 local SHIPPED_MODULES = {
     'assets/lib/utils.lua',
-    'assets/main.lua',
     'assets/samples/playground.lua',
     'assets/scripts/player.lua',
     'assets/scripts/island_hopper.lua',

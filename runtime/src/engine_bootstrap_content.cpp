@@ -1,7 +1,6 @@
 // Implements the built-in bootstrap content: registration of the procedural
 // primitive meshes and creation of the startup scene, the empty 3D template
-// Unity starts a project from (a main camera and a directional light) plus
-// the scene controller that runs the project's main Lua module.
+// Unity starts a project from: a main camera and a directional light.
 
 #include "engine_bootstrap_content.h"
 
@@ -20,6 +19,8 @@
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/mesh_primitives.h"
 #include "engine/runtime/content_catalog.h"
+#include "engine/runtime/editor_bridge.h"
+#include "engine/runtime/loading_progress.h"
 #include "engine/runtime/world.h"
 
 namespace engine {
@@ -37,6 +38,44 @@ std::size_t load_materials_of(renderer::AssetDatabase *assetDatabase,
                 mount);
   return renderer::load_material_assets_in_directory(
       assetDatabase, catalog, materialsDir, materialsPrefix);
+}
+
+/// Catalogues the mounts, then loads the project's and its packages'
+/// materials, naming each stage on `bridge`'s loading screen.
+void load_content(renderer::AssetDatabase *assetDatabase,
+                  content::AssetCatalog *catalog,
+                  const runtime::EditorBridge *bridge) noexcept {
+  // Catalogue the mounts so a saved mesh id maps back to the path its
+  // bytes live at and a picker can list what exists before it loads. A
+  // loader's own record wins: the walk never replaces one that exists,
+  // and the material loader below updates the walk's in place. The walk
+  // logs its own outcome, an Error naming every offending path when the
+  // mount does not index cleanly, so nothing here repeats it. With no
+  // project open the engine's own content is all there is.
+  runtime::present_loading_stage(bridge, runtime::LoadingStage::Assets);
+  static_cast<void>(
+      runtime::catalogue_engine_content(catalog, active_config()));
+  if (!has_open_project()) {
+    return;
+  }
+
+  // Discover the material JSONs of the project and of each package so
+  // MeshComponent.materialAssetId references resolve during render prep.
+  runtime::present_loading_stage(bridge, runtime::LoadingStage::Materials);
+  std::size_t materialCount =
+      load_materials_of(assetDatabase, catalog, active_config().assetMount,
+                        active_config().assetRoot);
+  for (std::size_t i = 0U; i < active_config().packageCount; ++i) {
+    materialCount += load_materials_of(assetDatabase, catalog,
+                                       active_config().packages[i].mount,
+                                       active_config().packages[i].root);
+  }
+  if (materialCount > 0U) {
+    char logBuffer[128] = {};
+    std::snprintf(logBuffer, sizeof(logBuffer), "loaded %zu material assets",
+                  materialCount);
+    core::log_message(core::LogLevel::Info, "assets", logBuffer);
+  }
 }
 
 } // namespace
@@ -89,7 +128,8 @@ bool load_bootstrap_meshes(renderer::AssetManager *assetManager,
                            renderer::AssetDatabase *assetDatabase,
                            content::AssetCatalog *catalog,
                            renderer::GpuMeshRegistry *meshRegistry,
-                           BootstrapMeshIds *out) noexcept {
+                           BootstrapMeshIds *out,
+                           const runtime::EditorBridge *bridge) noexcept {
   char meshPath[512]{};
   if (!resolve_mesh_asset_path(meshPath, sizeof(meshPath))) {
     core::log_message(core::LogLevel::Error, "engine",
@@ -149,36 +189,7 @@ bool load_bootstrap_meshes(renderer::AssetManager *assetManager,
                                        content::BuiltinMesh::GrassTuft);
   }
 
-  // Catalogue the mounts so a saved mesh id maps back to the path its
-  // bytes live at and a picker can list what exists before it loads. A
-  // loader's own record wins: the walk never replaces one that exists,
-  // and the material loader below updates the walk's in place. The walk
-  // logs its own outcome, an Error naming every offending path when the
-  // mount does not index cleanly, so nothing here repeats it. With no
-  // project open the engine's own content is all there is.
-  static_cast<void>(
-      runtime::catalogue_engine_content(catalog, active_config()));
-  if (!has_open_project()) {
-    return true;
-  }
-
-  // Discover the material JSONs of the project and of each package so
-  // MeshComponent.materialAssetId references resolve during render prep.
-  std::size_t materialCount =
-      load_materials_of(assetDatabase, catalog, active_config().assetMount,
-                        active_config().assetRoot);
-  for (std::size_t i = 0U; i < active_config().packageCount; ++i) {
-    materialCount += load_materials_of(assetDatabase, catalog,
-                                       active_config().packages[i].mount,
-                                       active_config().packages[i].root);
-  }
-  if (materialCount > 0U) {
-    char logBuffer[128] = {};
-    std::snprintf(logBuffer, sizeof(logBuffer), "loaded %zu material assets",
-                  materialCount);
-    core::log_message(core::LogLevel::Info, "assets", logBuffer);
-  }
-
+  load_content(assetDatabase, catalog, bridge);
   return true;
 }
 
@@ -189,10 +200,8 @@ bool load_bootstrap_meshes(renderer::AssetManager *assetManager,
 void create_bootstrap_scene(runtime::World *world) noexcept {
   const runtime::Entity cameraEntity = world->create_scene_object();
   const runtime::Entity lightEntity = world->create_scene_object();
-  const runtime::Entity sceneControllerEntity = world->create_scene_object();
   if ((cameraEntity == runtime::kInvalidEntity) ||
-      (lightEntity == runtime::kInvalidEntity) ||
-      (sceneControllerEntity == runtime::kInvalidEntity)) {
+      (lightEntity == runtime::kInvalidEntity)) {
     core::log_message(core::LogLevel::Error, "engine",
                       "failed to create bootstrap entities");
     return;
@@ -205,7 +214,6 @@ void create_bootstrap_scene(runtime::World *world) noexcept {
   };
   add_name(cameraEntity, "Main Camera");
   add_name(lightEntity, "Directional Light");
-  add_name(sceneControllerEntity, "Scene Controller");
 
   // Main Camera, where Unity's 3D template puts it: one metre up and ten
   // back, looking along its -Z at the origin.
@@ -229,17 +237,6 @@ void create_bootstrap_scene(runtime::World *world) noexcept {
     sun.direction = math::Vec3(-0.321F, -0.766F, -0.557F);
     sun.intensity = 1.0F;
     static_cast<void>(world->add_light_component(lightEntity, sun));
-  }
-
-  // Scene Controller: the scene-level Lua module (assets/main.lua) the
-  // project's gameplay starts from; a project without a main script (or no
-  // project) gives it none.
-  const char *mainScriptPath = active_config().mainScriptPath;
-  if ((mainScriptPath != nullptr) && (mainScriptPath[0] != '\0')) {
-    runtime::ScriptComponent sc{};
-    std::snprintf(sc.behaviours[0].scriptPath,
-                  sizeof(sc.behaviours[0].scriptPath), "%s", mainScriptPath);
-    static_cast<void>(world->add_script_component(sceneControllerEntity, sc));
   }
 }
 

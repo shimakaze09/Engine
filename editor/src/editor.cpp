@@ -56,6 +56,7 @@
 #include "editor_scene_view_commands.h"
 #include "editor_agent_edits.h"
 #include "editor_audio_preview.h"
+#include "editor_loading_screen.h"
 #include "editor_autosave.h"
 #include "editor_commands.h"
 #include "editor_transform_gizmo.h"
@@ -414,6 +415,25 @@ void reset_editor_session_residue() noexcept {
   project_hub_reset();
 }
 
+namespace {
+
+/// Begins an ImGui frame on both backends: the editor's, and the loading
+/// screen's, which draws before the editor's first frame.
+void begin_imgui_frame() noexcept {
+  ImGui_ImplBgfx_NewFrame();
+  ImGui_ImplSDL3_NewFrame();
+  ImGui::NewFrame();
+}
+
+void present_loading_screen(runtime::LoadingStage stage) noexcept {
+  if (loading_screen_shown()) {
+    begin_imgui_frame();
+    present_loading_frame(stage);
+  }
+}
+
+} // namespace
+
 void editor_new_frame() noexcept {
   if (!editor_session().initialized) {
     return;
@@ -435,9 +455,7 @@ void editor_new_frame() noexcept {
   // Between frames, so a theme or accent chosen last frame (Preferences,
   // the console, an agent) paints this one whole.
   static_cast<void>(refresh_editor_theme());
-  ImGui_ImplBgfx_NewFrame();
-  ImGui_ImplSDL3_NewFrame();
-  ImGui::NewFrame();
+  begin_imgui_frame();
   ImGuizmo::BeginFrame();
 
   // While the game has the keyboard (the Game view focused in play), its
@@ -454,6 +472,7 @@ void editor_render(float frameMs, float utilizationPct) noexcept {
   }
 
   draw_editor_panels(frameMs, utilizationPct);
+  draw_loading_overlay();
   // A preview plays only for the selection, and only while editing.
   update_audio_preview(selected_entity(), world_is_editable());
   // The frame's relative motion is spent, whether or not a drag read it.
@@ -617,6 +636,7 @@ const runtime::EditorBridge kRuntimeEditorBridge = {
     &game_owns_keyboard,
     &begin_agent_edit,
     &end_agent_edit,
+    &present_loading_screen,
 };
 
 [[maybe_unused]] const bool kEditorBridgeRegistered = []() noexcept {

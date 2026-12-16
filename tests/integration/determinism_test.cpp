@@ -19,30 +19,7 @@ namespace {
 constexpr std::size_t kBodyCount = 128U;
 constexpr std::uint32_t kFrameCount = 240U;
 constexpr double kFrameSeconds = 1.0 / 60.0;
-constexpr const char *kMainScriptPath = "determinism_main.lua";
 constexpr const char *kRandomScriptPath = "determinism_random.lua";
-
-/// The run's main script does nothing. Script behaviour enters the hash
-/// through the entity module below instead, where it is one entity's
-/// transform rather than anything that could perturb the physics grid.
-bool write_main_script() noexcept {
-  std::FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, kMainScriptPath, "wb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(kMainScriptPath, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-  const char *contents = "-- Empty on purpose: the determinism run has no gameplay.\n";
-  const std::size_t length = std::char_traits<char>::length(contents);
-  const bool ok = (std::fwrite(contents, 1U, length, file) == length);
-  std::fclose(file);
-  return ok;
-}
 
 /// The entity module that puts scripted randomness and Lua table order
 /// into the hash, so the cross-platform compare covers what a script
@@ -174,7 +151,6 @@ bool run_pipeline(std::uint32_t workerThreads, std::uint64_t *outHash,
   engine::EngineConfig config{};
   config.core.platform.headless = true;
   config.core.workerThreads = workerThreads;
-  config.mainScriptPath = kMainScriptPath;
   if (!engine::bootstrap(config)) {
     std::printf("FAIL: bootstrap with %u workers\n", workerThreads);
     return false;
@@ -214,8 +190,7 @@ bool run_pipeline(std::uint32_t workerThreads, std::uint64_t *outHash,
 
 /// Runs this executable or test program.
 int main() {
-  if (!engine::tests::enter_asset_root() || !write_main_script() ||
-      !write_random_script()) {
+  if (!engine::tests::enter_asset_root() || !write_random_script()) {
     std::printf("FAIL: determinism test setup\n");
     return 1;
   }
@@ -231,7 +206,6 @@ int main() {
   const bool ran =
       run_pipeline(1U, &hashA, &firstBodyYA, &scriptedXA, &sectionsA) &&
       run_pipeline(4U, &hashB, &firstBodyYB, &scriptedXB, &sectionsB);
-  static_cast<void>(std::remove(kMainScriptPath));
   static_cast<void>(std::remove(kRandomScriptPath));
   if (!ran) {
     std::printf("FAIL: determinism pipeline run\n");

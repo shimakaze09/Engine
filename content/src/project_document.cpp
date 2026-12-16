@@ -337,6 +337,30 @@ bool read_version_part(const char **cursor, std::uint32_t *out) noexcept {
   return true;
 }
 
+/// Reads the retired "mainScript" member. A project once named a
+/// scene-level script its startup scene ran; scripts now run only on the
+/// entities they are attached to, as Unity's components and Unreal's
+/// actors do. An older project's member still reads, is reported, and is
+/// gone from its next save; a malformed one still refuses the document.
+std::expected<void, ProjectReadFailure>
+read_retired_main_script(const core::JsonParser &parser,
+                         const core::JsonValue &root) noexcept {
+  core::JsonValue member{};
+  if (!parser.get_object_field(root, "mainScript", &member)) {
+    return {};
+  }
+  char retired[kProjectPathCapacity] = {};
+  if (auto r = read_string(parser, root, "mainScript", "mainScript", retired,
+                           sizeof(retired));
+      !r.has_value()) {
+    return r;
+  }
+  core::log_message(core::LogLevel::Warning, kLogChannel,
+                    "the project's \"mainScript\" is no longer used: "
+                    "attach a script to an entity of a scene instead");
+  return {};
+}
+
 } // namespace
 
 ProjectEngineVersion running_engine_version() noexcept {
@@ -433,12 +457,6 @@ validate_project_document(const ProjectDocument &document) noexcept {
   }
   if (!startupListed) {
     return refuse("startupScene", "is not one of the project's scenes");
-  }
-  if (document.mainScript[0] != '\0') {
-    if (const char *problem =
-            content_path_problem(document.mainScript, ".lua")) {
-      return refuse("mainScript", problem);
-    }
   }
   if (document.packageCount > kMaxProjectPackages) {
     return refuse("dependencies", "lists more packages than a project can "
@@ -645,18 +663,8 @@ parse_project_document(const char *text, std::size_t length,
       !r.has_value()) {
     return r;
   }
-  core::JsonValue mainScript{};
-  if (parser.get_object_field(root, "mainScript", &mainScript)) {
-    if (auto r = read_string(parser, root, "mainScript", "mainScript",
-                             staged->mainScript, sizeof(staged->mainScript));
-        !r.has_value()) {
-      return r;
-    }
-    if (staged->mainScript[0] == '\0') {
-      // Absent is how a project says it has no main script; an empty
-      // string would be a second spelling of the same thing.
-      return refuse("mainScript", "is empty; omit it instead");
-    }
+  if (auto r = read_retired_main_script(parser, root); !r.has_value()) {
+    return r;
   }
 
   core::JsonValue scripting{};
@@ -815,10 +823,6 @@ bool format_project_document(const ProjectDocument &document, char *out,
   }
   a.text("\n  ],\n  \"startupScene\": ");
   a.quoted(document.startupScene);
-  if (document.mainScript[0] != '\0') {
-    a.text(",\n  \"mainScript\": ");
-    a.quoted(document.mainScript);
-  }
   const ProjectScriptLimits &limits = document.scriptLimits;
   if (limits.instructionLimitSet || limits.memoryLimitSet) {
     char number[16] = {};

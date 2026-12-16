@@ -9,6 +9,7 @@
 // the routing from SDL to the step snapshots and the mapper is covered
 // along with the bindings.
 
+#include "../script_host.h"
 #include "../asset_root.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
@@ -129,7 +130,9 @@ bool run_frames(engine::EnginePipeline &pipeline, int frames) noexcept {
 /// returns the counts after all three.
 Counts run(int stepsPerFrame) noexcept {
   engine::EnginePipeline pipeline;
-  if (!pipeline.initialize(0U)) {
+  if (!pipeline.initialize(0U) ||
+      (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+       engine::runtime::kInvalidEntity)) {
     pipeline.teardown();
     return Counts{-1, -1, -1, -1, -1};
   }
@@ -174,7 +177,6 @@ int main() {
   engine::EngineConfig config{};
   config.core.platform.headless = true;
   config.core.workerThreads = 1U;
-  config.mainScriptPath = kScriptPath;
   if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     std::remove(kScriptPath);

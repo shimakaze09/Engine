@@ -203,7 +203,6 @@ int main() {
   config.assetRoot = kProject;
   const std::string engineRoot = engine::tests::engine_root_path();
   config.engineRoot = engineRoot.c_str();
-  config.mainScriptPath = "scene_environment_missing_main.lua";
   if (!engine::bootstrap(config)) {
     g_tests.fail("bootstrap");
   } else {

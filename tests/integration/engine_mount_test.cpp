@@ -134,7 +134,7 @@ int main() {
           "the editor font resolves under engine/");
     CHECK(engine::core::vfs_file_exists("engine/triangle.mesh"),
           "the bootstrap mesh resolves under engine/");
-    CHECK(engine::core::vfs_file_exists("assets/main.lua"),
+    CHECK(engine::core::vfs_file_exists("assets/main.scene"),
           "the game's content still resolves under assets/");
     CHECK(!engine::core::vfs_file_exists("assets/shaders/bgfx/shaders.manifest"),
           "the engine's shaders are no longer part of the game's content");
@@ -143,7 +143,7 @@ int main() {
 
   check_refused("engine_mount_test_missing_root", "engine/shaders", 1,
                 "a missing engine root refuses bootstrap");
-  check_refused("assets/main.lua", "engine/shaders", 1,
+  check_refused("assets/main.scene", "engine/shaders", 1,
                 "an engine root that is a file refuses bootstrap");
   check_refused(engine::tests::engine_root_path().c_str(), "", 0,
                 "an empty shader root refuses bootstrap");

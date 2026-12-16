@@ -9,6 +9,7 @@ engine_add_module_library(engine_runtime
     src/post_volume.cpp
     src/editor_asset_service.cpp
     src/editor_bridge.cpp
+    src/loading_progress.cpp
     src/engine.cpp
     src/engine_config.cpp
     src/project.cpp

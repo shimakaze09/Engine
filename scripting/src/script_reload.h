@@ -1,5 +1,5 @@
 // Declares the one transaction every Lua hot reload runs its chunk under:
-// the main script's reload and an entity module's alike. The chunk's
+// a watched script's reload and an entity module's alike. The chunk's
 // top-level bindings are snapshotted, its other externally visible
 // effects are staged in the reload scope (reload_transaction.h), and all
 // of it commits only once the chunk has run without error, within its

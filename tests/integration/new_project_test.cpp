@@ -76,6 +76,18 @@ void count_errors(engine::core::LogLevel level, const char *channel,
 }
 
 /// True when `directory` holds nothing at all.
+/// Whether any Lua script lies under `directory`.
+bool holds_script(const fs::path &directory) {
+  std::error_code ec{};
+  for (fs::recursive_directory_iterator it(directory, ec), end;
+       !ec && (it != end); it.increment(ec)) {
+    if (it->path().extension() == ".lua") {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool is_empty_directory(const fs::path &directory) {
   std::error_code ec{};
   return fs::is_directory(directory, ec) && fs::is_empty(directory, ec) && !ec;
@@ -129,9 +141,9 @@ int main() {
         "the path given back is the new .project file");
   CHECK(fs::is_regular_file(project / "assets/main.scene", ec) &&
             fs::is_regular_file(project / "assets/main.scene.meta", ec) &&
-            fs::is_regular_file(project / "assets/main.lua", ec) &&
-            fs::is_regular_file(project / ".gitignore", ec),
-        "it holds the template's content and sidecars");
+            fs::is_regular_file(project / ".gitignore", ec) &&
+            !holds_script(project / "assets"),
+        "it holds the template's content and sidecars, and no script");
   CHECK(!fs::exists(scratch / ".My Game.creating", ec),
         "and no staging directory is left");
   engine::content::ProjectDocument document{};
@@ -139,10 +151,8 @@ int main() {
                 .has_value() &&
             (std::strcmp(document.name, "My Game") == 0) &&
             (std::strcmp(document.startupScene, "assets/main.scene") == 0) &&
-            (std::strcmp(document.mainScript, "assets/main.lua") == 0) &&
             engine::core::asset_guid_is_valid(document.guid),
-        "its document names it, its startup scene and main script, and has "
-        "a GUID");
+        "its document names it and its startup scene, and has a GUID");
 
   static engine::ProjectStorage storage{};
   engine::EngineConfig config{};
@@ -153,7 +163,7 @@ int main() {
   CHECK(engine::open_project(projectFile, &storage, &config).has_value(),
         "open_project accepts it");
   CHECK(engine::bootstrap(config), "it bootstraps");
-  CHECK(engine::core::vfs_file_exists("assets/main.lua"),
+  CHECK(engine::core::vfs_file_exists("assets/main.scene"),
         "with its content mounted");
   CHECK(engine::run(10U) == engine::RunResult::Stopped, "and runs");
   engine::shutdown();

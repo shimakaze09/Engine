@@ -8,6 +8,7 @@
 // module that moves its entity every frame and records, in on_end_play,
 // where the entity was.
 
+#include "../script_host.h"
 #include "../asset_root.h"
 #include "editor_play_mode.h"
 #include "editor_session.h"
@@ -68,10 +69,10 @@ void capture_end_play(engine::core::LogLevel /*level*/,
   }
 }
 
-/// The x of the Scene Controller entity the script is attached to.
+/// The x of the Script Host entity the script is attached to.
 float controller_x(const engine::runtime::World &world) noexcept {
   const engine::runtime::Entity controller =
-      world.find_entity_by_name("Scene Controller");
+      world.find_entity_by_name(engine::tests::kScriptHostName);
   engine::runtime::Transform transform{};
   if ((controller == engine::runtime::kInvalidEntity) ||
       !world.get_transform(controller, &transform)) {
@@ -102,7 +103,6 @@ int main() {
   engine::EngineConfig config{};
   config.core.platform.headless = true;
   config.core.workerThreads = 1U;
-  config.mainScriptPath = kScriptPath;
   if (!engine::bootstrap(config)) {
     std::fprintf(stderr, "FAIL: bootstrap\n");
     std::remove(kScriptPath);
@@ -111,7 +111,9 @@ int main() {
 
   {
     engine::EnginePipeline pipeline;
-    if (!pipeline.initialize(0U)) {
+    if (!pipeline.initialize(0U) ||
+        (engine::tests::attach_script_host(*pipeline.world(), kScriptPath) ==
+         engine::runtime::kInvalidEntity)) {
       pipeline.teardown();
       engine::shutdown();
       std::remove(kScriptPath);

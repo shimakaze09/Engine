@@ -51,7 +51,6 @@
 namespace {
 
 constexpr const char *kScene = "assets/coin_run.scene";
-constexpr const char *kMainScript = "coin_run_acceptance_main.lua";
 constexpr const char *kSaveRoot = "coin_run_acceptance_profile";
 constexpr double kStepSeconds = 1.0 / 60.0;
 constexpr int kCoinCount = 8;
@@ -137,28 +136,8 @@ bool redirect_user_profile() noexcept {
 #endif
 }
 
-bool write_empty_main_script() noexcept {
-  std::FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, kMainScript, "wb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(kMainScript, "wb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-  const char text[] =
-      "-- Empty on purpose: the scene's own scripts are the game.\n";
-  const bool ok =
-      std::fwrite(text, 1U, sizeof(text) - 1U, file) == (sizeof(text) - 1U);
-  return (std::fclose(file) == 0) && ok;
-}
-
 void remove_files() noexcept {
   std::error_code ec{};
-  std::filesystem::remove(kMainScript, ec);
   std::filesystem::remove_all(kSaveRoot, ec);
 }
 
@@ -387,7 +366,6 @@ SessionResult run_session(bool headless) noexcept {
 
   engine::EngineConfig config{};
   config.core.platform.headless = headless;
-  config.mainScriptPath = kMainScript;
   session.bootstrapped = engine::bootstrap(config);
   if (!session.bootstrapped) {
     engine::runtime::set_editor_bridge(nullptr);
@@ -501,7 +479,7 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "FAIL: could not locate %s\n", kScene);
     return 1;
   }
-  if (!redirect_user_profile() || !write_empty_main_script()) {
+  if (!redirect_user_profile()) {
     std::fprintf(stderr, "FAIL: could not prepare the run's files\n");
     remove_files();
     return 1;

@@ -1,7 +1,7 @@
 // Declares the project document: "<name>.project" at a project
 // directory's root, the file that makes a directory a project (decision
 // 0016). It owns the project's identity, its roots, its scene list, its
-// startup scene, its main script, its script limits, its named collision
+// startup scene, its script limits, its named collision
 // layers and the packages it depends on; every other per-project table joins it
 // as a schema field when the epic that needs it lands.
 //
@@ -237,9 +237,6 @@ struct ProjectDocument final {
   std::size_t sceneCount = 0U;
   /// The scene the player starts in; one of `scenes`.
   char startupScene[kProjectPathCapacity] = {};
-  /// The scene-level Lua module the startup scene's controller runs; empty
-  /// when the project has none.
-  char mainScript[kProjectPathCapacity] = {};
   /// The script limits the project sets, if any.
   ProjectScriptLimits scriptLimits{};
   /// The project's collision layer names and matrix.

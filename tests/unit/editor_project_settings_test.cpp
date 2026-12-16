@@ -100,8 +100,6 @@ std::string write_plain_project(const fs::path &file) {
   doc.sceneCount = 2U;
   std::snprintf(doc.startupScene, sizeof(doc.startupScene), "%s",
                 "assets/main.scene");
-  std::snprintf(doc.mainScript, sizeof(doc.mainScript), "%s",
-                "assets/main.lua");
   const std::string path = file.string();
   if (!ct::write_project_document(path.c_str(), doc)) {
     return {};
@@ -191,7 +189,7 @@ void check_save(const fs::path &root) {
   check((std::strcmp(reread.name, "Island") == 0) &&
             (reread.sceneCount == 2U) &&
             (std::strcmp(reread.scenes[1], "assets/level.scene") == 0) &&
-            (std::strcmp(reread.mainScript, "assets/main.lua") == 0),
+            (std::strcmp(reread.startupScene, "assets/main.scene") == 0),
         "every other field is kept");
   check(running_is(2500000, 128U * kMiB),
         "the running scripts are under the new limits at once");
@@ -317,7 +315,7 @@ void check_physics(const fs::path &root) {
             layers_equal(reread.collisionLayers, layers),
         "physics: the document holds the layers");
   check((reread.sceneCount == 2U) &&
-            (std::strcmp(reread.mainScript, "assets/main.lua") == 0) &&
+            (std::strcmp(reread.startupScene, "assets/main.scene") == 0) &&
             !reread.scriptLimits.instructionLimitSet,
         "physics: every other field is kept");
   check(layers_equal(engine::runtime::project_collision_layers(), layers),
@@ -376,7 +374,7 @@ void check_saves(const fs::path &root) {
   check(ct::read_project_document(path.c_str(), &reread).has_value() &&
             reread.saveSettings.maxSlotMiBSet &&
             (reread.saveSettings.maxSlotMiB == 32U) &&
-            (std::strcmp(reread.mainScript, "assets/main.lua") == 0) &&
+            (std::strcmp(reread.startupScene, "assets/main.scene") == 0) &&
             (reread.sceneCount == 2U),
         "the document holds the limit and every other field");
   check(engine::runtime::save_slot_limit() == 32U * kMiB,
@@ -513,7 +511,7 @@ void check_combined_save(const fs::path &root) {
             (doc->saveSettings.maxSlotMiB == 32U) &&
             (std::strcmp(doc->collisionLayers.names[0],
                          saved.layers.names[0]) == 0) &&
-            (std::strcmp(doc->mainScript, "assets/main.lua") == 0),
+            (std::strcmp(doc->startupScene, "assets/main.scene") == 0),
         "the document holds both, the unchanged layers and every other field");
   check(running_is(2500000, 128U * kMiB) &&
             (engine::runtime::save_slot_limit() == 32U * kMiB),

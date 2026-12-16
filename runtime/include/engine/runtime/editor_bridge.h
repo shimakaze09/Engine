@@ -1,6 +1,7 @@
 // The function-pointer bridge the runtime reaches the editor through, its
-// registration, and whether the game has the author's focus. The editor's
-// requests of the runtime's assets are engine/runtime/editor_asset_service.h.
+// registration, the loading stages it hands the editor, and whether the
+// game has the author's focus. The editor's requests of the runtime's
+// assets are engine/runtime/editor_asset_service.h.
 
 #pragma once
 
@@ -9,6 +10,7 @@
 
 #include "engine/core/entity.h"
 #include "engine/renderer/command_buffer.h"
+#include "engine/runtime/loading_progress.h"
 
 namespace engine::core {
 struct PlatformEvent;
@@ -94,6 +96,10 @@ struct EditorBridge final {
       nullptr;
   void (*end_agent_edit)(core::PersistentId persistentId,
                          bool applied) noexcept = nullptr;
+  // Draws and presents one loading-screen frame naming `stage`, while a
+  // run opens and before its first frame (present_loading_stage). Main thread, render context
+  // current; null shows no loading screen.
+  void (*present_loading)(LoadingStage stage) noexcept = nullptr;
 };
 
 /// Capacity a recovery copy's path is written into.
@@ -103,6 +109,12 @@ inline constexpr std::size_t kRecoveryPathCapacity = 512U;
 void set_editor_bridge(const EditorBridge *bridge) noexcept;
 /// Registered bridge instance, or nullptr when no editor is linked.
 const EditorBridge *editor_bridge() noexcept;
+/// Hands `stage` to `bridge`'s present_loading, which draws and presents
+/// one loading frame. Nothing with a null bridge or hook: a run with no
+/// editor (the player, a test) shows no loading screen. Main thread, with
+/// the render context current.
+void present_loading_stage(const EditorBridge *bridge,
+                           LoadingStage stage) noexcept;
 /// Whether the running game has the player's attention, so its cursor mode
 /// should hold: the window has focus and, under an editor, the bridge's
 /// game_has_focus says so. With no editor the window is the game. Main
