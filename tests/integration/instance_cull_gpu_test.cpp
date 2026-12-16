@@ -1,16 +1,17 @@
 // GPU check of the engine's instance culling (#1260) on the real backend:
 // 100,000 instances of a cube, a grid in front of the camera, are culled
-// by the engine's dispatch (instance_cull.cs.sc) against a narrower view's
-// frustum and drawn with one indirect call, read back from the back
-// buffer:
+// by the engine's dispatches (instance_cull.cs.sc appending the kept
+// instances to a view's list, instance_list_args.cs.sc turning the list
+// into one draw) against a narrower view's frustum and drawn with one
+// indirect call through the list, read back from the back buffer:
 //
 //   * the image equals, pixel for pixel, the instances the CPU keeps by
 //     math::frustum_excludes_box on the same frustum, drawn unculled;
 //   * it differs from all 100,000 drawn unculled, which the wider camera
 //     sees past the narrow frustum's edges, so the dispatch culled;
-//   * two views culling one set into disjoint runs of one arguments
-//     buffer (InstanceCullDraw::firstDraw) each draw their own: the second
-//     run, culled after the first, still draws the CPU's choice;
+//   * two views culling one set each into its own list and draw
+//     (InstanceCullDraw::view): the second view, culled after the first
+//     kept everything, still draws the CPU's choice;
 //   * recording the cull and the draw makes the same number of device
 //     calls for 100,000 instances as for 1,000: the CPU's cost does not
 //     grow with the set.
@@ -135,19 +136,26 @@ m::Frustum keep_everything() noexcept {
   return frustum;
 }
 
-/// A GPU instance set and its arguments: two runs of a draw per instance.
+/// Views culling each probe set.
+constexpr std::uint32_t kViews = 2U;
+
+/// A GPU instance set, its lists and its draws, for kViews views.
 struct InstanceSet final {
   r::DeviceStorageBufferHandle instances{};
+  r::DeviceStorageBufferHandle words{};
   r::DeviceStorageBufferHandle arguments{};
   std::uint32_t count = 0U;
 
-  /// The cull and draw of run `run` (0 or 1).
-  r::InstanceCullDraw draw(std::uint32_t run = 0U) const noexcept {
+  /// The cull and draw of view `view` (0 or 1).
+  r::InstanceCullDraw draw(std::uint32_t view = 0U) const noexcept {
     r::InstanceCullDraw d{};
     d.instances = instances;
+    d.words = words;
     d.arguments = arguments;
     d.instanceCount = count;
-    d.firstDraw = run * count;
+    d.capacity = count;
+    d.views = kViews;
+    d.view = view;
     d.section.indexCount = static_cast<std::uint32_t>(kIndices.size());
     d.boundsHalfExtents = m::Vec3(0.5F, 0.5F, 0.5F);
     return d;
@@ -161,8 +169,11 @@ InstanceSet create_set(const r::RenderDevice &dev,
   set.instances = dev.create_storage_buffer(set.count * r::kInstanceElements,
                                             r::StorageBufferUse::Instances,
                                             elements.front().data());
+  set.words =
+      dev.create_storage_buffer(r::instance_list_elements(kViews, set.count),
+                                r::StorageBufferUse::GpuWords, nullptr);
   set.arguments =
-      dev.create_storage_buffer(2U * set.count * r::kIndirectDrawElements,
+      dev.create_storage_buffer(kViews * r::kIndirectDrawElements,
                                 r::StorageBufferUse::IndirectArgs, nullptr);
   return set;
 }
@@ -173,6 +184,7 @@ struct Probe final {
   r::DeviceProgramHandle draw{};
   r::ShaderParam viewProjection{};
   r::ShaderParam color{};
+  r::ShaderParam list{};
   r::DeviceBufferHandle vertices{};
   r::DeviceBufferHandle indices{};
   r::DeviceGeometryHandle cube{};
@@ -188,6 +200,7 @@ struct Probe final {
     dev.destroy_buffer(indices);
     for (const InstanceSet *set : {&all, &few, &kept}) {
       dev.destroy_storage_buffer(set->instances);
+      dev.destroy_storage_buffer(set->words);
       dev.destroy_storage_buffer(set->arguments);
     }
   }
@@ -262,18 +275,22 @@ bool create_probe(const r::RenderDevice &dev, const m::Frustum &cull,
   probe->draw = link_draw(dev);
   probe->viewProjection = dev.shader_param(probe->draw, "u_viewProjection");
   probe->color = dev.shader_param(probe->draw, "u_color");
+  probe->list = dev.shader_param(probe->draw, "u_instanceList");
   probe->cube = create_cube(dev, probe);
   probe->all = create_set(dev, all);
   probe->few = create_set(dev, few);
   if (!kept.empty() && (kept.size() < all.size())) {
     probe->kept = create_set(dev, kept);
   }
-  if (!culls || (probe->draw == r::kInvalidDeviceProgram) ||
+  bool sets = true;
+  for (const InstanceSet *set : {&probe->all, &probe->few, &probe->kept}) {
+    sets = sets && (set->words != r::kInvalidDeviceStorageBuffer) &&
+           (set->arguments != r::kInvalidDeviceStorageBuffer) &&
+           r::record_instance_list_clear(&dev, probe->cull, set->words, kViews);
+  }
+  if (!culls || !sets || (probe->draw == r::kInvalidDeviceProgram) ||
       !probe->viewProjection.valid() || !probe->color.valid() ||
-      (probe->cube == r::kInvalidDeviceGeometry) ||
-      (probe->all.arguments == r::kInvalidDeviceStorageBuffer) ||
-      (probe->few.arguments == r::kInvalidDeviceStorageBuffer) ||
-      (probe->kept.arguments == r::kInvalidDeviceStorageBuffer)) {
+      !probe->list.valid() || (probe->cube == r::kInvalidDeviceGeometry)) {
     std::fprintf(stderr, "FAIL: a probe resource was refused, or the CPU "
                          "kept none or all of the instances\n");
     return false;
@@ -289,9 +306,9 @@ std::uint64_t last_frame_calls(const r::RenderDevice &dev) noexcept {
          stats.frameParamUploads + stats.frameDraws;
 }
 
-/// Records one frame: `set` culled against `cull` into run `run`, then
-/// that run's survivors drawn white over black through `camera`. False
-/// when the cull was not recorded.
+/// Records one frame: `set` culled against `cull` for view `run`, then
+/// that view's list drawn white over black through `camera`. False when
+/// the cull was not recorded.
 bool record_frame(const r::RenderDevice &dev, const Probe &probe,
                   const InstanceSet &set, const m::Frustum &cull,
                   const m::Mat4 &camera, std::uint32_t run = 0U) noexcept {
@@ -306,7 +323,7 @@ bool record_frame(const r::RenderDevice &dev, const Probe &probe,
   dev.set_param_mat4(probe.viewProjection, &camera.columns[0].x);
   const float white[4] = {1.0F, 1.0F, 1.0F, 1.0F};
   dev.set_param_vec4(probe.color, white);
-  r::draw_culled_instances(&dev, probe.cube, set.draw(run));
+  r::draw_listed_instances(&dev, probe.cube, set.draw(run), probe.list);
   dev.bind_program(r::kInvalidDeviceProgram);
   return recorded;
 }
@@ -358,8 +375,8 @@ bool render(const r::RenderDevice &dev, const Probe &probe,
   return read_back("instance_cull.tga", out);
 }
 
-/// Renders `set` culled against `cull` into its second run, after the
-/// first run is culled keeping everything, and reads it back; false when
+/// Renders `set` culled against `cull` for its second view, after the
+/// first view is culled keeping everything, and reads it back; false when
 /// the device gave no readback.
 bool render_second_run(const r::RenderDevice &dev, const Probe &probe,
                        const InstanceSet &set, const m::Frustum &cull,
@@ -401,11 +418,11 @@ int check_images(const r::RenderDevice &dev, const Probe &probe,
     return 22;
   }
   const Comparison run = compare(second, chosen);
-  std::printf("instance_cull_gpu_test: the second run differs from the "
+  std::printf("instance_cull_gpu_test: the second view differs from the "
               "CPU's choice in %d pixels\n",
               run.differing);
   if (run.differing != 0) {
-    std::fprintf(stderr, "FAIL: a set's second run does not draw its own "
+    std::fprintf(stderr, "FAIL: a set's second view does not draw its own "
                          "cull\n");
     return 24;
   }

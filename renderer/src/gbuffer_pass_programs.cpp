@@ -90,6 +90,38 @@ void load_instanced(GBufferPassResources &pass,
   }
 }
 
+/// Resolves the instance-list program and its list parameter; an invalid
+/// program when either is gone.
+void resolve_list(GBufferPassResources &pass,
+                  const RenderDevice *dev) noexcept {
+  pass.listProgram = shader_device_program(pass.listShader);
+  if (pass.listProgram == kInvalidDeviceProgram) {
+    return;
+  }
+  bool ok = true;
+  pass.listParam = required_param(&ok, dev, pass.listProgram, "u_instanceList");
+  if (!ok) {
+    pass.listProgram = kInvalidDeviceProgram;
+  }
+}
+
+/// Loads the INSTANCE_LIST sibling, where the device dispatches the culls
+/// that write its lists.
+void load_list(GBufferPassResources &pass, const RenderDevice *dev) noexcept {
+  if (!dev->caps.compute || !dev->caps.drawIndirect) {
+    return;
+  }
+  const ShaderDefine list{"INSTANCE_LIST", "1"};
+  pass.listShader =
+      load_configured_shader_variant("gbuffer.vert", "gbuffer.frag", &list, 1U);
+  resolve_list(pass, dev);
+  if (pass.listProgram == kInvalidDeviceProgram) {
+    core::log_message(core::LogLevel::Warning, "renderer",
+                      "instance-list G-buffer program unavailable; GPU "
+                      "instance sets are not drawn");
+  }
+}
+
 /// Loads the skinned program, where the device uploads the mat4 arrays its
 /// palette needs.
 void load_skinned(GBufferPassResources &pass,
@@ -114,6 +146,7 @@ bool resolve_gbuffer_pass(GBufferPassResources &pass,
                           const RenderDevice *dev) noexcept {
   pass.available = resolve_program(pass.base, dev, false);
   pass.instancedProgram = shader_device_program(pass.instancedShader);
+  resolve_list(pass, dev);
   pass.skinnedAvailable = (pass.skinned.shader != kInvalidShaderProgram) &&
                           resolve_program(pass.skinned, dev, true);
   return pass.available;
@@ -134,6 +167,7 @@ bool init_gbuffer_pass(GBufferPassResources &pass,
     return false;
   }
   load_instanced(pass, dev);
+  load_list(pass, dev);
   load_skinned(pass, dev);
   return true;
 }
@@ -141,7 +175,8 @@ bool init_gbuffer_pass(GBufferPassResources &pass,
 void release_gbuffer_pass(GBufferPassResources &pass,
                           const RenderDevice *) noexcept {
   for (const ShaderProgramHandle shader :
-       {pass.base.shader, pass.instancedShader, pass.skinned.shader}) {
+       {pass.base.shader, pass.instancedShader, pass.listShader,
+        pass.skinned.shader}) {
     if (shader != kInvalidShaderProgram) {
       destroy_shader_program(shader);
     }

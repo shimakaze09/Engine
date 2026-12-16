@@ -58,13 +58,18 @@ struct GBufferProgram final {
 /// pass: without it the pass is unavailable and the view draws forward.
 /// The INSTANCED sibling is loaded only where the static program has no
 /// instancing toggle; without it batches draw a command at a time. The
-/// skinned program needs mat4-array uploads; without it skinned meshes
-/// draw in bind pose.
+/// INSTANCE_LIST sibling, loaded where the device has compute, draws GPU
+/// instance sets through their views' lists (`listParam` its
+/// u_instanceList); without it they are not drawn. The skinned program
+/// needs mat4-array uploads; without it skinned meshes draw in bind pose.
 struct GBufferPassResources final {
   bool available = false;
   GBufferProgram base{};
   ShaderProgramHandle instancedShader{};
   DeviceProgramHandle instancedProgram{};
+  ShaderProgramHandle listShader{};
+  DeviceProgramHandle listProgram{};
+  ShaderParam listParam{};
   GBufferProgram skinned{};
   bool skinnedAvailable = false;
   /// The palette last uploaded to the skinned program this view's pass,

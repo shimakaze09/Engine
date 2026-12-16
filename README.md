@@ -904,8 +904,9 @@ Shadows. Where the device culls with compute and draws indirectly, on
 the deferred path, a scatter with a physically based, opaque material
 is a GPU instance set: its instances are written once into a device
 buffer of world-space matrices (again only when the scatter or its
-entity changes), a compute dispatch culls them against each view, and
-the G-buffer draws the survivors with one indirect draw, so every
+entity changes), a compute dispatch culls them against each view into a
+list of the instances it keeps, and the G-buffer draws the list with one
+indirect draw, so every
 instance draws and the CPU's cost does not grow with the count.
 Elsewhere (`r_instance_sets` off, the forward path, another shading
 model or alpha mode, a device without compute) render prep draws the

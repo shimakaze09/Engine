@@ -164,7 +164,7 @@ place_cascades(FrameFlushContext &ctx) noexcept {
   return matrices;
 }
 
-/// Draws cascade `c`'s culled instance-set casters through the instanced
+/// Draws cascade `c`'s culled instance-set casters through the instance-list
 /// depth program, each with one indirect draw.
 void draw_cascade_sets(FrameFlushContext &ctx, const ShadowPrograms &programs,
                        const InstanceSetResources &sets, std::size_t c,
@@ -177,7 +177,7 @@ void draw_cascade_sets(FrameFlushContext &ctx, const ShadowPrograms &programs,
     const InstanceCullDraw &draw = sets.storage->cascadeDraws[c][i];
     const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, list->sets[i].mesh);
     if ((draw.instanceCount != 0U) && (mesh != nullptr)) {
-      draw_culled_instances(dev, mesh->geometry, draw);
+      draw_listed_instances(dev, mesh->geometry, draw, programs.instancedList);
       ++ctx.frameStats.drawCalls;
       ++ctx.frameStats.instanceSetShadowDraws;
     }

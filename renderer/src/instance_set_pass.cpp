@@ -1,5 +1,5 @@
 // Implements the instance-set pass declared in instance_set_pass.h: the
-// set buffers kept by key and uploaded on change, and the culling
+// set buffers kept by key and uploaded on change, and the camera's culling
 // dispatches the G-buffer pass's indirect draws read.
 
 #include "instance_set_pass.h"
@@ -22,6 +22,7 @@ namespace {
 
 void destroy_buffers(const RenderDevice *dev, InstanceSetSlot &slot) noexcept {
   dev->destroy_storage_buffer(slot.instances);
+  dev->destroy_storage_buffer(slot.words);
   dev->destroy_storage_buffer(slot.arguments);
 }
 
@@ -38,10 +39,15 @@ bool create_buffers(const RenderDevice *dev, InstanceSetSlot &slot,
   slot.instances =
       dev->create_storage_buffer(set.count * kInstanceElements,
                                  StorageBufferUse::Instances, set.instances);
-  slot.arguments = dev->create_storage_buffer(
-      set.count * kInstanceSetViews * kIndirectDrawElements,
-      StorageBufferUse::IndirectArgs, nullptr);
+  slot.words = dev->create_storage_buffer(
+      instance_list_elements(kInstanceSetViews, set.count),
+      StorageBufferUse::GpuWords, nullptr);
+  slot.arguments =
+      dev->create_storage_buffer(kInstanceSetViews * kIndirectDrawElements,
+                                 StorageBufferUse::IndirectArgs, nullptr);
+  slot.countersCleared = false;
   return (slot.instances != kInvalidDeviceStorageBuffer) &&
+         (slot.words != kInvalidDeviceStorageBuffer) &&
          (slot.arguments != kInvalidDeviceStorageBuffer);
 }
 
@@ -117,15 +123,19 @@ void age_slots(const RenderDevice *dev, InstanceSetStorage &storage,
   }
 }
 
-/// The culled draw of `set` in `slot`, its whole index range at once: a
-/// set has one material for every section of its mesh.
+/// The camera's culled draw of `set` in `slot`, its whole index range at
+/// once: a set has one material for every section of its mesh.
 InstanceCullDraw cull_draw(const InstanceSetSlot &slot,
                            const InstanceSetDraw &set,
                            const GpuMesh &mesh) noexcept {
   InstanceCullDraw draw{};
   draw.instances = slot.instances;
+  draw.words = slot.words;
   draw.arguments = slot.arguments;
   draw.instanceCount = set.count;
+  draw.capacity = slot.capacity;
+  draw.views = kInstanceSetViews;
+  draw.view = 0U;
   draw.section.firstIndex = 0U;
   draw.section.indexCount = mesh.indexCount;
   draw.boundsCenter = mesh.boundsCenter;
@@ -211,11 +221,14 @@ void flush_instance_set_pass(FrameFlushContext &ctx, InstanceSetResources &pass,
                    "kept; it is not drawn");
       continue;
     }
+    if (!slot->countersCleared) {
+      slot->countersCleared = record_instance_list_clear(
+          ctx.dev, pass.cull, slot->words, kInstanceSetViews);
+    }
     const InstanceCullDraw draw = cull_draw(*slot, set, *mesh);
-    if (record_instance_cull(ctx.dev, pass.cull, draw, frustum)) {
+    if (slot->countersCleared &&
+        record_instance_cull(ctx.dev, pass.cull, draw, frustum)) {
       storage.viewDraws[i] = draw;
-      storage.viewSlots[i] =
-          static_cast<std::uint16_t>(slot - storage.slots.data());
     }
   }
   storage.viewCount = count;

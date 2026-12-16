@@ -37,9 +37,7 @@ bool record_instance_set_cascades(
           ((set.layers & lightLayers) == 0U)) {
         continue;
       }
-      draw.firstDraw =
-          instance_set_first_draw(1U + static_cast<std::uint32_t>(c),
-                                  storage.slots[storage.viewSlots[i]].capacity);
+      draw.view = kInstanceSetCascadeView + static_cast<std::uint32_t>(c);
       if (record_instance_cull(ctx.dev, pass.cull, draw, frustum)) {
         storage.cascadeDraws[c][i] = draw;
       }

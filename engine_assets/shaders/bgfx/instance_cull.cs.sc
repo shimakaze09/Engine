@@ -1,29 +1,31 @@
 // GPU instance culling: one thread per instance of the Instances buffer
 // at unit 0 (render_device.h's kInstanceElements vec4s each, the model's
 // columns first) tests the instance's world-space bounds against the six
-// planes of a view's frustum, and writes its own indexed draw into the
-// IndirectArgs buffer at unit 1, at the view's first draw plus its own
-// index: the mesh section's run of indices, one
-// instance when any of the box lies inside every plane and none when it
-// lies wholly behind one, and itself as the draw's first instance. The
-// test is math::frustum_excludes_box's, on the box math::transform_aabb
-// gives the mesh's local bounds under the instance's model.
+// planes of a view's frustum, and appends each instance it keeps to the
+// view's list in the GpuWords buffer at unit 1 (instance_list.sh), taking
+// its slot from the view's counter with an atomic add. An instance is kept
+// when any of its box lies inside every plane and dropped when the box
+// lies wholly behind one: math::frustum_excludes_box's test, on the box
+// math::transform_aabb gives the mesh's local bounds under the instance's
+// model. instance_list_args.cs.sc then turns the counter into the view's
+// draw.
 //
 // u_cullPlanes: the frustum's planes, normal in .xyz and offset in .w, as
 // math::Frustum holds them. u_cullCenter.xyz and u_cullExtents.xyz: the
-// mesh's local bounds; u_cullCenter.w: the view's first draw, as a float a
-// uint holds whole. u_cullDraw: the section's index count, first index
-// and base vertex, then the instance count, as floats a uint holds whole.
+// mesh's local bounds. u_cullDraw.w: the instance count. u_instanceList:
+// the view's list, as instance_list.sh reads it.
 
 #include <bgfx_compute.sh>
+#include "instance_list.sh"
 
 BUFFER_RO(instances, vec4, 0);
-BUFFER_WO(drawArgs, uvec4, 1);
+BUFFER_RW(words, uint, 1);
 
 uniform vec4 u_cullPlanes[6];
 uniform vec4 u_cullCenter;
 uniform vec4 u_cullExtents;
 uniform vec4 u_cullDraw;
+uniform vec4 u_instanceList;
 
 NUM_THREADS(64, 1, 1)
 void main()
@@ -41,17 +43,18 @@ void main()
 	vec3 halfLocal = u_cullExtents.xyz;
 	vec3 centre = c0 * local.x + c1 * local.y + c2 * local.z + c3;
 	vec3 extents = abs(c0) * halfLocal.x + abs(c1) * halfLocal.y + abs(c2) * halfLocal.z;
-	uint visible = 1u;
+	bool visible = true;
 	for (int p = 0; p < 6; ++p) {
 		vec4 plane = u_cullPlanes[p];
 		// The box's corner furthest along the normal.
 		vec3 corner = centre + sign(plane.xyz) * extents;
 		if (dot(plane.xyz, corner) + plane.w < 0.0) {
-			visible = 0u;
+			visible = false;
 		}
 	}
-	uint slot = (uint(u_cullCenter.w) + i) * 2u;
-	drawArgs[slot] = uvec4(uint(u_cullDraw.x), visible, uint(u_cullDraw.y),
-	                       uint(u_cullDraw.z));
-	drawArgs[slot + 1u] = uvec4(i, 0u, 0u, 0u);
+	if (visible) {
+		uint slot;
+		atomicFetchAndAdd(words[instance_list_counter(u_instanceList)], 1u, slot);
+		words[instance_list_base(u_instanceList) + slot] = i;
+	}
 }

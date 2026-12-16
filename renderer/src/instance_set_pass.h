@@ -1,7 +1,7 @@
 // Declares the instance-set pass: the buffers the renderer keeps for each
 // GPU instance set (instance_set.h), uploaded only when a set's content
-// changes, and the per-view culling dispatch that writes each set's draw
-// arguments before the G-buffer pass draws them.
+// changes, and the per-view culling dispatches that write each set's
+// instance lists and draws before the G-buffer pass draws them.
 
 #pragma once
 
@@ -19,33 +19,30 @@ namespace engine::renderer {
 struct BackendState;
 struct FrameFlushContext;
 
-/// The views that cull a set, each into its own run of the set's draws:
-/// the camera (run 0), then the directional cascades (run 1 + cascade).
+/// The views that cull a set, each into its own list and draw: the camera
+/// (view 0), then the directional cascades (view 1 + cascade).
 inline constexpr std::uint32_t kInstanceSetViews = 1U + kShadowCascadeCount;
 
-static_assert(kInstanceSetViews * kMaxInstanceSetInstances <=
-                  kMaxInstanceCullValue,
-              "every view's run of a full set must start where a float "
-              "uniform holds it whole");
+/// The first cascade's view.
+inline constexpr std::uint32_t kInstanceSetCascadeView = 1U;
 
-/// The first draw of `view`'s run in a set's arguments holding `capacity`
-/// draws a run.
-constexpr std::uint32_t instance_set_first_draw(std::uint32_t view,
-                                                std::uint32_t capacity) {
-  return view * capacity;
-}
+static_assert(kMaxInstanceSetInstances <= kMaxInstanceCullValue,
+              "a full set's count travels as a float uniform held whole");
 
 /// One set's buffers, kept across frames under its key.
 struct InstanceSetSlot final {
   std::uint64_t key = 0ULL;
   std::uint64_t contentHash = 0ULL;
   DeviceStorageBufferHandle instances{};
-  /// kInstanceSetViews runs of `capacity` draws, one a view: the camera's
-  /// first, then each directional cascade's, so no dispatch overwrites
-  /// what another view's draw reads.
+  /// A list of up to `capacity` instances per view, each view's own, so no
+  /// dispatch overwrites what another view's draw reads (instance_list.sh).
+  DeviceStorageBufferHandle words{};
+  /// A draw per view, in view order.
   DeviceStorageBufferHandle arguments{};
   /// Instances the buffers hold room for.
   std::uint32_t capacity = 0U;
+  /// Whether the lists' counters were zeroed since the buffers were made.
+  bool countersCleared = false;
   /// Views prepared since a list last named this set; at
   /// kInstanceSetIdleViews its buffers are released.
   std::uint32_t idleViews = 0U;
@@ -63,9 +60,6 @@ struct InstanceSetStorage final {
   std::array<InstanceCullDraw, kMaxInstanceSets> viewDraws =
       std::array<InstanceCullDraw, kMaxInstanceSets>();
   std::size_t viewCount = 0U;
-  /// For each entry the camera culled: its slot, for its cascade buffers.
-  std::array<std::uint16_t, kMaxInstanceSets> viewSlots =
-      std::array<std::uint16_t, kMaxInstanceSets>();
   /// For each cascade and entry: its culled caster draw, valid only when
   /// that cascade's dispatch was recorded.
   std::array<std::array<InstanceCullDraw, kMaxInstanceSets>,
