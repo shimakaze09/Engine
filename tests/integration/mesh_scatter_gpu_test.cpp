@@ -5,8 +5,10 @@
 // and the same seed again covers the same ones.
 //
 // Where the device draws GPU instance sets (renderer_draws_instance_sets),
-// the scatter drawn as a set, culled and drawn indirectly, covers exactly
-// the pixels the same scatter drawn as draw commands covers
+// the scatter drawn as a set, culled and drawn indirectly through the
+// camera's list of the instances it kept (wider than the view, so the list
+// holds some of them), covers exactly the pixels the same scatter drawn as
+// draw commands covers
 // (r_instance_sets off), and every other pixel matches within one shadow
 // filter tap, the set's shadows cast into the directional cascades by the
 // set itself; the frame counts one set draw and at least one cascade set
@@ -214,6 +216,10 @@ int check_instance_sets(engine::EnginePipeline &pipeline, World &world,
     return 61;
   }
   scatter.randomYaw = false;
+  // Wider than the camera sees, so the camera's list holds only some of
+  // the instances, and a draw that fetched instances by anything but the
+  // list would place them elsewhere.
+  scatter.size = engine::math::Vec3(30.0F, 0.0F, 30.0F);
   // Every frame redraws its cascades, so the captured one counts the set's
   // cascade draws rather than reusing a cached map.
   engine::tests::checked(engine::core::cvar_set_bool("r_shadow_cache", false),

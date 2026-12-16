@@ -379,23 +379,27 @@ See the `serialization` skill for the procedure.
   stages read through `bind_storage_buffer` as a dispatch does: a dispatch
   can turn the counter into a draw's instance count and the draw fetch
   each instance through the list
-  (`engine_integration_storage_words_gpu`). The engine's own such dispatch (`instance_cull.h`, a compute program the
-  shader system loads and reloads as it does a draw program) keeps an
+  (`engine_integration_storage_words_gpu`). The engine's own culling
+  (`instance_cull.h`, compute programs the shader system loads and
+  reloads as it does a draw program) works that way: a dispatch keeps an
   instance while its bounds reach inside every plane of a view's frustum,
-  the CPU's `frustum_excludes_box` test, so 100,000 instances are culled
-  and drawn with the same device calls as 1,000
+  the CPU's `frustum_excludes_box` test, and appends it to the view's
+  list of the set's instances; a second turns the list into the view's
+  one indexed draw and zeroes its counter; and the draw's vertex stage
+  (`instance_list_fetch.sh`, the INSTANCE_LIST variants) fetches each
+  instance through the list. 100,000 instances are culled and drawn with
+  the same device calls as 1,000
   (`engine_integration_instance_cull_gpu`). Its first producer is the
   Mesh Scatter: the runtime's `SceneInstanceSets` writes each scatter's
   instances into an `InstanceSetList` only when their content hash
-  changes, the renderer's "instance sets" row keeps two buffers per set
-  under its key (the instances, and the draw arguments with a run of a
-  draw per instance for each view that culls the set), uploads on a
-  changed hash and records each set's dispatch against the view's
-  frustum before the G-buffer pass, which draws the survivors
-  indirectly. The row runs before the shadows row,
-  whose directional cascades record a dispatch per set and cascade
-  against the cascade's caster frustum and draw each set with the
-  instanced depth program; render prep leaves the camera draws to the
+  changes, the renderer's "instance sets" row keeps three buffers per
+  set under its key (the instances, a list per view that culls the set,
+  and a draw per view), uploads on a changed hash and records each set's
+  dispatches against the view's frustum before the G-buffer pass, which
+  draws the camera's list indirectly. The row runs before the shadows
+  row, whose directional cascades record dispatches per set and cascade
+  against the cascade's caster frustum and draw each cascade's list with
+  the instance-list depth program; render prep leaves the camera draws to the
   set and marks the scatter's remaining shadow casters `kPassSetInstance`,
   which the cascades skip while they draw the set and the spot, point,
   probe and capture passes still take (`engine_integration_mesh_scatter_gpu`,

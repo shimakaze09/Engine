@@ -487,9 +487,13 @@ engine_instance_sets(const BackendState &backend) noexcept {
 
 bool renderer_draws_instance_sets() noexcept {
   const BackendState &backend = backend_state();
+  const GBufferPassResources *gbuffer =
+      available_row_state<GBufferPassResources>(backend.framePasses,
+                                                kGBufferIndex);
   return backend.cvars.instanceSets.get_bool(true) &&
          view_uses_deferred(backend) &&
-         (engine_instance_sets(backend) != nullptr);
+         (engine_instance_sets(backend) != nullptr) && (gbuffer != nullptr) &&
+         (gbuffer->listProgram != kInvalidDeviceProgram);
 }
 
 const PresentProgram *

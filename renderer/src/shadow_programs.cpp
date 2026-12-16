@@ -203,18 +203,30 @@ void load_skinned(ShadowPrograms &programs, const RenderDevice *dev) noexcept {
                     "meshes cast bind-pose shadows");
 }
 
-/// The INSTANCED depth variant, which only needs the depth family; without
-/// it a GPU instance set's casters draw as draw commands.
+/// Resolves the instance-list depth program and its list parameter.
+bool resolve_instanced(ShadowPrograms &programs,
+                       const RenderDevice *dev) noexcept {
+  if (!resolve_depth(programs.instanced, dev)) {
+    return false;
+  }
+  bool ok = true;
+  programs.instancedList =
+      required_param(&ok, dev, programs.instanced.program, "u_instanceList");
+  return ok;
+}
+
+/// The INSTANCE_LIST depth variant, which only needs the depth family;
+/// without it a GPU instance set's casters draw as draw commands.
 void load_instanced(ShadowPrograms &programs,
                     const RenderDevice *dev) noexcept {
   if (!programs.depthAvailable) {
     return;
   }
-  const ShaderDefine instancedDefine{"INSTANCED", "1"};
+  const ShaderDefine listDefine{"INSTANCE_LIST", "1"};
   programs.instanced.shader = load_configured_shader_variant(
-      "shadow_depth.vert", "shadow_depth.frag", &instancedDefine, 1U);
+      "shadow_depth.vert", "shadow_depth.frag", &listDefine, 1U);
   if ((programs.instanced.shader != kInvalidShaderProgram) &&
-      resolve_depth(programs.instanced, dev)) {
+      resolve_instanced(programs, dev)) {
     return;
   }
   if (programs.instanced.shader != kInvalidShaderProgram) {
@@ -275,7 +287,7 @@ bool resolve_shadow_programs(ShadowPrograms &programs,
                              resolve_point(programs.point, dev),
                          true, "point shadows");
   if ((programs.instanced.shader != kInvalidShaderProgram) &&
-      !resolve_depth(programs.instanced, dev)) {
+      !resolve_instanced(programs, dev)) {
     programs.instanced.program = kInvalidDeviceProgram;
   }
   if ((programs.skinned.shader != kInvalidShaderProgram) &&

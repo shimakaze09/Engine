@@ -274,14 +274,15 @@ void draw_gbuffer_batch(GBufferDraw &draw,
 }
 
 /// Draws the view's instance sets the set pass culled, each with one
-/// indirect draw through the instanced program, whose per-instance stream
-/// the set's buffer is. A set the pass did not cull is not drawn.
+/// indirect draw through the instance-list program, which fetches each
+/// instance through the camera's list. A set the pass did not cull is not
+/// drawn.
 void draw_instance_sets(GBufferDraw &draw,
                         const InstanceSetResources &sets) noexcept {
   const FrameFlushContext &ctx = draw.ctx;
   const InstanceSetList *list = ctx.viewDesc->instanceSets;
   const RenderDevice *dev = ctx.dev;
-  if ((draw.pass.instancedProgram == kInvalidDeviceProgram) ||
+  if ((draw.pass.listProgram == kInvalidDeviceProgram) ||
       (sets.storage == nullptr) || !instance_set_list_draws(list)) {
     return;
   }
@@ -300,8 +301,8 @@ void draw_instance_sets(GBufferDraw &draw,
     command.receiveShadows = set.receiveShadows;
     upload_material(draw, draw.pass.base, command);
     upload_mesh_streams(dev, draw.pass.base.streams, *mesh);
-    dev->bind_program(draw.pass.instancedProgram);
-    draw_culled_instances(dev, mesh->geometry, culled);
+    dev->bind_program(draw.pass.listProgram);
+    draw_listed_instances(dev, mesh->geometry, culled, draw.pass.listParam);
     dev->bind_program(draw.pass.base.program);
     ++draw.ctx.frameStats.drawCalls;
     ++draw.ctx.frameStats.instanceSetDraws;
