@@ -528,6 +528,13 @@ enum class StorageBufferUse : std::uint8_t {
   // instance; a dispatch reads it, and draw_instances_indirect draws it as
   // its draws' instance stream.
   Instances = 3,
+  // A dispatch reads and writes it as 32-bit unsigned words, four to an
+  // element, atomics included (a shader's `BUFFER_RW(name, uint, unit)`),
+  // and a draw's stages read it the same way (`BUFFER_RO`): a counter a
+  // dispatch appends to, and the list it appends. Like GpuWritten, the CPU
+  // never writes it, and its words are undefined until a dispatch writes
+  // them.
+  GpuWords = 4,
 };
 
 /// Bytes in one storage buffer element: a vec4 of 32-bit floats, the one
@@ -792,10 +799,12 @@ struct RenderDevice final {
       const void *data, std::ptrdiff_t size, const void *meta,
       std::ptrdiff_t metaSize) noexcept = nullptr;
   // A storage buffer of `elementCount` vec4 elements
-  // (kStorageElementBytes each) written as `use` says. A CpuWritten or
+  // (kStorageElementBytes each; a GpuWords buffer's hold four words)
+  // written as `use` says. A CpuWritten or
   // Instances buffer starts as `initial` (elementCount * 4 floats) when
   // it is set and zeroed otherwise; a GpuWritten or IndirectArgs one takes
-  // no `initial`. Invalid handle (logged) for a zero count, `initial` on a
+  // no `initial`, nor does a GpuWords one. Invalid handle (logged) for a
+  // zero count, `initial` on a
   // buffer the GPU writes, an IndirectArgs count that is not a whole
   // number of draws, an Instances count that is not a whole number of
   // instances, either without caps.drawIndirect, or when the device
