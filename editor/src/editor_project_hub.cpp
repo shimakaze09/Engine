@@ -18,6 +18,8 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <memory>
+#include <new>
 #include <span>
 #include <string>
 #include <system_error>
@@ -698,10 +700,36 @@ bool project_display_name(const char *path, char *out,
   return true;
 }
 
+namespace {
+
+/// Reads the open project's name into the session: its document's, or its
+/// file's stem when the document cannot be read.
+void read_project_name() noexcept {
+  char *out = editor_session().projectName;
+  const std::size_t capacity = sizeof(EditorSession::projectName);
+  out[0] = '\0';
+  if (!has_open_project()) {
+    return;
+  }
+  const char *file = active_config().projectFile;
+  std::unique_ptr<content::ProjectDocument> document(
+      new (std::nothrow) content::ProjectDocument());
+  if ((document != nullptr) &&
+      content::read_project_document(file, document.get()).has_value() &&
+      (document->name[0] != '\0')) {
+    std::snprintf(out, capacity, "%s", document->name);
+    return;
+  }
+  static_cast<void>(project_display_name(file, out, capacity));
+}
+
+} // namespace
+
 void project_hub_note_open_project() noexcept {
   if (has_open_project()) {
     recent_list_add(&g_recentProjects, active_config().projectFile);
   }
+  read_project_name();
 }
 
 void project_hub_seed_bundled_sample() noexcept {

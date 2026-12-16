@@ -1134,8 +1134,8 @@ Preferences lists its pages, Appearance with the theme as picture cards, Font,
 Scene View, Autosave and Keyboard, down its left side, as macOS's System
 Settings does: `engine_unit_editor_preferences_panel`), the Facet top bar
 (`editor_chrome.h`: the mark and menus, the play controls and simulation speed
-centred, and on the right the document chip, whose Save button shows only while
-the scene has unsaved changes, and Preferences, then, while
+centred, and on the right the open project's name, as Unreal's title bar shows
+it, the scene's name and unsaved mark heading the Entities panel, then, while
 `editor.custom_frame` is on (the default on Windows and Linux; Window Frame on
 Edit > Preferences' Appearance page), the window's own minimize, maximize and
 close, the bar being the window's title bar, moving it from every stretch
