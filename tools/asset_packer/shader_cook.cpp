@@ -88,20 +88,47 @@ const char *shaderc_stage_letter(ShaderStage stage) {
   }
 }
 
-/// Whether `profile` cooks entries of `stage`: every profile cooks the
-/// draw stages, and only those whose API has one cook compute.
-bool profile_cooks_stage(const ShaderProfile &profile, ShaderStage stage) {
-  return (stage != ShaderStage::Compute) || profile.compute;
-}
-
 /// One manifest entry: a .sc source, its stage, the runtime output stem,
-/// and its variant define sets.
+/// its variant define sets, and whether it is a draw stage that reads
+/// storage buffers (`"storage": true`), which only an API with a compute
+/// stage has.
 struct ShaderEntry final {
   std::string source{};
   ShaderStage stage = ShaderStage::Fragment;
   std::string output{};
   std::vector<std::vector<std::string>> variants{};
+  bool storage = false;
 };
+
+/// Whether `profile` cooks `entry`: every profile cooks the draw stages,
+/// and only those whose API has a compute stage cook compute stages and
+/// draw stages that read storage buffers.
+bool profile_cooks_entry(const ShaderProfile &profile,
+                         const ShaderEntry &entry) {
+  return ((entry.stage != ShaderStage::Compute) && !entry.storage) ||
+         profile.compute;
+}
+
+/// Reads entry `i`'s optional "storage" flag into `shader`; false, with
+/// the reason printed, when it is present and not a boolean, or set on a
+/// compute stage, which reads storage whatever it says.
+bool read_storage_flag(engine::core::JsonParser &parser,
+                       const engine::core::JsonValue &entry, std::size_t i,
+                       ShaderEntry *shader) {
+  engine::core::JsonValue field{};
+  if (!parser.get_object_field(entry, "storage", &field)) {
+    return true;
+  }
+  if (!parser.as_bool(field, &shader->storage) ||
+      (shader->stage == ShaderStage::Compute)) {
+    std::fprintf(stderr,
+                 "shader cook: entry %zu \"storage\" must be a boolean on a "
+                 "vertex or fragment entry\n",
+                 i);
+    return false;
+  }
+  return true;
+}
 
 /// FNV-1a over a string, continuing from a running hash, then one 0xFF
 /// separator byte so adjacent fields cannot alias: without it, hashing
@@ -319,6 +346,9 @@ bool read_manifest(const char *manifestPath,
     }
     if (shader.variants.empty()) {
       std::fprintf(stderr, "shader cook: entry %zu has no variants\n", i);
+      return false;
+    }
+    if (!read_storage_flag(parser, entry, i, &shader)) {
       return false;
     }
     outEntries->push_back(std::move(shader));
@@ -761,7 +791,7 @@ int run_shader_cook(int argc, char **argv) {
   for (const ShaderEntry &entry : entries) {
     for (const std::vector<std::string> &variant : entry.variants) {
       for (const ShaderProfile &profile : profiles) {
-        if (!profile_cooks_stage(profile, entry.stage)) {
+        if (!profile_cooks_entry(profile, entry)) {
           continue;
         }
         outputs.push_back((std::filesystem::path(outDir) /
@@ -792,7 +822,7 @@ int run_shader_cook(int argc, char **argv) {
   for (const ShaderEntry &entry : entries) {
     for (const std::vector<std::string> &variant : entry.variants) {
       for (const ShaderProfile &profile : profiles) {
-        if (!profile_cooks_stage(profile, entry.stage)) {
+        if (!profile_cooks_entry(profile, entry)) {
           continue;
         }
         const std::string &finalPath = outputs[outputIndex];

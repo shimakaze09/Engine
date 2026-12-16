@@ -102,11 +102,22 @@ bool apply_storage_unit(std::uint8_t unit,
 
 /// Creates the bgfx buffer behind a storage buffer: a CpuWritten one
 /// filled from `initial` or zeroed (bgfx leaves new contents undefined),
-/// a GpuWritten one left for its first dispatch to fill.
+/// a GpuWritten or GpuWords one left for its first dispatch to fill.
 bgfx::DynamicVertexBufferHandle
 create_bgfx_storage(std::uint32_t elementCount, StorageBufferUse use,
                     const float *initial) noexcept {
   bgfx::VertexLayout layout{};
+  // A single-channel unsigned format, the one every backend takes atomics
+  // on: HLSL has none on a four-channel typed buffer.
+  if (use == StorageBufferUse::GpuWords) {
+    layout.begin()
+        .add(bgfx::Attrib::Position, 1, bgfx::AttribType::Float)
+        .end();
+    return bgfx::createDynamicVertexBuffer(elementCount * 4U, layout,
+                                           BGFX_BUFFER_COMPUTE_READ_WRITE |
+                                               BGFX_BUFFER_COMPUTE_FORMAT_32X1 |
+                                               BGFX_BUFFER_COMPUTE_TYPE_UINT);
+  }
   layout.begin().add(bgfx::Attrib::Position, 4, bgfx::AttribType::Float).end();
   constexpr std::uint16_t kFormat =
       BGFX_BUFFER_COMPUTE_FORMAT_32X4 | BGFX_BUFFER_COMPUTE_TYPE_FLOAT;

@@ -1,7 +1,8 @@
 // Verifies the packer's bgfx shader cook (#138 Phase C) through the
 // production CLI: a full cook commits every manifest output plus the
-// cook stamp, a compute entry cooks for every profile whose API has a
-// compute stage and for no other, an unchanged re-run skips as up to date, two independent
+// cook stamp, a compute entry, and a draw-stage entry marked as reading
+// storage, cook for every profile whose API has a compute stage and for
+// no other, an unchanged re-run skips as up to date, two independent
 // cooks are byte-identical (determinism), a source edit recooks through
 // the stamp, and a failing shaderc leaves no stamp so a partial
 // generation is never certified.
@@ -122,6 +123,18 @@ int main() {
              "NUM_THREADS(64, 1, 1)\nvoid main()\n{\n"
              "\tprobeData[gl_GlobalInvocationID.x] = vec4_splat(1.0);\n}\n";
   }
+  // And a vertex stage reading a storage buffer, marked "storage".
+  {
+    std::ofstream probe(sources / "storage_probe.vs.sc");
+    probe << "$input a_position\n\n"
+             "// Storage cook probe: a vertex stage reading a storage "
+             "buffer, cooked only where compute is.\n\n"
+             "#include <bgfx_compute.sh>\n\n"
+             "BUFFER_RO(probeWords, uint, 0);\n\n"
+             "void main() {\n"
+             "    float word = float(probeWords[uint(gl_InstanceID)]);\n"
+             "    gl_Position = vec4(a_position.xy, word, 1.0);\n}\n";
+  }
   {
     std::vector<char> text = read_file(manifest);
     const std::string needle = "\"shaders\": [";
@@ -137,7 +150,10 @@ int main() {
                 "\"variants\": [[]]},"
                 "\n    {\"source\": \"compute_probe.cs.sc\", \"type\": "
                 "\"compute\", \"output\": \"compute_probe.comp\", "
-                "\"variants\": [[]]},");
+                "\"variants\": [[]]},"
+                "\n    {\"source\": \"storage_probe.vs.sc\", \"type\": "
+                "\"vertex\", \"output\": \"storage_probe.vert\", "
+                "\"variants\": [[]], \"storage\": true},");
     std::ofstream out(manifest, std::ios::binary | std::ios::trunc);
     out.write(body.data(), static_cast<std::streamsize>(body.size()));
   }
@@ -187,6 +203,16 @@ int main() {
     }
     t.check(!fs::exists(outA / "compute_probe.comp.default.essl.bin"),
             "no essl compute stage is cooked");
+    for (const char *profile : computeProfiles) {
+      const std::vector<char> storage =
+          read_file(outA / ("storage_probe.vert.default." +
+                            std::string(profile) + ".bin"));
+      t.check((storage.size() > 3U) && (storage[0] == 'V') &&
+                  (storage[1] == 'S') && (storage[2] == 'H'),
+              "a storage-reading vertex stage cooks where compute is");
+    }
+    t.check(!fs::exists(outA / "storage_probe.vert.default.essl.bin"),
+            "no essl storage-reading stage is cooked");
   }
   const std::vector<char> firstBytes = read_file(sample);
   t.check(!firstBytes.empty(), "cooked binary non-empty");
