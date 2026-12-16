@@ -27,9 +27,10 @@ RecentList &recent_projects() noexcept;
 bool project_display_name(const char *path, char *out,
                           std::size_t capacity) noexcept;
 
-/// Records the project the editor was started with at the front of the
-/// recent list; nothing when no project is open. Called once at editor
-/// startup.
+/// Records the project the editor was started with: at the front of the
+/// recent list, and its name in the session (EditorSession::projectName),
+/// for the top bar and the window title; nothing, the name empty, when no
+/// project is open. Called once at editor startup.
 void project_hub_note_open_project() noexcept;
 
 /// With no recent projects at all, lists the sample beside the executable,

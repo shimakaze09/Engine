@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <memory>
 
+#include "engine/content/project_document.h"
 #include "engine/editor/command_history.h"
 #include "engine/editor/editor_camera.h"
 #include "engine/math/transform.h"
@@ -279,6 +280,10 @@ struct EditorSession final {
   /// The docked panel that last had focus; Scene until one is focused.
   EditorPanel lastFocusedPanel = EditorPanel::Scene;
   char lastAppliedWindowTitle[640] = {};
+  /// The open project's name, as its document gives it (or its file's
+  /// stem when the document cannot be read); empty without a project. Read
+  /// once at startup, since opening another project restarts the editor.
+  char projectName[content::kProjectNameCapacity] = {};
   SceneDocumentState document{};
   ContentBrowserState contentBrowser{};
   ReferencePickerState pickers{};

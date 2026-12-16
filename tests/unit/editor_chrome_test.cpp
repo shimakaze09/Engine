@@ -1,13 +1,13 @@
 // Verifies the editor's top bar (editor/src/editor_chrome.h) on headless
-// ImGui frames: it names the scene and shows neither "Edited" nor a Save
-// button while the scene is saved, and both once it has changes, Save
-// running the save action (a new scene's Save As dialog); the Play button
-// plays and, now reading Stop, stops; and the Preferences button toggles
-// the Preferences window. The status bar (#747) shows nothing on the left
-// while the Log holds no warning, then the latest warning or error, cut
-// to fit, which opens and focuses the Log when clicked; and it reads the
-// play state. As the window's title bar, the top bar moves the window
-// from its empty stretches and from none of its menus or buttons.
+// ImGui frames: it names the open project, and not the scene, whether the
+// scene is saved or has changes, with no Save button and no Preferences
+// button (both on the menus); the Play button plays and, now reading
+// Stop, stops. The status bar (#747) shows nothing on the left while the
+// Log holds no warning, then the latest warning or error, cut to fit,
+// which opens and focuses the Log when clicked; and it reads the play
+// state. As the window's title bar, the top bar moves the window from its
+// empty stretches and the project's name and from none of its menus or
+// buttons.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -143,48 +143,34 @@ void check_caption() noexcept {
   check(menusTake && gapMoves,
         "the menus take the mouse and the stretch after them moves the window");
   const ImVec2 play = find_in_bar("##play_stop");
-  const ImVec2 preferences = find_in_bar("##preferences");
   check((play.x >= 0.0F) &&
             (caption_hit(play) == engine::core::WindowHit::Client),
         "the play button takes the mouse");
-  check((preferences.x >= 0.0F) &&
-            (caption_hit(preferences) == engine::core::WindowHit::Client),
-        "Preferences takes the mouse");
+  // The project's name sits just left of the window's controls.
+  const float right = bar->Pos.x + bar->Size.x - window_controls_width() -
+                      editor_px(10.0F) - editor_px(12.0F);
+  check(caption_hit(ImVec2(right, y)) == engine::core::WindowHit::Caption,
+        "the project's name moves the window");
 }
 
-void cancel_pending_dialog() noexcept {
-  const engine::core::FileDialogTicket ticket =
-      editor_session().document.activeDialog;
-  if (ticket != engine::core::kNoFileDialog) {
-    static_cast<void>(
-        engine::core::platform_answer_scripted_file_dialog(ticket, nullptr));
-    scene_document_poll_dialog_result();
-  }
-}
-
-void check_document_chip(World &world) noexcept {
+void check_project_chip(World &world) noexcept {
+  std::snprintf(editor_session().projectName,
+                sizeof(editor_session().projectName), "%s", "Lighthouse");
   check(perform_scene_new(), "a new scene");
   const std::string clean = frame();
-  check(!scene_document_is_dirty() &&
-            has(clean, scene_document_display_name()) &&
-            !has(clean, "Edited"),
-        "a saved scene shows its name and no Edited");
-  check(find_in_bar("##save_scene").x < 0.0F,
-        "a saved scene shows no Save button");
+  check(has(clean, "Lighthouse") &&
+            !has(clean, scene_document_display_name()) && !has(clean, "Edited"),
+        "the bar names the project, not the scene");
 
   // An edit outside the command history, as an agent's is, which the
   // document counts as unsaved.
   check(add_named(world, "Lantern") != kInvalidEntity, "an edit");
   editor_session().document.unrecordedEdit = true;
   const std::string dirty = frame();
-  check(scene_document_is_dirty() && has(dirty, "Edited"),
-        "a scene with changes reads Edited");
-  const ImVec2 save = find_in_bar("##save_scene");
-  check(save.x >= 0.0F, "a scene with changes shows its Save button");
-  click(save);
-  check(editor_session().document.activeDialog != engine::core::kNoFileDialog,
-        "Save on an untitled scene opens Save As");
-  cancel_pending_dialog();
+  check(scene_document_is_dirty() && has(dirty, "Lighthouse") &&
+            !has(dirty, "Edited"),
+        "a scene with changes leaves the bar naming the project");
+  check(find_in_bar("##save_scene").x < 0.0F, "the bar holds no Save button");
 }
 
 void check_play_button(World &world) noexcept {
@@ -199,15 +185,9 @@ void check_play_button(World &world) noexcept {
         "the same button, now Stop, stops");
 }
 
-void check_preferences_button() noexcept {
-  const ImVec2 gear = find_in_bar("##preferences");
-  check(gear.x >= 0.0F, "the Preferences button is in the bar");
-  const bool before =
-      engine::core::cvar_get_bool("editor.show_preferences", false);
-  click(gear);
-  check(engine::core::cvar_get_bool("editor.show_preferences", false) !=
-            before,
-        "the Preferences button toggles the window");
+void check_no_preferences_button() noexcept {
+  check(find_in_bar("##preferences").x < 0.0F,
+        "the bar holds no Preferences button");
 }
 
 /// Draws one frame of the status bar and returns the text it rendered.
@@ -332,9 +312,9 @@ int main() {
   }
   editor_set_world(world.get());
 
-  check_document_chip(*world);
+  check_project_chip(*world);
   check_play_button(*world);
-  check_preferences_button();
+  check_no_preferences_button();
   check_caption();
   check_status_bar();
   check_saved_time();

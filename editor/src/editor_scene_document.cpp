@@ -889,8 +889,8 @@ void scene_document_update_window_title() noexcept {
   if (!has_open_project()) {
     std::snprintf(title, sizeof(title), "Engine - Projects");
   } else {
-    std::snprintf(title, sizeof(title), "Engine Editor - %s%s",
-                  scene_document_display_name(),
+    std::snprintf(title, sizeof(title), "%s - %s%s - Engine Editor",
+                  editor_session().projectName, scene_document_display_name(),
                   scene_document_is_dirty() ? " *" : "");
   }
   if (std::strcmp(title, session.lastAppliedWindowTitle) == 0) {

@@ -46,6 +46,10 @@ void draw_recording_menu_items() noexcept {
   ImGui::EndMenu();
 }
 
+bool recording_status_shown() noexcept {
+  return runtime::play_recording_active() || runtime::play_replay_active();
+}
+
 void draw_recording_status() noexcept {
   const bool recording = runtime::play_recording_active();
   if (!recording && !runtime::play_replay_active()) {
