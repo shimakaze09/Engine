@@ -4,6 +4,9 @@
 #include "editor_component_registry.h"
 
 #include "editor_session.h"
+#include "engine/runtime/serialization_keys.h"
+
+#include <cstring>
 
 namespace engine::editor {
 
@@ -57,6 +60,27 @@ bool has_component_of_type(ComponentEditType type,
                            runtime::Entity entity) noexcept {
   ComponentEditSnapshot scratch{};
   return capture_component_snapshot(type, entity, &scratch);
+}
+
+bool find_component_edit_type(const char *sceneKey,
+                              ComponentEditType *out) noexcept {
+  struct Row final {
+    const char *key;
+    ComponentEditType type;
+  };
+#define ENGINE_ICR_KEY_ROW(Type, Key, GetFn, AddFn, RemoveFn)                  \
+  Row{runtime::Key, ComponentEditType::ENGINE_ICR_ALIAS(Type)},
+  static constexpr Row kRows[] = {
+      ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_ICR_KEY_ROW)};
+#undef ENGINE_ICR_KEY_ROW
+  for (const Row &row : kRows) {
+    if ((sceneKey != nullptr) && (out != nullptr) &&
+        (std::strcmp(sceneKey, row.key) == 0)) {
+      *out = row.type;
+      return true;
+    }
+  }
+  return false;
 }
 
 } // namespace engine::editor

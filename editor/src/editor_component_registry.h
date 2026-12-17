@@ -109,6 +109,11 @@ bool capture_component_snapshot(ComponentEditType type, runtime::Entity entity,
 bool apply_component_snapshot(ComponentEditType type, runtime::Entity entity,
                               bool exists,
                               const ComponentEditSnapshot &snapshot) noexcept;
+/// The component type a scene document names by `sceneKey` ("RigidBody");
+/// false, with `*out` untouched, when no persistent component is named so.
+bool find_component_edit_type(const char *sceneKey,
+                              ComponentEditType *out) noexcept;
+
 /// True when the entity currently carries a component of `type` (a
 /// presence-only probe built on capture_component_snapshot; the generic
 /// replacement for the old per-type get_ptr/has_X existence checks the Add

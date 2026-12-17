@@ -35,6 +35,7 @@
 #include "scripting_bridge_audio.h"
 #include "scripting_bridge_components.h"
 #include "scripting_bridge_effects.h"
+#include "scripting_bridge_joints.h"
 #include "scripting_bridge_navigation.h"
 
 #include <cstring>
@@ -412,127 +413,6 @@ bool scripting_sweep_capsule(runtime::World *world, float ax, float ay,
   return true;
 }
 
-/// Folds the native kInvalidJointId onto the bridge's single 0 failure
-/// sentinel; valid ids always carry a non-zero generation.
-std::uint32_t normalize_joint_id(physics::JointId id) noexcept {
-  return (id == physics::kInvalidJointId) ? 0U
-                                          : static_cast<std::uint32_t>(id);
-}
-
-/// True when both joint endpoints are live in `world`.
-bool joint_endpoints_alive(const runtime::World *world,
-                           runtime::Entity entityA,
-                           runtime::Entity entityB) noexcept {
-  return (world != nullptr) && world->is_alive(entityA) &&
-         world->is_alive(entityB);
-}
-
-std::uint32_t scripting_add_distance_joint(runtime::World *world,
-                                           runtime::Entity entityA,
-                                           runtime::Entity entityB,
-                                           float distance) noexcept {
-  if (!joint_endpoints_alive(world, entityA, entityB)) {
-    return 0U;
-  }
-  return normalize_joint_id(
-      runtime::add_distance_joint(*world, entityA, entityB, distance));
-}
-
-bool scripting_remove_joint(runtime::World *world,
-                            std::uint32_t jointId) noexcept {
-  if (world == nullptr) {
-    return false;
-  }
-  return runtime::remove_joint(*world, static_cast<physics::JointId>(jointId));
-}
-
-std::uint32_t scripting_add_hinge_joint(runtime::World *world,
-                                        runtime::Entity entityA,
-                                        runtime::Entity entityB, float pivotX,
-                                        float pivotY, float pivotZ,
-                                        float axisX, float axisY,
-                                        float axisZ) noexcept {
-  if (!joint_endpoints_alive(world, entityA, entityB)) {
-    return 0U;
-  }
-  const math::Vec3 pivot(pivotX, pivotY, pivotZ);
-  const math::Vec3 axis(axisX, axisY, axisZ);
-  return normalize_joint_id(
-      runtime::add_hinge_joint(*world, entityA, entityB, pivot, axis));
-}
-
-std::uint32_t scripting_add_ball_socket_joint(runtime::World *world,
-                                              runtime::Entity entityA,
-                                              runtime::Entity entityB,
-                                              float pivotX, float pivotY,
-                                              float pivotZ) noexcept {
-  if (!joint_endpoints_alive(world, entityA, entityB)) {
-    return 0U;
-  }
-  const math::Vec3 pivot(pivotX, pivotY, pivotZ);
-  return normalize_joint_id(
-      runtime::add_ball_socket_joint(*world, entityA, entityB, pivot));
-}
-
-std::uint32_t scripting_add_slider_joint(runtime::World *world,
-                                         runtime::Entity entityA,
-                                         runtime::Entity entityB, float axisX,
-                                         float axisY, float axisZ) noexcept {
-  if (!joint_endpoints_alive(world, entityA, entityB)) {
-    return 0U;
-  }
-  const math::Vec3 axis(axisX, axisY, axisZ);
-  return normalize_joint_id(
-      runtime::add_slider_joint(*world, entityA, entityB, axis));
-}
-
-std::uint32_t scripting_add_spring_joint(runtime::World *world,
-                                         runtime::Entity entityA,
-                                         runtime::Entity entityB,
-                                         float restLength, float stiffness,
-                                         float damping) noexcept {
-  if (!joint_endpoints_alive(world, entityA, entityB)) {
-    return 0U;
-  }
-  return normalize_joint_id(runtime::add_spring_joint(
-      *world, entityA, entityB, restLength, stiffness, damping));
-}
-
-std::uint32_t scripting_add_fixed_joint(runtime::World *world,
-                                        runtime::Entity entityA,
-                                        runtime::Entity entityB) noexcept {
-  if (!joint_endpoints_alive(world, entityA, entityB)) {
-    return 0U;
-  }
-  return normalize_joint_id(
-      runtime::add_fixed_joint(*world, entityA, entityB));
-}
-
-bool scripting_set_joint_limits(runtime::World *world, std::uint32_t jointId,
-                                float minLimit, float maxLimit) noexcept {
-  if (world == nullptr) {
-    return false;
-  }
-  return runtime::set_joint_limits(
-      *world, static_cast<physics::JointId>(jointId), minLimit, maxLimit);
-}
-
-void scripting_wake_body(runtime::World *world,
-                         runtime::Entity entity) noexcept {
-  if ((world == nullptr) || !world->is_alive(entity)) {
-    return;
-  }
-  runtime::wake_body(*world, entity);
-}
-
-bool scripting_is_sleeping(runtime::World *world,
-                           runtime::Entity entity) noexcept {
-  if ((world == nullptr) || !world->is_alive(entity)) {
-    return false;
-  }
-  return runtime::is_sleeping(*world, entity);
-}
-
 bool scripting_save_game_data(const char *slot, const char *payload,
                               std::size_t length) noexcept {
   return runtime::save_game_data(slot, payload, length);
@@ -615,6 +495,19 @@ core::AssetRef scripting_asset_ref_for_id(std::uint64_t assetId) noexcept {
   const content::AssetMetadata *metadata = content::find_asset_metadata(
       g_scriptingAssetDatabaseService->catalog, assetId);
   return (metadata != nullptr) ? metadata->ref : core::AssetRef{};
+}
+
+/// The catalog's id for a persistent identity; 0 when nil or when no
+/// catalogued asset carries it.
+std::uint64_t scripting_asset_id_for_ref(const core::AssetRef &ref) noexcept {
+  if (!core::asset_ref_is_valid(ref) ||
+      (g_scriptingAssetDatabaseService == nullptr) ||
+      (g_scriptingAssetDatabaseService->catalog == nullptr)) {
+    return content::kInvalidAssetId;
+  }
+  const content::AssetMetadata *metadata = content::find_asset_metadata_by_ref(
+      g_scriptingAssetDatabaseService->catalog, ref);
+  return (metadata != nullptr) ? metadata->assetId : content::kInvalidAssetId;
 }
 
 /// Records a committed script reload on the catalog, by the path's id.
@@ -1183,6 +1076,7 @@ scripting::RuntimeServices make_scripting_runtime_services() noexcept {
   s.has_convex_hull_payload = &scripting_has_convex_hull_payload;
   s.destroy_entity_op = &scripting_destroy_entity_op;
   s.asset_ref_for_id = &scripting_asset_ref_for_id;
+  s.asset_id_for_ref = &scripting_asset_id_for_ref;
   s.note_script_reloaded = &scripting_note_script_reloaded;
   s.find_script_component_op = &scripting_find_script_component_op;
   s.find_script_properties_op = &scripting_find_script_properties_op;
@@ -1213,16 +1107,7 @@ scripting::RuntimeServices make_scripting_runtime_services() noexcept {
   s.sweep_sphere = &scripting_sweep_sphere;
   s.sweep_box = &scripting_sweep_box;
   s.sweep_capsule = &scripting_sweep_capsule;
-  s.add_distance_joint = &scripting_add_distance_joint;
-  s.add_hinge_joint = &scripting_add_hinge_joint;
-  s.add_ball_socket_joint = &scripting_add_ball_socket_joint;
-  s.add_slider_joint = &scripting_add_slider_joint;
-  s.add_spring_joint = &scripting_add_spring_joint;
-  s.add_fixed_joint = &scripting_add_fixed_joint;
-  s.set_joint_limits = &scripting_set_joint_limits;
-  s.remove_joint = &scripting_remove_joint;
-  s.wake_body = &scripting_wake_body;
-  s.is_sleeping = &scripting_is_sleeping;
+  runtime::bind_scripting_joint_services(s);
   static_cast<scripting::AudioServices &>(s) =
       runtime::make_scripting_audio_services();
   runtime::fill_component_services(&s);

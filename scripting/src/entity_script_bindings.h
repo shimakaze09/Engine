@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "engine/core/entity.h"
@@ -16,6 +17,11 @@ using EntityScriptPushEntityHandleFn =
 using EntityScriptLogLuaErrorFn = void (*)(const char *context) noexcept;
 using EntityScriptRefreshLuaHookFn = void (*)() noexcept;
 using EntityScriptFileMtimeFn = std::int64_t (*)(const char *path) noexcept;
+/// Called as the behaviour at `behaviour` of `entity`, running the script
+/// at `path`, begins play, before its on_begin_play.
+using EntityScriptBeginBehaviourFn =
+    void (*)(core::Entity entity, const char *path,
+             std::size_t behaviour) noexcept;
 
 /// Stores callbacks supplied by scripting.cpp for entity script dispatch.
 struct EntityScriptBindingCallbacks final {
@@ -23,6 +29,7 @@ struct EntityScriptBindingCallbacks final {
   EntityScriptLogLuaErrorFn logLuaError = nullptr;
   EntityScriptRefreshLuaHookFn refreshLuaHook = nullptr;
   EntityScriptFileMtimeFn fileMtime = nullptr;
+  EntityScriptBeginBehaviourFn beginBehaviour = nullptr;
 };
 
 /// Binds the Lua state and callback hooks used by entity script modules,

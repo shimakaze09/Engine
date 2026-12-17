@@ -146,7 +146,7 @@ bool write_file(const char *path, const char *text) noexcept {
 
 void test_prefab() noexcept {
   const char *prefab =
-      "{\"version\":5,\"components\":{\"Transform\":{\"position\":"
+      "{\"version\":6,\"components\":{\"Transform\":{\"position\":"
       "[0,0,0],\"rotation\":[0,0,0,1],\"scale\":[1,1,1],\"parentId\":0},"
       "\"RigidBody\":{\"bodyType\":1,\"velocity\":[0,0,0],"
       "\"acceleration\":[0,0,0],\"angularVelocity\":[0,0,0],"

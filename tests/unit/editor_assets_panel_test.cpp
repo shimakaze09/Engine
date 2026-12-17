@@ -171,6 +171,21 @@ void check_rows() noexcept {
         "inside a folder the path reads Assets / props");
 }
 
+/// A session that starts in a remembered folder, with no history yet, still
+/// steps to the root from the Assets button, and back again.
+void check_restored_folder(const std::string &props) noexcept {
+  ContentBrowserState &browser = editor_session().contentBrowser;
+  browser.navHistory = ContentBrowserNavHistory{};
+  std::snprintf(browser.filter.folder, sizeof(browser.filter.folder), "%s",
+                props.c_str());
+  static_cast<void>(frame());
+  click(find_on_toolbar("Assets"));
+  check(folder()[0] == '\0',
+        "the Assets button goes to the root from a restored folder");
+  click(find_on_toolbar("##back"));
+  check(props == folder(), "and Back returns to the restored folder");
+}
+
 void check_navigation() noexcept {
   const ImVec2 assets = find_on_toolbar("Assets");
   check(assets.x >= 0.0F, "the path's Assets button is on the toolbar");
@@ -187,6 +202,14 @@ void check_navigation() noexcept {
   static_cast<void>(frame());
   check(GImGui->HoveredIdIsDisabled,
         "Forward is disabled at the end of the history");
+  std::string props;
+  for (const std::string &child :
+       editor_session().contentBrowser.childFolderCache.children) {
+    if (fs::path(child).filename() == "props") {
+      props = child;
+    }
+  }
+  check_restored_folder(props);
 }
 
 void check_filter() noexcept {

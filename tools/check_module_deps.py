@@ -730,6 +730,8 @@ SCRIPTING_SERVICE_DOMAINS: dict[str, dict[str, str]] = {
         "navigation": "the navigation bindings"},
     "scripting/src/persist_bindings.cpp": {"save": "the save bindings"},
     "scripting/src/physics_bindings.cpp": {"physics": "the physics bindings"},
+    "scripting/src/script_property_bindings.cpp": {
+        "asset": "an asset script property reads as its asset's id"},
     "scripting/src/random_bindings.cpp": {"random": "the random bindings"},
     "scripting/src/reload_transaction.cpp": {
         "physics": "a failed reload removes the joints it made",

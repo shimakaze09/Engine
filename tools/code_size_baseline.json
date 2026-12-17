@@ -8,10 +8,10 @@
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1315,
   "runtime/src/engine_pipeline.cpp": 2030,
-  "runtime/src/scripting_bridge.cpp": 1303,
+  "runtime/src/scripting_bridge.cpp": 1188,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
-  "scripting/src/entity_script_bindings.cpp": 1432,
+  "scripting/src/entity_script_bindings.cpp": 1430,
   "scripting/src/physics_bindings.cpp": 1350
  },
  "functions": {
@@ -233,8 +233,8 @@
   },
   "editor/src/editor_entity_commands.cpp": {
    "execute": {
-    "cognitive": [41],
-    "lines": [87]
+    "cognitive": [39],
+    "lines": [82]
    }
   },
   "editor/src/editor_multi_edit.cpp": {
@@ -983,10 +983,7 @@
   },
   "runtime/src/scripting_bridge.cpp": {
    "make_scripting_runtime_services": {
-    "lines": [83]
-   },
-   "scripting_add_hinge_joint": {
-    "parameters": [9]
+    "lines": [75]
    },
    "scripting_get_active_camera": {
     "parameters": [8]
@@ -1014,6 +1011,11 @@
    },
    "scripting_sweep_sphere": {
     "parameters": [12]
+   }
+  },
+  "runtime/src/scripting_bridge_joints.cpp": {
+   "scripting_add_hinge_joint": {
+    "parameters": [9]
    }
   },
   "runtime/src/serialization_util.cpp": {

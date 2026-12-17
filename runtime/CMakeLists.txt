@@ -66,6 +66,7 @@ engine_add_module_library(engine_runtime
     src/scripting_bridge_audio.cpp
     src/scripting_bridge_effects.cpp
     src/scripting_bridge_navigation.cpp
+    src/scripting_bridge_joints.cpp
     src/scripting_bridge_components.cpp
     src/simulation_step.cpp
     src/stage_failure_injector.cpp

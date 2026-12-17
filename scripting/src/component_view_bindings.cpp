@@ -61,6 +61,23 @@ bool find_type(const char *key, std::size_t *index, const char **sceneKey,
   return false;
 }
 
+/// Pushes a view of `entity`'s component of the registry type at `index`,
+/// or nil when the entity has none.
+void push_view(lua_State *state, runtime::Entity entity, std::size_t index,
+               const char *sceneKey,
+               const core::TypeDescriptor *descriptor) noexcept {
+  auto *header = static_cast<ViewHeader *>(
+      lua_newuserdatauv(state, kBytesOffset + descriptor->size, 0));
+  *header = ViewHeader{descriptor, sceneKey, entity, index};
+  void *bytes = reinterpret_cast<unsigned char *>(header) + kBytesOffset;
+  if (!latest_component_bytes(entity, index, bytes, descriptor->size)) {
+    lua_pop(state, 1);
+    lua_pushnil(state);
+    return;
+  }
+  luaL_setmetatable(state, kViewType);
+}
+
 // engine.get_component(entity, type) → view or nil: `type` is a scene
 // key, as Components names it. nil when the entity has none; an unknown
 // type is an error.
@@ -78,16 +95,7 @@ int lua_engine_get_component(lua_State *state) noexcept {
     return luaL_error(state, "get_component: no component type named '%s'",
                       key);
   }
-  auto *header = static_cast<ViewHeader *>(
-      lua_newuserdatauv(state, kBytesOffset + descriptor->size, 0));
-  *header = ViewHeader{descriptor, sceneKey, entity, index};
-  void *bytes = reinterpret_cast<unsigned char *>(header) + kBytesOffset;
-  if (!latest_component_bytes(entity, index, bytes, descriptor->size)) {
-    lua_pop(state, 1);
-    lua_pushnil(state);
-    return 1;
-  }
-  luaL_setmetatable(state, kViewType);
+  push_view(state, entity, index, sceneKey, descriptor);
   return 1;
 }
 
@@ -342,6 +350,19 @@ int components_index(lua_State *state) noexcept {
 }
 
 } // namespace
+
+void push_component_view(lua_State *state, runtime::Entity entity,
+                         const char *sceneKey) noexcept {
+  std::size_t index = 0U;
+  const char *key = nullptr;
+  const core::TypeDescriptor *descriptor = nullptr;
+  if (!runtime_bound() || (entity == runtime::kInvalidEntity) ||
+      !find_type(sceneKey, &index, &key, &descriptor)) {
+    lua_pushnil(state);
+    return;
+  }
+  push_view(state, entity, index, key, descriptor);
+}
 
 void register_component_view_bindings(lua_State *state) noexcept {
   lua_pushcfunction(state, &lua_engine_get_component);

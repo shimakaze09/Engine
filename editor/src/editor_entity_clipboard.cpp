@@ -9,8 +9,10 @@
 #include "editor_session.h"
 #include "editor_transform_util.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <new>
 
@@ -43,6 +45,28 @@ bool copied(const EntityClipboard &clip, runtime::PersistentId id) noexcept {
     }
   }
   return false;
+}
+
+/// Empties every reference of `record` that names an entity out of the
+/// copied set: a mesh's capture source and the script's entity properties.
+/// A persistent id names an entity only within its document, so one kept
+/// in a paste into another would name a stranger there.
+void drop_outside_references(const EntityClipboard &clip,
+                             EntityDuplicateRecord *record) noexcept {
+  ComponentEditSnapshot &components = record->components;
+  if (!copied(clip, components.mesh.sceneCaptureSourceId)) {
+    components.mesh.sceneCaptureSourceId = 0U;
+  }
+  runtime::ScriptPropertiesComponent &properties = components.scriptProperties;
+  const std::size_t count =
+      std::min<std::size_t>(properties.count, std::size(properties.overrides));
+  for (std::size_t i = 0U; i < count; ++i) {
+    math::ScriptPropertyValue &value = properties.overrides[i].value;
+    if ((value.type == math::ScriptPropertyType::Entity) &&
+        !copied(clip, value.entity)) {
+      value.entity = 0U;
+    }
+  }
 }
 
 /// Places pasted root `record` (see execute_entity_paste): under `parent`
@@ -158,18 +182,13 @@ bool execute_entity_paste(runtime::Entity parent) noexcept {
     delete command;
     return false;
   }
-  constexpr std::size_t meshSlot =
-      static_cast<std::size_t>(ComponentEditType::Mesh);
   for (std::size_t i = 0U; i < clip.recordCount; ++i) {
     EntityDuplicateRecord &record = command->records[i];
     record = clip.records[i];
     // Every paste makes new entities, with ids of their own.
     record.persistentId = runtime::kInvalidPersistentId;
-    // A persistent id names an entity only within its document; one out
-    // of the pasted set, copied elsewhere, would name a stranger here.
-    if (!sameDocument && record.present[meshSlot] &&
-        !copied(clip, record.components.mesh.sceneCaptureSourceId)) {
-      record.components.mesh.sceneCaptureSourceId = 0U;
+    if (!sameDocument) {
+      drop_outside_references(clip, &record);
     }
   }
   for (std::size_t k = 0U; k < clip.rootCount; ++k) {
