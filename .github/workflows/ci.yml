@@ -165,6 +165,17 @@ jobs:
             env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
             ctest --test-dir build --parallel 2 --output-on-failure --timeout 400 --label-regex "gpu|window"
 
+      # ---- A golden frame that differs from its reference leaves the
+      # reduced frame and an amplified difference image for a person to
+      # look at.
+      - name: Upload golden-frame differences
+        if: failure() && matrix.os == 'ubuntu-24.04' && matrix.config == 'Release'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: golden-frames
+          path: build/golden_out/
+          if-no-files-found: ignore
+
       # ---- The same suites on Windows through WARP, Microsoft's software
       # Direct3D rasterizer: the runner has no GPU and no Vulkan driver, so
       # r_bgfx_software_adapter asks bgfx for WARP. This is where the

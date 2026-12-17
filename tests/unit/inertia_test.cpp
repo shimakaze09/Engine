@@ -853,7 +853,7 @@ void test_prefab_inertia_tensor() noexcept {
   // Authored provenance is explicit now: without it the body is automatic
   // and derives from its collider, so a prefab that means to carry a
   // tensor says so.
-  check(write_prefab_file("{\"version\":5,\"components\":{"
+  check(write_prefab_file("{\"version\":6,\"components\":{"
                           "\"RigidBody\":{\"inverseMass\":1.0,"
                           "\"inverseInertia\":[0.25,0.5,0.125],"
                           "\"inertiaAuthored\":true}}}"),
@@ -865,7 +865,7 @@ void test_prefab_inertia_tensor() noexcept {
         "a prefab's inertia array loads per axis");
 
   const std::size_t aliveBefore = world->alive_entity_count();
-  check(write_prefab_file("{\"version\":5,\"components\":{"
+  check(write_prefab_file("{\"version\":6,\"components\":{"
                           "\"RigidBody\":{\"inverseMass\":1.0,"
                           "\"inverseInertia\":0.25}}}"),
         "write a prefab carrying a scalar inertia");

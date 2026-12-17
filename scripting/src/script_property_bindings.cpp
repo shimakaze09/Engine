@@ -7,8 +7,10 @@
 
 #include "script_property_bindings.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 #include "component_view_bindings.h"
 #include "engine/core/hash.h"
@@ -18,6 +20,7 @@
 #include "entity_handle.h"
 #include "entity_script_bindings.h"
 #include "lua_math_values.h"
+#include "lua_state.h"
 #include "runtime_binding.h"
 
 extern "C" {
@@ -536,6 +539,50 @@ int lua_engine_get_property(lua_State *state) noexcept {
   lua_replace(state, top + 1);
   lua_settop(state, top + 1);
   return 1;
+}
+
+void check_script_property_overrides(runtime::Entity entity,
+                                     const char *scriptPath,
+                                     std::size_t behaviour) noexcept {
+  lua_State *state = current_lua_state();
+  if ((state == nullptr) || (scriptPath == nullptr) || !runtime_bound()) {
+    return;
+  }
+  const WorldServices &services = *runtime_binding().worldServices;
+  const math::ScriptPropertiesComponent *live =
+      (services.find_script_properties_op != nullptr)
+          ? services.find_script_properties_op(runtime_binding().world, entity)
+          : nullptr;
+  if (live == nullptr) {
+    return;
+  }
+  // Copied, since loading the module runs Lua that may edit the values.
+  const math::ScriptPropertiesComponent overrides = *live;
+  const int top = lua_gettop(state);
+  if (!push_entity_script_module(state, scriptPath)) {
+    lua_settop(state, top);
+    return;
+  }
+  const std::size_t count =
+      std::min<std::size_t>(overrides.count, std::size(overrides.overrides));
+  for (std::size_t i = 0U; i < count; ++i) {
+    const math::ScriptPropertiesComponent::Override &entry =
+        overrides.overrides[i];
+    ScriptPropertyType declared{};
+    if (entry.behaviour != behaviour) {
+      continue;
+    }
+    if (push_declared_default(state, top + 1, entry.name, &declared)) {
+      static_cast<void>(usable_override(state, top + 1, scriptPath,
+                                        entry.name, declared, &entry));
+    } else {
+      report_once(scriptPath, entry.name, "unused",
+                  "has a value stored in the scene, but the script does not "
+                  "declare it; the value is ignored");
+    }
+    lua_settop(state, top + 1);
+  }
+  lua_settop(state, top);
 }
 
 void reset_script_property_reports() noexcept { g_reportedCount = 0U; }

@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <new>
 #include <utility>
@@ -688,6 +689,26 @@ remap_into_copy(const EntityDuplicateRecord *records, std::size_t count,
   return sourceId;
 }
 
+/// Points every reference of `components` that names a member of the copy
+/// at that member's copy: a mesh's capture source and the script's entity
+/// properties. One naming an entity outside the copy keeps it.
+static void
+remap_references_into_copy(const EntityDuplicateRecord *records,
+                           std::size_t count,
+                           ComponentEditSnapshot *components) noexcept {
+  components->mesh.sceneCaptureSourceId =
+      remap_into_copy(records, count, components->mesh.sceneCaptureSourceId);
+  runtime::ScriptPropertiesComponent &properties = components->scriptProperties;
+  const std::size_t overrideCount =
+      std::min<std::size_t>(properties.count, std::size(properties.overrides));
+  for (std::size_t i = 0U; i < overrideCount; ++i) {
+    math::ScriptPropertyValue &value = properties.overrides[i].value;
+    if (value.type == math::ScriptPropertyType::Entity) {
+      value.entity = remap_into_copy(records, count, value.entity);
+    }
+  }
+}
+
 bool EntityDuplicateCommand::execute() noexcept {
   runtime::World *const world = editor_session().world;
   if ((world == nullptr) || (recordCount == 0U) || (rootCount == 0U)) {
@@ -697,8 +718,6 @@ bool EntityDuplicateCommand::execute() noexcept {
       static_cast<std::size_t>(ComponentEditType::Transform);
   constexpr std::size_t nameSlot =
       static_cast<std::size_t>(ComponentEditType::Name);
-  constexpr std::size_t meshSlot =
-      static_cast<std::size_t>(ComponentEditType::Mesh);
 
   // Pass 1 creates every member, parents first, so pass 2 can point
   // references at copies created later in the list.
@@ -745,10 +764,7 @@ bool EntityDuplicateCommand::execute() noexcept {
     const runtime::Entity entity =
         world->find_entity_by_persistent_id(record.persistentId);
     ComponentEditSnapshot components = record.components;
-    if (record.present[meshSlot]) {
-      components.mesh.sceneCaptureSourceId = remap_into_copy(
-          records.get(), recordCount, components.mesh.sceneCaptureSourceId);
-    }
+    remap_references_into_copy(records.get(), recordCount, &components);
     for (std::size_t typeIndex = 0U; typeIndex < kComponentEditTypeCount;
          ++typeIndex) {
       if (!record.present[typeIndex] || (typeIndex == transformSlot)) {
