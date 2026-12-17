@@ -158,8 +158,15 @@ struct ReflectedComponentDescriptors final {
   const core::TypeDescriptor *postVolume = nullptr;
   const core::TypeDescriptor *decal = nullptr;
   const core::TypeDescriptor *meshScatter = nullptr;
+  const core::TypeDescriptor *fog = nullptr;
 };
 
+/// Fog descriptor selector: every field is reflected.
+inline const core::TypeDescriptor &
+component_descriptor(const ReflectedComponentDescriptors &descs,
+                     const FogComponent *) noexcept {
+  return *descs.fog;
+}
 /// Reflection descriptor for a reflected component type (one overload per
 /// type; a new reflected row without one fails to compile).
 inline const core::TypeDescriptor &

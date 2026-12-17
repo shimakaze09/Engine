@@ -142,6 +142,32 @@ struct PostVolumeComponent final {
   bool global = false;
 };
 
+/// The scene's fog, as Unreal's Exponential Height Fog and Unity's
+/// Lighting fog settings are: the first Fog in the World fogs every view
+/// of the scene, and a scene with none renders without fog (scene_fog.h,
+/// which also has the r_fog_source debug override). Distance fog thickens
+/// with the distance from the camera, linearly between `distanceStart`
+/// and `distanceEnd` metres or exponentially by `distanceDensity`; height
+/// fog lies below `heightBase` metres and thins upward by `heightFalloff`.
+/// Both take `color`, linear RGB. Its transform is not used.
+struct FogComponent final {
+  /// 0 none, 1 linear, 2 exponential, 3 exponential squared
+  /// (kFogDistanceModeCount values).
+  std::uint32_t distanceMode = 3U;
+  float distanceStart = 25.0F;
+  float distanceEnd = 150.0F;
+  float distanceDensity = 0.01F;
+  math::Vec3 color = math::Vec3(0.55F, 0.65F, 0.75F);
+  bool heightFog = false;
+  float heightBase = 0.0F;
+  float heightDensity = 0.015F;
+  float heightFalloff = 0.08F;
+};
+
+/// FogComponent::distanceMode values; a stored mode at or past it is one
+/// this build does not know.
+inline constexpr std::uint32_t kFogDistanceModeCount = 4U;
+
 /// A projected decal, as Unity's Decal Projector and Unreal's Deferred
 /// Decal are: its material's albedo and opacity (colour times texture)
 /// cover the opaque surfaces inside its box, `size` metres along the

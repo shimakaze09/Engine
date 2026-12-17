@@ -26,6 +26,9 @@ constexpr const char *kColliderShapeLabels[] = {"Box", "Sphere", "Capsule"};
 constexpr const char *kLightTypeLabels[] = {"Directional", "Point"};
 /// audio::AudioBus's values in order: what an AudioSource's bus field holds.
 constexpr const char *kAudioBusLabels[] = {"Master", "Music", "SFX"};
+/// FogComponent::distanceMode's values in order.
+constexpr const char *kFogDistanceModeLabels[] = {
+    "None", "Linear", "Exponential", "Exponential Squared"};
 constexpr const char *kCameraProjectionLabels[] = {"Perspective",
                                                     "Orthographic"};
 // Indexed by math::BodyType.
@@ -134,6 +137,37 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "Meaning depends on Shape: box half-size, sphere/capsule radius in x, "
      "or hull bounds.",
      0.02F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
+
+    {"engine::runtime::FogComponent", "distanceMode", "Distance Fog",
+     "Distance", "How the fog thickens with distance from the camera.", 0.0F,
+     0.0F, 0.0F, InspectorWidget::Enum, false, false, kFogDistanceModeLabels,
+     4U},
+    {"engine::runtime::FogComponent", "distanceStart", "Start", "Distance",
+     "Where linear fog begins, in metres from the camera.", 0.5F, 0.0F,
+     10000.0F, InspectorWidget::Drag, false, false, nullptr, 0U, false,
+     "distanceMode", 1U},
+    {"engine::runtime::FogComponent", "distanceEnd", "End", "Distance",
+     "Where linear fog hides everything, in metres from the camera.", 0.5F,
+     0.0F, 10000.0F, InspectorWidget::Drag, false, false, nullptr, 0U, false,
+     "distanceMode", 1U},
+    {"engine::runtime::FogComponent", "distanceDensity", "Density", "Distance",
+     "How fast exponential fog thickens with distance.", 0.001F, 0.0F, 1.0F,
+     InspectorWidget::Drag, false, false},
+    {"engine::runtime::FogComponent", "color", "Color", "Distance",
+     "The fog's colour, linear RGB; height fog takes it too.", 0.0F, 0.0F, 0.0F,
+     InspectorWidget::Color, false, false},
+    {"engine::runtime::FogComponent", "heightFog", "Height Fog", "Height",
+     "Fog lying low over the ground, thinning upward.", 0.0F, 0.0F, 0.0F,
+     InspectorWidget::Auto, false, false},
+    {"engine::runtime::FogComponent", "heightBase", "Base Height", "Height",
+     "The world height in metres where the height fog is densest.", 0.1F,
+     -10000.0F, 10000.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::FogComponent", "heightDensity", "Density", "Height",
+     "The height fog's density at its base height.", 0.001F, 0.0F, 1.0F,
+     InspectorWidget::Drag, false, false},
+    {"engine::runtime::FogComponent", "heightFalloff", "Falloff", "Height",
+     "How fast the height fog thins above its base.", 0.001F, 0.0F, 10.0F,
+     InspectorWidget::Drag, false, false},
 
     {"engine::runtime::MeshScatterComponent", "count", "Count", "Scatter",
      "How many instances to scatter, up to 1,048,576.", 0.0F, 0.0F, 1048576.0F,
@@ -379,6 +413,10 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
      "Finishes the image with its Post Profile while the camera stands in "
      "its box, blending in over Blend Distance outside it; higher Priority "
      "applies over lower, and Global covers the whole scene."},
+    {"engine::runtime::FogComponent", "Fog", "Rendering",
+     "The scene's fog: distance fog that thickens away from the camera and "
+     "height fog lying low over the ground. The first Fog in the scene "
+     "fogs it; a scene without one has none."},
     {"engine::runtime::MeshScatterComponent", "Mesh Scatter", "Rendering",
      "Scatters copies of a mesh through a box around the object, each at "
      "a random place, turn and size its Seed decides; a larger Count keeps "

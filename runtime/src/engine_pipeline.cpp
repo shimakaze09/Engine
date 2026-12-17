@@ -70,6 +70,7 @@
 #include "engine/runtime/physics_bridge.h"
 #include "engine/runtime/play_recording.h"
 #include "engine/runtime/render_prep_pipeline.h"
+#include "engine/runtime/scene_fog.h"
 #include "engine/runtime/scene_navigation.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/scripting_bridge.h"
@@ -390,17 +391,15 @@ struct EnginePipeline::Impl final {
   renderer::SceneLightData frameSceneLights{};
   runtime::SceneDecals frameDecals{};
   runtime::SceneInstanceSets frameInstanceSets{};
+  renderer::SceneFog frameFog{};
+  bool frameHasFog = false;
   std::array<renderer::SceneCaptureRequest, renderer::kMaxSceneCaptures>
       frameCaptureRequests{};
   std::size_t frameCaptureRequestCount = 0U;
   std::array<renderer::ReflectionProbeRequest, renderer::kMaxReflectionProbes>
       frameProbeRequests{};
   std::size_t frameProbeRequestCount = 0U;
-  // A probe captures what the world held when it baked: a new scene, or
-  // the end of the loads a scene started, captures every probe again.
-  std::uint32_t probeContentEpoch = 0U;
-  bool probeContentEpochSeen = false;
-  bool probeAssetsWereLoading = false;
+  ProbeBakeWatch probeBakeWatch{};
   // Distinguishes fatal loop exits from graceful stops for engine::run.
   bool fatalError = false;
   // The player's startup scene failed to load at initialize, so no frame
@@ -1636,20 +1635,22 @@ bool EnginePipeline::Impl::request_scene_view(
   return true;
 }
 
-/// Snapshots the lights and capture requests the draw list is built
-/// against, before the post-frame flush can change the world.
-/// Gives `view` the frame's decals and instance sets, which both views
-/// draw.
+/// Gives `view` the frame's decals, instance sets and fog, which both
+/// views draw.
 void EnginePipeline::Impl::attach_scene_lists(
     renderer::RenderViewDesc *view) const noexcept {
   view->decals = &frameDecals.draw_list();
   view->instanceSets = &frameInstanceSets.draw_list();
+  view->fog = frameHasFog ? &frameFog : nullptr;
 }
 
+/// Snapshots the lights and capture requests the draw list is built
+/// against, before the post-frame flush can change the world.
 void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
   frameSceneLights = collect_scene_lights(*world);
   const float alpha = isPlaying ? static_cast<float>(clock.renderAlpha) : 1.0F;
   frameDecals.collect(*world, assetDatabase.get(), alpha);
+  frameHasFog = runtime::find_scene_fog(*world, &frameFog);
   frameInstanceSets.collect(*world, assetDatabase.get(), alpha,
                             renderer::renderer_draws_instance_sets());
   frameCaptureRequestCount = collect_scene_captures(
@@ -1664,18 +1665,13 @@ void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
   if (frameProbeRequestCount == 0U) {
     return;
   }
-  const std::uint32_t epoch = world->content_epoch();
   const bool assetsLoading =
       (count_mesh_asset_states(assetDatabase.get()).loading > 0U) ||
       (renderer::pending_asset_request_count(assetManager.get()) > 0U) ||
       (content::pending_load_count(assetStreamingQueue.get()) > 0U);
-  if ((probeContentEpochSeen && (epoch != probeContentEpoch)) ||
-      (probeAssetsWereLoading && !assetsLoading)) {
+  if (probe_bake_due(&probeBakeWatch, world->content_epoch(), assetsLoading)) {
     renderer::request_reflection_probe_bake();
   }
-  probeContentEpoch = epoch;
-  probeContentEpochSeen = true;
-  probeAssetsWereLoading = assetsLoading;
 }
 
 // --- Stage: post-frame (collision callbacks, end-play, deferred mutations) -

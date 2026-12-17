@@ -579,6 +579,30 @@ bool components_equal(const engine::runtime::MeshScatterComponent &a,
          (a.receiveShadows == b.receiveShadows);
 }
 
+void make_test_value(engine::runtime::FogComponent *out) noexcept {
+  out->distanceMode = 1U;
+  out->distanceStart = 12.5F;
+  out->distanceEnd = 80.0F;
+  out->distanceDensity = 0.03125F;
+  out->color = engine::math::Vec3(0.25F, 0.5F, 0.75F);
+  out->heightFog = true;
+  out->heightBase = -2.5F;
+  out->heightDensity = 0.0625F;
+  out->heightFalloff = 0.125F;
+}
+
+bool components_equal(const engine::runtime::FogComponent &a,
+                      const engine::runtime::FogComponent &b) noexcept {
+  return (a.distanceMode == b.distanceMode) &&
+         (a.distanceStart == b.distanceStart) &&
+         (a.distanceEnd == b.distanceEnd) &&
+         (a.distanceDensity == b.distanceDensity) && (a.color.x == b.color.x) &&
+         (a.color.y == b.color.y) && (a.color.z == b.color.z) &&
+         (a.heightFog == b.heightFog) && (a.heightBase == b.heightBase) &&
+         (a.heightDensity == b.heightDensity) &&
+         (a.heightFalloff == b.heightFalloff);
+}
+
 void make_test_value(engine::runtime::TagSetComponent *out) noexcept {
   static_cast<void>(engine::runtime::tag_set_add(out, "coin"));
   static_cast<void>(engine::runtime::tag_set_add(out, "Pickup.Gold"));
@@ -803,7 +827,7 @@ int verify_prefab_mesh_reference_parity() {
 // Count tripwire: bumping this is an intentional act that accompanies a new
 // registry row, a World::PersistentComponentTypes entry, and the test-value/
 // comparator overloads above.
-static_assert(engine::runtime::kPersistentComponentTypeCount == 27U,
+static_assert(engine::runtime::kPersistentComponentTypeCount == 28U,
               "new persistent component type: extend the registry table, the "
               "World type list, and this suite's overloads together");
 

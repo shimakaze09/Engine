@@ -84,6 +84,7 @@ struct FlushCVars final {
   core::CVarRef shadowDebug{"r_shadow_debug"};
   core::CVarRef spotShadows{"r_spot_shadows"};
   core::CVarRef pointShadows{"r_point_shadows"};
+  core::CVarRef fogSource{"r_fog_source"};
   core::CVarRef fogMode{"r_fog_mode"};
   core::CVarRef fogStart{"r_fog_start"};
   core::CVarRef fogEnd{"r_fog_end"};
@@ -331,6 +332,8 @@ struct BackendState final {
   // cached parse can never outlive the registry it came from.
   std::uint64_t fogModeStamp = 0U;
   DistanceFogMode fogMode = DistanceFogSettings{}.mode;
+  std::uint64_t fogSourceStamp = 0U;
+  FogSource fogSource = FogSource::Scene;
   std::uint64_t fogColorStamp = 0U;
   math::Vec3 fogColor = DistanceFogSettings{}.color;
 };

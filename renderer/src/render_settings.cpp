@@ -89,6 +89,13 @@ DistanceFogMode parse_distance_fog_mode(const char *mode) noexcept {
   return DistanceFogMode::Off;
 }
 
+FogSource parse_fog_source(const char *text) noexcept {
+  if (string_equals(text, "cvars")) {
+    return FogSource::Cvars;
+  }
+  return string_equals(text, "off") ? FogSource::Off : FogSource::Scene;
+}
+
 /// Parses text into the engine representation for distance fog color.
 bool parse_distance_fog_color(const char *value,
                               math::Vec3 *colorOut) noexcept {

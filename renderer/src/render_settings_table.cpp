@@ -8,8 +8,14 @@ namespace engine::renderer {
 namespace {
 
 constexpr const char *kFogModes[] = {"off", "linear", "exp", "exp2"};
+constexpr const char *kFogSources[] = {"scene", "cvars", "off"};
 
 constexpr RenderSettingEntry kEntries[] = {
+    {"Fog", "Fog source", "r_fog_source", RenderSettingKind::Choice, 0.0F, 1.0F,
+     kFogSources, sizeof(kFogSources) / sizeof(kFogSources[0]),
+     "Where the fog comes from: scene, the scene's Fog component (none "
+     "without one); cvars, the settings below, a debug override; off, "
+     "none."},
     {"Fog", "Height fog", "r_height_fog", RenderSettingKind::Toggle, 0.0F, 1.0F,
      nullptr, 0U,
      "Ground-hugging fog that thins with height. Off by default: at ground "

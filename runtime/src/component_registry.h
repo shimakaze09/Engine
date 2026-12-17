@@ -94,7 +94,8 @@
   X(DecalComponent, kJsonKeyDecalComponent, get_decal, add_decal,              \
     remove_decal)                                                              \
   X(MeshScatterComponent, kJsonKeyMeshScatterComponent, get_mesh_scatter,      \
-    add_mesh_scatter, remove_mesh_scatter)
+    add_mesh_scatter, remove_mesh_scatter)                                     \
+  X(FogComponent, kJsonKeyFogComponent, get_fog, add_fog, remove_fog)
 
 namespace engine::runtime {
 

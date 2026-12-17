@@ -49,7 +49,7 @@ struct SessionWorldScope final {
 /// The registry row count generated from the runtime table matches the
 /// production World's persistent-component count.
 int check_component_edit_type_count() noexcept {
-  if (engine::editor::kComponentEditTypeCount != 27U) {
+  if (engine::editor::kComponentEditTypeCount != 28U) {
     return 1;
   }
   return 0;

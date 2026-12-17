@@ -43,6 +43,7 @@ inline constexpr const char *kJsonKeySkyLightComponent = "SkyLightComponent";
 inline constexpr const char *kJsonKeyPostVolumeComponent = "PostVolume";
 inline constexpr const char *kJsonKeyDecalComponent = "Decal";
 inline constexpr const char *kJsonKeyMeshScatterComponent = "MeshScatter";
+inline constexpr const char *kJsonKeyFogComponent = "Fog";
 inline constexpr const char *kJsonKeyTagSetComponent = "Tags";
 inline constexpr const char *kJsonKeyScriptPropertiesComponent =
     "ScriptProperties";

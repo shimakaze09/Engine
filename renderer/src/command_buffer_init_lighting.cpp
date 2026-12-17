@@ -76,6 +76,10 @@ void init_backend_lighting(BackendState &backend,
       "limit were this many texels (0 = the device's own limit; never "
       "raises it). Reproduces a 6K/8K drawable's wrapped table on an "
       "ordinary display");
+  core::cvar_register_string(
+      "r_fog_source", "scene",
+      "Fog source: scene (the scene's Fog component), cvars (the r_fog_* "
+      "and r_height_fog_* settings, a debug override), off");
   core::cvar_register_string("r_fog_mode", "exp2",
                              "Distance fog mode: off, linear, exp, exp2");
   core::cvar_register_float("r_fog_start", 25.0F,

@@ -25,6 +25,7 @@
 #include "engine/runtime/timer_manager.h"
 #include "engine/runtime/world_component_types.h"
 #include "engine/runtime/world_query.h"
+#include "engine/runtime/world_state_types.h"
 
 namespace engine::runtime {
 
@@ -63,7 +64,8 @@ namespace engine::runtime {
   X(MaterialSlotsComponent, m_materialSlots)                                   \
   X(PostVolumeComponent, m_postVolumes)                                        \
   X(DecalComponent, m_decals)                                                  \
-  X(MeshScatterComponent, m_meshScatters)
+  X(MeshScatterComponent, m_meshScatters)                                      \
+  X(FogComponent, m_fogs)
 
 #ifndef ENGINE_MAX_ENTITIES
 #define ENGINE_MAX_ENTITIES 65536U
@@ -103,42 +105,6 @@ inline constexpr bool kTupleContainsV<C, std::tuple<Ts...>> =
 
 /// Fixed-capacity ECS world: entity lifetimes, component storage, phase
 /// gating, and the physics-facing world view.
-/// The fold's running value after each section of state_hash, so a
-/// divergence between two runs or platforms is localised to the section
-/// that first differs.
-struct StateHashSections final {
-  std::uint64_t entities = 0U;
-  std::uint64_t transforms = 0U;
-  std::uint64_t rigidBodies = 0U;
-  std::uint64_t physics = 0U;
-  std::uint64_t timers = 0U;
-  std::uint64_t animation = 0U;
-  /// Where the gameplay random stream stands. Part of the hash because a
-  /// run that has drawn a different number of values will diverge on its
-  /// next draw even when everything else still matches, and a divergence
-  /// that only appears later is the expensive kind to chase.
-  std::uint64_t random = 0U;
-};
-
-/// Where create_entity draws the persistent id a caller does not supply.
-enum class PersistentIdSource : std::uint8_t {
-  /// The next unused id after the last one handed out. Deterministic: what
-  /// play and every runtime spawn use, and the default.
-  Sequential,
-  /// An unused id from a caller-seeded pseudo-random stream over the whole
-  /// 32-bit range. For authoring: two people who each add an entity to one
-  /// scene on separate branches take different ids (a collision needs about
-  /// nA * nB / 2^32 luck), and an id a saved scene once held is not handed
-  /// out again after a reload, as Unity's random fileIDs are not.
-  Scattered,
-};
-
-/// A World's persistent-id source and the stream state it draws from.
-struct PersistentIdPolicy final {
-  PersistentIdSource source = PersistentIdSource::Sequential;
-  std::uint64_t streamState = 0U;
-};
-
 class World final : public physics::PhysicsWorldView {
 public:
   static constexpr std::size_t kMaxEntities = ENGINE_MAX_ENTITIES;
@@ -188,6 +154,8 @@ public:
   static constexpr std::size_t kMaxPostVolumeComponents = 64U;
   static constexpr std::size_t kMaxDecalComponents = 1024U;
   static constexpr std::size_t kMaxMeshScatterComponents = 256U;
+  /// Only the first fogs the scene; the rest wait for it to go.
+  static constexpr std::size_t kMaxFogComponents = 16U;
   static constexpr std::size_t kNameLookupCapacity = kMaxNameComponents * 2U;
   static constexpr std::size_t kStateBufferCount = 2U;
   static constexpr std::size_t kPersistentIndexCapacity = kMaxEntities * 2U;
@@ -206,7 +174,7 @@ public:
       SkyLightComponent, TagSetComponent, CharacterControllerComponent,
       NavMeshSurfaceComponent, NavAgentComponent, ScriptPropertiesComponent,
       AudioSourceComponent, ParticleEmitterComponent, MaterialSlotsComponent,
-      PostVolumeComponent, DecalComponent, MeshScatterComponent>;
+      PostVolumeComponent, DecalComponent, MeshScatterComponent, FogComponent>;
   /// Number of persistent component types, derived from the list above.
   static constexpr std::size_t kPersistentComponentTypeCount =
       std::tuple_size_v<PersistentComponentTypes>;
@@ -652,6 +620,12 @@ public:
   const MeshScatterComponent *
   get_mesh_scatter_ptr(Entity entity) const noexcept;
   MeshScatterComponent *get_mesh_scatter_ptr(Entity entity) noexcept;
+  /// add_fog also refuses what fog_is_valid refuses.
+  bool add_fog(Entity entity, const FogComponent &component) noexcept;
+  bool remove_fog(Entity entity) noexcept;
+  bool get_fog(Entity entity, FogComponent *outComponent) const noexcept;
+  const FogComponent *get_fog_ptr(Entity entity) const noexcept;
+  FogComponent *get_fog_ptr(Entity entity) noexcept;
 
   /// Adds or replaces the entity's tag set. Requires the Input phase and a
   /// live entity. A set tag_set_is_valid refuses (a tag that is not a name
@@ -923,6 +897,7 @@ private:
   using DecalSet = CompactSet<DecalComponent, kMaxDecalComponents>;
   using MeshScatterSet =
       CompactSet<MeshScatterComponent, kMaxMeshScatterComponents>;
+  using FogSet = CompactSet<FogComponent, kMaxFogComponents>;
   using TagSetSet = CompactSet<TagSetComponent, kMaxTagSetComponents>;
   using ParticleEmitterSet =
       CompactSet<ParticleEmitterComponent, kMaxParticleEmitterComponents>;
@@ -1289,6 +1264,7 @@ private:
   PostVolumeSet m_postVolumes{};
   DecalSet m_decals{};
   MeshScatterSet m_meshScatters{};
+  FogSet m_fogs{};
   TagSetSet m_tagSets{};
   std::array<WorldTransformHistoryEntry, kMaxEntities + 1U>
       m_worldTransformHistory =

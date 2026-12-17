@@ -86,6 +86,10 @@ struct RenderViewDesc final {
   /// the runtime gives sets only while renderer_draws_instance_sets()
   /// holds. The list must outlive the flush.
   const InstanceSetList *instanceSets = nullptr;
+  /// The scene's fog (render_settings.h); null when the scene authors
+  /// none, which draws none. r_fog_source decides whether it is used.
+  /// Read during the flush only.
+  const SceneFog *fog = nullptr;
   /// How its image is finished; null finishes it with the
   /// r_tonemap_operator and r_exposure cvars and no grade. Read during
   /// the flush only.
