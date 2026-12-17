@@ -1,10 +1,13 @@
-// Implements what the Assets panel shows under a selected asset: its
-// labels, the Import Settings inspector over its .meta (or a folder's),
-// which saves an edit at once, and a model source's recorded Contents.
+// Implements what the Inspector shows for a selected asset or folder: a
+// header with its icon, name, type and project path, its labels, the
+// Import Settings over its .meta (or a folder's), which saves an edit at
+// once, and a model source's recorded Contents.
 
 #include "editor_panels_asset_details.h"
 
+#include "editor_asset_index.h"
 #include "editor_asset_labels.h"
+#include "editor_entity_symbol.h"
 #include "editor_import_contents.h"
 #include "editor_import_settings.h"
 
@@ -19,15 +22,27 @@
 #include <cstdio>
 
 #include "editor_facet_controls.h"
+#include "editor_inspector_widgets.h"
+#include "editor_session.h"
 #include "editor_symbols.h"
+#include "editor_theme.h"
 #include "engine/content/asset_import_settings.h"
 #include "engine/content/asset_metadata.h"
+#include "engine/content/asset_type_table.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 
 namespace engine::editor {
 
 namespace {
+
+/// A yes-or-no property row: `label`, then a switch at the row's end.
+bool switch_row(const char *label, bool *on) noexcept {
+  begin_property(label);
+  const bool changed = toggle_switch(kPropertyValueId, on);
+  end_property();
+  return changed;
+}
 
 /// Draws a texture source's import settings and saves an edit at once:
 /// the texture loader reads them, and a saved sidecar reloads the texture.
@@ -42,10 +57,12 @@ void draw_texture_import_settings(
   const char *filterLabels[] = {"Linear", "Nearest (pixel art)"};
   const char *wrapLabels[] = {"Repeat", "Clamp"};
   bool changed = false;
-  changed |= combo("Color Space", &colorSpace, colorSpaceLabels, 3);
-  changed |= ImGui::Checkbox("Generate Mip Maps", &edited.generateMips);
-  changed |= combo("Filter", &filter, filterLabels, 2);
-  changed |= combo("Wrap", &wrap, wrapLabels, 2);
+  begin_card();
+  changed |= inspector_combo("Color Space", &colorSpace, colorSpaceLabels, 3);
+  changed |= switch_row("Generate Mip Maps", &edited.generateMips);
+  changed |= inspector_combo("Filter", &filter, filterLabels, 2);
+  changed |= inspector_combo("Wrap", &wrap, wrapLabels, 2);
+  end_card();
   if (!changed) {
     return;
   }
@@ -77,7 +94,9 @@ void draw_audio_import_settings(const char *assetPath,
                   static_cast<unsigned>(edited.sampleRate));
   }
   bool changed = false;
-  if (begin_combo("Sample Rate", preview)) {
+  begin_card();
+  begin_property("Sample Rate");
+  if (begin_combo(kPropertyValueId, preview)) {
     for (const std::uint32_t rate : kRates) {
       char label[48] = {};
       if (rate == 0U) {
@@ -94,7 +113,9 @@ void draw_audio_import_settings(const char *assetPath,
     }
     ImGui::EndCombo();
   }
-  changed |= ImGui::Checkbox("Force To Mono", &edited.forceMono);
+  end_property();
+  changed |= switch_row("Force To Mono", &edited.forceMono);
+  end_card();
   ImGui::TextDisabled("Applies the next time the sound loads; music streams "
                       "the file as it is.");
   if (!changed) {
@@ -112,44 +133,43 @@ void draw_audio_import_settings(const char *assetPath,
 void draw_mesh_import_settings(const char *path,
                                const content::MeshImportSettings &current) {
   content::MeshImportSettings edited = current;
-  int meshIndex = static_cast<int>(edited.meshIndex);
-  int primitiveIndex = static_cast<int>(edited.primitiveIndex);
+  std::int32_t meshIndex = edited.meshIndex;
+  std::int32_t primitiveIndex = edited.primitiveIndex;
   int upAxis = static_cast<int>(edited.upAxis);
 
   bool changed = false;
-  changed |= ImGui::InputInt("Mesh Index", &meshIndex);
-  changed |= ImGui::InputInt("Primitive Index", &primitiveIndex);
-  changed |= ImGui::DragFloat("Scale Factor", &edited.scaleFactor, 0.01F,
-                              0.001F, 1000.0F, "%.6g");
-  const char *axisLabels[] = {"X (0)", "Y (1)", "Z (2)"};
+  begin_card();
+  changed |= inspector_input_int("Mesh Index", &meshIndex);
+  changed |= inspector_input_int("Primitive Index", &primitiveIndex);
+  changed |= inspector_drag_float("Scale Factor", &edited.scaleFactor, 0.01F,
+                                  0.001F, 1000.0F, "%.6g");
+  const char *axisLabels[] = {"X", "Y", "Z"};
   if ((upAxis >= 0) && (upAxis <= 2)) {
-    changed |= combo("Up Axis", &upAxis, axisLabels, 3);
+    changed |= inspector_combo("Up Axis", &upAxis, axisLabels, 3);
   }
-  changed |= ImGui::Checkbox("Generate Normals", &edited.generateNormals);
-  changed |=
-      ImGui::Checkbox("Import All Primitives", &edited.importAllPrimitives);
+  changed |= switch_row("Generate Normals", &edited.generateNormals);
+  changed |= switch_row("Import All Primitives", &edited.importAllPrimitives);
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip("Cook every other mesh and primitive of the file too, "
                       "each as a .mesh sub-asset beside the selected one, "
                       "and a .prefab of its node hierarchy to place the "
                       "whole model.");
   }
-  changed |=
-      ImGui::Checkbox("Primitives As Sections", &edited.primitivesAsSections);
+  changed |= switch_row("Primitives As Sections", &edited.primitivesAsSections);
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip("Cook all of a mesh's primitives into one .mesh, a "
                       "section each with its own material slot, and each "
                       "of its materials into a .mat, instead of one "
                       "primitive per .mesh.");
   }
+  end_card();
 
   if (!changed) {
     return;
   }
 
-  edited.meshIndex = static_cast<std::int32_t>((meshIndex < 0) ? 0 : meshIndex);
-  edited.primitiveIndex =
-      static_cast<std::int32_t>((primitiveIndex < 0) ? 0 : primitiveIndex);
+  edited.meshIndex = (meshIndex < 0) ? 0 : meshIndex;
+  edited.primitiveIndex = (primitiveIndex < 0) ? 0 : primitiveIndex;
   edited.upAxis = static_cast<std::int32_t>(upAxis);
   if (edited.scaleFactor < 0.001F) {
     edited.scaleFactor = 0.001F;
@@ -171,6 +191,14 @@ void report_settings_save(bool saved) noexcept {
   }
 }
 
+/// Whether a folder sets one type's settings, as a switch on its own card.
+bool folder_switch(const char *label, bool *on) noexcept {
+  begin_card();
+  const bool changed = switch_row(label, on);
+  end_card();
+  return changed;
+}
+
 /// Draws a folder's import settings: for each type, whether the folder
 /// sets it for the assets below it, and if so the block it sets. A folder
 /// with no sidecar is offered one.
@@ -179,14 +207,13 @@ void draw_folder_import_settings(const char *folderPath) noexcept {
   if (doc == nullptr) {
     return;
   }
-  ImGui::Separator();
   if (!section_header("Folder Import Settings", Symbol::Folder)) {
     return;
   }
   switch (doc->state) {
   case ImportSettingsDocument::State::Missing:
     ImGui::TextDisabled("This folder has no .meta yet.");
-    if (ImGui::Button("Add Folder Import Settings")) {
+    if (dashed_button("Add Folder Import Settings")) {
       report_settings_save(give_folder_import_settings(folderPath));
     }
     return;
@@ -210,46 +237,40 @@ void draw_folder_import_settings(const char *folderPath) noexcept {
 
   ImGui::PushID("mesh");
   bool setMesh = settings.hasSettings;
-  if (ImGui::Checkbox("Set Mesh Settings", &setMesh)) {
+  if (folder_switch("Mesh Settings", &setMesh)) {
     report_settings_save(
         setMesh
             ? save_import_settings(folderPath, content::MeshImportSettings{})
             : clear_import_settings(folderPath,
                                     content::ImportSettingsKind::Mesh));
   } else if (settings.hasSettings) {
-    ImGui::Indent();
     draw_mesh_import_settings(folderPath, settings.settings);
-    ImGui::Unindent();
   }
   ImGui::PopID();
 
   ImGui::PushID("texture");
   bool setTexture = settings.hasTextureSettings;
-  if (ImGui::Checkbox("Set Texture Settings", &setTexture)) {
+  if (folder_switch("Texture Settings", &setTexture)) {
     report_settings_save(
         setTexture
             ? save_import_settings(folderPath, content::TextureImportSettings{})
             : clear_import_settings(folderPath,
                                     content::ImportSettingsKind::Texture));
   } else if (settings.hasTextureSettings) {
-    ImGui::Indent();
     draw_texture_import_settings(folderPath, settings.textureSettings);
-    ImGui::Unindent();
   }
   ImGui::PopID();
 
   ImGui::PushID("audio");
   bool setAudio = settings.hasAudioSettings;
-  if (ImGui::Checkbox("Set Audio Settings", &setAudio)) {
+  if (folder_switch("Audio Settings", &setAudio)) {
     report_settings_save(
         setAudio
             ? save_import_settings(folderPath, content::AudioImportSettings{})
             : clear_import_settings(folderPath,
                                     content::ImportSettingsKind::Audio));
   } else if (settings.hasAudioSettings) {
-    ImGui::Indent();
     draw_audio_import_settings(folderPath, settings.audioSettings);
-    ImGui::Unindent();
   }
   ImGui::PopID();
 }
@@ -301,7 +322,6 @@ void draw_import_settings_inspector(const char *assetPath) noexcept {
     break;
   }
 
-  ImGui::Separator();
   if (!section_header("Import Settings", Symbol::Gear)) {
     return;
   }
@@ -315,9 +335,9 @@ void draw_import_settings_inspector(const char *assetPath) noexcept {
   }
   switch (resolved.origin) {
   case content::ImportSettingsOrigin::Asset:
-    ImGui::TextDisabled("This asset's own settings");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Revert to Inherited")) {
+    ImGui::TextDisabled("This asset's own settings.");
+    if (ImGui::Button("Revert to Inherited",
+                      ImVec2(ImGui::GetContentRegionAvail().x, 0.0F))) {
       report_settings_save(clear_import_settings(assetPath, kind));
       return;
     }
@@ -346,10 +366,70 @@ void draw_import_settings_inspector(const char *assetPath) noexcept {
   }
 }
 
+/// The header's badge: the asset's thumbnail, or its type's symbol on a
+/// raised rounded square, `side` pixels, at the cursor.
+void draw_asset_badge(const char *assetPath, Symbol symbol,
+                      float side) noexcept {
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  ImGui::Dummy(ImVec2(side, side));
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const ThemeTokens &t = current_theme_tokens();
+  const float rounding = ImGui::GetStyle().FrameRounding;
+  const ImVec2 max(min.x + side, min.y + side);
+  list->AddRectFilled(min, max, theme_color_u32(t.raised), rounding);
+  const std::uint64_t thumbnail =
+      imgui_texture_id(load_thumbnail_texture(assetPath));
+  if (thumbnail != 0U) {
+    list->AddImageRounded(static_cast<ImTextureID>(thumbnail), min, max,
+                          ImVec2(0.0F, 0.0F), ImVec2(1.0F, 1.0F),
+                          IM_COL32_WHITE, rounding);
+  } else {
+    const float glyph = side * 0.5F;
+    draw_symbol(list, symbol,
+                ImVec2(min.x + ((side - glyph) * 0.5F),
+                       min.y + ((side - glyph) * 0.5F)),
+                glyph, theme_color_u32(t.icon));
+  }
+  list->AddRect(min, max, theme_color_u32(t.hairline), rounding);
+}
+
+/// The Inspector's header for an asset, laid out as an entity's: a badge,
+/// then the file name in the title face over its type and its path in
+/// the project ("assets/props/crate.mesh"), never the disk path.
+void draw_asset_header(const char *assetPath, bool folder) noexcept {
+  const content::AssetTypeTag tag = content::classify_asset_path(assetPath).tag;
+  const float frame = ImGui::GetFrameHeight();
+  draw_asset_badge(assetPath, folder ? Symbol::Folder : asset_type_symbol(tag),
+                   (frame * 2.0F) - editor_px(4.0F));
+  ImGui::SameLine();
+  ImGui::BeginGroup();
+  const char *name = assetPath;
+  for (const char *at = assetPath; *at != '\0'; ++at) {
+    if ((*at == '/') || (*at == '\\')) {
+      name = at + 1;
+    }
+  }
+  push_title_font(1.15F);
+  ImGui::TextUnformatted(name);
+  pop_title_font();
+  char project[512] = {};
+  if (!asset_virtual_path(assetPath, project, sizeof(project))) {
+    project[0] = '\0';
+  }
+  ImGui::TextDisabled("%s", folder ? "Folder" : content::asset_type_label(tag));
+  ImGui::TextDisabled("%s", project);
+  ImGui::EndGroup();
+  ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
+}
+
 } // namespace
 
-void draw_selected_asset_details(const char *assetPath) noexcept {
-  draw_asset_labels_row(assetPath);
+void draw_asset_inspector(const char *assetPath) noexcept {
+  if ((assetPath == nullptr) || (assetPath[0] == '\0')) {
+    return;
+  }
+  const bool folder = core::os_directory_exists(assetPath);
+  draw_asset_header(assetPath, folder);
   draw_import_settings_inspector(assetPath);
   const content::AssetClassification classification =
       content::classify_asset_path(assetPath);
@@ -357,6 +437,8 @@ void draw_selected_asset_details(const char *assetPath) noexcept {
       (classification.tag == content::AssetTypeTag::Mesh)) {
     draw_source_contents(assetPath);
   }
+  // Last, as Unity's Asset Labels sit at the Inspector's foot.
+  draw_asset_labels_row(assetPath);
 }
 
 } // namespace engine::editor

@@ -1,10 +1,9 @@
 // Implements the editor content browser panel: cached-index folder/search
 // views, type filters, typed Open dispatch, drag-spawn, and the
-// right-click menus with their Create name prompt. What it shows under a
-// selected asset is editor_panels_asset_details'.
+// right-click menus with their Create name prompt. A selected asset is
+// shown in the Inspector (editor_panels_asset_details).
 
 #include "editor_panels_assets.h"
-#include "editor_panels_asset_details.h"
 #include "editor_panels_main.h"
 
 #include "editor_asset_create.h"
@@ -161,9 +160,7 @@ void draw_new_asset_prompt() noexcept {
         create_new_asset(g_newAsset.kind, g_newAsset.folder, g_newAsset.name);
     if (result.failure == NewAssetFailure::None) {
       if (g_newAsset.kind != NewAssetKind::Folder) {
-        std::snprintf(editor_session().selectedAssetPath,
-                      sizeof(editor_session().selectedAssetPath), "%s",
-                      result.osPath);
+        select_asset(result.osPath);
       }
       ImGui::CloseCurrentPopup();
     } else {
@@ -259,8 +256,12 @@ bool grid_tile(const char *name, bool selected, const ItemLook &look,
                  (ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x))) {
     ImGui::SameLine();
   }
-  const float square = width - editor_px(16.0F);
-  const float height = square + editor_px(6.0F) + ImGui::GetFontSize();
+  // One inset on every side of the tile, so the highlight frames the
+  // square and its name evenly rather than hugging their top and bottom.
+  const float pad = editor_px(6.0F);
+  const float gap = editor_px(4.0F);
+  const float square = width - (pad * 2.0F);
+  const float height = pad + square + gap + ImGui::GetFontSize() + pad;
   const ImVec2 min = ImGui::GetCursorScreenPos();
   const bool clicked = ImGui::InvisibleButton("##tile", ImVec2(width, height));
   const bool hovered = ImGui::IsItemHovered();
@@ -272,7 +273,7 @@ bool grid_tile(const char *name, bool selected, const ItemLook &look,
         theme_color_u32(selected ? current_accent_colors().soft : tokens.hover),
         editor_px(8.0F));
   }
-  const ImVec2 squareMin(min.x + ((width - square) * 0.5F), min.y + editor_px(2.0F));
+  const ImVec2 squareMin(min.x + pad, min.y + pad);
   list->AddRectFilled(squareMin, ImVec2(squareMin.x + square, squareMin.y + square),
                       theme_color_u32(tokens.raised), editor_px(8.0F));
   const float side = (look.thumbnail != 0U) ? square : tile_symbol();
@@ -281,9 +282,9 @@ bool grid_tile(const char *name, bool selected, const ItemLook &look,
   draw_item_look(look, ImRect(lookMin, ImVec2(lookMin.x + side, lookMin.y + side)),
                  theme_color_u32(tokens.icon));
   const ImVec2 size = ImGui::CalcTextSize(name);
-  const float textY = squareMin.y + square + editor_px(4.0F);
-  const float left = min.x + editor_px(4.0F);
-  const float right = min.x + width - editor_px(4.0F);
+  const float textY = squareMin.y + square + gap;
+  const float left = min.x + pad;
+  const float right = min.x + width - pad;
   const float textX = std::max(left, min.x + ((width - size.x) * 0.5F));
   ImGui::RenderTextEllipsis(list, ImVec2(textX, textY),
                             ImVec2(right, textY + size.y), right, name, nullptr,
@@ -346,10 +347,9 @@ void draw_folder_row(const char *folderOsPath, bool grid, bool first) noexcept {
   if (item_double_clicked()) {
     content_browser_navigate(folderOsPath);
   } else if (clicked) {
-    // Selected, as an asset is, so the panel shows its import settings.
-    std::snprintf(editor_session().selectedAssetPath,
-                  sizeof(editor_session().selectedAssetPath), "%s",
-                  folderOsPath);
+    // Selected, as an asset is, so the Inspector shows its import
+    // settings.
+    select_asset(folderOsPath);
   }
   if (ImGui::BeginPopupContextItem()) {
     if (ImGui::MenuItem("Open")) {
@@ -413,9 +413,7 @@ void draw_asset_row(const AssetIndexEntry &entry, bool showFolder, bool grid,
   if (item_double_clicked()) {
     static_cast<void>(execute_asset_open(entry));
   } else if (clicked) {
-    std::snprintf(editor_session().selectedAssetPath,
-                  sizeof(editor_session().selectedAssetPath), "%s",
-                  entry.osPath);
+    select_asset(entry.osPath);
   }
   if (showFolder) {
     draw_result_folder(entry, isSelected, grid);
@@ -625,23 +623,6 @@ void draw_assets_space_menu(const ContentBrowserState &browser) noexcept {
   }
 }
 
-/// The selected asset's path, thumbnail and details under the list.
-void draw_selected_asset_footer() noexcept {
-  const char *selected = editor_session().selectedAssetPath;
-  if (selected[0] == '\0') {
-    return;
-  }
-  ImGui::Separator();
-  ImGui::TextWrapped("Selected: %s", selected);
-  const std::uint64_t thumbTex =
-      imgui_texture_id(load_thumbnail_texture(selected));
-  if (thumbTex != 0U) {
-    ImGui::Image(static_cast<ImTextureID>(thumbTex),
-                 ImVec2(editor_px(64.0F), editor_px(64.0F)));
-  }
-  draw_selected_asset_details(selected);
-}
-
 } // namespace
 
 void draw_asset_browser_panel() noexcept {
@@ -667,7 +648,6 @@ void draw_asset_browser_panel() noexcept {
   ImGui::BeginChild("##AssetsScroll", ImVec2(0.0F, 0.0F), false);
   draw_asset_rows(browser);
   draw_assets_space_menu(browser);
-  draw_selected_asset_footer();
   ImGui::EndChild();
   draw_new_asset_prompt();
   draw_find_usages_popup();

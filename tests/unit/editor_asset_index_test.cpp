@@ -576,7 +576,10 @@ int check_mesh_open_spawns_through_production_path() {
   if (world->alive_entity_count() <= before) {
     return finish(5);
   }
-  if (std::strcmp(editor_session().selectedAssetPath, entry.osPath) != 0) {
+  // The placed entity is the selection, as in Unity, so the asset it was
+  // placed from is no longer selected.
+  if ((editor_session().selectedAssetPath[0] != '\0') ||
+      (editor_session().selectedEntityCount != 1U)) {
     return finish(6);
   }
   // The open went through the one catalog the engine owns: the mesh is

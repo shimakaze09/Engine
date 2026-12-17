@@ -722,6 +722,7 @@ bool is_entity_selected(runtime::Entity entity) noexcept {
 
 void select_entity(runtime::Entity entity, bool additive) noexcept {
   EditorSession &session = editor_session();
+  session.selectedAssetPath[0] = '\0';
   if (!selection_epoch_valid()) {
     clear_entity_selection();
   }
@@ -768,6 +769,20 @@ void select_entity(runtime::Entity entity, bool additive) noexcept {
 void clear_entity_selection() noexcept {
   reset_selection_members();
   editor_session().selectedEntity = runtime::kInvalidEntity;
+}
+
+void select_asset(const char *osPath) noexcept {
+  EditorSession &session = editor_session();
+  const char *path = (osPath != nullptr) ? osPath : "";
+  if (std::strlen(path) >= sizeof(session.selectedAssetPath)) {
+    core::log_message(core::LogLevel::Warning, "editor",
+                      "asset path too long to select; selection unchanged");
+    return;
+  }
+  std::memcpy(session.selectedAssetPath, path, std::strlen(path) + 1U);
+  if (path[0] != '\0') {
+    clear_entity_selection();
+  }
 }
 
 runtime::Entity selected_entity() noexcept {

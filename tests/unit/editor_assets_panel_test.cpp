@@ -7,7 +7,9 @@
 // filter button opens the type list; a search lists a match from any
 // folder with the folder it lives in; and the grid's tiles, its default
 // view, select on a click and open a folder on a double-click, while the
-// view button switches to the list and back. The panel never scrolls as a
+// view button switches to the list and back. A selected asset clears the
+// entity selection and is shown in the Inspector, with its project path,
+// never under the panel's tiles. The panel never scrolls as a
 // whole: rows that fit show no scroll bar, and rows taller than it scroll
 // under its toolbar.
 
@@ -29,6 +31,7 @@
 #include "../test_harness.h"
 #include "editor_asset_index.h"
 #include "editor_panels_assets.h"
+#include "editor_panels_inspector.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 #include "engine/core/cvar.h"
@@ -44,6 +47,19 @@ engine::tests::TestContext g_tests;
 
 void check(bool condition, const char *name) noexcept {
   g_tests.check(condition, name);
+}
+
+/// Draws one Inspector frame and returns the text it rendered.
+std::string inspector_frame() noexcept {
+  ImGui::NewFrame();
+  ImGui::LogToBuffer();
+  ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+  ImGui::SetNextWindowSize(ImVec2(420.0F, 600.0F));
+  draw_inspector_panel();
+  const std::string text = GImGui->LogBuffer.c_str();
+  ImGui::LogFinish();
+  ImGui::Render();
+  return text;
 }
 
 /// Draws one frame of the panel, `height` pixels tall, and returns the
@@ -202,9 +218,27 @@ void check_grid() noexcept {
   }
   const ImVec2 tile = find_in_panel(props.c_str(), "##tile");
   check(tile.x >= 0.0F, "a folder is a tile in the grid");
+  select_entity(engine::runtime::Entity{3U, 1U}, false);
   click(tile);
   check(std::strcmp(editor_session().selectedAssetPath, props.c_str()) == 0,
         "a click on a tile selects it");
+  check(editor_session().selectedEntityCount == 0U,
+        "selecting an asset clears the entity selection, as Unity's one "
+        "selection does");
+  const std::string panel = frame();
+  check(!has(panel, "Selected:") && !has(panel, "Import Settings"),
+        "the Assets panel draws no details under its tiles");
+  const std::string inspector = inspector_frame();
+  check(has(inspector, "props") && has(inspector, "assets/props") &&
+            has(inspector, "Folder Import Settings"),
+        "the Inspector shows the selected folder: its name, its project "
+        "path and its import settings");
+  check(!has(inspector, "engine_assets_panel_test_wd"),
+        "the Inspector names the project path, never the disk path");
+  select_entity(engine::runtime::Entity{3U, 1U}, false);
+  check(editor_session().selectedAssetPath[0] == '\0',
+        "selecting an entity clears the asset selection");
+  select_asset(props.c_str());
   ImGuiIO &io = ImGui::GetIO();
   io.AddMousePosEvent(tile.x, tile.y);
   static_cast<void>(frame());
