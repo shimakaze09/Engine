@@ -171,11 +171,11 @@ LetteredLayout lettered_layout(int count, float inset) noexcept {
   layout.margin = letter_margin();
   layout.inset = inset;
   layout.count = count;
-  // A floor that keeps a digit or two beside the letter; only a panel
-  // narrower than any Inspector is drawn at runs the row past its edge.
-  layout.segment =
-      std::max(std::floor(ImGui::CalcItemWidth() / static_cast<float>(count)),
-               inset + editor_px(24.0F));
+  // Equal shares of the row, never wider: a row too narrow for its
+  // values clips their digits inside the field, as Unity's and Unreal's
+  // vector fields do, rather than running past the panel's edge.
+  layout.segment = std::max(
+      std::floor(ImGui::CalcItemWidth() / static_cast<float>(count)), 1.0F);
   return layout;
 }
 
