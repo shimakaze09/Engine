@@ -18,10 +18,10 @@ namespace engine::editor {
 bool save_asset_labels(const char *assetOsPath,
                        const content::AssetLabels &labels) noexcept;
 
-/// Draws the label row for the asset at `assetOsPath`, the Assets panel's
-/// selection: its labels, each removed by its button, and a field that
-/// adds the label typed into it on Enter. An asset without a sidecar of
-/// its own (a cooked output) says labels belong to its source instead.
+/// Draws the Inspector's Labels section for the asset at `assetOsPath`: its
+/// labels, each removed by its button, and a field that adds the label
+/// typed into it on Enter. An asset without a sidecar of its own (a cooked
+/// output) has no section: its source's labels are the ones searched.
 void draw_asset_labels_row(const char *assetOsPath) noexcept;
 
 } // namespace engine::editor

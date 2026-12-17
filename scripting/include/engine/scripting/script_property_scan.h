@@ -18,6 +18,7 @@
 //                     tooltip = "How far the platform travels" },
 //       offset = { type = "vec3", default = { 0, 1, 0 } },
 //       tint = { type = "color", default = { 1, 0.5, 0 } },
+//       mode = { type = "enum", values = { "walk", "run" }, default = "run" },
 //   }
 //
 // A plain literal declares the property with that default and its type:
@@ -26,6 +27,9 @@
 // range and a tooltip; an integer default for a float property is allowed.
 // A vec3 or color is declared only in the table form, its default three
 // numbers (a color's alpha then 1) or four; without a default it is zero.
+// An enum is a string property limited to the values it lists, with its
+// first value the default unless it names one; it is stored, and read in
+// Lua, as the chosen value's string.
 
 #pragma once
 
@@ -46,6 +50,15 @@ struct ScriptPropertyDecl final {
   double minValue = 0.0;
   double maxValue = 0.0;
   char tooltip[kMaxTooltipLength + 1U] = {};
+  /// Most values an enum lists.
+  static constexpr std::size_t kMaxOptions = 16U;
+  /// Room for all of an enum's values, each NUL-terminated.
+  static constexpr std::size_t kOptionBytes = 256U;
+  /// For a type = "enum" declaration, a string property whose value is one
+  /// of these: how many there are and their strings, back to back in
+  /// declaration order. Zero for every other declaration.
+  std::uint32_t optionCount = 0U;
+  char options[kOptionBytes] = {};
   /// The 1-based line of the declaration.
   std::uint32_t line = 0U;
 };
@@ -83,6 +96,17 @@ void scan_script_properties(const char *source, std::size_t length,
 [[nodiscard]] const ScriptPropertyDecl *
 find_script_property(const ScriptPropertySchema &schema,
                      const char *name) noexcept;
+
+/// The `index`th value an enum declaration lists, or nullptr past its
+/// optionCount.
+[[nodiscard]] const char *script_property_option(const ScriptPropertyDecl &decl,
+                                                 std::size_t index) noexcept;
+
+/// The index of `text` among an enum declaration's values, or its
+/// optionCount when `text` is none of them (or null).
+[[nodiscard]] std::size_t
+find_script_property_option(const ScriptPropertyDecl &decl,
+                            const char *text) noexcept;
 
 /// The name a property type is declared by ("bool", "integer", "float",
 /// "string", "vec3", "color").

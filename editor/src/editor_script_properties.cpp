@@ -197,12 +197,44 @@ bool draw_value(const ScriptPropertyDecl &decl,
   return false;
 }
 
+/// Draws an enum's value as a menu of its values, each read as a label
+/// reads ("run_fast" as "Run Fast"); choosing one stores its string. A
+/// stored value the script no longer lists shows an empty field.
+bool draw_enum_value(const ScriptPropertyDecl &decl,
+                     ScriptPropertyValue *value) noexcept {
+  char shown[ScriptPropertyDecl::kMaxOptions]
+            [ScriptPropertyValue::kMaxTextLength + 1U] = {};
+  const char *names[ScriptPropertyDecl::kMaxOptions] = {};
+  const int count = static_cast<int>(decl.optionCount);
+  for (int i = 0; i < count; ++i) {
+    nice_label(
+        scripting::script_property_option(decl, static_cast<std::size_t>(i)),
+        shown[i], sizeof(shown[i]));
+    names[i] = shown[i];
+  }
+  int index = static_cast<int>(
+      scripting::find_script_property_option(decl, value->text));
+  if (!combo(kPropertyValueId, &index, names, count)) {
+    return false;
+  }
+  std::snprintf(
+      value->text, sizeof(value->text), "%s",
+      scripting::script_property_option(decl, static_cast<std::size_t>(index)));
+  return true;
+}
+
 /// Draws one declared property as a row: `label`, then its typed field. A
 /// vec3 or color opens the row itself, with its channels' width, so its
 /// label moves above it in a panel too narrow for both, as the
 /// Transform's vectors do.
 bool draw_field(const char *label, const ScriptPropertyDecl &decl,
                 ScriptPropertyValue *value) noexcept {
+  if (decl.optionCount > 0U) {
+    begin_property(label);
+    const bool changed = draw_enum_value(decl, value);
+    end_property();
+    return changed;
+  }
   if (decl.defaultValue.type == ScriptPropertyType::Vec3) {
     return inspector_drag_float3(
         label, value->vector, 0.01F,

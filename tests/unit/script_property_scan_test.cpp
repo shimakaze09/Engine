@@ -12,6 +12,10 @@
 //   of three numbers, or for a color three (alpha 1) or four, and any
 //   other shape of { ... } is a diagnostic that leaves the next property
 //   read;
+// - an enum is declared with type = "enum" and values = { "a", ... }, its
+//   default one of them or else the first, and a missing or repeated
+//   value, a default it does not list, or values without the type is a
+//   diagnostic;
 // - a script declaring nothing yields an empty schema.
 
 #include <cmath>
@@ -177,6 +181,58 @@ void check_vectors() {
                 "the property after a bad { ... } is still read");
 }
 
+void check_enums() {
+  const ScriptPropertySchema schema = scan(
+      "M.properties = {\n"
+      "  gait = { type = \"enum\", values = { \"walk\", \"run\" },\n"
+      "           default = \"run\" },\n"
+      "  mode = { type = \"enum\", values = { \"idle\", \"busy\" } },\n"
+      "  bare = { type = \"enum\" },\n"
+      "  loose = { values = { \"a\" } },\n"
+      "  twice = { type = \"enum\", values = { \"a\", \"a\" } },\n"
+      "  wrong = { type = \"enum\", values = { \"a\" }, default = \"b\" },\n"
+      "  mixed = { type = \"enum\", values = { \"a\", 1 } },\n"
+      "  listed = { default = { \"a\" } },\n"
+      "  after = 1,\n"
+      "}\n");
+  const ScriptPropertyDecl *gait = find_script_property(schema, "gait");
+  g_tests.check(
+      (gait != nullptr) && (gait->optionCount == 2U) &&
+          (std::strcmp(engine::scripting::script_property_option(*gait, 0U),
+                       "walk") == 0) &&
+          (std::strcmp(engine::scripting::script_property_option(*gait, 1U),
+                       "run") == 0) &&
+          (engine::scripting::script_property_option(*gait, 2U) == nullptr) &&
+          (gait->defaultValue.type == ScriptPropertyType::String) &&
+          (std::strcmp(gait->defaultValue.text, "run") == 0),
+      "an enum reads its values in order and its default");
+  const ScriptPropertyDecl *mode = find_script_property(schema, "mode");
+  g_tests.check(
+      (mode != nullptr) &&
+          (std::strcmp(mode->defaultValue.text, "idle") == 0) &&
+          (engine::scripting::find_script_property_option(*mode, "busy") ==
+           1U) &&
+          (engine::scripting::find_script_property_option(*mode, "gone") == 2U),
+      "an enum with no default takes its first value");
+  g_tests.check((find_script_property(schema, "bare") == nullptr) &&
+                    has_diagnostic(schema, 5U, "lists its values") &&
+                    (find_script_property(schema, "loose") == nullptr) &&
+                    has_diagnostic(schema, 6U, "only with type") &&
+                    (find_script_property(schema, "twice") == nullptr) &&
+                    has_diagnostic(schema, 7U, "listed twice") &&
+                    (find_script_property(schema, "wrong") == nullptr) &&
+                    has_diagnostic(schema, 8U, "not one of its values") &&
+                    (find_script_property(schema, "mixed") == nullptr) &&
+                    has_diagnostic(schema, 9U, "non-empty strings") &&
+                    (find_script_property(schema, "listed") == nullptr) &&
+                    has_diagnostic(schema, 10U, "an enum's values"),
+                "an enum without values, values without an enum, a value "
+                "listed twice, a default not listed, a non-string value and "
+                "a list as a default are diagnostics");
+  g_tests.check(find_script_property(schema, "after") != nullptr,
+                "the property after a bad enum is still read");
+}
+
 void check_placement() {
   const ScriptPropertySchema constructor =
       scan("-- M.properties = { commented = 1 }\n"
@@ -306,6 +362,7 @@ int main() {
   check_literal_kinds();
   check_table_form();
   check_vectors();
+  check_enums();
   check_placement();
   check_diagnostics();
   check_capacity();

@@ -215,11 +215,6 @@
     "lines": [64]
    }
   },
-  "editor/src/editor_asset_labels.cpp": {
-   "draw_asset_labels_row": {
-    "lines": [68]
-   }
-  },
   "editor/src/editor_autosave.cpp": {
    "autosave_begin_session": {
     "lines": [62]
@@ -249,10 +244,10 @@
   },
   "editor/src/editor_panels_asset_details.cpp": {
    "draw_folder_import_settings": {
-    "lines": [78]
+    "lines": [71]
    },
    "draw_import_settings_inspector": {
-    "lines": [78]
+    "lines": [77]
    }
   },
   "editor/src/editor_panels_diagnostics.cpp": {
@@ -1166,21 +1161,12 @@
   },
   "scripting/src/script_property_bindings.cpp": {
    "lua_engine_get_property": {
-    "lines": [80]
+    "lines": [77]
    }
   },
   "scripting/src/script_property_scan.cpp": {
-   "read_table_form": {
-    "cognitive": [38],
-    "lines": [82],
-    "nesting": [5]
-   },
    "scan": {
     "cognitive": [36],
-    "nesting": [5]
-   },
-   "skip_space_and_comments": {
-    "cognitive": [27],
     "nesting": [5]
    }
   },

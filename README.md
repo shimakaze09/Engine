@@ -459,8 +459,23 @@ replay reproduced the recording (the world's state hash at every tick both runs
 observed) or the first tick and state (transforms, rigid bodies, random...) that
 differ. `demostop` stops either. The toolbar shows REC or REPLAY meanwhile.
 
-Assets can be labelled, as Unity's Asset Labels are: select one in the Assets
-panel, type a label into the Labels row and press Enter; its button removes it.
+A model's cooked parts fold under its tile, as Unity's Project window shows a
+model's meshes and clips under the model: the meshes, skeleton and clips its
+cook stamp names, and a file the cook read that has no sidecar of its own (a
+glTF's `.bin`), are not tiles of their own until the expander at the model's
+right edge opens it. The model shows its cooked mesh's thumbnail. It is the
+cook's record that ties them, never the file names; a search or a type filter
+lists the parts flat, and a mesh's cooked collision hull is hidden
+(`engine_unit_editor_assets_panel`).
+
+Selecting an asset or folder in the Assets panel makes it the selection, as
+in Unity: the entity selection clears and the Inspector shows the asset, with
+its name, type and project path, its Import Settings, a model's Contents and
+its Labels; selecting an entity clears it again
+(`engine_unit_editor_assets_panel`). Assets can be labelled, as Unity's Asset
+Labels are: type a label into the Inspector's Labels section and press Enter;
+its button removes it. A cooked output keeps no labels of its own, so it has
+no Labels section.
 Labels are kept in the asset's `.meta` sidecar, so they are committed with the
 project, and `l:<label>` in the Assets search keeps the assets carrying it
 (`l:env rock` also needs "rock" in the name).
@@ -696,6 +711,7 @@ M.properties = {
                   tooltip = "How far the platform travels" },
     offset = { type = "vec3", default = { 0, 1, 0 } },
     tint = { type = "color", default = { 1, 0.5, 0 } },  -- alpha 1
+    gait = { type = "enum", values = { "walk", "run" }, default = "run" },
 }
 
 function M.on_tick(self, dt)
@@ -737,10 +753,15 @@ end
   engine takes is; the Inspector shows and picks its sRGB encoding, as the
   material and light colours do, and edits a vec3 as three fields. A scene
   stores them as a three- or four-number array.
+- **Enums** list their values as strings; the default is one of them, or
+  the first when none is named. The Inspector shows a menu of the values,
+  and the property is stored, and read in Lua, as the chosen string. A
+  stored value the script no longer lists falls back to the default with
+  a Warning.
 - **Limits.** A script declares up to 16 properties of the types bool,
-  integer, float, string, vec3 and color. A string holds up to 47 bytes.
-  Enum, entity, asset and component-reference properties come with #1319's
-  later slices.
+  integer, float, string, vec3, color and enum. A string holds up to 47
+  bytes, and an enum lists up to 16 values in 256 bytes. Entity, asset and
+  component-reference properties come with #1319's later slices.
 
 Current script conventions in the sample's `assets/`:
 
@@ -1397,9 +1418,9 @@ The scripting surface is still evolving. Some APIs are generated from annotated 
 
 ## Assets and mesh conversion
 
-Selecting a model source in the Assets panel also lists its Contents: every mesh and primitive the file holds, with its material, and what the cook made of each, the cooked `.mesh` or why it made none, and the model prefab. The cook records this in the primary output's `.cookmeta` for a source of more than one primitive (`engine_integration_asset_packer_source_contents`, `engine_unit_source_contents`), since the editor cannot read a model format itself; it is read once per selection, and `import_contents <path>` prints it for an agent (`engine_unit_editor_import_contents`).
+Selecting a model source also lists its Contents in the Inspector: every mesh and primitive the file holds, with its material, and what the cook made of each, the cooked `.mesh` or why it made none, and the model prefab. The cook records this in the primary output's `.cookmeta` for a source of more than one primitive (`engine_integration_asset_packer_source_contents`, `engine_unit_source_contents`), since the editor cannot read a model format itself; it is read once per selection, and `import_contents <path>` prints it for an agent (`engine_unit_editor_import_contents`).
 
-Selecting a mesh, texture or sound source in the Assets panel shows its Import Settings, saved to the source's `.meta` as they are edited, as Unity's importer inspector does. A mesh's (mesh and primitive index, scale, up axis, generated normals, and Import All Primitives) are part of its cook. A texture's are applied when it loads: Color Space (Auto leaves it to the material slot, sRGB for base colour and emissive and linear for data maps; sRGB or Linear says what the file holds whatever samples it), Generate Mip Maps, Filter (Linear, or Nearest for pixel art) and Wrap (Repeat or Clamp). Editing them reloads the texture (`engine_unit_texture_loader_handles`, `engine_unit_editor_import_settings`). The `r_anisotropic_filtering` cvar, off by default, samples every mipmapped, non-nearest content texture anisotropically at the device's highest level, so a floor seen at a grazing angle stays sharp; it applies to textures loaded after it changes (`engine_unit_texture_loader_handles`, `engine_unit_render_device_bgfx`). A sound's are applied when `load_sound` decodes it: Sample Rate (Preserve keeps the file's, or 8,000 to 192,000 Hz resamples it) and Force To Mono, each shrinking the memory the decoded sound holds; they take effect the next time the sound loads, and `play_music` streams the file as it is (`engine_unit_audio_import_settings`). Selecting a folder shows the settings it sets for every asset below it, one block per type (Set Mesh, Texture or Audio Settings); an asset with no block of its own takes the nearest enclosing folder's, up to the project root, and its Import Settings say which folder they come from. Editing them gives the asset its own block, whole, and Revert to Inherited drops it again. A folder edit reloads the textures, and recooks the meshes, it configures (`engine_unit_import_settings_resolve`, `engine_unit_editor_import_settings`, `engine_integration_asset_packer_folder_settings`). Other asset types have no import settings yet.
+Selecting a mesh, texture or sound source shows its Import Settings in the Inspector, saved to the source's `.meta` as they are edited, as Unity's importer inspector does. A mesh's (mesh and primitive index, scale, up axis, generated normals, and Import All Primitives) are part of its cook. A texture's are applied when it loads: Color Space (Auto leaves it to the material slot, sRGB for base colour and emissive and linear for data maps; sRGB or Linear says what the file holds whatever samples it), Generate Mip Maps, Filter (Linear, or Nearest for pixel art) and Wrap (Repeat or Clamp). Editing them reloads the texture (`engine_unit_texture_loader_handles`, `engine_unit_editor_import_settings`). The `r_anisotropic_filtering` cvar, off by default, samples every mipmapped, non-nearest content texture anisotropically at the device's highest level, so a floor seen at a grazing angle stays sharp; it applies to textures loaded after it changes (`engine_unit_texture_loader_handles`, `engine_unit_render_device_bgfx`). A sound's are applied when `load_sound` decodes it: Sample Rate (Preserve keeps the file's, or 8,000 to 192,000 Hz resamples it) and Force To Mono, each shrinking the memory the decoded sound holds; they take effect the next time the sound loads, and `play_music` streams the file as it is (`engine_unit_audio_import_settings`). Selecting a folder shows the settings it sets for every asset below it, one block per type, each switched on by its Mesh, Texture or Audio Settings switch; an asset with no block of its own takes the nearest enclosing folder's, up to the project root, and its Import Settings say which folder they come from. Editing them gives the asset its own block, whole, and Revert to Inherited drops it again. A folder edit reloads the textures, and recooks the meshes, it configures (`engine_unit_import_settings_resolve`, `engine_unit_editor_import_settings`, `engine_integration_asset_packer_folder_settings`). Other asset types have no import settings yet.
 
 The runtime mounts the open project's content root at `assets/` and the engine's own content from `engine_assets/` at `engine/` (`EngineConfig::assetRoot` and `engineRoot`). `engine::open_project` sets the content root from the project document. A project's packages, the add-ons it depends on (Unity's packages, Godot's addons), are listed in its `.project` document as `"dependencies": [{"name": "ui_kit", "source": "packages/ui_kit"}]`; each lives in the project's `packages/<name>/` folder, is mounted at `packages/<name>/` and catalogued like the project's own content, so its assets are referenced and its scripts loaded by those paths (`engine_integration_project_open`). A package asset that claims another's identity is reported by path at startup (`engine_unit_asset_catalog`). The Assets panel does not list packages yet (#759). The engine's content is found through `ENGINE_ROOT`, then beside the executable (for a macOS `.app`, inside the bundle and then beside it; `engine_unit_app_content`), then in the working directory, unless the config names it; Building the editor or the player copies it, with its cooked shaders, and the sample project into the build output, so an IDE that builds only its launch target still gets them (`cmake_configure_engine_editor_app_builds_its_content`); bootstrap refuses an engine root that is not there and names where it looked.
 
