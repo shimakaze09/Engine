@@ -10,12 +10,40 @@
 #include <cstdio>
 #include <cstring>
 
+#include "engine/content/asset_ref_json.h"
 #include "engine/core/text_parse.h"
 #include "engine/math/script_behaviours.h"
 
 namespace engine::runtime {
 
 namespace {
+
+/// The member an entity reference is written under:
+/// {"entity": <persistent id>}.
+constexpr const char *kEntityReferenceKey = "entity";
+/// The member an asset reference is written under:
+/// {"asset": "<guid>#<local id>"}.
+constexpr const char *kAssetReferenceKey = "asset";
+
+/// Reads a reference object: {"entity": <persistent id>} or
+/// {"asset": "<guid>#<local id>"}, with nothing else in it and naming
+/// something.
+bool read_reference_object(const core::JsonParser &parser,
+                           const core::JsonValue &member,
+                           ScriptPropertyValue *value) noexcept {
+  core::JsonValue field{};
+  if (parser.object_size(member) != 1U) {
+    return false;
+  }
+  if (parser.get_object_field(member, kEntityReferenceKey, &field)) {
+    value->type = ScriptPropertyType::Entity;
+    return parser.as_uint(field, &value->entity) && (value->entity != 0U);
+  }
+  value->type = ScriptPropertyType::Asset;
+  return parser.get_object_field(member, kAssetReferenceKey, &field) &&
+         content::read_asset_ref(parser, field, &value->asset) &&
+         core::asset_ref_is_valid(value->asset);
+}
 
 /// Spells `value` in its shortest form that reads back as the same float,
 /// with a ".0" when it would otherwise read as an integer.
@@ -70,6 +98,19 @@ void write_behaviour_property_members(
                  math::Vec4(entry.value.vector[0], entry.value.vector[1],
                             entry.value.vector[2], entry.value.vector[3]));
       break;
+    case ScriptPropertyType::Entity:
+      // An object, so the reference reads back as one, not as an integer.
+      writer.write_key(entry.name);
+      writer.begin_object();
+      writer.write_uint(kEntityReferenceKey, entry.value.entity);
+      writer.end_object();
+      break;
+    case ScriptPropertyType::Asset:
+      writer.write_key(entry.name);
+      writer.begin_object();
+      content::write_asset_ref(writer, kAssetReferenceKey, entry.value.asset);
+      writer.end_object();
+      break;
     case ScriptPropertyType::Float: {
       // A property name is an identifier, so it is its own escaped key.
       char number[48] = {};
@@ -113,6 +154,8 @@ bool read_property_value(const core::JsonParser &parser,
     return isFloat ? parser.as_float(member, &value->floatValue)
                    : parser.as_int64(member, &value->integerValue);
   }
+  case core::JsonValue::Type::Object:
+    return read_reference_object(parser, member, value);
   default:
     return false;
   }

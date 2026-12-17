@@ -88,10 +88,13 @@ int check_filter_result_cap() noexcept {
 
 /// A predicate restricts the candidate set (the picker's mechanism for
 /// e.g. "only entities carrying a SceneCaptureComponent").
-bool only_entities_named_capture(const World &world, Entity entity) noexcept {
+/// Keeps the entities named as the string `context` points at, so one
+/// filter serves any name.
+bool only_entities_named(const World &world, Entity entity,
+                         const void *context) noexcept {
   engine::runtime::NameComponent name{};
   return world.get_name_component(entity, &name) &&
-        (std::strcmp(name.name, "Capture") == 0);
+         (std::strcmp(name.name, static_cast<const char *>(context)) == 0);
 }
 
 int check_filter_with_predicate() noexcept {
@@ -104,7 +107,8 @@ int check_filter_with_predicate() noexcept {
 
   EntityPickerResult results[4];
   const std::size_t count = engine::editor::filter_entities_by_name(
-      *world, "", results, 4, only_entities_named_capture);
+      *world, "", results, 4,
+      engine::editor::EntityPickerFilter{&only_entities_named, "Capture"});
   if ((count != 1U) || (std::strcmp(results[0].name, "Capture") != 0)) {
     return 2;
   }

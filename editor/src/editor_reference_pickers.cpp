@@ -29,10 +29,11 @@
 
 namespace engine::editor {
 
-std::size_t filter_entities_by_name(
-    const runtime::World &world, const char *query,
-    EntityPickerResult *outResults, std::size_t maxResults,
-    bool (*predicate)(const runtime::World &, runtime::Entity) noexcept) noexcept {
+std::size_t filter_entities_by_name(const runtime::World &world,
+                                    const char *query,
+                                    EntityPickerResult *outResults,
+                                    std::size_t maxResults,
+                                    EntityPickerFilter filter) noexcept {
   if ((outResults == nullptr) || (maxResults == 0U)) {
     return 0U;
   }
@@ -42,7 +43,8 @@ std::size_t filter_entities_by_name(
     if (written >= maxResults) {
       return;
     }
-    if ((predicate != nullptr) && !predicate(world, entity)) {
+    if ((filter.test != nullptr) &&
+        !filter.test(world, entity, filter.context)) {
       return;
     }
     runtime::NameComponent name{};
@@ -126,8 +128,7 @@ void draw_reference_look(const ImRect &frame,
 /// that match it; true when one was chosen.
 bool entity_choices(runtime::World &world, char *query, std::size_t querySize,
                     runtime::PersistentId *value,
-                    bool (*predicate)(const runtime::World &,
-                                      runtime::Entity) noexcept) noexcept {
+                    EntityPickerFilter filter) noexcept {
   bool changed = false;
   if (ImGui::IsWindowAppearing()) {
     query[0] = '\0';
@@ -143,7 +144,7 @@ bool entity_choices(runtime::World &world, char *query, std::size_t querySize,
   constexpr std::size_t kMaxHits = 64U;
   EntityPickerResult hits[kMaxHits];
   const std::size_t hitCount =
-      filter_entities_by_name(world, query, hits, kMaxHits, predicate);
+      filter_entities_by_name(world, query, hits, kMaxHits, filter);
   for (std::size_t i = 0U; i < hitCount; ++i) {
     ImGui::PushID(static_cast<int>(i));
     const bool isSelected = (*value == hits[i].persistentId);
@@ -211,9 +212,9 @@ bool entity_reference_is_live(const runtime::World &world,
         runtime::kInvalidEntity;
 }
 
-bool draw_entity_reference_picker(
-    const char *label, runtime::PersistentId *value,
-    bool (*predicate)(const runtime::World &, runtime::Entity) noexcept) noexcept {
+bool draw_entity_reference_picker(const char *label,
+                                  runtime::PersistentId *value,
+                                  EntityPickerFilter filter) noexcept {
   if ((label == nullptr) || (value == nullptr)) {
     return false;
   }
@@ -252,7 +253,8 @@ bool draw_entity_reference_picker(
   look.missing = !look.empty && !resolved;
   const ImRect frame = reference_frame();
   if (begin_combo("##picker", nullptr)) {
-    changed = entity_choices(*world, query, kQuerySize, value, predicate) || changed;
+    changed =
+        entity_choices(*world, query, kQuerySize, value, filter) || changed;
     ImGui::EndCombo();
   }
   draw_reference_look(frame, look);

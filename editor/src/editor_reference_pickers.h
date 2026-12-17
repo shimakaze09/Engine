@@ -15,6 +15,16 @@
 
 namespace engine::editor {
 
+/// Restricts an entity picker's candidates: `test` is called with
+/// `context` for each named entity, and a null `test` allows every one.
+/// The context lets one test serve many fields, such as "carries the
+/// component this script property names".
+struct EntityPickerFilter final {
+  bool (*test)(const runtime::World &world, runtime::Entity entity,
+               const void *context) noexcept = nullptr;
+  const void *context = nullptr;
+};
+
 /// One entity-picker search hit: a persistent id (survives delete/re-create,
 /// matching the rest of the editor's undo/redo targeting convention) plus
 /// its display name.
@@ -25,16 +35,15 @@ struct EntityPickerResult final {
 
 /// Searches the world's alive entities for a NameComponent whose name
 /// contains `query` as a case-insensitive substring ("" matches every named
-/// entity); when `requireComponent` is not ComponentEditType-agnostic (see
-/// below) results are further filtered to entities carrying that marker.
+/// entity), kept to the entities `filter` accepts.
 /// Writes up to maxResults hits ordered by ascending entity index (stable,
 /// deterministic across calls) and returns the count written. Pure/headless:
 /// takes the World by reference, no ImGui dependency.
-std::size_t filter_entities_by_name(
-    const runtime::World &world, const char *query,
-    EntityPickerResult *outResults, std::size_t maxResults,
-    bool (*predicate)(const runtime::World &, runtime::Entity) noexcept =
-        nullptr) noexcept;
+std::size_t filter_entities_by_name(const runtime::World &world,
+                                    const char *query,
+                                    EntityPickerResult *outResults,
+                                    std::size_t maxResults,
+                                    EntityPickerFilter filter = {}) noexcept;
 
 /// True when `persistentId` resolves to a live entity in `world` (the
 /// liveness/world-identity validation an entity reference picker and its
@@ -47,13 +56,12 @@ bool entity_reference_is_live(const runtime::World &world,
 /// live name, and under the row a broken-reference warning with a Clear
 /// button when the id no longer resolves. Returns true when the
 /// caller should treat *value as changed (the caller stages/commits the
-/// edit through the usual gesture path so it stays undoable). `predicate`
+/// edit through the usual gesture path so it stays undoable). `filter`
 /// restricts the searchable candidate list (e.g. "only SceneCapture
-/// entities"); nullptr allows every named entity.
-bool draw_entity_reference_picker(
-    const char *label, runtime::PersistentId *value,
-    bool (*predicate)(const runtime::World &, runtime::Entity) noexcept =
-        nullptr) noexcept;
+/// entities"); the default allows every named entity.
+bool draw_entity_reference_picker(const char *label,
+                                  runtime::PersistentId *value,
+                                  EntityPickerFilter filter = {}) noexcept;
 
 /// Draws a searchable combo box for an AssetId reference field of the given
 /// type on its property row. Shows the referenced asset's registered path,

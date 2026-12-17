@@ -11,9 +11,16 @@
 // a stale value falls back to the default, and an undeclared name is nil.
 // A vec3 reads as an engine.vec3 and a color as an { r, g, b, a } table,
 // their overrides having gone through the scene file, and an enum reads as
-// its chosen string, its first value when it names no default (#1319).
+// its chosen string, its first value when it names no default, and an
+// entity property as a handle to the entity it names, nil when empty or
+// when that entity is gone, and an asset property as the id the asset it
+// names has this session, nil when empty or when no asset carries it, and
+// a component property as a view of that component of the entity it
+// names, nil when that entity has none (#1319).
 
 #include "../asset_root.h"
+#include "engine/content/asset_identity.h"
+#include "engine/content/asset_metadata.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/scene_serializer.h"
@@ -55,6 +62,11 @@ constexpr const char *kScript =
     "    gait = { type = \"enum\", values = { \"walk\", \"run\", \"fly\" },\n"
     "             default = \"run\" },\n"
     "    mode = { type = \"enum\", values = { \"idle\", \"busy\" } },\n"
+    "    buddy = { type = \"entity\" },\n"
+    "    look = { type = \"asset\", kind = \"mesh\" },\n"
+    "    look_id = 0,\n"
+    "    frame = { type = \"component\", of = \"Transform\" },\n"
+    "    body = { type = \"component\", of = \"RigidBody\" },\n"
     "}\n"
     "local function vec_is(v, x, y, z)\n"
     "    return v ~= nil and v.x == x and v.y == y and v.z == z\n"
@@ -81,6 +93,14 @@ constexpr const char *kScript =
     "        expect(color_is(get(self, \"tint\"), 0.25, 0.5, 0.75, 1), "
     "\"tuned tint\")\n"
     "        expect(get(self, \"gait\") == \"fly\", \"tuned gait\")\n"
+    "        local buddy = get(self, \"buddy\")\n"
+    "        expect(buddy ~= nil and engine.get_name(buddy) == \"Plain\", "
+    "\"tuned buddy\")\n"
+    "        expect(tostring(get(self, \"frame\")) == "
+    "\"ComponentView(Transform)\", \"tuned frame\")\n"
+    "        expect(get(self, \"body\") == nil, \"buddy has no body\")\n"
+    "        expect(get(self, \"look\") ~= nil and "
+    "get(self, \"look\") == get(self, \"look_id\"), \"tuned look\")\n"
     "    else\n"
     "        expect(tostring(get(self, \"speed\")) == \"0.25\", \"default "
     "speed\")\n"
@@ -93,6 +113,9 @@ constexpr const char *kScript =
     "        expect(color_is(get(self, \"tint\"), 1, 0.5, 0, 1), \"default "
     "tint\")\n"
     "        expect(get(self, \"gait\") == \"run\", \"default gait\")\n"
+    "        expect(get(self, \"buddy\") == nil, \"empty or lost buddy\")\n"
+    "        expect(get(self, \"look\") == nil, \"empty or unknown look\")\n"
+    "        expect(get(self, \"frame\") == nil, \"empty frame\")\n"
     "    end\n"
     "    expect(tostring(get(self, \"amplitude\")) == \"2.0\", \"float "
     "default\")\n"
@@ -134,10 +157,13 @@ engine::runtime::ScriptPropertyValue value_of(float value) noexcept {
 }
 
 /// Adds a named scene object running the script, with `overrides`.
-bool add_scripted(
-    engine::runtime::World &world, const char *name,
-    const engine::runtime::ScriptPropertiesComponent *overrides) noexcept {
+bool add_scripted(engine::runtime::World &world, const char *name,
+                  const engine::runtime::ScriptPropertiesComponent *overrides,
+                  engine::runtime::Entity *out = nullptr) noexcept {
   const engine::runtime::Entity entity = world.create_scene_object();
+  if (out != nullptr) {
+    *out = entity;
+  }
   engine::runtime::NameComponent nameComponent{};
   std::snprintf(nameComponent.name, sizeof(nameComponent.name), "%s", name);
   engine::runtime::ScriptComponent script{};
@@ -150,6 +176,38 @@ bool add_scripted(
           world.add_script_properties(entity, *overrides));
 }
 
+/// Adds to `entity`'s overrides an entity property `name` naming
+/// `persistentId`.
+bool link_entity(engine::runtime::World &world, engine::runtime::Entity entity,
+                 const char *name, std::uint32_t persistentId) noexcept {
+  engine::runtime::ScriptPropertiesComponent set{};
+  static_cast<void>(world.get_script_properties(entity, &set));
+  engine::runtime::ScriptPropertyValue target{};
+  target.type = engine::runtime::ScriptPropertyType::Entity;
+  target.entity = persistentId;
+  return engine::runtime::script_properties_set(&set, 0U, name, target) &&
+         world.add_script_properties(entity, set);
+}
+
+/// Adds to `entity`'s overrides an asset property `look` naming `text`
+/// ("<guid>#<local id>") and, when `id` is not 0, an integer `look_id`
+/// holding the id that asset should read as.
+bool link_look(engine::runtime::World &world, engine::runtime::Entity entity,
+               const char *text, std::uint64_t id) noexcept {
+  engine::runtime::ScriptPropertiesComponent set{};
+  static_cast<void>(world.get_script_properties(entity, &set));
+  engine::runtime::ScriptPropertyValue look{};
+  look.type = engine::runtime::ScriptPropertyType::Asset;
+  engine::runtime::ScriptPropertyValue lookId{};
+  lookId.type = engine::runtime::ScriptPropertyType::Integer;
+  lookId.integerValue = static_cast<std::int64_t>(id);
+  return engine::content::parse_asset_ref(text, &look.asset) &&
+         engine::runtime::script_properties_set(&set, 0U, "look", look) &&
+         ((id == 0U) || engine::runtime::script_properties_set(
+                            &set, 0U, "look_id", lookId)) &&
+         world.add_script_properties(entity, set);
+}
+
 bool write_scene() noexcept {
   using engine::runtime::ScriptPropertyType;
   using engine::runtime::ScriptPropertyValue;
@@ -159,6 +217,9 @@ bool write_scene() noexcept {
     return false;
   }
   engine::runtime::ScriptPropertiesComponent tuned{};
+  engine::runtime::Entity tunedEntity{};
+  engine::runtime::Entity plainEntity{};
+  engine::runtime::Entity staleEntity{};
   ScriptPropertyValue lives{};
   lives.type = ScriptPropertyType::Integer;
   lives.integerValue = 5;
@@ -200,9 +261,29 @@ bool write_scene() noexcept {
          engine::runtime::script_properties_set(&stale, 0U, "gait", unlisted) &&
          engine::runtime::script_properties_set(&stale, 0U, "amplitude",
                                                 wrongType) &&
-         add_scripted(*author, "Tuned", &tuned) &&
-         add_scripted(*author, "Plain", nullptr) &&
-         add_scripted(*author, "Stale", &stale) &&
+         add_scripted(*author, "Tuned", &tuned, &tunedEntity) &&
+         add_scripted(*author, "Plain", nullptr, &plainEntity) &&
+         link_entity(*author, tunedEntity, "buddy",
+                     author->persistent_id(plainEntity)) &&
+         // Plain carries a Transform and no RigidBody: the frame reads as a
+         // view of its Transform, the body as nil.
+         link_entity(*author, tunedEntity, "frame",
+                     author->persistent_id(plainEntity)) &&
+         link_entity(*author, tunedEntity, "body",
+                     author->persistent_id(plainEntity)) &&
+         // The engine content's triangle mesh, by the identity its cook
+         // stamp gives it: it reads as the id its path has.
+         link_look(*author, tunedEntity,
+                   "b556daf3-7c19-40a2-a93f-a22d07afea4a#432408a2e33116bc",
+                   engine::content::make_asset_id_from_path(
+                       "engine/triangle.mesh")) &&
+         add_scripted(*author, "Stale", &stale, &staleEntity) &&
+         // An id no entity of the scene has: a reference left dangling.
+         link_entity(*author, staleEntity, "buddy", 9999U) &&
+         // An identity no catalogued asset carries.
+         link_look(*author, staleEntity,
+                   "00000000-0000-4000-8000-000000000001#0000000000000001",
+                   0U) &&
          engine::runtime::save_scene(*author, kScenePath);
 }
 

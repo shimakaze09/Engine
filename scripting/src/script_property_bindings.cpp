@@ -10,8 +10,10 @@
 #include <cstdio>
 #include <cstring>
 
+#include "component_view_bindings.h"
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
+#include "engine/scripting/services/asset_services.h"
 #include "engine/scripting/services/world_services.h"
 #include "entity_handle.h"
 #include "entity_script_bindings.h"
@@ -94,7 +96,9 @@ bool type_from_name(const char *name, ScriptPropertyType *out) noexcept {
                 {"float", ScriptPropertyType::Float},
                 {"string", ScriptPropertyType::String},
                 {"vec3", ScriptPropertyType::Vec3},
-                {"color", ScriptPropertyType::Color}};
+                {"color", ScriptPropertyType::Color},
+                {"entity", ScriptPropertyType::Entity},
+                {"asset", ScriptPropertyType::Asset}};
   for (const auto &entry : kTypes) {
     if (std::strcmp(name, entry.name) == 0) {
       *out = entry.type;
@@ -173,6 +177,11 @@ void push_zero(lua_State *state, ScriptPropertyType type) noexcept {
   case ScriptPropertyType::Color:
     push_vector(state, type, {0.0F, 0.0F, 0.0F, 0.0F});
     return;
+  case ScriptPropertyType::Entity:
+  case ScriptPropertyType::Asset:
+    // No entity or asset: nil, as Unity's unset object field is null.
+    lua_pushnil(state);
+    return;
   }
   lua_pushnil(state);
 }
@@ -232,6 +241,20 @@ bool enum_refuses(lua_State *state, int moduleIndex, const char *name,
   return refuses;
 }
 
+/// Pushes the default of the component declaration at stack index
+/// `entry`: nil, as it starts empty. False, with nothing pushed, when it
+/// names no component (of = "<key>") or gives a default.
+bool push_component_default(lua_State *state, int entry) noexcept {
+  const bool named = lua_getfield(state, entry, "of") == LUA_TSTRING;
+  const bool defaulted = lua_getfield(state, entry, "default") != LUA_TNIL;
+  lua_pop(state, 2);
+  if (!named || defaulted) {
+    return false;
+  }
+  lua_pushnil(state);
+  return true;
+}
+
 /// Pushes the default of the table-form declaration at stack index
 /// `entry` and sets `*outType` to its type; false, with nothing pushed,
 /// when the type is unknown or the default does not match it.
@@ -243,6 +266,11 @@ bool push_table_default(lua_State *state, int entry,
       lua_pop(state, 1);
       *outType = ScriptPropertyType::String;
       return push_enum_default(state, entry);
+    }
+    if (std::strcmp(lua_tostring(state, -1), "component") == 0) {
+      lua_pop(state, 1);
+      *outType = ScriptPropertyType::Entity;
+      return push_component_default(state, entry);
     }
     typed = type_from_name(lua_tostring(state, -1), outType);
     if (!typed) {
@@ -322,9 +350,48 @@ bool push_declared_default(lua_State *state, int moduleIndex, const char *name,
   return true;
 }
 
-/// Pushes an override's value as the declared type reads it.
-void push_override(lua_State *state,
-                   const math::ScriptPropertyValue &value) noexcept {
+/// Pushes the id this session addresses the asset `ref` names by, which
+/// engine.set_mesh and the other asset bindings take, or nil when no
+/// catalogued asset carries it.
+void push_asset_id(lua_State *state, const core::AssetRef &ref) noexcept {
+  const AssetServices *assets = runtime_binding().assetServices;
+  const std::uint64_t id =
+      ((assets != nullptr) && (assets->asset_id_for_ref != nullptr))
+          ? assets->asset_id_for_ref(ref)
+          : 0U;
+  if (id == 0U) {
+    lua_pushnil(state);
+  } else {
+    lua_pushinteger(state, static_cast<lua_Integer>(id));
+  }
+}
+
+/// Pushes an entity property's value: for one the module at `moduleIndex`
+/// declares type = "component", of = "<key>", a view of that component of
+/// `entity`, nil when it has none; for any other, a handle to `entity`.
+void push_entity_value(lua_State *state, runtime::Entity entity,
+                       int moduleIndex, const char *name) noexcept {
+  const int top = lua_gettop(state);
+  const bool component =
+      (lua_getfield(state, moduleIndex, "properties") == LUA_TTABLE) &&
+      (lua_getfield(state, -1, name) == LUA_TTABLE) &&
+      (lua_getfield(state, -1, "of") == LUA_TSTRING);
+  if (!component) {
+    lua_settop(state, top);
+    push_entity_handle(state, entity);
+    return;
+  }
+  push_component_view(state, entity, lua_tostring(state, -1));
+  lua_replace(state, top + 1);
+  lua_settop(state, top + 1);
+}
+
+/// Pushes an override's value as the declared type reads it. An entity
+/// reads as a handle to the live entity its persistent id names in
+/// `world`, or nil when none is.
+void push_override(lua_State *state, const math::ScriptPropertyValue &value,
+                   const WorldServices &services, runtime::World *world,
+                   int moduleIndex, const char *name) noexcept {
   switch (value.type) {
   case ScriptPropertyType::Bool:
     lua_pushboolean(state, value.boolValue ? 1 : 0);
@@ -341,6 +408,17 @@ void push_override(lua_State *state,
   case ScriptPropertyType::Vec3:
   case ScriptPropertyType::Color:
     push_vector(state, value.type, value.vector);
+    return;
+  case ScriptPropertyType::Entity:
+    push_entity_value(
+        state,
+        (services.find_entity_by_persistent_id != nullptr)
+            ? services.find_entity_by_persistent_id(world, value.entity)
+            : runtime::kInvalidEntity,
+        moduleIndex, name);
+    return;
+  case ScriptPropertyType::Asset:
+    push_asset_id(state, value.asset);
     return;
   }
   lua_pushnil(state);
@@ -429,11 +507,11 @@ int lua_engine_get_property(lua_State *state) noexcept {
     report_once(script.behaviours[first].scriptPath, name, "undeclared",
                 (last - first == 1U)
                     ? "is not declared in the script's properties table, or "
-                      "not as a bool, integer, float, string, vec3, color "
-                      "or enum"
+                      "not as a bool, integer, float, string, vec3, color, "
+                      "enum, entity or asset"
                     : "is not declared in any of the entity's scripts, or "
-                      "not as a bool, integer, float, string, vec3, color "
-                      "or enum");
+                      "not as a bool, integer, float, string, vec3, color, "
+                      "enum, entity or asset");
     lua_settop(state, top);
     lua_pushnil(state);
     return 1;
@@ -451,7 +529,7 @@ int lua_engine_get_property(lua_State *state) noexcept {
   entry =
       usable_override(state, top + 1, scriptPath, name, declaredType, entry);
   if (entry != nullptr) {
-    push_override(state, entry->value);
+    push_override(state, entry->value, services, world, top + 1, name);
   } else {
     lua_pushvalue(state, -1);
   }

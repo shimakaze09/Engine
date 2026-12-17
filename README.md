@@ -712,6 +712,9 @@ M.properties = {
     offset = { type = "vec3", default = { 0, 1, 0 } },
     tint = { type = "color", default = { 1, 0.5, 0 } },  -- alpha 1
     gait = { type = "enum", values = { "walk", "run" }, default = "run" },
+    target = { type = "entity" },  -- starts empty
+    look = { type = "asset", kind = "mesh" },  -- starts empty
+    body = { type = "component", of = "RigidBody" },  -- starts empty
 }
 
 function M.on_tick(self, dt)
@@ -758,10 +761,35 @@ end
   and the property is stored, and read in Lua, as the chosen string. A
   stored value the script no longer lists falls back to the default with
   a Warning.
+- **Entity references** (`type = "entity"`, no default) name another
+  entity of the scene, as a Unity field of type GameObject does. The
+  Inspector picks one from the scene's named entities, `engine.get_property`
+  returns a handle to it, or nil when it is empty or that entity is gone,
+  and a scene stores it as `{"entity": <persistent id>}`. A prefab keeps a
+  reference to one of its own members, and each instance's reference names
+  its own member; one to an entity outside the prefab is left empty with a
+  Warning (`engine_unit_world_script_properties`).
+- **Asset references** (`type = "asset"`, `kind = "mesh"`, no default)
+  name an asset of one kind, as a Unity field of type Mesh does. The kind
+  is an asset type's label in lower case, spaces as underscores (`mesh`,
+  `texture`, `material`, `sound`, `prefab`, `anim_controller`). The
+  Inspector picks one with the asset picker of that kind; a scene stores
+  its persistent identity, `{"asset": "<guid>#<local id>"}`, so a rename
+  or a move costs it nothing; and `engine.get_property` returns the id
+  the asset has this session, which `engine.set_mesh` and the other asset
+  bindings take, or nil when the property is empty or no asset carries it
+  (`engine_integration_lua_script_properties`).
+- **Component references** (`type = "component"`, `of = "<scene key>"`, no
+  default) name a component on another entity, as a Unity field of type
+  Rigidbody does. They are entity references whose picker offers only the
+  entities carrying that component, stored as an entity reference is, and
+  `engine.get_property` returns a view of that component, as
+  `engine.get_component` does, or nil when the property is empty or the
+  entity has none (`engine_integration_lua_script_properties`).
 - **Limits.** A script declares up to 16 properties of the types bool,
-  integer, float, string, vec3, color and enum. A string holds up to 47
-  bytes, and an enum lists up to 16 values in 256 bytes. Entity, asset and
-  component-reference properties come with #1319's later slices.
+  integer, float, string, vec3, color, enum, entity, asset and component.
+  A string holds up to 47 bytes, and an enum lists up to 16 values in 256
+  bytes.
 
 Current script conventions in the sample's `assets/`:
 

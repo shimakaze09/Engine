@@ -19,6 +19,8 @@
 //       offset = { type = "vec3", default = { 0, 1, 0 } },
 //       tint = { type = "color", default = { 1, 0.5, 0 } },
 //       mode = { type = "enum", values = { "walk", "run" }, default = "run" },
+//       look = { type = "asset", kind = "mesh" },
+//       body = { type = "component", of = "RigidBody" },
 //   }
 //
 // A plain literal declares the property with that default and its type:
@@ -36,6 +38,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/content/asset_type_table.h"
 #include "engine/math/script_behaviours.h"
 
 namespace engine::scripting {
@@ -59,6 +62,15 @@ struct ScriptPropertyDecl final {
   /// declaration order. Zero for every other declaration.
   std::uint32_t optionCount = 0U;
   char options[kOptionBytes] = {};
+  /// For a type = "asset" declaration, the kind of asset it takes
+  /// (kind = "mesh" names content::AssetTypeTag::Mesh); Unknown for every
+  /// other declaration.
+  content::AssetTypeTag assetKind = content::AssetTypeTag::Unknown;
+  /// For a type = "component" declaration, an entity property limited to
+  /// entities carrying the component its scene key names (of =
+  /// "RigidBody"), which Lua reads as a view of that component; "" for
+  /// every other declaration.
+  char component[48] = {};
   /// The 1-based line of the declaration.
   std::uint32_t line = 0U;
 };
@@ -107,6 +119,11 @@ find_script_property(const ScriptPropertySchema &schema,
 [[nodiscard]] std::size_t
 find_script_property_option(const ScriptPropertyDecl &decl,
                             const char *text) noexcept;
+
+/// The name `kind = "..."` gives an asset type: its label in lower case,
+/// spaces as underscores ("mesh", "anim_controller", "sound").
+void script_property_kind_name(content::AssetTypeTag tag, char *out,
+                               std::size_t capacity) noexcept;
 
 /// The name a property type is declared by ("bool", "integer", "float",
 /// "string", "vec3", "color").

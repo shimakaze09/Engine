@@ -15,11 +15,16 @@
 #include <cstdint>
 #include <cstring>
 
+#include "engine/core/asset_identity.h"
+
 namespace engine::math {
 
 /// The kinds of value a script property holds. A Vec3 is three floats (a
 /// position, a direction, an offset); a Color is four, red, green, blue and
-/// alpha, as Unity's Color.
+/// alpha, as Unity's Color. An Entity names another entity of the scene by
+/// its persistent id, as a Unity field of type GameObject does; an Asset
+/// names an asset by its persistent identity, as a Unity field of type
+/// Mesh or Material does, so a rename or a move costs it nothing.
 enum class ScriptPropertyType : std::uint8_t {
   Bool = 0,
   Integer = 1,
@@ -27,11 +32,13 @@ enum class ScriptPropertyType : std::uint8_t {
   String = 3,
   Vec3 = 4,
   Color = 5,
+  Entity = 6,
+  Asset = 7,
 };
 
 /// Number of ScriptPropertyType values; a stored type at or past it is one
 /// this build does not know and is refused.
-inline constexpr std::uint32_t kScriptPropertyTypeCount = 6U;
+inline constexpr std::uint32_t kScriptPropertyTypeCount = 8U;
 
 /// The floats a vector type holds: 3 for a Vec3, 4 for a Color, 0 for any
 /// other type.
@@ -55,6 +62,11 @@ struct ScriptPropertyValue final {
   /// A Vec3's x, y, z or a Color's r, g, b, a; the floats past the type's
   /// own (script_property_components) stay zero.
   float vector[4] = {};
+  /// An Entity's persistent id (core::PersistentId) in its scene; 0, the
+  /// invalid id, for none.
+  std::uint32_t entity = 0U;
+  /// An Asset's persistent identity; nil for none.
+  core::AssetRef asset{};
 };
 
 /// Longest property name: a Lua identifier of at most this many bytes.
@@ -106,6 +118,9 @@ script_property_value_is_valid(const ScriptPropertyValue &value) noexcept {
           (value.integerValue == 0)) &&
          ((value.type == ScriptPropertyType::Float) ||
           (value.floatValue == 0.0F)) &&
+         ((value.type == ScriptPropertyType::Entity) || (value.entity == 0U)) &&
+         ((value.type == ScriptPropertyType::Asset) ||
+          (value.asset == core::AssetRef{})) &&
          (usesText || (value.text[0] == '\0'));
 }
 
@@ -129,6 +144,10 @@ script_property_values_equal(const ScriptPropertyValue &a,
   case ScriptPropertyType::Color:
     return (a.vector[0] == b.vector[0]) && (a.vector[1] == b.vector[1]) &&
            (a.vector[2] == b.vector[2]) && (a.vector[3] == b.vector[3]);
+  case ScriptPropertyType::Entity:
+    return a.entity == b.entity;
+  case ScriptPropertyType::Asset:
+    return a.asset == b.asset;
   }
   return false;
 }

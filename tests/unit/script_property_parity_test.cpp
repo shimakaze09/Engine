@@ -94,6 +94,12 @@ bool vm_matches(lua_State *state, const ScriptPropertyDecl &decl) {
   case ScriptPropertyType::Vec3:
   case ScriptPropertyType::Color:
     return vector_default_matches(state, value);
+  case ScriptPropertyType::Entity:
+    // An entity property declares no default: the scan's empty reference.
+    return lua_isnil(state, -1) && (value.entity == 0U);
+  case ScriptPropertyType::Asset:
+    return lua_isnil(state, -1) &&
+           !engine::core::asset_ref_is_valid(value.asset);
   }
   return false;
 }
