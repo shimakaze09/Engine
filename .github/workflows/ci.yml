@@ -707,10 +707,15 @@ jobs:
           key: deps-v4-ubuntu-24.04-sources-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: deps-v4-ubuntu-24.04-sources-
 
+      # Line tables only (-g1): a sanitizer report still names file and
+      # line, and every Debug test executable links the whole engine, so
+      # full debug info filled the runner's disk once the suite grew.
       - name: Configure (ASAN+UBSAN)
         run: >
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_FLAGS_DEBUG=-g1
+          -DCMAKE_CXX_FLAGS_DEBUG=-g1
           -DENGINE_SANITIZERS=ON
           -DENGINE_BGFX_SHADERC=OFF
           -DENGINE_BUILD_TESTS=ON
@@ -750,10 +755,13 @@ jobs:
           key: deps-v4-ubuntu-24.04-sources-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: deps-v4-ubuntu-24.04-sources-
 
+      # Line tables only, for the ASAN lane's reason.
       - name: Configure (TSAN)
         run: >
           cmake -S . -B build
           -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_FLAGS_DEBUG=-g1
+          -DCMAKE_CXX_FLAGS_DEBUG=-g1
           -DCMAKE_C_FLAGS="-fsanitize=thread"
           -DCMAKE_CXX_FLAGS="-fsanitize=thread"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
