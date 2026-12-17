@@ -1057,8 +1057,9 @@ has no fog, whatever the process's settings. The Rendering panel's Fog
 section is a debug override: its Fog source is `scene` by default,
 `cvars` draws the `r_fog_*` and `r_height_fog_*` settings below it
 instead, and `off` draws none (`engine_integration_scene_fog_gpu`,
-`engine_unit_scene_fog`). The sample's outdoor scenes and the empty
-project template carry a Fog; the shading-models scene does not.
+`engine_unit_scene_fog`). The sample's playable scenes carry a Fog;
+the startup scene and the empty project template, like Unity's empty 3D
+template, and the shading-models scene do not.
 
 A Post Profile can also give its camera a **depth of field**, as a
 physical lens does: a focus distance in metres, an f-number and a focal
