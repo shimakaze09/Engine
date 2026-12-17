@@ -30,6 +30,7 @@ namespace engine::renderer {
 struct DeferredLightingProgram;
 struct ForwardPrograms;
 struct InstanceSetResources;
+struct InstanceSetList;
 struct PresentProgram;
 struct ShadowPrograms;
 
@@ -216,6 +217,10 @@ struct OffscreenSceneInputs final {
   /// The forward programs it draws with: the forward path row's, so a
   /// caller draws nothing offscreen while that row is unavailable.
   const ForwardPrograms *programs = nullptr;
+  /// The instance-set pass and the camera's sets, which an offscreen
+  /// camera with a set view draws (offscreen_instance_sets.h).
+  const InstanceSetResources *sets = nullptr;
+  const InstanceSetList *setList = nullptr;
 };
 
 /// One offscreen camera: its matrices and position, which auxiliary draws
@@ -231,6 +236,8 @@ struct OffscreenCamera final {
   std::uint32_t cullingMask = math::kRenderLayersAll;
   DeviceTextureHandle renderTarget{};
   CullMode cull = CullMode::Back;
+  /// The instance-set view whose culls it draws; 0 draws no sets.
+  std::uint32_t setView = 0U;
 };
 
 /// The offscreen inputs `ctx` carries for this frame.
@@ -253,9 +260,12 @@ void flush_shadow_passes(FrameFlushContext &ctx, ShadowPrograms &programs,
 
 /// Scene-capture render-to-texture passes (forward-lit, no sky/shadow/post
 /// by design; they run before the main passes so they cannot disturb the
-/// shadow/tile state computed for the active camera).
+/// shadow/tile state computed for the active camera). Each capture also
+/// draws the instance sets of `sets` the camera culled, when it is set
+/// (offscreen_instance_sets.h).
 void flush_scene_captures(FrameFlushContext &ctx,
-                          const ForwardPrograms &programs) noexcept;
+                          const ForwardPrograms &programs,
+                          const InstanceSetResources *sets = nullptr) noexcept;
 
 /// Forward path: the scene target cleared and its opaque surfaces drawn.
 void flush_forward_path(FrameFlushContext &ctx,

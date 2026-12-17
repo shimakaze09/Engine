@@ -12,6 +12,7 @@
 #include "instance_cull.h"
 
 #include "engine/renderer/instance_set.h"
+#include "engine/renderer/scene_capture.h"
 #include "engine/renderer/shadow_map.h"
 
 namespace engine::renderer {
@@ -19,19 +20,21 @@ namespace engine::renderer {
 struct BackendState;
 struct FrameFlushContext;
 
-/// The first cascade's view, the first spot map's, and the first point
-/// face's: a set is culled by the camera (view 0), each directional
-/// cascade, each spot slot's map, and each point slot's six faces (view
-/// kInstanceSetPointView + slot * 6 + face), each into its own list and
+/// The first view of each kind: a set is culled by the camera (view 0),
+/// each directional cascade, each spot slot's map, each point slot's six
+/// faces (view kInstanceSetPointView + slot * 6 + face) and each scene
+/// capture (kInstanceSetCaptureView + capture), each into its own list and
 /// draw.
 inline constexpr std::uint32_t kInstanceSetCascadeView = 1U;
 inline constexpr std::uint32_t kInstanceSetSpotView =
     kInstanceSetCascadeView + static_cast<std::uint32_t>(kShadowCascadeCount);
 inline constexpr std::uint32_t kInstanceSetPointView =
     kInstanceSetSpotView + static_cast<std::uint32_t>(kMaxSpotShadowLights);
-inline constexpr std::uint32_t kInstanceSetViews =
+inline constexpr std::uint32_t kInstanceSetCaptureView =
     kInstanceSetPointView +
     (6U * static_cast<std::uint32_t>(kMaxPointShadowLights));
+inline constexpr std::uint32_t kInstanceSetViews =
+    kInstanceSetCaptureView + static_cast<std::uint32_t>(kMaxSceneCaptures);
 
 static_assert(kMaxInstanceSetInstances <= kMaxInstanceCullValue,
               "a full set's count travels as a float uniform held whole");
@@ -67,9 +70,9 @@ struct InstanceSetStorage final {
   std::array<InstanceCullDraw, kMaxInstanceSets> viewDraws =
       std::array<InstanceCullDraw, kMaxInstanceSets>();
   std::size_t viewCount = 0U;
-  /// For each shadow view (view - 1) and entry: whether that view's
-  /// dispatch was recorded this frame, so its list holds the entry's
-  /// casters.
+  /// For each view past the camera's (view - 1) and entry: whether that
+  /// view's dispatch was recorded this frame, so its list holds what the
+  /// view draws of the entry.
   std::array<std::array<bool, kMaxInstanceSets>, kInstanceSetViews - 1U>
       shadowCulled = std::array<std::array<bool, kMaxInstanceSets>,
                                 kInstanceSetViews - 1U>();
@@ -118,8 +121,20 @@ bool record_instance_set_shadow_view(FrameFlushContext &ctx,
                                      std::uint32_t lightLayers,
                                      const math::Frustum &frustum) noexcept;
 
-/// Whether shadow view `view`'s dispatch for entry `i` of the view's list
-/// was recorded this frame; `*draw` then receives its draw.
+/// Records, for each set the camera culled this view that is on one of
+/// `layers`, the culling dispatches of scene capture view `view` against
+/// `frustum`, outside any target, before that view's target is bound.
+/// Returns whether the view draws the sets; false when the pass is
+/// unavailable, the view is not a capture's, or the camera drew no sets.
+bool record_instance_set_offscreen_view(FrameFlushContext &ctx,
+                                        const InstanceSetResources &pass,
+                                        std::uint32_t view,
+                                        std::uint32_t layers,
+                                        const math::Frustum &frustum) noexcept;
+
+/// Whether view `view`'s dispatch for entry `i` of the view's list was
+/// recorded this frame; `*draw` then receives its draw. Any view past the
+/// camera's.
 bool instance_set_shadow_draw(const InstanceSetResources &pass,
                               std::uint32_t view, std::size_t i,
                               InstanceCullDraw *draw) noexcept;

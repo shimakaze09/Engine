@@ -161,10 +161,15 @@ constexpr FramePassLifecycle kForwardState = required_frame_pass(
                               &resolve_forward_programs,
                               &release_forward_programs>());
 
-/// The rows that draw through the forward path row's programs.
+/// The rows that draw through the forward path row's programs. Captures
+/// draw the instance sets the view culled, through the forward list
+/// program.
 void run_scene_captures(FrameFlushContext &ctx) noexcept {
   if (const ForwardPrograms *programs = engine_forward_programs(ctx.backend)) {
-    flush_scene_captures(ctx, *programs);
+    const bool sets = draws_instance_sets(ctx) &&
+                      (programs->listProgram != kInvalidDeviceProgram);
+    flush_scene_captures(ctx, *programs,
+                         sets ? engine_instance_sets(ctx.backend) : nullptr);
   }
 }
 
@@ -490,10 +495,13 @@ bool renderer_draws_instance_sets() noexcept {
   const GBufferPassResources *gbuffer =
       available_row_state<GBufferPassResources>(backend.framePasses,
                                                 kGBufferIndex);
+  const ForwardPrograms *forward = engine_forward_programs(backend);
   return backend.cvars.instanceSets.get_bool(true) &&
          view_uses_deferred(backend) &&
          (engine_instance_sets(backend) != nullptr) && (gbuffer != nullptr) &&
-         (gbuffer->listProgram != kInvalidDeviceProgram);
+         (gbuffer->listProgram != kInvalidDeviceProgram) &&
+         (forward != nullptr) &&
+         (forward->listProgram != kInvalidDeviceProgram);
 }
 
 const PresentProgram *

@@ -31,6 +31,13 @@ struct ForwardPrograms final {
   /// uUseInstancing.
   ShaderProgramHandle instancedShader{};
   DeviceProgramHandle instancedProgram{};
+  /// The INSTANCE_LIST sibling, which draws a GPU instance set through a
+  /// view's culled list (pbr_instance_list.vs.sc) in the views drawn
+  /// forward; invalid where the device cannot dispatch the culls, and
+  /// with `listParam` the list buffer's binding.
+  ShaderProgramHandle listShader{};
+  DeviceProgramHandle listProgram{};
+  ShaderParam listParam{};
   /// One forward program per registered shading program, indexed by
   /// program id and sized to what a draw key can name, so a key naming an
   /// unregistered program reads an empty entry and the draw falls back to

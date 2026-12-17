@@ -40,6 +40,8 @@
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
 #include "forward_programs_state.h"
+#include "instance_set_pass.h"
+#include "offscreen_instance_sets.h"
 
 namespace engine::renderer {
 
@@ -132,7 +134,7 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
   const std::size_t auxiliaryTotal =
       static_cast<std::size_t>(inputs.auxiliaryView.count);
   if (((inputs.mainView.data == nullptr) || (inputs.mainTotalCount == 0U)) &&
-      (auxiliaryTotal == 0U)) {
+      (auxiliaryTotal == 0U) && (camera.setView == 0U)) {
     return;
   }
 
@@ -207,6 +209,7 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
     drawRange(inputs.auxiliaryView, 0U, inputs.auxiliaryOpaqueCount,
               camera.auxiliaryMask);
   }
+  draw_offscreen_instance_sets(inputs, camera, program, boundProgram);
 
   if ((inputs.mainOpaqueCount < inputs.mainTotalCount) ||
       (inputs.auxiliaryOpaqueCount < auxiliaryTotal)) {
@@ -221,17 +224,20 @@ void draw_offscreen_scene(const OffscreenSceneInputs &inputs,
   }
   dev->apply_render_state(
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
-
   dev->bind_texture_slot(0U, kInvalidDeviceTexture);
   dev->bind_program(kInvalidDeviceProgram);
 }
 
 void flush_scene_captures(FrameFlushContext &ctx,
-                          const ForwardPrograms &programs) noexcept {
+                          const ForwardPrograms &programs,
+                          const InstanceSetResources *sets) noexcept {
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   OffscreenSceneInputs inputs = offscreen_scene_inputs(ctx);
   inputs.programs = &programs;
+  inputs.sets = sets;
+  inputs.setList =
+      (ctx.viewDesc != nullptr) ? ctx.viewDesc->instanceSets : nullptr;
   const std::size_t captureCount = scene_capture_request_count();
   for (std::size_t captureIndex = 0U; captureIndex < captureCount;
        ++captureIndex) {
@@ -246,11 +252,6 @@ void flush_scene_captures(FrameFlushContext &ctx,
 
     const SceneCaptureTarget &target =
         backend.sceneCaptureTargets[captureIndex];
-    bind_pass_target(dev, target.target, {0, 0, captureWidth, captureHeight},
-                     kCaptureAttachments,
-                     RenderState{DepthTest::Less, true, BlendMode::Disabled,
-                                 CullMode::Back});
-
     const float captureAspect = static_cast<float>(captureWidth) /
                                 static_cast<float>(captureHeight);
     OffscreenCamera camera{};
@@ -262,6 +263,14 @@ void flush_scene_captures(FrameFlushContext &ctx,
         kPassCaptureBase << static_cast<unsigned int>(captureIndex));
     camera.cullingMask = request.camera.cullingMask;
     camera.renderTarget = target.colorTexture;
+    // The culls run outside any target, so before the capture's is bound.
+    camera.setView = record_capture_instance_sets(
+        ctx, sets, static_cast<std::uint32_t>(captureIndex), camera.cullingMask,
+        math::mul(camera.projection, camera.view));
+    bind_pass_target(dev, target.target, {0, 0, captureWidth, captureHeight},
+                     kCaptureAttachments,
+                     RenderState{DepthTest::Less, true, BlendMode::Disabled,
+                                 CullMode::Back});
     // Captures skip sky and IBL by design.
     draw_offscreen_scene(inputs, camera, IblSelection{});
   }
