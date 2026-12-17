@@ -16,6 +16,7 @@
 #include "editor_inspector_metadata.h"
 #include "editor_live_edit.h"
 #include "editor_multi_edit.h"
+#include "editor_panels_asset_details.h"
 #include "editor_panels_inspector_custom.h"
 #include "editor_panels_inspector_generic.h"
 #include "editor_panels_inspector_multi.h"
@@ -764,6 +765,15 @@ void draw_inspector_contents() noexcept {
                        "export it, or File > New Scene or Open Scene to "
                        "replace it.");
     ImGui::Separator();
+  }
+
+  // An asset chosen in the Assets panel is the selection, as in Unity:
+  // choosing it cleared the entities, so a pending entity edit commits.
+  if (editor_session().selectedAssetPath[0] != '\0') {
+    inspector_commit_pending_edit();
+    multi_edit_commit_gesture();
+    draw_asset_inspector(editor_session().selectedAssetPath);
+    return;
   }
 
   // Multi-selection: common components across every selected

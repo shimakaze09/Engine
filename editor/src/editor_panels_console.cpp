@@ -56,14 +56,11 @@ ImVec4 level_color(core::LogLevel level) noexcept {
   }
 }
 
-/// Sets `editor_session().selectedAssetPath` to `path` so the Assets panel
-/// highlights and inspects it — the "navigate to source" action for script
+/// Selects the asset at `path` so the Assets panel highlights it and the
+/// Inspector shows it — the "navigate to source" action for script
 /// and asset diagnostics (there is no OS text-editor integration yet; this
 /// is the documented fallback scope).
-void select_asset_in_browser(const char *path) noexcept {
-  std::snprintf(editor_session().selectedAssetPath,
-                sizeof(editor_session().selectedAssetPath), "%s", path);
-}
+void select_asset_in_browser(const char *path) noexcept { select_asset(path); }
 
 /// Runs an entry's primary navigation action (double-click or the detail
 /// pane's button): select the referenced asset/script in the Assets panel,

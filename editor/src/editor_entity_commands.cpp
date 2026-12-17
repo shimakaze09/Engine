@@ -332,8 +332,7 @@ void make_asset_spawn_name(const char *virtualPath,
 }
 
 bool execute_asset_open(const AssetIndexEntry &entry) noexcept {
-  std::snprintf(editor_session().selectedAssetPath,
-                sizeof(editor_session().selectedAssetPath), "%s", entry.osPath);
+  select_asset(entry.osPath);
 
   switch (resolve_asset_open_action(entry.kind, entry.isSource)) {
   case AssetOpenAction::PlaceAsset: {

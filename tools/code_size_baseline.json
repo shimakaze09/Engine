@@ -215,11 +215,6 @@
     "lines": [64]
    }
   },
-  "editor/src/editor_asset_labels.cpp": {
-   "draw_asset_labels_row": {
-    "lines": [68]
-   }
-  },
   "editor/src/editor_autosave.cpp": {
    "autosave_begin_session": {
     "lines": [62]
@@ -249,10 +244,10 @@
   },
   "editor/src/editor_panels_asset_details.cpp": {
    "draw_folder_import_settings": {
-    "lines": [78]
+    "lines": [71]
    },
    "draw_import_settings_inspector": {
-    "lines": [78]
+    "lines": [77]
    }
   },
   "editor/src/editor_panels_diagnostics.cpp": {

@@ -374,6 +374,13 @@ bool is_entity_selected(runtime::Entity entity) noexcept;
 void select_entity(runtime::Entity entity, bool additive) noexcept;
 /// Clears the multi-selection and the primary selection.
 void clear_entity_selection() noexcept;
+/// Makes the asset or folder at `osPath` the selection, which the
+/// Inspector then shows. As in Unity the selection is one: choosing an
+/// asset clears the entity selection, and select_entity clears the asset.
+/// Null or "" clears the asset selection. A path longer than
+/// selectedAssetPath holds selects nothing, with a Warning, rather than a
+/// truncated path naming another asset.
+void select_asset(const char *osPath) noexcept;
 /// Returns the validated primary selection: kInvalidEntity (after clearing
 /// the stale state) unless the handle is alive in the attached world under
 /// the epoch the selection was captured in.

@@ -4,7 +4,9 @@
 #include "editor_asset_labels.h"
 
 #include "editor_asset_index.h"
+#include "editor_facet_controls.h"
 #include "editor_session.h"
+#include "editor_symbols.h"
 #include "editor_theme.h"
 
 #include "imgui.h"
@@ -14,6 +16,7 @@
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 
+#include <cfloat>
 #include <cstdio>
 #include <cstring>
 
@@ -45,6 +48,37 @@ void log_label_problem(const char *assetOsPath, const char *what) noexcept {
   std::snprintf(message, sizeof(message), "labels for %s: %s", assetOsPath,
                 what);
   core::log_message(core::LogLevel::Error, "editor", message);
+}
+
+/// The asset's labels as buttons that flow along the row and wrap at the
+/// panel's edge; a click removes that label.
+void draw_label_chips(const char *assetOsPath,
+                      const content::AssetLabels &labels) noexcept {
+  const float right =
+      ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+  for (std::size_t i = 0U; i < labels.count; ++i) {
+    char button[content::AssetMetadata::kMaxTagLength + 8U] = {};
+    std::snprintf(button, sizeof(button), "%s  x", labels.names[i].data());
+    // Chips flow along the row and wrap at the panel's edge.
+    const float width = ImGui::CalcTextSize(button).x +
+                        (ImGui::GetStyle().FramePadding.x * 2.0F);
+    if ((i > 0U) && ((ImGui::GetItemRectMax().x +
+                      ImGui::GetStyle().ItemSpacing.x + width) <= right)) {
+      ImGui::SameLine();
+    }
+    ImGui::PushID(static_cast<int>(i));
+    if (ImGui::SmallButton(button)) {
+      content::AssetLabels edited = labels;
+      static_cast<void>(
+          content::asset_labels_remove(&edited, labels.names[i].data()));
+      static_cast<void>(save_asset_labels(assetOsPath, edited));
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
+      ImGui::SetTooltip("Remove the label; search for it with l:%s",
+                        labels.names[i].data());
+    }
+    ImGui::PopID();
+  }
 }
 
 } // namespace
@@ -89,40 +123,21 @@ void draw_asset_labels_row(const char *assetOsPath) noexcept {
                   assetOsPath);
   }
   const AssetIndexEntry *entry = find_entry(assetOsPath);
-  if (entry == nullptr) {
+  // A cooked output has no sidecar to keep labels in; its source's are
+  // the ones a search finds, so it shows none.
+  if ((entry == nullptr) || !entry->hasSidecar) {
     return;
   }
   ImGui::PushID("AssetLabels");
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Labels:");
-  if (!entry->hasSidecar) {
-    ImGui::SameLine();
-    ImGui::TextDisabled("labels belong to the source this was made from");
+  if (!section_header("Labels", Symbol::Filter)) {
     ImGui::PopID();
     return;
   }
 
   // Copied first: removing one rewrites the entry being iterated.
   const content::AssetLabels labels = entry->labels;
-  for (std::size_t i = 0U; i < labels.count; ++i) {
-    ImGui::SameLine();
-    char button[content::AssetMetadata::kMaxTagLength + 8U] = {};
-    std::snprintf(button, sizeof(button), "%s  x", labels.names[i].data());
-    ImGui::PushID(static_cast<int>(i));
-    if (ImGui::SmallButton(button)) {
-      content::AssetLabels edited = labels;
-      static_cast<void>(
-          content::asset_labels_remove(&edited, labels.names[i].data()));
-      static_cast<void>(save_asset_labels(assetOsPath, edited));
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-      ImGui::SetTooltip("Remove the label; search for it with l:%s",
-                        labels.names[i].data());
-    }
-    ImGui::PopID();
-  }
-
-  ImGui::SetNextItemWidth(editor_px(160.0F));
+  draw_label_chips(assetOsPath, labels);
+  ImGui::SetNextItemWidth(-FLT_MIN);
   if (ImGui::InputTextWithHint("##AddLabel", "Add label", g_edit.typed,
                                sizeof(g_edit.typed),
                                ImGuiInputTextFlags_EnterReturnsTrue)) {
