@@ -11,7 +11,7 @@
   "runtime/src/scripting_bridge.cpp": 1188,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
-  "scripting/src/entity_script_bindings.cpp": 1432,
+  "scripting/src/entity_script_bindings.cpp": 1430,
   "scripting/src/physics_bindings.cpp": 1350
  },
  "functions": {

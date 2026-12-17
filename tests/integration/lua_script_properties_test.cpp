@@ -16,11 +16,16 @@
 // when that entity is gone, and an asset property as the id the asset it
 // names has this session, nil when empty or when no asset carries it, and
 // a component property as a view of that component of the entity it
-// names, nil when that entity has none (#1319).
+// names, nil when that entity has none (#1319). Stale's refused values, and
+// a value it stores for a name the script no longer declares, are each
+// reported once by the script's path and the field's name as it begins
+// play: the stored-only name, which no hook reads, shows the check runs
+// then rather than on a read.
 
 #include "../asset_root.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_metadata.h"
+#include "engine/core/logging.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/scene_serializer.h"
@@ -40,6 +45,29 @@ constexpr const char *kScriptPath = "lua_script_properties.lua";
 constexpr const char *kScenePath = "lua_script_properties.scene";
 
 int g_failures = 0;
+
+/// The warnings naming the fixture script, counted by the field each names.
+struct PropertyReports final {
+  int amplitude = 0;
+  int gait = 0;
+  int retired = 0;
+};
+
+bool names_field(const char *message, const char *quoted) noexcept {
+  return (std::strstr(message, kScriptPath) != nullptr) &&
+         (std::strstr(message, quoted) != nullptr);
+}
+
+void count_property_report(engine::core::LogLevel level, const char * /*channel*/,
+                           const char *message, void *userData) noexcept {
+  auto *reports = static_cast<PropertyReports *>(userData);
+  if ((level != engine::core::LogLevel::Warning) || (message == nullptr)) {
+    return;
+  }
+  reports->amplitude += names_field(message, "'amplitude'") ? 1 : 0;
+  reports->gait += names_field(message, "'gait'") ? 1 : 0;
+  reports->retired += names_field(message, "'retired'") ? 1 : 0;
+}
 
 #define CHECK(cond, msg)                                                       \
   do {                                                                         \
@@ -261,6 +289,9 @@ bool write_scene() noexcept {
          engine::runtime::script_properties_set(&stale, 0U, "gait", unlisted) &&
          engine::runtime::script_properties_set(&stale, 0U, "amplitude",
                                                 wrongType) &&
+         // A name the script does not declare: stored, never read.
+         engine::runtime::script_properties_set(&stale, 0U, "retired",
+                                                value_of(1.0F)) &&
          add_scripted(*author, "Tuned", &tuned, &tunedEntity) &&
          add_scripted(*author, "Plain", nullptr, &plainEntity) &&
          link_entity(*author, tunedEntity, "buddy",
@@ -334,15 +365,23 @@ int main() {
     }
     CHECK(pipeline.set_frame_delta_override(1.0 / 60.0),
           "the frame delta override is accepted");
+    PropertyReports reports{};
+    CHECK(engine::core::log_register_sink(&count_property_report, &reports),
+          "the report sink registers");
     for (int frame = 0; (frame < 10) && (std::strcmp(game_state(), "ok") != 0);
          ++frame) {
       CHECK(pipeline.execute_frame(), "frame runs");
     }
+    engine::core::log_unregister_sink(&count_property_report, &reports);
     const std::string state = game_state();
     CHECK(state == "ok", "every property check in the script passed");
     if (state != "ok") {
       std::fprintf(stderr, "  game state: \"%s\"\n", state.c_str());
     }
+    CHECK(reports.amplitude == 1, "the wrong-typed value is reported once");
+    CHECK(reports.gait == 1, "the unlisted enum value is reported once");
+    CHECK(reports.retired == 1,
+          "a stored value of an undeclared name is reported at begin-play");
     pipeline.teardown();
   }
   engine::shutdown();
