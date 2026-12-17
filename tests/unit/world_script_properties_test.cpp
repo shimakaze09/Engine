@@ -3,9 +3,13 @@
 // kMaxOverrides entries or an invalid value; set and clear keep order and
 // distinct names; the capacity refuses one past it; and scenes round-trip
 // every value type, keeping a float with an integral value a float, a vec3
-// as three numbers and a color as four, write nothing for an empty set, and
-// refuse a malformed override object with the previous world kept.
+// as three numbers, a color as four and an entity reference as
+// {"entity": id}, write nothing for an empty set, and refuse a malformed
+// override object with the previous world kept. A prefab keeps a
+// reference to its own member, remapped to each instance, and drops one
+// to an entity outside it.
 
+#include "engine/runtime/prefab_serializer.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 
@@ -322,6 +326,124 @@ void check_vector_round_trip() {
   }
 }
 
+ScriptPropertyValue entity_value(std::uint32_t id) noexcept {
+  ScriptPropertyValue out{};
+  out.type = ScriptPropertyType::Entity;
+  out.entity = id;
+  return out;
+}
+
+/// The entity id the entity's override `name` holds; 0 for none.
+std::uint32_t entity_override(const World &world, Entity entity,
+                              const char *name) noexcept {
+  const ScriptPropertiesComponent *set =
+      world.get_script_properties_ptr(entity);
+  const engine::math::ScriptPropertiesComponent::Override *entry =
+      (set != nullptr) ? engine::math::script_property_override(*set, 0U, name)
+                       : nullptr;
+  return ((entry != nullptr) &&
+          (entry->value.type == ScriptPropertyType::Entity))
+             ? entry->value.entity
+             : 0U;
+}
+
+void check_entity_round_trip() {
+  std::unique_ptr<World> source = make_world();
+  std::unique_ptr<World> loaded = make_world();
+  check((source != nullptr) && (loaded != nullptr), "entity scene: worlds");
+  if ((source == nullptr) || (loaded == nullptr)) {
+    return;
+  }
+  const Entity target = source->create_scene_object();
+  const Entity seeker = source->create_scene_object();
+  const std::uint32_t targetId = source->persistent_id(target);
+  ScriptPropertiesComponent set{};
+  check(engine::runtime::script_properties_set(&set, 0U, "target",
+                                               entity_value(targetId)) &&
+            source->add_script_properties(seeker, set),
+        "entity scene: a reference is stored");
+  const std::string text = save(*source);
+  char expected[64] = {};
+  std::snprintf(expected, sizeof(expected),
+                "\"ScriptProperties\":{\"target\":{\"entity\":%u}}",
+                static_cast<unsigned>(targetId));
+  check(text.find(expected) != std::string::npos,
+        "entity scene: a reference is written as {\"entity\": id}, not as "
+        "an integer");
+  check(engine::runtime::load_scene(*loaded, text.data(), text.size()) &&
+            (save(*loaded) == text),
+        "entity scene: a reload keeps the reference byte for byte");
+  ScriptPropertyValue stray = integer_value(0);
+  stray.entity = 4U;
+  ScriptPropertiesComponent bad{};
+  check(!engine::runtime::script_properties_set(&bad, 0U, "stray", stray),
+        "entity scene: an integer carrying an entity id is refused");
+  const char *const malformed[] = {
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":{\"entity\":0}}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":{\"entity\":1,\"x\":2}}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":{\"other\":1}}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":{\"entity\":\"x\"}}}}]}",
+  };
+  for (const char *document : malformed) {
+    check(
+        !engine::runtime::load_scene(*loaded, document, std::strlen(document)),
+        "entity scene: an empty, padded, misnamed or non-number reference "
+        "refuses the document");
+  }
+}
+
+/// A prefab keeps a reference to one of its own members, and each
+/// instance's reference names that instance's member; a reference to an
+/// entity outside the prefab is not kept.
+void check_entity_prefab() {
+  std::unique_ptr<World> world = make_world();
+  check(world != nullptr, "entity prefab: world");
+  if (world == nullptr) {
+    return;
+  }
+  const Entity root = world->create_scene_object();
+  const Entity child = world->create_scene_object();
+  const Entity outside = world->create_scene_object();
+  engine::runtime::Transform transform{};
+  check(world->get_transform(child, &transform), "entity prefab: transform");
+  transform.parentId = world->persistent_id(root);
+  ScriptPropertiesComponent set{};
+  check(
+      world->add_transform(child, transform) &&
+          engine::runtime::script_properties_set(
+              &set, 0U, "inner", entity_value(world->persistent_id(child))) &&
+          engine::runtime::script_properties_set(
+              &set, 0U, "outer", entity_value(world->persistent_id(outside))) &&
+          world->add_script_properties(root, set),
+      "entity prefab: a root referencing its child and an outsider");
+  const char *path = "world_script_properties_entity.prefab";
+  check(engine::runtime::save_prefab(*world, root, path),
+        "entity prefab: saved");
+  const Entity first = engine::runtime::instantiate_prefab(*world, path);
+  const Entity second = engine::runtime::instantiate_prefab(*world, path);
+  check((first != kInvalidEntity) && (second != kInvalidEntity),
+        "entity prefab: placed twice");
+  const Entity firstChild = world->find_entity_by_persistent_id(
+      entity_override(*world, first, "inner"));
+  const Entity secondChild = world->find_entity_by_persistent_id(
+      entity_override(*world, second, "inner"));
+  engine::runtime::Transform placed{};
+  check((firstChild != kInvalidEntity) && (secondChild != kInvalidEntity) &&
+            (firstChild != child) && (secondChild != child) &&
+            (firstChild != secondChild) &&
+            world->get_transform(firstChild, &placed) &&
+            (placed.parentId == world->persistent_id(first)),
+        "entity prefab: each instance's reference names its own member");
+  check((entity_override(*world, first, "outer") == 0U) &&
+            (entity_override(*world, second, "outer") == 0U),
+        "entity prefab: a reference outside the prefab is not kept");
+  std::remove(path);
+}
+
 } // namespace
 
 /// Runs the script property override suite.
@@ -332,6 +454,8 @@ int main() {
   check_scene_round_trip();
   check_vector_rules();
   check_vector_round_trip();
+  check_entity_round_trip();
+  check_entity_prefab();
   if (g_failures != 0) {
     std::fprintf(stderr, "world_script_properties_test: %d failure(s)\n",
                  g_failures);

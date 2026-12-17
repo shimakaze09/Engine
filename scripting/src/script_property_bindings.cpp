@@ -94,7 +94,8 @@ bool type_from_name(const char *name, ScriptPropertyType *out) noexcept {
                 {"float", ScriptPropertyType::Float},
                 {"string", ScriptPropertyType::String},
                 {"vec3", ScriptPropertyType::Vec3},
-                {"color", ScriptPropertyType::Color}};
+                {"color", ScriptPropertyType::Color},
+                {"entity", ScriptPropertyType::Entity}};
   for (const auto &entry : kTypes) {
     if (std::strcmp(name, entry.name) == 0) {
       *out = entry.type;
@@ -172,6 +173,10 @@ void push_zero(lua_State *state, ScriptPropertyType type) noexcept {
   case ScriptPropertyType::Vec3:
   case ScriptPropertyType::Color:
     push_vector(state, type, {0.0F, 0.0F, 0.0F, 0.0F});
+    return;
+  case ScriptPropertyType::Entity:
+    // No entity: nil, as Unity's unset GameObject field is null.
+    lua_pushnil(state);
     return;
   }
   lua_pushnil(state);
@@ -322,9 +327,12 @@ bool push_declared_default(lua_State *state, int moduleIndex, const char *name,
   return true;
 }
 
-/// Pushes an override's value as the declared type reads it.
-void push_override(lua_State *state,
-                   const math::ScriptPropertyValue &value) noexcept {
+/// Pushes an override's value as the declared type reads it. An entity
+/// reads as a handle to the live entity its persistent id names in
+/// `world`, or nil when none is.
+void push_override(lua_State *state, const math::ScriptPropertyValue &value,
+                   const WorldServices &services,
+                   runtime::World *world) noexcept {
   switch (value.type) {
   case ScriptPropertyType::Bool:
     lua_pushboolean(state, value.boolValue ? 1 : 0);
@@ -341,6 +349,12 @@ void push_override(lua_State *state,
   case ScriptPropertyType::Vec3:
   case ScriptPropertyType::Color:
     push_vector(state, value.type, value.vector);
+    return;
+  case ScriptPropertyType::Entity:
+    push_entity_handle(
+        state, (services.find_entity_by_persistent_id != nullptr)
+                   ? services.find_entity_by_persistent_id(world, value.entity)
+                   : runtime::kInvalidEntity);
     return;
   }
   lua_pushnil(state);
@@ -429,11 +443,11 @@ int lua_engine_get_property(lua_State *state) noexcept {
     report_once(script.behaviours[first].scriptPath, name, "undeclared",
                 (last - first == 1U)
                     ? "is not declared in the script's properties table, or "
-                      "not as a bool, integer, float, string, vec3, color "
-                      "or enum"
+                      "not as a bool, integer, float, string, vec3, color, "
+                      "enum or entity"
                     : "is not declared in any of the entity's scripts, or "
-                      "not as a bool, integer, float, string, vec3, color "
-                      "or enum");
+                      "not as a bool, integer, float, string, vec3, color, "
+                      "enum or entity");
     lua_settop(state, top);
     lua_pushnil(state);
     return 1;
@@ -451,7 +465,7 @@ int lua_engine_get_property(lua_State *state) noexcept {
   entry =
       usable_override(state, top + 1, scriptPath, name, declaredType, entry);
   if (entry != nullptr) {
-    push_override(state, entry->value);
+    push_override(state, entry->value, services, world);
   } else {
     lua_pushvalue(state, -1);
   }

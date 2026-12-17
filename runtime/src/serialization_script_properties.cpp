@@ -17,6 +17,10 @@ namespace engine::runtime {
 
 namespace {
 
+/// The member an entity reference is written under:
+/// {"entity": <persistent id>}.
+constexpr const char *kEntityReferenceKey = "entity";
+
 /// Spells `value` in its shortest form that reads back as the same float,
 /// with a ".0" when it would otherwise read as an integer.
 void format_property_float(float value, char *out, std::size_t size) noexcept {
@@ -70,6 +74,13 @@ void write_behaviour_property_members(
                  math::Vec4(entry.value.vector[0], entry.value.vector[1],
                             entry.value.vector[2], entry.value.vector[3]));
       break;
+    case ScriptPropertyType::Entity:
+      // An object, so the reference reads back as one, not as an integer.
+      writer.write_key(entry.name);
+      writer.begin_object();
+      writer.write_uint(kEntityReferenceKey, entry.value.entity);
+      writer.end_object();
+      break;
     case ScriptPropertyType::Float: {
       // A property name is an identifier, so it is its own escaped key.
       char number[48] = {};
@@ -112,6 +123,14 @@ bool read_property_value(const core::JsonParser &parser,
         isFloat ? ScriptPropertyType::Float : ScriptPropertyType::Integer;
     return isFloat ? parser.as_float(member, &value->floatValue)
                    : parser.as_int64(member, &value->integerValue);
+  }
+  case core::JsonValue::Type::Object: {
+    // {"entity": <persistent id>}, and nothing else.
+    core::JsonValue id{};
+    value->type = ScriptPropertyType::Entity;
+    return (parser.object_size(member) == 1U) &&
+           parser.get_object_field(member, kEntityReferenceKey, &id) &&
+           parser.as_uint(id, &value->entity) && (value->entity != 0U);
   }
   default:
     return false;

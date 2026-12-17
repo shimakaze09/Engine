@@ -16,6 +16,8 @@
 //   default one of them or else the first, and a missing or repeated
 //   value, a default it does not list, or values without the type is a
 //   diagnostic;
+// - an entity property is declared with type = "entity" and no default,
+//   and starts empty;
 // - a script declaring nothing yields an empty schema.
 
 #include <cmath>
@@ -233,6 +235,25 @@ void check_enums() {
                 "the property after a bad enum is still read");
 }
 
+void check_entities() {
+  const ScriptPropertySchema schema =
+      scan("M.properties = {\n"
+           "  target = { type = \"entity\" },\n"
+           "  given = { type = \"entity\", default = 3 },\n"
+           "  after = 1,\n"
+           "}\n");
+  const ScriptPropertyDecl *target = find_script_property(schema, "target");
+  g_tests.check((target != nullptr) &&
+                    (target->defaultValue.type == ScriptPropertyType::Entity) &&
+                    (target->defaultValue.entity == 0U),
+                "an entity property starts empty");
+  g_tests.check((find_script_property(schema, "given") == nullptr) &&
+                    has_diagnostic(schema, 3U, "has no default"),
+                "an entity property with a default is a diagnostic");
+  g_tests.check(find_script_property(schema, "after") != nullptr,
+                "the property after it is still read");
+}
+
 void check_placement() {
   const ScriptPropertySchema constructor =
       scan("-- M.properties = { commented = 1 }\n"
@@ -363,6 +384,7 @@ int main() {
   check_table_form();
   check_vectors();
   check_enums();
+  check_entities();
   check_placement();
   check_diagnostics();
   check_capacity();

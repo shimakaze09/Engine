@@ -11,7 +11,9 @@
 // a stale value falls back to the default, and an undeclared name is nil.
 // A vec3 reads as an engine.vec3 and a color as an { r, g, b, a } table,
 // their overrides having gone through the scene file, and an enum reads as
-// its chosen string, its first value when it names no default (#1319).
+// its chosen string, its first value when it names no default, and an
+// entity property as a handle to the entity it names, nil when empty or
+// when that entity is gone (#1319).
 
 #include "../asset_root.h"
 #include "engine/engine.h"
@@ -55,6 +57,7 @@ constexpr const char *kScript =
     "    gait = { type = \"enum\", values = { \"walk\", \"run\", \"fly\" },\n"
     "             default = \"run\" },\n"
     "    mode = { type = \"enum\", values = { \"idle\", \"busy\" } },\n"
+    "    buddy = { type = \"entity\" },\n"
     "}\n"
     "local function vec_is(v, x, y, z)\n"
     "    return v ~= nil and v.x == x and v.y == y and v.z == z\n"
@@ -81,6 +84,9 @@ constexpr const char *kScript =
     "        expect(color_is(get(self, \"tint\"), 0.25, 0.5, 0.75, 1), "
     "\"tuned tint\")\n"
     "        expect(get(self, \"gait\") == \"fly\", \"tuned gait\")\n"
+    "        local buddy = get(self, \"buddy\")\n"
+    "        expect(buddy ~= nil and engine.get_name(buddy) == \"Plain\", "
+    "\"tuned buddy\")\n"
     "    else\n"
     "        expect(tostring(get(self, \"speed\")) == \"0.25\", \"default "
     "speed\")\n"
@@ -93,6 +99,7 @@ constexpr const char *kScript =
     "        expect(color_is(get(self, \"tint\"), 1, 0.5, 0, 1), \"default "
     "tint\")\n"
     "        expect(get(self, \"gait\") == \"run\", \"default gait\")\n"
+    "        expect(get(self, \"buddy\") == nil, \"empty or lost buddy\")\n"
     "    end\n"
     "    expect(tostring(get(self, \"amplitude\")) == \"2.0\", \"float "
     "default\")\n"
@@ -134,10 +141,13 @@ engine::runtime::ScriptPropertyValue value_of(float value) noexcept {
 }
 
 /// Adds a named scene object running the script, with `overrides`.
-bool add_scripted(
-    engine::runtime::World &world, const char *name,
-    const engine::runtime::ScriptPropertiesComponent *overrides) noexcept {
+bool add_scripted(engine::runtime::World &world, const char *name,
+                  const engine::runtime::ScriptPropertiesComponent *overrides,
+                  engine::runtime::Entity *out = nullptr) noexcept {
   const engine::runtime::Entity entity = world.create_scene_object();
+  if (out != nullptr) {
+    *out = entity;
+  }
   engine::runtime::NameComponent nameComponent{};
   std::snprintf(nameComponent.name, sizeof(nameComponent.name), "%s", name);
   engine::runtime::ScriptComponent script{};
@@ -150,6 +160,19 @@ bool add_scripted(
           world.add_script_properties(entity, *overrides));
 }
 
+/// Adds to `entity`'s overrides an entity property `buddy` naming
+/// `persistentId`.
+bool link_buddy(engine::runtime::World &world, engine::runtime::Entity entity,
+                std::uint32_t persistentId) noexcept {
+  engine::runtime::ScriptPropertiesComponent set{};
+  static_cast<void>(world.get_script_properties(entity, &set));
+  engine::runtime::ScriptPropertyValue buddy{};
+  buddy.type = engine::runtime::ScriptPropertyType::Entity;
+  buddy.entity = persistentId;
+  return engine::runtime::script_properties_set(&set, 0U, "buddy", buddy) &&
+         world.add_script_properties(entity, set);
+}
+
 bool write_scene() noexcept {
   using engine::runtime::ScriptPropertyType;
   using engine::runtime::ScriptPropertyValue;
@@ -159,6 +182,9 @@ bool write_scene() noexcept {
     return false;
   }
   engine::runtime::ScriptPropertiesComponent tuned{};
+  engine::runtime::Entity tunedEntity{};
+  engine::runtime::Entity plainEntity{};
+  engine::runtime::Entity staleEntity{};
   ScriptPropertyValue lives{};
   lives.type = ScriptPropertyType::Integer;
   lives.integerValue = 5;
@@ -200,9 +226,12 @@ bool write_scene() noexcept {
          engine::runtime::script_properties_set(&stale, 0U, "gait", unlisted) &&
          engine::runtime::script_properties_set(&stale, 0U, "amplitude",
                                                 wrongType) &&
-         add_scripted(*author, "Tuned", &tuned) &&
-         add_scripted(*author, "Plain", nullptr) &&
-         add_scripted(*author, "Stale", &stale) &&
+         add_scripted(*author, "Tuned", &tuned, &tunedEntity) &&
+         add_scripted(*author, "Plain", nullptr, &plainEntity) &&
+         link_buddy(*author, tunedEntity, author->persistent_id(plainEntity)) &&
+         add_scripted(*author, "Stale", &stale, &staleEntity) &&
+         // An id no entity of the scene has: a reference left dangling.
+         link_buddy(*author, staleEntity, 9999U) &&
          engine::runtime::save_scene(*author, kScenePath);
 }
 

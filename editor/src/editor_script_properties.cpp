@@ -8,6 +8,7 @@
 #include "editor_commands.h"
 #include "editor_facet_controls.h"
 #include "editor_inspector_widgets.h"
+#include "editor_reference_pickers.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
@@ -103,6 +104,10 @@ void format_value(const ScriptPropertyValue &value, char *out,
                   static_cast<double>(value.vector[2]),
                   static_cast<double>(value.vector[3]));
     return;
+  case ScriptPropertyType::Entity:
+    std::snprintf(out, capacity, "entity %u",
+                  static_cast<unsigned>(value.entity));
+    return;
   }
   std::snprintf(out, capacity, "?");
 }
@@ -191,6 +196,7 @@ bool draw_value(const ScriptPropertyDecl &decl,
   }
   case ScriptPropertyType::Vec3:
   case ScriptPropertyType::Color:
+  case ScriptPropertyType::Entity:
     // draw_field gives these a row of their own.
     return false;
   }
@@ -240,6 +246,11 @@ bool draw_field(const char *label, const ScriptPropertyDecl &decl,
         label, value->vector, 0.01F,
         decl.hasMin ? static_cast<float>(decl.minValue) : 0.0F,
         decl.hasMax ? static_cast<float>(decl.maxValue) : 0.0F);
+  }
+  if (decl.defaultValue.type == ScriptPropertyType::Entity) {
+    // A searchable list of the scene's named entities, with a broken
+    // reference shown and cleared, as the Mesh's Capture Source is.
+    return draw_entity_reference_picker(label, &value->entity);
   }
   if (decl.defaultValue.type == ScriptPropertyType::Color) {
     // Stored linear, as every colour the engine takes is, so a tint a

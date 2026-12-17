@@ -431,6 +431,13 @@ private:
                "property '%s' names neither a type nor a default", decl->name);
       return false;
     }
+    if (fields.hasDefault && (fields.type == ScriptPropertyType::Entity)) {
+      diagnose(m_out, decl->line,
+               "property '%s': an entity property has no default; it starts "
+               "empty",
+               decl->name);
+      return false;
+    }
     if (!fields.hasDefault) {
       decl->defaultValue = ScriptPropertyValue{};
       decl->defaultValue.type = fields.type;
@@ -493,7 +500,7 @@ private:
     }
     diagnose(m_out, decl->line,
              "property '%s': type is one of \"bool\", \"integer\", \"float\", "
-             "\"string\", \"vec3\", \"color\" and \"enum\"",
+             "\"string\", \"vec3\", \"color\", \"enum\" and \"entity\"",
              decl->name);
     return false;
   }
@@ -842,6 +849,8 @@ const char *script_property_type_name(math::ScriptPropertyType type) noexcept {
     return "vec3";
   case math::ScriptPropertyType::Color:
     return "color";
+  case math::ScriptPropertyType::Entity:
+    return "entity";
   }
   return "unknown";
 }

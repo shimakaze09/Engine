@@ -697,6 +697,7 @@ M.properties = {
     offset = { type = "vec3", default = { 0, 1, 0 } },
     tint = { type = "color", default = { 1, 0.5, 0 } },  -- alpha 1
     gait = { type = "enum", values = { "walk", "run" }, default = "run" },
+    target = { type = "entity" },  -- starts empty
 }
 
 function M.on_tick(self, dt)
@@ -743,9 +744,17 @@ end
   and the property is stored, and read in Lua, as the chosen string. A
   stored value the script no longer lists falls back to the default with
   a Warning.
+- **Entity references** (`type = "entity"`, no default) name another
+  entity of the scene, as a Unity field of type GameObject does. The
+  Inspector picks one from the scene's named entities, `engine.get_property`
+  returns a handle to it, or nil when it is empty or that entity is gone,
+  and a scene stores it as `{"entity": <persistent id>}`. A prefab keeps a
+  reference to one of its own members, and each instance's reference names
+  its own member; one to an entity outside the prefab is left empty with a
+  Warning (`engine_unit_world_script_properties`).
 - **Limits.** A script declares up to 16 properties of the types bool,
-  integer, float, string, vec3, color and enum. A string holds up to 47
-  bytes, and an enum lists up to 16 values in 256 bytes. Entity, asset and
+  integer, float, string, vec3, color, enum and entity. A string holds up
+  to 47 bytes, and an enum lists up to 16 values in 256 bytes. Asset and
   component-reference properties come with #1319's later slices.
 
 Current script conventions in the sample's `assets/`:
