@@ -1,6 +1,7 @@
 // Implements engine.get_property: a script reads one of its declared
 // properties for an entity, getting the entity's own value when it has one
-// and the script's default otherwise. The default and the declared type
+// and the script's default otherwise; a vec3 reads as an engine.vec3 and a
+// color as a { r, g, b, a } table. The default and the declared type
 // come from the module's `properties` table as Lua evaluated it, the same
 // literal the editor's static scan reads.
 
@@ -11,10 +12,11 @@
 
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
+#include "engine/scripting/services/world_services.h"
 #include "entity_handle.h"
 #include "entity_script_bindings.h"
+#include "lua_math_values.h"
 #include "runtime_binding.h"
-#include "engine/scripting/services/world_services.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -90,7 +92,9 @@ bool type_from_name(const char *name, ScriptPropertyType *out) noexcept {
   } kTypes[] = {{"bool", ScriptPropertyType::Bool},
                 {"integer", ScriptPropertyType::Integer},
                 {"float", ScriptPropertyType::Float},
-                {"string", ScriptPropertyType::String}};
+                {"string", ScriptPropertyType::String},
+                {"vec3", ScriptPropertyType::Vec3},
+                {"color", ScriptPropertyType::Color}};
   for (const auto &entry : kTypes) {
     if (std::strcmp(name, entry.name) == 0) {
       *out = entry.type;
@@ -98,6 +102,56 @@ bool type_from_name(const char *name, ScriptPropertyType *out) noexcept {
     }
   }
   return false;
+}
+
+/// Pushes a vector value as scripts read it: an engine.vec3 for a Vec3, a
+/// { r, g, b, a } table for a Color.
+void push_vector(lua_State *state, ScriptPropertyType type,
+                 const float (&vector)[4]) noexcept {
+  if (type == ScriptPropertyType::Vec3) {
+    push_vec3_value(state, math::Vec3(vector[0], vector[1], vector[2]));
+    return;
+  }
+  lua_createtable(state, 0, 4);
+  static constexpr const char *kChannels[] = {"r", "g", "b", "a"};
+  for (std::size_t i = 0U; i < 4U; ++i) {
+    lua_pushnumber(state, static_cast<lua_Number>(vector[i]));
+    lua_setfield(state, -2, kChannels[i]);
+  }
+}
+
+/// Reads the declared default at `index` as a vector of `type`: three
+/// numbers in a sequence, or an engine.vec3, for a Vec3; three numbers (an
+/// alpha of 1) or four for a Color, as the editor's scan reads them.
+bool read_vector_default(lua_State *state, int index, ScriptPropertyType type,
+                         float (&out)[4]) noexcept {
+  math::Vec3 vec{};
+  if ((type == ScriptPropertyType::Vec3) && to_vec3_value(state, index, &vec)) {
+    out[0] = vec.x;
+    out[1] = vec.y;
+    out[2] = vec.z;
+    return true;
+  }
+  if (lua_type(state, index) != LUA_TTABLE) {
+    return false;
+  }
+  const lua_Unsigned count = lua_rawlen(state, index);
+  if ((count < 3U) || (count > 4U) ||
+      ((type == ScriptPropertyType::Vec3) && (count != 3U))) {
+    return false;
+  }
+  out[3] = (type == ScriptPropertyType::Color) ? 1.0F : 0.0F;
+  for (lua_Unsigned i = 0U; i < count; ++i) {
+    const bool number =
+        lua_rawgeti(state, index, static_cast<lua_Integer>(i + 1U)) ==
+        LUA_TNUMBER;
+    out[i] = static_cast<float>(lua_tonumber(state, -1));
+    lua_pop(state, 1);
+    if (!number) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// Pushes the zero value of `type`.
@@ -115,8 +169,66 @@ void push_zero(lua_State *state, ScriptPropertyType type) noexcept {
   case ScriptPropertyType::String:
     lua_pushliteral(state, "");
     return;
+  case ScriptPropertyType::Vec3:
+  case ScriptPropertyType::Color:
+    push_vector(state, type, {0.0F, 0.0F, 0.0F, 0.0F});
+    return;
   }
   lua_pushnil(state);
+}
+
+/// Pushes the default of the table-form declaration at stack index
+/// `entry` and sets `*outType` to its type; false, with nothing pushed,
+/// when the type is unknown or the default does not match it.
+bool push_table_default(lua_State *state, int entry,
+                        ScriptPropertyType *outType) noexcept {
+  bool typed = false;
+  if (lua_getfield(state, entry, "type") == LUA_TSTRING) {
+    typed = type_from_name(lua_tostring(state, -1), outType);
+    if (!typed) {
+      lua_pop(state, 1);
+      return false;
+    }
+  }
+  lua_pop(state, 1);
+  if (lua_getfield(state, entry, "default") == LUA_TNIL) {
+    lua_pop(state, 1);
+    if (typed) {
+      push_zero(state, *outType);
+    }
+    return typed;
+  }
+  if (typed && (math::script_property_components(*outType) > 0U)) {
+    float vector[4] = {};
+    const bool read = read_vector_default(state, -1, *outType, vector);
+    lua_pop(state, 1);
+    if (read) {
+      push_vector(state, *outType, vector);
+    }
+    return read;
+  }
+  ScriptPropertyType valueType{};
+  if (!lua_value_type(state, -1, &valueType)) {
+    lua_pop(state, 1);
+    return false;
+  }
+  if (!typed) {
+    *outType = valueType;
+    return true;
+  }
+  if ((*outType == ScriptPropertyType::Float) &&
+      (valueType == ScriptPropertyType::Integer)) {
+    // An integer default of a float property reads as a float.
+    const lua_Number value = static_cast<lua_Number>(lua_tointeger(state, -1));
+    lua_pop(state, 1);
+    lua_pushnumber(state, value);
+    return true;
+  }
+  if (valueType != *outType) {
+    lua_pop(state, 1);
+    return false;
+  }
+  return true;
 }
 
 /// Pushes the declaration of `name` in the module table at `moduleIndex`
@@ -133,42 +245,9 @@ bool push_declared_default(lua_State *state, int moduleIndex, const char *name,
   const int kind = lua_getfield(state, declarations, name);
   if (kind == LUA_TTABLE) {
     // The table form: { type = ..., default = ... }.
-    const int entry = lua_gettop(state);
-    bool typed = false;
-    if (lua_getfield(state, entry, "type") == LUA_TSTRING) {
-      typed = type_from_name(lua_tostring(state, -1), outType);
-      if (!typed) {
-        lua_pop(state, 3);
-        return false;
-      }
-    }
-    lua_pop(state, 1);
-    if (lua_getfield(state, entry, "default") == LUA_TNIL) {
-      lua_pop(state, 1);
-      if (!typed) {
-        lua_pop(state, 2);
-        return false;
-      }
-      push_zero(state, *outType);
-    } else {
-      ScriptPropertyType valueType{};
-      if (!lua_value_type(state, -1, &valueType)) {
-        lua_pop(state, 3);
-        return false;
-      }
-      if (!typed) {
-        *outType = valueType;
-      } else if ((*outType == ScriptPropertyType::Float) &&
-                 (valueType == ScriptPropertyType::Integer)) {
-        // An integer default of a float property reads as a float.
-        const lua_Number value =
-            static_cast<lua_Number>(lua_tointeger(state, -1));
-        lua_pop(state, 1);
-        lua_pushnumber(state, value);
-      } else if (valueType != *outType) {
-        lua_pop(state, 3);
-        return false;
-      }
+    if (!push_table_default(state, lua_gettop(state), outType)) {
+      lua_pop(state, 2);
+      return false;
     }
     // Leave only the default: drop the entry and the declarations table.
     lua_replace(state, declarations);
@@ -198,6 +277,10 @@ void push_override(lua_State *state,
     return;
   case ScriptPropertyType::String:
     lua_pushstring(state, value.text);
+    return;
+  case ScriptPropertyType::Vec3:
+  case ScriptPropertyType::Color:
+    push_vector(state, value.type, value.vector);
     return;
   }
   lua_pushnil(state);
@@ -259,9 +342,9 @@ int lua_engine_get_property(lua_State *state) noexcept {
     report_once(script.behaviours[first].scriptPath, name, "undeclared",
                 (last - first == 1U)
                     ? "is not declared in the script's properties table, or "
-                      "not as a bool, integer, float or string"
+                      "not as a bool, integer, float, string, vec3 or color"
                     : "is not declared in any of the entity's scripts, or "
-                      "not as a bool, integer, float or string");
+                      "not as a bool, integer, float, string, vec3 or color");
     lua_settop(state, top);
     lua_pushnil(state);
     return 1;

@@ -300,12 +300,15 @@ bool draw_channel_code(float *encoded, float inset, bool open) noexcept {
 /// The colour's swatch: its picker opens on a click. The channel fields
 /// beside it are the keyboard's way in, so the swatch is left out of
 /// keyboard navigation and Tab moves from channel to channel.
-bool draw_color_swatch(float *shown, int flags) noexcept {
+bool draw_color_swatch(float *shown, int channels, int flags) noexcept {
+  const bool alpha = channels == 4;
   const float side = ImGui::GetFrameHeight();
   ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
   const bool clicked = ImGui::ColorButton(
-      "##swatch", ImVec4(shown[0], shown[1], shown[2], 1.0F),
-      ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoDragDrop,
+      "##swatch", ImVec4(shown[0], shown[1], shown[2], alpha ? shown[3] : 1.0F),
+      (alpha ? ImGuiColorEditFlags_AlphaPreviewHalf
+             : ImGuiColorEditFlags_NoAlpha) |
+          ImGuiColorEditFlags_NoDragDrop,
       ImVec2(side, side));
   ImGui::PopItemFlag();
   if (clicked) {
@@ -313,11 +316,64 @@ bool draw_color_swatch(float *shown, int flags) noexcept {
   }
   bool picked = false;
   if (ImGui::BeginPopup("##picker")) {
-    picked = ImGui::ColorPicker3("##picker_value", shown,
-                                 flags | ImGuiColorEditFlags_NoSidePreview);
+    const int pickerFlags = flags | ImGuiColorEditFlags_NoSidePreview;
+    picked =
+        alpha ? ImGui::ColorPicker4("##picker_value", shown,
+                                    pickerFlags | ImGuiColorEditFlags_AlphaBar)
+              : ImGui::ColorPicker3("##picker_value", shown, pickerFlags);
     ImGui::EndPopup();
   }
   return picked;
+}
+
+/// Shared body of the three- and four-channel linear colour fields. A
+/// fourth channel is coverage, not light, so it is shown and written back
+/// unconverted.
+bool linear_color_field(const char *label, float *linear, int channels,
+                        int flags) noexcept {
+  if (linear == nullptr) {
+    return false;
+  }
+  float shown[4] = {};
+  for (int i = 0; i < channels; ++i) {
+    shown[i] = (i < 3) ? math::linear_to_srgb(linear[i]) : linear[i];
+  }
+  const float before[4] = {shown[0], shown[1], shown[2], shown[3]};
+  const bool asFloats = (flags & ImGuiColorEditFlags_Float) != 0;
+  char sample[32] = {};
+  format_sample(asFloats ? "%.3f" : "%d", sample, sizeof(sample));
+  const float swatch =
+      ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
+  begin_property(label, swatch + lettered_min_width(
+                                     channels, ComponentLetters::Rgba,
+                                     asFloats ? sample : kChannelCodeSample));
+  bool edited = draw_color_swatch(shown, channels, flags);
+  ImGui::SameLine(0.0F, ImGui::GetStyle().ItemInnerSpacing.x);
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  const bool open = (flags & ImGuiColorEditFlags_HDR) != 0;
+  if (asFloats) {
+    edited = inspector_drag_floats(
+                 "##channels", shown, channels, ComponentLetters::Rgba,
+                 DragRange{1.0F / 255.0F, 0.0F, open ? 0.0F : 1.0F}) ||
+             edited;
+  } else {
+    edited = draw_lettered("##channels", channels, ComponentLetters::Rgba,
+                           kChannelCodeSample,
+                           [&](int i, float inset) noexcept {
+                             return draw_channel_code(&shown[i], inset,
+                                                      open && (i < 3));
+                           }) ||
+             edited;
+  }
+  end_property();
+  bool changed = false;
+  for (int i = 0; edited && (i < channels); ++i) {
+    if (shown[i] != before[i]) {
+      linear[i] = (i < 3) ? math::srgb_to_linear(shown[i]) : shown[i];
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 } // namespace
@@ -503,52 +559,12 @@ bool inspector_slider_float3(const char *label, float *values, float min,
 
 bool inspector_linear_color3(const char *label, float *linear,
                              int flags) noexcept {
-  if (linear == nullptr) {
-    return false;
-  }
-  float shown[3] = {};
-  for (std::size_t i = 0U; i < 3U; ++i) {
-    shown[i] = math::linear_to_srgb(linear[i]);
-  }
-  const float before[3] = {shown[0], shown[1], shown[2]};
-  const bool asFloats = (flags & ImGuiColorEditFlags_Float) != 0;
-  char sample[32] = {};
-  format_sample(asFloats ? "%.3f" : "%d", sample, sizeof(sample));
-  const float swatch =
-      ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
-  begin_property(label, swatch + lettered_min_width(
-                                     3, ComponentLetters::Rgba,
-                                     asFloats ? sample : kChannelCodeSample));
-  bool edited = draw_color_swatch(shown, flags);
-  ImGui::SameLine(0.0F, ImGui::GetStyle().ItemInnerSpacing.x);
-  ImGui::SetNextItemWidth(-FLT_MIN);
-  const bool open = (flags & ImGuiColorEditFlags_HDR) != 0;
-  if (asFloats) {
-    edited = inspector_drag_floats("##channels", shown, 3,
-                                   ComponentLetters::Rgba,
-                                   DragRange{1.0F / 255.0F, 0.0F,
-                                             open ? 0.0F : 1.0F}) ||
-             edited;
-  } else {
-    edited = draw_lettered("##channels", 3, ComponentLetters::Rgba,
-                           kChannelCodeSample,
-                           [&](int i, float inset) noexcept {
-                             return draw_channel_code(&shown[i], inset, open);
-                           }) ||
-             edited;
-  }
-  end_property();
-  if (!edited) {
-    return false;
-  }
-  bool changed = false;
-  for (std::size_t i = 0U; i < 3U; ++i) {
-    if (shown[i] != before[i]) {
-      linear[i] = math::srgb_to_linear(shown[i]);
-      changed = true;
-    }
-  }
-  return changed;
+  return linear_color_field(label, linear, 3, flags);
+}
+
+bool inspector_linear_color4(const char *label, float *linear,
+                             int flags) noexcept {
+  return linear_color_field(label, linear, 4, flags);
 }
 
 } // namespace engine::editor

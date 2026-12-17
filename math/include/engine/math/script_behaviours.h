@@ -17,17 +17,30 @@
 
 namespace engine::math {
 
-/// The kinds of value a script property holds.
+/// The kinds of value a script property holds. A Vec3 is three floats (a
+/// position, a direction, an offset); a Color is four, red, green, blue and
+/// alpha, as Unity's Color.
 enum class ScriptPropertyType : std::uint8_t {
   Bool = 0,
   Integer = 1,
   Float = 2,
   String = 3,
+  Vec3 = 4,
+  Color = 5,
 };
 
 /// Number of ScriptPropertyType values; a stored type at or past it is one
 /// this build does not know and is refused.
-inline constexpr std::uint32_t kScriptPropertyTypeCount = 4U;
+inline constexpr std::uint32_t kScriptPropertyTypeCount = 6U;
+
+/// The floats a vector type holds: 3 for a Vec3, 4 for a Color, 0 for any
+/// other type.
+[[nodiscard]] constexpr std::size_t
+script_property_components(ScriptPropertyType type) noexcept {
+  return (type == ScriptPropertyType::Vec3)    ? 3U
+         : (type == ScriptPropertyType::Color) ? 4U
+                                               : 0U;
+}
 
 /// One property value. Only the member its type names is meaningful; the
 /// others stay zero.
@@ -39,6 +52,9 @@ struct ScriptPropertyValue final {
   std::int64_t integerValue = 0;
   float floatValue = 0.0F;
   char text[kMaxTextLength + 1U] = {};
+  /// A Vec3's x, y, z or a Color's r, g, b, a; the floats past the type's
+  /// own (script_property_components) stay zero.
+  float vector[4] = {};
 };
 
 /// Longest property name: a Lua identifier of at most this many bytes.
@@ -66,7 +82,7 @@ script_property_name_is_valid(const char *name) noexcept {
   return true;
 }
 
-/// True when `value` holds a known type, a finite float, a terminated
+/// True when `value` holds a known type, finite floats, a terminated
 /// string, and zero in every member its type does not use.
 [[nodiscard]] inline bool
 script_property_value_is_valid(const ScriptPropertyValue &value) noexcept {
@@ -76,6 +92,13 @@ script_property_value_is_valid(const ScriptPropertyValue &value) noexcept {
   if ((std::memchr(value.text, '\0', sizeof(value.text)) == nullptr) ||
       !std::isfinite(value.floatValue)) {
     return false;
+  }
+  const std::size_t components = script_property_components(value.type);
+  for (std::size_t i = 0U; i < 4U; ++i) {
+    if (!std::isfinite(value.vector[i]) ||
+        ((i >= components) && (value.vector[i] != 0.0F))) {
+      return false;
+    }
   }
   const bool usesText = value.type == ScriptPropertyType::String;
   return ((value.type == ScriptPropertyType::Bool) || !value.boolValue) &&
@@ -102,6 +125,10 @@ script_property_values_equal(const ScriptPropertyValue &a,
     return a.floatValue == b.floatValue;
   case ScriptPropertyType::String:
     return std::strcmp(a.text, b.text) == 0;
+  case ScriptPropertyType::Vec3:
+  case ScriptPropertyType::Color:
+    return (a.vector[0] == b.vector[0]) && (a.vector[1] == b.vector[1]) &&
+           (a.vector[2] == b.vector[2]) && (a.vector[3] == b.vector[3]);
   }
   return false;
 }

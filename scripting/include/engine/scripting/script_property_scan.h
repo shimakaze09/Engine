@@ -16,12 +16,16 @@
 //       target = "Player",                            -- string
 //       amplitude = { type = "float", default = 2.0, min = 0.0, max = 10.0,
 //                     tooltip = "How far the platform travels" },
+//       offset = { type = "vec3", default = { 0, 1, 0 } },
+//       tint = { type = "color", default = { 1, 0.5, 0 } },
 //   }
 //
 // A plain literal declares the property with that default and its type:
 // a number with a '.' or an exponent is a float, any other number an
 // integer, as Lua 5.4 reads them. The table form names the type and adds a
 // range and a tooltip; an integer default for a float property is allowed.
+// A vec3 or color is declared only in the table form, its default three
+// numbers (a color's alpha then 1) or four; without a default it is zero.
 
 #pragma once
 
@@ -81,7 +85,7 @@ find_script_property(const ScriptPropertySchema &schema,
                      const char *name) noexcept;
 
 /// The name a property type is declared by ("bool", "integer", "float",
-/// "string").
+/// "string", "vec3", "color").
 [[nodiscard]] const char *
 script_property_type_name(math::ScriptPropertyType type) noexcept;
 
