@@ -561,13 +561,19 @@ void content_browser_navigate(const char *folder) noexcept {
   ContentBrowserState &cb = session.contentBrowser;
   ContentBrowserNavHistory &hist = cb.navHistory;
   if (hist.count == 0U) {
-    hist.entries[0][0] = '\0';
+    // The history starts where the browser is, which a restored session
+    // may have put in a folder: seeded with the root instead, a step to
+    // the root read as no step at all, and the Assets button did nothing.
+    std::snprintf(hist.entries[0], kMaxAssetIndexPath, "%s", cb.filter.folder);
     hist.count = 1U;
     hist.position = 0U;
   }
 
   const char *target = (folder != nullptr) ? folder : "";
-  if (std::strcmp(hist.entries[hist.position], target) == 0) {
+  // Compared with where the browser is, not with the history's step: the
+  // folder can be set without a step (a restored session, a reset view),
+  // and a step to it must still go there.
+  if (std::strcmp(cb.filter.folder, target) == 0) {
     return;
   }
 
