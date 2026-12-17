@@ -7,11 +7,19 @@
 
 #pragma once
 
+#include "engine/scripting/services/service_types.h"
+
 extern "C" {
 #include "lua.h"
 }
 
 namespace engine::scripting {
+
+/// Pushes a view of `entity`'s component named by its scene key
+/// ("RigidBody"), or nil when the entity has none of it or no component is
+/// named so: how a component script property reads.
+void push_component_view(lua_State *state, runtime::Entity entity,
+                         const char *sceneKey) noexcept;
 
 /// Adds get_component to the engine table at the top of the stack, and
 /// installs the Components global and the view metatable.

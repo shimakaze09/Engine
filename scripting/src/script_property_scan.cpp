@@ -148,6 +148,9 @@ struct TableFields final {
   Literal values{};
   bool hasKind = false;
   content::AssetTypeTag kind = content::AssetTypeTag::Unknown;
+  bool isComponent = false;
+  bool hasOf = false;
+  Literal of{};
   /// False once the type, default or values could not be read.
   bool ok = true;
 };
@@ -369,7 +372,8 @@ private:
       // property can be shown; a bad tooltip or range is reported and left
       // out.
       fields->ok = fields->ok && !is_name(key, "type") &&
-                   !is_name(key, "default") && !values && !is_name(key, "kind");
+                   !is_name(key, "default") && !values &&
+                   !is_name(key, "kind") && !is_name(key, "of");
     } else if (is_name(key, "type")) {
       fields->hasType = true;
       fields->ok = read_type(literal, decl, fields) && fields->ok;
@@ -382,6 +386,9 @@ private:
     } else if (is_name(key, "kind")) {
       fields->hasKind = true;
       fields->ok = read_kind(literal, decl, fields) && fields->ok;
+    } else if (is_name(key, "of")) {
+      fields->hasOf = true;
+      fields->of = literal;
     } else {
       read_metadata(key, literal, decl);
     }
@@ -411,7 +418,7 @@ private:
     } else {
       diagnose(m_out, key.line,
                "property '%s': unknown field '%.*s' (type, default, values, "
-               "kind, min, max and tooltip are read)",
+               "kind, of, min, max and tooltip are read)",
                decl->name, static_cast<int>(key.length), key.begin);
     }
   }
@@ -431,6 +438,9 @@ private:
     }
     if (fields.isEnum) {
       return enum_to_decl(fields, decl);
+    }
+    if (fields.isComponent || fields.hasOf) {
+      return component_to_decl(fields, decl);
     }
     if ((fields.type == ScriptPropertyType::Asset) != fields.hasKind) {
       diagnose(m_out, decl->line,
@@ -466,6 +476,40 @@ private:
     return literal_to_value(fields.defaultLiteral, decl->name, decl->line,
                             fields.hasType ? &fields.type : nullptr,
                             &decl->defaultValue);
+  }
+
+  /// A component property: an entity property limited to the entities
+  /// carrying the component `of` names by its scene key, with no default.
+  bool component_to_decl(const TableFields &fields,
+                         ScriptPropertyDecl *decl) noexcept {
+    if (!fields.isComponent) {
+      diagnose(m_out, decl->line,
+               "property '%s': of = \"...\" is read only with type = "
+               "\"component\"",
+               decl->name);
+      return false;
+    }
+    if (!fields.hasOf || (fields.of.kind != Literal::Kind::String) ||
+        (fields.of.text[0] == '\0') ||
+        (std::strlen(fields.of.text) >= sizeof(decl->component))) {
+      diagnose(m_out, decl->line,
+               "property '%s': a component property names its component by "
+               "its scene key, as of = \"RigidBody\"",
+               decl->name);
+      return false;
+    }
+    if (fields.hasDefault) {
+      diagnose(m_out, decl->line,
+               "property '%s': a component property has no default; it "
+               "starts empty",
+               decl->name);
+      return false;
+    }
+    std::memcpy(decl->component, fields.of.text,
+                std::strlen(fields.of.text) + 1U);
+    decl->defaultValue = ScriptPropertyValue{};
+    decl->defaultValue.type = ScriptPropertyType::Entity;
+    return true;
   }
 
   /// An enum's values, which must differ, and its default, which must be
@@ -531,6 +575,12 @@ private:
       fields->type = ScriptPropertyType::String;
       return true;
     }
+    if ((literal.kind == Literal::Kind::String) &&
+        (std::strcmp(literal.text, "component") == 0)) {
+      fields->isComponent = true;
+      fields->type = ScriptPropertyType::Entity;
+      return true;
+    }
     if (literal.kind == Literal::Kind::String) {
       for (std::uint32_t i = 0U; i < math::kScriptPropertyTypeCount; ++i) {
         const auto type = static_cast<ScriptPropertyType>(i);
@@ -542,8 +592,8 @@ private:
     }
     diagnose(m_out, decl->line,
              "property '%s': type is one of \"bool\", \"integer\", \"float\", "
-             "\"string\", \"vec3\", \"color\", \"enum\", \"entity\" and "
-             "\"asset\"",
+             "\"string\", \"vec3\", \"color\", \"enum\", \"entity\", "
+             "\"asset\" and \"component\"",
              decl->name);
     return false;
   }

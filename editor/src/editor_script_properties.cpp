@@ -6,6 +6,7 @@
 #include "editor_script_properties.h"
 
 #include "editor_commands.h"
+#include "editor_component_registry.h"
 #include "editor_facet_controls.h"
 #include "editor_inspector_widgets.h"
 #include "editor_reference_pickers.h"
@@ -237,6 +238,29 @@ bool draw_enum_value(const ScriptPropertyDecl &decl,
   return true;
 }
 
+/// True when `entity` carries the component type `context` points at.
+bool entity_has_component(const runtime::World &, runtime::Entity entity,
+                          const void *context) noexcept {
+  return has_component_of_type(*static_cast<const ComponentEditType *>(context),
+                               entity);
+}
+
+/// A component property: the entity picker, offering only the entities
+/// that carry the component it names, as a Unity field of type Rigidbody
+/// offers only objects with one.
+bool draw_component_field(const char *label, const ScriptPropertyDecl &decl,
+                          ScriptPropertyValue *value) noexcept {
+  ComponentEditType type{};
+  if (!find_component_edit_type(decl.component, &type)) {
+    begin_property(label);
+    ImGui::TextDisabled("No component is named \"%s\"", decl.component);
+    end_property();
+    return false;
+  }
+  return draw_entity_reference_picker(
+      label, &value->entity, EntityPickerFilter{&entity_has_component, &type});
+}
+
 /// Draws one declared property as a row: `label`, then its typed field. A
 /// vec3 or color opens the row itself, with its channels' width, so its
 /// label moves above it in a panel too narrow for both, as the
@@ -254,6 +278,9 @@ bool draw_field(const char *label, const ScriptPropertyDecl &decl,
         label, value->vector, 0.01F,
         decl.hasMin ? static_cast<float>(decl.minValue) : 0.0F,
         decl.hasMax ? static_cast<float>(decl.maxValue) : 0.0F);
+  }
+  if (decl.component[0] != '\0') {
+    return draw_component_field(label, decl, value);
   }
   if (decl.defaultValue.type == ScriptPropertyType::Entity) {
     // A searchable list of the scene's named entities, with a broken

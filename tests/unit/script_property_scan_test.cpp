@@ -20,6 +20,8 @@
 //   and starts empty;
 // - an asset property is declared with type = "asset" and kind = "mesh"
 //   (an asset type's label in lower case), no default, and starts empty;
+// - a component property is declared with type = "component" and
+//   of = "<scene key>", no default, and is an entity property naming it;
 // - a script declaring nothing yields an empty schema.
 
 #include <cmath>
@@ -292,6 +294,33 @@ void check_assets() {
                 "the property after a bad asset is still read");
 }
 
+void check_components() {
+  const ScriptPropertySchema schema = scan(
+      "M.properties = {\n"
+      "  body = { type = \"component\", of = \"RigidBody\" },\n"
+      "  bare = { type = \"component\" },\n"
+      "  stray = { type = \"entity\", of = \"RigidBody\" },\n"
+      "  given = { type = \"component\", of = \"RigidBody\", default = 1 },\n"
+      "  after = 1,\n"
+      "}\n");
+  const ScriptPropertyDecl *body = find_script_property(schema, "body");
+  g_tests.check((body != nullptr) &&
+                    (body->defaultValue.type == ScriptPropertyType::Entity) &&
+                    (std::strcmp(body->component, "RigidBody") == 0),
+                "a component property is an entity property naming its "
+                "component");
+  g_tests.check((find_script_property(schema, "bare") == nullptr) &&
+                    has_diagnostic(schema, 3U, "names its component") &&
+                    (find_script_property(schema, "stray") == nullptr) &&
+                    has_diagnostic(schema, 4U, "only with type") &&
+                    (find_script_property(schema, "given") == nullptr) &&
+                    has_diagnostic(schema, 5U, "has no default"),
+                "a component without of, of on another type and a default "
+                "are diagnostics");
+  g_tests.check(find_script_property(schema, "after") != nullptr,
+                "the property after a bad component is still read");
+}
+
 void check_placement() {
   const ScriptPropertySchema constructor =
       scan("-- M.properties = { commented = 1 }\n"
@@ -424,6 +453,7 @@ int main() {
   check_enums();
   check_entities();
   check_assets();
+  check_components();
   check_placement();
   check_diagnostics();
   check_capacity();

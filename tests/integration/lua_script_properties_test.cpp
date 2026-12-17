@@ -14,8 +14,9 @@
 // its chosen string, its first value when it names no default, and an
 // entity property as a handle to the entity it names, nil when empty or
 // when that entity is gone, and an asset property as the id the asset it
-// names has this session, nil when empty or when no asset carries it
-// (#1319).
+// names has this session, nil when empty or when no asset carries it, and
+// a component property as a view of that component of the entity it
+// names, nil when that entity has none (#1319).
 
 #include "../asset_root.h"
 #include "engine/content/asset_identity.h"
@@ -64,6 +65,8 @@ constexpr const char *kScript =
     "    buddy = { type = \"entity\" },\n"
     "    look = { type = \"asset\", kind = \"mesh\" },\n"
     "    look_id = 0,\n"
+    "    frame = { type = \"component\", of = \"Transform\" },\n"
+    "    body = { type = \"component\", of = \"RigidBody\" },\n"
     "}\n"
     "local function vec_is(v, x, y, z)\n"
     "    return v ~= nil and v.x == x and v.y == y and v.z == z\n"
@@ -93,6 +96,9 @@ constexpr const char *kScript =
     "        local buddy = get(self, \"buddy\")\n"
     "        expect(buddy ~= nil and engine.get_name(buddy) == \"Plain\", "
     "\"tuned buddy\")\n"
+    "        expect(tostring(get(self, \"frame\")) == "
+    "\"ComponentView(Transform)\", \"tuned frame\")\n"
+    "        expect(get(self, \"body\") == nil, \"buddy has no body\")\n"
     "        expect(get(self, \"look\") ~= nil and "
     "get(self, \"look\") == get(self, \"look_id\"), \"tuned look\")\n"
     "    else\n"
@@ -109,6 +115,7 @@ constexpr const char *kScript =
     "        expect(get(self, \"gait\") == \"run\", \"default gait\")\n"
     "        expect(get(self, \"buddy\") == nil, \"empty or lost buddy\")\n"
     "        expect(get(self, \"look\") == nil, \"empty or unknown look\")\n"
+    "        expect(get(self, \"frame\") == nil, \"empty frame\")\n"
     "    end\n"
     "    expect(tostring(get(self, \"amplitude\")) == \"2.0\", \"float "
     "default\")\n"
@@ -169,16 +176,16 @@ bool add_scripted(engine::runtime::World &world, const char *name,
           world.add_script_properties(entity, *overrides));
 }
 
-/// Adds to `entity`'s overrides an entity property `buddy` naming
+/// Adds to `entity`'s overrides an entity property `name` naming
 /// `persistentId`.
-bool link_buddy(engine::runtime::World &world, engine::runtime::Entity entity,
-                std::uint32_t persistentId) noexcept {
+bool link_entity(engine::runtime::World &world, engine::runtime::Entity entity,
+                 const char *name, std::uint32_t persistentId) noexcept {
   engine::runtime::ScriptPropertiesComponent set{};
   static_cast<void>(world.get_script_properties(entity, &set));
-  engine::runtime::ScriptPropertyValue buddy{};
-  buddy.type = engine::runtime::ScriptPropertyType::Entity;
-  buddy.entity = persistentId;
-  return engine::runtime::script_properties_set(&set, 0U, "buddy", buddy) &&
+  engine::runtime::ScriptPropertyValue target{};
+  target.type = engine::runtime::ScriptPropertyType::Entity;
+  target.entity = persistentId;
+  return engine::runtime::script_properties_set(&set, 0U, name, target) &&
          world.add_script_properties(entity, set);
 }
 
@@ -256,7 +263,14 @@ bool write_scene() noexcept {
                                                 wrongType) &&
          add_scripted(*author, "Tuned", &tuned, &tunedEntity) &&
          add_scripted(*author, "Plain", nullptr, &plainEntity) &&
-         link_buddy(*author, tunedEntity, author->persistent_id(plainEntity)) &&
+         link_entity(*author, tunedEntity, "buddy",
+                     author->persistent_id(plainEntity)) &&
+         // Plain carries a Transform and no RigidBody: the frame reads as a
+         // view of its Transform, the body as nil.
+         link_entity(*author, tunedEntity, "frame",
+                     author->persistent_id(plainEntity)) &&
+         link_entity(*author, tunedEntity, "body",
+                     author->persistent_id(plainEntity)) &&
          // The engine content's triangle mesh, by the identity its cook
          // stamp gives it: it reads as the id its path has.
          link_look(*author, tunedEntity,
@@ -265,7 +279,7 @@ bool write_scene() noexcept {
                        "engine/triangle.mesh")) &&
          add_scripted(*author, "Stale", &stale, &staleEntity) &&
          // An id no entity of the scene has: a reference left dangling.
-         link_buddy(*author, staleEntity, 9999U) &&
+         link_entity(*author, staleEntity, "buddy", 9999U) &&
          // An identity no catalogued asset carries.
          link_look(*author, staleEntity,
                    "00000000-0000-4000-8000-000000000001#0000000000000001",

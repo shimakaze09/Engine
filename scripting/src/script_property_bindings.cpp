@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "component_view_bindings.h"
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
 #include "engine/scripting/services/asset_services.h"
@@ -240,6 +241,20 @@ bool enum_refuses(lua_State *state, int moduleIndex, const char *name,
   return refuses;
 }
 
+/// Pushes the default of the component declaration at stack index
+/// `entry`: nil, as it starts empty. False, with nothing pushed, when it
+/// names no component (of = "<key>") or gives a default.
+bool push_component_default(lua_State *state, int entry) noexcept {
+  const bool named = lua_getfield(state, entry, "of") == LUA_TSTRING;
+  const bool defaulted = lua_getfield(state, entry, "default") != LUA_TNIL;
+  lua_pop(state, 2);
+  if (!named || defaulted) {
+    return false;
+  }
+  lua_pushnil(state);
+  return true;
+}
+
 /// Pushes the default of the table-form declaration at stack index
 /// `entry` and sets `*outType` to its type; false, with nothing pushed,
 /// when the type is unknown or the default does not match it.
@@ -251,6 +266,11 @@ bool push_table_default(lua_State *state, int entry,
       lua_pop(state, 1);
       *outType = ScriptPropertyType::String;
       return push_enum_default(state, entry);
+    }
+    if (std::strcmp(lua_tostring(state, -1), "component") == 0) {
+      lua_pop(state, 1);
+      *outType = ScriptPropertyType::Entity;
+      return push_component_default(state, entry);
     }
     typed = type_from_name(lua_tostring(state, -1), outType);
     if (!typed) {
@@ -346,12 +366,32 @@ void push_asset_id(lua_State *state, const core::AssetRef &ref) noexcept {
   }
 }
 
+/// Pushes an entity property's value: for one the module at `moduleIndex`
+/// declares type = "component", of = "<key>", a view of that component of
+/// `entity`, nil when it has none; for any other, a handle to `entity`.
+void push_entity_value(lua_State *state, runtime::Entity entity,
+                       int moduleIndex, const char *name) noexcept {
+  const int top = lua_gettop(state);
+  const bool component =
+      (lua_getfield(state, moduleIndex, "properties") == LUA_TTABLE) &&
+      (lua_getfield(state, -1, name) == LUA_TTABLE) &&
+      (lua_getfield(state, -1, "of") == LUA_TSTRING);
+  if (!component) {
+    lua_settop(state, top);
+    push_entity_handle(state, entity);
+    return;
+  }
+  push_component_view(state, entity, lua_tostring(state, -1));
+  lua_replace(state, top + 1);
+  lua_settop(state, top + 1);
+}
+
 /// Pushes an override's value as the declared type reads it. An entity
 /// reads as a handle to the live entity its persistent id names in
 /// `world`, or nil when none is.
 void push_override(lua_State *state, const math::ScriptPropertyValue &value,
-                   const WorldServices &services,
-                   runtime::World *world) noexcept {
+                   const WorldServices &services, runtime::World *world,
+                   int moduleIndex, const char *name) noexcept {
   switch (value.type) {
   case ScriptPropertyType::Bool:
     lua_pushboolean(state, value.boolValue ? 1 : 0);
@@ -370,10 +410,12 @@ void push_override(lua_State *state, const math::ScriptPropertyValue &value,
     push_vector(state, value.type, value.vector);
     return;
   case ScriptPropertyType::Entity:
-    push_entity_handle(
-        state, (services.find_entity_by_persistent_id != nullptr)
-                   ? services.find_entity_by_persistent_id(world, value.entity)
-                   : runtime::kInvalidEntity);
+    push_entity_value(
+        state,
+        (services.find_entity_by_persistent_id != nullptr)
+            ? services.find_entity_by_persistent_id(world, value.entity)
+            : runtime::kInvalidEntity,
+        moduleIndex, name);
     return;
   case ScriptPropertyType::Asset:
     push_asset_id(state, value.asset);
@@ -487,7 +529,7 @@ int lua_engine_get_property(lua_State *state) noexcept {
   entry =
       usable_override(state, top + 1, scriptPath, name, declaredType, entry);
   if (entry != nullptr) {
-    push_override(state, entry->value, services, world);
+    push_override(state, entry->value, services, world, top + 1, name);
   } else {
     lua_pushvalue(state, -1);
   }

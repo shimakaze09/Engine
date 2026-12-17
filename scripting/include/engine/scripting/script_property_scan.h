@@ -20,6 +20,7 @@
 //       tint = { type = "color", default = { 1, 0.5, 0 } },
 //       mode = { type = "enum", values = { "walk", "run" }, default = "run" },
 //       look = { type = "asset", kind = "mesh" },
+//       body = { type = "component", of = "RigidBody" },
 //   }
 //
 // A plain literal declares the property with that default and its type:
@@ -65,6 +66,11 @@ struct ScriptPropertyDecl final {
   /// (kind = "mesh" names content::AssetTypeTag::Mesh); Unknown for every
   /// other declaration.
   content::AssetTypeTag assetKind = content::AssetTypeTag::Unknown;
+  /// For a type = "component" declaration, an entity property limited to
+  /// entities carrying the component its scene key names (of =
+  /// "RigidBody"), which Lua reads as a view of that component; "" for
+  /// every other declaration.
+  char component[48] = {};
   /// The 1-based line of the declaration.
   std::uint32_t line = 0U;
 };
