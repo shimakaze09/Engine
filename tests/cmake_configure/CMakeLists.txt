@@ -108,3 +108,15 @@ foreach(_engine_app IN ITEMS engine_editor_app engine_player)
     set_tests_properties(cmake_configure_${_engine_app}_builds_its_content
         PROPERTIES LABELS "cmake_configure" TIMEOUT 60)
 endforeach()
+
+# The build's copies of the sample project and the engine's content drop a
+# file deleted from the source, and keep one only the copy holds.
+add_test(
+    NAME cmake_configure_sync_tree_removes_deleted_files
+    COMMAND ${CMAKE_COMMAND}
+        -DENGINE_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+        -DWORK_DIR=${CMAKE_BINARY_DIR}/cmake_configure_probe/sync_tree
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/check_sync_tree.cmake
+)
+set_tests_properties(cmake_configure_sync_tree_removes_deleted_files
+    PROPERTIES LABELS "cmake_configure" TIMEOUT 60)
