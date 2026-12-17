@@ -1035,15 +1035,18 @@ void end_entity_behaviours(runtime::World *world,
   }
 }
 
-/// Calls on_begin_play on one behaviour, marking it begun first so a hook
-/// that re-enters dispatch does not begin it twice.
+/// Begins the behaviour at `b`: marked begun first, so a re-entering hook
+/// cannot begin it twice, its stored values checked, on_begin_play called.
 void begin_behaviour(int ref, std::size_t moduleSlot, runtime::Entity entity,
-                     const BehaviourSnapshot &list) noexcept {
+                     const BehaviourSnapshot &list, std::size_t b) noexcept {
   BehaviourState *state = claim_behaviour_state(entity, moduleSlot, list);
   if (state == nullptr) {
     return;
   }
   state->flags |= kBehaviourBegun;
+  if (g_callbacks.beginBehaviour != nullptr) {
+    g_callbacks.beginBehaviour(entity, list.paths[b], b);
+  }
   call_module_function(ref, moduleSlot, "on_begin_play", "on_start", entity,
                        false, 0.0F);
 }
@@ -1063,7 +1066,6 @@ bool begin_entity_behaviours(runtime::World *world,
   bool allLoaded = true;
   for (std::size_t b = 0U; b < list.count; ++b) {
     refs[b] = LUA_NOREF;
-    slots[b] = kInvalidModuleSlot;
     if (!list.enabled[b]) {
       continue;
     }
@@ -1087,7 +1089,7 @@ bool begin_entity_behaviours(runtime::World *world,
     // An earlier behaviour's hook may have hot-reloaded this module, which
     // releases the reference loaded above; a loaded module keeps its slot.
     begin_behaviour(g_entityScriptModules[slots[b]].registryRef, slots[b],
-                    entity, list);
+                    entity, list, b);
   }
   return allLoaded;
 }
@@ -1327,7 +1329,7 @@ void dispatch_entity_scripts_tick(const char *funcName,
       if (!behaviour_has(entity, slot, kBehaviourBegun) &&
           runtime_binding().worldServices->has_begun_play(world, entity)) {
         begin_behaviour(g_entityScriptModules[slot].registryRef, slot, entity,
-                        list);
+                        list, b);
         if (!world_entity_alive(world, entity) ||
             behaviour_has(entity, slot, kBehaviourFaulted)) {
           continue;
@@ -1338,19 +1340,6 @@ void dispatch_entity_scripts_tick(const char *funcName,
     }
   }
 }
-
-} // namespace
-
-void dispatch_entity_scripts_update(float dt) noexcept {
-  dispatch_entity_scripts_tick("on_tick", "on_update", dt);
-}
-
-void dispatch_entity_scripts_fixed_update(float dt) noexcept {
-  // No legacy name: the hook is new, and a module without it is skipped.
-  dispatch_entity_scripts_tick("on_fixed_tick", nullptr, dt);
-}
-
-namespace {
 
 /// Shared body of dispatch_entity_scripts_end() and
 /// dispatch_entity_scripts_end_for_transition(): calls on_end_play on every
@@ -1370,6 +1359,15 @@ void dispatch_entity_scripts_end_impl(runtime::World *world) noexcept {
 }
 
 } // namespace
+
+void dispatch_entity_scripts_update(float dt) noexcept {
+  dispatch_entity_scripts_tick("on_tick", "on_update", dt);
+}
+
+void dispatch_entity_scripts_fixed_update(float dt) noexcept {
+  // No legacy name: the hook is new, and a module without it is skipped.
+  dispatch_entity_scripts_tick("on_fixed_tick", nullptr, dt);
+}
 
 void dispatch_entity_scripts_end() noexcept {
   if ((g_state == nullptr) || !runtime_bound()) {

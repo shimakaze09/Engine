@@ -749,7 +749,11 @@ end
   - A stored value whose type the script has since changed reads the
     default.
   - An undeclared name reads `nil`.
-  - Each such problem logs one Warning per script and property.
+  - Each such problem logs one Warning per script and property, naming
+    both. A stored value the script refuses — another type, an enum value
+    it no longer lists, a name it no longer declares — is reported as its
+    behaviour begins play, before any hook runs, whether or not anything
+    reads it.
 - **Vectors and colors** are declared in the table form with `type =
   "vec3"` or `"color"`; a default lists three numbers, or for a color three
   (alpha 1) or four. A color is in linear light, as every colour the
