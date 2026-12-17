@@ -392,13 +392,16 @@ NumberLiteral parse_number(const Token &token, bool negative) noexcept {
 /// A literal read from the token stream: what the declaration's default or
 /// a metadata field holds.
 struct Literal final {
-  enum class Kind : std::uint8_t { None, Bool, Number, String };
+  enum class Kind : std::uint8_t { None, Bool, Number, String, Vector };
   Kind kind = Kind::None;
   bool boolValue = false;
   NumberLiteral number{};
   char text[ScriptPropertyValue::kMaxTextLength + 1U] = {};
   bool textFits = true;
   bool textReadable = true;
+  /// A `{ x, y, z }` or `{ r, g, b, a }` of number literals.
+  float vector[4] = {};
+  std::size_t components = 0U;
 };
 
 /// Reads the property table and everything in it from a token stream.
@@ -649,10 +652,35 @@ private:
       }
     }
     diagnose(m_out, decl->line,
-             "property '%s': type is one of \"bool\", \"integer\", \"float\" "
-             "and \"string\"",
+             "property '%s': type is one of \"bool\", \"integer\", \"float\", "
+             "\"string\", \"vec3\" and \"color\"",
              decl->name);
     return false;
+  }
+
+  /// A `{ ... }` default as a vector of `type`: three numbers for a vec3,
+  /// three or four for a color, whose alpha is then 1.
+  bool vector_to_value(const Literal &literal, const char *name,
+                       std::uint32_t line, const ScriptPropertyType *type,
+                       ScriptPropertyValue *out) noexcept {
+    const bool vec3 = (type != nullptr) && (*type == ScriptPropertyType::Vec3);
+    const bool color =
+        (type != nullptr) && (*type == ScriptPropertyType::Color);
+    if ((!vec3 && !color) || (vec3 && (literal.components != 3U)) ||
+        (color && (literal.components < 3U))) {
+      diagnose(m_out, line,
+               "property '%s': a { ... } default is three numbers of a "
+               "type = \"vec3\", or three or four of a type = \"color\"",
+               name);
+      return false;
+    }
+    *out = ScriptPropertyValue{};
+    out->type = *type;
+    std::memcpy(out->vector, literal.vector, sizeof(out->vector));
+    if (color && (literal.components == 3U)) {
+      out->vector[3] = 1.0F;
+    }
+    return true;
   }
 
   /// Converts a literal to a value of `*type`, or of the literal's own
@@ -688,6 +716,11 @@ private:
       }
       value.type = ScriptPropertyType::String;
       std::memcpy(value.text, literal.text, sizeof(value.text));
+      break;
+    case Literal::Kind::Vector:
+      if (!vector_to_value(literal, name, line, type, &value)) {
+        return false;
+      }
       break;
     case Literal::Kind::None:
       return false;
@@ -731,21 +764,72 @@ private:
       advance();
       return true;
     }
+    if (is_symbol(m_token, "{")) {
+      return read_vector(out);
+    }
+    if (!read_number(&out->number)) {
+      return false;
+    }
+    out->kind = Literal::Kind::Number;
+    return true;
+  }
+
+  /// Reads a number literal, with its sign, at the cursor.
+  bool read_number(NumberLiteral *out) noexcept {
     bool negative = false;
     if (is_symbol(m_token, "-")) {
       negative = true;
       advance();
     }
-    if (m_token.kind == TokenKind::Number) {
-      out->number = parse_number(m_token, negative);
-      advance();
-      if (!out->number.ok) {
-        return false;
-      }
-      out->kind = Literal::Kind::Number;
-      return true;
+    if (m_token.kind != TokenKind::Number) {
+      return false;
     }
-    return false;
+    *out = parse_number(m_token, negative);
+    advance();
+    return out->ok;
+  }
+
+  /// Reads `{ n, n, n }` or `{ n, n, n, n }` at the cursor, as a vec3 or
+  /// a color default is written. Anything else is skipped to its closing
+  /// brace, so the table around it reads on.
+  bool read_vector(Literal *out) noexcept {
+    advance(); // past '{'
+    std::size_t count = 0U;
+    bool ok = true;
+    while (ok && !is_symbol(m_token, "}")) {
+      NumberLiteral number{};
+      ok = (count < 4U) && read_number(&number);
+      if (ok) {
+        out->vector[count++] = static_cast<float>(number.value);
+        if (is_symbol(m_token, ",") || is_symbol(m_token, ";")) {
+          advance();
+        } else {
+          ok = is_symbol(m_token, "}");
+        }
+      }
+    }
+    skip_to_closing_brace();
+    out->kind = Literal::Kind::Vector;
+    out->components = count;
+    return ok;
+  }
+
+  /// Advances past the `}` that closes the table the cursor is in.
+  void skip_to_closing_brace() noexcept {
+    int depth = 0;
+    while ((m_token.kind != TokenKind::End) &&
+           (m_token.kind != TokenKind::Error)) {
+      if (is_symbol(m_token, "{")) {
+        ++depth;
+      } else if (is_symbol(m_token, "}")) {
+        if (depth == 0) {
+          advance();
+          return;
+        }
+        --depth;
+      }
+      advance();
+    }
   }
 
   /// True when the cursor ends a value: a separator or the closing brace.
@@ -854,6 +938,10 @@ const char *script_property_type_name(math::ScriptPropertyType type) noexcept {
     return "float";
   case math::ScriptPropertyType::String:
     return "string";
+  case math::ScriptPropertyType::Vec3:
+    return "vec3";
+  case math::ScriptPropertyType::Color:
+    return "color";
   }
   return "unknown";
 }

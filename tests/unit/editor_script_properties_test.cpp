@@ -74,6 +74,22 @@ void check_sparse_storage() {
             set, 0U, "speed", float_value(0.25F), defaultValue, &edited) &&
             (edited.count == 0U),
         "sparse: setting the default back clears the override");
+
+  ScriptPropertyValue up{};
+  up.type = ScriptPropertyType::Vec3;
+  up.vector[1] = 1.0F;
+  ScriptPropertyValue tilted = up;
+  tilted.vector[0] = 0.5F;
+  ScriptPropertiesComponent vectors{};
+  check(engine::editor::script_properties_with_value(
+            vectors, 0U, "offset", tilted, up, &edited) &&
+            (edited.count == 1U),
+        "sparse: a vec3 differing in one component is stored");
+  vectors = edited;
+  check(engine::editor::script_properties_with_value(vectors, 0U, "offset",
+                                                     up, up, &edited) &&
+            (edited.count == 0U),
+        "sparse: a vec3 set back to its default clears the override");
 }
 
 bool write_text(const std::filesystem::path &path, const char *text) {

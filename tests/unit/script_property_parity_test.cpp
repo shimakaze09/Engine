@@ -49,6 +49,31 @@ std::string read_file(const fs::path &path) {
 }
 
 /// True when the VM value at the top of the stack is the declared default
+/// Whether the `{ ... }` at the top of the stack is the vector default the
+/// scan read: each number in order, and a color's alpha of 1 when the
+/// table gives three.
+bool vector_default_matches(lua_State *state,
+                            const engine::math::ScriptPropertyValue &value) {
+  if (lua_type(state, -1) != LUA_TTABLE) {
+    return false;
+  }
+  const lua_Unsigned count = lua_rawlen(state, -1);
+  for (lua_Unsigned i = 0U; i < 4U; ++i) {
+    float expected = 0.0F;
+    if (i < count) {
+      lua_rawgeti(state, -1, static_cast<lua_Integer>(i + 1U));
+      expected = static_cast<float>(lua_tonumber(state, -1));
+      lua_pop(state, 1);
+    } else if ((i == 3U) && (value.type == ScriptPropertyType::Color)) {
+      expected = 1.0F;
+    }
+    if (expected != value.vector[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// of the given type.
 bool vm_matches(lua_State *state, const ScriptPropertyDecl &decl) {
   const engine::math::ScriptPropertyValue &value = decl.defaultValue;
@@ -66,6 +91,9 @@ bool vm_matches(lua_State *state, const ScriptPropertyDecl &decl) {
   case ScriptPropertyType::String:
     return (lua_type(state, -1) == LUA_TSTRING) &&
            (std::strcmp(lua_tostring(state, -1), value.text) == 0);
+  case ScriptPropertyType::Vec3:
+  case ScriptPropertyType::Color:
+    return vector_default_matches(state, value);
   }
   return false;
 }

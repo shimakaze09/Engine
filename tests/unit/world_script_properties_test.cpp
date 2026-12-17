@@ -2,9 +2,9 @@
 // World refuses a set with an invalid name, a repeated name, more than
 // kMaxOverrides entries or an invalid value; set and clear keep order and
 // distinct names; the capacity refuses one past it; and scenes round-trip
-// every value type, keeping a float with an integral value a float, write
-// nothing for an empty set, and refuse a malformed override object with
-// the previous world kept.
+// every value type, keeping a float with an integral value a float, a vec3
+// as three numbers and a color as four, write nothing for an empty set, and
+// refuse a malformed override object with the previous world kept.
 
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
@@ -55,6 +55,17 @@ ScriptPropertyValue integer_value(std::int64_t value) {
   ScriptPropertyValue out{};
   out.type = ScriptPropertyType::Integer;
   out.integerValue = value;
+  return out;
+}
+
+ScriptPropertyValue vector_value(ScriptPropertyType type, float x, float y,
+                                 float z, float w) {
+  ScriptPropertyValue out{};
+  out.type = type;
+  out.vector[0] = x;
+  out.vector[1] = y;
+  out.vector[2] = z;
+  out.vector[3] = w;
   return out;
 }
 
@@ -230,6 +241,87 @@ void check_scene_round_trip() {
   }
 }
 
+void check_vector_rules() {
+  ScriptPropertiesComponent set{};
+  check(engine::runtime::script_properties_set(
+            &set, 0U, "offset",
+            vector_value(ScriptPropertyType::Vec3, 1.0F, 2.0F, 3.0F, 0.0F)) &&
+            engine::runtime::script_properties_set(
+                &set, 0U, "tint",
+                vector_value(ScriptPropertyType::Color, 1.0F, 0.5F, 0.0F,
+                             1.0F)) &&
+            (set.count == 2U),
+        "vectors: a vec3 and a color are accepted");
+  check(!engine::runtime::script_properties_set(
+            &set, 0U, "w",
+            vector_value(ScriptPropertyType::Vec3, 1.0F, 2.0F, 3.0F, 1.0F)),
+        "vectors: a vec3 with a fourth component is refused");
+  check(!engine::runtime::script_properties_set(
+            &set, 0U, "nan",
+            vector_value(ScriptPropertyType::Color, 1.0F,
+                         std::numeric_limits<float>::quiet_NaN(), 0.0F, 1.0F)),
+        "vectors: a non-finite component is refused");
+  ScriptPropertyValue stray = float_value(1.0F);
+  stray.vector[0] = 1.0F;
+  check(!engine::runtime::script_properties_set(&set, 0U, "stray", stray) &&
+            (set.count == 2U),
+        "vectors: a float carrying a vector component is refused");
+  const ScriptPropertyValue a =
+      vector_value(ScriptPropertyType::Color, 1.0F, 0.5F, 0.0F, 1.0F);
+  const ScriptPropertyValue b =
+      vector_value(ScriptPropertyType::Color, 1.0F, 0.5F, 0.0F, 0.5F);
+  const ScriptPropertyValue c =
+      vector_value(ScriptPropertyType::Vec3, 1.0F, 0.5F, 0.0F, 0.0F);
+  check(engine::math::script_property_values_equal(a, a) &&
+            !engine::math::script_property_values_equal(a, b) &&
+            !engine::math::script_property_values_equal(c, a),
+        "vectors: equality compares every component and the type");
+}
+
+void check_vector_round_trip() {
+  std::unique_ptr<World> source = make_world();
+  std::unique_ptr<World> loaded = make_world();
+  check((source != nullptr) && (loaded != nullptr), "vector scene: worlds");
+  if ((source == nullptr) || (loaded == nullptr)) {
+    return;
+  }
+  ScriptPropertiesComponent set{};
+  static_cast<void>(engine::runtime::script_properties_set(
+      &set, 0U, "offset",
+      vector_value(ScriptPropertyType::Vec3, 0.0F, -1.5F, 2.0F, 0.0F)));
+  static_cast<void>(engine::runtime::script_properties_set(
+      &set, 0U, "tint",
+      vector_value(ScriptPropertyType::Color, 1.0F, 0.5F, 0.25F, 1.0F)));
+  const Entity tuned = source->create_scene_object();
+  check(source->add_script_properties(tuned, set), "vector scene: built");
+  const std::string text = save(*source);
+  check(text.find("\"ScriptProperties\":{\"offset\":[0,-1.5,2],"
+                  "\"tint\":[1,0.5,0.25,1]}") != std::string::npos,
+        "vector scene: a vec3 writes three numbers and a color four, as "
+        "every scene vector is written");
+  check(engine::runtime::load_scene(*loaded, text.data(), text.size()) &&
+            (save(*loaded) == text),
+        "vector scene: a reload saves byte for byte the same");
+  const char *const malformed[] = {
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":[1,2]}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":[1,2,3,4,5]}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":[1,\"x\",3]}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":[1,2,1e40]}}}]}",
+  };
+  for (const char *document : malformed) {
+    check(
+        !engine::runtime::load_scene(*loaded, document, std::strlen(document)),
+        "vector scene: an array of the wrong length or element refuses the "
+        "document");
+    check(save(*loaded) == text,
+          "vector scene: a refused load keeps the previous world");
+  }
+}
+
 } // namespace
 
 /// Runs the script property override suite.
@@ -238,6 +330,8 @@ int main() {
   check_world_ingress();
   check_capacity();
   check_scene_round_trip();
+  check_vector_rules();
+  check_vector_round_trip();
   if (g_failures != 0) {
     std::fprintf(stderr, "world_script_properties_test: %d failure(s)\n",
                  g_failures);

@@ -8,6 +8,10 @@
 //   silent omission: a computed default, a declaration inside a function,
 //   a second table, a repeated name, an unknown field, a mismatched or
 //   unknown type, an over-long name or string, an unterminated comment;
+// - a vec3 or color is declared in the table form with a { ... } default
+//   of three numbers, or for a color three (alpha 1) or four, and any
+//   other shape of { ... } is a diagnostic that leaves the next property
+//   read;
 // - a script declaring nothing yields an empty schema.
 
 #include <cmath>
@@ -127,6 +131,52 @@ void check_table_form() {
                 "a default with no type takes the default's type");
 }
 
+void check_vectors() {
+  const ScriptPropertySchema schema =
+      scan("M.properties = {\n"
+           "  offset = { type = \"vec3\", default = { 0, -1.5, 2 } },\n"
+           "  tint = { type = \"color\", default = { 1, 0.5, 0 } },\n"
+           "  glow = { type = \"color\", default = { 0, 0, 1, 0.25 } },\n"
+           "  axis = { type = \"vec3\" },\n"
+           "  short = { type = \"vec3\", default = { 1, 2 } },\n"
+           "  untyped = { default = { 1, 2, 3 } },\n"
+           "  wordy = { type = \"color\", default = { 1, x, 0 } },\n"
+           "  after = 1,\n"
+           "}\n");
+  const ScriptPropertyDecl *offset = find_script_property(schema, "offset");
+  g_tests.check((offset != nullptr) &&
+                    (offset->defaultValue.type == ScriptPropertyType::Vec3) &&
+                    (offset->defaultValue.vector[0] == 0.0F) &&
+                    (offset->defaultValue.vector[1] == -1.5F) &&
+                    (offset->defaultValue.vector[2] == 2.0F) &&
+                    (offset->defaultValue.vector[3] == 0.0F),
+                "a vec3 reads its three numbers");
+  const ScriptPropertyDecl *tint = find_script_property(schema, "tint");
+  const ScriptPropertyDecl *glow = find_script_property(schema, "glow");
+  g_tests.check((tint != nullptr) &&
+                    (tint->defaultValue.type == ScriptPropertyType::Color) &&
+                    (tint->defaultValue.vector[1] == 0.5F) &&
+                    (tint->defaultValue.vector[3] == 1.0F) &&
+                    (glow != nullptr) &&
+                    (glow->defaultValue.vector[3] == 0.25F),
+                "a color reads three numbers with an alpha of 1, or four");
+  const ScriptPropertyDecl *axis = find_script_property(schema, "axis");
+  g_tests.check((axis != nullptr) &&
+                    (axis->defaultValue.type == ScriptPropertyType::Vec3) &&
+                    (axis->defaultValue.vector[1] == 0.0F),
+                "a vec3 with no default is zero");
+  g_tests.check((find_script_property(schema, "short") == nullptr) &&
+                    has_diagnostic(schema, 6U, "three numbers") &&
+                    (find_script_property(schema, "untyped") == nullptr) &&
+                    has_diagnostic(schema, 7U, "three numbers") &&
+                    (find_script_property(schema, "wordy") == nullptr) &&
+                    has_diagnostic(schema, 8U, "not a literal"),
+                "a { ... } of the wrong shape, untyped or not numbers is a "
+                "diagnostic");
+  g_tests.check(find_script_property(schema, "after") != nullptr,
+                "the property after a bad { ... } is still read");
+}
+
 void check_placement() {
   const ScriptPropertySchema constructor =
       scan("-- M.properties = { commented = 1 }\n"
@@ -175,7 +225,7 @@ void check_diagnostics() {
            "  sum = 1 + 2,\n"
            "  speed = 1.0,\n"
            "  speed = 2.0,\n"
-           "  bad = { type = \"vec3\" },\n"
+           "  bad = { type = \"quat\" },\n"
            "  wrong = { type = \"integer\", default = \"x\" },\n"
            "  odd = { type = \"float\", colour = 1 },\n"
            "  "
@@ -255,6 +305,7 @@ void check_capacity() {
 int main() {
   check_literal_kinds();
   check_table_form();
+  check_vectors();
   check_placement();
   check_diagnostics();
   check_capacity();

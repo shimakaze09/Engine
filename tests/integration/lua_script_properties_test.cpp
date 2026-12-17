@@ -1,13 +1,15 @@
 // Script properties end to end (#134): a real engine::bootstrap() and
 // EnginePipeline in player mode load an authored scene where three
-// entities share one script that declares five properties. "Tuned" carries
-// overrides of four of them, "Plain" carries none, and "Stale" carries a
+// entities share one script that declares seven properties. "Tuned"
+// carries overrides of six of them, "Plain" carries none, and "Stale" a
 // value whose type the script no longer declares. Each entity's
 // on_begin_play reads its properties with engine.get_property and the last
 // to finish reports "ok" or the first check that failed: an override wins,
 // a missing one takes the script's default, each keeps Lua's integer or
 // float subtype, an integer default of a float property reads as a float,
 // a stale value falls back to the default, and an undeclared name is nil.
+// A vec3 reads as an engine.vec3 and a color as an { r, g, b, a } table,
+// their overrides having gone through the scene file (#1319).
 
 #include "../asset_root.h"
 #include "engine/engine.h"
@@ -46,7 +48,16 @@ constexpr const char *kScript =
     "    label = \"none\",\n"
     "    enabled = true,\n"
     "    amplitude = { type = \"float\", default = 2 },\n"
+    "    offset = { type = \"vec3\", default = { 0, 1, 0 } },\n"
+    "    tint = { type = \"color\", default = { 1, 0.5, 0 } },\n"
     "}\n"
+    "local function vec_is(v, x, y, z)\n"
+    "    return v ~= nil and v.x == x and v.y == y and v.z == z\n"
+    "end\n"
+    "local function color_is(c, r, g, b, a)\n"
+    "    return type(c) == \"table\" and c.r == r and c.g == g and c.b == b\n"
+    "        and c.a == a\n"
+    "end\n"
     "local done = 0\n"
     "local function expect(ok, what)\n"
     "    if not ok then engine.set_game_state(what) error(what, 2) end\n"
@@ -61,6 +72,9 @@ constexpr const char *kScript =
     "        expect(tostring(get(self, \"lives\")) == \"5\", \"tuned lives\")\n"
     "        expect(get(self, \"label\") == \"Bob\", \"tuned label\")\n"
     "        expect(get(self, \"enabled\") == false, \"tuned enabled\")\n"
+    "        expect(vec_is(get(self, \"offset\"), 1, 2, 3), \"tuned offset\")\n"
+    "        expect(color_is(get(self, \"tint\"), 0.25, 0.5, 0.75, 1), "
+    "\"tuned tint\")\n"
     "    else\n"
     "        expect(tostring(get(self, \"speed\")) == \"0.25\", \"default "
     "speed\")\n"
@@ -68,6 +82,10 @@ constexpr const char *kScript =
     "lives\")\n"
     "        expect(get(self, \"label\") == \"none\", \"default label\")\n"
     "        expect(get(self, \"enabled\") == true, \"default enabled\")\n"
+    "        expect(vec_is(get(self, \"offset\"), 0, 1, 0), \"default "
+    "offset\")\n"
+    "        expect(color_is(get(self, \"tint\"), 1, 0.5, 0, 1), \"default "
+    "tint\")\n"
     "    end\n"
     "    expect(tostring(get(self, \"amplitude\")) == \"2.0\", \"float "
     "default\")\n"
@@ -142,6 +160,17 @@ bool write_scene() noexcept {
   ScriptPropertyValue enabled{};
   enabled.type = ScriptPropertyType::Bool;
   enabled.boolValue = false;
+  ScriptPropertyValue offset{};
+  offset.type = ScriptPropertyType::Vec3;
+  offset.vector[0] = 1.0F;
+  offset.vector[1] = 2.0F;
+  offset.vector[2] = 3.0F;
+  ScriptPropertyValue tint{};
+  tint.type = ScriptPropertyType::Color;
+  tint.vector[0] = 0.25F;
+  tint.vector[1] = 0.5F;
+  tint.vector[2] = 0.75F;
+  tint.vector[3] = 1.0F;
   engine::runtime::ScriptPropertiesComponent stale{};
   ScriptPropertyValue wrongType{};
   wrongType.type = ScriptPropertyType::String;
@@ -150,7 +179,10 @@ bool write_scene() noexcept {
                                                 value_of(3.0F)) &&
          engine::runtime::script_properties_set(&tuned, 0U, "lives", lives) &&
          engine::runtime::script_properties_set(&tuned, 0U, "label", label) &&
-         engine::runtime::script_properties_set(&tuned, 0U, "enabled", enabled) &&
+         engine::runtime::script_properties_set(&tuned, 0U, "enabled",
+                                                enabled) &&
+         engine::runtime::script_properties_set(&tuned, 0U, "offset", offset) &&
+         engine::runtime::script_properties_set(&tuned, 0U, "tint", tint) &&
          engine::runtime::script_properties_set(&stale, 0U, "amplitude",
                                                 wrongType) &&
          add_scripted(*author, "Tuned", &tuned) &&
