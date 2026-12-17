@@ -56,13 +56,16 @@ and was never read, shadow types no producer could enable. So, instead:
   document, is what "works" means here.
 - **Open scope lives on the GitHub tracker.** It is the only source of
   truth for what is broken, missing, or deferred.
-- **On-screen renderer behavior is not covered by CI.** No CI lane checks
-  what a frame shows. The web lane draws frames in headless Chromium on
-  SwiftShader's WebGL2 and fails on a page, engine or WebGL error, but
-  compares no image. Only the Windows, Linux and macOS Release lanes cook
-  shaders; every other lane builds with the cook off. A rendering feature
-  is only as verified as the last time somebody ran the editor and looked
-  at it.
+- **On-screen renderer behavior is covered by CI only in software.** The
+  Linux Release lane draws the `gpu` suites on Mesa's software Vulkan
+  (lavapipe), and three of its frames are held against stored references
+  (`engine_integration_golden_frames_gpu`: shading models, a shadow, the
+  sky); the other suites assert regions of their frames. The web lane draws
+  frames in headless Chromium on SwiftShader's WebGL2 and fails on a page,
+  engine or WebGL error, but compares no image. Only the Windows, Linux and
+  macOS Release lanes cook shaders; every other lane builds with the cook
+  off. No lane draws on a hardware GPU, so a rendering feature is only as
+  verified as the last time somebody ran the editor and looked at it.
 
 The engine builds, runs an editor, simulates a deterministic world, and
 plays the bundled template. It is not production-complete.

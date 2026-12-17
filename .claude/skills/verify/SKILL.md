@@ -90,8 +90,11 @@ artifact). The Windows Release lane runs the same suites on WARP, Microsoft's
 software rasterizer, through D3D11 and through D3D12
 (`ENGINE_CVAR_r_bgfx_software_adapter=1`). The macOS Release lane runs
 the Metal regressions on the runner's paravirtual Apple GPU, not yet the
-whole tier. Nothing runs the suites on a hardware GPU or OpenGL, or judges
-what a frame looks like. The web lane draws frames on SwiftShader's
+whole tier. On lavapipe, `engine_integration_golden_frames_gpu` holds three
+frames against stored references, so a change to what those scenes show
+fails there; a failed comparison's frame and difference image are kept as
+the `golden-frames` artifact. Nothing runs the suites on a hardware GPU or
+OpenGL. The web lane draws frames on SwiftShader's
 WebGL2 but only fails on an error; it compares no image. Treat a green CI
 run as evidence for what those suites assert, and nothing more.
 
@@ -107,10 +110,16 @@ Required:
    (packages `xvfb`, `mesa-vulkan-drivers`); on Windows,
    `ENGINE_CVAR_r_bgfx_software_adapter=1 ENGINE_CVAR_r_bgfx_renderer=d3d12 ctest --test-dir build -L gpu`
    draws on WARP. That is a software result,
-   not the hardware observation of step 4.
-3. Run the editor windowed and look at what you changed. Toggle it off and
+   not the hardware observation of steps 4 and 5.
+3. When a change is meant to alter what a golden scene shows, re-record
+   its references on lavapipe and commit them with the change:
+   `ENGINE_UPDATE_GOLDENS=1 xvfb-run -a -s "-screen 0 1280x720x24" env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json build/tests/integration/engine_integration_golden_frames_gpu`.
+   Look at each new PNG in `tests/golden/lavapipe/` before committing it,
+   and say in the pull request which scenes changed and why. A reference
+   is never re-recorded to make an unexplained difference pass.
+4. Run the editor windowed and look at what you changed. Toggle it off and
    on. A feature you cannot see change is a feature you have not verified.
-4. Record the observation: date, commit, GPU, driver, backend, what you saw.
+5. Record the observation: date, commit, GPU, driver, backend, what you saw.
 
 If you cannot open a window — headless container, no GPU — you have not
 verified a renderer change. State that, name the observation someone must
