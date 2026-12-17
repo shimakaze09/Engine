@@ -847,6 +847,21 @@ engine_add_test_executable(engine_integration_shading_models_gpu
 set_tests_properties(engine_integration_shading_models_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_scene_fog_gpu
+    SOURCES
+    scene_fog_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_scene_fog_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 # Golden-image frames (#820). The references live in the source tree and
 # a failed comparison writes its frame and difference image under the
 # build tree, where CI uploads them.

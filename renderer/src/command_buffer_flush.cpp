@@ -308,6 +308,35 @@ height_fog_settings_from_cvars(const FlushCVars &cvars) noexcept {
   return normalize_height_fog_settings(settings);
 }
 
+/// The fog `view` draws with: the scene's, the cvars', or none, as
+/// r_fog_source says. A scene's height fog takes r_height_fog_steps, a
+/// quality setting rather than content.
+void view_fog_settings(BackendState &backend, const RenderViewDesc &view,
+                       DistanceFogSettings *distance,
+                       HeightFogSettings *height) noexcept {
+  const std::uint64_t stamp = backend.cvars.fogSource.change_stamp();
+  if (stamp != backend.fogSourceStamp) {
+    backend.fogSource =
+        parse_fog_source(backend.cvars.fogSource.get_string("scene"));
+    backend.fogSourceStamp = stamp;
+  }
+  if (backend.fogSource == FogSource::Cvars) {
+    *distance = distance_fog_settings_from_cvars(backend);
+    *height = height_fog_settings_from_cvars(backend.cvars);
+    return;
+  }
+  *distance = DistanceFogSettings{};
+  distance->mode = DistanceFogMode::Off;
+  *height = HeightFogSettings{};
+  height->enabled = false;
+  if ((backend.fogSource == FogSource::Scene) && (view.fog != nullptr)) {
+    *distance = normalize_distance_fog_settings(view.fog->distance);
+    HeightFogSettings scene = view.fog->height;
+    scene.stepCount = backend.cvars.heightFogSteps.get_int(scene.stepCount);
+    *height = normalize_height_fog_settings(scene);
+  }
+}
+
 const SceneLightData &
 sanitize_scene_light_counts(const SceneLightData &lights,
                             SceneLightData &storage) noexcept {
@@ -429,10 +458,9 @@ void flush_renderer_view(const RenderViewDesc &view,
   const PassResources &passRes = get_pass_resources(viewIndex);
   const ReflectionProbeBakeSettings environmentBakeSettings =
       cvar_reflection_probe_bake_settings(backend.cvars);
-  const DistanceFogSettings fogSettings =
-      distance_fog_settings_from_cvars(backend);
-  const HeightFogSettings heightFogSettings =
-      height_fog_settings_from_cvars(backend.cvars);
+  DistanceFogSettings fogSettings{};
+  HeightFogSettings heightFogSettings{};
+  view_fog_settings(backend, view, &fogSettings, &heightFogSettings);
   static_cast<void>(ensure_brdf_lut(backend, dev, environmentBakeSettings));
 
   // An environment lights the scene whatever sky is drawn: r_sky_model

@@ -36,7 +36,8 @@ bool find_reflected_component_descriptors(
       {&Descs::particleEmitter, "engine::runtime::ParticleEmitterComponent"},
       {&Descs::postVolume, "engine::runtime::PostVolumeComponent"},
       {&Descs::decal, "engine::runtime::DecalComponent"},
-      {&Descs::meshScatter, "engine::runtime::MeshScatterComponent"}};
+      {&Descs::meshScatter, "engine::runtime::MeshScatterComponent"},
+      {&Descs::fog, "engine::runtime::FogComponent"}};
   bool found = true;
   for (const auto &[slot, name] : kRows) {
     outDescs->*slot = registry.find_type(name);

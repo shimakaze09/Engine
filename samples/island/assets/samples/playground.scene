@@ -424,6 +424,29 @@
         "name": "Scene Controller",
         "ScriptComponent": "assets/samples/playground.lua"
       }
+    },
+    {
+      "persistentId": 9,
+      "components": {
+        "Transform": {
+          "position": [0, 0, 0],
+          "rotation": [0, 0, 0, 1],
+          "scale": [1, 1, 1],
+          "parentId": 0
+        },
+        "name": "Fog",
+        "Fog": {
+          "distanceMode": 3,
+          "distanceStart": 25,
+          "distanceEnd": 1.5e+02,
+          "distanceDensity": 0.01,
+          "color": [0.55, 0.65, 0.75],
+          "heightFog": false,
+          "heightBase": 0,
+          "heightDensity": 0.015,
+          "heightFalloff": 0.08
+        }
+      }
     }
   ]
 }

@@ -64,6 +64,8 @@ Symbol component_symbol(ComponentEditType type) noexcept {
   case ComponentEditType::FoliagePatch:
   case ComponentEditType::MeshScatter:
     return Symbol::Foliage;
+  case ComponentEditType::Fog:
+    return Symbol::Smooth;
   case ComponentEditType::Animation:
     return Symbol::Keyframe;
   case ComponentEditType::Tags:

@@ -2153,6 +2153,13 @@ engine_add_test_executable(engine_unit_post_volume
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_scene_fog
+    SOURCES
+    scene_fog_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+)
+
 engine_add_test_executable(engine_unit_decal
     SOURCES
     decal_test.cpp

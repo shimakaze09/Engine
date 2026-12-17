@@ -351,6 +351,7 @@ constexpr const char *kPostVolumeTypeName =
 constexpr const char *kDecalTypeName = "engine::runtime::DecalComponent";
 constexpr const char *kMeshScatterTypeName =
     "engine::runtime::MeshScatterComponent";
+constexpr const char *kFogTypeName = "engine::runtime::FogComponent";
 constexpr const char *kTransformSectionLabel = "Transform";
 constexpr const char *kRigidBodySectionLabel = "RigidBody";
 constexpr const char *kColliderSectionLabel = "Collider";

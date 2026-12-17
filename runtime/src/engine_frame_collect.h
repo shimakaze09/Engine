@@ -37,6 +37,21 @@ count_ready_mesh_components(const runtime::World &world,
 renderer::SceneLightData
 collect_scene_lights(const runtime::World &world) noexcept;
 
+/// What decides when the reflection probes bake again: a probe captures
+/// what the world held when it baked, so a new scene, or the end of the
+/// loads a scene started, captures every probe again.
+struct ProbeBakeWatch final {
+  std::uint32_t contentEpoch = 0U;
+  bool epochSeen = false;
+  bool assetsWereLoading = false;
+};
+
+/// Records this frame's world content epoch and whether assets are still
+/// loading, and returns true when the probes should bake again: the epoch
+/// moved since the last frame, or the loads have just finished.
+bool probe_bake_due(ProbeBakeWatch *watch, std::uint32_t contentEpoch,
+                    bool assetsLoading) noexcept;
+
 /// Gathers the world's reflection probes into renderer requests: every
 /// probe when they fit `capacity`, otherwise the `capacity` whose boxes lie
 /// nearest `cameraPosition` (ties to the earlier probe). Requests keep the

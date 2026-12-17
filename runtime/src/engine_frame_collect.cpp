@@ -306,5 +306,15 @@ std::size_t collect_scene_captures(const runtime::World &world,
   return requestCount;
 }
 
+bool probe_bake_due(ProbeBakeWatch *watch, std::uint32_t contentEpoch,
+                    bool assetsLoading) noexcept {
+  const bool due =
+      (watch->epochSeen && (contentEpoch != watch->contentEpoch)) ||
+      (watch->assetsWereLoading && !assetsLoading);
+  watch->contentEpoch = contentEpoch;
+  watch->epochSeen = true;
+  watch->assetsWereLoading = assetsLoading;
+  return due;
+}
 
 } // namespace engine

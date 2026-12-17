@@ -6,8 +6,8 @@
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
-  "runtime/include/engine/runtime/world.h": 1315,
-  "runtime/src/engine_pipeline.cpp": 2030,
+  "runtime/include/engine/runtime/world.h": 1291,
+  "runtime/src/engine_pipeline.cpp": 2026,
   "runtime/src/scripting_bridge.cpp": 1188,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
@@ -664,7 +664,7 @@
   },
   "renderer/src/command_buffer_flush.cpp": {
    "flush_renderer_view": {
-    "lines": [150]
+    "lines": [149]
    }
   },
   "renderer/src/command_buffer_flush_captures.cpp": {
@@ -707,11 +707,6 @@
    "init_backend_environment": {
     "cognitive": [35],
     "lines": [141]
-   }
-  },
-  "renderer/src/command_buffer_init_lighting.cpp": {
-   "init_backend_lighting": {
-    "lines": [77]
    }
   },
   "renderer/src/command_buffer_reflection_probes.cpp": {

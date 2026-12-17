@@ -596,6 +596,7 @@ ComponentEditSnapshot default_component_snapshot(
   case ComponentEditType::PostVolume:
   case ComponentEditType::Decal:
   case ComponentEditType::MeshScatter:
+  case ComponentEditType::Fog:
     break;
   }
   return snapshot;

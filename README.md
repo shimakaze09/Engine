@@ -1046,6 +1046,21 @@ Game view hands over to another camera, its finishing blends from what
 the last camera showed to the new camera's by the new camera's blend
 weight, as its pose does, so a cutscene camera's grade eases in with it.
 
+A **Fog** (Add Component, Rendering) is the scene's own fog, as Unreal's
+Exponential Height Fog and Unity's Lighting fog settings are: distance
+fog that thickens away from the camera (None, Linear between Start and
+End metres, or Exponential or Exponential Squared by Density), and
+height fog lying below Base Height and thinning upward by Falloff, both
+in its Color. The first Fog in the scene fogs every view of it, the
+reflection probes' and scene captures' included, and a scene without one
+has no fog, whatever the process's settings. The Rendering panel's Fog
+section is a debug override: its Fog source is `scene` by default,
+`cvars` draws the `r_fog_*` and `r_height_fog_*` settings below it
+instead, and `off` draws none (`engine_integration_scene_fog_gpu`,
+`engine_unit_scene_fog`). The sample's playable scenes carry a Fog;
+the startup scene and the empty project template, like Unity's empty 3D
+template, and the shading-models scene do not.
+
 A Post Profile can also give its camera a **depth of field**, as a
 physical lens does: a focus distance in metres, an f-number and a focal
 length in millimetres on a full-frame sensor, set in the Post Profile

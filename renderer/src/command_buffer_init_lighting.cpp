@@ -60,6 +60,36 @@ void init_shadow_maps(BackendState &backend) noexcept {
   }
 }
 
+/// The fog cvars: r_fog_source, which picks where a view's fog comes
+/// from, and the r_fog_* and r_height_fog_* settings it can stand in.
+void register_fog_cvars() noexcept {
+  core::cvar_register_string(
+      "r_fog_source", "scene",
+      "Fog source: scene (the scene's Fog component), cvars (the r_fog_* "
+      "and r_height_fog_* settings, a debug override), off");
+  core::cvar_register_string("r_fog_mode", "exp2",
+                             "Distance fog mode: off, linear, exp, exp2");
+  core::cvar_register_float("r_fog_start", 25.0F,
+                            "Linear distance fog start");
+  core::cvar_register_float("r_fog_end", 150.0F,
+                            "Linear distance fog end");
+  core::cvar_register_float("r_fog_density", 0.01F,
+                            "Exponential distance fog density");
+  core::cvar_register_string("r_fog_color", "0.55 0.65 0.75",
+                             "Distance fog RGB color");
+  // A debug override under r_fog_source "cvars": a scene's fog is its
+  // Fog component (scene_fog.h).
+  core::cvar_register_bool("r_height_fog", false, "Enable height fog");
+  core::cvar_register_float("r_height_fog_base", 0.0F,
+                            "Height fog base world Y");
+  core::cvar_register_float("r_height_fog_density", 0.015F,
+                            "Height fog density at base height");
+  core::cvar_register_float("r_height_fog_falloff", 0.08F,
+                            "Height fog exponential falloff above base");
+  core::cvar_register_int("r_height_fog_steps", 8,
+                          "Height fog ray-march step count");
+}
+
 } // namespace
 
 void init_backend_lighting(BackendState &backend,
@@ -76,27 +106,7 @@ void init_backend_lighting(BackendState &backend,
       "limit were this many texels (0 = the device's own limit; never "
       "raises it). Reproduces a 6K/8K drawable's wrapped table on an "
       "ordinary display");
-  core::cvar_register_string("r_fog_mode", "exp2",
-                             "Distance fog mode: off, linear, exp, exp2");
-  core::cvar_register_float("r_fog_start", 25.0F,
-                            "Linear distance fog start");
-  core::cvar_register_float("r_fog_end", 150.0F,
-                            "Linear distance fog end");
-  core::cvar_register_float("r_fog_density", 0.01F,
-                            "Exponential distance fog density");
-  core::cvar_register_string("r_fog_color", "0.55 0.65 0.75",
-                             "Distance fog RGB color");
-  // Off by default: at ground level it greys every material; the
-  // editor's Rendering panel is where an author turns it on.
-  core::cvar_register_bool("r_height_fog", false, "Enable height fog");
-  core::cvar_register_float("r_height_fog_base", 0.0F,
-                            "Height fog base world Y");
-  core::cvar_register_float("r_height_fog_density", 0.015F,
-                            "Height fog density at base height");
-  core::cvar_register_float("r_height_fog_falloff", 0.08F,
-                            "Height fog exponential falloff above base");
-  core::cvar_register_int("r_height_fog_steps", 8,
-                          "Height fog ray-march step count");
+  register_fog_cvars();
   // The deferred path's programs are its passes' (gbuffer_pass.h and
   // deferred_lighting_pass.h); a device that cannot run them draws forward.
   if (!device_runs_deferred(dev)) {

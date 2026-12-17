@@ -9,8 +9,9 @@
 //   from the right; the toon bands, the PBR falloff and the tonemap.
 // - shadow: a cube on a floor under a low sun; the cascades and the
 //   shadow multiply.
-// - sky: a floor running to the horizon under the default environment;
-//   the sky, fog and the far field.
+// - sky: a floor running to the horizon under the default environment,
+//   with the scene's Fog at its defaults; the sky, the fog and the far
+//   field.
 //
 // The references are Mesa lavapipe frames on Vulkan, the CI lane's
 // software rasterizer (recorded on Ubuntu 24.04's Mesa 25.2.8), reduced to
@@ -134,10 +135,16 @@ bool author_shadow(World &world) noexcept {
                                   engine::math::Vec3(0.0F, 0.0F, 0.0F));
 }
 
-/// A wide floor running to the horizon under the default environment and
-/// a raised sun, the camera low and looking out level, so the upper half
-/// of the frame is sky and the lower half fogged ground.
+/// A wide floor running to the horizon under the default environment, a
+/// raised sun and a Fog at its defaults, the camera low and looking out
+/// level, so the upper half of the frame is sky and the lower half fogged
+/// ground.
 bool author_sky(World &world) noexcept {
+  const Entity fog = world.create_entity();
+  if ((fog == kInvalidEntity) ||
+      !world.add_fog(fog, engine::runtime::FogComponent{})) {
+    return false;
+  }
   const Entity sun = world.create_scene_object();
   engine::runtime::LightComponent light{};
   light.direction = engine::math::Vec3(0.3F, -0.5F, -0.8F);
