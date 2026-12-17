@@ -33,6 +33,13 @@ struct AssetServices {
   core::AssetRef (*asset_ref_for_id)(std::uint64_t assetId) noexcept =
       nullptr;
 
+  // The inverse: the id this session addresses the asset whose persistent
+  // identity is `ref` by, or 0 when no catalogued asset carries it. How an
+  // asset script property becomes the id engine.set_mesh and the other
+  // asset bindings take.
+  std::uint64_t (*asset_id_for_ref)(const core::AssetRef &ref) noexcept =
+      nullptr;
+
   // Records on the asset catalog that the script at `path` reloaded and
   // committed (content::note_asset_reloaded); nothing when the catalog
   // does not hold it. Called only after a reload commits.

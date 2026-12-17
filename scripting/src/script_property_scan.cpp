@@ -6,6 +6,7 @@
 
 #include "lua_source_lexer.h"
 
+#include "engine/core/string_util.h"
 #include "engine/core/text_parse.h"
 
 #include <cerrno>
@@ -145,6 +146,8 @@ struct TableFields final {
   Literal defaultLiteral{};
   bool hasValues = false;
   Literal values{};
+  bool hasKind = false;
+  content::AssetTypeTag kind = content::AssetTypeTag::Unknown;
   /// False once the type, default or values could not be read.
   bool ok = true;
 };
@@ -366,7 +369,7 @@ private:
       // property can be shown; a bad tooltip or range is reported and left
       // out.
       fields->ok = fields->ok && !is_name(key, "type") &&
-                   !is_name(key, "default") && !values;
+                   !is_name(key, "default") && !values && !is_name(key, "kind");
     } else if (is_name(key, "type")) {
       fields->hasType = true;
       fields->ok = read_type(literal, decl, fields) && fields->ok;
@@ -376,6 +379,9 @@ private:
     } else if (values) {
       fields->hasValues = true;
       fields->values = literal;
+    } else if (is_name(key, "kind")) {
+      fields->hasKind = true;
+      fields->ok = read_kind(literal, decl, fields) && fields->ok;
     } else {
       read_metadata(key, literal, decl);
     }
@@ -405,7 +411,7 @@ private:
     } else {
       diagnose(m_out, key.line,
                "property '%s': unknown field '%.*s' (type, default, values, "
-               "min, max and tooltip are read)",
+               "kind, min, max and tooltip are read)",
                decl->name, static_cast<int>(key.length), key.begin);
     }
   }
@@ -426,16 +432,30 @@ private:
     if (fields.isEnum) {
       return enum_to_decl(fields, decl);
     }
+    if ((fields.type == ScriptPropertyType::Asset) != fields.hasKind) {
+      diagnose(m_out, decl->line,
+               fields.hasKind
+                   ? "property '%s': kind = \"...\" is read only with "
+                     "type = \"asset\""
+                   : "property '%s': an asset property names its kind, as "
+                     "kind = \"mesh\"",
+               decl->name);
+      return false;
+    }
+    decl->assetKind = fields.kind;
     if (!fields.hasType && !fields.hasDefault) {
       diagnose(m_out, decl->line,
                "property '%s' names neither a type nor a default", decl->name);
       return false;
     }
-    if (fields.hasDefault && (fields.type == ScriptPropertyType::Entity)) {
+    if (fields.hasDefault && ((fields.type == ScriptPropertyType::Entity) ||
+                              (fields.type == ScriptPropertyType::Asset))) {
       diagnose(m_out, decl->line,
-               "property '%s': an entity property has no default; it starts "
+               "property '%s': an %s property has no default; it starts "
                "empty",
-               decl->name);
+               decl->name,
+               (fields.type == ScriptPropertyType::Entity) ? "entity"
+                                                           : "asset");
       return false;
     }
     if (!fields.hasDefault) {
@@ -481,6 +501,28 @@ private:
     return true;
   }
 
+  /// Reads `kind = "mesh"`: the asset type whose kind name it spells.
+  bool read_kind(const Literal &literal, const ScriptPropertyDecl *decl,
+                 TableFields *fields) noexcept {
+    for (std::size_t i = 0U; (literal.kind == Literal::Kind::String) &&
+                             (i < content::kAssetTypeCount);
+         ++i) {
+      const auto tag = static_cast<content::AssetTypeTag>(i);
+      char name[32] = {};
+      script_property_kind_name(tag, name, sizeof(name));
+      if ((tag != content::AssetTypeTag::Unknown) &&
+          (std::strcmp(literal.text, name) == 0)) {
+        fields->kind = tag;
+        return true;
+      }
+    }
+    diagnose(m_out, decl->line,
+             "property '%s': kind is not an asset kind (mesh, texture, "
+             "material, sound, prefab, scene, animation, ...)",
+             decl->name);
+    return false;
+  }
+
   bool read_type(const Literal &literal, const ScriptPropertyDecl *decl,
                  TableFields *fields) noexcept {
     if ((literal.kind == Literal::Kind::String) &&
@@ -500,7 +542,8 @@ private:
     }
     diagnose(m_out, decl->line,
              "property '%s': type is one of \"bool\", \"integer\", \"float\", "
-             "\"string\", \"vec3\", \"color\", \"enum\" and \"entity\"",
+             "\"string\", \"vec3\", \"color\", \"enum\", \"entity\" and "
+             "\"asset\"",
              decl->name);
     return false;
   }
@@ -835,6 +878,20 @@ std::size_t find_script_property_option(const ScriptPropertyDecl &decl,
   return decl.optionCount;
 }
 
+void script_property_kind_name(content::AssetTypeTag tag, char *out,
+                               std::size_t capacity) noexcept {
+  if ((out == nullptr) || (capacity == 0U)) {
+    return;
+  }
+  const char *label = content::asset_type_label(tag);
+  std::size_t i = 0U;
+  for (; (label[i] != '\0') && (i + 1U < capacity); ++i) {
+    const char c = label[i];
+    out[i] = (c == ' ') ? '_' : core::ascii_lower(c);
+  }
+  out[i] = '\0';
+}
+
 const char *script_property_type_name(math::ScriptPropertyType type) noexcept {
   switch (type) {
   case math::ScriptPropertyType::Bool:
@@ -851,6 +908,8 @@ const char *script_property_type_name(math::ScriptPropertyType type) noexcept {
     return "color";
   case math::ScriptPropertyType::Entity:
     return "entity";
+  case math::ScriptPropertyType::Asset:
+    return "asset";
   }
   return "unknown";
 }

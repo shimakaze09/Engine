@@ -11,6 +11,8 @@
 #include "editor_reference_pickers.h"
 #include "editor_session.h"
 #include "editor_theme.h"
+#include "engine/content/asset_identity.h"
+#include "engine/runtime/editor_asset_service.h"
 
 #include "imgui.h"
 
@@ -108,6 +110,11 @@ void format_value(const ScriptPropertyValue &value, char *out,
     std::snprintf(out, capacity, "entity %u",
                   static_cast<unsigned>(value.entity));
     return;
+  case ScriptPropertyType::Asset:
+    if (!content::format_asset_ref(value.asset, out, capacity)) {
+      std::snprintf(out, capacity, "%s", "none");
+    }
+    return;
   }
   std::snprintf(out, capacity, "?");
 }
@@ -197,6 +204,7 @@ bool draw_value(const ScriptPropertyDecl &decl,
   case ScriptPropertyType::Vec3:
   case ScriptPropertyType::Color:
   case ScriptPropertyType::Entity:
+  case ScriptPropertyType::Asset:
     // draw_field gives these a row of their own.
     return false;
   }
@@ -251,6 +259,20 @@ bool draw_field(const char *label, const ScriptPropertyDecl &decl,
     // A searchable list of the scene's named entities, with a broken
     // reference shown and cleared, as the Mesh's Capture Source is.
     return draw_entity_reference_picker(label, &value->entity);
+  }
+  if (decl.defaultValue.type == ScriptPropertyType::Asset) {
+    // Saved by identity, as the Mesh component's mesh is, so a rename or
+    // a move costs it nothing; the picker works by this session's id.
+    std::uint64_t id = runtime::editor_asset_id(value->asset);
+    const core::AssetRef before = value->asset;
+    if (!draw_asset_reference_picker(label, decl.assetKind, &id,
+                                     &value->asset)) {
+      return false;
+    }
+    if (id == 0U) {
+      value->asset = core::AssetRef{};
+    }
+    return !(value->asset == before);
   }
   if (decl.defaultValue.type == ScriptPropertyType::Color) {
     // Stored linear, as every colour the engine takes is, so a tint a

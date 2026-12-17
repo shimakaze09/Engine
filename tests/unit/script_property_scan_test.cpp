@@ -18,6 +18,8 @@
 //   diagnostic;
 // - an entity property is declared with type = "entity" and no default,
 //   and starts empty;
+// - an asset property is declared with type = "asset" and kind = "mesh"
+//   (an asset type's label in lower case), no default, and starts empty;
 // - a script declaring nothing yields an empty schema.
 
 #include <cmath>
@@ -254,6 +256,42 @@ void check_entities() {
                 "the property after it is still read");
 }
 
+void check_assets() {
+  const ScriptPropertySchema schema =
+      scan("M.properties = {\n"
+           "  look = { type = \"asset\", kind = \"mesh\" },\n"
+           "  brain = { type = \"asset\", kind = \"anim_controller\" },\n"
+           "  bare = { type = \"asset\" },\n"
+           "  stray = { type = \"float\", kind = \"mesh\" },\n"
+           "  odd = { type = \"asset\", kind = \"gizmo\" },\n"
+           "  given = { type = \"asset\", kind = \"mesh\", default = \"x\" },\n"
+           "  after = 1,\n"
+           "}\n");
+  const ScriptPropertyDecl *look = find_script_property(schema, "look");
+  const ScriptPropertyDecl *brain = find_script_property(schema, "brain");
+  g_tests.check(
+      (look != nullptr) &&
+          (look->defaultValue.type == ScriptPropertyType::Asset) &&
+          (look->assetKind == engine::content::AssetTypeTag::Mesh) &&
+          !engine::core::asset_ref_is_valid(look->defaultValue.asset) &&
+          (brain != nullptr) &&
+          (brain->assetKind ==
+           engine::content::AssetTypeTag::AnimationController),
+      "an asset property names its kind and starts empty");
+  g_tests.check((find_script_property(schema, "bare") == nullptr) &&
+                    has_diagnostic(schema, 4U, "names its kind") &&
+                    (find_script_property(schema, "stray") == nullptr) &&
+                    has_diagnostic(schema, 5U, "only with type") &&
+                    (find_script_property(schema, "odd") == nullptr) &&
+                    has_diagnostic(schema, 6U, "not an asset kind") &&
+                    (find_script_property(schema, "given") == nullptr) &&
+                    has_diagnostic(schema, 7U, "has no default"),
+                "an asset without a kind, a kind without an asset, an "
+                "unknown kind and a default are diagnostics");
+  g_tests.check(find_script_property(schema, "after") != nullptr,
+                "the property after a bad asset is still read");
+}
+
 void check_placement() {
   const ScriptPropertySchema constructor =
       scan("-- M.properties = { commented = 1 }\n"
@@ -385,6 +423,7 @@ int main() {
   check_vectors();
   check_enums();
   check_entities();
+  check_assets();
   check_placement();
   check_diagnostics();
   check_capacity();

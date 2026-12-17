@@ -713,6 +713,7 @@ M.properties = {
     tint = { type = "color", default = { 1, 0.5, 0 } },  -- alpha 1
     gait = { type = "enum", values = { "walk", "run" }, default = "run" },
     target = { type = "entity" },  -- starts empty
+    look = { type = "asset", kind = "mesh" },  -- starts empty
 }
 
 function M.on_tick(self, dt)
@@ -767,10 +768,20 @@ end
   reference to one of its own members, and each instance's reference names
   its own member; one to an entity outside the prefab is left empty with a
   Warning (`engine_unit_world_script_properties`).
+- **Asset references** (`type = "asset"`, `kind = "mesh"`, no default)
+  name an asset of one kind, as a Unity field of type Mesh does. The kind
+  is an asset type's label in lower case, spaces as underscores (`mesh`,
+  `texture`, `material`, `sound`, `prefab`, `anim_controller`). The
+  Inspector picks one with the asset picker of that kind; a scene stores
+  its persistent identity, `{"asset": "<guid>#<local id>"}`, so a rename
+  or a move costs it nothing; and `engine.get_property` returns the id
+  the asset has this session, which `engine.set_mesh` and the other asset
+  bindings take, or nil when the property is empty or no asset carries it
+  (`engine_integration_lua_script_properties`).
 - **Limits.** A script declares up to 16 properties of the types bool,
-  integer, float, string, vec3, color, enum and entity. A string holds up
-  to 47 bytes, and an enum lists up to 16 values in 256 bytes. Asset and
-  component-reference properties come with #1319's later slices.
+  integer, float, string, vec3, color, enum, entity and asset. A string
+  holds up to 47 bytes, and an enum lists up to 16 values in 256 bytes.
+  Component-reference properties come with #1319's later slices.
 
 Current script conventions in the sample's `assets/`:
 

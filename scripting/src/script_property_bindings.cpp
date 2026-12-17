@@ -12,6 +12,7 @@
 
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
+#include "engine/scripting/services/asset_services.h"
 #include "engine/scripting/services/world_services.h"
 #include "entity_handle.h"
 #include "entity_script_bindings.h"
@@ -95,7 +96,8 @@ bool type_from_name(const char *name, ScriptPropertyType *out) noexcept {
                 {"string", ScriptPropertyType::String},
                 {"vec3", ScriptPropertyType::Vec3},
                 {"color", ScriptPropertyType::Color},
-                {"entity", ScriptPropertyType::Entity}};
+                {"entity", ScriptPropertyType::Entity},
+                {"asset", ScriptPropertyType::Asset}};
   for (const auto &entry : kTypes) {
     if (std::strcmp(name, entry.name) == 0) {
       *out = entry.type;
@@ -175,7 +177,8 @@ void push_zero(lua_State *state, ScriptPropertyType type) noexcept {
     push_vector(state, type, {0.0F, 0.0F, 0.0F, 0.0F});
     return;
   case ScriptPropertyType::Entity:
-    // No entity: nil, as Unity's unset GameObject field is null.
+  case ScriptPropertyType::Asset:
+    // No entity or asset: nil, as Unity's unset object field is null.
     lua_pushnil(state);
     return;
   }
@@ -327,6 +330,22 @@ bool push_declared_default(lua_State *state, int moduleIndex, const char *name,
   return true;
 }
 
+/// Pushes the id this session addresses the asset `ref` names by, which
+/// engine.set_mesh and the other asset bindings take, or nil when no
+/// catalogued asset carries it.
+void push_asset_id(lua_State *state, const core::AssetRef &ref) noexcept {
+  const AssetServices *assets = runtime_binding().assetServices;
+  const std::uint64_t id =
+      ((assets != nullptr) && (assets->asset_id_for_ref != nullptr))
+          ? assets->asset_id_for_ref(ref)
+          : 0U;
+  if (id == 0U) {
+    lua_pushnil(state);
+  } else {
+    lua_pushinteger(state, static_cast<lua_Integer>(id));
+  }
+}
+
 /// Pushes an override's value as the declared type reads it. An entity
 /// reads as a handle to the live entity its persistent id names in
 /// `world`, or nil when none is.
@@ -355,6 +374,9 @@ void push_override(lua_State *state, const math::ScriptPropertyValue &value,
         state, (services.find_entity_by_persistent_id != nullptr)
                    ? services.find_entity_by_persistent_id(world, value.entity)
                    : runtime::kInvalidEntity);
+    return;
+  case ScriptPropertyType::Asset:
+    push_asset_id(state, value.asset);
     return;
   }
   lua_pushnil(state);
@@ -444,10 +466,10 @@ int lua_engine_get_property(lua_State *state) noexcept {
                 (last - first == 1U)
                     ? "is not declared in the script's properties table, or "
                       "not as a bool, integer, float, string, vec3, color, "
-                      "enum or entity"
+                      "enum, entity or asset"
                     : "is not declared in any of the entity's scripts, or "
                       "not as a bool, integer, float, string, vec3, color, "
-                      "enum or entity");
+                      "enum, entity or asset");
     lua_settop(state, top);
     lua_pushnil(state);
     return 1;

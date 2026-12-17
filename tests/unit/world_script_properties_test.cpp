@@ -3,12 +3,13 @@
 // kMaxOverrides entries or an invalid value; set and clear keep order and
 // distinct names; the capacity refuses one past it; and scenes round-trip
 // every value type, keeping a float with an integral value a float, a vec3
-// as three numbers, a color as four and an entity reference as
-// {"entity": id}, write nothing for an empty set, and refuse a malformed
-// override object with the previous world kept. A prefab keeps a
-// reference to its own member, remapped to each instance, and drops one
-// to an entity outside it.
+// as three numbers, a color as four, an entity reference as
+// {"entity": id} and an asset reference as {"asset": "guid#local"}, write
+// nothing for an empty set, and refuse a malformed override object with the
+// previous world kept. A prefab keeps a reference to its own member, remapped
+// to each instance, and drops one to an entity outside it.
 
+#include "engine/content/asset_identity.h"
 #include "engine/runtime/prefab_serializer.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
@@ -444,6 +445,49 @@ void check_entity_prefab() {
   std::remove(path);
 }
 
+void check_asset_round_trip() {
+  std::unique_ptr<World> source = make_world();
+  std::unique_ptr<World> loaded = make_world();
+  check((source != nullptr) && (loaded != nullptr), "asset scene: worlds");
+  if ((source == nullptr) || (loaded == nullptr)) {
+    return;
+  }
+  ScriptPropertyValue look{};
+  look.type = ScriptPropertyType::Asset;
+  check(
+      engine::content::parse_asset_ref(
+          "b556daf3-7c19-40a2-a93f-a22d07afea4a#432408a2e33116bc", &look.asset),
+      "asset scene: a reference parses");
+  ScriptPropertiesComponent set{};
+  const Entity entity = source->create_scene_object();
+  check(engine::runtime::script_properties_set(&set, 0U, "look", look) &&
+            source->add_script_properties(entity, set),
+        "asset scene: a reference is stored");
+  const std::string text = save(*source);
+  check(text.find("\"look\":{\"asset\":\"b556daf3-7c19-40a2-a93f-"
+                  "a22d07afea4a#432408a2e33116bc\"}") != std::string::npos,
+        "asset scene: a reference is written as {\"asset\": \"guid#local\"}");
+  check(engine::runtime::load_scene(*loaded, text.data(), text.size()) &&
+            (save(*loaded) == text),
+        "asset scene: a reload keeps it byte for byte");
+  const char *const malformed[] = {
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":{\"asset\":\"not a reference\"}}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":{\"asset\":5}}}}]}",
+      "{\"version\":6,\"entities\":[{\"components\":{\"ScriptProperties\":"
+      "{\"a\":{\"asset\":\"b556daf3-7c19-40a2-a93f-a22d07afea4a#"
+      "0000000000000001\","
+      "\"entity\":1}}}}]}",
+  };
+  for (const char *document : malformed) {
+    check(
+        !engine::runtime::load_scene(*loaded, document, std::strlen(document)),
+        "asset scene: an unparsable, non-string or padded reference refuses "
+        "the document");
+  }
+}
+
 } // namespace
 
 /// Runs the script property override suite.
@@ -456,6 +500,7 @@ int main() {
   check_vector_round_trip();
   check_entity_round_trip();
   check_entity_prefab();
+  check_asset_round_trip();
   if (g_failures != 0) {
     std::fprintf(stderr, "world_script_properties_test: %d failure(s)\n",
                  g_failures);

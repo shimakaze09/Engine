@@ -13,9 +13,13 @@
 // their overrides having gone through the scene file, and an enum reads as
 // its chosen string, its first value when it names no default, and an
 // entity property as a handle to the entity it names, nil when empty or
-// when that entity is gone (#1319).
+// when that entity is gone, and an asset property as the id the asset it
+// names has this session, nil when empty or when no asset carries it
+// (#1319).
 
 #include "../asset_root.h"
+#include "engine/content/asset_identity.h"
+#include "engine/content/asset_metadata.h"
 #include "engine/engine.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/runtime/scene_serializer.h"
@@ -58,6 +62,8 @@ constexpr const char *kScript =
     "             default = \"run\" },\n"
     "    mode = { type = \"enum\", values = { \"idle\", \"busy\" } },\n"
     "    buddy = { type = \"entity\" },\n"
+    "    look = { type = \"asset\", kind = \"mesh\" },\n"
+    "    look_id = 0,\n"
     "}\n"
     "local function vec_is(v, x, y, z)\n"
     "    return v ~= nil and v.x == x and v.y == y and v.z == z\n"
@@ -87,6 +93,8 @@ constexpr const char *kScript =
     "        local buddy = get(self, \"buddy\")\n"
     "        expect(buddy ~= nil and engine.get_name(buddy) == \"Plain\", "
     "\"tuned buddy\")\n"
+    "        expect(get(self, \"look\") ~= nil and "
+    "get(self, \"look\") == get(self, \"look_id\"), \"tuned look\")\n"
     "    else\n"
     "        expect(tostring(get(self, \"speed\")) == \"0.25\", \"default "
     "speed\")\n"
@@ -100,6 +108,7 @@ constexpr const char *kScript =
     "tint\")\n"
     "        expect(get(self, \"gait\") == \"run\", \"default gait\")\n"
     "        expect(get(self, \"buddy\") == nil, \"empty or lost buddy\")\n"
+    "        expect(get(self, \"look\") == nil, \"empty or unknown look\")\n"
     "    end\n"
     "    expect(tostring(get(self, \"amplitude\")) == \"2.0\", \"float "
     "default\")\n"
@@ -173,6 +182,25 @@ bool link_buddy(engine::runtime::World &world, engine::runtime::Entity entity,
          world.add_script_properties(entity, set);
 }
 
+/// Adds to `entity`'s overrides an asset property `look` naming `text`
+/// ("<guid>#<local id>") and, when `id` is not 0, an integer `look_id`
+/// holding the id that asset should read as.
+bool link_look(engine::runtime::World &world, engine::runtime::Entity entity,
+               const char *text, std::uint64_t id) noexcept {
+  engine::runtime::ScriptPropertiesComponent set{};
+  static_cast<void>(world.get_script_properties(entity, &set));
+  engine::runtime::ScriptPropertyValue look{};
+  look.type = engine::runtime::ScriptPropertyType::Asset;
+  engine::runtime::ScriptPropertyValue lookId{};
+  lookId.type = engine::runtime::ScriptPropertyType::Integer;
+  lookId.integerValue = static_cast<std::int64_t>(id);
+  return engine::content::parse_asset_ref(text, &look.asset) &&
+         engine::runtime::script_properties_set(&set, 0U, "look", look) &&
+         ((id == 0U) || engine::runtime::script_properties_set(
+                            &set, 0U, "look_id", lookId)) &&
+         world.add_script_properties(entity, set);
+}
+
 bool write_scene() noexcept {
   using engine::runtime::ScriptPropertyType;
   using engine::runtime::ScriptPropertyValue;
@@ -229,9 +257,19 @@ bool write_scene() noexcept {
          add_scripted(*author, "Tuned", &tuned, &tunedEntity) &&
          add_scripted(*author, "Plain", nullptr, &plainEntity) &&
          link_buddy(*author, tunedEntity, author->persistent_id(plainEntity)) &&
+         // The engine content's triangle mesh, by the identity its cook
+         // stamp gives it: it reads as the id its path has.
+         link_look(*author, tunedEntity,
+                   "b556daf3-7c19-40a2-a93f-a22d07afea4a#432408a2e33116bc",
+                   engine::content::make_asset_id_from_path(
+                       "engine/triangle.mesh")) &&
          add_scripted(*author, "Stale", &stale, &staleEntity) &&
          // An id no entity of the scene has: a reference left dangling.
          link_buddy(*author, staleEntity, 9999U) &&
+         // An identity no catalogued asset carries.
+         link_look(*author, staleEntity,
+                   "00000000-0000-4000-8000-000000000001#0000000000000001",
+                   0U) &&
          engine::runtime::save_scene(*author, kScenePath);
 }
 
