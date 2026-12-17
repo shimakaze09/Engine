@@ -177,6 +177,61 @@ void push_zero(lua_State *state, ScriptPropertyType type) noexcept {
   lua_pushnil(state);
 }
 
+/// True when the values table at `values` lists the string `text`.
+bool enum_lists(lua_State *state, int values, const char *text) noexcept {
+  const lua_Unsigned count = lua_rawlen(state, values);
+  bool listed = false;
+  for (lua_Unsigned i = 1U; (i <= count) && !listed; ++i) {
+    listed = (lua_rawgeti(state, values, static_cast<lua_Integer>(i)) ==
+              LUA_TSTRING) &&
+             (std::strcmp(lua_tostring(state, -1), text) == 0);
+    lua_pop(state, 1);
+  }
+  return listed;
+}
+
+/// Pushes the default of the enum declaration at stack index `entry`: its
+/// default when that is one of its values, or its first value when it
+/// names none. False, with nothing pushed, for anything else.
+bool push_enum_default(lua_State *state, int entry) noexcept {
+  if (lua_getfield(state, entry, "values") != LUA_TTABLE) {
+    lua_pop(state, 1);
+    return false;
+  }
+  const int values = lua_gettop(state);
+  bool found = false;
+  if (lua_getfield(state, entry, "default") == LUA_TNIL) {
+    lua_pop(state, 1);
+    found = lua_rawgeti(state, values, 1) == LUA_TSTRING;
+  } else {
+    found = (lua_type(state, -1) == LUA_TSTRING) &&
+            enum_lists(state, values, lua_tostring(state, -1));
+  }
+  if (!found) {
+    lua_settop(state, values - 1);
+    return false;
+  }
+  lua_remove(state, values);
+  return true;
+}
+
+/// True when the module at `moduleIndex` declares `name` as an enum that
+/// does not list `text`.
+bool enum_refuses(lua_State *state, int moduleIndex, const char *name,
+                  const char *text) noexcept {
+  const int top = lua_gettop(state);
+  bool refuses = false;
+  if ((lua_getfield(state, moduleIndex, "properties") == LUA_TTABLE) &&
+      (lua_getfield(state, -1, name) == LUA_TTABLE) &&
+      (lua_getfield(state, -1, "type") == LUA_TSTRING) &&
+      (std::strcmp(lua_tostring(state, -1), "enum") == 0) &&
+      (lua_getfield(state, -2, "values") == LUA_TTABLE)) {
+    refuses = !enum_lists(state, lua_gettop(state), text);
+  }
+  lua_settop(state, top);
+  return refuses;
+}
+
 /// Pushes the default of the table-form declaration at stack index
 /// `entry` and sets `*outType` to its type; false, with nothing pushed,
 /// when the type is unknown or the default does not match it.
@@ -184,6 +239,11 @@ bool push_table_default(lua_State *state, int entry,
                         ScriptPropertyType *outType) noexcept {
   bool typed = false;
   if (lua_getfield(state, entry, "type") == LUA_TSTRING) {
+    if (std::strcmp(lua_tostring(state, -1), "enum") == 0) {
+      lua_pop(state, 1);
+      *outType = ScriptPropertyType::String;
+      return push_enum_default(state, entry);
+    }
     typed = type_from_name(lua_tostring(state, -1), outType);
     if (!typed) {
       lua_pop(state, 1);
@@ -288,6 +348,33 @@ void push_override(lua_State *state,
 
 } // namespace
 
+/// `entry` when the script at `moduleIndex` still declares it as its
+/// value is: the same type and, for an enum, one of its values. Otherwise
+/// reports why the default is used and returns nullptr.
+const math::ScriptPropertiesComponent::Override *usable_override(
+    lua_State *state, int moduleIndex, const char *scriptPath, const char *name,
+    ScriptPropertyType declaredType,
+    const math::ScriptPropertiesComponent::Override *entry) noexcept {
+  if (entry == nullptr) {
+    return nullptr;
+  }
+  if (entry->value.type != declaredType) {
+    // The script changed the property's type since the value was set.
+    report_once(scriptPath, name, "mismatch",
+                "has a stored value of another type than the script now "
+                "declares; the default is used");
+    return nullptr;
+  }
+  if ((declaredType == ScriptPropertyType::String) &&
+      enum_refuses(state, moduleIndex, name, entry->value.text)) {
+    report_once(scriptPath, name, "option",
+                "has a stored value that is not one of its values; the "
+                "default is used");
+    return nullptr;
+  }
+  return entry;
+}
+
 // engine.get_property(entity, name) -> the entity's value of the property,
 // or the declaring script's default when the entity has none; nil, with a
 // Warning once per script and property, when no behaviour of the entity
@@ -342,9 +429,11 @@ int lua_engine_get_property(lua_State *state) noexcept {
     report_once(script.behaviours[first].scriptPath, name, "undeclared",
                 (last - first == 1U)
                     ? "is not declared in the script's properties table, or "
-                      "not as a bool, integer, float, string, vec3 or color"
+                      "not as a bool, integer, float, string, vec3, color "
+                      "or enum"
                     : "is not declared in any of the entity's scripts, or "
-                      "not as a bool, integer, float, string, vec3 or color");
+                      "not as a bool, integer, float, string, vec3, color "
+                      "or enum");
     lua_settop(state, top);
     lua_pushnil(state);
     return 1;
@@ -359,13 +448,8 @@ int lua_engine_get_property(lua_State *state) noexcept {
       (overrides != nullptr)
           ? math::script_property_override(*overrides, behaviour, name)
           : nullptr;
-  if ((entry != nullptr) && (entry->value.type != declaredType)) {
-    // The script changed the property's type since the value was set.
-    report_once(scriptPath, name, "mismatch",
-                "has a stored value of another type than the script now "
-                "declares; the default is used");
-    entry = nullptr;
-  }
+  entry =
+      usable_override(state, top + 1, scriptPath, name, declaredType, entry);
   if (entry != nullptr) {
     push_override(state, entry->value);
   } else {

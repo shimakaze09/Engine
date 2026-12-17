@@ -702,6 +702,7 @@ M.properties = {
                   tooltip = "How far the platform travels" },
     offset = { type = "vec3", default = { 0, 1, 0 } },
     tint = { type = "color", default = { 1, 0.5, 0 } },  -- alpha 1
+    gait = { type = "enum", values = { "walk", "run" }, default = "run" },
 }
 
 function M.on_tick(self, dt)
@@ -743,10 +744,15 @@ end
   engine takes is; the Inspector shows and picks its sRGB encoding, as the
   material and light colours do, and edits a vec3 as three fields. A scene
   stores them as a three- or four-number array.
+- **Enums** list their values as strings; the default is one of them, or
+  the first when none is named. The Inspector shows a menu of the values,
+  and the property is stored, and read in Lua, as the chosen string. A
+  stored value the script no longer lists falls back to the default with
+  a Warning.
 - **Limits.** A script declares up to 16 properties of the types bool,
-  integer, float, string, vec3 and color. A string holds up to 47 bytes.
-  Enum, entity, asset and component-reference properties come with #1319's
-  later slices.
+  integer, float, string, vec3, color and enum. A string holds up to 47
+  bytes, and an enum lists up to 16 values in 256 bytes. Entity, asset and
+  component-reference properties come with #1319's later slices.
 
 Current script conventions in the sample's `assets/`:
 
