@@ -1002,9 +1002,9 @@ instanced draws, and the Inspector says so past that count. A set
 casts its own shadows, every instance culled on the GPU against each of
 the directional light's cascades and each spot map and point face, and a
 scene capture culls and draws the set the same way, through its own
-list; reflection probes, which bake before the camera's culls run,
-still take the first 2,048 as draw commands, and culling them on the GPU
-too is the rest of #1260. Instances
+list, as does a reflection probe as it bakes, culling the set against
+the cube of its capture distance; drawing sets on the forward path is
+the rest of #1260. Instances
 carry no motion, so a moving scatter gives temporal anti-aliasing no
 velocity (`engine_integration_render_prep_scatter`,
 `engine_integration_mesh_scatter_gpu`, `engine_unit_mesh_scatter`).

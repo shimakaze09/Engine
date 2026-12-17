@@ -269,6 +269,17 @@ constexpr std::array<FaceBasis, 6> kFaces = {{
     {math::Vec3(0.0F, 0.0F, -1.0F), math::Vec3(0.0F, -1.0F, 0.0F)},
 }};
 
+/// Records the probe's culls of the view's instance sets through the
+/// flush's callback and returns the set view its faces draw; 0 without one.
+std::uint32_t probe_set_view(const OffscreenSceneInputs &inputs,
+                             const ReflectionProbeRequest &request) noexcept {
+  return (inputs.recordProbeSets != nullptr)
+             ? inputs.recordProbeSets(inputs, request.position,
+                                      request.captureDistance,
+                                      request.cullingMask)
+             : 0U;
+}
+
 /// Renders the six faces of the probe's surroundings into its capture
 /// cube: sky first, then the scene within the capture distance, in the
 /// cubemap face order and orientation the environment bake samples.
@@ -288,6 +299,8 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
   camera.fovRadians = kQuarterTurn;
   camera.nearPlane = kProbeNearPlane;
   camera.farPlane = request.captureDistance;
+  // The culls run outside any target, so before the faces' are bound.
+  const std::uint32_t setView = probe_set_view(inputs, request);
   const math::Mat4 projection = camera_projection_matrix(camera, 1.0F);
   const math::Mat4 skyProjection = sky_projection_matrix(camera, 1.0F);
 
@@ -312,6 +325,7 @@ bool capture_faces(const OffscreenSceneInputs &inputs,
     faceCamera.auxiliaryMask = kPassReflectionProbe;
     faceCamera.cullingMask = request.cullingMask;
     faceCamera.renderTarget = slot.captureCube;
+    faceCamera.setView = setView;
     // Both sides of every triangle: a probe inside a single-sided mesh (a
     // room built from planes facing outward) still sees its walls, and a
     // bake that runs once can afford the extra fill.

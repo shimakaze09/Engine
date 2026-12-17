@@ -26,6 +26,7 @@
 #include "engine/content/asset_identity.h"
 #include "engine/core/cvar.h"
 #include "engine/renderer/instance_set.h"
+#include "engine/renderer/reflection_probes.h"
 #include "engine/renderer/renderer_frame_stats.h"
 
 #include <cstdint>
@@ -408,6 +409,95 @@ int check_capture_sets(engine::EnginePipeline &pipeline, World &world,
   return removed ? 0 : 84;
 }
 
+/// The red over green of the lower half of the mirror sphere, in the
+/// middle of `frame` below its centre.
+double mirror_lower_red(const CapturedFrame &frame) noexcept {
+  const std::uint32_t x0 = (frame.width * 9U) / 20U;
+  const std::uint32_t x1 = (frame.width * 11U) / 20U;
+  const std::uint32_t y0 = (frame.height * 13U) / 20U;
+  const std::uint32_t y1 = (frame.height * 15U) / 20U;
+  return engine::tests::mean_channel(frame, 2U, x0, y0, x1, y1) -
+         engine::tests::mean_channel(frame, 1U, x0, y0, x1, y1);
+}
+
+/// The frame with r_instance_sets at `sets` once the reflection probe has
+/// baked again for it.
+bool read_probe_frame(engine::EnginePipeline &pipeline, bool sets,
+                      const char *name, CapturedFrame *frame) {
+  engine::tests::checked(engine::core::cvar_set_bool("r_instance_sets", sets),
+                         "r_instance_sets");
+  if (!engine::tests::settle_frames(pipeline, 4)) {
+    return false;
+  }
+  engine::renderer::request_reflection_probe_bake();
+  return engine::tests::settle_frames(pipeline, 12) &&
+         engine::tests::capture_presented_frame(pipeline, name, frame);
+}
+
+/// A mirror sphere over the dense scatter, seen from the side, lit by a
+/// reflection probe beside it (#1260): its lower half reflects the floor
+/// the probe captured. The 100,000 cubes cover that floor nearly whole,
+/// but the first kMeshScatterCpuInstances, the most the draw commands
+/// carry, leave it white, so the lower half reads red only where the
+/// probe culled and drew the set itself.
+int check_probe_sets(engine::EnginePipeline &pipeline, World &world) {
+  engine::runtime::Transform sphereTransform{};
+  sphereTransform.position = engine::math::Vec3(0.0F, 4.0F, 0.0F);
+  sphereTransform.scale = engine::math::Vec3(4.0F, 4.0F, 4.0F);
+  const Entity sphere = world.create_scene_object(sphereTransform);
+  engine::runtime::MeshComponent mirror{};
+  mirror.meshAssetId =
+      engine::content::make_asset_id_from_path("builtin://sphere");
+  mirror.albedo = engine::math::Vec3(1.0F, 1.0F, 1.0F);
+  mirror.metallic = 1.0F;
+  mirror.roughness = 0.05F;
+  engine::runtime::Transform probeTransform{};
+  probeTransform.position = engine::math::Vec3(0.0F, 4.0F, 4.0F);
+  const Entity probeEntity = world.create_scene_object(probeTransform);
+  engine::runtime::ReflectionProbeComponent probe{};
+  probe.boxExtents = engine::math::Vec3(12.0F, 12.0F, 12.0F);
+  probe.radius = 30.0F;
+  // A camera of its own over the scatter's, looking at the sphere.
+  engine::runtime::Transform eyeTransform{};
+  eyeTransform.position = engine::math::Vec3(0.0F, 4.0F, 9.0F);
+  const Entity eye = world.create_scene_object(eyeTransform);
+  engine::runtime::CameraComponent camera{};
+  camera.blendSpeed = 1000.0F;
+  camera.nearPlane = 0.1F;
+  camera.farPlane = 200.0F;
+  camera.priority = 20.0F;
+  if ((sphere == kInvalidEntity) || (probeEntity == kInvalidEntity) ||
+      (eye == kInvalidEntity) || !world.add_mesh_component(sphere, mirror) ||
+      !world.add_reflection_probe_component(probeEntity, probe) ||
+      !world.add_camera_component(eye, camera)) {
+    return 90;
+  }
+  CapturedFrame commands{};
+  CapturedFrame sets{};
+  const bool read =
+      read_probe_frame(pipeline, false, "scatter_probe_commands.tga",
+                       &commands) &&
+      read_probe_frame(pipeline, true, "scatter_probe_sets.tga", &sets);
+  const double commandRed = mirror_lower_red(commands);
+  const double setRed = mirror_lower_red(sets);
+  std::printf("scatter probe: mirror's lower half red over green %.1f with "
+              "commands, %.1f with the set\n",
+              commandRed, setRed);
+  const bool removed = world.destroy_entity(sphere) &&
+                       world.destroy_entity(probeEntity) &&
+                       world.destroy_entity(eye);
+  if (!read) {
+    return 91;
+  }
+  // A reflected floor of red cubes reads tens of levels of red over green;
+  // a white one about none. Thirty-two separates them.
+  if (setRed < commandRed + 32.0) {
+    std::fprintf(stderr, "FAIL: the probe did not draw the set\n");
+    return 92;
+  }
+  return removed ? 0 : 93;
+}
+
 /// Fills the World's scatters to kMaxInstanceSets, each a few instances,
 /// and requires every one drawn as a set: the device holds the buffers of
 /// as many sets as render prep may hand it.
@@ -484,6 +574,9 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   }
   if (const int result = check_capture_sets(pipeline, world, *scatter);
       result != 0) {
+    return result;
+  }
+  if (const int result = check_probe_sets(pipeline, world); result != 0) {
     return result;
   }
   scatter->count = 4U;

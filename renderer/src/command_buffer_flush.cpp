@@ -27,6 +27,8 @@
 #include <cstring>
 #include <vector>
 
+#include "command_buffer_flush_internal.h"
+#include "command_buffer_init_internal.h"
 #include "engine/core/cvar.h"
 #include "engine/core/debug_draw.h"
 #include "engine/core/logging.h"
@@ -35,6 +37,7 @@
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer.h"
+#include "engine/renderer/dynamic_resolution.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
@@ -44,11 +47,8 @@
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
 #include "engine/renderer/texture_loader.h"
-#include "engine/renderer/dynamic_resolution.h"
-#include "command_buffer_flush_internal.h"
-#include "command_buffer_init_internal.h"
 #include "frame_pass.h"
-
+#include "offscreen_instance_sets.h"
 
 namespace engine::renderer {
 
@@ -502,7 +502,7 @@ void flush_renderer_view(const RenderViewDesc &view,
     probeInputs.fogSettings = fogSettings;
     probeInputs.heightFogSettings = heightFogSettings;
     probeInputs.frameStats = &frameStats;
-    probeInputs.programs = engine_forward_programs(backend);
+    attach_probe_draws(backend, view, &probeInputs);
     bake_pending_reflection_probe(probeInputs, skyIbl, envSkyboxTexture);
   }
 

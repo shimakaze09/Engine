@@ -234,4 +234,45 @@ void flush_instance_set_pass(FrameFlushContext &ctx, InstanceSetResources &pass,
   storage.viewCount = count;
 }
 
+bool record_instance_set_probe_view(const RenderDevice *dev,
+                                    const GpuMeshRegistry *registry,
+                                    const InstanceSetResources &pass,
+                                    const InstanceSetList &list,
+                                    std::uint32_t layers,
+                                    const math::Frustum &frustum) noexcept {
+  if (!pass.available || (pass.storage == nullptr) ||
+      !instance_set_list_draws(&list)) {
+    return false;
+  }
+  InstanceSetStorage &storage = *pass.storage;
+  const std::size_t count =
+      (list.count < kMaxInstanceSets) ? list.count : kMaxInstanceSets;
+  for (std::size_t i = 0U; i < count; ++i) {
+    const InstanceSetDraw &set = list.sets[i];
+    storage.probeDraws[i] = InstanceCullDraw{};
+    const GpuMesh *mesh = lookup_gpu_mesh(registry, set.mesh);
+    InstanceSetSlot *slot = ((set.count != 0U) && (set.instances != nullptr) &&
+                             (set.count <= kMaxInstanceSetInstances) &&
+                             ((set.layers & layers) != 0U) &&
+                             (mesh != nullptr) && (mesh->indexCount != 0U))
+                                ? find_slot(storage, set.key)
+                                : nullptr;
+    if ((slot == nullptr) || !upload_set(dev, *slot, set)) {
+      continue;
+    }
+    if (!slot->countersCleared) {
+      slot->countersCleared = record_instance_list_clear(
+          dev, pass.cull, slot->words, kInstanceSetViews);
+    }
+    InstanceCullDraw draw = cull_draw(*slot, set, *mesh);
+    draw.view = kInstanceSetProbeView;
+    if (slot->countersCleared &&
+        record_instance_cull(dev, pass.cull, draw, frustum)) {
+      storage.probeDraws[i] = draw;
+    }
+  }
+  storage.probeCount = count;
+  return true;
+}
+
 } // namespace engine::renderer

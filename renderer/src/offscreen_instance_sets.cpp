@@ -1,4 +1,4 @@
-// Implements the scene captures' instance-set culls and draws declared in
+// Implements the offscreen views' instance-set culls and draws declared in
 // offscreen_instance_sets.h on the instance-set pass's storage and the
 // forward instance-list program.
 
