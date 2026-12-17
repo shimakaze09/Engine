@@ -405,7 +405,12 @@ See the `serialization` skill for the procedure.
   content hash fold into the maps' cache keys. Render prep leaves the
   camera draws to the set and marks the scatter's remaining shadow
   casters `kPassSetInstance`, which the shadow maps skip while they draw
-  the set and the probe and capture passes still take
+  the set and the reflection probes still take. A scene capture, drawn
+  later in the frame, records its own dispatches per set against its
+  view before binding its target and draws its list with the forward
+  instance-list program (`renderer/src/offscreen_instance_sets.h`), so render prep
+  gives the set's instances no capture bits where the camera culls the
+  set
   (`engine_integration_mesh_scatter_gpu`, which compares a set with its
   commands under a sun, a spot and a point light, every covered pixel
   exact and shadows within one filter tap).

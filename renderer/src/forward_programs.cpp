@@ -308,6 +308,43 @@ void load_instanced(ForwardPrograms &programs, const RenderDevice *dev,
   }
 }
 
+/// Resolves the instance-list program and its list parameter; an invalid
+/// program when either is gone.
+void resolve_list(ForwardPrograms &programs, const RenderDevice *dev) noexcept {
+  programs.listProgram = shader_device_program(programs.listShader);
+  if (programs.listProgram == kInvalidDeviceProgram) {
+    return;
+  }
+  bool ok = true;
+  programs.listParam =
+      required_param(&ok, dev, programs.listProgram, "u_instanceList");
+  if (!ok) {
+    programs.listProgram = kInvalidDeviceProgram;
+  }
+}
+
+/// Loads the INSTANCE_LIST sibling, where the device dispatches the culls
+/// that write its lists. Always the reduced variant: the list's buffers
+/// sit on the stage slots PBR_FULL's image-based light samples from
+/// (instance_cull_record.cpp, texture_units.h), and the scene captures it
+/// draws for use neither that light nor shadows.
+void load_list(ForwardPrograms &programs, const RenderDevice *dev) noexcept {
+  if (!dev->caps.compute || !dev->caps.drawIndirect) {
+    return;
+  }
+  const ShaderDefine defines[2] = {ShaderDefine{"INSTANCED", "1"},
+                                   ShaderDefine{"INSTANCE_LIST", "1"}};
+  programs.listShader =
+      load_configured_shader_variant("pbr.vert", "pbr.frag", defines, 2U);
+  resolve_list(programs, dev);
+  if (programs.listProgram == kInvalidDeviceProgram) {
+    core::log_message(core::LogLevel::Warning, "renderer",
+                      "instance-list forward program unavailable; scene "
+                      "captures draw GPU instance sets' first instances "
+                      "only");
+  }
+}
+
 /// Loads each shading model's skinned sibling, where the device uploads
 /// the mat4 arrays a palette needs. Skinning belongs to the mesh, not the
 /// render path: a toon, unlit or transparent skinned surface, and every
@@ -531,6 +568,7 @@ bool init_forward_programs(ForwardPrograms &programs,
       programs, shading_program_id(ShadingModel::Pbr), programs.shader));
   load_model_programs(programs, full);
   load_instanced(programs, dev, full);
+  load_list(programs, dev);
   load_skinned(programs, dev, full);
   return true;
 }
@@ -539,6 +577,7 @@ bool resolve_forward_programs(ForwardPrograms &programs,
                               const RenderDevice *dev) noexcept {
   refresh_shading_programs(programs);
   programs.instancedProgram = shader_device_program(programs.instancedShader);
+  resolve_list(programs, dev);
   programs.available = resolve_program(programs, dev);
   return programs.available;
 }
@@ -557,7 +596,7 @@ void release_forward_programs(ForwardPrograms &programs,
     }
   }
   for (const ShaderProgramHandle shader :
-       {programs.shader, programs.instancedShader}) {
+       {programs.shader, programs.instancedShader, programs.listShader}) {
     if (shader != kInvalidShaderProgram) {
       destroy_shader_program(shader);
     }

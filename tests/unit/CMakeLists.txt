@@ -2641,6 +2641,9 @@ engine_add_test_executable(engine_unit_scene_capture_flush
     scene_capture_flush_test.cpp
     ../fake_render_device.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_captures.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/offscreen_instance_sets.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/instance_set_shadows.cpp
+    ${CMAKE_SOURCE_DIR}/renderer/src/instance_cull_record.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/pass_target.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/command_buffer_flush_uniforms.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/forward_light_selection.cpp

@@ -15,10 +15,11 @@
 // cascade; then the same with a spot and a point light casting too, the
 // set drawn into the spot map and each of the point light's six faces. And a
 // scatter of 100,000 instances, far past the 2,048 draw commands draw, covers
-// more of the floor as a set than as commands. Then, with the World's scatters
-// filled to kMaxInstanceSets, every one draws as a set: the device holds the
-// buffers of as many sets as render prep may hand it. A device without
-// sets is a stated skip of those checks.
+// more of the floor as a set than as commands, and a scene capture looking
+// into it draws the set too, through its own cull. Then, with the World's
+// scatters filled to kMaxInstanceSets, every one draws as a set: the device
+// holds the buffers of as many sets as render prep may hand it. A device
+// without sets is a stated skip of those checks.
 
 #include "../gpu_scene_fixture.h"
 
@@ -326,6 +327,87 @@ int check_instance_sets(engine::EnginePipeline &pipeline, World &world,
   return 0;
 }
 
+/// The red over green of the middle of `frame`, where the panel showing
+/// the capture sits.
+double panel_red(const CapturedFrame &frame) noexcept {
+  const std::uint32_t x0 = (frame.width * 9U) / 20U;
+  const std::uint32_t x1 = (frame.width * 11U) / 20U;
+  const std::uint32_t y0 = (frame.height * 9U) / 20U;
+  const std::uint32_t y1 = (frame.height * 11U) / 20U;
+  return engine::tests::mean_channel(frame, 2U, x0, y0, x1, y1) -
+         engine::tests::mean_channel(frame, 1U, x0, y0, x1, y1);
+}
+
+/// A scene capture looking almost straight down into a dense scatter of
+/// 100,000 cubes from two metres above them, shown on a panel between it
+/// and the camera (#1260). The capture's two metres square holds some 500
+/// of the instances, which cover nearly all of it, but on average 11 of
+/// the first kMeshScatterCpuInstances, the most the draw commands carry,
+/// which leave most of it on the white floor. The panel shows a single
+/// texel of the capture (the built-in meshes carry no texture
+/// coordinates), red with this seed only when the capture drew the set;
+/// and the set draws twice a frame, once for the camera and once for the
+/// capture.
+int check_capture_sets(engine::EnginePipeline &pipeline, World &world,
+                       engine::runtime::MeshScatterComponent &scatter) {
+  scatter.count = 100000U;
+  scatter.minScale = 0.15F;
+  scatter.maxScale = 0.2F;
+  scatter.castShadows = false;
+  engine::runtime::Transform captureTransform{};
+  captureTransform.position = engine::math::Vec3(0.0F, 3.0F, 0.0F);
+  // Short of straight down, where its up vector would be its forward.
+  captureTransform.rotation = engine::math::from_axis_angle(
+      engine::math::Vec3(1.0F, 0.0F, 0.0F), -1.5F);
+  const Entity capture = world.create_scene_object(captureTransform);
+  engine::runtime::Transform panelTransform{};
+  panelTransform.position = engine::math::Vec3(0.0F, 5.0F, 0.0F);
+  panelTransform.scale = engine::math::Vec3(3.0F, 0.2F, 3.0F);
+  const Entity panel = world.create_scene_object(panelTransform);
+  engine::runtime::MeshComponent panelMesh{};
+  panelMesh.meshAssetId =
+      engine::content::make_asset_id_from_path("builtin://cube");
+  if ((capture == kInvalidEntity) || (panel == kInvalidEntity) ||
+      !world.add_scene_capture_component(
+          capture, engine::runtime::SceneCaptureComponent{})) {
+    return 80;
+  }
+  panelMesh.sceneCaptureSourceId = world.persistent_id(capture);
+  if (!world.add_mesh_component(panel, panelMesh)) {
+    return 81;
+  }
+  CapturedFrame commands{};
+  CapturedFrame sets{};
+  std::uint32_t commandDraws = 0U;
+  std::uint32_t setDraws = 0U;
+  static_cast<void>(read_with_sets(pipeline, false,
+                                   "scatter_capture_commands.tga", &commands,
+                                   &commandDraws));
+  static_cast<void>(read_with_sets(pipeline, true, "scatter_capture_sets.tga",
+                                   &sets, &setDraws));
+  const double commandRed = panel_red(commands);
+  const double setRed = panel_red(sets);
+  std::printf("scatter capture: panel red over green %.1f with commands, "
+              "%.1f with the set; %u set draws\n",
+              commandRed, setRed, setDraws);
+  const bool removed =
+      world.destroy_entity(panel) && world.destroy_entity(capture);
+  // The red cubes read some hundred levels of red over green and the white
+  // floor none; 48 is the red_pixels threshold.
+  if ((setRed < 48.0) || (commandRed >= 48.0)) {
+    std::fprintf(stderr, "FAIL: the capture did not draw the set\n");
+    return 82;
+  }
+  if (setDraws != 2U) {
+    std::fprintf(stderr,
+                 "FAIL: %u set draws, not the camera's and the "
+                 "capture's\n",
+                 setDraws);
+    return 83;
+  }
+  return removed ? 0 : 84;
+}
+
 /// Fills the World's scatters to kMaxInstanceSets, each a few instances,
 /// and requires every one drawn as a set: the device holds the buffers of
 /// as many sets as render prep may hand it.
@@ -398,6 +480,10 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   scatter->count = 300U;
   if (const int result = check_instance_sets(pipeline, world, entity, *scatter);
       (result != 0) || !engine::renderer::renderer_draws_instance_sets()) {
+    return result;
+  }
+  if (const int result = check_capture_sets(pipeline, world, *scatter);
+      result != 0) {
     return result;
   }
   scatter->count = 4U;
