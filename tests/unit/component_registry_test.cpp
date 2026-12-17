@@ -100,10 +100,12 @@ bool components_equal(const Transform &a, const Transform &b) noexcept {
 }
 
 /// The value a prefab instance carries for a source `value`: identity for
-/// every row except Transform. A prefab is a single-entity template, so its
-/// instance is always a root — the source parent's persistent id is never
-/// written or honored, even when the target scene owns an entity under
-/// that id (the scene round trip above keeps the parent link intact).
+/// every row except Transform and Mesh. A prefab is a single-entity template,
+/// so its instance is always a root — the source parent's persistent id is
+/// never written or honored, even when the target scene owns an entity under
+/// that id (the scene round trip above keeps the parent link intact). A
+/// mesh's capture source names an entity outside the prefab, so the
+/// instance keeps none (#1544).
 template <typename Component>
 Component prefab_instance_value(const Component &value) noexcept {
   return value;
@@ -113,6 +115,12 @@ Transform prefab_instance_value(const Transform &value) noexcept {
   Transform root = value;
   root.parentId = kInvalidPersistentId;
   return root;
+}
+
+MeshComponent prefab_instance_value(const MeshComponent &value) noexcept {
+  MeshComponent instance = value;
+  instance.sceneCaptureSourceId = 0U;
+  return instance;
 }
 
 void make_test_value(RigidBody *out) noexcept {
@@ -733,7 +741,7 @@ int verify_registry_round_trip(
 /// malformed: only a present-but-unusable parentId refuses the document.
 int verify_prefab_transform_without_parent_id() {
   constexpr const char *kUnparentedPrefab =
-      "{\"version\":5,\"components\":{\"Transform\":{"
+      "{\"version\":6,\"components\":{\"Transform\":{"
       "\"position\":[1.5,2.5,3.5],\"rotation\":[0,0,0,1],"
       "\"scale\":[1,1,1]}}}";
   remove_prefab_file();
@@ -767,7 +775,7 @@ int verify_prefab_transform_without_parent_id() {
 /// leaves the runtime-resolved ids alone (codec parity).
 int verify_prefab_mesh_reference_parity() {
   constexpr const char *kPrefab =
-      "{\"version\":5,\"components\":{\"MeshComponent\":{"
+      "{\"version\":6,\"components\":{\"MeshComponent\":{"
       "\"mesh\":\"01234567-89ab-cdef-fedc-ba9876543210\","
       "\"material\":\"11223344-5566-7788-99aa-bbccddeeff00"
       "#000000000000004d\"}}}";

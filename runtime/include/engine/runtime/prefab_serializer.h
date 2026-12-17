@@ -14,7 +14,10 @@ class World;
 /// a JSON prefab file, one field per line as a scene file is: the entity
 /// as the root's "components", and its descendants, parents first, each
 /// naming its parent by position, in "descendants" (left out when there
-/// are none). No member keeps its parent link to the source scene. A path
+/// are none). No member keeps its parent link to the source scene, and a
+/// script's entity property keeps only a reference to another member,
+/// written as that member's position (1 for the root); one naming an
+/// entity outside the prefab is left empty with a Warning. A path
 /// under a mounted virtual prefix names the mounted file wherever the
 /// process was started; any other path is an OS path. Refused, before the
 /// file is touched, when a member holds a heightfield or custom hull
@@ -24,7 +27,9 @@ bool save_prefab(const World &world, Entity entity, const char *path) noexcept;
 
 /// Instantiates a prefab file (its path resolved as save_prefab resolves
 /// it) into `world` as a new root with fresh persistent ids, its
-/// descendants under it as the document places them. A key no reader
+/// descendants under it as the document places them, and each entity
+/// property naming a member by position naming that new member. A key no
+/// reader
 /// looks up is logged as a Warning naming its path, and the instance is
 /// still made. Returns the new root; returns kInvalidEntity, with nothing
 /// left in the world, when the document is malformed or a member cannot

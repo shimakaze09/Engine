@@ -68,6 +68,9 @@ engine_add_module_library(engine_scripting
     PUBLIC_DEPS
     engine_core
     engine_math
+    # PUBLIC: script_property_scan.h names an asset property's kind as a
+    # content::AssetTypeTag.
+    engine_content
     PRIVATE_DEPS
     # PRIVATE: no scripting public header includes a Lua header — the
     # hard rule keeps Lua types out of them — so nothing upstream should

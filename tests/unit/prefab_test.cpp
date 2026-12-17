@@ -94,7 +94,7 @@ bool write_prefab_text(const char *text) noexcept {
 int verify_instantiate_rejects_malformed_component() {
   remove_prefab_file();
   constexpr const char *kMalformedPrefab =
-      "{\"version\":5,\"components\":{\"Transform\":{\"position\":\"bad\"}}}";
+      "{\"version\":6,\"components\":{\"Transform\":{\"position\":\"bad\"}}}";
   if (!write_prefab_text(kMalformedPrefab)) {
     remove_prefab_file();
     return 32;
@@ -129,13 +129,15 @@ int verify_malformed_float_field_refuses_prefab() {
   };
 
   constexpr FieldCase kCases[] = {
-      {"{\"version\":5,\"components\":{"
-       "\"MeshComponent\":{\"mesh\":\"00000007-0000-4000-8000-000000000007\",\"roughness\":\"0.5\"}}}",
+      {"{\"version\":6,\"components\":{"
+       "\"MeshComponent\":{\"mesh\":\"00000007-0000-4000-8000-000000000007\","
+       "\"roughness\":\"0.5\"}}}",
        450},
-      {"{\"version\":5,\"components\":{"
-       "\"MeshComponent\":{\"mesh\":\"00000007-0000-4000-8000-000000000007\",\"opacity\":null}}}",
+      {"{\"version\":6,\"components\":{"
+       "\"MeshComponent\":{\"mesh\":\"00000007-0000-4000-8000-000000000007\","
+       "\"opacity\":null}}}",
        451},
-      {"{\"version\":5,\"components\":{"
+      {"{\"version\":6,\"components\":{"
        "\"LightComponent\":{\"intensity\":\"bright\"}}}",
        452},
   };
@@ -168,8 +170,9 @@ int verify_malformed_float_field_refuses_prefab() {
   // the refusal is about the value and not the component.
   remove_prefab_file();
   constexpr const char *kValid =
-      "{\"version\":5,\"components\":{"
-      "\"MeshComponent\":{\"mesh\":\"00000007-0000-4000-8000-000000000007\",\"roughness\":0.25}}}";
+      "{\"version\":6,\"components\":{"
+      "\"MeshComponent\":{\"mesh\":\"00000007-0000-4000-8000-000000000007\","
+      "\"roughness\":0.25}}}";
   if (!write_prefab_text(kValid)) {
     remove_prefab_file();
     return 453;
@@ -207,13 +210,14 @@ int verify_instantiate_validates_schema_version() {
   // reader that guessed a revision would silently drop the fields it no
   // longer knows.
   constexpr VersionCase kCases[] = {
-      {"{\"version\":5,\"components\":{}}", true},
+      {"{\"version\":6,\"components\":{}}", true},
       {"{\"version\":1,\"components\":{}}", false},
       {"{\"version\":2,\"components\":{}}", false},
       {"{\"version\":3,\"components\":{}}", false},
       {"{\"version\":4,\"components\":{}}", false},
+      {"{\"version\":5,\"components\":{}}", false},
       {"{\"components\":{}}", false},
-      {"{\"version\":6,\"components\":{}}", false},
+      {"{\"version\":7,\"components\":{}}", false},
       {"{\"version\":999,\"components\":{}}", false},
       {"{\"version\":0,\"components\":{}}", false},
       {"{\"version\":-1,\"components\":{}}", false},
@@ -268,7 +272,7 @@ int verify_instantiate_validates_schema_version() {
 int verify_instantiate_rolls_back_on_component_add_failure() {
   remove_prefab_file();
   constexpr const char *kPointLightPrefab =
-      "{\"version\":5,\"components\":{\"PointLightComponent\":{\"radius\":3}}}";
+      "{\"version\":6,\"components\":{\"PointLightComponent\":{\"radius\":3}}}";
   if (!write_prefab_text(kPointLightPrefab)) {
     remove_prefab_file();
     return 35;
@@ -349,7 +353,7 @@ int verify_collider_prefab_round_trip() {
   }
 
   constexpr const char *kLegacyPrefab =
-      "{\"version\":5,\"components\":{\"Collider\":{\"halfExtents\":[1,2,3]}}}";
+      "{\"version\":6,\"components\":{\"Collider\":{\"halfExtents\":[1,2,3]}}}";
   if (!write_prefab_text(kLegacyPrefab)) {
     return 104;
   }
@@ -366,7 +370,7 @@ int verify_collider_prefab_round_trip() {
 
   // The first shape value past the last ColliderShape (TriMesh, 5).
   constexpr const char *kInvalidPrefab =
-      "{\"version\":5,\"components\":{\"Collider\":{\"shape\":6}}}";
+      "{\"version\":6,\"components\":{\"Collider\":{\"shape\":6}}}";
   if (!write_prefab_text(kInvalidPrefab)) {
     return 106;
   }
@@ -467,7 +471,7 @@ int verify_animation_prefab_round_trip() {
 
   // The bare path stays readable, supplying defaults for the fields it
   // cannot express -- every prefab authored before the object shape.
-  if (!write_prefab_text("{\"version\":5,\"components\":{"
+  if (!write_prefab_text("{\"version\":6,\"components\":{"
                          "\"AnimationComponent\":"
                          "\"assets/character.animctrl\"}}")) {
     return 103;
@@ -487,8 +491,9 @@ int verify_animation_prefab_round_trip() {
 
   // Unchanged rule: the prefab format requires a non-empty controller path,
   // in the object shape as well as the string.
-  if (!write_prefab_text("{\"version\":5,\"components\":{"
-                         "\"AnimationComponent\":{\"controllerPath\":\"\"}}}")) {
+  if (!write_prefab_text(
+          "{\"version\":6,\"components\":{"
+          "\"AnimationComponent\":{\"controllerPath\":\"\"}}}")) {
     return 106;
   }
   if (instantiate_prefab(*world, kPrefabPath) != kInvalidEntity) {
@@ -598,7 +603,7 @@ int verify_overlong_prefab_name_rejected() {
 
   // One byte past the name capacity.
   const std::string overlongText =
-      "{\"version\":5,\"components\":{\"Transform\":{},"
+      "{\"version\":6,\"components\":{\"Transform\":{},"
       "\"NameComponent\":{\"name\":\"" +
       std::string(engine::runtime::NameComponent::kMaxNameLength + 1U, 'n') +
       "\"}}}";
@@ -635,7 +640,7 @@ int verify_overlong_prefab_name_rejected() {
 
   // Boundary: exactly the capacity instantiates with the name intact.
   const std::string boundaryText =
-      "{\"version\":5,\"components\":{\"Transform\":{},"
+      "{\"version\":6,\"components\":{\"Transform\":{},"
       "\"NameComponent\":{\"name\":\"" +
       std::string(engine::runtime::NameComponent::kMaxNameLength, 'n') +
       "\"}}}";
@@ -760,7 +765,7 @@ int verify_child_prefab_instantiates_as_root() {
   // live entity here is normalized to a root rather than re-parented.
   char authored[160] = {};
   std::snprintf(authored, sizeof(authored),
-                "{\"version\":5,\"components\":{\"Transform\":{"
+                "{\"version\":6,\"components\":{\"Transform\":{"
                 "\"position\":[4,5,6],\"parentId\":%u}}}",
                 static_cast<unsigned>(parentId));
   if (!write_prefab_text(authored)) {
@@ -822,7 +827,7 @@ void note_unknown_key(engine::core::LogLevel level, const char *channel,
 int verify_prefab_reports_unknown_keys() {
   remove_prefab_file();
   constexpr const char *kTypoPrefab =
-      "{\"version\":5,\"components\":{\"Transform\":{\"position\":[0,1,0]},"
+      "{\"version\":6,\"components\":{\"Transform\":{\"position\":[0,1,0]},"
       "\"Transfrom\":{\"position\":[1,2,3]}}}";
   if (!write_prefab_text(kTypoPrefab)) {
     return 700;
@@ -1041,7 +1046,10 @@ int main() {
       !nearly_equal(instMesh.roughness, 0.6F) ||
       !nearly_equal(instMesh.metallic, 0.1F) ||
       !nearly_equal(instMesh.opacity, 0.9F) ||
-      (instMesh.sceneCaptureSourceId != 6U)) {
+      // The capture source names no member of the prefab, so the instance
+      // keeps none (#1544): id 6 of the source world would name an
+      // unrelated entity, or none, where the prefab is placed.
+      (instMesh.sceneCaptureSourceId != 0U)) {
     remove_prefab_file();
     return 21;
   }

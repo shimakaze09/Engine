@@ -6,10 +6,14 @@
 #include "editor_script_properties.h"
 
 #include "editor_commands.h"
+#include "editor_component_registry.h"
 #include "editor_facet_controls.h"
 #include "editor_inspector_widgets.h"
+#include "editor_reference_pickers.h"
 #include "editor_session.h"
 #include "editor_theme.h"
+#include "engine/content/asset_identity.h"
+#include "engine/runtime/editor_asset_service.h"
 
 #include "imgui.h"
 
@@ -103,6 +107,15 @@ void format_value(const ScriptPropertyValue &value, char *out,
                   static_cast<double>(value.vector[2]),
                   static_cast<double>(value.vector[3]));
     return;
+  case ScriptPropertyType::Entity:
+    std::snprintf(out, capacity, "entity %u",
+                  static_cast<unsigned>(value.entity));
+    return;
+  case ScriptPropertyType::Asset:
+    if (!content::format_asset_ref(value.asset, out, capacity)) {
+      std::snprintf(out, capacity, "%s", "none");
+    }
+    return;
   }
   std::snprintf(out, capacity, "?");
 }
@@ -191,6 +204,8 @@ bool draw_value(const ScriptPropertyDecl &decl,
   }
   case ScriptPropertyType::Vec3:
   case ScriptPropertyType::Color:
+  case ScriptPropertyType::Entity:
+  case ScriptPropertyType::Asset:
     // draw_field gives these a row of their own.
     return false;
   }
@@ -223,6 +238,29 @@ bool draw_enum_value(const ScriptPropertyDecl &decl,
   return true;
 }
 
+/// True when `entity` carries the component type `context` points at.
+bool entity_has_component(const runtime::World &, runtime::Entity entity,
+                          const void *context) noexcept {
+  return has_component_of_type(*static_cast<const ComponentEditType *>(context),
+                               entity);
+}
+
+/// A component property: the entity picker, offering only the entities
+/// that carry the component it names, as a Unity field of type Rigidbody
+/// offers only objects with one.
+bool draw_component_field(const char *label, const ScriptPropertyDecl &decl,
+                          ScriptPropertyValue *value) noexcept {
+  ComponentEditType type{};
+  if (!find_component_edit_type(decl.component, &type)) {
+    begin_property(label);
+    ImGui::TextDisabled("No component is named \"%s\"", decl.component);
+    end_property();
+    return false;
+  }
+  return draw_entity_reference_picker(
+      label, &value->entity, EntityPickerFilter{&entity_has_component, &type});
+}
+
 /// Draws one declared property as a row: `label`, then its typed field. A
 /// vec3 or color opens the row itself, with its channels' width, so its
 /// label moves above it in a panel too narrow for both, as the
@@ -240,6 +278,28 @@ bool draw_field(const char *label, const ScriptPropertyDecl &decl,
         label, value->vector, 0.01F,
         decl.hasMin ? static_cast<float>(decl.minValue) : 0.0F,
         decl.hasMax ? static_cast<float>(decl.maxValue) : 0.0F);
+  }
+  if (decl.component[0] != '\0') {
+    return draw_component_field(label, decl, value);
+  }
+  if (decl.defaultValue.type == ScriptPropertyType::Entity) {
+    // A searchable list of the scene's named entities, with a broken
+    // reference shown and cleared, as the Mesh's Capture Source is.
+    return draw_entity_reference_picker(label, &value->entity);
+  }
+  if (decl.defaultValue.type == ScriptPropertyType::Asset) {
+    // Saved by identity, as the Mesh component's mesh is, so a rename or
+    // a move costs it nothing; the picker works by this session's id.
+    std::uint64_t id = runtime::editor_asset_id(value->asset);
+    const core::AssetRef before = value->asset;
+    if (!draw_asset_reference_picker(label, decl.assetKind, &id,
+                                     &value->asset)) {
+      return false;
+    }
+    if (id == 0U) {
+      value->asset = core::AssetRef{};
+    }
+    return !(value->asset == before);
   }
   if (decl.defaultValue.type == ScriptPropertyType::Color) {
     // Stored linear, as every colour the engine takes is, so a tint a

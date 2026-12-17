@@ -1,8 +1,12 @@
 // Verifies that a prefab holds an entity's whole transform subtree: a save
 // writes the root and its descendants, parents first, an instance rebuilds
 // the hierarchy under fresh persistent ids, and a descendants array of any
-// other shape is refused with nothing left in the World.
+// other shape is refused with nothing left in the World. A mesh's
+// scene-capture source naming a member names the instance's own member,
+// and one naming an entity outside the prefab is left empty (#1544).
 
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -231,7 +235,7 @@ int verify_hierarchy_save_is_byte_identical() {
 /// a refused document leaves the World exactly as it was.
 int verify_malformed_descendants_refused() {
   constexpr const char *kHead =
-      "{\"version\":5,\"components\":{\"Transform\":{}},\"descendants\":";
+      "{\"version\":6,\"components\":{\"Transform\":{}},\"descendants\":";
   const char *const kShapes[] = {
       "{}",
       "[1]",
@@ -296,7 +300,7 @@ void note_unknown_key(engine::core::LogLevel level, const char *channel,
 /// reported once by its path, as a root-level one is.
 int verify_unknown_descendant_key_reported() {
   constexpr const char *kTypo =
-      "{\"version\":5,\"components\":{\"Transform\":{}},\"descendants\":["
+      "{\"version\":6,\"components\":{\"Transform\":{}},\"descendants\":["
       "{\"parent\":0,\"components\":{\"Transform\":{},"
       "\"Transfrom\":{\"position\":[1,2,3]}}}]}";
   std::unique_ptr<World> world(new (std::nothrow) World());
@@ -325,6 +329,72 @@ int verify_unknown_descendant_key_reported() {
 
 } // namespace
 
+std::uint32_t capture_source(const World &world, Entity entity) noexcept {
+  engine::runtime::MeshComponent mesh{};
+  return world.get_mesh_component(entity, &mesh) ? mesh.sceneCaptureSourceId
+                                                 : 0U;
+}
+
+/// A monitor whose screen shows its own camera, and a poster showing a
+/// camera outside it: each instance's screen shows that instance's camera,
+/// and the poster shows none. On base the screen of every instance showed
+/// the source camera, and the poster the outsider, by their source ids.
+int verify_capture_source_remapped() {
+  std::unique_ptr<World> world(new (std::nothrow) World());
+  if (world == nullptr) {
+    return 400;
+  }
+  const Entity root = world->create_scene_object();
+  Transform local{};
+  local.parentId = world->persistent_id(root);
+  const Entity camera = world->create_scene_object(local);
+  const Entity screen = world->create_scene_object(local);
+  const Entity poster = world->create_scene_object(local);
+  const Entity outsider = world->create_scene_object();
+  engine::runtime::MeshComponent inside{};
+  inside.sceneCaptureSourceId = world->persistent_id(camera);
+  engine::runtime::MeshComponent outside{};
+  outside.sceneCaptureSourceId = world->persistent_id(outsider);
+  if ((camera == kInvalidEntity) || (outsider == kInvalidEntity) ||
+      !world->add_mesh_component(screen, inside) ||
+      !world->add_mesh_component(poster, outside)) {
+    return 401;
+  }
+  remove_files();
+  if (!engine::runtime::save_prefab(*world, root, kPrefabPath)) {
+    return 402;
+  }
+  for (int placed = 0; placed < 2; ++placed) {
+    const Entity instance =
+        engine::runtime::instantiate_prefab(*world, kPrefabPath);
+    if (instance == kInvalidEntity) {
+      return 403;
+    }
+    // Members are rebuilt in the source's order: camera, screen, poster.
+    Entity members[3] = {kInvalidEntity, kInvalidEntity, kInvalidEntity};
+    std::size_t found = 0U;
+    world->for_each_alive([&](Entity entity) noexcept {
+      Transform transform{};
+      if ((found < 3U) && world->get_transform(entity, &transform) &&
+          (transform.parentId == world->persistent_id(instance))) {
+        members[found++] = entity;
+      }
+    });
+    if (found != 3U) {
+      return 404;
+    }
+    if (capture_source(*world, members[1]) !=
+        world->persistent_id(members[0])) {
+      return 405;
+    }
+    if (capture_source(*world, members[2]) != 0U) {
+      return 406;
+    }
+  }
+  remove_files();
+  return 0;
+}
+
 int main() {
   using Check = int (*)();
   const Check checks[] = {
@@ -332,6 +402,7 @@ int main() {
       &verify_hierarchy_save_is_byte_identical,
       &verify_malformed_descendants_refused,
       &verify_unknown_descendant_key_reported,
+      &verify_capture_source_remapped,
   };
   for (const Check check : checks) {
     const int result = check();

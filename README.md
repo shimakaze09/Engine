@@ -712,6 +712,9 @@ M.properties = {
     offset = { type = "vec3", default = { 0, 1, 0 } },
     tint = { type = "color", default = { 1, 0.5, 0 } },  -- alpha 1
     gait = { type = "enum", values = { "walk", "run" }, default = "run" },
+    target = { type = "entity" },  -- starts empty
+    look = { type = "asset", kind = "mesh" },  -- starts empty
+    body = { type = "component", of = "RigidBody" },  -- starts empty
 }
 
 function M.on_tick(self, dt)
@@ -746,7 +749,11 @@ end
   - A stored value whose type the script has since changed reads the
     default.
   - An undeclared name reads `nil`.
-  - Each such problem logs one Warning per script and property.
+  - Each such problem logs one Warning per script and property, naming
+    both. A stored value the script refuses — another type, an enum value
+    it no longer lists, a name it no longer declares — is reported as its
+    behaviour begins play, before any hook runs, whether or not anything
+    reads it.
 - **Vectors and colors** are declared in the table form with `type =
   "vec3"` or `"color"`; a default lists three numbers, or for a color three
   (alpha 1) or four. A color is in linear light, as every colour the
@@ -758,10 +765,36 @@ end
   and the property is stored, and read in Lua, as the chosen string. A
   stored value the script no longer lists falls back to the default with
   a Warning.
+- **Entity references** (`type = "entity"`, no default) name another
+  entity of the scene, as a Unity field of type GameObject does. The
+  Inspector picks one from the scene's named entities, `engine.get_property`
+  returns a handle to it, or nil when it is empty or that entity is gone,
+  and a scene stores it as `{"entity": <persistent id>}`. A prefab keeps a
+  reference to one of its own members, and each instance's reference names
+  its own member; one to an entity outside the prefab is left empty with a
+  Warning (`engine_unit_world_script_properties`). Duplicate and Paste
+  remap it as they do a hierarchy's other references.
+- **Asset references** (`type = "asset"`, `kind = "mesh"`, no default)
+  name an asset of one kind, as a Unity field of type Mesh does. The kind
+  is an asset type's label in lower case, spaces as underscores (`mesh`,
+  `texture`, `material`, `sound`, `prefab`, `anim_controller`). The
+  Inspector picks one with the asset picker of that kind; a scene stores
+  its persistent identity, `{"asset": "<guid>#<local id>"}`, so a rename
+  or a move costs it nothing; and `engine.get_property` returns the id
+  the asset has this session, which `engine.set_mesh` and the other asset
+  bindings take, or nil when the property is empty or no asset carries it
+  (`engine_integration_lua_script_properties`).
+- **Component references** (`type = "component"`, `of = "<scene key>"`, no
+  default) name a component on another entity, as a Unity field of type
+  Rigidbody does. They are entity references whose picker offers only the
+  entities carrying that component, stored as an entity reference is, and
+  `engine.get_property` returns a view of that component, as
+  `engine.get_component` does, or nil when the property is empty or the
+  entity has none (`engine_integration_lua_script_properties`).
 - **Limits.** A script declares up to 16 properties of the types bool,
-  integer, float, string, vec3, color and enum. A string holds up to 47
-  bytes, and an enum lists up to 16 values in 256 bytes. Entity, asset and
-  component-reference properties come with #1319's later slices.
+  integer, float, string, vec3, color, enum, entity, asset and component.
+  A string holds up to 47 bytes, and an enum lists up to 16 values in 256
+  bytes.
 
 Current script conventions in the sample's `assets/`:
 
@@ -1362,7 +1395,13 @@ root and that entity's transform descendants, parents first, each naming
 its parent by position, so one saved from an entity with children places
 that whole hierarchy, under fresh persistent ids each time; a
 descendants array of any other shape is refused with nothing created
-(`engine_unit_prefab_hierarchy`). A model places the mesh cooked from it,
+(`engine_unit_prefab_hierarchy`). A reference among its members, a
+mesh's scene-capture source or a script's entity property, names the
+instance's own member; one to an entity outside the prefab is left
+empty with a Warning. Duplicate and Paste remap the same references
+onto the copies, keep one to an entity that was not copied, and empty
+it in a paste into another document
+(`engine_unit_editor_duplicate_entity`, `engine_unit_editor_entity_clipboard`). A model places the mesh cooked from it,
 and a skinned
 mesh plays the animation controller in its folder that drives its
 skeleton, when exactly one does (`engine_unit_editor_asset_place`).
@@ -1422,7 +1461,7 @@ Selecting a model source also lists its Contents in the Inspector: every mesh an
 
 Selecting a mesh, texture or sound source shows its Import Settings in the Inspector, saved to the source's `.meta` as they are edited, as Unity's importer inspector does. A mesh's (mesh and primitive index, scale, up axis, generated normals, and Import All Primitives) are part of its cook. A texture's are applied when it loads: Color Space (Auto leaves it to the material slot, sRGB for base colour and emissive and linear for data maps; sRGB or Linear says what the file holds whatever samples it), Generate Mip Maps, Filter (Linear, or Nearest for pixel art) and Wrap (Repeat or Clamp). Editing them reloads the texture (`engine_unit_texture_loader_handles`, `engine_unit_editor_import_settings`). The `r_anisotropic_filtering` cvar, off by default, samples every mipmapped, non-nearest content texture anisotropically at the device's highest level, so a floor seen at a grazing angle stays sharp; it applies to textures loaded after it changes (`engine_unit_texture_loader_handles`, `engine_unit_render_device_bgfx`). A sound's are applied when `load_sound` decodes it: Sample Rate (Preserve keeps the file's, or 8,000 to 192,000 Hz resamples it) and Force To Mono, each shrinking the memory the decoded sound holds; they take effect the next time the sound loads, and `play_music` streams the file as it is (`engine_unit_audio_import_settings`). Selecting a folder shows the settings it sets for every asset below it, one block per type, each switched on by its Mesh, Texture or Audio Settings switch; an asset with no block of its own takes the nearest enclosing folder's, up to the project root, and its Import Settings say which folder they come from. Editing them gives the asset its own block, whole, and Revert to Inherited drops it again. A folder edit reloads the textures, and recooks the meshes, it configures (`engine_unit_import_settings_resolve`, `engine_unit_editor_import_settings`, `engine_integration_asset_packer_folder_settings`). Other asset types have no import settings yet.
 
-The runtime mounts the open project's content root at `assets/` and the engine's own content from `engine_assets/` at `engine/` (`EngineConfig::assetRoot` and `engineRoot`). `engine::open_project` sets the content root from the project document. A project's packages, the add-ons it depends on (Unity's packages, Godot's addons), are listed in its `.project` document as `"dependencies": [{"name": "ui_kit", "source": "packages/ui_kit"}]`; each lives in the project's `packages/<name>/` folder, is mounted at `packages/<name>/` and catalogued like the project's own content, so its assets are referenced and its scripts loaded by those paths (`engine_integration_project_open`). A package asset that claims another's identity is reported by path at startup (`engine_unit_asset_catalog`). The Assets panel does not list packages yet (#759). The engine's content is found through `ENGINE_ROOT`, then beside the executable (for a macOS `.app`, inside the bundle and then beside it; `engine_unit_app_content`), then in the working directory, unless the config names it; Building the editor or the player copies it, with its cooked shaders, and the sample project into the build output, so an IDE that builds only its launch target still gets them (`cmake_configure_engine_editor_app_builds_its_content`); bootstrap refuses an engine root that is not there and names where it looked.
+The runtime mounts the open project's content root at `assets/` and the engine's own content from `engine_assets/` at `engine/` (`EngineConfig::assetRoot` and `engineRoot`). `engine::open_project` sets the content root from the project document. A project's packages, the add-ons it depends on (Unity's packages, Godot's addons), are listed in its `.project` document as `"dependencies": [{"name": "ui_kit", "source": "packages/ui_kit"}]`; each lives in the project's `packages/<name>/` folder, is mounted at `packages/<name>/` and catalogued like the project's own content, so its assets are referenced and its scripts loaded by those paths (`engine_integration_project_open`). A package asset that claims another's identity is reported by path at startup (`engine_unit_asset_catalog`). The Assets panel does not list packages yet (#759). The engine's content is found through `ENGINE_ROOT`, then beside the executable (for a macOS `.app`, inside the bundle and then beside it; `engine_unit_app_content`), then in the working directory, unless the config names it; Building the editor or the player copies it, with its cooked shaders, and the sample project into the build output, so an IDE that builds only its launch target still gets them (`cmake_configure_engine_editor_app_builds_its_content`); a file deleted from either source is removed from its copy by the next build, while a file only the copy holds, such as one the editor saved there, is kept (`cmake_configure_sync_tree_removes_deleted_files`); bootstrap refuses an engine root that is not there and names where it looked.
 
 For mesh conversion, build and run `asset_packer`:
 

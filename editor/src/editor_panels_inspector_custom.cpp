@@ -49,7 +49,7 @@ void mark_modified(bool *modified, bool changed) noexcept {
 /// Predicate restricting the mesh's scene-capture-source entity picker to
 /// entities that actually carry a SceneCaptureComponent.
 bool entity_has_scene_capture(const runtime::World &world,
-                              runtime::Entity entity) noexcept {
+                              runtime::Entity entity, const void *) noexcept {
   runtime::SceneCaptureComponent capture{};
   return world.get_scene_capture_component(entity, &capture);
 }
@@ -340,7 +340,7 @@ bool draw_mesh_component_fields(runtime::Entity entity,
   mark_modified(modified, draw_mesh_material(mesh));
   mark_modified(modified, draw_entity_reference_picker(
                               "Capture Source", &mesh.sceneCaptureSourceId,
-                              entity_has_scene_capture));
+                              EntityPickerFilter{&entity_has_scene_capture}));
   mark_modified(modified, draw_mesh_visibility(mesh));
 
   // Presets set the mesh's own values, which only the Default Material
