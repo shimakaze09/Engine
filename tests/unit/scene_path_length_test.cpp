@@ -128,8 +128,7 @@ int check_prefab_path_rejection() {
 
   const std::string longPath(
       sizeof(engine::runtime::ScriptBehaviour::scriptPath), 'd');
-  std::string prefab =
-      "{\"version\":5,\"components\":{\"ScriptComponent\":\"";
+  std::string prefab = "{\"version\":6,\"components\":{\"ScriptComponent\":\"";
   prefab += longPath;
   prefab += "\"}}";
   if (!write_prefab_file(prefab)) {

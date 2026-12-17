@@ -768,7 +768,8 @@ end
   and a scene stores it as `{"entity": <persistent id>}`. A prefab keeps a
   reference to one of its own members, and each instance's reference names
   its own member; one to an entity outside the prefab is left empty with a
-  Warning (`engine_unit_world_script_properties`).
+  Warning (`engine_unit_world_script_properties`). Duplicate and Paste
+  remap it as they do a hierarchy's other references.
 - **Asset references** (`type = "asset"`, `kind = "mesh"`, no default)
   name an asset of one kind, as a Unity field of type Mesh does. The kind
   is an asset type's label in lower case, spaces as underscores (`mesh`,
@@ -1390,7 +1391,13 @@ root and that entity's transform descendants, parents first, each naming
 its parent by position, so one saved from an entity with children places
 that whole hierarchy, under fresh persistent ids each time; a
 descendants array of any other shape is refused with nothing created
-(`engine_unit_prefab_hierarchy`). A model places the mesh cooked from it,
+(`engine_unit_prefab_hierarchy`). A reference among its members, a
+mesh's scene-capture source or a script's entity property, names the
+instance's own member; one to an entity outside the prefab is left
+empty with a Warning. Duplicate and Paste remap the same references
+onto the copies, keep one to an entity that was not copied, and empty
+it in a paste into another document
+(`engine_unit_editor_duplicate_entity`, `engine_unit_editor_entity_clipboard`). A model places the mesh cooked from it,
 and a skinned
 mesh plays the animation controller in its folder that drives its
 skeleton, when exactly one does (`engine_unit_editor_asset_place`).

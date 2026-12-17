@@ -233,8 +233,8 @@
   },
   "editor/src/editor_entity_commands.cpp": {
    "execute": {
-    "cognitive": [41],
-    "lines": [87]
+    "cognitive": [39],
+    "lines": [82]
    }
   },
   "editor/src/editor_multi_edit.cpp": {

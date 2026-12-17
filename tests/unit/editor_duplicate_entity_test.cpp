@@ -397,6 +397,61 @@ void test_internal_reference_remap() noexcept {
         "a reference outside the copy is kept");
 }
 
+/// The entity a script entity property `name` of `entity` names, as a
+/// persistent id; 0 when it has none.
+std::uint32_t entity_property_of(const World &world, Entity entity,
+                                 const char *name) noexcept {
+  engine::runtime::ScriptPropertiesComponent properties{};
+  if (!world.get_script_properties(entity, &properties)) {
+    return 0U;
+  }
+  const auto *entry =
+      engine::math::script_property_override(properties, 0U, name);
+  return (entry != nullptr) ? entry->value.entity : 0U;
+}
+
+/// Script entity properties remap like the capture source (#1544): one
+/// naming a member of the duplicated subtree names the copy's member, one
+/// naming an entity outside it keeps that entity. On base the copy's
+/// "target" still named the source's door.
+void test_script_reference_remap() noexcept {
+  std::unique_ptr<World> world(new (std::nothrow) World());
+  if (world == nullptr) {
+    check(false, "allocate world");
+    return;
+  }
+  SessionWorldScope scope(world.get());
+  const Entity root = add_named(*world, "Switch", Transform{});
+  Transform local{};
+  local.parentId = world->persistent_id(root);
+  const Entity door = add_named(*world, "Door", local);
+  const Entity lamp = add_named(*world, "Lamp", Transform{});
+  engine::runtime::ScriptPropertiesComponent properties{};
+  engine::runtime::ScriptPropertyValue target{};
+  target.type = engine::math::ScriptPropertyType::Entity;
+  target.entity = world->persistent_id(door);
+  engine::runtime::ScriptPropertyValue light = target;
+  light.entity = world->persistent_id(lamp);
+  check(engine::runtime::script_properties_set(&properties, 0U, "target",
+                                               target) &&
+            engine::runtime::script_properties_set(&properties, 0U, "light",
+                                                   light) &&
+            world->add_script_properties(root, properties),
+        "the switch names its door and an outside lamp");
+
+  const Entity copy = engine::editor::execute_entity_duplicate(root);
+  const Entity doorCopy = child_named(*world, copy, "Door");
+  check(doorCopy != engine::runtime::kInvalidEntity, "the door is copied");
+  check(entity_property_of(*world, copy, "target") ==
+            world->persistent_id(doorCopy),
+        "the copy's target names the copied door");
+  check(entity_property_of(*world, copy, "light") == world->persistent_id(lamp),
+        "a reference outside the copy is kept");
+  check(entity_property_of(*world, root, "target") ==
+            world->persistent_id(door),
+        "the source still names its own door");
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -407,5 +462,6 @@ int main() {
   test_invalid();
   test_selection_forest();
   test_internal_reference_remap();
+  test_script_reference_remap();
   return g_tests.finish("editor duplicate entity tests");
 }
