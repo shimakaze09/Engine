@@ -1,15 +1,17 @@
 // Script properties end to end (#134): a real engine::bootstrap() and
 // EnginePipeline in player mode load an authored scene where three
-// entities share one script that declares seven properties. "Tuned"
-// carries overrides of six of them, "Plain" carries none, and "Stale" a
-// value whose type the script no longer declares. Each entity's
+// entities share one script that declares nine properties. "Tuned"
+// carries overrides of seven of them, "Plain" carries none, and "Stale" a
+// value whose type the script no longer declares and an enum value the
+// script no longer lists. Each entity's
 // on_begin_play reads its properties with engine.get_property and the last
 // to finish reports "ok" or the first check that failed: an override wins,
 // a missing one takes the script's default, each keeps Lua's integer or
 // float subtype, an integer default of a float property reads as a float,
 // a stale value falls back to the default, and an undeclared name is nil.
 // A vec3 reads as an engine.vec3 and a color as an { r, g, b, a } table,
-// their overrides having gone through the scene file (#1319).
+// their overrides having gone through the scene file, and an enum reads as
+// its chosen string, its first value when it names no default (#1319).
 
 #include "../asset_root.h"
 #include "engine/engine.h"
@@ -50,6 +52,9 @@ constexpr const char *kScript =
     "    amplitude = { type = \"float\", default = 2 },\n"
     "    offset = { type = \"vec3\", default = { 0, 1, 0 } },\n"
     "    tint = { type = \"color\", default = { 1, 0.5, 0 } },\n"
+    "    gait = { type = \"enum\", values = { \"walk\", \"run\", \"fly\" },\n"
+    "             default = \"run\" },\n"
+    "    mode = { type = \"enum\", values = { \"idle\", \"busy\" } },\n"
     "}\n"
     "local function vec_is(v, x, y, z)\n"
     "    return v ~= nil and v.x == x and v.y == y and v.z == z\n"
@@ -75,6 +80,7 @@ constexpr const char *kScript =
     "        expect(vec_is(get(self, \"offset\"), 1, 2, 3), \"tuned offset\")\n"
     "        expect(color_is(get(self, \"tint\"), 0.25, 0.5, 0.75, 1), "
     "\"tuned tint\")\n"
+    "        expect(get(self, \"gait\") == \"fly\", \"tuned gait\")\n"
     "    else\n"
     "        expect(tostring(get(self, \"speed\")) == \"0.25\", \"default "
     "speed\")\n"
@@ -86,9 +92,11 @@ constexpr const char *kScript =
     "offset\")\n"
     "        expect(color_is(get(self, \"tint\"), 1, 0.5, 0, 1), \"default "
     "tint\")\n"
+    "        expect(get(self, \"gait\") == \"run\", \"default gait\")\n"
     "    end\n"
     "    expect(tostring(get(self, \"amplitude\")) == \"2.0\", \"float "
     "default\")\n"
+    "    expect(get(self, \"mode\") == \"idle\", \"first enum value\")\n"
     "    expect(get(self, \"missing\") == nil, \"undeclared is nil\")\n"
     "    done = done + 1\n"
     "    if done == 3 then engine.set_game_state(\"ok\") end\n"
@@ -171,6 +179,11 @@ bool write_scene() noexcept {
   tint.vector[1] = 0.5F;
   tint.vector[2] = 0.75F;
   tint.vector[3] = 1.0F;
+  ScriptPropertyValue gait{};
+  gait.type = ScriptPropertyType::String;
+  std::snprintf(gait.text, sizeof(gait.text), "%s", "fly");
+  ScriptPropertyValue unlisted = gait;
+  std::snprintf(unlisted.text, sizeof(unlisted.text), "%s", "swim");
   engine::runtime::ScriptPropertiesComponent stale{};
   ScriptPropertyValue wrongType{};
   wrongType.type = ScriptPropertyType::String;
@@ -183,6 +196,8 @@ bool write_scene() noexcept {
                                                 enabled) &&
          engine::runtime::script_properties_set(&tuned, 0U, "offset", offset) &&
          engine::runtime::script_properties_set(&tuned, 0U, "tint", tint) &&
+         engine::runtime::script_properties_set(&tuned, 0U, "gait", gait) &&
+         engine::runtime::script_properties_set(&stale, 0U, "gait", unlisted) &&
          engine::runtime::script_properties_set(&stale, 0U, "amplitude",
                                                 wrongType) &&
          add_scripted(*author, "Tuned", &tuned) &&
