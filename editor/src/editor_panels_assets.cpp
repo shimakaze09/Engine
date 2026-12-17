@@ -199,12 +199,19 @@ void draw_context_menu(const AssetIndexEntry &entry) noexcept {
 /// The room on each side of a row's symbol.
 float row_inset() noexcept { return editor_px(6.0F); }
 
+/// The room a list row keeps at its left for an expander, once per level
+/// of depth, so every row's symbol lines up whether it has one or not.
+float row_expander() noexcept { return ImGui::GetFontSize(); }
+
 /// Lays out a list row: a selectable as wide as the panel whose label
-/// leaves room for a symbol at its left, in the row's ink. Returns what
-/// the Selectable returns; the row is the last item.
-bool list_row(const char *text, bool selected) noexcept {
+/// leaves room for an expander and a symbol at its left, `depth` levels
+/// in, in the row's ink. Returns what the Selectable returns; the row is
+/// the last item.
+bool list_row(const char *text, bool selected, int depth) noexcept {
   const float symbol = ImGui::GetFontSize();
-  const int pad = label_pad_spaces(row_inset() + symbol + row_inset());
+  const int pad = label_pad_spaces(
+      row_inset() + (row_expander() * static_cast<float>(depth + 1)) + symbol +
+      row_inset());
   char label[600] = {};
   std::snprintf(label, sizeof(label), "%*s%s", pad, "", text);
   if (selected) {
@@ -221,11 +228,48 @@ bool list_row(const char *text, bool selected) noexcept {
 }
 
 /// What one folder or asset shows: its symbol, or a thumbnail texture
-/// when it has one (0 for none).
+/// when it has one (0 for none), and where it sits among a model's parts.
 struct ItemLook final {
   Symbol symbol = Symbol::File;
   std::uint64_t thumbnail = 0U;
+  /// A source with parts shows an expander, open or closed.
+  bool expandable = false;
+  bool expanded = false;
+  /// A part of an open source: on a band in the grid, a level in in the
+  /// list.
+  bool part = false;
 };
+
+/// An expander's hit area over `rect`, submitted before the item it sits
+/// on so that it, not the item, takes the clicks over it; the item stays
+/// the last one. Restores the cursor for the item. True when clicked.
+bool expander_hit(ImRect rect, bool *hovered) noexcept {
+  const ImVec2 cursor = ImGui::GetCursorScreenPos();
+  ImGui::SetCursorScreenPos(rect.Min);
+  const bool clicked = ImGui::InvisibleButton("##expand", rect.GetSize());
+  *hovered = ImGui::IsItemHovered();
+  if (*hovered) {
+    ImGui::SetTooltip("Show or hide what this was imported into");
+  }
+  ImGui::SetCursorScreenPos(cursor);
+  return clicked;
+}
+
+/// Draws an expander over `rect`, on top of its item: a chevron pointing
+/// right when closed and down when open.
+void draw_expander(ImRect rect, bool expanded, bool hovered) noexcept {
+  const ThemeTokens &tokens = current_theme_tokens();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  // On a backing of its own, so it reads over a pale thumbnail.
+  list->AddRectFilled(rect.Min, rect.Max,
+                      theme_color_u32(hovered ? tokens.hover : tokens.raised),
+                      editor_px(4.0F));
+  const float glyph = std::min(rect.GetWidth(), rect.GetHeight()) * 0.75F;
+  const ImVec2 centre = rect.GetCenter();
+  draw_symbol(list, expanded ? Symbol::ChevronDown : Symbol::ChevronRight,
+              ImVec2(centre.x - (glyph * 0.5F), centre.y - (glyph * 0.5F)),
+              glyph, theme_color_u32(tokens.icon));
+}
 
 /// Draws `look` filling `rect`, in `ink` when it is a symbol.
 void draw_item_look(const ItemLook &look, ImRect rect, ImU32 ink) noexcept {
@@ -243,13 +287,28 @@ void draw_item_look(const ItemLook &look, ImRect rect, ImU32 ink) noexcept {
 float tile_width() noexcept { return editor_px(84.0F); }
 float tile_symbol() noexcept { return editor_px(34.0F); }
 
+/// A tile's name, centred in the row from `at` to `right` and cut with
+/// "..." when it does not fit, whole in a tooltip while `hovered`.
+void draw_tile_name(const char *name, ImVec2 tile, ImVec2 at, float right,
+                    bool hovered) noexcept {
+  const ImVec2 size = ImGui::CalcTextSize(name);
+  const float textX = std::max(at.x, at.x + ((right - at.x - size.x) * 0.5F));
+  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2(textX, at.y),
+                            ImVec2(right, at.y + size.y), right, name, nullptr,
+                            &size);
+  ImGui::LogRenderedText(&tile, name);
+  if (hovered && (size.x > (right - at.x))) {
+    ImGui::SetTooltip("%s", name);
+  }
+}
+
 /// Draws a grid tile: a rounded square holding the symbol or thumbnail,
 /// filled with the accent's soft colour when selected and the hover colour
 /// under the mouse, and the name under it cut to fit. Returns true when
 /// it was clicked; the tile is the last item. Wraps to the next line when
 /// the panel has no room for the tile beside the one before.
 bool grid_tile(const char *name, bool selected, const ItemLook &look,
-               bool first) noexcept {
+               bool first, bool *toggled) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
   const float width = tile_width();
   if (!first && ((ImGui::GetItemRectMax().x + style.ItemSpacing.x + width) <=
@@ -263,10 +322,27 @@ bool grid_tile(const char *name, bool selected, const ItemLook &look,
   const float square = width - (pad * 2.0F);
   const float height = pad + square + gap + ImGui::GetFontSize() + pad;
   const ImVec2 min = ImGui::GetCursorScreenPos();
+  // At the square's right edge, as Unity's model tiles carry theirs.
+  const float across = editor_px(18.0F);
+  const float tall = editor_px(26.0F);
+  const ImVec2 expanderAt(min.x + pad + square - across,
+                          min.y + pad + ((square - tall) * 0.5F));
+  const ImRect expander(expanderAt,
+                        ImVec2(expanderAt.x + across, expanderAt.y + tall));
+  bool expanderHovered = false;
+  if (look.expandable && expander_hit(expander, &expanderHovered) &&
+      (toggled != nullptr)) {
+    *toggled = true;
+  }
   const bool clicked = ImGui::InvisibleButton("##tile", ImVec2(width, height));
   const bool hovered = ImGui::IsItemHovered();
   const ThemeTokens &tokens = current_theme_tokens();
   ImDrawList *list = ImGui::GetWindowDrawList();
+  if (look.part) {
+    // The band that groups an open source's parts after it.
+    list->AddRectFilled(min, ImVec2(min.x + width, min.y + height),
+                        theme_color_u32(tokens.control), editor_px(8.0F));
+  }
   if (selected || hovered) {
     list->AddRectFilled(
         min, ImVec2(min.x + width, min.y + height),
@@ -281,17 +357,10 @@ bool grid_tile(const char *name, bool selected, const ItemLook &look,
                        squareMin.y + ((square - side) * 0.5F));
   draw_item_look(look, ImRect(lookMin, ImVec2(lookMin.x + side, lookMin.y + side)),
                  theme_color_u32(tokens.icon));
-  const ImVec2 size = ImGui::CalcTextSize(name);
-  const float textY = squareMin.y + square + gap;
-  const float left = min.x + pad;
-  const float right = min.x + width - pad;
-  const float textX = std::max(left, min.x + ((width - size.x) * 0.5F));
-  ImGui::RenderTextEllipsis(list, ImVec2(textX, textY),
-                            ImVec2(right, textY + size.y), right, name, nullptr,
-                            &size);
-  ImGui::LogRenderedText(&min, name);
-  if (hovered && (size.x > (right - left))) {
-    ImGui::SetTooltip("%s", name);
+  draw_tile_name(name, min, ImVec2(min.x + pad, squareMin.y + square + gap),
+                 min.x + width - pad, hovered);
+  if (look.expandable) {
+    draw_expander(expander, look.expanded, expanderHovered);
   }
   return clicked;
 }
@@ -299,28 +368,46 @@ bool grid_tile(const char *name, bool selected, const ItemLook &look,
 /// Draws a folder or asset as a list row or, in the grid view, a tile;
 /// true when clicked. A double-click is the caller's to read.
 bool browser_item(const char *name, bool selected, const ItemLook &look,
-                  bool grid, bool first) noexcept;
+                  bool grid, bool first, bool *toggled = nullptr) noexcept;
 
 /// The square a row's symbol or thumbnail fills, inset at the row's left
-/// so it sits inside the row's pill.
-ImRect row_symbol_rect() noexcept {
+/// past its expander room, `depth` levels in, so it sits inside the row's
+/// pill.
+ImRect row_symbol_rect(int depth) noexcept {
   const ImVec2 min = ImGui::GetItemRectMin();
   const float height = ImGui::GetItemRectSize().y;
   const float side = ImGui::GetFontSize();
-  const ImVec2 at(min.x + row_inset(), min.y + ((height - side) * 0.5F));
+  const ImVec2 at(min.x + row_inset() +
+                      (row_expander() * static_cast<float>(depth + 1)),
+                  min.y + ((height - side) * 0.5F));
   return ImRect(at, ImVec2(at.x + side, at.y + side));
 }
 
 bool browser_item(const char *name, bool selected, const ItemLook &look,
-                  bool grid, bool first) noexcept {
+                  bool grid, bool first, bool *toggled) noexcept {
   if (grid) {
-    return grid_tile(name, selected, look, first);
+    return grid_tile(name, selected, look, first, toggled);
   }
-  const bool clicked = list_row(name, selected);
+  const int depth = look.part ? 1 : 0;
+  // A row is a line high, at the cursor: its expander sits in the room
+  // list_row leaves at its left.
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const ImRect expander(ImVec2(at.x + row_inset(), at.y),
+                        ImVec2(at.x + row_inset() + row_expander(),
+                               at.y + ImGui::GetTextLineHeightWithSpacing()));
+  bool expanderHovered = false;
+  if (look.expandable && expander_hit(expander, &expanderHovered) &&
+      (toggled != nullptr)) {
+    *toggled = true;
+  }
+  const bool clicked = list_row(name, selected, depth);
   const ImU32 ink =
       (look.thumbnail != 0U) ? IM_COL32_WHITE
                              : row_ink(selected, current_theme_tokens().icon);
-  draw_item_look(look, row_symbol_rect(), ink);
+  draw_item_look(look, row_symbol_rect(depth), ink);
+  if (look.expandable) {
+    draw_expander(expander, look.expanded, expanderHovered);
+  }
   return clicked;
 }
 
@@ -385,7 +472,7 @@ void draw_result_folder(const AssetIndexEntry &entry, bool selected,
     ImGui::SetItemTooltip("%s\n%s", entry.name, where);
     return;
   }
-  const ImRect icon = row_symbol_rect();
+  const ImRect icon = row_symbol_rect(0);
   const ImVec2 min = ImGui::GetItemRectMin();
   const float nameEnd = icon.Max.x + row_inset() +
                         ImGui::CalcTextSize(entry.name).x +
@@ -397,20 +484,41 @@ void draw_result_folder(const AssetIndexEntry &entry, bool selected,
       row_ink(selected, current_theme_tokens().textTertiary), where);
 }
 
+/// True when the panel lists matches flat, parts among them: a search, or
+/// a type filter, which may keep a clip and drop the model it came from.
+bool lists_flat(const ContentBrowserState &browser) noexcept {
+  return (browser.filter.query[0] != '\0') ||
+         (browser.filter.typeMask != kAssetKindMaskAll);
+}
+
 void draw_asset_row(const AssetIndexEntry &entry, bool showFolder, bool grid,
-                    bool first) noexcept {
+                    bool first, bool part = false) noexcept {
   ImGui::PushID(entry.osPath);
   const bool isSelected =
       std::strcmp(editor_session().selectedAssetPath, entry.osPath) == 0;
+  ContentBrowserState &browser = editor_session().contentBrowser;
   ItemLook look{};
   look.symbol = asset_type_symbol(entry.kind);
-  look.thumbnail = entry.hasThumbnail
-                       ? imgui_texture_id(load_thumbnail_texture(entry.osPath))
-                       : 0U;
+  // A model with no thumbnail of its own shows its cooked mesh's.
+  const AssetIndexEntry *pictured =
+      entry.hasThumbnail ? &entry : asset_index_entry(entry.thumbnailPart);
+  look.thumbnail =
+      (pictured != nullptr)
+          ? imgui_texture_id(load_thumbnail_texture(pictured->osPath))
+          : 0U;
+  // Parts open under their source in a folder; a search lists them flat.
+  look.expandable = !lists_flat(browser) && (entry.partCount > 0U);
+  look.expanded =
+      look.expandable && content_browser_expanded(browser, entry.osPath);
+  look.part = part;
+  bool toggled = false;
   // Display only: an overlong name truncates; the item keeps its identity
   // through entry.osPath.
-  const bool clicked = browser_item(entry.name, isSelected, look, grid, first);
-  if (item_double_clicked()) {
+  const bool clicked =
+      browser_item(entry.name, isSelected, look, grid, first, &toggled);
+  if (toggled) {
+    content_browser_toggle_expanded(browser, entry.osPath);
+  } else if (item_double_clicked()) {
     static_cast<void>(execute_asset_open(entry));
   } else if (clicked) {
     select_asset(entry.osPath);
@@ -574,9 +682,22 @@ void draw_toolbar(ContentBrowserState &browser) noexcept {
 /// The folder's subfolders, then its assets, or a search's matches from
 /// every folder. Both caches recompute only when the filter, the folder
 /// or the index generation changed since their last apply.
+/// The parts of the open source at `source`, after it.
+void draw_asset_parts(std::size_t source, bool grid) noexcept {
+  for (std::size_t i = 0U;; ++i) {
+    const AssetIndexEntry *part =
+        asset_index_entry(asset_index_part(source, i));
+    if (part == nullptr) {
+      return;
+    }
+    draw_asset_row(*part, false, grid, false, true);
+  }
+}
+
 void draw_asset_rows(ContentBrowserState &browser) noexcept {
   refresh_asset_filter_cache(browser.filter, &browser.filterCache);
   const bool searching = browser.filter.query[0] != '\0';
+  const bool flat = lists_flat(browser);
   const bool grid = browser.gridView;
   if (!grid) {
     begin_rows();
@@ -595,9 +716,14 @@ void draw_asset_rows(ContentBrowserState &browser) noexcept {
   }
   for (const std::size_t matchIndex : browser.filterCache.matches) {
     const AssetIndexEntry *entry = asset_index_entry(matchIndex);
-    if (entry != nullptr) {
-      draw_asset_row(*entry, searching, grid, first);
-      first = false;
+    // A part is drawn after its source, when that is open, not on its own.
+    if ((entry == nullptr) || (!flat && (entry->parent != kNoAssetEntry))) {
+      continue;
+    }
+    draw_asset_row(*entry, searching, grid, first);
+    first = false;
+    if (!flat && content_browser_expanded(browser, entry->osPath)) {
+      draw_asset_parts(matchIndex, grid);
     }
   }
   if (!grid) {

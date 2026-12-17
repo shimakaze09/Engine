@@ -12,6 +12,7 @@
 
 #include "engine/content/asset_metadata.h"
 #include "engine/content/asset_type_table.h"
+#include "engine/core/asset_identity.h"
 
 namespace engine::editor {
 
@@ -28,6 +29,9 @@ static_assert(content::kAssetTypeCount < 32U,
               "the type filter mask holds one bit per asset type");
 
 constexpr std::size_t kMaxAssetIndexPath = 512U;
+/// No entry: an entry with no parent, or a source with no part to borrow a
+/// thumbnail from.
+inline constexpr std::size_t kNoAssetEntry = static_cast<std::size_t>(-1);
 constexpr std::size_t kMaxAssetIndexName = 160U;
 
 /// One indexed asset: display/search fields plus its classified kind.
@@ -50,6 +54,22 @@ struct AssetIndexEntry final {
   bool hasSidecar = false;
   /// The labels its sidecar carries, read by the walk.
   content::AssetLabels labels{};
+  /// The GUID its sidecar gives it; nil without a readable sidecar.
+  core::AssetGuid guid{};
+  /// The source this entry is a part of, as Unity shows a model's meshes,
+  /// skeleton and clips under the model: an output the source's cook
+  /// recorded (its stamp's ASSET lines), or a file that cook read beside
+  /// the source and that has no sidecar of its own (a glTF's .bin). A fact
+  /// the cook wrote down, never a guess from the name. kNoAssetEntry for
+  /// every other entry.
+  std::size_t parent = kNoAssetEntry;
+  /// Where this entry's parts start in asset_index_part's order, and how
+  /// many it has.
+  std::size_t firstPart = 0U;
+  std::size_t partCount = 0U;
+  /// For a source with no thumbnail of its own, the part whose thumbnail
+  /// stands for it (the model's cooked mesh); kNoAssetEntry otherwise.
+  std::size_t thumbnailPart = kNoAssetEntry;
 };
 
 /// Rebuilds the process-wide asset index, and the folders it lists, by
@@ -70,6 +90,9 @@ const char *asset_index_root_folder() noexcept;
 std::size_t asset_index_count() noexcept;
 /// Entry at `index`, or nullptr when out of range.
 const AssetIndexEntry *asset_index_entry(std::size_t index) noexcept;
+/// The index of the `part`th part of the entry at `parent`, in index
+/// order, or kNoAssetEntry when either is out of range.
+std::size_t asset_index_part(std::size_t parent, std::size_t part) noexcept;
 /// Monotonic counter bumped by every rebuild_asset_index call so dependent
 /// filter caches can detect staleness without a deep compare.
 std::uint64_t asset_index_generation() noexcept;

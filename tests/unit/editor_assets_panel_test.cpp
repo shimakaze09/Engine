@@ -9,7 +9,8 @@
 // view, select on a click and open a folder on a double-click, while the
 // view button switches to the list and back. A selected asset clears the
 // entity selection and is shown in the Inspector, with its project path,
-// never under the panel's tiles. The panel never scrolls as a
+// never under the panel's tiles. A model's cooked parts, which its cook
+// stamp names, fold under its tile until its expander opens it. The panel never scrolls as a
 // whole: rows that fit show no scroll bar, and rows taller than it scroll
 // under its toolbar.
 
@@ -125,10 +126,31 @@ void click(ImVec2 at) noexcept {
   static_cast<void>(frame());
 }
 
-bool write_file(const fs::path &path) {
+bool write_file(const fs::path &path, const char *text = "{}") {
   std::ofstream out(path, std::ios::binary);
-  out << "{}";
+  out << text;
   return static_cast<bool>(out);
+}
+
+/// A model source with what its cook made beside it: the stamp names the
+/// source by its sidecar's GUID, the mesh and the clip as its assets, and
+/// the buffer as a file it read.
+bool write_hero_model() {
+  const fs::path assets("assets");
+  return write_file(assets / "hero.gltf") &&
+         write_file(assets / "hero.gltf.meta",
+                    "{\"schemaVersion\":1,\"guid\":"
+                    "\"379c998f-6eb1-4d93-b620-eeca50ff1083\"}") &&
+         write_file(assets / "hero.bin") && write_file(assets / "hero.mesh") &&
+         write_file(assets / "hero.mesh.hull") &&
+         write_file(assets / "hero.walk.anim") &&
+         write_file(assets / "hero.mesh.cookstamp",
+                    "SCHEMA 5\n"
+                    "SOURCE_GUID 379c998f-6eb1-4d93-b620-eeca50ff1083\n"
+                    "DEP_HASH 9483021311390001 hero.bin\n"
+                    "ASSET 432408a2e33116bc hero.mesh\n"
+                    "OUTPUT ae6998885c9dd1bf hero.mesh.hull\n"
+                    "ASSET e8d6ab7fb39fe763 hero.walk.anim\n");
 }
 
 const char *folder() noexcept {
@@ -178,7 +200,8 @@ void check_filter() noexcept {
 
 /// Where the item `id`, pushed under `scope`, lies in the panel, found by
 /// hovering every point a few pixels apart; (-1, -1) when none hovers it.
-ImVec2 find_in_panel(const char *scope, const char *id) noexcept {
+ImVec2 find_in_panel(const char *scope, const char *id,
+                     float step = 24.0F) noexcept {
   ImGuiWindow *window = ImGui::FindWindowByName(kAssetsWindow);
   if (window == nullptr) {
     return ImVec2(-1.0F, -1.0F);
@@ -193,7 +216,7 @@ ImVec2 find_in_panel(const char *scope, const char *id) noexcept {
   for (float y = window->ContentRegionRect.Min.y;
        y < window->Pos.y + window->Size.y; y += 8.0F) {
     for (float x = window->Pos.x; x < window->Pos.x + window->Size.x;
-         x += 24.0F) {
+         x += step) {
       ImGui::GetIO().AddMousePosEvent(x, y);
       static_cast<void>(frame());
       if (GImGui->HoveredId == target) {
@@ -202,6 +225,52 @@ ImVec2 find_in_panel(const char *scope, const char *id) noexcept {
     }
   }
   return ImVec2(-1.0F, -1.0F);
+}
+
+/// The index's OS path of the entry named `name`; "" when none is.
+std::string indexed_path(const char *name) noexcept {
+  for (std::size_t i = 0U; i < asset_index_count(); ++i) {
+    const AssetIndexEntry *entry = asset_index_entry(i);
+    if (std::strcmp(entry->name, name) == 0) {
+      return entry->osPath;
+    }
+  }
+  return std::string();
+}
+
+/// A model's cooked parts fold under it: its stamp names the mesh and the
+/// clip it made and the buffer it read, so they are not tiles of their own
+/// until the model's expander opens it, and its hull is never one.
+void check_parts() noexcept {
+  ContentBrowserState &browser = editor_session().contentBrowser;
+  browser.filter.folder[0] = '\0';
+  const std::string closed = frame();
+  check(has(closed, "hero.gltf") && !has(closed, "hero.mesh") &&
+            !has(closed, "hero.walk.anim") && !has(closed, "hero.bin"),
+        "a model's cooked mesh, clip and buffer fold under it");
+  check(!has(closed, "hero.mesh.hull"), "a mesh's cooked hull is hidden");
+  const std::string model = indexed_path("hero.gltf");
+  const ImVec2 expander = find_in_panel(model.c_str(), "##expand", 4.0F);
+  check(expander.x >= 0.0F, "the model's tile has an expander");
+  click(expander);
+  const std::string open = frame();
+  check(has(open, "hero.mesh") && has(open, "hero.walk.anim") &&
+            has(open, "hero.bin"),
+        "its expander shows the parts after it");
+  check(editor_session().selectedAssetPath[0] == '\0' ||
+            std::strcmp(editor_session().selectedAssetPath, model.c_str()) !=
+                0,
+        "the expander opens the model without selecting it");
+  click(find_in_panel(model.c_str(), "##expand", 4.0F));
+  check(!has(frame(), "hero.walk.anim"), "and hides them again");
+  std::snprintf(browser.filter.query, sizeof(browser.filter.query), "hero");
+  check(has(frame(), "hero.walk.anim"), "a search lists a part flat");
+  browser.filter.query[0] = '\0';
+  browser.filter.typeMask =
+      asset_kind_bit(engine::content::AssetTypeTag::Animation);
+  check(has(frame(), "hero.walk.anim"),
+        "a type filter lists a part flat, though its model is filtered out");
+  browser.filter.typeMask = kAssetKindMaskAll;
 }
 
 void check_grid() noexcept {
@@ -299,6 +368,7 @@ int main() {
   fs::current_path(kWorkDir, ec);
   if (ec || !write_file(fs::path("assets") / "props" / "rock.gltf") ||
       !write_file(fs::path("assets") / "ground.mat") ||
+      !write_hero_model() ||
       !engine::core::initialize_logging() ||
       !engine::core::initialize_cvars() ||
       !engine::core::initialize_vfs() ||
@@ -327,6 +397,7 @@ int main() {
   check_filter();
   check_search();
   check_grid();
+  check_parts();
   check_fits();
 
   ImGui::DestroyContext();

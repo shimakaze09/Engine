@@ -27,6 +27,7 @@
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
 #include "engine/core/file_read.h"
+#include "engine/core/hash.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
 #include "engine/core/mem_tracker.h"
@@ -554,6 +555,38 @@ void content_browser_state_load_once() noexcept {
   static_cast<void>(core::json_log_unread_members(
       *root, readTracker, kContentBrowserLogChannel, path,
       "the next change to the browser state drops it"));
+}
+
+bool content_browser_expanded(const ContentBrowserState &browser,
+                              const char *osPath) noexcept {
+  const std::uint64_t key = core::fnv1a_64(osPath);
+  for (std::size_t i = 0U; i < browser.expandedCount; ++i) {
+    if (browser.expanded[i] == key) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void content_browser_toggle_expanded(ContentBrowserState &browser,
+                                     const char *osPath) noexcept {
+  const std::uint64_t key = core::fnv1a_64(osPath);
+  for (std::size_t i = 0U; i < browser.expandedCount; ++i) {
+    if (browser.expanded[i] == key) {
+      for (std::size_t j = i + 1U; j < browser.expandedCount; ++j) {
+        browser.expanded[j - 1U] = browser.expanded[j];
+      }
+      --browser.expandedCount;
+      return;
+    }
+  }
+  if (browser.expandedCount == browser.expanded.size()) {
+    for (std::size_t j = 1U; j < browser.expandedCount; ++j) {
+      browser.expanded[j - 1U] = browser.expanded[j];
+    }
+    --browser.expandedCount;
+  }
+  browser.expanded[browser.expandedCount++] = key;
 }
 
 void content_browser_navigate(const char *folder) noexcept {

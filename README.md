@@ -459,6 +459,15 @@ replay reproduced the recording (the world's state hash at every tick both runs
 observed) or the first tick and state (transforms, rigid bodies, random...) that
 differ. `demostop` stops either. The toolbar shows REC or REPLAY meanwhile.
 
+A model's cooked parts fold under its tile, as Unity's Project window shows a
+model's meshes and clips under the model: the meshes, skeleton and clips its
+cook stamp names, and a file the cook read that has no sidecar of its own (a
+glTF's `.bin`), are not tiles of their own until the expander at the model's
+right edge opens it. The model shows its cooked mesh's thumbnail. It is the
+cook's record that ties them, never the file names; a search or a type filter
+lists the parts flat, and a mesh's cooked collision hull is hidden
+(`engine_unit_editor_assets_panel`).
+
 Selecting an asset or folder in the Assets panel makes it the selection, as
 in Unity: the entity selection clears and the Inspector shows the asset, with
 its name, type and project path, its Import Settings, a model's Contents and
