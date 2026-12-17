@@ -623,17 +623,21 @@ set(ENGINE_STB_INCLUDE_DIR ${stb_SOURCE_DIR})
 
 if(EXISTS "${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}")
     add_custom_target(copy_sample_project ALL
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
-        "${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+        COMMAND ${CMAKE_COMMAND}
+        "-DSOURCE_DIR=${ENGINE_SAMPLE_PROJECT_SOURCE_DIR}"
+        "-DDEST_DIR=${ENGINE_SAMPLE_PROJECT_OUTPUT_DIR}"
+        "-DMANIFEST=${CMAKE_BINARY_DIR}/sample_project.synced"
+        -P "${CMAKE_SOURCE_DIR}/cmake/sync_tree.cmake"
         COMMENT "Syncing the sample project to the build directory"
     )
 endif()
 if(EXISTS "${ENGINE_ENGINE_ASSET_SOURCE_DIR}")
     add_custom_target(copy_engine_assets ALL
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${ENGINE_ENGINE_ASSET_SOURCE_DIR}"
-        "${ENGINE_ENGINE_ASSET_OUTPUT_DIR}"
+        COMMAND ${CMAKE_COMMAND}
+        "-DSOURCE_DIR=${ENGINE_ENGINE_ASSET_SOURCE_DIR}"
+        "-DDEST_DIR=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}"
+        "-DMANIFEST=${CMAKE_BINARY_DIR}/engine_assets.synced"
+        -P "${CMAKE_SOURCE_DIR}/cmake/sync_tree.cmake"
         COMMENT "Syncing engine content to build directory"
     )
 endif()
