@@ -27,6 +27,7 @@
 #include "engine/core/cvar.h"
 #include "engine/core/engine_stats.h"
 #include "engine/core/file_read.h"
+#include "engine/core/hash.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
 #include "engine/core/mem_tracker.h"
@@ -556,6 +557,38 @@ void content_browser_state_load_once() noexcept {
       "the next change to the browser state drops it"));
 }
 
+bool content_browser_expanded(const ContentBrowserState &browser,
+                              const char *osPath) noexcept {
+  const std::uint64_t key = core::fnv1a_64(osPath);
+  for (std::size_t i = 0U; i < browser.expandedCount; ++i) {
+    if (browser.expanded[i] == key) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void content_browser_toggle_expanded(ContentBrowserState &browser,
+                                     const char *osPath) noexcept {
+  const std::uint64_t key = core::fnv1a_64(osPath);
+  for (std::size_t i = 0U; i < browser.expandedCount; ++i) {
+    if (browser.expanded[i] == key) {
+      for (std::size_t j = i + 1U; j < browser.expandedCount; ++j) {
+        browser.expanded[j - 1U] = browser.expanded[j];
+      }
+      --browser.expandedCount;
+      return;
+    }
+  }
+  if (browser.expandedCount == browser.expanded.size()) {
+    for (std::size_t j = 1U; j < browser.expandedCount; ++j) {
+      browser.expanded[j - 1U] = browser.expanded[j];
+    }
+    --browser.expandedCount;
+  }
+  browser.expanded[browser.expandedCount++] = key;
+}
+
 void content_browser_navigate(const char *folder) noexcept {
   EditorSession &session = editor_session();
   ContentBrowserState &cb = session.contentBrowser;
@@ -722,6 +755,7 @@ bool is_entity_selected(runtime::Entity entity) noexcept {
 
 void select_entity(runtime::Entity entity, bool additive) noexcept {
   EditorSession &session = editor_session();
+  session.selectedAssetPath[0] = '\0';
   if (!selection_epoch_valid()) {
     clear_entity_selection();
   }
@@ -768,6 +802,20 @@ void select_entity(runtime::Entity entity, bool additive) noexcept {
 void clear_entity_selection() noexcept {
   reset_selection_members();
   editor_session().selectedEntity = runtime::kInvalidEntity;
+}
+
+void select_asset(const char *osPath) noexcept {
+  EditorSession &session = editor_session();
+  const char *path = (osPath != nullptr) ? osPath : "";
+  if (std::strlen(path) >= sizeof(session.selectedAssetPath)) {
+    core::log_message(core::LogLevel::Warning, "editor",
+                      "asset path too long to select; selection unchanged");
+    return;
+  }
+  std::memcpy(session.selectedAssetPath, path, std::strlen(path) + 1U);
+  if (path[0] != '\0') {
+    clear_entity_selection();
+  }
 }
 
 runtime::Entity selected_entity() noexcept {

@@ -80,7 +80,20 @@ struct ContentBrowserState final {
   AssetChildFolderCache childFolderCache{};
   ContentBrowserNavHistory navHistory{};
   bool persistedStateLoaded = false;
+  /// The sources shown open, their parts after them, as Unity's Project
+  /// window opens a model; the FNV-1a hashes of their OS paths, oldest
+  /// first. In-session only; at capacity, opening one closes the oldest.
+  static constexpr std::size_t kMaxExpandedSources = 64U;
+  std::array<std::uint64_t, kMaxExpandedSources> expanded{};
+  std::size_t expandedCount = 0U;
 };
+
+/// True when the source at `osPath` is shown open in the Assets panel.
+bool content_browser_expanded(const ContentBrowserState &browser,
+                              const char *osPath) noexcept;
+/// Opens the source at `osPath` in the Assets panel, or closes it if open.
+void content_browser_toggle_expanded(ContentBrowserState &browser,
+                                     const char *osPath) noexcept;
 
 /// Search text of the reference pickers. One popup is open at a time, so
 /// one buffer per picker kind suffices; each is cleared when its popup
@@ -374,6 +387,13 @@ bool is_entity_selected(runtime::Entity entity) noexcept;
 void select_entity(runtime::Entity entity, bool additive) noexcept;
 /// Clears the multi-selection and the primary selection.
 void clear_entity_selection() noexcept;
+/// Makes the asset or folder at `osPath` the selection, which the
+/// Inspector then shows. As in Unity the selection is one: choosing an
+/// asset clears the entity selection, and select_entity clears the asset.
+/// Null or "" clears the asset selection. A path longer than
+/// selectedAssetPath holds selects nothing, with a Warning, rather than a
+/// truncated path naming another asset.
+void select_asset(const char *osPath) noexcept;
 /// Returns the validated primary selection: kInvalidEntity (after clearing
 /// the stale state) unless the handle is alive in the attached world under
 /// the epoch the selection was captured in.
