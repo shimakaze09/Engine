@@ -862,6 +862,29 @@ engine_add_test_executable(engine_integration_scene_fog_gpu
 set_tests_properties(engine_integration_scene_fog_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+# Golden-image frames (#820). The references live in the source tree and
+# a failed comparison writes its frame and difference image under the
+# build tree, where CI uploads them.
+engine_add_test_executable(engine_integration_golden_frames_gpu
+    SOURCES
+    golden_frames_gpu_test.cpp
+    ../golden_image.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    ${ENGINE_STB_INCLUDE_DIR}
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+target_compile_definitions(engine_integration_golden_frames_gpu PRIVATE
+    ENGINE_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/tests/golden/lavapipe"
+    ENGINE_GOLDEN_OUT="${CMAKE_BINARY_DIR}/golden_out")
+set_tests_properties(engine_integration_golden_frames_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 engine_add_test_executable(engine_integration_alpha_blend_gpu
     SOURCES
     alpha_blend_gpu_test.cpp

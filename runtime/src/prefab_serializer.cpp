@@ -119,9 +119,10 @@ bool encode_prefab_component(core::JsonWriter &w, const char *key,
 namespace {
 
 constexpr const char *kPrefabLogChannel = "prefab";
-/// v5 names mesh and material assets by their persistent reference rather
-/// than by a hash of their path, matching scene v6.
-constexpr std::uint32_t kPrefabVersion = 5U;
+/// v6: mesh and material assets are named by their persistent reference,
+/// and a mesh's scene-capture source by the member position an entity
+/// property uses, so neither carries an id of the scene it was saved from.
+constexpr std::uint32_t kPrefabVersion = 6U;
 /// The root's transform descendants, parents first: an array of
 /// {"parent": N, "components": {...}}, where N names the root as 0 and the
 /// k-th descendant as k, always an earlier member. Omitted when the root
@@ -287,14 +288,38 @@ void read_component_row(const char *key, const PrefabDocument &document,
   }
 }
 
-/// Logs a dropped entity property of a prefab member.
-void warn_dropped_reference(const char *when, const char *name) noexcept {
+/// Logs a dropped entity reference of a prefab member: `what` names it.
+void warn_dropped_reference(const char *when, const char *what,
+                            const char *name) noexcept {
   char message[192] = {};
   std::snprintf(message, sizeof(message),
-                "%s: entity property '%s' names an entity outside the "
-                "prefab, which it cannot keep; the property is left empty",
-                when, name);
+                "%s: %s '%s' names an entity outside the prefab, which it "
+                "cannot keep; it is left empty",
+                when, what, name);
   core::log_message(core::LogLevel::Warning, kPrefabLogChannel, message);
+}
+
+/// The position among `members` of the entity `world` gives `id`, 1 for
+/// the root; 0 when no member has it.
+std::uint32_t member_position(const World &world, const PrefabMember *members,
+                              std::size_t count, std::uint32_t id) noexcept {
+  const Entity target = world.find_entity_by_persistent_id(id);
+  for (std::size_t position = 0U;
+       (target != kInvalidEntity) && (position < count); ++position) {
+    if (members[position].entity == target) {
+      return static_cast<std::uint32_t>(position + 1U);
+    }
+  }
+  return 0U;
+}
+
+/// The persistent id of the member at `position`, 1 for the root; 0 when
+/// it names no member.
+std::uint32_t member_id(const World &world, const Entity *members,
+                        std::size_t count, std::uint32_t position) noexcept {
+  return ((position == 0U) || (position > count))
+             ? 0U
+             : world.persistent_id(members[position - 1U]);
 }
 
 /// In a prefab an entity property names another member by its position,
@@ -310,17 +335,12 @@ bool to_member_positions(const World &world, const PrefabMember *members,
   for (std::uint32_t i = 0U; i < properties->count; ++i) {
     ScriptPropertiesComponent::Override entry = properties->overrides[i];
     if (entry.value.type == math::ScriptPropertyType::Entity) {
-      const Entity target =
-          world.find_entity_by_persistent_id(entry.value.entity);
-      std::size_t position = 0U;
-      while ((position < count) && (members[position].entity != target)) {
-        ++position;
-      }
-      if ((target == kInvalidEntity) || (position == count)) {
-        warn_dropped_reference("save_prefab", entry.name);
+      entry.value.entity =
+          member_position(world, members, count, entry.value.entity);
+      if (entry.value.entity == 0U) {
+        warn_dropped_reference("save_prefab", "entity property", entry.name);
         continue;
       }
-      entry.value.entity = static_cast<std::uint32_t>(position + 1U);
     }
     properties->overrides[kept++] = entry;
   }
@@ -328,13 +348,22 @@ bool to_member_positions(const World &world, const PrefabMember *members,
   return true;
 }
 
-/// Prepares a member's component for the document: entity properties
-/// become member positions; every other row is written as it is.
+/// Prepares a member's component for the document: entity properties and
+/// a mesh's scene-capture source become member positions; every other row
+/// is written as it is.
 template <typename T>
 bool prepare_member_component(const World &world, const PrefabMember *members,
                               std::size_t count, T *component) noexcept {
   if constexpr (std::is_same_v<T, ScriptPropertiesComponent>) {
     return to_member_positions(world, members, count, component);
+  } else if constexpr (std::is_same_v<T, MeshComponent>) {
+    const std::uint32_t source = component->sceneCaptureSourceId;
+    component->sceneCaptureSourceId =
+        member_position(world, members, count, source);
+    if ((source != 0U) && (component->sceneCaptureSourceId == 0U)) {
+      warn_dropped_reference("save_prefab", "mesh", "sceneCaptureSourceId");
+    }
+    return true;
   } else {
     static_cast<void>(world);
     static_cast<void>(members);
@@ -356,13 +385,13 @@ bool remap_to_instance(const World &world, const Entity *members,
     ScriptPropertiesComponent::Override entry = properties->overrides[i];
     const bool reference = entry.value.type == math::ScriptPropertyType::Entity;
     any = any || reference;
-    const std::uint32_t position = entry.value.entity;
-    if (reference && ((position == 0U) || (position > count))) {
-      warn_dropped_reference("instantiate_prefab", entry.name);
-      continue;
-    }
     if (reference) {
-      entry.value.entity = world.persistent_id(members[position - 1U]);
+      entry.value.entity = member_id(world, members, count, entry.value.entity);
+    }
+    if (reference && (entry.value.entity == 0U)) {
+      warn_dropped_reference("instantiate_prefab", "entity property",
+                             entry.name);
+      continue;
     }
     properties->overrides[kept++] = entry;
   }
@@ -370,8 +399,21 @@ bool remap_to_instance(const World &world, const Entity *members,
   return any;
 }
 
-/// Remaps the entity properties of every member of the instance just
-/// made, `members[0]` its root.
+/// Turns a mesh's scene-capture source from a member position into the
+/// persistent id of that member of the instance.
+void remap_capture_source(const World &world, const Entity *members,
+                          std::size_t count, MeshComponent *mesh) noexcept {
+  const std::uint32_t position = mesh->sceneCaptureSourceId;
+  mesh->sceneCaptureSourceId = member_id(world, members, count, position);
+  if ((position != 0U) && (mesh->sceneCaptureSourceId == 0U)) {
+    warn_dropped_reference("instantiate_prefab", "mesh",
+                           "sceneCaptureSourceId");
+  }
+}
+
+/// Remaps the entity references of every member of the instance just made,
+/// `members[0]` its root: its entity properties and its mesh's capture
+/// source.
 void to_instance_ids(World &world, const Entity *members,
                      std::size_t count) noexcept {
   for (std::size_t m = 0U; m < count; ++m) {
@@ -379,6 +421,10 @@ void to_instance_ids(World &world, const Entity *members,
     if (world.get_script_properties(members[m], &properties) &&
         remap_to_instance(world, members, count, &properties)) {
       static_cast<void>(world.add_script_properties(members[m], properties));
+    }
+    MeshComponent *mesh = world.get_mesh_component_ptr(members[m]);
+    if (mesh != nullptr) {
+      remap_capture_source(world, members, count, mesh);
     }
   }
 }

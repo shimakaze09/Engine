@@ -4,7 +4,8 @@
 // parent while keeping their world pose. A paste into another document
 // lands at the root and clears references that named entities of the old
 // one, while references inside the pasted set still point at the new
-// copies. Copy works during play, and the copy pastes after Stop.
+// copies; script entity properties follow the same rule (#1544). Copy
+// works during play, and the copy pastes after Stop.
 
 #include "editor_commands.h"
 #include "editor_entity_clipboard.h"
@@ -162,6 +163,62 @@ void check_other_document(engine::tests::TestContext &t,
           "a reference out of the set, from another document, is cleared");
 }
 
+/// The persistent id script entity property `name` of `entity` holds.
+std::uint32_t entity_property(const World &world, Entity entity,
+                              const char *name) noexcept {
+  engine::runtime::ScriptPropertiesComponent properties{};
+  if (!world.get_script_properties(entity, &properties)) {
+    return 0U;
+  }
+  const auto *entry =
+      engine::math::script_property_override(properties, 0U, name);
+  return (entry != nullptr) ? entry->value.entity : 0U;
+}
+
+/// A script entity property pasted into another document names the copy
+/// of a member of the pasted set and is emptied when it named an entity
+/// out of it, as a capture source is. On base the outside one kept the
+/// stranger's id, which named the squatter here.
+void check_other_document_script(engine::tests::TestContext &t,
+                                 World &world) noexcept {
+  t.check(perform_scene_new(), "a fresh document");
+  const Entity rig =
+      make(world, "Rig", kInvalidEntity, engine::math::Vec3(0.0F, 0.0F, 0.0F));
+  const Entity door =
+      make(world, "Door", rig, engine::math::Vec3(1.0F, 0.0F, 0.0F));
+  const Entity stranger = make(world, "Stranger", kInvalidEntity,
+                               engine::math::Vec3(0.0F, 0.0F, 0.0F));
+  engine::runtime::ScriptPropertiesComponent properties{};
+  engine::runtime::ScriptPropertyValue value{};
+  value.type = engine::math::ScriptPropertyType::Entity;
+  value.entity = world.persistent_id(door);
+  engine::runtime::ScriptPropertyValue far = value;
+  far.entity = world.persistent_id(stranger);
+  t.check(engine::runtime::script_properties_set(&properties, 0U, "inside",
+                                                 value) &&
+              engine::runtime::script_properties_set(&properties, 0U, "outside",
+                                                     far) &&
+              world.add_script_properties(rig, properties),
+          "the rig names its door and a stranger");
+  select_entity(rig, false);
+  t.check(entity_clipboard_copy(), "copy the rig");
+
+  t.check(perform_scene_new(), "another document");
+  const Entity squatter = make(world, "Squatter", kInvalidEntity,
+                               engine::math::Vec3(0.0F, 0.0F, 0.0F));
+  static_cast<void>(squatter);
+  t.check(execute_entity_paste(kInvalidEntity), "paste into it");
+  const Entity pastedRig = find_under(world, "Rig", kInvalidPersistentId);
+  const Entity pastedDoor =
+      find_under(world, "Door", world.persistent_id(pastedRig));
+  t.check((pastedDoor != kInvalidEntity) &&
+              (entity_property(world, pastedRig, "inside") ==
+               world.persistent_id(pastedDoor)),
+          "a property naming a pasted member names its copy");
+  t.check(entity_property(world, pastedRig, "outside") == 0U,
+          "a property naming an entity of the old document is emptied");
+}
+
 void check_copy_in_play(engine::tests::TestContext &t, World &world) noexcept {
   t.check(perform_scene_new(), "a fresh document");
   const Entity actor = make(world, "Actor", kInvalidEntity,
@@ -196,6 +253,7 @@ int main() {
   check_paste_beside_original(t, *world);
   check_paste_as_child(t, *world);
   check_other_document(t, *world);
+  check_other_document_script(t, *world);
   check_copy_in_play(t, *world);
 
   entity_clipboard_clear();

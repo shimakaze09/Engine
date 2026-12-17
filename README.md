@@ -56,13 +56,16 @@ and was never read, shadow types no producer could enable. So, instead:
   document, is what "works" means here.
 - **Open scope lives on the GitHub tracker.** It is the only source of
   truth for what is broken, missing, or deferred.
-- **On-screen renderer behavior is not covered by CI.** No CI lane checks
-  what a frame shows. The web lane draws frames in headless Chromium on
-  SwiftShader's WebGL2 and fails on a page, engine or WebGL error, but
-  compares no image. Only the Windows, Linux and macOS Release lanes cook
-  shaders; every other lane builds with the cook off. A rendering feature
-  is only as verified as the last time somebody ran the editor and looked
-  at it.
+- **On-screen renderer behavior is covered by CI only in software.** The
+  Linux Release lane draws the `gpu` suites on Mesa's software Vulkan
+  (lavapipe), and three of its frames are held against stored references
+  (`engine_integration_golden_frames_gpu`: shading models, a shadow, the
+  sky); the other suites assert regions of their frames. The web lane draws
+  frames in headless Chromium on SwiftShader's WebGL2 and fails on a page,
+  engine or WebGL error, but compares no image. Only the Windows, Linux and
+  macOS Release lanes cook shaders; every other lane builds with the cook
+  off. No lane draws on a hardware GPU, so a rendering feature is only as
+  verified as the last time somebody ran the editor and looked at it.
 
 The engine builds, runs an editor, simulates a deterministic world, and
 plays the bundled template. It is not production-complete.
@@ -749,7 +752,11 @@ end
   - A stored value whose type the script has since changed reads the
     default.
   - An undeclared name reads `nil`.
-  - Each such problem logs one Warning per script and property.
+  - Each such problem logs one Warning per script and property, naming
+    both. A stored value the script refuses — another type, an enum value
+    it no longer lists, a name it no longer declares — is reported as its
+    behaviour begins play, before any hook runs, whether or not anything
+    reads it.
 - **Vectors and colors** are declared in the table form with `type =
   "vec3"` or `"color"`; a default lists three numbers, or for a color three
   (alpha 1) or four. A color is in linear light, as every colour the
@@ -768,7 +775,8 @@ end
   and a scene stores it as `{"entity": <persistent id>}`. A prefab keeps a
   reference to one of its own members, and each instance's reference names
   its own member; one to an entity outside the prefab is left empty with a
-  Warning (`engine_unit_world_script_properties`).
+  Warning (`engine_unit_world_script_properties`). Duplicate and Paste
+  remap it as they do a hierarchy's other references.
 - **Asset references** (`type = "asset"`, `kind = "mesh"`, no default)
   name an asset of one kind, as a Unity field of type Mesh does. The kind
   is an asset type's label in lower case, spaces as underscores (`mesh`,
@@ -1404,7 +1412,13 @@ root and that entity's transform descendants, parents first, each naming
 its parent by position, so one saved from an entity with children places
 that whole hierarchy, under fresh persistent ids each time; a
 descendants array of any other shape is refused with nothing created
-(`engine_unit_prefab_hierarchy`). A model places the mesh cooked from it,
+(`engine_unit_prefab_hierarchy`). A reference among its members, a
+mesh's scene-capture source or a script's entity property, names the
+instance's own member; one to an entity outside the prefab is left
+empty with a Warning. Duplicate and Paste remap the same references
+onto the copies, keep one to an entity that was not copied, and empty
+it in a paste into another document
+(`engine_unit_editor_duplicate_entity`, `engine_unit_editor_entity_clipboard`). A model places the mesh cooked from it,
 and a skinned
 mesh plays the animation controller in its folder that drives its
 skeleton, when exactly one does (`engine_unit_editor_asset_place`).

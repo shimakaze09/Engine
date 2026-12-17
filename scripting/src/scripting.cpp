@@ -465,7 +465,8 @@ bool initialize_scripting() noexcept {
   configure_entity_script_bindings(
       state,
       EntityScriptBindingCallbacks{&push_entity_handle, &log_lua_error,
-                                   &refresh_lua_hook, &script_file_mtime_ns});
+                                   &refresh_lua_hook, &script_file_mtime_ns,
+                                   &check_script_property_overrides});
 
   lua_pushcfunction(state, &open_libraries_trampoline);
   if (lua_pcall(state, 0, 0, 0) != LUA_OK) {
