@@ -1166,21 +1166,12 @@
   },
   "scripting/src/script_property_bindings.cpp": {
    "lua_engine_get_property": {
-    "lines": [80]
+    "lines": [77]
    }
   },
   "scripting/src/script_property_scan.cpp": {
-   "read_table_form": {
-    "cognitive": [38],
-    "lines": [82],
-    "nesting": [5]
-   },
    "scan": {
     "cognitive": [36],
-    "nesting": [5]
-   },
-   "skip_space_and_comments": {
-    "cognitive": [27],
     "nesting": [5]
    }
   },
