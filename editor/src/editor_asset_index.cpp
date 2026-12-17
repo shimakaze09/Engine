@@ -8,9 +8,12 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <string>
+#include <utility>
 
 #include "engine/content/asset_catalog.h"
+#include "engine/content/asset_provenance.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
@@ -27,6 +30,9 @@ constexpr const char *kLogChannel = "editor.asset_index";
 constexpr std::size_t kMaxAssetTreeDepth = 32U;
 
 std::vector<AssetIndexEntry> g_index{};
+// Every entry's parts, grouped by parent in index order; an entry's run
+// is [firstPart, firstPart + partCount).
+std::vector<std::size_t> g_parts{};
 // Every folder the walk entered, as its OS path in the generic '/'
 // spelling AssetIndexEntry::folder and the root use, so a folder opened
 // from its row filters by the string its assets carry on every platform;
@@ -65,13 +71,14 @@ void lower_ascii(char *text) noexcept {
 
 /// True for the files the browser hides from authors: what the catalog
 /// hides (a dot-file), and the import metadata and cook bookkeeping
-/// beside the content, as Unity hides .meta files and Godot hides
-/// .import files.
+/// beside the content, a mesh's cooked collision hull among it, as Unity
+/// hides .meta files and Godot hides .import files.
 bool is_hidden_from_index(const std::filesystem::path &path) noexcept {
   const std::string filename = path.filename().string();
   return content::is_hidden_content_path(filename.c_str()) ||
          content::is_asset_sidecar_path(filename.c_str()) ||
          has_suffix(filename.c_str(), ".cookmeta") ||
+         has_suffix(filename.c_str(), ".hull") ||
          has_suffix(filename.c_str(), ".cookstamp") ||
          has_suffix(filename.c_str(), ".checksum") ||
          (filename == "generated.manifest");
@@ -159,8 +166,109 @@ bool index_file(const std::filesystem::path &path,
       content::SidecarReadResult::Ok;
   if (out->hasSidecar) {
     out->labels = sidecar.labels;
+    out->guid = sidecar.guid;
   }
   return true;
+}
+
+/// A GUID as an ordered key.
+std::pair<std::uint64_t, std::uint64_t> guid_key(const core::AssetGuid &guid) {
+  return {guid.high, guid.low};
+}
+
+/// Makes each output a source's cook recorded a part of that source, and
+/// returns which source read each dependency id its cook recorded.
+std::map<content::AssetId, std::size_t>
+link_cooked_outputs(const content::ProvenanceIndex &provenance) {
+  std::map<std::pair<std::uint64_t, std::uint64_t>, std::size_t> sources;
+  for (std::size_t i = 0U; i < g_index.size(); ++i) {
+    if (core::asset_guid_is_valid(g_index[i].guid)) {
+      sources.emplace(guid_key(g_index[i].guid), i);
+    }
+  }
+  std::map<content::AssetId, std::size_t> readBy;
+  const std::size_t mountLength = std::strlen(active_config().assetMount) + 1U;
+  for (std::size_t i = 0U; i < g_index.size(); ++i) {
+    const char *virtualPath = g_index[i].virtualPath;
+    if (std::strlen(virtualPath) <= mountLength) {
+      continue;
+    }
+    const content::ProvenanceIndex::Entry *record =
+        content::find_provenance_entry(provenance, virtualPath + mountLength);
+    const auto source = (record != nullptr)
+                            ? sources.find(guid_key(record->ref.guid))
+                            : sources.end();
+    if ((source == sources.end()) || (source->second == i)) {
+      continue;
+    }
+    g_index[i].parent = source->second;
+    for (std::uint32_t d = 0U; d < record->dependencyCount; ++d) {
+      readBy.emplace(provenance.dependencies[record->firstDependency + d],
+                     source->second);
+    }
+  }
+  return readBy;
+}
+
+/// Makes a file a source's cook read, with no sidecar of its own, a part
+/// of that source. One with a sidecar (a texture the model uses) is an
+/// asset in its own right and stays one.
+void link_read_files(const std::map<content::AssetId, std::size_t> &readBy) {
+  for (std::size_t i = 0U; i < g_index.size(); ++i) {
+    AssetIndexEntry &entry = g_index[i];
+    if ((entry.parent != kNoAssetEntry) || entry.hasSidecar ||
+        (entry.virtualPath[0] == '\0')) {
+      continue;
+    }
+    const auto source =
+        readBy.find(content::make_asset_id_from_path(entry.virtualPath));
+    if ((source != readBy.end()) && (source->second != i)) {
+      entry.parent = source->second;
+    }
+  }
+}
+
+/// Groups every entry's parts into g_parts, and gives a source with no
+/// thumbnail of its own its first part's that has one.
+void group_parts() {
+  g_parts.clear();
+  for (const AssetIndexEntry &entry : g_index) {
+    if (entry.parent != kNoAssetEntry) {
+      ++g_index[entry.parent].partCount;
+    }
+  }
+  std::size_t next = 0U;
+  for (AssetIndexEntry &entry : g_index) {
+    entry.firstPart = next;
+    next += entry.partCount;
+    entry.partCount = 0U;
+  }
+  g_parts.resize(next);
+  for (std::size_t i = 0U; i < g_index.size(); ++i) {
+    const std::size_t parent = g_index[i].parent;
+    if (parent == kNoAssetEntry) {
+      continue;
+    }
+    AssetIndexEntry &source = g_index[parent];
+    g_parts[source.firstPart + source.partCount] = i;
+    ++source.partCount;
+    if (!source.hasThumbnail && (source.thumbnailPart == kNoAssetEntry) &&
+        g_index[i].hasThumbnail) {
+      source.thumbnailPart = i;
+    }
+  }
+}
+
+/// Folds what each source's cook made, and the files it read, under the
+/// source. Cold: once per rebuild.
+void link_parts(const std::filesystem::path &root) {
+  content::ProvenanceIndex provenance{};
+  if (!content::build_provenance_index(
+          root.string().c_str(), active_config().assetMount, &provenance)) {
+    return;
+  }
+  link_read_files(link_cooked_outputs(provenance));
+  group_parts();
 }
 
 /// Recursively appends indexable files under `dir` into g_index.
@@ -295,6 +403,7 @@ content::AssetTypeTag classify_asset_kind(const char *osPath,
 
 bool rebuild_asset_index() noexcept {
   g_index.clear();
+  g_parts.clear();
   g_folders.clear();
   g_built = true;
   ++g_generation;
@@ -309,6 +418,7 @@ bool rebuild_asset_index() noexcept {
   }
 
   walk_directory(root, root, 0U);
+  link_parts(root);
 
   return true;
 }
@@ -336,6 +446,8 @@ std::size_t asset_index_count() noexcept { return g_index.size(); }
 void asset_index_reset() noexcept {
   g_index.clear();
   g_index.shrink_to_fit();
+  g_parts.clear();
+  g_parts.shrink_to_fit();
   g_folders.clear();
   g_folders.shrink_to_fit();
   g_rootOsPath.clear();
@@ -348,6 +460,13 @@ const AssetIndexEntry *asset_index_entry(std::size_t index) noexcept {
     return nullptr;
   }
   return &g_index[index];
+}
+
+std::size_t asset_index_part(std::size_t parent, std::size_t part) noexcept {
+  if ((parent >= g_index.size()) || (part >= g_index[parent].partCount)) {
+    return kNoAssetEntry;
+  }
+  return g_parts[g_index[parent].firstPart + part];
 }
 
 std::uint64_t asset_index_generation() noexcept { return g_generation; }
