@@ -346,19 +346,27 @@ namespace {
 /// The engine-table functions this module registers.
 constexpr ScriptFunction kAudioFunctions[] = {
     {"load_sound", &lua_engine_load_sound, "fun(path: string): integer"},
-    {"unload_sound", &lua_engine_unload_sound, nullptr},
-    {"play_sound", &lua_engine_play_sound, nullptr},
-    {"stop_sound", &lua_engine_stop_sound, nullptr},
+    {"unload_sound", &lua_engine_unload_sound, "fun(sound: integer)"},
+    {"play_sound", &lua_engine_play_sound,
+     "fun(sound: integer, volume?: number, pitch?: number, loop?: boolean): "
+     "boolean"},
+    {"stop_sound", &lua_engine_stop_sound, "fun(sound: integer)"},
     {"play_sound_at", &lua_engine_play_sound_at,
      "fun(sound: integer, x: number|vec3, y?: number, z?: number, volume?: "
      "number): boolean"},
-    {"set_bus_volume", &lua_engine_set_bus_volume, nullptr},
-    {"play_music", &lua_engine_play_music, nullptr},
-    {"stop_music", &lua_engine_stop_music, nullptr},
-    {"play_audio_source", &lua_engine_play_audio_source, nullptr},
-    {"stop_audio_source", &lua_engine_stop_audio_source, nullptr},
-    {"pause_audio_source", &lua_engine_pause_audio_source, nullptr},
-    {"is_audio_source_playing", &lua_engine_is_audio_source_playing, nullptr},
+    {"set_bus_volume", &lua_engine_set_bus_volume,
+     "fun(bus: string, volume: number)"},
+    {"play_music", &lua_engine_play_music,
+     "fun(path: string, volume?: number, loop?: boolean): boolean"},
+    {"stop_music", &lua_engine_stop_music, "fun()"},
+    {"play_audio_source", &lua_engine_play_audio_source,
+     "fun(entity: Entity): boolean"},
+    {"stop_audio_source", &lua_engine_stop_audio_source,
+     "fun(entity: Entity): boolean"},
+    {"pause_audio_source", &lua_engine_pause_audio_source,
+     "fun(entity: Entity, pause?: boolean): boolean"},
+    {"is_audio_source_playing", &lua_engine_is_audio_source_playing,
+     "fun(entity: Entity): boolean"},
 };
 
 } // namespace

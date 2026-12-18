@@ -208,9 +208,11 @@ namespace {
 
 /// The engine-table functions this module registers.
 constexpr ScriptFunction kEntityPoolFunctions[] = {
-    {"pool_create", &lua_engine_pool_create, nullptr},
-    {"pool_spawn", &lua_engine_pool_spawn, nullptr},
-    {"pool_release", &lua_engine_pool_release, nullptr},
+    {"pool_create", &lua_engine_pool_create,
+     "fun(count: integer): integer?, string?"},
+    {"pool_spawn", &lua_engine_pool_spawn, "fun(pool: integer): Entity?"},
+    {"pool_release", &lua_engine_pool_release,
+     "fun(pool: integer, entity: Entity): boolean"},
 };
 
 } // namespace

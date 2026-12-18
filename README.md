@@ -614,12 +614,13 @@ editor that runs the language server, gives autocompletion, hover text
 and type errors. The engine writes the file from the running VM and the
 World's reflection, never by hand. It holds:
 
-- every `engine.*` function, with the signature its registration declares,
-  or `fun(...): any` where it declares none yet;
+- every `engine.*` function, with the signature its registration declares
+  (`engine_integration_lua_definitions` fails on any function, here or on
+  a math value, that declares none);
 - the service namespaces;
 - a class per component, of its reflected fields;
 - `get_component`, typed per component;
-- `vec2`, `vec3` and `quat`.
+- `vec2`, `vec3` and `quat`, with their methods and operators.
 
 An entity script's callbacks receive the entity's handle as `self`. The
 language server takes a first parameter named `self` to be the script's

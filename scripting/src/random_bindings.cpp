@@ -96,9 +96,10 @@ namespace {
 
 /// The engine-table functions this module registers.
 constexpr ScriptFunction kRandomFunctions[] = {
-    {"random", &lua_engine_random, nullptr},
-    {"random_int", &lua_engine_random_int, nullptr},
-    {"set_seed", &lua_engine_set_seed, nullptr},
+    {"random", &lua_engine_random, "fun(m?: integer, n?: integer): number"},
+    {"random_int", &lua_engine_random_int,
+     "fun(m: integer, n: integer): integer"},
+    {"set_seed", &lua_engine_set_seed, "fun(seed: integer)"},
 };
 
 } // namespace

@@ -6,6 +6,7 @@
 
 #include "engine/scripting/lua_definitions.h"
 
+#include "lua_math_values.h"
 #include "lua_state.h"
 #include "runtime_binding.h"
 #include "script_function.h"
@@ -279,12 +280,14 @@ struct MathOperator final {
 };
 
 /// A math value lua_math_values.h installs: its global and class name, its
-/// type's metatable, its components, and the operators its metamethods
-/// take (each declared only when the metatable defines it).
+/// type's metatable, its components, its constructor's parameters, and the
+/// operators its metamethods take (each declared only when the metatable
+/// defines it).
 struct MathValue final {
   const char *name;
   const char *metatable;
   const char *components;
+  const char *parameters;
   std::array<MathOperator, 5> operators;
 };
 
@@ -292,6 +295,7 @@ constexpr MathValue kMathValues[] = {
     {"vec2",
      "engine.vec2",
      "x y",
+     "x: number, y: number",
      {{{"__add", "add(vec2): vec2"},
        {"__sub", "sub(vec2): vec2"},
        {"__mul", "mul(number): vec2"},
@@ -300,6 +304,7 @@ constexpr MathValue kMathValues[] = {
     {"vec3",
      "engine.vec3",
      "x y z",
+     "x: number, y: number, z: number",
      {{{"__add", "add(vec3): vec3"},
        {"__sub", "sub(vec3): vec3"},
        {"__mul", "mul(number): vec3"},
@@ -308,6 +313,7 @@ constexpr MathValue kMathValues[] = {
     {"quat",
      "engine.quat",
      "x y z w",
+     "x: number, y: number, z: number, w: number",
      {{{"__mul", "mul(vec3): vec3"},
        {"__mul", "mul(quat): quat"},
        {nullptr, nullptr},
@@ -348,13 +354,17 @@ void write_math_value(lua_State *state, DefinitionText &out,
       lua_istable(state, -1) ? sorted_keys(state, -1, names) : 0U;
   for (std::size_t i = 0U; i < count; ++i) {
     lua_getfield(state, -1, names[i]);
+    const char *signature = math_function_signature(value.name, names[i]);
     out << "---@field " << names[i] << " "
-        << (lua_isfunction(state, -1) ? "fun(...): any" : value_type(state))
+        << (!lua_isfunction(state, -1) ? value_type(state)
+            : (signature != nullptr)   ? signature
+                                       : "fun(...): any")
         << "\n";
     lua_pop(state, 1);
   }
   lua_pop(state, 1);
-  out << "---@overload fun(...): " << value.name << "\n"
+  out << "---@overload fun(): " << value.name << "\n"
+      << "---@overload fun(" << value.parameters << "): " << value.name << "\n"
       << value.name << " = {}\n\n";
 }
 

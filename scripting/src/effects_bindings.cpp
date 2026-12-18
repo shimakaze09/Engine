@@ -94,10 +94,14 @@ namespace {
 
 /// The engine-table functions this module registers.
 constexpr ScriptFunction kEffectsFunctions[] = {
-    {"play_particle_emitter", &lua_engine_play_particle_emitter, nullptr},
-    {"stop_particle_emitter", &lua_engine_stop_particle_emitter, nullptr},
-    {"clear_particle_emitter", &lua_engine_clear_particle_emitter, nullptr},
-    {"particle_emitter_count", &lua_engine_particle_emitter_count, nullptr},
+    {"play_particle_emitter", &lua_engine_play_particle_emitter,
+     "fun(entity: Entity): boolean"},
+    {"stop_particle_emitter", &lua_engine_stop_particle_emitter,
+     "fun(entity: Entity): boolean"},
+    {"clear_particle_emitter", &lua_engine_clear_particle_emitter,
+     "fun(entity: Entity): boolean"},
+    {"particle_emitter_count", &lua_engine_particle_emitter_count,
+     "fun(entity: Entity): integer"},
 };
 
 } // namespace
