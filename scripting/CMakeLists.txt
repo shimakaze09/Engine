@@ -40,6 +40,7 @@ engine_add_module_library(engine_scripting
     src/mesh_material_bindings.cpp
     src/render_layer_bindings.cpp
     src/physics_bindings.cpp
+    src/physics_query_bindings.cpp
     src/navigation_bindings.cpp
     src/component_view_bindings.cpp
     src/service_namespaces.cpp
