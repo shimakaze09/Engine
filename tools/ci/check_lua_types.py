@@ -25,8 +25,9 @@ LUALS_VERSION = "3.19.4"
 LUALS_URL = (
     "https://github.com/LuaLS/lua-language-server/releases/download/"
     f"{LUALS_VERSION}/lua-language-server-{LUALS_VERSION}-linux-x64.tar.gz")
-# The release archive's digest. Any other bytes are refused unrun.
-LUALS_SHA256 = "0" * 64
+# The release archive's digest, as CI first downloaded it on 2026-12-18.
+# Any other bytes are refused unrun.
+LUALS_SHA256 = "a43117ea088ff99c5b312e57c2d491d5fe4d31c9014550778d95aee1e356a558"
 
 # The diagnostics that are type errors in the scripts: a wrong-typed
 # argument or assignment, a missing argument, a call on a field the API
