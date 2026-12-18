@@ -17,11 +17,6 @@ constexpr std::uint32_t kWordsUnit = 1U;
 constexpr std::uint32_t kListsUnit = 0U;
 constexpr std::uint32_t kArgumentsUnit = 1U;
 
-/// Units a listed draw's vertex stage reads the set and its lists at
-/// (instance_list_fetch.sh).
-constexpr std::uint32_t kListedInstancesUnit = 14U;
-constexpr std::uint32_t kListedWordsUnit = 15U;
-
 /// Instances one thread group culls, and counters one clears (the
 /// shaders' NUM_THREADS).
 constexpr std::uint32_t kGroupSize = 64U;
@@ -141,19 +136,19 @@ bool record_instance_cull(const RenderDevice *dev,
 
 void draw_listed_instances(const RenderDevice *dev,
                            DeviceGeometryHandle geometry,
-                           const InstanceCullDraw &draw,
-                           ShaderParam list) noexcept {
+                           const InstanceCullDraw &draw, ShaderParam list,
+                           ListedUnits units) noexcept {
   if (draw.instanceCount == 0U) {
     return;
   }
   float value[4] = {};
   list_param(draw, value);
   dev->set_param_vec4(list, value);
-  dev->bind_storage_buffer(kListedInstancesUnit, draw.instances,
+  dev->bind_storage_buffer(units.instances, draw.instances,
                            StorageAccess::Read);
-  dev->bind_storage_buffer(kListedWordsUnit, draw.words, StorageAccess::Read);
+  dev->bind_storage_buffer(units.words, draw.words, StorageAccess::Read);
   dev->draw_indexed_indirect(geometry, draw.arguments, draw.view, 1U);
-  unbind_units(dev, kListedInstancesUnit, kListedWordsUnit);
+  unbind_units(dev, units.instances, units.words);
 }
 
 } // namespace engine::renderer

@@ -53,11 +53,11 @@ struct InstanceSetList final {
 
 /// True when the renderer draws instance sets this frame: r_instance_sets
 /// is on, the device culls with compute and draws indirectly with the
-/// culling programs loaded, and the views draw the deferred path, whose
-/// G-buffer the sets draw into through its instance-list program, loaded
-/// too, as is the forward one scene captures draw them with. While it is
-/// false the runtime draws its instances as draw commands instead. Main
-/// thread.
+/// culling programs loaded, the forward instance-list program the forward
+/// path, scene captures and reflection probes draw sets with is loaded,
+/// and, where the views draw the deferred path, so is the G-buffer's. While
+/// it is false the runtime draws its instances as draw commands instead.
+/// Main thread.
 bool renderer_draws_instance_sets() noexcept;
 
 } // namespace engine::renderer

@@ -75,7 +75,8 @@ void draw_offscreen_instance_sets(const OffscreenSceneInputs &inputs,
     upload_forward_material(program, *inputs.backend, dev, command, &bindings);
     upload_mesh_streams(dev, programs.meshStreams, *mesh);
     dev->bind_program(programs.listProgram);
-    draw_listed_instances(dev, mesh->geometry, draw, programs.listParam);
+    draw_listed_instances(dev, mesh->geometry, draw, programs.listParam,
+                          kForwardListedUnits);
     if (inputs.frameStats != nullptr) {
       ++inputs.frameStats->drawCalls;
       ++inputs.frameStats->instanceSetDraws;

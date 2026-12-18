@@ -78,9 +78,13 @@ view_instance_sets(const FrameFlushContext &ctx) noexcept {
   return (ctx.viewDesc != nullptr) ? ctx.viewDesc->instanceSets : nullptr;
 }
 
-/// Instance sets draw only into the deferred path's G-buffer.
+/// Instance sets draw into the deferred path's G-buffer or the forward
+/// path's scene target, and into the scene captures and reflection probes
+/// on either, wherever renderer_draws_instance_sets says the programs
+/// loaded.
 bool draws_instance_sets(const FrameFlushContext &ctx) noexcept {
-  return ctx.deferred && instance_set_list_draws(view_instance_sets(ctx));
+  return renderer_draws_instance_sets() &&
+         instance_set_list_draws(view_instance_sets(ctx));
 }
 
 /// Uploads the view's changed instance sets and culls them for its camera.
@@ -496,10 +500,13 @@ bool renderer_draws_instance_sets() noexcept {
       available_row_state<GBufferPassResources>(backend.framePasses,
                                                 kGBufferIndex);
   const ForwardPrograms *forward = engine_forward_programs(backend);
+  // The deferred path draws them into its G-buffer, the forward path with
+  // the forward list program the scene captures and probes draw with too.
+  const bool gbufferDraws =
+      (gbuffer != nullptr) && (gbuffer->listProgram != kInvalidDeviceProgram);
   return backend.cvars.instanceSets.get_bool(true) &&
-         view_uses_deferred(backend) &&
-         (engine_instance_sets(backend) != nullptr) && (gbuffer != nullptr) &&
-         (gbuffer->listProgram != kInvalidDeviceProgram) &&
+         (engine_instance_sets(backend) != nullptr) &&
+         (gbufferDraws || !view_uses_deferred(backend)) &&
          (forward != nullptr) &&
          (forward->listProgram != kInvalidDeviceProgram);
 }

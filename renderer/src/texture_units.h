@@ -19,5 +19,11 @@ constexpr int kPointShadowUnitBase = 9; // 9-12: four cube slots
 constexpr int kIblIrradianceUnit = 13;
 constexpr int kIblPrefilteredUnit = 14;
 constexpr int kIblBrdfLutUnit = 15;
+// A forward program drawing an instance set's list reads the list's two
+// buffers on units 5 and 6, which only the deferred lighting samples from;
+// the G-buffer and shadow list programs read them on 14 and 15
+// (instance_list_fetch.sh, instance_cull.h).
+constexpr int kForwardListedInstancesUnit = 5;
+constexpr int kForwardListedWordsUnit = 6;
 
 } // namespace engine::renderer
