@@ -995,7 +995,9 @@ entity changes), a compute dispatch culls them against each view into a
 list of the instances it keeps, and the G-buffer (or, on the forward
 path, the opaque pass after its runs) draws the list with one indirect
 draw, so every
-instance draws and the CPU's cost does not grow with the count.
+instance draws and the CPU's cost does not grow with the count
+(`engine_bench_scatter_frame`: a still frame at 1,000,000 instances
+costs about what it does at 10,000).
 Elsewhere (`r_instance_sets` off, another shading model or alpha mode,
 a device without compute) render prep draws the
 first 2,048 instances, each culled by its own bounds and batched into

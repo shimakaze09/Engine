@@ -32,3 +32,15 @@ engine_add_test_executable(engine_bench_cvar_lookup
     PRIVATE_DEPS
     engine_core
 )
+
+# The CPU's frame with a still scatter drawn as a GPU instance set, at
+# 10,000 and at 1,000,000 instances.
+engine_add_test_executable(engine_bench_scatter_frame
+    LABELS benchmark
+    SOURCES
+    scatter_frame_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_runtime
+)
