@@ -62,6 +62,7 @@ struct FlushCVars final {
   core::CVarRef deferred{"r_deferred"};
   core::CVarRef instanceSets{"r_instance_sets"};
   core::CVarRef instanceOcclusion{"r_instance_occlusion"};
+  core::CVarRef instanceOcclusionReveal{"r_instance_occlusion_reveal"};
   core::CVarRef gbufferDebug{"r_gbuffer_debug"};
   core::CVarRef tileTableMaxDimension{"r_tile_table_max_dimension"};
   core::CVarRef ssao{"r_ssao"};

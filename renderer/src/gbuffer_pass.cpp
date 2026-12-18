@@ -7,6 +7,7 @@
 
 #include "gbuffer_pass.h"
 #include "instance_set_pass.h"
+#include "instance_set_reveal.h"
 
 #include "pass_target.h"
 #include "target_formats.h"
@@ -275,10 +276,11 @@ void draw_gbuffer_batch(GBufferDraw &draw,
 
 /// Draws the view's instance sets the set pass culled, each with one
 /// indirect draw through the instance-list program, which fetches each
-/// instance through the camera's list. A set the pass did not cull is not
-/// drawn.
-void draw_instance_sets(GBufferDraw &draw,
-                        const InstanceSetResources &sets) noexcept {
+/// instance through the camera's list: the first phase's, or with
+/// `revealed` the second phase's (instance_set_reveal.h). A set the pass
+/// did not cull is not drawn.
+void draw_instance_sets(GBufferDraw &draw, const InstanceSetResources &sets,
+                        bool revealed) noexcept {
   const FrameFlushContext &ctx = draw.ctx;
   const InstanceSetList *list = ctx.viewDesc->instanceSets;
   const RenderDevice *dev = ctx.dev;
@@ -288,7 +290,8 @@ void draw_instance_sets(GBufferDraw &draw,
   }
   const InstanceSetStorage &storage = *sets.storage;
   for (std::size_t i = 0U; (i < storage.viewCount) && (i < list->count); ++i) {
-    const InstanceCullDraw &culled = storage.viewDraws[i];
+    const InstanceCullDraw &culled =
+        revealed ? storage.revealDraws[i] : storage.viewDraws[i];
     const InstanceSetDraw &set = list->sets[i];
     const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, set.mesh);
     if ((culled.instanceCount == 0U) || (mesh == nullptr)) {
@@ -305,30 +308,45 @@ void draw_instance_sets(GBufferDraw &draw,
     draw_listed_instances(dev, mesh->geometry, culled, draw.pass.listParam);
     dev->bind_program(draw.pass.base.program);
     ++draw.ctx.frameStats.drawCalls;
-    ++draw.ctx.frameStats.instanceSetDraws;
+    ++(revealed ? draw.ctx.frameStats.instanceSetRevealDraws
+                : draw.ctx.frameStats.instanceSetDraws);
   }
 }
 
 } // namespace
 
+/// Binds the G-buffer with `ops` and the base program with the view's
+/// parameters, for draws into it.
+void begin_gbuffer_draws(FrameFlushContext &ctx, GBufferPassResources &pass,
+                         const PassAttachments &ops) noexcept {
+  bind_pass_target(
+      ctx.dev, pass_resource_target(ctx.passRes.gbufferAlbedo),
+      {0, 0, ctx.drawableWidth, ctx.drawableHeight}, ops,
+      RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
+  ctx.dev->bind_program(pass.base.program);
+  upload_view(ctx, pass.base);
+}
+
 void flush_gbuffer_pass(FrameFlushContext &ctx, GBufferPassResources &pass,
                         const InstanceSetResources *sets) noexcept {
   const RenderDevice *dev = ctx.dev;
   gpu_profiler_begin_pass(GpuPassId::GBuffer);
-  bind_pass_target(
-      dev, pass_resource_target(ctx.passRes.gbufferAlbedo),
-      {0, 0, ctx.drawableWidth, ctx.drawableHeight}, kGBufferClear,
-      RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
   // Palette contents are the frame's, so this view's pass uploads afresh.
   pass.lastBonePalette = 0xFFFFFFFFU;
-  dev->bind_program(pass.base.program);
-  upload_view(ctx, pass.base);
+  begin_gbuffer_draws(ctx, pass, kGBufferClear);
   GBufferDraw draw{ctx, pass};
   for (std::size_t i = 0U; i < ctx.opaqueBatchCount; ++i) {
     draw_gbuffer_batch(draw, ctx.backend.staticMeshBatches[i]);
   }
   if ((sets != nullptr) && (ctx.viewDesc != nullptr)) {
-    draw_instance_sets(draw, *sets);
+    draw_instance_sets(draw, *sets, false);
+    // The second phase reads the depth drawn so far, outside the target,
+    // then draws what it reveals into the G-buffer as it stands.
+    if (reveal_instance_sets(ctx)) {
+      begin_gbuffer_draws(ctx, pass, with_formats(kDrawOver, kGBufferFormats));
+      GBufferDraw revealed{ctx, pass};
+      draw_instance_sets(revealed, *sets, true);
+    }
   }
   dev->bind_program(kInvalidDeviceProgram);
   gpu_profiler_end_pass(GpuPassId::GBuffer);

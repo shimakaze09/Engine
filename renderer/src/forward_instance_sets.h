@@ -11,12 +11,13 @@ struct ForwardDraws;
 struct FrameFlushContext;
 
 /// Draws, into the forward path's bound scene target, each instance set
-/// the view's camera culled this frame (instance_set_pass.h), with the
-/// physically-based program's lights, shadows and image-based light; then
-/// binds the run's program again. Does nothing on the deferred path, where
-/// the G-buffer draws them, or where the forward list program is
-/// unavailable.
-void draw_forward_instance_sets(FrameFlushContext &ctx,
-                                ForwardDraws &draws) noexcept;
+/// the view's camera culled this frame (instance_set_pass.h), through the
+/// first phase's lists or with `revealed` the second phase's
+/// (instance_set_reveal.h), with the physically-based program's lights,
+/// shadows and image-based light; then binds the run's program again.
+/// Does nothing on the deferred path, where the G-buffer draws them, or
+/// where the forward list program is unavailable.
+void draw_forward_instance_sets(FrameFlushContext &ctx, ForwardDraws &draws,
+                                bool revealed) noexcept;
 
 } // namespace engine::renderer

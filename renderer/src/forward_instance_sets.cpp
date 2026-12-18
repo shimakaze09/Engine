@@ -37,8 +37,8 @@ void bind_list_program(const FrameFlushContext &ctx,
 
 } // namespace
 
-void draw_forward_instance_sets(FrameFlushContext &ctx,
-                                ForwardDraws &draws) noexcept {
+void draw_forward_instance_sets(FrameFlushContext &ctx, ForwardDraws &draws,
+                                bool revealed) noexcept {
   const InstanceSetResources *sets = engine_instance_sets(ctx.backend);
   const InstanceSetList *list =
       (ctx.viewDesc != nullptr) ? ctx.viewDesc->instanceSets : nullptr;
@@ -59,7 +59,8 @@ void draw_forward_instance_sets(FrameFlushContext &ctx,
                                            : math::Vec3(0.0F, 0.0F, 0.0F);
   reach.radius = std::numeric_limits<float>::max();
   for (std::size_t i = 0U; (i < storage.viewCount) && (i < list->count); ++i) {
-    const InstanceCullDraw &culled = storage.viewDraws[i];
+    const InstanceCullDraw &culled =
+        revealed ? storage.revealDraws[i] : storage.viewDraws[i];
     const InstanceSetDraw &set = list->sets[i];
     const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, set.mesh);
     if ((culled.instanceCount == 0U) || (mesh == nullptr) ||
@@ -82,7 +83,8 @@ void draw_forward_instance_sets(FrameFlushContext &ctx,
     draw_listed_instances(dev, mesh->geometry, culled, programs.listParam,
                           kForwardListedUnits);
     ++ctx.frameStats.drawCalls;
-    ++ctx.frameStats.instanceSetDraws;
+    ++(revealed ? ctx.frameStats.instanceSetRevealDraws
+                : ctx.frameStats.instanceSetDraws);
   }
   dev->bind_program(draws.bound);
 }

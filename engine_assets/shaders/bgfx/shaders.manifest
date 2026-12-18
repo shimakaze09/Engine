@@ -37,6 +37,7 @@
     { "source": "overlay.fs.sc", "type": "fragment", "output": "overlay.frag", "variants": [[]] },
     { "source": "instance_cull.cs.sc", "type": "compute", "output": "instance_cull.comp", "variants": [[]] },
     { "source": "instance_cull_occlusion.cs.sc", "type": "compute", "output": "instance_cull_occlusion.comp", "variants": [[]] },
+    { "source": "instance_reveal.cs.sc", "type": "compute", "output": "instance_reveal.comp", "variants": [[]] },
     { "source": "instance_list_args.cs.sc", "type": "compute", "output": "instance_list_args.comp", "variants": [[]] },
     { "source": "instance_list_clear.cs.sc", "type": "compute", "output": "instance_list_clear.comp", "variants": [[]] },
     { "source": "depth_pyramid_seed.cs.sc", "type": "compute", "output": "depth_pyramid_seed.comp", "variants": [[]] },
