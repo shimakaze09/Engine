@@ -225,8 +225,8 @@ constexpr ScriptFunction kEngineFunctions[] = {
     {"wait_frames", &lua_engine_wait_frames, "fun(count?: integer)"},
     {"wait_until", &lua_engine_wait_until, "fun(condition: fun(): boolean)"},
     {"require", &lua_engine_require, "fun(path: string): any"},
-    {"get_property", &lua_engine_get_property,
-     "fun(entity: Entity, name: string): any"},
+    // Declared with an overload per script property (lua_definitions.cpp).
+    {"get_property", &lua_engine_get_property, nullptr},
     {"persist", &lua_engine_persist, "fun(key: string, value: any)"},
     {"restore", &lua_engine_restore, "fun(key: string): any"},
 };

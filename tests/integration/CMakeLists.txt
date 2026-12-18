@@ -2056,7 +2056,8 @@ engine_add_test_executable(engine_integration_lua_definitions
     integration
 )
 target_compile_definitions(engine_integration_lua_definitions PRIVATE
-    ENGINE_LUA_DEFINITIONS_OUT="${CMAKE_BINARY_DIR}/lua_definitions/engine.d.lua")
+    ENGINE_LUA_DEFINITIONS_OUT="${CMAKE_BINARY_DIR}/lua_definitions/engine.d.lua"
+    ENGINE_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
 file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/lua_definitions)
 
 engine_add_test_executable(engine_integration_lua_entity_argument_report
