@@ -408,19 +408,28 @@ namespace {
 
 /// The engine-table functions this module registers.
 constexpr ScriptFunction kMeshMaterialFunctions[] = {
-    {"set_mesh", &lua_engine_set_mesh, nullptr},
+    {"set_mesh", &lua_engine_set_mesh,
+     "fun(entity: Entity, mesh: integer): boolean"},
     {"get_default_mesh_asset_id", &lua_engine_get_default_mesh_asset_id,
-     nullptr},
-    {"spawn_shape", &lua_engine_spawn_shape, nullptr},
-    {"set_albedo", &lua_engine_set_albedo, nullptr},
-    {"get_albedo", &lua_engine_get_albedo, nullptr},
-    {"get_mesh", &lua_engine_get_mesh, nullptr},
-    {"set_roughness", &lua_engine_set_roughness, nullptr},
-    {"get_roughness", &lua_engine_get_roughness, nullptr},
-    {"set_metallic", &lua_engine_set_metallic, nullptr},
-    {"get_metallic", &lua_engine_get_metallic, nullptr},
-    {"set_opacity", &lua_engine_set_opacity, nullptr},
-    {"get_opacity", &lua_engine_get_opacity, nullptr},
+
+     "fun(): integer?"},
+    {"spawn_shape", &lua_engine_spawn_shape,
+     "fun(shape: string, ...: number|vec3): Entity?"},
+    {"set_albedo", &lua_engine_set_albedo,
+     "fun(entity: Entity, r: number|vec3, g?: number, b?: number): boolean"},
+    {"get_albedo", &lua_engine_get_albedo,
+     "fun(entity: Entity): number?, number?, number?"},
+    {"get_mesh", &lua_engine_get_mesh, "fun(entity: Entity): integer?"},
+    {"set_roughness", &lua_engine_set_roughness,
+     "fun(entity: Entity, roughness: number): boolean"},
+    {"get_roughness", &lua_engine_get_roughness,
+     "fun(entity: Entity): number?"},
+    {"set_metallic", &lua_engine_set_metallic,
+     "fun(entity: Entity, metallic: number): boolean"},
+    {"get_metallic", &lua_engine_get_metallic, "fun(entity: Entity): number?"},
+    {"set_opacity", &lua_engine_set_opacity,
+     "fun(entity: Entity, opacity: number): boolean"},
+    {"get_opacity", &lua_engine_get_opacity, "fun(entity: Entity): number?"},
 };
 
 } // namespace

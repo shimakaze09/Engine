@@ -184,12 +184,17 @@ namespace {
 
 /// The engine-table functions this module registers.
 constexpr ScriptFunction kAssetFunctions[] = {
-    {"save_prefab", &lua_engine_save_prefab, nullptr},
-    {"instantiate", &lua_engine_instantiate, nullptr},
-    {"load_asset_async", &lua_engine_load_asset_async, nullptr},
-    {"is_asset_ready", &lua_engine_is_asset_ready, nullptr},
-    {"add_script_component", &lua_engine_add_script_component, nullptr},
-    {"remove_script_component", &lua_engine_remove_script_component, nullptr},
+    {"save_prefab", &lua_engine_save_prefab,
+     "fun(entity: Entity, path: string): boolean"},
+    {"instantiate", &lua_engine_instantiate, "fun(path: string): Entity?"},
+    {"load_asset_async", &lua_engine_load_asset_async,
+     "fun(path: string, priority?: integer): integer?"},
+    {"is_asset_ready", &lua_engine_is_asset_ready,
+     "fun(handle: integer): boolean"},
+    {"add_script_component", &lua_engine_add_script_component,
+     "fun(entity: Entity, path: string): boolean"},
+    {"remove_script_component", &lua_engine_remove_script_component,
+     "fun(entity: Entity): boolean"},
 };
 
 } // namespace

@@ -304,20 +304,24 @@ namespace {
 /// The engine-table functions this module registers.
 constexpr ScriptFunction kEntityLifecycleFunctions[] = {
     {"log", &lua_engine_log, "fun(message: any)"},
-    {"spawn_entity", &lua_engine_spawn_entity, nullptr},
+    {"spawn_entity", &lua_engine_spawn_entity, "fun(): Entity?"},
     {"destroy_entity", &lua_engine_destroy_entity,
      "fun(entity: Entity): boolean"},
     {"set_name", &lua_engine_set_name,
      "fun(entity: Entity, name: string): boolean"},
-    {"get_name", &lua_engine_get_name, nullptr},
+    {"get_name", &lua_engine_get_name, "fun(entity: Entity): string?"},
     {"find_entity_by_name", &lua_engine_find_by_name,
      "fun(name: string): Entity?"},
-    {"clone_entity", &lua_engine_clone_entity, nullptr},
-    {"add_tag", &lua_engine_add_tag, nullptr},
-    {"remove_tag", &lua_engine_remove_tag, nullptr},
-    {"has_tag", &lua_engine_has_tag, nullptr},
-    {"get_tags", &lua_engine_get_tags, nullptr},
-    {"find_entities_by_tag", &lua_engine_find_entities_by_tag, nullptr},
+    {"clone_entity", &lua_engine_clone_entity, "fun(entity: Entity): Entity?"},
+    {"add_tag", &lua_engine_add_tag,
+     "fun(entity: Entity, tag: string): boolean, string?"},
+    {"remove_tag", &lua_engine_remove_tag,
+     "fun(entity: Entity, tag: string): boolean"},
+    {"has_tag", &lua_engine_has_tag,
+     "fun(entity: Entity, tag: string): boolean"},
+    {"get_tags", &lua_engine_get_tags, "fun(entity: Entity): string[]?"},
+    {"find_entities_by_tag", &lua_engine_find_entities_by_tag,
+     "fun(tag: string): Entity[], integer"},
 };
 
 } // namespace

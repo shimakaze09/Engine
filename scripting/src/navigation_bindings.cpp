@@ -195,10 +195,16 @@ namespace {
 
 /// The engine-table functions this module registers.
 constexpr ScriptFunction kNavigationFunctions[] = {
-    {"find_path", &lua_engine_find_path, nullptr},
-    {"set_nav_destination", &lua_engine_set_nav_destination, nullptr},
-    {"stop_nav_agent", &lua_engine_stop_nav_agent, nullptr},
-    {"nav_agent_status", &lua_engine_nav_agent_status, nullptr},
+    {"find_path", &lua_engine_find_path,
+     "fun(sx: number|vec3, sy?: number|vec3, sz?: number, ex?: number|vec3, "
+     "ey?: number, ez?: number): {x: number, y: number, z: number}[]?, "
+     "string?"},
+    {"set_nav_destination", &lua_engine_set_nav_destination,
+     "fun(entity: Entity, x: number|vec3, y?: number, z?: number): boolean"},
+    {"stop_nav_agent", &lua_engine_stop_nav_agent,
+     "fun(entity: Entity): boolean"},
+    {"nav_agent_status", &lua_engine_nav_agent_status,
+     "fun(entity: Entity): string?, string?, number?"},
 };
 
 } // namespace

@@ -90,9 +90,9 @@ namespace {
 
 /// The engine-table functions this module registers.
 constexpr ScriptFunction kSceneFunctions[] = {
-    {"save_scene", &lua_engine_save_scene, nullptr},
-    {"load_scene", &lua_engine_load_scene, nullptr},
-    {"new_scene", &lua_engine_new_scene, nullptr},
+    {"save_scene", &lua_engine_save_scene, "fun(path: string): boolean"},
+    {"load_scene", &lua_engine_load_scene, "fun(path: string)"},
+    {"new_scene", &lua_engine_new_scene, "fun()"},
 };
 
 } // namespace

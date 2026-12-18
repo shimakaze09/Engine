@@ -338,19 +338,36 @@ namespace {
 
 /// The engine-table functions this module registers.
 constexpr ScriptFunction kCameraFunctions[] = {
-    {"get_active_camera", &lua_engine_get_active_camera, nullptr},
-    {"camera_shake", &lua_engine_camera_shake, nullptr},
-    {"add_spring_arm", &lua_engine_add_spring_arm, nullptr},
-    {"get_spring_arm", &lua_engine_get_spring_arm, nullptr},
-    {"add_camera_component", &lua_engine_add_camera_component, nullptr},
-    {"get_camera_component", &lua_engine_get_camera_component, nullptr},
-    {"remove_camera_component", &lua_engine_remove_camera_component, nullptr},
+    {"get_active_camera", &lua_engine_get_active_camera,
+     "fun(): number?, number?, number?, number?, number?, number?, number?"},
+    {"camera_shake", &lua_engine_camera_shake,
+     "fun(amplitude: number, frequency: number, duration: number, decay?: "
+     "number): boolean"},
+    {"add_spring_arm", &lua_engine_add_spring_arm,
+     "fun(entity: Entity, arm_length: number, x: number|vec3, y?: number, z?: "
+     "number, lag_speed?: number, collision?: boolean): boolean"},
+    {"get_spring_arm", &lua_engine_get_spring_arm,
+     "fun(entity: Entity): number?, number?, number?, number?, number?, "
+     "number?"},
+    {"add_camera_component", &lua_engine_add_camera_component,
+     "fun(entity: Entity, fov_radians: number, near_plane: number, far_plane: "
+     "number, priority: number, blend_speed?: number, active?: boolean, "
+     "projection?: \"perspective\"|\"orthographic\", orthographic_size?: "
+     "number): boolean"},
+    {"get_camera_component", &lua_engine_get_camera_component,
+     "fun(entity: Entity): number?, number?, number?, number?, number?, "
+     "boolean?, string?, number?"},
+    {"remove_camera_component", &lua_engine_remove_camera_component,
+     "fun(entity: Entity): boolean"},
     {"set_camera_component_active", &lua_engine_set_camera_component_active,
-     nullptr},
+
+     "fun(entity: Entity, active: boolean): boolean"},
     {"set_camera_component_priority", &lua_engine_set_camera_component_priority,
-     nullptr},
+
+     "fun(entity: Entity, priority: number): boolean"},
     {"set_camera_component_blend_speed",
-     &lua_engine_set_camera_component_blend_speed, nullptr},
+     &lua_engine_set_camera_component_blend_speed,
+     "fun(entity: Entity, blend_speed: number): boolean"},
 };
 
 } // namespace
