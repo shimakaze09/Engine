@@ -356,8 +356,12 @@ bool write_get_property(DefinitionText &out,
   out << "---`entity`'s value of its script property `name`, or nil when no "
          "script of it declares one.\n";
   if (!scripts.empty()) {
-    const std::unique_ptr<char[]> buffer(
-        new (std::nothrow) char[kMaxScriptBytes]);
+    // WORKAROUND: clang-cl 22 in C++23 constant-evaluates a const local's
+    // nothrow new and, for an array past its 2^20-element evaluation limit,
+    // folds the null check below to true though the allocation succeeds.
+    // The buffer stays non-const until clang treats that limit as "not a
+    // constant" rather than as a null result.
+    std::unique_ptr<char[]> buffer(new (std::nothrow) char[kMaxScriptBytes]);
     const std::unique_ptr<ScriptPropertySchema> schema(
         new (std::nothrow) ScriptPropertySchema());
     if ((buffer == nullptr) || (schema == nullptr)) {
