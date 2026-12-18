@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "engine/math/quat.h"
 #include "engine/math/vec2.h"
 #include "engine/math/vec3.h"
@@ -30,5 +32,11 @@ void push_quat_value(lua_State *state, const math::Quat &value) noexcept;
 bool to_vec2_value(lua_State *state, int index, math::Vec2 *out) noexcept;
 bool to_vec3_value(lua_State *state, int index, math::Vec3 *out) noexcept;
 bool to_quat_value(lua_State *state, int index, math::Quat *out) noexcept;
+
+/// The LuaLS signature of `name` in the global table of the math value
+/// `type` ("vec2", "vec3" or "quat"), or nullptr when it declares none.
+/// Static storage; no allocation.
+const char *math_function_signature(std::string_view type,
+                                    std::string_view name) noexcept;
 
 } // namespace engine::scripting

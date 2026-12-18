@@ -47,18 +47,12 @@ bool holds(const std::string &text, const char *line) {
   return text.find(line) != std::string::npos;
 }
 
-/// Counts the engine functions, in the engine class and its namespaces,
-/// written as the untyped fun(...): any. The math value classes are not
-/// engine functions: their methods are declared by their metatables.
-std::size_t untyped_engine_functions(const std::string &text) {
+/// Counts the functions written as the untyped fun(...): any.
+std::size_t untyped_functions(const std::string &text) {
   std::size_t count = 0U;
-  bool inEngine = false;
   std::istringstream lines(text);
   for (std::string line; std::getline(lines, line);) {
-    if (line.rfind("---@class ", 0) == 0) {
-      const std::string name = line.substr(10);
-      inEngine = (name == "engine") || name.ends_with("Namespace");
-    } else if (inEngine && line.ends_with(" fun(...): any")) {
+    if (line.ends_with(" fun(...): any")) {
       ++count;
     }
   }
@@ -77,8 +71,13 @@ void check_contents(engine::tests::TestContext &ctx, const std::string &text) {
   ctx.check(holds(text, "---@class engine\n"), "the engine class is there");
   ctx.check(holds(text, "---@field is_alive fun(entity: Entity): boolean\n"),
             "a generated binding carries its annotation's signature");
-  ctx.check(untyped_engine_functions(text) == 0U,
-            "every engine function declares its signature");
+  ctx.check(untyped_functions(text) == 0U,
+            "every function declares its signature");
+  ctx.check(holds(text, "---@field dot fun(self: vec3, other: vec3): number\n"),
+            "a math value's method carries its signature");
+  ctx.check(holds(text, "---@overload fun(x: number, y: number, z: number): "
+                        "vec3\n"),
+            "a math value's constructor takes its components");
   ctx.check(holds(text, "---@class Transform\n---@field position vec3\n"),
             "a component's class holds its reflected fields");
   ctx.check(holds(text, "---@overload fun(entity: Entity, type: "

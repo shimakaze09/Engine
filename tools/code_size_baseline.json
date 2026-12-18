@@ -1127,9 +1127,6 @@
    }
   },
   "scripting/src/lua_math_values.cpp": {
-   "install_math_values": {
-    "lines": [83]
-   },
    "install_type": {
     "parameters": [9]
    }
