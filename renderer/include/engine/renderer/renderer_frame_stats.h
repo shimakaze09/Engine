@@ -21,11 +21,16 @@ struct RendererFrameStats final {
   float gpuAutoExposureMs = 0.0F;
   /// The decals the decal pass drew, one draw each, and the time it took.
   std::uint32_t decalDraws = 0U;
-  /// The instance sets the G-buffer drew, one indirect draw each.
+  /// The instance sets the G-buffer drew, one indirect draw each, and the
+  /// second occlusion phase's draws of what the first set aside, one more
+  /// for each set whose camera cull tested the depth pyramid.
   std::uint32_t instanceSetDraws = 0U;
+  std::uint32_t instanceSetRevealDraws = 0U;
   /// The camera's culls of instance sets that also tested the view's last
-  /// frame of depth (r_instance_occlusion), one per set.
+  /// frame of depth (r_instance_occlusion), one per set, and the second
+  /// phases that tested what those set aside against this frame's.
   std::uint32_t instanceSetOccludedCulls = 0U;
+  std::uint32_t instanceSetReveals = 0U;
   /// The instance sets the directional cascades drew, one indirect draw
   /// per set and cascade.
   std::uint32_t instanceSetShadowDraws = 0U;

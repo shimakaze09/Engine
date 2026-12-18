@@ -9,9 +9,11 @@
 #include <cstdint>
 #include <memory>
 
+#include "depth_pyramid.h"
 #include "instance_cull.h"
 
 #include "engine/renderer/instance_set.h"
+#include "engine/renderer/render_view.h"
 #include "engine/renderer/scene_capture.h"
 #include "engine/renderer/shadow_map.h"
 
@@ -25,7 +27,10 @@ struct FrameFlushContext;
 /// faces (view kInstanceSetPointView + slot * 6 + face), each scene
 /// capture (kInstanceSetCaptureView + capture) and the reflection probe
 /// baking this frame (kInstanceSetProbeView; one bakes a frame, its six
-/// faces sharing the list), each into its own list and draw.
+/// faces sharing the list), each into its own list and draw; and the
+/// camera's two-phase occlusion lists: what its first phase found behind
+/// last frame's depth (kInstanceSetOccludedView, which no pass draws) and
+/// what its second phase found no longer hidden (kInstanceSetRevealedView).
 inline constexpr std::uint32_t kInstanceSetCascadeView = 1U;
 inline constexpr std::uint32_t kInstanceSetSpotView =
     kInstanceSetCascadeView + static_cast<std::uint32_t>(kShadowCascadeCount);
@@ -36,7 +41,12 @@ inline constexpr std::uint32_t kInstanceSetCaptureView =
     (6U * static_cast<std::uint32_t>(kMaxPointShadowLights));
 inline constexpr std::uint32_t kInstanceSetProbeView =
     kInstanceSetCaptureView + static_cast<std::uint32_t>(kMaxSceneCaptures);
-inline constexpr std::uint32_t kInstanceSetViews = kInstanceSetProbeView + 1U;
+inline constexpr std::uint32_t kInstanceSetOccludedView =
+    kInstanceSetProbeView + 1U;
+inline constexpr std::uint32_t kInstanceSetRevealedView =
+    kInstanceSetOccludedView + 1U;
+inline constexpr std::uint32_t kInstanceSetViews =
+    kInstanceSetRevealedView + 1U;
 
 static_assert(kMaxInstanceSetInstances <= kMaxInstanceCullValue,
               "a full set's count travels as a float uniform held whole");
@@ -84,12 +94,25 @@ struct InstanceSetStorage final {
   std::array<InstanceCullDraw, kMaxInstanceSets> probeDraws =
       std::array<InstanceCullDraw, kMaxInstanceSets>();
   std::size_t probeCount = 0U;
+  /// For each entry of the current view's list whose camera cull tested
+  /// last frame's depth: its second phase's draw (kInstanceSetRevealedView),
+  /// valid (instanceCount above zero) once the reveal is recorded; and
+  /// whether any entry's first phase tested that depth.
+  std::array<InstanceCullDraw, kMaxInstanceSets> revealDraws =
+      std::array<InstanceCullDraw, kMaxInstanceSets>();
+  bool revealPending = false;
+  /// Each render view's depth pyramid, the camera's occluder for its next
+  /// frame and for its second phase.
+  std::array<DepthPyramidView, kMaxRenderViews> pyramids =
+      std::array<DepthPyramidView, kMaxRenderViews>();
 };
 
-/// The pass's state: the culling program and the storage.
+/// The pass's state: the culling and depth pyramid programs and the
+/// storage.
 struct InstanceSetResources final {
   bool available = false;
   InstanceCullProgram cull{};
+  DepthPyramidProgram pyramid{};
   std::unique_ptr<InstanceSetStorage> storage{};
   /// Whether a skipped set has been reported this session.
   bool warnedSkipped = false;
@@ -168,11 +191,13 @@ bool instance_set_list_draws(const InstanceSetList *list) noexcept;
 /// layers, or on an overlay layer, is not culled and so not drawn. A set
 /// past kMaxInstanceSetInstances, one the slots cannot hold, or one whose
 /// buffers the device refuses is skipped with one warning a session. Render
-/// thread; allocates no host memory. With `occlusion`, each set also drops
-/// the instances the view's depth pyramid hides (record_instance_cull),
-/// counted in RendererFrameStats::instanceSetOccludedCulls.
+/// thread; allocates no host memory. While r_instance_occlusion is on and
+/// the view built a depth pyramid last frame, each set's cull is the
+/// first phase of the two-phase occlusion cull: it also sets aside the
+/// instances that pyramid hides (record_instance_cull), for
+/// reveal_instance_sets to test again, counted in
+/// RendererFrameStats::instanceSetOccludedCulls.
 void flush_instance_set_pass(FrameFlushContext &ctx, InstanceSetResources &pass,
-                             const InstanceSetList &list,
-                             const InstanceOcclusion *occlusion) noexcept;
+                             const InstanceSetList &list) noexcept;
 
 } // namespace engine::renderer

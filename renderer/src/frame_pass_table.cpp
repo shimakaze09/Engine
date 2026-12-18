@@ -12,7 +12,6 @@
 #include "debug_overlay_pass.h"
 #include "decal_pass.h"
 #include "deferred_lighting_pass.h"
-#include "depth_pyramid.h"
 #include "dof_pass.h"
 #include "forward_over_pass.h"
 #include "forward_programs.h"
@@ -88,25 +87,11 @@ bool draws_instance_sets(const FrameFlushContext &ctx) noexcept {
          instance_set_list_draws(view_instance_sets(ctx));
 }
 
-/// The depth pyramid row's state for the view being drawn, while the row
-/// can run; null otherwise. Defined below the table.
-const DepthPyramidView *current_depth_pyramid(FramePassSet &set,
-                                              std::size_t view) noexcept;
-
-/// Uploads the view's changed instance sets and culls them for its
-/// camera, against its last frame's depth pyramid where it has one.
+/// Uploads the view's changed instance sets and culls them for its camera.
 void run_instance_sets(FrameFlushContext &ctx) noexcept {
-  InstanceOcclusion occlusion{};
-  const DepthPyramidView *pyramid =
-      current_depth_pyramid(ctx.backend.framePasses, ctx.backend.currentView);
-  const bool occludes =
-      ctx.backend.cvars.instanceOcclusion.get_bool(false) &&
-      (pyramid != nullptr) &&
-      depth_pyramid_occlusion(*pyramid, ctx.backend.view().renderedFrames,
-                              *ctx.dev, &occlusion);
-  flush_instance_set_pass(
-      ctx, frame_pass_state<InstanceSetResources>(ctx.passState),
-      *view_instance_sets(ctx), occludes ? &occlusion : nullptr);
+  flush_instance_set_pass(ctx,
+                          frame_pass_state<InstanceSetResources>(ctx.passState),
+                          *view_instance_sets(ctx));
 }
 
 constexpr FramePassLifecycle kInstanceSetState =
@@ -207,27 +192,6 @@ constexpr const char *kForwardPathRow = "forward path";
 /// The instance-set row, whose state engine_instance_sets finds.
 constexpr const char *kInstanceSetRow = "instance sets";
 bool is_forward(const FrameFlushContext &ctx) noexcept { return !ctx.deferred; }
-
-/// The view's opaque depth reduced for its next frame's instance cull,
-/// while it draws instance sets and r_instance_occlusion is on.
-bool builds_depth_pyramid(const FrameFlushContext &ctx) noexcept {
-  return draws_instance_sets(ctx) && depth_pyramid_wanted(ctx);
-}
-
-void run_depth_pyramid(FrameFlushContext &ctx) noexcept {
-  flush_depth_pyramid_pass(
-      ctx, frame_pass_state<DepthPyramidProgram>(ctx.passState),
-      frame_pass_state<DepthPyramidView>(ctx.passViewState));
-}
-
-constexpr FramePassLifecycle kDepthPyramidState =
-    with_frame_pass_view_state<DepthPyramidView, &release_depth_pyramid_view>(
-        make_frame_pass_lifecycle<DepthPyramidProgram, &init_depth_pyramid_pass,
-                                  &resolve_depth_pyramid_pass,
-                                  &release_depth_pyramid_pass>());
-
-/// The depth pyramid row, whose view state the instance-set row reads.
-constexpr const char *kDepthPyramidRow = "depth pyramid";
 bool occludes(const FrameFlushContext &ctx) noexcept {
   return ctx.deferred &&
          ssao_active(frame_pass_state<SsaoPassResources>(ctx.passState), ctx);
@@ -425,7 +389,7 @@ constexpr const char *kPresentRow = "present";
 // Scene captures render forward-lit offscreen and read the shadow maps,
 // so they run after the shadows and before the main passes, whose shadow
 // and tile state they must not disturb.
-constexpr std::array<FramePass, 23> kEnginePasses{{
+constexpr std::array<FramePass, 22> kEnginePasses{{
     {kInstanceSetRow, 0U, 0U, &draws_instance_sets, &run_instance_sets,
      kInstanceSetState},
     {"shadows", 0U, kShadowMaps, nullptr, &run_shadows, kShadowState},
@@ -441,8 +405,6 @@ constexpr std::array<FramePass, 23> kEnginePasses{{
     {"sky", kSceneDepth, kSceneColor, &sky_drawn, &flush_sky_pass},
     {"forward over", kShadowMaps | kSceneDepth, kSceneColor | kSceneDepth,
      &draws_forward_over, &run_forward_over},
-    {kDepthPyramidRow, kSceneDepth, 0U, &builds_depth_pyramid,
-     &run_depth_pyramid, kDepthPyramidState},
     {"particles", kSceneDepth, kSceneColor, nullptr, &run_particles,
      kParticleState},
     {"debug overlay", kSceneDepth, kSceneColor, &draws_overlays,
@@ -480,9 +442,6 @@ constexpr std::size_t kGBufferIndex = row_index(kGBufferRow);
 constexpr std::size_t kDeferredPathIndex = row_index(kDeferredPathRow);
 constexpr std::size_t kForwardPathIndex = row_index(kForwardPathRow);
 constexpr std::size_t kInstanceSetIndex = row_index(kInstanceSetRow);
-constexpr std::size_t kDepthPyramidIndex = row_index(kDepthPyramidRow);
-static_assert(kDepthPyramidIndex > kInstanceSetIndex,
-              "a view's cull reads the pyramid its previous frame built");
 constexpr std::size_t kPresentIndex = row_index(kPresentRow);
 static_assert(kPresentIndex < kEnginePasses.size(),
               "the suites that blit to the back buffer read the present "
@@ -506,17 +465,6 @@ const State *available_row_state(const FramePassSet &set,
   }
   return std::launder(static_cast<const State *>(
       static_cast<const void *>(set.storage.data() + set.offsets[index])));
-}
-
-const DepthPyramidView *current_depth_pyramid(FramePassSet &set,
-                                              std::size_t view) noexcept {
-  if (!set.initialized || !set.available[kDepthPyramidIndex]) {
-    return nullptr;
-  }
-  const void *state = frame_pass_set_view_state(set, kDepthPyramidIndex, view);
-  return (state != nullptr)
-             ? std::launder(static_cast<const DepthPyramidView *>(state))
-             : nullptr;
 }
 
 } // namespace

@@ -1,12 +1,13 @@
-// Declares the depth pyramid pass: after a view's opaque surfaces are
-// drawn, two compute programs reduce its scene depth into a mip chain of
-// the farthest depth under each texel (depth_pyramid_seed.cs.sc, then
-// depth_pyramid_reduce.cs.sc for each level), which the next frame's
-// instance culling tests boxes against (instance_occlusion.sh): the
-// hierarchical-Z occlusion of Unreal's HZB and Nanite's previous-frame
-// test. The view's pyramid keeps the view-projection it was drawn with
-// and the frame it was built on, so the cull reprojects through last
-// frame's camera and never reads a pyramid older than that.
+// Declares a view's depth pyramid: two compute programs reduce its scene
+// depth into a mip chain of the farthest depth under each texel
+// (depth_pyramid_seed.cs.sc, then depth_pyramid_reduce.cs.sc for each
+// level), which instance culling tests boxes against
+// (instance_occlusion.sh): the hierarchical-Z occlusion of Unreal's HZB
+// and Nanite. The instance-set pass builds it after the first phase of
+// the camera's sets is drawn (instance_set_reveal.h) and keeps it for the
+// next frame's first phase; it keeps the view-projection it was drawn
+// with and the frame it was built on, so a cull reprojects through that
+// camera and never reads a pyramid older than one frame.
 
 #pragma once
 
@@ -35,20 +36,20 @@ struct DepthPyramidProgram final {
 };
 
 /// Loads the programs. Soft-fail: without compute, or with a program or
-/// parameter missing, the pass is unavailable, logs why and returns
-/// false, and instance sets cull by frustum only. Cold, render thread.
-bool init_depth_pyramid_pass(DepthPyramidProgram &program,
-                             const RenderDevice *dev) noexcept;
+/// parameter missing, they are unavailable, logs why and returns false,
+/// and instance sets cull by frustum only. Cold, render thread.
+bool init_depth_pyramid_program(DepthPyramidProgram &program,
+                                const RenderDevice *dev) noexcept;
 
 /// Re-reads the programs and their parameters after a shader reload;
-/// false, with the pass unavailable, when one is gone.
-bool resolve_depth_pyramid_pass(DepthPyramidProgram &program,
-                                const RenderDevice *dev) noexcept;
+/// false, with them unavailable, when one is gone.
+bool resolve_depth_pyramid_program(DepthPyramidProgram &program,
+                                   const RenderDevice *dev) noexcept;
 
 /// Destroys the programs; each view's pyramid goes with
 /// release_depth_pyramid_view.
-void release_depth_pyramid_pass(DepthPyramidProgram &program,
-                                const RenderDevice *dev) noexcept;
+void release_depth_pyramid_program(DepthPyramidProgram &program,
+                                   const RenderDevice *dev) noexcept;
 
 /// A side of a depth's pyramid's level 0: the side rounded down to a power
 /// of two, so every level after halves exactly, as the device's mip chain
@@ -104,23 +105,22 @@ struct DepthPyramidView final {
 void release_depth_pyramid_view(DepthPyramidView &view,
                                 const RenderDevice *dev) noexcept;
 
-/// Whether r_instance_occlusion asks for the view's pyramid; the pass
-/// builds it only for a view that draws instance sets.
-bool depth_pyramid_wanted(const FrameFlushContext &ctx) noexcept;
+/// Reduces the view's current scene depth into its pyramid, outside any
+/// target, and records the frame and the unjittered view-projection it
+/// was drawn with; false, the view keeping no pyramid, when it cannot be
+/// made. Render thread; allocates a device texture only when the view's
+/// size changes.
+bool build_depth_pyramid(FrameFlushContext &ctx,
+                         const DepthPyramidProgram &program,
+                         DepthPyramidView &view) noexcept;
 
-/// Reduces the view's current scene depth into its pyramid and records
-/// the frame and the unjittered view-projection it was drawn with; a view
-/// whose pyramid cannot be made keeps none. Render thread.
-void flush_depth_pyramid_pass(FrameFlushContext &ctx,
-                              const DepthPyramidProgram &program,
-                              DepthPyramidView &view) noexcept;
-
-/// The occlusion the camera's cull this frame tests against `view`'s
-/// pyramid, for `dev`'s conventions; false when the pyramid was not built
-/// on the view's previous frame, `frame` being the current one, so no
-/// stale depth culls. Pure.
+/// The occlusion a cull tests against `view`'s pyramid, for `dev`'s
+/// conventions, setting what it hides aside in `occludedView`; false when
+/// the pyramid was not built on the view's frame `frame`, so no stale
+/// depth culls. Pure.
 bool depth_pyramid_occlusion(const DepthPyramidView &view, std::uint64_t frame,
                              const RenderDevice &dev,
+                             std::uint32_t occludedView,
                              InstanceOcclusion *out) noexcept;
 
 } // namespace engine::renderer

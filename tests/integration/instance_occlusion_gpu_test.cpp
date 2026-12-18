@@ -9,7 +9,11 @@
 //     drawn unculled: every cube wholly behind it is dropped, and the
 //     cubes beside it, in front of it and straddling its edge are kept;
 //   * culling the same set by the frustum alone draws the hidden cubes
-//     too, so the occlusion test is what dropped them.
+//     too, so the occlusion test is what dropped them;
+//   * the second phase (record_instance_reveal), testing what the first
+//     set aside against a pyramid rebuilt from a depth without the wall,
+//     draws exactly the hidden cubes, and against the wall's pyramid again
+//     draws none.
 //
 // The wall sits above the view's centre and the cubes are laid out
 // unevenly, so a pyramid read upside down culls the wrong cubes.
@@ -42,8 +46,12 @@ using engine::tests::CapturedFrame;
 /// depth texels each way.
 constexpr std::int32_t kSize = 120;
 
-/// Views each probe set's lists hold.
-constexpr std::uint32_t kViews = 1U;
+/// Views each probe set's lists hold: the first phase's, the instances it
+/// sets aside, and the second phase's.
+constexpr std::uint32_t kFirstView = 0U;
+constexpr std::uint32_t kOccludedView = 1U;
+constexpr std::uint32_t kRevealedView = 2U;
+constexpr std::uint32_t kViews = 3U;
 
 // clang-format off
 /// A unit cube about the origin, and its twelve triangles.
@@ -139,8 +147,9 @@ struct InstanceSet final {
   r::DeviceStorageBufferHandle arguments{};
   std::uint32_t count = 0U;
 
-  r::InstanceCullDraw draw() const noexcept {
+  r::InstanceCullDraw draw(std::uint32_t view = kFirstView) const noexcept {
     r::InstanceCullDraw d{};
+    d.view = view;
     d.instances = instances;
     d.words = words;
     d.arguments = arguments;
@@ -216,10 +225,11 @@ struct Probe final {
   InstanceSet wall{};
   InstanceSet all{};
   InstanceSet visible{};
+  InstanceSet hidden{};
 
   void destroy(const r::RenderDevice &dev) noexcept {
     r::release_instance_cull(cull, &dev);
-    r::release_depth_pyramid_pass(reduce, &dev);
+    r::release_depth_pyramid_program(reduce, &dev);
     r::release_depth_pyramid(pyramid, &dev);
     dev.destroy_render_target(depth.target);
     dev.destroy_texture(depth.color);
@@ -228,7 +238,7 @@ struct Probe final {
     dev.destroy_geometry(cube);
     dev.destroy_buffer(vertices);
     dev.destroy_buffer(indices);
-    for (const InstanceSet *set : {&wall, &all, &visible}) {
+    for (const InstanceSet *set : {&wall, &all, &visible, &hidden}) {
       set->destroy(dev);
     }
   }
@@ -278,14 +288,17 @@ r::DeviceGeometryHandle create_cube(const r::RenderDevice &dev,
 }
 
 bool create_sets(const r::RenderDevice &dev, Probe *probe) {
-  std::vector<InstanceElements> all = hidden_cubes();
+  const std::vector<InstanceElements> hidden = hidden_cubes();
   const std::vector<InstanceElements> visible = visible_cubes();
+  std::vector<InstanceElements> all = hidden;
   all.insert(all.end(), visible.begin(), visible.end());
   probe->wall = create_set(dev, {kWall});
   probe->all = create_set(dev, all);
   probe->visible = create_set(dev, visible);
+  probe->hidden = create_set(dev, hidden);
   bool sets = true;
-  for (const InstanceSet *set : {&probe->wall, &probe->all, &probe->visible}) {
+  for (const InstanceSet *set :
+       {&probe->wall, &probe->all, &probe->visible, &probe->hidden}) {
     sets = sets && (set->words != r::kInvalidDeviceStorageBuffer) &&
            (set->arguments != r::kInvalidDeviceStorageBuffer) &&
            r::record_instance_list_clear(&dev, probe->cull, set->words, kViews);
@@ -297,7 +310,7 @@ bool create_probe(const r::RenderDevice &dev, Probe *probe) {
   const bool culls = r::init_instance_cull(probe->cull, &dev) &&
                      probe->cull.occlusion.available;
   const bool reduces =
-      r::init_depth_pyramid_pass(probe->reduce, &dev) &&
+      r::init_depth_pyramid_program(probe->reduce, &dev) &&
       r::ensure_depth_pyramid(probe->pyramid, &dev, kSize, kSize);
   probe->depth = create_depth_target(dev);
   probe->draw = link_draw(dev);
@@ -327,9 +340,11 @@ m::Frustum keep_everything() noexcept {
   return frustum;
 }
 
-/// Draws `set`'s list white through `camera` into the bound target.
+/// Draws `set`'s list of `view` white through `camera` into the bound
+/// target.
 void draw_list(const r::RenderDevice &dev, const Probe &probe,
-               const InstanceSet &set, const m::Mat4 &camera) noexcept {
+               const InstanceSet &set, const m::Mat4 &camera,
+               std::uint32_t view = kFirstView) noexcept {
   dev.set_viewport(0, 0, kSize, kSize);
   dev.clear(r::ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
   dev.apply_render_state(r::RenderState{
@@ -338,8 +353,23 @@ void draw_list(const r::RenderDevice &dev, const Probe &probe,
   dev.set_param_mat4(probe.viewProjection, &camera.columns[0].x);
   const float white[4] = {1.0F, 1.0F, 1.0F, 1.0F};
   dev.set_param_vec4(probe.color, white);
-  r::draw_listed_instances(&dev, probe.cube, set.draw(), probe.list);
+  r::draw_listed_instances(&dev, probe.cube, set.draw(view), probe.list);
   dev.bind_program(r::kInvalidDeviceProgram);
+}
+
+/// Reduces the depth target, cleared and with the wall drawn into it when
+/// `wall`, into the pyramid.
+void record_depth(const r::RenderDevice &dev, const Probe &probe,
+                  const View &camera, bool wall) noexcept {
+  dev.bind_render_target(probe.depth.target);
+  if (wall) {
+    draw_list(dev, probe, probe.wall, camera.viewProjection);
+  } else {
+    dev.set_viewport(0, 0, kSize, kSize);
+    dev.clear(r::ClearFlags::ColorDepth, 0.0F, 0.0F, 0.0F, 1.0F);
+  }
+  static_cast<void>(r::record_depth_pyramid(&dev, probe.reduce, probe.pyramid,
+                                            probe.depth.depth));
 }
 
 /// Draws the wall into the depth target and reduces its depth into the
@@ -348,12 +378,10 @@ r::InstanceOcclusion record_wall(const r::RenderDevice &dev, const Probe &probe,
                                  const View &camera) noexcept {
   static_cast<void>(r::record_instance_cull(&dev, probe.cull, probe.wall.draw(),
                                             keep_everything()));
-  dev.bind_render_target(probe.depth.target);
-  draw_list(dev, probe, probe.wall, camera.viewProjection);
-  static_cast<void>(r::record_depth_pyramid(&dev, probe.reduce, probe.pyramid,
-                                            probe.depth.depth));
+  record_depth(dev, probe, camera, true);
   r::InstanceOcclusion occlusion{};
   occlusion.pyramid = probe.pyramid.texture;
+  occlusion.occludedView = kOccludedView;
   occlusion.levels = probe.pyramid.levels;
   occlusion.width = probe.pyramid.width;
   occlusion.height = probe.pyramid.height;
@@ -394,6 +422,27 @@ bool render(const r::RenderDevice &dev, const Probe &probe,
                                             occluded ? &occlusion : nullptr));
   dev.bind_render_target(r::kBackBufferTarget);
   draw_list(dev, probe, set, camera.viewProjection);
+  // What the cull set aside is not carried into the next frame.
+  static_cast<void>(
+      r::record_instance_list_clear(&dev, probe.cull, set.words, kViews));
+  return read_back(out);
+}
+
+/// Culls every cube against the wall's pyramid, then rebuilds the pyramid
+/// with the wall still drawn when `wall`, else without it, tests what the
+/// first phase set aside against it, draws what that second phase
+/// revealed onto the back buffer and reads it back.
+bool render_revealed(const r::RenderDevice &dev, const Probe &probe,
+                     const View &camera, bool wall,
+                     CapturedFrame *out) noexcept {
+  const r::InstanceOcclusion occlusion = record_wall(dev, probe, camera);
+  static_cast<void>(r::record_instance_cull(&dev, probe.cull, probe.all.draw(),
+                                            camera.frustum, &occlusion));
+  record_depth(dev, probe, camera, wall);
+  static_cast<void>(r::record_instance_reveal(
+      &dev, probe.cull, probe.all.draw(kRevealedView), occlusion));
+  dev.bind_render_target(r::kBackBufferTarget);
+  draw_list(dev, probe, probe.all, camera.viewProjection, kRevealedView);
   return read_back(out);
 }
 
@@ -413,6 +462,37 @@ Comparison compare(const CapturedFrame &a, const CapturedFrame &b) noexcept {
     }
   }
   return result;
+}
+
+/// The second phase draws what the first set aside where the rebuilt
+/// depth no longer hides it, and nothing where it still does.
+int check_reveal(const r::RenderDevice &dev, const Probe &probe,
+                 const View &camera) noexcept {
+  CapturedFrame revealed{};
+  CapturedFrame hidden{};
+  CapturedFrame stillHidden{};
+  if (!render_revealed(dev, probe, camera, false, &revealed) ||
+      !render(dev, probe, probe.hidden, camera, false, &hidden) ||
+      !render_revealed(dev, probe, camera, true, &stillHidden)) {
+    std::printf("SKIPPED: the device returned no back-buffer readback\n");
+    return -1;
+  }
+  const Comparison same = compare(revealed, hidden);
+  const Comparison none = compare(stillHidden, hidden);
+  std::printf("instance_occlusion_gpu_test: revealed, %d pixels lit, %d "
+              "differ from the hidden cubes; still hidden, %d lit\n",
+              same.lit, same.differing, none.lit);
+  if ((same.lit == 0) || (same.differing != 0)) {
+    std::fprintf(stderr, "FAIL: the second phase did not draw exactly the "
+                         "cubes the wall no longer hides\n");
+    return 23;
+  }
+  if (none.lit != 0) {
+    std::fprintf(stderr, "FAIL: the second phase drew cubes the wall still "
+                         "hides\n");
+    return 24;
+  }
+  return 0;
 }
 
 int check_images(const r::RenderDevice &dev, const Probe &probe,
@@ -442,7 +522,7 @@ int check_images(const r::RenderDevice &dev, const Probe &probe,
                          "so the occlusion test proved nothing\n");
     return 22;
   }
-  return 0;
+  return check_reveal(dev, probe, camera);
 }
 
 /// The pyramid's level 0 is the depth rounded down to powers of two, and
