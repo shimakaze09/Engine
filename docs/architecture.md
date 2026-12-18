@@ -421,7 +421,23 @@ See the `serialization` skill for the procedure.
   set
   (`engine_integration_mesh_scatter_gpu`, which compares a set with its
   commands under a sun, a spot and a point light, every covered pixel
-  exact and shadows within one filter tap).
+  exact and shadows within one filter tap). The camera's cull also drops
+  what the view's previous frame of depth hides, the hierarchical-Z test
+  of Unreal's HZB: the "depth pyramid" row, after the opaque surfaces,
+  reduces the view's scene depth into a power-of-two mip chain of the
+  farthest depth under each texel (`renderer/src/depth_pyramid.h`) and
+  keeps the view-projection and frame it was drawn with, and the next
+  frame's camera dispatch (`instance_occlusion.sh`) projects each box
+  through that view-projection and drops it when its nearest corner lies
+  behind four samples of the level where it covers two texels each way.
+  A box behind the camera or past the edge of the last frame's view is
+  kept, as is every box of a view with no pyramid from its frame before;
+  shadow, capture and probe views cull by frustum only, since the
+  camera's depth says nothing of what they see. Testing the frame before
+  costs a frame of lag where something that hid a box goes or the camera
+  moves past it, so the test is off until `r_instance_occlusion` is set
+  (`engine_integration_instance_occlusion_gpu`,
+  `engine_integration_instance_occlusion_scene_gpu`).
   WebGL2 has no compute
   stage, so the shader cook builds no essl compute binary, nor an essl
   binary of a draw stage its manifest entry marks `"storage": true`, and

@@ -161,6 +161,13 @@ bool init_instance_set_pass(InstanceSetResources &pass,
       "r_instance_sets", true,
       "Draw Mesh Scatters as GPU-culled instance sets where the device can "
       "(off draws their first instances as draw commands)");
+  // Off by default: culling by the frame before's depth alone shows
+  // instances an occluder stops hiding a frame late.
+  core::cvar_register_bool(
+      "r_instance_occlusion", false,
+      "Cull instance sets the camera's last frame of depth hides; what "
+      "stops being hidden shows a frame late (off culls them by the view's "
+      "frustum only)");
   pass.storage.reset(new (std::nothrow) InstanceSetStorage());
   pass.available = (dev != nullptr) && dev->caps.drawIndirect &&
                    (pass.storage != nullptr) &&
@@ -193,7 +200,8 @@ bool instance_set_list_draws(const InstanceSetList *list) noexcept {
 }
 
 void flush_instance_set_pass(FrameFlushContext &ctx, InstanceSetResources &pass,
-                             const InstanceSetList &list) noexcept {
+                             const InstanceSetList &list,
+                             const InstanceOcclusion *occlusion) noexcept {
   if (!pass.available || !instance_set_list_draws(&list)) {
     return;
   }
@@ -227,8 +235,10 @@ void flush_instance_set_pass(FrameFlushContext &ctx, InstanceSetResources &pass,
     }
     const InstanceCullDraw draw = cull_draw(*slot, set, *mesh);
     if (slot->countersCleared &&
-        record_instance_cull(ctx.dev, pass.cull, draw, frustum)) {
+        record_instance_cull(ctx.dev, pass.cull, draw, frustum, occlusion)) {
       storage.viewDraws[i] = draw;
+      ctx.frameStats.instanceSetOccludedCulls +=
+          instance_cull_occludes(pass.cull, occlusion) ? 1U : 0U;
     }
   }
   storage.viewCount = count;

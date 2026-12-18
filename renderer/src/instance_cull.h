@@ -4,13 +4,16 @@
 // list (instance_list.sh), the dispatch that turns the list into the
 // view's one indirect draw (instance_list_args.cs.sc), and the draw whose
 // vertex stage fetches each instance through the list
-// (instance_list_fetch.sh). None costs the CPU anything per instance, so
-// a set's CPU cost does not grow with it.
+// (instance_list_fetch.sh). The culling dispatch may also drop the
+// instances a view's depth pyramid holds behind what it drew
+// (instance_cull_occlusion.cs.sc). None costs the CPU anything per
+// instance, so a set's CPU cost does not grow with it.
 
 #pragma once
 
 #include "engine/core/mesh_asset.h"
 #include "engine/math/frustum.h"
+#include "engine/math/mat4.h"
 #include "engine/math/vec3.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
@@ -19,8 +22,27 @@
 
 namespace engine::renderer {
 
+/// The culling dispatch that also tests a depth pyramid, and its
+/// parameters beyond the plain cull's. Optional: without it every cull
+/// tests the frustum only.
+struct InstanceOcclusionProgram final {
+  bool available = false;
+  ShaderProgramHandle shader{};
+  DeviceProgramHandle program{};
+  ShaderParam planes{};
+  ShaderParam center{};
+  ShaderParam extents{};
+  ShaderParam draw{};
+  ShaderParam list{};
+  ShaderParam pyramid{};
+  ShaderParam viewProjection{};
+  ShaderParam depth{};
+  ShaderParam clip{};
+};
+
 /// The culling, list-to-draw and counter-clearing dispatches' programs
-/// and their parameters. Every parameter is REQUIRED.
+/// and their parameters. Every parameter of the three is REQUIRED; the
+/// occlusion program is not.
 struct InstanceCullProgram final {
   bool available = false;
   ShaderProgramHandle shader{};
@@ -37,6 +59,7 @@ struct InstanceCullProgram final {
   ShaderParam argsDraw{};
   ShaderParam argsList{};
   ShaderParam clearList{};
+  InstanceOcclusionProgram occlusion{};
 };
 
 /// Loads the programs and resolves their parameters. Soft-fail: a device
@@ -105,17 +128,42 @@ bool record_instance_list_clear(const RenderDevice *dev,
                                 DeviceStorageBufferHandle words,
                                 std::uint32_t views) noexcept;
 
+/// A view's depth pyramid (depth_pyramid.h) as the culling dispatch tests
+/// instances against it: the pyramid, each texel the farthest depth
+/// beneath it, its levels (the last 1 x 1), its level 0 size in texels,
+/// spanning the whole view, the view-projection its depth was drawn with,
+/// and the device's clip-depth and texture-row conventions
+/// (RenderDeviceCaps).
+struct InstanceOcclusion final {
+  DeviceTextureHandle pyramid{};
+  std::int32_t levels = 0;
+  std::int32_t width = 0;
+  std::int32_t height = 0;
+  math::Mat4 viewProjection{};
+  bool depthZeroToOne = false;
+  bool originBottomLeft = true;
+};
+
 /// Records the dispatches appending each of `draw`'s instances whose
 /// bounds reach inside every plane of `frustum` (the test
 /// math::frustum_excludes_box makes) to the view's list, then writing the
-/// view's draw and zeroing its counter. Record them outside a pass's
+/// view's draw and zeroing its counter. With `occlusion`, and the
+/// occlusion program available, an instance whose bounds lie wholly
+/// behind the pyramid's depth is dropped too (instance_occlusion.sh);
+/// without either the frustum alone decides. Record them outside a pass's
 /// target, before the draw that reads them, once a frame a view. False,
 /// recording nothing, while the programs are unavailable or `draw` is out
 /// of range. Render thread; allocates nothing.
-bool record_instance_cull(const RenderDevice *dev,
-                          const InstanceCullProgram &cull,
-                          const InstanceCullDraw &draw,
-                          const math::Frustum &frustum) noexcept;
+bool record_instance_cull(
+    const RenderDevice *dev, const InstanceCullProgram &cull,
+    const InstanceCullDraw &draw, const math::Frustum &frustum,
+    const InstanceOcclusion *occlusion = nullptr) noexcept;
+
+/// Whether record_instance_cull tests `occlusion`: the occlusion program
+/// is available and the pyramid is valid, with a level and a nonzero
+/// size.
+bool instance_cull_occludes(const InstanceCullProgram &cull,
+                            const InstanceOcclusion *occlusion) noexcept;
 
 /// The stage units a list program reads the set's instances and its list
 /// on (instance_list_fetch.sh): 14 and 15 for the G-buffer and shadow

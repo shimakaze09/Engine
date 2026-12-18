@@ -9,9 +9,38 @@
 
 namespace engine::renderer {
 
+namespace {
+
+/// Resolves the occlusion program's parameters; its availability.
+bool resolve_occlusion(InstanceOcclusionProgram &occlusion,
+                       const RenderDevice *dev) noexcept {
+  occlusion.available = false;
+  occlusion.program = shader_device_program(occlusion.shader);
+  if (occlusion.program == kInvalidDeviceProgram) {
+    return false;
+  }
+  bool ok = true;
+  const DeviceProgramHandle program = occlusion.program;
+  occlusion.planes = required_param(&ok, dev, program, "u_cullPlanes");
+  occlusion.center = required_param(&ok, dev, program, "u_cullCenter");
+  occlusion.extents = required_param(&ok, dev, program, "u_cullExtents");
+  occlusion.draw = required_param(&ok, dev, program, "u_cullDraw");
+  occlusion.list = required_param(&ok, dev, program, "u_instanceList");
+  occlusion.pyramid = required_param(&ok, dev, program, "s_depthPyramid");
+  occlusion.viewProjection =
+      required_param(&ok, dev, program, "u_cullViewProj");
+  occlusion.depth = required_param(&ok, dev, program, "u_cullDepth");
+  occlusion.clip = required_param(&ok, dev, program, "u_cullClip");
+  occlusion.available = ok;
+  return ok;
+}
+
+} // namespace
+
 bool resolve_instance_cull(InstanceCullProgram &cull,
                            const RenderDevice *dev) noexcept {
   cull.available = false;
+  static_cast<void>(resolve_occlusion(cull.occlusion, dev));
   cull.program = shader_device_program(cull.shader);
   cull.argsProgram = shader_device_program(cull.argsShader);
   cull.clearProgram = shader_device_program(cull.clearShader);
@@ -42,11 +71,17 @@ bool init_instance_cull(InstanceCullProgram &cull,
         load_configured_compute_program("instance_list_args.comp");
     cull.clearShader =
         load_configured_compute_program("instance_list_clear.comp");
+    cull.occlusion.shader =
+        load_configured_compute_program("instance_cull_occlusion.comp");
   }
   if (!resolve_instance_cull(cull, dev)) {
     core::log_message(core::LogLevel::Warning, "renderer",
                       "instance culling: no indirect draws or its programs "
                       "are unavailable; GPU instance sets are not drawn");
+  } else if (!cull.occlusion.available) {
+    core::log_message(core::LogLevel::Warning, "renderer",
+                      "instance culling: the occlusion program is "
+                      "unavailable; instance sets cull by frustum only");
   }
   return cull.available;
 }
@@ -54,7 +89,8 @@ bool init_instance_cull(InstanceCullProgram &cull,
 void release_instance_cull(InstanceCullProgram &cull,
                            const RenderDevice *) noexcept {
   for (const ShaderProgramHandle shader :
-       {cull.shader, cull.argsShader, cull.clearShader}) {
+       {cull.shader, cull.argsShader, cull.clearShader,
+        cull.occlusion.shader}) {
     if (shader != kInvalidShaderProgram) {
       destroy_shader_program(shader);
     }
