@@ -609,9 +609,9 @@ defines is invisible to the others (decision 0029,
 
 **Editor support.** The console command
 `lua_definitions engine.d.lua [script ...]` writes the API's Lua Language
-Server definitions to a path inside the project. With the file in a workspace, VS Code's Lua extension, or any
-editor that runs the language server, gives autocompletion, hover text
-and type errors. The engine writes the file from the running VM and the
+Server definitions to a path inside the project. With the file in a
+workspace, VS Code's Lua extension, or any editor that runs the language
+server, gives autocompletion, hover text and type errors. The engine writes the file from the running VM and the
 World's reflection, never by hand. It holds:
 
 - every `engine.*` function, with the signature its registration declares
