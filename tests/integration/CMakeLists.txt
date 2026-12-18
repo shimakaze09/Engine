@@ -2043,6 +2043,22 @@ engine_add_test_executable(engine_integration_lua_service_namespaces
     integration
 )
 
+# The Lua Language Server definitions written from the production VM;
+# the file it leaves is what CI's language server check reads.
+engine_add_test_executable(engine_integration_lua_definitions
+    SOURCES
+    lua_definitions_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_scripting
+    engine_lua
+    LABELS
+    integration
+)
+target_compile_definitions(engine_integration_lua_definitions PRIVATE
+    ENGINE_LUA_DEFINITIONS_OUT="${CMAKE_BINARY_DIR}/lua_definitions/engine.d.lua")
+file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/lua_definitions)
+
 engine_add_test_executable(engine_integration_lua_entity_argument_report
     SOURCES
     lua_entity_argument_report_test.cpp

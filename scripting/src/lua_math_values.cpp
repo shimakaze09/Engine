@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <iterator>
 #include <limits>
+#include <string_view>
 
 #include "engine/math/interpolation.h"
 #include "lauxlib.h"
@@ -537,6 +538,61 @@ int quat_new(lua_State *state) noexcept {
 struct Function final {
   const char *name;
   lua_CFunction function;
+  const char *signature = nullptr;
+};
+
+/// The functions of the global table vec2, each with its LuaLS signature.
+constexpr Function kVec2Functions[] = {
+    {"length", &vec2_length, "fun(self: vec2): number"},
+    {"length_sq", &vec2_length_sq, "fun(self: vec2): number"},
+    {"normalized", &vec2_normalized, "fun(self: vec2): vec2"},
+    {"dot", &vec2_dot, "fun(self: vec2, other: vec2): number"},
+    {"distance", &vec2_distance, "fun(self: vec2, other: vec2): number"},
+    {"lerp", &vec2_lerp, "fun(self: vec2, other: vec2, t: number): vec2"},
+    {"unpack", &vec2_unpack, "fun(self: vec2): number, number"},
+};
+
+/// The functions of the global table vec3, each with its LuaLS signature.
+constexpr Function kVec3Functions[] = {
+    {"length", &vec3_length, "fun(self: vec3): number"},
+    {"length_sq", &vec3_length_sq, "fun(self: vec3): number"},
+    {"normalized", &vec3_normalized, "fun(self: vec3): vec3"},
+    {"dot", &vec3_dot, "fun(self: vec3, other: vec3): number"},
+    {"cross", &vec3_cross, "fun(self: vec3, other: vec3): vec3"},
+    {"distance", &vec3_distance, "fun(self: vec3, other: vec3): number"},
+    {"lerp", &vec3_lerp, "fun(self: vec3, other: vec3, t: number): vec3"},
+    {"move_towards", &vec3_move_towards,
+     "fun(self: vec3, target: vec3, max_delta: number): vec3"},
+    {"exp_decay", &vec3_exp_decay,
+     "fun(self: vec3, target: vec3, rate: number, dt: number): vec3"},
+    {"smooth_damp", &vec3_smooth_damp,
+     "fun(self: vec3, target: vec3, velocity: vec3, smooth_time: number, dt: "
+     "number, max_speed?: number): vec3, vec3"},
+    {"unpack", &vec3_unpack, "fun(self: vec3): number, number, number"},
+};
+
+/// The functions of the global table quat, each with its LuaLS signature.
+constexpr Function kQuatFunctions[] = {
+    {"inverse", &quat_inverse, "fun(self: quat): quat"},
+    {"normalized", &quat_normalized, "fun(self: quat): quat"},
+    {"angle", &quat_angle, "fun(self: quat, other: quat): number"},
+    {"forward", &quat_forward, "fun(self: quat): vec3"},
+    {"back", &quat_back, "fun(self: quat): vec3"},
+    {"right", &quat_right, "fun(self: quat): vec3"},
+    {"up", &quat_up, "fun(self: quat): vec3"},
+    {"to_euler", &quat_to_euler,
+     "fun(self: quat, order?: string): number, number, number"},
+    {"unpack", &quat_unpack, "fun(self: quat): number, number, number, number"},
+    {"euler", &quat_from_euler,
+     "fun(pitch: number, yaw: number, roll: number, order?: string): quat"},
+    {"angle_axis", &quat_angle_axis, "fun(angle: number, axis: vec3): quat"},
+    {"from_to", &quat_from_to, "fun(from: vec3, to: vec3): quat"},
+    {"look_rotation", &quat_look_rotation,
+     "fun(forward: vec3, up?: vec3): quat?"},
+    {"slerp", &quat_slerp, "fun(self: quat, other: quat, t: number): quat"},
+    {"nlerp", &quat_nlerp, "fun(self: quat, other: quat, t: number): quat"},
+    {"rotate_towards", &quat_rotate_towards,
+     "fun(self: quat, target: quat, max_radians: number): quat"},
 };
 
 /// Builds one type: its metatable under `typeName` with `metamethods` and
@@ -652,15 +708,9 @@ void install_math_values(lua_State *state) noexcept {
   }
 
   static constexpr Function kVec2Meta[] = {
-      {"__add", &vec2_add}, {"__sub", &vec2_sub},
-      {"__mul", &vec2_mul}, {"__div", &vec2_div},
-      {"__unm", &vec2_unm}, {"__eq", &vec2_eq},
+      {"__add", &vec2_add},          {"__sub", &vec2_sub}, {"__mul", &vec2_mul},
+      {"__div", &vec2_div},          {"__unm", &vec2_unm}, {"__eq", &vec2_eq},
       {"__tostring", &vec2_tostring}};
-  static constexpr Function kVec2Functions[] = {
-      {"length", &vec2_length},     {"length_sq", &vec2_length_sq},
-      {"normalized", &vec2_normalized}, {"dot", &vec2_dot},
-      {"distance", &vec2_distance}, {"lerp", &vec2_lerp},
-      {"unpack", &vec2_unpack}};
   install_type(state, kVec2Type, "vec2", &vec2_index, kVec2Meta,
                std::size(kVec2Meta), kVec2Functions, std::size(kVec2Functions),
                &vec2_new);
@@ -673,22 +723,9 @@ void install_math_values(lua_State *state) noexcept {
   lua_pop(state, 1);
 
   static constexpr Function kVec3Meta[] = {
-      {"__add", &vec3_add}, {"__sub", &vec3_sub},
-      {"__mul", &vec3_mul}, {"__div", &vec3_div},
-      {"__unm", &vec3_unm}, {"__eq", &vec3_eq},
+      {"__add", &vec3_add},          {"__sub", &vec3_sub}, {"__mul", &vec3_mul},
+      {"__div", &vec3_div},          {"__unm", &vec3_unm}, {"__eq", &vec3_eq},
       {"__tostring", &vec3_tostring}};
-  static constexpr Function kVec3Functions[] = {
-      {"length", &vec3_length},
-      {"length_sq", &vec3_length_sq},
-      {"normalized", &vec3_normalized},
-      {"dot", &vec3_dot},
-      {"cross", &vec3_cross},
-      {"distance", &vec3_distance},
-      {"lerp", &vec3_lerp},
-      {"move_towards", &vec3_move_towards},
-      {"exp_decay", &vec3_exp_decay},
-      {"smooth_damp", &vec3_smooth_damp},
-      {"unpack", &vec3_unpack}};
   install_type(state, kVec3Type, "vec3", &vec3_index, kVec3Meta,
                std::size(kVec3Meta), kVec3Functions, std::size(kVec3Functions),
                &vec3_new);
@@ -703,32 +740,33 @@ void install_math_values(lua_State *state) noexcept {
   set_vec3(state, "back", 0.0F, 0.0F, 1.0F);
   lua_pop(state, 1);
 
-  static constexpr Function kQuatMeta[] = {{"__mul", &quat_mul},
-                                           {"__eq", &quat_eq},
-                                           {"__tostring", &quat_tostring}};
-  static constexpr Function kQuatFunctions[] = {
-      {"inverse", &quat_inverse},
-      {"normalized", &quat_normalized},
-      {"angle", &quat_angle},
-      {"forward", &quat_forward},
-      {"back", &quat_back},
-      {"right", &quat_right},
-      {"up", &quat_up},
-      {"to_euler", &quat_to_euler},
-      {"unpack", &quat_unpack},
-      {"euler", &quat_from_euler},
-      {"angle_axis", &quat_angle_axis},
-      {"from_to", &quat_from_to},
-      {"look_rotation", &quat_look_rotation},
-      {"slerp", &quat_slerp},
-      {"nlerp", &quat_nlerp},
-      {"rotate_towards", &quat_rotate_towards}};
+  static constexpr Function kQuatMeta[] = {
+      {"__mul", &quat_mul}, {"__eq", &quat_eq}, {"__tostring", &quat_tostring}};
   install_type(state, kQuatType, "quat", &quat_index, kQuatMeta,
                std::size(kQuatMeta), kQuatFunctions, std::size(kQuatFunctions),
                &quat_new);
   push_quat_value(state, math::Quat());
   lua_setfield(state, -2, "identity");
   lua_pop(state, 1);
+}
+
+const char *math_function_signature(std::string_view type,
+                                    std::string_view name) noexcept {
+  const auto find = [name](const auto &functions) noexcept -> const char * {
+    for (const Function &function : functions) {
+      if (name == function.name) {
+        return function.signature;
+      }
+    }
+    return nullptr;
+  };
+  if (type == "vec2") {
+    return find(kVec2Functions);
+  }
+  if (type == "vec3") {
+    return find(kVec3Functions);
+  }
+  return (type == "quat") ? find(kQuatFunctions) : nullptr;
 }
 
 } // namespace engine::scripting

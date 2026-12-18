@@ -3,6 +3,7 @@
 // for the scripting module. Split out of scripting.cpp (REVIEW_FINDINGS A3).
 
 #include "entity_lifecycle_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "deferred_mutations.h"
@@ -298,31 +299,35 @@ int lua_engine_clone_entity(lua_State *state) noexcept {
 
 /// Registers this module's engine-table bindings; expects the table at the
 /// top of the Lua stack.
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kEntityLifecycleFunctions[] = {
+    {"log", &lua_engine_log, "fun(message: any)"},
+    {"spawn_entity", &lua_engine_spawn_entity, "fun(): Entity?"},
+    {"destroy_entity", &lua_engine_destroy_entity,
+     "fun(entity: Entity): boolean"},
+    {"set_name", &lua_engine_set_name,
+     "fun(entity: Entity, name: string): boolean"},
+    {"get_name", &lua_engine_get_name, "fun(entity: Entity): string?"},
+    {"find_entity_by_name", &lua_engine_find_by_name,
+     "fun(name: string): Entity?"},
+    {"clone_entity", &lua_engine_clone_entity, "fun(entity: Entity): Entity?"},
+    {"add_tag", &lua_engine_add_tag,
+     "fun(entity: Entity, tag: string): boolean, string?"},
+    {"remove_tag", &lua_engine_remove_tag,
+     "fun(entity: Entity, tag: string): boolean"},
+    {"has_tag", &lua_engine_has_tag,
+     "fun(entity: Entity, tag: string): boolean"},
+    {"get_tags", &lua_engine_get_tags, "fun(entity: Entity): string[]?"},
+    {"find_entities_by_tag", &lua_engine_find_entities_by_tag,
+     "fun(tag: string): Entity[], integer"},
+};
+
+} // namespace
+
 void register_entity_lifecycle_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_log);
-  lua_setfield(state, -2, "log");
-  lua_pushcfunction(state, &lua_engine_spawn_entity);
-  lua_setfield(state, -2, "spawn_entity");
-  lua_pushcfunction(state, &lua_engine_destroy_entity);
-  lua_setfield(state, -2, "destroy_entity");
-  lua_pushcfunction(state, &lua_engine_set_name);
-  lua_setfield(state, -2, "set_name");
-  lua_pushcfunction(state, &lua_engine_get_name);
-  lua_setfield(state, -2, "get_name");
-  lua_pushcfunction(state, &lua_engine_find_by_name);
-  lua_setfield(state, -2, "find_entity_by_name");
-  lua_pushcfunction(state, &lua_engine_clone_entity);
-  lua_setfield(state, -2, "clone_entity");
-  lua_pushcfunction(state, &lua_engine_add_tag);
-  lua_setfield(state, -2, "add_tag");
-  lua_pushcfunction(state, &lua_engine_remove_tag);
-  lua_setfield(state, -2, "remove_tag");
-  lua_pushcfunction(state, &lua_engine_has_tag);
-  lua_setfield(state, -2, "has_tag");
-  lua_pushcfunction(state, &lua_engine_get_tags);
-  lua_setfield(state, -2, "get_tags");
-  lua_pushcfunction(state, &lua_engine_find_entities_by_tag);
-  lua_setfield(state, -2, "find_entities_by_tag");
+  register_script_functions(state, kEntityLifecycleFunctions);
 }
 
 } // namespace engine::scripting

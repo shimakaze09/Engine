@@ -11,8 +11,7 @@
   "runtime/src/scripting_bridge.cpp": 1188,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
-  "scripting/src/entity_script_bindings.cpp": 1430,
-  "scripting/src/physics_bindings.cpp": 1350
+  "scripting/src/entity_script_bindings.cpp": 1430
  },
  "functions": {
   "audio/src/audio.cpp": {
@@ -1128,9 +1127,6 @@
    }
   },
   "scripting/src/lua_math_values.cpp": {
-   "install_math_values": {
-    "lines": [83]
-   },
    "install_type": {
     "parameters": [9]
    }
@@ -1149,11 +1145,6 @@
     "cognitive": [37],
     "lines": [104],
     "nesting": [5]
-   }
-  },
-  "scripting/src/physics_bindings.cpp": {
-   "register_physics_bindings": {
-    "lines": [92]
    }
   },
   "scripting/src/script_property_bindings.cpp": {

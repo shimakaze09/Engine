@@ -2,6 +2,7 @@
 // and master volume, and play, stop and pause of authored AudioSources.
 
 #include "audio_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "deferred_mutations.h"
@@ -340,31 +341,38 @@ int lua_engine_is_audio_source_playing(lua_State *state) noexcept {
 
 /// Registers this module's engine-table bindings; expects the table at the
 /// top of the Lua stack.
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kAudioFunctions[] = {
+    {"load_sound", &lua_engine_load_sound, "fun(path: string): integer"},
+    {"unload_sound", &lua_engine_unload_sound, "fun(sound: integer)"},
+    {"play_sound", &lua_engine_play_sound,
+     "fun(sound: integer, volume?: number, pitch?: number, loop?: boolean): "
+     "boolean"},
+    {"stop_sound", &lua_engine_stop_sound, "fun(sound: integer)"},
+    {"play_sound_at", &lua_engine_play_sound_at,
+     "fun(sound: integer, x: number|vec3, y?: number, z?: number, volume?: "
+     "number): boolean"},
+    {"set_bus_volume", &lua_engine_set_bus_volume,
+     "fun(bus: string, volume: number)"},
+    {"play_music", &lua_engine_play_music,
+     "fun(path: string, volume?: number, loop?: boolean): boolean"},
+    {"stop_music", &lua_engine_stop_music, "fun()"},
+    {"play_audio_source", &lua_engine_play_audio_source,
+     "fun(entity: Entity): boolean"},
+    {"stop_audio_source", &lua_engine_stop_audio_source,
+     "fun(entity: Entity): boolean"},
+    {"pause_audio_source", &lua_engine_pause_audio_source,
+     "fun(entity: Entity, pause?: boolean): boolean"},
+    {"is_audio_source_playing", &lua_engine_is_audio_source_playing,
+     "fun(entity: Entity): boolean"},
+};
+
+} // namespace
+
 void register_audio_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_load_sound);
-  lua_setfield(state, -2, "load_sound");
-  lua_pushcfunction(state, &lua_engine_unload_sound);
-  lua_setfield(state, -2, "unload_sound");
-  lua_pushcfunction(state, &lua_engine_play_sound);
-  lua_setfield(state, -2, "play_sound");
-  lua_pushcfunction(state, &lua_engine_stop_sound);
-  lua_setfield(state, -2, "stop_sound");
-  lua_pushcfunction(state, &lua_engine_play_sound_at);
-  lua_setfield(state, -2, "play_sound_at");
-  lua_pushcfunction(state, &lua_engine_set_bus_volume);
-  lua_setfield(state, -2, "set_bus_volume");
-  lua_pushcfunction(state, &lua_engine_play_music);
-  lua_setfield(state, -2, "play_music");
-  lua_pushcfunction(state, &lua_engine_stop_music);
-  lua_setfield(state, -2, "stop_music");
-  lua_pushcfunction(state, &lua_engine_play_audio_source);
-  lua_setfield(state, -2, "play_audio_source");
-  lua_pushcfunction(state, &lua_engine_stop_audio_source);
-  lua_setfield(state, -2, "stop_audio_source");
-  lua_pushcfunction(state, &lua_engine_pause_audio_source);
-  lua_setfield(state, -2, "pause_audio_source");
-  lua_pushcfunction(state, &lua_engine_is_audio_source_playing);
-  lua_setfield(state, -2, "is_audio_source_playing");
+  register_script_functions(state, kAudioFunctions);
 }
 
 } // namespace engine::scripting

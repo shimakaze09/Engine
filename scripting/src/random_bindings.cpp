@@ -4,6 +4,7 @@
 // rebound to the same source rather than left on Lua's own generator.
 
 #include "random_bindings.h"
+#include "script_function.h"
 
 #include "runtime_binding.h"
 #include "engine/scripting/services/random_services.h"
@@ -91,13 +92,20 @@ int lua_engine_set_seed(lua_State *state) noexcept {
   return 0;
 }
 
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kRandomFunctions[] = {
+    {"random", &lua_engine_random, "fun(m?: integer, n?: integer): number"},
+    {"random_int", &lua_engine_random_int,
+     "fun(m: integer, n: integer): integer"},
+    {"set_seed", &lua_engine_set_seed, "fun(seed: integer)"},
+};
+
+} // namespace
+
 void register_random_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_random);
-  lua_setfield(state, -2, "random");
-  lua_pushcfunction(state, &lua_engine_random_int);
-  lua_setfield(state, -2, "random_int");
-  lua_pushcfunction(state, &lua_engine_set_seed);
-  lua_setfield(state, -2, "set_seed");
+  register_script_functions(state, kRandomFunctions);
 }
 
 void install_engine_random_over_math(lua_State *state) noexcept {

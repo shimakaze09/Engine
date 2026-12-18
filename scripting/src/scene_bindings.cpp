@@ -1,6 +1,7 @@
 // Implements Lua scene management bindings for the Engine scripting system.
 
 #include "scene_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "runtime_binding.h"
@@ -85,13 +86,19 @@ int lua_engine_new_scene(lua_State *state) noexcept {
 
 } // namespace
 
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kSceneFunctions[] = {
+    {"save_scene", &lua_engine_save_scene, "fun(path: string): boolean"},
+    {"load_scene", &lua_engine_load_scene, "fun(path: string)"},
+    {"new_scene", &lua_engine_new_scene, "fun()"},
+};
+
+} // namespace
+
 void register_scene_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_save_scene);
-  lua_setfield(state, -2, "save_scene");
-  lua_pushcfunction(state, &lua_engine_load_scene);
-  lua_setfield(state, -2, "load_scene");
-  lua_pushcfunction(state, &lua_engine_new_scene);
-  lua_setfield(state, -2, "new_scene");
+  register_script_functions(state, kSceneFunctions);
 }
 
 bool request_scene_load(const char *path) noexcept {

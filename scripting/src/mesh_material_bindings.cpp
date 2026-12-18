@@ -3,6 +3,7 @@
 // for the scripting module. Split out of scripting.cpp (REVIEW_FINDINGS A3).
 
 #include "mesh_material_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "deferred_mutations.h"
@@ -403,31 +404,38 @@ int lua_engine_get_opacity(lua_State *state) noexcept {
 
 /// Registers this module's engine-table bindings; expects the table at the
 /// top of the Lua stack.
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kMeshMaterialFunctions[] = {
+    {"set_mesh", &lua_engine_set_mesh,
+     "fun(entity: Entity, mesh: integer): boolean"},
+    {"get_default_mesh_asset_id", &lua_engine_get_default_mesh_asset_id,
+
+     "fun(): integer?"},
+    {"spawn_shape", &lua_engine_spawn_shape,
+     "fun(shape: string, ...: number|vec3): Entity?"},
+    {"set_albedo", &lua_engine_set_albedo,
+     "fun(entity: Entity, r: number|vec3, g?: number, b?: number): boolean"},
+    {"get_albedo", &lua_engine_get_albedo,
+     "fun(entity: Entity): number?, number?, number?"},
+    {"get_mesh", &lua_engine_get_mesh, "fun(entity: Entity): integer?"},
+    {"set_roughness", &lua_engine_set_roughness,
+     "fun(entity: Entity, roughness: number): boolean"},
+    {"get_roughness", &lua_engine_get_roughness,
+     "fun(entity: Entity): number?"},
+    {"set_metallic", &lua_engine_set_metallic,
+     "fun(entity: Entity, metallic: number): boolean"},
+    {"get_metallic", &lua_engine_get_metallic, "fun(entity: Entity): number?"},
+    {"set_opacity", &lua_engine_set_opacity,
+     "fun(entity: Entity, opacity: number): boolean"},
+    {"get_opacity", &lua_engine_get_opacity, "fun(entity: Entity): number?"},
+};
+
+} // namespace
+
 void register_mesh_material_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_set_mesh);
-  lua_setfield(state, -2, "set_mesh");
-  lua_pushcfunction(state, &lua_engine_get_default_mesh_asset_id);
-  lua_setfield(state, -2, "get_default_mesh_asset_id");
-  lua_pushcfunction(state, &lua_engine_spawn_shape);
-  lua_setfield(state, -2, "spawn_shape");
-  lua_pushcfunction(state, &lua_engine_set_albedo);
-  lua_setfield(state, -2, "set_albedo");
-  lua_pushcfunction(state, &lua_engine_get_albedo);
-  lua_setfield(state, -2, "get_albedo");
-  lua_pushcfunction(state, &lua_engine_get_mesh);
-  lua_setfield(state, -2, "get_mesh");
-  lua_pushcfunction(state, &lua_engine_set_roughness);
-  lua_setfield(state, -2, "set_roughness");
-  lua_pushcfunction(state, &lua_engine_get_roughness);
-  lua_setfield(state, -2, "get_roughness");
-  lua_pushcfunction(state, &lua_engine_set_metallic);
-  lua_setfield(state, -2, "set_metallic");
-  lua_pushcfunction(state, &lua_engine_get_metallic);
-  lua_setfield(state, -2, "get_metallic");
-  lua_pushcfunction(state, &lua_engine_set_opacity);
-  lua_setfield(state, -2, "set_opacity");
-  lua_pushcfunction(state, &lua_engine_get_opacity);
-  lua_setfield(state, -2, "get_opacity");
+  register_script_functions(state, kMeshMaterialFunctions);
 }
 
 /// Sets the requested value for default mesh asset id.

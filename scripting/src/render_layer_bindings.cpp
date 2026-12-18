@@ -5,6 +5,7 @@
 // back before it commits.
 
 #include "render_layer_bindings.h"
+#include "script_function.h"
 
 #include "deferred_mutations.h"
 #include "entity_handle.h"
@@ -141,39 +142,41 @@ using runtime::CameraComponent;
 using runtime::MeshComponent;
 
 /// One binding's engine-table name and function.
-struct Binding final {
-  const char *name;
-  lua_CFunction function;
-};
-
-constexpr Binding kBindings[] = {
+constexpr ScriptFunction kBindings[] = {
     {"set_render_layers",
-     &set_field<MeshComponent, std::uint32_t, &MeshComponent::layers>},
+     &set_field<MeshComponent, std::uint32_t, &MeshComponent::layers>,
+     "fun(entity: Entity, mask: integer): boolean"},
     {"get_render_layers",
-     &get_field<MeshComponent, std::uint32_t, &MeshComponent::layers>},
+     &get_field<MeshComponent, std::uint32_t, &MeshComponent::layers>,
+     "fun(entity: Entity): integer?"},
     {"set_cast_shadows",
-     &set_field<MeshComponent, bool, &MeshComponent::castShadows>},
+     &set_field<MeshComponent, bool, &MeshComponent::castShadows>,
+     "fun(entity: Entity, cast: boolean): boolean"},
     {"get_cast_shadows",
-     &get_field<MeshComponent, bool, &MeshComponent::castShadows>},
+     &get_field<MeshComponent, bool, &MeshComponent::castShadows>,
+     "fun(entity: Entity): boolean?"},
     {"set_receive_shadows",
-     &set_field<MeshComponent, bool, &MeshComponent::receiveShadows>},
+     &set_field<MeshComponent, bool, &MeshComponent::receiveShadows>,
+     "fun(entity: Entity, receive: boolean): boolean"},
     {"get_receive_shadows",
-     &get_field<MeshComponent, bool, &MeshComponent::receiveShadows>},
+     &get_field<MeshComponent, bool, &MeshComponent::receiveShadows>,
+     "fun(entity: Entity): boolean?"},
     {"set_camera_culling_mask",
-     &set_field<CameraComponent, std::uint32_t, &CameraComponent::cullingMask>},
+     &set_field<CameraComponent, std::uint32_t, &CameraComponent::cullingMask>,
+     "fun(entity: Entity, mask: integer): boolean"},
     {"get_camera_culling_mask",
-     &get_field<CameraComponent, std::uint32_t, &CameraComponent::cullingMask>},
-    {"set_light_culling_mask", &set_light_culling_mask},
-    {"get_light_culling_mask", &get_light_culling_mask},
+     &get_field<CameraComponent, std::uint32_t, &CameraComponent::cullingMask>,
+     "fun(entity: Entity): integer?"},
+    {"set_light_culling_mask", &set_light_culling_mask,
+     "fun(entity: Entity, mask: integer): boolean"},
+    {"get_light_culling_mask", &get_light_culling_mask,
+     "fun(entity: Entity): integer?"},
 };
 
 } // namespace
 
 void register_render_layer_bindings(lua_State *state) noexcept {
-  for (const Binding &binding : kBindings) {
-    lua_pushcfunction(state, binding.function);
-    lua_setfield(state, -2, binding.name);
-  }
+  register_script_functions(state, kBindings);
 }
 
 } // namespace engine::scripting

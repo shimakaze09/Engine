@@ -4,6 +4,7 @@
 // nothing here reaches a camera that is not one, or the editor's.
 
 #include "camera_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "deferred_mutations.h"
@@ -333,27 +334,46 @@ int lua_engine_set_camera_component_blend_speed(lua_State *state) noexcept {
 
 /// Registers this module's engine-table bindings; expects the table at the
 /// top of the Lua stack.
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kCameraFunctions[] = {
+    {"get_active_camera", &lua_engine_get_active_camera,
+     "fun(): number?, number?, number?, number?, number?, number?, number?"},
+    {"camera_shake", &lua_engine_camera_shake,
+     "fun(amplitude: number, frequency: number, duration: number, decay?: "
+     "number): boolean"},
+    {"add_spring_arm", &lua_engine_add_spring_arm,
+     "fun(entity: Entity, arm_length: number, x: number|vec3, y?: number, z?: "
+     "number, lag_speed?: number, collision?: boolean): boolean"},
+    {"get_spring_arm", &lua_engine_get_spring_arm,
+     "fun(entity: Entity): number?, number?, number?, number?, number?, "
+     "number?"},
+    {"add_camera_component", &lua_engine_add_camera_component,
+     "fun(entity: Entity, fov_radians: number, near_plane: number, far_plane: "
+     "number, priority: number, blend_speed?: number, active?: boolean, "
+     "projection?: \"perspective\"|\"orthographic\", orthographic_size?: "
+     "number): boolean"},
+    {"get_camera_component", &lua_engine_get_camera_component,
+     "fun(entity: Entity): number?, number?, number?, number?, number?, "
+     "boolean?, string?, number?"},
+    {"remove_camera_component", &lua_engine_remove_camera_component,
+     "fun(entity: Entity): boolean"},
+    {"set_camera_component_active", &lua_engine_set_camera_component_active,
+
+     "fun(entity: Entity, active: boolean): boolean"},
+    {"set_camera_component_priority", &lua_engine_set_camera_component_priority,
+
+     "fun(entity: Entity, priority: number): boolean"},
+    {"set_camera_component_blend_speed",
+     &lua_engine_set_camera_component_blend_speed,
+     "fun(entity: Entity, blend_speed: number): boolean"},
+};
+
+} // namespace
+
 void register_camera_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_get_active_camera);
-  lua_setfield(state, -2, "get_active_camera");
-  lua_pushcfunction(state, &lua_engine_camera_shake);
-  lua_setfield(state, -2, "camera_shake");
-  lua_pushcfunction(state, &lua_engine_add_spring_arm);
-  lua_setfield(state, -2, "add_spring_arm");
-  lua_pushcfunction(state, &lua_engine_get_spring_arm);
-  lua_setfield(state, -2, "get_spring_arm");
-  lua_pushcfunction(state, &lua_engine_add_camera_component);
-  lua_setfield(state, -2, "add_camera_component");
-  lua_pushcfunction(state, &lua_engine_get_camera_component);
-  lua_setfield(state, -2, "get_camera_component");
-  lua_pushcfunction(state, &lua_engine_remove_camera_component);
-  lua_setfield(state, -2, "remove_camera_component");
-  lua_pushcfunction(state, &lua_engine_set_camera_component_active);
-  lua_setfield(state, -2, "set_camera_component_active");
-  lua_pushcfunction(state, &lua_engine_set_camera_component_priority);
-  lua_setfield(state, -2, "set_camera_component_priority");
-  lua_pushcfunction(state, &lua_engine_set_camera_component_blend_speed);
-  lua_setfield(state, -2, "set_camera_component_blend_speed");
+  register_script_functions(state, kCameraFunctions);
 }
 
 } // namespace engine::scripting
