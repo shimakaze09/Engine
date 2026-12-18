@@ -59,6 +59,33 @@ std::size_t untyped_functions(const std::string &text) {
   return count;
 }
 
+/// The scripts whose properties the definitions type: the sample's, read
+/// by CI's language server check, and the seeded one it must report.
+constexpr const char *kScripts[] = {
+    ENGINE_SOURCE_ROOT "/samples/island/assets/scripts/falling_rock.lua",
+    ENGINE_SOURCE_ROOT "/samples/island/assets/scripts/island_hopper.lua",
+    ENGINE_SOURCE_ROOT "/samples/island/assets/scripts/island_player.lua",
+    ENGINE_SOURCE_ROOT "/samples/island/assets/scripts/moving_platform.lua",
+    ENGINE_SOURCE_ROOT "/samples/island/assets/scripts/player.lua",
+    ENGINE_SOURCE_ROOT "/tests/data/lua_types/wrong_typed_property.lua",
+};
+
+void check_properties(engine::tests::TestContext &ctx,
+                      const std::string &text) {
+  ctx.check(holds(text, "---@overload fun(entity: Entity, name: \"speed\"): "
+                        "number\n"),
+            "a float property reads as a number");
+  ctx.check(holds(text, "---@overload fun(entity: Entity, name: \"lives\"): "
+                        "integer\n"),
+            "an integer property reads as an integer");
+  ctx.check(holds(text, "---@overload fun(entity: Entity, name: \"gait\"): "
+                        "\"walk\"|\"run\"\n"),
+            "an enum property reads as its values");
+  ctx.check(holds(text, "---@return any\nfunction engine.get_property("
+                        "entity, name) end\n"),
+            "get_property keeps its untyped form for any other name");
+}
+
 void check_contents(engine::tests::TestContext &ctx, const std::string &text) {
   ctx.check(text.rfind("---@meta", 0) == 0, "the file is a meta file");
   ctx.check(holds(text, "---@alias Entity integer"), "Entity is declared");
@@ -106,11 +133,18 @@ int main() {
 
   engine::tests::TestContext ctx;
   const char *path = ENGINE_LUA_DEFINITIONS_OUT;
-  ctx.check(sc::write_lua_definitions(path), "the definitions are written");
+  ctx.check(sc::write_lua_definitions(path, kScripts),
+            "the definitions are written");
   const std::string first = read_file(path);
   check_contents(ctx, first);
-  ctx.check(sc::write_lua_definitions(path) && (read_file(path) == first),
+  check_properties(ctx, first);
+  ctx.check(sc::write_lua_definitions(path, kScripts) &&
+                (read_file(path) == first),
             "written twice, they are the same bytes");
+  const char *const missing[] = {ENGINE_SOURCE_ROOT "/no/such/script.lua"};
+  ctx.check(!sc::write_lua_definitions(path, missing) &&
+                (read_file(path) == first),
+            "a script that cannot be read refuses the write, the file kept");
   engine::core::ConsoleResult refused{};
   static_cast<void>(
       engine::core::console_execute("lua_definitions ../outside.lua", &refused));

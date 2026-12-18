@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <span>
 
 #include "engine/core/console.h"
 #include "engine/core/text_parse.h"
@@ -97,19 +98,24 @@ constexpr core::ConsoleCommandSpec kSpawnSpec{
     true};
 
 /// Writes the Lua Language Server definitions of the scripting API to a
-/// path inside the project, for an editor's Lua extension to read.
+/// path inside the project, for an editor's Lua extension to read, typing
+/// the properties of the scripts named after it.
 void cmd_lua_definitions(const char *const *args, int argCount,
                          void * /*userData*/) noexcept {
-  if (argCount != 2) {
-    core::console_fail("Usage: lua_definitions <path>");
+  if (argCount < 2) {
+    core::console_fail("Usage: lua_definitions <path> [script ...]");
     return;
   }
-  if (!script_path_in_jail(args[1], "lua_definitions")) {
-    core::console_fail("lua_definitions refused: the path must stay inside "
-                       "the project (relative, no '..')");
-    return;
+  for (int i = 1; i < argCount; ++i) {
+    if (!script_path_in_jail(args[i], "lua_definitions")) {
+      core::console_fail("lua_definitions refused: every path must stay "
+                         "inside the project (relative, no '..')");
+      return;
+    }
   }
-  if (!write_lua_definitions(args[1])) {
+  const std::span<const char *const> scripts(
+      args + 2, static_cast<std::size_t>(argCount - 2));
+  if (!write_lua_definitions(args[1], scripts)) {
     core::console_fail("lua_definitions: the definitions were not written; "
                        "the log says why");
     return;
@@ -121,13 +127,17 @@ constexpr core::ConsoleArg kLuaDefinitionsArgs[] = {
     {"path", core::ConsoleValueType::String, true,
      "Where to write them, inside the project (engine.d.lua, say)", false, 0.0,
      0.0},
+    {"scripts", core::ConsoleValueType::Text, false,
+     "The project's scripts, by path, whose properties engine.get_property "
+     "is typed for",
+     false, 0.0, 0.0},
 };
 
 constexpr core::ConsoleCommandSpec kLuaDefinitionsSpec{
     "lua_definitions",
     "Write the Lua Language Server definitions of the scripting API",
     kLuaDefinitionsArgs,
-    1U,
+    2U,
     core::ConsoleValueType::None,
     nullptr,
     false};

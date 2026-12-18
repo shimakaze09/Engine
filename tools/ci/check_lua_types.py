@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # Runs the Lua Language Server's checker over the sample's scripts against
 # the engine's generated definitions (#1320), as an author's editor would:
-# the scripts must hold no type error, and a seeded script calling the API
-# with a wrong-typed argument must hold one, so the check is shown able to
-# fail. The language server is a pinned release, downloaded once and
+# the scripts must hold no type error, and each seeded script, calling the
+# API with a wrong-typed argument, must hold one, so the check is shown able
+# to fail. The language server is a pinned release, downloaded once and
 # checked against its SHA-256 before anything runs it.
 #
 # Usage: check_lua_types.py --definitions build/lua_definitions/engine.d.lua
@@ -129,12 +129,17 @@ def main() -> int:
     seeded = check(luals, args.seeded, args.definitions)
     for uri, code, message in seeded:
         print(f"seeded: {uri}: {code}: {message}")
-    if not any(code == "param-type-mismatch" for _, code, _ in seeded):
-        print("FAIL: the seeded wrong-typed call was not reported, so the "
-              "check cannot fail")
+    unreported = [
+        path.name for path in sorted(args.seeded.glob("*.lua"))
+        if not any(uri.endswith("/" + path.name)
+                   and code == "param-type-mismatch"
+                   for uri, code, _ in seeded)]
+    if unreported:
+        print(f"FAIL: the seeded wrong-typed call in {', '.join(unreported)} "
+              "was not reported, so the check cannot fail")
         return 1
     print(f"PASS: the sample's scripts hold no type error under "
-          f"lua-language-server {LUALS_VERSION}; the seeded call is reported")
+          f"lua-language-server {LUALS_VERSION}; each seeded call is reported")
     return 0
 
 

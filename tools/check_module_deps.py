@@ -831,6 +831,9 @@ SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
         "scripting/src/console_commands.cpp":
             "scripting's commands register in core's registry, as decision "
             "0027 has every system do"},
+    "file_read": {
+        "scripting/src/lua_definitions.cpp":
+            "the Lua definitions read the scripts whose properties they type"},
     "game_cursor": {"scripting/src/input_bindings.cpp": "the cursor bindings"},
     "input": {
         "scripting/src/input_bindings.cpp": "the input bindings",

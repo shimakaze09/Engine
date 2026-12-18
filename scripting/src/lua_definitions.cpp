@@ -6,6 +6,7 @@
 
 #include "engine/scripting/lua_definitions.h"
 
+#include "binding_util.h"
 #include "lua_math_values.h"
 #include "lua_state.h"
 #include "runtime_binding.h"
@@ -13,16 +14,20 @@
 #include "service_namespaces.h"
 
 #include "engine/core/atomic_file.h"
+#include "engine/core/file_read.h"
 #include "engine/core/logging.h"
 #include "engine/core/reflect.h"
+#include "engine/scripting/script_property_scan.h"
 #include "engine/scripting/services/world_services.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <new>
+#include <span>
 
 extern "C" {
 #include "lauxlib.h"
@@ -122,15 +127,16 @@ void write_function_field(lua_State *state, DefinitionText &out,
 }
 
 /// The engine table's fields: each function with its signature and each
-/// constant with its type. get_component is declared after the class, with
-/// an overload per component.
+/// constant with its type. get_component and get_property are declared
+/// after the class, with an overload per component and per property.
 void write_engine_class(lua_State *state, DefinitionText &out) noexcept {
   out << "---The engine API every script reaches.\n---@class engine\n";
   lua_getglobal(state, "engine");
   std::array<const char *, kMaxNames> names{};
   const std::size_t count = sorted_keys(state, -1, names);
   for (std::size_t i = 0U; i < count; ++i) {
-    if (std::strcmp(names[i], "get_component") == 0) {
+    if ((std::strcmp(names[i], "get_component") == 0) ||
+        (std::strcmp(names[i], "get_property") == 0)) {
       continue;
     }
     lua_getfield(state, -1, names[i]);
@@ -237,6 +243,142 @@ void write_get_component(DefinitionText &out) noexcept {
   }
   out << "---@param entity Entity\n---@param type string\n---@return table?\n"
          "function engine.get_component(entity, type) end\n\n";
+}
+
+/// Most bytes of a script whose properties the definitions read: the bound
+/// the editor's scan holds, past what a person edits by hand.
+constexpr std::size_t kMaxScriptBytes = 4U * 1024U * 1024U;
+
+/// True when `text` can stand inside a LuaLS string literal type as it is:
+/// no quote, backslash or control character.
+bool literal_safe(const char *text) noexcept {
+  for (const char *c = text; *c != '\0'; ++c) {
+    if ((*c == '"') || (*c == '\\') ||
+        (static_cast<unsigned char>(*c) < 0x20U)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// A string property's type: its values as literals for an enum whose
+/// values can be written so, string otherwise.
+void write_string_type(DefinitionText &out,
+                       const ScriptPropertyDecl &decl) noexcept {
+  bool literals = decl.optionCount > 0U;
+  for (std::size_t i = 0U; literals && (i < decl.optionCount); ++i) {
+    literals = literal_safe(script_property_option(decl, i));
+  }
+  if (!literals) {
+    out << "string";
+    return;
+  }
+  for (std::size_t i = 0U; i < decl.optionCount; ++i) {
+    out << ((i == 0U) ? "\"" : "|\"") << script_property_option(decl, i)
+        << "\"";
+  }
+}
+
+/// The type `decl` reads as through engine.get_property
+/// (script_property_bindings.cpp): an entity or asset property is nil when
+/// it names nothing, and an entity limited to a component reads as that
+/// component's view.
+void write_property_type(DefinitionText &out,
+                         const ScriptPropertyDecl &decl) noexcept {
+  switch (decl.defaultValue.type) {
+  case math::ScriptPropertyType::Bool:
+    out << "boolean";
+    return;
+  case math::ScriptPropertyType::Integer:
+    out << "integer";
+    return;
+  case math::ScriptPropertyType::Float:
+    out << "number";
+    return;
+  case math::ScriptPropertyType::String:
+    write_string_type(out, decl);
+    return;
+  case math::ScriptPropertyType::Vec3:
+    out << "vec3";
+    return;
+  case math::ScriptPropertyType::Color:
+    out << "{r: number, g: number, b: number, a: number}";
+    return;
+  case math::ScriptPropertyType::Entity:
+    out << ((decl.component[0] != '\0') ? decl.component : "Entity") << "?";
+    return;
+  case math::ScriptPropertyType::Asset:
+    out << "integer?";
+    return;
+  }
+  out << "any";
+}
+
+/// Reads the script at `path` into `buffer` and scans its property
+/// declarations into `schema`. False, logged, when it cannot be read.
+bool scan_script_file(const char *path, char *buffer,
+                      ScriptPropertySchema *schema) noexcept {
+  char osPath[1024] = {};
+  std::size_t size = 0U;
+  if (!resolve_script_os_path(path, osPath, sizeof(osPath)) ||
+      (core::read_whole_file(osPath, buffer, kMaxScriptBytes, &size) !=
+       core::FileReadResult::Ok)) {
+    char message[320] = {};
+    std::snprintf(message, sizeof(message),
+                  "lua definitions: the script '%s' could not be read", path);
+    core::log_message(core::LogLevel::Error, "scripting", message);
+    return false;
+  }
+  scan_script_properties(buffer, size, schema);
+  return true;
+}
+
+/// An overload of engine.get_property per property `schema` declares
+/// whose name can be written as a literal.
+void write_property_overloads(DefinitionText &out,
+                              const ScriptPropertySchema &schema) noexcept {
+  for (std::size_t i = 0U; i < schema.count; ++i) {
+    const ScriptPropertyDecl &decl = schema.properties[i];
+    if (literal_safe(decl.name)) {
+      out << "---@overload fun(entity: Entity, name: \"" << decl.name
+          << "\"): ";
+      write_property_type(out, decl);
+      out << "\n";
+    }
+  }
+}
+
+/// engine.get_property, with an overload per property the scripts at
+/// `scripts` declare, in their order. False, logged, when one of them
+/// cannot be read or the buffers cannot be had.
+bool write_get_property(DefinitionText &out,
+                        std::span<const char *const> scripts) noexcept {
+  out << "---`entity`'s value of its script property `name`, or nil when no "
+         "script of it declares one.\n";
+  if (!scripts.empty()) {
+    // WORKAROUND: clang-cl 22 in C++23 constant-evaluates a const local's
+    // nothrow new and, for an array past its 2^20-element evaluation limit,
+    // folds the null check below to true though the allocation succeeds.
+    // The buffer stays non-const until clang treats that limit as "not a
+    // constant" rather than as a null result.
+    std::unique_ptr<char[]> buffer(new (std::nothrow) char[kMaxScriptBytes]);
+    const std::unique_ptr<ScriptPropertySchema> schema(
+        new (std::nothrow) ScriptPropertySchema());
+    if ((buffer == nullptr) || (schema == nullptr)) {
+      core::log_message(core::LogLevel::Error, "scripting",
+                        "lua definitions: no memory to read the scripts");
+      return false;
+    }
+    for (const char *path : scripts) {
+      if (!scan_script_file(path, buffer.get(), schema.get())) {
+        return false;
+      }
+      write_property_overloads(out, *schema);
+    }
+  }
+  out << "---@param entity Entity\n---@param name string\n---@return any\n"
+         "function engine.get_property(entity, name) end\n\n";
+  return true;
 }
 
 /// The members of service namespace rows [first, last), each the engine
@@ -370,7 +512,8 @@ void write_math_value(lua_State *state, DefinitionText &out,
 
 } // namespace
 
-bool write_lua_definitions(const char *path) noexcept {
+bool write_lua_definitions(const char *path,
+                           std::span<const char *const> scripts) noexcept {
   lua_State *state = current_lua_state();
   if ((state == nullptr) || (path == nullptr)) {
     core::log_message(core::LogLevel::Error, "scripting",
@@ -390,6 +533,9 @@ bool write_lua_definitions(const char *path) noexcept {
   write_engine_class(state, out);
   write_components(out);
   write_get_component(out);
+  if (!write_get_property(out, scripts)) {
+    return false;
+  }
   write_namespaces(state, out);
   if (!out.ok()) {
     core::log_message(core::LogLevel::Error, "scripting",
