@@ -987,24 +987,24 @@ Scale and Max Scale. Its Seed decides every one, the same on every
 machine and each from its own index, so raising the Count adds
 instances without moving the ones already placed. The instances take
 the scatter's mesh, material, Render Layers and Cast and Receive
-Shadows. Where the device culls with compute and draws indirectly, on
-the deferred path, a scatter with a physically based, opaque material
+Shadows. Where the device culls with compute and draws indirectly, a
+scatter with a physically based, opaque material
 is a GPU instance set: its instances are written once into a device
 buffer of world-space matrices (again only when the scatter or its
 entity changes), a compute dispatch culls them against each view into a
-list of the instances it keeps, and the G-buffer draws the list with one
-indirect draw, so every
+list of the instances it keeps, and the G-buffer (or, on the forward
+path, the opaque pass after its runs) draws the list with one indirect
+draw, so every
 instance draws and the CPU's cost does not grow with the count.
-Elsewhere (`r_instance_sets` off, the forward path, another shading
-model or alpha mode, a device without compute) render prep draws the
+Elsewhere (`r_instance_sets` off, another shading model or alpha mode,
+a device without compute) render prep draws the
 first 2,048 instances, each culled by its own bounds and batched into
 instanced draws, and the Inspector says so past that count. A set
 casts its own shadows, every instance culled on the GPU against each of
 the directional light's cascades and each spot map and point face, and a
 scene capture culls and draws the set the same way, through its own
 list, as does a reflection probe as it bakes, culling the set against
-the cube of its capture distance; drawing sets on the forward path is
-the rest of #1260. Instances
+the cube of its capture distance. Instances
 carry no motion, so a moving scatter gives temporal anti-aliasing no
 velocity (`engine_integration_render_prep_scatter`,
 `engine_integration_mesh_scatter_gpu`, `engine_unit_mesh_scatter`).

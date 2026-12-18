@@ -2,13 +2,22 @@
 // instance i of the draw is the set's instance the view's list names at
 // slot i, read from the set's Instances buffer (render_device.h's
 // kInstanceElements vec4s each: the model's columns, then the instance's
-// parameters). Units 14 and 15 sit above every sampler a draw program
-// using it binds.
+// parameters). Units 14 and 15 sit above every sampler the G-buffer and
+// shadow programs using it bind; a forward program, whose image-based light
+// samples from those, defines INSTANCE_LIST_FORWARD_UNITS for units 5 and
+// 6, which only the deferred lighting samples from (texture_units.h). The
+// units are written out in each branch because the HLSL binding pastes
+// the register token.
 
 #include "instance_list.sh"
 
+#ifdef INSTANCE_LIST_FORWARD_UNITS
+BUFFER_RO(u_listedInstances, vec4, 5);
+BUFFER_RO(u_listedWords, uint, 6);
+#else
 BUFFER_RO(u_listedInstances, vec4, 14);
 BUFFER_RO(u_listedWords, uint, 15);
+#endif
 
 uniform vec4 u_instanceList;
 

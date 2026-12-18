@@ -305,6 +305,17 @@ int check_instance_sets(engine::EnginePipeline &pipeline, World &world,
   if (const int local = check_local_shadows(pipeline, world); local != 0) {
     return local;
   }
+  // The forward path draws the set too, after its opaque runs, with the
+  // same lights and shadows (#1260).
+  engine::tests::checked(engine::core::cvar_set_bool("r_deferred", false),
+                         "r_deferred");
+  const int forward = compare_set_with_commands(pipeline, "sun, forward path",
+                                                kShadowCascadeViews, 66);
+  engine::tests::checked(engine::core::cvar_set_bool("r_deferred", true),
+                         "r_deferred");
+  if (forward != 0) {
+    return forward;
+  }
   engine::tests::checked(engine::core::cvar_set_bool("r_shadow_cache", true),
                          "r_shadow_cache");
   // The cap check counts covered pixels only. Without casting, 100,000

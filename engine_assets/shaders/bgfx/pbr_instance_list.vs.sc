@@ -12,6 +12,7 @@ $output v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 // bgfx_compute.sh, which includes bgfx_shader.sh, declares the buffer
 // macros the list is read with.
 #include <bgfx_compute.sh>
+#define INSTANCE_LIST_FORWARD_UNITS
 #include "instance_list_fetch.sh"
 #include "foliage_sway.sh"
 

@@ -396,7 +396,10 @@ See the `serialization` skill for the procedure.
   set under its key (the instances, a list per view that culls the set,
   and a draw per view), uploads on a changed hash and records each set's
   dispatches against the view's frustum before the G-buffer pass, which
-  draws the camera's list indirectly. The row runs before the shadows
+  draws the camera's list indirectly; on the forward path the opaque pass
+  draws it after its runs with the forward instance-list program, which
+  reads the list on units 5 and 6 because its image-based light samples
+  from 14 and 15 (`renderer/src/forward_instance_sets.h`). The row runs before the shadows
   row, whose shadow maps are views of the set too: the directional
   cascades record dispatches per set and cascade against the cascade's
   caster frustum before any tile, and each spot map and point face that

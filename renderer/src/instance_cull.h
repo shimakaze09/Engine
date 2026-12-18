@@ -117,14 +117,24 @@ bool record_instance_cull(const RenderDevice *dev,
                           const InstanceCullDraw &draw,
                           const math::Frustum &frustum) noexcept;
 
+/// The stage units a list program reads the set's instances and its list
+/// on (instance_list_fetch.sh): 14 and 15 for the G-buffer and shadow
+/// programs, 5 and 6 for a forward one, whose image-based light samples
+/// from 14 and 15 (texture_units.h).
+struct ListedUnits final {
+  std::uint32_t instances = 14U;
+  std::uint32_t words = 15U;
+};
+inline constexpr ListedUnits kForwardListedUnits{5U, 6U};
+
 /// Draws `draw`'s section of `geometry` once for every instance the
 /// view's last cull kept, in one draw_indexed_indirect call, with the
 /// bound program, whose vertex stage reads the set through
-/// instance_list_fetch.sh, and state. `list` is that program's
+/// instance_list_fetch.sh on `units`, and state. `list` is that program's
 /// u_instanceList. Render thread.
 void draw_listed_instances(const RenderDevice *dev,
                            DeviceGeometryHandle geometry,
-                           const InstanceCullDraw &draw,
-                           ShaderParam list) noexcept;
+                           const InstanceCullDraw &draw, ShaderParam list,
+                           ListedUnits units = ListedUnits{}) noexcept;
 
 } // namespace engine::renderer

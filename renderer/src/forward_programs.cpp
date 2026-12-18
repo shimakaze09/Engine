@@ -324,24 +324,24 @@ void resolve_list(ForwardPrograms &programs, const RenderDevice *dev) noexcept {
 }
 
 /// Loads the INSTANCE_LIST sibling, where the device dispatches the culls
-/// that write its lists. Always the reduced variant: the list's buffers
-/// sit on the stage slots PBR_FULL's image-based light samples from
-/// (instance_cull_record.cpp, texture_units.h), and the scene captures it
-/// draws for use neither that light nor shadows.
-void load_list(ForwardPrograms &programs, const RenderDevice *dev) noexcept {
+/// that write its lists; it reads them on units 5 and 6
+/// (kForwardListedUnits), clear of the image-based light's samplers.
+void load_list(ForwardPrograms &programs, const RenderDevice *dev,
+               bool full) noexcept {
   if (!dev->caps.compute || !dev->caps.drawIndirect) {
     return;
   }
-  const ShaderDefine defines[2] = {ShaderDefine{"INSTANCED", "1"},
-                                   ShaderDefine{"INSTANCE_LIST", "1"}};
-  programs.listShader =
-      load_configured_shader_variant("pbr.vert", "pbr.frag", defines, 2U);
+  const ShaderDefine defines[3] = {ShaderDefine{"INSTANCED", "1"},
+                                   ShaderDefine{"INSTANCE_LIST", "1"},
+                                   ShaderDefine{"PBR_FULL", "1"}};
+  programs.listShader = load_configured_shader_variant("pbr.vert", "pbr.frag",
+                                                       defines, full ? 3U : 2U);
   resolve_list(programs, dev);
   if (programs.listProgram == kInvalidDeviceProgram) {
     core::log_message(core::LogLevel::Warning, "renderer",
-                      "instance-list forward program unavailable; scene "
-                      "captures draw GPU instance sets' first instances "
-                      "only");
+                      "instance-list forward program unavailable; mesh "
+                      "scatters draw as draw commands instead of GPU "
+                      "instance sets");
   }
 }
 
@@ -568,7 +568,7 @@ bool init_forward_programs(ForwardPrograms &programs,
       programs, shading_program_id(ShadingModel::Pbr), programs.shader));
   load_model_programs(programs, full);
   load_instanced(programs, dev, full);
-  load_list(programs, dev);
+  load_list(programs, dev, full);
   load_skinned(programs, dev, full);
   return true;
 }
