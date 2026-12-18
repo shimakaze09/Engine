@@ -14,9 +14,11 @@
 namespace engine::renderer {
 
 /// Programs the engine loads for itself (passes, lighting, environment,
-/// post), with headroom. engine_integration_shader_program_budget_gpu
-/// counts what a booted renderer actually holds against it.
-inline constexpr std::size_t kMaxEnginePrograms = 64U;
+/// post, the compute culling and depth pyramid), with headroom: a booted
+/// renderer holds 66 on Direct3D 11.
+/// engine_integration_shader_program_budget_gpu counts what a booted
+/// renderer actually holds against it.
+inline constexpr std::size_t kMaxEnginePrograms = 96U;
 
 /// Programs one shading program can need: its forward program, the
 /// instanced sibling, and the skinned variant.

@@ -1006,7 +1006,12 @@ casts its own shadows, every instance culled on the GPU against each of
 the directional light's cascades and each spot map and point face, and a
 scene capture culls and draws the set the same way, through its own
 list, as does a reflection probe as it bakes, culling the set against
-the cube of its capture distance. Instances
+the cube of its capture distance. The camera also skips the instances
+its last frame's depth hides, behind a wall or a hill, as Unreal's
+hierarchical-Z occlusion does, with `r_instance_occlusion` on (off by
+default, since something that hid instances and is gone, or a corner the
+camera moves past, shows them a frame late)
+(`engine_integration_instance_occlusion_scene_gpu`). Instances
 carry no motion, so a moving scatter gives temporal anti-aliasing no
 velocity (`engine_integration_render_prep_scatter`,
 `engine_integration_mesh_scatter_gpu`, `engine_unit_mesh_scatter`).

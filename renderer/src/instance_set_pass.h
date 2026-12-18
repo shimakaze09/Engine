@@ -168,8 +168,11 @@ bool instance_set_list_draws(const InstanceSetList *list) noexcept;
 /// layers, or on an overlay layer, is not culled and so not drawn. A set
 /// past kMaxInstanceSetInstances, one the slots cannot hold, or one whose
 /// buffers the device refuses is skipped with one warning a session. Render
-/// thread; allocates no host memory.
+/// thread; allocates no host memory. With `occlusion`, each set also drops
+/// the instances the view's depth pyramid hides (record_instance_cull),
+/// counted in RendererFrameStats::instanceSetOccludedCulls.
 void flush_instance_set_pass(FrameFlushContext &ctx, InstanceSetResources &pass,
-                             const InstanceSetList &list) noexcept;
+                             const InstanceSetList &list,
+                             const InstanceOcclusion *occlusion) noexcept;
 
 } // namespace engine::renderer
