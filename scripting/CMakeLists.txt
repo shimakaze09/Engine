@@ -30,6 +30,8 @@ engine_add_module_library(engine_scripting
     src/audio_bindings.cpp
     src/effects_bindings.cpp
     src/binding_util.cpp
+    src/script_function.cpp
+    src/lua_definitions.cpp
     src/body_bindings.cpp
     src/camera_bindings.cpp
     src/entity_lifecycle_bindings.cpp
@@ -65,6 +67,10 @@ engine_add_module_library(engine_scripting
     ${ENGINE_BINDGEN_OUTPUT}
     PUBLIC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    # PRIVATE: the generated bindings, built outside src/, register through
+    # src/script_function.h.
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
     PUBLIC_DEPS
     engine_core
     engine_math

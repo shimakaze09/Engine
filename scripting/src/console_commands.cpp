@@ -1,14 +1,16 @@
 // Implements the console commands the scripting system registers: spawn,
 // which instantiates a prefab through the runtime bridge, from a path kept
-// to the same VFS jail as every script path.
+// to the same VFS jail as every script path; and lua_definitions, which
+// writes the scripting API's Lua Language Server definitions.
 
 #include "console_commands.h"
 
 #include "binding_util.h"
 #include "deferred_mutations.h"
-#include "runtime_binding.h"
+#include "engine/scripting/lua_definitions.h"
 #include "engine/scripting/services/asset_services.h"
 #include "engine/scripting/services/world_services.h"
+#include "runtime_binding.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -94,11 +96,49 @@ constexpr core::ConsoleCommandSpec kSpawnSpec{
     "The spawned entity's index",
     true};
 
+/// Writes the Lua Language Server definitions of the scripting API to a
+/// path inside the project, for an editor's Lua extension to read.
+void cmd_lua_definitions(const char *const *args, int argCount,
+                         void * /*userData*/) noexcept {
+  if (argCount != 2) {
+    core::console_fail("Usage: lua_definitions <path>");
+    return;
+  }
+  if (!script_path_in_jail(args[1], "lua_definitions")) {
+    core::console_fail("lua_definitions refused: the path must stay inside "
+                       "the project (relative, no '..')");
+    return;
+  }
+  if (!write_lua_definitions(args[1])) {
+    core::console_fail("lua_definitions: the definitions were not written; "
+                       "the log says why");
+    return;
+  }
+  core::console_print("Wrote the Lua definitions");
+}
+
+constexpr core::ConsoleArg kLuaDefinitionsArgs[] = {
+    {"path", core::ConsoleValueType::String, true,
+     "Where to write them, inside the project (engine.d.lua, say)", false, 0.0,
+     0.0},
+};
+
+constexpr core::ConsoleCommandSpec kLuaDefinitionsSpec{
+    "lua_definitions",
+    "Write the Lua Language Server definitions of the scripting API",
+    kLuaDefinitionsArgs,
+    1U,
+    core::ConsoleValueType::None,
+    nullptr,
+    false};
+
 } // namespace
 
 void register_console_commands() noexcept {
-  // Changes the World outside any editor command, so an editor runs it in
-  // Play only.
+  static_cast<void>(core::console_register(kLuaDefinitionsSpec,
+                                           cmd_lua_definitions, nullptr));
+  // Spawn changes the World outside any editor command, so an editor runs
+  // it in Play only.
   static_cast<void>(core::console_register(kSpawnSpec, cmd_spawn, nullptr));
 }
 

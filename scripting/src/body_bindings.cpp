@@ -3,6 +3,7 @@
 // for the scripting module. Split out of scripting.cpp (REVIEW_FINDINGS A3).
 
 #include "body_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "deferred_mutations.h"
@@ -677,59 +678,47 @@ int lua_engine_get_children(lua_State *state) noexcept {
 
 /// Registers this module's engine-table bindings; expects the table at the
 /// top of the Lua stack.
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kBodyFunctions[] = {
+    {"get_position", &lua_engine_get_position,
+     "fun(entity: Entity): number?, number?, number?"},
+    {"set_position", &lua_engine_set_position,
+     "fun(entity: Entity, x: number|vec3, y?: number, z?: number): boolean"},
+    {"get_velocity", &lua_engine_get_velocity, nullptr},
+    {"add_rigid_body", &lua_engine_add_rigid_body, nullptr},
+    {"set_velocity", &lua_engine_set_velocity,
+     "fun(entity: Entity, x: number|vec3, y?: number, z?: number): boolean"},
+    {"set_acceleration", &lua_engine_set_acceleration,
+     "fun(entity: Entity, x: number|vec3, y?: number, z?: number): boolean"},
+    {"set_additional_acceleration", &lua_engine_set_additional_acceleration,
+     nullptr},
+    {"get_angular_velocity", &lua_engine_get_angular_velocity, nullptr},
+    {"set_angular_velocity", &lua_engine_set_angular_velocity, nullptr},
+    {"wake_body", &lua_engine_wake_body, nullptr},
+    {"is_sleeping", &lua_engine_is_sleeping, nullptr},
+    {"get_rotation", &lua_engine_get_rotation, nullptr},
+    {"get_forward", &lua_engine_get_forward, nullptr},
+    {"get_right", &lua_engine_get_right, nullptr},
+    {"get_up", &lua_engine_get_up, nullptr},
+    {"set_rotation", &lua_engine_set_rotation, nullptr},
+    {"look_at", &lua_engine_look_at, nullptr},
+    {"get_scale", &lua_engine_get_scale, nullptr},
+    {"set_scale", &lua_engine_set_scale, nullptr},
+    {"get_inverse_mass", &lua_engine_get_inverse_mass, nullptr},
+    {"set_inverse_mass", &lua_engine_set_inverse_mass, nullptr},
+    {"set_parent", &lua_engine_set_parent, nullptr},
+    {"get_parent", &lua_engine_get_parent, nullptr},
+    {"get_children", &lua_engine_get_children, nullptr},
+    {"get_body_type", &lua_engine_get_body_type, nullptr},
+    {"set_body_type", &lua_engine_set_body_type, nullptr},
+};
+
+} // namespace
+
 void register_body_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_get_position);
-  lua_setfield(state, -2, "get_position");
-  lua_pushcfunction(state, &lua_engine_set_position);
-  lua_setfield(state, -2, "set_position");
-  lua_pushcfunction(state, &lua_engine_get_velocity);
-  lua_setfield(state, -2, "get_velocity");
-  lua_pushcfunction(state, &lua_engine_add_rigid_body);
-  lua_setfield(state, -2, "add_rigid_body");
-  lua_pushcfunction(state, &lua_engine_set_velocity);
-  lua_setfield(state, -2, "set_velocity");
-  lua_pushcfunction(state, &lua_engine_set_acceleration);
-  lua_setfield(state, -2, "set_acceleration");
-  lua_pushcfunction(state, &lua_engine_set_additional_acceleration);
-  lua_setfield(state, -2, "set_additional_acceleration");
-  lua_pushcfunction(state, &lua_engine_get_angular_velocity);
-  lua_setfield(state, -2, "get_angular_velocity");
-  lua_pushcfunction(state, &lua_engine_set_angular_velocity);
-  lua_setfield(state, -2, "set_angular_velocity");
-  lua_pushcfunction(state, &lua_engine_wake_body);
-  lua_setfield(state, -2, "wake_body");
-  lua_pushcfunction(state, &lua_engine_is_sleeping);
-  lua_setfield(state, -2, "is_sleeping");
-  lua_pushcfunction(state, &lua_engine_get_rotation);
-  lua_setfield(state, -2, "get_rotation");
-  lua_pushcfunction(state, &lua_engine_get_forward);
-  lua_setfield(state, -2, "get_forward");
-  lua_pushcfunction(state, &lua_engine_get_right);
-  lua_setfield(state, -2, "get_right");
-  lua_pushcfunction(state, &lua_engine_get_up);
-  lua_setfield(state, -2, "get_up");
-  lua_pushcfunction(state, &lua_engine_set_rotation);
-  lua_setfield(state, -2, "set_rotation");
-  lua_pushcfunction(state, &lua_engine_look_at);
-  lua_setfield(state, -2, "look_at");
-  lua_pushcfunction(state, &lua_engine_get_scale);
-  lua_setfield(state, -2, "get_scale");
-  lua_pushcfunction(state, &lua_engine_set_scale);
-  lua_setfield(state, -2, "set_scale");
-  lua_pushcfunction(state, &lua_engine_get_inverse_mass);
-  lua_setfield(state, -2, "get_inverse_mass");
-  lua_pushcfunction(state, &lua_engine_set_inverse_mass);
-  lua_setfield(state, -2, "set_inverse_mass");
-  lua_pushcfunction(state, &lua_engine_set_parent);
-  lua_setfield(state, -2, "set_parent");
-  lua_pushcfunction(state, &lua_engine_get_parent);
-  lua_setfield(state, -2, "get_parent");
-  lua_pushcfunction(state, &lua_engine_get_children);
-  lua_setfield(state, -2, "get_children");
-  lua_pushcfunction(state, &lua_engine_get_body_type);
-  lua_setfield(state, -2, "get_body_type");
-  lua_pushcfunction(state, &lua_engine_set_body_type);
-  lua_setfield(state, -2, "set_body_type");
+  register_script_functions(state, kBodyFunctions);
 }
 
 } // namespace engine::scripting

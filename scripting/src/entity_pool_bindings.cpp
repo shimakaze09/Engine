@@ -1,6 +1,7 @@
 // Implements Lua entity pool bindings for the Engine scripting system.
 
 #include "entity_pool_bindings.h"
+#include "script_function.h"
 
 #include "engine/core/logging.h"
 
@@ -203,13 +204,19 @@ int lua_engine_pool_release(lua_State *state) noexcept {
 
 } // namespace
 
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kEntityPoolFunctions[] = {
+    {"pool_create", &lua_engine_pool_create, nullptr},
+    {"pool_spawn", &lua_engine_pool_spawn, nullptr},
+    {"pool_release", &lua_engine_pool_release, nullptr},
+};
+
+} // namespace
+
 void register_entity_pool_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_pool_create);
-  lua_setfield(state, -2, "pool_create");
-  lua_pushcfunction(state, &lua_engine_pool_spawn);
-  lua_setfield(state, -2, "pool_spawn");
-  lua_pushcfunction(state, &lua_engine_pool_release);
-  lua_setfield(state, -2, "pool_release");
+  register_script_functions(state, kEntityPoolFunctions);
 }
 
 void reset_entity_pool_bindings() noexcept {

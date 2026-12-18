@@ -37,6 +37,7 @@
 #include "render_layer_bindings.h"
 #include "runtime_binding.h"
 #include "scene_bindings.h"
+#include "script_function.h"
 #include "script_namespaces.h"
 #include "script_property_bindings.h"
 #include "script_reload.h"
@@ -161,50 +162,53 @@ int lua_engine_start_coroutine(lua_State *state) noexcept {
 /// every manual registration.
 /// The functions `engine` exposes directly; the grouped bindings register
 /// the rest. Names are unique across both, so the order sets nothing.
-constexpr luaL_Reg kEngineFunctions[] = {
-    {"on_touch", &lua_engine_on_touch},
-    {"on_gesture", &lua_engine_on_gesture},
-    {"set_touch_mouse_emulation", &lua_engine_set_touch_mouse_emulation},
-    {"profiler_enable", &lua_engine_profiler_enable},
-    {"profiler_reset", &lua_engine_profiler_reset},
-    {"profiler_get_count", &lua_engine_profiler_get_count},
-    {"debugger_enable", &lua_engine_debugger_enable},
-    {"debugger_add_breakpoint", &lua_engine_debugger_add_breakpoint},
-    {"debugger_clear_breakpoints", &lua_engine_debugger_clear_breakpoints},
-    {"debugger_add_watch", &lua_engine_debugger_add_watch},
-    {"debugger_clear_watches", &lua_engine_debugger_clear_watches},
-    {"debugger_last_breakpoint", &lua_engine_debugger_last_breakpoint},
-    {"debugger_last_callstack", &lua_engine_debugger_last_callstack},
-    {"debugger_last_watch_values", &lua_engine_debugger_last_watch_values},
-    {"on_collision_handler", &lua_engine_on_collision_register},
-    {"remove_collision_handler", &lua_engine_remove_collision_handler},
-    {"on_trigger_handler", &lua_engine_on_trigger_register},
-    {"remove_trigger_handler", &lua_engine_remove_trigger_handler},
-    {"set_anim_param", &lua_engine_set_anim_param},
-    {"on_anim_event_handler", &lua_engine_on_anim_event_register},
-    {"remove_anim_event_handler", &lua_engine_remove_anim_event_handler},
-    {"save_data", &lua_engine_save_data},
-    {"load_data", &lua_engine_load_data},
-    {"discard_save", &lua_engine_discard_save},
-    {"list_saves", &lua_engine_list_saves},
-    {"get_save_limit", &lua_engine_get_save_limit},
-    {"set_timeout", &lua_engine_set_timeout},
-    {"set_interval", &lua_engine_set_interval},
-    {"cancel_timer", &lua_engine_cancel_timer},
-    {"start_coroutine", &lua_engine_start_coroutine},
-    {"wait", &lua_engine_wait},
-    {"wait_frames", &lua_engine_wait_frames},
-    {"wait_until", &lua_engine_wait_until},
-    {"require", &lua_engine_require},
-    {"get_property", &lua_engine_get_property},
-    {"persist", &lua_engine_persist},
-    {"restore", &lua_engine_restore},
-    {nullptr, nullptr},
+constexpr ScriptFunction kEngineFunctions[] = {
+    {"on_touch", &lua_engine_on_touch, nullptr},
+    {"on_gesture", &lua_engine_on_gesture, nullptr},
+    {"set_touch_mouse_emulation", &lua_engine_set_touch_mouse_emulation,
+     nullptr},
+    {"profiler_enable", &lua_engine_profiler_enable, nullptr},
+    {"profiler_reset", &lua_engine_profiler_reset, nullptr},
+    {"profiler_get_count", &lua_engine_profiler_get_count, nullptr},
+    {"debugger_enable", &lua_engine_debugger_enable, nullptr},
+    {"debugger_add_breakpoint", &lua_engine_debugger_add_breakpoint, nullptr},
+    {"debugger_clear_breakpoints", &lua_engine_debugger_clear_breakpoints,
+     nullptr},
+    {"debugger_add_watch", &lua_engine_debugger_add_watch, nullptr},
+    {"debugger_clear_watches", &lua_engine_debugger_clear_watches, nullptr},
+    {"debugger_last_breakpoint", &lua_engine_debugger_last_breakpoint, nullptr},
+    {"debugger_last_callstack", &lua_engine_debugger_last_callstack, nullptr},
+    {"debugger_last_watch_values", &lua_engine_debugger_last_watch_values,
+     nullptr},
+    {"on_collision_handler", &lua_engine_on_collision_register, nullptr},
+    {"remove_collision_handler", &lua_engine_remove_collision_handler, nullptr},
+    {"on_trigger_handler", &lua_engine_on_trigger_register, nullptr},
+    {"remove_trigger_handler", &lua_engine_remove_trigger_handler, nullptr},
+    {"set_anim_param", &lua_engine_set_anim_param, nullptr},
+    {"on_anim_event_handler", &lua_engine_on_anim_event_register, nullptr},
+    {"remove_anim_event_handler", &lua_engine_remove_anim_event_handler,
+     nullptr},
+    {"save_data", &lua_engine_save_data, nullptr},
+    {"load_data", &lua_engine_load_data, nullptr},
+    {"discard_save", &lua_engine_discard_save, nullptr},
+    {"list_saves", &lua_engine_list_saves, nullptr},
+    {"get_save_limit", &lua_engine_get_save_limit, nullptr},
+    {"set_timeout", &lua_engine_set_timeout, nullptr},
+    {"set_interval", &lua_engine_set_interval, nullptr},
+    {"cancel_timer", &lua_engine_cancel_timer, nullptr},
+    {"start_coroutine", &lua_engine_start_coroutine, nullptr},
+    {"wait", &lua_engine_wait, nullptr},
+    {"wait_frames", &lua_engine_wait_frames, nullptr},
+    {"wait_until", &lua_engine_wait_until, nullptr},
+    {"require", &lua_engine_require, nullptr},
+    {"get_property", &lua_engine_get_property, nullptr},
+    {"persist", &lua_engine_persist, nullptr},
+    {"restore", &lua_engine_restore, nullptr},
 };
 
 void register_engine_bindings(lua_State *state) noexcept {
   lua_newtable(state);
-  luaL_setfuncs(state, kEngineFunctions, 0);
+  register_script_functions(state, kEngineFunctions);
 
   register_entity_lifecycle_bindings(state);
   register_body_bindings(state);

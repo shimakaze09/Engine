@@ -4,6 +4,7 @@
 // applied only if the reload commits, as an audio call is.
 
 #include "effects_bindings.h"
+#include "script_function.h"
 
 #include "entity_handle.h"
 #include "reload_transaction.h"
@@ -89,15 +90,20 @@ int lua_engine_particle_emitter_count(lua_State *state) noexcept {
 
 } // namespace
 
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kEffectsFunctions[] = {
+    {"play_particle_emitter", &lua_engine_play_particle_emitter, nullptr},
+    {"stop_particle_emitter", &lua_engine_stop_particle_emitter, nullptr},
+    {"clear_particle_emitter", &lua_engine_clear_particle_emitter, nullptr},
+    {"particle_emitter_count", &lua_engine_particle_emitter_count, nullptr},
+};
+
+} // namespace
+
 void register_effects_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_play_particle_emitter);
-  lua_setfield(state, -2, "play_particle_emitter");
-  lua_pushcfunction(state, &lua_engine_stop_particle_emitter);
-  lua_setfield(state, -2, "stop_particle_emitter");
-  lua_pushcfunction(state, &lua_engine_clear_particle_emitter);
-  lua_setfield(state, -2, "clear_particle_emitter");
-  lua_pushcfunction(state, &lua_engine_particle_emitter_count);
-  lua_setfield(state, -2, "particle_emitter_count");
+  register_script_functions(state, kEffectsFunctions);
 }
 
 } // namespace engine::scripting

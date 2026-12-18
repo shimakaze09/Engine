@@ -157,6 +157,18 @@ jobs:
       # cooked shaders. The window-labelled suites need only a real
       # window, which the plain step has on Windows and macOS but Linux
       # has only here, so they run here too.
+      # The Lua Language Server's checker over the sample's scripts,
+      # against the definitions engine_integration_lua_definitions wrote in
+      # the Test step (#1320).
+      - name: Check the sample's scripts against the Lua definitions
+        if: matrix.os == 'ubuntu-24.04' && matrix.config == 'Debug'
+        run: >
+          python3 tools/ci/check_lua_types.py
+          --definitions build/lua_definitions/engine.d.lua
+          --scripts samples/island/assets
+          --seeded tests/data/lua_types
+          --cache build/luals
+
       - name: Test gpu and window suites under a virtual display
         if: matrix.os == 'ubuntu-24.04' && matrix.config == 'Release'
         run: |

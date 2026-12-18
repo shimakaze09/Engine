@@ -607,6 +607,25 @@ defines is invisible to the others (decision 0029,
 - **Collector.** `collectgarbage` answers `count`, `collect`, `step` and
   `isrunning`, and refuses the options that stop or retune it.
 
+**Editor support.** The console command `lua_definitions engine.d.lua`
+writes the API's Lua Language Server definitions to a path inside the
+project. With the file in a workspace, VS Code's Lua extension, or any
+editor that runs the language server, gives autocompletion, hover text
+and type errors. The engine writes the file from the running VM and the
+World's reflection, never by hand. It holds:
+
+- every `engine.*` function, with the signature its registration declares,
+  or `fun(...): any` where it declares none yet;
+- the service namespaces;
+- a class per component, of its reflected fields;
+- `get_component`, typed per component;
+- `vec2`, `vec3` and `quat`.
+
+In CI, the language server's checker runs over the sample's scripts
+against these definitions and finds no type error, and it reports a
+seeded wrong-typed call (`engine_integration_lua_definitions`,
+`tools/ci/check_lua_types.py`).
+
 A run holds up to 1,024 distinct script files, entity scripts and
 `engine.require`d modules together. Past that a script does not load,
 and the Log names each refused file once.

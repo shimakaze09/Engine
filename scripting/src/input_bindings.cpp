@@ -1,6 +1,7 @@
 // Implements private Lua input binding registration helpers.
 
 #include "input_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 
@@ -23,13 +24,6 @@ extern "C" {
 
 namespace engine::scripting {
 namespace {
-
-/// Registers one C function on the existing engine table.
-void set_engine_function(lua_State *state, const char *name,
-                         lua_CFunction function) noexcept {
-  lua_pushcfunction(state, function);
-  lua_setfield(state, -2, name);
-}
 
 /// Registers one integer constant on the existing engine table.
 void set_engine_integer(lua_State *state, const char *name,
@@ -541,40 +535,42 @@ void register_key_constants(lua_State *state) noexcept {
 
 } // namespace
 
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kInputFunctions[] = {
+    {"is_key_down", &lua_engine_is_key_down, "fun(scancode: integer): boolean"},
+    {"is_key_pressed", &lua_engine_is_key_pressed,
+     "fun(scancode: integer): boolean"},
+    {"is_key_released", &lua_engine_is_key_released,
+     "fun(scancode: integer): boolean"},
+    {"set_cursor_mode", &lua_engine_set_cursor_mode, nullptr},
+    {"cursor_mode", &lua_engine_cursor_mode, nullptr},
+    {"register_action", &lua_engine_register_action, nullptr},
+    {"register_axis", &lua_engine_register_axis, nullptr},
+    {"is_action_down", &lua_engine_is_action_down, nullptr},
+    {"is_action_pressed", &lua_engine_is_action_pressed, nullptr},
+    {"is_action_released", &lua_engine_is_action_released, nullptr},
+    {"action_value", &lua_engine_get_action_value, nullptr},
+    {"axis_value", &lua_engine_get_axis_value, nullptr},
+    {"is_gamepad_connected", &lua_engine_is_gamepad_connected, nullptr},
+    {"gamepad_count", &lua_engine_gamepad_count, nullptr},
+    {"is_gamepad_button_down", &lua_engine_is_gamepad_button_down, nullptr},
+    {"gamepad_axis_value", &lua_engine_gamepad_axis_value, nullptr},
+    {"add_input_action", &lua_engine_add_input_action, nullptr},
+    {"add_input_axis", &lua_engine_add_input_axis, nullptr},
+    {"is_mapped_action_down", &lua_engine_is_mapped_action_down, nullptr},
+    {"is_mapped_action_pressed", &lua_engine_is_mapped_action_pressed, nullptr},
+    {"mapped_axis_value", &lua_engine_mapped_axis_value, nullptr},
+    {"rebind_action", &lua_engine_rebind_action, nullptr},
+    {"save_input_config", &lua_engine_save_input_config, nullptr},
+    {"load_input_config", &lua_engine_load_input_config, nullptr},
+};
+
+} // namespace
+
 void register_input_bindings(lua_State *state) noexcept {
-  set_engine_function(state, "is_key_down", &lua_engine_is_key_down);
-  set_engine_function(state, "is_key_pressed", &lua_engine_is_key_pressed);
-  set_engine_function(state, "is_key_released", &lua_engine_is_key_released);
-  set_engine_function(state, "set_cursor_mode", &lua_engine_set_cursor_mode);
-  set_engine_function(state, "cursor_mode", &lua_engine_cursor_mode);
-  set_engine_function(state, "register_action", &lua_engine_register_action);
-  set_engine_function(state, "register_axis", &lua_engine_register_axis);
-  set_engine_function(state, "is_action_down", &lua_engine_is_action_down);
-  set_engine_function(state, "is_action_pressed", &lua_engine_is_action_pressed);
-  set_engine_function(state, "is_action_released",
-                      &lua_engine_is_action_released);
-  set_engine_function(state, "action_value", &lua_engine_get_action_value);
-  set_engine_function(state, "axis_value", &lua_engine_get_axis_value);
-  set_engine_function(state, "is_gamepad_connected",
-                      &lua_engine_is_gamepad_connected);
-  set_engine_function(state, "gamepad_count", &lua_engine_gamepad_count);
-  set_engine_function(state, "is_gamepad_button_down",
-                      &lua_engine_is_gamepad_button_down);
-  set_engine_function(state, "gamepad_axis_value",
-                      &lua_engine_gamepad_axis_value);
-  set_engine_function(state, "add_input_action", &lua_engine_add_input_action);
-  set_engine_function(state, "add_input_axis", &lua_engine_add_input_axis);
-  set_engine_function(state, "is_mapped_action_down",
-                      &lua_engine_is_mapped_action_down);
-  set_engine_function(state, "is_mapped_action_pressed",
-                      &lua_engine_is_mapped_action_pressed);
-  set_engine_function(state, "mapped_axis_value",
-                      &lua_engine_mapped_axis_value);
-  set_engine_function(state, "rebind_action", &lua_engine_rebind_action);
-  set_engine_function(state, "save_input_config",
-                      &lua_engine_save_input_config);
-  set_engine_function(state, "load_input_config",
-                      &lua_engine_load_input_config);
+  register_script_functions(state, kInputFunctions);
 
   register_key_constants(state);
   register_gamepad_constants(state);

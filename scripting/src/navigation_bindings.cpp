@@ -3,6 +3,7 @@
 // send a Nav Agent to a destination and read how it is doing.
 
 #include "navigation_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "entity_handle.h"
@@ -190,15 +191,20 @@ int lua_engine_nav_agent_status(lua_State *state) noexcept {
 
 } // namespace
 
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kNavigationFunctions[] = {
+    {"find_path", &lua_engine_find_path, nullptr},
+    {"set_nav_destination", &lua_engine_set_nav_destination, nullptr},
+    {"stop_nav_agent", &lua_engine_stop_nav_agent, nullptr},
+    {"nav_agent_status", &lua_engine_nav_agent_status, nullptr},
+};
+
+} // namespace
+
 void register_navigation_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_find_path);
-  lua_setfield(state, -2, "find_path");
-  lua_pushcfunction(state, &lua_engine_set_nav_destination);
-  lua_setfield(state, -2, "set_nav_destination");
-  lua_pushcfunction(state, &lua_engine_stop_nav_agent);
-  lua_setfield(state, -2, "stop_nav_agent");
-  lua_pushcfunction(state, &lua_engine_nav_agent_status);
-  lua_setfield(state, -2, "nav_agent_status");
+  register_script_functions(state, kNavigationFunctions);
 }
 
 } // namespace engine::scripting
