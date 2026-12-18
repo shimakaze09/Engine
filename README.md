@@ -58,9 +58,9 @@ and was never read, shadow types no producer could enable. So, instead:
   truth for what is broken, missing, or deferred.
 - **On-screen renderer behavior is covered by CI only in software.** The
   Linux Release lane draws the `gpu` suites on Mesa's software Vulkan
-  (lavapipe), and three of its frames are held against stored references
+  (lavapipe), and four of its frames are held against stored references
   (`engine_integration_golden_frames_gpu`: shading models, a shadow, the
-  sky); the other suites assert regions of their frames. The web lane draws
+  sky, a skinned toon character); the other suites assert regions of their frames. The web lane draws
   frames in headless Chromium on SwiftShader's WebGL2 and fails on a page,
   engine or WebGL error, but compares no image. Only the Windows, Linux and
   macOS Release lanes cook shaders; every other lane builds with the cook
