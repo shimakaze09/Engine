@@ -95,6 +95,11 @@ def check(luals: Path, scripts: Path, definitions: Path) -> list:
         if not out.is_file():
             return []
         report = json.loads(out.read_text() or "{}")
+    # With nothing found the server writes an empty list, not an object.
+    if report == []:
+        return []
+    if not isinstance(report, dict):
+        raise RuntimeError(f"unexpected check report: {report!r:.200}")
     found = []
     for uri, diagnostics in report.items():
         for diagnostic in diagnostics:
