@@ -12,6 +12,9 @@
 // - sky: a floor running to the horizon under the default environment,
 //   with the scene's Fog at its defaults; the sky, the fog and the far
 //   field.
+// - toon_character: the sample's rigged character in the toon material,
+//   held in a pose of its idle animation, on a floor under a sun; the
+//   skinning palette, the toon bands on a skinned mesh and its shadow.
 //
 // The references are Mesa lavapipe frames on Vulkan, the CI lane's
 // software rasterizer (recorded on Ubuntu 24.04's Mesa 25.2.8), reduced to
@@ -27,6 +30,7 @@
 #include "../gpu_scene_fixture.h"
 
 #include "engine/core/platform.h"
+#include "engine/engine_config.h"
 
 #include <cstdio>
 #include <cstring>
@@ -158,10 +162,47 @@ bool author_sky(World &world) noexcept {
                                   engine::math::Vec3(0.0F, 2.0F, -10.0F));
 }
 
+/// The sample's rigged character in the toon material, its idle
+/// animation held still at kPoseSeconds so every frame shows one pose, on
+/// a floor under a sun from the right, so each side of the body falls in
+/// another toon band, seen from the front at chest height.
+bool author_toon_character(World &world) noexcept {
+  // Into the idle clip, so the pose is not the bind pose.
+  constexpr float kPoseSeconds = 0.4F;
+  const char *mount = engine::active_config().assetMount;
+  char meshPath[256] = {};
+  std::snprintf(meshPath, sizeof(meshPath), "%s/character.mesh", mount);
+  const Entity character = world.create_scene_object();
+  engine::runtime::MeshComponent mesh{};
+  mesh.meshAssetId = engine::content::make_asset_id_from_path(meshPath);
+  mesh.materialAssetId = engine::content::make_asset_id_from_path(
+      "assets/materials/toon_example.mat");
+  engine::runtime::AnimationComponent animation{};
+  std::snprintf(animation.controllerPath, sizeof(animation.controllerPath),
+                "%s/character.animctrl", mount);
+  animation.playbackSpeed = 0.0F;
+  animation.stateTime = kPoseSeconds;
+  const Entity sun = world.create_scene_object();
+  engine::runtime::LightComponent light{};
+  light.direction = engine::math::Vec3(-0.8F, -0.5F, -0.3F);
+  light.intensity = 3.0F;
+  return (character != kInvalidEntity) &&
+         world.add_mesh_component(character, mesh) &&
+         world.add_animation_component(character, animation) &&
+         (engine::tests::add_builtin_mesh(
+              world, "builtin://plane",
+              engine::tests::framed_floor_transform(20.0F),
+              engine::math::Vec3(0.8F, 0.8F, 0.8F)) != kInvalidEntity) &&
+         (sun != kInvalidEntity) && world.add_light_component(sun, light) &&
+         engine::tests::look_from(world, engine::math::Vec3(0.6F, 1.1F, 2.0F),
+                                  engine::math::Vec3(0.0F, 0.8F, 0.0F));
+}
+
 constexpr GoldenScene kScenes[] = {
     {"shading_models", &author_shading_models},
     {"shadow", &author_shadow},
     {"sky", &author_sky},
+    {"toon_character", &author_toon_character},
 };
 
 /// Why this device's frames are not compared, or null when they are: the
