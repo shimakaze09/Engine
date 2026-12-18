@@ -48,8 +48,8 @@ void unbind(const RenderDevice *dev) noexcept {
 
 } // namespace
 
-bool resolve_depth_pyramid_pass(DepthPyramidProgram &program,
-                                const RenderDevice *dev) noexcept {
+bool resolve_depth_pyramid_program(DepthPyramidProgram &program,
+                                   const RenderDevice *dev) noexcept {
   program.available = false;
   program.seed = shader_device_program(program.seedShader);
   program.reduce = shader_device_program(program.reduceShader);
@@ -67,15 +67,15 @@ bool resolve_depth_pyramid_pass(DepthPyramidProgram &program,
   return ok;
 }
 
-bool init_depth_pyramid_pass(DepthPyramidProgram &program,
-                             const RenderDevice *dev) noexcept {
+bool init_depth_pyramid_program(DepthPyramidProgram &program,
+                                const RenderDevice *dev) noexcept {
   if ((dev != nullptr) && dev->caps.compute) {
     program.seedShader =
         load_configured_compute_program("depth_pyramid_seed.comp");
     program.reduceShader =
         load_configured_compute_program("depth_pyramid_reduce.comp");
   }
-  if (!resolve_depth_pyramid_pass(program, dev)) {
+  if (!resolve_depth_pyramid_program(program, dev)) {
     core::log_message(core::LogLevel::Warning, "renderer",
                       "depth pyramid: no compute or its programs are "
                       "unavailable; instance sets cull by frustum only");
@@ -83,8 +83,8 @@ bool init_depth_pyramid_pass(DepthPyramidProgram &program,
   return program.available;
 }
 
-void release_depth_pyramid_pass(DepthPyramidProgram &program,
-                                const RenderDevice *) noexcept {
+void release_depth_pyramid_program(DepthPyramidProgram &program,
+                                   const RenderDevice *) noexcept {
   for (const ShaderProgramHandle shader :
        {program.seedShader, program.reduceShader}) {
     if (shader != kInvalidShaderProgram) {
@@ -201,32 +201,31 @@ void release_depth_pyramid_view(DepthPyramidView &view,
   view = DepthPyramidView{};
 }
 
-bool depth_pyramid_wanted(const FrameFlushContext &ctx) noexcept {
-  return ctx.backend.cvars.instanceOcclusion.get_bool(false);
-}
-
-void flush_depth_pyramid_pass(FrameFlushContext &ctx,
-                              const DepthPyramidProgram &program,
-                              DepthPyramidView &view) noexcept {
+bool build_depth_pyramid(FrameFlushContext &ctx,
+                         const DepthPyramidProgram &program,
+                         DepthPyramidView &view) noexcept {
   view.built = false;
   if (!ensure_depth_pyramid(view.pyramid, ctx.dev, ctx.drawableWidth,
                             ctx.drawableHeight) ||
       !record_depth_pyramid(ctx.dev, program, view.pyramid,
                             pass_resource_texture(current_scene_depth(ctx)))) {
-    return;
+    return false;
   }
   view.viewProjection = ctx.unjitteredViewProjection;
   view.builtFrame = ctx.backend.view().renderedFrames;
   view.built = true;
+  return true;
 }
 
 bool depth_pyramid_occlusion(const DepthPyramidView &view, std::uint64_t frame,
                              const RenderDevice &dev,
+                             std::uint32_t occludedView,
                              InstanceOcclusion *out) noexcept {
-  if (!view.built || (view.builtFrame + 1U != frame)) {
+  if (!view.built || (view.builtFrame != frame)) {
     return false;
   }
   out->pyramid = view.pyramid.texture;
+  out->occludedView = occludedView;
   out->levels = view.pyramid.levels;
   out->width = view.pyramid.width;
   out->height = view.pyramid.height;

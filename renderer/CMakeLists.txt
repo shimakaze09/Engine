@@ -108,6 +108,7 @@ engine_add_module_library(engine_renderer
     src/instance_cull.cpp
     src/instance_cull_record.cpp
     src/instance_set_pass.cpp
+    src/instance_set_reveal.cpp
     src/instance_set_shadows.cpp
     src/offscreen_instance_sets.cpp
     src/probe_instance_sets.cpp

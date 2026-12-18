@@ -161,17 +161,22 @@ bool init_instance_set_pass(InstanceSetResources &pass,
       "r_instance_sets", true,
       "Draw Mesh Scatters as GPU-culled instance sets where the device can "
       "(off draws their first instances as draw commands)");
-  // Off by default: culling by the frame before's depth alone shows
-  // instances an occluder stops hiding a frame late.
   core::cvar_register_bool(
-      "r_instance_occlusion", false,
-      "Cull instance sets the camera's last frame of depth hides; what "
-      "stops being hidden shows a frame late (off culls them by the view's "
+      "r_instance_occlusion", true,
+      "Cull instance sets behind what the camera drew, testing last "
+      "frame's depth and then this frame's (off culls them by the view's "
       "frustum only)");
+  core::cvar_register_bool(
+      "r_instance_occlusion_reveal", true,
+      "Draw this frame what last frame's depth hid but this frame's does "
+      "not (off shows it a frame late; for diagnosing occlusion culling)");
   pass.storage.reset(new (std::nothrow) InstanceSetStorage());
   pass.available = (dev != nullptr) && dev->caps.drawIndirect &&
                    (pass.storage != nullptr) &&
                    init_instance_cull(pass.cull, dev);
+  if (pass.available) {
+    static_cast<void>(init_depth_pyramid_program(pass.pyramid, dev));
+  }
   return pass.available;
 }
 
@@ -179,6 +184,7 @@ bool resolve_instance_set_pass(InstanceSetResources &pass,
                                const RenderDevice *dev) noexcept {
   pass.available =
       (pass.storage != nullptr) && resolve_instance_cull(pass.cull, dev);
+  static_cast<void>(resolve_depth_pyramid_program(pass.pyramid, dev));
   return pass.available;
 }
 
@@ -190,8 +196,12 @@ void release_instance_set_pass(InstanceSetResources &pass,
         release_slot(dev, slot);
       }
     }
+    for (DepthPyramidView &view : pass.storage->pyramids) {
+      release_depth_pyramid_view(view, dev);
+    }
   }
   release_instance_cull(pass.cull, dev);
+  release_depth_pyramid_program(pass.pyramid, dev);
   pass = InstanceSetResources{};
 }
 
@@ -199,46 +209,83 @@ bool instance_set_list_draws(const InstanceSetList *list) noexcept {
   return (list != nullptr) && (list->sets != nullptr) && (list->count > 0U);
 }
 
+namespace {
+
+/// The camera's first-phase occlusion for the view being drawn: the
+/// pyramid it built last frame, while r_instance_occlusion is on.
+bool first_phase_occlusion(const FrameFlushContext &ctx,
+                           const InstanceSetResources &pass,
+                           InstanceOcclusion *out) noexcept {
+  const std::size_t view = ctx.backend.currentView;
+  const std::uint64_t frame = ctx.backend.view().renderedFrames;
+  return ctx.backend.cvars.instanceOcclusion.get_bool(true) &&
+         pass.pyramid.available && (view < kMaxRenderViews) && (frame > 0U) &&
+         depth_pyramid_occlusion(pass.storage->pyramids[view], frame - 1U,
+                                 *ctx.dev, kInstanceSetOccludedView, out);
+}
+
+/// Uploads entry `i` of the view's list where it changed and records its
+/// camera cull; that cull's draw, valid only when it was recorded.
+InstanceCullDraw cull_camera_set(FrameFlushContext &ctx,
+                                 InstanceSetResources &pass,
+                                 const InstanceSetDraw &set,
+                                 const math::Frustum &frustum,
+                                 const InstanceOcclusion *occlusion) noexcept {
+  InstanceSetStorage &storage = *pass.storage;
+  const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, set.mesh);
+  if ((set.count == 0U) || (set.instances == nullptr) || (mesh == nullptr) ||
+      (mesh->indexCount == 0U) || !view_draws_set(ctx, set)) {
+    return {};
+  }
+  InstanceSetSlot *slot = (set.count <= kMaxInstanceSetInstances)
+                              ? find_slot(storage, set.key)
+                              : nullptr;
+  if ((slot == nullptr) || !upload_set(ctx.dev, *slot, set)) {
+    warn_skipped(&pass.warnedSkipped, "instance sets: a set's buffers could "
+                                      "not be kept; it is not drawn");
+    return {};
+  }
+  if (!slot->countersCleared) {
+    slot->countersCleared = record_instance_list_clear(
+        ctx.dev, pass.cull, slot->words, kInstanceSetViews);
+  }
+  const InstanceCullDraw draw = cull_draw(*slot, set, *mesh);
+  if (!slot->countersCleared ||
+      !record_instance_cull(ctx.dev, pass.cull, draw, frustum, occlusion)) {
+    return {};
+  }
+  return draw;
+}
+
+} // namespace
+
 void flush_instance_set_pass(FrameFlushContext &ctx, InstanceSetResources &pass,
-                             const InstanceSetList &list,
-                             const InstanceOcclusion *occlusion) noexcept {
+                             const InstanceSetList &list) noexcept {
   if (!pass.available || !instance_set_list_draws(&list)) {
     return;
   }
   InstanceSetStorage &storage = *pass.storage;
   storage.viewCount = 0U;
+  storage.revealPending = false;
   age_slots(ctx.dev, storage, list);
   const math::Frustum frustum = math::frustum_from_view_projection(
       ctx.viewProjection, ctx.dev->caps.depthZeroToOne);
+  InstanceOcclusion occlusion{};
+  const InstanceOcclusion *occluder =
+      first_phase_occlusion(ctx, pass, &occlusion) ? &occlusion : nullptr;
   const std::size_t count =
       (list.count < kMaxInstanceSets) ? list.count : kMaxInstanceSets;
   for (std::size_t i = 0U; i < count; ++i) {
-    const InstanceSetDraw &set = list.sets[i];
-    storage.viewDraws[i] = InstanceCullDraw{};
-    const GpuMesh *mesh = lookup_gpu_mesh(ctx.registry, set.mesh);
-    if ((set.count == 0U) || (set.instances == nullptr) || (mesh == nullptr) ||
-        (mesh->indexCount == 0U) || !view_draws_set(ctx, set)) {
-      continue;
-    }
-    InstanceSetSlot *slot = (set.count <= kMaxInstanceSetInstances)
-                                ? find_slot(storage, set.key)
-                                : nullptr;
-    if ((slot == nullptr) || !upload_set(ctx.dev, *slot, set)) {
-      warn_skipped(&pass.warnedSkipped,
-                   "instance sets: a set's buffers could not be "
-                   "kept; it is not drawn");
-      continue;
-    }
-    if (!slot->countersCleared) {
-      slot->countersCleared = record_instance_list_clear(
-          ctx.dev, pass.cull, slot->words, kInstanceSetViews);
-    }
-    const InstanceCullDraw draw = cull_draw(*slot, set, *mesh);
-    if (slot->countersCleared &&
-        record_instance_cull(ctx.dev, pass.cull, draw, frustum, occlusion)) {
-      storage.viewDraws[i] = draw;
-      ctx.frameStats.instanceSetOccludedCulls +=
-          instance_cull_occludes(pass.cull, occlusion) ? 1U : 0U;
+    const InstanceCullDraw draw =
+        cull_camera_set(ctx, pass, list.sets[i], frustum, occluder);
+    storage.viewDraws[i] = draw;
+    storage.revealDraws[i] = InstanceCullDraw{};
+    if ((draw.instanceCount != 0U) &&
+        instance_cull_occludes(pass.cull, draw, occluder)) {
+      storage.revealDraws[i] = draw;
+      storage.revealDraws[i].view = kInstanceSetRevealedView;
+      storage.revealPending = true;
+      ++ctx.frameStats.instanceSetOccludedCulls;
     }
   }
   storage.viewCount = count;

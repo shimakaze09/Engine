@@ -92,25 +92,27 @@ void set_cull_params(const RenderDevice *dev, const CullParams &params,
   dev->set_param_vec4(params.list, list);
 }
 
-/// Binds the occlusion program with `occlusion`'s pyramid and parameters,
-/// and returns its culling parameters.
-CullParams bind_occlusion(const RenderDevice *dev,
-                          const InstanceOcclusionProgram &program,
-                          const InstanceOcclusion &occlusion) noexcept {
-  dev->bind_program(program.program);
+/// Binds `occlusion`'s pyramid and uploads its parameters to the bound
+/// program, and the occluded view's list as `occludedList`.
+void bind_pyramid(const RenderDevice *dev, const PyramidParams &params,
+                  ShaderParam occludedList, const InstanceCullDraw &draw,
+                  const InstanceOcclusion &occlusion) noexcept {
   dev->bind_texture_slot(kPyramidUnit, occlusion.pyramid);
-  dev->set_param_i32(program.pyramid, static_cast<std::int32_t>(kPyramidUnit));
-  dev->set_param_mat4(program.viewProjection,
+  dev->set_param_i32(params.pyramid, static_cast<std::int32_t>(kPyramidUnit));
+  dev->set_param_mat4(params.viewProjection,
                       &occlusion.viewProjection.columns[0].x);
   const float depth[4] = {static_cast<float>(occlusion.width),
                           static_cast<float>(occlusion.height),
                           static_cast<float>(occlusion.levels), 0.0F};
   const float clip[4] = {occlusion.depthZeroToOne ? 1.0F : 0.0F,
                          occlusion.originBottomLeft ? 1.0F : 0.0F, 0.0F, 0.0F};
-  dev->set_param_vec4(program.depth, depth);
-  dev->set_param_vec4(program.clip, clip);
-  return {program.planes, program.center, program.extents, program.draw,
-          program.list};
+  dev->set_param_vec4(params.depth, depth);
+  dev->set_param_vec4(params.clip, clip);
+  InstanceCullDraw occluded = draw;
+  occluded.view = occlusion.occludedView;
+  float list[4] = {};
+  list_param(occluded, list);
+  dev->set_param_vec4(occludedList, list);
 }
 
 void record_append(const RenderDevice *dev, const InstanceCullProgram &cull,
@@ -118,9 +120,13 @@ void record_append(const RenderDevice *dev, const InstanceCullProgram &cull,
                    const InstanceOcclusion *occlusion) noexcept {
   CullParams params{cull.planes, cull.center, cull.extents, cull.draw,
                     cull.list};
-  const bool occludes = instance_cull_occludes(cull, occlusion);
+  const bool occludes = instance_cull_occludes(cull, draw, occlusion);
   if (occludes) {
-    params = bind_occlusion(dev, cull.occlusion, *occlusion);
+    const InstanceOcclusionProgram &program = cull.occlusion;
+    dev->bind_program(program.program);
+    bind_pyramid(dev, program.pyramid, program.occludedList, draw, *occlusion);
+    params = {program.planes, program.center, program.extents, program.draw,
+              program.list};
   } else {
     dev->bind_program(cull.program);
   }
@@ -172,11 +178,50 @@ bool record_instance_list_clear(const RenderDevice *dev,
 }
 
 bool instance_cull_occludes(const InstanceCullProgram &cull,
+                            const InstanceCullDraw &draw,
                             const InstanceOcclusion *occlusion) noexcept {
   return cull.occlusion.available && (occlusion != nullptr) &&
          (occlusion->pyramid != kInvalidDeviceTexture) &&
          (occlusion->levels > 0) && (occlusion->width > 0) &&
-         (occlusion->height > 0);
+         (occlusion->height > 0) && (occlusion->occludedView < draw.views) &&
+         (occlusion->occludedView != draw.view);
+}
+
+bool record_instance_reveal(const RenderDevice *dev,
+                            const InstanceCullProgram &cull,
+                            const InstanceCullDraw &draw,
+                            const InstanceOcclusion &occlusion) noexcept {
+  if (!cull.available || !fits_uniform(draw) ||
+      !instance_cull_occludes(cull, draw, &occlusion)) {
+    return false;
+  }
+  const InstanceOcclusionProgram &program = cull.occlusion;
+  const math::Vec3 &c = draw.boundsCenter;
+  const math::Vec3 &h = draw.boundsHalfExtents;
+  const float center[4] = {c.x, c.y, c.z, 0.0F};
+  const float extents[4] = {h.x, h.y, h.z, 0.0F};
+  float list[4] = {};
+  list_param(draw, list);
+  dev->bind_program(program.revealProgram);
+  bind_pyramid(dev, program.revealPyramid, program.revealOccludedList, draw,
+               occlusion);
+  dev->set_param_vec4(program.revealCenter, center);
+  dev->set_param_vec4(program.revealExtents, extents);
+  dev->set_param_vec4(program.revealList, list);
+  dev->bind_storage_buffer(kInstancesUnit, draw.instances, StorageAccess::Read);
+  dev->bind_storage_buffer(kWordsUnit, draw.words, StorageAccess::ReadWrite);
+  // The occluded list holds at most the set's instances.
+  dev->dispatch((draw.instanceCount + kGroupSize - 1U) / kGroupSize, 1U, 1U);
+  unbind_units(dev, kInstancesUnit, kWordsUnit);
+  dev->bind_texture_slot(kPyramidUnit, kInvalidDeviceTexture);
+  record_args(dev, cull, draw);
+  InstanceCullDraw occluded = draw;
+  occluded.view = occlusion.occludedView;
+  // Turning the occluded list into a draw nothing reads zeroes its
+  // counter for the next frame's first phase.
+  record_args(dev, cull, occluded);
+  dev->bind_program(kInvalidDeviceProgram);
+  return true;
 }
 
 bool record_instance_cull(const RenderDevice *dev,

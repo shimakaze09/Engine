@@ -1030,11 +1030,11 @@ the directional light's cascades and each spot map and point face, and a
 scene capture culls and draws the set the same way, through its own
 list, as does a reflection probe as it bakes, culling the set against
 the cube of its capture distance. The camera also skips the instances
-its last frame's depth hides, behind a wall or a hill, as Unreal's
-hierarchical-Z occlusion does, with `r_instance_occlusion` on (off by
-default, since something that hid instances and is gone, or a corner the
-camera moves past, shows them a frame late)
-(`engine_integration_instance_occlusion_scene_gpu`). Instances
+hidden behind what it draws, a wall or a hill, culling in two phases as
+Nanite does: first against its last frame's depth, then what that hid
+again against this frame's, so whatever comes into view is drawn on the
+frame it does (`r_instance_occlusion`, on by default;
+`engine_integration_instance_occlusion_scene_gpu`). Instances
 carry no motion, so a moving scatter gives temporal anti-aliasing no
 velocity (`engine_integration_render_prep_scatter`,
 `engine_integration_mesh_scatter_gpu`, `engine_unit_mesh_scatter`).

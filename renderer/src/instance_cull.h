@@ -22,22 +22,39 @@
 
 namespace engine::renderer {
 
-/// The culling dispatch that also tests a depth pyramid, and its
-/// parameters beyond the plain cull's. Optional: without it every cull
-/// tests the frustum only.
+/// The parameters a dispatch reads a depth pyramid through
+/// (instance_occlusion.sh).
+struct PyramidParams final {
+  ShaderParam pyramid{};
+  ShaderParam viewProjection{};
+  ShaderParam depth{};
+  ShaderParam clip{};
+};
+
+/// The two phases of occlusion culling and their parameters: the culling
+/// dispatch that also tests last frame's depth pyramid, setting aside
+/// what it hides (instance_cull_occlusion.cs.sc), and the dispatch that
+/// tests what was set aside again against this frame's
+/// (instance_reveal.cs.sc). Optional, and available only together:
+/// without them every cull tests the frustum only.
 struct InstanceOcclusionProgram final {
   bool available = false;
   ShaderProgramHandle shader{};
+  ShaderProgramHandle revealShader{};
   DeviceProgramHandle program{};
+  DeviceProgramHandle revealProgram{};
   ShaderParam planes{};
   ShaderParam center{};
   ShaderParam extents{};
   ShaderParam draw{};
   ShaderParam list{};
-  ShaderParam pyramid{};
-  ShaderParam viewProjection{};
-  ShaderParam depth{};
-  ShaderParam clip{};
+  ShaderParam occludedList{};
+  PyramidParams pyramid{};
+  ShaderParam revealCenter{};
+  ShaderParam revealExtents{};
+  ShaderParam revealList{};
+  ShaderParam revealOccludedList{};
+  PyramidParams revealPyramid{};
 };
 
 /// The culling, list-to-draw and counter-clearing dispatches' programs
@@ -133,9 +150,11 @@ bool record_instance_list_clear(const RenderDevice *dev,
 /// beneath it, its levels (the last 1 x 1), its level 0 size in texels,
 /// spanning the whole view, the view-projection its depth was drawn with,
 /// and the device's clip-depth and texture-row conventions
-/// (RenderDeviceCaps).
+/// (RenderDeviceCaps); and the view whose list collects what the test
+/// hides, for the reveal to test again, never the culled view itself.
 struct InstanceOcclusion final {
   DeviceTextureHandle pyramid{};
+  std::uint32_t occludedView = 0U;
   std::int32_t levels = 0;
   std::int32_t width = 0;
   std::int32_t height = 0;
@@ -148,22 +167,38 @@ struct InstanceOcclusion final {
 /// bounds reach inside every plane of `frustum` (the test
 /// math::frustum_excludes_box makes) to the view's list, then writing the
 /// view's draw and zeroing its counter. With `occlusion`, and the
-/// occlusion program available, an instance whose bounds lie wholly
-/// behind the pyramid's depth is dropped too (instance_occlusion.sh);
-/// without either the frustum alone decides. Record them outside a pass's
-/// target, before the draw that reads them, once a frame a view. False,
-/// recording nothing, while the programs are unavailable or `draw` is out
-/// of range. Render thread; allocates nothing.
+/// occlusion programs available, an instance whose bounds lie wholly
+/// behind the pyramid's depth is not kept but appended to the occluded
+/// view's list instead (instance_occlusion.sh), for
+/// record_instance_reveal; without either the frustum alone decides. Record
+/// them outside a pass's target, before the draw that reads them, once a frame
+/// a view. False, recording nothing, while the programs are unavailable or
+/// `draw` is out of range. Render thread; allocates nothing.
 bool record_instance_cull(
     const RenderDevice *dev, const InstanceCullProgram &cull,
     const InstanceCullDraw &draw, const math::Frustum &frustum,
     const InstanceOcclusion *occlusion = nullptr) noexcept;
 
-/// Whether record_instance_cull tests `occlusion`: the occlusion program
-/// is available and the pyramid is valid, with a level and a nonzero
-/// size.
+/// Whether record_instance_cull of `draw` tests `occlusion`: the
+/// occlusion programs are available, the pyramid is valid, with a level
+/// and a nonzero size, and its occluded view is another of `draw`'s.
 bool instance_cull_occludes(const InstanceCullProgram &cull,
+                            const InstanceCullDraw &draw,
                             const InstanceOcclusion *occlusion) noexcept;
+
+/// Records the second phase for `draw`'s view, after an occluding
+/// record_instance_cull of the same set and the pyramid's rebuild: the
+/// dispatch testing each instance the first phase set aside in
+/// `occlusion`'s occluded view against `occlusion`'s pyramid and
+/// appending each one no longer hidden to `draw.view`'s list, then that
+/// view's draw, and the zeroing of the occluded view's counter. Record
+/// them outside a pass's target, before the draw that reads them. False,
+/// recording nothing, while the occlusion programs are unavailable or the
+/// draw or pyramid is out of range. Render thread; allocates nothing.
+bool record_instance_reveal(const RenderDevice *dev,
+                            const InstanceCullProgram &cull,
+                            const InstanceCullDraw &draw,
+                            const InstanceOcclusion &occlusion) noexcept;
 
 /// The stage units a list program reads the set's instances and its list
 /// on (instance_list_fetch.sh): 14 and 15 for the G-buffer and shadow

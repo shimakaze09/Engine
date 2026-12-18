@@ -1,16 +1,19 @@
 // Verifies on a real render device that the engine's frames cull Mesh
-// Scatter instance sets against the view's previous frame of depth
-// (#1260): a scatter of 3,000 red cubes over a white floor, seen from
-// above with a slab hovering over half of it, covers the same pixels,
-// every one, with r_instance_occlusion on as off, on the deferred and the
-// forward path, and the frame with it on counts the camera's cull of the set as
-// one that tested the depth pyramid, while the frame with it off counts
-// none. And the frame right after the slab goes still culls by the depth
-// of the frame before, which held the slab: it differs from the same
-// frame with occlusion off, where the cubes beneath the slab are drawn.
-// That one frame's lag is the cost of testing against the frame before's
-// depth; it is what shows that the engine's cull reads that depth and
-// drops what it hides. A device without sets is a stated skip.
+// Scatter instance sets in two phases (#1260, #1555): a scatter of 3,000
+// red cubes over a white floor, seen from above with a slab hovering over
+// half of it, covers the same pixels, every one, with
+// r_instance_occlusion on as off, on the deferred and the forward path,
+// and the frame with it on counts the camera's cull of the set as one
+// that tested last frame's depth pyramid and a second phase that tested
+// what it set aside against this frame's, while the frame with it off
+// counts neither. The frame right after the slab goes, whose first phase
+// still culls by the depth of the frame before, which held the slab,
+// covers the same pixels as with occlusion off: its second phase draws
+// the cubes the slab no longer hides, so none shows a frame late. With
+// the second phase off (r_instance_occlusion_reveal) that frame differs,
+// its first phase having dropped the cubes the slab hid: the engine's
+// cull reads the frame before's depth and drops what it hides. A device
+// without sets is a stated skip.
 
 #include "../gpu_scene_fixture.h"
 
@@ -111,7 +114,8 @@ Entity build_scene(World &world) {
 }
 
 /// The frame read with r_instance_occlusion set to `occlusion`, and the
-/// camera culls it counted that tested the depth pyramid.
+/// camera culls it counted that tested the depth pyramid, with their
+/// second phases.
 bool read_with_occlusion(engine::EnginePipeline &pipeline, bool occlusion,
                          const char *name, CapturedFrame *frame,
                          std::uint32_t *occludedCulls) {
@@ -122,8 +126,9 @@ bool read_with_occlusion(engine::EnginePipeline &pipeline, bool occlusion,
       !engine::tests::capture_presented_frame(pipeline, name, frame)) {
     return false;
   }
-  *occludedCulls = engine::renderer::renderer_get_last_frame_stats()
-                       .instanceSetOccludedCulls;
+  const engine::renderer::RendererFrameStats stats =
+      engine::renderer::renderer_get_last_frame_stats();
+  *occludedCulls = stats.instanceSetOccludedCulls + stats.instanceSetReveals;
   return true;
 }
 
@@ -177,9 +182,10 @@ int compare_occlusion(engine::EnginePipeline &pipeline, const char *path,
   }
   const std::size_t differ = differing_pixels(on, off);
   std::printf("instance_occlusion_scene_gpu_test: %s: %u occluding culls "
-              "on, %u off, %zu pixels differ\n",
+              "and second phases on, %u off, %zu pixels differ\n",
               path, onCulls, offCulls, differ);
-  if ((onCulls == 0U) || (offCulls != 0U)) {
+  // The set's first phase and its second, each frame.
+  if ((onCulls != 2U) || (offCulls != 0U)) {
     std::fprintf(stderr,
                  "FAIL: %s: the cvar does not decide whether the "
                  "camera's cull tests the depth pyramid\n",
@@ -211,28 +217,48 @@ bool read_after_slab_goes(engine::EnginePipeline &pipeline, World &world,
   return add_cube_mesh(world, slab) && read;
 }
 
-/// The frame after the slab goes drops, with occlusion on, the cubes the
-/// slab hid the frame before.
-int check_one_frame_lag(engine::EnginePipeline &pipeline, World &world,
-                        Entity slab) {
+/// The frame after the slab goes covers, with occlusion on, the pixels
+/// of the cubes the slab hid the frame before, as it does with occlusion
+/// off; and with the second phase off it does not, its first phase having
+/// dropped them.
+int check_slab_removal(engine::EnginePipeline &pipeline, World &world,
+                       Entity slab) {
   CapturedFrame on{};
   CapturedFrame off{};
-  if (!read_after_slab_goes(pipeline, world, slab, true, "slab_gone_on.tga",
-                            &on) ||
-      !read_after_slab_goes(pipeline, world, slab, false, "slab_gone_off.tga",
-                            &off)) {
+  CapturedFrame firstPhase{};
+  const bool read = read_after_slab_goes(pipeline, world, slab, true,
+                                         "slab_gone_on.tga", &on) &&
+                    read_after_slab_goes(pipeline, world, slab, false,
+                                         "slab_gone_off.tga", &off);
+  engine::tests::checked(
+      engine::core::cvar_set_bool("r_instance_occlusion_reveal", false),
+      "r_instance_occlusion_reveal");
+  const bool readFirst =
+      read && read_after_slab_goes(pipeline, world, slab, true,
+                                   "slab_gone_first_phase.tga", &firstPhase);
+  engine::tests::checked(
+      engine::core::cvar_set_bool("r_instance_occlusion_reveal", true),
+      "r_instance_occlusion_reveal");
+  if (!readFirst) {
     std::fprintf(stderr, "FAIL: a frame after the slab went could not be "
                          "read\n");
     return 40;
   }
   const std::size_t differ = differing_pixels(on, off);
+  const std::size_t dropped = differing_pixels(firstPhase, off);
   std::printf("instance_occlusion_scene_gpu_test: the frame after the slab "
-              "goes differs in %zu pixels with occlusion on and off\n",
-              differ);
-  if (differ == 0U) {
-    std::fprintf(stderr, "FAIL: the cull did not drop the cubes the frame "
-                         "before's depth hid\n");
+              "goes differs in %zu pixels with occlusion on and off, and in "
+              "%zu with only the first phase\n",
+              differ, dropped);
+  if (differ != 0U) {
+    std::fprintf(stderr, "FAIL: cubes the slab stopped hiding were not "
+                         "drawn on the frame it went\n");
     return 41;
+  }
+  if (dropped == 0U) {
+    std::fprintf(stderr, "FAIL: the first phase did not drop the cubes the "
+                         "frame before's depth hid\n");
+    return 42;
   }
   return 0;
 }
@@ -260,8 +286,9 @@ int run(engine::EnginePipeline &pipeline, World &world) {
       deferred != 0) {
     return deferred;
   }
-  if (const int lag = check_one_frame_lag(pipeline, world, slab); lag != 0) {
-    return lag;
+  if (const int removal = check_slab_removal(pipeline, world, slab);
+      removal != 0) {
+    return removal;
   }
   engine::tests::checked(engine::core::cvar_set_bool("r_deferred", false),
                          "r_deferred");

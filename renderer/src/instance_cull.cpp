@@ -11,12 +11,24 @@ namespace engine::renderer {
 
 namespace {
 
-/// Resolves the occlusion program's parameters; its availability.
+PyramidParams pyramid_params(bool *ok, const RenderDevice *dev,
+                             DeviceProgramHandle program) noexcept {
+  PyramidParams params{};
+  params.pyramid = required_param(ok, dev, program, "s_depthPyramid");
+  params.viewProjection = required_param(ok, dev, program, "u_cullViewProj");
+  params.depth = required_param(ok, dev, program, "u_cullDepth");
+  params.clip = required_param(ok, dev, program, "u_cullClip");
+  return params;
+}
+
+/// Resolves the occlusion programs' parameters; their availability.
 bool resolve_occlusion(InstanceOcclusionProgram &occlusion,
                        const RenderDevice *dev) noexcept {
   occlusion.available = false;
   occlusion.program = shader_device_program(occlusion.shader);
-  if (occlusion.program == kInvalidDeviceProgram) {
+  occlusion.revealProgram = shader_device_program(occlusion.revealShader);
+  if ((occlusion.program == kInvalidDeviceProgram) ||
+      (occlusion.revealProgram == kInvalidDeviceProgram)) {
     return false;
   }
   bool ok = true;
@@ -26,11 +38,15 @@ bool resolve_occlusion(InstanceOcclusionProgram &occlusion,
   occlusion.extents = required_param(&ok, dev, program, "u_cullExtents");
   occlusion.draw = required_param(&ok, dev, program, "u_cullDraw");
   occlusion.list = required_param(&ok, dev, program, "u_instanceList");
-  occlusion.pyramid = required_param(&ok, dev, program, "s_depthPyramid");
-  occlusion.viewProjection =
-      required_param(&ok, dev, program, "u_cullViewProj");
-  occlusion.depth = required_param(&ok, dev, program, "u_cullDepth");
-  occlusion.clip = required_param(&ok, dev, program, "u_cullClip");
+  occlusion.occludedList = required_param(&ok, dev, program, "u_occludedList");
+  occlusion.pyramid = pyramid_params(&ok, dev, program);
+  const DeviceProgramHandle reveal = occlusion.revealProgram;
+  occlusion.revealCenter = required_param(&ok, dev, reveal, "u_cullCenter");
+  occlusion.revealExtents = required_param(&ok, dev, reveal, "u_cullExtents");
+  occlusion.revealList = required_param(&ok, dev, reveal, "u_instanceList");
+  occlusion.revealOccludedList =
+      required_param(&ok, dev, reveal, "u_occludedList");
+  occlusion.revealPyramid = pyramid_params(&ok, dev, reveal);
   occlusion.available = ok;
   return ok;
 }
@@ -73,6 +89,8 @@ bool init_instance_cull(InstanceCullProgram &cull,
         load_configured_compute_program("instance_list_clear.comp");
     cull.occlusion.shader =
         load_configured_compute_program("instance_cull_occlusion.comp");
+    cull.occlusion.revealShader =
+        load_configured_compute_program("instance_reveal.comp");
   }
   if (!resolve_instance_cull(cull, dev)) {
     core::log_message(core::LogLevel::Warning, "renderer",
@@ -80,7 +98,7 @@ bool init_instance_cull(InstanceCullProgram &cull,
                       "are unavailable; GPU instance sets are not drawn");
   } else if (!cull.occlusion.available) {
     core::log_message(core::LogLevel::Warning, "renderer",
-                      "instance culling: the occlusion program is "
+                      "instance culling: the occlusion programs are "
                       "unavailable; instance sets cull by frustum only");
   }
   return cull.available;
@@ -89,8 +107,8 @@ bool init_instance_cull(InstanceCullProgram &cull,
 void release_instance_cull(InstanceCullProgram &cull,
                            const RenderDevice *) noexcept {
   for (const ShaderProgramHandle shader :
-       {cull.shader, cull.argsShader, cull.clearShader,
-        cull.occlusion.shader}) {
+       {cull.shader, cull.argsShader, cull.clearShader, cull.occlusion.shader,
+        cull.occlusion.revealShader}) {
     if (shader != kInvalidShaderProgram) {
       destroy_shader_program(shader);
     }
