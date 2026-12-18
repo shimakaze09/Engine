@@ -621,6 +621,10 @@ World's reflection, never by hand. It holds:
 - `get_component`, typed per component;
 - `vec2`, `vec3` and `quat`.
 
+An entity script's callbacks receive the entity's handle as `self`. The
+language server takes a first parameter named `self` to be the script's
+own table, so the sample's callbacks declare `---@param self Entity`.
+
 In CI, the language server's checker runs over the sample's scripts
 against these definitions and finds no type error, and it reports a
 seeded wrong-typed call (`engine_integration_lua_definitions`,

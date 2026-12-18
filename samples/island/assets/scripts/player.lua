@@ -22,6 +22,7 @@ M.properties = {
 }
 
 -- Reports whether a downward ray reaches supporting geometry.
+---@param self Entity
 local function is_grounded(self, x, y, z)
     local hits = engine.raycast_all(
         x, y, z, 0.0, -1.0, 0.0,
@@ -38,6 +39,7 @@ end
 -- Applies the player's initial physics and material settings. Rotation is
 -- locked (standard character-controller setup): a velocity-driven box would
 -- otherwise trip over its own contact friction and tumble.
+---@param self Entity
 function M.on_begin_play(self)
     engine.log("Player on_begin_play, entity=" .. tostring(self))
     engine.set_restitution(self, 0.05)
@@ -48,6 +50,7 @@ function M.on_begin_play(self)
 end
 
 -- Applies input-driven velocity before each fixed step.
+---@param self Entity
 function M.on_fixed_tick(self, _dt)
     if not engine.is_alive(self) then
         return
