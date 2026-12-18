@@ -1151,11 +1151,6 @@
     "nesting": [5]
    }
   },
-  "scripting/src/physics_bindings.cpp": {
-   "register_physics_bindings": {
-    "lines": [92]
-   }
-  },
   "scripting/src/script_property_bindings.cpp": {
    "lua_engine_get_property": {
     "lines": [77]

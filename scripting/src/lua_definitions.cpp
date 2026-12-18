@@ -57,7 +57,7 @@ public:
       m_overflow = true;
       return *this;
     }
-    std::memcpy(m_data.get() + m_size, text, length);
+    std::memcpy(&m_data[m_size], text, length);
     m_size += length;
     return *this;
   }
