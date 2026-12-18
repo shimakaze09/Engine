@@ -1,60 +1,6 @@
-// GPU instance culling: one thread per instance of the Instances buffer
-// at unit 0 (render_device.h's kInstanceElements vec4s each, the model's
-// columns first) tests the instance's world-space bounds against the six
-// planes of a view's frustum, and appends each instance it keeps to the
-// view's list in the GpuWords buffer at unit 1 (instance_list.sh), taking
-// its slot from the view's counter with an atomic add. An instance is kept
-// when any of its box lies inside every plane and dropped when the box
-// lies wholly behind one: math::frustum_excludes_box's test, on the box
-// math::transform_aabb gives the mesh's local bounds under the instance's
-// model. instance_list_args.cs.sc then turns the counter into the view's
-// draw.
-//
-// u_cullPlanes: the frustum's planes, normal in .xyz and offset in .w, as
-// math::Frustum holds them. u_cullCenter.xyz and u_cullExtents.xyz: the
-// mesh's local bounds. u_cullDraw.w: the instance count. u_instanceList:
-// the view's list, as instance_list.sh reads it.
+// GPU instance culling against a view's frustum: the dispatch
+// instance_cull.sh describes, keeping every instance whose box reaches
+// inside the frustum.
 
 #include <bgfx_compute.sh>
-#include "instance_list.sh"
-
-BUFFER_RO(instances, vec4, 0);
-BUFFER_RW(words, uint, 1);
-
-uniform vec4 u_cullPlanes[6];
-uniform vec4 u_cullCenter;
-uniform vec4 u_cullExtents;
-uniform vec4 u_cullDraw;
-uniform vec4 u_instanceList;
-
-NUM_THREADS(64, 1, 1)
-void main()
-{
-	uint i = gl_GlobalInvocationID.x;
-	if (i >= uint(u_cullDraw.w)) {
-		return;
-	}
-	uint at = i * 5u;
-	vec3 c0 = instances[at].xyz;
-	vec3 c1 = instances[at + 1u].xyz;
-	vec3 c2 = instances[at + 2u].xyz;
-	vec3 c3 = instances[at + 3u].xyz;
-	vec3 local = u_cullCenter.xyz;
-	vec3 halfLocal = u_cullExtents.xyz;
-	vec3 centre = c0 * local.x + c1 * local.y + c2 * local.z + c3;
-	vec3 extents = abs(c0) * halfLocal.x + abs(c1) * halfLocal.y + abs(c2) * halfLocal.z;
-	bool visible = true;
-	for (int p = 0; p < 6; ++p) {
-		vec4 plane = u_cullPlanes[p];
-		// The box's corner furthest along the normal.
-		vec3 corner = centre + sign(plane.xyz) * extents;
-		if (dot(plane.xyz, corner) + plane.w < 0.0) {
-			visible = false;
-		}
-	}
-	if (visible) {
-		uint slot;
-		atomicFetchAndAdd(words[instance_list_counter(u_instanceList)], 1u, slot);
-		words[instance_list_base(u_instanceList) + slot] = i;
-	}
-}
+#include "instance_cull.sh"

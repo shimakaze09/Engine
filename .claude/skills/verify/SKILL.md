@@ -90,7 +90,7 @@ artifact). The Windows Release lane runs the same suites on WARP, Microsoft's
 software rasterizer, through D3D11 and through D3D12
 (`ENGINE_CVAR_r_bgfx_software_adapter=1`). The macOS Release lane runs
 the Metal regressions on the runner's paravirtual Apple GPU, not yet the
-whole tier. On lavapipe, `engine_integration_golden_frames_gpu` holds three
+whole tier. On lavapipe, `engine_integration_golden_frames_gpu` holds four
 frames against stored references, so a change to what those scenes show
 fails there; a failed comparison's frame and difference image are kept as
 the `golden-frames` artifact. Nothing runs the suites on a hardware GPU or

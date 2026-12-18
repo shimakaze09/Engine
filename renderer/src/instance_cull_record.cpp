@@ -16,6 +16,9 @@ constexpr std::uint32_t kInstancesUnit = 0U;
 constexpr std::uint32_t kWordsUnit = 1U;
 constexpr std::uint32_t kListsUnit = 0U;
 constexpr std::uint32_t kArgumentsUnit = 1U;
+/// The sampler unit the occlusion dispatch reads the depth pyramid on
+/// (instance_occlusion.sh).
+constexpr std::uint32_t kPyramidUnit = 2U;
 
 /// Instances one thread group culls, and counters one clears (the
 /// shaders' NUM_THREADS).
@@ -53,9 +56,19 @@ void run_param(const InstanceCullDraw &draw, float out[4]) noexcept {
   out[3] = static_cast<float>(draw.instanceCount);
 }
 
-void record_append(const RenderDevice *dev, const InstanceCullProgram &cull,
-                   const InstanceCullDraw &draw,
-                   const math::Frustum &frustum) noexcept {
+/// The parameters both culling programs take, and their values for one
+/// dispatch.
+struct CullParams final {
+  ShaderParam planes{};
+  ShaderParam center{};
+  ShaderParam extents{};
+  ShaderParam draw{};
+  ShaderParam list{};
+};
+
+void set_cull_params(const RenderDevice *dev, const CullParams &params,
+                     const InstanceCullDraw &draw,
+                     const math::Frustum &frustum) noexcept {
   float planes[6 * 4] = {};
   for (std::uint32_t p = 0U; p < 6U; ++p) {
     const math::Plane &plane = frustum.planes[p];
@@ -72,16 +85,53 @@ void record_append(const RenderDevice *dev, const InstanceCullProgram &cull,
   run_param(draw, run);
   float list[4] = {};
   list_param(draw, list);
-  dev->bind_program(cull.program);
-  dev->set_param_vec4_array(cull.planes, planes, 6);
-  dev->set_param_vec4(cull.center, center);
-  dev->set_param_vec4(cull.extents, extents);
-  dev->set_param_vec4(cull.draw, run);
-  dev->set_param_vec4(cull.list, list);
+  dev->set_param_vec4_array(params.planes, planes, 6);
+  dev->set_param_vec4(params.center, center);
+  dev->set_param_vec4(params.extents, extents);
+  dev->set_param_vec4(params.draw, run);
+  dev->set_param_vec4(params.list, list);
+}
+
+/// Binds the occlusion program with `occlusion`'s pyramid and parameters,
+/// and returns its culling parameters.
+CullParams bind_occlusion(const RenderDevice *dev,
+                          const InstanceOcclusionProgram &program,
+                          const InstanceOcclusion &occlusion) noexcept {
+  dev->bind_program(program.program);
+  dev->bind_texture_slot(kPyramidUnit, occlusion.pyramid);
+  dev->set_param_i32(program.pyramid, static_cast<std::int32_t>(kPyramidUnit));
+  dev->set_param_mat4(program.viewProjection,
+                      &occlusion.viewProjection.columns[0].x);
+  const float depth[4] = {static_cast<float>(occlusion.width),
+                          static_cast<float>(occlusion.height),
+                          static_cast<float>(occlusion.levels), 0.0F};
+  const float clip[4] = {occlusion.depthZeroToOne ? 1.0F : 0.0F,
+                         occlusion.originBottomLeft ? 1.0F : 0.0F, 0.0F, 0.0F};
+  dev->set_param_vec4(program.depth, depth);
+  dev->set_param_vec4(program.clip, clip);
+  return {program.planes, program.center, program.extents, program.draw,
+          program.list};
+}
+
+void record_append(const RenderDevice *dev, const InstanceCullProgram &cull,
+                   const InstanceCullDraw &draw, const math::Frustum &frustum,
+                   const InstanceOcclusion *occlusion) noexcept {
+  CullParams params{cull.planes, cull.center, cull.extents, cull.draw,
+                    cull.list};
+  const bool occludes = instance_cull_occludes(cull, occlusion);
+  if (occludes) {
+    params = bind_occlusion(dev, cull.occlusion, *occlusion);
+  } else {
+    dev->bind_program(cull.program);
+  }
+  set_cull_params(dev, params, draw, frustum);
   dev->bind_storage_buffer(kInstancesUnit, draw.instances, StorageAccess::Read);
   dev->bind_storage_buffer(kWordsUnit, draw.words, StorageAccess::ReadWrite);
   dev->dispatch((draw.instanceCount + kGroupSize - 1U) / kGroupSize, 1U, 1U);
   unbind_units(dev, kInstancesUnit, kWordsUnit);
+  if (occludes) {
+    dev->bind_texture_slot(kPyramidUnit, kInvalidDeviceTexture);
+  }
 }
 
 void record_args(const RenderDevice *dev, const InstanceCullProgram &cull,
@@ -121,14 +171,23 @@ bool record_instance_list_clear(const RenderDevice *dev,
   return true;
 }
 
+bool instance_cull_occludes(const InstanceCullProgram &cull,
+                            const InstanceOcclusion *occlusion) noexcept {
+  return cull.occlusion.available && (occlusion != nullptr) &&
+         (occlusion->pyramid != kInvalidDeviceTexture) &&
+         (occlusion->levels > 0) && (occlusion->width > 0) &&
+         (occlusion->height > 0);
+}
+
 bool record_instance_cull(const RenderDevice *dev,
                           const InstanceCullProgram &cull,
                           const InstanceCullDraw &draw,
-                          const math::Frustum &frustum) noexcept {
+                          const math::Frustum &frustum,
+                          const InstanceOcclusion *occlusion) noexcept {
   if (!cull.available || !fits_uniform(draw)) {
     return false;
   }
-  record_append(dev, cull, draw, frustum);
+  record_append(dev, cull, draw, frustum, occlusion);
   record_args(dev, cull, draw);
   dev->bind_program(kInvalidDeviceProgram);
   return true;

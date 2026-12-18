@@ -104,6 +104,7 @@ engine_add_module_library(engine_renderer
     src/fxaa_pass_programs.cpp
     src/overlay_pass.cpp
     src/overlay_pass_programs.cpp
+    src/depth_pyramid.cpp
     src/instance_cull.cpp
     src/instance_cull_record.cpp
     src/instance_set_pass.cpp

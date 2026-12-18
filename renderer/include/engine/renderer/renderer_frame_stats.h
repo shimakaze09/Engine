@@ -23,6 +23,9 @@ struct RendererFrameStats final {
   std::uint32_t decalDraws = 0U;
   /// The instance sets the G-buffer drew, one indirect draw each.
   std::uint32_t instanceSetDraws = 0U;
+  /// The camera's culls of instance sets that also tested the view's last
+  /// frame of depth (r_instance_occlusion), one per set.
+  std::uint32_t instanceSetOccludedCulls = 0U;
   /// The instance sets the directional cascades drew, one indirect draw
   /// per set and cascade.
   std::uint32_t instanceSetShadowDraws = 0U;

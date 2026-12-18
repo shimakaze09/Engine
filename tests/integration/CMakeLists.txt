@@ -428,6 +428,27 @@ if(TARGET bgfx_shader_cook)
     set_tests_properties(engine_integration_instance_cull_gpu PROPERTIES
         SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+    # The engine's depth pyramid and occluding cull: cubes behind a wall
+    # dropped, every cube the wall leaves in view kept.
+    engine_add_test_executable(engine_integration_instance_occlusion_gpu
+        SOURCES
+        instance_occlusion_gpu_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/renderer/src
+        PRIVATE_DEPS
+        engine_runtime
+        engine_renderer
+        engine_content
+        LABELS
+        gpu;integration
+    )
+    target_compile_definitions(engine_integration_instance_occlusion_gpu
+        PRIVATE ENGINE_TEST_SHADER_DIR="${_engine_test_shader_dir}")
+    add_dependencies(engine_integration_instance_occlusion_gpu
+        engine_test_shader_cook)
+    set_tests_properties(engine_integration_instance_occlusion_gpu PROPERTIES
+        SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
     # Blend, scissor, cull and stencil state drawn with the tests' own
     # solid-colour probe and read back from the back buffer.
     engine_add_test_executable(engine_integration_device_state_gpu
@@ -655,6 +676,23 @@ engine_add_test_executable(engine_integration_mesh_scatter_gpu
 )
 set_tests_properties(engine_integration_mesh_scatter_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+# The engine's frames culling a scatter against the frame before's depth
+# pyramid, unchanged from frames that do not.
+engine_add_test_executable(engine_integration_instance_occlusion_scene_gpu
+    SOURCES
+    instance_occlusion_scene_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_instance_occlusion_scene_gpu
+    PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
 engine_add_test_executable(engine_integration_decal_gpu
     SOURCES
