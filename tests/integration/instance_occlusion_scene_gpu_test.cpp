@@ -1,9 +1,9 @@
 // Verifies on a real render device that the engine's frames cull Mesh
 // Scatter instance sets against the view's previous frame of depth
-// (#1260): a scatter of 3,000 cubes over a floor, seen from above with a
-// slab hovering over half of it, draws the same frame, pixel for pixel,
-// with r_instance_occlusion on as off, on the deferred and the forward
-// path, and the frame with it on counts the camera's cull of the set as
+// (#1260): a scatter of 3,000 red cubes over a white floor, seen from
+// above with a slab hovering over half of it, covers the same pixels,
+// every one, with r_instance_occlusion on as off, on the deferred and the
+// forward path, and the frame with it on counts the camera's cull of the set as
 // one that tested the depth pyramid, while the frame with it off counts
 // none. And the frame right after the slab goes still culls by the depth
 // of the frame before, which held the slab: it differs from the same
@@ -21,6 +21,10 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
 
 namespace {
 
@@ -28,6 +32,30 @@ using engine::runtime::Entity;
 using engine::runtime::kInvalidEntity;
 using engine::runtime::World;
 using engine::tests::CapturedFrame;
+
+constexpr const char *kRedPath = "assets/materials/occlusion_red.mat";
+constexpr const char *kRedGuid = "8e2b4f61-3a7c-4d95-b0e1-6c2f9a7d4b13";
+
+/// The scatter's red material, written beside the scene's assets.
+bool write_material() {
+  std::error_code ec{};
+  std::filesystem::create_directories("assets/materials", ec);
+  std::ofstream meta(std::string(kRedPath) + ".meta",
+                     std::ios::binary | std::ios::trunc);
+  meta << "{\"schemaVersion\": 1, \"guid\": \"" << kRedGuid << "\"}\n";
+  meta.close();
+  std::ofstream material(kRedPath, std::ios::binary | std::ios::trunc);
+  material << "{\"version\":4,\"shadingModel\":\"pbr\",\"albedo\":[1,0,0],"
+              "\"metallic\":0,\"roughness\":1}";
+  material.close();
+  return !ec && !meta.fail() && !material.fail();
+}
+
+void remove_material() {
+  std::error_code ec{};
+  std::filesystem::remove(kRedPath, ec);
+  std::filesystem::remove(std::string(kRedPath) + ".meta", ec);
+}
 
 bool add_cube_mesh(World &world, Entity entity) {
   engine::runtime::MeshComponent mesh{};
@@ -55,18 +83,16 @@ Entity build_scene(World &world) {
   engine::runtime::LightComponent light{};
   light.direction = Vec3(0.2F, -1.0F, 0.1F);
   light.intensity = 2.0F;
-  // The culled list's order is the dispatch's atomic order, which
-  // differs from frame to frame, so a pixel where two surfaces meet at
-  // one depth goes to whichever draws first. Lifted off the floor and
-  // unturned, the cubes meet the floor nowhere and each other only in
-  // faces of one normal, which shade alike.
+  // Lifted off the floor, the cubes meet it nowhere, so no pixel where a
+  // cube's face and the floor meet at one depth goes to whichever draws
+  // first.
   engine::runtime::Transform lifted{};
   lifted.position = Vec3(0.0F, 1.0F, 0.0F);
   const Entity scatterEntity = world.create_scene_object(lifted);
   engine::runtime::MeshScatterComponent scatter{};
-  scatter.randomYaw = false;
   scatter.meshAssetId =
       engine::content::make_asset_id_from_path("builtin://cube");
+  scatter.materialAssetId = engine::content::make_asset_id_from_path(kRedPath);
   scatter.count = 3000U;
   scatter.size = Vec3(10.0F, 0.0F, 10.0F);
   scatter.minScale = 0.15F;
@@ -101,8 +127,17 @@ bool read_with_occlusion(engine::EnginePipeline &pipeline, bool occlusion,
   return true;
 }
 
-/// Pixels whose colour differs between `a` and `b`; every pixel when
-/// their sizes differ.
+/// How far red stands above green in a red cube's pixel, even a face in
+/// shadow (about 50 levels there), and never in the grey floor, slab and
+/// sky's.
+constexpr int kRedOver = 16;
+
+/// Pixels that are a red cube's in one of `a` and `b` and not in the
+/// other; every pixel when their sizes differ. Where two
+/// cubes meet at one depth, the culled list's order, the dispatch's atomic
+/// order, which differs from frame to frame and device to device, decides
+/// which face shows; either is a cube's, so this counts only a cube drawn
+/// or dropped.
 std::size_t differing_pixels(const CapturedFrame &a,
                              const CapturedFrame &b) noexcept {
   if ((a.width != b.width) || (a.height != b.height)) {
@@ -111,11 +146,17 @@ std::size_t differing_pixels(const CapturedFrame &a,
   std::size_t differ = 0U;
   for (std::uint32_t y = 0U; y < a.height; ++y) {
     for (std::uint32_t x = 0U; x < a.width; ++x) {
-      bool same = true;
-      for (std::uint32_t c = 0U; c < 3U; ++c) {
-        same = same && (a.channel(x, y, c) == b.channel(x, y, c));
+      // CapturedFrame channels are blue, green, red.
+      const bool redA = a.channel(x, y, 2U) > (a.channel(x, y, 1U) + kRedOver);
+      const bool redB = b.channel(x, y, 2U) > (b.channel(x, y, 1U) + kRedOver);
+      if ((redA != redB) && (differ < 4U)) {
+        // Where and how they differ, for a failure on another device.
+        std::printf("  differs at (%u, %u): %d %d %d against %d %d %d\n", x, y,
+                    a.channel(x, y, 2U), a.channel(x, y, 1U),
+                    a.channel(x, y, 0U), b.channel(x, y, 2U),
+                    b.channel(x, y, 1U), b.channel(x, y, 0U));
       }
-      differ += same ? 0U : 1U;
+      differ += (redA != redB) ? 1U : 0U;
     }
   }
   return differ;
@@ -202,6 +243,12 @@ int run(engine::EnginePipeline &pipeline, World &world) {
     std::fprintf(stderr, "FAIL: the scene could not be built\n");
     return 10;
   }
+  // Anti-aliasing blends each edge pixel with its neighbours, so a pixel
+  // where two cube faces tie can carry its colour into the next, across
+  // the line between a cube's pixel and the floor's.
+  engine::tests::checked(engine::core::cvar_set_bool("r_fxaa", false),
+                         "r_fxaa");
+  engine::tests::checked(engine::core::cvar_set_bool("r_taa", false), "r_taa");
   if (!engine::tests::settle_frames(pipeline, 4)) {
     return 11;
   }
@@ -224,6 +271,13 @@ int run(engine::EnginePipeline &pipeline, World &world) {
 } // namespace
 
 int main() {
-  return engine::tests::run_gpu_scene_test("instance_occlusion_scene_gpu_test",
-                                           &run);
+  if (!engine::tests::enter_asset_root() || !write_material()) {
+    std::fprintf(stderr, "FAIL: could not write the test material\n");
+    remove_material();
+    return 1;
+  }
+  const int result = engine::tests::run_gpu_scene_test(
+      "instance_occlusion_scene_gpu_test", &run);
+  remove_material();
+  return result;
 }
