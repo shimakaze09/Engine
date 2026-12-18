@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-# Perf gate for Engine tooling: runs the ECS/physics/cvar benchmarks and
-# compares against a baseline JSON. Measurements and baselines must be
-# positive and finite — NaN compares false against any allowance, so an
-# unchecked NaN measurement or baseline used to pass silently (audit
-# M-27).
+# Perf gate for Engine tooling: runs the ECS/physics/cvar/scatter
+# benchmarks and compares against a baseline JSON. Measurements and
+# baselines must be positive and finite — NaN compares false against any
+# allowance, so an unchecked NaN measurement or baseline used to pass
+# silently (audit M-27).
 
 import argparse
 import json
@@ -147,6 +147,13 @@ def main() -> int:
         "cvar_handle_read_ratio": measure_with_retries(
             find_executable(build_dir, "engine_bench_cvar_lookup"),
             "cvar_handle_read_ratio", baseline, args.threshold,
+            args.attempts),
+        # A still scatter's CPU frame at 1,000,000 instances over the same
+        # at 10,000: about 1 while a GPU instance set's frame cost does not
+        # grow with its count; a frame that touches each instance is tens.
+        "scatter_frame_ratio": measure_with_retries(
+            find_executable(build_dir, "engine_bench_scatter_frame"),
+            "scatter_frame_ratio", baseline, args.threshold,
             args.attempts),
     }
 
