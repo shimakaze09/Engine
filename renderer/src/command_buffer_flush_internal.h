@@ -221,6 +221,11 @@ struct OffscreenSceneInputs final {
   /// camera with a set view draws (offscreen_instance_sets.h).
   const InstanceSetResources *sets = nullptr;
   const InstanceSetList *setList = nullptr;
+  /// Records a reflection probe's set culls and returns its set view
+  /// (record_probe_instance_sets); null where the probe draws no sets.
+  std::uint32_t (*recordProbeSets)(const OffscreenSceneInputs &inputs,
+                                   const math::Vec3 &center, float reach,
+                                   std::uint32_t layers) noexcept = nullptr;
 };
 
 /// One offscreen camera: its matrices and position, which auxiliary draws

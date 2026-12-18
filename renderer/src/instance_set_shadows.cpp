@@ -65,6 +65,12 @@ bool record_instance_set_offscreen_view(FrameFlushContext &ctx,
 bool instance_set_shadow_draw(const InstanceSetResources &pass,
                               std::uint32_t view, std::size_t i,
                               InstanceCullDraw *draw) noexcept {
+  if ((pass.storage != nullptr) && (view == kInstanceSetProbeView)) {
+    const InstanceSetStorage &storage = *pass.storage;
+    *draw =
+        (i < storage.probeCount) ? storage.probeDraws[i] : InstanceCullDraw{};
+    return draw->instanceCount != 0U;
+  }
   if ((pass.storage == nullptr) || (view == 0U) ||
       (view >= kInstanceSetViews) || (i >= pass.storage->viewCount) ||
       !pass.storage->shadowCulled[view - 1U][i]) {

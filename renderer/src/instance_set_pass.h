@@ -22,9 +22,10 @@ struct FrameFlushContext;
 
 /// The first view of each kind: a set is culled by the camera (view 0),
 /// each directional cascade, each spot slot's map, each point slot's six
-/// faces (view kInstanceSetPointView + slot * 6 + face) and each scene
-/// capture (kInstanceSetCaptureView + capture), each into its own list and
-/// draw.
+/// faces (view kInstanceSetPointView + slot * 6 + face), each scene
+/// capture (kInstanceSetCaptureView + capture) and the reflection probe
+/// baking this frame (kInstanceSetProbeView; one bakes a frame, its six
+/// faces sharing the list), each into its own list and draw.
 inline constexpr std::uint32_t kInstanceSetCascadeView = 1U;
 inline constexpr std::uint32_t kInstanceSetSpotView =
     kInstanceSetCascadeView + static_cast<std::uint32_t>(kShadowCascadeCount);
@@ -33,8 +34,9 @@ inline constexpr std::uint32_t kInstanceSetPointView =
 inline constexpr std::uint32_t kInstanceSetCaptureView =
     kInstanceSetPointView +
     (6U * static_cast<std::uint32_t>(kMaxPointShadowLights));
-inline constexpr std::uint32_t kInstanceSetViews =
+inline constexpr std::uint32_t kInstanceSetProbeView =
     kInstanceSetCaptureView + static_cast<std::uint32_t>(kMaxSceneCaptures);
+inline constexpr std::uint32_t kInstanceSetViews = kInstanceSetProbeView + 1U;
 
 static_assert(kMaxInstanceSetInstances <= kMaxInstanceCullValue,
               "a full set's count travels as a float uniform held whole");
@@ -76,6 +78,12 @@ struct InstanceSetStorage final {
   std::array<std::array<bool, kMaxInstanceSets>, kInstanceSetViews - 1U>
       shadowCulled = std::array<std::array<bool, kMaxInstanceSets>,
                                 kInstanceSetViews - 1U>();
+  /// For each entry of the list the probe view culled: its draw, valid
+  /// (instanceCount above zero) only when that dispatch was recorded. The
+  /// probe bakes before the camera's culls, so it keeps draws of its own.
+  std::array<InstanceCullDraw, kMaxInstanceSets> probeDraws =
+      std::array<InstanceCullDraw, kMaxInstanceSets>();
+  std::size_t probeCount = 0U;
 };
 
 /// The pass's state: the culling program and the storage.
@@ -131,6 +139,18 @@ bool record_instance_set_offscreen_view(FrameFlushContext &ctx,
                                         std::uint32_t view,
                                         std::uint32_t layers,
                                         const math::Frustum &frustum) noexcept;
+
+/// Uploads the changed sets of `list` and records the probe view's culls
+/// of each on one of `layers` against `frustum`, outside any target,
+/// without the camera: the probe bakes before the camera's culls run.
+/// Returns whether the probe view draws sets; false when the pass is
+/// unavailable or `list` has none.
+bool record_instance_set_probe_view(const RenderDevice *dev,
+                                    const GpuMeshRegistry *registry,
+                                    const InstanceSetResources &pass,
+                                    const InstanceSetList &list,
+                                    std::uint32_t layers,
+                                    const math::Frustum &frustum) noexcept;
 
 /// Whether view `view`'s dispatch for entry `i` of the view's list was
 /// recorded this frame; `*draw` then receives its draw. Any view past the

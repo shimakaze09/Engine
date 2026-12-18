@@ -405,7 +405,12 @@ See the `serialization` skill for the procedure.
   content hash fold into the maps' cache keys. Render prep leaves the
   camera draws to the set and marks the scatter's remaining shadow
   casters `kPassSetInstance`, which the shadow maps skip while they draw
-  the set and the reflection probes still take. A scene capture, drawn
+  the set. The reflection probe bakes in the Game view's flush before
+  the rows run, so it uploads and culls the view's sets itself, once
+  against the cube of its capture distance for its six faces
+  (`record_instance_set_probe_view`), reached through a callback the
+  flush hands the bake, and render prep gives the set's instances no
+  probe bit. A scene capture, drawn
   later in the frame, records its own dispatches per set against its
   view before binding its target and draws its list with the forward
   instance-list program (`renderer/src/offscreen_instance_sets.h`), so render prep
