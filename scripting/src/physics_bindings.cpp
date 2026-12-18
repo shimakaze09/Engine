@@ -3,6 +3,7 @@
 // for the scripting module. Split out of scripting.cpp (REVIEW_FINDINGS A3).
 
 #include "physics_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "deferred_mutations.h"
@@ -1253,49 +1254,63 @@ void clear_lock_rotation_captures() noexcept {
 
 /// Registers this module's engine-table bindings; expects the table at the
 /// top of the Lua stack.
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kPhysicsFunctions[] = {
+    {"add_collider", &lua_engine_add_collider,
+     "fun(entity: Entity, x: number|vec3, y?: number, z?: number): boolean"},
+    {"add_capsule_collider", &lua_engine_add_capsule_collider, nullptr},
+    {"set_restitution", &lua_engine_set_restitution,
+     "fun(entity: Entity, restitution: number): boolean"},
+    {"set_lock_rotation", &lua_engine_set_lock_rotation, nullptr},
+    {"set_friction", &lua_engine_set_friction,
+     "fun(entity: Entity, static_friction: number, dynamic_friction: number): "
+     "boolean"},
+    {"create_physics_material", &lua_engine_create_physics_material, nullptr},
+    {"set_collider_material", &lua_engine_set_collider_material, nullptr},
+    {"set_collision_layer", &lua_engine_set_collision_layer, nullptr},
+    {"set_collision_mask", &lua_engine_set_collision_mask, nullptr},
+    {"get_collision_layer", &lua_engine_get_collision_layer, nullptr},
+    {"get_collision_mask", &lua_engine_get_collision_mask, nullptr},
+    {"layer_mask", &lua_engine_layer_mask, nullptr},
+    {"layer_bit", &lua_engine_layer_bit, nullptr},
+    {"layer_name", &lua_engine_layer_name, nullptr},
+    {"set_trigger", &lua_engine_set_trigger, nullptr},
+    {"is_trigger", &lua_engine_is_trigger, nullptr},
+    {"add_character_controller", &lua_engine_add_character_controller, nullptr},
+    {"get_character_controller", &lua_engine_get_character_controller, nullptr},
+    {"remove_character_controller", &lua_engine_remove_character_controller,
+     nullptr},
+    {"move_character", &lua_engine_move_character, nullptr},
+    {"is_grounded", &lua_engine_is_grounded, nullptr},
+    {"set_gravity", &lua_engine_set_gravity, nullptr},
+    {"get_gravity", &lua_engine_get_gravity, nullptr},
+    {"raycast", &lua_engine_raycast, nullptr},
+    {"raycast_all", &lua_engine_raycast_all, nullptr},
+    {"overlap_sphere", &lua_engine_overlap_sphere, nullptr},
+    {"overlap_box", &lua_engine_overlap_box, nullptr},
+    {"sweep_sphere", &lua_engine_sweep_sphere, nullptr},
+    {"sweep_box", &lua_engine_sweep_box, nullptr},
+    {"sweep_capsule", &lua_engine_sweep_capsule, nullptr},
+    {"add_distance_joint", &lua_engine_add_distance_joint, nullptr},
+    {"add_hinge_joint", &lua_engine_add_hinge_joint, nullptr},
+    {"add_ball_socket_joint", &lua_engine_add_ball_socket_joint, nullptr},
+    {"add_slider_joint", &lua_engine_add_slider_joint, nullptr},
+    {"add_spring_joint", &lua_engine_add_spring_joint, nullptr},
+    {"add_fixed_joint", &lua_engine_add_fixed_joint, nullptr},
+    {"set_joint_limits", &lua_engine_set_joint_limits, nullptr},
+    {"remove_joint", &lua_engine_remove_joint, nullptr},
+    {"get_half_extents", &lua_engine_get_half_extents, nullptr},
+    {"set_half_extents", &lua_engine_set_half_extents, nullptr},
+    {"get_restitution", &lua_engine_get_restitution, nullptr},
+    {"get_friction", &lua_engine_get_friction, nullptr},
+};
+
+} // namespace
+
 void register_physics_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_add_collider);
-  lua_setfield(state, -2, "add_collider");
-  lua_pushcfunction(state, &lua_engine_add_capsule_collider);
-  lua_setfield(state, -2, "add_capsule_collider");
-  lua_pushcfunction(state, &lua_engine_set_restitution);
-  lua_setfield(state, -2, "set_restitution");
-  lua_pushcfunction(state, &lua_engine_set_lock_rotation);
-  lua_setfield(state, -2, "set_lock_rotation");
-  lua_pushcfunction(state, &lua_engine_set_friction);
-  lua_setfield(state, -2, "set_friction");
-  lua_pushcfunction(state, &lua_engine_create_physics_material);
-  lua_setfield(state, -2, "create_physics_material");
-  lua_pushcfunction(state, &lua_engine_set_collider_material);
-  lua_setfield(state, -2, "set_collider_material");
-  lua_pushcfunction(state, &lua_engine_set_collision_layer);
-  lua_setfield(state, -2, "set_collision_layer");
-  lua_pushcfunction(state, &lua_engine_set_collision_mask);
-  lua_setfield(state, -2, "set_collision_mask");
-  lua_pushcfunction(state, &lua_engine_get_collision_layer);
-  lua_setfield(state, -2, "get_collision_layer");
-  lua_pushcfunction(state, &lua_engine_get_collision_mask);
-  lua_setfield(state, -2, "get_collision_mask");
-  lua_pushcfunction(state, &lua_engine_layer_mask);
-  lua_setfield(state, -2, "layer_mask");
-  lua_pushcfunction(state, &lua_engine_layer_bit);
-  lua_setfield(state, -2, "layer_bit");
-  lua_pushcfunction(state, &lua_engine_layer_name);
-  lua_setfield(state, -2, "layer_name");
-  lua_pushcfunction(state, &lua_engine_set_trigger);
-  lua_setfield(state, -2, "set_trigger");
-  lua_pushcfunction(state, &lua_engine_is_trigger);
-  lua_setfield(state, -2, "is_trigger");
-  lua_pushcfunction(state, &lua_engine_add_character_controller);
-  lua_setfield(state, -2, "add_character_controller");
-  lua_pushcfunction(state, &lua_engine_get_character_controller);
-  lua_setfield(state, -2, "get_character_controller");
-  lua_pushcfunction(state, &lua_engine_remove_character_controller);
-  lua_setfield(state, -2, "remove_character_controller");
-  lua_pushcfunction(state, &lua_engine_move_character);
-  lua_setfield(state, -2, "move_character");
-  lua_pushcfunction(state, &lua_engine_is_grounded);
-  lua_setfield(state, -2, "is_grounded");
+  register_script_functions(state, kPhysicsFunctions);
   // The kCharacterCollided* bits move_character reports.
   lua_pushinteger(state, 1);
   lua_setfield(state, -2, "COLLIDED_BELOW");
@@ -1303,48 +1318,6 @@ void register_physics_bindings(lua_State *state) noexcept {
   lua_setfield(state, -2, "COLLIDED_SIDES");
   lua_pushinteger(state, 4);
   lua_setfield(state, -2, "COLLIDED_ABOVE");
-  lua_pushcfunction(state, &lua_engine_set_gravity);
-  lua_setfield(state, -2, "set_gravity");
-  lua_pushcfunction(state, &lua_engine_get_gravity);
-  lua_setfield(state, -2, "get_gravity");
-  lua_pushcfunction(state, &lua_engine_raycast);
-  lua_setfield(state, -2, "raycast");
-  lua_pushcfunction(state, &lua_engine_raycast_all);
-  lua_setfield(state, -2, "raycast_all");
-  lua_pushcfunction(state, &lua_engine_overlap_sphere);
-  lua_setfield(state, -2, "overlap_sphere");
-  lua_pushcfunction(state, &lua_engine_overlap_box);
-  lua_setfield(state, -2, "overlap_box");
-  lua_pushcfunction(state, &lua_engine_sweep_sphere);
-  lua_setfield(state, -2, "sweep_sphere");
-  lua_pushcfunction(state, &lua_engine_sweep_box);
-  lua_setfield(state, -2, "sweep_box");
-  lua_pushcfunction(state, &lua_engine_sweep_capsule);
-  lua_setfield(state, -2, "sweep_capsule");
-  lua_pushcfunction(state, &lua_engine_add_distance_joint);
-  lua_setfield(state, -2, "add_distance_joint");
-  lua_pushcfunction(state, &lua_engine_add_hinge_joint);
-  lua_setfield(state, -2, "add_hinge_joint");
-  lua_pushcfunction(state, &lua_engine_add_ball_socket_joint);
-  lua_setfield(state, -2, "add_ball_socket_joint");
-  lua_pushcfunction(state, &lua_engine_add_slider_joint);
-  lua_setfield(state, -2, "add_slider_joint");
-  lua_pushcfunction(state, &lua_engine_add_spring_joint);
-  lua_setfield(state, -2, "add_spring_joint");
-  lua_pushcfunction(state, &lua_engine_add_fixed_joint);
-  lua_setfield(state, -2, "add_fixed_joint");
-  lua_pushcfunction(state, &lua_engine_set_joint_limits);
-  lua_setfield(state, -2, "set_joint_limits");
-  lua_pushcfunction(state, &lua_engine_remove_joint);
-  lua_setfield(state, -2, "remove_joint");
-  lua_pushcfunction(state, &lua_engine_get_half_extents);
-  lua_setfield(state, -2, "get_half_extents");
-  lua_pushcfunction(state, &lua_engine_set_half_extents);
-  lua_setfield(state, -2, "set_half_extents");
-  lua_pushcfunction(state, &lua_engine_get_restitution);
-  lua_setfield(state, -2, "get_restitution");
-  lua_pushcfunction(state, &lua_engine_get_friction);
-  lua_setfield(state, -2, "get_friction");
 }
 
 } // namespace engine::scripting

@@ -191,8 +191,8 @@ def generate_wrapper(binding):
 # replaces the other, and fixes to the shadowed one never take effect.
 # That is a programmer error, so it aborts in every build and no test that
 # starts scripting can pass with a collision in place.
-SET_GENERATED = """void set_generated(lua_State* L, const char* name,
-                   lua_CFunction fn) noexcept {
+SET_GENERATED = """void set_generated(lua_State* L, const char* name, lua_CFunction fn,
+                   const char* signature) noexcept {
   lua_getfield(L, -1, name);
   const bool unclaimed = lua_isnil(L, -1);
   lua_pop(L, 1);
@@ -203,9 +203,36 @@ SET_GENERATED = """void set_generated(lua_State* L, const char* name,
                  name);
   }
   ENGINE_ASSERT(unclaimed);
-  lua_pushcfunction(L, fn);
-  lua_setfield(L, -2, name);
+  const ScriptFunction row[] = {{name, fn, signature}};
+  register_script_functions(L, row);
 }"""
+
+
+# The Lua Language Server type each annotation type reads or returns as
+# (lua_definitions.h): an engine.* entity argument is a handle, an integer.
+LUALS_TYPES = {
+    'int': 'integer',
+    'float': 'number',
+    'double': 'number',
+    'bool': 'boolean',
+    'string': 'string',
+    'uint32': 'integer',
+    'uint64': 'integer',
+}
+
+
+# The binding's signature in LuaLS notation, which registration records
+# for the definitions an editor reads; an argument named `entity` is an
+# Entity handle.
+def luals_signature(binding):
+    params = []
+    for name, typ in binding['params']:
+        luals = 'Entity' if name == 'entity' else LUALS_TYPES[typ]
+        params.append(f'{name}: {luals}')
+    signature = f'fun({", ".join(params)})'
+    if binding['ret_type'] != 'void':
+        signature += f': {LUALS_TYPES[binding["ret_type"]]}'
+    return signature
 
 
 # Handles generate registration.
@@ -216,7 +243,8 @@ def generate_registration(bindings):
     lines.append('void register_generated_bindings(lua_State* L) noexcept {')
     for b in bindings:
         lua_name = b['lua_name']
-        lines.append(f'  set_generated(L, "{lua_name}", &lua_generated_{lua_name});')
+        lines.append(f'  set_generated(L, "{lua_name}", &lua_generated_{lua_name},')
+        lines.append(f'                "{luals_signature(b)}");')
     lines.append('}')
     return '\n'.join(lines)
 
@@ -230,6 +258,7 @@ def generate_output(bindings, input_headers):
     parts.append(f'// From: {", ".join(str(h) for h in input_headers)}')
     parts.append('')
     parts.append('#include "engine/core/assertion.h"')
+    parts.append('#include "script_function.h"')
     parts.append('')
     parts.append('#include <cstdint>')
     parts.append('#include <cstdio>')

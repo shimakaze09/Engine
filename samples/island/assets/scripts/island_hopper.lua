@@ -77,6 +77,7 @@ end
 
 -- Requests the bundled meshes, loads the effect sounds, and starts the
 -- ambient loop and the run timer.
+---@param self Entity
 function M.on_begin_play(self)
     local coin_count = engine.get_property(self, "coin_count")
     for i = 1, #PRELOAD_MESHES do
@@ -157,6 +158,7 @@ local function finish_run(player)
 end
 
 -- Drives pickups, the splash-out call, and the goal check every step.
+---@param self Entity
 function M.on_tick(self, dt)
     if g_won then
         return

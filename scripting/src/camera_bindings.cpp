@@ -4,6 +4,7 @@
 // nothing here reaches a camera that is not one, or the editor's.
 
 #include "camera_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "deferred_mutations.h"
@@ -333,27 +334,29 @@ int lua_engine_set_camera_component_blend_speed(lua_State *state) noexcept {
 
 /// Registers this module's engine-table bindings; expects the table at the
 /// top of the Lua stack.
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kCameraFunctions[] = {
+    {"get_active_camera", &lua_engine_get_active_camera, nullptr},
+    {"camera_shake", &lua_engine_camera_shake, nullptr},
+    {"add_spring_arm", &lua_engine_add_spring_arm, nullptr},
+    {"get_spring_arm", &lua_engine_get_spring_arm, nullptr},
+    {"add_camera_component", &lua_engine_add_camera_component, nullptr},
+    {"get_camera_component", &lua_engine_get_camera_component, nullptr},
+    {"remove_camera_component", &lua_engine_remove_camera_component, nullptr},
+    {"set_camera_component_active", &lua_engine_set_camera_component_active,
+     nullptr},
+    {"set_camera_component_priority", &lua_engine_set_camera_component_priority,
+     nullptr},
+    {"set_camera_component_blend_speed",
+     &lua_engine_set_camera_component_blend_speed, nullptr},
+};
+
+} // namespace
+
 void register_camera_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_get_active_camera);
-  lua_setfield(state, -2, "get_active_camera");
-  lua_pushcfunction(state, &lua_engine_camera_shake);
-  lua_setfield(state, -2, "camera_shake");
-  lua_pushcfunction(state, &lua_engine_add_spring_arm);
-  lua_setfield(state, -2, "add_spring_arm");
-  lua_pushcfunction(state, &lua_engine_get_spring_arm);
-  lua_setfield(state, -2, "get_spring_arm");
-  lua_pushcfunction(state, &lua_engine_add_camera_component);
-  lua_setfield(state, -2, "add_camera_component");
-  lua_pushcfunction(state, &lua_engine_get_camera_component);
-  lua_setfield(state, -2, "get_camera_component");
-  lua_pushcfunction(state, &lua_engine_remove_camera_component);
-  lua_setfield(state, -2, "remove_camera_component");
-  lua_pushcfunction(state, &lua_engine_set_camera_component_active);
-  lua_setfield(state, -2, "set_camera_component_active");
-  lua_pushcfunction(state, &lua_engine_set_camera_component_priority);
-  lua_setfield(state, -2, "set_camera_component_priority");
-  lua_pushcfunction(state, &lua_engine_set_camera_component_blend_speed);
-  lua_setfield(state, -2, "set_camera_component_blend_speed");
+  register_script_functions(state, kCameraFunctions);
 }
 
 } // namespace engine::scripting

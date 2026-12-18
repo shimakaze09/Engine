@@ -3,6 +3,7 @@
 // for the scripting module. Split out of scripting.cpp (REVIEW_FINDINGS A3).
 
 #include "light_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "deferred_mutations.h"
@@ -354,37 +355,31 @@ static int lua_engine_remove_spot_light(lua_State *state) noexcept {
 
 /// Registers this module's engine-table bindings; expects the table at the
 /// top of the Lua stack.
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kLightFunctions[] = {
+    {"add_light", &lua_engine_add_light, nullptr},
+    {"remove_light", &lua_engine_remove_light, nullptr},
+    {"set_light_color", &lua_engine_set_light_color, nullptr},
+    {"get_light_color", &lua_engine_get_light_color, nullptr},
+    {"set_light_intensity", &lua_engine_set_light_intensity, nullptr},
+    {"get_light_intensity", &lua_engine_get_light_intensity, nullptr},
+    {"set_light_direction", &lua_engine_set_light_direction, nullptr},
+    {"add_point_light", &lua_engine_add_point_light, nullptr},
+    {"get_point_light", &lua_engine_get_point_light, nullptr},
+    {"set_point_light", &lua_engine_set_point_light, nullptr},
+    {"remove_point_light", &lua_engine_remove_point_light, nullptr},
+    {"add_spot_light", &lua_engine_add_spot_light, nullptr},
+    {"get_spot_light", &lua_engine_get_spot_light, nullptr},
+    {"set_spot_light", &lua_engine_set_spot_light, nullptr},
+    {"remove_spot_light", &lua_engine_remove_spot_light, nullptr},
+};
+
+} // namespace
+
 void register_light_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_add_light);
-  lua_setfield(state, -2, "add_light");
-  lua_pushcfunction(state, &lua_engine_remove_light);
-  lua_setfield(state, -2, "remove_light");
-  lua_pushcfunction(state, &lua_engine_set_light_color);
-  lua_setfield(state, -2, "set_light_color");
-  lua_pushcfunction(state, &lua_engine_get_light_color);
-  lua_setfield(state, -2, "get_light_color");
-  lua_pushcfunction(state, &lua_engine_set_light_intensity);
-  lua_setfield(state, -2, "set_light_intensity");
-  lua_pushcfunction(state, &lua_engine_get_light_intensity);
-  lua_setfield(state, -2, "get_light_intensity");
-  lua_pushcfunction(state, &lua_engine_set_light_direction);
-  lua_setfield(state, -2, "set_light_direction");
-  lua_pushcfunction(state, &lua_engine_add_point_light);
-  lua_setfield(state, -2, "add_point_light");
-  lua_pushcfunction(state, &lua_engine_get_point_light);
-  lua_setfield(state, -2, "get_point_light");
-  lua_pushcfunction(state, &lua_engine_set_point_light);
-  lua_setfield(state, -2, "set_point_light");
-  lua_pushcfunction(state, &lua_engine_remove_point_light);
-  lua_setfield(state, -2, "remove_point_light");
-  lua_pushcfunction(state, &lua_engine_add_spot_light);
-  lua_setfield(state, -2, "add_spot_light");
-  lua_pushcfunction(state, &lua_engine_get_spot_light);
-  lua_setfield(state, -2, "get_spot_light");
-  lua_pushcfunction(state, &lua_engine_set_spot_light);
-  lua_setfield(state, -2, "set_spot_light");
-  lua_pushcfunction(state, &lua_engine_remove_spot_light);
-  lua_setfield(state, -2, "remove_spot_light");
+  register_script_functions(state, kLightFunctions);
 }
 
 } // namespace engine::scripting

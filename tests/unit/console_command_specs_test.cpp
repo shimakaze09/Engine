@@ -1,7 +1,8 @@
 // Checks issue #1287: console commands describe their arguments and
 // results, so an agent can discover and call them (decision 0027).
 // - Every command the engine registers (core's built-ins, scripting's
-//   spawn, the runtime's pause, step, hash, scene, entity, capture, Audio
+//   spawn and lua_definitions, the runtime's pause, step, hash, scene,
+//   entity, capture, Audio
 //   Source, Particle Emitter, GPU memory and play recording commands,
 //   core's log_mark
 //   and log_since, the
@@ -83,6 +84,7 @@ void check_engine_commands_are_described() noexcept {
                                        "set",
                                        "get",
                                        "spawn",
+                                       "lua_definitions",
                                        "screenshot",
                                        "demorec",
                                        "demoplay",

@@ -6,6 +6,7 @@
 // component through the deferred queue, as every engine.* setter does.
 
 #include "component_view_bindings.h"
+#include "script_function.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -364,9 +365,17 @@ void push_component_view(lua_State *state, runtime::Entity entity,
   push_view(state, entity, index, key, descriptor);
 }
 
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kComponentViewFunctions[] = {
+    {"get_component", &lua_engine_get_component, nullptr},
+};
+
+} // namespace
+
 void register_component_view_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_get_component);
-  lua_setfield(state, -2, "get_component");
+  register_script_functions(state, kComponentViewFunctions);
   if (luaL_newmetatable(state, kViewType) != 0) {
     lua_pushcfunction(state, &view_index);
     lua_setfield(state, -2, "__index");

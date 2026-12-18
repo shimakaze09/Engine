@@ -64,6 +64,7 @@ end
 -- Moves the scene's "Main Camera" behind and above the player and turns it
 -- toward them. A scene without one has no camera to move, and shows
 -- nothing, as it should: only a Camera renders the game.
+---@param self Entity
 local function follow_with_camera(self)
     local camera = engine.find_entity_by_name("Main Camera")
     local x, y, z = engine.get_position(self)
@@ -81,6 +82,7 @@ local function new_instance()
 end
 
 -- Hooks footstep events to positional audio and frames the follow camera.
+---@param self Entity
 function M.on_begin_play(self)
     g_instances[self] = new_instance()
     acquire_sounds()
@@ -91,6 +93,7 @@ end
 
 -- Preserves this player's movement state (and the module's event-handler
 -- registration id) across a hot reload.
+---@param self Entity
 function M.on_save_state(self)
     local s = g_instances[self]
     if s == nil then
@@ -107,6 +110,7 @@ end
 -- Restores this player's movement state after a hot reload; the previous
 -- chunk's footstep handler is removed exactly once before the replacement
 -- registers so events never double-fire.
+---@param self Entity
 function M.on_reload(self, state)
     if type(state) == "table" then
         g_instances[self] = {
@@ -131,6 +135,7 @@ end
 -- level transition (e.g. via engine.save_data) — a top-level Lua global
 -- would work too, since the VM persists across scene loads, but `self` and
 -- every other entity handle die with this world and must not be kept.
+---@param self Entity
 function M.on_end_play(self)
     g_instances[self] = nil
 end
@@ -162,6 +167,7 @@ end
 
 -- Jumps from the ground on space, or lands: the sounds and the jump
 -- animation parameter. Takes off with the jump's upward speed.
+---@param self Entity
 local function jump_or_land(self, s, grounded, x, y, z)
     if engine.is_key_pressed(engine.KEY_SPACE) and grounded then
         s.vy = engine.get_property(self, "jump_velocity")
@@ -201,6 +207,7 @@ end
 -- step, with the fixed delta: a step's input is the one a play recording
 -- stores and replays. The Character Controller is not a rigid body, so
 -- the script falls under the world's gravity itself, as Unity's does.
+---@param self Entity
 function M.on_fixed_tick(self, dt)
     if not engine.is_alive(self) then
         return
@@ -262,6 +269,7 @@ end
 
 -- The follow camera once per rendered frame, after the frame's steps, so
 -- it frames where the player was drawn.
+---@param self Entity
 function M.on_tick(self, _dt)
     if engine.is_alive(self) and g_instances[self] ~= nil then
         follow_with_camera(self)

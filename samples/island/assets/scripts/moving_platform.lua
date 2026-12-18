@@ -30,6 +30,7 @@ local TWO_PI = 2.0 * math.pi
 local g_instances = {}
 
 -- Remembers this platform's authored position as its oscillation origin.
+---@param self Entity
 function M.on_begin_play(self)
     local s = { base = nil, phase = 0.0 }
     local x, y, z = engine.get_position(self)
@@ -40,11 +41,13 @@ function M.on_begin_play(self)
 end
 
 -- Preserves this platform's oscillation state across a hot reload.
+---@param self Entity
 function M.on_save_state(self)
     return g_instances[self]
 end
 
 -- Restores this platform's oscillation state after a hot reload.
+---@param self Entity
 function M.on_reload(self, state)
     if type(state) == "table" then
         g_instances[self] = { base = state.base, phase = state.phase or 0.0 }
@@ -56,6 +59,7 @@ end
 -- (#198): the VM persists across a scene transition (Lua globals are the
 -- cross-scene handoff channel) but `self` does not, so per-entity cleanup
 -- belongs here rather than after the transition commits.
+---@param self Entity
 function M.on_end_play(self)
     g_instances[self] = nil
 end
@@ -67,6 +71,7 @@ end
 
 -- Drives the body's velocity toward the next sweep sample so contacts see
 -- real platform motion.
+---@param self Entity
 function M.on_tick(self, dt)
     local s = g_instances[self]
     if s == nil or s.base == nil or dt <= 0.0 then

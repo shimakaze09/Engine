@@ -32,6 +32,7 @@ local function acquire_sounds()
 end
 
 -- Remembers this rock's perch position and loads the warning sound.
+---@param self Entity
 function M.on_begin_play(self)
     local s = { perch = nil, state = "armed" }
     local x, y, z = engine.get_position(self)
@@ -43,11 +44,13 @@ function M.on_begin_play(self)
 end
 
 -- Preserves this rock's hazard state across a hot reload.
+---@param self Entity
 function M.on_save_state(self)
     return g_instances[self]
 end
 
 -- Restores this rock's hazard state after a hot reload.
+---@param self Entity
 function M.on_reload(self, state)
     if type(state) == "table" then
         g_instances[self] = {
@@ -63,6 +66,7 @@ end
 -- the VM persists across a scene transition (Lua globals are the
 -- cross-scene handoff channel) but `self` does not, so per-entity cleanup
 -- belongs here rather than after the transition commits.
+---@param self Entity
 function M.on_end_play(self)
     g_instances[self] = nil
 end
@@ -84,6 +88,7 @@ end
 
 -- Armed: drop when the player passes below. Dropped: wait for the rock to
 -- settle or vanish, then re-arm only once the player is far away.
+---@param self Entity
 function M.on_tick(self, _dt)
     local s = g_instances[self]
     if s == nil or s.perch == nil or not engine.is_alive(self) then

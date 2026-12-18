@@ -3,6 +3,7 @@
 // for the scripting module. Split out of scripting.cpp (REVIEW_FINDINGS A3).
 
 #include "asset_bindings.h"
+#include "script_function.h"
 
 #include "binding_util.h"
 #include "deferred_mutations.h"
@@ -179,19 +180,22 @@ int lua_engine_remove_script_component(lua_State *state) noexcept {
 
 /// Registers this module's engine-table bindings; expects the table at the
 /// top of the Lua stack.
+namespace {
+
+/// The engine-table functions this module registers.
+constexpr ScriptFunction kAssetFunctions[] = {
+    {"save_prefab", &lua_engine_save_prefab, nullptr},
+    {"instantiate", &lua_engine_instantiate, nullptr},
+    {"load_asset_async", &lua_engine_load_asset_async, nullptr},
+    {"is_asset_ready", &lua_engine_is_asset_ready, nullptr},
+    {"add_script_component", &lua_engine_add_script_component, nullptr},
+    {"remove_script_component", &lua_engine_remove_script_component, nullptr},
+};
+
+} // namespace
+
 void register_asset_bindings(lua_State *state) noexcept {
-  lua_pushcfunction(state, &lua_engine_save_prefab);
-  lua_setfield(state, -2, "save_prefab");
-  lua_pushcfunction(state, &lua_engine_instantiate);
-  lua_setfield(state, -2, "instantiate");
-  lua_pushcfunction(state, &lua_engine_load_asset_async);
-  lua_setfield(state, -2, "load_asset_async");
-  lua_pushcfunction(state, &lua_engine_is_asset_ready);
-  lua_setfield(state, -2, "is_asset_ready");
-  lua_pushcfunction(state, &lua_engine_add_script_component);
-  lua_setfield(state, -2, "add_script_component");
-  lua_pushcfunction(state, &lua_engine_remove_script_component);
-  lua_setfield(state, -2, "remove_script_component");
+  register_script_functions(state, kAssetFunctions);
 }
 
 } // namespace engine::scripting

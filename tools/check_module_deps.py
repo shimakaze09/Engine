@@ -822,6 +822,9 @@ SCRIPTING_OPEN_CORE = frozenset({
     "text_parse", "thread_affinity",
 })
 SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
+    "atomic_file": {
+        "scripting/src/lua_definitions.cpp":
+            "the Lua definitions are written with a staged replace"},
     "console": {
         "scripting/src/console_commands.cpp":
             "scripting's commands register in core's registry, as decision "
@@ -842,7 +845,9 @@ SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
         "scripting/include/engine/scripting/services/world_services.h":
             "the component view services hand out reflected descriptors",
         "scripting/src/component_view_bindings.cpp":
-            "a component view reads its fields through the descriptor"},
+            "a component view reads its fields through the descriptor",
+        "scripting/src/lua_definitions.cpp":
+            "the Lua definitions type a component's fields by their kinds"},
     "service_locator": {
         "scripting/src/runtime_binding.cpp":
             "the binder registers the World and the service tables"},
