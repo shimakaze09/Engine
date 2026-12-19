@@ -970,7 +970,12 @@ what is in focus in front of it and near blur spread over what is behind:
 along its motion over the shutter's share of the frame, a moved mesh's motion
 from the velocity target or else the camera's from its depth, by McGuire et
 al.'s reconstruction filter over sixteen-pixel tiles:
-`engine_integration_motion_blur_gpu`; then bloom and auto exposure, then each
+`engine_integration_motion_blur_gpu`; then bloom, the bright part of the image
+blurred down a chain of levels and back up it, the chain's last level 16 rows
+tall at every drawable size and each level above it twice the one below, so the
+glow is the same share of the view from 800 x 600 to 8K and at every render
+scale: `engine_integration_bloom_extent_gpu`, `engine_unit_bloom_chain_layout`;
+then auto exposure, then each
 view's finishing: its exposure, its display transform -- Reinhard, ACES,
 Uncharted 2 or Khronos PBR Neutral -- and an optional LUT-strip colour grade,
 from the view's `ViewPostSettings` or, with none, the cvars:

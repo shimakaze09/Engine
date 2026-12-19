@@ -218,7 +218,7 @@ AutoExposureViewTargets g_exposureTargets{};
 /// Returns true when every bloom mip texture and render-target slot is
 /// invalid.
 bool bloom_chain_is_zeroed() noexcept {
-  for (int i = 0; i < kBloomMipLevels; ++i) {
+  for (int i = 0; i < kBloomMaxLevels; ++i) {
     if ((g_bloomChain.textures[i] != kInvalidDeviceTexture) ||
         (g_bloomChain.targets[i].value != 0U)) {
       return false;

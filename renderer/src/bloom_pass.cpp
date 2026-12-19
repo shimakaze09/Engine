@@ -21,7 +21,9 @@ MipStep bloom_step(const BloomViewTargets &chain, int to, int from) noexcept {
                  chain.textures[from], chain.widths[from], chain.heights[from]};
 }
 
-/// Writes the bright part of the view's image into the chain's top level.
+/// Writes the bright part of the view's image into the chain's top level,
+/// four taps a quarter of a top-level texel from its centre, so each
+/// texel averages the 2 to 4 drawable pixels per side it covers.
 void draw_threshold(const FrameFlushContext &ctx,
                     const BloomPassResources &pass,
                     const BloomViewTargets &chain) noexcept {
@@ -36,8 +38,10 @@ void draw_threshold(const FrameFlushContext &ctx,
     dev->set_param_i32(pass.threshold.input, 0);
   }
   if (pass.threshold.value.valid()) {
-    dev->set_param_f32(pass.threshold.value,
-                       ctx.backend.cvars.bloomThreshold.get_float());
+    const float params[4] = {ctx.backend.cvars.bloomThreshold.get_float(),
+                             0.0F, 1.0F / static_cast<float>(chain.widths[0]),
+                             1.0F / static_cast<float>(chain.heights[0])};
+    dev->set_param_vec4(pass.threshold.value, params);
   }
   dev->draw(ctx.backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
 }
@@ -61,12 +65,12 @@ DeviceTextureHandle flush_bloom_pass(FrameFlushContext &ctx,
   draw_threshold(ctx, pass, chain);
   const DeviceGeometryHandle geometry = ctx.backend.emptyGeometry;
   dev->bind_program(pass.downsample.program);
-  for (int i = 1; i < kBloomMipLevels; ++i) {
+  for (int i = 1; i < chain.levelCount; ++i) {
     draw_mip_step(dev, geometry, bloom_step(chain, i, i - 1),
                   pass.downsample.input, pass.downsample.value);
   }
   dev->bind_program(pass.upsample.program);
-  for (int i = kBloomMipLevels - 2; i >= 0; --i) {
+  for (int i = chain.levelCount - 2; i >= 0; --i) {
     draw_mip_step(dev, geometry, bloom_step(chain, i, i + 1),
                   pass.upsample.input, pass.upsample.value);
   }
