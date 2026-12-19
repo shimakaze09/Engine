@@ -8,6 +8,7 @@ $input v_texcoord0
 // it. Samplers: image 0, depth 1.
 
 #include <bgfx_shader.sh>
+#include "hdr_guard.sh"
 #include "dof_common.sh"
 
 SAMPLER2D(u_dofSource, 0);
@@ -25,8 +26,7 @@ void main() {
         vec2 offset = vec2((i == 0 || i == 2) ? -0.5 : 0.5,
                            (i < 2) ? -0.5 : 0.5) * u_dofTexel.xy;
         vec2 uv = v_texcoord0 + offset;
-        colours[i] = max(texture2DLod(u_dofSource, uv, 0.0).rgb,
-                         vec3_splat(0.0));
+        colours[i] = finite_hdr(texture2DLod(u_dofSource, uv, 0.0).rgb);
         cocs[i] = circle_of_confusion(uv, texture2DLod(u_dofDepth, uv, 0.0).r);
         nearest = min(nearest, cocs[i]);
         farthest = max(farthest, cocs[i]);

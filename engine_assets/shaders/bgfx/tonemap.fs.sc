@@ -13,6 +13,7 @@ $input v_texcoord0
 
 #include <bgfx_shader.sh>
 #include "display_encoding.sh"
+#include "hdr_guard.sh"
 
 SAMPLER2D(u_sceneColor, 0);
 SAMPLER2D(u_bloomTexture, 1);
@@ -133,7 +134,7 @@ vec3 tonemap_with(vec3 hdr, float op) {
 }
 
 void main() {
-    vec3 hdr = texture2D(u_sceneColor, v_texcoord0).rgb;
+    vec3 hdr = finite_hdr(texture2D(u_sceneColor, v_texcoord0).rgb);
     if (u_bloomEnabled.x != 0.0) {
         hdr += texture2D(u_bloomTexture, v_texcoord0).rgb *
                u_bloomIntensity.x;
