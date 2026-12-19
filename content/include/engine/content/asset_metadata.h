@@ -48,10 +48,11 @@ struct MeshImportSettings final {
   std::int32_t upAxis = 1; // 0=X, 1=Y, 2=Z
   bool generateNormals = false;
   /// Cook every other primitive of every mesh too, each into a sub-asset
-  /// of its own beside the selected one, as Unity's model importer does.
-  /// Off cooks the selected primitive alone. The sidecar writes it only
-  /// when on, so a sidecar that never set it is unchanged.
-  bool importAllPrimitives = false;
+  /// of its own beside the selected one, and a model prefab of the
+  /// file's node hierarchy, as Unity's model importer and Godot's scene
+  /// import take a whole model by default. Off cooks the selected
+  /// primitive alone. The sidecar writes it only when off.
+  bool importAllPrimitives = true;
   /// Cook all of the selected glTF mesh's primitives into one mesh, a
   /// section each, as Unity's and Unreal's importers make one mesh of a
   /// model's submeshes: a section's material slot numbers its glTF

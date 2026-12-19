@@ -1,6 +1,6 @@
 # Verifies importSettings.primitivesAsSections through the real packer on
 # a file of 2 meshes x 2 primitives, each primitive its own material:
-# - on, the selected mesh's two primitives cook into <stem>.mesh, a v4
+# - on, with importAllPrimitives off, the selected mesh's two primitives cook into <stem>.mesh, a v4
 #   mesh of two sections with slots 0 and 1, its .cookmeta recording the
 #   format, the layout and both primitives as cooked there, its two glTF
 #   materials into <stem>.<material>.mat, named in the cook stamp, and the
@@ -106,7 +106,7 @@ function(expect_json json value what)
 endfunction()
 
 # On, alone: mesh 0's two primitives are the two sections of <stem>.mesh.
-write_meta("\"primitivesAsSections\":true")
+write_meta("\"primitivesAsSections\":true,\"importAllPrimitives\":false")
 cook()
 expect_two_sections("${primary}" "the selected mesh")
 expect("${cook_output}" "sections=2" "the cook's summary")

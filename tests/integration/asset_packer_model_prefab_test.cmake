@@ -130,7 +130,7 @@ message(STATUS "sections: a node's mesh of sections is one entity naming "
     "its sections' materials")
 
 # Switched off: the prefab is retired.
-cook("${y}" model_hierarchy.gltf "")
+cook("${y}" model_hierarchy.gltf "\"importAllPrimitives\":false")
 if(EXISTS "${prefab}")
     message(FATAL_ERROR "the prefab survived importAllPrimitives switched off")
 endif()

@@ -6,6 +6,7 @@
     "primitiveIndex": 0,
     "scaleFactor": 1,
     "upAxis": 1,
-    "generateNormals": false
+    "generateNormals": false,
+    "importAllPrimitives": false
   }
 }

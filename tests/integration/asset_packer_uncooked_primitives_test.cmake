@@ -1,6 +1,7 @@
 # Verifies a glTF cook names what it leaves out: a .mesh holds one
-# primitive, so a file of 2 meshes x 2 primitives cooks one and says, on
-# stderr, which three are not imported and how to choose another; an
+# primitive, so with importSettings.importAllPrimitives switched off a file
+# of 2 meshes x 2 primitives cooks one and says, on stderr, which three
+# are not imported and how to choose another; an
 # out-of-range selection says which part was cooked instead; and a
 # one-primitive file cooks without either warning.
 
@@ -46,6 +47,10 @@ function(expect_not text needle what)
 endfunction()
 
 # The default selection: mesh 0 primitive 0 is cooked, the rest named.
+file(WRITE "${multi}.meta"
+     "{\"schemaVersion\":1,"
+     "\"guid\":\"6b0f2a57-8d1e-4c3a-9f6e-2d7b5c1e8a40\","
+     "\"importSettings\":{\"importAllPrimitives\":false}}\n")
 cook("${multi}" "${WORKDIR}/default.mesh" err)
 expect("${err}" "holds 2 meshes with 4 primitives" "the file's content")
 expect("${err}" "mesh 0 primitive 0 is cooked and the other 3 are not imported"
@@ -64,7 +69,8 @@ expect_not("${err}" "out of range" "an in-range selection")
 file(WRITE "${multi}.meta"
      "{\"schemaVersion\":1,"
      "\"guid\":\"6b0f2a57-8d1e-4c3a-9f6e-2d7b5c1e8a40\","
-     "\"importSettings\":{\"meshIndex\":1,\"primitiveIndex\":7}}\n")
+     "\"importSettings\":{\"meshIndex\":1,\"primitiveIndex\":7,"
+     "\"importAllPrimitives\":false}}\n")
 cook("${multi}" "${WORKDIR}/selected.mesh" err)
 expect("${err}"
        "importSettings.primitiveIndex 7 is out of range (mesh 1 holds 2 primitives); primitive 0 is cooked"

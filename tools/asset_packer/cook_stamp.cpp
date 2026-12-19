@@ -239,8 +239,9 @@ std::uint64_t hash_import_settings(const ImportSettings &settings) {
   feed(&settings.scaleFactor, sizeof(settings.scaleFactor));
   feed(&settings.upAxis, sizeof(settings.upAxis));
   feed(&settings.generateNormals, sizeof(settings.generateNormals));
-  // Fed only when on, so the key of every cook that never set it, and
-  // the stamp certifying it, stays what it was. With it comes the
+  // Fed only when on, so the key of every cook with it off, as every cook
+  // was before the setting, and the stamp certifying it, stays what it
+  // was; a cook taking today's default recooks once. With it comes the
   // revision of what that cook writes beside the meshes (the model
   // prefab), so a change there recooks only the cooks that write it.
   if (settings.importAllPrimitives) {
