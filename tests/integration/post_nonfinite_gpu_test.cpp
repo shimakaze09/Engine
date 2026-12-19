@@ -15,11 +15,20 @@
 // sizes the checks run at render scales 1, 0.5 and 0.25, at 1 and 0.5
 // with temporal AA, and at 1 with auto exposure, whose average a
 // non-finite pixel would otherwise turn the whole frame black with.
+//
+// Last, a non-finite pixel the device itself produces: a mirror sphere
+// over a floor of small rough cubes, lit by a reflection probe. Mesa's
+// lavapipe returns NaN from the probe's cube map at about 1,400 pixels
+// along the cubes' edges (#1587); before the guard, bloom spread them
+// into most of the frame. Bloom only adds light, so the frame with it
+// must be at least as bright as the frame without it, pixel by pixel,
+// on any device, NaN or none.
 
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
 #include "engine/core/platform.h"
+#include "engine/renderer/reflection_probes.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -39,9 +48,11 @@ constexpr const char *kBlackPath = "assets/materials/post_nonfinite_black.mat";
 constexpr const char *kControlPath =
     "assets/materials/post_nonfinite_control.mat";
 constexpr const char *kHotPath = "assets/materials/post_nonfinite_hot.mat";
+constexpr const char *kRedPath = "assets/materials/post_nonfinite_red.mat";
 constexpr const char *kBlackGuid = "0b6f3f8e-5c1d-4a57-9e2b-6c1f0f3a7d21";
 constexpr const char *kControlGuid = "4e0a9d6c-2f7b-4c3e-8a15-93d2b7e4c086";
 constexpr const char *kHotGuid = "c37d5e1a-8b94-4f60-a2c8-1e5f7b3d9a42";
+constexpr const char *kRedGuid = "9a2e6c41-7d3b-4f85-b0e9-5c18d4a7f263";
 
 /// How far temporal AA may leave a pixel of the hot frame below the black
 /// one. The two captures land on different steps of the jitter sequence,
@@ -79,7 +90,8 @@ std::string material(const char *emission) {
          emission + "," + emission + "," + emission + "]}";
 }
 
-constexpr const char *kPaths[] = {kBlackPath, kControlPath, kHotPath};
+constexpr const char *kPaths[] = {kBlackPath, kControlPath, kHotPath,
+                                  kRedPath};
 
 bool write_project_files() {
   std::error_code ec{};
@@ -87,6 +99,10 @@ bool write_project_files() {
   return !ec && write_text(std::string(kBlackPath) + ".meta", meta(kBlackGuid)) &&
          write_text(std::string(kControlPath) + ".meta", meta(kControlGuid)) &&
          write_text(std::string(kHotPath) + ".meta", meta(kHotGuid)) &&
+         write_text(std::string(kRedPath) + ".meta", meta(kRedGuid)) &&
+         write_text(kRedPath,
+                    "{\"version\":4,\"shadingModel\":\"pbr\","
+                    "\"albedo\":[1,0,0],\"metallic\":0,\"roughness\":1}") &&
          write_text(kBlackPath, material("0")) &&
          write_text(kControlPath, material("1")) &&
          write_text(kHotPath, material("1e30"));
@@ -274,6 +290,116 @@ int check_setups(engine::EnginePipeline &pipeline, World &world,
   return 0;
 }
 
+/// The floor, the sun and the scatter of rough red cubes the probe
+/// reflects: 100,000 asked for, of which the draw commands carry the
+/// first few thousand.
+bool add_probe_floor(World &world) noexcept {
+  using engine::math::Vec3;
+  engine::runtime::Transform floorTransform{};
+  floorTransform.position = Vec3(0.0F, -0.05F, 0.0F);
+  floorTransform.scale = Vec3(12.0F, 0.1F, 12.0F);
+  const Entity floor = world.create_scene_object(floorTransform);
+  engine::runtime::MeshComponent floorMesh{};
+  floorMesh.meshAssetId =
+      engine::content::make_asset_id_from_path("builtin://cube");
+  const Entity sun = world.create_scene_object();
+  engine::runtime::LightComponent light{};
+  light.direction = Vec3(0.2F, -1.0F, 0.1F);
+  light.intensity = 2.0F;
+  const Entity scatterEntity = world.create_scene_object();
+  engine::runtime::MeshScatterComponent scatter{};
+  scatter.meshAssetId = floorMesh.meshAssetId;
+  scatter.materialAssetId = engine::content::make_asset_id_from_path(kRedPath);
+  scatter.count = 100000U;
+  scatter.minScale = 0.15F;
+  scatter.maxScale = 0.2F;
+  scatter.castShadows = false;
+  return (floor != kInvalidEntity) && (sun != kInvalidEntity) &&
+         (scatterEntity != kInvalidEntity) &&
+         world.add_mesh_component(floor, floorMesh) &&
+         world.add_light_component(sun, light) &&
+         world.add_mesh_scatter(scatterEntity, scatter);
+}
+
+/// The mirror sphere over the floor, the probe beside it and a camera of
+/// a higher priority than the first scene's, looking at the sphere.
+bool add_probe_mirror(World &world) noexcept {
+  using engine::math::Vec3;
+  engine::runtime::Transform sphereTransform{};
+  sphereTransform.position = Vec3(0.0F, 4.0F, 0.0F);
+  sphereTransform.scale = Vec3(4.0F, 4.0F, 4.0F);
+  const Entity sphere = world.create_scene_object(sphereTransform);
+  engine::runtime::MeshComponent mirror{};
+  mirror.meshAssetId =
+      engine::content::make_asset_id_from_path("builtin://sphere");
+  mirror.albedo = Vec3(1.0F, 1.0F, 1.0F);
+  mirror.metallic = 1.0F;
+  mirror.roughness = 0.05F;
+  engine::runtime::Transform probeTransform{};
+  probeTransform.position = Vec3(0.0F, 4.0F, 4.0F);
+  const Entity probeEntity = world.create_scene_object(probeTransform);
+  engine::runtime::ReflectionProbeComponent probe{};
+  probe.boxExtents = Vec3(12.0F, 12.0F, 12.0F);
+  probe.radius = 30.0F;
+  engine::runtime::Transform eyeTransform{};
+  eyeTransform.position = Vec3(0.0F, 4.0F, 9.0F);
+  const Entity eye = world.create_scene_object(eyeTransform);
+  engine::runtime::CameraComponent camera{};
+  camera.blendSpeed = 1000.0F;
+  camera.nearPlane = 0.1F;
+  camera.farPlane = 200.0F;
+  camera.priority = 20.0F;
+  return (sphere != kInvalidEntity) && (probeEntity != kInvalidEntity) &&
+         (eye != kInvalidEntity) && world.add_mesh_component(sphere, mirror) &&
+         world.add_reflection_probe_component(probeEntity, probe) &&
+         world.add_camera_component(eye, camera);
+}
+
+/// The probe scene with r_bloom at `bloom`, once the probe has baked.
+bool capture_probe_frame(engine::EnginePipeline &pipeline, bool bloom,
+                         const char *path, CapturedFrame *out) noexcept {
+  checked(engine::core::cvar_set_bool("r_bloom", bloom), "r_bloom");
+  if (!engine::tests::settle_frames(pipeline, 4)) {
+    return false;
+  }
+  engine::renderer::request_reflection_probe_bake();
+  return engine::tests::settle_frames(pipeline, 12) &&
+         engine::tests::capture_presented_frame(pipeline, path, out);
+}
+
+/// Bloom over the probe scene darkens no pixel.
+int check_probe_bloom(engine::EnginePipeline &pipeline, World &world) noexcept {
+  checked(engine::core::cvar_set_float("r_render_scale", 1.0F),
+          "r_render_scale");
+  checked(engine::core::cvar_set_bool("r_taa", false), "r_taa");
+  checked(engine::core::cvar_set_bool("r_auto_exposure", false),
+          "r_auto_exposure");
+  checked(engine::core::cvar_set_bool("r_instance_sets", false),
+          "r_instance_sets");
+  if (!add_probe_floor(world) || !add_probe_mirror(world)) {
+    return 30;
+  }
+  FramePair pair{};
+  if (!capture_probe_frame(pipeline, false, "post_nonfinite_probe_plain.tga",
+                           &pair.black) ||
+      !capture_probe_frame(pipeline, true, "post_nonfinite_probe_bloom.tga",
+                           &pair.hot) ||
+      (pair.black.width != pair.hot.width) ||
+      (pair.black.height != pair.hot.height)) {
+    std::fprintf(stderr, "FAIL: probe: no frame pair\n");
+    return 31;
+  }
+  const Darkening dark = darkening(pair, 0);
+  std::printf("probe: %ux%u, bloom darkened %u pixels (deepest %d)\n",
+              pair.hot.width, pair.hot.height, dark.pixels, dark.deepest);
+  if (dark.pixels != 0U) {
+    std::fprintf(stderr, "FAIL: probe: bloom darkened %u pixels\n",
+                 dark.pixels);
+    return 32;
+  }
+  return 0;
+}
+
 int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   checked(engine::core::cvar_set_string("r_fog_mode", "off"), "r_fog_mode");
   checked(engine::core::cvar_set_bool("r_height_fog", false), "r_height_fog");
@@ -311,7 +437,8 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     std::fprintf(stderr, "FAIL: the window refused 800x600\n");
     return 11;
   }
-  return check_setups(pipeline, world, hot);
+  const int second = check_setups(pipeline, world, hot);
+  return (second != 0) ? second : check_probe_bloom(pipeline, world);
 }
 
 } // namespace
