@@ -1535,14 +1535,15 @@ Tool behavior:
 - Deterministic cook: identical inputs produce byte-identical outputs
 - Imports one primitive of one glTF mesh per `.mesh` (chosen by
   `importSettings.meshIndex` and `primitiveIndex` in the source's `.meta`,
-  mesh 0 primitive 0 by default), plus skeletons and animation clips. A
-  cook names on stderr every primitive it leaves out
-  (`engine_integration_asset_packer_uncooked_primitives`). With
-  `importAllPrimitives` (Import All Primitives in the Inspector) it cooks
-  every other primitive too, each to `<source>.<mesh>_<primitive>.mesh`
-  beside the selected one as a sub-asset whose local id stays the same
-  across cooks; turning it off retires them
-  (`engine_integration_asset_packer_all_primitives`). It also writes
+  mesh 0 primitive 0 by default), plus skeletons and animation clips.
+  Under `importAllPrimitives` (Import All Primitives in the Inspector,
+  on unless a `.meta` switches it off, as Unity and Godot import a whole
+  model) it cooks every other primitive too, each to
+  `<source>.<mesh>_<primitive>.mesh` beside the selected one as a
+  sub-asset whose local id stays the same across cooks; turning it off
+  retires them (`engine_integration_asset_packer_all_primitives`), and a
+  cook then names on stderr every primitive it leaves out
+  (`engine_integration_asset_packer_uncooked_primitives`). It also writes
   `<source>.prefab`, the model prefab: a root named after the file with
   each node under it as an entity holding its name and local transform
   (turned and scaled as the meshes are), a node's one primitive on the

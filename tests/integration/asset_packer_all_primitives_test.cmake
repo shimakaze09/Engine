@@ -1,6 +1,7 @@
 # Verifies importSettings.importAllPrimitives (#1109) through the real
 # packer on a file of 2 meshes x 2 primitives:
-# - on, the selected primitive cooks to <stem>.mesh as before and the
+# - on, which a sidecar that does not set it is, the selected primitive
+#   cooks to <stem>.mesh as before and the
 #   other three to <stem>.<mesh>_<primitive>.mesh, each with its
 #   .cookmeta recording its own indices, each named in the cook stamp
 #   with a sub-asset local id, and nothing is reported as not imported;
@@ -8,7 +9,10 @@
 # - with another primitive selected, that one is <stem>.mesh and the
 #   first is a sub-asset instead;
 # - switched off, the sub-assets are retired and the three left out are
-#   named again.
+#   named again;
+# - --init-meta, giving the source a sidecar again from its cook record,
+#   carries "off" over rather than taking today's default, and "on" over
+#   as the default it is.
 
 if(NOT DEFINED ASSET_PACKER OR NOT DEFINED MULTI_GLTF OR NOT DEFINED WORKDIR)
     message(FATAL_ERROR "ASSET_PACKER, MULTI_GLTF, WORKDIR required")
@@ -23,7 +27,13 @@ set(source "${WORKDIR}/${name}")
 set(primary "${WORKDIR}/${stem}.mesh")
 set(guid "6b0f2a57-8d1e-4c3a-9f6e-2d7b5c1e8a40")
 
+# Writes the source's sidecar; with no settings, it has no importSettings.
 function(write_meta settings)
+    if(settings STREQUAL "")
+        file(WRITE "${source}.meta"
+             "{\"schemaVersion\":1,\"guid\":\"${guid}\"}\n")
+        return()
+    endif()
     file(WRITE "${source}.meta"
          "{\"schemaVersion\":1,\"guid\":\"${guid}\","
          "\"importSettings\":{${settings}}}\n")
@@ -87,8 +97,8 @@ function(asset_lines out)
     set(${out} "${lines}" PARENT_SCOPE)
 endfunction()
 
-# On, with the default selection.
-write_meta("\"importAllPrimitives\":true")
+# On by default, with the default selection.
+write_meta("")
 cook()
 expect_file("${primary}" "the selected primitive")
 expect_indices("${primary}" 0 0 "the selected primitive")
@@ -129,7 +139,7 @@ expect_indices("${WORKDIR}/${stem}.Body_0.mesh" 0 0 "the first")
 expect_no_file("${WORKDIR}/${stem}.Props_1.mesh" "the selected primitive")
 
 # Off: the sub-assets are retired and the rest named as left out.
-write_meta("\"meshIndex\":0,\"primitiveIndex\":0")
+write_meta("\"meshIndex\":0,\"primitiveIndex\":0,\"importAllPrimitives\":false")
 cook()
 foreach(sub Body_0 Body_1 Props_0 Props_1)
     expect_no_file("${WORKDIR}/${stem}.${sub}.mesh" "off")
@@ -137,5 +147,31 @@ foreach(sub Body_0 Body_1 Props_0 Props_1)
 endforeach()
 expect("${cook_error}" "the other 3 are not imported" "off")
 expect("${cook_error}" "importSettings.importAllPrimitives" "off: the hint")
+
+# Recovers the source's settings from its cook record into a new sidecar,
+# whose text it sets in `out`.
+function(recover_meta out)
+    file(REMOVE "${source}.meta")
+    execute_process(COMMAND "${ASSET_PACKER}" --init-meta "${WORKDIR}"
+        RESULT_VARIABLE result OUTPUT_VARIABLE init_output
+        ERROR_VARIABLE init_error)
+    if(NOT result EQUAL 0 OR NOT EXISTS "${source}.meta")
+        message(FATAL_ERROR "--init-meta failed (${result}):\n"
+            "${init_output}${init_error}")
+    endif()
+    file(READ "${source}.meta" text)
+    set(${out} "${text}" PARENT_SCOPE)
+endfunction()
+
+recover_meta(recovered)
+expect("${recovered}" "\"importAllPrimitives\": false"
+       "init-meta: an off cook stays off")
+
+write_meta("")
+cook()
+recover_meta(recovered)
+expect("${recovered}" "\"meshIndex\": 0" "init-meta: the settings recovered")
+expect_not("${recovered}" "importAllPrimitives"
+           "init-meta: an on cook takes the default")
 
 message(STATUS "every primitive cooks as a sub-asset, and off retires them")

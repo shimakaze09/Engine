@@ -4,8 +4,8 @@
 // round trip beside import settings, and a refusal per malformed form),
 // each asset type's own import settings (texture and audio: a round trip,
 // refusal on another type's asset, a refusal per malformed field; a
-// mesh's importAllPrimitives and primitivesAsSections written only when
-// on, and refused when not a boolean), a
+// mesh's importAllPrimitives written only when off and primitivesAsSections
+// only when on, and refused when not a boolean), a
 // folder's one block per type (the bytes, a round trip, a refusal per
 // malformed form), the
 // atomic write refusing a nil identity, keys a newer build wrote surviving
@@ -255,9 +255,10 @@ void test_read_failures_are_distinct(
 /// own type's, a texture with no block reads the defaults and writes none,
 /// and a block that will not read, a block on a type with no settings, or a
 /// block version from the future is malformed rather than guessed at.
-/// A mesh's importAllPrimitives is written only when on, so a sidecar
-/// that never set it keeps its bytes, reads back either way, and refuses
-/// a value that is not a boolean rather than guessing.
+/// A mesh's importAllPrimitives is on unless set and written only when
+/// off, so a sidecar that never set it keeps its bytes; it reads back
+/// either way, and a value that is not a boolean is refused rather than
+/// guessed at.
 void test_mesh_import_all_primitives(engine::tests::TestContext &ctx) noexcept {
   const std::string model = root_path("kit.gltf");
   ct::AssetSidecar sidecar{};
@@ -266,30 +267,31 @@ void test_mesh_import_all_primitives(engine::tests::TestContext &ctx) noexcept {
                                      &sidecar.guid),
             "a model file and a guid to write");
   sidecar.hasMeshImport = true;
+  std::string on{};
+  ct::AssetSidecar rereadOn{};
+  ctx.check(sidecar.meshImport.importAllPrimitives &&
+                ct::write_asset_sidecar(model.c_str(), sidecar) &&
+                read_text(model + ".meta", &on) &&
+                (on.find("importAllPrimitives") == std::string::npos) &&
+                (on.find("\n    \"generateNormals\": false\n  }") !=
+                 std::string::npos) &&
+                (ct::read_asset_sidecar(model.c_str(), &rereadOn) ==
+                 ct::SidecarReadResult::Ok) &&
+                rereadOn.meshImport.importAllPrimitives,
+            "on by default: the block ends at generateNormals");
+
+  sidecar.meshImport.importAllPrimitives = false;
   std::string off{};
   ct::AssetSidecar rereadOff{};
   ctx.check(ct::write_asset_sidecar(model.c_str(), sidecar) &&
                 read_text(model + ".meta", &off) &&
-                (off.find("importAllPrimitives") == std::string::npos) &&
-                (off.find("\n    \"generateNormals\": false\n  }") !=
+                (off.find("\n    \"generateNormals\": false,\n"
+                         "    \"importAllPrimitives\": false\n  }") !=
                  std::string::npos) &&
                 (ct::read_asset_sidecar(model.c_str(), &rereadOff) ==
                  ct::SidecarReadResult::Ok) &&
-                !rereadOff.meshImport.importAllPrimitives,
-            "off: the block ends at generateNormals, as before the setting");
-
-  sidecar.meshImport.importAllPrimitives = true;
-  std::string on{};
-  ct::AssetSidecar rereadOn{};
-  ctx.check(ct::write_asset_sidecar(model.c_str(), sidecar) &&
-                read_text(model + ".meta", &on) &&
-                (on.find("\n    \"generateNormals\": false,\n"
-                         "    \"importAllPrimitives\": true\n  }") !=
-                 std::string::npos) &&
-                (ct::read_asset_sidecar(model.c_str(), &rereadOn) ==
-                 ct::SidecarReadResult::Ok) &&
-                (rereadOn.meshImport == sidecar.meshImport),
-            "on: written on its own line last and read back");
+                (rereadOff.meshImport == sidecar.meshImport),
+            "off: written on its own line last and read back");
 
   const char *const malformed[] = {"1", "\"true\"", "null"};
   for (const char *value : malformed) {
@@ -319,7 +321,7 @@ void test_mesh_primitives_as_sections(
                                      &sidecar.guid),
             "a model file and a guid to write");
   sidecar.hasMeshImport = true;
-  sidecar.meshImport.importAllPrimitives = true;
+  sidecar.meshImport.importAllPrimitives = false;
   std::string off{};
   ctx.check(ct::write_asset_sidecar(model.c_str(), sidecar) &&
                 read_text(model + ".meta", &off) &&
@@ -331,7 +333,7 @@ void test_mesh_primitives_as_sections(
   ct::AssetSidecar reread{};
   ctx.check(ct::write_asset_sidecar(model.c_str(), sidecar) &&
                 read_text(model + ".meta", &on) &&
-                (on.find("\n    \"importAllPrimitives\": true,\n"
+                (on.find("\n    \"importAllPrimitives\": false,\n"
                          "    \"primitivesAsSections\": true\n  }") !=
                  std::string::npos) &&
                 (ct::read_asset_sidecar(model.c_str(), &reread) ==

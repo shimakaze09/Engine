@@ -720,8 +720,9 @@ bool write_metadata_file(
   writer.write_float("scaleFactor", importSettings.scaleFactor);
   writer.write_int64("upAxis", importSettings.upAxis);
   writer.write_bool("generateNormals", importSettings.generateNormals);
-  // Only when on, as the sidecar writes it, so the .cookmeta of a cook
-  // that never set it is unchanged.
+  // Only when on, so a .cookmeta of a cook with it off, as every cook was
+  // before the setting, is unchanged, and its absence always means off
+  // (init_meta.cpp recovers it so).
   if (importSettings.importAllPrimitives) {
     writer.write_bool("importAllPrimitives", true);
   }
