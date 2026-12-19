@@ -5,6 +5,15 @@ cmake_minimum_required(VERSION 3.28)
 if(POLICY CMP0174)
     cmake_policy(SET CMP0174 NEW)
 endif()
+# MSVC's runtime checks come from each target's MSVC_RUNTIME_CHECKS rather
+# than the configuration's flags, so a host tool built optimized in a Debug
+# build can drop /RTC1, which cl refuses beside /O2.
+if(POLICY CMP0184)
+    cmake_policy(SET CMP0184 NEW)
+    # Fetched projects too: under the old behavior their Debug targets would
+    # read /RTC1 from flags that, under the new one, no longer carry it.
+    set(CMAKE_POLICY_DEFAULT_CMP0184 NEW)
+endif()
 
 # ---- Support-matrix rejection (pre-project) ----
 # The cmake_configure_rejects_* probes each spawn a fresh configure and
@@ -278,6 +287,8 @@ include(FetchContent)
         message(FATAL_ERROR "bgfx backend requested but the bgfx target was "
                             "not created by the fetched superproject.")
     endif()
+    engine_optimize_host_tool(shaderc fcpp glsl-optimizer glslang
+                              spirv-cross spirv-opt tint)
     # The texture ENCODER uses real x86 intrinsics and only texturec (a
     # host tool) links it; keep it out of wasm builds.
     if(EMSCRIPTEN AND TARGET bimg_encode)
