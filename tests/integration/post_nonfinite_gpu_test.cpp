@@ -7,22 +7,22 @@
 // thing on screen drew black and bloom spread black blocks across the
 // frame.
 //
-// A small cube is drawn black, then with an emission of 1e30, far past
-// the half-float maximum, beside a control cube that glows at 1. Bloom
-// and the tonemap only add light, so with the exposure fixed the hot
-// frame must be at least as bright as the black one in every channel of
-// every pixel, and the hot cube itself must read white. At two window
+// The first scene is a non-finite pixel the device itself produces: a
+// mirror sphere over a floor of small rough cubes, lit by a reflection
+// probe. Mesa's lavapipe returns NaN from the probe's cube map at about
+// 1,400 pixels along the cubes' edges (#1587); before the guard, bloom
+// spread them into most of the frame. Bloom only adds light, so the frame
+// with it must be at least as bright as the frame without it, pixel by
+// pixel, on any device, NaN or none.
+//
+// In the second, a small cube is drawn black, then with an emission of
+// 1e30, far past the half-float maximum, beside a control cube that
+// glows at 1. Bloom and the tonemap only add light, so with the exposure
+// fixed the hot frame must be at least as bright as the black one in
+// every channel of every pixel, and the hot cube itself must read white. At two window
 // sizes the checks run at render scales 1, 0.5 and 0.25, at 1 and 0.5
 // with temporal AA, and at 1 with auto exposure, whose average a
 // non-finite pixel would otherwise turn the whole frame black with.
-//
-// Last, a non-finite pixel the device itself produces: a mirror sphere
-// over a floor of small rough cubes, lit by a reflection probe. Mesa's
-// lavapipe returns NaN from the probe's cube map at about 1,400 pixels
-// along the cubes' edges (#1587); before the guard, bloom spread them
-// into most of the frame. Bloom only adds light, so the frame with it
-// must be at least as bright as the frame without it, pixel by pixel,
-// on any device, NaN or none.
 
 #include "../gpu_scene_fixture.h"
 
@@ -410,6 +410,17 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   checked(engine::core::cvar_set_int("r_tonemap_operator", 1),
           "r_tonemap_operator");
 
+  CapturedFrame first{};
+  if (!engine::tests::settle_frames(pipeline, 6) ||
+      !engine::tests::capture_presented_frame(pipeline, "post_nonfinite.tga",
+                                              &first)) {
+    std::printf("SKIPPED: the device returned no back-buffer readback\n");
+    return 0;
+  }
+  if (const int probe = check_probe_bloom(pipeline, world); probe != 0) {
+    return probe;
+  }
+  engine::runtime::reset_world(world);
   const Entity hot =
       add_cube(world, engine::math::Vec3(1.2F, 0.0F, -4.0F), 0.4F, kBlackPath);
   if ((add_cube(world, engine::math::Vec3(-1.2F, 0.0F, -4.0F), 1.0F,
@@ -419,16 +430,8 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
                                 engine::math::Vec3(0.0F, 0.0F, -1.0F))) {
     return 10;
   }
-  CapturedFrame probe{};
-  if (!engine::tests::settle_frames(pipeline, 6) ||
-      !engine::tests::capture_presented_frame(pipeline, "post_nonfinite.tga",
-                                              &probe)) {
-    std::printf("SKIPPED: the device returned no back-buffer readback\n");
-    return 0;
-  }
-  const int first = check_setups(pipeline, world, hot);
-  if (first != 0) {
-    return first;
+  if (const int setups = check_setups(pipeline, world, hot); setups != 0) {
+    return setups;
   }
   engine::core::WindowGeometry geometry{};
   geometry.width = 800;
@@ -437,8 +440,7 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     std::fprintf(stderr, "FAIL: the window refused 800x600\n");
     return 11;
   }
-  const int second = check_setups(pipeline, world, hot);
-  return (second != 0) ? second : check_probe_bloom(pipeline, world);
+  return check_setups(pipeline, world, hot);
 }
 
 } // namespace
