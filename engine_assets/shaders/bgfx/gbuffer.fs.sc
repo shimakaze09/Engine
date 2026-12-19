@@ -10,6 +10,7 @@ $input v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 #include "material_uv.sh"
 #include "render_layers.sh"
 #include "gbuffer_normal.sh"
+#include "hdr_guard.sh"
 
 SAMPLER2D(uAlbedoTexture, 0);
 SAMPLER2D(uMetallicRoughnessTexture, 1);
@@ -82,7 +83,10 @@ void main() {
     gl_FragData[0] = vec4(albedo, metallic);
     gl_FragData[1] =
         vec4(gbuffer_encode_normal(N), uSurfaceFlags.x, roughness);
-    gl_FragData[2] = vec4(emissive, ao);
+    // Emission is lighting's input, so it is stored within the half-float
+    // range here rather than left for the device to round to Inf or to
+    // its largest value, which devices do differently.
+    gl_FragData[2] = vec4(finite_hdr(emissive), ao);
     gl_FragData[3] =
         render_layers_to_unorm8(render_layers_from_halves(uRenderLayers.xy));
 }

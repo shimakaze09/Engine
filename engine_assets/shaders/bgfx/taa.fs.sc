@@ -26,6 +26,7 @@ $input v_texcoord0
 // Scalar uniforms are vec4s read through their components.
 
 #include <bgfx_shader.sh>
+#include "hdr_guard.sh"
 
 // Clip-depth and uv conventions, as deferred_lighting.fs.sc explains them.
 #if BGFX_SHADER_LANGUAGE_GLSL
@@ -74,8 +75,8 @@ vec3 expand(vec3 c) {
 }
 
 vec3 current_at(vec2 uv) {
-    return rgb_to_ycocg(compress(max(texture2DLod(u_taaCurrent, uv, 0.0).rgb,
-                                     vec3_splat(0.0))));
+    return rgb_to_ycocg(
+        compress(finite_hdr(texture2DLod(u_taaCurrent, uv, 0.0).rgb)));
 }
 
 // The previous resolve at `uv`, filtered by a Catmull-Rom spline through

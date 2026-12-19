@@ -817,7 +817,8 @@ mesh colours are stored linear, and the editor's colour fields show and pick
 their sRGB encoding through the same transfer function,
 `math/include/engine/math/color_space.h`, so a swatch matches the surface drawn
 (`engine_unit_editor_linear_color`)); emission is authored in HDR and the
-G-buffer keeps it in a float target, so a surface emitting above 1 glows and
+G-buffer keeps it in a float target, clamped to the half-float range so every
+device stores the same value, so a surface emitting above 1 glows and
 blooms when deferred-shaded as it does forward-shaded
 (`engine_integration_deferred_emissive_hdr_gpu`), the particle pass (a view's
 `ParticleDrawList`, filled by the runtime, drawn as instanced camera-facing
@@ -973,8 +974,13 @@ al.'s reconstruction filter over sixteen-pixel tiles:
 view's finishing: its exposure, its display transform -- Reinhard, ACES,
 Uncharted 2 or Khronos PBR Neutral -- and an optional LUT-strip colour grade,
 from the view's `ViewPostSettings` or, with none, the cvars:
-`engine_integration_post_profile_gpu`), and last the view's overlay
-layers, the draws render prep marks with `kPassOverlay` and keeps out of
+`engine_integration_post_profile_gpu`; every one of these passes reads the
+HDR image through one guard, `engine_assets/shaders/bgfx/hdr_guard.sh`, a NaN
+channel reading as 0 and the rest clamped to the half-float range, so a pixel
+past that range, which one device stores as Inf and another as its largest
+value, stays one bright pixel and never spreads through a blur, the temporal
+history or the exposure average: `engine_integration_post_nonfinite_gpu`),
+and last the view's overlay layers, the draws render prep marks with `kPassOverlay` and keeps out of
 every other pass, drawn in their authored colour over whichever target
 holds the finished image, after FXAA and before the present:
 `engine_integration_overlay_layer_gpu`), GPU profiler, GPU memory accounting

@@ -16,6 +16,7 @@ $input v_texcoord0
 // neighbourhood's smears 3.
 
 #include <bgfx_shader.sh>
+#include "hdr_guard.sh"
 #include "motion_blur_common.sh"
 
 SAMPLER2D(u_mbColor, 0);
@@ -52,6 +53,7 @@ bool second_half(float phase, float run) {
 void main() {
     vec2 uv = v_texcoord0;
     vec4 colour = texture2DLod(u_mbColor, uv, 0.0);
+    colour.rgb = finite_hdr(colour.rgb);
     // Radii: half of each smear, which spreads either side of its pixel.
     vec2 longest = 0.5 * texture2DLod(u_mbNeighbor, tile_uv(uv), 0.0).xy;
     float reach = length(longest);
@@ -83,7 +85,7 @@ void main() {
         float spread = mix(backgroundReach, thereReach, front);
         float w = clamp(spread - apart, 0.0, 1.0) / max(spread, 0.5) *
                   (1.2 - t);
-        sum += vec4(texture2DLod(u_mbColor, at, 0.0).rgb, 1.0) * w;
+        sum += vec4(finite_hdr(texture2DLod(u_mbColor, at, 0.0).rgb), 1.0) * w;
         backgroundReach = max(backgroundReach, thereReach);
     }
     sum += vec4(colour.rgb, 1.0) *
