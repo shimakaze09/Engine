@@ -188,6 +188,19 @@ jobs:
           path: build/golden_out/
           if-no-files-found: ignore
 
+      # ---- The frames the gpu tests captured, written into the sample
+      # project's build copy where they run, so a check that fails on a
+      # frame (scatter, probe, capture, post) can be looked at rather than
+      # guessed from the one number it printed (#1587).
+      - name: Upload gpu test captures
+        if: failure() && matrix.os == 'ubuntu-24.04' && matrix.config == 'Release'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: gpu-test-captures
+          path: build/samples/island/*.tga
+          if-no-files-found: ignore
+          retention-days: 14
+
       # ---- The same suites on Windows through WARP, Microsoft's software
       # Direct3D rasterizer: the runner has no GPU and no Vulkan driver, so
       # r_bgfx_software_adapter asks bgfx for WARP. This is where the
