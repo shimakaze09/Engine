@@ -29,6 +29,39 @@ macro(engine_make_third_party_available name)
     endif()
 endmacro()
 
+# Builds the named host tools, programs the build itself runs, optimized in
+# a Debug build too, as LLVM's LLVM_OPTIMIZED_TABLEGEN does for tablegen: a
+# Debug shaderc took 190 s to cook the shader manifest. Optimization leaves
+# the ABI alone, so they still link the configuration's runtime, and only
+# the named targets change; a library they share with the engine keeps its
+# flags. cl refuses /RTC1 beside /O2, so under cl the targets' runtime
+# checks are cleared, which needs CMP0184 (CMake 4.0); an older CMake
+# leaves cl's Debug tools unoptimized.
+function(engine_optimize_host_tool)
+    if(MSVC)
+        set(_optimize /O2 /Ob2)
+        set(_clear_checks FALSE)
+        if(POLICY CMP0184)
+            set(_clear_checks TRUE)
+        elseif(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            return()
+        endif()
+    else()
+        set(_optimize -O2)
+        set(_clear_checks FALSE)
+    endif()
+    foreach(_target IN LISTS ARGN)
+        if(NOT TARGET ${_target})
+            continue()
+        endif()
+        target_compile_options(${_target} PRIVATE
+            "$<$<CONFIG:Debug>:${_optimize}>")
+        if(_clear_checks)
+            set_property(TARGET ${_target} PROPERTY MSVC_RUNTIME_CHECKS "")
+        endif()
+    endforeach()
+endfunction()
+
 function(engine_set_cxx23 target visibility)
     target_compile_features(${target} ${visibility} cxx_std_23)
 endfunction()
