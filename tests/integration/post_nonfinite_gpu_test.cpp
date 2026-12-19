@@ -291,8 +291,9 @@ int check_setups(engine::EnginePipeline &pipeline, World &world,
 }
 
 /// The floor, the sun and the scatter of rough red cubes the probe
-/// reflects: 100,000 asked for, of which the draw commands carry the
-/// first few thousand.
+/// reflects, 100,000 asked for, of which the draw commands carry the
+/// first few thousand, and the camera over them that mesh_scatter_gpu_test
+/// frames them with, which the mirror's camera outranks.
 bool add_probe_floor(World &world) noexcept {
   using engine::math::Vec3;
   engine::runtime::Transform floorTransform{};
@@ -318,7 +319,9 @@ bool add_probe_floor(World &world) noexcept {
          (scatterEntity != kInvalidEntity) &&
          world.add_mesh_component(floor, floorMesh) &&
          world.add_light_component(sun, light) &&
-         world.add_mesh_scatter(scatterEntity, scatter);
+         world.add_mesh_scatter(scatterEntity, scatter) &&
+         engine::tests::look_from(world, Vec3(0.0F, 14.0F, 0.01F),
+                                  Vec3(0.0F, 0.0F, 0.0F));
 }
 
 /// The mirror sphere over the floor, the probe beside it and a camera of
@@ -376,6 +379,9 @@ int check_probe_bloom(engine::EnginePipeline &pipeline, World &world) noexcept {
           "r_auto_exposure");
   checked(engine::core::cvar_set_bool("r_instance_sets", false),
           "r_instance_sets");
+  // FXAA runs after the tonemap and finds its edges in what bloom
+  // brightened, so it may darken an edge pixel bloom lit.
+  checked(engine::core::cvar_set_bool("r_fxaa", false), "r_fxaa");
   if (!add_probe_floor(world) || !add_probe_mirror(world)) {
     return 30;
   }
@@ -401,15 +407,9 @@ int check_probe_bloom(engine::EnginePipeline &pipeline, World &world) noexcept {
 }
 
 int run(engine::EnginePipeline &pipeline, World &world) noexcept {
-  checked(engine::core::cvar_set_string("r_fog_mode", "off"), "r_fog_mode");
-  checked(engine::core::cvar_set_bool("r_height_fog", false), "r_height_fog");
-  checked(engine::core::cvar_set_bool("r_bloom", true), "r_bloom");
-  checked(engine::core::cvar_set_bool("r_ssao", false), "r_ssao");
-  checked(engine::core::cvar_set_bool("r_fxaa", false), "r_fxaa");
-  checked(engine::core::cvar_set_float("r_exposure", 1.0F), "r_exposure");
-  checked(engine::core::cvar_set_int("r_tonemap_operator", 1),
-          "r_tonemap_operator");
-
+  // The probe scene runs at the renderer's defaults, the configuration
+  // #1587's frames were drawn in, but for what check_probe_bloom turns
+  // off.
   CapturedFrame first{};
   if (!engine::tests::settle_frames(pipeline, 6) ||
       !engine::tests::capture_presented_frame(pipeline, "post_nonfinite.tga",
@@ -421,6 +421,14 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
     return probe;
   }
   engine::runtime::reset_world(world);
+  checked(engine::core::cvar_set_string("r_fog_mode", "off"), "r_fog_mode");
+  checked(engine::core::cvar_set_bool("r_height_fog", false), "r_height_fog");
+  checked(engine::core::cvar_set_bool("r_bloom", true), "r_bloom");
+  checked(engine::core::cvar_set_bool("r_ssao", false), "r_ssao");
+  checked(engine::core::cvar_set_bool("r_fxaa", false), "r_fxaa");
+  checked(engine::core::cvar_set_float("r_exposure", 1.0F), "r_exposure");
+  checked(engine::core::cvar_set_int("r_tonemap_operator", 1),
+          "r_tonemap_operator");
   const Entity hot =
       add_cube(world, engine::math::Vec3(1.2F, 0.0F, -4.0F), 0.4F, kBlackPath);
   if ((add_cube(world, engine::math::Vec3(-1.2F, 0.0F, -4.0F), 1.0F,
