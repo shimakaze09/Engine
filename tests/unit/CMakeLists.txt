@@ -291,6 +291,16 @@ engine_add_test_executable(engine_unit_frame_pass_set
     engine_core
 )
 
+engine_add_test_executable(engine_unit_bloom_chain_layout
+    SOURCES
+    bloom_chain_layout_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_dynamic_resolution
     SOURCES
     dynamic_resolution_test.cpp

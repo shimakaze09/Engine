@@ -70,7 +70,7 @@ RenderTargetHandle create_post_chain_target(const RenderDevice *dev,
 
 void release_bloom_targets(BloomViewTargets &chain,
                            const RenderDevice *dev) noexcept {
-  for (int i = 0; (dev != nullptr) && (i < kBloomMipLevels); ++i) {
+  for (int i = 0; (dev != nullptr) && (i < kBloomMaxLevels); ++i) {
     if (chain.targets[i].value != 0U) {
       dev->destroy_render_target(chain.targets[i]);
     }
@@ -90,20 +90,17 @@ bool ensure_bloom_targets(BloomViewTargets &chain, const RenderDevice *dev,
   if (dev == nullptr) {
     return false;
   }
-  int w = width / 2;
-  int h = height / 2;
+  const BloomChainLayout layout = bloom_chain_layout(width, height);
   bool complete = true;
-  for (int i = 0; complete && (i < kBloomMipLevels); ++i) {
-    w = std::max(w, 1);
-    h = std::max(h, 1);
-    chain.widths[i] = w;
-    chain.heights[i] = h;
-    chain.textures[i] = create_post_chain_texture(dev, w, h);
+  for (int i = 0; complete && (i < layout.levelCount); ++i) {
+    chain.widths[i] = layout.widths[i];
+    chain.heights[i] = layout.heights[i];
+    chain.textures[i] =
+        create_post_chain_texture(dev, layout.widths[i], layout.heights[i]);
     chain.targets[i] = create_post_chain_target(dev, chain.textures[i]);
     complete = chain.targets[i].value != 0U;
-    w /= 2;
-    h /= 2;
   }
+  chain.levelCount = complete ? layout.levelCount : 0;
   if (!complete) {
     release_bloom_targets(chain, dev);
     core::log_message(core::LogLevel::Error, "renderer",
