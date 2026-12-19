@@ -108,6 +108,12 @@ bool recover_settings_from_cooked(const std::filesystem::path &source,
       parser.as_bool(field, &normals)) {
     outSettings->generateNormals = normals;
   }
+  // A cook record names importAllPrimitives only when it was on, so its
+  // absence is a cook that took one primitive, whatever today's default.
+  bool all = false;
+  outSettings->importAllPrimitives =
+      parser.get_object_field(settings, "importAllPrimitives", &field) &&
+      parser.as_bool(field, &all) && all;
   return true;
 }
 

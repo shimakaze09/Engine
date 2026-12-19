@@ -553,10 +553,10 @@ void append_mesh_fields(SidecarText &text, const MeshImportSettings &mesh,
               static_cast<double>(mesh.scaleFactor), indent,
               static_cast<int>(mesh.upAxis), indent,
               mesh.generateNormals ? "true" : "false");
-  // Written only when on: every sidecar from before each setting stays
-  // byte for byte what it was.
-  if (mesh.importAllPrimitives) {
-    text.append(",\n%s\"importAllPrimitives\": true", indent);
+  // Each written only when it is not its default, so a sidecar that never
+  // set it keeps its bytes.
+  if (!mesh.importAllPrimitives) {
+    text.append(",\n%s\"importAllPrimitives\": false", indent);
   }
   if (mesh.primitivesAsSections) {
     text.append(",\n%s\"primitivesAsSections\": true", indent);

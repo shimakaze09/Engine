@@ -92,7 +92,7 @@ if(NOT prefab STREQUAL "${stem}.prefab")
     message(FATAL_ERROR "modelPrefab is '${prefab}':\n${meta}")
 endif()
 
-cook("${multi_name}" "${stem}" "" meta)
+cook("${multi_name}" "${stem}" "\"importAllPrimitives\":false" meta)
 expect_entry("${meta}" 0 0 0 Body Skin output "${stem}.mesh")
 expect_entry("${meta}" 1 0 1 Body Hair notImported "${not_selected}")
 expect_entry("${meta}" 2 1 0 Props Wood notImported "${not_selected}")
@@ -102,7 +102,8 @@ if(NOT err)
     message(FATAL_ERROR "a cook that wrote no prefab names '${prefab}'")
 endif()
 
-cook("${multi_name}" "${stem}" "\"meshIndex\":1,\"primitiveIndex\":1" meta)
+cook("${multi_name}" "${stem}"
+     "\"meshIndex\":1,\"primitiveIndex\":1,\"importAllPrimitives\":false" meta)
 expect_entry("${meta}" 0 0 0 Body Skin notImported "${not_selected}")
 expect_entry("${meta}" 3 1 1 Props Metal output "${stem}.mesh")
 
