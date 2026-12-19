@@ -2,10 +2,10 @@
 // production CLI: a full cook commits every manifest output plus the
 // cook stamp, a compute entry, and a draw-stage entry marked as reading
 // storage, cook for every profile whose API has a compute stage and for
-// no other, an unchanged re-run skips as up to date, two independent
-// cooks are byte-identical (determinism), a source edit recooks through
-// the stamp, and a failing shaderc leaves no stamp so a partial
-// generation is never certified.
+// no other, and an unchanged re-run skips as up to date. On a manifest of
+// one shader, two independent cooks are byte-identical (determinism), a
+// source edit recooks through the stamp, and a failing shaderc leaves no
+// stamp so a partial generation is never certified.
 
 #include "../test_harness.h"
 
@@ -255,25 +255,43 @@ int main() {
           "unchanged re-run succeeds");
   t.check(read_file(sample) == firstBytes, "skip left bytes untouched");
 
+  // The lifecycle below recooks a whole set at each step, so it runs on a
+  // manifest of one shader: four more cooks of the engine's manifest took
+  // a Debug build past the suite's timeout, and what each step asserts
+  // holds for any set (the full manifest's compile is the build's own
+  // cook target, and the checks above).
+  const std::string lifecycle = (sources / "lifecycle.manifest").string();
+  {
+    std::ofstream out(lifecycle, std::ios::binary | std::ios::trunc);
+    out << "{\n  \"shaders\": [\n"
+           "    {\"source\": \"debug_line.vs.sc\", \"type\": \"vertex\", "
+           "\"output\": \"debug_line.vert\", \"variants\": [[]]},\n"
+           "    {\"source\": \"debug_line.fs.sc\", \"type\": \"fragment\", "
+           "\"output\": \"debug_line.frag\", \"variants\": [[]]}\n"
+           "  ]\n}\n";
+  }
+  const fs::path lifecycleSample = outB / "debug_line.vert.default.glsl.bin";
+  const fs::path lifecycleStamp = outB / "bgfx_shaders.cookstamp";
+
   // Determinism: an independent cook produces identical bytes.
-  t.check(run_cook(packer, manifest, outB.string(), shaderc, include) == 0,
+  t.check(run_cook(packer, lifecycle, outB.string(), shaderc, include) == 0,
           "independent cook succeeds");
-  t.check(read_file(outB / "debug_line.vert.default.glsl.bin") == firstBytes,
+  t.check(read_file(lifecycleSample) == firstBytes,
           "independent cook is byte-identical");
 
   // A source edit invalidates the stamp and recooks. Comments are
   // stripped at compile, so the observable is the rewritten stamp (its
   // dependency digests change), not the output bytes.
-  const std::vector<char> firstStamp = read_file(stamp);
+  const std::vector<char> firstStamp = read_file(lifecycleStamp);
   {
     std::ofstream file(sources / "debug_line.vs.sc", std::ios::app);
     file << "\n// recook probe\n";
   }
-  t.check(run_cook(packer, manifest, outA.string(), shaderc, include) == 0,
+  t.check(run_cook(packer, lifecycle, outB.string(), shaderc, include) == 0,
           "recook after source edit succeeds");
-  t.check(read_file(stamp) != firstStamp,
+  t.check(read_file(lifecycleStamp) != firstStamp,
           "edited source re-certified through a fresh stamp");
-  t.check(!read_file(sample).empty(), "recooked binary present");
+  t.check(!read_file(lifecycleSample).empty(), "recooked binary present");
 
   // #290 regression: a relative --shader-out over a dir last stamped
   // with absolute paths must repack in place, not sweep the fresh set
@@ -286,16 +304,17 @@ int main() {
   const fs::path savedCwd = fs::current_path();
   fs::current_path(scratch);
   const int relativeExit =
-      run_cook(packer, manifest, "outA", shaderc, include);
+      run_cook(packer, lifecycle, "outB", shaderc, include);
   fs::current_path(savedCwd);
   t.check(relativeExit == 0, "relative --shader-out recook succeeds");
-  t.check(fs::exists(sample),
+  t.check(fs::exists(lifecycleSample),
           "relative recook keeps the cooked binary set");
-  t.check(fs::exists(stamp), "relative recook re-certifies the stamp");
+  t.check(fs::exists(lifecycleStamp),
+          "relative recook re-certifies the stamp");
 
   // A failing tool must not certify a partial generation: no stamp.
   const fs::path outC = scratch / "outC";
-  t.check(run_cook(packer, manifest, outC.string(),
+  t.check(run_cook(packer, lifecycle, outC.string(),
                    (scratch / "missing-shaderc").string(), include) != 0,
           "missing shaderc fails the cook");
   t.check(!fs::exists(outC / "bgfx_shaders.cookstamp"),
