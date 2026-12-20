@@ -33,7 +33,7 @@ bool ChildProcess::start(const ProcessSpec &spec) noexcept {
 }
 
 void ChildProcess::drain() noexcept {
-  char scratch[1024];
+  char scratch[1024] = {};
   for (;;) {
     const std::size_t room = kProcessOutputBytes - outputSize_;
     char *target = (room > 0U) ? (output_ + outputSize_) : scratch;
