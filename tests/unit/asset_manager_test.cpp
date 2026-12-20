@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <new>
 
@@ -249,6 +250,24 @@ int verify_reload_stages_replacement() {
       failure = 94;
     } else if (generation() != 2U) {
       failure = 97;
+    }
+  }
+
+  // Reload from the record's own path, as the hot-reload poll asks: the
+  // path survives being copied onto itself, so the swap still happens.
+  if (failure == 0) {
+    const std::size_t slot = engine::renderer::find_mesh_asset_record_slot(
+        database.get(), kAssetId);
+    const char *ownPath = database->meshAssets[slot].sourcePath.data();
+    if (!engine::renderer::queue_mesh_reload(manager.get(), database.get(),
+                                             kAssetId, ownPath) ||
+        !engine::renderer::update_asset_manager(
+            manager.get(), database.get(), catalog.get(), registry.get(), 4U)) {
+      failure = 98;
+    } else if ((std::strcmp(database->meshAssets[slot].sourcePath.data(),
+                            kGoodPath) != 0) ||
+               (generation() != 3U)) {
+      failure = 99;
     }
   }
 

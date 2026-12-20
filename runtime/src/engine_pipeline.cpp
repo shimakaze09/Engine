@@ -55,7 +55,6 @@
 #include "engine/renderer/mesh_primitives.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
-#include "engine/renderer/texture_hot_reload.h"
 #include "engine/renderer/texture_loader.h"
 #include "engine/runtime/animation_system.h"
 #include "engine/runtime/audio_sources.h"
@@ -97,7 +96,6 @@ namespace engine {
 
 // --- Production loaders and frame helpers ---------------------------------
 
-using runtime::load_material_texture_production;
 using runtime::load_scene_environment_production;
 using runtime::release_material_texture_production;
 using runtime::resolve_materials_production;
@@ -1262,20 +1260,10 @@ void EnginePipeline::Impl::stage_hot_reload() noexcept {
   }
   hotReloadDueSeconds = 0.0;
   frameHotReloadPolls = 1U;
-  runtime::reload_shaders_production(assetDatabase.get(), assetCatalog.get());
+  runtime::reload_assets_production(assetManager.get(), assetDatabase.get(),
+                                    assetCatalog.get());
   scripting::check_script_reload();
   static_cast<void>(poll_sound_reloads(audioSources, assetCatalog.get()));
-  // A reload drops the handles of the materials that use the texture; the
-  // assets stage has already resolved this frame, so resolve again now or
-  // render prep draws this frame without the texture.
-  if (renderer::poll_texture_changes(
-          assetDatabase.get(), assetCatalog.get(),
-          &load_material_texture_production,
-          &release_material_texture_production, nullptr) != 0U) {
-    static_cast<void>(renderer::resolve_material_textures(
-        assetDatabase.get(), assetCatalog.get(),
-        &load_material_texture_production, nullptr));
-  }
 }
 
 // --- Stage: audio ----------------------------------------------------------

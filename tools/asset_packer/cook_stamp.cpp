@@ -283,7 +283,8 @@ bool make_cookstamp_path(const char *outputPath, char *outPath,
     return false;
   }
   const int written =
-      std::snprintf(outPath, outPathSize, "%s.cookstamp", outputPath);
+      std::snprintf(outPath, outPathSize, "%s%s", outputPath,
+                    engine::content::kCookStampSuffix);
   return (written > 0) && (written < static_cast<int>(outPathSize));
 }
 
@@ -821,7 +822,7 @@ bool sweep_orphan_outputs(const char *outputPath) {
        end{};
        !scanError && (entry != end); entry.increment(scanError)) {
     const std::string entryName = entry->path().filename().string();
-    if (name_ends_with(entryName, ".cookstamp")) {
+    if (name_ends_with(entryName, engine::content::kCookStampSuffix)) {
       const std::string ownerPath =
           (directory / entryName.substr(0U, entryName.size() - 10U)).string();
       std::uint64_t siblingSourceHash = 0ULL;

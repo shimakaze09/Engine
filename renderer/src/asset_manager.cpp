@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "engine/content/asset_staleness.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 
@@ -20,10 +21,11 @@ std::size_t find_record_slot(const AssetDatabase *database,
 }
 
 /// Copies a mesh source path into a record field (zero-fills the tail so
-/// records stay byte-comparable).
+/// records stay byte-comparable). The field's own path is already in
+/// place; filling first would erase it before the copy read it.
 void copy_source_path(std::array<char, 260U> *outPath,
                       const char *sourcePath) noexcept {
-  if (outPath == nullptr) {
+  if ((outPath == nullptr) || (sourcePath == outPath->data())) {
     return;
   }
 
@@ -112,6 +114,121 @@ void sync_requested_residency(AssetManager *manager,
   }
 }
 
+/// Records the cooked generation `path` holds, read before its load so a
+/// cook that lands during the load is seen by the next hot-reload poll.
+void note_mesh_generation(MeshAssetRecord *record, const char *path) noexcept {
+  record->generationWriteTime = content::cooked_generation_write_time(path);
+  record->generationKnown = true;
+}
+
+/// A forced reload over a live Ready mesh is staged (the authored-data
+/// rule's failed-reload clause): the replacement is decoded and
+/// registered under temporary ownership first, and only a fully valid
+/// replacement retires the old mesh, exactly once, in the swap. Any
+/// failure (missing/malformed input, registry capacity) returns with the
+/// record as it was: handle, state, source path, and residency
+/// accounting all still describe the last valid resource. Only the
+/// generation moves, so a torn cook is not retried until it changes.
+bool stage_mesh_reload(AssetDatabase *database, GpuMeshRegistry *registry,
+                       const AssetRequest &request,
+                       MeshAssetRecord *record) noexcept {
+  const char *replacementPath = (request.sourcePath[0] != '\0')
+                                    ? request.sourcePath.data()
+                                    : (has_source_path(*record)
+                                           ? record->sourcePath.data()
+                                           : nullptr);
+  if (replacementPath == nullptr) {
+    core::log_message(core::LogLevel::Error, "assets",
+                      "mesh reload requested without source path; keeping "
+                      "the previous mesh");
+    return false;
+  }
+
+  note_mesh_generation(record, replacementPath);
+  GpuMesh replacementMesh{};
+  if (!load_mesh_from_file(replacementPath, &replacementMesh)) {
+    char message[640] = {};
+    std::snprintf(message, sizeof(message),
+                  "%s: mesh reload failed; keeping the previous mesh",
+                  replacementPath);
+    core::log_message(core::LogLevel::Error, "assets", message);
+    return false;
+  }
+
+  const MeshHandle replacementHandle =
+      register_gpu_mesh(registry, replacementMesh);
+  if (replacementHandle == kInvalidMeshHandle) {
+    unload_mesh(&replacementMesh);
+    char message[640] = {};
+    std::snprintf(message, sizeof(message),
+                  "%s: mesh registry is full; keeping the previous mesh",
+                  replacementPath);
+    core::log_message(core::LogLevel::Error, "assets", message);
+    return false;
+  }
+
+  unload_record_mesh(record, registry);
+  copy_source_path(&record->sourcePath, replacementPath);
+  record->runtimeMesh = replacementHandle;
+  record->state = content::AssetState::Ready;
+  record->lastAccessFrame.store(database->currentFrame,
+                                std::memory_order_relaxed);
+  record->sizeBytes = gpu_mesh_payload_bytes(replacementMesh);
+  return true;
+}
+
+/// Loads `record`'s mesh from its source path and promotes it to Ready,
+/// or leaves it Failed with no mesh.
+bool load_record_mesh(AssetDatabase *database, GpuMeshRegistry *registry,
+                      MeshAssetRecord *record) noexcept {
+  if (!has_source_path(*record)) {
+    record->state = content::AssetState::Failed;
+    record->runtimeMesh = kInvalidMeshHandle;
+    core::log_message(core::LogLevel::Error,
+                      "assets",
+                      "mesh load requested without source path");
+    return false;
+  }
+
+  record->state = content::AssetState::Loading;
+  note_mesh_generation(record, record->sourcePath.data());
+
+  GpuMesh mesh{};
+  if (!load_mesh_from_file(record->sourcePath.data(), &mesh)) {
+    record->state = record->requestedResident ? content::AssetState::Failed
+                                              : content::AssetState::Unloaded;
+    record->runtimeMesh = kInvalidMeshHandle;
+    return false;
+  }
+
+  const MeshHandle meshHandle = register_gpu_mesh(registry, mesh);
+  if (meshHandle == kInvalidMeshHandle) {
+    unload_mesh(&mesh);
+    record->state = record->requestedResident ? content::AssetState::Failed
+                                              : content::AssetState::Unloaded;
+    record->runtimeMesh = kInvalidMeshHandle;
+    char message[640] = {};
+    std::snprintf(message, sizeof(message),
+                  "%s: mesh registry is full; cannot promote asset to Ready",
+                  record->sourcePath.data());
+    core::log_message(core::LogLevel::Error, "assets", message);
+    return false;
+  }
+
+  record->runtimeMesh = meshHandle;
+  if (!record->requestedResident || (record->refCount == 0U)) {
+    unload_record_mesh(record, registry);
+    record->state = content::AssetState::Unloaded;
+    return true;
+  }
+
+  record->state = content::AssetState::Ready;
+  record->lastAccessFrame.store(database->currentFrame,
+                                std::memory_order_relaxed);
+  record->sizeBytes = gpu_mesh_payload_bytes(mesh);
+  return true;
+}
+
 bool process_load_like_request(AssetDatabase *database,
                                GpuMeshRegistry *registry,
                                const AssetRequest &request,
@@ -127,61 +244,12 @@ bool process_load_like_request(AssetDatabase *database,
   }
 
   MeshAssetRecord &record = database->meshAssets[slot];
-
-  // A forced reload over a live Ready mesh is staged (the authored-data
-  // rule's failed-reload clause): the replacement is decoded and
-  // registered under temporary ownership first, and only a fully valid
-  // replacement retires the old mesh — exactly once, in the swap. Any
-  // failure (missing/malformed input, registry capacity) returns with the
-  // record byte-for-byte as it was: handle, state, source path, and
-  // residency accounting all still describe the last valid resource.
   const bool stagedReload = forceReload &&
                             (record.state == content::AssetState::Ready) &&
                             (record.runtimeMesh != kInvalidMeshHandle) &&
                             record.requestedResident && (record.refCount > 0U);
   if (stagedReload) {
-    const char *replacementPath = (request.sourcePath[0] != '\0')
-                                      ? request.sourcePath.data()
-                                      : (has_source_path(record)
-                                             ? record.sourcePath.data()
-                                             : nullptr);
-    if (replacementPath == nullptr) {
-      core::log_message(core::LogLevel::Error, "assets",
-                        "mesh reload requested without source path; keeping "
-                        "the previous mesh");
-      return false;
-    }
-
-    GpuMesh replacementMesh{};
-    if (!load_mesh_from_file(replacementPath, &replacementMesh)) {
-      char message[640] = {};
-      std::snprintf(message, sizeof(message),
-                    "%s: mesh reload failed; keeping the previous mesh",
-                    replacementPath);
-      core::log_message(core::LogLevel::Error, "assets", message);
-      return false;
-    }
-
-    const MeshHandle replacementHandle =
-        register_gpu_mesh(registry, replacementMesh);
-    if (replacementHandle == kInvalidMeshHandle) {
-      unload_mesh(&replacementMesh);
-      char message[640] = {};
-      std::snprintf(message, sizeof(message),
-                    "%s: mesh registry is full; keeping the previous mesh",
-                    replacementPath);
-      core::log_message(core::LogLevel::Error, "assets", message);
-      return false;
-    }
-
-    unload_record_mesh(&record, registry);
-    copy_source_path(&record.sourcePath, replacementPath);
-    record.runtimeMesh = replacementHandle;
-    record.state = content::AssetState::Ready;
-    record.lastAccessFrame.store(database->currentFrame,
-                                 std::memory_order_relaxed);
-    record.sizeBytes = gpu_mesh_payload_bytes(replacementMesh);
-    return true;
+    return stage_mesh_reload(database, registry, request, &record);
   }
 
   if ((request.sourcePath[0] != '\0')) {
@@ -199,52 +267,7 @@ bool process_load_like_request(AssetDatabase *database,
     return true;
   }
 
-  if (!has_source_path(record)) {
-    record.state = content::AssetState::Failed;
-    record.runtimeMesh = kInvalidMeshHandle;
-    core::log_message(core::LogLevel::Error,
-                      "assets",
-                      "mesh load requested without source path");
-    return false;
-  }
-
-  record.state = content::AssetState::Loading;
-
-  GpuMesh mesh{};
-  if (!load_mesh_from_file(record.sourcePath.data(), &mesh)) {
-    record.state = record.requestedResident ? content::AssetState::Failed
-                                            : content::AssetState::Unloaded;
-    record.runtimeMesh = kInvalidMeshHandle;
-    return false;
-  }
-
-  const MeshHandle meshHandle = register_gpu_mesh(registry, mesh);
-  if (meshHandle == kInvalidMeshHandle) {
-    unload_mesh(&mesh);
-    record.state = record.requestedResident ? content::AssetState::Failed
-                                            : content::AssetState::Unloaded;
-    record.runtimeMesh = kInvalidMeshHandle;
-    char message[640] = {};
-    std::snprintf(message, sizeof(message),
-                  "%s: mesh registry is full; cannot promote asset to Ready",
-                  has_source_path(record) ? record.sourcePath.data()
-                                          : "(no source path)");
-    core::log_message(core::LogLevel::Error, "assets", message);
-    return false;
-  }
-
-  record.runtimeMesh = meshHandle;
-  if (!record.requestedResident || (record.refCount == 0U)) {
-    unload_record_mesh(&record, registry);
-    record.state = content::AssetState::Unloaded;
-    return true;
-  }
-
-  record.state = content::AssetState::Ready;
-  record.lastAccessFrame.store(database->currentFrame,
-                               std::memory_order_relaxed);
-  record.sizeBytes = gpu_mesh_payload_bytes(mesh);
-  return true;
+  return load_record_mesh(database, registry, &record);
 }
 
 } // namespace

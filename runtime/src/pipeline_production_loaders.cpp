@@ -5,6 +5,8 @@
 
 #include "engine/renderer/authored_programs.h"
 #include "engine/renderer/material_loader.h"
+#include "engine/renderer/mesh_hot_reload.h"
+#include "engine/renderer/texture_hot_reload.h"
 #include "engine/renderer/program_parameters.h"
 #include "engine/renderer/shader_system.h"
 
@@ -91,11 +93,20 @@ void resolve_materials_production(
       database, catalog, renderer::program_parameter_store()));
 }
 
-void reload_shaders_production(renderer::AssetDatabase *database,
-                               const content::AssetCatalog *catalog) noexcept {
+void reload_assets_production(renderer::AssetManager *manager,
+                              renderer::AssetDatabase *database,
+                              content::AssetCatalog *catalog) noexcept {
   renderer::check_shader_reload();
   static_cast<void>(renderer::recheck_material_programs(
       database, catalog, &acquire_material_program_production, nullptr));
+  static_cast<void>(renderer::poll_mesh_changes(manager, database));
+  if (renderer::poll_texture_changes(database, catalog,
+                                     &load_material_texture_production,
+                                     &release_material_texture_production,
+                                     nullptr) != 0U) {
+    static_cast<void>(renderer::resolve_material_textures(
+        database, catalog, &load_material_texture_production, nullptr));
+  }
 }
 
 } // namespace engine::runtime

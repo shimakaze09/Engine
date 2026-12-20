@@ -7,7 +7,7 @@
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1291,
-  "runtime/src/engine_pipeline.cpp": 2026,
+  "runtime/src/engine_pipeline.cpp": 2014,
   "runtime/src/scripting_bridge.cpp": 1188,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1033,
@@ -647,10 +647,6 @@
    }
   },
   "renderer/src/asset_manager.cpp": {
-   "process_load_like_request": {
-    "cognitive": [31],
-    "lines": [130]
-   },
    "sync_requested_residency": {
     "cognitive": [27],
     "nesting": [5]

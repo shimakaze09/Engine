@@ -26,6 +26,7 @@
 #include "engine/core/hash.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
+#include "engine/core/vfs.h"
 
 namespace engine::content {
 
@@ -328,7 +329,7 @@ std::uint64_t pack_verdict(std::uint64_t stampKey,
 /// Writes `<cookedPath>.cookstamp`; false when it does not fit.
 bool build_stamp_path(const char *cookedPath, char (&out)[512]) noexcept {
   const int written =
-      std::snprintf(out, sizeof(out), "%s.cookstamp", cookedPath);
+      std::snprintf(out, sizeof(out), "%s%s", cookedPath, kCookStampSuffix);
   return (written > 0) && (written < static_cast<int>(sizeof(out)));
 }
 
@@ -792,6 +793,15 @@ void warn_if_cooked_asset_stale(const char *cookedPath) noexcept {
                   dependency, cookedPath);
     core::log_message(core::LogLevel::Warning, "assets", message);
   }
+}
+
+std::int64_t cooked_generation_write_time(const char *cookedPath) noexcept {
+  char stampPath[512] = {};
+  if ((cookedPath == nullptr) || !build_stamp_path(cookedPath, stampPath)) {
+    return 0;
+  }
+  const std::int64_t stamp = core::file_mtime_ns(stampPath);
+  return (stamp != 0) ? stamp : core::file_mtime_ns(cookedPath);
 }
 
 void reset_cooked_asset_stale_warnings() noexcept {

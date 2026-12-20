@@ -3050,6 +3050,25 @@ engine_add_test_executable(engine_integration_pipeline_texture_hot_reload
     integration
 )
 
+if(TARGET asset_packer)
+    engine_add_test_executable(engine_integration_pipeline_mesh_hot_reload
+        SOURCES
+        pipeline_mesh_hot_reload_test.cpp
+        PRIVATE_DEPS
+        engine_runtime
+        engine_renderer
+        engine_content
+        engine_core
+        LABELS
+        integration
+    )
+    target_compile_definitions(engine_integration_pipeline_mesh_hot_reload
+        PRIVATE
+        ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
+        ENGINE_TEST_SOURCE_GLTF="${CMAKE_SOURCE_DIR}/samples/island/assets/props/coin.gltf")
+    add_dependencies(engine_integration_pipeline_mesh_hot_reload asset_packer)
+endif()
+
 engine_add_test_executable(engine_integration_scene_environment
     SOURCES
     scene_environment_test.cpp

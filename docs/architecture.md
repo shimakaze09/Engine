@@ -155,8 +155,8 @@ that are merged for the backend flush.
 
 Work outside the job graph: asset streaming runs on its own four worker
 threads behind a mutex, and uploads happen on the main thread; the render
-device is main-thread only; hot reload of shaders, scripts and textures
-polls only while an editor bridge is published. On the web every thread
+device is main-thread only; hot reload of shaders, scripts, textures,
+meshes and sounds polls only while an editor bridge is published. On the web every thread
 comes from the page's prewarmed pthread pool, whose size and the job
 system's share of it are one budget in the root `CMakeLists.txt`: a thread
 past the pool would start only after the main thread yields, so a join on
@@ -797,7 +797,9 @@ Asset database of GPU-side resource records and asset manager (residency, LRU
 eviction over the `asset.cache_size_mb` budget; what an asset is and where it
 lives is the content catalog's, which the renderer reads and never owns),
 mesh/texture loading, texture hot reload (which also recovers a texture that
-failed to load), materials (loader, writer, parent inheritance with per-field
+failed to load), mesh hot reload (a used mesh whose `.cookstamp` changed
+reloads staged, keeping the previous mesh when the new one does not load;
+`engine_integration_pipeline_mesh_hot_reload`), materials (loader, writer, parent inheritance with per-field
 override masks, re-resolved through the catalog's edges when a parent or
 texture changes; a material owns its textures, so a texture no material names
 any more gives back its record and its device texture; Alpha Mode is glTF's:

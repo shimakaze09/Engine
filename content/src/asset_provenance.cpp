@@ -2,6 +2,7 @@
 // ASSET and DEP_HASH lines the cook writes into every stamp.
 
 #include "engine/content/asset_provenance.h"
+#include "engine/content/cook_contract.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -16,7 +17,6 @@
 namespace engine::content {
 namespace {
 
-constexpr const char *kStampSuffix = ".cookstamp";
 /// A stamp is a short line-oriented manifest; anything larger is not one.
 constexpr std::size_t kMaxStampBytes = 256U * 1024U;
 
@@ -193,10 +193,10 @@ bool build_provenance_index(const char *osRoot, const char *mountPrefix,
       continue;
     }
     const std::string name = it->path().filename().string();
-    const std::size_t suffixLength = std::strlen(kStampSuffix);
+    const std::size_t suffixLength = std::strlen(kCookStampSuffix);
     if ((name.size() <= suffixLength) ||
-        (name.compare(name.size() - suffixLength, suffixLength, kStampSuffix) !=
-         0)) {
+        (name.compare(name.size() - suffixLength, suffixLength,
+                      kCookStampSuffix) != 0)) {
       continue;
     }
     read_stamp(it->path(), root, mountPrefix, out);
