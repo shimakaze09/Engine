@@ -238,6 +238,7 @@ void register_editor_console_commands() noexcept {
   static_cast<void>(register_recording_commands());
   static_cast<void>(register_audio_preview_command());
   static_cast<void>(register_import_contents_command());
+  static_cast<void>(register_reimport_commands(&editor_session().reimport));
   static_cast<void>(register_selection_commands());
   static_cast<void>(register_action_commands());
   static_cast<void>(register_scene_view_command());
@@ -358,6 +359,8 @@ void shutdown_editor() noexcept {
   // A camera drag in progress lets the mouse go before the editor does.
   cancel_view_drag(editor_session().sceneDrag);
   stop_audio_preview();
+  // A cook ended part way would leave its outputs and stamp out of step.
+  editor_session().reimport.finish(kReimportShutdownWaitNs);
   // Clean unless the run is ending on a fatal: the quit prompt has
   // already settled unsaved changes.
   autosave_end_session();
@@ -455,6 +458,12 @@ void editor_new_frame() noexcept {
   }
   scene_document_open_startup_scene();
   static_cast<void>(autosave_tick(core::platform_ticks_ns()));
+  if (editor_session().reimport.update(core::platform_ticks_ns())) {
+    // What the cook wrote: new sub-assets for the Assets panel, and the
+    // contents its record lists.
+    invalidate_source_contents_cache();
+    static_cast<void>(rebuild_asset_index());
+  }
   scene_document_update_window_title();
 
   // Between frames, so a theme or accent chosen last frame (Preferences,

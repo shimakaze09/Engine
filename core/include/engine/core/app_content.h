@@ -1,8 +1,8 @@
-// Finds the directories an application ships with, such as the engine
-// content root and a bundled sample project. A packaged application keeps
-// them inside its own directory. A macOS development build is an .app
-// bundle that the build places next to those directories, so they are also
-// looked for beside the bundle.
+// Finds the directories and files an application ships with, such as the
+// engine content root, a bundled sample project and the tools it runs. A
+// packaged application keeps them inside its own directory. A macOS
+// development build is an .app bundle that the build places next to
+// those directories, so they are also looked for beside the bundle.
 
 #pragma once
 
@@ -35,5 +35,12 @@ bool app_bundle_parent_dir(const char *appDir, char *out,
 /// any thread.
 bool find_app_content_dir(const char *relativePath, char *out,
                           std::size_t capacity) noexcept;
+
+/// Finds the file `relativePath` that ships with the application, such as
+/// a tool it runs, in the places find_app_content_dir tries and in the
+/// same order, and writes the first that exists to `out`. Fails as
+/// find_app_content_dir does.
+bool find_app_content_file(const char *relativePath, char *out,
+                           std::size_t capacity) noexcept;
 
 } // namespace engine::core

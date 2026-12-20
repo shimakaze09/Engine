@@ -86,6 +86,13 @@ std::uint64_t editor_asset_id(const core::AssetRef &ref) noexcept;
 /// published. Cold path: the import inspector reads it once a selection.
 bool editor_source_contents(const char *sourceOsPath,
                             content::SourceContents *out) noexcept;
+/// The OS path of the model source at OS path `sourceOsPath`'s primary
+/// output, from the published catalog
+/// (content::find_primary_output_os_path): where a reimport writes it.
+/// False, `out` empty, when no service is published or the source has
+/// none catalogued yet.
+bool editor_primary_output_os_path(const char *sourceOsPath, char *out,
+                                   std::size_t size) noexcept;
 
 /// Moves the catalog's tags for the asset at `virtualPath` from the labels
 /// `before` to `after`, as a label edit in the editor does: a label only in

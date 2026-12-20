@@ -1,0 +1,281 @@
+// Verifies the editor's Reimport end to end (#150): with an editor bridge
+// published and the production pipeline running headless, the
+// asset_reimport console command queues a cook of a glTF source, the
+// editor's queue runs the real asset packer as a child process, the cook
+// lands in the output the catalog records for the source, and the loaded
+// mesh changes to match the source's new scale factor without a restart.
+// A source that no longer cooks fails with the packer's diagnostic, its
+// previous output kept byte for byte and its mesh still serving. Requests
+// that cannot run are refused by name, and a second request for a waiting
+// source joins it. The Contents lookup, which shares the output lookup,
+// finds the same real cook (#1599). Each wait is a bounded harness
+// timeout; no elapsed time is asserted.
+
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <expected>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <new>
+#include <string>
+#include <system_error>
+
+#include "editor_reimport.h"
+#include "engine/core/console.h"
+#include "engine/core/platform.h"
+#include "engine/engine.h"
+#include "engine/runtime/editor_asset_service.h"
+#include "engine/runtime/editor_bridge.h"
+#include "engine/runtime/engine_pipeline.h"
+
+#include "../asset_root.h"
+#include "../test_harness.h"
+#include "../tool_run.h"
+#include "cooked_mesh_project.h"
+
+#ifndef ENGINE_TEST_ASSET_PACKER
+#error "ENGINE_TEST_ASSET_PACKER names the asset packer"
+#endif
+#ifndef ENGINE_TEST_SOURCE_GLTF
+#error "ENGINE_TEST_SOURCE_GLTF names the glTF the test cooks"
+#endif
+
+namespace {
+
+namespace fs = std::filesystem;
+using engine::editor::ReimportJob;
+using engine::editor::ReimportQueue;
+using engine::editor::ReimportRefusal;
+using engine::editor::ReimportState;
+
+engine::tests::TestContext g_tests{};
+
+constexpr const char *kProject = "editor_reimport_project";
+constexpr const char *kMeshPath = "assets/props/prop.mesh";
+/// The source as an agent names it: relative to the working directory,
+/// inside the project.
+constexpr const char *kSource = "editor_reimport_project/props/prop.gltf";
+
+bool bridge_is_playing() noexcept { return false; }
+bool bridge_is_paused() noexcept { return false; }
+
+/// Sets ENGINE_ASSET_PACKER for this process; an empty value removes it.
+void set_packer_env(const char *value) {
+#if defined(_WIN32)
+  static_cast<void>(_putenv_s("ENGINE_ASSET_PACKER", value));
+#else
+  if (value[0] == '\0') {
+    static_cast<void>(unsetenv("ENGINE_ASSET_PACKER"));
+  } else {
+    static_cast<void>(setenv("ENGINE_ASSET_PACKER", value, 1));
+  }
+#endif
+}
+
+std::string read_bytes(const fs::path &path) {
+  std::ifstream in(path, std::ios::binary);
+  return std::string((std::istreambuf_iterator<char>(in)),
+                     std::istreambuf_iterator<char>());
+}
+
+/// The loaded mesh's half extents; false when it is not loaded.
+bool half_extents(engine::math::Vec3 *out) {
+  engine::math::Vec3 center{};
+  return engine::runtime::editor_mesh_local_bounds(
+      engine::content::make_asset_id_from_path(kMeshPath), &center, out);
+}
+
+/// Runs `line` on the console and returns its result.
+engine::core::ConsoleResult run(const char *line) {
+  engine::core::ConsoleResult result{};
+  static_cast<void>(engine::core::console_execute(line, &result));
+  return result;
+}
+
+/// Runs frames, the editor's queue advancing before each as the editor's
+/// frame does, until job `id` has finished.
+bool run_job(engine::EnginePipeline &pipeline, ReimportQueue &queue,
+             std::uint32_t id) {
+  return engine::tests::run_frames_until(
+      pipeline,
+      [&queue]() {
+        static_cast<void>(queue.update(engine::core::platform_ticks_ns()));
+      },
+      [&queue, id]() {
+        const ReimportJob *job = queue.find(id);
+        return (job != nullptr) && ((job->state == ReimportState::Succeeded) ||
+                                    (job->state == ReimportState::Failed));
+      });
+}
+
+void check_refusals(ReimportQueue &queue) {
+  g_tests.check(!queue.request("editor_reimport_project/props/none.gltf")
+                     .has_value(),
+                "a source that is not there is refused");
+  const auto notCooked = queue.request("editor_reimport_project/props/prop.bin");
+  g_tests.check(!notCooked.has_value() &&
+                    (notCooked.error() == ReimportRefusal::NotCookable),
+                "a file the packer does not cook is refused");
+  g_tests.check(!run("asset_reimport ../editor_reimport_project/props/prop.gltf")
+                     .ok,
+                "an agent's path leaving the project is refused");
+  set_packer_env("editor_reimport_project/no_packer_here");
+  const auto noPacker = queue.request(kSource);
+  g_tests.check(!noPacker.has_value() &&
+                    (noPacker.error() == ReimportRefusal::NoPacker),
+                "with no packer to run, the request is refused");
+  set_packer_env(ENGINE_TEST_ASSET_PACKER);
+}
+
+/// Reimports at scale 2 through the console and returns the job's id.
+std::uint32_t reimport_scaled(engine::EnginePipeline &pipeline,
+                              ReimportQueue &queue) {
+  g_tests.check(engine::tests::author_prop_scale(kProject, 2.0F),
+                "author scale 2");
+  const std::string line = std::string("asset_reimport ") + kSource;
+  const engine::core::ConsoleResult first = run(line.c_str());
+  const engine::core::ConsoleResult second = run(line.c_str());
+  g_tests.check(first.ok && (first.type == engine::core::ConsoleValueType::Integer) &&
+                    (first.integer > 0),
+                "asset_reimport returns a job id");
+  g_tests.check(second.ok && (second.integer == first.integer),
+                "a second request for a waiting source joins it");
+  const auto id = static_cast<std::uint32_t>(first.integer);
+  g_tests.check(run_job(pipeline, queue, id), "the reimport finishes");
+  return id;
+}
+
+void run_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
+  check_refusals(queue);
+  g_tests.check(engine::runtime::editor_request_mesh_asset(kMeshPath) != 0U,
+                "the cooked mesh is requested");
+  engine::math::Vec3 first{};
+  g_tests.check(engine::tests::run_frames_until(
+                    pipeline, [&first]() { return half_extents(&first); }),
+                "the cooked mesh loads");
+  g_tests.check(engine::tests::run_poll_sweeps(pipeline),
+                "the poll sweeps the loaded mesh");
+
+  // Acceptance: Reimport cooks the source again and the mesh follows.
+  const std::uint32_t id = reimport_scaled(pipeline, queue);
+  const ReimportJob *job = queue.find(id);
+  char expected[engine::editor::kReimportPathBytes] = {};
+  g_tests.check(engine::runtime::editor_primary_output_os_path(
+                    kSource, expected, sizeof(expected)) &&
+                    (job != nullptr) &&
+                    (std::strcmp(job->output, expected) == 0),
+                "the cook writes the output the catalog records");
+  // The import inspector's Contents reads the same record (#1599): a
+  // source of one primitive has none to list, which is not Missing.
+  std::unique_ptr<engine::content::SourceContents> contents(
+      new (std::nothrow) engine::content::SourceContents());
+  g_tests.check((contents != nullptr) &&
+                    !engine::runtime::editor_source_contents(kSource,
+                                                             contents.get()) &&
+                    (contents->state ==
+                     engine::content::SourceContents::State::NotRecorded),
+                "the Contents lookup finds the real cook's record");
+  const engine::core::ConsoleResult status =
+      run(("asset_reimport_status " + std::to_string(id)).c_str());
+  g_tests.check(status.ok && (std::strcmp(status.text, "succeeded") == 0),
+                "asset_reimport_status reports success");
+  engine::math::Vec3 scaled{};
+  g_tests.check(engine::tests::run_frames_until(
+                    pipeline,
+                    [&]() {
+                      return half_extents(&scaled) &&
+                             (scaled.x == 2.0F * first.x);
+                    }),
+                "the reimported mesh replaces the loaded one");
+  g_tests.check((scaled.y == 2.0F * first.y) && (scaled.z == 2.0F * first.z),
+                "every extent doubles, exactly");
+
+  // A source that no longer cooks keeps the previous output and mesh.
+  const fs::path mesh = engine::tests::prop_file(kProject, "prop.mesh");
+  const std::string before = read_bytes(mesh);
+  {
+    std::ofstream broken(engine::tests::prop_file(kProject, "prop.gltf"),
+                         std::ios::binary | std::ios::trunc);
+    broken << "{ not a glTF";
+  }
+  const auto failing = queue.request(kSource);
+  g_tests.check(failing.has_value() && run_job(pipeline, queue, *failing),
+                "the failing reimport finishes");
+  const ReimportJob *failed =
+      failing.has_value() ? queue.find(*failing) : nullptr;
+  g_tests.check((failed != nullptr) &&
+                    (failed->state == ReimportState::Failed) &&
+                    (failed->exitCode != 0) && (failed->message[0] != '\0'),
+                "it fails with the packer's diagnostic");
+  g_tests.check(read_bytes(mesh) == before,
+                "the previous output is kept byte for byte");
+  g_tests.check(engine::tests::run_poll_sweeps(pipeline),
+                "the poll sweeps after the failed reimport");
+  engine::math::Vec3 kept{};
+  g_tests.check(half_extents(&kept) && (kept.x == scaled.x) &&
+                    (kept.y == scaled.y) && (kept.z == scaled.z),
+                "the previous mesh keeps serving");
+}
+
+/// Bootstraps the engine on the project and runs the checks.
+void run_engine() {
+  engine::runtime::EditorBridge bridge{};
+  bridge.is_playing = &bridge_is_playing;
+  bridge.is_paused = &bridge_is_paused;
+  engine::runtime::set_editor_bridge(&bridge);
+  engine::EngineConfig config{};
+  config.core.platform.headless = true;
+  config.assetMount = "assets";
+  config.assetRoot = kProject;
+  const std::string engineRoot = engine::tests::engine_root_path();
+  config.engineRoot = engineRoot.c_str();
+  config.editorAssetRoot = kProject;
+  config.editorScenePath = "editor_reimport_missing.scene";
+  if (!engine::bootstrap(config)) {
+    g_tests.fail("bootstrap");
+  } else {
+    std::unique_ptr<ReimportQueue> queue(new (std::nothrow) ReimportQueue());
+    engine::EnginePipeline pipeline;
+    if ((queue == nullptr) ||
+        !engine::editor::register_reimport_commands(queue.get())) {
+      g_tests.fail("register the reimport commands");
+    } else if (!pipeline.initialize(0U)) {
+      g_tests.fail("initialize the pipeline");
+    } else {
+      run_checks(pipeline, *queue);
+    }
+    if (queue != nullptr) {
+      queue->finish(engine::editor::kReimportShutdownWaitNs);
+      static_cast<void>(engine::core::console_unregister("asset_reimport",
+                                                         queue.get()));
+      static_cast<void>(engine::core::console_unregister(
+          "asset_reimport_status", queue.get()));
+    }
+    pipeline.teardown();
+    engine::shutdown();
+  }
+  engine::runtime::set_editor_bridge(nullptr);
+}
+
+} // namespace
+
+int main() {
+  set_packer_env(ENGINE_TEST_ASSET_PACKER);
+  if (!engine::tests::write_prop_project(kProject, ENGINE_TEST_SOURCE_GLTF) ||
+      (engine::tests::run_tool({ENGINE_TEST_ASSET_PACKER, "--init-meta",
+                                kProject}) != 0) ||
+      (engine::tests::run_tool(
+           {ENGINE_TEST_ASSET_PACKER,
+            engine::tests::prop_file(kProject, "prop.gltf").string(),
+            engine::tests::prop_file(kProject, "prop.mesh").string()}) != 0)) {
+    g_tests.fail("write and cook the project");
+    return g_tests.finish("editor reimport tests");
+  }
+  run_engine();
+  std::error_code ec{};
+  fs::remove_all(kProject, ec);
+  return g_tests.finish("editor reimport tests");
+}

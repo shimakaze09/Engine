@@ -70,13 +70,15 @@ bool write_source(const char *name, const char *guid) {
                         "\"}\n");
 }
 
-/// Catalogues `cooked` (under the "contents" mount) as `guid`'s primary.
+/// Catalogues `cooked` (under the "contents" mount) as `guid`'s primary,
+/// under the id a cook stamp gives a glTF's "<stem>.mesh": the local id of
+/// the sub-name "mesh", as the mount walk records it.
 bool catalogue(content::AssetCatalog *catalog, content::AssetId id,
                const char *guid, const char *cooked) {
   content::AssetMetadata record{};
   record.assetId = id;
   record.typeTag = content::AssetTypeTag::Mesh;
-  record.ref.localId = 0U;
+  record.ref.localId = content::asset_local_id("mesh");
   content::write_metadata_path(&record.filePath,
                                (std::string("contents/") + cooked).c_str());
   return content::parse_asset_guid(guid, &record.ref.guid) &&

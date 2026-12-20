@@ -42,3 +42,4 @@ history.
 | [0027](0027-agents-drive-the-engine.md) | AI agents can drive the engine | 2026-12-08 |
 | [0028](0028-scripts-get-a-typed-object-model.md) | Scripts get a typed object model on Lua; heavy gameplay runs as native C++ modules | 2026-12-09 |
 | [0029](0029-every-script-has-its-own-namespace.md) | Every script has its own namespace; the engine's API is read-only | 2026-12-12 |
+| [0030](0030-the-editor-imports-through-the-packer.md) | The editor imports through the asset packer, as a child process | 2026-12-20 |

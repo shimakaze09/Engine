@@ -3067,6 +3067,28 @@ if(TARGET asset_packer)
         ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
         ENGINE_TEST_SOURCE_GLTF="${CMAKE_SOURCE_DIR}/samples/island/assets/props/coin.gltf")
     add_dependencies(engine_integration_pipeline_mesh_hot_reload asset_packer)
+
+    engine_add_test_executable(engine_integration_editor_reimport
+        SOURCES
+        editor_reimport_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/editor/src
+        PRIVATE_DEPS
+        engine_editor
+        engine_runtime
+        engine_renderer
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        SDL_MAIN_HANDLED
+        LABELS
+        integration
+    )
+    target_compile_definitions(engine_integration_editor_reimport
+        PRIVATE
+        ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
+        ENGINE_TEST_SOURCE_GLTF="${CMAKE_SOURCE_DIR}/samples/island/assets/props/coin.gltf")
+    add_dependencies(engine_integration_editor_reimport asset_packer)
 endif()
 
 engine_add_test_executable(engine_integration_scene_environment

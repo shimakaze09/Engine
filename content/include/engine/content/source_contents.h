@@ -88,9 +88,20 @@ struct SourceContents final {
 bool read_source_contents(const char *cookmetaPath,
                           SourceContents *out) noexcept;
 
-/// The record of the model source at OS path `sourceOsPath`: its sidecar's
-/// identity names its primary output in `catalog` (local id 0), and the
-/// .cookmeta beside that output holds the record. Missing when the source
+/// The OS path of the source at OS path `sourceOsPath`'s primary output:
+/// the file a cook of it writes as `<stem><its type's cooked suffix>`,
+/// which the catalog records under the source's identity and the local
+/// id of that suffix, as the cook stamp names it ("prop.mesh" from
+/// "prop.gltf" is the sub-asset "mesh"). False, `out` empty, when the
+/// source's type is not cooked, it has no readable sidecar, nothing
+/// catalogued is its primary yet, or the path does not fit `size`. Cold
+/// path: the lookup is linear.
+bool find_primary_output_os_path(const AssetCatalog *catalog,
+                                 const char *sourceOsPath, char *out,
+                                 std::size_t size) noexcept;
+
+/// The record of the model source at OS path `sourceOsPath`: the .cookmeta
+/// beside its primary output (find_primary_output_os_path) holds it. Missing when the source
 /// has no readable sidecar or nothing catalogued is its primary yet; else
 /// as read_source_contents. Cold path: the catalog lookup is linear.
 bool read_source_contents_of(const AssetCatalog *catalog,
