@@ -32,9 +32,13 @@ CMake usage requirements stay the single source of truth), and requires a
 module whose *public headers* include another's to declare that module as a
 PUBLIC dep. It also holds SDL behind the platform layer: an include of
 `<SDL3/...>`, or of the ImGui SDL3 backend header that declares SDL types,
-is legal only in `core/src/platform.cpp`, `core/src/platform_cursor.cpp`,
-`core/src/platform_file_dialogs.cpp`, `core/src/platform_window_frame.cpp`
-and `editor/src/editor.cpp`, which drives that backend.
+is legal only in the files the gate's `SANCTIONED_SDL_USERS` names: the
+platform layer's own files in `core/src/`, and `editor/src/editor.cpp`,
+which drives that backend. The platform layer is also where every program
+the engine or its tools start is started, through one child-process runner
+(`core/include/engine/core/process.h`: Win32 on Windows, SDL's process API
+elsewhere, `engine_unit_process`); `tools/check_duplicate_primitives.py`
+rejects a process launch anywhere else.
 
 Inside a module the same holds one level down (decision 0026): its
 components, the files sharing a stem, form a DAG, and

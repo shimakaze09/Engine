@@ -73,10 +73,12 @@ if(WIN32)
     set(ENGINE_CORE_PLATFORM_OS_SOURCE src/platform_os_windows.cpp)
     set(ENGINE_CORE_SOCKET_SOURCE src/loopback_socket_windows.cpp)
     set(ENGINE_CORE_FRAME_OS_SOURCE src/platform_frame_windows.cpp)
+    set(ENGINE_CORE_PROCESS_SOURCE src/platform_process_windows.cpp)
 else()
     set(ENGINE_CORE_PLATFORM_OS_SOURCE src/platform_os_posix.cpp)
     set(ENGINE_CORE_SOCKET_SOURCE src/loopback_socket_posix.cpp)
     set(ENGINE_CORE_FRAME_OS_SOURCE src/platform_frame_posix.cpp)
+    set(ENGINE_CORE_PROCESS_SOURCE src/platform_process_sdl.cpp)
 endif()
 
 engine_add_module_library(engine_core
@@ -125,6 +127,8 @@ engine_add_module_library(engine_core
     src/platform_cursor.cpp
     src/game_cursor.cpp
     src/platform_file_dialogs.cpp
+    src/platform_process.cpp
+    ${ENGINE_CORE_PROCESS_SOURCE}
     src/platform_splash.cpp
     src/platform_window_frame.cpp
     ${ENGINE_CORE_PLATFORM_OS_SOURCE}

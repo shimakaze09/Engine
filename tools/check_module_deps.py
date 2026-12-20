@@ -295,6 +295,8 @@ SANCTIONED_SDL_USERS: dict[str, str] = {
         "the platform layer's mouse capture and cursor modes",
     "core/src/platform_file_dialogs.cpp":
         "SDL's native dialogs and their filter and window types",
+    "core/src/platform_process_sdl.cpp":
+        "SDL's process API, the child-process runner's POSIX backend (#421)",
     "core/src/platform_splash.cpp":
         "the window shown as a splash while a run opens",
     "core/src/platform_window_frame.cpp":

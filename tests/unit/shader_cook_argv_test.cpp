@@ -12,6 +12,7 @@
 // multi-define variant delivers every define.
 
 #include "../test_harness.h"
+#include "../tool_run.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -23,11 +24,6 @@ namespace {
 
 namespace fs = std::filesystem;
 using engine::tests::TestContext;
-
-/// Quoted command-line fragment.
-std::string quoted(const std::string &value) {
-  return "\"" + value + "\"";
-}
 
 /// Points the fake compiler's argument recording at a path for the runs that
 /// follow; the fake reads it from the environment it inherits.
@@ -43,17 +39,10 @@ void set_argv_log(const std::string &path) {
 /// standing in for shaderc; returns the packer's exit code.
 int run_cook(const std::string &manifest, const std::string &outDir,
              const std::string &include) {
-  std::string command = quoted(ENGINE_TEST_ASSET_PACKER) +
-                        " --shader-manifest " + quoted(manifest) +
-                        " --shader-out " + quoted(outDir) + " --shaderc " +
-                        quoted(ENGINE_TEST_FAKE_SHADERC) +
-                        " --shader-include " + quoted(include) +
-                        " --profiles glsl";
-#ifdef _WIN32
-  // cmd.exe strips the outer quote pair from the whole command line.
-  command = "\"" + command + "\"";
-#endif
-  return std::system(command.c_str());
+  return engine::tests::run_tool(
+      {ENGINE_TEST_ASSET_PACKER, "--shader-manifest", manifest, "--shader-out",
+       outDir, "--shaderc", ENGINE_TEST_FAKE_SHADERC, "--shader-include",
+       include, "--profiles", "glsl"});
 }
 
 /// Writes a file with the given text; false on any write failure.

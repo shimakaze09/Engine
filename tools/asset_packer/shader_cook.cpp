@@ -13,7 +13,6 @@
 #include "shader_cook.h"
 
 #include "packer_shared.h"
-#include "process_run.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -28,8 +27,13 @@
 #include "engine/core/atomic_file.h"
 #include "engine/core/hash.h"
 #include "engine/core/json.h"
+#include "engine/core/process.h"
 
 namespace {
+
+/// How long one shaderc run may take before the cook kills it: five
+/// minutes, far past the seconds a compile takes on the slowest CI lane.
+constexpr std::uint32_t kShadercTimeoutMs = 300000U;
 
 // Cook-logic revision, folded into the settings hash. The stamp's other
 // inputs cover only what the cook reads, so a change to what the cook
@@ -521,13 +525,30 @@ bool cook_one(const ShadercInvocation &job, std::vector<char> *outBytes) {
   const std::string stagedPath = job.finalPath + ".cooking";
   const std::vector<std::string> arguments =
       build_shaderc_arguments(job, stagedPath);
-  const ProcessResult run =
-      run_process(job.shaderc, arguments, !job.showDiagnostics);
-  if (!run.launched) {
-    std::fprintf(stderr, "shader cook: cannot launch %s\n",
+  std::vector<const char *> argv{job.shaderc.c_str()};
+  for (const std::string &argument : arguments) {
+    argv.push_back(argument.c_str());
+  }
+  argv.push_back(nullptr);
+  engine::core::ProcessSpec spec{};
+  spec.argv = argv.data();
+  spec.standardError = job.showDiagnostics ? engine::core::ProcessStream::Inherit
+                                           : engine::core::ProcessStream::Discard;
+  // One compile takes seconds; a compiler still running after the limit
+  // has hung, and the cook fails rather than waiting on it for ever.
+  engine::core::ProcessRunLimits limits{};
+  limits.timeoutMs = kShadercTimeoutMs;
+  engine::core::ChildProcess child{};
+  const std::expected<int, engine::core::ProcessError> run =
+      engine::core::run_process(spec, child, limits);
+  if (!run.has_value()) {
+    std::fprintf(stderr, "shader cook: %s %s\n",
+                 (run.error() == engine::core::ProcessError::TimedOut)
+                     ? "killed after the time limit:"
+                     : "cannot launch",
                  job.shaderc.c_str());
   }
-  bool ok = run.launched && (run.exitCode == 0);
+  bool ok = run.has_value() && (*run == 0);
   std::vector<char> bytes;
   if (ok) {
     FILE *staged = std::fopen(stagedPath.c_str(), "rb");

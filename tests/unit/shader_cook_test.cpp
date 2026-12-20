@@ -8,6 +8,7 @@
 // stamp so a partial generation is never certified.
 
 #include "../test_harness.h"
+#include "../tool_run.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -22,35 +23,26 @@ namespace {
 namespace fs = std::filesystem;
 using engine::tests::TestContext;
 
-/// Quoted command-line fragment.
-std::string quoted(const std::string &value) {
-  return "\"" + value + "\"";
-}
-
 /// Runs the packer's shader cook against a manifest; returns exit code.
 int run_cook(const std::string &packer, const std::string &manifest,
              const std::string &outDir, const std::string &shaderc,
              const std::string &include) {
-  std::string command =
-      quoted(packer) + " --shader-manifest " + quoted(manifest) +
-      " --shader-out " + quoted(outDir) + " --shaderc " + quoted(shaderc) +
-      " --shader-include " + quoted(include) +
+  return engine::tests::run_tool({packer, "--shader-manifest", manifest,
+                                  "--shader-out", outDir, "--shaderc", shaderc,
+                                  "--shader-include", include, "--profiles",
 #if defined(_WIN32)
-      // Windows hosts also cook DXBC (#301): the CI lanes prove the
-      // s_5_0 compile of the whole manifest through the production CLI.
-      " --profiles glsl,essl,spirv,metal,dx11,dxil";
+                                  // Windows hosts also cook DXBC (#301): the
+                                  // CI lanes prove the s_5_0 compile of the
+                                  // whole manifest through the production CLI.
+                                  "glsl,essl,spirv,metal,dx11,dxil"
 #elif defined(__APPLE__)
-      // shaderc ships no DXC for macOS, so no DXIL there.
-      " --profiles glsl,essl,spirv,metal";
+                                  // shaderc ships no DXC for macOS, so no DXIL
+                                  // there.
+                                  "glsl,essl,spirv,metal"
 #else
-      " --profiles glsl,essl,spirv,metal,dxil";
+                                  "glsl,essl,spirv,metal,dxil"
 #endif
-#ifdef _WIN32
-  // cmd.exe strips the outer quote pair from the whole command line
-  // (same wrap the packer applies to its own shaderc invocations).
-  command = "\"" + command + "\"";
-#endif
-  return std::system(command.c_str());
+  });
 }
 
 /// True when the byte blob contains the needle text.
