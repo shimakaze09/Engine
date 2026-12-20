@@ -15,6 +15,7 @@
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_provenance.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/content/cook_contract.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/engine.h"
@@ -79,7 +80,7 @@ bool is_hidden_from_index(const std::filesystem::path &path) noexcept {
          content::is_asset_sidecar_path(filename.c_str()) ||
          has_suffix(filename.c_str(), ".cookmeta") ||
          has_suffix(filename.c_str(), ".hull") ||
-         has_suffix(filename.c_str(), ".cookstamp") ||
+         has_suffix(filename.c_str(), content::kCookStampSuffix) ||
          has_suffix(filename.c_str(), ".checksum") ||
          (filename == "generated.manifest");
 }

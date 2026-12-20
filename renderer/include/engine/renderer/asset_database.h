@@ -42,6 +42,8 @@ struct MeshAssetRecord final {
     state = other.state;
     requestedResident = other.requestedResident;
     pinned = other.pinned;
+    generationWriteTime = other.generationWriteTime;
+    generationKnown = other.generationKnown;
     return *this;
   }
 
@@ -54,6 +56,12 @@ struct MeshAssetRecord final {
   content::AssetState state = content::AssetState::Unloaded;
   bool requestedResident = false;
   bool pinned = false;
+  /// The cooked generation's write time (content::
+  /// cooked_generation_write_time) read before the last load from
+  /// `sourcePath`, and whether one has been read: the mesh hot-reload poll
+  /// reloads a mesh whose generation has moved on since. Runtime-only.
+  std::int64_t generationWriteTime = 0;
+  bool generationKnown = false;
 };
 
 /// One texture slot: id, GPU handle, source path, state. Materials own
@@ -254,6 +262,9 @@ struct AssetDatabase final {
   // sweep over several polls rather than every file in one frame.
   // Runtime-only.
   std::uint32_t textureReloadCursor = 0U;
+  // Where the next mesh hot-reload poll resumes, as textureReloadCursor
+  // does for textures. Runtime-only.
+  std::uint32_t meshReloadCursor = 0U;
   // Set whenever a material's texture slots change, so the next
   // release_unreferenced_textures looks for textures no material names any
   // more; nothing else can leave one unreferenced. Runtime-only.

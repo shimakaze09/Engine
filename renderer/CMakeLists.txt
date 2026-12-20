@@ -125,6 +125,7 @@ engine_add_module_library(engine_renderer
     src/tonemap_pass.cpp
     src/tonemap_pass_programs.cpp
     src/texture_hot_reload.cpp
+    src/mesh_hot_reload.cpp
     src/texture_loader.cpp
     src/view_post.cpp
     PUBLIC_INCLUDE_DIRS

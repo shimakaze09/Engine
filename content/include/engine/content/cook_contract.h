@@ -38,6 +38,11 @@ inline constexpr std::uint32_t kCookStampSchema = 5U;
 /// stamp-relative paths.
 inline constexpr std::uint32_t kCookToolVersion = 4U;
 
+/// The suffix a cooked output's stamp adds to the output's path: the cook
+/// writes `<output>.cookstamp` last, as the commit of everything it
+/// certifies.
+inline constexpr const char *kCookStampSuffix = ".cookstamp";
+
 /// Longest stamp line the writer emits and either reader accepts,
 /// terminator included. A path that would not fit is refused at write
 /// time and a line that does not fit at read time is a corrupt stamp;

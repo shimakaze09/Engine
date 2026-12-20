@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace engine::content {
 
 /// Logs a once-per-asset warning when the cooked file's recorded source,
@@ -30,6 +32,14 @@ void warn_if_cooked_asset_stale(const char *cookedPath) noexcept;
 /// content, so a recook, which rewrites the stamp, is checked afresh;
 /// safe from the streaming worker.
 bool cooked_asset_generation_ok(const char *cookedPath) noexcept;
+
+/// When the cooked asset at `cookedPath` last changed generation: the
+/// write time of its stamp, which a cook writes last as the commit of
+/// everything it certifies, or the asset's own write time when no stamp
+/// sits beside it (hand-placed content). 0 when neither exists. Reading
+/// the stamp rather than the asset means a poll never sees a cook half
+/// written. Same clock as core::file_mtime_ns.
+std::int64_t cooked_generation_write_time(const char *cookedPath) noexcept;
 
 /// Clears the once-per-asset warning memory and the per-session
 /// generation verdicts; a run's teardown calls it so a later run in the

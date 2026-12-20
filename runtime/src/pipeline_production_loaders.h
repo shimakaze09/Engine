@@ -7,6 +7,7 @@
 #pragma once
 
 #include "engine/renderer/asset_database.h"
+#include "engine/renderer/asset_manager.h"
 #include "engine/renderer/texture_loader.h"
 #include "engine/runtime/texture_loader_hooks.h"
 
@@ -35,12 +36,17 @@ void resolve_materials_production(
     renderer::AssetDatabase *database,
     const content::AssetCatalog *catalog) noexcept;
 
-/// The editor's shader hot reload: every program whose cooked binaries
-/// changed relinks, and a material's authored program that had not
-/// loaded loads once its surface has cooked. Main thread, on the hot
-/// reload poll.
-void reload_shaders_production(renderer::AssetDatabase *database,
-                               const content::AssetCatalog *catalog) noexcept;
+/// The editor's asset hot reload, on the hot reload poll (main thread).
+/// Every program whose cooked binaries changed relinks, and a material's
+/// authored program that had not loaded loads once its surface has
+/// cooked. A mesh whose cook stamp changed queues a reload the next
+/// assets stage runs, which keeps the previous mesh serving when the new
+/// one does not load. A changed texture reloads, and the materials using
+/// it resolve again at once: the assets stage has already resolved this
+/// frame, so render prep would otherwise draw it without the texture.
+void reload_assets_production(renderer::AssetManager *manager,
+                              renderer::AssetDatabase *database,
+                              content::AssetCatalog *catalog) noexcept;
 
 /// EnvironmentLoadFn: the equirectangular .hdr at `virtualPath` as a
 /// cubemap of 256-pixel faces, which the prefilter and irradiance bakes
