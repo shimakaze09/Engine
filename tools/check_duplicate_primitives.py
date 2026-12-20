@@ -439,6 +439,22 @@ RULES: tuple[Rule, ...] = (
                  "core/src/platform_process_windows.cpp",
                  "core/src/platform_process_sdl.cpp"),
     ),
+    Rule(
+        name="the id an asset at a path has",
+        owner="content/src/asset_catalog_paths.cpp",
+        # Hashing a path is how a caller guessed an asset's session id
+        # before the catalog kept one: material loading, the scripting
+        # bridge, the editor and the mount walk each did, so an asset
+        # moved in a session was looked up under an id nothing held
+        # (#1606). The catalog gives the id (asset_id_for_path). The
+        # table defines the hash; the packer keys its per-run cook graph
+        # by it, which no session ever reads.
+        pattern=r"\bmake_asset_id_from_path\s*\(",
+        remedy="call content::asset_id_for_path(catalog, path)",
+        allowed=("content/include/engine/content/asset_metadata.h",
+                 "content/src/asset_catalog_table.cpp",
+                 "tools/asset_packer/cook_stamp.cpp"),
+    ),
 )
 
 

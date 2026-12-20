@@ -71,7 +71,7 @@ static_assert(std::size(kFilterKinds) == content::kAssetTypeCount,
 void run_find_usages(const AssetIndexEntry &target) noexcept {
   request_find_usages(
       target, runtime::editor_asset_ref(
-                  content::make_asset_id_from_path(target.virtualPath)));
+                  runtime::editor_asset_id_for_path(target.virtualPath)));
 }
 
 /// The name prompt a Create menu item opens, as Godot's FileSystem dock

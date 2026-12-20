@@ -18,17 +18,6 @@
 
 namespace engine::content {
 
-/// The engine's one record of what assets exist, keyed by AssetId. Records
-/// live in pages the catalog allocates as it fills, so a record's address
-/// never moves while it is held (until a clear), and an id index that
-/// doubles as it fills keeps a lookup a short probe however many assets a
-/// project has. It grows at the cold boundaries where assets are
-/// catalogued, a mount walk or a load, and refuses a record, which the
-/// caller reports, only one past `recordLimit` or when memory runs out.
-/// `generation` moves once per write that lands — a register or replace,
-/// a tag or dependency the record did not already carry, a recorded
-/// reload, a clear — and never on a refused one, so a consumer that noted
-/// it can tell the catalog changed since.
 /// One document-to-asset reference the catalog has indexed
 /// (asset_references.h): `document` names `target`.
 struct AssetReferenceEdge final {
@@ -36,6 +25,29 @@ struct AssetReferenceEdge final {
   AssetId target = kInvalidAssetId;
 };
 
+/// The engine's one record of what assets exist, keyed by AssetId. Records
+/// live in pages the catalog allocates as it fills, so a record's address
+/// never moves while it is held (until a clear), and an id index and a
+/// path index that double as it fills keep a lookup by either a short
+/// probe however many assets a project has. It grows at the cold
+/// boundaries where assets are catalogued, a mount walk or a load, and
+/// refuses a record, which the caller reports, only one past
+/// `recordLimit` or when memory runs out. `generation` moves once per
+/// write that lands — a register or replace, a tag or dependency the
+/// record did not already carry, a recorded reload, a relocation, a
+/// clear — and never on a refused one, so a consumer that noted it can
+/// tell the catalog changed since.
+///
+/// An id is a session handle the catalog gives a record when it first
+/// registers it: the hash of the path it was found at
+/// (make_asset_id_from_path). It is not derived from the path after that,
+/// so a record moved with relocate_asset keeps its id, and everything
+/// holding the id (dependency edges, reload generations, the renderer's
+/// loaded entries) still names it. This is Unity's split between an
+/// object's per-session instance id and its GUID: the GUID (`ref`) is the
+/// persistent identity, the id is this session's handle, and the path is
+/// an attribute of the record. Code that has a path and wants the id asks
+/// the catalog (asset_id_for_path) rather than hashing the path.
 struct AssetCatalog final {
   /// The most records any catalog can hold; `recordLimit` may lower it.
   static constexpr std::size_t kMaxRecords = std::size_t{1} << 20U;
@@ -54,6 +66,9 @@ struct AssetCatalog final {
   std::array<Page *, kMaxRecords / kPageRecords> pages{};
   std::size_t recordCount = 0U;
   std::uint32_t *index = nullptr;
+  // The path index, owned by asset_catalog_paths.cpp: record numbers by
+  // canonical path, the same capacity as the id index.
+  std::uint32_t *pathIndex = nullptr;
   std::size_t indexCapacity = 0U;
   // Document references, owned by asset_references.cpp: every edge the
   // indexed documents make, grouped by nothing, scanned whole by a query.
@@ -81,8 +96,9 @@ void clear_asset_catalog(AssetCatalog *catalog) noexcept;
 
 /// Inserts the record keyed by its assetId, or replaces the whole record
 /// already there; false when the id is invalid, a string is unterminated,
-/// a count exceeds its array, the catalog is at its record limit, or the
-/// memory for one more record cannot be allocated.
+/// a count exceeds its array, another record is at its path (one file is
+/// one asset), the catalog is at its record limit, or the memory for one
+/// more record cannot be allocated.
 bool register_asset_metadata(AssetCatalog *catalog,
                              const AssetMetadata &metadata) noexcept;
 
@@ -117,10 +133,45 @@ const AssetMetadata *find_asset_metadata(const AssetCatalog *catalog,
 /// Finds the record at `virtualPath`, compared by canonical spelling, so
 /// "assets//a.png" finds "assets/a.png"; nullptr when no record is there
 /// or the path is not canonicalizable. Checks the stored path itself, so
-/// two paths whose ids collide never answer for each other.
+/// two paths whose keys collide never answer for each other. When two
+/// records were registered at one path, the first answers.
 const AssetMetadata *
 find_asset_metadata_by_path(const AssetCatalog *catalog,
                             const char *virtualPath) noexcept;
+
+/// The id of the asset at `virtualPath`: the record's when the catalog
+/// holds one there, otherwise the id a record registered there now would
+/// be given, which is the path's hash unless a record moved away from
+/// that path still holds it (then a value derived from it that no record
+/// holds). kInvalidAssetId for a path that names no asset. Every
+/// production caller that has a path and wants an id asks this, never
+/// make_asset_id_from_path, so an asset that moved this session is still
+/// found by its new path.
+AssetId asset_id_for_path(const AssetCatalog *catalog,
+                          const char *virtualPath) noexcept;
+
+/// Outcome of relocate_asset.
+enum class AssetRelocation : std::uint8_t {
+  /// The record's path changed; its id and everything else stayed.
+  Relocated,
+  /// The catalog holds no record for the id.
+  NoRecord,
+  /// The new path names no asset, or does not fit a record whole.
+  InvalidPath,
+  /// Another record is at the new path already.
+  PathTaken,
+};
+
+/// Moves the record for `id` to `newVirtualPath` in place: the path and
+/// the path index change, while the id, the identity, tags, dependency
+/// and reference edges and the reload generation stay, so nothing holding
+/// the id has to follow. The files are moved first (asset_packer --move);
+/// this is the catalog's half. A record already at `newVirtualPath` is
+/// left as it is and reported Relocated. Anything other than Relocated
+/// leaves the catalog unchanged; the catalog's generation moves when the
+/// path did, and on nothing else.
+AssetRelocation relocate_asset(AssetCatalog *catalog, AssetId id,
+                               const char *newVirtualPath) noexcept;
 
 /// Finds the record whose persistent identity is `ref`; nullptr when no
 /// catalogued asset carries it. This is the resolution a saved reference

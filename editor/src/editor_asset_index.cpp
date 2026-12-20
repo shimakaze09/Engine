@@ -5,6 +5,7 @@
 #include "editor_asset_index.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -178,8 +179,8 @@ std::pair<std::uint64_t, std::uint64_t> guid_key(const core::AssetGuid &guid) {
 }
 
 /// Makes each output a source's cook recorded a part of that source, and
-/// returns which source read each dependency id its cook recorded.
-std::map<content::AssetId, std::size_t>
+/// returns which source read each file its cook recorded, by path key.
+std::map<std::uint64_t, std::size_t>
 link_cooked_outputs(const content::ProvenanceIndex &provenance) {
   std::map<std::pair<std::uint64_t, std::uint64_t>, std::size_t> sources;
   for (std::size_t i = 0U; i < g_index.size(); ++i) {
@@ -187,7 +188,7 @@ link_cooked_outputs(const content::ProvenanceIndex &provenance) {
       sources.emplace(guid_key(g_index[i].guid), i);
     }
   }
-  std::map<content::AssetId, std::size_t> readBy;
+  std::map<std::uint64_t, std::size_t> readBy;
   const std::size_t mountLength = std::strlen(active_config().assetMount) + 1U;
   for (std::size_t i = 0U; i < g_index.size(); ++i) {
     const char *virtualPath = g_index[i].virtualPath;
@@ -204,8 +205,11 @@ link_cooked_outputs(const content::ProvenanceIndex &provenance) {
     }
     g_index[i].parent = source->second;
     for (std::uint32_t d = 0U; d < record->dependencyCount; ++d) {
-      readBy.emplace(provenance.dependencies[record->firstDependency + d],
-                     source->second);
+      readBy.emplace(
+          content::make_path_key(
+              provenance.dependencies[record->firstDependency + d].c_str())
+              .value,
+          source->second);
     }
   }
   return readBy;
@@ -214,7 +218,7 @@ link_cooked_outputs(const content::ProvenanceIndex &provenance) {
 /// Makes a file a source's cook read, with no sidecar of its own, a part
 /// of that source. One with a sidecar (a texture the model uses) is an
 /// asset in its own right and stays one.
-void link_read_files(const std::map<content::AssetId, std::size_t> &readBy) {
+void link_read_files(const std::map<std::uint64_t, std::size_t> &readBy) {
   for (std::size_t i = 0U; i < g_index.size(); ++i) {
     AssetIndexEntry &entry = g_index[i];
     if ((entry.parent != kNoAssetEntry) || entry.hasSidecar ||
@@ -222,7 +226,7 @@ void link_read_files(const std::map<content::AssetId, std::size_t> &readBy) {
       continue;
     }
     const auto source =
-        readBy.find(content::make_asset_id_from_path(entry.virtualPath));
+        readBy.find(content::make_path_key(entry.virtualPath).value);
     if ((source != readBy.end()) && (source->second != i)) {
       entry.parent = source->second;
     }

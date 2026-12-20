@@ -434,7 +434,7 @@ bool load_material_recursive(AssetDatabase *database,
                               "parent chain too deep (cycle or depth > 8)");
   }
 
-  const content::AssetId id = content::make_asset_id_from_path(virtualPath);
+  const content::AssetId id = content::asset_id_for_path(catalog, virtualPath);
 
   if (const Material *cached = find_material_params(database, id)) {
     if (outId != nullptr) {
@@ -481,7 +481,7 @@ bool validate_material_file(AssetDatabase *database,
   }
   const bool valid = parse_material_text(
       database, catalog, virtualPath, text, size, depth,
-      content::make_asset_id_from_path(virtualPath), nullptr, nullptr, false);
+      content::asset_id_for_path(catalog, virtualPath), nullptr, nullptr, false);
   core::vfs_free(text);
   return valid;
 }
@@ -717,7 +717,7 @@ load_material_asset(AssetDatabase *database, content::AssetCatalog *catalog,
     return std::unexpected(MaterialLoadError::InvalidArgument);
   }
 
-  const content::AssetId id = content::make_asset_id_from_path(virtualPath);
+  const content::AssetId id = content::asset_id_for_path(catalog, virtualPath);
   if (find_material_params(database, id) != nullptr) {
     return id;
   }
@@ -747,7 +747,7 @@ reload_material_asset(AssetDatabase *database, content::AssetCatalog *catalog,
     return std::unexpected(MaterialLoadError::InvalidArgument);
   }
 
-  const content::AssetId id = content::make_asset_id_from_path(virtualPath);
+  const content::AssetId id = content::asset_id_for_path(catalog, virtualPath);
   if (material_asset_state(database, id) != content::AssetState::Ready) {
     static_cast<void>(log_material_error(
         virtualPath, "reload requested for a material that was never loaded"));

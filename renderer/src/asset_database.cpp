@@ -857,6 +857,33 @@ TextureHandle resolve_texture_asset(AssetDatabase *database,
   return record.runtimeTexture;
 }
 
+bool relocate_asset_sources(AssetDatabase *database, content::AssetId id,
+                            const char *virtualPath,
+                            const char *meshSourcePath) noexcept {
+  constexpr std::size_t kPathCapacity = sizeof(MeshAssetRecord::sourcePath);
+  if ((database == nullptr) || (id == content::kInvalidAssetId) ||
+      (virtualPath == nullptr) || (meshSourcePath == nullptr) ||
+      (std::strlen(virtualPath) >= kPathCapacity) ||
+      (std::strlen(meshSourcePath) >= kPathCapacity)) {
+    return false;
+  }
+  const std::size_t mesh = find_mesh_asset_slot(database, id);
+  if (mesh != database->meshAssets.size()) {
+    write_source_path(&database->meshAssets[mesh].sourcePath, meshSourcePath);
+  }
+  const std::size_t texture = find_texture_slot(database, id);
+  if (texture != database->textureAssets.size()) {
+    write_source_path(&database->textureAssets[texture].sourcePath,
+                      virtualPath);
+  }
+  const std::size_t material = find_material_slot(database, id);
+  if (material != database->materialAssets.size()) {
+    write_source_path(&database->materialAssets[material].sourcePath,
+                      virtualPath);
+  }
+  return true;
+}
+
 bool unregister_texture_asset(AssetDatabase *database,
                               content::AssetId id) noexcept {
   if (database == nullptr) {

@@ -107,7 +107,7 @@ std::uint64_t editor_request_mesh_asset(const char *virtualPath) noexcept {
   }
 
   const content::AssetId assetId =
-      content::make_asset_id_from_path(virtualPath);
+      content::asset_id_for_path(g_editorAssetService->catalog, virtualPath);
   if (assetId == content::kInvalidAssetId) {
     return content::kInvalidAssetId;
   }
@@ -228,6 +228,30 @@ core::AssetRef editor_asset_ref(std::uint64_t assetId) noexcept {
   return (metadata != nullptr) ? metadata->ref : core::AssetRef{};
 }
 
+std::uint64_t editor_asset_id_for_path(const char *virtualPath) noexcept {
+  return content::asset_id_for_path((g_editorAssetService != nullptr)
+                                        ? g_editorAssetService->catalog
+                                        : nullptr,
+                                    virtualPath);
+}
+
+bool editor_find_asset_named_by_path(const AssetMove &move, char *outPath,
+                                     std::size_t outPathSize) noexcept {
+  return (g_editorAssetService != nullptr) &&
+         (g_editorAssetService->catalog != nullptr) &&
+         find_asset_named_by_path(*g_editorAssetService->catalog, move, outPath,
+                                  outPathSize);
+}
+
+AssetRelocationReport
+editor_relocate_moved_assets(const AssetMove &move) noexcept {
+  if (g_editorAssetService == nullptr) {
+    return AssetRelocationReport{};
+  }
+  return relocate_moved_assets(g_editorAssetService->catalog,
+                               g_editorAssetService->database, move);
+}
+
 std::uint64_t editor_asset_id(const core::AssetRef &ref) noexcept {
   if (!core::asset_ref_is_valid(ref) || (g_editorAssetService == nullptr) ||
       (g_editorAssetService->catalog == nullptr)) {
@@ -262,7 +286,7 @@ bool editor_retag_asset(const char *virtualPath,
     return false;
   }
   content::AssetCatalog *catalog = g_editorAssetService->catalog;
-  const content::AssetId id = content::make_asset_id_from_path(virtualPath);
+  const content::AssetId id = content::asset_id_for_path(catalog, virtualPath);
   if (content::find_asset_metadata(catalog, id) == nullptr) {
     return false;
   }
@@ -423,7 +447,7 @@ bool editor_save_material(const char *virtualPath,
   }
 
   const content::AssetId materialId =
-      content::make_asset_id_from_path(virtualPath);
+      content::asset_id_for_path(g_editorAssetService->catalog, virtualPath);
   const renderer::Material *params =
       renderer::find_material_params(g_editorAssetService->database, materialId);
   if (params == nullptr) {
@@ -526,7 +550,8 @@ editor_establish_asset_identity(const char *osPath) noexcept {
       (g_editorAssetService->catalog != nullptr) &&
       catalog_virtual_path(osPath, virtualPath, sizeof(virtualPath))) {
     content::AssetMetadata metadata{};
-    metadata.assetId = content::make_asset_id_from_path(virtualPath);
+    metadata.assetId =
+        content::asset_id_for_path(g_editorAssetService->catalog, virtualPath);
     metadata.typeTag = content::classify_asset_path(virtualPath).tag;
     metadata.ref = content::asset_ref_primary(sidecar.guid);
     content::write_metadata_path(&metadata.filePath, virtualPath);
@@ -546,7 +571,7 @@ void editor_index_document_references(const char *osPath) noexcept {
   }
   static_cast<void>(content::index_document_references(
       g_editorAssetService->catalog,
-      content::make_asset_id_from_path(virtualPath)));
+      content::asset_id_for_path(g_editorAssetService->catalog, virtualPath)));
 }
 
 bool editor_catalog_cook(const char *outputOsPath) noexcept {

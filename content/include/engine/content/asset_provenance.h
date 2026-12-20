@@ -50,8 +50,11 @@ struct ProvenanceIndex final {
 
   /// Sorted by relativePath once the index is built.
   std::vector<Entry> entries{};
-  /// Dependency ids across every stamp; a stamp's outputs share its run.
-  std::vector<AssetId> dependencies{};
+  /// Dependency virtual paths across every stamp; a stamp's outputs share
+  /// its run. Paths rather than ids: the catalog says which id a path has
+  /// (asset_id_for_path), and that is not the path's hash for an asset
+  /// moved this session.
+  std::vector<std::string> dependencies{};
   /// Outputs whose path is too long to record; a walk that reports any of
   /// these is incomplete and says so.
   std::size_t overflowed = 0U;
@@ -60,9 +63,8 @@ struct ProvenanceIndex final {
 /// Reads every "*.cookstamp" under `osRoot` and records what each one
 /// says produced its outputs. Paths are stored relative to `osRoot` with
 /// '/' separators, the same spelling the catalog walk uses. Each
-/// dependency is recorded as the id of `mountPrefix/<path under osRoot>`,
-/// the id the catalog gives a file there; one outside `osRoot` has no
-/// such id and is left out. Returns false when the root cannot be walked;
+/// dependency is recorded as its virtual path, `mountPrefix/<path under
+/// osRoot>`; one outside `osRoot` has no such path and is left out. Returns false when the root cannot be walked;
 /// a stamp that cannot be read is skipped, because a cooked output with
 /// no readable provenance is reported as unidentified by the caller
 /// rather than guessed at here.

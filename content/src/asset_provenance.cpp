@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #include "engine/core/file_read.h"
 #include "engine/core/logging.h"
@@ -97,12 +98,11 @@ DependencyRun read_dependencies(const char *text, std::size_t size,
     if (relative.empty()) {
       continue;
     }
-    const std::string virtualPath = std::string(mountPrefix) + "/" + relative;
-    const AssetId id = make_asset_id_from_path(virtualPath.c_str());
-    if (id == kInvalidAssetId) {
+    std::string virtualPath = std::string(mountPrefix) + "/" + relative;
+    if (!path_key_is_valid(make_path_key(virtualPath.c_str()))) {
       continue;
     }
-    index->dependencies.push_back(id);
+    index->dependencies.push_back(std::move(virtualPath));
     ++run.count;
   }
   return run;

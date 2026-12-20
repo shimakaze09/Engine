@@ -429,7 +429,7 @@ bool save_material_asset(const content::AssetCatalog *catalog,
       hasParent ? parent.overriddenFields : material_field::kAll;
   if (hasParent &&
       !write_catalogued_ref(&writer, catalog, "parent",
-                            content::make_asset_id_from_path(parentVirtualPath),
+                            content::asset_id_for_path(catalog, parentVirtualPath),
                             virtualPath)) {
     return false;
   }

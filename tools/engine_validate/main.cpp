@@ -363,7 +363,7 @@ int validate_catalogued_documents(engine::runtime::World &world,
 void print_dependencies(const engine::content::AssetCatalog &catalog,
                         const char *virtualPath) {
   const engine::content::AssetId scene =
-      engine::content::make_asset_id_from_path(virtualPath);
+      engine::content::asset_id_for_path(&catalog, virtualPath);
   const std::size_t count =
       engine::content::collect_asset_closure(&catalog, scene, nullptr, 0U);
   std::vector<engine::content::AssetId> ids(count);

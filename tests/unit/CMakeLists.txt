@@ -506,6 +506,13 @@ engine_add_test_executable(engine_unit_asset_catalog_cook_outputs
     engine_content
 )
 
+engine_add_test_executable(engine_unit_asset_catalog_relocate
+    SOURCES
+    asset_catalog_relocate_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_asset_type_query
     SOURCES
     asset_type_query_test.cpp

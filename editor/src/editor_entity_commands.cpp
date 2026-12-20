@@ -33,6 +33,7 @@
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/mesh_primitives.h"
+#include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/primitive_collider.h"
 #include "engine/runtime/world.h"
@@ -458,7 +459,7 @@ execute_primitive_spawn(EditorPrimitive primitive,
                 desc.name);
   command->hasMesh = true;
   command->mesh.meshAssetId =
-      content::make_asset_id_from_path(desc.builtinPath);
+      runtime::editor_asset_id_for_path(desc.builtinPath);
   // A primitive's identity is derived from its path rather than looked
   // up: it ships with the engine, so it is the same asset in every build
   // and needs no catalog record to be nameable in a saved scene.

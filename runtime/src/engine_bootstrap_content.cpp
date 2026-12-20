@@ -102,7 +102,7 @@ content::AssetId register_builtin_mesh(renderer::GpuMeshRegistry *registry,
   if (handle == renderer::kInvalidMeshHandle) {
     return content::kInvalidAssetId;
   }
-  const content::AssetId id = content::make_asset_id_from_path(builtinPath);
+  const content::AssetId id = content::asset_id_for_path(catalog, builtinPath);
   if (id == content::kInvalidAssetId) {
     return content::kInvalidAssetId;
   }

@@ -18,6 +18,7 @@ engine_add_module_library(engine_content
     src/asset_type_table.cpp
     src/lru_cache.cpp
     src/asset_catalog_table.cpp
+    src/asset_catalog_paths.cpp
     src/source_contents.cpp
     PUBLIC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/include

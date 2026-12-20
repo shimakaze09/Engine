@@ -4,6 +4,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <string>
 
 #include "engine/content/asset_catalog.h"
 #include "engine/renderer/asset_database.h"
@@ -523,6 +524,78 @@ int verify_texture_material_probe_length() {
   return 0;
 }
 
+/// The source path of `id`'s entry in `records`, or "" when it has none.
+template <typename Records>
+const char *source_of(const Records &records, engine::content::AssetId id) {
+  for (const auto &record : records) {
+    if (record.id == id) {
+      return record.sourcePath.data();
+    }
+  }
+  return "";
+}
+
+/// relocate_asset_sources points a moved asset's loaded mesh, texture and
+/// material entries at its new location under the id they had, leaves
+/// other ids alone, and refuses a path that does not fit whole.
+int verify_relocated_sources() {
+  using engine::renderer::AssetDatabase;
+  std::unique_ptr<AssetDatabase> database(new (std::nothrow) AssetDatabase());
+  if (database == nullptr) {
+    return 1100;
+  }
+  constexpr engine::content::AssetId kMoved = 41U;
+  constexpr engine::content::AssetId kOther = 42U;
+  const engine::renderer::Material params{};
+  if (!engine::renderer::register_mesh_asset(
+          database.get(), kMoved, "C:/p/old/coin.mesh",
+          engine::renderer::MeshHandle{1U}) ||
+      !engine::renderer::register_texture_asset(
+          database.get(), kMoved, "assets/old/coin.png",
+          engine::renderer::TextureHandle{1U}) ||
+      !engine::renderer::register_material_asset(database.get(), kMoved,
+                                                 "assets/old/coin.mat",
+                                                 params) ||
+      !engine::renderer::register_texture_asset(
+          database.get(), kOther, "assets/old/gem.png",
+          engine::renderer::TextureHandle{2U})) {
+    return 1101;
+  }
+  const std::string tooLong(300U, 'x');
+  if (engine::renderer::relocate_asset_sources(database.get(), kMoved,
+                                               tooLong.c_str(), "C:/p/a") ||
+      engine::renderer::relocate_asset_sources(database.get(), kMoved,
+                                               "assets/a", tooLong.c_str()) ||
+      (std::strcmp(source_of(database->textureAssets, kMoved),
+                   "assets/old/coin.png") != 0) ||
+      (std::strcmp(source_of(database->meshAssets, kMoved),
+                   "C:/p/old/coin.mesh") != 0)) {
+    return 1102; // a path that does not fit is refused, changing nothing
+  }
+  if (!engine::renderer::relocate_asset_sources(
+          database.get(), kMoved, "assets/new/coin.png",
+          "C:/p/new/coin.mesh") ||
+      !engine::renderer::relocate_asset_sources(database.get(), 99U,
+                                                "assets/x", "C:/p/x")) {
+    return 1103; // an id with no entry is not an error
+  }
+  if ((std::strcmp(source_of(database->meshAssets, kMoved),
+                   "C:/p/new/coin.mesh") != 0) ||
+      (engine::renderer::mesh_asset_state(database.get(), kMoved) !=
+       engine::content::AssetState::Ready)) {
+    return 1104; // the mesh entry follows, still loaded
+  }
+  if ((std::strcmp(source_of(database->textureAssets, kMoved),
+                   "assets/new/coin.png") != 0) ||
+      (std::strcmp(source_of(database->materialAssets, kMoved),
+                   "assets/new/coin.png") != 0) ||
+      (std::strcmp(source_of(database->textureAssets, kOther),
+                   "assets/old/gem.png") != 0)) {
+    return 1105; // the texture and material follow; another id does not
+  }
+  return 0;
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -558,6 +631,11 @@ int main() {
     std::fprintf(stderr, "texture/material probe length failed: %d\n",
                  indexProbe);
     return indexProbe;
+  }
+  const int relocated = verify_relocated_sources();
+  if (relocated != 0) {
+    std::fprintf(stderr, "relocated sources failed: %d\n", relocated);
+    return relocated;
   }
   const int eviction = verify_mesh_cache_eviction();
   if (eviction != 0) {
