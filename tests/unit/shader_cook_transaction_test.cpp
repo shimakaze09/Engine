@@ -9,6 +9,7 @@
 // carries the source text so the generation of every binary is readable.
 
 #include "../test_harness.h"
+#include "../tool_run.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -20,8 +21,6 @@ namespace {
 
 namespace fs = std::filesystem;
 using engine::tests::TestContext;
-
-std::string quoted(const std::string &value) { return "\"" + value + "\""; }
 
 bool write_text(const fs::path &path, const std::string &text) {
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -40,16 +39,10 @@ std::string read_text(const fs::path &path) {
 
 int run_cook(const fs::path &manifest, const fs::path &outDir,
              const fs::path &include) {
-  std::string command =
-      quoted(ENGINE_TEST_ASSET_PACKER) + " --shader-manifest " +
-      quoted(manifest.string()) + " --shader-out " + quoted(outDir.string()) +
-      " --shaderc " + quoted(ENGINE_TEST_FAKE_SHADERC) + " --shader-include " +
-      quoted(include.string()) + " --profiles glsl";
-#ifdef _WIN32
-  // cmd.exe strips the outer quote pair from the whole command line.
-  command = "\"" + command + "\"";
-#endif
-  return std::system(command.c_str());
+  return engine::tests::run_tool(
+      {ENGINE_TEST_ASSET_PACKER, "--shader-manifest", manifest.string(),
+       "--shader-out", outDir.string(), "--shaderc", ENGINE_TEST_FAKE_SHADERC,
+       "--shader-include", include.string(), "--profiles", "glsl"});
 }
 
 /// Writes one generation of the two sources: a vertex and a fragment stage.

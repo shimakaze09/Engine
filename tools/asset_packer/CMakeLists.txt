@@ -19,8 +19,6 @@ engine_add_executable_target(asset_packer
     init_meta.cpp
     generated_manifest.h
     mesh_cook.cpp
-    process_run.cpp
-    process_run.h
     shader_cook.cpp
     shader_cook.h
     thumbnail_generate.cpp

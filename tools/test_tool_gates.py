@@ -1589,6 +1589,19 @@ def test_duplicate_primitive_gate():
             "// Purpose.\nauto h = core::fnv1a_64(\"x\");\n")]) == 0,
               "duplicate primitives: using the primitive passes")
         check(run([script, "--root", case(
+            "spawn", "tools/t/a.cpp",
+            "// Purpose.\nint r = posix_spawnp(&pid, p, 0, 0, a, e);\n")]) != 0,
+              "duplicate primitives: a hand-written spawn is a finding")
+        check(run([script, "--root", case(
+            "shell", "tests/unit/a.cpp",
+            "// Purpose.\nint r = std::system(command.c_str());\n")]) != 0,
+              "duplicate primitives: a test running a tool through a shell "
+              "is a finding")
+        check(run([script, "--root", case(
+            "runner", "editor/src/a.cpp",
+            "// Purpose.\nauto r = core::run_process(spec, child);\n")]) == 0,
+              "duplicate primitives: the core process runner passes")
+        check(run([script, "--root", case(
             "tilde_back", "tools/t/a.cpp",
             "// Purpose.\nbool h = name.back() == '~';\n")]) != 0,
               "duplicate primitives: a trailing '~' test is a finding")

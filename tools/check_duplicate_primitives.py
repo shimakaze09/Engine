@@ -420,6 +420,25 @@ RULES: tuple[Rule, ...] = (
         allowed=("core/src/loopback_socket_posix.cpp",
                  "core/src/loopback_socket_windows.cpp"),
     ),
+    Rule(
+        name="the child-process runner",
+        owner="core/include/engine/core/process.h",
+        # Starting a program is what a copied runner does: the packer had
+        # its own posix_spawn and CreateProcess launcher, and the shader
+        # cook's suites ran the packer through std::system's shell (#421).
+        # platform_run_in_place replaces this process with another one
+        # (exec on POSIX, a wait in place on Windows), a different
+        # primitive, so its CreateProcess stays. The runner's two backends
+        # are where it starts programs.
+        pattern=r"\bCreateProcess[AW]?\s*\(|\bposix_spawnp?\s*\("
+        r"|(?<![\w.])v?fork\s*\(|\b_?popen\s*\(|\bstd::system\s*\("
+        r"|\bSDL_CreateProcess\w*\s*\(",
+        remedy="include engine/core/process.h and use run_process or "
+        "ChildProcess",
+        allowed=("core/src/platform_os_windows.cpp",
+                 "core/src/platform_process_windows.cpp",
+                 "core/src/platform_process_sdl.cpp"),
+    ),
 )
 
 
@@ -427,6 +446,16 @@ RULES: tuple[Rule, ...] = (
 # must define these (the real device TU does), so they are checked only in
 # the test tree.
 TEST_RULES: tuple[Rule, ...] = (
+    Rule(
+        name="the test tool runner",
+        owner="tests/tool_run.h",
+        # Running a tool through a shell re-parses its arguments and, on
+        # POSIX, returns a wait status rather than the exit code: five
+        # shader-cook calls did, each wrapping the command line in the
+        # quotes cmd.exe strips.
+        pattern=r"\bstd::system\s*\(|\b_?popen\s*\(",
+        remedy="include tests/tool_run.h and call engine::tests::run_tool()",
+    ),
     Rule(
         name="the fake render device seam",
         owner="tests/fake_render_device.cpp",

@@ -291,6 +291,22 @@ engine_add_test_executable(engine_unit_frame_pass_set
     engine_core
 )
 
+# The child engine_unit_process runs: one observable action per mode.
+engine_add_executable_target(engine_test_process_child
+    SOURCES
+    process_child_main.cpp
+)
+
+engine_add_test_executable(engine_unit_process
+    SOURCES
+    process_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+target_compile_definitions(engine_unit_process PRIVATE
+    ENGINE_TEST_PROCESS_CHILD="$<TARGET_FILE:engine_test_process_child>")
+add_dependencies(engine_unit_process engine_test_process_child)
+
 engine_add_test_executable(engine_unit_bloom_chain_layout
     SOURCES
     bloom_chain_layout_test.cpp
