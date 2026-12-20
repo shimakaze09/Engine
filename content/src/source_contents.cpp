@@ -9,7 +9,9 @@
 #include <new>
 
 #include "engine/content/asset_catalog.h"
+#include "engine/content/asset_identity.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/content/asset_type_table.h"
 #include "engine/core/file_read.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
@@ -163,23 +165,45 @@ bool read_source_contents(const char *cookmetaPath,
   return state == SourceContents::State::Valid;
 }
 
+bool find_primary_output_os_path(const AssetCatalog *catalog,
+                                 const char *sourceOsPath, char *out,
+                                 std::size_t size) noexcept {
+  if ((out == nullptr) || (size == 0U)) {
+    return false;
+  }
+  out[0] = '\0';
+  if ((catalog == nullptr) || (sourceOsPath == nullptr)) {
+    return false;
+  }
+  const AssetClassification classification = classify_asset_path(sourceOsPath);
+  const AssetTypeDescriptor &type = asset_type_descriptor(classification.tag);
+  AssetSidecar sidecar{};
+  if (!classification.source || (type.cookedSuffixCount == 0U) ||
+      (read_asset_sidecar(sourceOsPath, &sidecar) != SidecarReadResult::Ok)) {
+    return false;
+  }
+  // The suffix without its dot is the sub-name the cook gives the output.
+  const std::uint64_t localId = asset_local_id(type.cookedSuffixes[0] + 1);
+  const AssetMetadata *primary =
+      find_asset_metadata_by_ref(catalog, AssetRef{sidecar.guid, localId});
+  if ((primary == nullptr) ||
+      !core::vfs_resolve_os_path(primary->filePath.data(), out, size)) {
+    out[0] = '\0';
+    return false;
+  }
+  return true;
+}
+
 bool read_source_contents_of(const AssetCatalog *catalog,
                              const char *sourceOsPath,
                              SourceContents *out) noexcept {
   if (out == nullptr) {
     return false;
   }
-  AssetSidecar sidecar{};
-  const AssetMetadata *primary =
-      ((catalog != nullptr) && (sourceOsPath != nullptr) &&
-       (read_asset_sidecar(sourceOsPath, &sidecar) == SidecarReadResult::Ok))
-          ? find_asset_metadata_by_ref(catalog, AssetRef{sidecar.guid, 0U})
-          : nullptr;
   char cookedPath[kSourceContentsPathBytes] = {};
   char cookmetaPath[kSourceContentsPathBytes + 16U] = {};
-  if ((primary == nullptr) ||
-      !core::vfs_resolve_os_path(primary->filePath.data(), cookedPath,
-                                 sizeof(cookedPath))) {
+  if (!find_primary_output_os_path(catalog, sourceOsPath, cookedPath,
+                                   sizeof(cookedPath))) {
     reset(out);
     return false;
   }
