@@ -23,6 +23,7 @@
 #include <memory>
 #include <new>
 
+#include "engine/core/file_read.h"
 #include "engine/core/hash.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
@@ -229,7 +230,57 @@ bool parse_hex_u64(const char *text, std::uint64_t *outValue) noexcept {
   return true;
 }
 
-/// Reads the sidecar's recorded source path and source content hash.
+/// Joins `recorded`, a version-3 record's path, under the directory of
+/// `cookedPath`, where the record sits; an absolute one (a file on another
+/// volume) stands as it is. False when the result does not fit.
+bool join_record_path(const char *cookedPath, const char *recorded,
+                      char (&outPath)[512]) noexcept {
+  const bool absolute = (recorded[0] == '/') || (recorded[0] == '\\') ||
+                        ((recorded[0] != '\0') && (recorded[1] == ':'));
+  std::size_t directoryLength = 0U;
+  for (std::size_t i = 0U; !absolute && (cookedPath[i] != '\0'); ++i) {
+    if ((cookedPath[i] == '/') || (cookedPath[i] == '\\')) {
+      directoryLength = i + 1U;
+    }
+  }
+  const int written =
+      std::snprintf(outPath, sizeof(outPath), "%.*s%s",
+                    static_cast<int>(directoryLength), cookedPath, recorded);
+  return (written > 0) && (written < static_cast<int>(sizeof(outPath)));
+}
+
+/// Reads a version-3 record's source, joined under the directory of
+/// `cookedPath`, and its source content hash out of the parsed `root`. A
+/// record of another layout version names its source in a form this
+/// reader does not join, so it is not read.
+bool read_record_source(const core::JsonParser &parser,
+                        const core::JsonValue &root, const char *cookedPath,
+                        char (&outSourcePath)[512],
+                        std::uint64_t *outSourceHash) noexcept {
+  const core::JsonValue *schemaValue =
+      parser.get_object_field(root, "schemaVersion");
+  std::uint32_t schema = 0U;
+  if ((schemaValue == nullptr) || !parser.as_uint(*schemaValue, &schema) ||
+      (schema != kCookedRecordSchema)) {
+    return false;
+  }
+  const core::JsonValue *sourceValue = parser.get_object_field(root, "source");
+  char recorded[512] = {};
+  if ((sourceValue == nullptr) ||
+      !parser.copy_string(*sourceValue, recorded, sizeof(recorded)) ||
+      !join_record_path(cookedPath, recorded, outSourcePath)) {
+    return false;
+  }
+  const core::JsonValue *hashValue =
+      parser.get_object_field(root, "sourceContentHash");
+  char hashText[17] = {};
+  return (hashValue != nullptr) &&
+         parser.copy_string(*hashValue, hashText, sizeof(hashText)) &&
+         parse_hex_u64(hashText, outSourceHash);
+}
+
+/// Reads the source path and source content hash the `.cookmeta` beside
+/// `cookedPath` records.
 bool read_meta_source_record(const char *cookedPath, char (&outSourcePath)[512],
                              std::uint64_t *outSourceHash) noexcept {
   char metaPath[512] = {};
@@ -238,67 +289,22 @@ bool read_meta_source_record(const char *cookedPath, char (&outSourcePath)[512],
   if ((written <= 0) || (written >= static_cast<int>(sizeof(metaPath)))) {
     return false;
   }
-
-  FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, metaPath, "rb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(metaPath, "rb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-
-  std::fseek(file, 0, SEEK_END);
-  const long fileSize = std::ftell(file);
-  if ((fileSize <= 0) ||
-      (static_cast<std::size_t>(fileSize) > kMaxMetaFileBytes) ||
-      (std::fseek(file, 0, SEEK_SET) != 0)) {
-    std::fclose(file);
-    return false;
-  }
-
   // Cold load-path IO: allocation failure just skips the diagnostic.
-  std::unique_ptr<char[]> buffer(
-      new (std::nothrow) char[static_cast<std::size_t>(fileSize)]);
-  if (buffer == nullptr) {
-    std::fclose(file);
+  std::unique_ptr<char[]> buffer(new (std::nothrow) char[kMaxMetaFileBytes]);
+  std::size_t size = 0U;
+  if ((buffer == nullptr) ||
+      (core::read_whole_file(metaPath, buffer.get(), kMaxMetaFileBytes,
+                             &size) != core::FileReadResult::Ok)) {
     return false;
   }
-  const std::size_t readBytes =
-      std::fread(buffer.get(), 1U, static_cast<std::size_t>(fileSize), file);
-  std::fclose(file);
-  if (readBytes != static_cast<std::size_t>(fileSize)) {
-    return false;
-  }
-
   core::JsonParser parser{};
-  if (!parser.parse(buffer.get(), readBytes)) {
+  if (!parser.parse(buffer.get(), size)) {
     return false;
   }
   const core::JsonValue *root = parser.root();
-  if ((root == nullptr) || (root->type != core::JsonValue::Type::Object)) {
-    return false;
-  }
-
-  const core::JsonValue *sourceValue = parser.get_object_field(*root, "source");
-  if ((sourceValue == nullptr) ||
-      !parser.copy_string(*sourceValue, outSourcePath, sizeof(outSourcePath))) {
-    return false;
-  }
-
-  const core::JsonValue *hashValue =
-      parser.get_object_field(*root, "sourceContentHash");
-  if (hashValue == nullptr) {
-    return false;
-  }
-  char hashText[17] = {};
-  if (!parser.copy_string(*hashValue, hashText, sizeof(hashText))) {
-    return false;
-  }
-  return parse_hex_u64(hashText, outSourceHash);
+  return (root != nullptr) && (root->type == core::JsonValue::Type::Object) &&
+         read_record_source(parser, *root, cookedPath, outSourcePath,
+                            outSourceHash);
 }
 
 // ---- Cook-generation validation ------------------------------

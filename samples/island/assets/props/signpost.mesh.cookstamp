@@ -1,13 +1,13 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH 23db258f5d0c2dc8
-IMPORT_HASH 275c8a6c6a981562
+IMPORT_HASH 2766bc6c6aa0bedd
 PLATFORM Any
 SOURCE_GUID fcef240a-9ff8-4b92-a6c5-7903d99c2fb3
 DEP_HASH 3c41acc21dddf46d signpost.bin
 OUTPUT 54ba96ce334eab63 signpost.mesh
 ASSET 432408a2e33116bc signpost.mesh
-OUTPUT 519c529784842c20 signpost.mesh.cookmeta
+OUTPUT 36f0d2c36d51d8ee signpost.mesh.cookmeta
 OUTPUT 244ff663833afad9 signpost.mesh.hull
 OUTPUT 665b1e4795c87653 .thumbnails/signpost.mesh.png
-OUTPUT e8e265ae4263119a .thumbnails/signpost.mesh.checksum
+OUTPUT b446bb749ccdc0ed .thumbnails/signpost.mesh.checksum

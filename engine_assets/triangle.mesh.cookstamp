@@ -1,11 +1,11 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH cd48932d18f70c7c
-IMPORT_HASH 275c8a6c6a981562
+IMPORT_HASH 2766bc6c6aa0bedd
 PLATFORM Any
 SOURCE_GUID b556daf3-7c19-40a2-a93f-a22d07afea4a
 OUTPUT 59790f561b916840 triangle.mesh
 ASSET 432408a2e33116bc triangle.mesh
-OUTPUT 4e8c106d65e7b2e7 triangle.mesh.cookmeta
+OUTPUT 5b64fb280413c606 triangle.mesh.cookmeta
 OUTPUT 50e3c997de316b6c .thumbnails/triangle.mesh.png
-OUTPUT 345de371bfc3e6a3 .thumbnails/triangle.mesh.checksum
+OUTPUT a8352f679ec575e6 .thumbnails/triangle.mesh.checksum

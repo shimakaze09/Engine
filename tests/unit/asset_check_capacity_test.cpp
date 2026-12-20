@@ -71,7 +71,8 @@ bool write_fixtures() noexcept {
     char metaPath[300] = {};
     std::snprintf(metaPath, sizeof(metaPath), "%s.cookmeta", path);
     std::ofstream meta(metaPath, std::ios::binary);
-    meta << "{\"source\":\"asset_check_capacity/source.gltf\","
+    // A version-3 record names its source relative to itself.
+    meta << "{\"schemaVersion\":3,\"source\":\"source.gltf\","
             "\"sourceContentHash\":\"0000000000000001\"}";
     if (!meta.good()) {
       return false;

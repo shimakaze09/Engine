@@ -1,7 +1,7 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH 3aa15e09bf85a07f
-IMPORT_HASH 275c8a6c6a981562
+IMPORT_HASH 2766bc6c6aa0bedd
 PLATFORM Any
 SOURCE_GUID 379c998f-6eb1-4d93-b620-eeca50ff1083
 DEP_HASH 9483021311390001 character.bin
@@ -15,7 +15,7 @@ OUTPUT dcb296c3840e22bc character.jump.anim
 ASSET 96114901ea578dc4 character.jump.anim
 OUTPUT 6c00b267f7797bcd character.mesh
 ASSET 432408a2e33116bc character.mesh
-OUTPUT 76d1261c1d41b083 character.mesh.cookmeta
+OUTPUT 0425e7c9eb4c49be character.mesh.cookmeta
 OUTPUT ae6998885c9dd1bf character.mesh.hull
 OUTPUT b7f73701cdba7d16 .thumbnails/character.mesh.png
-OUTPUT 1747eac54dabe51b .thumbnails/character.mesh.checksum
+OUTPUT a513f2da7244b45c .thumbnails/character.mesh.checksum

@@ -180,6 +180,11 @@ bool append_stamp_line(std::string *stamp, const std::string &line) {
 
 } // namespace
 
+std::string cook_record_path(const char *outputPath, const std::string &path) {
+  const std::string relative = stamp_relative_path(outputPath, path);
+  return relative.empty() ? normalized_os_path(path) : relative;
+}
+
 /// Builds the requested runtime data for dependency digests.
 bool build_dependency_digests(const std::vector<std::string> &dependencyPaths,
                               std::vector<DependencyDigest> *outDigests) {
@@ -367,10 +372,7 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     // because a dependency is only ever read and hashed, never removed.
     // The reader's join already yields an absolute operand unchanged.
     // Outputs stay strict below: they are what retirement deletes.
-    std::string relative = stamp_relative_path(outputPath, dependency.path);
-    if (relative.empty()) {
-      relative = normalized_os_path(dependency.path);
-    }
+    const std::string relative = cook_record_path(outputPath, dependency.path);
     if (relative.empty()) {
       std::fprintf(stderr,
                    "error: dependency path cannot be recorded relative to "

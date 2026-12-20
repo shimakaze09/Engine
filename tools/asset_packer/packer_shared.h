@@ -85,8 +85,11 @@ using engine::content::kMaxCookStampLineBytes;
 /// the import settings so a behavioural change in extraction, up-axis
 /// rotation, normal generation, or scaling recooks an existing tree even
 /// though the source bytes and settings are unchanged. Bump on any such
-/// change; kCookToolVersion covers output format changes.
-inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-3";
+/// change; kCookToolVersion covers output format changes. Revision 4
+/// writes the version-3 .cookmeta (cook_contract.h), which no loader
+/// reads: a bump here recooks every mesh once, where a tool-version bump
+/// would also have the runtime refuse each one until then.
+inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-4";
 
 /// Revision of what a cook under importAllPrimitives writes beside the
 /// meshes, the model prefab, fed into the key of those cooks alone. Bump
@@ -153,6 +156,11 @@ std::uint64_t hash_import_settings(const ImportSettings &settings);
 /// logic change. A null revision leaves the hash unchanged.
 std::uint64_t cook_settings_key(std::uint64_t importSettingsHash,
                                 const char *logicRevision);
+/// How a cook record beside `outputPath` (its stamp or .cookmeta) names
+/// `path`: relative to the output's directory with `/` separators, or,
+/// for a file on another volume, which has no relative form, by its
+/// normalized absolute path. Empty when neither can be formed.
+std::string cook_record_path(const char *outputPath, const std::string &path);
 /// Sorts digests by path for deterministic stamp layout.
 void sort_dependency_digests(std::vector<DependencyDigest> &digests);
 /// The sub-asset local id of `outputPath` among what `sourcePath` cooks

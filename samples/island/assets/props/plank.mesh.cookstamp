@@ -1,13 +1,13 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH 6b5ccd2915dfbef4
-IMPORT_HASH 275c8a6c6a981562
+IMPORT_HASH 2766bc6c6aa0bedd
 PLATFORM Any
 SOURCE_GUID 1b60fae5-b83f-4193-8be4-d6a84f172662
 DEP_HASH 7d091bb473a26d05 plank.bin
 OUTPUT 2d2323a68363c51f plank.mesh
 ASSET 432408a2e33116bc plank.mesh
-OUTPUT 0e2d668fd9f4f2fd plank.mesh.cookmeta
+OUTPUT d469e1566ea7d3d9 plank.mesh.cookmeta
 OUTPUT 9587a0fe176e04b3 plank.mesh.hull
 OUTPUT 1995d1e1b0076f2e .thumbnails/plank.mesh.png
-OUTPUT c55526915ff4df95 .thumbnails/plank.mesh.checksum
+OUTPUT 4db6bb9aa6455e17 .thumbnails/plank.mesh.checksum
