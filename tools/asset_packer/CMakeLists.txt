@@ -52,6 +52,9 @@ engine_add_executable_target(asset_packer
     engine_core
     engine_physics
     engine_math
+    # Beside the editor, which runs it to reimport a source.
+    RUNTIME_OUTPUT_DIRECTORY
+    "${CMAKE_BINARY_DIR}"
 )
 
 target_compile_definitions(asset_packer PRIVATE

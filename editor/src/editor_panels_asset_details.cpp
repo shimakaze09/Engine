@@ -1,7 +1,7 @@
 // Implements what the Inspector shows for a selected asset or folder: a
 // header with its icon, name, type and project path, its labels, the
 // Import Settings over its .meta (or a folder's), which saves an edit at
-// once, and a model source's recorded Contents.
+// once, and a model source's Reimport and recorded Contents.
 
 #include "editor_panels_asset_details.h"
 
@@ -20,6 +20,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <expected>
 
 #include "editor_facet_controls.h"
 #include "editor_inspector_widgets.h"
@@ -422,6 +423,35 @@ void draw_asset_header(const char *assetPath, bool folder) noexcept {
   ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
 }
 
+/// Draws a cooked source's Reimport button, which cooks it again with its
+/// settings as saved, and why its last reimport failed when it did. The
+/// queue runs the cook; a mesh in use reloads once its stamp changes.
+void draw_reimport_row(const char *assetPath) noexcept {
+  ReimportQueue &queue = editor_session().reimport;
+  const ReimportJob *job = queue.latest_for(assetPath);
+  const bool busy = (job != nullptr) && ((job->state == ReimportState::Queued) ||
+                                         (job->state == ReimportState::Running));
+  ImGui::BeginDisabled(busy);
+  if (ImGui::Button(busy ? "Reimporting..." : "Reimport",
+                    ImVec2(ImGui::GetContentRegionAvail().x, 0.0F))) {
+    const std::expected<std::uint32_t, ReimportRefusal> id =
+        queue.request(assetPath);
+    if (!id.has_value()) {
+      char message[256] = {};
+      std::snprintf(message, sizeof(message), "reimport refused: %s",
+                    reimport_refusal_text(id.error()));
+      core::log_message(core::LogLevel::Error, "editor.reimport", message);
+    }
+  }
+  ImGui::EndDisabled();
+  if ((job != nullptr) && (job->state == ReimportState::Failed)) {
+    ImGui::PushTextWrapPos(0.0F);
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
+                       "Last reimport failed: %s", job->message);
+    ImGui::PopTextWrapPos();
+  }
+}
+
 } // namespace
 
 void draw_asset_inspector(const char *assetPath) noexcept {
@@ -435,6 +465,7 @@ void draw_asset_inspector(const char *assetPath) noexcept {
       content::classify_asset_path(assetPath);
   if (classification.source &&
       (classification.tag == content::AssetTypeTag::Mesh)) {
+    draw_reimport_row(assetPath);
     draw_source_contents(assetPath);
   }
   // Last, as Unity's Asset Labels sit at the Inspector's foot.

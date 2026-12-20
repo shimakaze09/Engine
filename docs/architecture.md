@@ -1411,7 +1411,11 @@ project's copied identities are not the engine's too).
 Asset packer (one importer per cooked asset type behind
 `tools/asset_packer/importer.h`, chosen by the type table's classification of
 the source; the packer hashes, keys, skips an up-to-date cook and stamps what
-the importer wrote), `engine_validate` content checker (catalogues the
+the importer wrote; it is built beside the editor, whose Reimport runs it as a
+child process, one cook at a time, rather than linking the importers in:
+`engine_integration_editor_reimport`, decision
+[0030](decisions/0030-the-editor-imports-through-the-packer.md)),
+`engine_validate` content checker (catalogues the
 engine's, the project's and each package's content as bootstrap does, then
 fails on any scene reference that resolves to nothing, and on any catalogued
 prefab, material or animation controller whose own loader refuses it or whose

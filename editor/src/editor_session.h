@@ -32,6 +32,7 @@
 #include "editor_console_commands.h"
 #include "editor_particle_edit.h"
 #include "editor_post_profile_edit.h"
+#include "editor_reimport.h"
 #include "editor_scene_document_state.h"
 #include "editor_view_drag.h"
 
@@ -313,6 +314,8 @@ struct EditorSession final {
   ParticleEditorState particleEditor{};
   /// The Post Profile Editor's document (editor_post_profile_edit.h).
   PostProfileEditorState postProfileEditor{};
+  /// Sources waiting to be, or being, cooked again (editor_reimport.h).
+  ReimportQueue reimport{};
 };
 
 /// Returns every piece of session state that outlives a world to its

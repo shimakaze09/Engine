@@ -70,8 +70,13 @@ bool app_bundle_parent_dir(const char *appDir, char *out,
   return true;
 }
 
-bool find_app_content_dir(const char *relativePath, char *out,
-                          std::size_t capacity) noexcept {
+namespace {
+
+/// The first of the application's locations where `relativePath` names
+/// something `exists` accepts, written to `out`.
+bool find_app_content(const char *relativePath, char *out,
+                      std::size_t capacity,
+                      bool (*exists)(const char *) noexcept) noexcept {
   if (!platform_detail::validate_path_output(out, capacity) ||
       !is_relative_content_path(relativePath)) {
     return false;
@@ -100,12 +105,24 @@ bool find_app_content_dir(const char *relativePath, char *out,
       log_message(LogLevel::Warning, "platform", message);
       continue;
     }
-    if (os_directory_exists(out)) {
+    if (exists(out)) {
       return true;
     }
     out[0] = '\0';
   }
   return false;
+}
+
+} // namespace
+
+bool find_app_content_dir(const char *relativePath, char *out,
+                          std::size_t capacity) noexcept {
+  return find_app_content(relativePath, out, capacity, &os_directory_exists);
+}
+
+bool find_app_content_file(const char *relativePath, char *out,
+                           std::size_t capacity) noexcept {
+  return find_app_content(relativePath, out, capacity, &os_file_exists);
 }
 
 } // namespace engine::core

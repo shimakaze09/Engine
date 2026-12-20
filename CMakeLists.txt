@@ -742,6 +742,10 @@ foreach(_engine_app IN ITEMS engine_editor_app engine_player)
         endif()
     endforeach()
 endforeach()
+# The editor reimports a source by running the asset packer beside it.
+if(TARGET engine_editor_app AND TARGET asset_packer)
+    add_dependencies(engine_editor_app asset_packer)
+endif()
 
 if(ENGINE_BUILD_TESTS AND (ENGINE_TARGET_PLATFORM STREQUAL "Web"))
     # The host suites stay host-side; a web build carries only the browser

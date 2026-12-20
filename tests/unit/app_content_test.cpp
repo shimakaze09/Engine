@@ -1,7 +1,8 @@
 // Checks how an application finds the directories it ships with: the macOS
 // bundle parent is derived from the resource directory alone, and the
-// lookup returns a directory beside the executable, refuses paths it cannot
-// hold whole, and never returns one that does not exist.
+// lookups return a directory, or a file, beside the executable, refuse
+// paths they cannot hold whole, and never return one that does not exist
+// or is of the other kind.
 
 #include "engine/core/app_content.h"
 #include "engine/core/platform.h"
@@ -9,10 +10,12 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 
 using engine::core::app_bundle_parent_dir;
 using engine::core::find_app_content_dir;
+using engine::core::find_app_content_file;
 
 namespace {
 
@@ -114,6 +117,45 @@ void check_finds_content_beside_executable() noexcept {
          "a directory that does not exist is not returned");
 }
 
+void check_finds_a_file_beside_executable() noexcept {
+  char appDir[1024] = {};
+  if (!engine::core::platform_get_app_dir(appDir, sizeof(appDir))) {
+    expect(false, "the test knows its own directory");
+    return;
+  }
+  const std::filesystem::path root =
+      std::filesystem::path(appDir) / "app_content_file_probe";
+  std::error_code ec{};
+  std::filesystem::create_directories(root / "folder", ec);
+  {
+    std::ofstream file(root / "tool", std::ios::binary);
+    expect(file.good(), "the probe file can be made beside the test");
+  }
+
+  char found[1024] = {};
+  expect(find_app_content_file("app_content_file_probe/tool", found,
+                               sizeof(found)) &&
+             std::filesystem::equivalent(std::filesystem::path(found),
+                                         root / "tool", ec),
+         "a file beside the executable is found");
+  char out[1024] = {'x'};
+  expect(!find_app_content_file("app_content_file_probe/folder", out,
+                                sizeof(out)) &&
+             (out[0] == '\0'),
+         "a directory is not a file");
+  expect(!find_app_content_dir("app_content_file_probe/tool", out,
+                               sizeof(out)) &&
+             (out[0] == '\0'),
+         "a file is not a directory");
+  expect(!find_app_content_file("app_content_file_probe/none", out,
+                                sizeof(out)) &&
+             (out[0] == '\0'),
+         "a file that does not exist is not returned");
+  expect(!find_app_content_file("/etc/hosts", out, sizeof(out)),
+         "an absolute path is refused");
+  std::filesystem::remove_all(root, ec);
+}
+
 void check_refuses_paths_that_name_no_content() noexcept {
   char out[256] = {'x'};
   expect(!find_app_content_dir("", out, sizeof(out)) && (out[0] == '\0'),
@@ -136,6 +178,7 @@ int main() {
   check_bundle_parent();
   check_bundle_parent_capacity();
   check_finds_content_beside_executable();
+  check_finds_a_file_beside_executable();
   check_refuses_paths_that_name_no_content();
   if (g_failures != 0) {
     std::fprintf(stderr, "%d app content check(s) failed\n", g_failures);

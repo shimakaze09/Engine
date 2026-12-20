@@ -245,6 +245,14 @@ bool editor_source_contents(const char *sourceOsPath,
       sourceOsPath, out);
 }
 
+bool editor_primary_output_os_path(const char *sourceOsPath, char *out,
+                                   std::size_t size) noexcept {
+  return content::find_primary_output_os_path(
+      (g_editorAssetService != nullptr) ? g_editorAssetService->catalog
+                                        : nullptr,
+      sourceOsPath, out, size);
+}
+
 bool editor_retag_asset(const char *virtualPath,
                         const content::AssetLabels &before,
                         const content::AssetLabels &after) noexcept {

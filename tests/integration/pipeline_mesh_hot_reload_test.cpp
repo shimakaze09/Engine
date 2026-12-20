@@ -8,16 +8,12 @@
 // wall-clock interval, so each wait is a bounded harness timeout; no
 // elapsed time is asserted.
 
-#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <system_error>
-#include <thread>
 
-#include "engine/content/asset_sidecar.h"
-#include "engine/core/engine_stats.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
@@ -26,6 +22,7 @@
 #include "../asset_root.h"
 #include "../test_harness.h"
 #include "../tool_run.h"
+#include "cooked_mesh_project.h"
 
 #ifndef ENGINE_TEST_ASSET_PACKER
 #error "ENGINE_TEST_ASSET_PACKER names the asset packer"
@@ -44,31 +41,7 @@ constexpr const char *kProject = "pipeline_mesh_hot_reload_project";
 constexpr const char *kMeshPath = "assets/props/prop.mesh";
 
 fs::path project_file(const char *name) {
-  return fs::path(kProject) / "props" / name;
-}
-
-/// Copies the source glTF and its buffer into the project as prop.gltf.
-bool write_project() {
-  std::error_code ec{};
-  fs::remove_all(kProject, ec);
-  fs::create_directories(fs::path(kProject) / "props", ec);
-  const fs::path source(ENGINE_TEST_SOURCE_GLTF);
-  fs::path buffer = source;
-  buffer.replace_extension(".bin");
-  std::ifstream in(source, std::ios::binary);
-  std::string text((std::istreambuf_iterator<char>(in)),
-                   std::istreambuf_iterator<char>());
-  const std::string oldBin = buffer.filename().string();
-  for (std::size_t at = text.find(oldBin); at != std::string::npos;
-       at = text.find(oldBin, at)) {
-    text.replace(at, oldBin.size(), "prop.bin");
-  }
-  std::ofstream out(project_file("prop.gltf"), std::ios::binary);
-  out << text;
-  out.close();
-  fs::copy_file(buffer, project_file("prop.bin"),
-                fs::copy_options::overwrite_existing, ec);
-  return !ec && out.good();
+  return engine::tests::prop_file(kProject, name);
 }
 
 /// Cooks prop.gltf into prop.mesh with the production packer.
@@ -79,59 +52,24 @@ bool cook() {
              {ENGINE_TEST_ASSET_PACKER, source, output}) == 0;
 }
 
-/// Gives the source an identity and the mesh scale factor `scale`.
 bool author_scale(float scale) {
-  const std::string source = project_file("prop.gltf").string();
-  engine::content::AssetSidecar sidecar{};
-  if (engine::content::read_asset_sidecar(source.c_str(), &sidecar) !=
-      engine::content::SidecarReadResult::Ok) {
-    return false;
-  }
-  sidecar.hasMeshImport = true;
-  sidecar.meshImport.scaleFactor = scale;
-  return engine::content::write_asset_sidecar(source.c_str(), sidecar);
+  return engine::tests::author_prop_scale(kProject, scale);
 }
 
-/// Moves `name`'s write time a whole second on, so the change is visible
-/// however coarse the filesystem's clock.
 bool bump(const char *name) {
-  std::error_code ec{};
-  const fs::path path = project_file(name);
-  const auto before = fs::last_write_time(path, ec);
-  fs::last_write_time(path, before + std::chrono::seconds(1), ec);
-  return !ec;
+  return engine::tests::bump_prop_file(kProject, name);
 }
 
 bool bridge_is_playing() noexcept { return false; }
 bool bridge_is_paused() noexcept { return false; }
 
-/// Runs frames until `done` holds after a frame, or the harness timeout.
 template <typename Done>
 bool run_until(engine::EnginePipeline &pipeline, Done done) {
-  // wall-clock: harness-timeout
-  const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(20);
-  // wall-clock: harness-timeout
-  while (std::chrono::steady_clock::now() < deadline) {
-    if (!pipeline.execute_frame()) {
-      return false;
-    }
-    if (done()) {
-      return true;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  return false;
+  return engine::tests::run_frames_until(pipeline, done);
 }
 
-/// Runs frames until the hot-reload stage has polled several times since
-/// the call, each poll sweeping every mesh this project loads.
 bool run_sweeps(engine::EnginePipeline &pipeline) {
-  std::uint32_t polls = 0U;
-  return run_until(pipeline, [&polls]() {
-    polls += engine::core::get_engine_stats().hotReloadPolls;
-    return polls > 4U;
-  });
+  return engine::tests::run_poll_sweeps(pipeline);
 }
 
 /// The loaded mesh's half extents; false when it is not loaded.
@@ -177,7 +115,7 @@ void run_checks(engine::EnginePipeline &pipeline) {
 } // namespace
 
 int main() {
-  if (!write_project() ||
+  if (!engine::tests::write_prop_project(kProject, ENGINE_TEST_SOURCE_GLTF) ||
       (engine::tests::run_tool({ENGINE_TEST_ASSET_PACKER, "--init-meta",
                                 kProject}) != 0) ||
       !cook()) {
