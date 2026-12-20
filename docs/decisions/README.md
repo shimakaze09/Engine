@@ -43,3 +43,4 @@ history.
 | [0028](0028-scripts-get-a-typed-object-model.md) | Scripts get a typed object model on Lua; heavy gameplay runs as native C++ modules | 2026-12-09 |
 | [0029](0029-every-script-has-its-own-namespace.md) | Every script has its own namespace; the engine's API is read-only | 2026-12-12 |
 | [0030](0030-the-editor-imports-through-the-packer.md) | The editor imports through the asset packer, as a child process | 2026-12-20 |
+| [0031](0031-a-move-keeps-the-asset-and-its-cook.md) | A move carries an asset's cook; a rename recooks it | 2026-12-20 |

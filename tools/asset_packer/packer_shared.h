@@ -193,6 +193,17 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
                       std::uint64_t importSettingsHash,
                       const char *platformTag,
                       const std::vector<std::string> &outputPaths);
+/// Reads the stamp of `outputPath`: its source hash, its dependencies and
+/// outputs as paths joined under the stamp's directory, and, for each
+/// non-null pointer, its settings key, tool version, platform tag and
+/// schema. False for a stamp that is absent, of another schema, or
+/// corrupt.
+bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
+                     std::vector<DependencyDigest> *outDependencies,
+                     std::uint64_t *outImportSettingsHash,
+                     std::uint32_t *outToolVersion,
+                     std::vector<OutputRecord> *outOutputs,
+                     std::string *outPlatformTag, std::uint32_t *outSchema);
 /// True when the output must be recooked: stamp missing, legacy, or
 /// stale hashes, a platform-tag mismatch, a manifest-listed output
 /// missing, or (with verifyOutputHashes) one whose bytes changed.
@@ -210,7 +221,8 @@ bool is_valid_platform_tag(const char *platformTag);
 /// an escaping or non-file entry blocks.
 bool remove_stale_outputs(const char *outputPath,
                           const std::vector<std::string> &currentOutputs);
-/// Deletes pre-manifest orphan sidecars unaccounted for by any cookstamp manifest.
+/// Deletes pre-manifest orphan sidecars unaccounted for by any cookstamp
+/// manifest.
 bool sweep_orphan_outputs(const char *outputPath);
 
 /// Rotates positions and normals from the declared source up axis
@@ -229,8 +241,7 @@ void apply_scale_to_primitive(PrimitiveData *data, float scaleFactor);
 /// and WEIGHTS_0, it cooks the skinned layout with joint indices remapped
 /// to the reordered skeleton. allowMissingNormals accepts sources without a
 /// NORMAL accessor, leaving zeroed normals for the caller to generate.
-bool extract_primitive(const cgltf_primitive *primitive,
-                       PrimitiveData *outData,
+bool extract_primitive(const cgltf_primitive *primitive, PrimitiveData *outData,
                        const std::vector<std::uint32_t> *jointRemap = nullptr,
                        bool allowMissingNormals = false);
 /// Writes the cooked .mesh file: v1 to v3 when one of them holds the
