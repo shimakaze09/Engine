@@ -139,10 +139,30 @@ bool is_carried_by_a_source(const fs::path &file) {
   return false;
 }
 
+/// Adds the files a stamp's cook read under the source's folder that are
+/// no asset of their own (no sidecar): a glTF's buffer is part of its
+/// source, as the editor's Assets panel shows it, so it moves with it and
+/// keeps its place beside it. A file with a sidecar (a texture the model
+/// reads) is an asset in its own right and stays; a move that leaves it
+/// behind is refused by check_dependencies.
+void plan_read_parts(MovePlan *plan, const StampFiles &named,
+                     const fs::path &fromDir, const fs::path &toDir) {
+  for (const DependencyDigest &dependency : named.dependencies) {
+    const fs::path relative = fs::path(normal(dependency.path))
+                                  .lexically_relative(normal(fromDir));
+    std::error_code ec{};
+    if (relative.empty() || (*relative.begin() == "..") ||
+        fs::exists(fs::path(dependency.path + ".meta"), ec)) {
+      continue;
+    }
+    plan_file(plan, dependency.path, toDir / relative);
+  }
+}
+
 /// Adds the stamps beside `from` that its GUID produced, each with every
-/// output it lists. A file with no sidecar (a glTF's buffer) has no
-/// identity and so no cooked set; one whose sidecar cannot be read is
-/// refused, since its cooked set cannot be told apart.
+/// output it lists and the parts its cook read. A file with no sidecar (a
+/// glTF's buffer) has no identity and so no cooked set; one whose sidecar
+/// cannot be read is refused, since its cooked set cannot be told apart.
 bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
                       const fs::path &toDir) {
   content::AssetSidecar sidecar{};
@@ -175,13 +195,14 @@ bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
           fs::path(output.path).lexically_relative(fromDir);
       plan_file(plan, output.path, toDir / relative);
     }
+    plan_read_parts(plan, named, fromDir, toDir);
     plan_file(plan, stamp, toDir / stamp.filename());
   }
   return true;
 }
 
-/// Plans a file move: the source, its sidecar, its thumbnails and its
-/// cooked sets.
+/// Plans a file move: the source, its sidecar, its thumbnails, its cooked
+/// sets and the parts its cook read.
 bool plan_source_move(MovePlan *plan, const fs::path &from,
                       const fs::path &to) {
   if (from.filename() != to.filename()) {
@@ -318,9 +339,20 @@ bool copy_file_atomically(const fs::path &from, const fs::path &to) {
     return false;
   }
   static const char kEmpty = '\0';
-  return core::atomic_write_file(to.generic_string().c_str(),
-                                 bytes.empty() ? &kEmpty : bytes.data(),
-                                 bytes.size());
+  if (!core::atomic_write_file(to.generic_string().c_str(),
+                               bytes.empty() ? &kEmpty : bytes.data(),
+                               bytes.size())) {
+    return false;
+  }
+  // The copy keeps the file's modification time, as mv does, so a running
+  // editor's hot-reload polls, which watch it, see nothing to reload. A
+  // time that cannot be kept costs one reload of the same bytes.
+  std::error_code ec{};
+  const fs::file_time_type modified = fs::last_write_time(from, ec);
+  if (!ec) {
+    fs::last_write_time(to, modified, ec);
+  }
+  return true;
 }
 
 /// What the copy phase created, for a rollback.

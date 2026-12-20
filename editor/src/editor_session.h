@@ -28,6 +28,7 @@
 #include "engine/runtime/world.h"
 
 #include "editor_asset_index.h"
+#include "editor_asset_move.h"
 #include "editor_console_capture.h"
 #include "editor_console_commands.h"
 #include "editor_particle_edit.h"
@@ -87,6 +88,8 @@ struct ContentBrowserState final {
   static constexpr std::size_t kMaxExpandedSources = 64U;
   std::array<std::uint64_t, kMaxExpandedSources> expanded{};
   std::size_t expandedCount = 0U;
+  /// The Move To prompt (editor_asset_move.h).
+  AssetMovePrompt movePrompt{};
 };
 
 /// True when the source at `osPath` is shown open in the Assets panel.

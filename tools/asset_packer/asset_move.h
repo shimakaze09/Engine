@@ -25,16 +25,20 @@ inline constexpr int kMoveCleanupIncomplete = 32;
 /// output is named after its source, so a rename changes what the cook
 /// writes and is a recook, as it is in Unity, whose import key holds the
 /// asset's name but not its folder. A file moves with its `.meta`
-/// sidecar, its thumbnails, and every output and cook stamp beside it
-/// that its GUID produced; a folder moves whole, with its own sidecar.
+/// sidecar, its thumbnails, every output and cook stamp beside it that
+/// its GUID produced, and the files those cooks read under its folder that
+/// have no sidecar, so are no asset of their own (a glTF's `.bin`, which
+/// the editor shows as part of its source); a folder moves whole, with its
+/// own sidecar.
 /// The stamps and `.cookmeta` records name every file relative to
 /// themselves, so they move byte for byte and still certify the set: the
 /// next cook of the moved source is skipped as up to date.
 ///
 /// Refused, with nothing written, when a cook stamp under `--root` (by
 /// default the folder `from` is in) names a dependency by a relative path
-/// and only one of the two is moving: a glTF beside its `.bin`, say. That
-/// path would no longer name the file, for the stamp or for the source.
+/// and only one of the two is moving: a glTF and a texture it reads that
+/// has a sidecar of its own, or a `.bin` moved without its glTF. That path
+/// would no longer name the file, for the stamp or for the source.
 /// A sidecar, a cook stamp or a cooked output is refused too: they move
 /// with their source.
 ///
