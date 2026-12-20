@@ -88,7 +88,8 @@ AssetRef resolve_authored_ref(const std::filesystem::path &osPath,
 /// the output through content::notify_asset_changed. An output whose
 /// stamp names more than a record holds keeps the first ones and says
 /// which asset lost the rest.
-void add_cook_dependencies(const ProvenanceIndex &provenance,
+void add_cook_dependencies(const AssetCatalog &catalog,
+                           const ProvenanceIndex &provenance,
                            const std::string &relativePath,
                            AssetMetadata *metadata) noexcept {
   const ProvenanceIndex::Entry *entry =
@@ -98,8 +99,11 @@ void add_cook_dependencies(const ProvenanceIndex &provenance,
   }
   std::size_t dropped = 0U;
   for (std::uint32_t i = 0U; i < entry->dependencyCount; ++i) {
-    const AssetId dependency =
-        provenance.dependencies[entry->firstDependency + i];
+    const AssetId dependency = asset_id_for_path(
+        &catalog, provenance.dependencies[entry->firstDependency + i].c_str());
+    if (dependency == kInvalidAssetId) {
+      continue;
+    }
     if (!asset_metadata_has_dependency(metadata, dependency) &&
         !asset_metadata_add_dependency(metadata, dependency)) {
       ++dropped;
@@ -347,7 +351,7 @@ bool describe_file(const CatalogueTarget &target,
                               "catalogued");
     return false;
   }
-  metadata.assetId = make_asset_id_from_path(metadata.filePath.data());
+  metadata.assetId = asset_id_for_path(target.catalog, metadata.filePath.data());
   metadata.typeTag = classification.tag;
   metadata.ref =
       resolve_authored_ref(osPath, generic, classification, *target.provenance,
@@ -363,7 +367,7 @@ bool describe_file(const CatalogueTarget &target,
   }
   // Whatever a cook stamp claims carries the edges it recorded; an
   // authored file has none, so the lookup finds nothing for it.
-  add_cook_dependencies(*target.provenance, generic, &metadata);
+  add_cook_dependencies(*target.catalog, *target.provenance, generic, &metadata);
   return true;
 }
 
@@ -595,7 +599,7 @@ bool register_builtin_mesh_record(AssetCatalog *catalog,
     return false;
   }
   AssetMetadata metadata{};
-  metadata.assetId = make_asset_id_from_path(path);
+  metadata.assetId = asset_id_for_path(catalog, path);
   metadata.typeTag = AssetTypeTag::Mesh;
   metadata.ref = asset_ref_primary(builtin_asset_guid(path));
   write_metadata_path(&metadata.filePath, path);

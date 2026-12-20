@@ -1,7 +1,8 @@
 // Implements the asset catalog's table and the asset-id constructors: the
 // record store, which grows in pages up to a configured limit, its lookups
-// by id, identity and path, the write rules and the change generation, and
-// the tag, dependency and query logic. The mount walk that fills it lives
+// by id and identity, the write rules and the change generation, and the
+// tag, dependency and query logic. The path index is
+// asset_catalog_paths.cpp's; the mount walk that fills the catalog lives
 // in asset_catalog.cpp.
 
 #include "engine/content/asset_catalog.h"
@@ -14,6 +15,7 @@
 #include <memory>
 #include <new>
 
+#include "asset_catalog_storage.h"
 #include "engine/content/asset_identity.h"
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
@@ -48,18 +50,15 @@ AssetCatalog::~AssetCatalog() noexcept {
   }
   if (index != nullptr) {
     core::mem_tracker_free(core::MemTag::Assets,
-                           indexCapacity * sizeof(std::uint32_t));
+                           2U * indexCapacity * sizeof(std::uint32_t));
   }
   delete[] index;
   index = nullptr;
+  delete[] pathIndex;
+  pathIndex = nullptr;
 }
 
-namespace {
-
-/// Returned by find_record for an id the catalog holds no record for.
-constexpr std::size_t kNoRecord = static_cast<std::size_t>(-1);
-/// The id index's size when it is first needed; it doubles from here.
-constexpr std::size_t kInitialIndexCapacity = 1024U;
+namespace catalog_storage {
 
 AssetMetadata &record_at(AssetCatalog &catalog, std::size_t record) noexcept {
   return catalog.pages[record / AssetCatalog::kPageRecords]
@@ -72,20 +71,18 @@ const AssetMetadata &record_at(const AssetCatalog &catalog,
       ->records[record % AssetCatalog::kPageRecords];
 }
 
-std::uint32_t &reload_generation_at(AssetCatalog &catalog,
-                                    std::size_t record) noexcept {
-  return catalog.pages[record / AssetCatalog::kPageRecords]
-      ->reloadGenerations[record % AssetCatalog::kPageRecords];
-}
+namespace {
 
-/// The index slot an id's probe starts at; the capacity is a power of two.
+/// The slot an id's probe starts at; the capacity is a power of two.
 std::size_t index_home(AssetId id, std::size_t capacity) noexcept {
   return static_cast<std::size_t>(id) & (capacity - 1U);
 }
 
-/// The record `id` has, or kNoRecord. The index stores record numbers
-/// plus one, zero marking an empty slot, and is never more than half full,
-/// so a probe ends quickly at a match or an empty slot.
+} // namespace
+
+/// The index stores record numbers plus one, zero marking an empty slot,
+/// and is never more than half full, so a probe ends quickly at a match or
+/// an empty slot.
 std::size_t find_record(const AssetCatalog *catalog, AssetId id) noexcept {
   if ((catalog == nullptr) || (id == kInvalidAssetId) ||
       (catalog->index == nullptr)) {
@@ -105,18 +102,67 @@ std::size_t find_record(const AssetCatalog *catalog, AssetId id) noexcept {
   return kNoRecord;
 }
 
+} // namespace catalog_storage
+
+using catalog_storage::find_record;
+using catalog_storage::kNoRecord;
+using catalog_storage::record_at;
+
+namespace {
+
+/// The id index's size when it is first needed; it doubles from here.
+constexpr std::size_t kInitialIndexCapacity = 1024U;
+
+std::uint32_t &reload_generation_at(AssetCatalog &catalog,
+                                    std::size_t record) noexcept {
+  return catalog.pages[record / AssetCatalog::kPageRecords]
+      ->reloadGenerations[record % AssetCatalog::kPageRecords];
+}
+
 /// Adds `record` to an index with room for it.
 void index_insert(std::uint32_t *index, std::size_t capacity, AssetId id,
                   std::size_t record) noexcept {
-  std::size_t slot = index_home(id, capacity);
+  std::size_t slot = static_cast<std::size_t>(id) & (capacity - 1U);
   while (index[slot] != 0U) {
     slot = (slot + 1U) & (capacity - 1U);
   }
   index[slot] = static_cast<std::uint32_t>(record + 1U);
 }
 
+/// Doubles the id and path indexes (or makes their first), re-indexing
+/// the records held, and reports what changed hands under the Assets
+/// memory tag. False, with nothing changed, when an allocation fails.
+bool grow_indexes(AssetCatalog *catalog) noexcept {
+  const std::size_t capacity = (catalog->indexCapacity == 0U)
+                                   ? kInitialIndexCapacity
+                                   : (catalog->indexCapacity * 2U);
+  std::uint32_t *grown = new (std::nothrow) std::uint32_t[capacity]();
+  std::uint32_t *grownPaths = new (std::nothrow) std::uint32_t[capacity]();
+  if ((grown == nullptr) || (grownPaths == nullptr)) {
+    delete[] grown;
+    delete[] grownPaths;
+    return false;
+  }
+  for (std::size_t i = 0U; i < catalog->recordCount; ++i) {
+    index_insert(grown, capacity, record_at(*catalog, i).assetId, i);
+    catalog_storage::path_index_insert(*catalog, grownPaths, capacity, i);
+  }
+  core::mem_tracker_alloc(core::MemTag::Assets,
+                          2U * capacity * sizeof(std::uint32_t));
+  if (catalog->index != nullptr) {
+    core::mem_tracker_free(core::MemTag::Assets,
+                           2U * catalog->indexCapacity * sizeof(std::uint32_t));
+  }
+  delete[] catalog->index;
+  delete[] catalog->pathIndex;
+  catalog->index = grown;
+  catalog->pathIndex = grownPaths;
+  catalog->indexCapacity = capacity;
+  return true;
+}
+
 /// Makes room for one more record: its page and an index slot, keeping the
-/// index at most half full, and reports what it allocates under the
+/// indexes at most half full, and reports what it allocates under the
 /// Assets memory tag. False, with nothing changed, when an allocation
 /// fails.
 bool reserve_record(AssetCatalog *catalog) noexcept {
@@ -130,34 +176,51 @@ bool reserve_record(AssetCatalog *catalog) noexcept {
     }
     core::mem_tracker_alloc(core::MemTag::Assets, sizeof(AssetCatalog::Page));
   }
-  if (((record + 1U) * 2U) <= catalog->indexCapacity) {
-    return true;
-  }
-  const std::size_t capacity = (catalog->indexCapacity == 0U)
-                                   ? kInitialIndexCapacity
-                                   : (catalog->indexCapacity * 2U);
-  std::uint32_t *grown = new (std::nothrow) std::uint32_t[capacity]();
-  if (grown == nullptr) {
+  return (((record + 1U) * 2U) <= catalog->indexCapacity) ||
+         grow_indexes(catalog);
+}
+
+/// True when `metadata` can be stored: a valid id, counts within their
+/// arrays, and every fixed-width string terminated. The strings are
+/// compared with strcmp downstream (asset_metadata_has_tag), so a
+/// caller-filled array without a terminator is refused here rather than
+/// read past its end there.
+bool is_well_formed(const AssetMetadata &metadata) noexcept {
+  if ((metadata.assetId == kInvalidAssetId) ||
+      (metadata.tagCount > AssetMetadata::kMaxTags) ||
+      (metadata.dependencyCount > AssetMetadata::kMaxDependencies) ||
+      (std::memchr(metadata.filePath.data(), '\0',
+                   metadata.filePath.size()) == nullptr)) {
     return false;
   }
-  for (std::size_t i = 0U; i < record; ++i) {
-    index_insert(grown, capacity, record_at(*catalog, i).assetId, i);
+  for (std::size_t i = 0U; i < metadata.tagCount; ++i) {
+    if (std::memchr(metadata.tags[i].data(), '\0',
+                    AssetMetadata::kMaxTagLength) == nullptr) {
+      return false;
+    }
   }
-  core::mem_tracker_alloc(core::MemTag::Assets,
-                          capacity * sizeof(std::uint32_t));
-  if (catalog->index != nullptr) {
-    core::mem_tracker_free(core::MemTag::Assets,
-                           catalog->indexCapacity * sizeof(std::uint32_t));
-  }
-  delete[] catalog->index;
-  catalog->index = grown;
-  catalog->indexCapacity = capacity;
   return true;
+}
+
+/// True when a record other than `self` (kNoRecord for a new one) is at
+/// `metadata`'s path: one file is one asset, so a second id there would
+/// make a lookup by path answer for only one of them.
+bool path_held_by_another(const AssetCatalog &catalog,
+                          const AssetMetadata &metadata,
+                          std::size_t self) noexcept {
+  char canonical[sizeof(AssetMetadata::filePath)] = {};
+  if (!catalog_storage::canonical_record_path(metadata.filePath.data(),
+                                              canonical)) {
+    return false;
+  }
+  const std::size_t holder =
+      catalog_storage::find_path_record(&catalog, canonical);
+  return (holder != kNoRecord) && (holder != self);
 }
 
 } // namespace
 
-/// Resets every record back to the empty state. Pages and the index keep
+/// Resets every record back to the empty state. Pages and the indexes keep
 /// their memory for the records that come next.
 void clear_asset_catalog(AssetCatalog *catalog) noexcept {
   if (catalog == nullptr) {
@@ -174,6 +237,8 @@ void clear_asset_catalog(AssetCatalog *catalog) noexcept {
   if (catalog->index != nullptr) {
     std::memset(catalog->index, 0,
                 catalog->indexCapacity * sizeof(catalog->index[0]));
+    std::memset(catalog->pathIndex, 0,
+                catalog->indexCapacity * sizeof(catalog->pathIndex[0]));
   }
   ++catalog->generation;
 }
@@ -195,29 +260,19 @@ const AssetMetadata *asset_catalog_record(const AssetCatalog *catalog,
 bool register_asset_metadata(AssetCatalog *catalog,
                              const AssetMetadata &metadata) noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
-  if ((catalog == nullptr) || (metadata.assetId == kInvalidAssetId) ||
-      (metadata.tagCount > AssetMetadata::kMaxTags) ||
-      (metadata.dependencyCount > AssetMetadata::kMaxDependencies)) {
+  if ((catalog == nullptr) || !is_well_formed(metadata)) {
     return false;
   }
-
-  // The fixed-width strings are compared with strcmp downstream
-  // (asset_metadata_has_tag), so a caller-filled array without a
-  // terminator is refused here rather than read past its end there.
-  if (std::memchr(metadata.filePath.data(), '\0', metadata.filePath.size()) ==
-      nullptr) {
-    return false;
-  }
-  for (std::size_t i = 0U; i < metadata.tagCount; ++i) {
-    if (std::memchr(metadata.tags[i].data(), '\0',
-                    AssetMetadata::kMaxTagLength) == nullptr) {
-      return false;
-    }
-  }
-
   const std::size_t existing = find_record(catalog, metadata.assetId);
+  if (path_held_by_another(*catalog, metadata, existing)) {
+    return false;
+  }
   if (existing != kNoRecord) {
+    // A replacement may name another path, which the path index follows.
+    catalog_storage::path_index_remove(catalog, existing);
     record_at(*catalog, existing) = metadata;
+    catalog_storage::path_index_insert(*catalog, catalog->pathIndex,
+                                       catalog->indexCapacity, existing);
     ++catalog->generation;
     return true;
   }
@@ -230,6 +285,8 @@ bool register_asset_metadata(AssetCatalog *catalog,
   reload_generation_at(*catalog, record) = 0U;
   index_insert(catalog->index, catalog->indexCapacity, metadata.assetId,
                record);
+  catalog_storage::path_index_insert(*catalog, catalog->pathIndex,
+                                     catalog->indexCapacity, record);
   ++catalog->recordCount;
   ++catalog->generation;
   return true;
@@ -284,26 +341,6 @@ const AssetMetadata *find_asset_metadata(const AssetCatalog *catalog,
                                          AssetId id) noexcept {
   const std::size_t record = find_record(catalog, id);
   return (record != kNoRecord) ? &record_at(*catalog, record) : nullptr;
-}
-
-const AssetMetadata *
-find_asset_metadata_by_path(const AssetCatalog *catalog,
-                            const char *virtualPath) noexcept {
-  char wanted[sizeof(AssetMetadata::filePath)] = {};
-  if ((catalog == nullptr) ||
-      !core::canonical_virtual_path(virtualPath, wanted, sizeof(wanted))) {
-    return nullptr;
-  }
-  const AssetMetadata *record =
-      find_asset_metadata(catalog, make_asset_id_from_path(wanted));
-  char stored[sizeof(AssetMetadata::filePath)] = {};
-  if ((record == nullptr) ||
-      !core::canonical_virtual_path(record->filePath.data(), stored,
-                                    sizeof(stored)) ||
-      (std::strcmp(stored, wanted) != 0)) {
-    return nullptr;
-  }
-  return record;
 }
 
 const AssetMetadata *find_asset_metadata_by_ref(const AssetCatalog *catalog,

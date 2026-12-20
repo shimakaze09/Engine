@@ -115,6 +115,12 @@ const char *reimport_refusal_text(ReimportRefusal refusal) noexcept;
 /// "queued", "running", "succeeded" or "failed".
 const char *reimport_state_name(ReimportState state) noexcept;
 
+/// Copies the last bytes of a child's captured output `text` that fit
+/// `out`, from a line start when it is cut, without the trailing newline:
+/// where the asset packer says why it failed.
+void keep_output_tail(const char *text, std::size_t length, char *out,
+                      std::size_t size) noexcept;
+
 /// Writes the asset packer's path to `out`: the file the
 /// ENGINE_ASSET_PACKER environment variable names when it is set, else
 /// the packer shipped beside the editor (core::find_app_content_file).

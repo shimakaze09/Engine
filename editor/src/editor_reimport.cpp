@@ -67,10 +67,10 @@ bool default_output(const char *sourcePath, const char *suffix, char *out,
   return (written > 0) && (static_cast<std::size_t>(written) < size);
 }
 
-/// Copies the last bytes of `text` that fit `out`, from a line start when
-/// it is cut, without the trailing newline.
-void keep_tail(const char *text, std::size_t length, char *out,
-               std::size_t size) noexcept {
+} // namespace
+
+void keep_output_tail(const char *text, std::size_t length, char *out,
+                      std::size_t size) noexcept {
   std::size_t start = (length > (size - 1U)) ? (length - (size - 1U)) : 0U;
   if (start > 0U) {
     const void *newline = std::memchr(text + start, '\n', length - start);
@@ -88,6 +88,8 @@ void keep_tail(const char *text, std::size_t length, char *out,
   std::memcpy(out, text + start, end - start);
   out[end - start] = '\0';
 }
+
+namespace {
 
 /// Logs how `job` finished.
 void log_finished(const ReimportJob &job) noexcept {
@@ -218,8 +220,8 @@ void ReimportQueue::finish_running(bool ended) noexcept {
                   static_cast<unsigned long long>(kReimportTimeoutNs /
                                                   1000000000ULL));
   } else {
-    keep_tail(child_.output(), child_.output_size(), job.message,
-              sizeof(job.message));
+    keep_output_tail(child_.output(), child_.output_size(), job.message,
+                     sizeof(job.message));
   }
   job.state = (!ended && (job.exitCode == 0)) ? ReimportState::Succeeded
                                                : ReimportState::Failed;

@@ -71,7 +71,7 @@ static_assert(std::size(kFilterKinds) == content::kAssetTypeCount,
 void run_find_usages(const AssetIndexEntry &target) noexcept {
   request_find_usages(
       target, runtime::editor_asset_ref(
-                  content::make_asset_id_from_path(target.virtualPath)));
+                  runtime::editor_asset_id_for_path(target.virtualPath)));
 }
 
 /// The name prompt a Create menu item opens, as Godot's FileSystem dock
@@ -172,9 +172,9 @@ void draw_new_asset_prompt() noexcept {
   ImGui::EndPopup();
 }
 
-/// Context menu for one browsed entry: Open, Show in Folder, Copy
-/// Reference and Find Usages. Rename, Move, Duplicate and Delete wait for
-/// asset moves that keep every reference whole.
+/// Context menu for one browsed entry: Open, Show in Folder, Move To,
+/// Copy Reference and Find Usages. A part of a source (a cooked output)
+/// moves only with its source, so it offers no Move To.
 void draw_context_menu(const AssetIndexEntry &entry) noexcept {
   if (!ImGui::BeginPopupContextItem()) {
     return;
@@ -184,6 +184,10 @@ void draw_context_menu(const AssetIndexEntry &entry) noexcept {
   }
   if (ImGui::MenuItem("Show in Folder")) {
     content_browser_navigate(entry.folder);
+  }
+  if ((entry.parent == kNoAssetEntry) && ImGui::MenuItem("Move To...")) {
+    open_asset_move_prompt(&editor_session().contentBrowser.movePrompt,
+                           entry.osPath);
   }
   if (ImGui::MenuItem("Copy Reference")) {
     const char *reference =
@@ -419,8 +423,8 @@ bool item_double_clicked() noexcept {
 
 /// Draws one folder row in the folder-scoped view; a click selects it, so
 /// its import settings show below, double-click navigates into it
-/// (recorded in the back/forward history), and its menu opens it or
-/// creates inside it.
+/// (recorded in the back/forward history), and its menu opens it, moves it
+/// or creates inside it.
 void draw_folder_row(const char *folderOsPath, bool grid, bool first) noexcept {
   const std::filesystem::path path(folderOsPath);
   const std::string name = path.filename().string();
@@ -441,6 +445,10 @@ void draw_folder_row(const char *folderOsPath, bool grid, bool first) noexcept {
   if (ImGui::BeginPopupContextItem()) {
     if (ImGui::MenuItem("Open")) {
       content_browser_navigate(folderOsPath);
+    }
+    if (ImGui::MenuItem("Move To...")) {
+      open_asset_move_prompt(&editor_session().contentBrowser.movePrompt,
+                             folderOsPath);
     }
     draw_create_menu(folderOsPath);
     ImGui::EndPopup();
@@ -776,6 +784,7 @@ void draw_asset_browser_panel() noexcept {
   draw_assets_space_menu(browser);
   ImGui::EndChild();
   draw_new_asset_prompt();
+  draw_asset_move_prompt(&editor_session().contentBrowser.movePrompt);
   draw_find_usages_popup();
   ImGui::End();
 }

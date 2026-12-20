@@ -1602,6 +1602,16 @@ def test_duplicate_primitive_gate():
             "// Purpose.\nauto r = core::run_process(spec, child);\n")]) == 0,
               "duplicate primitives: the core process runner passes")
         check(run([script, "--root", case(
+            "path_id", "renderer/src/a.cpp",
+            "// Purpose.\nauto id = content::make_asset_id_from_path(p);\n")]) != 0,
+              "duplicate primitives: hashing a path into a session id is a "
+              "finding")
+        check(run([script, "--root", case(
+            "catalog_id", "renderer/src/a.cpp",
+            "// Purpose.\nauto id = content::asset_id_for_path(catalog, p);\n")]) == 0,
+              "duplicate primitives: asking the catalog for a path's id "
+              "passes")
+        check(run([script, "--root", case(
             "tilde_back", "tools/t/a.cpp",
             "// Purpose.\nbool h = name.back() == '~';\n")]) != 0,
               "duplicate primitives: a trailing '~' test is a finding")

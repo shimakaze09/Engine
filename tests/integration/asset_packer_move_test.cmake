@@ -1,11 +1,13 @@
 # Verifies `asset_packer --move` on the real binary: a source moves with
-# its sidecar, thumbnails and cooked set, and a folder moves whole, with
-# every cook stamp byte for byte and the next cook of the moved source
-# skipped as up to date, so a move costs no recook. A move that would
-# split a stamp from a dependency it names relatively, move a cooked file
-# without its source, rename, or overwrite is refused with nothing
-# changed, and a copy that fails part way removes what it wrote and
-# leaves the origin whole.
+# its sidecar, thumbnails, cooked set and the parts its cook read that are
+# no asset of their own (a glTF's buffer), and a folder moves whole, with
+# every cook stamp byte for byte, its modification time kept, and the
+# next cook of the moved source skipped as up to date, so a move costs no
+# recook. A move that would split a stamp from a dependency it names
+# relatively (an asset of its own the cook read, or a part without its
+# source), move a cooked file without its source, rename, or overwrite is
+# refused with nothing changed, and a copy that fails part way removes
+# what it wrote and leaves the origin whole.
 #
 # Inputs: ASSET_PACKER; KIT_DIR, the committed island props (a glTF with
 # its .bin and cooked set); GLB_DIR, the engine's own assets (a .glb with
@@ -77,8 +79,12 @@ function(expect_no_recook source output)
     endif()
 endfunction()
 
-expect_refusal("names [^\n]*barrel\\.bin relative to itself"
-    "${assets}/props/barrel.gltf" "${assets}/other/barrel.gltf")
+# A file the cook read that is an asset of its own (it has a sidecar)
+# stays where it is, so moving the source alone would break the cook.
+file(WRITE "${assets}/props/crate.bin.meta" "an asset of its own")
+expect_refusal("names [^\n]*crate\\.bin relative to itself"
+    "${assets}/props/crate.gltf" "${assets}/other/crate.gltf")
+file(REMOVE "${assets}/props/crate.bin.meta")
 expect_refusal("names [^\n]*barrel\\.bin relative to itself"
     "${assets}/props/barrel.bin" "${assets}/other/barrel.bin")
 expect_refusal("belongs to a source"
@@ -106,7 +112,11 @@ endif()
 file(REMOVE "${assets}/other/.thumbnails")
 
 # A source on its own: it, its sidecar, its thumbnails and its cooked set.
+# file(COPY) kept the committed files' times, so a copy that did not keep
+# them would show the time of the move instead.
 file(READ "${assets}/single/triangle.mesh.cookstamp" glb_stamp)
+file(TIMESTAMP "${assets}/single/triangle.mesh.cookstamp" glb_stamp_time "%s"
+    UTC)
 run_move(0 "${assets}/single/triangle.glb" "${assets}/other/triangle.glb")
 foreach(name triangle.glb triangle.glb.meta triangle.mesh
         triangle.mesh.cookmeta triangle.mesh.cookstamp
@@ -122,7 +132,25 @@ file(READ "${assets}/other/triangle.mesh.cookstamp" moved_glb_stamp)
 if(NOT glb_stamp STREQUAL moved_glb_stamp)
     message(FATAL_ERROR "the move rewrote the cook stamp")
 endif()
+file(TIMESTAMP "${assets}/other/triangle.mesh.cookstamp" moved_stamp_time "%s"
+    UTC)
+if(NOT glb_stamp_time STREQUAL moved_stamp_time)
+    message(FATAL_ERROR "the move changed the cook stamp's modification "
+        "time (${glb_stamp_time} -> ${moved_stamp_time}), so a running "
+        "editor would reload what did not change")
+endif()
 expect_no_recook("${assets}/other/triangle.glb" "${assets}/other/triangle.mesh")
+
+# A source whose cook read a part with no identity of its own (a glTF's
+# buffer) carries it, as the Assets panel shows it as part of the source.
+run_move(0 "${assets}/props/barrel.gltf" "${assets}/other/barrel.gltf"
+    --root "${assets}")
+foreach(name barrel.gltf barrel.bin barrel.mesh barrel.mesh.cookstamp)
+    if(NOT EXISTS "${assets}/other/${name}" OR EXISTS "${assets}/props/${name}")
+        message(FATAL_ERROR "the move did not carry ${name}")
+    endif()
+endforeach()
+expect_no_recook("${assets}/other/barrel.gltf" "${assets}/other/barrel.mesh")
 
 # A folder: everything under it and its own sidecar, byte for byte.
 file(GLOB_RECURSE kit_files LIST_DIRECTORIES false RELATIVE "${assets}/props"
@@ -150,8 +178,8 @@ if(EXISTS "${assets}/props" OR EXISTS "${assets}/props.meta"
    OR NOT EXISTS "${assets}/other/art/props.meta")
     message(FATAL_ERROR "the folder or its sidecar did not move")
 endif()
-expect_no_recook("${assets}/other/art/props/barrel.gltf"
-    "${assets}/other/art/props/barrel.mesh")
+expect_no_recook("${assets}/other/art/props/crate.gltf"
+    "${assets}/other/art/props/crate.mesh")
 
 file(REMOVE_RECURSE "${WORKDIR}")
 message(STATUS "asset_packer --move: ok")

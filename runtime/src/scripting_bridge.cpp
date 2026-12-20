@@ -516,9 +516,9 @@ void scripting_note_script_reloaded(const char *path) noexcept {
       (g_scriptingAssetDatabaseService->catalog == nullptr)) {
     return;
   }
-  static_cast<void>(
-      content::note_asset_reloaded(g_scriptingAssetDatabaseService->catalog,
-                                   content::make_asset_id_from_path(path)));
+  content::AssetCatalog *catalog = g_scriptingAssetDatabaseService->catalog;
+  static_cast<void>(content::note_asset_reloaded(
+      catalog, content::asset_id_for_path(catalog, path)));
 }
 
 /// Queues a mesh asset load through runtime-owned asset services.
@@ -531,10 +531,10 @@ std::uint32_t scripting_load_asset_async(const char *path,
     return kInvalidScriptAssetHandle;
   }
 
-  // The virtual path is the asset's identity; the bytes come from wherever
-  // the mount puts it. The streaming worker and the request queue open the
-  // path they are handed, so it must already be the OS path.
-  const content::AssetId assetId = content::make_asset_id_from_path(path);
+  // The catalog says which asset the virtual path is. The streaming worker
+  // opens the path it is handed, so the mount resolves it to an OS path.
+  const content::AssetId assetId =
+      content::asset_id_for_path(g_scriptingAssetDatabaseService->catalog, path);
   if (assetId == content::kInvalidAssetId) {
     return kInvalidScriptAssetHandle;
   }

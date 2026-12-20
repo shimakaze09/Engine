@@ -31,6 +31,7 @@ engine_add_module_library(engine_editor
     src/editor_audio_preview.cpp
     src/editor_import_contents.cpp
     src/editor_reimport.cpp
+    src/editor_asset_move.cpp
     src/editor_selection_commands.cpp
     src/editor_action_commands.cpp
     src/editor_scene_view_commands.cpp

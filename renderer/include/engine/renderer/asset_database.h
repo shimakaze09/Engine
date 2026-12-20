@@ -321,6 +321,18 @@ std::size_t evict_mesh_assets_over_budget(AssetDatabase *database,
 // engine::content (re-exported by asset_metadata.h); the file-hash
 // fallback contract stays pinned by asset_database_test.
 
+/// Points the loaded entries `id` has at where its asset moved to, as
+/// content::relocate_asset points the catalog's record: a texture or
+/// material entry at `virtualPath`, a mesh entry at `meshSourcePath`, the
+/// OS path its streaming load and hot-reload poll read. The id and
+/// everything loaded under it stay, so nothing holding the id reloads or
+/// re-resolves. An id with no entry is not an error; a path that does not
+/// fit an entry whole is, and changes nothing, since a truncated path
+/// would name a different file. Cold: one editor move.
+bool relocate_asset_sources(AssetDatabase *database, content::AssetId id,
+                            const char *virtualPath,
+                            const char *meshSourcePath) noexcept;
+
 /// Inserts or updates a mesh record; false when the table is full. Records
 /// registered here are already Ready with no streaming reload path
 /// (builtin/synchronous meshes), so they are pinned: counted against the

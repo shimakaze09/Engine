@@ -21,7 +21,11 @@ inline constexpr AssetId kInvalidAssetId = 0ULL;
 enum class AssetState : std::uint8_t { Unloaded, Loading, Ready, Failed };
 
 /// 64-bit FNV-1a id from the canonicalized path (separators normalized to
-/// '/'); the one identity constructor shared by runtime and tools.
+/// '/'): the id the catalog first gives the asset at that path. An asset
+/// that moves keeps the id it was given, so production code with a path
+/// asks the catalog (asset_id_for_path in asset_catalog.h) instead
+/// (tools/check_duplicate_primitives.py). Tests and tools that never move
+/// an asset may still call it.
 AssetId make_asset_id_from_path(const char *path) noexcept;
 
 /// 64-bit content-hash id from the file bytes. When the file cannot be

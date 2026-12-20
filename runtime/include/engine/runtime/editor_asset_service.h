@@ -1,8 +1,8 @@
 // What the editor asks of the runtime's assets while the runtime runs:
 // mesh loads and bounds, catalog searches, identities and labels,
-// material documents and reference indexing. The pipeline publishes its
-// asset service and mesh registry here; every call answers "nothing" when
-// none is published.
+// material documents, reference indexing and moves. The pipeline publishes
+// its asset service and mesh registry here; every call answers "nothing"
+// when none is published.
 
 #pragma once
 
@@ -17,6 +17,7 @@
 #include "engine/renderer/material_parameter_values.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/program_parameters.h"
+#include "engine/runtime/asset_relocation.h"
 
 namespace engine::runtime {
 
@@ -80,6 +81,20 @@ core::AssetRef editor_asset_ref(std::uint64_t assetId) noexcept;
 /// it names none: what a picker shows for a field that saves only the
 /// reference.
 std::uint64_t editor_asset_id(const core::AssetRef &ref) noexcept;
+/// The id the catalog gives the asset at `virtualPath` this session
+/// (content::asset_id_for_path), which an asset moved this session keeps
+/// from where it was first catalogued; the path's hash when no service is
+/// published, and 0 for a path that names no asset.
+std::uint64_t editor_asset_id_for_path(const char *virtualPath) noexcept;
+/// find_asset_named_by_path on the published catalog: whether `move`
+/// carries an asset something names by its path. False when no service is
+/// published.
+bool editor_find_asset_named_by_path(const AssetMove &move, char *outPath,
+                                     std::size_t outPathSize) noexcept;
+/// relocate_moved_assets on the published catalog and asset database, once
+/// asset_packer --move has moved the files; an empty report when no
+/// service is published.
+AssetRelocationReport editor_relocate_moved_assets(const AssetMove &move) noexcept;
 /// What the cook made of every primitive of the model source at OS path
 /// `sourceOsPath`, from the published catalog
 /// (content::read_source_contents_of); Missing when no service is

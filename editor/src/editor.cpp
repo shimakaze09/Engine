@@ -83,6 +83,7 @@
 #include "editor_panels_post_profile.h"
 #include "editor_panels_rendering.h"
 #include "editor_panels_viewport.h"
+#include "editor_asset_move.h"
 #include "editor_play_mode.h"
 #include "editor_play_recording.h"
 #include "editor_preferences.h"
@@ -239,6 +240,7 @@ void register_editor_console_commands() noexcept {
   static_cast<void>(register_audio_preview_command());
   static_cast<void>(register_import_contents_command());
   static_cast<void>(register_reimport_commands(&editor_session().reimport));
+  static_cast<void>(register_asset_move_command());
   static_cast<void>(register_selection_commands());
   static_cast<void>(register_action_commands());
   static_cast<void>(register_scene_view_command());
