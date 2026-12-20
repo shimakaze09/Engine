@@ -2697,6 +2697,20 @@ if(ENGINE_BUILD_TOOLS)
         PROPERTIES LABELS integration
     )
 
+    add_test(
+        NAME engine_integration_asset_packer_move
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DKIT_DIR=${CMAKE_SOURCE_DIR}/samples/island/assets/props"
+            "-DGLB_DIR=${CMAKE_SOURCE_DIR}/engine_assets"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/asset_move_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_move_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_move
+        PROPERTIES LABELS integration
+    )
+
     engine_add_executable_target(asset_stale_load_host
         SOURCES
         asset_stale_load_test.cpp

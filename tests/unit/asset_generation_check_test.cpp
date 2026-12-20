@@ -498,7 +498,8 @@ int check_non_regular_files_are_refused_promptly() {
   }
   // The staleness sidecar naming a device returns without reading it.
   const char metaText[] =
-      "{\"source\":\"/dev/zero\",\"sourceContentHash\":\"0000000000000001\"}";
+      "{\"schemaVersion\":3,\"source\":\"/dev/zero\","
+      "\"sourceContentHash\":\"0000000000000001\"}";
   if ((result == 0) &&
       !write_bytes(kMeta, metaText, sizeof(metaText) - 1U)) {
     result = 584;

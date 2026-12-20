@@ -746,7 +746,10 @@ saves the document, read by one scanner that Find Usages shares) with change
 notification (a change reaches every dependent, transitively, found by scanning
 the forward edges), the closure of everything an asset needs
 (`collect_asset_closure`) and ordered load, runtime staleness warnings for a
-cooked asset whose source or cook dependency changed, the reload contract every
+cooked asset whose source or cook dependency changed (the cook's records name
+those files relative to themselves, so the check holds from any working
+directory and after the set moves with its source;
+`engine_integration_asset_runtime_stale_warning`), the reload contract every
 hot-reload executor follows (prepare, validate, commit or roll back, record the
 asset's reload generation, notify dependents), transition queue, async
 streaming on worker threads.

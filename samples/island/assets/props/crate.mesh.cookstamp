@@ -1,13 +1,13 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH 59189787ecf4e7c2
-IMPORT_HASH 275c8a6c6a981562
+IMPORT_HASH 2766bc6c6aa0bedd
 PLATFORM Any
 SOURCE_GUID fa7d85e9-7dd5-4528-a5ce-63ab56b7e458
 DEP_HASH f04f63cb60644edd crate.bin
 OUTPUT 65616304a1a9903b crate.mesh
 ASSET 432408a2e33116bc crate.mesh
-OUTPUT 3e44856362c5fb3e crate.mesh.cookmeta
+OUTPUT 926a40db2ad0b4ce crate.mesh.cookmeta
 OUTPUT cdf060eed910e7b8 crate.mesh.hull
 OUTPUT b9ba9cc5cad0d61d .thumbnails/crate.mesh.png
-OUTPUT a0897e7af8f4939a .thumbnails/crate.mesh.checksum
+OUTPUT 7e2afa2845415023 .thumbnails/crate.mesh.checksum

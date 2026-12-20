@@ -85,8 +85,11 @@ using engine::content::kMaxCookStampLineBytes;
 /// the import settings so a behavioural change in extraction, up-axis
 /// rotation, normal generation, or scaling recooks an existing tree even
 /// though the source bytes and settings are unchanged. Bump on any such
-/// change; kCookToolVersion covers output format changes.
-inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-3";
+/// change; kCookToolVersion covers output format changes. Revision 4
+/// writes the version-3 .cookmeta (cook_contract.h), which no loader
+/// reads: a bump here recooks every mesh once, where a tool-version bump
+/// would also have the runtime refuse each one until then.
+inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-4";
 
 /// Revision of what a cook under importAllPrimitives writes beside the
 /// meshes, the model prefab, fed into the key of those cooks alone. Bump
@@ -153,6 +156,11 @@ std::uint64_t hash_import_settings(const ImportSettings &settings);
 /// logic change. A null revision leaves the hash unchanged.
 std::uint64_t cook_settings_key(std::uint64_t importSettingsHash,
                                 const char *logicRevision);
+/// How a cook record beside `outputPath` (its stamp or .cookmeta) names
+/// `path`: relative to the output's directory with `/` separators, or,
+/// for a file on another volume, which has no relative form, by its
+/// normalized absolute path. Empty when neither can be formed.
+std::string cook_record_path(const char *outputPath, const std::string &path);
 /// Sorts digests by path for deterministic stamp layout.
 void sort_dependency_digests(std::vector<DependencyDigest> &digests);
 /// The sub-asset local id of `outputPath` among what `sourcePath` cooks
@@ -185,6 +193,17 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
                       std::uint64_t importSettingsHash,
                       const char *platformTag,
                       const std::vector<std::string> &outputPaths);
+/// Reads the stamp of `outputPath`: its source hash, its dependencies and
+/// outputs as paths joined under the stamp's directory, and, for each
+/// non-null pointer, its settings key, tool version, platform tag and
+/// schema. False for a stamp that is absent, of another schema, or
+/// corrupt.
+bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
+                     std::vector<DependencyDigest> *outDependencies,
+                     std::uint64_t *outImportSettingsHash,
+                     std::uint32_t *outToolVersion,
+                     std::vector<OutputRecord> *outOutputs,
+                     std::string *outPlatformTag, std::uint32_t *outSchema);
 /// True when the output must be recooked: stamp missing, legacy, or
 /// stale hashes, a platform-tag mismatch, a manifest-listed output
 /// missing, or (with verifyOutputHashes) one whose bytes changed.
@@ -202,7 +221,8 @@ bool is_valid_platform_tag(const char *platformTag);
 /// an escaping or non-file entry blocks.
 bool remove_stale_outputs(const char *outputPath,
                           const std::vector<std::string> &currentOutputs);
-/// Deletes pre-manifest orphan sidecars unaccounted for by any cookstamp manifest.
+/// Deletes pre-manifest orphan sidecars unaccounted for by any cookstamp
+/// manifest.
 bool sweep_orphan_outputs(const char *outputPath);
 
 /// Rotates positions and normals from the declared source up axis
@@ -221,8 +241,7 @@ void apply_scale_to_primitive(PrimitiveData *data, float scaleFactor);
 /// and WEIGHTS_0, it cooks the skinned layout with joint indices remapped
 /// to the reordered skeleton. allowMissingNormals accepts sources without a
 /// NORMAL accessor, leaving zeroed normals for the caller to generate.
-bool extract_primitive(const cgltf_primitive *primitive,
-                       PrimitiveData *outData,
+bool extract_primitive(const cgltf_primitive *primitive, PrimitiveData *outData,
                        const std::vector<std::uint32_t> *jointRemap = nullptr,
                        bool allowMissingNormals = false);
 /// Writes the cooked .mesh file: v1 to v3 when one of them holds the

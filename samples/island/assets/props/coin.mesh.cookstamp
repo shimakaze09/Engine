@@ -1,13 +1,13 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH b33ad618bcfc59db
-IMPORT_HASH 275c8a6c6a981562
+IMPORT_HASH 2766bc6c6aa0bedd
 PLATFORM Any
 SOURCE_GUID 817e7273-d78f-4c40-98ef-1de78d16a2e3
 DEP_HASH f861730af68cfd55 coin.bin
 OUTPUT 4bf3ac429b207be3 coin.mesh
 ASSET 432408a2e33116bc coin.mesh
-OUTPUT b9740235b5571ccd coin.mesh.cookmeta
+OUTPUT 6fd1da1e4f756a1f coin.mesh.cookmeta
 OUTPUT a3936b41ab788aaf coin.mesh.hull
 OUTPUT 53916d42bfe9360d .thumbnails/coin.mesh.png
-OUTPUT 33e70b5670fcc210 .thumbnails/coin.mesh.checksum
+OUTPUT 20b2a79b5f6ca490 .thumbnails/coin.mesh.checksum

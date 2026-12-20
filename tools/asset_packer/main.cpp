@@ -1,6 +1,6 @@
 // The asset packer's command line: cooks one source through the importer
 // that claims its type (importer.h) and certifies the outputs with a cook
-// stamp, or runs the shader cook or the identity migration.
+// stamp, or runs the shader cook, the identity migration or a move.
 
 #include <cstdint>
 #include <cstdio>
@@ -12,6 +12,7 @@
 #include "engine/content/import_settings_resolve.h"
 #include "engine/core/atomic_file.h"
 
+#include "asset_move.h"
 #include "generated_manifest.h"
 #include "importer.h"
 #include "packer_shared.h"
@@ -31,7 +32,8 @@ void print_usage() {
                "   or: asset_packer --shader-manifest <shaders.manifest> "
                "--shader-out <dir> --shaderc <path> "
                "--shader-include <dir> [--profiles <csv>] [--force]\n"
-               "   or: asset_packer --init-meta <assets-dir>\n");
+               "   or: asset_packer --init-meta <assets-dir>\n"
+               "   or: asset_packer --move <from> <to> [--root <dir>]\n");
 }
 
 /// Reads the shader toolchain flag at argv[i] into `shaders`: the number
@@ -76,6 +78,9 @@ int main(int argc, char **argv) {
     }
     if (std::strcmp(argv[i], "--init-meta") == 0) {
       return run_init_meta(argc, argv);
+    }
+    if (std::strcmp(argv[i], "--move") == 0) {
+      return engine::tools::run_asset_move(argc, argv);
     }
   }
   if (argc < 3) {

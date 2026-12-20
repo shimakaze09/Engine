@@ -38,6 +38,16 @@ inline constexpr std::uint32_t kCookStampSchema = 5U;
 /// stamp-relative paths.
 inline constexpr std::uint32_t kCookToolVersion = 4U;
 
+/// Layout version of a cooked mesh's `.cookmeta` record. Version 3
+/// records its source, output and dependency paths relative to the
+/// record's own directory with `/` separators (an absolute path only for
+/// a file on another volume), so the record names the same files from any
+/// working directory and a cooked set moved together with its source
+/// stays true without a rewrite. Version 2 recorded them relative to the
+/// working directory the packer happened to run in; its paths are not
+/// read.
+inline constexpr std::uint32_t kCookedRecordSchema = 3U;
+
 /// The suffix a cooked output's stamp adds to the output's path: the cook
 /// writes `<output>.cookstamp` last, as the commit of everything it
 /// certifies.

@@ -1,0 +1,465 @@
+// Implements `asset_packer --move` (asset_move.h): plans the files a move
+// carries, refuses one that would leave a cook stamp and a dependency it
+// names relatively on different sides, then copies every file and removes
+// the origin only once the destination is whole.
+
+#include "asset_move.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "engine/content/asset_sidecar.h"
+#include "engine/content/cook_contract.h"
+#include "engine/core/atomic_file.h"
+#include "packer_shared.h"
+
+namespace engine::tools {
+namespace {
+
+namespace fs = std::filesystem;
+
+/// One absolute, normalized, `/`-separated spelling, so two names for one
+/// file compare equal.
+std::string normal(const fs::path &path) {
+  std::error_code ec{};
+  const fs::path absolute = fs::absolute(path, ec);
+  return (ec ? path : absolute).lexically_normal().generic_string();
+}
+
+/// Every file a move carries, origin to destination, and the directories
+/// it creates and empties.
+struct MovePlan final {
+  std::vector<std::pair<fs::path, fs::path>> files{};
+  /// Normalized origins, to find whether a file is carried.
+  std::set<std::string> carried{};
+  /// Origin directories of a folder move, parents first.
+  std::vector<fs::path> originDirectories{};
+  /// The diagnostic of a refusal.
+  std::string refusal{};
+};
+
+/// Adds `from` to the plan when it is a file not yet in it.
+void plan_file(MovePlan *plan, const fs::path &from, const fs::path &to) {
+  std::error_code ec{};
+  if (!fs::is_regular_file(from, ec) ||
+      !plan->carried.insert(normal(from)).second) {
+    return;
+  }
+  plan->files.emplace_back(from, fs::path(normal(to)));
+}
+
+/// The files a cook stamp names: its outputs and its dependencies, as
+/// paths; false when the stamp is not one this packer reads.
+struct StampFiles final {
+  std::vector<OutputRecord> outputs{};
+  std::vector<DependencyDigest> dependencies{};
+};
+
+bool read_stamp_files(const fs::path &stampPath, StampFiles *out) {
+  std::string outputPath = stampPath.string();
+  outputPath.resize(outputPath.size() - std::strlen(content::kCookStampSuffix));
+  std::uint64_t sourceHash = 0ULL;
+  return read_cook_stamp(outputPath.c_str(), &sourceHash, &out->dependencies,
+                         nullptr, nullptr, &out->outputs, nullptr, nullptr);
+}
+
+/// The SOURCE_GUID a stamp records, as text; empty when it records none.
+std::string stamp_source_guid(const fs::path &stampPath) {
+  std::ifstream stamp(stampPath, std::ios::binary);
+  std::string line{};
+  const std::string key = "SOURCE_GUID ";
+  while (std::getline(stamp, line)) {
+    if (line.compare(0U, key.size(), key) == 0) {
+      std::string guid = line.substr(key.size());
+      while (!guid.empty() && ((guid.back() == '\r') || (guid.back() == ' '))) {
+        guid.pop_back();
+      }
+      return guid;
+    }
+  }
+  return std::string{};
+}
+
+bool has_suffix(const fs::path &path, const char *suffix) {
+  const std::string name = path.filename().string();
+  const std::size_t length = std::strlen(suffix);
+  return (name.size() > length) &&
+         (name.compare(name.size() - length, length, suffix) == 0);
+}
+
+/// The cook stamps directly in `directory`.
+std::vector<fs::path> stamps_in(const fs::path &directory) {
+  std::vector<fs::path> stamps{};
+  std::error_code ec{};
+  for (fs::directory_iterator it(directory, ec), end; !ec && (it != end);
+       it.increment(ec)) {
+    if (has_suffix(it->path(), content::kCookStampSuffix)) {
+      stamps.push_back(it->path());
+    }
+  }
+  return stamps;
+}
+
+/// Adds the browser's thumbnail of `name` in `fromDir` and its checksum.
+void plan_thumbnails(MovePlan *plan, const fs::path &fromDir,
+                     const fs::path &toDir, const std::string &name) {
+  const fs::path thumbs(".thumbnails");
+  for (const std::string &file : {name + ".png", name + ".checksum"}) {
+    plan_file(plan, fromDir / thumbs / file, toDir / thumbs / file);
+  }
+}
+
+/// True when `file` is a sidecar, a cook stamp or an output a stamp beside
+/// it lists: each moves only with its source.
+bool is_carried_by_a_source(const fs::path &file) {
+  if (content::is_asset_sidecar_path(file.string().c_str()) ||
+      has_suffix(file, content::kCookStampSuffix)) {
+    return true;
+  }
+  const std::string target = normal(file);
+  for (const fs::path &stamp : stamps_in(file.parent_path())) {
+    StampFiles named{};
+    if (!read_stamp_files(stamp, &named)) {
+      continue;
+    }
+    for (const OutputRecord &output : named.outputs) {
+      if (normal(output.path) == target) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/// Adds the stamps beside `from` that its GUID produced, each with every
+/// output it lists. A file with no sidecar (a glTF's buffer) has no
+/// identity and so no cooked set; one whose sidecar cannot be read is
+/// refused, since its cooked set cannot be told apart.
+bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
+                      const fs::path &toDir) {
+  content::AssetSidecar sidecar{};
+  char guid[content::kAssetGuidTextLength + 1U] = {};
+  const content::SidecarReadResult read =
+      content::read_asset_sidecar(from.string().c_str(), &sidecar);
+  if (read == content::SidecarReadResult::Absent) {
+    return true;
+  }
+  if ((read != content::SidecarReadResult::Ok) ||
+      !content::format_asset_guid(sidecar.guid, guid, sizeof(guid))) {
+    plan->refusal = from.generic_string() + ".meta cannot be read";
+    return false;
+  }
+  const fs::path fromDir = from.parent_path();
+  for (const fs::path &stamp : stamps_in(fromDir)) {
+    if (stamp_source_guid(stamp) != guid) {
+      continue;
+    }
+    StampFiles named{};
+    if (!read_stamp_files(stamp, &named)) {
+      plan->refusal = stamp.generic_string() +
+                      " was written by another packer; "
+                      "reimport " +
+                      from.generic_string() + " before moving it";
+      return false;
+    }
+    for (const OutputRecord &output : named.outputs) {
+      const fs::path relative =
+          fs::path(output.path).lexically_relative(fromDir);
+      plan_file(plan, output.path, toDir / relative);
+    }
+    plan_file(plan, stamp, toDir / stamp.filename());
+  }
+  return true;
+}
+
+/// Plans a file move: the source, its sidecar, its thumbnails and its
+/// cooked sets.
+bool plan_source_move(MovePlan *plan, const fs::path &from,
+                      const fs::path &to) {
+  if (from.filename() != to.filename()) {
+    plan->refusal = "a move keeps the file's name: its cooked outputs are "
+                    "named after it, so a rename is a recook";
+    return false;
+  }
+  if (is_carried_by_a_source(from)) {
+    plan->refusal =
+        from.generic_string() + " belongs to a source and moves with it";
+    return false;
+  }
+  const fs::path toDir = to.parent_path();
+  const std::string name = from.filename().string();
+  plan_file(plan, from, to);
+  plan_file(plan, fs::path(from.generic_string() + ".meta"),
+            fs::path(to.generic_string() + ".meta"));
+  plan_thumbnails(plan, from.parent_path(), toDir, name);
+  return plan_cooked_sets(plan, from, toDir);
+}
+
+/// Plans a folder move: every file under it and its own sidecar.
+bool plan_folder_move(MovePlan *plan, const fs::path &from,
+                      const fs::path &to) {
+  if (normal(to).rfind(normal(from) + "/", 0U) == 0U) {
+    plan->refusal = "a folder cannot move into itself";
+    return false;
+  }
+  plan->originDirectories.push_back(from);
+  std::error_code ec{};
+  for (fs::recursive_directory_iterator it(from, ec), end; !ec && (it != end);
+       it.increment(ec)) {
+    const fs::path relative = it->path().lexically_relative(from);
+    if (it->is_directory(ec)) {
+      plan->originDirectories.push_back(it->path());
+    } else if (it->is_regular_file(ec)) {
+      plan_file(plan, it->path(), to / relative);
+    } else {
+      plan->refusal = it->path().generic_string() + " is not a regular file";
+      return false;
+    }
+  }
+  if (ec) {
+    plan->refusal =
+        "could not list " + from.generic_string() + ": " + ec.message();
+    return false;
+  }
+  plan_file(plan, fs::path(from.generic_string() + ".meta"),
+            fs::path(to.generic_string() + ".meta"));
+  return true;
+}
+
+/// True when the stamp records `dependency` relatively: anything on the
+/// stamp's own volume, which the move would leave naming the wrong file.
+bool named_relatively(const fs::path &stamp, const std::string &dependency) {
+  std::error_code ec{};
+  return fs::absolute(stamp, ec).root_name() ==
+         fs::absolute(fs::path(dependency), ec).root_name();
+}
+
+/// Refuses the plan when a stamp under `root` and a dependency it names
+/// relatively end up on different sides of the move.
+bool check_dependencies(MovePlan *plan, const fs::path &root) {
+  std::error_code ec{};
+  for (fs::recursive_directory_iterator it(root, ec), end; !ec && (it != end);
+       it.increment(ec)) {
+    StampFiles named{};
+    if (!has_suffix(it->path(), content::kCookStampSuffix) ||
+        !read_stamp_files(it->path(), &named)) {
+      continue;
+    }
+    const bool stampMoves = plan->carried.count(normal(it->path())) != 0U;
+    for (const DependencyDigest &dependency : named.dependencies) {
+      const bool dependencyMoves =
+          plan->carried.count(normal(dependency.path)) != 0U;
+      if ((stampMoves != dependencyMoves) &&
+          named_relatively(it->path(), dependency.path)) {
+        plan->refusal = it->path().generic_string() + " names " +
+                        fs::path(dependency.path).generic_string() +
+                        " relative to itself, and only one of them would "
+                        "move; move them together";
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/// Refuses a destination that exists, or whose folder does not.
+bool check_destinations(MovePlan *plan, const fs::path &to) {
+  std::error_code ec{};
+  if (fs::exists(to, ec) ||
+      fs::exists(fs::path(to.generic_string() + ".meta"), ec)) {
+    plan->refusal = to.generic_string() + " already exists";
+    return false;
+  }
+  if (!fs::is_directory(to.parent_path(), ec)) {
+    plan->refusal = to.parent_path().generic_string() + " is not a folder";
+    return false;
+  }
+  for (const auto &[from, destination] : plan->files) {
+    if (fs::exists(destination, ec)) {
+      plan->refusal = destination.generic_string() + " already exists";
+      return false;
+    }
+  }
+  return true;
+}
+
+bool build_plan(MovePlan *plan, const fs::path &from, const fs::path &to,
+                const fs::path &root) {
+  std::error_code ec{};
+  bool planned = false;
+  if (fs::is_directory(from, ec)) {
+    planned = plan_folder_move(plan, from, to);
+  } else if (fs::is_regular_file(from, ec)) {
+    planned = plan_source_move(plan, from, to);
+  } else {
+    plan->refusal = from.generic_string() + " is not a file or a folder";
+  }
+  return planned && check_destinations(plan, to) &&
+         check_dependencies(plan, root);
+}
+
+bool copy_file_atomically(const fs::path &from, const fs::path &to) {
+  std::ifstream in(from, std::ios::binary | std::ios::ate);
+  const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
+  if (size < 0) {
+    return false;
+  }
+  std::vector<char> bytes(static_cast<std::size_t>(size));
+  in.seekg(0);
+  if (!in.read(bytes.data(), size) || (in.gcount() != size)) {
+    return false;
+  }
+  static const char kEmpty = '\0';
+  return core::atomic_write_file(to.generic_string().c_str(),
+                                 bytes.empty() ? &kEmpty : bytes.data(),
+                                 bytes.size());
+}
+
+/// What the copy phase created, for a rollback.
+struct Written final {
+  std::vector<fs::path> files{};
+  std::vector<fs::path> directories{};
+};
+
+void roll_back(const Written &written) {
+  std::error_code ec{};
+  for (auto it = written.files.rbegin(); it != written.files.rend(); ++it) {
+    fs::remove(*it, ec);
+  }
+  for (auto it = written.directories.rbegin(); it != written.directories.rend();
+       ++it) {
+    fs::remove(*it, ec);
+  }
+}
+
+/// Creates the missing directories above `file`, recording them.
+bool make_parents(const fs::path &file, Written *written) {
+  std::vector<fs::path> missing{};
+  std::error_code ec{};
+  for (fs::path dir = file.parent_path(); !dir.empty() && !fs::exists(dir, ec);
+       dir = dir.parent_path()) {
+    missing.push_back(dir);
+  }
+  for (auto it = missing.rbegin(); it != missing.rend(); ++it) {
+    if (!core::create_directories_durably(it->generic_string().c_str()) ||
+        !fs::is_directory(*it, ec)) {
+      return false;
+    }
+    written->directories.push_back(*it);
+  }
+  return true;
+}
+
+/// Copies every planned file; on a failure removes what it wrote.
+bool copy_all(const MovePlan &plan) {
+  Written written{};
+  for (const auto &[from, to] : plan.files) {
+    if (!make_parents(to, &written) || !copy_file_atomically(from, to)) {
+      std::fprintf(stderr, "error: could not copy %s to %s; nothing moved\n",
+                   from.string().c_str(), to.string().c_str());
+      roll_back(written);
+      return false;
+    }
+    written.files.push_back(to);
+  }
+  return true;
+}
+
+/// The order origins are removed in: stamps first, so nothing certifies a
+/// half-removed set, and sidecars last, so an identity outlives its file.
+int removal_rank(const fs::path &file) {
+  if (has_suffix(file, content::kCookStampSuffix)) {
+    return 0;
+  }
+  return content::is_asset_sidecar_path(file.string().c_str()) ? 2 : 1;
+}
+
+/// Removes every origin; false, naming each, when some remain.
+bool remove_origins(const MovePlan &plan) {
+  bool complete = true;
+  std::error_code ec{};
+  for (int rank = 0; rank <= 2; ++rank) {
+    for (const auto &[from, to] : plan.files) {
+      if ((removal_rank(from) == rank) && !fs::remove(from, ec)) {
+        std::fprintf(stderr, "error: moved, but could not remove %s\n",
+                     from.string().c_str());
+        complete = false;
+      }
+    }
+  }
+  for (auto it = plan.originDirectories.rbegin();
+       it != plan.originDirectories.rend(); ++it) {
+    if (!fs::remove(*it, ec)) {
+      std::fprintf(stderr, "error: moved, but could not remove %s\n",
+                   it->string().c_str());
+      complete = false;
+    }
+  }
+  return complete;
+}
+
+/// Reads `--move <from> <to> [--root <dir>]`; false on any other shape.
+bool parse_move_arguments(int argc, char **argv, fs::path *from, fs::path *to,
+                          fs::path *root) {
+  int at = 1;
+  while ((at < argc) && (std::strcmp(argv[at], "--move") != 0)) {
+    ++at;
+  }
+  if ((at + 2) >= argc) {
+    return false;
+  }
+  *from = fs::path(normal(argv[at + 1]));
+  *to = fs::path(normal(argv[at + 2]));
+  if (from->filename().empty()) {
+    *from = from->parent_path();
+  }
+  if (to->filename().empty()) {
+    *to = to->parent_path();
+  }
+  *root = from->parent_path();
+  for (int i = at + 3; i < argc; i += 2) {
+    if ((std::strcmp(argv[i], "--root") != 0) || ((i + 1) >= argc)) {
+      return false;
+    }
+    *root = fs::path(normal(argv[i + 1]));
+  }
+  return true;
+}
+
+} // namespace
+
+int run_asset_move(int argc, char **argv) {
+  fs::path from{};
+  fs::path to{};
+  fs::path root{};
+  if (!parse_move_arguments(argc, argv, &from, &to, &root)) {
+    std::fprintf(stderr,
+                 "usage: asset_packer --move <from> <to> [--root <dir>]\n");
+    return kMoveUsage;
+  }
+  MovePlan plan{};
+  if (!build_plan(&plan, from, to, root)) {
+    std::fprintf(stderr, "error: refused to move %s: %s\n",
+                 from.string().c_str(), plan.refusal.c_str());
+    return kMoveRefused;
+  }
+  if (!copy_all(plan)) {
+    return kMoveCopyFailed;
+  }
+  if (!remove_origins(plan)) {
+    return kMoveCleanupIncomplete;
+  }
+  std::printf("moved %s -> %s (%zu files, no recook)\n", from.string().c_str(),
+              to.string().c_str(), plan.files.size());
+  return 0;
+}
+
+} // namespace engine::tools

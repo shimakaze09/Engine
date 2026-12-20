@@ -3,7 +3,9 @@
 # whose source changed after the last cook logs a once-per-asset warning
 # through the production load path, so does one whose external buffer
 # changed (#681), naming it, a stamped-but-missing sidecar rejects
-# the load, and a fresh cook or never-certified mesh stays silent.
+# the load, and a fresh cook or never-certified mesh stays silent. A
+# cooked set moved with its source keeps the check, whatever directory
+# the cook and the load each ran in.
 
 if(NOT DEFINED ASSET_PACKER OR NOT DEFINED STALE_HOST OR NOT DEFINED SRC_GLTF
    OR NOT DEFINED SRC_BIN OR NOT DEFINED WORKDIR)
@@ -139,6 +141,39 @@ endif()
 if(bare_output MATCHES "stale cooked asset")
     message(FATAL_ERROR
         "sidecar-less mesh falsely reported stale: ${bare_output}")
+endif()
+
+# The record names the source relative to itself, so the check finds it
+# whatever directory the cook ran in and wherever the set later moves:
+# cook from inside the work directory with relative paths, move the whole
+# folder, and load it from a third working directory.
+file(MAKE_DIRECTORY "${WORKDIR}/kit")
+file(COPY "${SRC_GLTF}" "${SRC_BIN}" DESTINATION "${WORKDIR}/kit")
+execute_process(
+    COMMAND "${ASSET_PACKER}" "kit/${gltf_name}" "kit/relative.mesh"
+    WORKING_DIRECTORY "${WORKDIR}"
+    RESULT_VARIABLE result
+    ERROR_VARIABLE relative_error
+)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "relative cook failed: ${relative_error}")
+endif()
+file(RENAME "${WORKDIR}/kit" "${WORKDIR}/moved")
+file(APPEND "${WORKDIR}/moved/${gltf_name}" "\n")
+file(MAKE_DIRECTORY "${WORKDIR}/elsewhere")
+execute_process(
+    COMMAND "${STALE_HOST}" "${WORKDIR}/moved/relative.mesh"
+    WORKING_DIRECTORY "${WORKDIR}/elsewhere"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE moved_output
+    ERROR_VARIABLE moved_error
+)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "moved-set load failed: ${moved_error}")
+endif()
+if(NOT moved_output MATCHES "stale cooked asset \\(source changed")
+    message(FATAL_ERROR
+        "a moved cooked set lost its staleness check: ${moved_output}")
 endif()
 
 file(REMOVE_RECURSE "${WORKDIR}")

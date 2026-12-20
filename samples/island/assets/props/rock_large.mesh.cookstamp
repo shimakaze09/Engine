@@ -1,13 +1,13 @@
 SCHEMA 5
 TOOL_VERSION 4
 SOURCE_HASH 5a443c2182acf1eb
-IMPORT_HASH 275c8a6c6a981562
+IMPORT_HASH 2766bc6c6aa0bedd
 PLATFORM Any
 SOURCE_GUID 9d97fb9b-10b8-406a-abfa-c260417c5693
 DEP_HASH 6d92d8e89b3e5695 rock_large.bin
 OUTPUT a7b21e3ad7e6a837 rock_large.mesh
 ASSET 432408a2e33116bc rock_large.mesh
-OUTPUT 1c53bd9156dcc02c rock_large.mesh.cookmeta
+OUTPUT 6cd79bff94432226 rock_large.mesh.cookmeta
 OUTPUT a2a95df7e2ae2c08 rock_large.mesh.hull
 OUTPUT 0ae4c64ca4b2d8b5 .thumbnails/rock_large.mesh.png
-OUTPUT 226460d2964b04b7 .thumbnails/rock_large.mesh.checksum
+OUTPUT 00a16f3cbacaf46c .thumbnails/rock_large.mesh.checksum

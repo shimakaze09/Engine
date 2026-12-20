@@ -3,6 +3,8 @@
 engine_add_executable_target(asset_packer
     SOURCES
     main.cpp
+    asset_move.cpp
+    asset_move.h
     importer.cpp
     importer.h
     gltf_importer.cpp

@@ -45,9 +45,6 @@
    "find_or_insert": {
     "nesting": [5]
    },
-   "read_meta_source_record": {
-    "lines": [68]
-   },
    "validate_stamp_outputs": {
     "cognitive": [57],
     "lines": [187]
