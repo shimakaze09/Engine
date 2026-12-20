@@ -1,7 +1,8 @@
 // Implements the mount walk behind register_mounted_assets: a recursive
 // directory iteration over one mount's OS root that classifies each file
 // by the asset type table and registers the runtime forms under their
-// virtual paths. Cold path: filesystem iteration and its allocations are
+// virtual paths. register_cook_outputs runs the same per-file step over
+// the outputs one cook stamp lists. Cold path: filesystem iteration and its allocations are
 // acceptable here and nowhere on a frame.
 
 #include "engine/content/asset_catalog.h"
@@ -204,11 +205,12 @@ std::vector<RegisteredEntry> snapshot_prior_refs(const AssetCatalog *catalog) {
   return prior;
 }
 
-/// Names every asset this walk registered whose identity an asset of an
-/// earlier mount already holds, and returns how many there were. Two
-/// mounts are separate directories, so a GUID in both is a copied
-/// sidecar, and a reference to it would resolve to whichever was
-/// catalogued first.
+/// Names every asset this registration added whose identity an asset the
+/// catalog held before it already holds, and returns how many there were.
+/// For a mount walk that asset is in an earlier mount, and two mounts are
+/// separate directories, so a GUID in both is a copied sidecar; for one
+/// cook it is anywhere. Either way a reference to it would resolve to
+/// whichever was catalogued first.
 std::size_t
 report_refs_held_elsewhere(const std::vector<RegisteredEntry> &prior,
                            const std::vector<RegisteredEntry> &registered) {
@@ -227,9 +229,9 @@ report_refs_held_elsewhere(const std::vector<RegisteredEntry> &prior,
     }
     char message[512] = {};
     std::snprintf(message, sizeof(message),
-                  "asset catalog: claims the identity of %s, from another "
-                  "mount; give one of them a new identity rather than "
-                  "letting references resolve to whichever indexed first",
+                  "asset catalog: claims the identity %s already holds; "
+                  "give one of them a new identity rather than letting "
+                  "references resolve to whichever indexed first",
                   found->virtualPath.c_str());
     core::log_path_diagnostic(core::LogLevel::Error, "assets",
                               entry.virtualPath.c_str(), message);
@@ -276,28 +278,174 @@ report_case_collisions(const std::vector<RegisteredEntry> &entries) {
   return offenders;
 }
 
-/// Logs what the walk of the mount at `mountPrefix` did, and an Error
-/// summing up why it did not index cleanly when it did not.
+/// Logs what registering `what` (a mount, or one cook's stamp) did, and
+/// an Error summing up why it did not index cleanly when it did not.
 void log_mount_summary(const MountRegistration &result,
-                       const char *mountPrefix) noexcept {
-  char message[192] = {};
+                       const char *what) noexcept {
+  char message[384] = {};
   std::snprintf(message, sizeof(message),
                 "asset catalog: %zu registered, %zu already known, %zu "
-                "skipped, %zu refused under '%s'",
+                "skipped, %zu refused from '%s'",
                 result.registered, result.alreadyKnown, result.skipped,
-                result.refused, mountPrefix);
+                result.refused, what);
   core::log_message(core::LogLevel::Trace, "assets", message);
   if (!result.ok) {
-    char failure[320] = {};
+    char failure[512] = {};
     std::snprintf(failure, sizeof(failure),
                   "asset catalog: '%s' did not index cleanly: %zu refused, "
                   "%zu without an identity, %zu claiming a duplicate, %zu "
                   "colliding only by case. Every offending path is named "
                   "above.",
-                  mountPrefix, result.refused, result.unidentified,
+                  what, result.refused, result.unidentified,
                   result.duplicateRefs, result.caseCollisions);
     core::log_message(core::LogLevel::Error, "assets", failure);
   }
+}
+
+/// Where a registration puts what it finds: the catalog, the mount its
+/// paths are named under, and which cook produced which output.
+struct CatalogueTarget final {
+  AssetCatalog *catalog = nullptr;
+  const char *mountPrefix = nullptr;
+  const ProvenanceIndex *provenance = nullptr;
+};
+
+/// What a registration has done so far, and every file it added, kept
+/// for the identity validation it runs once it has seen them all.
+struct RegistrationTally final {
+  MountRegistration result{};
+  std::vector<RegisteredEntry> registered{};
+};
+
+/// A file's record as the catalog will hold it, its author's labels, and
+/// why it has no identity when it has none.
+struct DescribedFile final {
+  AssetMetadata metadata{};
+  AssetLabels labels{};
+  const char *unidentifiedWhy = nullptr;
+};
+
+/// Builds the record of the file at `osPath`, `generic` below the mount's
+/// root, classified as `classification`. False when it cannot be recorded
+/// whole: its virtual path does not fit, or names no id.
+bool describe_file(const CatalogueTarget &target,
+                   const std::filesystem::path &osPath,
+                   const std::string &generic,
+                   const AssetClassification &classification,
+                   DescribedFile *out) noexcept {
+  AssetMetadata &metadata = out->metadata;
+  const int written =
+      std::snprintf(metadata.filePath.data(), metadata.filePath.size(),
+                    "%s/%s", target.mountPrefix, generic.c_str());
+  if ((written < 0) ||
+      (static_cast<std::size_t>(written) >= metadata.filePath.size())) {
+    // An identity that does not fit whole would name a different asset.
+    core::log_path_diagnostic(core::LogLevel::Warning, "assets",
+                              generic.c_str(),
+                              "asset catalog: the path is too long to "
+                              "record under the mount; the asset is not "
+                              "catalogued");
+    return false;
+  }
+  metadata.assetId = make_asset_id_from_path(metadata.filePath.data());
+  metadata.typeTag = classification.tag;
+  metadata.ref =
+      resolve_authored_ref(osPath, generic, classification, *target.provenance,
+                           &out->labels, &out->unidentifiedWhy);
+  // The author's labels become the record's tags. Only added, never
+  // cleared: a record a loader registered first keeps tags of its own.
+  for (std::size_t i = 0U; i < out->labels.count; ++i) {
+    static_cast<void>(
+        asset_metadata_add_tag(&metadata, out->labels.names[i].data()));
+  }
+  if (metadata.assetId == kInvalidAssetId) {
+    return false;
+  }
+  // Whatever a cook stamp claims carries the edges it recorded; an
+  // authored file has none, so the lookup finds nothing for it.
+  add_cook_dependencies(*target.provenance, generic, &metadata);
+  return true;
+}
+
+/// Adds the described file to the catalog unless its id has a record,
+/// and counts the outcome in `tally`.
+void insert_file(const CatalogueTarget &target, const DescribedFile &file,
+                 RegistrationTally *tally) {
+  MountRegistration &result = tally->result;
+  const AssetMetadata &metadata = file.metadata;
+  const CatalogInsert insert =
+      register_asset_metadata_if_absent(target.catalog, metadata);
+  if (insert == CatalogInsert::AlreadyKnown) {
+    for (std::size_t i = 0U; i < file.labels.count; ++i) {
+      static_cast<void>(add_asset_tag(target.catalog, metadata.assetId,
+                                      file.labels.names[i].data()));
+    }
+    ++result.alreadyKnown;
+    return;
+  }
+  if (insert == CatalogInsert::Refused) {
+    char problem[192] = {};
+    std::snprintf(problem, sizeof(problem),
+                  "asset catalog: the catalog holds its limit of %zu "
+                  "records, or has no memory for more; this asset is not "
+                  "catalogued",
+                  target.catalog->recordLimit);
+    core::log_path_diagnostic(core::LogLevel::Warning, "assets",
+                              metadata.filePath.data(), problem);
+    ++result.refused;
+    return;
+  }
+  ++result.registered;
+  tally->registered.push_back(
+      RegisteredEntry{std::string(metadata.filePath.data()), metadata.ref});
+  if (file.unidentifiedWhy != nullptr) {
+    char problem[320] = {};
+    std::snprintf(problem, sizeof(problem), "asset catalog: this asset %s",
+                  file.unidentifiedWhy);
+    core::log_path_diagnostic(core::LogLevel::Error, "assets",
+                              metadata.filePath.data(), problem);
+    ++result.unidentified;
+  }
+}
+
+/// Catalogues the file at `osPath`, `generic` below the mount's root with
+/// '/' separators: a hidden path or a form the runtime does not load is
+/// skipped, anything else is described and inserted.
+void catalogue_file(const CatalogueTarget &target,
+                    const std::filesystem::path &osPath,
+                    const std::string &generic, RegistrationTally *tally) {
+  if (generic.empty() || is_hidden_content_path(generic.c_str())) {
+    ++tally->result.skipped;
+    return;
+  }
+  const AssetClassification classification =
+      classify_asset_path(generic.c_str());
+  if (!asset_is_runtime_form(classification)) {
+    ++tally->result.skipped;
+    return;
+  }
+  DescribedFile file{};
+  if (!describe_file(target, osPath, generic, classification, &file)) {
+    ++tally->result.refused;
+    return;
+  }
+  insert_file(target, file, tally);
+}
+
+/// Validates the identities `tally` added, against each other and against
+/// `prior`, what the catalog held before; logs the outcome as `what`'s;
+/// and returns it.
+MountRegistration finish_registration(RegistrationTally *tally,
+                                      const std::vector<RegisteredEntry> &prior,
+                                      const char *what) {
+  MountRegistration &result = tally->result;
+  result.duplicateRefs = report_duplicate_refs(tally->registered) +
+                         report_refs_held_elsewhere(prior, tally->registered);
+  result.caseCollisions = report_case_collisions(tally->registered);
+  result.ok = (result.refused == 0U) && (result.unidentified == 0U) &&
+              (result.duplicateRefs == 0U) && (result.caseCollisions == 0U);
+  log_mount_summary(result, what);
+  return result;
 }
 
 } // namespace
@@ -325,10 +473,9 @@ bool is_hidden_content_path(const char *relative) noexcept {
 MountRegistration register_mounted_assets(AssetCatalog *catalog,
                                           const char *mountPrefix,
                                           const char *osRoot) noexcept {
-  MountRegistration result{};
   if ((catalog == nullptr) || (mountPrefix == nullptr) ||
       (mountPrefix[0] == '\0') || (osRoot == nullptr) || (osRoot[0] == '\0')) {
-    return result;
+    return MountRegistration{};
   }
 
   std::error_code ec{};
@@ -340,7 +487,7 @@ MountRegistration register_mounted_assets(AssetCatalog *catalog,
                               "asset catalog: the mount's directory cannot "
                               "be walked; saved references will not resolve "
                               "until their assets load by path");
-    return result;
+    return MountRegistration{};
   }
 
   // Read once for the whole walk: the stamps say which source produced
@@ -351,12 +498,12 @@ MountRegistration register_mounted_assets(AssetCatalog *catalog,
   static_cast<void>(
       build_provenance_index(osRoot, mountPrefix, provenance.get()));
 
-  // Collected so identity can be validated across the whole mount once
-  // the walk has seen every asset, rather than per file, and against the
-  // mounts catalogued before it.
-  std::vector<RegisteredEntry> registered{};
+  // Identity is validated across the whole mount once the walk has seen
+  // every asset, rather than per file, and against the mounts catalogued
+  // before it.
   const std::vector<RegisteredEntry> prior = snapshot_prior_refs(catalog);
-
+  const CatalogueTarget target{catalog, mountPrefix, provenance.get()};
+  RegistrationTally tally{};
   const std::filesystem::recursive_directory_iterator end{};
   for (; it != end; it.increment(ec)) {
     if (ec) {
@@ -372,95 +519,51 @@ MountRegistration register_mounted_assets(AssetCatalog *catalog,
     }
     const std::filesystem::path relative =
         std::filesystem::relative(entry.path(), root, kindEc);
-    if (kindEc || relative.empty() ||
-        is_hidden_content_path(relative.generic_string().c_str())) {
-      ++result.skipped;
+    if (kindEc) {
+      ++tally.result.skipped;
       continue;
     }
-    const std::string generic = relative.generic_string();
-    const AssetClassification classification =
-        classify_asset_path(generic.c_str());
-    if (!asset_is_runtime_form(classification)) {
-      ++result.skipped;
-      continue;
-    }
+    catalogue_file(target, entry.path(), relative.generic_string(), &tally);
+  }
+  return finish_registration(&tally, prior, mountPrefix);
+}
 
-    AssetMetadata metadata{};
-    const int written =
-        std::snprintf(metadata.filePath.data(), metadata.filePath.size(),
-                      "%s/%s", mountPrefix, generic.c_str());
-    if ((written < 0) ||
-        (static_cast<std::size_t>(written) >= metadata.filePath.size())) {
-      // An identity that does not fit whole would name a different asset.
-      core::log_path_diagnostic(core::LogLevel::Warning, "assets",
-                                generic.c_str(),
-                                "asset catalog: the path is too long to "
-                                "record under the mount; the asset is not "
-                                "catalogued");
-      ++result.refused;
-      continue;
-    }
-    metadata.assetId = make_asset_id_from_path(metadata.filePath.data());
-    metadata.typeTag = classification.tag;
-    const char *unidentifiedWhy = nullptr;
-    AssetLabels labels{};
-    metadata.ref = resolve_authored_ref(entry.path(), generic, classification,
-                                        *provenance, &labels, &unidentifiedWhy);
-    // The author's labels become the record's tags. Only added, never
-    // cleared: a record a loader registered first keeps tags of its own.
-    for (std::size_t i = 0U; i < labels.count; ++i) {
-      static_cast<void>(
-          asset_metadata_add_tag(&metadata, labels.names[i].data()));
-    }
-    if (metadata.assetId == kInvalidAssetId) {
-      ++result.refused;
-      continue;
-    }
-    // Whatever a cook stamp claims carries the edges it recorded; an
-    // authored file has none, so the lookup finds nothing for it.
-    add_cook_dependencies(*provenance, generic, &metadata);
-    const CatalogInsert insert =
-        register_asset_metadata_if_absent(catalog, metadata);
-    if (insert == CatalogInsert::AlreadyKnown) {
-      for (std::size_t i = 0U; i < labels.count; ++i) {
-        static_cast<void>(
-            add_asset_tag(catalog, metadata.assetId, labels.names[i].data()));
-      }
-      ++result.alreadyKnown;
-      continue;
-    }
-    if (insert == CatalogInsert::Refused) {
-      char problem[192] = {};
-      std::snprintf(problem, sizeof(problem),
-                    "asset catalog: the catalog holds its limit of %zu "
-                    "records, or has no memory for more; this asset is not "
-                    "catalogued",
-                    catalog->recordLimit);
-      core::log_path_diagnostic(core::LogLevel::Warning, "assets",
-                                metadata.filePath.data(), problem);
-      ++result.refused;
-      continue;
-    }
-    ++result.registered;
-    registered.push_back(
-        RegisteredEntry{std::string(metadata.filePath.data()), metadata.ref});
-    if (unidentifiedWhy != nullptr) {
-      char problem[320] = {};
-      std::snprintf(problem, sizeof(problem), "asset catalog: this asset %s",
-                    unidentifiedWhy);
-      core::log_path_diagnostic(core::LogLevel::Error, "assets",
-                                metadata.filePath.data(), problem);
-      ++result.unidentified;
-    }
+MountRegistration register_cook_outputs(AssetCatalog *catalog,
+                                        const char *mountPrefix,
+                                        const char *osRoot,
+                                        const char *stampOsPath) noexcept {
+  if ((catalog == nullptr) || (mountPrefix == nullptr) ||
+      (mountPrefix[0] == '\0') || (osRoot == nullptr) || (osRoot[0] == '\0') ||
+      (stampOsPath == nullptr) || (stampOsPath[0] == '\0')) {
+    return MountRegistration{};
+  }
+  const auto provenance = std::make_unique<ProvenanceIndex>();
+  if (!index_cook_stamp(stampOsPath, osRoot, mountPrefix, provenance.get())) {
+    core::log_path_diagnostic(core::LogLevel::Warning, "assets", stampOsPath,
+                              "asset catalog: the cook stamp cannot be read, "
+                              "so what the cook made is catalogued only when "
+                              "the project is next opened");
+    return MountRegistration{};
   }
 
-  result.duplicateRefs = report_duplicate_refs(registered) +
-                         report_refs_held_elsewhere(prior, registered);
-  result.caseCollisions = report_case_collisions(registered);
-  result.ok = (result.refused == 0U) && (result.unidentified == 0U) &&
-              (result.duplicateRefs == 0U) && (result.caseCollisions == 0U);
-  log_mount_summary(result, mountPrefix);
-  return result;
+  const std::vector<RegisteredEntry> prior = snapshot_prior_refs(catalog);
+  const CatalogueTarget target{catalog, mountPrefix, provenance.get()};
+  RegistrationTally tally{};
+  // An output whose path is too long to index cannot be recorded whole.
+  tally.result.refused = provenance->overflowed;
+  const std::filesystem::path root(osRoot);
+  for (const ProvenanceIndex::Entry &entry : provenance->entries) {
+    const std::filesystem::path osPath = root / entry.relativePath;
+    std::error_code ec{};
+    if (!std::filesystem::is_regular_file(osPath, ec) || ec) {
+      // The stamp is written last, so an output it names that is not there
+      // was removed since; there is nothing to catalogue.
+      ++tally.result.skipped;
+      continue;
+    }
+    catalogue_file(target, osPath, entry.relativePath, &tally);
+  }
+  return finish_registration(&tally, prior, stampOsPath);
 }
 
 const char *builtin_mesh_path(BuiltinMesh mesh) noexcept {

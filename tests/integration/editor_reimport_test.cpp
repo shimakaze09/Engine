@@ -8,7 +8,9 @@
 // previous output kept byte for byte and its mesh still serving. Requests
 // that cannot run are refused by name, and a second request for a waiting
 // source joins it. The Contents lookup, which shares the output lookup,
-// finds the same real cook (#1599). Each wait is a bounded harness
+// finds the same real cook (#1599). A source cooked for the first time is
+// in the catalog as soon as its cook succeeds, by the identity its stamp
+// records, rather than at the next project open (#1600). Each wait is a bounded harness
 // timeout; no elapsed time is asserted.
 
 #include <cstdint>
@@ -24,6 +26,8 @@
 #include <system_error>
 
 #include "editor_reimport.h"
+#include "engine/content/asset_identity.h"
+#include "engine/content/asset_sidecar.h"
 #include "engine/core/console.h"
 #include "engine/core/platform.h"
 #include "engine/engine.h"
@@ -58,6 +62,9 @@ constexpr const char *kMeshPath = "assets/props/prop.mesh";
 /// The source as an agent names it: relative to the working directory,
 /// inside the project.
 constexpr const char *kSource = "editor_reimport_project/props/prop.gltf";
+/// A second source with an identity and no cooked output: what an author
+/// has just dropped into the project.
+constexpr const char *kFreshSource = "editor_reimport_project/props/fresh.gltf";
 
 bool bridge_is_playing() noexcept { return false; }
 bool bridge_is_paused() noexcept { return false; }
@@ -148,8 +155,50 @@ std::uint32_t reimport_scaled(engine::EnginePipeline &pipeline,
   return id;
 }
 
+/// The identity the cook of the fresh source gives its mesh.
+engine::core::AssetRef fresh_mesh_ref() {
+  engine::content::AssetSidecar sidecar{};
+  if (engine::content::read_asset_sidecar(kFreshSource, &sidecar) !=
+      engine::content::SidecarReadResult::Ok) {
+    return engine::core::AssetRef{};
+  }
+  return engine::core::AssetRef{sidecar.guid,
+                                engine::content::asset_local_id("mesh")};
+}
+
+/// A source's first cook from the editor is catalogued when it succeeds
+/// (#1600), and cooking it again keeps that record.
+void check_first_cook(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
+  const engine::core::AssetRef ref = fresh_mesh_ref();
+  g_tests.check(engine::content::asset_guid_is_valid(ref.guid) &&
+                    (engine::runtime::editor_asset_id(ref) == 0U),
+                "a source never cooked has no mesh in the catalog");
+  const auto first = queue.request(kFreshSource);
+  g_tests.check(first.has_value() && run_job(pipeline, queue, *first) &&
+                    (queue.find(*first)->state == ReimportState::Succeeded),
+                "the first cook succeeds");
+  const std::uint64_t id = engine::runtime::editor_asset_id(ref);
+  char path[260] = {};
+  g_tests.check((id != 0U) &&
+                    engine::runtime::editor_asset_display_path(id, path,
+                                                               sizeof(path)) &&
+                    (std::strcmp(path, "assets/props/fresh.mesh") == 0),
+                "the first cook's mesh is catalogued under its identity");
+  char output[engine::editor::kReimportPathBytes] = {};
+  g_tests.check(engine::runtime::editor_primary_output_os_path(
+                    kFreshSource, output, sizeof(output)),
+                "the source's output is now found");
+  const auto again = queue.request(kFreshSource);
+  g_tests.check(again.has_value() && run_job(pipeline, queue, *again) &&
+                    (queue.find(*again)->state == ReimportState::Succeeded) &&
+                    (std::strcmp(queue.find(*again)->output, output) == 0) &&
+                    (engine::runtime::editor_asset_id(ref) == id),
+                "cooking it again keeps the record");
+}
+
 void run_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
   check_refusals(queue);
+  check_first_cook(pipeline, queue);
   g_tests.check(engine::runtime::editor_request_mesh_asset(kMeshPath) != 0U,
                 "the cooked mesh is requested");
   engine::math::Vec3 first{};
@@ -264,7 +313,11 @@ void run_engine() {
 
 int main() {
   set_packer_env(ENGINE_TEST_ASSET_PACKER);
+  std::error_code copyEc{};
   if (!engine::tests::write_prop_project(kProject, ENGINE_TEST_SOURCE_GLTF) ||
+      !fs::copy_file(engine::tests::prop_file(kProject, "prop.gltf"),
+                     engine::tests::prop_file(kProject, "fresh.gltf"),
+                     copyEc) ||
       (engine::tests::run_tool({ENGINE_TEST_ASSET_PACKER, "--init-meta",
                                 kProject}) != 0) ||
       (engine::tests::run_tool(

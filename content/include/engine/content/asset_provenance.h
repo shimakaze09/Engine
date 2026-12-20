@@ -69,6 +69,13 @@ struct ProvenanceIndex final {
 bool build_provenance_index(const char *osRoot, const char *mountPrefix,
                             ProvenanceIndex *out) noexcept;
 
+/// Reads the one stamp at `stampOsPath` the way build_provenance_index
+/// reads each stamp under `osRoot`: what a single finished cook produced,
+/// for cataloguing it without walking the mount again. False, the index
+/// empty, when an argument is null or empty or the stamp cannot be read.
+bool index_cook_stamp(const char *stampOsPath, const char *osRoot,
+                      const char *mountPrefix, ProvenanceIndex *out) noexcept;
+
 /// The index's record for the output at `relativePath`, or nullptr when
 /// no stamp claims it.
 const ProvenanceIndex::Entry *

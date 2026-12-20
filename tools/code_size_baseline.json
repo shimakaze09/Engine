@@ -19,12 +19,6 @@
     "lines": [75]
    }
   },
-  "content/src/asset_catalog.cpp": {
-   "register_mounted_assets": {
-    "cognitive": [34],
-    "lines": [137]
-   }
-  },
   "content/src/asset_references.cpp": {
    "collect_asset_closure": {
     "cognitive": [35],

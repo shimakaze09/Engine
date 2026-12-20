@@ -55,9 +55,11 @@ processes. Both keep the editor responsive and survive a worker's crash.
 - Each cook pays a process start, which a single reimport does not
   notice; a bulk reimport of a project would, and is a reason to let the
   packer take several sources in one run, not to link it in.
-- A source cooked for the first time is catalogued only when the project
-  is next opened, since the catalog is built by the mount walk. Placing a
-  newly imported model without a restart needs the catalog to take in a
-  cook's outputs (#1600).
+- The catalog is built by the mount walk, so a cook from the editor
+  catalogues its own outputs: when a reimport succeeds, the editor reads
+  the cook's stamp into the catalog (`content::register_cook_outputs`),
+  as Unity's asset database refresh takes in one changed asset rather
+  than the project. A source cooked for the first time can be placed and
+  referenced at once (#1600).
 - The importers stay free to depend on what tools may, and the editor
   stays free of them.

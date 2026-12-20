@@ -108,15 +108,16 @@ DependencyRun read_dependencies(const char *text, std::size_t size,
   return run;
 }
 
-/// Reads one stamp's provenance lines into the index.
-void read_stamp(const std::filesystem::path &stampPath,
+/// Reads one stamp's provenance lines into the index; false, adding
+/// nothing, when the stamp cannot be read.
+bool read_stamp(const std::filesystem::path &stampPath,
                 const std::filesystem::path &root, const char *mountPrefix,
                 ProvenanceIndex *index) noexcept {
   static char buffer[kMaxStampBytes] = {};
   std::size_t size = 0U;
   if (core::read_whole_file(stampPath.string().c_str(), buffer, sizeof(buffer),
                             &size) != core::FileReadResult::Ok) {
-    return;
+    return false;
   }
 
   // Paths are recorded relative to the stamp's own directory, so they
@@ -163,6 +164,33 @@ void read_stamp(const std::filesystem::path &stampPath,
     }
     record(index, relative, AssetRef{sourceGuid, localId}, run);
   }
+  return true;
+}
+
+/// Empties the index for a fresh build.
+void reset_index(ProvenanceIndex *index) noexcept {
+  index->entries.clear();
+  index->dependencies.clear();
+  index->overflowed = 0U;
+}
+
+/// Sorts the index's outputs by path, so a lookup bisects rather than
+/// scanning every output the stamps named, and says how many paths were
+/// too long to record.
+void finish_index(ProvenanceIndex *index) noexcept {
+  std::sort(
+      index->entries.begin(), index->entries.end(),
+      [](const ProvenanceIndex::Entry &lhs, const ProvenanceIndex::Entry &rhs) {
+        return lhs.relativePath < rhs.relativePath;
+      });
+  if (index->overflowed > 0U) {
+    char message[192] = {};
+    std::snprintf(message, sizeof(message),
+                  "asset provenance: %zu cooked output path(s) are too long "
+                  "to record; those assets will report as unidentified",
+                  index->overflowed);
+    core::log_message(core::LogLevel::Error, "assets", message);
+  }
 }
 
 } // namespace
@@ -172,9 +200,7 @@ bool build_provenance_index(const char *osRoot, const char *mountPrefix,
   if ((osRoot == nullptr) || (osRoot[0] == '\0') || (out == nullptr)) {
     return false;
   }
-  out->entries.clear();
-  out->dependencies.clear();
-  out->overflowed = 0U;
+  reset_index(out);
 
   std::error_code ec{};
   const std::filesystem::path root(osRoot);
@@ -199,25 +225,26 @@ bool build_provenance_index(const char *osRoot, const char *mountPrefix,
                       kCookStampSuffix) != 0)) {
       continue;
     }
-    read_stamp(it->path(), root, mountPrefix, out);
+    // A stamp that cannot be read is skipped: its outputs report as
+    // unidentified in the walk rather than being guessed at.
+    static_cast<void>(read_stamp(it->path(), root, mountPrefix, out));
   }
+  finish_index(out);
+  return true;
+}
 
-  // Sorted once, so the walk looks each file up by bisection rather than
-  // by scanning every output the stamps named.
-  std::sort(
-      out->entries.begin(), out->entries.end(),
-      [](const ProvenanceIndex::Entry &lhs, const ProvenanceIndex::Entry &rhs) {
-        return lhs.relativePath < rhs.relativePath;
-      });
-
-  if (out->overflowed > 0U) {
-    char message[192] = {};
-    std::snprintf(message, sizeof(message),
-                  "asset provenance: %zu cooked output path(s) are too long "
-                  "to record; those assets will report as unidentified",
-                  out->overflowed);
-    core::log_message(core::LogLevel::Error, "assets", message);
+bool index_cook_stamp(const char *stampOsPath, const char *osRoot,
+                      const char *mountPrefix, ProvenanceIndex *out) noexcept {
+  if ((stampOsPath == nullptr) || (stampOsPath[0] == '\0') ||
+      (osRoot == nullptr) || (osRoot[0] == '\0') || (out == nullptr)) {
+    return false;
   }
+  reset_index(out);
+  if (!read_stamp(std::filesystem::path(stampOsPath),
+                  std::filesystem::path(osRoot), mountPrefix, out)) {
+    return false;
+  }
+  finish_index(out);
   return true;
 }
 
