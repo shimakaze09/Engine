@@ -323,6 +323,24 @@ MountRegistration register_mounted_assets(AssetCatalog *catalog,
                                           const char *mountPrefix,
                                           const char *osRoot) noexcept;
 
+/// Catalogues what one finished cook produced: every output the stamp at
+/// `stampOsPath` lists, under `osRoot`, mounted as `mountPrefix`. Each
+/// output gets the record register_mounted_assets would give it (the
+/// identity and dependency edges the stamp recorded), so a source cooked
+/// for the first time is referable at once rather than at the next
+/// project open, without walking the mount again. A record already held
+/// is kept and counted as already known; an output the stamp names that
+/// is not on disk is skipped. Identity is validated as the walk does,
+/// against what the catalog held before: an output claiming an identity
+/// another record holds is reported by path and clears `ok`.
+///
+/// Returns zero counts with `ok` false when an argument is null or empty
+/// or the stamp cannot be read.
+MountRegistration register_cook_outputs(AssetCatalog *catalog,
+                                        const char *mountPrefix,
+                                        const char *osRoot,
+                                        const char *stampOsPath) noexcept;
+
 /// The primitive meshes that ship with the engine under "builtin://".
 /// They carry no sidecar and no file, so no mount walk finds them; the
 /// engine builds their geometry at boot and a validator, which builds

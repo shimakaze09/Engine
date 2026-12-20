@@ -139,6 +139,15 @@ editor_establish_asset_identity(const char *osPath) noexcept;
 /// read is logged and keeps no references.
 void editor_index_document_references(const char *osPath) noexcept;
 
+/// Catalogues what the cook that wrote `outputOsPath`, a cooked output
+/// under the project's asset root, produced, from the stamp beside it
+/// (content::register_cook_outputs): a source the editor cooked for the
+/// first time can be placed and referenced at once. The editor calls it
+/// when a reimport succeeds. False when no runtime asset service is
+/// published, the stamp cannot be read, or an output was refused or
+/// claims an identity another asset holds; each is logged by path.
+bool editor_catalog_cook(const char *outputOsPath) noexcept;
+
 // --- Material editor bridge ---
 //
 // The material editor panel (editor/) never touches renderer::AssetDatabase

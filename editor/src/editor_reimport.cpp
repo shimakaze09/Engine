@@ -224,6 +224,11 @@ void ReimportQueue::finish_running(bool ended) noexcept {
   job.state = (!ended && (job.exitCode == 0)) ? ReimportState::Succeeded
                                                : ReimportState::Failed;
   log_finished(job);
+  if (job.state == ReimportState::Succeeded) {
+    // A source cooked for the first time is referable at once. A refusal
+    // or identity conflict is logged by path; the cook itself succeeded.
+    static_cast<void>(runtime::editor_catalog_cook(job.output));
+  }
 }
 
 void ReimportQueue::finish(std::uint64_t timeoutNs) noexcept {

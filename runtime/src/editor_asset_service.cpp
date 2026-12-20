@@ -14,6 +14,7 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_streaming.h"
 #include "engine/content/asset_type_table.h"
+#include "engine/content/cook_contract.h"
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
@@ -546,6 +547,30 @@ void editor_index_document_references(const char *osPath) noexcept {
   static_cast<void>(content::index_document_references(
       g_editorAssetService->catalog,
       content::make_asset_id_from_path(virtualPath)));
+}
+
+bool editor_catalog_cook(const char *outputOsPath) noexcept {
+  if ((outputOsPath == nullptr) || (outputOsPath[0] == '\0') ||
+      (g_editorAssetService == nullptr) ||
+      (g_editorAssetService->catalog == nullptr)) {
+    return false;
+  }
+  // The cook writes its stamp beside its primary output, last.
+  char stamp[640] = {};
+  const int written = std::snprintf(stamp, sizeof(stamp), "%s%s", outputOsPath,
+                                    content::kCookStampSuffix);
+  if ((written <= 0) || (static_cast<std::size_t>(written) >= sizeof(stamp))) {
+    core::log_path_diagnostic(core::LogLevel::Warning, "assets", outputOsPath,
+                              "the cook stamp's path is too long to read; "
+                              "what the cook made is catalogued only when "
+                              "the project is next opened");
+    return false;
+  }
+  const EngineConfig &config = active_config();
+  return content::register_cook_outputs(g_editorAssetService->catalog,
+                                        config.assetMount, config.assetRoot,
+                                        stamp)
+      .ok;
 }
 
 } // namespace engine::runtime

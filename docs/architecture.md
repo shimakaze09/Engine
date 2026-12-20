@@ -733,7 +733,10 @@ reaches any asset in a project of any size (`engine_unit_asset_type_query`))
 and the mount walk that fills it from the asset type table (a file a cook stamp
 lists as its output takes the identity the stamp records whatever its suffix,
 so a cooked model prefab needs no sidecar:
-`engine_unit_asset_catalog_cooked_documents`), cook contract and cook-stamp
+`engine_unit_asset_catalog_cooked_documents`; the same per-file step takes in
+one finished cook's outputs from its stamp, so the editor's Reimport catalogues
+a first cook without walking the mount again:
+`engine_unit_asset_catalog_cook_outputs`), cook contract and cook-stamp
 validation (torn, mixed, newer-schema and foreign-tool cooks are refused),
 provenance, dependency edges (a material's parent and textures, a cooked
 output's cook-stamp dependencies, and the reference index of
