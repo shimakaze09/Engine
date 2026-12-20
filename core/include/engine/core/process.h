@@ -1,4 +1,4 @@
-// Declares the engine's one child-process runner (#421): a program started
+// Declares the engine's one child-process runner: a program started
 // with an explicit argument vector and no shell between, so every argument
 // reaches it verbatim; its standard output and error inherited, discarded
 // or captured; either run to exit with a timeout and a cancel flag, or
