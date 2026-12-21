@@ -32,6 +32,19 @@ std::size_t folder_length(const char *path) noexcept {
   return (slash != nullptr) ? static_cast<std::size_t>(slash - path) : 0U;
 }
 
+/// The file name at the end of `path`, after its final '/'.
+const char *file_name(const char *path) noexcept {
+  const char *slash = std::strrchr(path, '/');
+  return (slash != nullptr) ? slash + 1 : path;
+}
+
+/// The length of `name`'s stem: everything before its last '.'.
+std::size_t stem_length(const char *name) noexcept {
+  const char *dot = std::strrchr(name, '.');
+  return (dot != nullptr) ? static_cast<std::size_t>(dot - name)
+                          : std::strlen(name);
+}
+
 /// The move's from and to paths in their canonical spelling, which is how
 /// a record stores its path.
 struct CanonicalMove final {
@@ -69,6 +82,32 @@ bool carries(const CanonicalMove &canonical, const AssetMove &move,
          (std::strncmp(path, canonical.from, folder) == 0);
 }
 
+/// Writes where the move puts the cooked output at canonical `path`: where
+/// its source went, named after the source's new name. A moved source
+/// keeps its name, so its outputs keep theirs; a renamed one's outputs
+/// swap the old stem their names start with for the new one, as the
+/// packer's cook under the new name names them. False when an output of a
+/// renamed source is not named after it.
+int output_destination(const CanonicalMove &canonical, const char *path,
+                       RecordPath &out) noexcept {
+  const int folder = static_cast<int>(folder_length(canonical.to));
+  const char *name = file_name(path);
+  const char *fromName = file_name(canonical.from);
+  const char *toName = file_name(canonical.to);
+  if (std::strcmp(fromName, toName) == 0) {
+    return std::snprintf(out, sizeof(out), "%.*s/%s", folder, canonical.to,
+                         name);
+  }
+  const std::size_t fromStem = stem_length(fromName);
+  if ((std::strncmp(name, fromName, fromStem) != 0) ||
+      (name[fromStem] != '.')) {
+    return 0;
+  }
+  return std::snprintf(out, sizeof(out), "%.*s/%.*s%s", folder, canonical.to,
+                       static_cast<int>(stem_length(toName)), toName,
+                       name + fromStem);
+}
+
 /// Writes where the move puts the record at canonical `path`; false when
 /// that does not fit a record.
 bool destination(const CanonicalMove &canonical, const AssetMove &move,
@@ -80,10 +119,7 @@ bool destination(const CanonicalMove &canonical, const AssetMove &move,
   } else if (std::strcmp(path, canonical.from) == 0) {
     written = std::snprintf(out, sizeof(out), "%s", canonical.to);
   } else {
-    // An output keeps its name and goes where its source went.
-    written = std::snprintf(out, sizeof(out), "%.*s/%s",
-                            static_cast<int>(folder_length(canonical.to)),
-                            canonical.to, path + folder_length(path) + 1U);
+    written = output_destination(canonical, path, out);
   }
   return (written > 0) && (static_cast<std::size_t>(written) < sizeof(out));
 }
@@ -216,7 +252,9 @@ AssetRelocationReport relocate_moved_assets(content::AssetCatalog *catalog,
     }
     RecordPath to = {};
     if (!destination(canonical, move, path, to)) {
-      log_refused(record.assetId, canonical.to, "its new path is too long");
+      log_refused(record.assetId, canonical.to,
+                  "its new path is too long, or it is not named after its "
+                  "source");
       ++report.refused;
       continue;
     }

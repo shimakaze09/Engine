@@ -11,7 +11,9 @@
 // written, the scene is put back and the script moved back. A folder
 // moves the same way, rewriting what names anything in it. Moves that
 // would break something are refused with nothing changed: a path leaving
-// the project, nothing at the path, and a rename. Each wait is a bounded
+// the project, nothing at the path, and a rename into another folder
+// (engine_integration_editor_asset_rename covers a rename in place). Each
+// wait is a bounded
 // harness timeout; no elapsed time is asserted.
 
 #include <cstdint>

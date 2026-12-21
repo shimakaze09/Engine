@@ -27,7 +27,8 @@ namespace engine::runtime {
 struct AssetMove final {
   /// Where the file or folder was.
   const char *fromVirtualPath = nullptr;
-  /// Where it is now: for a file, the same name in another folder.
+  /// Where it is now: for a file, the same name in another folder, or a
+  /// new name in the same folder, which its cooked outputs take too.
   const char *toVirtualPath = nullptr;
   /// A file's sidecar GUID, which its cooked outputs carry and so move
   /// with it; nil for a folder, or a file with no identity.
@@ -48,8 +49,10 @@ struct AssetRelocationReport final {
 /// Writes to `out` where the move puts the asset a document names as
 /// `virtualPath`, in canonical spelling: anything under a moved folder,
 /// or a moved file, catalogued or not, and the cooked outputs beside it
-/// that carry its identity. False when the move does not carry it, or the new path does
-/// not fit. Ask it before the move: it reads the record at the old path.
+/// that carry its identity, each renamed with a renamed source (the old
+/// stem its name starts with becomes the new one). False when the move
+/// does not carry it, or the new path does not fit. Ask it before the
+/// move: it reads the record at the old path.
 bool moved_asset_path(const content::AssetCatalog &catalog,
                       const AssetMove &move, const char *virtualPath,
                       char *out, std::size_t outSize) noexcept;

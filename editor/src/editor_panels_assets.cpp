@@ -174,8 +174,9 @@ void draw_new_asset_prompt() noexcept {
 }
 
 /// Context menu for one browsed entry: Open, Show in Folder, Move To,
-/// Copy Reference and Find Usages. A part of a source (a cooked output)
-/// moves only with its source, so it offers no Move To.
+/// Rename, Copy Reference and Find Usages. A part of a source (a cooked
+/// output) moves and is named only with its source, so it offers neither
+/// Move To nor Rename.
 void draw_context_menu(const AssetIndexEntry &entry) noexcept {
   if (!ImGui::BeginPopupContextItem()) {
     return;
@@ -189,6 +190,10 @@ void draw_context_menu(const AssetIndexEntry &entry) noexcept {
   if ((entry.parent == kNoAssetEntry) && ImGui::MenuItem("Move To...")) {
     open_asset_move_prompt(&editor_session().contentBrowser.movePrompt,
                            entry.osPath);
+  }
+  if ((entry.parent == kNoAssetEntry) && ImGui::MenuItem("Rename...")) {
+    open_asset_rename_prompt(&editor_session().contentBrowser.movePrompt,
+                             entry.osPath);
   }
   if (ImGui::MenuItem("Copy Reference")) {
     const char *reference =
@@ -450,6 +455,10 @@ void draw_folder_row(const char *folderOsPath, bool grid, bool first) noexcept {
     if (ImGui::MenuItem("Move To...")) {
       open_asset_move_prompt(&editor_session().contentBrowser.movePrompt,
                              folderOsPath);
+    }
+    if (ImGui::MenuItem("Rename...")) {
+      open_asset_rename_prompt(&editor_session().contentBrowser.movePrompt,
+                               folderOsPath);
     }
     draw_create_menu(folderOsPath);
     ImGui::EndPopup();
