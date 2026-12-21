@@ -25,8 +25,9 @@ namespace {
 
 constexpr const char *kLogChannel = "editor.move";
 
-/// A catalogued document's virtual path, the size the catalog keeps.
-constexpr std::size_t kVirtualPathBytes = 260U;
+/// A candidate document's virtual path: wide enough for the open scene's,
+/// which need not fit the catalog's narrower limit.
+constexpr std::size_t kVirtualPathBytes = kMoveDocumentPathBytes;
 
 bool map_moved(const char *path, char *out, std::size_t size,
                void *user) noexcept {
