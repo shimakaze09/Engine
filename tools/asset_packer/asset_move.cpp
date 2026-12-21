@@ -1,8 +1,9 @@
 // Implements `asset_packer --move` (asset_move.h): plans the files a move
-// carries, refuses one that would leave a cook stamp and a dependency it
-// names relatively on different sides, then copies every file, recooks a
-// renamed source under its new name, and removes the origin only once the
-// destination is whole.
+// carries, refuses one that would part a source from a dependency it
+// names relatively, then copies every file, a cook stamp recording the
+// dependencies that stay from its new folder, recooks a renamed source
+// under its new name, and removes the origin only once the destination
+// is whole.
 
 #include "asset_move.h"
 
@@ -11,15 +12,17 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <set>
+#include <map>
 #include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
 
 #include "engine/content/asset_sidecar.h"
+#include "engine/content/asset_type_table.h"
 #include "engine/content/cook_contract.h"
 #include "engine/core/atomic_file.h"
+#include "importer.h"
 #include "packer_shared.h"
 
 namespace engine::tools {
@@ -49,8 +52,12 @@ struct RenamedCook final {
 /// it creates and empties.
 struct MovePlan final {
   std::vector<std::pair<fs::path, fs::path>> files{};
-  /// Normalized origins, to find whether a file is carried.
-  std::set<std::string> carried{};
+  /// Each normalized origin's destination, to find whether a file is
+  /// carried and where to.
+  std::map<std::string, fs::path> carried{};
+  /// The importer that wrote each carried cook stamp, by normalized path,
+  /// where the source it carries says so.
+  std::map<std::string, const Importer *> stampImporters{};
   /// Origin directories of a folder move, parents first.
   std::vector<fs::path> originDirectories{};
   /// A rename's cooks under the new name, and the old cooked sets it
@@ -65,7 +72,7 @@ struct MovePlan final {
 void plan_file(MovePlan *plan, const fs::path &from, const fs::path &to) {
   std::error_code ec{};
   if (!fs::is_regular_file(from, ec) ||
-      !plan->carried.insert(normal(from)).second) {
+      !plan->carried.emplace(normal(from), fs::path(normal(to))).second) {
     return;
   }
   plan->files.emplace_back(from, fs::path(normal(to)));
@@ -177,26 +184,62 @@ void plan_read_parts(MovePlan *plan, const StampFiles &named,
   }
 }
 
+/// Writes `from`'s sidecar GUID as text to `guid`, empty unless the
+/// sidecar reads.
+content::SidecarReadResult sidecar_guid(const fs::path &from,
+                                        std::string *guid) {
+  content::AssetSidecar sidecar{};
+  char text[content::kAssetGuidTextLength + 1U] = {};
+  guid->clear();
+  const content::SidecarReadResult read =
+      content::read_asset_sidecar(from.string().c_str(), &sidecar);
+  if (read != content::SidecarReadResult::Ok) {
+    return read;
+  }
+  if (!content::format_asset_guid(sidecar.guid, text, sizeof(text))) {
+    return content::SidecarReadResult::Malformed;
+  }
+  *guid = text;
+  return read;
+}
+
+/// The importer that cooks `source`, or nullptr when none does.
+const Importer *source_importer(const fs::path &source) {
+  const content::AssetClassification type =
+      content::classify_asset_path(source.string().c_str());
+  return type.source ? find_importer(type.tag) : nullptr;
+}
+
+/// The cook stamps `source`'s GUID produced, in the folder its importer
+/// cooks to.
+std::vector<fs::path> source_stamps(const fs::path &source,
+                                    const std::string &guid) {
+  const Importer *importer = source_importer(source);
+  fs::path folder = source.parent_path();
+  if (importer != nullptr) {
+    folder = (folder / importer->cookedFolder).lexically_normal();
+  }
+  std::vector<fs::path> stamps{};
+  for (const fs::path &stamp : stamps_in(folder)) {
+    if (stamp_source_guid(stamp) == guid) {
+      stamps.push_back(stamp);
+    }
+  }
+  return stamps;
+}
+
 /// Writes `from`'s sidecar GUID as text to `guid`, empty when it has no
 /// sidecar: a file with none (a glTF's buffer) has no identity and so no
 /// cooked set. Refused when the sidecar cannot be read, since its cooked
 /// set cannot be told apart.
 bool read_source_guid(MovePlan *plan, const fs::path &from, std::string *guid) {
-  content::AssetSidecar sidecar{};
-  char text[content::kAssetGuidTextLength + 1U] = {};
-  const content::SidecarReadResult read =
-      content::read_asset_sidecar(from.string().c_str(), &sidecar);
-  if (read == content::SidecarReadResult::Absent) {
-    guid->clear();
+  const content::SidecarReadResult read = sidecar_guid(from, guid);
+  if ((read == content::SidecarReadResult::Ok) ||
+      (read == content::SidecarReadResult::Absent)) {
     return true;
   }
-  if ((read != content::SidecarReadResult::Ok) ||
-      !content::format_asset_guid(sidecar.guid, text, sizeof(text))) {
-    plan->refusal = from.generic_string() + ".meta cannot be read";
-    return false;
-  }
-  *guid = text;
-  return true;
+  plan->refusal = from.generic_string() + ".meta cannot be read";
+  return false;
 }
 
 /// Reads the stamp a cook of `from` wrote, refusing one this packer does
@@ -212,8 +255,9 @@ bool read_source_stamp(MovePlan *plan, const fs::path &stamp,
   return false;
 }
 
-/// Adds the stamps beside `from` that its GUID produced, each with every
-/// output it lists and the parts its cook read.
+/// Adds the stamps `from`'s GUID produced, beside it or in the folder its
+/// importer cooks to, each with every output it lists and the parts its
+/// cook read.
 bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
                       const fs::path &toDir) {
   std::string guid{};
@@ -221,11 +265,8 @@ bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
     return plan->refusal.empty();
   }
   const fs::path fromDir = from.parent_path();
-  for (const fs::path &stamp : stamps_in(fromDir)) {
+  for (const fs::path &stamp : source_stamps(from, guid)) {
     StampFiles named{};
-    if (stamp_source_guid(stamp) != guid) {
-      continue;
-    }
     if (!read_source_stamp(plan, stamp, from, &named)) {
       return false;
     }
@@ -235,7 +276,8 @@ bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
       plan_file(plan, output.path, toDir / relative);
     }
     plan_read_parts(plan, named, fromDir, toDir);
-    plan_file(plan, stamp, toDir / stamp.filename());
+    plan_file(plan, stamp, toDir / stamp.lexically_relative(fromDir));
+    plan->stampImporters[normal(stamp)] = source_importer(from);
   }
   return true;
 }
@@ -286,19 +328,16 @@ bool plan_renamed_cook(MovePlan *plan, const fs::path &stamp,
   return true;
 }
 
-/// Plans the cooks a rename makes: one per stamp beside `from` that its
-/// GUID produced, as a move carries them.
+/// Plans the cooks a rename makes: one per stamp `from`'s GUID produced,
+/// as a move carries them.
 bool plan_renamed_cooks(MovePlan *plan, const fs::path &from,
                         const fs::path &to) {
   std::string guid{};
   if (!read_source_guid(plan, from, &guid) || guid.empty()) {
     return plan->refusal.empty();
   }
-  for (const fs::path &stamp : stamps_in(from.parent_path())) {
+  for (const fs::path &stamp : source_stamps(from, guid)) {
     StampFiles named{};
-    if (stamp_source_guid(stamp) != guid) {
-      continue;
-    }
     if (!read_source_stamp(plan, stamp, from, &named) ||
         !plan_renamed_cook(plan, stamp, named, from, to)) {
       return false;
@@ -340,6 +379,22 @@ bool plan_source_move(MovePlan *plan, const fs::path &from,
                 : plan_cooked_sets(plan, from, toDir);
 }
 
+/// Records the importer that wrote each cook stamp of each source a
+/// folder move carries.
+void note_stamp_importers(MovePlan *plan) {
+  for (const auto &[from, to] : plan->files) {
+    const Importer *importer = source_importer(from);
+    std::string guid{};
+    if ((importer == nullptr) ||
+        (sidecar_guid(from, &guid) != content::SidecarReadResult::Ok)) {
+      continue;
+    }
+    for (const fs::path &stamp : source_stamps(from, guid)) {
+      plan->stampImporters[normal(stamp)] = importer;
+    }
+  }
+}
+
 /// Plans a folder move: every file under it and its own sidecar.
 bool plan_folder_move(MovePlan *plan, const fs::path &from,
                       const fs::path &to) {
@@ -368,6 +423,7 @@ bool plan_folder_move(MovePlan *plan, const fs::path &from,
   }
   plan_file(plan, fs::path(from.generic_string() + ".meta"),
             fs::path(to.generic_string() + ".meta"));
+  note_stamp_importers(plan);
   return true;
 }
 
@@ -379,8 +435,22 @@ bool named_relatively(const fs::path &stamp, const std::string &dependency) {
          fs::absolute(fs::path(dependency), ec).root_name();
 }
 
+/// True when the source of the stamp at `stamp` names its dependencies
+/// itself, so must keep finding them where it did; false when its
+/// importer finds them, so the moved stamp records them again. A stamp
+/// whose importer the move does not know is taken to name them.
+bool source_names_dependencies(const MovePlan &plan, const fs::path &stamp) {
+  const auto it = plan.stampImporters.find(normal(stamp));
+  return (it == plan.stampImporters.end()) || (it->second == nullptr) ||
+         it->second->sourceNamesDependencies;
+}
+
 /// Refuses the plan when a stamp under `root` and a dependency it names
-/// relatively end up on different sides of the move.
+/// relatively end up on different sides of the move, unless the stamp
+/// moves and its importer finds that dependency itself: the stamp is then
+/// recorded again from its new folder (copy_file_atomically). A stamp
+/// left behind by a dependency that moves is always refused, since
+/// nothing rewrites it.
 bool check_dependencies(MovePlan *plan, const fs::path &root) {
   std::error_code ec{};
   for (fs::recursive_directory_iterator it(root, ec), end; !ec && (it != end);
@@ -395,7 +465,8 @@ bool check_dependencies(MovePlan *plan, const fs::path &root) {
       const bool dependencyMoves =
           plan->carried.count(normal(dependency.path)) != 0U;
       if ((stampMoves != dependencyMoves) &&
-          named_relatively(it->path(), dependency.path)) {
+          named_relatively(it->path(), dependency.path) &&
+          (dependencyMoves || source_names_dependencies(*plan, it->path()))) {
         plan->refusal = it->path().generic_string() + " names " +
                         fs::path(dependency.path).generic_string() +
                         " relative to itself, and only one of them would "
@@ -450,15 +521,48 @@ bool build_plan(MovePlan *plan, const fs::path &from, const fs::path &to,
          check_dependencies(plan, root);
 }
 
-bool copy_file_atomically(const fs::path &from, const fs::path &to) {
+/// Reads the whole of `from` into `bytes`.
+bool read_bytes(const fs::path &from, std::string *bytes) {
   std::ifstream in(from, std::ios::binary | std::ios::ate);
   const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
   if (size < 0) {
     return false;
   }
-  std::vector<char> bytes(static_cast<std::size_t>(size));
+  bytes->resize(static_cast<std::size_t>(size));
   in.seekg(0);
-  if (!in.read(bytes.data(), size) || (in.gcount() != size)) {
+  return (size == 0) || (in.read(bytes->data(), size) && (in.gcount() == size));
+}
+
+/// The bytes the move writes at `to` for `from`: its own, except that a
+/// cook stamp this packer reads records its dependencies again from its
+/// new folder, each at the path the move gives it, so a stamp that moves
+/// away from the engine shaders it was cooked against still names them.
+/// Every other line, the outputs and every hash, is kept.
+bool moved_bytes(const MovePlan &plan, const fs::path &from, const fs::path &to,
+                 std::string *bytes) {
+  StampFiles named{};
+  if (!has_suffix(from, content::kCookStampSuffix) ||
+      !read_stamp_files(from, &named)) {
+    return read_bytes(from, bytes);
+  }
+  const std::size_t suffix = std::strlen(content::kCookStampSuffix);
+  std::string output = from.string();
+  std::string toOutput = to.string();
+  output.resize(output.size() - suffix);
+  toOutput.resize(toOutput.size() - suffix);
+  return relocate_cook_stamp(
+      output.c_str(), toOutput.c_str(),
+      [&plan](const std::string &dependency) {
+        const auto it = plan.carried.find(normal(dependency));
+        return (it != plan.carried.end()) ? it->second.string() : dependency;
+      },
+      bytes);
+}
+
+bool copy_file_atomically(const MovePlan &plan, const fs::path &from,
+                          const fs::path &to) {
+  std::string bytes{};
+  if (!moved_bytes(plan, from, to, &bytes)) {
     return false;
   }
   static const char kEmpty = '\0';
@@ -517,7 +621,7 @@ bool make_parents(const fs::path &file, Written *written) {
 /// removes what it wrote.
 bool copy_all(const MovePlan &plan, Written *written) {
   for (const auto &[from, to] : plan.files) {
-    if (!make_parents(to, written) || !copy_file_atomically(from, to)) {
+    if (!make_parents(to, written) || !copy_file_atomically(plan, from, to)) {
       std::fprintf(stderr, "error: could not copy %s to %s; nothing moved\n",
                    from.string().c_str(), to.string().c_str());
       roll_back(*written);
@@ -529,14 +633,18 @@ bool copy_all(const MovePlan &plan, Written *written) {
 }
 
 /// Cooks the renamed source `to` once per cooked set it had, through the
-/// same cook the command line runs; on a failure removes what the cooks
-/// wrote, each a path that did not exist before (check_destinations).
-bool recook_renamed(const MovePlan &plan, const fs::path &to, char *program) {
+/// same cook the command line runs, with the toolchain flags the move was
+/// given (a surface's); on a failure removes what the cooks wrote, each a
+/// path that did not exist before (check_destinations).
+bool recook_renamed(const MovePlan &plan, const fs::path &to, char *program,
+                    const std::vector<char *> &cookFlags) {
   std::string source = to.string();
   for (const RenamedCook &cook : plan.recooks) {
     std::string output = cook.output.string();
-    char *args[] = {program, source.data(), output.data(), nullptr};
-    if (run_cook(3, args) == 0) {
+    std::vector<char *> args{program, source.data(), output.data()};
+    args.insert(args.end(), cookFlags.begin(), cookFlags.end());
+    args.push_back(nullptr);
+    if (run_cook(static_cast<int>(args.size() - 1U), args.data()) == 0) {
       continue;
     }
     std::fprintf(stderr,
@@ -592,9 +700,22 @@ bool remove_origins(const MovePlan &plan) {
   return complete;
 }
 
-/// Reads `--move <from> <to> [--root <dir>]`; false on any other shape.
+/// True when `flag` is one of the cook's shader toolchain flags, which a
+/// rename passes to its recook.
+bool is_toolchain_flag(const char *flag) {
+  for (const char *known :
+       {"--shaderc", "--shader-include", "--engine-shaders", "--profiles"}) {
+    if (std::strcmp(flag, known) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Reads `--move <from> <to> [--root <dir>]` and the toolchain flags,
+/// each with its value, into `cookFlags`; false on any other shape.
 bool parse_move_arguments(int argc, char **argv, fs::path *from, fs::path *to,
-                          fs::path *root) {
+                          fs::path *root, std::vector<char *> *cookFlags) {
   int at = 1;
   while ((at < argc) && (std::strcmp(argv[at], "--move") != 0)) {
     ++at;
@@ -612,10 +733,16 @@ bool parse_move_arguments(int argc, char **argv, fs::path *from, fs::path *to,
   }
   *root = from->parent_path();
   for (int i = at + 3; i < argc; i += 2) {
-    if ((std::strcmp(argv[i], "--root") != 0) || ((i + 1) >= argc)) {
+    if ((i + 1) >= argc) {
       return false;
     }
-    *root = fs::path(normal(argv[i + 1]));
+    if (is_toolchain_flag(argv[i])) {
+      cookFlags->insert(cookFlags->end(), {argv[i], argv[i + 1]});
+    } else if (std::strcmp(argv[i], "--root") == 0) {
+      *root = fs::path(normal(argv[i + 1]));
+    } else {
+      return false;
+    }
   }
   return true;
 }
@@ -626,9 +753,10 @@ int run_asset_move(int argc, char **argv) {
   fs::path from{};
   fs::path to{};
   fs::path root{};
-  if (!parse_move_arguments(argc, argv, &from, &to, &root)) {
-    std::fprintf(stderr,
-                 "usage: asset_packer --move <from> <to> [--root <dir>]\n");
+  std::vector<char *> cookFlags{};
+  if (!parse_move_arguments(argc, argv, &from, &to, &root, &cookFlags)) {
+    std::fprintf(stderr, "usage: asset_packer --move <from> <to> "
+                         "[--root <dir>] [<a surface's toolchain flags>]\n");
     return kMoveUsage;
   }
   MovePlan plan{};
@@ -641,7 +769,7 @@ int run_asset_move(int argc, char **argv) {
   if (!copy_all(plan, &written)) {
     return kMoveCopyFailed;
   }
-  if (!recook_renamed(plan, to, argv[0])) {
+  if (!recook_renamed(plan, to, argv[0], cookFlags)) {
     roll_back(written);
     return kMoveCookFailed;
   }

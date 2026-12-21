@@ -93,6 +93,17 @@ struct Importer final {
   /// packer refuses the cook without it, and the profiles it cooks join
   /// the cook key.
   bool compilesShaders = false;
+  /// The folder the cook writes the outputs and their stamp to, relative
+  /// to the source's own: "" beside it, "bgfx/cooked" for a surface, where
+  /// the shader system looks for a program's stages. A move or a rename
+  /// finds the source's cooked set there.
+  const char *cookedFolder = "";
+  /// Whether the source names the files its cook depends on, relative to
+  /// itself (a glTF its buffers and images), so a move must keep them
+  /// where the source finds them. False when the importer finds them
+  /// itself (the engine shaders a surface is compiled into), so a moved
+  /// stamp records them again from its new folder instead.
+  bool sourceNamesDependencies = true;
 };
 
 /// The importer that claims `tag`, or nullptr when no type of that tag is

@@ -1,6 +1,6 @@
 // Implements the packer's incremental cook bookkeeping: content and
-// import-settings hashing, dependency digests, cook stamps, and the
-// should-repack decision.
+// import-settings hashing, dependency digests, cook stamps and their
+// relocation for a move, and the should-repack decision.
 
 #include "packer_shared.h"
 
@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -439,6 +441,44 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
 
   return engine::core::atomic_write_file(stampPath, stamp.data(),
                                          stamp.size());
+}
+
+bool relocate_cook_stamp(
+    const char *outputPath, const char *toOutputPath,
+    const std::function<std::string(const std::string &)> &relocate,
+    std::string *outText) {
+  char stampPath[512] = {};
+  if ((outText == nullptr) ||
+      !make_cookstamp_path(outputPath, stampPath, sizeof(stampPath))) {
+    return false;
+  }
+  std::ifstream in(std::filesystem::path(stampPath), std::ios::binary);
+  if (!in) {
+    return false;
+  }
+  // A dependency line is "DEP_HASH <16 hex digits> <path>", as
+  // write_cook_stamp records it; outputs stay inside the stamp's folder
+  // and move with it, so every other line holds as it is.
+  const std::string key = "DEP_HASH ";
+  constexpr std::size_t kHashDigits = 16U;
+  const std::size_t pathAt = key.size() + kHashDigits + 1U;
+  outText->clear();
+  std::string line{};
+  while (std::getline(in, line)) {
+    if ((line.compare(0U, key.size(), key) != 0) || (line.size() <= pathAt)) {
+      *outText += line;
+      *outText += '\n';
+      continue;
+    }
+    const std::string moved =
+        relocate(stamp_joined_path(outputPath, line.substr(pathAt)));
+    const std::string recorded = cook_record_path(toOutputPath, moved);
+    if (recorded.empty() ||
+        !append_stamp_line(outText, line.substr(0U, pathAt) + recorded)) {
+      return false;
+    }
+  }
+  return in.eof();
 }
 
 /// Reads cook stamp data. outToolVersion reports 0 for stamps written

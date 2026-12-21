@@ -33,7 +33,8 @@ void print_usage() {
                "--shader-out <dir> --shaderc <path> "
                "--shader-include <dir> [--profiles <csv>] [--force]\n"
                "   or: asset_packer --init-meta <assets-dir>\n"
-               "   or: asset_packer --move <from> <to> [--root <dir>]\n");
+               "   or: asset_packer --move <from> <to> [--root <dir>] "
+               "[the toolchain flags, to rename a .surface]\n");
 }
 
 /// Reads the shader toolchain flag at argv[i] into `shaders`: the number

@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -210,6 +211,17 @@ bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
                      std::uint32_t *outToolVersion,
                      std::vector<OutputRecord> *outOutputs,
                      std::string *outPlatformTag, std::uint32_t *outSchema);
+/// The text of the stamp of `outputPath` as the stamp of `toOutputPath`
+/// records it, for a move: each dependency line names the file
+/// `relocate` gives for the one it names (the path it has after the move,
+/// or the same path when it stays), as a stamp in the new folder records
+/// it; every other line is kept, since a stamp's outputs move with it.
+/// The hashes are kept, so the moved stamp certifies the same cook. False
+/// when the stamp cannot be read or a dependency cannot be recorded there.
+bool relocate_cook_stamp(
+    const char *outputPath, const char *toOutputPath,
+    const std::function<std::string(const std::string &)> &relocate,
+    std::string *outText);
 /// True when the output must be recooked: stamp missing, legacy, or
 /// stale hashes, a platform-tag mismatch, a manifest-listed output
 /// missing, or (with verifyOutputHashes) one whose bytes changed.
