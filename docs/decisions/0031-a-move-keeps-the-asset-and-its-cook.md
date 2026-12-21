@@ -48,6 +48,21 @@ from its source's.
   or a `.bin` without its glTF, is refused, and a folder holding both is
   what moves. A cooked file or a sidecar moves only
   with its source.
+- **The documents that name a moved asset by its path follow it**
+  (#1608), as Godot's FileSystem dock rewrites a moved file's dependents
+  and its project settings' main scene and autoloads. Scripts, animation
+  controllers and clips are named by path in scenes and prefabs, and the
+  project file names its scenes and main script by path. Before the
+  files move, the editor reads every document the reference index says
+  names a moved asset, the open scene and the project file, and rewrites
+  in memory exactly the string values that name one, keeping every other
+  byte, with the scanner the index and Find Usages use, so the three
+  agree on what a reference is. After the packer moves the files, the
+  rewrites are written as one transaction; if one fails, the ones written
+  are put back and the files moved back. An open scene the move rewrites
+  is saved first when it has unsaved changes and reopened after, as
+  Godot saves and reloads it; one that names a moved asset while playing,
+  or before it has a path, refuses the move.
 - **Copy, then remove.** Every file is written at the destination through
   an atomic write before any origin is removed, stamps first and sidecars
   last, so a failure or an interruption leaves at worst two copies, which
@@ -55,11 +70,12 @@ from its source's.
 
 ## Consequences
 
-- Scripts, animation controllers and clips are still named by path in
-  scenes and prefabs, so a move does not keep those references. The
-  editor refuses a move carrying a script (Lua names its modules by
-  path), or a controller or clip a document names, until those fields
-  carry identity; the packer cannot tell, as it reads no documents.
+- Lua code that names a path, a `require` or a scene to load, is the
+  script author's and is not rewritten, as Godot leaves the paths in its
+  scripts' code; such a path no longer names the file once it moves.
+  The packer moves files alone, as it reads no documents.
+- Reopening a rewritten open scene drops its undo history, as reloading
+  a scene from disk does.
 - A moved folder costs a copy of every file in it, not a rename of the
   directory: a rename would be one atomic step only on one volume, and
   the copy is what lets a failure leave the origin whole.

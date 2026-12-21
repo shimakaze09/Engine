@@ -1,11 +1,14 @@
 // Declares the editor's Move: a source, or a folder of assets, moved to
 // another folder of the project with every reference to it kept and
-// nothing recooked (decision 0031). The asset packer moves the files
-// (asset_packer --move), run to completion on the main thread as Unity's
-// AssetDatabase.MoveAsset completes before it returns; then the session's
-// catalog records and loaded entries follow under the ids they had
-// (runtime::editor_relocate_moved_assets), and the Assets panel's index is
-// rebuilt. asset_move gives an agent the same move (decision 0027).
+// nothing recooked (decision 0031). The documents that name a moved asset
+// by its path are planned first (editor_asset_move_references.h); the
+// asset packer moves the files (asset_packer --move), run to completion
+// on the main thread as Unity's AssetDatabase.MoveAsset completes before
+// it returns; the documents are rewritten as one transaction; then the
+// session's catalog records and loaded entries follow under the ids they
+// had (runtime::editor_relocate_moved_assets), the Assets panel's index is
+// rebuilt and a rewritten open scene is reopened. asset_move gives an
+// agent the same move (decision 0027).
 
 #pragma once
 
@@ -13,21 +16,27 @@
 #include <cstdint>
 #include <expected>
 
+#include "editor_asset_move_prompt.h"
+
 namespace engine::editor {
 
-/// Longest path a move takes, terminator included.
-inline constexpr std::size_t kAssetMovePathBytes = 512U;
 /// How long the packer may take to move the files before it is ended.
 inline constexpr std::uint32_t kAssetMoveTimeoutMs = 600000U;
 
 /// Why a move did not happen. Every one of these leaves the project's
-/// files and the session as they were.
+/// files and the session as they were, except that an open scene the move
+/// would rewrite was saved first if it had unsaved changes.
 enum class AssetMoveRefusal : std::uint8_t {
   /// A path is empty or does not fit, or nothing is at `from`.
   NoSuchAsset,
-  /// The move carries an asset something names by its path (a script, or
-  /// a controller or clip a document names), which it would break.
-  NamedByPath,
+  /// A document naming a moved asset by its path cannot be rewritten: the
+  /// open scene names one while playing or before it has a path, or fails
+  /// to save; a document cannot be read or is not JSON; or more documents
+  /// name them than one move rewrites.
+  ReferencesBlocked,
+  /// A rewritten document could not be written; the ones written were
+  /// restored and the files moved back.
+  DocumentWriteFailed,
   /// No asset packer where ENGINE_ASSET_PACKER names one, nor beside the
   /// editor.
   NoPacker,
@@ -48,6 +57,9 @@ struct AssetMoveResult final {
   /// Catalogued assets whose record could not follow; each was logged, and
   /// the next project open finds them where they are.
   std::size_t refused = 0U;
+  /// Documents whose paths to a moved asset were rewritten: scenes,
+  /// prefabs, materials, controllers and the project file.
+  std::size_t rewritten = 0U;
   /// The files are at the destination, but the packer could not remove
   /// every original; its message, logged, names what is left.
   bool originsLeft = false;
@@ -64,16 +76,6 @@ struct AssetMoveFailure final {
 /// one. Main thread; blocks while the packer copies.
 std::expected<AssetMoveResult, AssetMoveFailure>
 move_project_asset(const char *from, const char *to) noexcept;
-
-/// The Assets panel's Move To prompt: the entry being moved and the
-/// folder typed for it.
-struct AssetMovePrompt final {
-  bool openRequested = false;
-  char from[kAssetMovePathBytes] = {};
-  char folder[kAssetMovePathBytes] = {};
-  /// Why the last Move was refused, shown until the folder changes.
-  char error[1024] = {};
-};
 
 /// Opens `prompt` for the file or folder at OS path `from`, with its
 /// current folder in the field.

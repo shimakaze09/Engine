@@ -6,8 +6,11 @@
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/core/string_util.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_references.h"
@@ -235,12 +238,40 @@ std::uint64_t editor_asset_id_for_path(const char *virtualPath) noexcept {
                                     virtualPath);
 }
 
-bool editor_find_asset_named_by_path(const AssetMove &move, char *outPath,
-                                     std::size_t outPathSize) noexcept {
+bool editor_moved_asset_path(const AssetMove &move, const char *virtualPath,
+                             char *out, std::size_t outSize) noexcept {
   return (g_editorAssetService != nullptr) &&
          (g_editorAssetService->catalog != nullptr) &&
-         find_asset_named_by_path(*g_editorAssetService->catalog, move, outPath,
-                                  outPathSize);
+         moved_asset_path(*g_editorAssetService->catalog, move, virtualPath,
+                          out, outSize);
+}
+
+std::size_t editor_moved_asset_referrers(const AssetMove &move, char *outPaths,
+                                         std::size_t pathSize,
+                                         std::size_t maxPaths) noexcept {
+  if ((g_editorAssetService == nullptr) ||
+      (g_editorAssetService->catalog == nullptr) || (outPaths == nullptr)) {
+    return 0U;
+  }
+  const content::AssetCatalog &catalog = *g_editorAssetService->catalog;
+  std::unique_ptr<content::AssetId[]> ids(
+      new (std::nothrow) content::AssetId[maxPaths + 1U]);
+  if (ids == nullptr) {
+    return maxPaths + 1U; // reads as too many, which the caller refuses
+  }
+  const std::size_t count =
+      find_moved_asset_referrers(catalog, move, ids.get(), maxPaths);
+  for (std::size_t i = 0U; i < std::min(count, maxPaths); ++i) {
+    const content::AssetMetadata *document =
+        content::find_asset_metadata(&catalog, ids[i]);
+    const int written = std::snprintf(
+        outPaths + (i * pathSize), pathSize, "%s",
+        (document != nullptr) ? document->filePath.data() : "");
+    if ((written <= 0) || (static_cast<std::size_t>(written) >= pathSize)) {
+      return maxPaths + 1U; // a path that does not fit cannot be rewritten
+    }
+  }
+  return count;
 }
 
 AssetRelocationReport

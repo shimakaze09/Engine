@@ -9,6 +9,7 @@
 #include "editor_asset_create.h"
 #include "editor_asset_index.h"
 #include "editor_asset_labels.h"
+#include "editor_asset_move.h"
 #include "editor_asset_place.h"
 #include "editor_asset_usages.h"
 #include "editor_commands.h"

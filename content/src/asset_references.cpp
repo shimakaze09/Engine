@@ -42,6 +42,8 @@ void visit_string(const ScanState &state,
     return;
   }
   DocumentReference reference{};
+  reference.sourceBegin = value.begin;
+  reference.sourceEnd = value.end;
   if (parse_asset_ref(text, &reference.ref)) {
     reference.isRef = true;
   } else {

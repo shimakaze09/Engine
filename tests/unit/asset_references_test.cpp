@@ -8,7 +8,10 @@
 //   asset and each string that is a catalogued path, counts the rest as
 //   dangling, and logs a document that will not read;
 // - dependents, change notification and the dependency closure follow the
-//   document edges, through a material to its texture.
+//   document edges, through a material to its texture;
+// - a path rewrite replaces exactly the string values its mapper maps,
+//   escaped, never a key or an AssetRef, keeps every other byte, and
+//   refuses text that is not JSON and a mapped path that does not fit.
 
 #include "engine/content/asset_references.h"
 
@@ -258,6 +261,69 @@ void check_index() {
   std::filesystem::remove_all(kRoot, ec);
 }
 
+constexpr const char *kRefText = "22222222-0000-4000-8000-000000000001";
+
+/// Maps "assets/a/x.lua" to "assets/b/x.lua", "assets/q.lua" to a path
+/// holding a quote, so the escape shows, and AssetRef text too, which a
+/// rewrite must never ask about.
+bool move_a_to_b(const char *path, char *out, std::size_t size,
+                 void *) noexcept {
+  if ((std::strcmp(path, "assets/a/x.lua") == 0) ||
+      (std::strcmp(path, kRefText) == 0)) {
+    std::snprintf(out, size, "assets/b/x.lua");
+    return true;
+  }
+  if (std::strcmp(path, "assets/q.lua") == 0) {
+    std::snprintf(out, size, "assets/\"q\".lua");
+    return true;
+  }
+  return false;
+}
+
+/// Maps every path to one that does not end within the buffer.
+bool overlong(const char *, char *out, std::size_t size, void *) noexcept {
+  std::memset(out, 'a', size);
+  return true;
+}
+
+void check_rewrite() {
+  const std::string doc =
+      "{\n  \"assets/a/x.lua\": \"assets/a/x.lua\",\n"
+      "  \"list\": [ \"assets/a\\/x.lua\", \"assets/a/y.lua\", 3 ],\n"
+      "  \"ref\": \"22222222-0000-4000-8000-000000000001\",\n"
+      "  \"q\":\"assets/q.lua\"}\n";
+  ct::RewrittenDocument out{};
+  const bool ok = ct::rewrite_document_paths(doc.data(), doc.size(),
+                                             &move_a_to_b, nullptr, &out);
+  const std::string expected =
+      "{\n  \"assets/a/x.lua\": \"assets/b/x.lua\",\n"
+      "  \"list\": [ \"assets/b/x.lua\", \"assets/a/y.lua\", 3 ],\n"
+      "  \"ref\": \"22222222-0000-4000-8000-000000000001\",\n"
+      "  \"q\":\"assets/\\\"q\\\".lua\"}\n";
+  g_tests.check(ok && (out.rewritten == 3U) && (out.size == expected.size()) &&
+                    (std::string(out.text.get(), out.size) == expected),
+                "a rewrite replaces the mapped values, escaped, even one "
+                "written with an escape, and keeps keys, other values and "
+                "layout byte for byte");
+
+  ct::RewrittenDocument none{};
+  g_tests.check(ct::rewrite_document_paths("{\"k\": \"assets/z.lua\"}", 21U,
+                                           &move_a_to_b, nullptr, &none) &&
+                    (none.rewritten == 0U) &&
+                    (std::string(none.text.get(), none.size) ==
+                     "{\"k\": \"assets/z.lua\"}"),
+                "a document naming nothing mapped comes back unchanged");
+  ct::RewrittenDocument kept{};
+  g_tests.check(!ct::rewrite_document_paths("{\"open\": ", 9U, &move_a_to_b,
+                                            nullptr, &kept) &&
+                    (kept.text == nullptr) &&
+                    !ct::rewrite_document_paths(doc.data(), doc.size(),
+                                                &overlong, nullptr, &kept) &&
+                    (kept.text == nullptr),
+                "text that is not JSON, and a mapped path that does not fit, "
+                "are refused with the output untouched");
+}
+
 } // namespace
 
 /// Runs the asset references suite.
@@ -266,6 +332,7 @@ int main() {
   check_scanner();
   check_table();
   check_index();
+  check_rewrite();
   engine::core::shutdown_logging();
   return g_tests.finish("asset references");
 }
