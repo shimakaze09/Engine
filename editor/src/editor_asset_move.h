@@ -1,6 +1,7 @@
-// Declares the editor's Move: a source, or a folder of assets, moved to
-// another folder of the project with every reference to it kept and
-// nothing recooked (decision 0031). The documents that name a moved asset
+// Declares the editor's Move and Rename: a source, or a folder of assets,
+// moved to another folder of the project with every reference to it kept
+// and nothing recooked, or renamed in its folder, which recooks a source
+// under its new name (decision 0031). The documents that name a moved asset
 // by its path are planned first (editor_asset_move_references.h); the
 // asset packer moves the files (asset_packer --move), run to completion
 // on the main thread as Unity's AssetDatabase.MoveAsset completes before
@@ -40,11 +41,15 @@ enum class AssetMoveRefusal : std::uint8_t {
   /// No asset packer where ENGINE_ASSET_PACKER names one, nor beside the
   /// editor.
   NoPacker,
-  /// The packer refused the move: a rename, a destination that exists, a
-  /// file whose cook reads another left behind. Its message says which.
+  /// The packer refused the move: a rename into another folder, a
+  /// destination that exists, a file whose cook reads another left
+  /// behind. Its message says which.
   Refused,
   /// The packer could not copy every file and put back what it had.
   CopyFailed,
+  /// A renamed source did not cook under its new name; the packer put
+  /// back what it had, so the source and its cooked set are as they were.
+  CookFailed,
   /// The packer did not start, ran past the timeout, or failed otherwise.
   PackerFailed,
 };
@@ -72,8 +77,10 @@ struct AssetMoveFailure final {
 };
 
 /// Moves the file or folder at OS path `from` to `to`, both under the
-/// project's asset root: a file keeps its name, a folder may take a new
-/// one. Main thread; blocks while the packer copies.
+/// project's asset root: a file keeps its name in another folder, or
+/// takes a new one with its extension in the same folder, which recooks
+/// it; a folder may take a new name. Main thread; blocks while the packer
+/// copies and cooks.
 std::expected<AssetMoveResult, AssetMoveFailure>
 move_project_asset(const char *from, const char *to) noexcept;
 
@@ -81,8 +88,20 @@ move_project_asset(const char *from, const char *to) noexcept;
 /// current folder in the field.
 void open_asset_move_prompt(AssetMovePrompt *prompt, const char *from) noexcept;
 
-/// Draws `prompt` while it is open. Move (or Enter) moves the entry into
-/// the folder typed; a refusal keeps the prompt open with the reason.
+/// Opens `prompt` to rename the file or folder at OS path `from`, with
+/// its current name in the field.
+void open_asset_rename_prompt(AssetMovePrompt *prompt,
+                              const char *from) noexcept;
+
+/// Writes to `out` the path the entry at `from` takes when renamed to
+/// `name` in its folder. False, `out` untouched, when `name` is empty,
+/// "." or "..", holds a path separator, or the path does not fit.
+bool asset_rename_destination(const char *from, const char *name, char *out,
+                              std::size_t size) noexcept;
+
+/// Draws `prompt` while it is open. Move or Rename (or Enter) moves the
+/// entry into the folder typed, or renames it to the name typed; a
+/// refusal keeps the prompt open with the reason.
 void draw_asset_move_prompt(AssetMovePrompt *prompt) noexcept;
 
 /// Registers asset_move, which moves a project file or folder and returns

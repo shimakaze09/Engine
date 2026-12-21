@@ -5,9 +5,12 @@
 # next cook of the moved source skipped as up to date, so a move costs no
 # recook. A move that would split a stamp from a dependency it names
 # relatively (an asset of its own the cook read, or a part without its
-# source), move a cooked file without its source, rename, or overwrite is
-# refused with nothing changed, and a copy that fails part way removes
-# what it wrote and leaves the origin whole.
+# source), move a cooked file without its source, rename and move at once,
+# or overwrite is refused with nothing changed, and a copy that fails part
+# way removes what it wrote and leaves the origin whole. A rename in place
+# recooks the source under its new name, keeping its GUID and every
+# output's local id and removing the old cooked set; a rename whose cook
+# fails leaves the tree as it was.
 #
 # Inputs: ASSET_PACKER; KIT_DIR, the committed island props (a glTF with
 # its .bin and cooked set); GLB_DIR, the engine's own assets (a .glb with
@@ -151,6 +154,82 @@ foreach(name barrel.gltf barrel.bin barrel.mesh barrel.mesh.cookstamp)
     endif()
 endforeach()
 expect_no_recook("${assets}/other/barrel.gltf" "${assets}/other/barrel.mesh")
+
+# The ASSET lines' local ids of the stamp at `stamp`, in order.
+function(stamp_local_ids stamp out_var)
+    file(STRINGS "${stamp}" lines REGEX "^ASSET ")
+    set(ids "")
+    foreach(line ${lines})
+        string(REGEX REPLACE "^ASSET ([0-9a-f]+) .*" "\\1" id "${line}")
+        list(APPEND ids "${id}")
+    endforeach()
+    set(${out_var} "${ids}" PARENT_SCOPE)
+endfunction()
+
+# A rename keeps the extension and refuses to overwrite a renamed output.
+expect_refusal("keeps the extension"
+    "${assets}/other/triangle.glb" "${assets}/other/triangle.gltf")
+file(WRITE "${assets}/other/tri.mesh.cookmeta" "in the way")
+expect_refusal("tri\\.mesh\\.cookmeta already exists"
+    "${assets}/other/triangle.glb" "${assets}/other/tri.glb")
+file(REMOVE "${assets}/other/tri.mesh.cookmeta")
+
+# A rename whose cook fails, a glTF without the buffer it reads, writes
+# nothing and keeps the cooked set.
+file(RENAME "${assets}/other/barrel.bin" "${assets}/other/barrel.bin.away")
+list_tree(before_cook_fault)
+run_move(33 "${assets}/other/barrel.gltf" "${assets}/other/keg.gltf")
+list_tree(after_cook_fault)
+if(NOT before_cook_fault STREQUAL after_cook_fault)
+    message(FATAL_ERROR "a rename whose cook failed changed the tree:\n"
+        "  before: ${before_cook_fault}\n  after:  ${after_cook_fault}")
+endif()
+file(RENAME "${assets}/other/barrel.bin.away" "${assets}/other/barrel.bin")
+
+# A rename in place: the source, its sidecar (the same GUID) and a cooked
+# set made again under the new name, each output keeping its local id.
+file(READ "${assets}/other/triangle.glb.meta" glb_meta)
+file(STRINGS "${assets}/other/triangle.mesh.cookstamp" glb_guid
+    REGEX "^SOURCE_GUID ")
+stamp_local_ids("${assets}/other/triangle.mesh.cookstamp" glb_ids)
+run_move(0 "${assets}/other/triangle.glb" "${assets}/other/tri.glb")
+if(NOT MOVE_OUTPUT MATCHES "renamed [^\n]* \\([0-9]+ files, 1 cooked again\\)")
+    message(FATAL_ERROR "the rename did not say it recooked: ${MOVE_OUTPUT}")
+endif()
+foreach(name tri.glb tri.glb.meta tri.mesh tri.mesh.cookmeta
+        tri.mesh.cookstamp .thumbnails/tri.mesh.png)
+    if(NOT EXISTS "${assets}/other/${name}")
+        message(FATAL_ERROR "the rename did not make ${name}")
+    endif()
+endforeach()
+file(GLOB left LIST_DIRECTORIES false "${assets}/other/triangle.*"
+    "${assets}/other/.thumbnails/triangle.*")
+if(left)
+    message(FATAL_ERROR "the rename left the old name's files: ${left}")
+endif()
+file(READ "${assets}/other/tri.glb.meta" renamed_meta)
+file(STRINGS "${assets}/other/tri.mesh.cookstamp" renamed_guid
+    REGEX "^SOURCE_GUID ")
+stamp_local_ids("${assets}/other/tri.mesh.cookstamp" renamed_ids)
+if(NOT glb_meta STREQUAL renamed_meta OR NOT glb_guid STREQUAL renamed_guid
+   OR NOT glb_ids STREQUAL renamed_ids)
+    message(FATAL_ERROR "the rename changed the source's identity: "
+        "${glb_guid} ${glb_ids} -> ${renamed_guid} ${renamed_ids}")
+endif()
+expect_no_recook("${assets}/other/tri.glb" "${assets}/other/tri.mesh")
+
+# A glTF renamed in place still reads the buffer beside it, which keeps
+# its name.
+run_move(0 "${assets}/other/barrel.gltf" "${assets}/other/keg.gltf")
+foreach(name keg.gltf keg.mesh keg.mesh.cookstamp barrel.bin)
+    if(NOT EXISTS "${assets}/other/${name}")
+        message(FATAL_ERROR "the glTF rename did not leave ${name}")
+    endif()
+endforeach()
+if(EXISTS "${assets}/other/barrel.mesh" OR EXISTS "${assets}/other/barrel.gltf")
+    message(FATAL_ERROR "the glTF rename left the old name's files")
+endif()
+expect_no_recook("${assets}/other/keg.gltf" "${assets}/other/keg.mesh")
 
 # A folder: everything under it and its own sidecar, byte for byte.
 file(GLOB_RECURSE kit_files LIST_DIRECTORIES false RELATIVE "${assets}/props"

@@ -83,6 +83,10 @@ int main(int argc, char **argv) {
       return engine::tools::run_asset_move(argc, argv);
     }
   }
+  return run_cook(argc, argv);
+}
+
+int run_cook(int argc, char **argv) {
   if (argc < 3) {
     print_usage();
     return 1;

@@ -1,7 +1,8 @@
 // Implements `asset_packer --move` (asset_move.h): plans the files a move
 // carries, refuses one that would leave a cook stamp and a dependency it
-// names relatively on different sides, then copies every file and removes
-// the origin only once the destination is whole.
+// names relatively on different sides, then copies every file, recooks a
+// renamed source under its new name, and removes the origin only once the
+// destination is whole.
 
 #include "asset_move.h"
 
@@ -34,6 +35,16 @@ std::string normal(const fs::path &path) {
   return (ec ? path : absolute).lexically_normal().generic_string();
 }
 
+/// One cook a rename makes again: the renamed source cooked to its
+/// primary output's renamed path.
+struct RenamedCook final {
+  fs::path output{};
+  /// What the cook is expected to write, each old output's path under the
+  /// new name and its stamp: none exists before, so a failed cook removes
+  /// them.
+  std::vector<fs::path> expected{};
+};
+
 /// Every file a move carries, origin to destination, and the directories
 /// it creates and empties.
 struct MovePlan final {
@@ -42,6 +53,10 @@ struct MovePlan final {
   std::set<std::string> carried{};
   /// Origin directories of a folder move, parents first.
   std::vector<fs::path> originDirectories{};
+  /// A rename's cooks under the new name, and the old cooked sets it
+  /// removes once they succeed.
+  std::vector<RenamedCook> recooks{};
+  std::vector<fs::path> retired{};
   /// The diagnostic of a refusal.
   std::string refusal{};
 };
@@ -108,12 +123,15 @@ std::vector<fs::path> stamps_in(const fs::path &directory) {
   return stamps;
 }
 
-/// Adds the browser's thumbnail of `name` in `fromDir` and its checksum.
+/// Adds the browser's thumbnail of `name` in `fromDir` and its checksum,
+/// as the thumbnail of `toName` in `toDir`.
 void plan_thumbnails(MovePlan *plan, const fs::path &fromDir,
-                     const fs::path &toDir, const std::string &name) {
+                     const fs::path &toDir, const std::string &name,
+                     const std::string &toName) {
   const fs::path thumbs(".thumbnails");
-  for (const std::string &file : {name + ".png", name + ".checksum"}) {
-    plan_file(plan, fromDir / thumbs / file, toDir / thumbs / file);
+  for (const char *suffix : {".png", ".checksum"}) {
+    plan_file(plan, fromDir / thumbs / (name + suffix),
+              toDir / thumbs / (toName + suffix));
   }
 }
 
@@ -159,35 +177,56 @@ void plan_read_parts(MovePlan *plan, const StampFiles &named,
   }
 }
 
-/// Adds the stamps beside `from` that its GUID produced, each with every
-/// output it lists and the parts its cook read. A file with no sidecar (a
-/// glTF's buffer) has no identity and so no cooked set; one whose sidecar
-/// cannot be read is refused, since its cooked set cannot be told apart.
-bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
-                      const fs::path &toDir) {
+/// Writes `from`'s sidecar GUID as text to `guid`, empty when it has no
+/// sidecar: a file with none (a glTF's buffer) has no identity and so no
+/// cooked set. Refused when the sidecar cannot be read, since its cooked
+/// set cannot be told apart.
+bool read_source_guid(MovePlan *plan, const fs::path &from, std::string *guid) {
   content::AssetSidecar sidecar{};
-  char guid[content::kAssetGuidTextLength + 1U] = {};
+  char text[content::kAssetGuidTextLength + 1U] = {};
   const content::SidecarReadResult read =
       content::read_asset_sidecar(from.string().c_str(), &sidecar);
   if (read == content::SidecarReadResult::Absent) {
+    guid->clear();
     return true;
   }
   if ((read != content::SidecarReadResult::Ok) ||
-      !content::format_asset_guid(sidecar.guid, guid, sizeof(guid))) {
+      !content::format_asset_guid(sidecar.guid, text, sizeof(text))) {
     plan->refusal = from.generic_string() + ".meta cannot be read";
     return false;
   }
+  *guid = text;
+  return true;
+}
+
+/// Reads the stamp a cook of `from` wrote, refusing one this packer does
+/// not read.
+bool read_source_stamp(MovePlan *plan, const fs::path &stamp,
+                       const fs::path &from, StampFiles *named) {
+  if (read_stamp_files(stamp, named)) {
+    return true;
+  }
+  plan->refusal = stamp.generic_string() +
+                  " was written by another packer; reimport " +
+                  from.generic_string() + " before moving it";
+  return false;
+}
+
+/// Adds the stamps beside `from` that its GUID produced, each with every
+/// output it lists and the parts its cook read.
+bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
+                      const fs::path &toDir) {
+  std::string guid{};
+  if (!read_source_guid(plan, from, &guid) || guid.empty()) {
+    return plan->refusal.empty();
+  }
   const fs::path fromDir = from.parent_path();
   for (const fs::path &stamp : stamps_in(fromDir)) {
+    StampFiles named{};
     if (stamp_source_guid(stamp) != guid) {
       continue;
     }
-    StampFiles named{};
-    if (!read_stamp_files(stamp, &named)) {
-      plan->refusal = stamp.generic_string() +
-                      " was written by another packer; "
-                      "reimport " +
-                      from.generic_string() + " before moving it";
+    if (!read_source_stamp(plan, stamp, from, &named)) {
       return false;
     }
     for (const OutputRecord &output : named.outputs) {
@@ -201,13 +240,89 @@ bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
   return true;
 }
 
-/// Plans a file move: the source, its sidecar, its thumbnails, its cooked
-/// sets and the parts its cook read.
+/// `path` with its name's leading `fromStem` replaced by `toStem`: how a
+/// cooked output is named after a renamed source. Empty when the name is
+/// not the stem and a suffix, so the output is not named after it.
+fs::path renamed_output(const fs::path &path, const std::string &fromStem,
+                        const std::string &toStem) {
+  const std::string name = path.filename().string();
+  if ((name.size() <= fromStem.size()) ||
+      (name.compare(0U, fromStem.size(), fromStem) != 0) ||
+      (name[fromStem.size()] != '.')) {
+    return fs::path{};
+  }
+  return path.parent_path() / (toStem + name.substr(fromStem.size()));
+}
+
+/// Plans one cooked set of a renamed source: its cook under the new name,
+/// and the old outputs and stamp retired once that succeeds.
+bool plan_renamed_cook(MovePlan *plan, const fs::path &stamp,
+                       const StampFiles &named, const fs::path &from,
+                       const fs::path &to) {
+  const std::string fromStem = from.stem().string();
+  const std::string toStem = to.stem().string();
+  std::string output = stamp.string();
+  output.resize(output.size() - std::strlen(content::kCookStampSuffix));
+  RenamedCook cook{};
+  cook.output = renamed_output(fs::path(output), fromStem, toStem);
+  cook.expected.emplace_back(cook.output.string() + content::kCookStampSuffix);
+  bool named_after = !cook.output.empty();
+  for (const OutputRecord &file : named.outputs) {
+    const fs::path renamed = renamed_output(file.path, fromStem, toStem);
+    named_after = named_after && !renamed.empty();
+    cook.expected.push_back(renamed);
+    plan->retired.emplace_back(file.path);
+  }
+  if (!named_after) {
+    plan->refusal = stamp.generic_string() +
+                    " lists an output not named "
+                    "after " +
+                    from.filename().generic_string() +
+                    "; reimport it before renaming it";
+    return false;
+  }
+  plan->retired.push_back(stamp);
+  plan->recooks.push_back(std::move(cook));
+  return true;
+}
+
+/// Plans the cooks a rename makes: one per stamp beside `from` that its
+/// GUID produced, as a move carries them.
+bool plan_renamed_cooks(MovePlan *plan, const fs::path &from,
+                        const fs::path &to) {
+  std::string guid{};
+  if (!read_source_guid(plan, from, &guid) || guid.empty()) {
+    return plan->refusal.empty();
+  }
+  for (const fs::path &stamp : stamps_in(from.parent_path())) {
+    StampFiles named{};
+    if (stamp_source_guid(stamp) != guid) {
+      continue;
+    }
+    if (!read_source_stamp(plan, stamp, from, &named) ||
+        !plan_renamed_cook(plan, stamp, named, from, to)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Plans a file move or rename: the source, its sidecar and its
+/// thumbnails, then for a move its cooked sets and the parts its cook
+/// read, and for a rename the cooks that remake its outputs under the new
+/// name. A rename keeps the folder, so the parts stay beside it.
 bool plan_source_move(MovePlan *plan, const fs::path &from,
                       const fs::path &to) {
-  if (from.filename() != to.filename()) {
-    plan->refusal = "a move keeps the file's name: its cooked outputs are "
-                    "named after it, so a rename is a recook";
+  const bool rename = from.filename() != to.filename();
+  if (rename && (from.parent_path() != to.parent_path())) {
+    plan->refusal = "a move keeps the file's name and a rename keeps its "
+                    "folder, since a rename is a recook: do one, then the "
+                    "other";
+    return false;
+  }
+  if (rename && (from.extension() != to.extension())) {
+    plan->refusal = "a rename keeps the extension, which says what the "
+                    "file is";
     return false;
   }
   if (is_carried_by_a_source(from)) {
@@ -216,12 +331,13 @@ bool plan_source_move(MovePlan *plan, const fs::path &from,
     return false;
   }
   const fs::path toDir = to.parent_path();
-  const std::string name = from.filename().string();
   plan_file(plan, from, to);
   plan_file(plan, fs::path(from.generic_string() + ".meta"),
             fs::path(to.generic_string() + ".meta"));
-  plan_thumbnails(plan, from.parent_path(), toDir, name);
-  return plan_cooked_sets(plan, from, toDir);
+  plan_thumbnails(plan, from.parent_path(), toDir, from.filename().string(),
+                  to.filename().string());
+  return rename ? plan_renamed_cooks(plan, from, to)
+                : plan_cooked_sets(plan, from, toDir);
 }
 
 /// Plans a folder move: every file under it and its own sidecar.
@@ -303,7 +419,14 @@ bool check_destinations(MovePlan *plan, const fs::path &to) {
     plan->refusal = to.parent_path().generic_string() + " is not a folder";
     return false;
   }
+  std::vector<fs::path> written{};
   for (const auto &[from, destination] : plan->files) {
+    written.push_back(destination);
+  }
+  for (const RenamedCook &cook : plan->recooks) {
+    written.insert(written.end(), cook.expected.begin(), cook.expected.end());
+  }
+  for (const fs::path &destination : written) {
     if (fs::exists(destination, ec)) {
       plan->refusal = destination.generic_string() + " already exists";
       return false;
@@ -390,17 +513,43 @@ bool make_parents(const fs::path &file, Written *written) {
   return true;
 }
 
-/// Copies every planned file; on a failure removes what it wrote.
-bool copy_all(const MovePlan &plan) {
-  Written written{};
+/// Copies every planned file, recording it in `written`; on a failure
+/// removes what it wrote.
+bool copy_all(const MovePlan &plan, Written *written) {
   for (const auto &[from, to] : plan.files) {
-    if (!make_parents(to, &written) || !copy_file_atomically(from, to)) {
+    if (!make_parents(to, written) || !copy_file_atomically(from, to)) {
       std::fprintf(stderr, "error: could not copy %s to %s; nothing moved\n",
                    from.string().c_str(), to.string().c_str());
-      roll_back(written);
+      roll_back(*written);
       return false;
     }
-    written.files.push_back(to);
+    written->files.push_back(to);
+  }
+  return true;
+}
+
+/// Cooks the renamed source `to` once per cooked set it had, through the
+/// same cook the command line runs; on a failure removes what the cooks
+/// wrote, each a path that did not exist before (check_destinations).
+bool recook_renamed(const MovePlan &plan, const fs::path &to, char *program) {
+  std::string source = to.string();
+  for (const RenamedCook &cook : plan.recooks) {
+    std::string output = cook.output.string();
+    char *args[] = {program, source.data(), output.data(), nullptr};
+    if (run_cook(3, args) == 0) {
+      continue;
+    }
+    std::fprintf(stderr,
+                 "error: %s did not cook under its new name; "
+                 "nothing was renamed\n",
+                 source.c_str());
+    std::error_code ec{};
+    for (const RenamedCook &written : plan.recooks) {
+      for (const fs::path &file : written.expected) {
+        fs::remove(file, ec);
+      }
+    }
+    return false;
   }
   return true;
 }
@@ -414,12 +563,17 @@ int removal_rank(const fs::path &file) {
   return content::is_asset_sidecar_path(file.string().c_str()) ? 2 : 1;
 }
 
-/// Removes every origin; false, naming each, when some remain.
+/// Removes every origin and every cooked file a rename retired; false,
+/// naming each, when some remain.
 bool remove_origins(const MovePlan &plan) {
+  std::vector<fs::path> origins(plan.retired);
+  for (const auto &[from, to] : plan.files) {
+    origins.push_back(from);
+  }
   bool complete = true;
   std::error_code ec{};
   for (int rank = 0; rank <= 2; ++rank) {
-    for (const auto &[from, to] : plan.files) {
+    for (const fs::path &from : origins) {
       if ((removal_rank(from) == rank) && !fs::remove(from, ec)) {
         std::fprintf(stderr, "error: moved, but could not remove %s\n",
                      from.string().c_str());
@@ -483,11 +637,22 @@ int run_asset_move(int argc, char **argv) {
                  from.string().c_str(), plan.refusal.c_str());
     return kMoveRefused;
   }
-  if (!copy_all(plan)) {
+  Written written{};
+  if (!copy_all(plan, &written)) {
     return kMoveCopyFailed;
+  }
+  if (!recook_renamed(plan, to, argv[0])) {
+    roll_back(written);
+    return kMoveCookFailed;
   }
   if (!remove_origins(plan)) {
     return kMoveCleanupIncomplete;
+  }
+  if (from.filename() != to.filename()) {
+    std::printf("renamed %s -> %s (%zu files, %zu cooked again)\n",
+                from.string().c_str(), to.string().c_str(), plan.files.size(),
+                plan.recooks.size());
+    return 0;
   }
   std::printf("moved %s -> %s (%zu files, no recook)\n", from.string().c_str(),
               to.string().c_str(), plan.files.size());

@@ -132,6 +132,12 @@ using ImportSettings = engine::content::MeshImportSettings;
 /// Never rewrites a sidecar that already exists. Non-zero on any failure.
 int run_init_meta(int argc, char **argv);
 
+/// Runs `asset_packer <source> <output> [flags]`: cooks one source through
+/// the importer that claims its type and certifies the outputs with a cook
+/// stamp. argv[0] is the program; the exit status is the command line's.
+/// The rename half of --move runs it in process for the renamed source.
+int run_cook(int argc, char **argv);
+
 /// Whether the file exists and is readable.
 bool file_exists(const char *path);
 /// Writes a text buffer to a file; false on IO failure.

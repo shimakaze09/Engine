@@ -6,7 +6,8 @@ it (recorded on #1094).
 
 **Status:** In force (#150). The contract is
 `engine_integration_asset_packer_move` and, from the editor,
-`engine_integration_editor_asset_move`.
+`engine_integration_editor_asset_move` and
+`engine_integration_editor_asset_rename`.
 
 ## Context
 
@@ -36,7 +37,20 @@ from its source's.
   `.cookmeta`'s from layout version 3), so the records move byte for byte
   and still certify the set; the next cook of the moved source is skipped
   as up to date.
-- **A rename is a recook**, of the renamed source only, as in Unity.
+- **A rename is a recook**, of the renamed source only, as in Unity,
+  and keeps the folder, so moving and renaming are two steps. The
+  packer's `--move` given a new name in the same folder copies the
+  source, its sidecar and its thumbnails to the new name, cooks the
+  source there once per cooked set it had, through the cook its command
+  line runs, and only then removes the old outputs and stamps. An output
+  is named after its source's stem and its local id comes from the rest
+  of its name, so each keeps its identity, and every reference by GUID
+  still resolves; the session moves each record to its renamed output
+  under the id it had. A cook that fails removes what the rename wrote
+  and leaves the source and its cooked set as they were, as a failed
+  reimport keeps the previous artifact. A rename keeps the extension,
+  which says what the file is; a folder rename is a move, since every
+  file in it keeps its name.
 - **The packer moves**, as `asset_packer --move <from> <to>`, because it
   owns the records a move must keep true. The editor runs it as it runs a
   cook (decision 0030), to completion as Unity's `AssetDatabase.MoveAsset`
