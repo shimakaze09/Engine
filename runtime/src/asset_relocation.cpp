@@ -4,8 +4,11 @@
 
 #include "engine/runtime/asset_relocation.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_references.h"
@@ -85,20 +88,20 @@ bool destination(const CanonicalMove &canonical, const AssetMove &move,
   return (written > 0) && (static_cast<std::size_t>(written) < sizeof(out));
 }
 
-/// True when something names `record` by its path: a script, which Lua
-/// requires by path, or a controller or clip a document names.
-bool named_by_path(const content::AssetCatalog &catalog,
-                   const content::AssetMetadata &record) noexcept {
-  switch (record.typeTag) {
-  case content::AssetTypeTag::Script:
-    return true;
-  case content::AssetTypeTag::AnimationController:
-  case content::AssetTypeTag::Animation:
-    return content::find_asset_referrers(&catalog, record.assetId, nullptr,
-                                         0U) > 0U;
-  default:
-    return false;
+/// Adds `id` to the first `*count` of `ids` unless it is there, counting
+/// it past `maxIds` without storing it.
+void add_unique(content::AssetId id, content::AssetId *ids,
+                std::size_t maxIds, std::size_t *count,
+                std::size_t *stored) noexcept {
+  for (std::size_t i = 0U; i < *stored; ++i) {
+    if (ids[i] == id) {
+      return;
+    }
   }
+  if (*stored < maxIds) {
+    ids[(*stored)++] = id;
+  }
+  ++*count;
 }
 
 /// Logs that the record `id` could not follow its file to `to`.
@@ -132,29 +135,62 @@ void relocate_entries(renderer::AssetDatabase *database, content::AssetId id,
 
 } // namespace
 
-bool find_asset_named_by_path(const content::AssetCatalog &catalog,
-                              const AssetMove &move, char *outPath,
-                              std::size_t outPathSize) noexcept {
+bool moved_asset_path(const content::AssetCatalog &catalog,
+                      const AssetMove &move, const char *virtualPath,
+                      char *out, std::size_t outSize) noexcept {
   const CanonicalMove canonical = canonical_move(move);
-  if (!canonical.ok) {
+  RecordPath path = {};
+  if (!canonical.ok || (virtualPath == nullptr) || (out == nullptr) ||
+      !core::canonical_virtual_path(virtualPath, path, sizeof(path))) {
     return false;
   }
-  const std::size_t count = content::asset_catalog_record_count(&catalog);
-  for (std::size_t i = 0U; i < count; ++i) {
+  // A folder moves whole, so everything under it goes, catalogued or
+  // not, and so does a moved file; the outputs beside it go only when the
+  // catalog says they carry its identity.
+  const content::AssetMetadata *record =
+      content::find_asset_metadata_by_path(&catalog, path);
+  const core::AssetRef ref =
+      (record != nullptr) ? record->ref : core::AssetRef{};
+  RecordPath to = {};
+  if (!carries(canonical, move, path, ref) ||
+      !destination(canonical, move, path, to)) {
+    return false;
+  }
+  const int written = std::snprintf(out, outSize, "%s", to);
+  return (written > 0) && (static_cast<std::size_t>(written) < outSize);
+}
+
+std::size_t find_moved_asset_referrers(const content::AssetCatalog &catalog,
+                                       const AssetMove &move,
+                                       content::AssetId *outIds,
+                                       std::size_t maxIds) noexcept {
+  const CanonicalMove canonical = canonical_move(move);
+  std::size_t count = 0U;
+  std::size_t stored = 0U;
+  const std::size_t records = content::asset_catalog_record_count(&catalog);
+  for (std::size_t i = 0U; canonical.ok && (i < records); ++i) {
     const content::AssetMetadata &record =
         *content::asset_catalog_record(&catalog, i);
     RecordPath path = {};
-    if (core::canonical_virtual_path(record.filePath.data(), path,
-                                     sizeof(path)) &&
-        carries(canonical, move, path, record.ref) &&
-        named_by_path(catalog, record)) {
-      if ((outPath != nullptr) && (outPathSize > 0U)) {
-        std::snprintf(outPath, outPathSize, "%s", path);
-      }
-      return true;
+    if (!core::canonical_virtual_path(record.filePath.data(), path,
+                                      sizeof(path)) ||
+        !carries(canonical, move, path, record.ref)) {
+      continue;
+    }
+    const std::size_t found =
+        content::find_asset_referrers(&catalog, record.assetId, nullptr, 0U);
+    std::unique_ptr<content::AssetId[]> referrers(
+        new (std::nothrow) content::AssetId[found + 1U]);
+    if (referrers == nullptr) {
+      return maxIds + 1U; // reads as too many, which the caller refuses
+    }
+    const std::size_t read = content::find_asset_referrers(
+        &catalog, record.assetId, referrers.get(), found);
+    for (std::size_t r = 0U; r < std::min(read, found); ++r) {
+      add_unique(referrers[r], outIds, maxIds, &count, &stored);
     }
   }
-  return false;
+  return count;
 }
 
 AssetRelocationReport relocate_moved_assets(content::AssetCatalog *catalog,

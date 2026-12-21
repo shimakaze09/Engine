@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "editor_asset_index.h"
+#include "editor_asset_move_references.h"
 #include "editor_reimport.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/cook_contract.h"
@@ -112,6 +113,20 @@ std::size_t name_offset(const char *path) noexcept {
   return offset;
 }
 
+/// Moves the files back after the documents could not follow, so the
+/// project is as it was; logged when even that fails.
+void move_back(const char *from, const char *to) noexcept {
+  char message[1024] = {};
+  const std::expected<int, AssetMoveRefusal> exit =
+      run_packer(to, from, message, sizeof(message));
+  if (!exit.has_value() || (*exit != 0)) {
+    core::log_path_diagnostic(core::LogLevel::Error, kLogChannel, to,
+                              "asset move: the files could not be moved back "
+                              "after a document write failed; they are here");
+    core::log_message(core::LogLevel::Error, kLogChannel, message);
+  }
+}
+
 /// What a packer exit status other than success says about the move.
 AssetMoveRefusal refusal_for_exit(int exit) noexcept {
   if ((exit == kPackerRefused) || (exit == kPackerUsage)) {
@@ -131,17 +146,13 @@ move_project_asset(const char *from, const char *to) noexcept {
                 "nothing to move there, or a path lies outside the project's "
                 "assets");
   }
-  char named[kAssetMovePathBytes] = {};
-  if (runtime::editor_find_asset_named_by_path(planned.move, named,
-                                               sizeof(named))) {
-    char message[kAssetMovePathBytes + 160U] = {};
-    std::snprintf(message, sizeof(message),
-                  "%s is named by its path (a script, or a controller or clip "
-                  "a document names), and a move would break that",
-                  named);
-    return fail(AssetMoveRefusal::NamedByPath, message);
-  }
   AssetMoveFailure failure{};
+  ReferenceRewritePlan rewrites{};
+  if (!plan_reference_rewrites(planned.move, &rewrites, failure.message,
+                               sizeof(failure.message))) {
+    failure.refusal = AssetMoveRefusal::ReferencesBlocked;
+    return std::unexpected(failure);
+  }
   const std::expected<int, AssetMoveRefusal> exit =
       run_packer(from, to, failure.message, sizeof(failure.message));
   if (!exit.has_value() ||
@@ -149,17 +160,26 @@ move_project_asset(const char *from, const char *to) noexcept {
     failure.refusal = exit.has_value() ? refusal_for_exit(*exit) : exit.error();
     return std::unexpected(failure);
   }
+  if (!commit_reference_rewrites(rewrites, failure.message,
+                                 sizeof(failure.message))) {
+    move_back(from, to);
+    failure.refusal = AssetMoveRefusal::DocumentWriteFailed;
+    return std::unexpected(failure);
+  }
   const runtime::AssetRelocationReport report =
       runtime::editor_relocate_moved_assets(planned.move);
   static_cast<void>(rebuild_asset_index());
+  reopen_rewritten_scene(rewrites);
   AssetMoveResult result{};
   result.relocated = report.relocated;
   result.refused = report.refused;
+  result.rewritten = rewrites.count;
   result.originsLeft = (*exit == kPackerCleanupIncomplete);
-  char line[kAssetMovePathBytes * 2U + 96U] = {};
+  char line[kAssetMovePathBytes * 2U + 128U] = {};
   std::snprintf(line, sizeof(line),
-                "moved %s -> %s; %zu catalogued assets kept their ids", from,
-                to, result.relocated);
+                "moved %s -> %s; %zu catalogued assets kept their ids, %zu "
+                "documents now name their new paths",
+                from, to, result.relocated, result.rewritten);
   core::log_message(core::LogLevel::Info, kLogChannel, line);
   if (result.originsLeft) {
     core::log_message(core::LogLevel::Warning, kLogChannel, failure.message);

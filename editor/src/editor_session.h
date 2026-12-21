@@ -28,7 +28,7 @@
 #include "engine/runtime/world.h"
 
 #include "editor_asset_index.h"
-#include "editor_asset_move.h"
+#include "editor_asset_move_prompt.h"
 #include "editor_console_capture.h"
 #include "editor_console_commands.h"
 #include "editor_particle_edit.h"

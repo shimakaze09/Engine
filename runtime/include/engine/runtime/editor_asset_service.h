@@ -86,11 +86,18 @@ std::uint64_t editor_asset_id(const core::AssetRef &ref) noexcept;
 /// from where it was first catalogued; the path's hash when no service is
 /// published, and 0 for a path that names no asset.
 std::uint64_t editor_asset_id_for_path(const char *virtualPath) noexcept;
-/// find_asset_named_by_path on the published catalog: whether `move`
-/// carries an asset something names by its path. False when no service is
+/// moved_asset_path on the published catalog: where `move` puts the
+/// asset named `virtualPath`. False when no service is published.
+bool editor_moved_asset_path(const AssetMove &move, const char *virtualPath,
+                             char *out, std::size_t outSize) noexcept;
+/// find_moved_asset_referrers on the published catalog, writing each
+/// document's virtual path, null-terminated, into consecutive
+/// `pathSize`-byte slots of `outPaths`. Returns how many there are; a
+/// result over `maxPaths` means more than fit. 0 when no service is
 /// published.
-bool editor_find_asset_named_by_path(const AssetMove &move, char *outPath,
-                                     std::size_t outPathSize) noexcept;
+std::size_t editor_moved_asset_referrers(const AssetMove &move, char *outPaths,
+                                         std::size_t pathSize,
+                                         std::size_t maxPaths) noexcept;
 /// relocate_moved_assets on the published catalog and asset database, once
 /// asset_packer --move has moved the files; an empty report when no
 /// service is published.

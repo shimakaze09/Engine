@@ -1,15 +1,16 @@
 // Declares the session's half of moving an asset or a folder of assets:
 // which catalogued assets a move of a project file or folder carries,
-// whether one of them is named by its path somewhere a move would break,
-// and, once asset_packer --move has moved the files, moving each carried
-// asset's catalog record and loaded renderer entries to the new path
-// under the id it already had, so nothing holding the id reloads
-// or re-resolves.
+// where each goes and which documents name them, so the editor can
+// rewrite the paths those documents hold, and, once asset_packer --move
+// has moved the files, moving each carried asset's catalog record and
+// loaded renderer entries to the new path under the id it already had,
+// so nothing holding the id reloads or re-resolves.
 
 #pragma once
 
 #include <cstddef>
 
+#include "engine/content/asset_metadata.h"
 #include "engine/core/asset_identity.h"
 
 namespace engine::content {
@@ -44,15 +45,24 @@ struct AssetRelocationReport final {
   std::size_t refused = 0U;
 };
 
-/// Writes to `outPath` the path of the first asset the move carries that
-/// something names by its path, which the move would break: a script
-/// (Lua names its modules by path), or an animation controller or clip a
-/// document names. False when none is, which is what makes the move safe
-/// to run. A document that names an asset by its AssetRef follows it
-/// anywhere, so only these are a reason to refuse.
-bool find_asset_named_by_path(const content::AssetCatalog &catalog,
-                              const AssetMove &move, char *outPath,
-                              std::size_t outPathSize) noexcept;
+/// Writes to `out` where the move puts the asset a document names as
+/// `virtualPath`, in canonical spelling: anything under a moved folder,
+/// or a moved file, catalogued or not, and the cooked outputs beside it
+/// that carry its identity. False when the move does not carry it, or the new path does
+/// not fit. Ask it before the move: it reads the record at the old path.
+bool moved_asset_path(const content::AssetCatalog &catalog,
+                      const AssetMove &move, const char *virtualPath,
+                      char *out, std::size_t outSize) noexcept;
+
+/// Copies to `outIds` the documents (scenes, prefabs, materials,
+/// controllers) that reference an asset the move carries
+/// (content::find_asset_referrers), each once, and returns how many there
+/// are. A result over `maxIds` means more than fit, and only `maxIds` were
+/// copied. These are the documents whose paths the move may rewrite.
+std::size_t find_moved_asset_referrers(const content::AssetCatalog &catalog,
+                                       const AssetMove &move,
+                                       content::AssetId *outIds,
+                                       std::size_t maxIds) noexcept;
 
 /// After the files moved, points the catalog record of every asset the
 /// move carries at its new path (content::relocate_asset), and that

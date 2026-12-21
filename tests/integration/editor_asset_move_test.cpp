@@ -1,15 +1,18 @@
-// Verifies the editor's Move end to end (#150, #1606): with an editor
-// bridge published and the production pipeline running headless, the
-// asset_move console command moves a cooked glTF source to another folder
-// through the real asset packer, and the session follows without a
+// Verifies the editor's Move end to end (#150, #1606, #1608): with an
+// editor bridge published and the production pipeline running headless,
+// the asset_move console command moves a cooked glTF source to another
+// folder through the real asset packer, and the session follows without a
 // restart. The mesh keeps the id it was loaded under, its identity now
 // answers at the new path, the loaded mesh keeps serving, nothing is
 // recooked, and a reimport of the moved source reaches the loaded mesh, so
-// the renderer's entry followed the move too. A folder moves the same way.
-// Moves that would break something are refused with nothing changed: a
-// path leaving the project, nothing at the path, a rename, and a script,
-// which Lua names by its path. Each wait is a bounded harness timeout; no
-// elapsed time is asserted.
+// the renderer's entry followed the move too. A script, which a scene and
+// the project file name by its path, moves with both rewritten to its new
+// path and every other byte kept; when the project file cannot be
+// written, the scene is put back and the script moved back. A folder
+// moves the same way, rewriting what names anything in it. Moves that
+// would break something are refused with nothing changed: a path leaving
+// the project, nothing at the path, and a rename. Each wait is a bounded
+// harness timeout; no elapsed time is asserted.
 
 #include <cstdint>
 #include <cstdlib>
@@ -22,16 +25,21 @@
 #include <string>
 #include <system_error>
 
+#include "../unit/editor_scene_document_fixture.h"
 #include "editor_asset_move.h"
 #include "editor_reimport.h"
+#include "editor_scene_document.h"
+#include "editor_session.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/console.h"
 #include "engine/core/platform.h"
+#include "engine/editor/editor.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
+#include "engine/runtime/world.h"
 
 #include "../asset_root.h"
 #include "../test_harness.h"
@@ -58,6 +66,46 @@ constexpr const char *kProject = "editor_asset_move_project";
 constexpr const char *kSource = "editor_asset_move_project/props/prop.gltf";
 constexpr const char *kMoved = "editor_asset_move_project/art/prop.gltf";
 constexpr const char *kScript = "editor_asset_move_project/props/hop.lua";
+constexpr const char *kScene = "editor_asset_move_project/level.scene";
+constexpr const char *kProjectFolder = "editor_asset_move_locked";
+constexpr const char *kProjectFile = "editor_asset_move_locked/game.project";
+
+/// A scene naming the script by its path, as a value (rewritten) and as a
+/// key and inside a longer string (kept), in `folder`.
+std::string scene_naming(const char *folder) {
+  return std::string("{\n  \"assets/props/hop.lua\": \"a key\",\n"
+                     "  \"entities\": [{\"components\": {\"ScriptComponent\": "
+                     "{\"behaviours\": [{\"script\": \"assets/") +
+         folder +
+         "/hop.lua\"}]}}}],\n"
+         "  \"note\": \"assets/props/hop.luac\"\n}\n";
+}
+
+/// A project file naming the script and the scene by their paths.
+std::string project_naming(const char *folder) {
+  return std::string("{\n  \"mainScript\": \"assets/") + folder +
+         "/hop.lua\",\n  \"startupScene\": \"assets/level.scene\"\n}\n";
+}
+
+void write_text(const fs::path &path, const std::string &text) {
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out << text;
+}
+
+/// Makes the project file unwritable, or writable again: read-only on
+/// Windows, where a replace onto a read-only file fails, and its folder
+/// too elsewhere, where a rename needs a writable folder.
+void lock_project_file(bool locked) {
+  const fs::perms write = fs::perms::owner_write | fs::perms::group_write |
+                          fs::perms::others_write;
+  const fs::perm_options how =
+      locked ? fs::perm_options::remove : fs::perm_options::add;
+  std::error_code ec{};
+  fs::permissions(kProjectFile, write, how, ec);
+#if !defined(_WIN32)
+  fs::permissions(kProjectFolder, write, how, ec);
+#endif
+}
 
 bool bridge_is_playing() noexcept { return false; }
 bool bridge_is_paused() noexcept { return false; }
@@ -131,18 +179,110 @@ void check_refusals() {
   const engine::core::ConsoleResult rename =
       run(std::string("asset_move ") + kSource +
           " editor_asset_move_project/art/renamed.gltf");
-  const engine::core::ConsoleResult script =
-      run(std::string("asset_move ") + kScript +
-          " editor_asset_move_project/art/hop.lua");
   g_tests.check(!leaving.ok, "a path leaving the project is refused");
   g_tests.check(!missing.ok, "a path with nothing at it is refused");
   g_tests.check(!rename.ok &&
                     (std::strstr(rename.error, "refused to move") != nullptr),
                 "a rename is refused with the packer's reason");
-  g_tests.check(!script.ok &&
-                    (std::strstr(script.error, "named by its path") != nullptr),
-                "a script, which Lua names by its path, is refused");
   g_tests.check(project_tree() == before, "no refusal changed a file");
+}
+
+/// Moves the script, which the scene and the project file name by path:
+/// first with the project file unwritable, which puts everything back,
+/// then for real.
+void check_script_move() {
+  const std::uint64_t id =
+      engine::runtime::editor_asset_id_for_path("assets/props/hop.lua");
+  const std::string line = std::string("asset_move ") + kScript +
+                           " editor_asset_move_project/art/hop.lua";
+  lock_project_file(true);
+  const engine::core::ConsoleResult blocked = run(line);
+  lock_project_file(false);
+  g_tests.check(
+      !blocked.ok &&
+          (std::strstr(blocked.error, "could not be written") != nullptr) &&
+          fs::exists(kScript) &&
+          !fs::exists(fs::path(kProject) / "art" / "hop.lua") &&
+          (read_bytes(kScene) == scene_naming("props")) &&
+          (read_bytes(kProjectFile) == project_naming("props")),
+      "a document that cannot be written puts back the ones written and "
+      "moves the files back");
+  g_tests.check(
+      engine::runtime::editor_asset_id_for_path("assets/props/hop.lua") == id,
+      "after it, the script still answers at its old path");
+
+  const engine::core::ConsoleResult moved = run(line);
+  g_tests.check(moved.ok && !fs::exists(kScript) &&
+                    fs::exists(fs::path(kProject) / "art" / "hop.lua"),
+                "a script named by its path moves");
+  g_tests.check(read_bytes(kScene) == scene_naming("art"),
+                "the scene naming it now names its new path, every other "
+                "byte kept");
+  g_tests.check(read_bytes(kProjectFile) == project_naming("art"),
+                "the project file naming it now names its new path");
+  g_tests.check(
+      engine::runtime::editor_asset_id_for_path("assets/art/hop.lua") == id,
+      "the script keeps its id at its new path");
+}
+
+constexpr const char *kOpenScene = "editor_asset_move_project/open.scene";
+
+/// How many entities of the open world name the script at `path`.
+std::size_t entities_naming(const char *path) {
+  const engine::runtime::World *world = engine::editor::editor_session().world;
+  std::size_t count = 0U;
+  if (world != nullptr) {
+    world->for_each_alive([&](engine::runtime::Entity entity) {
+      engine::runtime::ScriptComponent component{};
+      if (world->get_script_component(entity, &component) &&
+          (engine::runtime::find_script_behaviour(component, path) <
+           engine::runtime::kMaxScriptBehaviours)) {
+        ++count;
+      }
+    });
+  }
+  return count;
+}
+
+/// Adds an entity whose script component names `path`.
+bool add_scripted_entity(engine::runtime::World &world, const char *path) {
+  const engine::runtime::Entity entity = world.create_scene_object();
+  engine::runtime::ScriptComponent list{};
+  return (entity != engine::runtime::kInvalidEntity) &&
+         engine::runtime::script_behaviour_append(&list, path) &&
+         world.add_script_component(entity, list);
+}
+
+/// The open scene names the script, one entity on disk and one only in
+/// unsaved changes: moving the script saves it, rewrites it and reopens
+/// it, and moving the scene's own file reopens it from there.
+void check_open_scene(engine::runtime::World &world) {
+  engine::editor::editor_set_world(&world);
+  const bool opened = add_scripted_entity(world, "assets/models/hop.lua") &&
+                      engine::editor::perform_scene_save_as(kOpenScene) &&
+                      add_scripted_entity(world, "assets/models/hop.lua");
+  engine::editor::editor_session().document.unrecordedEdit = true;
+  const engine::core::ConsoleResult script =
+      run("asset_move editor_asset_move_project/models/hop.lua "
+          "editor_asset_move_project/props/hop.lua");
+  g_tests.check(opened && script.ok &&
+                    (entities_naming("assets/props/hop.lua") == 2U) &&
+                    (entities_naming("assets/models/hop.lua") == 0U) &&
+                    !engine::editor::scene_document_is_dirty(),
+                "an open scene naming a moved script, saved edits and "
+                "unsaved ones, is saved, rewritten and reopened");
+  const engine::core::ConsoleResult scene =
+      run(std::string("asset_move ") + kOpenScene +
+          " editor_asset_move_project/models/open.scene");
+  const std::string path = engine::editor::scene_document_path();
+  g_tests.check(scene.ok && fs::exists(fs::path(kProject) / "models" /
+                                       "open.scene") &&
+                    (path.size() >= 17U) &&
+                    (path.compare(path.size() - 17U, 17U,
+                                  "models/open.scene") == 0) &&
+                    (entities_naming("assets/props/hop.lua") == 2U),
+                "an open scene whose own file moves is reopened from there");
+  engine::editor::editor_set_world(nullptr);
 }
 
 /// Reimports the moved source at scale 2 and returns whether it finished.
@@ -222,6 +362,8 @@ void run_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
                                       }),
       "the reimport at the new path replaces the loaded mesh");
 
+  check_script_move();
+
   const engine::core::ConsoleResult folder =
       run("asset_move editor_asset_move_project/art "
           "editor_asset_move_project/models");
@@ -229,6 +371,19 @@ void run_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
                     (display_path(id) == "assets/models/prop.mesh") &&
                     (engine::runtime::editor_asset_id(ref) == id),
                 "a folder moves, and the mesh in it keeps its id");
+  g_tests.check((read_bytes(kScene) == scene_naming("models")) &&
+                    (read_bytes(kProjectFile) == project_naming("models")),
+                "a folder move rewrites what names anything in it");
+
+  engine::tests::RecentScenesGuard recent;
+  std::unique_ptr<engine::runtime::World> world(
+      new (std::nothrow) engine::runtime::World());
+  if ((world == nullptr) || !recent.arm("editor_asset_move_recent")) {
+    g_tests.fail("set up an open scene");
+    return;
+  }
+  check_open_scene(*world);
+  g_tests.check(recent.disarm(), "the real recent-scenes file is untouched");
 }
 
 /// Bootstraps the engine on the project and runs the checks.
@@ -245,6 +400,7 @@ void run_engine() {
   config.engineRoot = engineRoot.c_str();
   config.editorAssetRoot = kProject;
   config.editorScenePath = "editor_asset_move_missing.scene";
+  config.projectFile = kProjectFile;
   if (!engine::bootstrap(config)) {
     g_tests.fail("bootstrap");
   } else {
@@ -277,10 +433,10 @@ int main() {
   // AssetDatabase.MoveAsset does.
   std::error_code made{};
   fs::create_directories(fs::path(kProject) / "art", made);
-  {
-    std::ofstream script(kScript, std::ios::binary);
-    script << "return {}\n";
-  }
+  fs::create_directories(kProjectFolder, made);
+  write_text(kScript, "return {}\n");
+  write_text(kScene, scene_naming("props"));
+  write_text(kProjectFile, project_naming("props"));
   if (!written ||
       (engine::tests::run_tool(
            {ENGINE_TEST_ASSET_PACKER, "--init-meta", kProject}) != 0) ||
@@ -294,5 +450,7 @@ int main() {
   run_engine();
   std::error_code ec{};
   fs::remove_all(kProject, ec);
+  fs::remove_all(kProjectFolder, ec);
+  fs::remove_all("editor_asset_move_recent", ec);
   return g_tests.finish("editor asset move tests");
 }

@@ -4,8 +4,8 @@
 // "<guid>#<local id>" for a sub-asset) or, for scripts, controllers and
 // clips, by its virtual path. One scanner reads both out of a document's
 // JSON string values, as Unity finds the GUIDs a scene's text names; Find
-// Usages and the index both use it, so the two agree on what a reference
-// is.
+// Usages, the index and a move's path rewrite all use it, so they agree on
+// what a reference is.
 //
 // The index is a table of document-to-asset edges beside the catalog's
 // records, not their 32-entry dependency arrays: a scene can name far more
@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_type_table.h"
@@ -40,6 +41,10 @@ struct DocumentReference final {
   core::AssetRef ref{};
   /// The decoded string, null-terminated; empty for a ref.
   const char *text = "";
+  /// The string's bytes in the scanned document as written, escapes
+  /// and all, between its quotes.
+  const char *sourceBegin = nullptr;
+  const char *sourceEnd = nullptr;
 };
 
 /// Called once per string value the document holds, in document order.
@@ -54,6 +59,33 @@ using DocumentReferenceVisitor = void (*)(const DocumentReference &reference,
 bool scan_document_references(const char *text, std::size_t size,
                               DocumentReferenceVisitor visit,
                               void *userData) noexcept;
+
+/// Says what path a document should name in place of `path`: writes it,
+/// null-terminated, to `out` and returns true, or returns false to leave
+/// `path` as it is.
+using DocumentPathMapper = bool (*)(const char *path, char *out,
+                                    std::size_t outSize,
+                                    void *userData) noexcept;
+
+/// A document's text after rewrite_document_paths.
+struct RewrittenDocument final {
+  std::unique_ptr<char[]> text{};
+  std::size_t size = 0U;
+  /// How many strings it rewrote; 0 means `text` equals the input.
+  std::size_t rewritten = 0U;
+};
+
+/// Rewrites the paths the JSON document `text` names, as Godot's
+/// FileSystem dock rewrites a moved file's dependents: each string value
+/// the scanner visits as text (never a key, never an AssetRef) that `map`
+/// maps is replaced by the mapped path, escaped as JSON; every other byte
+/// is kept. `map` is asked twice about each string, once to size the
+/// output and once to fill it, and answers the same both times. False,
+/// with `out` untouched, when `text` is not JSON, a mapped
+/// path does not fit, or the memory is unavailable.
+bool rewrite_document_paths(const char *text, std::size_t size,
+                            DocumentPathMapper map, void *userData,
+                            RewrittenDocument *out) noexcept;
 
 /// Replaces the edges recorded for `document` with one to each of
 /// `targets` (duplicates and invalid ids dropped). False, with the
