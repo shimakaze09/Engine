@@ -23,7 +23,9 @@ inline constexpr int kMoveCleanupIncomplete = 32;
 /// was removed and the origin, with its cooked set, is as it was.
 inline constexpr int kMoveCookFailed = 33;
 
-/// Runs `asset_packer --move <from> <to> [--root <dir>]`.
+/// Runs `asset_packer --move <from> <to> [--root <dir>]`, with a
+/// surface's toolchain flags (`--shaderc`, `--shader-include`,
+/// `--engine-shaders`, `--profiles`) passed to a rename's cook.
 ///
 /// `from` is a source file or a folder; `to` is the path it takes, which
 /// must not exist, in a folder that does. A folder may take a new name; a
@@ -42,20 +44,25 @@ inline constexpr int kMoveCookFailed = 33;
 /// source refuses the rename.
 ///
 /// A file moves with its `.meta`
-/// sidecar, its thumbnails, every output and cook stamp beside it that
-/// its GUID produced, and the files those cooks read under its folder that
+/// sidecar, its thumbnails, every output and cook stamp its GUID produced
+/// in the folder its importer cooks to (beside it, or a surface's
+/// `bgfx/cooked/`), and the files those cooks read under its folder that
 /// have no sidecar, so are no asset of their own (a glTF's `.bin`, which
 /// the editor shows as part of its source); a folder moves whole, with its
 /// own sidecar.
 /// The stamps and `.cookmeta` records name every file relative to
-/// themselves, so they move byte for byte and still certify the set: the
-/// next cook of the moved source is skipped as up to date.
+/// themselves, so what moves with them still holds; a moved stamp records
+/// a dependency that stays (the engine shaders a surface is compiled
+/// into) again from its new folder, keeping every hash. The next cook of
+/// the moved source is skipped as up to date.
 ///
 /// Refused, with nothing written, when a cook stamp under `--root` (by
-/// default the folder `from` is in) names a dependency by a relative path
-/// and only one of the two is moving: a glTF and a texture it reads that
-/// has a sidecar of its own, or a `.bin` moved without its glTF. That path
-/// would no longer name the file, for the stamp or for the source.
+/// default the folder `from` is in) names a dependency by a relative path,
+/// only one of the two is moving, and the source names that dependency
+/// itself (Importer::sourceNamesDependencies): a glTF and a texture it
+/// reads that has a sidecar of its own, or a `.bin` moved without its
+/// glTF. The source would no longer find the file. A stamp left behind by
+/// a dependency that moves is refused too, since nothing rewrites it.
 /// A sidecar, a cook stamp or a cooked output is refused too: they move
 /// with their source.
 ///

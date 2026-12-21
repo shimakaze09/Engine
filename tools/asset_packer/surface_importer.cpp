@@ -26,6 +26,10 @@ namespace {
 /// The engine fragment source a surface is wrapped by.
 constexpr const char *kForwardSource = "pbr.fs.sc";
 
+/// The folder beside a surface its cook writes to, where the shader
+/// system looks for a program's cooked stages.
+constexpr const char *kCookedFolder = "bgfx/cooked";
+
 /// The define that has the forward pass include the authored fragment,
 /// as authored_surface.sh on the include path.
 constexpr const char *kAuthoredDefine = "ENGINE_SHADING_AUTHORED";
@@ -54,7 +58,7 @@ std::vector<std::vector<std::string>> surface_variants() {
 /// cooked stages of a program whose source is `inputPath`.
 std::filesystem::path cooked_base(const char *inputPath) {
   const std::filesystem::path source(inputPath);
-  return source.parent_path() / "bgfx" / "cooked" / source.filename();
+  return source.parent_path() / kCookedFolder / source.filename();
 }
 
 /// No import setting changes a surface's cook; its profiles join the key
@@ -198,6 +202,8 @@ const Importer kSurfaceImporter{"surface",
                                 &discover_surface_dependencies,
                                 &cook_surface,
                                 true,
-                                true};
+                                true,
+                                kCookedFolder,
+                                false};
 
 } // namespace engine::tools
