@@ -3,12 +3,14 @@
 
 #include "editor_panels_main.h"
 
-#include "editor_asset_documents.h"
+#include "editor_about.h"
 #include "editor_asset_place.h"
 #include "editor_autosave.h"
 #include "editor_commands.h"
 #include "editor_entity_menus.h"
 #include "editor_entity_rename.h"
+#include "editor_entity_symbol.h"
+#include "editor_facet_controls.h"
 #include "editor_hierarchy_walk.h"
 #include "editor_panels_console.h"
 #include "editor_panels_diagnostics.h"
@@ -20,8 +22,6 @@
 #include "editor_scene_templates.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
-#include "editor_entity_symbol.h"
-#include "editor_facet_controls.h"
 #include "editor_theme.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
@@ -73,239 +73,11 @@
 
 namespace engine::editor {
 
-/// Appends `text` to `out` while it fits; `used` is how much is filled.
-static void append_text(char *out, std::size_t size, std::size_t *used,
-                        const char *text) noexcept {
-  const int wrote = std::snprintf(out + *used, size - *used, "%s", text);
-  if (wrote > 0) {
-    *used = std::min(size - 1U, *used + static_cast<std::size_t>(wrote));
-  }
-}
-
-/// The quit and project-switch prompt's question, naming every unsaved
-/// document it covers: the scene when it is dirty, then each dirty asset
-/// document as its kind and path.
-static void quit_question(char *out, std::size_t size) noexcept {
-  std::size_t used = 0U;
-  append_text(out, size, &used, "Save changes to");
-  const char *separator = " ";
-  char name[600] = {};
-  if (scene_document_is_dirty()) {
-    std::snprintf(name, sizeof(name), "%s\"%s\"", separator,
-                  scene_document_display_name());
-    append_text(out, size, &used, name);
-    separator = " and ";
-  }
-  AssetDocumentRef documents[kEditorAssetDocumentCount] = {};
-  const std::size_t count =
-      editor_asset_documents(documents, kEditorAssetDocumentCount);
-  for (std::size_t i = 0U; i < count; ++i) {
-    if (asset_document_is_dirty(*documents[i].document,
-                                *documents[i].history)) {
-      std::snprintf(name, sizeof(name), "%s%s \"%s\"", separator,
-                    documents[i].kind, documents[i].document->virtualPath);
-      append_text(out, size, &used, name);
-      separator = " and ";
-    }
-  }
-  append_text(out, size, &used, " before quitting?");
-}
-
-/// Draws the Save/Discard/Cancel confirm modal that gates
-/// New/Open/quit while the document is dirty; the decision itself is
-/// production logic in editor_scene_document.cpp/scene_document_prompt_*,
-/// this function only presents it.
-static void draw_unsaved_changes_prompt() noexcept {
-  if (!scene_document_prompt_open()) {
-    return;
-  }
-
-  constexpr const char *kPopupId = "Unsaved Changes###scene_unsaved_prompt";
-  if (!ImGui::IsPopupOpen(kPopupId)) {
-    ImGui::OpenPopup(kPopupId);
-  }
-
-  const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  if (viewport != nullptr) {
-    ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing,
-                            ImVec2(0.5F, 0.5F));
-  }
-
-  if (ImGui::BeginPopupModal(kPopupId, nullptr,
-                             ImGuiWindowFlags_AlwaysAutoResize)) {
-    // The prompt names every document it stands for, so Save and Discard
-    // read as decisions about exactly those documents.
-    if (scene_document_prompt_covers_assets()) {
-      char question[1024] = {};
-      quit_question(question, sizeof(question));
-      ImGui::TextUnformatted(question);
-    } else {
-      ImGui::Text("Save changes to \"%s\" before continuing?",
-                  scene_document_display_name());
-    }
-    const char *error = scene_document_last_error();
-    if (error[0] != '\0') {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", error);
-    }
-
-    if (ImGui::Button("Save")) {
-      scene_document_prompt_choose_save();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Discard")) {
-      ImGui::CloseCurrentPopup();
-      scene_document_prompt_choose_discard();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel")) {
-      ImGui::CloseCurrentPopup();
-      scene_document_prompt_choose_cancel();
-    }
-
-    if (!scene_document_prompt_open()) {
-      ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
-  }
-}
-
-/// Draws the Recover/Inspect/Discard modal the first frame of a session
-/// raises when the last session did not end cleanly and left an unsaved
-/// copy (editor_autosave.h decides; this only presents it). The startup
-/// scene waits for the choice.
-static void draw_recovery_prompt() noexcept {
-  const AutosaveRecord *record = autosave_pending_recovery();
-  if (record == nullptr) {
-    return;
-  }
-  constexpr const char *kPopupId = "Recover Unsaved Work###autosave_recovery";
-  if (!ImGui::IsPopupOpen(kPopupId)) {
-    ImGui::OpenPopup(kPopupId);
-  }
-  const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  if (viewport != nullptr) {
-    ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing,
-                            ImVec2(0.5F, 0.5F));
-  }
-  if (ImGui::BeginPopupModal(kPopupId, nullptr,
-                             ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::TextUnformatted("The last editor session did not end cleanly.");
-    ImGui::Text("It kept an unsaved copy of \"%s\" from %s%s.",
-                record->sceneName, record->savedAt,
-                record->beforePlay ? ", as it was before Play" : "");
-    if (record->scenePath[0] != '\0') {
-      ImGui::TextDisabled("Scene: %s", record->scenePath);
-    }
-    ImGui::TextDisabled("Copy: %s", record->file);
-    const char *error = autosave_recovery_error();
-    if (error[0] != '\0') {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", error);
-    }
-    if (ImGui::Button("Recover")) {
-      static_cast<void>(autosave_choose_recovery(RecoveryChoice::Recover));
-    }
-    ImGui::SetItemTooltip("Open the copy as the scene, unsaved. Save replaces "
-                          "the scene's file; until then it is unchanged.");
-    ImGui::SameLine();
-    if (ImGui::Button("Inspect")) {
-      static_cast<void>(autosave_choose_recovery(RecoveryChoice::Inspect));
-    }
-    ImGui::SetItemTooltip("Open the copy as an untitled scene, to look at or "
-                          "Save As elsewhere. The scene's file is unchanged.");
-    ImGui::SameLine();
-    if (ImGui::Button("Discard")) {
-      static_cast<void>(autosave_choose_recovery(RecoveryChoice::Discard));
-    }
-    ImGui::SetItemTooltip("Open the project as usual. The copy stays on disk "
-                          "until a later autosave replaces it.");
-    if (!autosave_recovery_pending()) {
-      ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
-  }
-}
-
-/// Draws the Overwrite/Reload/Save As/Cancel modal a Save raises when the
-/// scene's file changed on disk since it was opened or last saved, as
-/// Unity asks about a scene modified outside the editor. The decisions are
-/// scene_document_conflict_*; this only presents them.
-static void draw_disk_conflict_prompt() noexcept {
-  if (!scene_document_conflict_open()) {
-    return;
-  }
-  constexpr const char *kPopupId = "File Changed on Disk###scene_disk_conflict";
-  if (!ImGui::IsPopupOpen(kPopupId)) {
-    ImGui::OpenPopup(kPopupId);
-  }
-  const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  if (viewport != nullptr) {
-    ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing,
-                            ImVec2(0.5F, 0.5F));
-  }
-  if (ImGui::BeginPopupModal(kPopupId, nullptr,
-                             ImGuiWindowFlags_AlwaysAutoResize)) {
-    ImGui::TextUnformatted(scene_document_last_error());
-    ImGui::TextUnformatted(
-        "Overwrite replaces the file with your edits. Reload discards your "
-        "edits and opens the file as it is now. Save As keeps both.");
-    if (ImGui::Button("Overwrite")) {
-      ImGui::CloseCurrentPopup();
-      scene_document_conflict_choose_overwrite();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Reload")) {
-      ImGui::CloseCurrentPopup();
-      scene_document_conflict_choose_reload();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Save As...")) {
-      ImGui::CloseCurrentPopup();
-      scene_document_conflict_choose_save_as();
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel")) {
-      ImGui::CloseCurrentPopup();
-      scene_document_conflict_choose_cancel();
-    }
-    if (!scene_document_conflict_open()) {
-      ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
-  }
-}
-
 /// Draws the primitives and spawns the chosen one at the editor camera's
 /// focus point, as the new selection.
 static void draw_primitive_menu_items_and_spawn() noexcept {
   static_cast<void>(run_entity_menu_choice(draw_primitive_menu_items(),
                                            EntitySpawnPlacement{}));
-}
-
-constexpr const char *kAboutPopupId = "About Engine";
-
-/// Help > About: the engine version and the one-line build identity a bug
-/// report should carry, with a button that copies it.
-static void draw_about_popup() noexcept {
-  if (!ImGui::BeginPopupModal(kAboutPopupId, nullptr,
-                              ImGuiWindowFlags_AlwaysAutoResize)) {
-    return;
-  }
-  ImGui::Text("Engine %s", core::engine_version_string());
-  ImGui::Separator();
-  ImGui::TextUnformatted("Revision: " ENGINE_BUILD_DESCRIBE);
-  ImGui::TextUnformatted("Compiler: " ENGINE_BUILD_COMPILER);
-  ImGui::TextUnformatted("Configuration: " ENGINE_BUILD_TYPE);
-  ImGui::TextUnformatted("Platform: " ENGINE_BUILD_PLATFORM);
-  ImGui::TextUnformatted("Floating point: " ENGINE_BUILD_FLOAT);
-  ImGui::Separator();
-  if (ImGui::Button("Copy build info")) {
-    ImGui::SetClipboardText(core::engine_build_id());
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Close")) {
-    ImGui::CloseCurrentPopup();
-  }
-  ImGui::EndPopup();
 }
 
 /// File > New Scene from Template: the built-in template, then the
@@ -482,15 +254,9 @@ void draw_main_menus() noexcept {
     ImGui::EndMenu();
   }
   if (openAbout) {
-    ImGui::OpenPopup(kAboutPopupId);
+    open_about();
   }
-  draw_about_popup();
-}
-
-void draw_document_prompts() noexcept {
-  draw_unsaved_changes_prompt();
-  draw_disk_conflict_prompt();
-  draw_recovery_prompt();
+  draw_about();
 }
 
 /// Hard bound on hierarchy tree nesting drawn per frame; deeper nodes

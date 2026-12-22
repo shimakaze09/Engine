@@ -5,6 +5,7 @@ engine_add_module_library(engine_editor
     src/command_history.cpp
     src/camera_frustum_overlay.cpp
     src/editor.cpp
+    src/editor_about.cpp
     src/editor_asset_index.cpp
     src/editor_asset_create.cpp
     src/editor_autosave.cpp
@@ -70,6 +71,9 @@ engine_add_module_library(engine_editor
     src/editor_entity_symbol.cpp
     src/editor_facet_controls.cpp
     src/editor_chrome.cpp
+    src/editor_dialog.cpp
+    src/editor_document_prompts.cpp
+    src/editor_menu_keys.cpp
     src/editor_scene_overlays.cpp
     src/editor_orientation_gizmo.cpp
     src/editor_theme.cpp

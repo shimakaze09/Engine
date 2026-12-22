@@ -73,6 +73,7 @@
 #include "editor_selection_commands.h"
 #include "editor_layout.h"
 #include "editor_material_edit.h"
+#include "editor_menu_keys.h"
 #include "editor_panels_assets.h"
 #include "editor_panels_console.h"
 #include "editor_panels_diagnostics.h"
@@ -484,6 +485,7 @@ void editor_new_frame() noexcept {
   // Between frames, so a theme or accent chosen last frame (Preferences,
   // the console, an agent) paints this one whole.
   static_cast<void>(refresh_editor_theme());
+  update_menu_keys();
   begin_imgui_frame();
   ImGuizmo::BeginFrame();
 
@@ -507,6 +509,7 @@ void editor_render(float frameMs, float utilizationPct) noexcept {
   // The frame's relative motion is spent, whether or not a drag read it.
   editor_session().sceneMouseDeltaX = 0.0F;
   editor_session().sceneMouseDeltaY = 0.0F;
+  draw_window_shadows();
   ImGui::Render();
   ImGui_ImplBgfx_RenderDrawData(ImGui::GetDrawData());
 

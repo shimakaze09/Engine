@@ -14,7 +14,8 @@
 // asset. A model's cooked parts, which its cook stamp names, fold under
 // its tile until its expander opens it. The panel never scrolls as a
 // whole: rows that fit show no scroll bar, and rows taller than it scroll
-// under its toolbar.
+// under its toolbar. The prompt that moves an asset names its folder by its
+// path in the project and lists the project's folders to pick another from.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -33,6 +34,7 @@
 
 #include "../test_harness.h"
 #include "editor_asset_index.h"
+#include "editor_asset_move.h"
 #include "editor_panels_assets.h"
 #include "editor_panels_inspector.h"
 #include "editor_session.h"
@@ -396,6 +398,41 @@ void check_reimport_row() {
         "a material, which is not cooked, has none");
 }
 
+/// Where the first row of the move prompt's folder list, the asset root's,
+/// can be clicked; (-1, -1) while the list is not shown.
+ImVec2 first_folder_row() noexcept {
+  for (const ImGuiWindow *window : GImGui->Windows) {
+    if (window->Active && (std::strstr(window->Name, "##folders") != nullptr)) {
+      return ImVec2(window->Pos.x + 60.0F, window->Pos.y + 8.0F);
+    }
+  }
+  return ImVec2(-1.0F, -1.0F);
+}
+
+void check_move_prompt() noexcept {
+  AssetMovePrompt &prompt = editor_session().contentBrowser.movePrompt;
+  open_asset_move_prompt(&prompt, "assets/ground.mat");
+  check(std::strcmp(prompt.folder, "assets") == 0,
+        "an asset at the root is in the project's assets folder");
+  open_asset_move_prompt(&prompt, "assets/props/rock.gltf");
+  check(std::strcmp(prompt.folder, "assets/props") == 0,
+        "a move starts from the asset's folder, by its project path");
+  for (int i = 0; i < 3; ++i) {
+    static_cast<void>(frame());
+  }
+  check(has(frame(), "Move rock.gltf"), "the prompt says what it moves");
+  click(first_folder_row());
+  check(std::strcmp(prompt.folder, "assets") == 0,
+        "a click on a listed folder picks it");
+  ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+  static_cast<void>(frame());
+  ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+  static_cast<void>(frame());
+  check((first_folder_row().x < 0.0F) &&
+            fs::exists(fs::path("assets") / "props" / "rock.gltf"),
+        "Escape closes the prompt and moves nothing");
+}
+
 void check_search() noexcept {
   ContentBrowserState &browser = editor_session().contentBrowser;
   std::snprintf(browser.filter.query, sizeof(browser.filter.query), "rock");
@@ -448,6 +485,7 @@ int main() {
   check_parts();
   check_fits();
   check_reimport_row();
+  check_move_prompt();
 
   ImGui::DestroyContext();
   asset_index_reset();

@@ -10,6 +10,9 @@
 
 #include "imgui.h"
 
+#include <cstdio>
+
+#include "editor_dialog.h"
 #include "editor_theme.h"
 
 namespace engine::editor {
@@ -55,38 +58,43 @@ void draw_asset_document_prompt(const AssetDocumentRef &ref,
   if (!ImGui::IsPopupOpen(popupId)) {
     ImGui::OpenPopup(popupId);
   }
-  const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  if (viewport != nullptr) {
-    ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing,
-                            ImVec2(0.5F, 0.5F));
-  }
-  if (!ImGui::BeginPopupModal(popupId, nullptr,
-                              ImGuiWindowFlags_AlwaysAutoResize)) {
+  char title[96] = {};
+  std::snprintf(title, sizeof(title), "Save changes to this %s?", ref.kind);
+  Dialog dialog{};
+  dialog.id = popupId;
+  dialog.title = title;
+  dialog.symbol = Symbol::Save;
+  if (!begin_dialog(dialog)) {
     return;
   }
-  ImGui::Text("Save changes to %s \"%s\" before continuing?", ref.kind,
-              document.virtualPath);
-  if (document.lastSaveError[0] != '\0') {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s",
-                       document.lastSaveError);
-  }
-  if (ImGui::Button("Save")) {
-    asset_document_prompt_save(document, *ref.history, ref.ops);
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Discard")) {
+  ImGui::TextUnformatted(document.virtualPath);
+  ImGui::TextUnformatted("If you discard them, what you changed since the "
+                         "last save is lost.");
+  dialog_error(document.lastSaveError);
+  constexpr DialogButton kButtons[] = {
+      {"Discard", DialogButtonRole::Loses, nullptr},
+      {"Cancel", DialogButtonRole::Cancel, nullptr},
+      {"Save", DialogButtonRole::Main, nullptr},
+  };
+  switch (dialog_buttons(kButtons)) {
+  case 0:
     ImGui::CloseCurrentPopup();
     asset_document_prompt_discard(document, ref.ops);
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Cancel")) {
+    break;
+  case 1:
     ImGui::CloseCurrentPopup();
     asset_document_prompt_cancel(document);
+    break;
+  case 2:
+    asset_document_prompt_save(document, *ref.history, ref.ops);
+    break;
+  default:
+    break;
   }
   if (!document.unsavedPromptOpen) {
     ImGui::CloseCurrentPopup();
   }
-  ImGui::EndPopup();
+  end_dialog();
 }
 
 } // namespace engine::editor

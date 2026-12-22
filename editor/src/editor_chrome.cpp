@@ -7,6 +7,7 @@
 #include "editor_chrome.h"
 
 #include "editor_console_capture.h"
+#include "editor_document_prompts.h"
 #include "editor_facet_controls.h"
 #include "editor_panels_console.h"
 #include "editor_panels_main.h"

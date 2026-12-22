@@ -3953,6 +3953,29 @@ engine_add_test_executable(engine_unit_editor_facet_controls
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_dialog
+    SOURCES
+    editor_dialog_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_menu_keys
+    SOURCES
+    editor_menu_keys_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_mesh_material
     SOURCES
     editor_mesh_material_test.cpp

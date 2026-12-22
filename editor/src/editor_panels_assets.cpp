@@ -13,6 +13,7 @@
 #include "editor_asset_place.h"
 #include "editor_asset_usages.h"
 #include "editor_commands.h"
+#include "editor_dialog.h"
 #include "editor_entity_symbol.h"
 #include "editor_import_contents.h"
 #include "editor_session.h"
@@ -80,7 +81,10 @@ void run_find_usages(const AssetIndexEntry &target) noexcept {
 struct NewAssetPrompt final {
   bool openRequested = false;
   NewAssetKind kind = NewAssetKind::Folder;
+  /// Where it goes, "" for the asset root, and what the prompt asks for,
+  /// which names that folder by its path in the project.
   char folder[kMaxAssetIndexPath] = {};
+  char question[kMaxAssetIndexPath + 16U] = {};
   char name[kMaxNewAssetName + 1U] = {};
   /// Why the last Create was refused, shown until the name changes.
   char error[320] = {};
@@ -93,36 +97,75 @@ NewAssetPrompt g_newAsset{};
 
 constexpr const char *kNewAssetPopup = "Create Asset";
 
+/// The kinds the Create submenu lists, in its order.
+constexpr NewAssetKind kNewAssetKinds[] = {
+    NewAssetKind::Folder, NewAssetKind::Material, NewAssetKind::Scene,
+    NewAssetKind::LuaScript};
+
+Symbol new_asset_symbol(NewAssetKind kind) noexcept {
+  switch (kind) {
+  case NewAssetKind::Material:
+    return Symbol::Material;
+  case NewAssetKind::Scene:
+    return Symbol::Scene;
+  case NewAssetKind::LuaScript:
+    return Symbol::Script;
+  case NewAssetKind::Folder:
+  default:
+    return Symbol::Folder;
+  }
+}
+
+/// Asks for a name for a new asset of `kind` in `folder`, "" for the
+/// asset root.
+void open_new_asset_prompt(NewAssetKind kind, const char *folder) noexcept {
+  g_newAsset.openRequested = true;
+  g_newAsset.kind = kind;
+  std::snprintf(g_newAsset.folder, sizeof(g_newAsset.folder), "%s", folder);
+  char where[kMaxAssetIndexPath] = {};
+  static_cast<void>(asset_virtual_path(
+      (folder[0] != '\0') ? folder : asset_index_root_folder(), where,
+      sizeof(where)));
+  std::snprintf(g_newAsset.question, sizeof(g_newAsset.question), "Name, in %s",
+                where);
+  std::snprintf(g_newAsset.name, sizeof(g_newAsset.name), "%s",
+                new_asset_default_name(kind));
+  g_newAsset.error[0] = '\0';
+}
+
 /// Draws the Create submenu's items; the one chosen asks for a name for a
 /// new asset of its kind in `folder` ("" is the asset root).
 void draw_create_menu(const char *folder) noexcept {
   if (!begin_menu(Symbol::Plus, "Create")) {
     return;
   }
-  constexpr struct {
-    NewAssetKind kind;
-    Symbol symbol;
-  } kKinds[] = {
-      {NewAssetKind::Folder, Symbol::Folder},
-      {NewAssetKind::Material, Symbol::Material},
-      {NewAssetKind::Scene, Symbol::Scene},
-      {NewAssetKind::LuaScript, Symbol::Script},
-  };
-  for (const auto &entry : kKinds) {
-    const NewAssetKind kind = entry.kind;
+  for (const NewAssetKind kind : kNewAssetKinds) {
     char label[64] = {};
     std::snprintf(label, sizeof(label), "%s...", new_asset_label(kind));
-    if (menu_item(entry.symbol, label)) {
-      g_newAsset.openRequested = true;
-      g_newAsset.kind = kind;
-      std::snprintf(g_newAsset.folder, sizeof(g_newAsset.folder), "%s",
-                    (folder != nullptr) ? folder : "");
-      std::snprintf(g_newAsset.name, sizeof(g_newAsset.name), "%s",
-                    new_asset_default_name(kind));
-      g_newAsset.error[0] = '\0';
+    if (menu_item(new_asset_symbol(kind), label)) {
+      open_new_asset_prompt(kind, folder);
     }
   }
   ImGui::EndMenu();
+}
+
+/// Makes the asset the prompt describes and selects it. False, with the
+/// reason in the prompt and its name field to type in again, when it was
+/// not made.
+bool create_from_prompt() noexcept {
+  const NewAssetResult result =
+      create_new_asset(g_newAsset.kind, g_newAsset.folder, g_newAsset.name);
+  if (result.failure != NewAssetFailure::None) {
+    std::snprintf(g_newAsset.error, sizeof(g_newAsset.error), "%s",
+                  new_asset_failure_text(result.failure));
+    g_newAsset.focusName = true;
+    return false;
+  }
+  const AssetIndexEntry *made = asset_index_find(result.osPath);
+  if (made != nullptr) {
+    select_asset(made->osPath);
+  }
+  return true;
 }
 
 /// Draws the name prompt while it is open. Create (or Enter) makes the
@@ -133,75 +176,75 @@ void draw_new_asset_prompt() noexcept {
     g_newAsset.focusName = true;
     ImGui::OpenPopup(kNewAssetPopup);
   }
-  if (!ImGui::BeginPopupModal(kNewAssetPopup, nullptr,
-                              ImGuiWindowFlags_AlwaysAutoResize)) {
+  char title[64] = {};
+  std::snprintf(title, sizeof(title), "New %s",
+                new_asset_label(g_newAsset.kind));
+  Dialog dialog{};
+  dialog.id = kNewAssetPopup;
+  dialog.title = title;
+  dialog.symbol = new_asset_symbol(g_newAsset.kind);
+  if (!begin_dialog(dialog)) {
     return;
   }
-  ImGui::Text("Name of the new %s:", new_asset_label(g_newAsset.kind));
-  if (g_newAsset.focusName) {
-    g_newAsset.focusName = false;
-    ImGui::SetKeyboardFocusHere();
-  }
-  ImGui::SetNextItemWidth(editor_px(280.0F));
-  bool create = ImGui::InputText(
-      "##new_asset_name", g_newAsset.name, sizeof(g_newAsset.name),
-      ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-  if (ImGui::IsItemEdited()) {
+  DialogField field{};
+  field.label = g_newAsset.question;
+  field.id = "##new_asset_name";
+  field.text = g_newAsset.name;
+  field.capacity = sizeof(g_newAsset.name);
+  field.focus = g_newAsset.focusName;
+  g_newAsset.focusName = false;
+  if (dialog_field(field)) {
     g_newAsset.error[0] = '\0';
   }
-  if (g_newAsset.error[0] != '\0') {
-    ImGui::TextWrapped("%s", g_newAsset.error);
-  }
-  create = ImGui::Button("Create") || create;
-  ImGui::SameLine();
-  if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+  dialog_error(g_newAsset.error);
+  constexpr DialogButton kButtons[] = {
+      {"Cancel", DialogButtonRole::Cancel, nullptr},
+      {"Create", DialogButtonRole::Main, nullptr},
+  };
+  const int pressed = dialog_buttons(kButtons);
+  if ((pressed == 0) || ((pressed == 1) && create_from_prompt())) {
     ImGui::CloseCurrentPopup();
-  } else if (create) {
-    const NewAssetResult result =
-        create_new_asset(g_newAsset.kind, g_newAsset.folder, g_newAsset.name);
-    if (result.failure == NewAssetFailure::None) {
-      const AssetIndexEntry *made = asset_index_find(result.osPath);
-      if (made != nullptr) {
-        select_asset(made->osPath);
-      }
-      ImGui::CloseCurrentPopup();
-    } else {
-      std::snprintf(g_newAsset.error, sizeof(g_newAsset.error), "%s",
-                    new_asset_failure_text(result.failure));
-      g_newAsset.focusName = true;
-    }
   }
-  ImGui::EndPopup();
+  end_dialog();
 }
 
-/// Context menu for one browsed entry: Open, Show in Folder, Move To,
-/// Rename, Copy Reference and Find Usages. A part of a source (a cooked
-/// output) moves and is named only with its source, so it offers neither
-/// Move To nor Rename.
+/// The items that rename the file or folder at `osPath` or move it to
+/// another folder, each through its prompt.
+void draw_relocate_items(const char *osPath) noexcept {
+  AssetMovePrompt *prompt = &editor_session().contentBrowser.movePrompt;
+  if (menu_item(Symbol::File, "Rename...")) {
+    open_asset_rename_prompt(prompt, osPath);
+  }
+  if (menu_item(Symbol::Folder, "Move To...")) {
+    open_asset_move_prompt(prompt, osPath);
+  }
+}
+
+/// Context menu for one browsed entry: Open and Show in Folder, Rename and
+/// Move To, then Copy Reference and Find Usages. A part of a source (a
+/// cooked output) moves and is named only with its source, so it offers
+/// neither Rename nor Move To.
 void draw_context_menu(const AssetIndexEntry &entry) noexcept {
   if (!ImGui::BeginPopupContextItem()) {
     return;
   }
-  if (ImGui::MenuItem("Open")) {
+  if (menu_item(asset_type_symbol(entry.kind), "Open")) {
     static_cast<void>(execute_asset_open(entry));
   }
-  if (ImGui::MenuItem("Show in Folder")) {
+  if (menu_item(Symbol::Reveal, "Show in Folder")) {
     content_browser_navigate(entry.folder);
   }
-  if ((entry.parent == kNoAssetEntry) && ImGui::MenuItem("Move To...")) {
-    open_asset_move_prompt(&editor_session().contentBrowser.movePrompt,
-                           entry.osPath);
+  ImGui::Separator();
+  if (entry.parent == kNoAssetEntry) {
+    draw_relocate_items(entry.osPath);
+    ImGui::Separator();
   }
-  if ((entry.parent == kNoAssetEntry) && ImGui::MenuItem("Rename...")) {
-    open_asset_rename_prompt(&editor_session().contentBrowser.movePrompt,
-                             entry.osPath);
-  }
-  if (ImGui::MenuItem("Copy Reference")) {
+  if (menu_item(Symbol::Link, "Copy Reference")) {
     const char *reference =
         (entry.virtualPath[0] != '\0') ? entry.virtualPath : entry.osPath;
     ImGui::SetClipboardText(reference);
   }
-  if (ImGui::MenuItem("Find Usages")) {
+  if (menu_item(Symbol::Search, "Find Usages")) {
     run_find_usages(entry);
   }
   ImGui::EndPopup();
@@ -450,29 +493,17 @@ void draw_folder_row(const char *folderOsPath, bool grid, bool first) noexcept {
     select_asset(folderOsPath);
   }
   if (ImGui::BeginPopupContextItem()) {
-    if (ImGui::MenuItem("Open")) {
+    if (menu_item(Symbol::FolderOpen, "Open")) {
       content_browser_navigate(folderOsPath);
     }
-    if (ImGui::MenuItem("Move To...")) {
-      open_asset_move_prompt(&editor_session().contentBrowser.movePrompt,
-                             folderOsPath);
-    }
-    if (ImGui::MenuItem("Rename...")) {
-      open_asset_rename_prompt(&editor_session().contentBrowser.movePrompt,
-                               folderOsPath);
-    }
     draw_create_menu(folderOsPath);
+    ImGui::Separator();
+    draw_relocate_items(folderOsPath);
     ImGui::EndPopup();
   }
   ImGui::PopID();
 }
 
-/// Draws one asset row: its type's symbol, or its thumbnail when cooked,
-/// then its name, a drag source for meshes (preserving the pinned
-/// ASSET_VIRTUAL_PATH viewport-drop contract), single-click select,
-/// double-click typed Open, and the context menu. A search result also
-/// names the folder it lives in, quieter, since results come from every
-/// folder at once.
 /// A search result's folder after its row's name, quieter, or on a
 /// tile's hover; logged either way, so ImGui's log and its copy capture
 /// carry where it lives.
@@ -510,6 +541,12 @@ bool lists_flat(const ContentBrowserState &browser) noexcept {
          (browser.filter.typeMask != kAssetKindMaskAll);
 }
 
+/// Draws one asset row: its type's symbol, or its thumbnail when cooked,
+/// then its name, a drag source for meshes (preserving the pinned
+/// ASSET_VIRTUAL_PATH viewport-drop contract), single-click select,
+/// double-click typed Open, and the context menu. A search result also
+/// names the folder it lives in, quieter, since results come from every
+/// folder at once.
 void draw_asset_row(const AssetIndexEntry &entry, bool showFolder, bool grid,
                     bool first, bool part = false) noexcept {
   ImGui::PushID(entry.osPath);
@@ -698,9 +735,6 @@ void draw_toolbar(ContentBrowserState &browser) noexcept {
   draw_filter_and_refresh(browser);
 }
 
-/// The folder's subfolders, then its assets, or a search's matches from
-/// every folder. Both caches recompute only when the filter, the folder
-/// or the index generation changed since their last apply.
 /// The parts of the open source at `source`, after it.
 void draw_asset_parts(std::size_t source, bool grid) noexcept {
   for (std::size_t i = 0U;; ++i) {
@@ -713,6 +747,9 @@ void draw_asset_parts(std::size_t source, bool grid) noexcept {
   }
 }
 
+/// The folder's subfolders, then its assets, or a search's matches from
+/// every folder. Both caches recompute only when the filter, the folder
+/// or the index generation changed since their last apply.
 void draw_asset_rows(ContentBrowserState &browser) noexcept {
   refresh_asset_filter_cache(browser.filter, &browser.filterCache);
   const bool searching = browser.filter.query[0] != '\0';
@@ -761,7 +798,7 @@ void draw_assets_space_menu(const ContentBrowserState &browser) noexcept {
                                          ImGuiPopupFlags_NoOpenOverItems)) {
     draw_create_menu(browser.filter.folder);
     ImGui::Separator();
-    if (ImGui::MenuItem("Refresh")) {
+    if (menu_item(Symbol::Loop, "Refresh")) {
       static_cast<void>(rebuild_asset_index());
     }
     ImGui::EndPopup();

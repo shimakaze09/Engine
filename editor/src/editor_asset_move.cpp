@@ -3,16 +3,21 @@
 
 #include "editor_asset_move.h"
 
-#include <cfloat>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <span>
+#include <string>
 
 #include "editor_asset_index.h"
 #include "editor_asset_move_follow.h"
 #include "editor_asset_move_references.h"
 #include "editor_asset_packer.h"
+#include "editor_dialog.h"
+#include "editor_facet_controls.h"
 #include "editor_reimport.h"
 #include "editor_scene_document.h"
+#include "editor_session.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
@@ -224,8 +229,11 @@ void open_asset_move_prompt(AssetMovePrompt *prompt,
   std::snprintf(prompt->from, sizeof(prompt->from), "%s", from);
   // The folder it is in: everything before its name's separator.
   const std::size_t name = name_offset(from);
-  std::snprintf(prompt->folder, sizeof(prompt->folder), "%.*s",
+  char folder[kAssetMovePathBytes] = {};
+  std::snprintf(folder, sizeof(folder), "%.*s",
                 static_cast<int>((name > 0U) ? (name - 1U) : 0U), from);
+  static_cast<void>(
+      asset_virtual_path(folder, prompt->folder, sizeof(prompt->folder)));
 }
 
 void open_asset_rename_prompt(AssetMovePrompt *prompt,
@@ -273,7 +281,14 @@ bool prompt_destination(AssetMovePrompt *prompt,
                   "a name holds no folder separator and fits a path");
     return false;
   }
-  const int written = std::snprintf(to, sizeof(to), "%s/%s", prompt->folder,
+  char folder[kAssetMovePathBytes] = {};
+  if (!asset_listed_path(prompt->folder, folder, sizeof(folder))) {
+    std::snprintf(prompt->error, sizeof(prompt->error),
+                  "that is no folder of this project's, such as %s/props",
+                  active_config().assetMount);
+    return false;
+  }
+  const int written = std::snprintf(to, sizeof(to), "%s/%s", folder,
                                     prompt->from + name_offset(prompt->from));
   if ((written <= 0) || (static_cast<std::size_t>(written) >= sizeof(to))) {
     std::snprintf(prompt->error, sizeof(prompt->error),
@@ -283,9 +298,10 @@ bool prompt_destination(AssetMovePrompt *prompt,
   return true;
 }
 
-/// Moves or renames the prompt's entry. False with the reason in the
-/// prompt when it did not happen.
+/// Moves or renames the prompt's entry. False, with the reason in the
+/// prompt and its field to type in again, when it did not happen.
 bool move_from_prompt(AssetMovePrompt *prompt, ReimportQueue &queue) noexcept {
+  prompt->focusField = true;
   char to[kAssetMovePathBytes] = {};
   if (!prompt_destination(prompt, to)) {
     return false;
@@ -300,6 +316,36 @@ bool move_from_prompt(AssetMovePrompt *prompt, ReimportQueue &queue) noexcept {
   return true;
 }
 
+/// The folder rows a move's list shows before it scrolls.
+constexpr std::size_t kFolderRowsShown = 8U;
+
+/// The project's folders in a list under the field: the one the field
+/// names is marked, and a click puts another in it.
+void draw_folder_choices(AssetMovePrompt *prompt) noexcept {
+  const std::span<const std::string> folders = asset_index_folders();
+  const float rows =
+      static_cast<float>(std::min(folders.size(), kFolderRowsShown));
+  ImGui::BeginChild("##folders",
+                    ImVec2(0.0F, rows * ImGui::GetFrameHeightWithSpacing()));
+  const bool appearing = ImGui::IsWindowAppearing();
+  begin_rows();
+  for (std::size_t i = 0U; i < folders.size(); ++i) {
+    const char *folder = folders[i].c_str();
+    const bool chosen = std::strcmp(prompt->folder, folder) == 0;
+    ImGui::PushID(static_cast<int>(i));
+    if (nav_row(Symbol::Folder, folder, chosen, nullptr)) {
+      std::snprintf(prompt->folder, sizeof(prompt->folder), "%s", folder);
+      prompt->error[0] = '\0';
+    }
+    if (chosen && appearing) {
+      ImGui::SetScrollHereY();
+    }
+    ImGui::PopID();
+  }
+  end_rows();
+  ImGui::EndChild();
+}
+
 } // namespace
 
 void draw_asset_move_prompt(AssetMovePrompt *prompt,
@@ -309,32 +355,43 @@ void draw_asset_move_prompt(AssetMovePrompt *prompt,
   }
   if (prompt->openRequested) {
     prompt->openRequested = false;
+    prompt->focusField = true;
     ImGui::OpenPopup(prompt->rename ? kRenamePopup : kMovePopup);
   }
-  if (!ImGui::BeginPopupModal(prompt->rename ? kRenamePopup : kMovePopup,
-                              nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+  char title[kAssetMovePathBytes + 16U] = {};
+  std::snprintf(title, sizeof(title), prompt->rename ? "Rename %s" : "Move %s",
+                prompt->from + name_offset(prompt->from));
+  Dialog dialog{};
+  dialog.id = prompt->rename ? kRenamePopup : kMovePopup;
+  dialog.title = title;
+  dialog.symbol = prompt->rename ? Symbol::File : Symbol::Folder;
+  dialog.width = 500.0F;
+  if (!begin_dialog(dialog)) {
     return;
   }
-  ImGui::Text(prompt->rename ? "Rename %s to:" : "Move %s into the folder:",
-              prompt->from);
-  ImGui::SetNextItemWidth(-FLT_MIN); // as wide as the line above
-  char *field = prompt->rename ? prompt->name : prompt->folder;
-  bool move = ImGui::InputText("##move_target", field, kAssetMovePathBytes,
-                               ImGuiInputTextFlags_EnterReturnsTrue);
-  if (ImGui::IsItemEdited()) {
+  DialogField field{};
+  field.label = prompt->rename ? "New name" : "To the folder";
+  field.id = "##move_target";
+  field.text = prompt->rename ? prompt->name : prompt->folder;
+  field.capacity = kAssetMovePathBytes;
+  field.focus = prompt->focusField;
+  prompt->focusField = false;
+  if (dialog_field(field)) {
     prompt->error[0] = '\0';
   }
-  if (prompt->error[0] != '\0') {
-    ImGui::TextWrapped("%s", prompt->error);
+  if (!prompt->rename) {
+    draw_folder_choices(prompt);
   }
-  move = ImGui::Button(prompt->rename ? "Rename" : "Move") || move;
-  ImGui::SameLine();
-  if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-    ImGui::CloseCurrentPopup();
-  } else if (move && move_from_prompt(prompt, queue)) {
+  dialog_error(prompt->error);
+  const DialogButton buttons[] = {
+      {"Cancel", DialogButtonRole::Cancel, nullptr},
+      {prompt->rename ? "Rename" : "Move", DialogButtonRole::Main, nullptr},
+  };
+  const int pressed = dialog_buttons(buttons);
+  if ((pressed == 0) || ((pressed == 1) && move_from_prompt(prompt, queue))) {
     ImGui::CloseCurrentPopup();
   }
-  ImGui::EndPopup();
+  end_dialog();
 }
 
 namespace {

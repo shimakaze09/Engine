@@ -11,6 +11,7 @@
 #include "editor_theme.h"
 
 #include <cstddef>
+#include <cstdint>
 
 #include "imgui.h"
 
@@ -51,9 +52,11 @@ void pop_title_font() noexcept;
 void draw_app_icon(ImDrawList *list, ImVec2 at, float size) noexcept;
 
 /// A button in the accent, for the one action a screen leads with (New
-/// Project, Create): the accent's base fill and its on-colour text.
-/// Returns whether it was clicked. Main thread, inside a window.
-bool primary_button(const char *label) noexcept;
+/// Project, Create): the accent's base fill and its on-colour text, `size`
+/// as ImGui::Button takes it. Returns whether it was clicked. Main thread,
+/// inside a window.
+bool primary_button(const char *label,
+                    ImVec2 size = ImVec2(0.0F, 0.0F)) noexcept;
 
 /// Starts a capsule: the items until end_capsule are drawn on a raised,
 /// hairline-edged rounded rectangle that grows to fit them. Capsules do
@@ -83,8 +86,9 @@ bool segment_toggle(const char *label, bool *on,
 float segment_width(const char *label, const char *count = nullptr) noexcept;
 
 /// A search field: the Search symbol, then `hint` until something is
-/// typed, at `width`. Returns whether the text changed this frame. Main
-/// thread, inside a window.
+/// typed, at `width`. What is typed is cleared by the button that then
+/// stands at its end and by Escape. Returns whether the text changed this
+/// frame. Main thread, inside a window.
 bool search_field(const char *id, const char *hint, char *text,
                   std::size_t capacity, float width) noexcept;
 
@@ -110,9 +114,11 @@ void end_rows() noexcept;
 /// One row of a navigation list between begin_rows and end_rows, as the
 /// Preferences window's pages and the project hub's sidebar are listed:
 /// `symbol` then `label`, a frame high, with `trailing` (a count; nullptr
-/// for none) quiet at its right end, the shown page on the accent pill.
-/// `label` is the row's id under "###page_". True on the click that
-/// chooses it. Main thread, inside a window.
+/// for none) quiet at its right end. The shown page's row is filled with
+/// the soft accent, as a segment that is on is: the solid accent stays for
+/// what is selected to act on and for a page's main button. `label` is the
+/// row's id under "###page_". True on the click that chooses it. Main
+/// thread, inside a window.
 bool nav_row(Symbol symbol, const char *label, bool selected,
              const char *trailing) noexcept;
 
@@ -145,11 +151,18 @@ void begin_property(const char *label, float minValueWidth = 0.0F) noexcept;
 /// Ends the row begin_property started.
 void end_property() noexcept;
 
+/// How far apart a card sets its rows.
+enum class CardRows : std::uint8_t {
+  Close, ///< A panel's, where many rows are read together.
+  Apart, ///< A settings page's, which has the room.
+};
+
 /// Starts a card: the rows drawn until end_card sit on one raised, rounded
 /// surface, inset from its edges, with a hairline between successive
 /// property rows, as Apple's grouped lists set settings out. A card inside
-/// a card is drawn as part of the outer one. Main thread, inside a window.
-void begin_card() noexcept;
+/// a card is drawn as part of the outer one, whose `rows` it keeps. Main
+/// thread, inside a window.
+void begin_card(CardRows rows = CardRows::Close) noexcept;
 
 /// Ends the card begin_card started and draws its surface behind it.
 void end_card() noexcept;

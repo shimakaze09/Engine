@@ -1259,7 +1259,12 @@ between them, the switch a yes-or-no row uses, the dashed button that adds to a
 list, the menu field every choice uses, its choice cut to fit and a chevron at
 its end, and the menu row that sets a symbol before its label, as the creation,
 Create and Remove rows of the right-click menus do:
-`engine_unit_editor_facet_controls`), the Entities panel (a toolbar of a search
+`engine_unit_editor_facet_controls`), the one look of the editor's dialogs
+(`editor_dialog.h`: a heading beside a symbol, Enter pressing the main button
+and Escape the one that changes nothing, in the middle of the window whatever
+size it takes: `engine_unit_editor_dialog`) and the keyboard in an open menu
+(`editor_menu_keys.h`: Escape, the arrows and Enter, as the system's menus take
+them: `engine_unit_editor_menu_keys`), the Entities panel (a toolbar of a search
 over entity names, which lists the matches flat until cleared, and the "+" that
 opens the creation menu; the scene's name, with a dot while it has unsaved
 changes, heading the rows; each row the entity's symbol, the selection an
@@ -1270,7 +1275,8 @@ state with; `editor.theme` and `editor.accent` repaint the style on the next
 frame and are kept in the layout file: `engine_unit_editor_theme`), the docked
 panels as cards on the canvas, a gap of it around and between them, the shown
 tab on a pill in the card's tab row and every corner rounded, where ImGui's
-dock space rounds only its outer ones (`editor_panel_frame.h`:
+dock space rounds only its outer ones, and a soft shadow under every window,
+menu and dialog that floats over them (`editor_panel_frame.h`:
 `engine_unit_editor_panel_frame`), Edit > Project Settings (the project's Lua
 instruction and memory limits, checked against their range and against what the
 running scripts already hold, its collision layer names and Unity-style

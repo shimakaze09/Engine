@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -81,8 +82,8 @@ struct AssetIndexEntry final {
 /// asset root does not exist (the index is cleared either way).
 bool rebuild_asset_index() noexcept;
 /// The VFS form ("<mount>/<relative>") of `osPath`, a path under the
-/// editor's asset root. False, with `out` empty, when the path lies
-/// outside the root or does not fit whole.
+/// editor's asset root, whose own is the mount alone. False, with `out`
+/// empty, when the path lies outside the root or does not fit whole.
 bool asset_virtual_path(const char *osPath, char *out,
                         std::size_t capacity) noexcept;
 /// The path the index lists the project's file or folder at `path` by,
@@ -102,6 +103,10 @@ bool agent_asset_os_path(const char *argument, char *out,
 /// The folder the index walked, as a generic path; "" before the first
 /// rebuild. Every folder the index lists lies under it.
 const char *asset_index_root_folder() noexcept;
+/// The project paths of the folders the index lists, the asset root first
+/// and each folder before what is in it, for a list to pick one from.
+/// Valid until the next rebuild; empty before the first.
+std::span<const std::string> asset_index_folders() noexcept;
 /// Number of currently indexed entries.
 std::size_t asset_index_count() noexcept;
 /// Entry at `index`, or nullptr when out of range.
