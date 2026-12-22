@@ -631,7 +631,8 @@ and borderless (`core::platform_begin_splash`) until the editor's first frames
 are drawn, then hidden, given back its own size and frame, and revealed again
 at the stored geometry or that size. No layout is stored before then, and a
 default one is laid out again in the main window
-(`engine_integration_project_loading_screen`).
+(`engine_integration_project_loading_screen`,
+`engine_unit_platform_window_frame_window`).
 
 ### `player/`
 

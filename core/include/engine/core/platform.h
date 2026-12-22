@@ -252,8 +252,10 @@ bool platform_splash_shown() noexcept;
 /// as platform_apply_window_geometry applies one), the border and the
 /// resizing it had, for the next kPresentsBeforeWindowShown presents to
 /// reveal as the main window, or for a stored geometry to be applied to
-/// first. Resize events the splash queued are dropped, so they never read
-/// as the window's size. Nothing when no splash is shown. Main thread.
+/// first. A frame the app took over while the splash was shown
+/// (platform_set_custom_frame) stays the app's. Resize events the splash
+/// queued are dropped, so they never read as the window's size. Nothing
+/// when no splash is shown. Main thread.
 void platform_end_splash() noexcept;
 
 /// True once the window has been shown (or, headless, would have been).

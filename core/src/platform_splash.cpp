@@ -7,6 +7,7 @@
 // SDL properties, so they end with it.
 
 #include "engine/core/platform.h"
+#include "engine/core/platform_window_frame.h"
 
 #include "platform_internal.h"
 
@@ -106,10 +107,13 @@ void platform_end_splash() noexcept {
   if (g_headless) {
     return;
   }
-  if (!SDL_HideWindow(g_window) ||
-      !SDL_SetWindowBordered(
-          g_window,
-          SDL_GetBooleanProperty(properties, kBorderedProperty, true)) ||
+  // An app that took the frame over behind the splash, as the editor's
+  // first frame does, keeps it: with the system's back on, SDL would add
+  // that frame to every size the window is given.
+  const bool bordered =
+      !platform_custom_frame() &&
+      SDL_GetBooleanProperty(properties, kBorderedProperty, true);
+  if (!SDL_HideWindow(g_window) || !SDL_SetWindowBordered(g_window, bordered) ||
       !SDL_SetWindowResizable(
           g_window,
           SDL_GetBooleanProperty(properties, kResizableProperty, true))) {

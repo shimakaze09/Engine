@@ -2,6 +2,9 @@
 // off (SDL's borderless flag) and turning it off gives it back, and the
 // close button's command reaches the app as the same Quit event the OS's
 // close button sends, so the editor's unsaved-changes prompt runs for it.
+// Taken over while the window is a splash, as the editor's first frame does,
+// the frame is still the app's once the splash ends, and the window has
+// exactly the size it had before it and any size applied to it later.
 // engine_unit_platform_window_frame covers the hit classification and the
 // headless refusals; this suite runs where there is a desktop, Linux under
 // the CI's virtual X display.
@@ -37,6 +40,30 @@ SDL_Window *platform_window() noexcept {
 
 bool borderless(SDL_Window *window) noexcept {
   return (SDL_GetWindowFlags(window) & SDL_WINDOW_BORDERLESS) != 0U;
+}
+
+bool sized(int width, int height) noexcept {
+  engine::core::WindowGeometry now{};
+  return engine::core::platform_window_geometry(&now) && (now.width == width) &&
+         (now.height == height);
+}
+
+/// Sizes a runner's 1024 x 768 display holds whole, so none is fitted.
+void check_frame_taken_behind_splash(SDL_Window *window) {
+  using namespace engine::core;
+  CHECK(platform_apply_window_geometry(WindowGeometry{800, 600, false}) &&
+            sized(800, 600),
+        "the window has a size of its own");
+  CHECK(platform_begin_splash(300, 200), "the window becomes a splash");
+  CHECK(platform_set_custom_frame(true), "the app takes its frame over");
+  platform_end_splash();
+  CHECK(borderless(window) && platform_custom_frame(),
+        "the frame is still the app's once the splash ends");
+  CHECK(sized(800, 600), "the window has the size it had before the splash");
+  CHECK(platform_apply_window_geometry(WindowGeometry{900, 640, false}) &&
+            sized(900, 640),
+        "a size applied after the splash is the size it has");
+  CHECK(platform_set_custom_frame(false), "the frame is given back again");
 }
 
 bool no_display_here() noexcept {
@@ -90,6 +117,7 @@ int main() {
   CHECK(platform_set_custom_frame(false), "the frame is given back");
   CHECK(!borderless(window) && !platform_custom_frame(),
         "the OS frame is back");
+  check_frame_taken_behind_splash(window);
   static_cast<void>(quit_queued());
   CHECK(platform_window_command(WindowCommand::Close),
         "the close command is sent");
