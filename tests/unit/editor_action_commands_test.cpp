@@ -87,6 +87,10 @@ void check_create_undo_redo(rt::World &world) noexcept {
             (world.alive_entity_count() == withCube + 1U),
         "edit.duplicate copies the selection");
   check(run("create CAMERA").ok, "names match ignoring case");
+  const ConsoleResult light = run("create point_light");
+  check(light.ok &&
+            world.has_point_light_component(by_id(world, light.integer)),
+        "a name of two words is written with _");
 }
 
 /// Every refusal names why, and one that needs a person names the

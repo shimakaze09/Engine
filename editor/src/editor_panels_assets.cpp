@@ -4,7 +4,6 @@
 // shown in the Inspector (editor_panels_asset_details).
 
 #include "editor_panels_assets.h"
-#include "editor_panels_main.h"
 
 #include "editor_asset_create.h"
 #include "editor_asset_index.h"

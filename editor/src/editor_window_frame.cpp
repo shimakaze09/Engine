@@ -282,12 +282,19 @@ void keep_size_while_minimized() noexcept {
       ImVec2(static_cast<float>(width), static_cast<float>(height));
 }
 
+WindowRoom room_under_bars() noexcept {
+  const ImRect room =
+      static_cast<const ImGuiViewportP *>(ImGui::GetMainViewport())
+          ->GetBuildWorkRect();
+  return WindowRoom{room.Min, room.GetSize()};
+}
+
 void draw_window_frame_preference() noexcept {
   begin_property("Window Frame");
   begin_capsule();
   bool facet = core::cvar_get_bool(kCustomFrameCvar, kCustomFrameDefault);
   bool system = !facet;
-  if (segment_toggle("Facet", &facet)) {
+  if (segment_toggle("Editor", &facet)) {
     static_cast<void>(core::cvar_set_bool(kCustomFrameCvar, true));
   }
   ImGui::SameLine(0.0F, editor_px(2.0F));

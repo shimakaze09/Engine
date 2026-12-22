@@ -15,13 +15,7 @@
 // one undo step. The panel heads its rows with the scene's name, and its
 // search lists the entities whose names match, flat, until it is cleared.
 
-#if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
-    !defined(__PRFCHWINTRIN_H)
-#define __PRFCHWINTRIN_H // NOLINT(bugprone-reserved-identifier)
-#endif
-
-#include "imgui.h"
-#include "imgui_internal.h"
+#include "editor_ui_fixture.h"
 
 #include <cmath>
 #include <cstdio>
@@ -34,7 +28,7 @@
 #include "editor_commands.h"
 #include "editor_entity_menus.h"
 #include "editor_entity_rename.h"
-#include "editor_panels_main.h"
+#include "editor_panels_entities.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
@@ -85,16 +79,18 @@ std::string click(ImVec2 at, ImGuiMouseButton button) noexcept {
   return entities_frame();
 }
 
-/// Where the panel's item `id` is, found by hovering each row from `x`
-/// pixels in, `step` apart, top to bottom; (-1, -1) when no point hovers
-/// it. Layout-independent, so the panel's toolbar and scene row above the
-/// entities move no row a test clicks.
-ImVec2 find_in_panel(const char *id, float x, float step) noexcept {
-  ImGuiWindow *window = ImGui::FindWindowByName(kEntitiesWindow);
-  if (window == nullptr) {
+/// Where item `id` of `owner`, the panel or its rows' window, is, found by
+/// hovering each row of the panel from `x` pixels in, `step` apart, top to
+/// bottom; (-1, -1) when no point hovers it. Layout-independent, so the
+/// panel's toolbar and scene row above the entities move no row a test
+/// clicks.
+ImVec2 find_in_panel(ImGuiWindow *owner, const char *id, float x,
+                     float step) noexcept {
+  const ImGuiWindow *const window = ImGui::FindWindowByName(kEntitiesWindow);
+  if ((window == nullptr) || (owner == nullptr)) {
     return ImVec2(-1.0F, -1.0F);
   }
-  const ImGuiID target = window->GetID(id);
+  const ImGuiID target = owner->GetID(id);
   ImGuiIO &io = ImGui::GetIO();
   for (float y = window->Pos.y; y < window->Pos.y + window->Size.y;
        y += 3.0F) {
@@ -116,7 +112,9 @@ ImVec2 find_in_panel(const char *id, float x, float step) noexcept {
 ImVec2 row_of(Entity entity) noexcept {
   char id[32] = {};
   std::snprintf(id, sizeof(id), "###entity_%u", entity.index);
-  return find_in_panel(id, 60.0F, 400.0F);
+  return find_in_panel(
+      engine::tests::child_window(kEntitiesWindow, "##entities_rows"), id,
+      60.0F, 400.0F);
 }
 
 /// A point in the panel's empty space, below its rows and buttons.
@@ -296,7 +294,8 @@ void check_scene_row_and_search() noexcept {
 /// The centre of the panel's create button, the "+" at the end of its
 /// toolbar.
 ImVec2 create_button() noexcept {
-  return find_in_panel("##entities_create", 200.0F, 6.0F);
+  return find_in_panel(ImGui::FindWindowByName(kEntitiesWindow),
+                       "##entities_create", 200.0F, 6.0F);
 }
 
 /// The panel's one creation button opens the menu its empty space does,

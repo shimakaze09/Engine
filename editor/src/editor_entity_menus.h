@@ -1,17 +1,19 @@
 // Declares the right-click menus of the windows that edit entities, the
 // Entities panel and the Scene view, as Unity's Hierarchy and Scene view
 // menus are: one on an entity (its edits, Rename, Frame Selected, and
-// creating a child) and one on empty space (Create Empty, 3D Object,
-// Camera, Paste). Every item is an action table row or a primitive, so its
-// label, chord and enabled state agree with the Edit and Entity menus. Drawing
-// only reports the choice; the caller runs it once it is done iterating
-// what it drew, so no menu edits the world mid-walk.
+// creating a child) and one on empty space (every creation, then Paste).
+// Every item is a row of the action table or of the creations'
+// (editor_entity_creations.h), so its label, chord and enabled state agree
+// with the Edit and Entity menus. Drawing only reports the choice; the
+// caller runs it once it is done iterating what it drew, so no menu edits
+// the world mid-walk.
 
 #pragma once
 
 #include <cstdint>
 
 #include "editor_commands.h"
+#include "editor_entity_creations.h"
 #include "editor_shortcuts.h"
 
 namespace engine::editor {
@@ -22,16 +24,13 @@ struct EntityMenuChoice final {
     None,
     /// Run `action` from the action table.
     Action,
-    /// Create an empty entity at the menu's placement.
-    CreateEmpty,
-    /// Spawn `primitive` at the menu's placement.
-    CreatePrimitive,
-    /// Create a Camera looking at the menu's placement.
-    CreateCamera,
+    /// Make `creation` at the menu's placement.
+    Create,
   };
   Kind kind = Kind::None;
   EditorAction action = EditorAction::Count;
-  EditorPrimitive primitive = EditorPrimitive::Cube;
+  /// A row of entity_creations().
+  const EntityCreation *creation = nullptr;
 };
 
 /// Draws the items of the menu on an entity, which the caller has made
@@ -41,28 +40,21 @@ struct EntityMenuChoice final {
 /// with the entity as the placement's parent.
 EntityMenuChoice draw_entity_menu_items() noexcept;
 
-/// Draws the items of the menu on empty space: Create Empty, 3D Object,
-/// Camera, and Paste.
+/// Draws every creation, a submenu for each group of them, disabled while
+/// the world cannot be edited: the list the Entity menu and the menus on
+/// empty space show.
+EntityMenuChoice draw_creation_menu_items() noexcept;
+
+/// Draws the items of the menu on empty space: the creations, and Paste.
 EntityMenuChoice draw_empty_space_menu_items() noexcept;
 
-/// Draws the Camera item, disabled while the world cannot be edited; true
-/// when it was clicked.
-bool draw_camera_menu_item() noexcept;
-
-/// Draws one item per built-in primitive (Cube, Sphere, Cylinder,
-/// Capsule, Pyramid, Plane), each disabled while the world cannot be
-/// edited: the one list every 3D Object menu shows.
-EntityMenuChoice draw_primitive_menu_items() noexcept;
-
-/// The creation a menu item named `name` makes, compared ignoring case:
-/// "Empty", "Camera" or a primitive's label ("Cube", …). False, `out`
-/// untouched, for any other name.
-bool find_entity_menu_creation(const char *name,
-                               EntityMenuChoice *out) noexcept;
+/// Makes `creation` at `placement` and selects it; false when it was
+/// refused.
+bool create_from_menu(const EntityCreation &creation,
+                      const EntitySpawnPlacement &placement) noexcept;
 
 /// Runs `choice`: an action through the action table, a creation at
-/// `placement`. A created entity becomes the selection. False when nothing
-/// ran or it was refused.
+/// `placement`, which it selects. False when nothing ran or it was refused.
 bool run_entity_menu_choice(const EntityMenuChoice &choice,
                             const EntitySpawnPlacement &placement) noexcept;
 

@@ -282,12 +282,6 @@
     "lines": [199]
    }
   },
-  "editor/src/editor_preferences.cpp": {
-   "read_line": {
-    "cognitive": [48],
-    "lines": [127]
-   }
-  },
   "editor/src/editor_project_files.cpp": {
    "next_timestamped_path": {
     "parameters": [8]
@@ -327,7 +321,7 @@
     "nesting": [5]
    },
    "run_editor_action": {
-    "lines": [69]
+    "lines": [63]
    }
   },
   "editor/src/editor_transform_util.h": {

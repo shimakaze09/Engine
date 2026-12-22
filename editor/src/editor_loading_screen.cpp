@@ -13,7 +13,7 @@
 
 #include "editor_facet_controls.h"
 #include "editor_fonts.h"
-#include "editor_preferences.h"
+#include "editor_preference_store.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 #include "engine/core/app_icon.h"

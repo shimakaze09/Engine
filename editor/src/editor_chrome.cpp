@@ -8,10 +8,12 @@
 
 #include "editor_console_capture.h"
 #include "editor_document_prompts.h"
-#include "editor_facet_controls.h"
 #include "editor_facet_combos.h"
+#include "editor_facet_controls.h"
+#include "editor_facet_tooltip.h"
+#include "editor_main_menus.h"
+#include "editor_panel_windows.h"
 #include "editor_panels_console.h"
-#include "editor_panels_main.h"
 #include "editor_play_mode.h"
 #include "editor_play_recording_menu.h"
 #include "editor_scene_document.h"
@@ -62,7 +64,7 @@ void draw_time_scale_combo() noexcept {
     for (const float preset : kTimeScalePresets) {
       char label[16] = {};
       std::snprintf(label, sizeof(label), "%gx", static_cast<double>(preset));
-      if (ImGui::Selectable(label, preset == scale)) {
+      if (choice_item(label, preset == scale)) {
         static_cast<void>(core::cvar_set_float("sim.time_scale", preset));
       }
     }
@@ -71,7 +73,7 @@ void draw_time_scale_combo() noexcept {
   if (offRealTime) {
     ImGui::PopStyleColor();
   }
-  ImGui::SetItemTooltip("Simulation speed (sim.time_scale)");
+  show_item_tooltip("Simulation speed (sim.time_scale)");
 }
 
 /// The bar's vertical padding at scale 1: a 44 pixel bar around the
@@ -332,7 +334,7 @@ void draw_status_group(float transportEnd, float barHeight) noexcept {
                     barPos.y + barHeight);
     cursor.place_text();
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", kNotSaved);
-    ImGui::SetItemTooltip("%s", scene_document_last_error());
+    show_item_tooltip("%s", scene_document_last_error());
     cursor.advance(group.notSaved, gap);
   }
   if (group.chip > 0.0F) {
@@ -466,10 +468,10 @@ void draw_last_problem(float height, float pad, float room) noexcept {
   ImGui::SetCursorPos(ImVec2(pad, 0.0F));
   const ImVec2 at = ImGui::GetCursorScreenPos();
   if (ImGui::InvisibleButton("##last_problem", ImVec2(shownWidth, height))) {
-    static_cast<void>(core::cvar_set_bool("editor.show_log", true));
+    show_panel(EditorPanel::Log);
     editor_session().console.focusRequested = true;
   }
-  ImGui::SetItemTooltip("%s\nClick to open the Log", problem.message);
+  show_item_tooltip("%s\nClick to open the Log", problem.message);
   const bool error = problem.level != core::LogLevel::Warning;
   const ThemeTone tone = error ? ThemeTone::Danger : ThemeTone::Warning;
   draw_symbol(ImGui::GetWindowDrawList(), error ? Symbol::Error : Symbol::Warn,
@@ -491,8 +493,10 @@ void draw_top_bar() noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                       ImVec2(style.FramePadding.x, editor_px(kBarPadding)));
+  // The bar lies on the canvas, so an edge would draw a line around it.
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
   const bool open = ImGui::BeginMainMenuBar();
-  ImGui::PopStyleVar();
+  ImGui::PopStyleVar(2);
   if (running) {
     ImGui::PopStyleColor();
   }

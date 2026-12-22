@@ -123,10 +123,11 @@ bool execute_reparent(runtime::Entity child,
                       runtime::Entity newParent) noexcept;
 
 /// Undoable scene-object creation (optionally carrying an initial mesh
-/// and collider for asset/primitive spawns); redo re-creates the entity
-/// under its original persistent id so later history entries keep
-/// resolving. Hull payloads ride Collider::hullSource — World::add_collider
-/// rebuilds them on every execute, so the command carries no hull state.
+/// and collider for asset/primitive spawns, or one component of any type);
+/// redo re-creates the entity under its original persistent id so later
+/// history entries keep resolving. Hull payloads ride Collider::hullSource —
+/// World::add_collider rebuilds them on every execute, so the command
+/// carries no hull state.
 struct EntityCreateCommand final : EditorCommand {
   runtime::PersistentId persistentId = runtime::kInvalidPersistentId;
   runtime::NameComponent name{};
@@ -135,12 +136,16 @@ struct EntityCreateCommand final : EditorCommand {
   runtime::MeshComponent mesh{};
   bool hasCollider = false;
   runtime::Collider colliderComponent{};
-  bool hasCamera = false;
-  runtime::CameraComponent camera{};
+  /// The member of `component` that is added; nullptr adds none.
+  ComponentEditType componentType = ComponentEditType::Name;
+  std::unique_ptr<ComponentEditSnapshot> component{};
 
   bool execute() noexcept override;
   bool undo() noexcept override;
-  std::size_t memory_bytes() const noexcept override { return sizeof(*this); }
+  std::size_t memory_bytes() const noexcept override {
+    return sizeof(*this) +
+           ((component != nullptr) ? sizeof(ComponentEditSnapshot) : 0U);
+  }
 };
 
 /// One captured subtree member of a deleted entity: its persistent id
@@ -251,6 +256,14 @@ struct EntitySpawnPlacement final {
   math::Vec3 position{};
 };
 
+/// Applies `placement` to a new entity's transform: parented at the
+/// parent's origin, or at the placement's position with `lift` metres added
+/// to its height (a primitive's to rest on the ground), or left as it came.
+/// False when a parent is named but is not alive.
+bool place_new_entity(const runtime::World &world,
+                      const EntitySpawnPlacement &placement, float lift,
+                      runtime::Transform *transform) noexcept;
+
 /// Creates a scene object with a default name through the command history,
 /// at the world origin unless `placement` says otherwise; returns the new
 /// entity (kInvalidEntity on failure, or when the parent is not alive).
@@ -264,13 +277,12 @@ void make_asset_spawn_name(const char *virtualPath,
 
 /// Dispatches the content browser's typed double-click/Open action for
 /// `entry` through its production entry point: a prefab or cooked mesh is
-/// placed on the ground under the editor camera's focus through
-/// execute_asset_instantiate and becomes the selection; a scene routes
-/// through the gated open flow (request_scene_open), which may defer
+/// placed through execute_asset_place and becomes the selection; a scene
+/// routes through the gated open flow (request_scene_open), which may defer
 /// behind the unsaved-change prompt instead of switching immediately; a
-/// material opens in the material editor; every other kind only updates
-/// the browser selection. Always updates selectedAssetPath. Returns false
-/// only when a placement failed.
+/// material, Particle System or Post Profile opens in its editor; every
+/// other kind only updates the browser selection. Always updates
+/// selectedAssetPath. Returns false only when a placement failed.
 bool execute_asset_open(const AssetIndexEntry &entry) noexcept;
 
 /// Enumerates the built-in blockout primitives the editor can spawn.
@@ -291,14 +303,6 @@ enum class EditorPrimitive : std::uint8_t {
 runtime::Entity
 execute_primitive_spawn(EditorPrimitive primitive,
                         const EntitySpawnPlacement &placement = {}) noexcept;
-/// Creates an active Camera through the command history, as Unity's
-/// GameObject > Camera: named "Main Camera" when the scene has no camera
-/// yet (else "Camera"), two metres up and five back from its target and
-/// turned toward it. The target is the placement's position, the origin
-/// without one, or the parent's origin under a parent. Returns the new
-/// entity (kInvalidEntity on failure).
-runtime::Entity
-execute_camera_create(const EntitySpawnPlacement &placement = {}) noexcept;
 /// Captures the entity's transform subtree into a delete command; null on
 /// allocation failure or when the entity is not alive.
 EntityDeleteCommand *
@@ -320,13 +324,20 @@ bool execute_entity_delete(runtime::Entity entity) noexcept;
 /// cannot be allocated.
 bool execute_selection_delete() noexcept;
 
+/// Repairs what a field written into `*after`, a copy of `before`, leaves
+/// wrong: a changed controller path drops the cached controller binding and
+/// state-machine position, a typed inverse inertia becomes the author's own
+/// (Authored Inertia), and a rotation is renormalized, or `before`'s where
+/// it is zero. Every way a field is edited runs it before the World sees
+/// the component: one entity's, several entities' and a running game's.
+void sanitize_staged_component(ComponentEditType type,
+                               const ComponentEditSnapshot &before,
+                               ComponentEditSnapshot *after) noexcept;
 /// Applies an inspector field edit through World validation immediately
 /// and folds it into the pending edit gesture (opened on the first change,
 /// keyed by target entity + component type; a different key commits the
-/// previous gesture first). Sanitizes state that direct writes could
-/// corrupt (a changed animation controller path resets the cached
-/// controller binding; transform rotations are renormalized). Returns
-/// false when the world rejected the value.
+/// previous gesture first), after sanitize_staged_component. Returns false
+/// when the world rejected the value.
 bool inspector_stage_component_edit(
     runtime::Entity entity, ComponentEditType type,
     const ComponentEditSnapshot &before,

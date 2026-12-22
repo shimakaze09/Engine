@@ -1,16 +1,11 @@
-// Declares the editor's main menus and the entity hierarchy panel.
-// Split out of editor.cpp (REVIEW_FINDINGS A3).
+// Declares the Entities panel: the open scene's entities as a tree, as
+// Unity's Hierarchy and Unreal's Outliner show them.
 
 #pragma once
 
-#include "engine/core/engine_stats.h"
-
 namespace engine::editor {
 
-/// Draws the File, Edit, Entity, Window and Help menus into the menu bar
-/// being built (editor_chrome.h's top bar), with the About dialog.
-void draw_main_menus() noexcept;
-/// Draws the entity hierarchy panel.
+/// Draws the Entities panel while it is open (editor_panel_windows.h).
 void draw_entities_panel() noexcept;
 
 /// Places the next button beside the last item when it fits within the

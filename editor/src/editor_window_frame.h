@@ -11,7 +11,15 @@
 
 #include "engine/core/platform_window_frame.h"
 
+#include "imgui.h"
+
 namespace engine::editor {
+
+/// A rectangle of the main viewport, in screen coordinates.
+struct WindowRoom final {
+  ImVec2 pos{0.0F, 0.0F};
+  ImVec2 size{0.0F, 0.0F};
+};
 
 /// Registers editor.custom_frame and the layout file's line that keeps
 /// it. Once, with ImGui's context current, before the layout file is read.
@@ -58,14 +66,20 @@ const core::WindowFrameLayout &caption_layout() noexcept;
 /// at the top of the window. Main thread, before the hub.
 void draw_hub_title_bar() noexcept;
 
-/// The Preferences row choosing Facet's frame or the system's.
-void draw_window_frame_preference() noexcept;
-
 /// Gives ImGui's next frame a size while the window is minimized, which the
 /// SDL backend reports as none: the size the last frame had, or, for a
 /// window that started minimized, the one it will open with. Panels laid
 /// out in no room would stay slivers once the window is back. Once a frame,
 /// after the backends' NewFrame and before ImGui's; main thread.
 void keep_size_while_minimized() noexcept;
+
+/// What the bars begun so far this frame leave of the main viewport.
+/// ImGui's own work area is the frame before's, so a window laid out in it
+/// starts under a bar that has only just appeared. Main thread, inside a
+/// frame.
+WindowRoom room_under_bars() noexcept;
+
+/// The Preferences row choosing Facet's frame or the system's.
+void draw_window_frame_preference() noexcept;
 
 } // namespace engine::editor

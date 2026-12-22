@@ -15,6 +15,7 @@ engine_add_module_library(engine_editor
     src/editor_commands.cpp
     src/editor_component_ops.cpp
     src/editor_entity_commands.cpp
+    src/editor_entity_creations.cpp
     src/editor_asset_place.cpp
     src/editor_entity_rename.cpp
     src/editor_entity_tags.cpp
@@ -53,6 +54,7 @@ engine_add_module_library(engine_editor
     src/editor_inspector_metadata.cpp
     src/editor_inspector_widgets.cpp
     src/editor_layout.cpp
+    src/editor_look.cpp
     src/editor_live_edit.cpp
     src/editor_asset_document.cpp
     src/editor_asset_documents.cpp
@@ -66,6 +68,7 @@ engine_add_module_library(engine_editor
     src/editor_panels_assets.cpp
     src/editor_panels_console.cpp
     src/editor_panels_rendering.cpp
+    src/editor_preference_store.cpp
     src/editor_preferences.cpp
     src/editor_symbols.cpp
     src/editor_entity_symbol.cpp
@@ -76,6 +79,7 @@ engine_add_module_library(engine_editor
     src/editor_facet_tooltip.cpp
     src/editor_number_field.cpp
     src/editor_chrome.cpp
+    src/editor_main_menus.cpp
     src/editor_dialog.cpp
     src/editor_document_prompts.cpp
     src/editor_menu_keys.cpp
@@ -88,7 +92,7 @@ engine_add_module_library(engine_editor
     src/editor_panels_inspector_generic.cpp
     src/editor_panels_inspector_custom.cpp
     src/editor_nav_mesh_bake.cpp
-    src/editor_panels_main.cpp
+    src/editor_panels_entities.cpp
     src/editor_panels_asset_document.cpp
     src/editor_panels_material.cpp
     src/editor_panels_particle.cpp
@@ -107,9 +111,11 @@ engine_add_module_library(engine_editor
     src/editor_hub_projects_page.cpp
     src/editor_loading_screen.cpp
     src/editor_panel_frame.cpp
+    src/editor_panel_windows.cpp
     src/editor_session.cpp
     src/editor_play_mode.cpp
     src/editor_history.cpp
+    src/editor_settings_pages.cpp
     src/editor_shortcuts.cpp
     src/editor_camera.cpp
     src/editor_scene_view_camera.cpp

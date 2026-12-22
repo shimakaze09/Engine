@@ -1,7 +1,9 @@
 // Verifies the windows' frames (editor_panel_frame.h) on a headless ImGui
 // frame with docking: the canvas is painted at the corners of each visible
 // docked panel, on that panel's own draw list and inside its dock node, and
-// nothing is painted for a panel hidden behind another's tab; a window that
+// nothing is painted for a panel hidden behind another's tab; the tab in
+// front is underlined, in the accent where its panel has the keyboard, and
+// the label behind it is quieter; a window that
 // floats and an open menu stand on a shadow that starts at their edge, lies
 // under what they draw and fades out, and a docked panel has none.
 
@@ -88,7 +90,7 @@ PanelVertices panel_frame(bool round, PanelVertices *before) {
   };
   *before = count();
   if (round) {
-    engine::editor::round_docked_panels(g_dockspace);
+    engine::editor::frame_docked_panels(g_dockspace);
   }
   const PanelVertices after = count();
   ImGui::Render();
@@ -129,6 +131,53 @@ bool clipped_to_node(const char *name) {
     }
   }
   return false;
+}
+
+/// Whether `name`'s draw list holds a vertex of `color` from `from` on.
+bool painted(const char *name, int from, ImU32 color) {
+  const ImGuiWindow *window = ImGui::FindWindowByName(name);
+  for (int i = from;
+       (window != nullptr) && (i < window->DrawList->VtxBuffer.Size); ++i) {
+    if (window->DrawList->VtxBuffer[i].col == color) {
+      return true;
+    }
+  }
+  return false;
+}
+
+ImU32 tab_label(const char *name) {
+  const ImGuiWindow *window = ImGui::FindWindowByName(name);
+  return (window != nullptr)
+             ? window->DockStyle.Colors[ImGuiWindowDockStyleCol_Text]
+             : 0U;
+}
+
+/// The mark that says which tab is in front, and which panel has the
+/// keyboard, `Right` here.
+void check_front_tabs() {
+  using namespace engine::editor;
+  PanelVertices before{};
+  ImGui::SetWindowFocus("Right");
+  static_cast<void>(panel_frame(false, &before));
+  static_cast<void>(panel_frame(false, &before));
+  ImGui::NewFrame();
+  draw_panels();
+  const PanelVertices from{vertices_of("Shown"), vertices_of("Hidden"),
+                           vertices_of("Right")};
+  mark_front_tabs(g_dockspace);
+  const ImU32 accent = theme_color_u32(current_accent_colors().base);
+  g_tests.check((vertices_of("Shown") > from.shown) &&
+                    (vertices_of("Hidden") == from.hidden),
+                "the tab in front is underlined, the one behind it is not");
+  g_tests.check(painted("Right", from.right, accent) &&
+                    !painted("Shown", from.shown, accent),
+                "in the accent where the panel has the keyboard");
+  g_tests.check(
+      (tab_label("Shown") == theme_color_u32(current_theme_tokens().text)) &&
+          (tab_label("Hidden") ==
+           theme_color_u32(current_theme_tokens().textSecondary)),
+      "and the label behind it is quieter");
+  ImGui::Render();
 }
 
 void check_corners() {
@@ -266,6 +315,7 @@ int main() {
   engine::editor::register_editor_theme();
   engine::editor::paint_editor_theme();
   check_corners();
+  check_front_tabs();
   check_shadows();
   ImGui::DestroyContext();
   engine::core::shutdown_cvars();

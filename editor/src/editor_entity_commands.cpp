@@ -70,8 +70,8 @@ bool EntityCreateCommand::execute() noexcept {
   if (ok && hasCollider) {
     ok = world->add_collider(entity, colliderComponent);
   }
-  if (ok && hasCamera) {
-    ok = world->add_camera_component(entity, camera);
+  if (ok && (component != nullptr)) {
+    ok = apply_component_snapshot(componentType, entity, true, *component);
   }
   if (!ok) {
     core::log_message(core::LogLevel::Error, "editor",
@@ -254,14 +254,9 @@ bool EntityDeleteCommand::undo() noexcept {
   return true;
 }
 
-/// Applies `placement` to a new entity's transform: parented at the
-/// parent's origin, or at the placement's position with `groundY` added
-/// (a primitive's lift to rest on the ground), or left as it came.
-/// False when a parent is named but is not alive.
-static bool place_new_entity(const runtime::World &world,
-                             const EntitySpawnPlacement &placement,
-                             float groundY,
-                             runtime::Transform *transform) noexcept {
+bool place_new_entity(const runtime::World &world,
+                      const EntitySpawnPlacement &placement, float lift,
+                      runtime::Transform *transform) noexcept {
   if (placement.parent != runtime::kInvalidEntity) {
     if (!world.is_alive(placement.parent)) {
       return false;
@@ -272,7 +267,7 @@ static bool place_new_entity(const runtime::World &world,
   }
   if (placement.hasPosition) {
     transform->position =
-        math::Vec3(placement.position.x, placement.position.y + groundY,
+        math::Vec3(placement.position.x, placement.position.y + lift,
                    placement.position.z);
   }
   return true;
@@ -337,20 +332,8 @@ bool execute_asset_open(const AssetIndexEntry &entry) noexcept {
   select_asset(entry.osPath);
 
   switch (resolve_asset_open_action(entry.kind, entry.isSource)) {
-  case AssetOpenAction::PlaceAsset: {
-    // Placed on the ground under the editor camera's focus.
-    AssetPlacePayload asset{};
-    if (!make_asset_place_payload(entry, &asset)) {
-      return false;
-    }
-    const renderer::CameraState cam =
-        editor_camera_state(editor_session().editorCamera);
-    EntitySpawnPlacement placement{};
-    placement.hasPosition = true;
-    placement.position = math::Vec3(cam.target.x, 0.0F, cam.target.z);
-    return execute_asset_instantiate(asset, placement) !=
-           runtime::kInvalidEntity;
-  }
+  case AssetOpenAction::PlaceAsset:
+    return execute_asset_place(entry) != runtime::kInvalidEntity;
   case AssetOpenAction::OpenScene:
     // Gated: proceeds immediately when the current document is clean, or
     // arms the unsaved-change prompt and defers.
@@ -469,50 +452,6 @@ execute_primitive_spawn(EditorPrimitive primitive,
   // The runtime describes the collider, hull provenance and offset
   // included, so Create and Lua's spawn_shape install the same one.
   command->colliderComponent = runtime::primitive_collider(desc.shape);
-  if (!editor_session().commandHistory.execute(command)) {
-    return runtime::kInvalidEntity;
-  }
-  return world->find_entity_by_persistent_id(command->persistentId);
-}
-
-/// True when any alive entity carries a Camera component.
-static bool world_has_camera(const runtime::World &world) noexcept {
-  bool found = false;
-  world.for_each_alive([&](runtime::Entity entity) {
-    found = found || world.has_camera_component(entity);
-  });
-  return found;
-}
-
-runtime::Entity
-execute_camera_create(const EntitySpawnPlacement &placement) noexcept {
-  runtime::World *const world = editor_session().world;
-  if (world == nullptr) {
-    return runtime::kInvalidEntity;
-  }
-  // Unity's new-scene camera pose: up and back from what it looks at, so
-  // the target is framed at once.
-  const math::Vec3 lookOffset(0.0F, 2.0F, 5.0F);
-  runtime::Transform transform{};
-  if (!place_new_entity(*world, placement, 0.0F, &transform)) {
-    return runtime::kInvalidEntity;
-  }
-  transform.position = math::add(transform.position, lookOffset);
-  if (!math::look_rotation(math::sub(math::Vec3(), lookOffset),
-                           math::Vec3(0.0F, 1.0F, 0.0F), &transform.rotation)) {
-    return runtime::kInvalidEntity;
-  }
-  auto *command = allocate_command<EntityCreateCommand>();
-  if (command == nullptr) {
-    core::log_message(core::LogLevel::Error, "editor",
-                      "camera create refused: it could not be recorded for "
-                      "undo (out of memory)");
-    return runtime::kInvalidEntity;
-  }
-  command->transform = transform;
-  std::snprintf(command->name.name, sizeof(command->name.name), "%s",
-                world_has_camera(*world) ? "Camera" : "Main Camera");
-  command->hasCamera = true;
   if (!editor_session().commandHistory.execute(command)) {
     return runtime::kInvalidEntity;
   }

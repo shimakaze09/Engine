@@ -1,7 +1,7 @@
 // Implements the windows' frames: the canvas painted over the outside of
 // each visible docked panel's corners, so a panel reads as a card whatever
-// part of the dock space it fills, and the shadow round each window that
-// floats.
+// part of the dock space it fills, the mark on its front tab, and the shadow
+// round each window that floats.
 
 #include "editor_panel_frame.h"
 
@@ -65,17 +65,46 @@ void round_node(const ImGuiDockNode &node, float radius, ImU32 ink) noexcept {
   list->PopClipRect();
 }
 
-/// Rounds every visible leaf under `node`.
-void round_tree(const ImGuiDockNode *node, float radius, ImU32 ink) noexcept {
+/// Shows which of the leaf `node`'s tabs is in front: the labels behind it
+/// are dimmed, and it is underlined, in the accent while its panel has the
+/// keyboard. ImGui draws a tab in the colours its window had when the last
+/// frame ended, so a label follows one frame behind.
+void mark_front_tab(const ImGuiDockNode &node) noexcept {
+  const ThemeTokens &t = current_theme_tokens();
+  for (ImGuiWindow *window : node.Windows) {
+    window->DockStyle.Colors[ImGuiWindowDockStyleCol_Text] = theme_color_u32(
+        (window == node.VisibleWindow) ? t.text : t.textSecondary);
+  }
+  const ImGuiWindow *front = node.VisibleWindow;
+  if ((front == nullptr) || front->Hidden || !front->DockTabIsVisible ||
+      (front->LastFrameActive != ImGui::GetFrameCount())) {
+    return;
+  }
+  const ImRect tab = front->DC.DockTabItemRect;
+  const float inset = ImGui::GetStyle().FramePadding.x;
+  const float thickness = editor_px(2.0F);
+  front->DrawList->PushClipRect(node.Rect().Min, node.Rect().Max, false);
+  front->DrawList->AddRectFilled(
+      ImVec2(tab.Min.x + inset, tab.Max.y - thickness),
+      ImVec2(tab.Max.x - inset, tab.Max.y),
+      theme_color_u32(node.IsFocused ? current_accent_colors().base
+                                     : t.hairlineStrong),
+      thickness * 0.5F);
+  front->DrawList->PopClipRect();
+}
+
+/// Calls `visit` with every visible leaf under `node`.
+template <typename Visit>
+void visit_leaves(const ImGuiDockNode *node, const Visit &visit) noexcept {
   if ((node == nullptr) || !node->IsVisible) {
     return;
   }
   if (node->IsLeafNode()) {
-    round_node(*node, radius, ink);
+    visit(*node);
     return;
   }
-  round_tree(node->ChildNodes[0], radius, ink);
-  round_tree(node->ChildNodes[1], radius, ink);
+  visit_leaves(node->ChildNodes[0], visit);
+  visit_leaves(node->ChildNodes[1], visit);
 }
 
 /// A shadow's size: how far it reaches past the window's sides, how much
@@ -192,9 +221,19 @@ bool floats(const ImGuiWindow &window) noexcept {
 
 } // namespace
 
-void round_docked_panels(ImGuiID dockspace) noexcept {
-  round_tree(ImGui::DockBuilderGetNode(dockspace), editor_px(kPanelRadius),
-             theme_color_u32(current_theme_tokens().canvas));
+void frame_docked_panels(ImGuiID dockspace) noexcept {
+  const float radius = editor_px(kPanelRadius);
+  const ImU32 ink = theme_color_u32(current_theme_tokens().canvas);
+  visit_leaves(ImGui::DockBuilderGetNode(dockspace),
+               [radius, ink](const ImGuiDockNode &node) noexcept {
+                 round_node(node, radius, ink);
+               });
+}
+
+void mark_front_tabs(ImGuiID dockspace) noexcept {
+  visit_leaves(
+      ImGui::DockBuilderGetNode(dockspace),
+      [](const ImGuiDockNode &node) noexcept { mark_front_tab(node); });
 }
 
 void draw_window_shadows() noexcept {

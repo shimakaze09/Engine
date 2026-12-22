@@ -7,6 +7,7 @@
 #include "editor_asset_place.h"
 #include "editor_collider_gizmo.h"
 #include "editor_commands.h"
+#include "editor_entity_creations.h"
 #include "editor_entity_menus.h"
 #include "editor_grid.h"
 #include "editor_audio_gizmo.h"
@@ -815,9 +816,9 @@ void draw_game_camera_notice(const char *notice, bool offerCreate,
              textPos.y + textSize.y + style.ItemSpacing.y));
   ImGui::BeginDisabled(!world_is_editable());
   if (ImGui::Button(buttonLabel, buttonSize)) {
-    EntityMenuChoice choice{};
-    choice.kind = EntityMenuChoice::Kind::CreateCamera;
-    static_cast<void>(run_entity_menu_choice(choice, EntitySpawnPlacement{}));
+    if (const EntityCreation *camera = find_entity_creation("Camera")) {
+      static_cast<void>(create_from_menu(*camera, EntitySpawnPlacement{}));
+    }
   }
   ImGui::EndDisabled();
 }

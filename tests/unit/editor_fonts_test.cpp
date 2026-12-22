@@ -9,6 +9,7 @@
 // layout file.
 
 #include "editor_fonts.h"
+#include "editor_preference_store.h"
 #include "editor_preferences.h"
 
 #include "../test_harness.h"

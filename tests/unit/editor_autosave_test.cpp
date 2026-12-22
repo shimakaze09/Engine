@@ -17,6 +17,7 @@
 //  - the interval preference round-trips through the layout file.
 
 #include "editor_autosave.h"
+#include "editor_preference_store.h"
 #include "editor_preferences.h"
 #include "editor_scene_document.h"
 #include "editor_scene_document_fixture.h"

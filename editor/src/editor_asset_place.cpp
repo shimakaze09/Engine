@@ -189,8 +189,8 @@ EntityDuplicateCommand *capture_mesh_command(const char *path,
     std::snprintf(meshPath, sizeof(meshPath), "%s", path);
   } else if (!replace_suffix(path, ".mesh", meshPath, sizeof(meshPath)) ||
              !core::vfs_file_exists(meshPath)) {
-    log_refusal(path, "the model has no cooked mesh beside it; cook it "
-                      "with the asset packer first");
+    log_refusal(path, "the model has no cooked mesh yet; Reimport in the "
+                      "Inspector cooks it");
     return nullptr;
   }
   auto *command = allocate_command<EntityDuplicateCommand>();
@@ -315,6 +315,19 @@ execute_asset_instantiate(const AssetPlacePayload &asset,
   // A successful execute leaves the command in the history, which owns it
   // from here; its root record holds the id the instance was given.
   return world->find_entity_by_persistent_id(record.persistentId);
+}
+
+runtime::Entity execute_asset_place(const AssetIndexEntry &entry) noexcept {
+  AssetPlacePayload asset{};
+  if (!make_asset_place_payload(entry, &asset)) {
+    return runtime::kInvalidEntity;
+  }
+  const renderer::CameraState camera =
+      editor_camera_state(editor_session().editorCamera);
+  EntitySpawnPlacement placement{};
+  placement.hasPosition = true;
+  placement.position = math::Vec3(camera.target.x, 0.0F, camera.target.z);
+  return execute_asset_instantiate(asset, placement);
 }
 
 } // namespace engine::editor

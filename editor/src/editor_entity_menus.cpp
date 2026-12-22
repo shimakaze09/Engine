@@ -6,89 +6,83 @@
 
 #include "imgui.h"
 
-#include "editor_facet_controls.h"
 #include "editor_facet_menus.h"
 #include "editor_session.h"
 #include "editor_symbols.h"
-#include "engine/core/string_util.h"
 
 namespace engine::editor {
 
 namespace {
 
-/// The primitives a 3D Object submenu offers, in the Entity menu's order.
-constexpr struct {
-  const char *label;
-  EditorPrimitive primitive;
-} kPrimitives[] = {
-    {"Cube", EditorPrimitive::Cube},
-    {"Sphere", EditorPrimitive::Sphere},
-    {"Cylinder", EditorPrimitive::Cylinder},
-    {"Capsule", EditorPrimitive::Capsule},
-    {"Pyramid", EditorPrimitive::Pyramid},
-    {"Plane", EditorPrimitive::Plane},
-};
-
-/// The symbol an action's row shows in these menus; Symbol::Count for an
-/// action that has none.
-Symbol action_symbol(EditorAction action) noexcept {
-  switch (action) {
-  case EditorAction::Delete:
-    return Symbol::Trash;
-  case EditorAction::CreateEmptyChild:
-    return Symbol::Entity;
-  case EditorAction::FrameSelected:
-    return Symbol::Follow;
-  default:
-    return Symbol::Count;
-  }
-}
-
-/// Draws an action's item, with its symbol when it has one; `choice`
-/// records it when clicked.
+/// Draws an action's item; `choice` records it when clicked.
 void action_item(EditorAction action, EntityMenuChoice *choice) noexcept {
-  const Symbol symbol = action_symbol(action);
-  const bool clicked =
-      (symbol == Symbol::Count)
-          ? editor_action_menu_item_clicked(action)
-          : menu_item(symbol, editor_action_label(action),
-                      editor_shortcut_text(action), false,
-                      editor_action_enabled(action));
-  if (clicked) {
+  if (editor_action_menu_item_clicked(action)) {
     choice->kind = EntityMenuChoice::Kind::Action;
     choice->action = action;
   }
 }
 
-/// Draws a submenu of primitives; `choice` records the one clicked.
-void primitive_submenu(const char *label, EntityMenuChoice *choice) noexcept {
-  if (!begin_menu(Symbol::Mesh, label, world_is_editable())) {
+/// Draws `creation`'s item; `choice` records it when clicked. Create Empty
+/// is drawn as its action's row, whose chord makes the same entity.
+void creation_item(const EntityCreation &creation,
+                   EntityMenuChoice *choice) noexcept {
+  const bool empty = creation.kind == EntityCreation::Kind::Empty;
+  const bool clicked =
+      empty ? editor_action_menu_item_clicked(EditorAction::CreateEmpty)
+            : menu_item(creation.symbol, creation.name, nullptr, false,
+                        world_is_editable());
+  if (clicked) {
+    choice->kind = EntityMenuChoice::Kind::Create;
+    choice->creation = &creation;
+  }
+}
+
+/// Draws the submenu `label` of the creations in `group`; `choice` records
+/// the one clicked.
+void creation_submenu(Symbol symbol, const char *label, CreationGroup group,
+                      EntityMenuChoice *choice) noexcept {
+  if (!begin_menu(symbol, label, world_is_editable())) {
     return;
   }
-  const EntityMenuChoice picked = draw_primitive_menu_items();
-  if (picked.kind != EntityMenuChoice::Kind::None) {
-    *choice = picked;
+  for (const EntityCreation &creation : entity_creations()) {
+    if (creation.group == group) {
+      creation_item(creation, choice);
+    }
   }
   ImGui::EndMenu();
 }
 
-} // namespace
-
-EntityMenuChoice draw_primitive_menu_items() noexcept {
-  EntityMenuChoice choice{};
-  const bool editable = world_is_editable();
-  for (const auto &item : kPrimitives) {
-    if (menu_item(Symbol::Mesh, item.label, nullptr, false, editable)) {
-      choice.kind = EntityMenuChoice::Kind::CreatePrimitive;
-      choice.primitive = item.primitive;
-    }
+/// Draws the submenu a group's creations sit in, by the group.
+void group_submenu(CreationGroup group, EntityMenuChoice *choice) noexcept {
+  switch (group) {
+  case CreationGroup::Object3D:
+    creation_submenu(Symbol::Mesh, "3D Object", group, choice);
+    return;
+  case CreationGroup::Light:
+    creation_submenu(Symbol::Bulb, "Light", group, choice);
+    return;
+  case CreationGroup::Effects:
+    creation_submenu(Symbol::Sparkle, "Effects", group, choice);
+    return;
+  case CreationGroup::Menu:
+    return;
   }
-  return choice;
 }
 
-bool draw_camera_menu_item() noexcept {
-  return menu_item(Symbol::Camera, "Camera", nullptr, false,
-                   world_is_editable());
+} // namespace
+
+EntityMenuChoice draw_creation_menu_items() noexcept {
+  EntityMenuChoice choice{};
+  CreationGroup before = CreationGroup::Menu;
+  for (const EntityCreation &creation : entity_creations()) {
+    if (creation.group == CreationGroup::Menu) {
+      creation_item(creation, &choice);
+    } else if (creation.group != before) {
+      group_submenu(creation.group, &choice);
+    }
+    before = creation.group;
+  }
+  return choice;
 }
 
 EntityMenuChoice draw_entity_menu_items() noexcept {
@@ -103,76 +97,40 @@ EntityMenuChoice draw_entity_menu_items() noexcept {
   action_item(EditorAction::FrameSelected, &choice);
   ImGui::Separator();
   action_item(EditorAction::CreateEmptyChild, &choice);
-  primitive_submenu("3D Object Child", &choice);
+  creation_submenu(Symbol::Mesh, "3D Object Child", CreationGroup::Object3D,
+                   &choice);
   return choice;
 }
 
 EntityMenuChoice draw_empty_space_menu_items() noexcept {
-  EntityMenuChoice choice{};
-  // Create Empty is placed by the menu (at the cursor in the Scene view),
-  // so it is a creation here, drawn as the action's row.
-  if (menu_item(Symbol::Entity, editor_action_label(EditorAction::CreateEmpty),
-                editor_shortcut_text(EditorAction::CreateEmpty), false,
-                editor_action_enabled(EditorAction::CreateEmpty))) {
-    choice.kind = EntityMenuChoice::Kind::CreateEmpty;
-  }
-  primitive_submenu("3D Object", &choice);
-  if (draw_camera_menu_item()) {
-    choice.kind = EntityMenuChoice::Kind::CreateCamera;
-  }
+  EntityMenuChoice choice = draw_creation_menu_items();
   ImGui::Separator();
   action_item(EditorAction::Paste, &choice);
   return choice;
 }
 
-bool find_entity_menu_creation(const char *name,
-                               EntityMenuChoice *out) noexcept {
-  if ((name == nullptr) || (out == nullptr)) {
-    return false;
-  }
-  EntityMenuChoice choice{};
-  if (core::equals_ignoring_case(name, "Empty")) {
-    choice.kind = EntityMenuChoice::Kind::CreateEmpty;
-  } else if (core::equals_ignoring_case(name, "Camera")) {
-    choice.kind = EntityMenuChoice::Kind::CreateCamera;
-  }
-  for (const auto &item : kPrimitives) {
-    if (core::equals_ignoring_case(name, item.label)) {
-      choice.kind = EntityMenuChoice::Kind::CreatePrimitive;
-      choice.primitive = item.primitive;
-    }
-  }
-  if (choice.kind == EntityMenuChoice::Kind::None) {
-    return false;
-  }
-  *out = choice;
-  return true;
-}
-
-bool run_entity_menu_choice(const EntityMenuChoice &choice,
-                            const EntitySpawnPlacement &placement) noexcept {
-  runtime::Entity created = runtime::kInvalidEntity;
-  switch (choice.kind) {
-  case EntityMenuChoice::Kind::Action:
-    return run_editor_action(choice.action);
-  case EntityMenuChoice::Kind::CreateEmpty:
-    created = execute_entity_create(placement);
-    break;
-  case EntityMenuChoice::Kind::CreatePrimitive:
-    created = execute_primitive_spawn(choice.primitive, placement);
-    break;
-  case EntityMenuChoice::Kind::CreateCamera:
-    created = execute_camera_create(placement);
-    break;
-  case EntityMenuChoice::Kind::None:
-  default:
-    return false;
-  }
+bool create_from_menu(const EntityCreation &creation,
+                      const EntitySpawnPlacement &placement) noexcept {
+  const runtime::Entity created = execute_entity_creation(creation, placement);
   if (created == runtime::kInvalidEntity) {
     return false;
   }
   select_entity(created, false);
   return true;
+}
+
+bool run_entity_menu_choice(const EntityMenuChoice &choice,
+                            const EntitySpawnPlacement &placement) noexcept {
+  switch (choice.kind) {
+  case EntityMenuChoice::Kind::Action:
+    return run_editor_action(choice.action);
+  case EntityMenuChoice::Kind::Create:
+    return (choice.creation != nullptr) &&
+           create_from_menu(*choice.creation, placement);
+  case EntityMenuChoice::Kind::None:
+    break;
+  }
+  return false;
 }
 
 } // namespace engine::editor
