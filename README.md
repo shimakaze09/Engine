@@ -400,6 +400,15 @@ an editor that is not in Play, each `entity_create`, `entity_set` and
 `entity_delete` is one step in the editor's undo history: Undo restores the
 entities exactly, a deleted parent's children included, and the scene
 reads as modified until it is saved (`engine_unit_editor_agent_edits`).
+There `scene_open` and `scene_save` act on the scene open in the editor, as
+File > Open and File > Save As do, so the next Save writes the file of the
+scene the agent opened or saved. `scene_open` refuses to drop unsaved
+changes unless its `discard` argument is `true`. In Play the World is the
+game's: `scene_save` is refused, and the scene `scene_open` loads lasts
+until Stop brings the authored one back; while Play is paused `scene_open`
+is refused too, since nothing loads until Play resumes
+(`engine_integration_editor_agent_scene`, and `engine_editor_mcp_scene`
+through the relay).
 In the editor, `select 2 3` selects those entities, the last as the primary,
 refusing the whole list over one id no entity has, `select` alone clears the
 selection, and `selection` lists it by id and name
@@ -420,6 +429,9 @@ The editor's menus are also reachable as commands
   Save As (`scene_open`, `scene_save`), Rename (`entity_set`), a Save
   with no file yet, and New Scene over unsaved changes. Exit is refused
   too, as `quit` is in the editor.
+- `action file.save` fails with the reason when it wrote nothing, because
+  the file changed outside the editor or cannot be written
+  (`engine_integration_editor_agent_scene`).
 `scenes`
 lists the scenes the project's document names, in its order, the startup
 scene marked `(startup)` (`engine_player_mcp_scenes`).

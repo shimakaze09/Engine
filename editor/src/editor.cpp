@@ -56,6 +56,7 @@
 #include "editor_action_commands.h"
 #include "editor_scene_view_commands.h"
 #include "editor_agent_edits.h"
+#include "editor_agent_scene.h"
 #include "editor_audio_preview.h"
 #include "editor_loading_screen.h"
 #include "editor_autosave.h"
@@ -652,6 +653,8 @@ const runtime::EditorBridge kRuntimeEditorBridge = {
     &game_owns_keyboard,
     &begin_agent_edit,
     &end_agent_edit,
+    &open_agent_scene,
+    &save_agent_scene,
     &present_loading_screen,
 };
 

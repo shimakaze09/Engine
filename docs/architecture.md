@@ -1185,7 +1185,10 @@ and a session marker there makes the next start after a crash or a fatal offer
 the last copy to Recover, Inspect or Discard before the startup scene opens
 (`engine_unit_editor_autosave`); Save stops rather than write over a scene or
 material whose file's content changed on disk since it was opened or saved,
-offering Overwrite, Reload or Save As, and writes a file deleted since again),
+offering Overwrite, Reload or Save As, and writes a file deleted since again; an
+agent's `scene_open` and `scene_save` reach the same scene document through the
+editor bridge, refused with a reason where a person would be asked:
+`engine_integration_editor_agent_scene`),
 hierarchy (a drag onto a row, or onto empty space to unparent, keeps the entity
 where it is in the world, as Unity's SetParent and Godot's reparent do, warning
 when a parent's non-uniform scale shears it: `engine_unit_command_history`),

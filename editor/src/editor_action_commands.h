@@ -13,7 +13,8 @@ namespace engine::editor {
 ///   menu item does and returns true. It refuses an unknown id, a row
 ///   that cannot run now, and a row that would wait on a person (a file
 ///   dialog, an unsaved-change prompt, an inline rename), naming the
-///   command an agent runs instead where there is one;
+///   command an agent runs instead where there is one. A file.save that
+///   writes nothing fails with the reason, leaving no prompt open;
 /// - `create <what>` makes what the creation menu's item of that name
 ///   makes ("empty", "camera", "cube", …), as one undoable step at the
 ///   Scene camera's focus, selects it, and returns its persistent id.

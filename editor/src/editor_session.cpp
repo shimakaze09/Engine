@@ -662,9 +662,7 @@ void content_browser_go_forward() noexcept {
 }
 
 bool world_is_editable() noexcept {
-  return (editor_session().world != nullptr) && !editor_session().worldRestoreFailed &&
-         (editor_session().playState == PlayState::Stopped) &&
-         (editor_session().world->current_phase() == runtime::WorldPhase::Input);
+  return world_can_load_scene() && !editor_session().worldRestoreFailed;
 }
 
 bool game_owns_keyboard() noexcept {
@@ -677,10 +675,15 @@ bool game_owns_keyboard() noexcept {
 // failed Stop restore the preserved world must still be replaceable (New,
 // Open) and exportable (Save As), because that is the recovery path the
 // Inspector advertises; gating those on the latch bricked the editor.
+// A Stop the runtime has not finished still has the played World bound: a
+// save then would write it over the scene, and an edit would be lost to
+// the restore.
 bool world_can_load_scene() noexcept {
-  return (editor_session().world != nullptr) &&
-         (editor_session().playState == PlayState::Stopped) &&
-         (editor_session().world->current_phase() == runtime::WorldPhase::Input);
+  const EditorSession &session = editor_session();
+  return (session.world != nullptr) &&
+         (session.playState == PlayState::Stopped) &&
+         !session.playStopPending &&
+         (session.world->current_phase() == runtime::WorldPhase::Input);
 }
 
 /// Returns whether the default scene file is available on disk.

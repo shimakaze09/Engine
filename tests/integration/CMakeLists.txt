@@ -3100,6 +3100,24 @@ engine_add_test_executable(engine_integration_pipeline_texture_hot_reload
     integration
 )
 
+# #1622: an agent's scene_open and scene_save act on the editor's document.
+engine_add_test_executable(engine_integration_editor_agent_scene
+    SOURCES
+    editor_agent_scene_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    engine_runtime
+    engine_scripting
+    engine_core
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+    LABELS
+    integration
+)
+
 if(TARGET asset_packer)
     engine_add_test_executable(engine_integration_pipeline_mesh_hot_reload
         SOURCES
@@ -3468,6 +3486,18 @@ if(TARGET engine_player AND NOT ENGINE_TARGET_PLATFORM STREQUAL "Web")
                     "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/mcp_relay_editor_test"
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/mcp_relay_test.cmake)
             set_tests_properties(engine_mcp_relay_editor
+                PROPERTIES LABELS "window;integration" TIMEOUT 600
+                SKIP_REGULAR_EXPRESSION "SKIPPED:"
+                ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")
+            # An agent opens and saves scenes in the editor
+            # (editor_mcp_scene_test.cmake, #1622).
+            add_test(NAME engine_editor_mcp_scene
+                COMMAND ${CMAKE_COMMAND}
+                    "-DRELAY=$<TARGET_FILE:engine_mcp>"
+                    "-DEDITOR=$<TARGET_FILE:engine_editor_app>"
+                    "-DSCRATCH=${CMAKE_CURRENT_BINARY_DIR}/editor_mcp_scene_test"
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/editor_mcp_scene_test.cmake)
+            set_tests_properties(engine_editor_mcp_scene
                 PROPERTIES LABELS "window;integration" TIMEOUT 600
                 SKIP_REGULAR_EXPRESSION "SKIPPED:"
                 ENVIRONMENT "ENGINE_ROOT=${ENGINE_ENGINE_ASSET_OUTPUT_DIR}")

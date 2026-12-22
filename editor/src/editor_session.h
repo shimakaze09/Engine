@@ -481,9 +481,11 @@ void content_browser_go_back() noexcept;
 /// no-op when unavailable.
 void content_browser_go_forward() noexcept;
 
-/// True when the attached world exists, is stopped, and accepts edits.
+/// True when the attached world is the author's scene and accepts edits:
+/// stopped, with the scene restored since the last Play.
 bool world_is_editable() noexcept;
-/// True when the attached world can run a scene load right now.
+/// True when the attached world can run a scene load right now, or be
+/// saved under a new name: world_is_editable, or the restore has failed.
 bool world_can_load_scene() noexcept;
 /// Whether the game has the keyboard: in play, with the Game view focused
 /// and no text field taking typing. Editor shortcuts stay off meanwhile.

@@ -10,7 +10,8 @@ harness starts a headless player as its server (#1288,
 (#1290, `engine_player_mcp_coin_run`), as do recording and replay (the
 same test), capture (`engine_player_mcp_capture_gpu`) and the log read
 (`engine_unit_log_journal`). Point 1's scene and entity editing exists
-(#1289, `engine_player_mcp_scene`). The editor and the player serve MCP on
+(#1289, `engine_player_mcp_scene`), in the editor on its open scene
+(#1622, `engine_editor_mcp_scene`). The editor and the player serve MCP on
 a loopback port with `--mcp-port` (#1327, `engine_unit_mcp_socket`), and
 `engine_mcp` is point 3's relay to it, starting a headless player when
 none runs (`engine_mcp_relay`, `engine_mcp_relay_editor`). Unattended
