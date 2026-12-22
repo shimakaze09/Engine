@@ -163,7 +163,7 @@ std::uint64_t bgfx_sampler_flags(TextureFilter filter,
 
 std::uint32_t bgfx_reset_flags(bool vsync) noexcept {
   return (vsync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE) |
-         BGFX_RESET_MAXANISOTROPY;
+         BGFX_RESET_MAXANISOTROPY | BGFX_RESET_FLIP_AFTER_RENDER;
 }
 
 std::uint16_t bgfx_clear_flags(ClearFlags flags) noexcept {

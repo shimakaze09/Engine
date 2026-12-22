@@ -919,7 +919,9 @@ void shutdown_render_device() noexcept;
 /// Active device table, or nullptr before initialization.
 const RenderDevice *render_device() noexcept;
 /// Presents the completed frame through the active backend, which owns
-/// the swapchain: the bgfx backend submits its frame. Vsync and drawable
+/// the swapchain: the bgfx backend submits its frame and hands it to the
+/// display before this returns, so it is not a frame late, and a frame
+/// drawn before long work stays on screen through it. Vsync and drawable
 /// size changes are applied by RenderDevice::begin_frame at the start of
 /// the next frame. No-op before initialization.
 void present_render_device() noexcept;

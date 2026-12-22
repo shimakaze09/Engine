@@ -1355,10 +1355,13 @@ void test_translation(TestContext &t) {
                BGFX_SAMPLER_W_CLAMP),
           "anisotropic/clamp sampler flags exact");
   t.check(bgfx_reset_flags(true) ==
-              (BGFX_RESET_VSYNC | BGFX_RESET_MAXANISOTROPY),
-          "reset flags carry vsync and the device's maximum anisotropy");
-  t.check(bgfx_reset_flags(false) == BGFX_RESET_MAXANISOTROPY,
-          "reset flags carry the maximum anisotropy without vsync");
+              (BGFX_RESET_VSYNC | BGFX_RESET_MAXANISOTROPY |
+               BGFX_RESET_FLIP_AFTER_RENDER),
+          "reset flags carry vsync, the device's maximum anisotropy and a "
+          "present as soon as the frame is drawn");
+  t.check(bgfx_reset_flags(false) ==
+              (BGFX_RESET_MAXANISOTROPY | BGFX_RESET_FLIP_AFTER_RENDER),
+          "reset flags carry the last two without vsync");
 
   t.check(bgfx_clear_rgba(1.0f, 0.0f, 0.0f, 1.0f) == 0xFF0000FFU,
           "clear color packs 0xRRGGBBAA");
