@@ -66,6 +66,11 @@ void reset_synthetic_input() noexcept;
 /// platform_window_icon.cpp.
 void give_window_icon() noexcept;
 
+/// Shows the splash once a frame has been presented to it; nothing when it
+/// is on screen already, or headless. Called for each frame presented while
+/// the window is a splash. Defined in platform_splash.cpp.
+void show_drawn_splash() noexcept;
+
 /// Forgets the app-drawn frame and its title bar layout with the window
 /// they belonged to. Called as the platform shuts down. Defined in
 /// platform_window_frame.cpp.

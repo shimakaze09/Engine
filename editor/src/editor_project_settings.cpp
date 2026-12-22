@@ -268,7 +268,7 @@ void draw_int_row(const char *label, int *value, const char *tooltip) noexcept {
 
 void draw_scripting() noexcept {
   ProjectSettingsDraft &draft = g_window.draft.scripting;
-  begin_card();
+  begin_card(CardRows::Apart);
   draw_int_row("Instructions per frame", &draft.instructionLimit,
                "Lua instructions all scripts share in one frame; a script "
                "that runs past it stops with an error instead of freezing "
@@ -397,7 +397,7 @@ void draw_rendering() noexcept {
 }
 
 void draw_saves() noexcept {
-  begin_card();
+  begin_card(CardRows::Apart);
   draw_int_row("Largest save (MiB)", &g_window.draft.saveMiB,
                "The largest save slot engine.save_data writes; a larger "
                "save is refused and the previous one kept. Saves written "
@@ -474,12 +474,11 @@ bool any_changed() noexcept {
       [](const SettingsCategory &c) noexcept { return c.changed(); });
 }
 
-/// The categories down the window's left side under All, the shown one on
-/// the accent pill and each with unapplied edits marked, as the
-/// Preferences window lists its pages.
+/// The categories down the window's left side under All, each with
+/// unapplied edits marked, as the Preferences window lists its pages.
 void draw_category_list(std::size_t shown) noexcept {
   ImGui::BeginChild("##settings_categories", ImVec2(editor_px(150.0F), 0.0F));
-  // Room above the first row, so its pill is not cut by the child's edge.
+  // Room above the first row, so its fill is not cut by the child's edge.
   ImGui::Dummy(ImVec2(0.0F, editor_px(2.0F)));
   begin_rows();
   if (nav_row(Symbol::Gear, "All", shown == kAllPage,

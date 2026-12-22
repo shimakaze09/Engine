@@ -1,9 +1,10 @@
 // Declares the project hub: the screen the editor shows when it runs with
 // no project open, as Unity Hub and Godot's project manager do. It lists
-// the projects opened recently (kept per user), opens one by its
+// the projects opened recently (editor_recent_projects.h), opens one by its
 // .project document, creates one from a template the editor ships
-// (editor_hub_gallery.h) in a folder the user picks, and opens the sample
-// beside the executable. Choosing a project hands it to the
+// (editor_hub_gallery.h) in a folder the user picks, opens the sample
+// beside the executable, and shows the preferences, which are the user's
+// and no project's. Choosing a project hands it to the
 // executable through engine::request_project_switch; the editor itself
 // never swaps projects inside a run.
 
@@ -11,21 +12,12 @@
 
 #include <cstddef>
 
-#include "editor_recent_list.h"
+#include "editor_recent_projects.h"
 
 namespace engine::editor {
 
 /// The hub's window, which fills the editor's viewport.
 inline constexpr const char *kProjectHubWindow = "Projects";
-
-/// The projects opened recently, most recent first, kept per user.
-RecentList &recent_projects() noexcept;
-
-/// Writes the name a project is shown under: the .project document's stem,
-/// or the directory's name for a directory. False, `out` emptied, when the
-/// path names nothing or the name does not fit.
-bool project_display_name(const char *path, char *out,
-                          std::size_t capacity) noexcept;
 
 /// Records the project the editor was started with: at the front of the
 /// recent list, and its name in the session (EditorSession::projectName),

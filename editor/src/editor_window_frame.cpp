@@ -248,24 +248,18 @@ void draw_hub_title_bar() noexcept {
   if (!g_custom) {
     return;
   }
+  // On the hub's own surface with no edge between, so the window reads as
+  // one: the sidebar under it carries the icon and the name.
   const ImGuiStyle &style = ImGui::GetStyle();
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                       ImVec2(style.FramePadding.x, editor_px(10.0F)));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
   const bool open = ImGui::BeginMainMenuBar();
-  ImGui::PopStyleVar();
+  ImGui::PopStyleVar(2);
   if (!open) {
     return;
   }
   begin_caption();
-  const float height = ImGui::GetWindowHeight();
-  const float side = editor_px(18.0F);
-  const ImVec2 at = ImGui::GetCursorScreenPos();
-  draw_app_icon(ImGui::GetWindowDrawList(),
-                ImVec2(at.x + editor_px(4.0F),
-                       ImGui::GetWindowPos().y + ((height - side) * 0.5F)),
-                side);
-  ImGui::Dummy(ImVec2(side + editor_px(12.0F), 0.0F));
-  ImGui::TextDisabled("Engine");
   end_caption_with_controls();
   ImGui::EndMainMenuBar();
 }

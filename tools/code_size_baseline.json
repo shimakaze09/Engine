@@ -293,11 +293,6 @@
     "parameters": [8]
    }
   },
-  "editor/src/editor_recent_list.cpp": {
-   "recent_list_load_once": {
-    "lines": [72]
-   }
-  },
   "editor/src/editor_recovery.cpp": {
    "write_recovery_copy": {
     "lines": [62]

@@ -96,8 +96,10 @@ engine_add_module_library(engine_editor
     src/editor_recovery.cpp
     src/editor_scene_templates.cpp
     src/editor_recent_list.cpp
+    src/editor_recent_projects.cpp
     src/editor_project_hub.cpp
     src/editor_hub_gallery.cpp
+    src/editor_hub_projects_page.cpp
     src/editor_loading_screen.cpp
     src/editor_panel_frame.cpp
     src/editor_session.cpp

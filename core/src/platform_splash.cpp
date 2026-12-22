@@ -1,10 +1,10 @@
 // The splash a run opens behind (platform_begin_splash in
 // engine/core/platform.h): the one window, shown small and borderless while
-// a project loads, as Unity's and Unreal's editors show a splash before
-// their main window, then hidden and given back its size and frame for the
-// main window to be revealed. Whether the window is a splash, and the size,
-// border and resizing it gives back, are kept on the window itself, in its
-// SDL properties, so they end with it.
+// a project loads, from the first frame drawn on it, as Unity's and
+// Unreal's editors show a splash before their main window, then hidden and
+// given back its size and frame for the main window to be revealed. Whether the
+// window is a splash, and the size, border and resizing it gives back, are kept
+// on the window itself, in its SDL properties, so they end with it.
 
 #include "engine/core/platform.h"
 #include "engine/core/platform_window_frame.h"
@@ -55,8 +55,9 @@ bool record_main_window(SDL_PropertiesID properties) noexcept {
                                 (flags & SDL_WINDOW_RESIZABLE) != 0U);
 }
 
-/// Shows the window as the splash: borderless, fixed, centred.
-void show_as_splash(int width, int height) noexcept {
+/// Shapes the window as the splash: borderless, fixed, centred. Its first
+/// frame shows it.
+void shape_as_splash(int width, int height) noexcept {
   if (!SDL_SetWindowBordered(g_window, false) ||
       !SDL_SetWindowResizable(g_window, false) ||
       !SDL_SetWindowSize(g_window, scaled(width), scaled(height))) {
@@ -64,9 +65,6 @@ void show_as_splash(int width, int height) noexcept {
   }
   static_cast<void>(SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED,
                                           SDL_WINDOWPOS_CENTERED));
-  if (!SDL_ShowWindow(g_window)) {
-    log_sdl_error("failed to show the splash");
-  }
   // X11 and Wayland apply a resize asynchronously; the splash's first
   // frame must already find its own size.
   static_cast<void>(SDL_SyncWindow(g_window));
@@ -86,7 +84,7 @@ bool platform_begin_splash(int width, int height) noexcept {
     return false;
   }
   if (!g_headless) {
-    show_as_splash(width, height);
+    shape_as_splash(width, height);
   }
   return true;
 }
@@ -132,5 +130,19 @@ void platform_end_splash() noexcept {
       static_cast<int>(SDL_GetNumberProperty(properties, kHeightProperty, 0));
   static_cast<void>(platform_apply_window_geometry(geometry));
 }
+
+namespace platform_detail {
+
+void show_drawn_splash() noexcept {
+  if (g_headless ||
+      ((SDL_GetWindowFlags(g_window) & SDL_WINDOW_HIDDEN) == 0U)) {
+    return;
+  }
+  if (!SDL_ShowWindow(g_window)) {
+    log_sdl_error("failed to show the splash");
+  }
+}
+
+} // namespace platform_detail
 
 } // namespace engine::core

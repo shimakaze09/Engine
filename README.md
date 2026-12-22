@@ -242,14 +242,17 @@ path/to/my_game`), on its startup scene. Started with none, as from a file
 manager, it shows the project hub, as Unity Hub and Godot's project manager
 do:
 - the projects opened recently (the first start lists the sample the build
-  copies beside it, `build/samples/island`); Open or double-click one. One
-  no longer found (moved, deleted, or on a drive that is not connected)
-  stays listed as Missing, with Open off, until you Remove it, as Unity Hub
-  and Godot's project manager keep one (`engine_unit_editor_project_hub`);
+  copies beside it, `build/samples/island`), each with when it was last
+  opened: click one to open it, or search them by name or location. One no
+  longer found (moved, deleted, or on a drive that is not connected) stays
+  listed as Missing until you choose Remove from List in its "..." menu, as
+  Unity Hub and Godot's project manager keep one
+  (`engine_unit_editor_project_hub`, `engine_unit_editor_recent_projects`);
 - **Open...** picks a `.project` file;
-- **New Project...** makes one from the empty 3D template (a camera and a
-  light, as Unity's 3D template holds, and no script) in a folder you pick,
-  and opens it.
+- **New Project** makes one from the empty 3D template (a camera and a
+  light, as Unity's 3D template holds, and no script), under the name and in
+  the folder you give it, and opens it;
+- **Samples** opens the sample that comes with the editor.
 
 The hub loads only what it shows, so it starts quickly: it opens no audio
 device, and its frames are its UI over a cleared window, the renderer

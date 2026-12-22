@@ -2,9 +2,10 @@
 // off (SDL's borderless flag) and turning it off gives it back, and the
 // close button's command reaches the app as the same Quit event the OS's
 // close button sends, so the editor's unsaved-changes prompt runs for it.
-// Taken over while the window is a splash, as the editor's first frame does,
-// the frame is still the app's once the splash ends, and the window has
-// exactly the size it had before it and any size applied to it later.
+// A splash is on screen from its first frame, never before it. Taken over
+// while the window is a splash, as the editor's first frame does, the frame
+// is still the app's once the splash ends, and the window has exactly the
+// size it had before it and any size applied to it later.
 // engine_unit_platform_window_frame covers the hit classification and the
 // headless refusals; this suite runs where there is a desktop, Linux under
 // the CI's virtual X display.
@@ -42,6 +43,10 @@ bool borderless(SDL_Window *window) noexcept {
   return (SDL_GetWindowFlags(window) & SDL_WINDOW_BORDERLESS) != 0U;
 }
 
+bool on_screen(SDL_Window *window) noexcept {
+  return (SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN) == 0U;
+}
+
 bool sized(int width, int height) noexcept {
   engine::core::WindowGeometry now{};
   return engine::core::platform_window_geometry(&now) && (now.width == width) &&
@@ -55,6 +60,9 @@ void check_frame_taken_behind_splash(SDL_Window *window) {
             sized(800, 600),
         "the window has a size of its own");
   CHECK(platform_begin_splash(300, 200), "the window becomes a splash");
+  CHECK(!on_screen(window), "a splash with nothing drawn on it stays hidden");
+  platform_note_frame_presented();
+  CHECK(on_screen(window), "its first frame shows it");
   CHECK(platform_set_custom_frame(true), "the app takes its frame over");
   platform_end_splash();
   CHECK(borderless(window) && platform_custom_frame(),

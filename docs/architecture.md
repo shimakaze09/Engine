@@ -637,11 +637,12 @@ or on none (the project hub), and after each run boots it again on the project
 the run switched to, until a run ends by quitting. Bootstrap and the pipeline
 name each stage of opening a run as it begins
 (`engine/runtime/loading_progress.h`), and the editor bridge's
-`present_loading` draws and presents it on a splash: the window, shown small
-and borderless (`core::platform_begin_splash`) until the editor's first frames
-are drawn, then hidden, given back its own size and frame, and revealed again
-at the stored geometry or that size. No layout is stored before then, and a
-default one is laid out again in the main window
+`present_loading` draws and presents it on a splash: the window, small and
+borderless (`core::platform_begin_splash`) and shown from the first of those
+frames until the editor's own first frames are drawn, then hidden, given back
+its own size and frame, and revealed again at the stored geometry or that size.
+No layout is stored before then, and a default one is laid out again in the
+main window
 (`engine_integration_project_loading_screen`,
 `engine_unit_platform_window_frame_window`).
 
@@ -1185,14 +1186,17 @@ callbacks and mesh reference resolution, frame pacing.
 ### `editor/`
 
 ImGui editor: the project hub it is while no project is open (a sidebar of its
-pages under the engine's icon, as Unity Hub's is: Projects, with Open and New
-Project and a row per recent project with its name over its location; New
+pages under the engine's icon, as Unity Hub's is: Projects, with a search, Open
+and New Project and a row per recent project with its name over its location and
+when it was last opened, which a click opens and whose menu shows its folder,
+copies its path or takes it off the list (`editor_hub_projects_page.h`, over
+`editor_recent_projects.h`: `engine_unit_editor_recent_projects`); New
 Project, the templates the editor ships as cards with a picture of the editor's
 own drawing (`editor_hub_gallery.h`), the chosen one's contents beside them
-over the name, suggested free in the last project's folder, and the location;
-and Samples, the sample beside the executable, to open:
-`engine_unit_editor_project_hub`; File > Open Project and Close Project switch
-through the unsaved-change prompt), session and play lifecycle (Play rebuilds
+over the name, suggested free in the last project's folder or the user's
+documents, and the location; and Samples, the sample beside the executable, to
+open: `engine_unit_editor_project_hub`; File > Open Project and Close Project
+switch through the unsaved-change prompt), session and play lifecycle (Play rebuilds
 the World from the snapshot it takes, as Unreal's play-in-editor duplicates the
 editor world, so a session never runs on storage shaped by the edit history and
 the first Play after an edit matches every later one and the player

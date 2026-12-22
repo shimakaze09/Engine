@@ -356,7 +356,7 @@ void draw_shortcut_row(const EditorShortcut &row, char *refusal) noexcept {
 void draw_shortcut_bindings() noexcept {
   static char s_refusal[128] = {};
   take_captured_chord(s_refusal, sizeof(s_refusal));
-  begin_card();
+  begin_card(CardRows::Apart);
   if (ImGui::BeginTable("shortcuts", 2,
                         ImGuiTableFlags_RowBg |
                             ImGuiTableFlags_SizingFixedFit)) {
@@ -440,7 +440,7 @@ void draw_appearance() noexcept {
         "editor.theme", editor_theme_name(EditorTheme::Light)));
   }
   ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
-  begin_card();
+  begin_card(CardRows::Apart);
   draw_window_frame_preference();
   constexpr const char *kAccentLabels[kEditorAccentCount] = {"Iris", "Ocean",
                                                              "Jade", "Ember"};
@@ -481,7 +481,7 @@ void draw_appearance() noexcept {
 
 /// The Font page: the CJK face in use, and the file to use next time.
 void draw_font_section() noexcept {
-  begin_card();
+  begin_card(CardRows::Apart);
   ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
                      (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont : "none");
   begin_property("Font file");
@@ -508,7 +508,7 @@ void draw_font_section() noexcept {
 
 /// The Scene View page: the size of the light and camera icons.
 void draw_scene_view_section() noexcept {
-  begin_card();
+  begin_card(CardRows::Apart);
   begin_property("Icon Size");
   if (ImGui::SliderFloat(kPropertyValueId, &editor_session().iconScale,
                          kMinSceneIconScale, kMaxSceneIconScale, "%.2fx",
@@ -525,7 +525,7 @@ void draw_scene_view_section() noexcept {
 
 /// The Autosave page: how often an unsaved scene is copied aside.
 void draw_autosave_section() noexcept {
-  begin_card();
+  begin_card(CardRows::Apart);
   int minutes = autosave_minutes();
   begin_property("Every");
   if (ImGui::SliderInt(kPropertyValueId, &minutes, 0, kMaxAutosaveMinutes,
@@ -563,11 +563,10 @@ constexpr std::size_t kKeyboardPage = 4U;
 /// The page shown, kept while the editor runs.
 std::size_t g_page = 0U;
 
-/// The pages down the window's left side, the shown one on the accent
-/// pill, as macOS's System Settings lists its panes.
+/// The pages down the left side, where a click shows one.
 void draw_pages_nav() noexcept {
   ImGui::BeginChild("##preferences_pages", ImVec2(editor_px(180.0F), 0.0F));
-  // Room above the first row, so its pill is not cut by the child's edge.
+  // Room above the first row, so its fill is not cut by the child's edge.
   ImGui::Dummy(ImVec2(0.0F, editor_px(2.0F)));
   begin_rows();
   for (std::size_t i = 0U; i < kPageCount; ++i) {
@@ -632,24 +631,32 @@ void set_loaded_cjk_font(const char *path) noexcept {
                 (path != nullptr) ? path : "");
 }
 
-void draw_editor_preferences_panel() noexcept {
-  if (!core::cvar_get_bool(kShowPreferencesCvar, false)) {
-    g_draftSeeded = false;
-    end_shortcut_capture();
-    return;
-  }
+void draw_preferences_pages() noexcept {
   if (!g_draftSeeded) {
     std::snprintf(g_fontDraft, sizeof(g_fontDraft), "%s",
                   core::cvar_get_string(kCjkFontCvar, ""));
     g_draftSeeded = true;
   }
+  draw_pages_nav();
+  ImGui::SameLine(0.0F, editor_px(16.0F));
+  draw_current_page();
+}
+
+void leave_preferences_pages() noexcept {
+  g_draftSeeded = false;
+  end_shortcut_capture();
+}
+
+void draw_editor_preferences_panel() noexcept {
+  if (!core::cvar_get_bool(kShowPreferencesCvar, false)) {
+    leave_preferences_pages();
+    return;
+  }
   bool open = true;
   ImGui::SetNextWindowSize(ImVec2(editor_px(760.0F), editor_px(520.0F)),
                            ImGuiCond_FirstUseEver);
   if (ImGui::Begin("Preferences", &open)) {
-    draw_pages_nav();
-    ImGui::SameLine(0.0F, editor_px(16.0F));
-    draw_current_page();
+    draw_preferences_pages();
   } else {
     end_shortcut_capture(); // collapsed
   }

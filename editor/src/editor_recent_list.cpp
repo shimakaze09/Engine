@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <system_error>
 
@@ -92,6 +93,13 @@ void persist(const RecentList &list) noexcept {
     writer.write_string_value(list.entries[i]);
   }
   writer.end_array();
+  if (list.timesKey != nullptr) {
+    writer.begin_array(list.timesKey);
+    for (std::size_t i = 0U; i < list.count; ++i) {
+      writer.write_uint64_value(static_cast<std::uint64_t>(list.times[i]));
+    }
+    writer.end_array();
+  }
   writer.end_object();
   if (writer.failed()) {
     core::log_message(core::LogLevel::Error, kLogChannel,
@@ -104,6 +112,83 @@ void persist(const RecentList &list) noexcept {
                   path);
     core::log_message(core::LogLevel::Error, kLogChannel, message);
   }
+}
+
+/// Copies the entry at `from`, its path and its time, over the one at `to`.
+void copy_entry(RecentList *list, std::size_t from, std::size_t to) noexcept {
+  std::memcpy(list->entries[to], list->entries[from], kMaxRecentPathLength);
+  list->times[to] = list->times[from];
+}
+
+/// Reads the stored list at `path` into `buffer`. False with none to read:
+/// absent, as on a fresh profile, whose empty list saves normally, or not
+/// readable, which is refused and so kept.
+bool read_stored(RecentList *list, const char *path,
+                 char (&buffer)[kMaxStoredRecentListBytes + 1U],
+                 std::size_t *size) noexcept {
+  const core::FileReadResult read =
+      core::read_whole_file(path, buffer, sizeof(buffer), size);
+  if (read == core::FileReadResult::Ok) {
+    return true;
+  }
+  if (read != core::FileReadResult::Absent) {
+    refuse_stored_file(list, path,
+                       (read == core::FileReadResult::TooLarge)
+                           ? "larger than any list this editor writes"
+                           : "read fault");
+  }
+  return false;
+}
+
+/// Reads the stored times array into `times`, which the caller zeroed. An
+/// absent array leaves them unknown; false for one that is not whole
+/// numbers, one for each of the `stored` paths.
+bool read_times(const core::JsonParser &parser, const core::JsonValue &root,
+                const char *key, std::size_t stored,
+                std::int64_t (&times)[kMaxRecentEntries]) noexcept {
+  core::JsonValue array{};
+  if ((key == nullptr) || !parser.get_object_field(root, key, &array)) {
+    return true;
+  }
+  if ((array.type != core::JsonValue::Type::Array) ||
+      (parser.array_size(array) != stored)) {
+    return false;
+  }
+  for (std::size_t i = 0U; (i < stored) && (i < kMaxRecentEntries); ++i) {
+    core::JsonValue element{};
+    if (!parser.get_array_element(array, i, &element) ||
+        !parser.as_int64(element, &times[i]) || (times[i] < 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Fills `list` from its stored `entries` and their `times`, up to its
+/// capacity. False when an entry was left out: one that is not a path this
+/// editor stores, or that is moved or deleted in a list that offers only
+/// what still exists.
+bool take_entries(RecentList *list, const core::JsonParser &parser,
+                  const core::JsonValue &entries,
+                  const std::int64_t (&times)[kMaxRecentEntries]) noexcept {
+  const std::size_t stored = parser.array_size(entries);
+  const std::size_t capacity = capacity_of(*list);
+  bool whole = true;
+  for (std::size_t i = 0U; (i < stored) && (list->count < capacity); ++i) {
+    core::JsonValue element{};
+    char entry[kMaxRecentPathLength] = {};
+    if (!parser.get_array_element(entries, i, &element) ||
+        !parser.copy_string(element, entry, sizeof(entry)) ||
+        (entry[0] == '\0') ||
+        ((list->stillExists != nullptr) && !list->stillExists(entry))) {
+      whole = false;
+      continue;
+    }
+    std::memcpy(list->entries[list->count], entry, sizeof(entry));
+    list->times[list->count] = (i < kMaxRecentEntries) ? times[i] : 0;
+    ++list->count;
+  }
+  return whole;
 }
 
 /// Where `path` is in `list`; its count when it is not there.
@@ -137,28 +222,17 @@ void recent_list_load_once(RecentList *list) noexcept {
   list->loadFailed = false;
 
   char path[1024] = {};
-  if (!build_path(*list, path, sizeof(path))) {
-    return;
-  }
   static char buffer[kMaxStoredRecentListBytes + 1U] = {};
   std::size_t size = 0U;
-  // Absent is the fresh-profile case: an empty list that saves normally.
-  const core::FileReadResult read =
-      core::read_whole_file(path, buffer, sizeof(buffer), &size);
-  if (read == core::FileReadResult::Absent) {
-    return;
-  }
-  if (read != core::FileReadResult::Ok) {
-    refuse_stored_file(list, path,
-                       (read == core::FileReadResult::TooLarge)
-                           ? "larger than any list this editor writes"
-                           : "read fault");
+  if (!build_path(*list, path, sizeof(path)) ||
+      !read_stored(list, path, buffer, &size)) {
     return;
   }
 
   core::JsonParser parser{};
   core::JsonValue entries{};
   core::JsonReadTracker readTracker{};
+  std::int64_t times[kMaxRecentEntries] = {};
   const core::JsonValue *root =
       parser.parse(buffer, size) ? parser.root() : nullptr;
   if ((root != nullptr) && readTracker.reset_for(buffer, size)) {
@@ -166,7 +240,9 @@ void recent_list_load_once(RecentList *list) noexcept {
   }
   if ((root == nullptr) || (root->type != core::JsonValue::Type::Object) ||
       !parser.get_object_field(*root, list->arrayKey, &entries) ||
-      (entries.type != core::JsonValue::Type::Array)) {
+      (entries.type != core::JsonValue::Type::Array) ||
+      !read_times(parser, *root, list->timesKey, parser.array_size(entries),
+                  times)) {
     refuse_stored_file(list, path, "not a recent list");
     return;
   }
@@ -176,28 +252,7 @@ void recent_list_load_once(RecentList *list) noexcept {
   static_cast<void>(
       core::json_log_unread_members(*root, readTracker, "editor", path,
                                     "the next change to the list drops it"));
-
-  const std::size_t stored = parser.array_size(entries);
-  const std::size_t capacity = capacity_of(*list);
-  bool pruned = false;
-  for (std::size_t i = 0U; (i < stored) && (list->count < capacity); ++i) {
-    core::JsonValue element{};
-    char entry[kMaxRecentPathLength] = {};
-    if (!parser.get_array_element(entries, i, &element) ||
-        !parser.copy_string(element, entry, sizeof(entry)) ||
-        (entry[0] == '\0')) {
-      pruned = true;
-      continue;
-    }
-    // A moved or deleted entry is dropped rather than offered.
-    if ((list->stillExists != nullptr) && !list->stillExists(entry)) {
-      pruned = true;
-      continue;
-    }
-    std::memcpy(list->entries[list->count], entry, sizeof(entry));
-    ++list->count;
-  }
-  if (pruned) {
+  if (!take_entries(list, parser, entries, times)) {
     persist(*list);
   }
 }
@@ -220,9 +275,10 @@ void recent_list_add(RecentList *list, const char *path) noexcept {
     ++list->count;
   }
   for (std::size_t i = end; i > 0U; --i) {
-    std::memcpy(list->entries[i], list->entries[i - 1U], kMaxRecentPathLength);
+    copy_entry(list, i - 1U, i);
   }
   std::memcpy(list->entries[0], path, length + 1U);
+  list->times[0] = static_cast<std::int64_t>(std::time(nullptr));
   persist(*list);
 }
 
@@ -237,7 +293,7 @@ void recent_list_remove(RecentList *list, const char *path) noexcept {
       continue;
     }
     if (kept != i) {
-      std::memcpy(list->entries[kept], list->entries[i], kMaxRecentPathLength);
+      copy_entry(list, i, kept);
     }
     ++kept;
   }
@@ -276,6 +332,15 @@ const char *recent_list_at(RecentList *list, std::size_t index) noexcept {
     return "";
   }
   return list->entries[index];
+}
+
+std::int64_t recent_list_time_at(RecentList *list, std::size_t index) noexcept {
+  recent_list_load_once(list);
+  if ((list == nullptr) || (list->timesKey == nullptr) ||
+      (index >= list->count)) {
+    return 0;
+  }
+  return list->times[index];
 }
 
 void recent_list_forget(RecentList *list) noexcept {

@@ -297,16 +297,19 @@ inline constexpr int kPresentsBeforeWindowShown = 2;
 /// Counts one presented frame and shows the window once
 /// kPresentsBeforeWindowShown have been presented. Idempotent past that; a
 /// headless window stays hidden but is counted the same way. A frame
-/// presented to the splash (platform_begin_splash) is not counted.
+/// presented to the splash (platform_begin_splash) is not counted; the
+/// first shows the splash.
 void platform_note_frame_presented() noexcept;
 
-/// Shows the window as a splash while a run opens, as Unity's and Unreal's
+/// Makes the window a splash while a run opens, as Unity's and Unreal's
 /// editors show one before their main window: borderless, not resizable,
-/// `width` x `height` in the display's own scale, centred and shown at
-/// once. Its frames do not count toward revealing the window. False, and
-/// nothing changes, once the window has been revealed or is a splash
-/// already, without a window, or for a size that is not positive. A
-/// headless window becomes a splash without showing. Main thread.
+/// `width` x `height` in the display's own scale and centred. Its first
+/// presented frame shows it (platform_note_frame_presented), so it is never
+/// on screen empty, and its frames do not count toward revealing the
+/// window. False, and nothing changes, once the window has been revealed or
+/// is a splash already, without a window, or for a size that is not
+/// positive. A headless window becomes a splash without showing. Main
+/// thread.
 bool platform_begin_splash(int width, int height) noexcept;
 
 /// Whether the window is a splash now. Main thread.

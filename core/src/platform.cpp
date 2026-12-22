@@ -697,6 +697,7 @@ void platform_note_frame_presented() noexcept {
     return;
   }
   if (platform_splash_shown()) {
+    platform_detail::show_drawn_splash();
     return;
   }
   if (g_presentedFrames < kPresentsBeforeWindowShown) {

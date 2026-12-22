@@ -53,9 +53,9 @@ void end_caption_with_controls() noexcept;
 const core::WindowFrameLayout &caption_layout() noexcept;
 
 /// The title bar over the project hub, after applying the frame
-/// preference: the engine's icon, its name and the window's buttons.
-/// Nothing while the OS draws the frame; the hub then starts at the top
-/// of the window. Main thread, before the hub.
+/// preference: the window's buttons alone, since the hub's sidebar names
+/// the engine. Nothing while the OS draws the frame; the hub then starts
+/// at the top of the window. Main thread, before the hub.
 void draw_hub_title_bar() noexcept;
 
 /// The Preferences row choosing Facet's frame or the system's.
