@@ -1,7 +1,9 @@
 // Declares the editor's cached content-browser asset index: a one-time
 // filesystem walk with per-entry type classification, change-driven filter
-// caching, and folder navigation queries. Keeps editor_panels_assets.cpp
-// free of per-frame directory walks or O(assets) string scans.
+// caching, and folder navigation queries, and the conversions between an
+// asset's path on disk and its path in the project. Keeps
+// editor_panels_assets.cpp free of per-frame directory walks or O(assets)
+// string scans.
 
 #pragma once
 
@@ -83,6 +85,13 @@ bool rebuild_asset_index() noexcept;
 /// outside the root or does not fit whole.
 bool asset_virtual_path(const char *osPath, char *out,
                         std::size_t capacity) noexcept;
+/// The OS path of the file or folder an agent's command names by
+/// `argument`: one of the open project's by its VFS form, whatever folder
+/// the editor was started in, and any other by its path from the working
+/// directory. False, with `out` empty, for a path that is not relative,
+/// that has a "." or ".." segment, or that does not fit whole.
+bool agent_asset_os_path(const char *argument, char *out,
+                         std::size_t capacity) noexcept;
 /// The folder the index walked, as a generic path; "" before the first
 /// rebuild. Every folder the index lists lies under it.
 const char *asset_index_root_folder() noexcept;

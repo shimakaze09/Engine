@@ -12,7 +12,6 @@
 #include "editor_asset_packer.h"
 #include "editor_reimport.h"
 #include "engine/content/asset_sidecar.h"
-#include "engine/content/cook_contract.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
 #include "engine/core/process.h"
@@ -375,16 +374,15 @@ void report_failure(const char *message) noexcept {
 }
 
 void move_command(const char *const *args, int, void *userData) noexcept {
-  // An agent's paths stay inside the project: relative, with no "." or
-  // ".." segment, as a cook stamp's paths are.
-  if (!content::cook_stamp_path_is_contained(args[1]) ||
-      !content::cook_stamp_path_is_contained(args[2])) {
+  char from[kAssetMovePathBytes] = {};
+  char to[kAssetMovePathBytes] = {};
+  if (!agent_asset_os_path(args[1], from, sizeof(from)) ||
+      !agent_asset_os_path(args[2], to, sizeof(to))) {
     core::console_fail("asset_move: the paths must stay inside the project");
     return;
   }
   const std::expected<AssetMoveResult, AssetMoveFailure> moved =
-      move_project_asset(*static_cast<ReimportQueue *>(userData), args[1],
-                         args[2]);
+      move_project_asset(*static_cast<ReimportQueue *>(userData), from, to);
   if (!moved.has_value()) {
     report_failure(moved.error().message);
     return;

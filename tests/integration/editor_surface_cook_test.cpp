@@ -83,9 +83,15 @@ engine::tests::TestContext g_tests{};
 fs::path g_tools{};
 fs::path g_project{};
 
-/// `relative` in the project, spelled as an agent names it.
+/// `relative` in the project, as a path from the working directory.
 std::string in_project(const char *relative) {
   return (g_project / relative).generic_string();
+}
+
+/// `relative` in the project, as an agent names it: by its path in the
+/// project, which is not the folder the editor runs in (#1615).
+std::string asset_path(const char *relative) {
+  return std::string("assets/") + relative;
 }
 
 /// The cooked file of the surface `relative` ending in `suffix`.
@@ -152,7 +158,7 @@ ConsoleResult run(const std::string &line) {
 }
 
 ConsoleResult move_asset(const char *from, const char *to) {
-  return run("asset_move " + in_project(from) + " " + in_project(to));
+  return run("asset_move " + asset_path(from) + " " + asset_path(to));
 }
 
 /// Whether `text` tells the author how to get a shader compiler.
@@ -207,13 +213,13 @@ const ReimportJob *reimport(engine::EnginePipeline &pipeline,
 }
 
 void check_without_compiler(ReimportQueue &queue) {
-  const std::string source = in_project("fx/glow.surface");
-  const auto refused = queue.request(source.c_str());
+  const auto refused = queue.request(in_project("fx/glow.surface").c_str());
   g_tests.check(!refused.has_value() &&
                     (refused.error() == ReimportRefusal::NoShaderCompiler),
                 "without a shader compiler a surface's reimport is refused");
   const std::string before = project_tree();
-  const ConsoleResult asked = run("asset_reimport " + source);
+  const ConsoleResult asked =
+      run("asset_reimport " + asset_path("fx/glow.surface"));
   const ConsoleResult rename = move_asset("fx/glow.surface", "fx/lamp.surface");
   g_tests.check(!asked.ok && names_the_remedy(asked.error) && !rename.ok &&
                     names_the_remedy(rename.error),

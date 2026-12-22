@@ -7,8 +7,10 @@
 // - a source with no sidecar, or none catalogued as its primary, is
 //   Missing; a primary .cookmeta with no record is NotRecorded;
 // - import_contents prints a line a primitive and the model prefab and
-//   returns how many it listed; for no record it notes why and returns 0;
-//   a path leaving the project, and a source never cooked, are refused.
+//   returns how many it listed, for a source named by its path in the
+//   project or from the working directory (#1615); for no record it notes
+//   why and returns 0; a path leaving the project, and a source never
+//   cooked, are refused.
 
 #include "editor_import_contents.h"
 
@@ -155,6 +157,11 @@ void check_command() {
                               "not selected") &&
           printed_since(from, "model prefab: hero.prefab"),
       "it prints a line a primitive and the model prefab");
+  const engine::core::ConsoleResult byProjectPath =
+      run("import_contents assets/hero.gltf");
+  g_tests.check(byProjectPath.ok && (byProjectPath.integer == 2),
+                "it finds a source by its path in the project, whatever "
+                "folder it runs in");
   from = engine::core::console_output_line_count();
   const engine::core::ConsoleResult plain =
       run("import_contents " + in_dir("plain.gltf"));
@@ -180,6 +187,7 @@ int main() {
   if (ec || (catalog == nullptr) || !engine::core::initialize_logging() ||
       !engine::core::initialize_vfs() || !engine::core::initialize_console() ||
       !engine::core::mount("contents", mounted.c_str()) ||
+      !engine::core::mount("assets", mounted.c_str()) ||
       !set_up(catalog.get()) || !ed::register_import_contents_command()) {
     std::fprintf(stderr, "the fixture could not be set up\n");
     return 1;

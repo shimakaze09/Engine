@@ -13,7 +13,6 @@
 #include "editor_asset_index.h"
 #include "editor_asset_packer.h"
 #include "engine/content/asset_type_table.h"
-#include "engine/content/cook_contract.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
@@ -368,15 +367,14 @@ constexpr core::ConsoleCommandSpec kStatusSpec{
 
 void reimport_command(const char *const *args, int, void *userData) noexcept {
   auto *queue = static_cast<ReimportQueue *>(userData);
-  // An agent's path stays inside the project: relative, with no "." or
-  // ".." segment, as a cook stamp's paths are.
-  if (!content::cook_stamp_path_is_contained(args[1])) {
+  char source[kReimportPathBytes] = {};
+  if (!agent_asset_os_path(args[1], source, sizeof(source))) {
     core::console_fail("asset_reimport: the path must stay inside the "
                        "project");
     return;
   }
   const std::expected<std::uint32_t, ReimportRefusal> id =
-      queue->request(args[1]);
+      queue->request(source);
   if (!id.has_value()) {
     char reason[256] = {};
     std::snprintf(reason, sizeof(reason), "asset_reimport: %s",

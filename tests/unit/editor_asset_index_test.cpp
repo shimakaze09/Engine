@@ -10,7 +10,8 @@
 // is pure and correct; and execute_asset_open dispatches through real
 // production entry points — scene Open routes through the #158 unsaved-change
 // gate and a mesh Open places through execute_asset_instantiate, not a copied
-// model of either.
+// model of either. A path an agent's command names resolves through the
+// open project's content mount, or from the working directory (#1615).
 
 #include "editor_asset_index.h"
 #include "editor_commands.h"
@@ -685,6 +686,72 @@ int check_overlong_paths_are_skipped() {
   return 0;
 }
 
+/// Whether agent_asset_os_path gives `expected` for `argument`, with room
+/// for exactly it and not a byte less; a null `expected` is a refusal.
+bool agent_path_is(const char *argument, const char *expected) {
+  char out[64] = "unchanged";
+  if (expected == nullptr) {
+    return !agent_asset_os_path(argument, out, sizeof(out)) && (out[0] == '\0');
+  }
+  const std::size_t fits = std::strlen(expected) + 1U;
+  return agent_asset_os_path(argument, out, fits) &&
+         (std::strcmp(out, expected) == 0) &&
+         !agent_asset_os_path(argument, out, fits - 1U) && (out[0] == '\0');
+}
+
+/// EXPECTATION (#1615): an agent's command names an asset by its path in
+/// the project, which is found through the content mount whatever folder
+/// the editor was started in; any other relative path is one from there.
+/// Nothing that could lead outside either is accepted, and with no project
+/// open a project path names nothing, never the working directory's own.
+int check_agent_asset_os_path() {
+  if (!engine::core::initialize_vfs()) {
+    return 901;
+  }
+  const auto finish = [](int result) noexcept {
+    engine::core::shutdown_vfs();
+    return result;
+  };
+  if (!agent_path_is("assets/crate.gltf", nullptr)) {
+    return finish(902);
+  }
+  if (!engine::core::mount("assets", "D:/games/island/content")) {
+    return finish(903);
+  }
+  struct Case final {
+    const char *argument;
+    const char *expected;
+  };
+  constexpr Case kCases[] = {
+      {"assets/props/crate.gltf", "D:/games/island/content/props/crate.gltf"},
+      {"assets\\props\\crate.gltf", "D:/games/island/content/props/crate.gltf"},
+      {"assets", "D:/games/island/content"},
+      {"assets2/crate.gltf", "assets2/crate.gltf"},
+      {"island/content/crate.gltf", "island/content/crate.gltf"},
+      {nullptr, nullptr},
+      {"", nullptr},
+      {"assets/", nullptr},
+      {"assets/../crate.gltf", nullptr},
+      {"assets/./crate.gltf", nullptr},
+      {"../assets/crate.gltf", nullptr},
+      {"/assets/crate.gltf", nullptr},
+      {"C:/assets/crate.gltf", nullptr},
+  };
+  for (const Case &entry : kCases) {
+    if (!agent_path_is(entry.argument, entry.expected)) {
+      std::fprintf(stderr, "an agent's path resolves wrongly: %s\n",
+                   (entry.argument != nullptr) ? entry.argument : "(null)");
+      return finish(904);
+    }
+  }
+  char out[8] = {};
+  if (agent_asset_os_path("assets", nullptr, sizeof(out)) ||
+      agent_asset_os_path("assets", out, 0U)) {
+    return finish(905);
+  }
+  return finish(0);
+}
+
 /// Runs this executable or test program.
 /// EXPECTATION (#1401): the browser hides what the catalog hides. A '~'
 /// folder (the project template's kind), a dot-folder and a dot-file are
@@ -771,6 +838,7 @@ int main() {
       {"check_overlong_paths_are_skipped", &check_overlong_paths_are_skipped},
       {"check_hidden_content_is_not_indexed",
        &check_hidden_content_is_not_indexed},
+      {"check_agent_asset_os_path", &check_agent_asset_os_path},
   };
 
   // The open-gate check saves and opens scenes, which adds them to the

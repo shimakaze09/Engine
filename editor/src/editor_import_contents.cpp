@@ -9,8 +9,8 @@
 #include <memory>
 #include <new>
 
+#include "editor_asset_index.h"
 #include "editor_facet_controls.h"
-#include "engine/content/cook_contract.h"
 #include "engine/core/console.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "imgui.h"
@@ -73,14 +73,13 @@ constexpr core::ConsoleCommandSpec kContentsSpec{
 
 void import_contents_command(const char *const *args, int,
                              void *) noexcept {
-  // The containment a cook stamp's paths meet: relative, inside the
-  // project, with no "." or ".." segment.
-  if (!content::cook_stamp_path_is_contained(args[1])) {
+  char source[kMaxAssetIndexPath] = {};
+  if (!agent_asset_os_path(args[1], source, sizeof(source))) {
     core::console_fail("import_contents: the path must stay inside the "
                        "project");
     return;
   }
-  const content::SourceContents *record = source_contents_for_asset(args[1]);
+  const content::SourceContents *record = source_contents_for_asset(source);
   const char *note =
       (record != nullptr) ? state_note(record->state) : "out of memory";
   if ((record == nullptr) ||
