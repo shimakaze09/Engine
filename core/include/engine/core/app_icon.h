@@ -23,7 +23,10 @@ struct AppIconPoint final {
 
 /// One flat face of the E: convex, its points clockwise as seen.
 struct AppIconFacet final {
-  AppIconPoint points[5] = {};
+  /// The most points a face has, for a painter that copies them.
+  static constexpr int kMaxPoints = 5;
+
+  AppIconPoint points[kMaxPoints] = {};
   int pointCount = 0;
   /// How far the tile's colour is taken to white under it, 1 being white.
   /// The faces step down as they turn from the light.

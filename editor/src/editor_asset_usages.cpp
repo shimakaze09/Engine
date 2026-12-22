@@ -175,12 +175,14 @@ namespace {
 /// a double-click opens.
 void draw_usage_row(const char *osPath) noexcept {
   const AssetIndexEntry *entry = find_index_entry(osPath);
-  const bool named = (entry != nullptr) && (entry->virtualPath[0] != '\0');
+  const char *path = osPath;
+  if ((entry != nullptr) && (entry->virtualPath[0] != '\0')) {
+    path = entry->virtualPath;
+  }
   const float glyph = ImGui::GetFontSize();
   char label[kMaxAssetIndexPath + 96U] = {};
   std::snprintf(label, sizeof(label), "%*s%s",
-                label_pad_spaces(glyph + editor_px(8.0F)), "",
-                named ? entry->virtualPath : osPath);
+                label_pad_spaces(glyph + editor_px(8.0F)), "", path);
   const bool clicked =
       ImGui::Selectable(label, false, ImGuiSelectableFlags_AllowDoubleClick);
   row_pill(false);

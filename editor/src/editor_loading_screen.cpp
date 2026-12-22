@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <cfloat>
-#include <iterator>
 
 #include "editor_facet_controls.h"
 #include "editor_fonts.h"
@@ -101,7 +100,7 @@ void draw_mark(const SplashCanvas &canvas) noexcept {
   const ImDrawListFlags flags = canvas.draw->Flags;
   canvas.draw->Flags &= ~ImDrawListFlags_AntiAliasedFill;
   for (const core::AppIconFacet &facet : core::kAppIconFacets) {
-    ImVec2 points[std::size(facet.points)];
+    ImVec2 points[core::AppIconFacet::kMaxPoints];
     for (int i = 0; i < facet.pointCount; ++i) {
       points[i] = ImVec2(corner.x + (facet.points[i].x * side),
                          corner.y + (facet.points[i].y * side));
