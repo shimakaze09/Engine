@@ -8,9 +8,11 @@
 #include <cstring>
 
 #include "editor_asset_index.h"
+#include "editor_asset_move_follow.h"
 #include "editor_asset_move_references.h"
 #include "editor_asset_packer.h"
 #include "editor_reimport.h"
+#include "editor_scene_document.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
@@ -181,6 +183,9 @@ move_project_asset(ReimportQueue &queue, const char *from,
     failure.refusal = AssetMoveRefusal::ReferencesBlocked;
     return std::unexpected(failure);
   }
+  // Read while its scenes are where it lists them: reading it drops the
+  // ones that are gone.
+  recent_scenes_load_once();
   const std::expected<int, AssetMoveRefusal> exit =
       run_packer(tools, from, to, failure.message, sizeof(failure.message));
   if (!exit.has_value() ||
@@ -195,6 +200,7 @@ move_project_asset(ReimportQueue &queue, const char *from,
     return std::unexpected(failure);
   }
   queue.follow_move(planned.move);
+  follow_asset_move(planned.move, rewrites);
   const runtime::AssetRelocationReport report =
       runtime::editor_relocate_moved_assets(planned.move);
   static_cast<void>(rebuild_asset_index());

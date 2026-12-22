@@ -3219,6 +3219,28 @@ if(TARGET asset_packer)
         ENGINE_TEST_SOURCE_GLTF="${CMAKE_SOURCE_DIR}/samples/island/assets/props/coin.gltf")
     add_dependencies(engine_integration_editor_asset_rename asset_packer)
 
+    engine_add_test_executable(engine_integration_editor_open_asset_move
+        SOURCES
+        editor_open_asset_move_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/editor/src
+        ${CMAKE_SOURCE_DIR}/runtime/src
+        PRIVATE_DEPS
+        engine_editor
+        engine_runtime
+        engine_renderer
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        SDL_MAIN_HANDLED
+        LABELS
+        integration
+    )
+    target_compile_definitions(engine_integration_editor_open_asset_move
+        PRIVATE
+        ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>")
+    add_dependencies(engine_integration_editor_open_asset_move asset_packer)
+
     engine_add_test_executable(engine_integration_editor_surface_cook
         SOURCES
         editor_surface_cook_test.cpp

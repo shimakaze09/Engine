@@ -66,6 +66,11 @@ void recent_list_load_once(RecentList *list) noexcept;
 void recent_list_add(RecentList *list, const char *path) noexcept;
 /// Drops `path` when present and writes the list.
 void recent_list_remove(RecentList *list, const char *path) noexcept;
+/// Gives the entry `from` the path `to` in its place, dropping an entry
+/// already at `to`, and writes the list. Nothing when `from` is not in the
+/// list or `to` is empty or overlong.
+void recent_list_rename(RecentList *list, const char *from,
+                        const char *to) noexcept;
 /// The entry count, loading the list first.
 std::size_t recent_list_count(RecentList *list) noexcept;
 /// The entry at `index`, most recent first; "" past the end.

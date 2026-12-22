@@ -34,6 +34,7 @@ engine_add_module_library(engine_editor
     src/editor_asset_packer.cpp
     src/editor_reimport.cpp
     src/editor_asset_move.cpp
+    src/editor_asset_move_follow.cpp
     src/editor_asset_move_references.cpp
     src/editor_selection_commands.cpp
     src/editor_action_commands.cpp

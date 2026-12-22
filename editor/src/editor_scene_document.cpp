@@ -867,6 +867,15 @@ void recent_scenes_remove(const char *path) noexcept {
   }
 }
 
+void recent_scenes_rename(const char *from, const char *to) noexcept {
+  char before[kMaxRecentPathLength] = {};
+  char after[kMaxRecentPathLength] = {};
+  if (recent_scene_entry(from, before, sizeof(before)) &&
+      recent_scene_entry(to, after, sizeof(after))) {
+    recent_list_rename(&editor_session().document.recentScenes, before, after);
+  }
+}
+
 void recent_scenes_forget() noexcept {
   recent_list_forget(&editor_session().document.recentScenes);
 }

@@ -8,8 +8,9 @@ it (recorded on #1094).
 `engine_integration_asset_packer_move`,
 `engine_integration_asset_packer_surface` for a surface and, from the
 editor, `engine_integration_editor_asset_move`,
-`engine_integration_editor_asset_rename` and, for a surface,
-`engine_integration_editor_surface_cook` and
+`engine_integration_editor_asset_rename`,
+`engine_integration_editor_open_asset_move` for what the editor has open
+and, for a surface, `engine_integration_editor_surface_cook` and
 `engine_integration_editor_surface_gpu`.
 
 ## Context
@@ -93,6 +94,15 @@ from its source's.
   is saved first when it has unsaved changes and reopened after, as
   Godot saves and reloads it; one that names a moved asset while playing,
   or before it has a path, refuses the move.
+- **What the editor has open, selected or listed follows it too** (#1619),
+  as Godot's FileSystem dock gives each loaded resource its new path,
+  re-points its open scenes and moves its own current path. An open
+  material, Particle System or Post Profile keeps its unsaved changes and
+  its undo history and saves to the moved file. The asset or scene waiting
+  behind an unsaved-changes prompt, Recent Scenes, the Inspector's
+  selection and the Assets panel's folders take their new paths. An open
+  asset whose file the move rewrote matches the rewritten file, unless the
+  file had already changed outside the editor.
 - **Copy, then remove.** Every file is written at the destination through
   an atomic write before any origin is removed, stamps first and sidecars
   last, so a failure or an interruption leaves at worst two copies, which

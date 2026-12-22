@@ -2,11 +2,12 @@
 // profile, keeps the most recent entry first, moves a re-added entry to
 // the front rather than repeating it, drops the oldest past capacity (0,
 // 1, exactly capacity and one past), ignores an empty or overlong path,
-// removes an entry, persists across a session (a forgotten cache reads the
-// stored file back), drops stored entries that no longer exist, and never
-// overwrites a stored file this session could not read: a file too large,
-// unreadable, or not a list stays byte for byte as it was. A stored key
-// this build does not read is named in the log.
+// removes an entry, gives one a new path in its place, persists across a
+// session (a forgotten cache reads the stored file back), drops stored
+// entries that no longer exist, and never overwrites a stored file this
+// session could not read: a file too large, unreadable, or not a list
+// stays byte for byte as it was. A stored key this build does not read is
+// named in the log.
 
 #include "../test_harness.h"
 #include "editor_recent_list.h"
@@ -124,6 +125,33 @@ int main() {
           "a list of capacity one keeps the latest");
   engine::editor::recent_list_forget(&one);
   fs::remove(fs::path(dir) / kFile, ec);
+  fs::remove(stored, ec);
+
+  // Rename.
+  RecentList moved = make_list(3U, false);
+  for (const char *path : {"a", "b", "c"}) {
+    engine::editor::recent_list_add(&moved, path);
+  }
+  engine::editor::recent_list_rename(&moved, "b", "d");
+  t.check(engine::editor::recent_list_count(&moved) == 3U &&
+              is(&moved, 0U, "c") && is(&moved, 1U, "d") && is(&moved, 2U, "a"),
+          "an entry takes its new path in its place");
+  engine::editor::recent_list_rename(&moved, "a", "c");
+  t.check(engine::editor::recent_list_count(&moved) == 2U &&
+              is(&moved, 0U, "d") && is(&moved, 1U, "c"),
+          "the entry that had that path is dropped, so none repeats");
+  engine::editor::recent_list_rename(&moved, "not there", "d");
+  engine::editor::recent_list_rename(&moved, "d", "d");
+  engine::editor::recent_list_rename(&moved, "d", "");
+  engine::editor::recent_list_rename(&moved, "d", nullptr);
+  engine::editor::recent_list_rename(&moved, "d", tooLong.c_str());
+  RecentList movedReloaded = make_list(3U, false);
+  t.check(engine::editor::recent_list_count(&moved) == 2U &&
+              is(&moved, 0U, "d") && is(&moved, 1U, "c") &&
+              engine::editor::recent_list_count(&movedReloaded) == 2U &&
+              is(&movedReloaded, 0U, "d") && is(&movedReloaded, 1U, "c"),
+          "a missing entry and an unchanged, empty, null or overlong path "
+          "change nothing, and the stored list holds the new paths");
   fs::remove(stored, ec);
 
   // Remove.
