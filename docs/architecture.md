@@ -592,6 +592,17 @@ read from the coroutine, which keeps its frames. A traceback built after
 `lua_pcall` returns describes only its own caller
 (`engine_unit_lua_error_diagnostic`).
 
+A script's chunk is named by the path the script was asked for, such as
+`assets/scripts/<name>.lua`, never by its file on disk. So an error, a
+traceback, `print` and the debugger name it as the project does, wherever
+the project's folder is (`engine_unit_lua_error_diagnostic`).
+`scripting/src/script_chunk.h` owns finding a script's file and naming its
+chunk. Lua cuts the front off a chunk's name past `LUA_IDSIZE` bytes, so
+`cmake/patch_lua.cmake` also raises that to hold the longest path a script
+component takes. A debug client knows files by their path on disk, and the
+debug server translates between the two where it reads and answers it
+(`scripting/src/dap_source.h`: `engine_integration_dap`).
+
 Every script-reachable filesystem path is VFS-jailed as defence in depth:
 relative, forward slashes, no drive designators, no `..`. Script chunks
 and their hot-reload watches resolve through the VFS mount when the

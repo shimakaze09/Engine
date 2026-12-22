@@ -4,18 +4,23 @@
 // with failure responses while in-range ones list the paused frame's
 // scopes and locals (#457), a nonterminating evaluate ends in a bounded
 // error response while the session stays usable for a further evaluate
-// and continue.
+// and continue. A client names a project's script by its path on disk, as
+// its platform spells one, and frames name it that way back (#1621).
 
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <new>
 #include <string>
+#include <system_error>
 #include <thread>
 
 #include "engine/core/service_locator.h"
+#include "engine/core/string_util.h"
+#include "engine/core/vfs.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
@@ -58,14 +63,14 @@ constexpr SocketHandle kInvalidSocket = -1;
 #endif
 
 /// Writes script data.
-bool write_script(const char *code) noexcept {
+bool write_script(const char *code, const char *path = kTempScript) noexcept {
   FILE *f = nullptr;
 #ifdef _WIN32
-  if (fopen_s(&f, kTempScript, "w") != 0 || f == nullptr) {
+  if (fopen_s(&f, path, "w") != 0 || f == nullptr) {
     return false;
   }
 #else
-  f = std::fopen(kTempScript, "w");
+  f = std::fopen(path, "w");
   if (f == nullptr) {
     return false;
   }
@@ -74,8 +79,6 @@ bool write_script(const char *code) noexcept {
   std::fclose(f);
   return true;
 }
-
-void remove_script() noexcept { std::remove(kTempScript); }
 
 void close_socket_safe(SocketHandle s) noexcept {
   if (s == kInvalidSocket) {
@@ -270,10 +273,20 @@ bool recv_dap_message(SocketHandle s, std::string *buffer, std::string *outBody,
   return false;
 }
 
+/// The line a session pauses at: the path its client gives for the script,
+/// the path the client must be given back for the frame, and the line.
+/// Both paths are the contents of a JSON string.
+struct PauseTarget {
+  std::string clientPath;
+  std::string framePath;
+  int line = 0;
+};
+
 struct ClientResult {
   bool connected = false;
   bool stoppedEventSeen = false;
   bool stackLineMatched = false;
+  bool framePathMatched = false;
   bool referenceBoundariesRejected = false;
   bool validReferencesAccepted = false;
   bool firstEvaluateAnswered = false;
@@ -364,7 +377,8 @@ bool probe_reference_boundaries(SocketHandle sock, std::string *recvBuffer,
 }
 
 /// Runs the configured command, loop, or tool for mock dap client.
-void run_mock_dap_client(int breakpointLine, ClientResult *result) noexcept {
+void run_mock_dap_client(const PauseTarget &target,
+                         ClientResult *result) noexcept {
   if (result == nullptr) {
     return;
   }
@@ -404,11 +418,11 @@ void run_mock_dap_client(int breakpointLine, ClientResult *result) noexcept {
     return;
   }
 
-  char bpArgs[512] = {};
+  char bpArgs[1024] = {};
   std::snprintf(
       bpArgs, sizeof(bpArgs),
       "{\"source\":{\"path\":\"%s\"},\"breakpoints\":[{\"line\":%d}]}",
-      kTempScript, breakpointLine);
+      target.clientPath.c_str(), target.line);
   if (!send_dap_request(sock, seq++, "setBreakpoints", bpArgs)) {
     close_socket_safe(sock);
 #if defined(_WIN32)
@@ -447,10 +461,14 @@ void run_mock_dap_client(int breakpointLine, ClientResult *result) noexcept {
 
     if (body.find("\"command\":\"stackTrace\"") != std::string::npos) {
       char lineToken[32] = {};
-      std::snprintf(lineToken, sizeof(lineToken), "\"line\":%d",
-                    breakpointLine);
+      std::snprintf(lineToken, sizeof(lineToken), "\"line\":%d", target.line);
       if (body.find(lineToken) != std::string::npos) {
         result->stackLineMatched = true;
+      }
+      result->framePathMatched = body.find("\"path\":\"" + target.framePath +
+                                           "\"") != std::string::npos;
+      if (!result->framePathMatched) {
+        std::printf("(frames: %.400s) ", body.c_str());
       }
       if (!probe_reference_boundaries(sock, &recvBuffer, &seq, result)) {
         break;
@@ -643,7 +661,10 @@ bool test_dap_unknown_command_echo() noexcept {
   return accepted && sent && received && (response == kExpected);
 }
 
-bool test_dap_breakpoint_pause() noexcept {
+/// Runs a session on the script written at `file`, which the engine loads
+/// as `path`: a client pauses it at `target`, looks around and resumes it.
+bool run_pause_session(const char *path, const char *file,
+                       const PauseTarget &target) noexcept {
   if (!engine::scripting::initialize_scripting()) {
     return false;
   }
@@ -666,29 +687,29 @@ bool test_dap_breakpoint_pause() noexcept {
                        "  end\n"
                        "end\n";
 
-  if (!write_script(script)) {
+  if (!write_script(script, file)) {
     engine::scripting::shutdown_scripting();
     return false;
   }
 
-  const int breakpointLine = 4; // value = value + 1
   // The evaluation budget is the sandbox instruction limit; a small one
   // keeps the nonterminating expression's refusal quick.
   engine::scripting::set_instruction_limit(50000);
 
   if (!engine::scripting::dap_start(kDapPort)) {
-    remove_script();
+    std::remove(file);
     engine::scripting::shutdown_scripting();
     return false;
   }
 
   ClientResult clientResult{};
-  std::thread clientThread(run_mock_dap_client, breakpointLine, &clientResult);
+  std::thread clientThread(run_mock_dap_client, std::cref(target),
+                           &clientResult);
 
-  if (!engine::scripting::load_script(kTempScript)) {
+  if (!engine::scripting::load_script(path)) {
     clientThread.join();
     engine::scripting::dap_stop();
-    remove_script();
+    std::remove(file);
     engine::scripting::shutdown_scripting();
     return false;
   }
@@ -705,29 +726,109 @@ bool test_dap_breakpoint_pause() noexcept {
 
   clientThread.join();
   engine::scripting::dap_stop();
-  remove_script();
+  std::remove(file);
   engine::scripting::shutdown_scripting();
 
-  const bool ok = callOk && clientResult.connected &&
-                  clientResult.stoppedEventSeen &&
-                  clientResult.stackLineMatched &&
-                  clientResult.referenceBoundariesRejected &&
-                  clientResult.validReferencesAccepted &&
-                  clientResult.evaluateBoundedErrorSeen &&
-                  clientResult.evaluateAfterwardsOk &&
-                  clientResult.continueAckSeen;
+  const bool ok =
+      callOk && clientResult.connected && clientResult.stoppedEventSeen &&
+      clientResult.stackLineMatched && clientResult.framePathMatched &&
+      clientResult.referenceBoundariesRejected &&
+      clientResult.validReferencesAccepted &&
+      clientResult.evaluateBoundedErrorSeen &&
+      clientResult.evaluateAfterwardsOk && clientResult.continueAckSeen;
   if (!ok) {
-    std::printf("\n    callOk=%d connected=%d stopped=%d line=%d "
+    std::printf("\n    callOk=%d connected=%d stopped=%d line=%d path=%d "
                 "refsRejected=%d refsAccepted=%d "
                 "evalBounded=%d evalAfter=%d continue=%d\n",
                 callOk ? 1 : 0, clientResult.connected ? 1 : 0,
                 clientResult.stoppedEventSeen ? 1 : 0,
                 clientResult.stackLineMatched ? 1 : 0,
+                clientResult.framePathMatched ? 1 : 0,
                 clientResult.referenceBoundariesRejected ? 1 : 0,
                 clientResult.validReferencesAccepted ? 1 : 0,
                 clientResult.evaluateBoundedErrorSeen ? 1 : 0,
                 clientResult.evaluateAfterwardsOk ? 1 : 0,
                 clientResult.continueAckSeen ? 1 : 0);
+  }
+  return ok;
+}
+
+bool test_dap_breakpoint_pause() noexcept {
+  return run_pause_session(kTempScript, kTempScript,
+                           {kTempScript, kTempScript, 4});
+}
+
+/// `path` as the platform's editors spell it, inside a JSON string: on
+/// Windows with '\\' and a small drive letter.
+std::string as_editor_path(const std::filesystem::path &path) {
+  std::string spelled = path.string();
+#if defined(_WIN32)
+  spelled[0] = engine::core::ascii_lower(spelled[0]);
+#endif
+  std::string escaped;
+  for (const char c : spelled) {
+    escaped += (c == '\\') ? std::string("\\\\") : std::string(1U, c);
+  }
+  return escaped;
+}
+
+/// Regression for #1621: a project's script is named by its path in the
+/// project, but an editor names it by its path on disk. A breakpoint it
+/// sets there stops the script, and the frame names the file on disk, for
+/// the editor to open.
+bool test_dap_breakpoint_by_disk_path() noexcept {
+  std::error_code ec{};
+  const std::filesystem::path project =
+      std::filesystem::absolute("dap project", ec);
+  std::filesystem::create_directories(project / "scripts", ec);
+  const std::filesystem::path file = project / "scripts" / "target.lua";
+  const std::string root = project.generic_string();
+  const bool ok = !ec && engine::core::initialize_vfs() &&
+                  engine::core::mount("assets", root.c_str()) &&
+                  run_pause_session(
+                      "assets/scripts/target.lua", file.string().c_str(),
+                      {as_editor_path(file), root + "/scripts/target.lua", 4});
+  engine::core::shutdown_vfs();
+  std::filesystem::remove_all(project, ec);
+  return ok;
+}
+
+/// The answer to one request from a client that connects while no script is
+/// paused; empty when none comes.
+std::string answer_to(const char *command, const std::string &args) {
+  std::string response{};
+  if (engine::scripting::dap_start(kDapPort) && init_client_socket_platform()) {
+    SocketHandle sock = kInvalidSocket;
+    std::string receiveBuffer{};
+    bool waiting = connect_to_dap_server(&sock) && wait_for_dap_client(true) &&
+                   send_dap_request(sock, 9, command, args.c_str());
+    for (int attempt = 0; waiting && (attempt < 50); ++attempt) {
+      engine::scripting::dap_poll();
+      waiting = !recv_dap_message(sock, &receiveBuffer, &response, 20);
+    }
+    close_socket_safe(sock);
+    shutdown_client_socket_platform();
+  }
+  engine::scripting::dap_stop();
+  return response;
+}
+
+/// A source path that cannot be held whole is refused: cut, it names another
+/// file, and its breakpoints would answer as set and never stop, or stop in
+/// that one.
+bool test_dap_refuses_unreadable_source_path() noexcept {
+  const std::string overlong = "/" + std::string(1500U, 'x') + ".lua";
+  const std::string notText = "target.lua\\u0000.txt";
+  bool ok = true;
+  for (const std::string &path : {overlong, notText}) {
+    const std::string response =
+        answer_to("setBreakpoints", "{\"source\":{\"path\":\"" + path +
+                                        "\"},\"breakpoints\":[{\"line\":3}]}");
+    if (!response.ends_with(
+            "\"breakpoints\":[{\"verified\":false,\"line\":3}]}}")) {
+      std::printf("(%.300s) ", response.c_str());
+      ok = false;
+    }
   }
   return ok;
 }
@@ -1056,6 +1157,14 @@ int main() {
   const bool breakpointOk = test_dap_breakpoint_pause();
   std::printf(breakpointOk ? "PASS\n" : "FAIL\n");
 
+  std::printf("  dap_test::breakpoint_by_disk_path ... ");
+  const bool diskPathOk = test_dap_breakpoint_by_disk_path();
+  std::printf(diskPathOk ? "PASS\n" : "FAIL\n");
+
+  std::printf("  dap_test::refuses_unreadable_source_path ... ");
+  const bool unreadableOk = test_dap_refuses_unreadable_source_path();
+  std::printf(unreadableOk ? "PASS\n" : "FAIL\n");
+
   std::printf("  dap_test::attach_while_stopped ... ");
   const bool attachOk = test_dap_attach_while_stopped();
   std::printf(attachOk ? "PASS\n" : "FAIL\n");
@@ -1064,7 +1173,7 @@ int main() {
   const bool untornOk = test_dap_large_response_never_truncated();
   std::printf(untornOk ? "PASS\n" : "FAIL\n");
   return (restartOk && oversizedOk && overflowOk && unknownOk && largeListOk &&
-          breakpointOk && attachOk && untornOk)
+          breakpointOk && diskPathOk && unreadableOk && attachOk && untornOk)
              ? 0
              : 1;
 }

@@ -6,8 +6,10 @@
 
 #include "engine/scripting/dap_server.h"
 
+#include "dap_source.h"
 #include "debug_bindings.h"
 #include "debug_stop_handler.h"
+#include "script_chunk.h"
 
 #include "engine/scripting/debugger.h"
 
@@ -358,27 +360,12 @@ void handle_configuration_done(int requestSeq) noexcept {
 // sources' breakpoints survive (DAP per-source semantics).
 void handle_set_breakpoints(int requestSeq, const core::JsonParser &parser,
                             const core::JsonValue &args) noexcept {
-  const core::JsonValue *srcObj = parser.get_object_field(args, "source");
-  const char *sourcePath = nullptr;
-  std::size_t sourcePathLen = 0U;
-  if (srcObj != nullptr) {
-    const core::JsonValue *pathVal = parser.get_object_field(*srcObj, "path");
-    if (pathVal != nullptr) {
-      parser.as_string(*pathVal, &sourcePath, &sourcePathLen);
-    }
-  }
-
-  const core::JsonValue *bpArray = parser.get_object_field(args, "breakpoints");
-
-  char srcPath[256]{};
-  if (sourcePath != nullptr && sourcePathLen > 0U) {
-    const std::size_t copyLen = sourcePathLen < sizeof(srcPath) - 1U
-                                    ? sourcePathLen
-                                    : sizeof(srcPath) - 1U;
-    std::memcpy(srcPath, sourcePath, copyLen);
-  }
-
+  // Left empty by a source that cannot be read, which holds no breakpoint:
+  // each one below then answers verified:false.
+  char srcPath[kMaxScriptOsPath]{};
+  static_cast<void>(read_client_source(parser, args, srcPath, sizeof(srcPath)));
   debugger_clear_breakpoints_for_source(srcPath);
+  const core::JsonValue *bpArray = parser.get_object_field(args, "breakpoints");
 
   core::JsonWriter w;
   write_response_header(w, requestSeq, "setBreakpoints", true);
@@ -447,18 +434,11 @@ void handle_stack_trace(int requestSeq, lua_State *L) noexcept {
     while (lua_getstack(L, depth, &ar) != 0) {
       lua_getinfo(L, "Sln", &ar);
       const char *name = (ar.name != nullptr) ? ar.name : "<unknown>";
-      const char *source = (ar.source != nullptr) ? ar.source : "?";
-      if (source[0] == '@') {
-        ++source;
-      }
 
       w.begin_object();
       w.write_uint("id", static_cast<std::uint32_t>(depth));
       w.write_string("name", name);
-      w.write_key("source");
-      w.begin_object();
-      w.write_string("path", source);
-      w.end_object();
+      write_client_source(w, ar.source);
       w.write_uint("line", static_cast<std::uint32_t>(
                                ar.currentline > 0 ? ar.currentline : 0));
       w.write_uint("column", 0U);

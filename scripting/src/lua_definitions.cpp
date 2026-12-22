@@ -6,10 +6,10 @@
 
 #include "engine/scripting/lua_definitions.h"
 
-#include "binding_util.h"
 #include "lua_math_values.h"
 #include "lua_state.h"
 #include "runtime_binding.h"
+#include "script_chunk.h"
 #include "script_function.h"
 #include "service_namespaces.h"
 

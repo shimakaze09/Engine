@@ -30,6 +30,7 @@ engine_add_module_library(engine_scripting
     src/audio_bindings.cpp
     src/effects_bindings.cpp
     src/binding_util.cpp
+    src/script_chunk.cpp
     src/script_function.cpp
     src/lua_definitions.cpp
     src/body_bindings.cpp
@@ -65,6 +66,7 @@ engine_add_module_library(engine_scripting
     src/lua_timers.cpp
     src/touch_bindings.cpp
     src/dap_server.cpp
+    src/dap_source.cpp
     ${ENGINE_BINDGEN_OUTPUT}
     PUBLIC_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/include

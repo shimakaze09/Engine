@@ -659,8 +659,10 @@ tables hold 1,024 coroutines, 64 collision handlers, 64 trigger handlers and
 The first refusal by a full table logs a Warning.
 
 `print` writes to the log, so its line shows in the editor's Log panel and
-the log file, prefixed by the calling script's file and line, at Info
-(`engine_integration_lua_print_log`).
+the log file, prefixed by the calling script's path and line, at Info
+(`engine_integration_lua_print_log`). Every message names a script by its
+path in the project, such as `assets/scripts/<name>.lua:12`, wherever the
+project's folder is (`engine_unit_lua_error_diagnostic`).
 
 An `engine.*` call given an entity it cannot act on still returns `false`
 or `nil`. This covers a value that is not a handle, a handle from before

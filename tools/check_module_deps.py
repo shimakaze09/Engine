@@ -862,7 +862,10 @@ SCRIPTING_CORE_SYSTEMS: dict[str, dict[str, str]] = {
     "vfs": {
         "scripting/src/binding_util.cpp":
             "the jail every script-supplied path goes through",
-        "scripting/src/scripting.cpp": "script chunks load through the VFS"},
+        "scripting/src/script_chunk.cpp":
+            "a script's file is found through the VFS",
+        "scripting/src/scripting.cpp":
+            "a watched script's file is polled for its time"},
 }
 CORE_INCLUDE_RE = re.compile(r"^engine/core/(\w+)\.h$")
 
