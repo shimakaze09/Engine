@@ -925,6 +925,13 @@ engine_add_test_executable(engine_unit_json_scratch
     engine_core
 )
 
+engine_add_test_executable(engine_unit_json_string_copy
+    SOURCES
+    json_string_copy_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_json_writer_layout
     SOURCES
     json_writer_layout_test.cpp

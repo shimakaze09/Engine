@@ -324,15 +324,16 @@ public:
                  std::uint64_t *outValue) const noexcept;
   /// Boolean value; false for non-booleans.
   bool as_bool(const JsonValue &value, bool *outValue) const noexcept;
-  /// Unescaped string view (begin + length); false for non-strings.
+  /// The string's text as the document writes it, its escapes still in it
+  /// (begin + length); false for non-strings. For text to use, copy_string.
   bool as_string(const JsonValue &value, const char **outBegin,
                  std::size_t *outLength) const noexcept;
   /// Copies a decoded string value into a null-terminated output buffer,
   /// truncating on overflow; outRequiredLength reports the full decoded length.
   bool copy_string(const JsonValue &value, char *out, std::size_t outCapacity,
                    std::size_t *outRequiredLength = nullptr) const noexcept;
-  /// Copies a decoded string value; fails with a cleared buffer instead of
-  /// truncating when the decoded string does not fit outCapacity.
+  /// Copies a decoded string value whole. False, with the buffer cleared,
+  /// for a non-string, text that does not decode, or text that does not fit.
   bool copy_string_strict(const JsonValue &value, char *out,
                           std::size_t outCapacity) const noexcept;
 
