@@ -381,7 +381,12 @@ player reads its keys once a frame, which a recording cannot reproduce
 frame.png` saves the next presented frame and holds the next call until
 it is written, and `capture_report` says whether it was; a headless player
 has no rendering device and refuses it (`engine_player_mcp_capture_gpu`
-runs it in a window).
+runs it in a window). `pointer_click`, `pointer_move`, `pointer_drag` and
+`pointer_scroll` act at a pixel of that picture: `pointer_click 120 48
+right` right-clicks there, and a count of 2 after the button
+double-clicks. They reach the engine as a mouse's events do, one step a
+frame, and leave the mouse itself where it is; the next call waits until
+the window has had the frames to answer (`engine_unit_agent_pointer`).
 
 An agent edits the running World in the scene file's own JSON, naming each
 entity by the persistent id a saved scene keeps. `entities` lists them,

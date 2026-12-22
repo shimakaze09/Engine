@@ -2,8 +2,9 @@
 // event pump and its translation to engine events, focus, display scale,
 // window geometry, gamepads, capability and native-handle reporting, and
 // the application and save directories. The mouse capture and cursor modes
-// live in platform_cursor.cpp, the file dialogs in platform_file_dialogs.cpp
-// and the per-OS services in platform_os_*.cpp.
+// live in platform_cursor.cpp, simulated keys and pointer steps in
+// platform_synthetic_input.cpp, the file dialogs in
+// platform_file_dialogs.cpp and the per-OS services in platform_os_*.cpp.
 
 #include "engine/core/platform.h"
 #include "engine/core/platform_event.h"
@@ -184,6 +185,7 @@ constexpr char kDefaultApplicationName[] = "Engine";
 /// Shuts down the owning system for platform resources.
 void shutdown_platform_resources() noexcept {
   platform_detail::reset_cursor_state();
+  platform_detail::reset_synthetic_input();
   platform_detail::reset_window_frame_state();
   if (g_window != nullptr) {
     SDL_DestroyWindow(g_window);
@@ -601,17 +603,6 @@ bool is_platform_running() noexcept { return g_platformRunning; }
 
 void request_platform_quit() noexcept { g_platformRunning = false; }
 
-bool platform_push_key(int scancode, bool down) noexcept {
-  if ((scancode <= 0) || (scancode >= SDL_SCANCODE_COUNT)) {
-    return false;
-  }
-  SDL_Event event{};
-  event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-  event.key.scancode = static_cast<SDL_Scancode>(scancode);
-  event.key.down = down;
-  return SDL_PushEvent(&event);
-}
-
 void render_drawable_size(int *outWidth, int *outHeight) noexcept {
   if ((outWidth == nullptr) || (outHeight == nullptr)) {
     return;
@@ -628,7 +619,13 @@ void render_drawable_size(int *outWidth, int *outHeight) noexcept {
 
 bool platform_poll_event(PlatformEvent *outEvent) noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
-  if ((outEvent == nullptr) || !SDL_PollEvent(&g_polledEvent)) {
+  if (outEvent == nullptr) {
+    return false;
+  }
+  // The OS's events come first, then one simulated pointer step, which
+  // ends this drain: the next one belongs to the next frame.
+  if (!SDL_PollEvent(&g_polledEvent) &&
+      !platform_detail::next_pointer_event(&g_polledEvent)) {
     return false;
   }
   platform_detail::window_frame_event(g_polledEvent);

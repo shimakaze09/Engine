@@ -163,6 +163,46 @@ void request_platform_quit() noexcept;
 /// keyboard's range or the event queue refuses the event. Main thread,
 /// with the platform initialized.
 bool platform_push_key(int scancode, bool down) noexcept;
+
+/// What one simulated pointer step does at its point.
+enum class PointerAction : std::uint8_t {
+  Move,       ///< Goes there and nothing else.
+  ButtonDown, ///< Goes there and presses `button`.
+  ButtonUp,   ///< Goes there and releases `button`.
+  Wheel,      ///< Goes there and turns the wheel by `wheel`.
+};
+
+/// One step of a simulated pointer.
+struct PointerStep final {
+  PointerAction action = PointerAction::Move;
+  /// The point, in pixels of the presented frame from its top left, as a
+  /// screenshot of the window shows it.
+  float x = 0.0F;
+  float y = 0.0F;
+  /// 0 left, 1 middle, 2 right, as PlatformEvent numbers them.
+  int button = 0;
+  /// Notches; positive scrolls up.
+  float wheel = 0.0F;
+};
+
+/// Most pointer steps that can wait at once.
+inline constexpr std::size_t kMaxPointerSteps = 64U;
+
+/// Queues `count` pointer steps to reach the engine as a mouse's events,
+/// one step each time the event queue is drained, which a run does once a
+/// frame: a press and its release land on frames of their own, as a
+/// person's do. The mouse itself stays where it is, and moving it takes the
+/// pointer back. False, with nothing queued, without a window, when the
+/// steps do not all fit, or when one names a point that is not finite or a
+/// button a mouse does not have. Main thread, with the platform
+/// initialized; allocates nothing.
+bool platform_push_pointer(const PointerStep *steps,
+                           std::size_t count) noexcept;
+
+/// How many queued pointer steps have not reached the engine yet. Main
+/// thread.
+std::size_t platform_pointer_steps_left() noexcept;
+
 /// Drawable size in pixels (may differ from window size on HiDPI).
 void render_drawable_size(int *outWidth, int *outHeight) noexcept;
 /// Copies the environment variable's value into `out`; false, with `out`

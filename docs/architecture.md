@@ -658,7 +658,9 @@ includes and its CMake links.
 
 Bootstrap/config, the command-line parser every executable shares, platform
 (SDL glue in `platform.cpp`, the mouse capture and cursor modes in
-`platform_cursor.cpp`, the file dialogs in `platform_file_dialogs.cpp`, whose
+`platform_cursor.cpp`, the keys and pointer steps an agent or a test acts with
+in `platform_synthetic_input.cpp`, one pointer step handed over each time the
+event queue is drained, the file dialogs in `platform_file_dialogs.cpp`, whose
 answers arrive with `/` separators as the platform's other paths do, the local
 calendar time every timestamp reads in `local_time.cpp`
 (`engine_unit_local_time`), the app-drawn window frame in

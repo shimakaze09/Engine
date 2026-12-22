@@ -35,6 +35,7 @@ engine_add_module_library(engine_runtime
     src/agent_particle_commands.cpp
     src/agent_capture_commands.cpp
     src/agent_commands.cpp
+    src/agent_pointer_commands.cpp
     src/agent_replay_commands.cpp
     src/agent_scene_commands.cpp
     src/sim_control.cpp

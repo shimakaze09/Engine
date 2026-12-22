@@ -211,10 +211,12 @@ void cmd_quit(const char *const *, int, void *) noexcept {
 }
 
 /// Holds the agent's next call while a step's frames remain, a capture
-/// waits for its frame or an opened scene waits to replace the World.
+/// waits for its frame, the window has pointer steps to answer or an opened
+/// scene waits to replace the World.
 bool agent_work_running(void *) noexcept {
   return (simulation_in_session() && (queued_simulation_steps() > 0U)) ||
-         agent_capture_pending() || agent_scene_change_pending();
+         agent_capture_pending() || agent_pointer_pending() ||
+         agent_scene_change_pending();
 }
 
 } // namespace
@@ -268,6 +270,7 @@ void register_agent_commands() noexcept {
   core::register_log_journal_commands();
   register_agent_replay_commands();
   register_agent_capture_commands();
+  register_agent_pointer_commands();
   register_agent_scene_commands();
   register_agent_audio_commands();
   register_agent_render_commands();

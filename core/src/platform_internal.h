@@ -1,6 +1,7 @@
 // Private declarations shared by the platform layer's translation units:
 // platform.cpp (SDL lifecycle, window, events), platform_cursor.cpp (mouse
-// capture and cursor modes), platform_file_dialogs.cpp (native and
+// capture and cursor modes), platform_synthetic_input.cpp (simulated keys
+// and pointer steps), platform_file_dialogs.cpp (native and
 // scripted dialogs), platform_window_frame.cpp (the app-drawn frame), the
 // per-OS platform_frame_*.cpp files (what a native frame does that SDL's
 // borderless window leaves out) and the per-OS platform_os_*.cpp files
@@ -44,6 +45,17 @@ void let_cursor_go() noexcept;
 /// let_cursor_go, then forgets which refusals were logged, so the next run
 /// logs its own first one. Called as the platform shuts down.
 void reset_cursor_state() noexcept;
+
+/// Takes the next event of the simulated pointer's queue into `outEvent`:
+/// each step's motion, then its press, release or wheel. False once a step
+/// is done, and with none waiting, so a caller draining the event queue
+/// gets one step a drain. Main thread; defined in
+/// platform_synthetic_input.cpp.
+bool next_pointer_event(SDL_Event *outEvent) noexcept;
+
+/// Forgets the simulated pointer's waiting steps with the window they were
+/// meant for. Called as the platform shuts down.
+void reset_synthetic_input() noexcept;
 
 /// Forgets the app-drawn frame and its title bar layout with the window
 /// they belonged to. Called as the platform shuts down. Defined in

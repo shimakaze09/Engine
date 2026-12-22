@@ -3781,6 +3781,19 @@ engine_add_test_executable(engine_unit_editor_scene_view_commands
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_agent_pointer
+    SOURCES
+    agent_pointer_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    # Names a key of its own to push beside the pointer's steps.
+    ${ENGINE_SDL_TARGET}
+    engine_runtime
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_agent_edits
     SOURCES
     editor_agent_edits_test.cpp
