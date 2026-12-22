@@ -36,13 +36,6 @@ void draw_name() noexcept {
   ImGui::EndGroup();
 }
 
-void build_row(const char *label, const char *value) noexcept {
-  begin_property(label);
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted(value);
-  end_property();
-}
-
 } // namespace
 
 void open_about() noexcept { ImGui::OpenPopup(kPopup); }
@@ -56,11 +49,11 @@ void draw_about() noexcept {
   draw_name();
   ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
   begin_card();
-  build_row("Revision", ENGINE_BUILD_DESCRIBE);
-  build_row("Compiler", ENGINE_BUILD_COMPILER);
-  build_row("Configuration", ENGINE_BUILD_TYPE);
-  build_row("Platform", ENGINE_BUILD_PLATFORM);
-  build_row("Floating point", ENGINE_BUILD_FLOAT);
+  text_row("Revision", ENGINE_BUILD_DESCRIBE);
+  text_row("Compiler", ENGINE_BUILD_COMPILER);
+  text_row("Configuration", ENGINE_BUILD_TYPE);
+  text_row("Platform", ENGINE_BUILD_PLATFORM);
+  text_row("Floating Point", ENGINE_BUILD_FLOAT);
   end_card();
   constexpr DialogButton kButtons[] = {
       {"Copy Build Info", DialogButtonRole::Other,

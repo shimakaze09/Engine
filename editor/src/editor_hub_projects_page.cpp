@@ -9,15 +9,13 @@
 #include <algorithm>
 #include <cstdio>
 #include <ctime>
-#include <filesystem>
-#include <string>
-#include <system_error>
 
-#include "engine/core/platform.h"
 #include "engine/core/string_util.h"
 
 #include "editor_facet_controls.h"
 #include "editor_facet_menus.h"
+#include "editor_facet_tooltip.h"
+#include "editor_file_manager.h"
 #include "editor_hub_gallery.h"
 #include "editor_recent_projects.h"
 #include "editor_session.h"
@@ -48,27 +46,6 @@ float row_padding() noexcept { return editor_px(12.0F); }
 float badge_side() noexcept { return editor_px(40.0F); }
 float row_height() noexcept { return badge_side() + (row_padding() * 2.0F); }
 
-/// `text` in `color` from `at`, cut with an ellipsis at `right`, and
-/// logged whole.
-void draw_cut_text(const char *text, ImVec2 at, float right,
-                   ImVec4 color) noexcept {
-  ImGui::PushStyleColor(ImGuiCol_Text, color);
-  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at,
-                            ImVec2(right, at.y + ImGui::GetTextLineHeight()),
-                            right, text, nullptr, nullptr);
-  ImGui::PopStyleColor();
-}
-
-/// Opens the folder of the project at `path` in the system's file manager.
-void show_project_folder(const char *path) noexcept {
-  std::error_code ec{};
-  std::filesystem::path folder(path);
-  if (!std::filesystem::is_directory(folder, ec)) {
-    folder = folder.parent_path();
-  }
-  static_cast<void>(core::platform_show_folder(folder.string().c_str()));
-}
-
 /// The row's menu, from its "..." button or a right-click on it. Returns
 /// whether Open was chosen; Remove is left in `*remove`.
 bool draw_row_menu(const ProjectRow &row, bool *remove) noexcept {
@@ -77,16 +54,13 @@ bool draw_row_menu(const ProjectRow &row, bool *remove) noexcept {
   }
   const bool open =
       menu_item(Symbol::FolderOpen, "Open", nullptr, false, !row.missing);
-  if (menu_item(Symbol::Reveal, "Show in File Manager", nullptr, false,
-                !row.missing)) {
-    show_project_folder(row.path);
-  }
+  show_in_file_manager_item(row.path, !row.missing);
   if (menu_item(Symbol::Link, "Copy Path")) {
     ImGui::SetClipboardText(row.path);
   }
   ImGui::Separator();
   *remove = menu_item(Symbol::Close, "Remove from List");
-  ImGui::SetItemTooltip("The project stays on disk");
+  show_item_tooltip("The project stays on disk");
   ImGui::EndPopup();
   return open;
 }
@@ -100,15 +74,17 @@ void draw_row_text(const ProjectRow &row, float right) noexcept {
   const float top =
       row.min.y + ((row.max.y - row.min.y - (line * 2.0F) - gap) * 0.5F);
   push_title_font();
-  draw_cut_text(row.name, ImVec2(x, top), right,
-                theme_color_vec4(current_theme_tokens().text));
+  static_cast<void>(
+      draw_cut_text(row.name, nullptr, ImVec2(x, top), right,
+                    theme_color_vec4(current_theme_tokens().text)));
   pop_title_font();
   char path[kMaxRecentPathLength + 16U] = {};
   std::snprintf(path, sizeof(path), "%s%s", row.missing ? "Missing: " : "",
                 row.path);
-  draw_cut_text(
-      path, ImVec2(x, top + line + gap), right,
-      theme_tone_color(row.missing ? ThemeTone::Warning : ThemeTone::Tertiary));
+  static_cast<void>(
+      draw_cut_text(path, nullptr, ImVec2(x, top + line + gap), right,
+                    theme_tone_color(row.missing ? ThemeTone::Warning
+                                                 : ThemeTone::Tertiary)));
 }
 
 /// When the project was last opened and the button for its menu, at the
@@ -149,9 +125,9 @@ bool draw_project_row(ProjectRow *row, bool *remove) noexcept {
     ImGui::OpenPopup(kRowMenu);
   }
   if (row->missing) {
-    ImGui::SetItemTooltip("Nothing is at this path now: the project was "
-                          "moved or deleted, or is on a drive that is not "
-                          "connected.");
+    show_item_tooltip("Nothing is at this path now: the project was "
+                      "moved or deleted, or is on a drive that is not "
+                      "connected.");
   }
   ImDrawList *list = ImGui::GetWindowDrawList();
   if (lit) {

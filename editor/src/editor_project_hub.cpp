@@ -252,15 +252,23 @@ void draw_template_items(const ProjectTemplate &chosen) noexcept {
   }
 }
 
+/// A form field's label, nearer to its field than to what stands above it.
+void form_label(const char *label) noexcept {
+  const float spacing = ImGui::GetStyle().ItemSpacing.y;
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - spacing + editor_px(14.0F));
+  ImGui::TextColored(theme_tone_color(ThemeTone::Secondary), "%s", label);
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - spacing + editor_px(4.0F));
+}
+
 /// The new project's name and location, the folder button choosing the
 /// location, and where the project will be made.
 void draw_new_project_fields() noexcept {
   static_cast<void>(take_dialog(&g_hub.folderDialog, g_hub.newLocation,
                                 sizeof(g_hub.newLocation)));
-  ImGui::TextUnformatted("Name");
+  form_label("Name");
   ImGui::SetNextItemWidth(-FLT_MIN);
   ImGui::InputText("##project_name", g_hub.newName, sizeof(g_hub.newName));
-  ImGui::TextUnformatted("Location");
+  form_label("Location");
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x -
                           ImGui::GetFrameHeight() -
                           ImGui::GetStyle().ItemSpacing.x);
@@ -654,13 +662,10 @@ void draw_project_hub() noexcept {
   // The window's own title bar first, when the editor draws its frame; the
   // hub fills what it leaves.
   draw_hub_title_bar();
-  const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  if (viewport == nullptr) {
-    return;
-  }
-  ImGui::SetNextWindowPos(viewport->WorkPos);
-  ImGui::SetNextWindowSize(viewport->WorkSize);
-  ImGui::SetNextWindowViewport(viewport->ID);
+  const WindowRoom room = room_under_bars();
+  ImGui::SetNextWindowPos(room.pos);
+  ImGui::SetNextWindowSize(room.size);
+  ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
   constexpr ImGuiWindowFlags kFlags =
       ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |

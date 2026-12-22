@@ -10,6 +10,7 @@
 
 #include "editor_asset_document.h"
 #include "editor_asset_documents.h"
+#include "editor_asset_index.h"
 #include "editor_autosave.h"
 #include "editor_dialog.h"
 #include "editor_scene_document.h"
@@ -113,12 +114,16 @@ void draw_recovery_prompt() noexcept {
   if (!begin_open_dialog(dialog)) {
     return;
   }
-  ImGui::Text("The editor did not close cleanly last time. It kept a copy of "
-              "\"%s\" from %s%s.",
+  // The name leads, where a line cannot break inside it.
+  ImGui::Text("%s had unsaved changes when the editor stopped unexpectedly. "
+              "A copy from %s%s was kept.",
               record->sceneName, record->savedAt,
-              record->beforePlay ? ", as it was before Play" : "");
+              record->beforePlay ? ", as the scene was before Play," : "");
   if (record->scenePath[0] != '\0') {
-    ImGui::TextDisabled("Scene: %s", record->scenePath);
+    char project[kMaxAssetIndexPath] = {};
+    const bool inProject =
+        asset_virtual_path(record->scenePath, project, sizeof(project));
+    ImGui::TextDisabled("Scene: %s", inProject ? project : record->scenePath);
   }
   ImGui::TextDisabled("Copy: %s", record->file);
   dialog_error(autosave_recovery_error());

@@ -10,7 +10,8 @@
 // name the document refuses creates nothing; the hub draws its title,
 // actions and every recent project, which its search narrows; a click on a
 // project's row opens it, unless it is gone, and its menu takes it off the
-// list; and the hub's Preferences page is the Preferences window's.
+// list; the hub's Preferences page is the Preferences window's; and its
+// first frame lies under a title bar drawn in the same one.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -65,6 +66,24 @@ std::string hub_frame() {
   ImGui::LogFinish();
   ImGui::Render();
   return text;
+}
+
+/// The hub's very first frame, under a bar drawn in the same frame, as the
+/// editor's own title bar is: a hub placed by the frame before, which had no
+/// bar, would lie under it.
+void check_first_frame() {
+  constexpr float kBar = 35.0F;
+  ImGui::NewFrame();
+  static_cast<void>(ImGui::BeginViewportSideBar(
+      "##bar", ImGui::GetMainViewport(), ImGuiDir_Up, kBar,
+      ImGuiWindowFlags_NoDecoration));
+  ImGui::End();
+  draw_project_hub();
+  const ImGuiWindow *const hub = ImGui::FindWindowByName(kProjectHubWindow);
+  g_tests.check((hub != nullptr) && (hub->Pos.y == kBar) &&
+                    (hub->Size.y == ImGui::GetIO().DisplaySize.y - kBar),
+                "the hub's first frame lies under the title bar");
+  ImGui::Render();
 }
 
 /// Draws one frame of the failed-open modal and returns what it rendered.
@@ -244,8 +263,13 @@ void check_preferences_page() {
       click_hub(find_in_hub("##hub_sidebar", "###page_Preferences"));
   g_tests.check((page.find("Appearance") != std::string::npos) &&
                     (page.find("Accent") != std::string::npos) &&
-                    (page.find("Autosave") != std::string::npos),
+                    (page.find("Keyboard") != std::string::npos),
                 "the hub shows the Preferences window's pages");
+  const std::string scene =
+      click_hub(find_in_hub("##preferences_pages", "###page_Scene"));
+  g_tests.check((scene.find("Autosave") != std::string::npos) &&
+                    (scene.find("Accent") == std::string::npos),
+                "and opens the one chosen");
 }
 
 } // namespace
@@ -388,6 +412,7 @@ int main() {
                 "and creates and switches to nothing");
 
   // The screen.
+  check_first_frame();
   const std::string text = hub_frame();
   g_tests.check((text.find("Projects") != std::string::npos) &&
                     (text.find("New Project...") != std::string::npos) &&
