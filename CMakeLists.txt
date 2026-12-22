@@ -289,6 +289,22 @@ include(FetchContent)
     endif()
     engine_optimize_host_tool(shaderc fcpp glsl-optimizer glslang
                               spirv-cross spirv-opt tint)
+    # The editor cooks a project's own surfaces through the packer, with
+    # the shader compiler and the bgfx headers a shader includes that it
+    # finds in shader_tools/ beside the packer
+    # (editor/src/editor_asset_packer.h). They get a folder of their own
+    # because shaderc's build copies its DXC library beside it, and Windows
+    # searches the editor's folder first for every library the editor loads.
+    if(TARGET shaderc)
+        set_target_properties(shaderc PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/shader_tools")
+        foreach(_engine_shader_header IN ITEMS bgfx_shader.sh bgfx_compute.sh)
+            configure_file(
+                "${bgfx_SOURCE_DIR}/bgfx/src/${_engine_shader_header}"
+                "${CMAKE_BINARY_DIR}/shader_tools/${_engine_shader_header}"
+                COPYONLY)
+        endforeach()
+    endif()
     # The texture ENCODER uses real x86 intrinsics and only texturec (a
     # host tool) links it; keep it out of wasm builds.
     if(EMSCRIPTEN AND TARGET bimg_encode)
@@ -742,10 +758,13 @@ foreach(_engine_app IN ITEMS engine_editor_app engine_player)
         endif()
     endforeach()
 endforeach()
-# The editor reimports a source by running the asset packer beside it.
-if(TARGET engine_editor_app AND TARGET asset_packer)
-    add_dependencies(engine_editor_app asset_packer)
-endif()
+# The editor cooks a source by running the asset packer beside it, which
+# compiles a surface with the shader compiler beside itself.
+foreach(_engine_tool IN ITEMS asset_packer shaderc)
+    if(TARGET engine_editor_app AND TARGET ${_engine_tool})
+        add_dependencies(engine_editor_app ${_engine_tool})
+    endif()
+endforeach()
 
 if(ENGINE_BUILD_TESTS AND (ENGINE_TARGET_PLATFORM STREQUAL "Web"))
     # The host suites stay host-side; a web build carries only the browser
