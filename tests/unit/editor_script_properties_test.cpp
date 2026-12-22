@@ -7,7 +7,6 @@
 // one undoable step that takes its overrides with it and gives both back.
 
 #include "editor_commands.h"
-#include "editor_facet_controls.h"
 #include "editor_facet_properties.h"
 #include "editor_script_behaviours.h"
 #include "editor_script_properties.h"

@@ -1,9 +1,9 @@
 // Declares the editor's semantic Inspector metadata: per-field display
-// hints (name, category, tooltip, range, widget kind, the state a row
-// is shown in) and per-
-// component display metadata, plus the pure Euler<->quaternion and layer-
-// name helpers the metadata-driven widgets use. Presentation only: nothing
-// here changes reflected field offsets/kinds or persisted storage layout.
+// hints (name, category, tooltip, range, widget kind, the state a value
+// has a use in) and per-component display metadata, plus the pure
+// Euler<->quaternion and layer-name helpers the metadata-driven widgets
+// use. Presentation only: nothing here changes reflected field
+// offsets/kinds or persisted storage layout.
 
 #pragma once
 
@@ -27,6 +27,10 @@ enum class InspectorWidget : std::uint8_t {
   LayerMask,    // a Uint32 field, edited as named bit checkboxes
   Enum,         // an integer-backed field edited via a named combo box
 };
+
+/// The values of a switch in FieldMetadata::appliesWhenValues.
+inline constexpr std::uint32_t kWhenOff = 1U << 0U;
+inline constexpr std::uint32_t kWhenOn = 1U << 1U;
 
 /// Semantic metadata for one reflected field of one component type. Looked
 /// up by (typeName, fieldName) against core::TypeDescriptor's own strings so
@@ -56,12 +60,15 @@ struct FieldMetadata final {
   // metadata checks both against the runtime schema, so a row cannot
   // silently drift away from the member it annotates.
   bool customDrawer = false;
-  // A row shown only while another field of the same component holds a
-  // value, as Unity shows a camera's Field of View only in perspective and
-  // its Size only in orthographic: that field's name (an integer or bool
-  // field), nullptr for a row always shown, and the value it must hold.
-  const char *shownWhenField = nullptr;
-  std::uint32_t shownWhenValue = 0U;
+  // A row whose value has a use only while another field of the same
+  // component holds one of some values: that field's name (an integer or
+  // bool field, itself tied to none), nullptr for a value always in use,
+  // and those values, bit n standing for n. While it has none, a row tied
+  // to a mode is left out, as Unity shows a camera's Field of View only in
+  // perspective and its Size only in orthographic; one tied to a switch
+  // stays right under it, greyed, and says to turn the switch.
+  const char *appliesWhenField = nullptr;
+  std::uint32_t appliesWhenValues = 0U;
 };
 
 /// Looks up field metadata for (typeName, fieldName); nullptr on a miss (the

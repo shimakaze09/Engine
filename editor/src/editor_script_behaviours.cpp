@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "editor_facet_controls.h"
+#include "editor_facet_menus.h"
 #include "editor_facet_properties.h"
 #include "editor_reference_pickers.h"
 #include "editor_script_properties.h"
@@ -53,18 +54,20 @@ void draw_orphaned_values(runtime::Entity entity, const ScriptComponent &script,
   if (!any) {
     return;
   }
-  ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
-                     "Kept values for behaviours this entity no longer has:");
+  quiet_note("Values kept for behaviours this entity no longer has:",
+             ThemeTone::Warning);
   for (std::size_t i = 0U; i < properties.count; ++i) {
     const ScriptPropertiesComponent::Override &entry = properties.overrides[i];
     if (entry.behaviour < count) {
       continue;
     }
     ImGui::PushID(static_cast<int>(i));
-    ImGui::BulletText("behaviour %u: %s", static_cast<unsigned>(entry.behaviour),
-                      entry.name);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Remove")) {
+    char value[kScriptValueTextSize] = {};
+    format_script_value(entry.value, value, sizeof(value));
+    char kept[kScriptValueTextSize + 32U] = {};
+    std::snprintf(kept, sizeof(kept), "%s (Behaviour %u)", value,
+                  static_cast<unsigned>(entry.behaviour) + 1U);
+    if (kept_row(entry.name, kept, "Remove this value")) {
       ScriptPropertiesComponent edited = properties;
       runtime::script_properties_erase(&edited, i);
       static_cast<void>(execute_script_behaviours_edit(entity, script, edited));
@@ -118,14 +121,14 @@ BehaviourAction draw_behaviour_heading(const runtime::ScriptBehaviour &behaviour
   }
   BehaviourAction action = BehaviourAction::None;
   if (ImGui::BeginPopup("##behaviour_actions")) {
-    if (ImGui::MenuItem("Move Up", nullptr, false, b > 0U)) {
+    if (menu_item("Move Up", nullptr, false, b > 0U)) {
       action = BehaviourAction::MoveUp;
     }
-    if (ImGui::MenuItem("Move Down", nullptr, false, (b + 1U) < count)) {
+    if (menu_item("Move Down", nullptr, false, (b + 1U) < count)) {
       action = BehaviourAction::MoveDown;
     }
     ImGui::Separator();
-    if (ImGui::MenuItem("Remove Behaviour")) {
+    if (menu_item(Symbol::Trash, "Remove Behaviour")) {
       action = BehaviourAction::Remove;
     }
     ImGui::EndPopup();
@@ -188,11 +191,9 @@ bool draw_behaviour_rows(runtime::Entity entity, ScriptComponent &script,
                         "behaviour instead)");
     }
   }
-  begin_property("Enabled");
-  modified = toggle_switch(kPropertyValueId, &behaviour.enabled) || modified;
-  ImGui::SetItemTooltip("A disabled behaviour gets no callback until it is "
-                        "enabled again");
-  end_property();
+  modified = switch_row("Enabled", &behaviour.enabled) || modified;
+  explain_row("A behaviour that is off runs none of its script until it is on "
+              "again.");
   draw_script_property_fields(entity, b, behaviour.scriptPath);
   return modified;
 }
@@ -204,7 +205,7 @@ void draw_add_behaviour(runtime::Entity entity, const ScriptComponent &script,
                         const ScriptPropertiesComponent &properties) noexcept {
   if (runtime::script_behaviour_count(script) >=
       runtime::kMaxScriptBehaviours) {
-    ImGui::TextDisabled("An entity runs at most %u behaviours.",
+    ImGui::TextDisabled("An entity runs at most %u behaviours",
                         static_cast<unsigned>(runtime::kMaxScriptBehaviours));
     return;
   }
@@ -212,15 +213,15 @@ void draw_add_behaviour(runtime::Entity entity, const ScriptComponent &script,
     g_addPath[0] = '\0';
     ImGui::OpenPopup("##add_behaviour");
   }
-  // The menu hangs from the button, as wide as it is.
-  ImGui::SetNextWindowPos(
-      ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y));
-  ImGui::SetNextWindowSize(ImVec2(ImGui::GetItemRectSize().x, 0.0F));
+  // As wide as its button and as tall as its rows, which scroll where the
+  // window has no room for them all.
+  const float width = ImGui::GetItemRectSize().x;
+  const float most = place_menu_by_item(380.0F);
+  ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0F), ImVec2(width, most));
   if (!ImGui::BeginPopup("##add_behaviour")) {
     return;
   }
-  if (draw_path_choices(".lua", g_addPath, sizeof(g_addPath)) &&
-      (g_addPath[0] != '\0')) {
+  if (draw_path_choices(".lua", g_addPath, sizeof(g_addPath))) {
     ScriptComponent edited = script;
     if (runtime::script_behaviour_append(&edited, g_addPath)) {
       static_cast<void>(

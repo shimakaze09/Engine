@@ -4,7 +4,9 @@
 // the play-session baseline, and a queued "Apply to authored value" replays
 // as one ordinary undoable command once Stop has restored the authored
 // world -- proving the apply path integrates with the normal undo/dirty
-// contract instead of bypassing it. Revert withdraws a queued apply, and
+// contract instead of bypassing it. An inertia tensor given live is the
+// author's, as one given while Stopped is, so the World does not work it out
+// again from the shape. Revert withdraws a queued apply, and
 // the Inspector's live-edit row offers Cancel queued apply, so a queued
 // write can always be taken back.
 
@@ -116,6 +118,41 @@ int check_live_edit_requires_opt_in() noexcept {
   // would after the end hooks.
   finish_play_stop();
   return 0;
+}
+
+/// EXPECTATION: a tensor written live to a body whose own is worked out
+/// stays, the body marked as having one of its author's, whatever `after`
+/// says of that.
+int check_live_tensor_is_authored() noexcept {
+  std::unique_ptr<World> world(new (std::nothrow) World());
+  if (world == nullptr) {
+    return 160;
+  }
+  SessionWorldScope scope(world.get());
+  const Entity entity = make_rigid_body_entity(*world, 1.0F);
+  if ((entity == engine::runtime::kInvalidEntity) ||
+      !world->add_collider(entity, engine::runtime::Collider{})) {
+    return 161;
+  }
+  start_play_mode();
+  editor_session().liveEditEnabled = true;
+  ComponentEditSnapshot after{};
+  if (!world->get_rigid_body(entity, &after.rigidBody) ||
+      after.rigidBody.inertiaAuthored) {
+    return 162;
+  }
+  after.rigidBody.inverseInertia = engine::math::Vec3(4.0F, 5.0F, 6.0F);
+  RigidBody live{};
+  if (!apply_live_component_edit(entity, ComponentEditType::RigidBody, after) ||
+      !world->get_rigid_body(entity, &live)) {
+    return 163;
+  }
+  const bool kept = live.inertiaAuthored && (live.inverseInertia.x == 4.0F) &&
+                    (live.inverseInertia.y == 5.0F) &&
+                    (live.inverseInertia.z == 6.0F);
+  stop_play_mode();
+  finish_play_stop();
+  return kept ? 0 : 164;
 }
 
 /// EXPECTATION: with the toggle on, a live edit applies straight to the
@@ -430,12 +467,12 @@ int check_row_offers_cancel_queued_apply() noexcept {
   const std::string blockedRow = live_edit_row_text(blocked);
   ImGui::DestroyContext();
 
-  if ((queuedRow.find("Queued:") == std::string::npos) ||
-      (queuedRow.find("Cancel queued apply") == std::string::npos)) {
+  if ((queuedRow.find("Stop will write") == std::string::npos) ||
+      (queuedRow.find("Cancel Apply") == std::string::npos)) {
     return 155;
   }
-  if ((blockedRow.find("Apply queue full") == std::string::npos) ||
-      (blockedRow.find("Queued:") != std::string::npos)) {
+  if ((blockedRow.find("already wait to be applied") == std::string::npos) ||
+      (blockedRow.find("Stop will write") != std::string::npos)) {
     return 156;
   }
   stop_play_mode();
@@ -635,6 +672,7 @@ int main() {
       {"check_live_edit_requires_opt_in", &check_live_edit_requires_opt_in},
       {"check_live_edit_bypasses_history_and_is_discarded_on_stop",
        &check_live_edit_bypasses_history_and_is_discarded_on_stop},
+      {"check_live_tensor_is_authored", &check_live_tensor_is_authored},
       {"check_revert_restores_baseline", &check_revert_restores_baseline},
       {"check_apply_to_authored_replays_as_undoable_command",
        &check_apply_to_authored_replays_as_undoable_command},

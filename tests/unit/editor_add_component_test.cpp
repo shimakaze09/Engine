@@ -3,7 +3,8 @@
 // menu opens with the keyboard in its search; with no search the entries
 // stand under their categories, and while searching they are one list, the
 // better match first; Enter adds the top match as one undoable command and
-// closes the menu; Escape closes it adding nothing.
+// closes the menu, and with nothing typed adds nothing; Escape closes it
+// adding nothing.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -114,6 +115,11 @@ void check_menu(World &world) noexcept {
                 "with no search the entries stand under their categories");
   g_tests.check(ImGui::GetIO().WantTextInput,
                 "the menu opens with the keyboard in its search");
+  static_cast<void>(press(ImGuiKey_Enter));
+  g_tests.check(menu_open() && !history.can_undo(),
+                "Enter with nothing typed adds nothing");
+  static_cast<void>(press(ImGuiKey_Escape));
+  static_cast<void>(open_menu());
 
   ImGui::GetIO().AddInputCharactersUTF8("light");
   static_cast<void>(frame());

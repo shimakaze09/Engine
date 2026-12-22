@@ -224,11 +224,6 @@
     "lines": [82]
    }
   },
-  "editor/src/editor_multi_edit.cpp": {
-   "multi_edit_stage_field": {
-    "lines": [85]
-   }
-  },
   "editor/src/editor_panels_asset_details.cpp": {
    "draw_folder_import_settings": {
     "lines": [71]
@@ -253,21 +248,6 @@
   },
   "editor/src/editor_panels_inspector_custom.cpp": {
    "draw_add_component_submenu": {
-    "nesting": [5]
-   },
-   "draw_foliage_patch_fields": {
-    "cognitive": [30],
-    "lines": [119],
-    "nesting": [5]
-   }
-  },
-  "editor/src/editor_panels_inspector_generic.cpp": {
-   "draw_field": {
-    "cognitive": [53],
-    "lines": [119],
-    "nesting": [5]
-   },
-   "draw_layer_mask_field": {
     "nesting": [5]
    }
   },
@@ -295,12 +275,6 @@
   "editor/src/editor_scene_document.cpp": {
    "perform_scene_save_as": {
     "lines": [79]
-   }
-  },
-  "editor/src/editor_script_properties.cpp": {
-   "draw_script_property_fields": {
-    "cognitive": [45],
-    "lines": [90]
    }
   },
   "editor/src/editor_session.cpp": {

@@ -12,12 +12,15 @@
 #include "editor_component_ops.h"
 #include "editor_entity_symbol.h"
 #include "editor_entity_tags.h"
-#include "editor_facet_controls.h"
 #include "editor_facet_combos.h"
+#include "editor_facet_controls.h"
+#include "editor_facet_menus.h"
 #include "editor_facet_properties.h"
+#include "editor_facet_tooltip.h"
 #include "editor_inspector_metadata.h"
 #include "editor_live_edit.h"
 #include "editor_multi_edit.h"
+#include "editor_panel_windows.h"
 #include "editor_panels_asset_details.h"
 #include "editor_panels_inspector_custom.h"
 #include "editor_panels_inspector_generic.h"
@@ -41,8 +44,12 @@
 #endif
 
 #include "imgui.h"
+#include "imgui_internal.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <cstring>
 
 namespace engine::editor {
 
@@ -103,10 +110,12 @@ void draw_component_section(runtime::Entity entity, ComponentEditType type,
     }
     end_card();
     if (liveBudgetBlocked) {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Warning),
-                         "Live-edit budget full (%zu components): revert an "
-                         "edit or Stop before editing more.",
-                         live_edit_baseline_capacity());
+      char full[128] = {};
+      std::snprintf(full, sizeof(full),
+                    "%zu components are already changed: revert one, or Stop, "
+                    "to change more.",
+                    live_edit_baseline_capacity());
+      quiet_note(full, ThemeTone::Warning);
     }
     if (liveEditable) {
       draw_live_edit_row(entity, type);
@@ -116,9 +125,7 @@ void draw_component_section(runtime::Entity entity, ComponentEditType type,
       // per-field batch/live scope) -- say so instead of leaving the
       // disabled fields unexplained: unsupported fields stay read-only
       // with a reason.
-      ImGui::TextDisabled(
-          "Read-only: live edit not yet supported for this component "
-          "(Stop to edit).");
+      quiet_note("Live Edit does not reach this component: Stop to edit it.");
     }
   }
   ImGui::PopID();
@@ -150,8 +157,7 @@ bool draw_collider_shape_combo(runtime::Entity entity,
   // cover the two shapes a primitive spawn or import can produce but
   // this combo cannot select into (a convex hull needs provenance
   // only primitive spawns carry, and heightfields are not
-  // editor-authorable at all -- see the field's tooltip in
-  // editor_inspector_metadata), so an inspected cylinder/pyramid/
+  // editor-authorable at all), so an inspected cylinder/pyramid/
   // imported collider still shows its real shape name instead of
   // clamping to the first entry.
   constexpr const char *kFallbackSelectable[] = {"Box", "Sphere",
@@ -176,10 +182,10 @@ bool draw_collider_shape_combo(runtime::Entity entity,
   }
   bool modified = false;
   begin_property("Shape");
+  cap_value_width(kChoiceWidth);
   if (begin_combo(kPropertyValueId, currentLabel)) {
     for (int i = 0; i < selectableCount; ++i) {
-      if (ImGui::Selectable(selectable[i], shapeIndex == i) &&
-          (shapeIndex != i)) {
+      if (choice_item(selectable[i], shapeIndex == i) && (shapeIndex != i)) {
         c.shape = static_cast<runtime::ColliderShape>(i);
         // Only a TriMesh names a mesh.
         c.meshRef = core::AssetRef{};
@@ -187,7 +193,7 @@ bool draw_collider_shape_combo(runtime::Entity entity,
       }
     }
     const bool isMesh = (c.shape == runtime::ColliderShape::TriMesh);
-    if (ImGui::Selectable("Mesh", isMesh) && !isMesh) {
+    if (choice_item("Mesh", isMesh) && !isMesh) {
       c.shape = runtime::ColliderShape::TriMesh;
       // The mesh the entity draws, as Unity's MeshCollider takes its
       // MeshFilter's: the usual collider for an imported level piece.
@@ -201,7 +207,28 @@ bool draw_collider_shape_combo(runtime::Entity entity,
     ImGui::EndCombo();
   }
   end_property();
+  explain_row((meta != nullptr) ? meta->tooltip : nullptr);
   return modified;
+}
+
+/// The Collider section's rows: the shape, a Mesh shape's own mesh, then
+/// the reflected rows. Returns whether a value changed.
+bool draw_collider_fields(runtime::Entity entity,
+                          runtime::Collider &c) noexcept {
+  bool modified = draw_collider_shape_combo(entity, c);
+  if (c.shape == runtime::ColliderShape::TriMesh) {
+    // The id is this session's answer for the reference; the picker writes
+    // both, and the collider keeps the reference.
+    std::uint64_t meshId = runtime::editor_asset_id(c.meshRef);
+    modified = draw_asset_reference_picker("Mesh", content::AssetTypeTag::Mesh,
+                                           &meshId, &c.meshRef) ||
+               modified;
+    explain_row("The mesh whose triangles are the shape.");
+    quiet_note("Only for what never moves: a body that moves ignores it.");
+  }
+  return draw_reflected_component_fields("engine::runtime::Collider", &c,
+                                         g_showAdvanced, "Shape") ||
+         modified;
 }
 
 /// Whether a section's fields take authored edits, live edits, both or
@@ -226,6 +253,13 @@ void draw_reflected_section(runtime::Entity entity, ComponentEditType type,
                          });
 }
 
+/// A light's Culling Mask row, the render layers it lights; `*modified`
+/// is set when it changed.
+void draw_light_mask(std::uint32_t &mask, bool *modified) noexcept {
+  draw_layer_mask_field("Culling Mask", mask, modified, LayerNameSet::Render);
+  explain_row("The render layers the light falls on.");
+}
+
 /// The directional-or-point Light section: its type, its reflected rows
 /// and the render layers it lights.
 void draw_light_section(runtime::Entity entity, SectionAccess access) noexcept {
@@ -236,8 +270,7 @@ void draw_light_section(runtime::Entity entity, SectionAccess access) noexcept {
         modified = draw_reflected_component_fields(
                        "engine::runtime::LightComponent", &c, g_showAdvanced) ||
                    modified;
-        draw_layer_mask_field("Culling Mask", c.cullingMask, &modified,
-                              LayerNameSet::Render);
+        draw_light_mask(c.cullingMask, &modified);
         return modified;
       });
 }
@@ -255,8 +288,7 @@ void draw_masked_light_section(runtime::Entity entity, ComponentEditType type,
       [typeName](Component &c) {
         bool modified =
             draw_reflected_component_fields(typeName, &c, g_showAdvanced);
-        draw_layer_mask_field("Culling Mask", c.cullingMask, &modified,
-                              LayerNameSet::Render);
+        draw_light_mask(c.cullingMask, &modified);
         return modified;
       });
 }
@@ -273,13 +305,14 @@ void draw_offscreen_view_sections(runtime::Entity entity, bool authoredEditable,
             "engine::runtime::ReflectionProbeComponent", &c, g_showAdvanced);
         draw_layer_mask_field("Culling Mask", c.cullingMask, &changed,
                               LayerNameSet::Render);
+        explain_row("The render layers the probe captures.");
         // A probe keeps what it saw when it baked; moving it or changing
         // its settings bakes it again, and this covers a changed scene.
-        if (ImGui::Button("Bake")) {
+        if (value_button("Bake")) {
           renderer::request_reflection_probe_bake();
         }
-        ImGui::SetItemTooltip("Capture every reflection probe again, after "
-                              "the scene around them has changed");
+        show_item_tooltip("Captures every reflection probe again, after the "
+                          "scene around them has changed");
         return changed;
       });
 
@@ -291,6 +324,8 @@ void draw_offscreen_view_sections(runtime::Entity entity, bool authoredEditable,
             "engine::runtime::SceneCaptureComponent", &c, g_showAdvanced);
         draw_layer_mask_field("Culling Mask", c.cullingMask, &modified,
                               LayerNameSet::Render);
+        explain_row("The render layers the capture draws, so that a mirror "
+                    "can leave out the player's own body.");
         draw_scene_capture_preview(entity, c);
         return modified;
       });
@@ -315,6 +350,8 @@ void draw_scene_look_sections(runtime::Entity entity,
         const bool picked = draw_asset_reference_picker(
             "Post Profile", content::AssetTypeTag::PostProfile, &profileId,
             &c.profileRef);
+        explain_row("How the picture looks while the camera is in the volume: "
+                    "its exposure, colors and effects.");
         return draw_reflected_component_fields(kPostVolumeTypeName, &c,
                                                g_showAdvanced) ||
                picked;
@@ -325,6 +362,35 @@ void draw_scene_look_sections(runtime::Entity entity,
                            return draw_reflected_component_fields(
                                kFogTypeName, &c, g_showAdvanced);
                          });
+}
+
+/// A Mesh Scatter's rows, and past the copies every device draws, what the
+/// rest of them need. Returns whether a value changed.
+bool draw_mesh_scatter_fields(runtime::MeshScatterComponent &c) noexcept {
+  bool modified = draw_asset_reference_picker(
+      "Mesh", content::AssetTypeTag::Mesh, &c.meshAssetId, &c.meshRef);
+  explain_row("The mesh it places many copies of.");
+  modified =
+      draw_asset_reference_picker("Material", content::AssetTypeTag::Material,
+                                  &c.materialAssetId, &c.materialRef) ||
+      modified;
+  explain_row("What the copies look like.");
+  modified = draw_reflected_component_fields(kMeshScatterTypeName, &c,
+                                             g_showAdvanced) ||
+             modified;
+  draw_layer_mask_field("Render Layers", c.layers, &modified,
+                        LayerNameSet::Render);
+  explain_row("The layers the copies are on. A camera or a light leaves out "
+              "the ones its Culling Mask does.");
+  if (c.count > runtime::kMeshScatterCpuInstances) {
+    char note[192] = {};
+    std::snprintf(note, sizeof(note),
+                  "Copies past %u are drawn only with an opaque, Physically "
+                  "Based material, on a graphics card with compute shaders.",
+                  static_cast<unsigned>(runtime::kMeshScatterCpuInstances));
+    quiet_note(note);
+  }
+  return modified;
 }
 
 /// The Decal and the Mesh Scatter, which put a material or a mesh on
@@ -339,34 +405,21 @@ void draw_projected_sections(runtime::Entity entity,
         bool modified = draw_asset_reference_picker(
             "Material", content::AssetTypeTag::Material, &c.materialAssetId,
             &c.materialRef);
+        explain_row("What it puts on the surfaces, such as a sign or a "
+                    "stain.");
         modified = draw_reflected_component_fields(kDecalTypeName, &c,
                                                    g_showAdvanced) ||
                    modified;
         draw_layer_mask_field("Render Layers", c.layers, &modified,
                               LayerNameSet::Render);
+        explain_row("The surfaces it covers: those on one of these layers.");
         return modified;
       });
-  draw_component_section(
-      entity, ComponentEditType::MeshScatter, "Mesh Scatter",
-      &ComponentEditSnapshot::meshScatter, authoredEditable, false, true,
-      [](runtime::MeshScatterComponent &c) {
-        bool modified = draw_asset_reference_picker(
-            "Mesh", content::AssetTypeTag::Mesh, &c.meshAssetId, &c.meshRef);
-        modified = draw_asset_reference_picker(
-                       "Material", content::AssetTypeTag::Material,
-                       &c.materialAssetId, &c.materialRef) ||
-                   modified;
-        modified = draw_reflected_component_fields(kMeshScatterTypeName, &c,
-                                                   g_showAdvanced) ||
-                   modified;
-        draw_layer_mask_field("Render Layers", c.layers, &modified,
-                              LayerNameSet::Render);
-        if (c.count > runtime::kMeshScatterCpuInstances) {
-          ImGui::TextDisabled("Draws the first %u instances",
-                              runtime::kMeshScatterCpuInstances);
-        }
-        return modified;
-      });
+  draw_component_section(entity, ComponentEditType::MeshScatter, "Mesh Scatter",
+                         &ComponentEditSnapshot::meshScatter, authoredEditable,
+                         false, true, [](runtime::MeshScatterComponent &c) {
+                           return draw_mesh_scatter_fields(c);
+                         });
 }
 
 /// The sections that put a surface on screen: the Mesh, under it the
@@ -394,13 +447,11 @@ void draw_mesh_sections(runtime::Entity entity,
 /// entity identity); the count assert below fails the build if a new
 /// registry row is not also added here, matching the ledger the ADD
 /// COMPONENT menu already keeps generically. `liveEditable` (Playing/Paused
-/// with the live-edit toggle on) only reaches the reflected-field sections
-/// (RigidBody, Collider, Light, PointLight, SpotLight, ReflectionProbe,
-/// SpringArm) -- the custom-drawer sections below (Mesh, FoliagePatch,
-/// Script, Animation, SceneCapture) manage their own sub-widget structural
-/// edits (asset picks, foliage instance add/remove) that are out of scope
-/// live-edit path and stay Stop-only, always read-only
-/// during Play regardless of the toggle.
+/// with the live-edit toggle on) reaches the sections whose settings the
+/// running game reads as it goes, a body's, a light's or a sound's; one
+/// that says what is drawn or run, or holds a list (Mesh, Foliage Patch,
+/// Script, Animation, the scene's look), passes false for it: it is read
+/// only during play and says so.
 void draw_component_sections(runtime::Entity entity, bool authoredEditable,
                              bool liveEditable) noexcept {
   const SectionAccess access{authoredEditable, liveEditable};
@@ -408,25 +459,11 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
                          &ComponentEditSnapshot::rigidBody, kRigidBodyTypeName,
                          access);
 
-  draw_component_section(
-      entity, ComponentEditType::Collider, "Collider",
-      &ComponentEditSnapshot::collider, authoredEditable, liveEditable, true,
-      [entity](runtime::Collider &c) {
-        bool modified = draw_collider_shape_combo(entity, c);
-        if (c.shape == runtime::ColliderShape::TriMesh) {
-          // The id is this session's answer for the reference; the picker
-          // writes both, and the collider keeps the reference.
-          std::uint64_t meshId = runtime::editor_asset_id(c.meshRef);
-          if (draw_asset_reference_picker("Mesh", content::AssetTypeTag::Mesh,
-                                          &meshId, &c.meshRef)) {
-            modified = true;
-          }
-          ImGui::TextDisabled("Static geometry: a body that moves ignores it");
-        }
-        return draw_reflected_component_fields("engine::runtime::Collider",
-                                               &c, g_showAdvanced) ||
-              modified;
-      });
+  draw_component_section(entity, ComponentEditType::Collider, "Collider",
+                         &ComponentEditSnapshot::collider, authoredEditable,
+                         liveEditable, true, [entity](runtime::Collider &c) {
+                           return draw_collider_fields(entity, c);
+                         });
 
   draw_light_section(entity, access);
 
@@ -479,18 +516,16 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
 
   draw_component_section(
       entity, ComponentEditType::AudioSource, "Audio Source",
-      &ComponentEditSnapshot::audioSource, authoredEditable, liveEditable,
-      true, [entity, authoredEditable](runtime::AudioSourceComponent &c) {
-        return draw_audio_source_fields(entity, c, authoredEditable,
-                                        g_showAdvanced);
+      &ComponentEditSnapshot::audioSource, authoredEditable, liveEditable, true,
+      [entity](runtime::AudioSourceComponent &c) {
+        return draw_audio_source_fields(entity, c, g_showAdvanced);
       });
 
   draw_component_section(
       entity, ComponentEditType::ParticleEmitter, "Particle Emitter",
       &ComponentEditSnapshot::particleEmitter, authoredEditable, liveEditable,
-      true, [authoredEditable](runtime::ParticleEmitterComponent &c) {
-        return draw_particle_emitter_fields(c, authoredEditable,
-                                            g_showAdvanced);
+      true, [](runtime::ParticleEmitterComponent &c) {
+        return draw_particle_emitter_fields(c, g_showAdvanced);
       });
 
   draw_reflected_section(entity, ComponentEditType::NavAgent, "Nav Agent",
@@ -508,7 +543,7 @@ void draw_component_sections(runtime::Entity entity, bool authoredEditable,
         return draw_camera_fields(entity, c, g_showAdvanced);
       });
 }
-// 23 sections above cover every registry row except Name, Tags,
+// 24 sections above cover every registry row except Name, Tags,
 // ScriptProperties and Transform; Name and Tags are rows under the entity
 // header, and the Script section draws the script's properties.
 static_assert(kComponentEditTypeCount == 28U,
@@ -521,16 +556,19 @@ static_assert(kComponentEditTypeCount == 28U,
 /// clipboard holds a component this entity lacks, as Unity's Inspector
 /// offers it. A component's own menu opens on its header.
 void draw_inspector_space_menu(runtime::Entity entity, bool editable) noexcept {
-  if (!ImGui::BeginPopupContextWindow("inspector_space_menu",
-                                      ImGuiPopupFlags_MouseButtonRight |
-                                          ImGuiPopupFlags_NoOpenOverItems)) {
+  // A row's label is no item to ImGui, so where the row has opened a menu
+  // of its own this one stays closed.
+  if (!ImGui::BeginPopupContextWindow(
+          "inspector_space_menu",
+          ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems |
+              ImGuiPopupFlags_NoOpenOverExistingPopup)) {
     return;
   }
   draw_add_component_submenu(entity, editable);
   ComponentEditType copied = ComponentEditType::Transform;
   const bool canPaste = editable && component_clipboard_type(&copied) &&
                         !has_component_of_type(copied, entity);
-  if (ImGui::MenuItem("Paste Component As New", nullptr, false, canPaste)) {
+  if (menu_item("Paste Component As New", nullptr, false, canPaste)) {
     static_cast<void>(execute_component_paste_as_new(&entity, 1U));
   }
   ImGui::EndPopup();
@@ -543,8 +581,7 @@ void draw_live_edit_row(runtime::Entity entity,
   if (!has_live_component_edit(entity, type)) {
     return;
   }
-  ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "Live edit (transient)");
-  ImGui::SameLine();
+  quiet_note("Changed while playing.", ThemeTone::Warning);
   // Re-queueing an already-queued pair replaces in place and never
   // allocates, so only a first-time queue request is blocked by a full
   // queue; the disabled button plus the reason line below make the failed
@@ -554,28 +591,32 @@ void draw_live_edit_row(runtime::Entity entity,
       pending_apply_to_authored_count() >= pending_apply_to_authored_capacity();
   const bool canQueue = alreadyQueued || !queueFull;
   ImGui::BeginDisabled(!canQueue);
-  if (ImGui::SmallButton("Apply to authored value") &&
+  if (ImGui::Button("Apply to Scene") &&
       !queue_apply_to_authored(entity, type)) {
     core::log_message(core::LogLevel::Warning, "editor",
                       "apply-to-authored request failed; edit not queued");
   }
   ImGui::EndDisabled();
+  show_item_tooltip("Keeps the values as they are now: Stop writes them to "
+                    "the scene");
   ImGui::SameLine();
-  if (ImGui::SmallButton("Revert runtime edit")) {
+  if (ImGui::Button("Revert")) {
     static_cast<void>(revert_live_component_edit(entity, type));
   }
+  show_item_tooltip("Puts back the values from before the change");
   if (has_pending_apply_to_authored(entity, type)) {
-    ImGui::TextDisabled("Queued: will apply to the authored scene on Stop.");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Cancel queued apply")) {
+    quiet_note("Stop will write the values last applied to the scene.");
+    if (ImGui::Button("Cancel Apply")) {
       cancel_apply_to_authored(entity, type);
     }
   }
   if (!canQueue) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Warning),
-                       "Apply queue full (%zu): Stop to apply the queued "
-                       "edits, or Cancel queued apply on one of them.",
-                       pending_apply_to_authored_capacity());
+    char full[128] = {};
+    std::snprintf(full, sizeof(full),
+                  "%zu components already wait to be applied: Stop to apply "
+                  "them, or cancel one.",
+                  pending_apply_to_authored_capacity());
+    quiet_note(full, ThemeTone::Warning);
   }
 }
 
@@ -627,9 +668,14 @@ void draw_entity_name(runtime::Entity entity, float width,
   ImGui::SetNextItemWidth(width);
   const bool changed = ImGui::InputTextWithHint("##Name", "Name", name.name,
                                                 sizeof(name.name));
+  const float shown = width - (ImGui::GetStyle().FramePadding.x * 2.0F);
+  const bool cut = ImGui::CalcTextSize(name.name).x > shown;
   ImGui::PopStyleColor();
   pop_title_font();
   ImGui::EndDisabled();
+  if (cut && !ImGui::IsItemActive()) {
+    show_item_tooltip("%s", name.name);
+  }
   if (authoredEditable && changed) {
     ComponentEditSnapshot from{};
     from.name = before;
@@ -640,26 +686,42 @@ void draw_entity_name(runtime::Entity entity, float width,
   }
 }
 
-/// What the header says under the name: the entity's persistent id and
-/// how many children it has.
-void draw_entity_subtitle(runtime::Entity entity) noexcept {
+/// What the header says under the name, `width` pixels wide: what the
+/// entity is, unless its name already does, and how many children it has.
+/// A line too long is cut, and whole on hover.
+void draw_entity_subtitle(runtime::Entity entity, float width) noexcept {
   runtime::World &world = *editor_session().world;
   std::size_t children = 0U;
   world.for_each_child(entity,
                        [&children](runtime::Entity) noexcept { ++children; });
-  const auto id = static_cast<unsigned>(world.persistent_id(entity));
+  const char *what = entity_type_name(entity_type_facts(world, entity));
+  runtime::NameComponent name{};
+  if (world.get_name_component(entity, &name) &&
+      (std::strcmp(name.name, what) == 0)) {
+    what = "Entity";
+  }
+  char text[96] = {};
   if (children == 0U) {
-    ImGui::TextDisabled("Entity %u", id);
+    std::snprintf(text, sizeof(text), "%s", what);
   } else {
     // The middle dot as its UTF-8 bytes, so every compiler reads it alike.
-    ImGui::TextDisabled("Entity %u  \xC2\xB7  %zu %s", id, children,
-                        (children == 1U) ? "child" : "children");
+    std::snprintf(text, sizeof(text), "%s  \xC2\xB7  %zu %s", what, children,
+                  (children == 1U) ? "child" : "children");
+  }
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const float room = std::max(width, 1.0F);
+  ImGui::Dummy(ImVec2(room, ImGui::GetFontSize()));
+  static_cast<void>(
+      draw_cut_text(text, nullptr, at, at.x + room,
+                    ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled)));
+  if (ImGui::CalcTextSize(text).x > room) {
+    show_item_tooltip("%s", text);
   }
 }
 
 /// The Inspector's header, as Unity's opens with the object's icon and
-/// name: a badge with the entity's symbol, the name over the entity's id
-/// and children, and the Advanced toggle at the row's end.
+/// name: a badge with the entity's symbol, the name over what it is, and
+/// the Advanced toggle at the row's end.
 void draw_entity_header(runtime::Entity entity,
                         bool authoredEditable) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
@@ -671,7 +733,7 @@ void draw_entity_header(runtime::Entity entity,
       ImGui::GetContentRegionAvail().x - frame - style.ItemSpacing.x;
   draw_entity_name(entity, width, authoredEditable);
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + style.FramePadding.x);
-  draw_entity_subtitle(entity);
+  draw_entity_subtitle(entity, width - style.FramePadding.x);
   ImGui::EndGroup();
   SymbolButton advanced{};
   advanced.id = "##advanced";
@@ -685,25 +747,51 @@ void draw_entity_header(runtime::Entity entity,
   ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
 }
 
-/// The line above a playing world's entity saying its values are the
+/// The card above a playing world's entity saying its values are the
 /// running ones, with the opt-in Live Edit switch.
 void draw_play_state_banner() noexcept {
-  const bool paused = editor_session().playState == PlayState::Paused;
-  ImGui::TextColored(theme_tone_color(ThemeTone::Info), "%s -- runtime values",
-                     paused ? "PAUSED" : "PLAYING");
-  ImGui::SameLine();
-  ImGui::Checkbox("Live Edit", &editor_session().liveEditEnabled);
-  if (ImGui::IsItemHovered()) {
-    ImGui::SetTooltip(
-        "Opt in to edit the running world directly. Live edits are "
-        "transient, never enter Undo, and are discarded on Stop unless "
-        "explicitly applied to the authored value.");
-  }
-  if (!editor_session().liveEditEnabled) {
-    ImGui::TextDisabled("Read-only: values shown are the live simulation "
-                        "state, not the authored scene.");
-  }
-  ImGui::Separator();
+  EditorSession &session = editor_session();
+  begin_card();
+  ImGui::TextColored(theme_tone_color(ThemeTone::Info), "%s",
+                     (session.playState == PlayState::Paused) ? "Paused"
+                                                              : "Playing");
+  ImGui::TextDisabled("%s", session.liveEditEnabled
+                                ? "Edits change the running game. Stop drops "
+                                  "them unless they are applied to the scene."
+                                : "These are the running game's values. Turn "
+                                  "on Live Edit to change them.");
+  static_cast<void>(switch_row("Live Edit", &session.liveEditEnabled));
+  end_card();
+  ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
+}
+
+/// Advanced's two rows: how the running world and the scene file each name
+/// the entity.
+void draw_entity_ids(runtime::Entity entity) noexcept {
+  char text[48] = {};
+  std::snprintf(text, sizeof(text), "%u, generation %u",
+                static_cast<unsigned>(entity.index),
+                static_cast<unsigned>(entity.generation));
+  text_row("Entity Index", text);
+  explain_row("The object's place in the open world, which may be another the "
+              "next time; the generation tells it from what stood there "
+              "before.");
+  std::snprintf(
+      text, sizeof(text), "%u",
+      static_cast<unsigned>(editor_session().world->persistent_id(entity)));
+  text_row("Persistent Id", text);
+  explain_row("The number the scene file knows the object by.");
+}
+
+/// Empty space below Add Component, as Unity's Inspector keeps, where a
+/// right-click opens the Inspector's own menu: what the panel has left
+/// where it all fits, so the space alone never makes it scroll, and a row's
+/// height and more below a list that scrolls anyway.
+void draw_end_room() noexcept {
+  const float most = editor_px(48.0F);
+  const float left = ImGui::GetContentRegionAvail().y;
+  const bool fits = left >= editor_px(16.0F);
+  ImGui::Dummy(ImVec2(0.0F, fits ? std::min(left, most) : most));
 }
 
 /// One selected entity's header, tags, sections and Add Component button.
@@ -728,12 +816,8 @@ void draw_entity_inspector(runtime::Entity entity) noexcept {
   // Edit > Delete and the Entities panel's and Scene view's right-click
   // menus delete the selection.
   if (g_showAdvanced) {
-    ImGui::Separator();
-    ImGui::Text("Entity [%u] gen=%u", entity.index, entity.generation);
-    ImGui::Text("Persistent Id: %u",
-               static_cast<unsigned>(editor_session().world->persistent_id(entity)));
+    draw_entity_ids(entity);
   }
-  ImGui::Separator();
 
   // Transform is entity identity (position/axis): editable in place but
   // never removable from the inspector, matching the empty-object mental
@@ -753,9 +837,7 @@ void draw_entity_inspector(runtime::Entity entity) noexcept {
   draw_component_sections(entity, authoredEditable, liveEditable);
 
   draw_add_component_menu(entity, authoredEditable);
-  // Empty space below Add Component, as Unity's Inspector keeps, so the
-  // Inspector's own menu is reachable however long the entity's sections.
-  ImGui::Dummy(ImVec2(0.0F, editor_px(48.0F)));
+  draw_end_room();
   draw_inspector_space_menu(entity, authoredEditable);
 
   if (inspector_has_pending_edit() && !ImGui::IsAnyItemActive()) {
@@ -800,17 +882,47 @@ void draw_inspector_contents() noexcept {
   if ((editor_session().world == nullptr) ||
       (entity == runtime::kInvalidEntity)) {
     inspector_commit_pending_edit();
-    ImGui::TextUnformatted("No entity selected");
+    empty_state(Symbol::Info, "Nothing selected",
+                "Select an entity in the Scene view or the Entities panel, "
+                "or a file in Assets, to see and edit it here.");
     return;
   }
   draw_entity_inspector(entity);
 }
 
+/// Names what the Inspector shows: the selected asset by its path, else the
+/// primary entity by its persistent id and whether others are selected with
+/// it; 0 for nothing.
+std::uint32_t shown_key() noexcept {
+  const EditorSession &session = editor_session();
+  if (session.selectedAssetPath[0] != '\0') {
+    return ImHashStr(session.selectedAssetPath);
+  }
+  const runtime::Entity entity = selected_entity();
+  if ((session.world == nullptr) || (entity == runtime::kInvalidEntity)) {
+    return 0U;
+  }
+  const runtime::PersistentId id = session.world->persistent_id(entity);
+  return ImHashData(&id, sizeof(id),
+                    (session.selectedEntityCount > 1U) ? 2U : 1U);
+}
+
+/// Scrolls the panel, which draws next, back to its top when it is about to
+/// show something else than in the last frame.
+void start_new_selection_at_top() noexcept {
+  InspectorPanelState &state = editor_session().inspector;
+  const std::uint32_t key = shown_key();
+  if (panel_shown(EditorPanel::Inspector) && (state.shownKey != key)) {
+    state.shownKey = key;
+    ImGui::SetNextWindowScroll(ImVec2(0.0F, 0.0F));
+  }
+}
+
 } // namespace
 
 void draw_inspector_panel() noexcept {
-  if (!ImGui::Begin(kInspectorWindow)) {
-    ImGui::End();
+  start_new_selection_at_top();
+  if (!begin_panel(EditorPanel::Inspector)) {
     return;
   }
   // Every line of text wraps at the panel's edge, so a note under a

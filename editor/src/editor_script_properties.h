@@ -39,6 +39,19 @@ bool script_properties_with_value(
 void draw_script_property_fields(runtime::Entity entity, std::size_t behaviour,
                                  const char *scriptPath) noexcept;
 
+/// Room for the longest text format_script_value writes: a quoted string of
+/// kMaxTextLength bytes, or a color's "rgba(" and four %g numbers of up to
+/// 13 bytes each with their separators, plus the terminator.
+inline constexpr std::size_t kScriptValueTextSize = 96U;
+static_assert(kScriptValueTextSize >=
+              runtime::ScriptPropertyValue::kMaxTextLength + 8U);
+
+/// Writes a script property's value as text to read: an entity by what the
+/// editor calls it, or by its persistent id when the open world has none by
+/// it. Cut to `capacity`; `out` is always terminated. Main thread.
+void format_script_value(const runtime::ScriptPropertyValue &value, char *out,
+                         std::size_t capacity) noexcept;
+
 /// Forgets the cached scans, so the next draw reads the scripts again.
 void reset_script_property_schemas() noexcept;
 

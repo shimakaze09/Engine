@@ -25,13 +25,13 @@ bool draw_mesh_component_fields(runtime::Entity entity,
 bool draw_sky_light_component_fields(runtime::SkyLightComponent &skyLight,
                                      bool editable) noexcept;
 
-/// Draws `entity`'s AudioSourceComponent: a Preview button (Stop while
-/// its preview sounds, editor_audio_preview.h), then its Sound picker,
-/// listing Sound assets, ahead of its reflected settings; returns true if
-/// a setting changed. While not `editable` all of it is disabled.
+/// Draws `entity`'s AudioSourceComponent: its Sound picker, listing Sound
+/// assets, under it a Preview button (Stop while its preview sounds,
+/// editor_audio_preview.h; off during play), then its reflected settings;
+/// returns true if a setting changed.
 bool draw_audio_source_fields(runtime::Entity entity,
                               runtime::AudioSourceComponent &source,
-                              bool editable, bool showAdvanced) noexcept;
+                              bool showAdvanced) noexcept;
 
 /// Draws MaterialSlotsComponent's material picker for each slot past the
 /// first, an empty one showing that the slot draws with slot 0's, the
@@ -41,10 +41,10 @@ bool draw_material_slots_fields(runtime::MaterialSlotsComponent &slots,
                                 bool editable) noexcept;
 
 /// Draws ParticleEmitterComponent's Particle System picker, listing
-/// Particle System assets, ahead of its reflected settings; returns true
-/// if a setting changed. While not `editable` all of it is disabled.
+/// Particle System assets, under it the button that opens the chosen one,
+/// then its reflected settings; returns true if a setting changed.
 bool draw_particle_emitter_fields(runtime::ParticleEmitterComponent &emitter,
-                                  bool editable, bool showAdvanced) noexcept;
+                                  bool showAdvanced) noexcept;
 
 /// Draws CameraComponent's Post Profile picker, listing Post Profile
 /// assets, with a button that opens the picked one in the Post Profile
@@ -70,11 +70,12 @@ bool draw_nav_mesh_surface_fields(runtime::Entity entity,
                                   runtime::NavMeshSurfaceComponent &surface,
                                   bool bakeable) noexcept;
 
-/// Draws FoliagePatchComponent's full custom editor: LOD mesh pickers,
-/// density/material sliders, and the per-instance array editor. Structural
-/// edits (add/remove instance) route directly through the command history
-/// (matching the pre-existing gesture contract) and suppress the caller's
-/// direct-apply for that frame via *modified = false.
+/// Draws FoliagePatchComponent's rows: the mesh of each LOD, the plants'
+/// look and sway, how many there are, and under Plants each one's own
+/// values. `*modified` is set when a value changed, which the caller then
+/// applies; adding or removing a plant goes through the command history
+/// itself and clears it, so that the frame's other changes, which that
+/// edit carries, are not applied over it.
 void draw_foliage_patch_fields(runtime::Entity entity,
                                runtime::FoliagePatchComponent &foliage,
                                bool editable, bool *modified) noexcept;

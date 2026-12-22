@@ -48,17 +48,15 @@ bool execute_component_paste_values(const runtime::Entity *targets,
 bool execute_component_paste_as_new(const runtime::Entity *targets,
                                     std::size_t count) noexcept;
 
-/// Draws the options button at the right edge of the component header
-/// just drawn (a section_header, which allows overlap),
-/// and the menu that button or a right-click on the header opens: Reset,
-/// Copy Component, Paste Component Values and Paste Component As New over
-/// `targets`, the one entity or the selection the section edits, then
-/// `removeLabel` when the section is removable (nullptr when it is not),
-/// as Unity's component ⋮ menu and Godot's context menu do. The button is
-/// a square of the header's height placed by the header's measured
-/// rectangle, so it stays inside the header at every UI scale. Changes
-/// need `editable`; Copy does not. Returns true on the frame the remove
-/// item is chosen; the caller removes, so a single entity and a
+/// Draws the options button at the right end of the component header just
+/// drawn (a section_header, which allows overlap), in line with the edge of
+/// the card under it, and the menu that button or a right-click on the
+/// header opens: Reset, Copy Component, Paste Component Values and Paste
+/// Component As New over `targets`, the one entity or the selection the
+/// section edits, then `removeLabel` when the section is removable (nullptr
+/// when it is not), as Unity's component ⋮ menu and Godot's context menu
+/// do. Changes need `editable`; Copy does not. Returns true on the frame
+/// the remove item is chosen; the caller removes, so a single entity and a
 /// selection each keep their own undoable command.
 bool draw_component_header_menu(const runtime::Entity *targets,
                                 std::size_t count, ComponentEditType type,

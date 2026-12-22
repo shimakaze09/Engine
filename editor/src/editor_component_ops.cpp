@@ -12,6 +12,7 @@
 #include "editor_symbols.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 
 #include "engine/math/quat.h"
 
@@ -170,31 +171,21 @@ bool execute_component_paste_as_new(const runtime::Entity *targets,
 namespace {
 
 /// The options button over the right end of the header from `headerMin`
-/// to `headerMax`, three dots drawn on a clear square; true when pressed.
+/// to `headerMax`; true when pressed. The cursor stays where the header
+/// left it.
 bool draw_component_options_button(ImVec2 headerMin, ImVec2 headerMax) noexcept {
-  const float side = headerMax.y - headerMin.y;
+  const ImVec2 after = ImGui::GetCursorScreenPos();
+  const float side = ImGui::GetFrameHeight();
   ImGui::SameLine();
-  ImGui::SetCursorScreenPos(ImVec2(headerMax.x - side, headerMin.y));
-  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0F, 0.0F, 0.0F, 0.0F));
-  const bool pressed = ImGui::Button("##component_options", ImVec2(side, side));
-  ImGui::PopStyleColor();
-  // Three dots drawn rather than a glyph: the editor's Latin font has no
-  // vertical ellipsis, and a missing glyph renders as '?'.
-  const ImVec2 buttonMin = ImGui::GetItemRectMin();
-  const float centerX = buttonMin.x + (side * 0.5F);
-  const float centerY = buttonMin.y + (side * 0.5F);
-  const float spacing = side * 0.22F;
-  const float radius = side * 0.07F;
-  ImDrawList *drawList = ImGui::GetWindowDrawList();
-  const ImU32 dotColor = ImGui::GetColorU32(ImGuiCol_Text);
-  for (int dot = -1; dot <= 1; ++dot) {
-    drawList->AddCircleFilled(
-        ImVec2(centerX, centerY + (static_cast<float>(dot) * spacing)), radius,
-        dotColor);
-  }
-  if (ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("Component options");
-  }
+  ImGui::SetCursorScreenPos(
+      ImVec2(headerMax.x - side,
+             headerMin.y + ((headerMax.y - headerMin.y - side) * 0.5F)));
+  SymbolButton options{};
+  options.id = "##component_options";
+  options.symbol = Symbol::More;
+  options.tooltip = "Component options";
+  const bool pressed = symbol_button(options);
+  ImGui::GetCurrentWindow()->DC.CursorPos = after;
   return pressed;
 }
 
@@ -203,18 +194,18 @@ bool draw_component_options_button(ImVec2 headerMin, ImVec2 headerMax) noexcept 
 void draw_component_menu_items(const runtime::Entity *targets,
                                std::size_t count, ComponentEditType type,
                                bool editable) noexcept {
-  if (ImGui::MenuItem("Reset", nullptr, false,
-                      editable && component_reset_available(type))) {
+  if (menu_item("Reset", nullptr, false,
+                editable && component_reset_available(type))) {
     static_cast<void>(execute_component_reset(targets, count, type));
   }
   ImGui::Separator();
-  if (ImGui::MenuItem("Copy Component")) {
+  if (menu_item("Copy Component")) {
     static_cast<void>(component_clipboard_copy(targets[0], type));
   }
   ComponentEditType held = ComponentEditType::Transform;
   const bool full = component_clipboard_type(&held);
-  if (ImGui::MenuItem("Paste Component Values", nullptr, false,
-                      editable && full && (held == type))) {
+  if (menu_item("Paste Component Values", nullptr, false,
+                editable && full && (held == type))) {
     static_cast<void>(execute_component_paste_values(targets, count));
   }
   bool someoneLacks = false;
@@ -222,8 +213,8 @@ void draw_component_menu_items(const runtime::Entity *targets,
     ComponentEditSnapshot probe{};
     someoneLacks = !capture_component_snapshot(held, targets[i], &probe);
   }
-  if (ImGui::MenuItem("Paste Component As New", nullptr, false,
-                      editable && someoneLacks)) {
+  if (menu_item("Paste Component As New", nullptr, false,
+                editable && someoneLacks)) {
     static_cast<void>(execute_component_paste_as_new(targets, count));
   }
 }

@@ -111,15 +111,15 @@ bool apply_live_component_edit(runtime::Entity entity, ComponentEditType type,
     return false;
   }
 
+  ComponentEditSnapshot current{};
+  if (!capture_component_snapshot(type, entity, &current)) {
+    return false;
+  }
   LiveEditBaseline *created = nullptr;
   if (find_baseline(id, type) == nullptr) {
     // The baseline is acquired BEFORE the mutation: a live edit whose
     // advertised Revert cannot be provided must be refused up front, not
     // applied with the affordance silently missing.
-    ComponentEditSnapshot current{};
-    if (!capture_component_snapshot(type, entity, &current)) {
-      return false;
-    }
     created = allocate_baseline();
     if (created == nullptr) {
       core::log_message(core::LogLevel::Warning, "editor",
@@ -134,7 +134,9 @@ bool apply_live_component_edit(runtime::Entity entity, ComponentEditType type,
     created->baseline = current;
   }
 
-  if (!apply_component_snapshot(type, entity, true, after)) {
+  ComponentEditSnapshot repaired = after;
+  sanitize_staged_component(type, current, &repaired);
+  if (!apply_component_snapshot(type, entity, true, repaired)) {
     // Drop a baseline created for a rejected write so an untouched pair
     // does not wear the "edited live" badge or hold a budget slot.
     if (created != nullptr) {
