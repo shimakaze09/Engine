@@ -1,13 +1,15 @@
 // Verifies the Log's toolbar (editor/src/editor_panels_console.cpp) on
-// headless ImGui frames: it is one row in a panel wide enough for it, and
-// a narrow panel moves the filters to a second row rather than cutting
-// them off; a
-// level segment hides and shows its level's lines; the Collapse, Autoscroll
-// and Pause symbols flip the Log's own toggles; the filter button opens the
-// channel and this-session filters; typing in the search field sets
-// the search text; a level segment shows how many lines it holds; and a
-// line reads as its time on the computer's clock, its channel and its
-// message, a repeated one with its count; and the Log fits its panel
+// headless ImGui frames: it is one row in a panel wide enough for it, a
+// narrow panel moves the filters to a second row rather than cutting them
+// off, and one short as well keeps one row, its toggles in the filter
+// button's menu; a level segment hides and shows its level's lines; the
+// Collapse, Autoscroll and Pause symbols flip the Log's own toggles; the
+// filter button opens the channel and this-session filters; typing in the
+// search field sets the search text; a level segment shows how many lines it
+// holds; a line reads as its time on the computer's clock, its channel and
+// its message, a repeated one with its count, the messages starting on one
+// line behind channels of any usual length, and what a line does not show
+// is in its tooltip; and the Log fits its panel
 // whatever its height, its lines scrolling between the toolbar and the
 // command line, the panel's own content never taller than the panel.
 
@@ -19,6 +21,8 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include <algorithm>
+#include <cfloat>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -29,6 +33,7 @@
 #include "editor_panels_console.h"
 #include "editor_session.h"
 #include "editor_theme.h"
+#include "editor_ui_fixture.h"
 #include "engine/core/console.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
@@ -47,12 +52,13 @@ void check(bool condition, const char *name) noexcept {
 }
 
 float g_panelWidth = 700.0F;
+float g_panelHeight = 500.0F;
 
 /// Draws one frame of the Log at a fixed place.
 void frame() noexcept {
   ImGui::NewFrame();
   ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
-  ImGui::SetNextWindowSize(ImVec2(g_panelWidth, 500.0F));
+  ImGui::SetNextWindowSize(ImVec2(g_panelWidth, g_panelHeight));
   draw_console_panel();
   ImGui::Render();
 }
@@ -114,6 +120,40 @@ void check_layout() noexcept {
             find_on_toolbar("Info", 1).x >= 0.0F,
         "at 440 px the filters move to a second row, all within the panel");
   g_panelWidth = 700.0F;
+  frame();
+}
+
+/// A panel both narrow and short, as one docked at the bottom may be.
+void check_least_room() noexcept {
+  ConsolePanelState &console = editor_session().console;
+  g_panelWidth = 300.0F;
+  g_panelHeight = 160.0F;
+  frame();
+  frame();
+  const ImVec2 filters = find_on_toolbar("##log_filters");
+  check((filters.x >= 0.0F) && (find_on_toolbar("##log_collapse").x < 0.0F),
+        "in a short narrow panel the toolbar stays one row, without toggles");
+  click(filters);
+  frame();
+  const ImGuiWindow *const menu = GImGui->OpenPopupStack.empty()
+                                      ? nullptr
+                                      : GImGui->OpenPopupStack.back().Window;
+  const bool collapse = console.collapseView;
+  for (float y = (menu != nullptr) ? menu->Pos.y : 1.0e6F;
+       (menu != nullptr) && (y < menu->Pos.y + menu->Size.y) &&
+       (GImGui->HoveredId != ImHashStr("Collapse", 0U, menu->ID));
+       y += 5.0F) {
+    ImGui::GetIO().AddMousePosEvent(menu->Pos.x + 60.0F, y);
+    frame();
+  }
+  click(ImGui::GetIO().MousePos);
+  check(console.collapseView != collapse,
+        "the filter button's menu holds them instead");
+  console.collapseView = collapse;
+  ImGui::ClosePopupsExceptModals();
+  g_panelWidth = 700.0F;
+  g_panelHeight = 500.0F;
+  frame();
   frame();
 }
 
@@ -223,6 +263,78 @@ void check_counts_and_lines() noexcept {
   check(clock, "a line's time reads HH:MM:SS on the computer's clock");
 }
 
+/// Where the leftmost letter in the message colour is on line `row` of the
+/// Log as drawn last, the first being 0; FLT_MAX when it has none.
+float message_start(const ImGuiWindow *lines, int row) noexcept {
+  const float pitch = ImGui::GetFontSize() + 8.0F;
+  const float top =
+      lines->DC.CursorStartPos.y + (pitch * static_cast<float>(row));
+  const ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
+  float start = FLT_MAX;
+  for (const ImDrawVert &corner : lines->DrawList->VtxBuffer) {
+    if ((corner.col == ink) && (corner.pos.y >= top) &&
+        (corner.pos.y < (top + pitch))) {
+      start = std::min(start, corner.pos.x);
+    }
+  }
+  return start;
+}
+
+void check_message_column() noexcept {
+  console_capture_clear();
+  // A message of one letter each, so that they start with one shape.
+  for (const char *channel : {"core", "scripting", "a_long_channel_name"}) {
+    engine::core::log_message(engine::core::LogLevel::Info, channel, "H");
+  }
+  frame();
+  frame();
+  const ImGuiWindow *const lines =
+      engine::tests::child_window(kLogWindow, "##ConsoleScroll");
+  check(lines != nullptr, "the lines are in a window of their own");
+  if (lines == nullptr) {
+    return;
+  }
+  const float first = message_start(lines, 0);
+  check((first < FLT_MAX) && (message_start(lines, 1) == first),
+        "messages start on one line behind a short channel and a long one");
+  check((message_start(lines, 2) > (first + 10.0F)) &&
+            (message_start(lines, 2) < FLT_MAX),
+        "one with an unusually long channel starts past it");
+}
+
+/// Whether a tooltip shows once the pointer has rested on the Log's only
+/// line, whose message is `message`.
+bool tooltip_over(const char *message) noexcept {
+  console_capture_clear();
+  engine::core::log_message(engine::core::LogLevel::Info, "core", message);
+  frame();
+  const ImGuiWindow *const lines =
+      engine::tests::child_window(kLogWindow, "##ConsoleScroll");
+  ImGui::GetIO().AddMousePosEvent(200.0F, lines->DC.CursorStartPos.y + 8.0F);
+  // Past ImGui's stationary and tooltip delays at sixty frames a second.
+  for (int i = 0; i < 45; ++i) {
+    frame();
+  }
+  bool shown = false;
+  for (const ImGuiWindow *window : GImGui->Windows) {
+    shown = shown || (window->WasActive &&
+                      ((window->Flags & ImGuiWindowFlags_Tooltip) != 0));
+  }
+  ImGui::GetIO().AddMousePosEvent(-100.0F, -100.0F);
+  frame();
+  return shown;
+}
+
+void check_line_tooltip() noexcept {
+  check(!tooltip_over("a short message"),
+        "a line shown whole has no tooltip to repeat it");
+  check(tooltip_over("one failed\nstack traceback:\n  main.lua:3"),
+        "one with more lines under it shows them on hover");
+  check(tooltip_over("a message that goes on and on, past the right end of "
+                     "the panel, where the line has to be cut with dots"),
+        "and so does one cut at the panel's end");
+}
+
 void check_search() noexcept {
   ConsoleFilter &filter = editor_session().console.filter;
   click(find_on_toolbar("##ConsoleSearch"));
@@ -271,12 +383,15 @@ int main() {
   frame();
 
   check_layout();
+  check_least_room();
   check_fits();
   check_levels();
   check_toggles();
   check_filters();
   check_search();
   check_counts_and_lines();
+  check_message_column();
+  check_line_tooltip();
 
   editor_set_world(nullptr);
   ImGui::DestroyContext();

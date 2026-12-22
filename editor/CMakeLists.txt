@@ -110,6 +110,7 @@ engine_add_module_library(engine_editor
     src/editor_hub_gallery.cpp
     src/editor_hub_projects_page.cpp
     src/editor_loading_screen.cpp
+    src/editor_log_toolbar.cpp
     src/editor_panel_frame.cpp
     src/editor_panel_windows.cpp
     src/editor_session.cpp

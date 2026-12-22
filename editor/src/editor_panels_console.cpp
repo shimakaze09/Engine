@@ -6,7 +6,10 @@
 #include "editor_asset_index.h"
 #include "editor_console_capture.h"
 #include "editor_console_commands.h"
-#include "editor_facet_controls.h"
+#include "editor_facet_menus.h"
+#include "editor_facet_tooltip.h"
+#include "editor_log_toolbar.h"
+#include "editor_panel_windows.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
@@ -25,14 +28,12 @@
 #include "engine/runtime/world.h"
 
 #include <algorithm>
-#include <array>
 #include <cfloat>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
-#include <iterator>
 #include <string>
 
 namespace engine::editor {
@@ -136,16 +137,18 @@ void copy_shown_log(const ConsoleFilter &filter) noexcept {
 /// the Log's own buttons and toggles do, as Unreal's Output Log offers
 /// Clear Log and Copy wherever it is right-clicked.
 void draw_log_menu_items(ConsolePanelState &console) noexcept {
-  if (ImGui::MenuItem("Clear")) {
+  if (menu_item(Symbol::Trash, "Clear")) {
     console_capture_clear();
   }
-  if (ImGui::MenuItem("Copy All")) {
+  if (menu_item("Copy All")) {
     copy_shown_log(console.filter);
   }
   ImGui::Separator();
-  ImGui::MenuItem("Collapse", nullptr, &console.collapseView);
-  ImGui::MenuItem("Autoscroll", nullptr, &console.autoScroll);
-  ImGui::MenuItem("Pause", nullptr, &console.paused);
+  for (const LogViewToggle &toggle : log_view_toggles(console)) {
+    if (menu_item(toggle.symbol, toggle.label, nullptr, *toggle.on)) {
+      *toggle.on = !*toggle.on;
+    }
+  }
 }
 
 /// The menu a right-click on the log's empty space opens; a line's own
@@ -187,14 +190,13 @@ struct RowCursor final {
   float height = 0.0F;
 };
 
-/// Draws `text` vertically centred on the row at the cursor in `ink`, and
-/// moves the cursor past it and `gap`.
-void row_text(ImDrawList *list, RowCursor &cursor, const char *text,
-              ImU32 ink, float gap) noexcept {
-  const ImVec2 size = ImGui::CalcTextSize(text);
-  list->AddText(ImVec2(cursor.x, cursor.top + ((cursor.height - size.y) * 0.5F)),
-                ink, text);
-  cursor.x += size.x + gap;
+/// Draws `text` at the cursor, vertically centred on the row, in `ink`.
+void row_text(ImDrawList *list, const RowCursor &cursor, const char *text,
+              ImU32 ink) noexcept {
+  const float height = ImGui::CalcTextSize(text).y;
+  list->AddText(
+      ImVec2(cursor.x, cursor.top + ((cursor.height - height) * 0.5F)), ink,
+      text);
 }
 
 /// Draws `text` on a rounded chip filled with `fill` at the cursor, and
@@ -211,10 +213,33 @@ void row_chip(ImDrawList *list, RowCursor &cursor, const char *text,
   cursor.x = max.x + gap;
 }
 
+/// How wide a line's time and its channel's chip are with the gap after
+/// each, the same on every line, so that the parts read down in columns.
+struct LogColumns final {
+  float time = 0.0F;
+  float channel = 0.0F;
+};
+
+/// The columns of this frame's lines. A digit is not as wide as the next, so
+/// the time's holds the widest; the channel's holds the longest name a line
+/// usually has, and a longer one pushes its own message along.
+LogColumns log_columns() noexcept {
+  const float gap = editor_px(10.0F);
+  LogColumns columns{};
+  for (char d = '0'; d <= '9'; ++d) {
+    const char time[] = {d, d, ':', d, d, ':', d, d, '\0'};
+    columns.time = std::max(columns.time, ImGui::CalcTextSize(time).x + gap);
+  }
+  columns.channel = ImGui::CalcTextSize("scripting").x + editor_px(12.0F) + gap;
+  return columns;
+}
+
 /// Draws one line's parts over the row just submitted: the level's symbol
 /// in its tone, the capture time, the channel on a chip, the first line of
-/// the message cut to fit, and a count chip for a repeated line.
-void draw_entry_parts(const ConsoleEntry &entry, const char *message) noexcept {
+/// the message cut to fit, and a count chip for a repeated line. True when
+/// the message was cut.
+bool draw_entry_parts(const ConsoleEntry &entry, const char *message,
+                      const LogColumns &columns) noexcept {
   const ThemeTokens &tokens = current_theme_tokens();
   ImDrawList *list = ImGui::GetWindowDrawList();
   const ImVec2 min = ImGui::GetItemRectMin();
@@ -227,10 +252,12 @@ void draw_entry_parts(const ConsoleEntry &entry, const char *message) noexcept {
   cursor.x += glyph + editor_px(10.0F);
   char time[24] = {};
   entry_clock(entry, time, sizeof(time));
-  row_text(list, cursor, time, theme_color_u32(tokens.textTertiary),
-           editor_px(10.0F));
+  row_text(list, cursor, time, theme_color_u32(tokens.textTertiary));
+  cursor.x += columns.time;
+  const float messageStart = cursor.x + columns.channel;
   row_chip(list, cursor, entry.channel, theme_color_u32(tokens.control),
            theme_color_u32(tokens.textSecondary), editor_px(10.0F));
+  cursor.x = std::max(cursor.x, messageStart);
   float end = cursor.right - editor_px(6.0F);
   char count[24] = {};
   if (entry.repeatCount > 1U) {
@@ -241,14 +268,15 @@ void draw_entry_parts(const ConsoleEntry &entry, const char *message) noexcept {
   const ImVec2 size = ImGui::CalcTextSize(message);
   const float textY = cursor.top + ((cursor.height - size.y) * 0.5F);
   ImGui::RenderTextEllipsis(list, ImVec2(cursor.x, textY),
-                            ImVec2(end, textY + size.y), end, message, nullptr,
-                            &size);
+                            ImVec2(end, textY + size.y), end, message,
+                            message + std::strlen(message), &size);
   if (count[0] != '\0') {
     RowCursor badge = cursor;
     badge.x = end + editor_px(8.0F);
     row_chip(list, badge, count, theme_color_u32(tokens.control),
              theme_color_u32(tokens.textSecondary), 0.0F);
   }
+  return (cursor.x + size.x) > end;
 }
 
 /// The line as text, as Copy All writes it: its time, level and channel,
@@ -268,6 +296,15 @@ void entry_text(const ConsoleEntry &entry, const char *message, char *out,
   }
 }
 
+/// A line's height: the channel's chip and a pixel around it, closer than a
+/// control's, so a panel under the views still shows several lines.
+float log_row_height() noexcept {
+  return ImGui::GetFontSize() + editor_px(6.0F);
+}
+
+/// The gap between two lines.
+float log_row_gap() noexcept { return editor_px(2.0F); }
+
 /// An error's row is tinted, so a failure stands out of a long log.
 void draw_error_tint(const ConsoleEntry &entry) noexcept {
   if (entry.level < core::LogLevel::Error) {
@@ -277,10 +314,8 @@ void draw_error_tint(const ConsoleEntry &entry) noexcept {
   const ImU32 danger = theme_color_u32(current_theme_tokens().danger);
   ImGui::GetWindowDrawList()->AddRectFilled(
       at,
-      ImVec2(at.x + ImGui::GetContentRegionAvail().x,
-             at.y + ImGui::GetFrameHeight()),
-      (danger & ~IM_COL32_A_MASK) | (36U << IM_COL32_A_SHIFT),
-      editor_px(6.0F));
+      ImVec2(at.x + ImGui::GetContentRegionAvail().x, at.y + log_row_height()),
+      (danger & ~IM_COL32_A_MASK) | (36U << IM_COL32_A_SHIFT), editor_px(6.0F));
 }
 
 /// The line's right-click menu: its source's or entity's navigation, Copy
@@ -293,17 +328,17 @@ void draw_entry_menu(const ConsoleEntry &entry) noexcept {
     char pathLine[kConsolePathCapacity + 16] = {};
     std::snprintf(pathLine, sizeof(pathLine), "%s:%d", entry.referencePath,
                   entry.referenceLine);
-    if (ImGui::MenuItem("Select Script in Assets")) {
+    if (menu_item("Select Script in Assets")) {
       select_asset_in_browser(entry.referencePath);
     }
-    if (ImGui::MenuItem("Copy path:line")) {
+    if (menu_item("Copy path:line")) {
       ImGui::SetClipboardText(pathLine);
     }
   } else if (entry.referenceKind == ConsoleReferenceKind::AssetPath) {
-    if (ImGui::MenuItem("Select Asset")) {
+    if (menu_item("Select Asset")) {
       select_asset_in_browser(entry.referencePath);
     }
-    if (ImGui::MenuItem("Copy Path")) {
+    if (menu_item("Copy Path")) {
       ImGui::SetClipboardText(entry.referencePath);
     }
   }
@@ -311,11 +346,11 @@ void draw_entry_menu(const ConsoleEntry &entry) noexcept {
     const runtime::Entity resolved = console_capture_resolve_entity(
         entry.entityPersistentId, editor_session().world);
     const bool canSelect = (resolved != runtime::kInvalidEntity);
-    if (ImGui::MenuItem("Select Entity", nullptr, false, canSelect)) {
+    if (menu_item("Select Entity", nullptr, false, canSelect)) {
       select_entity(resolved, false);
     }
   }
-  if (ImGui::MenuItem("Copy Message")) {
+  if (menu_item("Copy Message")) {
     ImGui::SetClipboardText(entry.message);
   }
   ImGui::Separator();
@@ -323,7 +358,8 @@ void draw_entry_menu(const ConsoleEntry &entry) noexcept {
   ImGui::EndPopup();
 }
 
-void draw_entry_row(const ConsoleEntry &entry, std::size_t rowIndex) noexcept {
+void draw_entry_row(const ConsoleEntry &entry, std::size_t rowIndex,
+                    const LogColumns &columns) noexcept {
   ImGui::PushID(static_cast<int>(rowIndex));
   char messageLine[kConsoleMessageCapacity] = {};
   first_line(entry.message, messageLine, sizeof(messageLine));
@@ -337,18 +373,21 @@ void draw_entry_row(const ConsoleEntry &entry, std::size_t rowIndex) noexcept {
   // The row's text goes to ImGui's log as one line, as Copy All writes it.
   const ImVec2 rowStart = ImGui::GetCursorScreenPos();
   ImGui::LogRenderedText(&rowStart, label);
-  if (ImGui::Selectable("##entry", false, ImGuiSelectableFlags_AllowDoubleClick,
-                        ImVec2(0.0F, ImGui::GetFrameHeight())) &&
-      hasNavigation && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                      ImVec2(ImGui::GetStyle().ItemSpacing.x, log_row_gap()));
+  const bool clicked =
+      ImGui::Selectable("##entry", false, ImGuiSelectableFlags_AllowDoubleClick,
+                        ImVec2(0.0F, log_row_height()));
+  ImGui::PopStyleVar();
+  if (clicked && hasNavigation &&
+      ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
     navigate_to_entry(entry);
   }
-  draw_entry_parts(entry, messageLine);
-
-  if (ImGui::IsItemHovered()) {
-    // The full untruncated (modulo the ring's own capacity bound) message,
-    // newlines included, so a Lua stack traceback reads normally on hover
-    // even though the row itself stays a single compact line.
-    ImGui::SetTooltip("%s%s", entry.message,
+  const bool cut = draw_entry_parts(entry, messageLine, columns);
+  // What the line does not show: the rest of a long message, or the lines
+  // under its first, such as a Lua traceback.
+  if (cut || entry.truncated || (std::strchr(entry.message, '\n') != nullptr)) {
+    show_item_tooltip("%s%s", entry.message,
                       entry.truncated ? "\n[...diagnostic truncated...]" : "");
   }
   draw_entry_menu(entry);
@@ -450,143 +489,6 @@ void draw_command_line(ConsolePanelState &console) noexcept {
   ImGui::SetKeyboardFocusHere(-1);
 }
 
-/// One level the filter can show or hide, and how many lines it holds.
-struct LogLevelSegment final {
-  const char *label;
-  bool *shown;
-  core::LogLevel level;
-  char count[16];
-};
-
-/// The level filter's segments, over `filter`.
-std::array<LogLevelSegment, 4> level_segments(ConsoleFilter &filter) noexcept {
-  std::array<LogLevelSegment, 4> segments{{
-      {"Info", &filter.showInfo, core::LogLevel::Info, {}},
-      {"Warn", &filter.showWarning, core::LogLevel::Warning, {}},
-      {"Error", &filter.showError, core::LogLevel::Error, {}},
-      {"Fatal", &filter.showFatal, core::LogLevel::Fatal, {}},
-  }};
-  // A level with no lines shows no count, so an empty log reads clean.
-  for (LogLevelSegment &segment : segments) {
-    const std::uint32_t lines = console_capture_level_count(segment.level);
-    if (lines > 0U) {
-      std::snprintf(segment.count, sizeof(segment.count), "%u", lines);
-    }
-  }
-  return segments;
-}
-
-/// The gap between segments and between symbol buttons.
-float toolbar_gap() noexcept { return editor_px(2.0F); }
-
-/// The room the filters and toggles take at the row's end: the level
-/// capsule, whose backing reaches past its segments, a rule and four
-/// symbol buttons.
-float log_tail_width(ConsoleFilter &filter, float capsuleInset) noexcept {
-  const float gap = toolbar_gap();
-  const float spacing = ImGui::GetStyle().ItemSpacing.x;
-  float levels = -gap;
-  for (const LogLevelSegment &level : level_segments(filter)) {
-    levels += segment_width(level.label, level.count) + gap;
-  }
-  return (capsuleInset * 2.0F) + levels + spacing + editor_px(9.0F) +
-         (ImGui::GetFrameHeight() * 4.0F) + (gap * 4.0F);
-}
-
-/// The level filter as one segmented control.
-void draw_level_filter(ConsoleFilter &filter) noexcept {
-  begin_capsule();
-  bool first = true;
-  for (const LogLevelSegment &level : level_segments(filter)) {
-    if (!first) {
-      ImGui::SameLine(0.0F, toolbar_gap());
-    }
-    first = false;
-    static_cast<void>(segment_toggle(level.label, level.shown, level.count));
-  }
-  end_capsule();
-}
-
-/// A symbol toggle over one of the Log's view settings.
-void log_toggle(const char *id, Symbol symbol, const char *tooltip,
-                bool *value) noexcept {
-  SymbolButton button{};
-  button.id = id;
-  button.symbol = symbol;
-  button.tooltip = tooltip;
-  button.on = *value;
-  ImGui::SameLine(0.0F, toolbar_gap());
-  if (symbol_button(button)) {
-    *value = !*value;
-  }
-}
-
-/// The filter button and the channel and this-session filters behind it;
-/// the button reads on while either narrows the log.
-void draw_log_filters(ConsoleFilter &filter) noexcept {
-  SymbolButton filters{};
-  filters.id = "##log_filters";
-  filters.symbol = Symbol::Filter;
-  filters.tooltip = "Channel and this-session filters";
-  filters.on = (filter.channelFilter[0] != '\0') || filter.sessionOnly;
-  ImGui::SameLine(0.0F, toolbar_gap());
-  if (symbol_button(filters)) {
-    ImGui::OpenPopup("log_filters");
-  }
-  if (ImGui::BeginPopup("log_filters")) {
-    ImGui::SetNextItemWidth(editor_px(180.0F));
-    ImGui::InputTextWithHint("##ConsoleChannel", "Channel (exact)",
-                             filter.channelFilter,
-                             sizeof(filter.channelFilter));
-    ImGui::Checkbox("This Session", &filter.sessionOnly);
-    ImGui::EndPopup();
-  }
-}
-
-/// The Log's toolbar row: Clear, the search field, which grows into what
-/// the row leaves, then the level filter as one segmented control and the
-/// view toggles as symbols, as Unity's Console keeps its toolbar. A panel
-/// too narrow for that moves the filters and toggles to a second row
-/// rather than past its edge.
-void draw_log_toolbar(ConsolePanelState &console) noexcept {
-  ConsoleFilter &filter = console.filter;
-  const float spacing = ImGui::GetStyle().ItemSpacing.x;
-  const float capsuleInset = editor_px(3.0F);
-  const float tail = log_tail_width(filter, capsuleInset);
-  // Clear stays on the toolbar, as in Unity's Console, being the Log's
-  // most frequent action; Copy All is in every right-click menu.
-  if (ImGui::Button("Clear")) {
-    console_capture_clear();
-  }
-  ImGui::SameLine();
-  const float avail = ImGui::GetContentRegionAvail().x;
-  const bool wraps = (avail - tail - spacing) < editor_px(120.0F);
-  static_cast<void>(search_field("##ConsoleSearch", "Search",
-                                 filter.searchText, sizeof(filter.searchText),
-                                 wraps ? avail : (avail - tail - spacing)));
-  if (wraps) {
-    // The capsule's backing reaches above its segments too.
-    ImGui::Dummy(ImVec2(0.0F, capsuleInset));
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + capsuleInset);
-  } else {
-    ImGui::SameLine(0.0F, spacing + capsuleInset);
-  }
-  draw_level_filter(filter);
-  ImGui::SameLine(0.0F, spacing + capsuleInset);
-  toolbar_rule();
-  log_toggle("##log_collapse", Symbol::Collapse, "Collapse identical lines",
-             &console.collapseView);
-  log_toggle("##log_autoscroll", Symbol::Follow, "Autoscroll to new lines",
-             &console.autoScroll);
-  log_toggle("##log_pause", Symbol::Pause, "Pause: hold the lines shown",
-             &console.paused);
-  draw_log_filters(filter);
-}
-
-} // namespace
-
-namespace {
-
 /// What the command line under the lines takes: the gap after the lines,
 /// the separator and the gap after it, then the field.
 float command_line_height() noexcept {
@@ -595,9 +497,18 @@ float command_line_height() noexcept {
          ImGui::GetFrameHeight();
 }
 
+/// What the toolbar leaves under it at least, where the panel's height
+/// lets it choose: the command line and a few lines.
+float least_below_toolbar() noexcept {
+  constexpr float kLinesInSight = 5.0F;
+  return ImGui::GetStyle().ItemSpacing.y + command_line_height() +
+         (kLinesInSight * (log_row_height() + log_row_gap()));
+}
+
 /// Draws the first `visibleCount` captured lines that pass the filter.
 void draw_log_lines(const ConsolePanelState &console,
                     std::size_t visibleCount) noexcept {
+  const LogColumns columns = log_columns();
   // Collapse groups every identical line wherever it falls, first-seen
   // order, as Unity's Console does; off, each captured entry draws on its
   // own (a back-to-back repeat still shows its count).
@@ -618,7 +529,7 @@ void draw_log_lines(const ConsolePanelState &console,
       const std::size_t index = collapser.first_index(group);
       if (console_capture_get_entry(index, &entry)) {
         entry.repeatCount = collapser.total(group);
-        draw_entry_row(entry, index);
+        draw_entry_row(entry, index, columns);
       }
     }
   } else {
@@ -628,7 +539,7 @@ void draw_log_lines(const ConsolePanelState &console,
         break;
       }
       if (console_filter_matches(console.filter, entry)) {
-        draw_entry_row(entry, i);
+        draw_entry_row(entry, i, columns);
       }
     }
   }
@@ -642,32 +553,28 @@ void draw_console_panel() noexcept {
   bool &paused = console.paused;
   std::size_t &pausedEntryCount = console.pausedEntryCount;
 
-  if (!core::cvar_get_bool("editor.show_log", true)) {
+  if (!panel_shown(EditorPanel::Log)) {
     return;
   }
-  // The Log is the editor's log centre, named as Unreal's Output Log is,
-  // apart from any operating-system console. A layout saved when it was
-  // called Console has no place for it: it opens beside the Assets panel.
-  const ImGuiWindow *assets = ImGui::FindWindowByName("Assets");
-  if ((assets != nullptr) && (assets->DockId != 0U)) {
-    ImGui::SetNextWindowDockID(assets->DockId, ImGuiCond_FirstUseEver);
-  }
-
   if (console.focusRequested) {
     ImGui::SetNextWindowFocus();
     console.focusRequested = false;
   }
-  // The window itself never scrolls: its lines scroll in the region
-  // below, between the toolbar and the command line, which fill it.
-  if (!ImGui::Begin(kLogWindow, nullptr,
-                    ImGuiWindowFlags_NoScrollbar |
-                        ImGuiWindowFlags_NoScrollWithMouse)) {
-    ImGui::End();
+  // The Log is the editor's log centre, named as Unreal's Output Log is,
+  // apart from any operating-system console. The window itself never
+  // scrolls: its lines scroll in the region below, between the toolbar and
+  // the command line, which fill it.
+  if (!begin_panel(EditorPanel::Log, ImGuiWindowFlags_NoScrollbar |
+                                         ImGuiWindowFlags_NoScrollWithMouse)) {
     return;
   }
-  console_capture_mark_seen();
+  // A new layout begins the Log once behind the tab in front of it, and what
+  // was logged by then nobody has seen.
+  if (panel_on_screen(EditorPanel::Log)) {
+    console_capture_mark_seen();
+  }
 
-  draw_log_toolbar(console);
+  draw_log_toolbar(console, least_below_toolbar());
   ImGui::Separator();
 
   const std::size_t liveCount = console_capture_entry_count();
@@ -721,10 +628,10 @@ void draw_console_status_indicator() noexcept {
                         ImVec2(ImGui::CalcTextSize(status).x, 0.0F));
   ImGui::PopStyleColor();
   if (ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("Open the Log");
+    show_tooltip("Open the Log");
   }
   if (clicked) {
-    core::cvar_set_bool("editor.show_log", true);
+    show_panel(EditorPanel::Log);
     editor_session().console.focusRequested = true;
   }
 }

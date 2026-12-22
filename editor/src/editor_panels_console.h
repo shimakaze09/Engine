@@ -8,7 +8,8 @@ namespace engine::editor {
 
 /// Draws the dockable Log panel (severity/search/channel/session
 /// filters, collapse, pause/autoscroll, copy, clear, click-to-navigate).
-/// A no-op except for marking entries seen when the window is collapsed.
+/// While it is on screen what is logged counts as seen; closed or behind
+/// another tab it draws nothing and leaves the count alone.
 void draw_console_panel() noexcept;
 
 /// Width the menu-bar console status takes this frame; 0 when no warning
