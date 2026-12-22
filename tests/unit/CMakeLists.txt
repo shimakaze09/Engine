@@ -377,7 +377,17 @@ if(TARGET bgfx_shader_cook)
         ENGINE_TEST_SHADER_INCLUDE="${bgfx_SOURCE_DIR}/bgfx/src"
         ENGINE_TEST_SHADER_SOURCE_DIR="${ENGINE_ENGINE_ASSET_SOURCE_DIR}/shaders/bgfx")
     add_dependencies(engine_unit_shader_cook asset_packer shaderc)
-    set_tests_properties(engine_unit_shader_cook PROPERTIES TIMEOUT 300)
+    # The packer runs a compile on every hardware thread but one, which
+    # ctest counts, so the suites beside it keep the rest of the machine.
+    cmake_host_system_information(RESULT _engine_cook_processors
+        QUERY NUMBER_OF_LOGICAL_CORES)
+    if(_engine_cook_processors GREATER 3)
+        math(EXPR _engine_cook_processors "${_engine_cook_processors} - 1")
+    else()
+        set(_engine_cook_processors 2)
+    endif()
+    set_tests_properties(engine_unit_shader_cook PROPERTIES
+        TIMEOUT 300 PROCESSORS ${_engine_cook_processors})
 endif()
 
 if(TARGET asset_packer)
@@ -411,6 +421,18 @@ if(TARGET asset_packer)
         ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
         ENGINE_TEST_FAKE_SHADERC="$<TARGET_FILE:engine_test_fake_shaderc>")
     add_dependencies(engine_unit_shader_cook_transaction asset_packer
+        engine_test_fake_shaderc)
+
+    engine_add_test_executable(engine_unit_shader_cook_parallel
+        SOURCES
+        shader_cook_parallel_test.cpp
+        PRIVATE_DEPS
+        engine_core
+    )
+    target_compile_definitions(engine_unit_shader_cook_parallel PRIVATE
+        ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
+        ENGINE_TEST_FAKE_SHADERC="$<TARGET_FILE:engine_test_fake_shaderc>")
+    add_dependencies(engine_unit_shader_cook_parallel asset_packer
         engine_test_fake_shaderc)
 
     engine_add_test_executable(engine_unit_shader_cook_paths

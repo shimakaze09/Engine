@@ -1,11 +1,11 @@
 // Implements the packer's bgfx shader cook: reads the
 // shader manifest (sources, stages, output stems, variant define sets),
-// invokes bgfx shaderc per variant and platform profile into memory, and
-// only when every output has compiled writes them all beside their final
-// paths and renames them into place, under one cook stamp: a compile error
-// or an interruption leaves the previous set whole, never a mix of two
-// generations. Inputs are digested (manifest, sources, varying
-// table, shaderc's shared include headers) and the cook's own logic
+// compiles every variant for every platform profile into memory
+// (shader_compile.h), and only when every output has compiled writes them
+// all beside their final paths and renames them into place, under one cook
+// stamp: a compile error or an interruption leaves the previous set whole,
+// never a mix of two generations. Inputs are digested (manifest, sources,
+// varying table, shaderc's shared include headers) and the cook's own logic
 // revision joins the settings hash, so should_repack skips
 // byte-identical cooks while any input edit or cook-behavior change
 // recooks.
@@ -13,6 +13,7 @@
 #include "shader_cook.h"
 
 #include "packer_shared.h"
+#include "shader_compile.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -20,20 +21,18 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "engine/core/atomic_file.h"
 #include "engine/core/hash.h"
 #include "engine/core/json.h"
-#include "engine/core/process.h"
 
 namespace {
 
-/// How long one shaderc run may take before the cook kills it: five
-/// minutes, far past the seconds a compile takes on the slowest CI lane.
-constexpr std::uint32_t kShadercTimeoutMs = 300000U;
+using engine::tools::ShaderCompile;
+using engine::tools::ShaderProfile;
+using engine::tools::ShaderStage;
 
 // Cook-logic revision, folded into the settings hash. The stamp's other
 // inputs cover only what the cook reads, so a change to what the cook
@@ -44,15 +43,6 @@ constexpr std::uint32_t kShadercTimeoutMs = 300000U;
 // identical inputs changes; a compile-time constant cannot test its own
 // future bumps, so the bump is a review obligation ([REVIEW]).
 constexpr const char *kCookLogicRevision = "cook-logic-2";
-
-/// One engine profile tag with its shaderc platform/profile arguments, and
-/// whether the API behind it has a compute stage.
-struct ShaderProfile final {
-  const char *tag;
-  const char *platform;
-  const char *profile;
-  bool compute;
-};
 
 constexpr ShaderProfile kKnownProfiles[] = {
     {"glsl", "linux", "440", true},
@@ -71,26 +61,6 @@ constexpr ShaderProfile kKnownProfiles[] = {
     // links it with spirv sidecars.
     {"dxil", "windows", "s_6_0", true},
 };
-
-/// The pipeline stage a manifest entry cooks for.
-enum class ShaderStage : std::uint8_t {
-  Vertex,
-  Fragment,
-  Compute,
-};
-
-/// shaderc's --type letter for `stage`.
-const char *shaderc_stage_letter(ShaderStage stage) {
-  switch (stage) {
-  case ShaderStage::Vertex:
-    return "v";
-  case ShaderStage::Compute:
-    return "c";
-  case ShaderStage::Fragment:
-  default:
-    return "f";
-  }
-}
 
 /// One manifest entry: a .sc source, its stage, the runtime output stem,
 /// its variant define sets, and whether it is a draw stage that reads
@@ -360,84 +330,6 @@ bool read_manifest(const char *manifestPath,
   return true;
 }
 
-/// Shrinks a GL-flavor fragment binary's MRT output declaration
-/// (`out vec4 bgfx_FragData[N];`) to the highest index the shader
-/// actually writes plus one. shaderc hardcodes N=8, which WebGL rejects
-/// when it exceeds the context's MAX_DRAW_BUFFERS even though the
-/// shader never writes the upper slots. Both counts are single digits,
-/// so the rewrite is length-preserving and the container's code-length
-/// field stays valid.
-void shrink_frag_data_declaration(std::vector<char> &bytes) {
-  const std::string_view text(bytes.data(), bytes.size());
-  constexpr std::string_view kName = "bgfx_FragData[";
-  std::size_t declDigit = std::string::npos;
-  int declaredCount = -1;
-  int maxUsed = -1;
-  std::size_t pos = 0U;
-  while ((pos = text.find(kName, pos)) != std::string_view::npos) {
-    const std::size_t digitPos = pos + kName.size();
-    pos = digitPos;
-    if ((digitPos >= text.size()) || (text[digitPos] < '0') ||
-        (text[digitPos] > '9') ||
-        ((digitPos + 1U) >= text.size()) || (text[digitPos + 1U] != ']')) {
-      continue; // multi-digit or malformed: leave the binary untouched
-    }
-    const int index = text[digitPos] - '0';
-    // Declarations end the statement (`];`); everything else is a use.
-    if (((digitPos + 2U) < text.size()) && (text[digitPos + 2U] == ';')) {
-      declDigit = digitPos;
-      declaredCount = index;
-    } else if (index > maxUsed) {
-      maxUsed = index;
-    }
-  }
-  if ((declDigit == std::string::npos) || (maxUsed < 0) ||
-      ((maxUsed + 1) >= declaredCount)) {
-    return;
-  }
-  bytes[declDigit] = static_cast<char>('0' + (maxUsed + 1));
-}
-
-/// Rewrites every `texture2DArrayLodEXT` call in an essl binary to the
-/// ES 3.00 built-in `textureLod`. glsl-optimizer lowers an explicit-LOD
-/// array sample to that ES 2.0 extension name, and bgfx's GLES3 preamble
-/// maps the 2D, 3D and cube LOD names but not this one, so the program
-/// fails to compile at its first submit -- which bgfx treats as fatal.
-/// The name is padded with spaces to its original length (whitespace
-/// before the call's parenthesis is legal GLSL), so the container's
-/// code-length field stays valid.
-void rename_array_lod_samples(std::vector<char> &bytes) {
-  constexpr std::string_view kExtension = "texture2DArrayLodEXT";
-  constexpr std::string_view kBuiltin = "textureLod";
-  static_assert(kBuiltin.size() < kExtension.size());
-  const auto identifierChar = [](char c) {
-    return ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) ||
-           ((c >= '0') && (c <= '9')) || (c == '_');
-  };
-  const std::string_view text(bytes.data(), bytes.size());
-  std::size_t pos = 0U;
-  while ((pos = text.find(kExtension, pos)) != std::string_view::npos) {
-    const std::size_t end = pos + kExtension.size();
-    const bool whole = ((pos == 0U) || !identifierChar(text[pos - 1U])) &&
-                       ((end == text.size()) || !identifierChar(text[end]));
-    if (whole) {
-      std::memcpy(bytes.data() + pos, kBuiltin.data(), kBuiltin.size());
-      std::memset(bytes.data() + pos + kBuiltin.size(), ' ',
-                  kExtension.size() - kBuiltin.size());
-    }
-    pos = end;
-  }
-}
-
-/// POSIX hosts drop shaderc's standard error: it reports per-invocation
-/// progress there, and the cook prints its own failure line naming the
-/// source and profile. Windows hosts inherit it.
-#ifdef _WIN32
-constexpr bool kDiscardShadercDiagnostics = false;
-#else
-constexpr bool kDiscardShadercDiagnostics = true;
-#endif
-
 /// Appends every ".sh" include beside the manifest to `paths`, sorted so
 /// the digest order does not depend on the directory's. False when the
 /// directory cannot be listed.
@@ -456,147 +348,6 @@ bool append_engine_includes(const std::filesystem::path &manifestDir,
   }
   std::sort(includes.begin(), includes.end());
   paths->insert(paths->end(), includes.begin(), includes.end());
-  return true;
-}
-
-/// One shaderc invocation: the source and its stage, the variant's
-/// defines and profile, the include directories searched in order, and
-/// where the binary goes.
-struct ShadercInvocation final {
-  std::string shaderc{};
-  std::string source{};
-  std::string varying{};
-  std::vector<std::string> includeDirs{};
-  ShaderStage stage = ShaderStage::Fragment;
-  std::vector<std::string> defines{};
-  const ShaderProfile *profile = nullptr;
-  std::string finalPath{};
-  /// Whether shaderc's own standard error reaches the cook's: an authored
-  /// source's compile error is the author's to read.
-  bool showDiagnostics = !kDiscardShadercDiagnostics;
-};
-
-/// Builds the argument vector for `job`, staging its binary at
-/// `stagedPath`. Each element is one argument the child receives
-/// verbatim, so a value carrying spaces or a host shell's metacharacters
-/// stays a single argument.
-std::vector<std::string>
-build_shaderc_arguments(const ShadercInvocation &job,
-                        const std::string &stagedPath) {
-  std::vector<std::string> arguments{
-      "-f",           job.source,
-      "-o",           stagedPath,
-      "--type",       shaderc_stage_letter(job.stage),
-      "--platform",   job.profile->platform,
-      "-p",           job.profile->profile,
-      "--varyingdef", job.varying};
-  // shaderc reads every -i in order (unlike --define).
-  for (const std::string &includeDir : job.includeDirs) {
-    arguments.emplace_back("-i");
-    arguments.push_back(includeDir);
-  }
-  // shaderc reads --define once (bx's findOption returns the first
-  // occurrence only) and splits that single value on ';', so a variant's
-  // defines must ride one option value; repeating the option would
-  // silently drop every define after the first. The manifest define
-  // grammar excludes ';', so the join introduces no ambiguity.
-  if (!job.defines.empty()) {
-    std::string joined;
-    for (std::size_t i = 0U; i < job.defines.size(); ++i) {
-      if (i > 0U) {
-        joined += ";";
-      }
-      joined += job.defines[i];
-    }
-    arguments.emplace_back("--define");
-    arguments.push_back(std::move(joined));
-  }
-  return arguments;
-}
-
-/// Invokes shaderc for `job` into a staged sibling and returns the
-/// finished binary in `outBytes`; false on any failure with the stage
-/// cleaned up. Nothing at the final path is touched: the cook commits
-/// every output together once all of them have compiled.
-bool cook_one(const ShadercInvocation &job, std::vector<char> *outBytes) {
-  const std::string &sourcePath = job.source;
-  const ShaderProfile &profile = *job.profile;
-  const ShaderStage stage = job.stage;
-  const std::string stagedPath = job.finalPath + ".cooking";
-  const std::vector<std::string> arguments =
-      build_shaderc_arguments(job, stagedPath);
-  std::vector<const char *> argv{job.shaderc.c_str()};
-  for (const std::string &argument : arguments) {
-    argv.push_back(argument.c_str());
-  }
-  argv.push_back(nullptr);
-  engine::core::ProcessSpec spec{};
-  spec.argv = argv.data();
-  spec.standardError = job.showDiagnostics ? engine::core::ProcessStream::Inherit
-                                           : engine::core::ProcessStream::Discard;
-  // One compile takes seconds; a compiler still running after the limit
-  // has hung, and the cook fails rather than waiting on it for ever.
-  engine::core::ProcessRunLimits limits{};
-  limits.timeoutMs = kShadercTimeoutMs;
-  engine::core::ChildProcess child{};
-  const std::expected<int, engine::core::ProcessError> run =
-      engine::core::run_process(spec, child, limits);
-  if (!run.has_value()) {
-    std::fprintf(stderr, "shader cook: %s %s\n",
-                 (run.error() == engine::core::ProcessError::TimedOut)
-                     ? "killed after the time limit:"
-                     : "cannot launch",
-                 job.shaderc.c_str());
-  }
-  bool ok = run.has_value() && (*run == 0);
-  std::vector<char> bytes;
-  if (ok) {
-    FILE *staged = std::fopen(stagedPath.c_str(), "rb");
-    ok = (staged != nullptr);
-    if (ok) {
-      std::fseek(staged, 0, SEEK_END);
-      const long size = std::ftell(staged);
-      std::fseek(staged, 0, SEEK_SET);
-      ok = (size > 0);
-      if (ok) {
-        bytes.resize(static_cast<std::size_t>(size));
-        ok = (std::fread(bytes.data(), 1U, bytes.size(), staged) ==
-              bytes.size());
-      }
-      std::fclose(staged);
-    }
-  }
-  std::error_code ignored;
-  std::filesystem::remove(stagedPath, ignored);
-  if (!ok) {
-    std::fprintf(stderr, "shader cook: shaderc failed for %s (%s)\n",
-                 sourcePath.c_str(), profile.tag);
-    return false;
-  }
-  // GL-flavor binaries embed source; spirv/metal are untouched bytecode.
-  const bool glFlavor = (std::strcmp(profile.tag, "glsl") == 0) ||
-                        (std::strcmp(profile.tag, "essl") == 0);
-  if ((stage == ShaderStage::Fragment) && glFlavor) {
-    shrink_frag_data_declaration(bytes);
-  }
-  if (std::strcmp(profile.tag, "essl") == 0) {
-    rename_array_lod_samples(bytes);
-  }
-  if (glFlavor) {
-    // glsl-optimizer reduces an empty main body (depth-only fragment
-    // stages) to a bodyless prototype, which GL rejects; restore the
-    // definition with a same-length rewrite so the container's
-    // code-length field stays valid.
-    constexpr std::string_view kPrototype = "void main ();";
-    constexpr std::string_view kDefinition = "void main(){}";
-    static_assert(kPrototype.size() == kDefinition.size());
-    const std::string_view text(bytes.data(), bytes.size());
-    const std::size_t at = text.find(kPrototype);
-    if (at != std::string_view::npos) {
-      std::memcpy(bytes.data() + at, kDefinition.data(), kDefinition.size());
-    }
-  }
-  *outBytes = std::move(bytes);
   return true;
 }
 
@@ -672,6 +423,38 @@ bool parse_profiles(const std::string &csv,
     return false;
   }
   return true;
+}
+
+/// The compiles of every variant of `entries` in every profile that cooks
+/// it, in the manifest's order, each `base` with the entry's own source,
+/// stage and defines and the path in `outDir` its binary is committed to.
+std::vector<ShaderCompile>
+manifest_compiles(const ShaderCompile &base,
+                  const std::vector<ShaderEntry> &entries,
+                  const std::vector<ShaderProfile> &profiles,
+                  const std::filesystem::path &manifestDir,
+                  const std::filesystem::path &outDir) {
+  std::vector<ShaderCompile> compiles;
+  for (const ShaderEntry &entry : entries) {
+    for (const std::vector<std::string> &variant : entry.variants) {
+      for (const ShaderProfile &profile : profiles) {
+        if (!profile_cooks_entry(profile, entry)) {
+          continue;
+        }
+        ShaderCompile compile = base;
+        compile.source = (manifestDir / entry.source).string();
+        compile.stage = entry.stage;
+        compile.defines = variant;
+        compile.profile = &profile;
+        compile.finalPath =
+            (outDir / (entry.output + "." + variant_key(variant) + "." +
+                       profile.tag + ".bin"))
+                .string();
+        compiles.push_back(std::move(compile));
+      }
+    }
+  }
+  return compiles;
 }
 
 } // namespace
@@ -808,19 +591,16 @@ int run_shader_cook(int argc, char **argv) {
 
   const std::string stampBase =
       (std::filesystem::path(outDir) / "bgfx_shaders").string();
+  ShaderCompile base{};
+  base.shaderc = shadercPath;
+  base.varying = varyingPath;
+  base.includeDirs = {includeDir};
+  const std::vector<ShaderCompile> compiles =
+      manifest_compiles(base, entries, profiles, manifestDir, outDir);
   std::vector<std::string> outputs;
-  for (const ShaderEntry &entry : entries) {
-    for (const std::vector<std::string> &variant : entry.variants) {
-      for (const ShaderProfile &profile : profiles) {
-        if (!profile_cooks_entry(profile, entry)) {
-          continue;
-        }
-        outputs.push_back((std::filesystem::path(outDir) /
-                           (entry.output + "." + variant_key(variant) +
-                            "." + profile.tag + ".bin"))
-                              .string());
-      }
-    }
+  outputs.reserve(compiles.size());
+  for (const ShaderCompile &compile : compiles) {
+    outputs.push_back(compile.finalPath);
   }
 
   if (!force && !should_repack(stampBase.c_str(), sourceHash, digests,
@@ -837,37 +617,11 @@ int run_shader_cook(int argc, char **argv) {
   // Every output compiles into memory before any is written: a compile
   // error in the last shader must not leave the first one's new binary
   // beside the old ones, a mix that links with mismatched varyings.
+  // A failure leaves the previous set and the stamp that certifies it
+  // exactly as they were.
   std::vector<std::vector<char>> binaries;
-  binaries.reserve(outputs.size());
-  std::size_t outputIndex = 0U;
-  for (const ShaderEntry &entry : entries) {
-    for (const std::vector<std::string> &variant : entry.variants) {
-      for (const ShaderProfile &profile : profiles) {
-        if (!profile_cooks_entry(profile, entry)) {
-          continue;
-        }
-        const std::string &finalPath = outputs[outputIndex];
-        ++outputIndex;
-        ShadercInvocation job{};
-        job.shaderc = shadercPath;
-        job.source = (manifestDir / entry.source).string();
-        job.varying = varyingPath;
-        job.includeDirs = {includeDir};
-        job.stage = entry.stage;
-        job.defines = variant;
-        job.profile = &profile;
-        job.finalPath = finalPath;
-        std::vector<char> bytes;
-        if (!cook_one(job, &bytes)) {
-          // Nothing was written: the previous set and the stamp that
-          // certifies it are exactly as they were.
-          return 1;
-        }
-        binaries.push_back(std::move(bytes));
-      }
-    }
-  }
-  if (!commit_outputs(outputs, binaries)) {
+  if (!engine::tools::run_shader_compiles(compiles, &binaries) ||
+      !commit_outputs(outputs, binaries)) {
     return 1;
   }
 
@@ -927,38 +681,39 @@ bool cook_fragment_variants(const ShaderToolchain &toolchain,
     return false;
   }
   const std::filesystem::path engineDir(toolchain.engineShaders);
-  ShadercInvocation job{};
-  job.shaderc = toolchain.shaderc;
-  job.source = (engineDir / cook.source).string();
-  job.varying = (engineDir / "varying.def.sc").string();
-  job.includeDirs = cook.includeDirs;
-  job.includeDirs.push_back(engineDir.string());
-  job.includeDirs.push_back(toolchain.bgfxInclude);
-  job.stage = ShaderStage::Fragment;
-  job.showDiagnostics = true;
+  ShaderCompile base{};
+  base.shaderc = toolchain.shaderc;
+  base.source = (engineDir / cook.source).string();
+  base.varying = (engineDir / "varying.def.sc").string();
+  base.includeDirs = cook.includeDirs;
+  base.includeDirs.push_back(engineDir.string());
+  base.includeDirs.push_back(toolchain.bgfxInclude);
+  base.stage = ShaderStage::Fragment;
+  std::vector<ShaderCompile> compiles;
   std::vector<std::string> outputs;
-  std::vector<std::vector<char>> binaries;
   for (const std::vector<std::string> &variant : cook.variants) {
-    // The key is the variant's own defines, the ones the runtime asks
-    // for; the always-on defines select what the source wraps.
-    job.defines = cook.alwaysDefined;
-    job.defines.insert(job.defines.end(), variant.begin(), variant.end());
     for (const ShaderProfile &profile : profiles) {
-      job.profile = &profile;
-      job.finalPath = cook.outputBase + "." + variant_key(variant) + "." +
-                      profile.tag + ".bin";
-      std::vector<char> bytes;
-      if (!cook_one(job, &bytes)) {
-        return false;
-      }
-      outputs.push_back(job.finalPath);
-      binaries.push_back(std::move(bytes));
+      ShaderCompile compile = base;
+      // The key is the variant's own defines, the ones the runtime asks
+      // for; the always-on defines select what the source wraps.
+      compile.defines = cook.alwaysDefined;
+      compile.defines.insert(compile.defines.end(), variant.begin(),
+                             variant.end());
+      compile.profile = &profile;
+      compile.finalPath = cook.outputBase + "." + variant_key(variant) + "." +
+                          profile.tag + ".bin";
+      outputs.push_back(compile.finalPath);
+      compiles.push_back(std::move(compile));
     }
   }
+  // The compiler writes beside the final paths, so their folder comes
+  // first.
+  std::vector<std::vector<char>> binaries;
   if (!ensure_directory_exists(std::filesystem::path(cook.outputBase)
                                    .parent_path()
                                    .string()
                                    .c_str()) ||
+      !run_shader_compiles(compiles, &binaries) ||
       !commit_outputs(outputs, binaries)) {
     return false;
   }

@@ -46,6 +46,14 @@ processes. Both keep the editor responsive and survive a worker's crash.
   surface, naming the option that builds it. HARFANG's asset compiler
   finds its shader compiler the same way, in `toolchains/` beside itself,
   and O3DE's looks for DXC under `Builders/` beside its executable.
+- The packer compiles a cook's shader variants side by side (#1610): one
+  shaderc process for each hardware thread but one, which is left to
+  whoever waits on the cook, and two at least. Unity compiles a build's
+  shaders the same way, with compiler processes "generally one per CPU
+  core in your machine" (its manual, Shader compilation). What a cook
+  writes and reports does not depend on which compile ends first: each
+  binary is its own compile's, and a failure is the first in order
+  (`engine_unit_shader_cook_parallel`).
 - One cook runs at a time, polled each frame, so the editor keeps
   drawing. A request for a source already waiting joins it, since that
   cook reads the settings as they are when it starts. A cook past ten

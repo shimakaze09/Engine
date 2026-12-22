@@ -1425,7 +1425,9 @@ importers in: `engine_integration_editor_reimport`,
 `engine_integration_editor_asset_move`; every run is given the shader compiler
 built beside the packer in `shader_tools/` and the engine's shader sources,
 which a surface is compiled with: `engine_integration_editor_surface_cook`,
-decision [0030](decisions/0030-the-editor-imports-through-the-packer.md)),
+decision [0030](decisions/0030-the-editor-imports-through-the-packer.md); it
+compiles shader variants side by side, one for each hardware thread but one:
+`engine_unit_shader_cook_parallel`),
 `engine_validate` content checker (catalogues the
 engine's, the project's and each package's content as bootstrap does, then
 fails on any scene reference that resolves to nothing, and on any catalogued
