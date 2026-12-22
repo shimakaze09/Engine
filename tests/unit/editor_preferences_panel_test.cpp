@@ -208,6 +208,9 @@ int main() {
   io.DeltaTime = 1.0F / 60.0F;
   io.IniFilename = nullptr;
   io.ConfigInputTrickleEventQueue = false;
+  // Ctrl is Ctrl on every platform: on a Mac, ImGui swaps it with Cmd as
+  // the event comes in.
+  io.ConfigMacOSXBehaviors = false;
   unsigned char *pixels = nullptr;
   int width = 0;
   int height = 0;

@@ -48,6 +48,9 @@ public:
     io.IniFilename = nullptr;
     // A press and its release in one frame would otherwise wait a frame.
     io.ConfigInputTrickleEventQueue = false;
+    // A suite's Ctrl is Ctrl on every platform: on a Mac, ImGui swaps it
+    // with Cmd as the event comes in.
+    io.ConfigMacOSXBehaviors = false;
     editor::register_editor_theme();
     if (font == UiFont::Editor) {
       // Glyphs are measured as they are asked for; none is ever uploaded.

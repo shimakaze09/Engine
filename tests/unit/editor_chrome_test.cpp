@@ -23,6 +23,7 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <utility>
 
 #include "../test_harness.h"
 #include "editor_chrome.h"
@@ -191,9 +192,16 @@ void check_no_preferences_button() noexcept {
         "the bar holds no Preferences button");
 }
 
+/// A window too narrow for the longest project name beside "Not saved" with
+/// either frame: under the system's, a Mac's default, the bar has the room
+/// that the window's own controls take from it otherwise.
+constexpr float kNarrowWindow = 1000.0F;
+
 /// A refused save names the scene's whole path in its reason; written out,
 /// it ran over the bar's menus and buttons. The bar says it in two words.
 void check_status_group_room() noexcept {
+  float &windowWidth = ImGui::GetIO().DisplaySize.x;
+  const float usualWidth = std::exchange(windowWidth, kNarrowWindow);
   EditorSession &session = editor_session();
   std::snprintf(session.document.lastSaveError,
                 sizeof(session.document.lastSaveError), "%s",
@@ -214,6 +222,7 @@ void check_status_group_room() noexcept {
   session.document.lastSaveError[0] = '\0';
   session.projectName[0] = '\0';
   check(!has(frame(), "Not saved"), "a saved scene has no mark");
+  windowWidth = usualWidth;
 }
 
 /// Draws one frame of the status bar and returns the text it rendered.
