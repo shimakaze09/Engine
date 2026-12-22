@@ -18,6 +18,7 @@
 #include "editor_facet_properties.h"
 #include "editor_facet_tooltip.h"
 #include "editor_inspector_metadata.h"
+#include "editor_inspector_subject.h"
 #include "editor_live_edit.h"
 #include "editor_multi_edit.h"
 #include "editor_panel_windows.h"
@@ -921,6 +922,9 @@ void start_new_selection_at_top() noexcept {
 } // namespace
 
 void draw_inspector_panel() noexcept {
+  // What was typed for the last selection goes to it before the panel
+  // turns to another.
+  const InspectorSubject subject;
   start_new_selection_at_top();
   if (!begin_panel(EditorPanel::Inspector)) {
     return;
@@ -930,6 +934,7 @@ void draw_inspector_panel() noexcept {
   ImGui::PushTextWrapPos(0.0F);
   draw_inspector_contents();
   ImGui::PopTextWrapPos();
+  note_inspector_field();
   ImGui::End();
 }
 

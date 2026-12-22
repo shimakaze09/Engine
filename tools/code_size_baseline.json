@@ -235,7 +235,7 @@
     "parameters": [8]
    },
    "draw_component_sections": {
-    "lines": [105]
+    "lines": [89]
    }
   },
   "editor/src/editor_panels_inspector_custom.cpp": {

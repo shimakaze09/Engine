@@ -450,6 +450,8 @@ bool linear_color_field(const char *label, float *linear, int channels,
 
 } // namespace
 
+void drop_typed_value() noexcept { g_draft.active = false; }
+
 bool inspector_drag_float(const char *label, float *value, float speed,
                           float min, float max, const char *format) noexcept {
   const float pace =

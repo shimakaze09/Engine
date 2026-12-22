@@ -28,6 +28,10 @@
 
 namespace engine::editor {
 
+/// Forgets the value being typed, as Escape does. For a field that is not
+/// drawn again after its edit ended.
+void drop_typed_value() noexcept;
+
 /// A float: a scrub applies live, moving by `speed` per pixel, or by an
 /// amount that follows the value's size when `speed` is 0. `min == max`
 /// leaves the range open, as ImGui does; a typed value may pass it.

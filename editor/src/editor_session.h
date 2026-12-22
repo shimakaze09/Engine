@@ -20,6 +20,7 @@
 #include <memory>
 
 #include "engine/content/project_document.h"
+#include "engine/core/nothrow_buffer.h"
 #include "engine/editor/command_history.h"
 #include "engine/editor/editor_camera.h"
 #include "engine/math/transform.h"
@@ -131,11 +132,25 @@ struct ConsolePanelState final {
   bool scrollToEnd = false;
 };
 
-/// Inspector panel view state: the Add Component search text, and what the
-/// panel showed in its last frame, so another selection starts at its top.
+/// A copy of the selection: an asset by its path, or entities in pick order
+/// with the content epoch their handles are from.
+struct SelectionCopy final {
+  core::NothrowBuffer<runtime::Entity> entities{};
+  std::uint32_t epoch = 0U;
+  char assetPath[512] = {};
+};
+
+/// Inspector panel view state: the Add Component search text; what the
+/// panel showed in its last frame, so another selection starts at its top;
+/// and, for editor_inspector_subject.h, whether a field of it or a popup it
+/// opened was in use then, that field's ImGui id (0 for a popup) and the
+/// selection it was used with.
 struct InspectorPanelState final {
   char addComponentFilter[64] = {};
   std::uint32_t shownKey = 0U;
+  bool inUse = false;
+  ImGuiID fieldInUse = 0U;
+  SelectionCopy usedWith{};
 };
 
 /// Entities panel view state: the search over entity names, which lists
