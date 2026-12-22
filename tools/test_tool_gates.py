@@ -1677,6 +1677,40 @@ def test_duplicate_primitive_gate():
             "// Purpose.\nif (begin_combo(\"##kind\", preview)) {}\n")]) == 0,
               "duplicate primitives: the Facet combo passes")
         check(run([script, "--root", case(
+            "imgui_menu_row", "editor/src/a.cpp",
+            "// Purpose.\nif (ImGui::MenuItem(\"Copy\", \"Ctrl+C\")) {}\n")]) != 0,
+              "duplicate primitives: ImGui's own menu row is a finding")
+        check(run([script, "--root", case(
+            "imgui_submenu", "editor/src/a.cpp",
+            "// Purpose.\nif (ImGui::BeginMenu(\"Light\")) {}\n")]) != 0,
+              "duplicate primitives: ImGui's own submenu is a finding")
+        check(run([script, "--root", case(
+            "facet_menu_row", "editor/src/a.cpp",
+            "// Purpose.\nif (ImGui::BeginMenuBar()) {\n"
+            "  menu_item(Symbol::Copy, \"Copy\", \"Ctrl+C\");\n}\n")]) == 0,
+              "duplicate primitives: a Facet row in a menu bar passes")
+        check(run([script, "--root", case(
+            "imgui_tooltip", "editor/src/a.cpp",
+            "// Purpose.\nImGui::SetItemTooltip(\"Saves the scene\");\n")]) != 0,
+              "duplicate primitives: ImGui's own tooltip is a finding")
+        check(run([script, "--root", case(
+            "facet_tooltip", "editor/src/a.cpp",
+            "// Purpose.\nshow_item_tooltip(\"Saves the scene\");\n")]) == 0,
+              "duplicate primitives: the Facet tooltip passes")
+        check(run([script, "--root", case(
+            "imgui_number", "editor/src/a.cpp",
+            "// Purpose.\nImGui::DragFloat(\"Mass\", &mass, 0.1F);\n")]) != 0,
+              "duplicate primitives: ImGui's own number field is a finding")
+        check(run([script, "--root", case(
+            "imgui_slider_track", "editor/src/editor_inspector_widgets.cpp",
+            "// Purpose.\nImGui::SliderFloat(\"##track\", &v, 0.0F, 1.0F);\n")]) == 0,
+              "duplicate primitives: the slider's track is allowed")
+        check(run([script, "--root", case(
+            "facet_number", "editor/src/a.cpp",
+            "// Purpose.\nnumber_field(\"##mass\", ImGuiDataType_Float, &mass, "
+            "drag);\n")]) == 0,
+              "duplicate primitives: the editor's number field passes")
+        check(run([script, "--root", case(
             "local_time_copy", "editor/src/a.cpp",
             "// Purpose.\nlocaltime_r(&now, &local);\n")]) != 0,
               "duplicate primitives: a local time conversion is a finding")
