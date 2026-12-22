@@ -203,6 +203,30 @@ bool platform_push_pointer(const PointerStep *steps,
 /// thread.
 std::size_t platform_pointer_steps_left() noexcept;
 
+/// Most keys one simulated chord holds at once.
+inline constexpr std::size_t kMaxChordKeys = 8U;
+
+/// Queues the `count` keys `scancodes` names (KeyScancode, input.h) going
+/// down in order, then coming up in reverse, as a person presses a shortcut
+/// with the window in front: a modifier counts as held for the keys after
+/// it. platform_push_key's events name no window, so only the game's input
+/// reads them; these reach the editor's controls as well. False, with
+/// nothing queued, without a window, for no keys or more than
+/// kMaxChordKeys, or for a scancode outside the keyboard's range; false too
+/// when the event queue is full. Main thread, with the platform
+/// initialized; allocates nothing.
+bool platform_press_keys(const int *scancodes, std::size_t count) noexcept;
+
+/// Most bytes of UTF-8 one platform_type_text takes.
+inline constexpr std::size_t kMaxTypedBytes = 511U;
+
+/// Hands `text` (UTF-8) to the window as typed, all of it the next time the
+/// event queue is drained; the field that has the keyboard takes it. False,
+/// with nothing queued, without a window, while earlier text waits, or for
+/// text that is empty, not UTF-8 or longer than kMaxTypedBytes. Main
+/// thread, with the platform initialized; allocates nothing.
+bool platform_type_text(const char *text) noexcept;
+
 /// Drawable size in pixels (may differ from window size on HiDPI).
 void render_drawable_size(int *outWidth, int *outHeight) noexcept;
 /// Copies the environment variable's value into `out`; false, with `out`

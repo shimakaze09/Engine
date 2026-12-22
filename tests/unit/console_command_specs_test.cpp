@@ -2,10 +2,8 @@
 // results, so an agent can discover and call them (decision 0027).
 // - Every command the engine registers (core's built-ins, scripting's
 //   spawn and lua_definitions, the runtime's pause, step, hash, scene,
-//   entity, capture, pointer, Audio
-//   Source, Particle Emitter, GPU memory and play recording commands,
-//   core's log_mark
-//   and log_since, the
+//   entity, capture, pointer, key, Audio Source, Particle Emitter, GPU
+//   memory and play recording commands, core's log_mark and log_since, the
 //   editor's screenshot, recording, audio preview, import contents and
 //   selection commands) has a complete spec.
 // - get returns the cvar's value typed as the cvar is, and set returns
@@ -105,6 +103,8 @@ void check_engine_commands_are_described() noexcept {
                                        "pointer_click",
                                        "pointer_drag",
                                        "pointer_scroll",
+                                       "key_press",
+                                       "key_type",
                                        "entities",
                                        "entity_get",
                                        "entity_create",

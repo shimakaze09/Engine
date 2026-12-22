@@ -632,10 +632,10 @@ bool platform_poll_event(PlatformEvent *outEvent) noexcept {
   if (outEvent == nullptr) {
     return false;
   }
-  // The OS's events come first, then one simulated pointer step, which
-  // ends this drain: the next one belongs to the next frame.
+  // The OS's events come first, then typed text and one simulated pointer
+  // step, which ends this drain: the next one belongs to the next frame.
   if (!SDL_PollEvent(&g_polledEvent) &&
-      !platform_detail::next_pointer_event(&g_polledEvent)) {
+      !platform_detail::next_synthetic_event(&g_polledEvent)) {
     return false;
   }
   platform_detail::window_frame_event(g_polledEvent);

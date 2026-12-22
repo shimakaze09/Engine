@@ -1,7 +1,7 @@
 // Private declarations shared by the platform layer's translation units:
 // platform.cpp (SDL lifecycle, window, events), platform_cursor.cpp (mouse
-// capture and cursor modes), platform_synthetic_input.cpp (simulated keys
-// and pointer steps), platform_file_dialogs.cpp (native and scripted
+// capture and cursor modes), platform_synthetic_input.cpp (simulated keys,
+// text and pointer steps), platform_file_dialogs.cpp (native and scripted
 // dialogs), platform_window_frame.cpp (the app-drawn frame),
 // platform_window_icon.cpp (the icon a window carries itself), the per-OS
 // platform_frame_*.cpp files (what a native frame does that SDL's
@@ -47,15 +47,16 @@ void let_cursor_go() noexcept;
 /// logs its own first one. Called as the platform shuts down.
 void reset_cursor_state() noexcept;
 
-/// Takes the next event of the simulated pointer's queue into `outEvent`:
-/// each step's motion, then its press, release or wheel. False once a step
-/// is done, and with none waiting, so a caller draining the event queue
-/// gets one step a drain. Main thread; defined in
-/// platform_synthetic_input.cpp.
-bool next_pointer_event(SDL_Event *outEvent) noexcept;
+/// Takes the next event of the simulated input into `outEvent`: the text
+/// waiting to be typed, then one pointer step's motion and its press,
+/// release or wheel. False once a step is done, and with none waiting, so a
+/// caller draining the event queue gets one step a drain. An event of typed
+/// text points at the platform's own copy, which stays until the next text
+/// is queued. Main thread; defined in platform_synthetic_input.cpp.
+bool next_synthetic_event(SDL_Event *outEvent) noexcept;
 
-/// Forgets the simulated pointer's waiting steps with the window they were
-/// meant for. Called as the platform shuts down.
+/// Forgets the simulated input that waits, with the window it was meant
+/// for. Called as the platform shuts down.
 void reset_synthetic_input() noexcept;
 
 /// Gives the window just created the engine's icon where a window carries

@@ -1,5 +1,5 @@
-// Implements the platform layer's simulated input (platform.h): the keys
-// and pointer steps an agent or a test acts with, handed over as the
+// Implements the platform layer's simulated input (platform.h): the keys,
+// text and pointer steps an agent or a test acts with, handed over as the
 // events a keyboard and a mouse send, so a menu, a panel or a game reads
 // them through the path it reads a person's through.
 
@@ -15,6 +15,9 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstring>
+
+#include "engine/core/utf8.h"
 
 #include "platform_internal.h"
 
@@ -38,6 +41,14 @@ struct PointerQueue final {
   float y = 0.0F;
 };
 PointerQueue g_pointer{};
+
+/// The text waiting to be typed. The event that hands it over points at
+/// these bytes, so they stay as they are until the next text is queued.
+struct TypedText final {
+  char utf8[kMaxTypedBytes + 1U] = {};
+  bool waiting = false;
+};
+TypedText g_typed{};
 
 /// `step`'s point in window units, which a display that draws several
 /// pixels a unit makes fewer than the frame's pixels.
@@ -91,6 +102,62 @@ SDL_Event button_event(const PointerStep &step) noexcept {
   return event;
 }
 
+/// Hands the waiting text over as one event.
+SDL_Event text_event() noexcept {
+  SDL_Event event{};
+  event.type = SDL_EVENT_TEXT_INPUT;
+  event.text.timestamp = SDL_GetTicksNS();
+  event.text.windowID = SDL_GetWindowID(platform_detail::g_window);
+  event.text.text = g_typed.utf8;
+  g_typed.waiting = false;
+  return event;
+}
+
+/// The modifier a held key is, or none.
+SDL_Keymod modifier_of(SDL_Scancode scancode) noexcept {
+  switch (scancode) {
+  case SDL_SCANCODE_LCTRL:
+    return SDL_KMOD_LCTRL;
+  case SDL_SCANCODE_LSHIFT:
+    return SDL_KMOD_LSHIFT;
+  case SDL_SCANCODE_LALT:
+    return SDL_KMOD_LALT;
+  case SDL_SCANCODE_LGUI:
+    return SDL_KMOD_LGUI;
+  case SDL_SCANCODE_RCTRL:
+    return SDL_KMOD_RCTRL;
+  case SDL_SCANCODE_RSHIFT:
+    return SDL_KMOD_RSHIFT;
+  case SDL_SCANCODE_RALT:
+    return SDL_KMOD_RALT;
+  case SDL_SCANCODE_RGUI:
+    return SDL_KMOD_RGUI;
+  default:
+    return SDL_KMOD_NONE;
+  }
+}
+
+/// Queues one key's change as the window's own, with the modifiers `held`.
+/// It names the key as well as its place: a control reads the first, and
+/// the game's input the second.
+bool push_window_key(SDL_Scancode scancode, SDL_Keymod held,
+                     bool down) noexcept {
+  SDL_Event event{};
+  event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+  event.key.timestamp = SDL_GetTicksNS();
+  event.key.windowID = SDL_GetWindowID(platform_detail::g_window);
+  event.key.scancode = scancode;
+  event.key.key = SDL_GetKeyFromScancode(scancode, held, true);
+  event.key.mod = held;
+  event.key.down = down;
+  return SDL_PushEvent(&event);
+}
+
+/// Whether `scancode` is a key of the keyboard.
+bool is_key(int scancode) noexcept {
+  return (scancode > 0) && (scancode < static_cast<int>(SDL_SCANCODE_COUNT));
+}
+
 /// Whether the platform can hand `step` over as a mouse's event.
 bool step_is_valid(const PointerStep &step) noexcept {
   return std::isfinite(step.x) && std::isfinite(step.y) &&
@@ -101,7 +168,7 @@ bool step_is_valid(const PointerStep &step) noexcept {
 } // namespace
 
 bool platform_push_key(int scancode, bool down) noexcept {
-  if ((scancode <= 0) || (scancode >= SDL_SCANCODE_COUNT)) {
+  if (!is_key(scancode)) {
     return false;
   }
   SDL_Event event{};
@@ -133,7 +200,50 @@ bool platform_push_pointer(const PointerStep *steps,
 
 std::size_t platform_pointer_steps_left() noexcept { return g_pointer.count; }
 
-bool platform_detail::next_pointer_event(SDL_Event *outEvent) noexcept {
+bool platform_press_keys(const int *scancodes, std::size_t count) noexcept {
+  if ((platform_detail::g_window == nullptr) || (scancodes == nullptr) ||
+      (count == 0U) || (count > kMaxChordKeys)) {
+    return false;
+  }
+  for (std::size_t i = 0U; i < count; ++i) {
+    if (!is_key(scancodes[i])) {
+      return false;
+    }
+  }
+  bool ok = true;
+  unsigned held = SDL_KMOD_NONE;
+  for (std::size_t i = 0U; i < count; ++i) {
+    const auto key = static_cast<SDL_Scancode>(scancodes[i]);
+    held |= modifier_of(key);
+    ok = push_window_key(key, static_cast<SDL_Keymod>(held), true) && ok;
+  }
+  for (std::size_t i = count; i > 0U; --i) {
+    const auto key = static_cast<SDL_Scancode>(scancodes[i - 1U]);
+    held &= ~static_cast<unsigned>(modifier_of(key));
+    ok = push_window_key(key, static_cast<SDL_Keymod>(held), false) && ok;
+  }
+  return ok;
+}
+
+bool platform_type_text(const char *text) noexcept {
+  if ((platform_detail::g_window == nullptr) || g_typed.waiting ||
+      !utf8_is_valid(text) || (text[0] == '\0')) {
+    return false;
+  }
+  const std::size_t bytes = std::strlen(text);
+  if (bytes > kMaxTypedBytes) {
+    return false;
+  }
+  std::memcpy(g_typed.utf8, text, bytes + 1U);
+  g_typed.waiting = true;
+  return true;
+}
+
+bool platform_detail::next_synthetic_event(SDL_Event *outEvent) noexcept {
+  if (g_typed.waiting) {
+    *outEvent = text_event();
+    return true;
+  }
   if (g_pointer.stepTaken || (g_pointer.count == 0U)) {
     g_pointer.stepTaken = false;
     return false;
@@ -159,6 +269,7 @@ bool platform_detail::next_pointer_event(SDL_Event *outEvent) noexcept {
 
 void platform_detail::reset_synthetic_input() noexcept {
   g_pointer = PointerQueue{};
+  g_typed = TypedText{};
 }
 
 } // namespace engine::core

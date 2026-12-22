@@ -1,11 +1,13 @@
 // Declares the console commands an agent drives a run's simulation with:
 // pause, step and hash, scene and entity editing, frame capture, the
-// window's pointer, play recording and replay, AudioSource playback,
-// Particle Emitter control, and the log journal's commands (decision 0027).
+// window's pointer and keyboard, play recording and replay, AudioSource
+// playback, Particle Emitter control, and the log journal's commands
+// (decision 0027).
 
 #pragma once
 
 #include "engine/core/entity.h"
+#include "engine/core/input.h"
 
 namespace engine::runtime {
 
@@ -32,6 +34,13 @@ World *agent_world_or_fail(const char *command) noexcept;
 core::Entity agent_entity_or_fail(const World &world, const char *command,
                                   const char *token) noexcept;
 
+/// Marks in `wanted`, by scancode, each key that `args` names from
+/// `args[first]` on; a token may hold several, split by spaces. False, with
+/// the console told which name of `command`'s names no key.
+bool agent_keys_or_fail(const char *command, const char *const *args,
+                        int argCount, int first,
+                        bool (&wanted)[core::kMaxKeyCode + 1]) noexcept;
+
 /// Registers capture and capture_report (agent_capture_commands.cpp);
 /// register_agent_commands calls it.
 void register_agent_capture_commands() noexcept;
@@ -46,6 +55,14 @@ void register_agent_pointer_commands() noexcept;
 /// to the last one, which holds the agent's next call. Main thread, once a
 /// frame: each call after the last step counts one frame of that answer.
 bool agent_pointer_pending() noexcept;
+
+/// Registers key_press and key_type (agent_keyboard_commands.cpp);
+/// register_agent_commands calls it.
+void register_agent_keyboard_commands() noexcept;
+/// Whether the window is still drawing its answer to the last key or text,
+/// which holds the agent's next call. Main thread, once a frame: each call
+/// counts one frame of that answer.
+bool agent_keyboard_pending() noexcept;
 
 /// Registers entities, entity_get, entity_create, entity_set,
 /// entity_delete, scene_save and scene_open (agent_scene_commands.cpp);

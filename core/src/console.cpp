@@ -267,16 +267,9 @@ void builtin_set(const char *const *args, int argCount,
       console_fail(kUsage);
       return;
     }
-    std::size_t used = 0U;
-    for (int i = 2; i < argCount; ++i) {
-      const int written = std::snprintf(joined + used, sizeof(joined) - used,
-                                        "%s%s", (i > 2) ? " " : "", args[i]);
-      if ((written < 0) ||
-          (static_cast<std::size_t>(written) >= sizeof(joined) - used)) {
-        console_fail("set: the value is too long; nothing was changed.");
-        return;
-      }
-      used += static_cast<std::size_t>(written);
+    if (!console_join_args(args, argCount, 2, joined, sizeof(joined))) {
+      console_fail("set: the value is too long; nothing was changed.");
+      return;
     }
     value = joined;
   }
@@ -547,6 +540,26 @@ void run_command(const CommandEntry &entry, const char *const *args,
 }
 
 } // namespace
+
+bool console_join_args(const char *const *args, int argCount, int first,
+                       char *out, std::size_t capacity) noexcept {
+  if ((args == nullptr) || (out == nullptr) || (capacity == 0U)) {
+    return false;
+  }
+  out[0] = '\0';
+  std::size_t used = 0U;
+  for (int i = first; i < argCount; ++i) {
+    const int written = std::snprintf(out + used, capacity - used, "%s%s",
+                                      (i > first) ? " " : "", args[i]);
+    if ((written < 0) ||
+        (static_cast<std::size_t>(written) >= (capacity - used))) {
+      out[0] = '\0';
+      return false;
+    }
+    used += static_cast<std::size_t>(written);
+  }
+  return used > 0U;
+}
 
 bool console_execute(const char *line) noexcept {
   ConsoleResult result{};

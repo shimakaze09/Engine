@@ -391,6 +391,9 @@ right` right-clicks there, and a count of 2 after the button
 double-clicks. They reach the engine as a mouse's events do, one step a
 frame, and leave the mouse itself where it is; the next call waits until
 the window has had the frames to answer (`engine_unit_agent_pointer`).
+`key_press ESCAPE` or `key_press LCTRL S` presses keys in the window, and
+`key_type` types text into the field that has the keyboard, whether or not
+the window is in front (`engine_unit_agent_keyboard`).
 
 An agent edits the running World in the scene file's own JSON, naming each
 entity by the persistent id a saved scene keeps. `entities` lists them,
