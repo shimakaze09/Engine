@@ -125,7 +125,11 @@ void arm_pending_action(PendingSceneAction action, const char *path) noexcept {
 void continue_pending_action() noexcept {
   SceneDocumentState &doc = editor_session().document;
   const PendingSceneAction action = doc.pendingAction;
+  // A copy: the action clears the pending path before it is done with it.
+  char path[sizeof(doc.pendingOpenPath)] = {};
+  std::memcpy(path, doc.pendingOpenPath, sizeof(path));
   doc.pendingAction = PendingSceneAction::None;
+  doc.pendingOpenPath[0] = '\0';
   doc.unsavedPromptOpen = false;
 
   switch (action) {
@@ -133,22 +137,21 @@ void continue_pending_action() noexcept {
     static_cast<void>(perform_scene_new());
     break;
   case PendingSceneAction::NewFromTemplate:
-    static_cast<void>(perform_scene_new_from_template(doc.pendingOpenPath));
+    static_cast<void>(perform_scene_new_from_template(path));
     break;
   case PendingSceneAction::OpenPath:
-    static_cast<void>(perform_scene_open(doc.pendingOpenPath));
+    static_cast<void>(perform_scene_open(path));
     break;
   case PendingSceneAction::Quit:
     core::request_platform_quit();
     break;
   case PendingSceneAction::SwitchProject:
-    static_cast<void>(engine::request_project_switch(doc.pendingOpenPath));
+    static_cast<void>(engine::request_project_switch(path));
     break;
   case PendingSceneAction::None:
   default:
     break;
   }
-  doc.pendingOpenPath[0] = '\0';
 }
 
 /// Asks the platform for a scene dialog and makes it the one the session
