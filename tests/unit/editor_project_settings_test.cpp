@@ -402,8 +402,8 @@ void check_window(const fs::path &root) {
   const std::string text = draw_frame(path.c_str());
   check(text.find("Project: Island") != std::string::npos,
         "the window names the project");
-  check((text.find("Instructions per frame") != std::string::npos) &&
-            (text.find("Memory limit (MiB)") != std::string::npos),
+  check((text.find("Instructions per Frame") != std::string::npos) &&
+            (text.find("Memory Limit (MiB)") != std::string::npos),
         "the window shows both limits");
   check((text.find("Apply") != std::string::npos) &&
             (text.find("Restore Defaults") != std::string::npos),
@@ -413,12 +413,12 @@ void check_window(const fs::path &root) {
             (text.find("Layer Collision Matrix") != std::string::npos),
         "the window shows the physics section");
   check((text.find("Saves") != std::string::npos) &&
-            (text.find("Largest save (MiB)") != std::string::npos),
+            (text.find("Largest Save (MiB)") != std::string::npos),
         "the window shows the saves section");
   const std::string broken = (root / "Broken.project").string();
   const std::string refused = draw_frame(broken.c_str());
   check((refused.find("will not read") != std::string::npos) &&
-            (refused.find("Instructions per frame") == std::string::npos),
+            (refused.find("Instructions per Frame") == std::string::npos),
         "a document that will not read is reported, and nothing is "
         "editable");
   set_running_defaults();
@@ -450,22 +450,22 @@ void check_window_layout(const fs::path &root) {
       engine::core::cvar_set_string("editor.project_settings_page", "physics"));
   const std::string physics = draw_frame(path.c_str());
   check((physics.find("Layer Names") != std::string::npos) &&
-            (physics.find("Instructions per frame") == std::string::npos) &&
-            (physics.find("Largest save (MiB)") == std::string::npos) &&
+            (physics.find("Instructions per Frame") == std::string::npos) &&
+            (physics.find("Largest Save (MiB)") == std::string::npos) &&
             (occurrences(physics, "Apply") == 1U),
         "the Physics page shows the physics settings alone, and the one "
         "action row");
   static_cast<void>(
       engine::core::cvar_set_string("editor.project_settings_page", "saves"));
   const std::string saves = draw_frame(path.c_str());
-  check((saves.find("Largest save (MiB)") != std::string::npos) &&
+  check((saves.find("Largest Save (MiB)") != std::string::npos) &&
             (saves.find("Layer Names") == std::string::npos),
         "the Saves page shows the save limit alone");
   static_cast<void>(
       engine::core::cvar_set_string("editor.project_settings_page", "nope"));
   const std::string unknown = draw_frame(path.c_str());
-  check((unknown.find("Instructions per frame") != std::string::npos) &&
-            (unknown.find("Largest save (MiB)") != std::string::npos),
+  check((unknown.find("Instructions per Frame") != std::string::npos) &&
+            (unknown.find("Largest Save (MiB)") != std::string::npos),
         "a page the window does not have shows All");
   static_cast<void>(
       engine::core::cvar_set_string("editor.project_settings_page", "all"));

@@ -54,6 +54,7 @@ engine_add_module_library(engine_editor
     src/editor_inspector_metadata.cpp
     src/editor_inspector_subject.cpp
     src/editor_inspector_widgets.cpp
+    src/editor_layer_matrix.cpp
     src/editor_layout.cpp
     src/editor_look.cpp
     src/editor_live_edit.cpp
