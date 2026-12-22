@@ -7,6 +7,7 @@
 
 #include "editor_autosave.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
 #include "editor_panels_diagnostics.h"
 
 #include "editor_scene_query.h"

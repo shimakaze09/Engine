@@ -13,6 +13,8 @@
 #include "editor_entity_symbol.h"
 #include "editor_entity_tags.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_combos.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_metadata.h"
 #include "editor_live_edit.h"
 #include "editor_multi_edit.h"

@@ -92,6 +92,23 @@ enum class Symbol : std::uint8_t {
   Maximize,
   Restore,
   Close,
+  Keyboard,
+  Fog,
+  /// A ray leaving a mirror: a Reflection Probe.
+  Reflection,
+  /// A lens in a viewfinder: a Scene Capture.
+  Capture,
+  /// What tunes the picture: a Post Volume and the profile it blends in.
+  Sliders,
+  Decal,
+  /// The sun over the horizon: a Sky Light.
+  Sky,
+  Scatter,
+  /// A way from one place to another: a Nav Agent.
+  Route,
+  Tag,
+  /// Something between a view's corners: Frame Selected.
+  Frame,
   Count,
 };
 

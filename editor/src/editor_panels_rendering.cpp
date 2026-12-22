@@ -6,6 +6,7 @@
 #include "editor_panels_rendering.h"
 
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_widgets.h"
 #include "editor_session.h"
 #include "editor_symbols.h"

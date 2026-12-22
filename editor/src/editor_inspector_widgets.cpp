@@ -16,7 +16,11 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include "editor_facet_combos.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
+#include "editor_facet_tooltip.h"
+#include "editor_number_field.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
@@ -27,7 +31,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
-#include <cstring>
+#include <limits>
 
 namespace engine::editor {
 
@@ -52,24 +56,21 @@ template <typename T> T entry_start(ImGuiID id, const T *value) noexcept {
 }
 
 /// Finishes one widget drawn this frame with `draft` as its value.
-/// `typing` says the widget is in a text-input session right now: the
-/// draft is kept and nothing is reported. On the frame a session ends
-/// after an edit, the draft is written to `value` and reported once,
-/// unless Escape ended it. Outside a session a change is a scrub and
-/// applies at once.
+/// `holding` says the edit is still going on, typed or, in a field that
+/// reports once, dragged: the draft is kept, from the frame the field was
+/// taken up, and nothing is reported. Shown a value that moves under the
+/// text, as a running game's does, ImGui would take the difference for an
+/// edit. On the frame it ends, the draft is written to `value` and reported
+/// once if it was edited, unless Escape ended it. Otherwise a change is a
+/// scrub and applies at once.
 template <typename T>
-bool entry_finish(ImGuiID id, bool typing, bool changed, T draft,
+bool entry_finish(ImGuiID id, bool holding, bool changed, T draft,
                   T *value) noexcept {
-  const bool held = g_draft.active && (g_draft.id == id);
-  if (typing) {
-    if (changed || held) {
-      g_draft.active = true;
-      g_draft.id = id;
-      g_draft.value = static_cast<double>(draft);
-    }
+  if (holding) {
+    g_draft = TextEntryDraft{id, static_cast<double>(draft), true};
     return false;
   }
-  if (held) {
+  if (g_draft.active && (g_draft.id == id)) {
     g_draft.active = false;
     if (!ImGui::IsItemDeactivatedAfterEdit() ||
         ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
@@ -84,30 +85,108 @@ bool entry_finish(ImGuiID id, bool typing, bool changed, T draft,
   return changed;
 }
 
+/// How far a value moves per pixel dragged where its field gives no speed:
+/// faster the larger the value is, so 0.5 is set finely and 5000 is still
+/// within reach of one drag.
+float speed_for(double value) noexcept {
+  const auto size = static_cast<float>(std::fabs(value));
+  return 0.01F * std::max(1.0F, std::sqrt(size));
+}
+
+/// The widest a number's field is on a page with room to spare, and one
+/// component's part of a lettered field there.
+constexpr float kNumberWidth = 160.0F;
+constexpr float kSegmentWidth = 90.0F;
+
+/// How one drag field moves and shows its value.
+template <typename T> struct ScalarDrag final {
+  float speed = 0.0F;
+  T min = T{};
+  T max = T{};
+  /// ImGui's own for the type when nullptr.
+  const char *format = nullptr;
+  /// Whether a scrub hands each value over as it moves, or only the last
+  /// one, when the field is let go.
+  bool live = true;
+};
+
+/// Draws one drag field on `label`'s property row: dragged sideways it
+/// scrubs `*value`, clicked it is typed into, and what is typed is handed
+/// over when the edit ends. True on the frame `*value` changed.
+template <typename T>
+bool drag_scalar(const char *label, ImGuiDataType type, T *value,
+                 const ScalarDrag<T> &drag) noexcept {
+  begin_property(label);
+  cap_value_width(kNumberWidth);
+  const ImGuiID id = ImGui::GetID(kPropertyValueId);
+  T draft = entry_start(id, value);
+  const bool changed =
+      number_field(kPropertyValueId, type, &draft,
+                   NumberDrag{drag.speed, &drag.min, &drag.max, drag.format});
+  const bool holding =
+      ImGui::TempInputIsActive(id) || (!drag.live && ImGui::IsItemActive());
+  const bool result = entry_finish(id, holding, changed, draft, value);
+  end_property();
+  return result;
+}
+
+/// A whole number's drag from `min` up to the most its type holds, slow
+/// enough that a short drag steps through small ones.
+template <typename T> ScalarDrag<T> whole_number_drag(T value, T min) noexcept {
+  ScalarDrag<T> drag{};
+  drag.speed = speed_for(static_cast<double>(value)) * 10.0F;
+  drag.min = min;
+  drag.max = std::numeric_limits<T>::max();
+  return drag;
+}
+
 /// The most components a lettered field has: a vector's four, a colour's
 /// four channels.
 constexpr int kMaxComponents = 4;
 
-/// Component `index`'s letter in `letters`.
-char component_letter(ComponentLetters letters, int index) noexcept {
+/// Two values a lettered field's room is measured by. It stands beside the
+/// row's label where each segment holds its letter and `usual`, under the
+/// label where not, and without its letters where a segment does not hold
+/// its letter and `least`.
+struct ValueSamples final {
+  const char *usual = "";
+  const char *least = "";
+};
+
+/// A vector's, whatever its own format, so all of a panel's vectors sit
+/// beside their labels or all under them. A number gives up a decimal
+/// before it does its letter.
+constexpr ValueSamples kVectorSamples{"-1.25", "-1.2"};
+
+/// A colour channel's: its 8-bit code at its widest, which is a wrong
+/// code with a digit less.
+constexpr ValueSamples kChannelSamples{"255", "255"};
+
+/// Component `index`'s letter in `letters`, or the word for one end of a
+/// range.
+const char *component_letter(ComponentLetters letters, int index) noexcept {
+  static constexpr const char *kXyzw[kMaxComponents] = {"X", "Y", "Z", "W"};
+  static constexpr const char *kRgba[kMaxComponents] = {"R", "G", "B", "A"};
   switch (letters) {
   case ComponentLetters::Rgba:
-    return "RGBA"[index];
+    return kRgba[index];
   case ComponentLetters::Uv:
-    return "UV"[std::min(index, 1)];
+    return (index == 0) ? "U" : "V";
+  case ComponentLetters::Range:
+    return (index == 0) ? "Min" : "Max";
   case ComponentLetters::Xyzw:
     break;
   }
-  return "XYZW"[index];
+  return kXyzw[index];
 }
 
 /// The colour component `index`'s letter is drawn in: the axis colours,
 /// which red, green and blue and U and V share, and the secondary text
-/// colour for W and A. The letter carries the meaning; the colour repeats
-/// it for a glance.
-ImU32 component_ink(int index) noexcept {
+/// colour for W, A and the ends of a range. The letter carries the
+/// meaning; the colour repeats it for a glance.
+ImU32 component_ink(ComponentLetters letters, int index) noexcept {
   const ThemeTokens &tokens = current_theme_tokens();
-  switch (index) {
+  switch ((letters == ComponentLetters::Range) ? kMaxComponents : index) {
   case 0:
     return theme_color_u32(tokens.axisX);
   case 1:
@@ -123,21 +202,29 @@ ImU32 component_ink(int index) noexcept {
 /// semibold, so it reads as a tag rather than as part of the number.
 constexpr float kLetterScale = 0.85F;
 
-/// How one lettered field is laid out: `count` equal segments from
-/// `origin`, each with its letter `margin` pixels in and its value past
-/// the first `inset` pixels.
+/// How one lettered field is laid out: `count` segments across `width`
+/// pixels from `origin`, equal but for the pixel a share leaves over, each
+/// with its letter `margin` pixels in, where it is `lettered`, and its
+/// value past the first `inset` pixels.
 struct LetteredLayout final {
   ImVec2 origin{};
-  float segment = 0.0F;
+  float width = 0.0F;
   float height = 0.0F;
   float margin = 0.0F;
   float inset = 0.0F;
   int count = 0;
+  bool lettered = true;
+
+  /// Where segment `index` starts; for `count`, where the field ends.
+  float edge(int index) const noexcept {
+    return origin.x + std::floor((width * static_cast<float>(index)) /
+                                 static_cast<float>(count));
+  }
 };
 
 /// The room between a segment's edge and its letter.
 float letter_margin() noexcept {
-  return std::round(ImGui::GetStyle().FramePadding.x * 0.75F);
+  return std::round(ImGui::GetStyle().FramePadding.x * 0.6F);
 }
 
 /// The room before a segment's value: the frame's inner margin, the
@@ -147,11 +234,11 @@ float letter_inset(int count, ComponentLetters letters) noexcept {
   push_title_font(kLetterScale);
   float widest = 0.0F;
   for (int i = 0; i < count; ++i) {
-    const char letter = component_letter(letters, i);
-    widest = std::max(widest, ImGui::CalcTextSize(&letter, &letter + 1).x);
+    widest =
+        std::max(widest, ImGui::CalcTextSize(component_letter(letters, i)).x);
   }
   pop_title_font();
-  return letter_margin() + widest + std::round(style.FramePadding.x * 0.5F);
+  return std::round(letter_margin() + widest + (style.FramePadding.x * 0.5F));
 }
 
 /// The narrowest a field of `count` segments reads at: each holds its
@@ -160,22 +247,26 @@ float lettered_min_width(int count, ComponentLetters letters,
                          const char *sample) noexcept {
   const float each = letter_inset(count, letters) +
                      ImGui::CalcTextSize(sample).x +
-                     ImGui::GetStyle().FramePadding.x;
-  return each * static_cast<float>(count);
+                     (ImGui::GetStyle().FramePadding.x * 0.5F);
+  return std::ceil(each) * static_cast<float>(count);
 }
 
-LetteredLayout lettered_layout(int count, float inset) noexcept {
+/// Lays a field of `count` segments out across the row's value, never
+/// wider than it. Where the segments have no room for their letter beside
+/// `least`, the letters go first: a value short of a digit is a wrong
+/// value, while a segment's place still says which component it is.
+LetteredLayout lettered_layout(int count, ComponentLetters letters,
+                               const char *least) noexcept {
   LetteredLayout layout{};
   layout.origin = ImGui::GetCursorScreenPos();
   layout.height = ImGui::GetFrameHeight();
   layout.margin = letter_margin();
-  layout.inset = inset;
   layout.count = count;
-  // Equal shares of the row, never wider: a row too narrow for its
-  // values clips their digits inside the field, as Unity's and Unreal's
-  // vector fields do, rather than running past the panel's edge.
-  layout.segment = std::max(
-      std::floor(ImGui::CalcItemWidth() / static_cast<float>(count)), 1.0F);
+  layout.width = std::max(ImGui::CalcItemWidth(), static_cast<float>(count));
+  layout.lettered = layout.width >= lettered_min_width(count, letters, least);
+  layout.inset = layout.lettered
+                     ? letter_inset(count, letters)
+                     : std::round(ImGui::GetStyle().FramePadding.x * 0.5F);
   return layout;
 }
 
@@ -184,69 +275,47 @@ LetteredLayout lettered_layout(int count, float inset) noexcept {
 /// active one shows its own.
 void draw_joined_frame(const LetteredLayout &layout) noexcept {
   ImDrawList *list = ImGui::GetWindowDrawList();
-  const ImVec2 max(layout.origin.x + (layout.segment *
-                                      static_cast<float>(layout.count)),
-                   layout.origin.y + layout.height);
+  const ImVec2 max(layout.edge(layout.count), layout.origin.y + layout.height);
   list->AddRectFilled(layout.origin, max, ImGui::GetColorU32(ImGuiCol_FrameBg),
                       ImGui::GetStyle().FrameRounding);
   const ImU32 hairline = theme_color_u32(current_theme_tokens().hairline);
   for (int i = 1; i < layout.count; ++i) {
-    const float x = layout.origin.x + (layout.segment * static_cast<float>(i));
+    const float x = layout.edge(i);
     list->AddLine(ImVec2(x, layout.origin.y + 1.0F),
                   ImVec2(x, max.y - 1.0F), hairline);
   }
 }
 
 /// Draws segment `index`'s letter over its frame, so a hovered segment's
-/// fill never hides it.
+/// fill never hides it; one with no room for its letter says it on hover.
 void draw_letter(const LetteredLayout &layout, int index,
-                 char letter) noexcept {
-  const float x = layout.origin.x +
-                  (layout.segment * static_cast<float>(index)) + layout.margin;
+                 ComponentLetters letters) noexcept {
+  if (!layout.lettered) {
+    show_item_tooltip("%s", component_letter(letters, index));
+    return;
+  }
+  const float x = layout.edge(index) + layout.margin;
   push_title_font(kLetterScale);
   const float y =
       layout.origin.y + std::round((layout.height - ImGui::GetFontSize()) * 0.5F);
-  ImGui::GetWindowDrawList()->AddText(ImVec2(x, y), component_ink(index),
-                                      &letter, &letter + 1);
+  ImGui::GetWindowDrawList()->AddText(ImVec2(x, y),
+                                      component_ink(letters, index),
+                                      component_letter(letters, index));
   pop_title_font();
 }
 
-/// `format` behind enough spaces to clear a segment's letter. A drag
-/// centres its text across its frame, so the spaces put the number's
-/// centre in the room right of the letter, and a long number starts
-/// there; ImGui trims them before a typed edit.
-void lettered_format(const char *format, float inset, char *out,
-                     std::size_t size) noexcept {
-  const int spaces = label_pad_spaces(inset);
-  std::snprintf(out, size, "%*s%s", spaces, "", format);
-}
-
-/// A typical value as `format` writes it, for lettered_min_width.
-void format_sample(const char *format, char *out, std::size_t size) noexcept {
-  // ImGui returns the format itself, not the buffer, when nothing
-  // follows the specifier, so its result is what is read.
-  char scratch[32] = {};
-  const char *trimmed =
-      ImParseFormatTrimDecorations(format, scratch, sizeof(scratch));
-  if (std::strchr(trimmed, 'd') != nullptr) {
-    std::snprintf(out, size, trimmed, -1);
-  } else {
-    std::snprintf(out, size, trimmed, -1.0);
-  }
-}
-
 /// Draws `count` components as one lettered field on `label`'s property
-/// row, stacked under the label when the row cannot give each segment
-/// room for its letter and `sample`: `draw(index, inset)` draws component
-/// `index`'s widget, which fills its segment and keeps its first `inset`
-/// pixels for the letter.
+/// row, with the room `samples` ask for: `draw(index)` draws component
+/// `index`'s widget, which fills its segment, its frame's padding clear of
+/// the letter.
 template <typename DrawFn>
 bool draw_lettered(const char *label, int count, ComponentLetters letters,
-                   const char *sample, DrawFn draw) noexcept {
+                   const ValueSamples &samples, DrawFn draw) noexcept {
   const int components = std::clamp(count, 1, kMaxComponents);
-  begin_property(label, lettered_min_width(components, letters, sample));
+  begin_property(label, lettered_min_width(components, letters, samples.usual));
+  cap_value_width(kSegmentWidth * static_cast<float>(components));
   const LetteredLayout layout =
-      lettered_layout(components, letter_inset(components, letters));
+      lettered_layout(components, letters, samples.least);
   draw_joined_frame(layout);
   ImGui::BeginGroup();
   ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
@@ -254,15 +323,12 @@ bool draw_lettered(const char *label, int count, ComponentLetters letters,
                       ImVec2(layout.inset, ImGui::GetStyle().FramePadding.y));
   bool changed = false;
   for (int i = 0; i < components; ++i) {
-    const char letter = component_letter(letters, i);
     ImGui::PushID(i);
-    ImGui::SetCursorScreenPos(ImVec2(
-        layout.origin.x + (layout.segment * static_cast<float>(i)),
-        layout.origin.y));
-    ImGui::SetNextItemWidth(layout.segment);
-    ImGui::LogText("%c ", letter);
-    changed = draw(i, layout.inset) || changed;
-    draw_letter(layout, i, letter);
+    ImGui::SetCursorScreenPos(ImVec2(layout.edge(i), layout.origin.y));
+    ImGui::SetNextItemWidth(layout.edge(i + 1) - layout.edge(i));
+    ImGui::LogText("%s ", component_letter(letters, i));
+    changed = draw(i) || changed;
+    draw_letter(layout, i, letters);
     ImGui::PopID();
   }
   ImGui::PopStyleVar();
@@ -272,29 +338,33 @@ bool draw_lettered(const char *label, int count, ComponentLetters letters,
   return changed;
 }
 
-/// A colour channel's 8-bit code at its widest, for lettered_min_width.
-constexpr const char *kChannelCodeSample = "255";
-
 /// One colour channel as an 8-bit code of its sRGB encoding, committed
 /// like inspector_drag_float; `open` leaves an HDR channel unbounded.
-bool draw_channel_code(float *encoded, float inset, bool open) noexcept {
-  begin_property("##code");
-  const ImGuiID id = ImGui::GetID(kPropertyValueId);
-  const auto shown =
-      static_cast<int>(std::lround(std::max(*encoded, 0.0F) * 255.0F));
-  int code = entry_start(id, &shown);
-  char format[80] = {};
-  lettered_format("%d", inset, format, sizeof(format));
-  const bool changed = ImGui::DragInt(kPropertyValueId, &code, 1.0F, 0,
-                                      open ? 0 : 255, format);
-  int committed = shown;
-  const bool result = entry_finish(id, ImGui::TempInputIsActive(id), changed,
-                                   code, &committed);
-  end_property();
-  if (result) {
-    *encoded = static_cast<float>(committed) / 255.0F;
+bool draw_channel_code(float *encoded, bool open) noexcept {
+  auto code =
+      static_cast<std::int32_t>(std::lround(std::max(*encoded, 0.0F) * 255.0F));
+  if (!drag_scalar("##code", ImGuiDataType_S32, &code,
+                   ScalarDrag<std::int32_t>{1.0F, 0, open ? 0 : 255})) {
+    return false;
   }
-  return result;
+  *encoded = static_cast<float>(code) / 255.0F;
+  return true;
+}
+
+/// The edge of a swatch showing `color`, an sRGB colour: a line to see
+/// where one that is close to its card's own ends, else a quiet one.
+ThemeColor swatch_edge(const float *color) noexcept {
+  ThemeColor shown = 0U;
+  for (int i = 0; i < 3; ++i) {
+    const float channel = std::clamp(color[i], 0.0F, 1.0F) * 255.0F;
+    shown = (shown << 8U) | static_cast<ThemeColor>(std::lround(channel));
+  }
+  const ThemeTokens &t = current_theme_tokens();
+  // A graphic is told from what it lies on at 3:1, WCAG's bound.
+  constexpr float kSeenContrast = 3.0F;
+  return (contrast_ratio((shown << 8U) | 0xFFU, t.raised) < kSeenContrast)
+             ? t.textTertiary
+             : t.control;
 }
 
 /// The colour's swatch: its picker opens on a click. The channel fields
@@ -304,12 +374,15 @@ bool draw_color_swatch(float *shown, int channels, int flags) noexcept {
   const bool alpha = channels == 4;
   const float side = ImGui::GetFrameHeight();
   ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+  // ImGui edges a swatch in the field colour.
+  ImGui::PushStyleColor(ImGuiCol_FrameBg, theme_color_vec4(swatch_edge(shown)));
   const bool clicked = ImGui::ColorButton(
       "##swatch", ImVec4(shown[0], shown[1], shown[2], alpha ? shown[3] : 1.0F),
       (alpha ? ImGuiColorEditFlags_AlphaPreviewHalf
              : ImGuiColorEditFlags_NoAlpha) |
           ImGuiColorEditFlags_NoDragDrop,
       ImVec2(side, side));
+  ImGui::PopStyleColor();
   ImGui::PopItemFlag();
   if (clicked) {
     ImGui::OpenPopup("##picker");
@@ -340,13 +413,12 @@ bool linear_color_field(const char *label, float *linear, int channels,
   }
   const float before[4] = {shown[0], shown[1], shown[2], shown[3]};
   const bool asFloats = (flags & ImGuiColorEditFlags_Float) != 0;
-  char sample[32] = {};
-  format_sample(asFloats ? "%.3f" : "%d", sample, sizeof(sample));
   const float swatch =
       ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x;
-  begin_property(label, swatch + lettered_min_width(
-                                     channels, ComponentLetters::Rgba,
-                                     asFloats ? sample : kChannelCodeSample));
+  begin_property(label,
+                 swatch + lettered_min_width(channels, ComponentLetters::Rgba,
+                                             asFloats ? kVectorSamples.usual
+                                                      : kChannelSamples.usual));
   bool edited = draw_color_swatch(shown, channels, flags);
   ImGui::SameLine(0.0F, ImGui::GetStyle().ItemInnerSpacing.x);
   ImGui::SetNextItemWidth(-FLT_MIN);
@@ -357,13 +429,13 @@ bool linear_color_field(const char *label, float *linear, int channels,
                  DragRange{1.0F / 255.0F, 0.0F, open ? 0.0F : 1.0F}) ||
              edited;
   } else {
-    edited = draw_lettered("##channels", channels, ComponentLetters::Rgba,
-                           kChannelCodeSample,
-                           [&](int i, float inset) noexcept {
-                             return draw_channel_code(&shown[i], inset,
-                                                      open && (i < 3));
-                           }) ||
-             edited;
+    edited =
+        draw_lettered("##channels", channels, ComponentLetters::Rgba,
+                      kChannelSamples,
+                      [&](int i) noexcept {
+                        return draw_channel_code(&shown[i], open && (i < 3));
+                      }) ||
+        edited;
   }
   end_property();
   bool changed = false;
@@ -378,52 +450,37 @@ bool linear_color_field(const char *label, float *linear, int channels,
 
 } // namespace
 
-bool inspector_input_float(const char *label, float *value) noexcept {
-  begin_property(label);
-  const ImGuiID id = ImGui::GetID(kPropertyValueId);
-  float draft = entry_start(id, value);
-  const bool changed = ImGui::InputFloat(kPropertyValueId, &draft);
-  const bool result =
-      entry_finish(id, ImGui::IsItemActive(), changed, draft, value);
-  end_property();
-  return result;
-}
-
-bool inspector_input_int(const char *label, std::int32_t *value) noexcept {
-  begin_property(label);
-  const ImGuiID id = ImGui::GetID(kPropertyValueId);
-  std::int32_t draft = entry_start(id, value);
-  const bool changed =
-      ImGui::InputScalar(kPropertyValueId, ImGuiDataType_S32, &draft);
-  const bool result =
-      entry_finish(id, ImGui::IsItemActive(), changed, draft, value);
-  end_property();
-  return result;
-}
-
-bool inspector_input_uint(const char *label, std::uint32_t *value) noexcept {
-  begin_property(label);
-  const ImGuiID id = ImGui::GetID(kPropertyValueId);
-  std::uint32_t draft = entry_start(id, value);
-  const bool changed =
-      ImGui::InputScalar(kPropertyValueId, ImGuiDataType_U32, &draft);
-  const bool result =
-      entry_finish(id, ImGui::IsItemActive(), changed, draft, value);
-  end_property();
-  return result;
-}
-
 bool inspector_drag_float(const char *label, float *value, float speed,
                           float min, float max, const char *format) noexcept {
-  begin_property(label);
-  const ImGuiID id = ImGui::GetID(kPropertyValueId);
-  float draft = entry_start(id, value);
-  const bool changed =
-      ImGui::DragFloat(kPropertyValueId, &draft, speed, min, max, format);
-  const bool result = entry_finish(id, ImGui::TempInputIsActive(id), changed,
-                                   draft, value);
-  end_property();
-  return result;
+  const float pace =
+      (speed > 0.0F) ? speed : speed_for(static_cast<double>(*value));
+  return drag_scalar(label, ImGuiDataType_Float, value,
+                     ScalarDrag<float>{pace, min, max, format});
+}
+
+bool inspector_drag_int(const char *label, std::int32_t *value) noexcept {
+  return drag_scalar(
+      label, ImGuiDataType_S32, value,
+      whole_number_drag(*value, std::numeric_limits<std::int32_t>::min()));
+}
+
+bool inspector_drag_uint(const char *label, std::uint32_t *value) noexcept {
+  return drag_scalar(label, ImGuiDataType_U32, value,
+                     whole_number_drag<std::uint32_t>(*value, 0U));
+}
+
+bool inspector_saved_float(const char *label, float *value,
+                           const DragRange &range,
+                           const char *format) noexcept {
+  return drag_scalar(
+      label, ImGuiDataType_Float, value,
+      ScalarDrag<float>{range.speed, range.min, range.max, format, false});
+}
+
+bool inspector_saved_index(const char *label, std::int32_t *value) noexcept {
+  ScalarDrag<std::int32_t> drag = whole_number_drag<std::int32_t>(*value, 0);
+  drag.live = false;
+  return drag_scalar(label, ImGuiDataType_S32, value, drag);
 }
 
 namespace {
@@ -465,74 +522,91 @@ bool slider_track(float *value, float min, float max, float width) noexcept {
                       theme_color_u32(tokens.track), half);
   list->AddRectFilled(ImVec2(left, y - half), ImVec2(x, y + half),
                       theme_color_u32(current_accent_colors().base), half);
-  list->AddCircleFilled(ImVec2(x, y), knob, IM_COL32_WHITE);
-  list->AddCircle(ImVec2(x, y), knob, theme_color_u32(tokens.hairlineStrong), 0,
+  list->AddCircleFilled(ImVec2(x, y), knob, ImGui::GetColorU32(IM_COL32_WHITE));
+  list->AddCircle(ImVec2(x, y), knob, theme_color_u32(tokens.textTertiary), 0,
                   editor_px(1.0F));
   return result;
 }
 
+/// How wide a slider with its box is in a row wider than a panel's.
+constexpr float kSliderWidth = 320.0F;
+
+/// Starts `label`'s property row for a slider: the row's value is capped
+/// before the group opens, inside which a row is measured from the group.
+void begin_slider_row(const char *label) noexcept {
+  begin_property(label);
+  cap_value_width(kSliderWidth);
+  ImGui::BeginGroup();
+}
+
+/// Ends the row begin_slider_row started, its track and box one item.
+void end_slider_row() noexcept {
+  ImGui::EndGroup();
+  end_property();
+}
+
+/// A slider's track across the row, leaving the end of it to a box with
+/// the value, which is drawn next.
+bool slider_track_and_box(float *value, float min, float max) noexcept {
+  const float width = ImGui::CalcItemWidth();
+  const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+  const float box = std::min(editor_px(64.0F), width * 0.4F);
+  const bool slid = slider_track(value, min, max, width - box - gap);
+  ImGui::SameLine(0.0F, gap);
+  ImGui::SetNextItemWidth(box);
+  return slid;
+}
+
 } // namespace
+
+bool inspector_slider_int(const char *label, std::int32_t *value,
+                          std::int32_t min, std::int32_t max,
+                          const char *format) noexcept {
+  begin_slider_row(label);
+  const std::int32_t before = *value;
+  const auto lowest = static_cast<float>(min);
+  const auto highest = static_cast<float>(max);
+  auto shown = static_cast<float>(before);
+  if (slider_track_and_box(&shown, lowest, highest)) {
+    *value = static_cast<std::int32_t>(std::lround(shown));
+  }
+  if (drag_scalar(
+          "##box", ImGuiDataType_S32, value,
+          ScalarDrag<std::int32_t>{std::max((highest - lowest) / 200.0F, 0.05F),
+                                   min, max, format})) {
+    // ImGui holds a scrub to the ends, and not what is typed.
+    *value = std::clamp(*value, min, max);
+  }
+  end_slider_row();
+  return *value != before;
+}
 
 bool inspector_slider_float(const char *label, float *value, float min,
                             float max, const char *format) noexcept {
-  begin_property(label);
-  // A labelled row is a track and a box holding the value, as the Facet
-  // mockup and macOS set a slider out; a segment of a lettered field has
-  // no room for both and stays one ImGui slider.
-  const bool labelled = ImGui::FindRenderedTextEnd(label) != label;
-  bool result = false;
-  if (labelled) {
-    const float width = ImGui::CalcItemWidth();
-    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
-    const float box = std::min(editor_px(64.0F), width * 0.4F);
-    const bool slid = slider_track(value, min, max, width - box - gap);
-    ImGui::SameLine(0.0F, gap);
-    ImGui::SetNextItemWidth(box);
-    const bool typed = inspector_drag_float("##box", value,
-                                            (max - min) / 200.0F, min, max,
-                                            format);
-    result = slid || typed;
-  } else {
-    const ImGuiID id = ImGui::GetID(kPropertyValueId);
-    float draft = entry_start(id, value);
-    const bool changed =
-        ImGui::SliderFloat(kPropertyValueId, &draft, min, max, format);
-    result = entry_finish(id, ImGui::TempInputIsActive(id), changed, draft,
-                          value);
-  }
-  end_property();
-  return result;
+  begin_slider_row(label);
+  const bool slid = slider_track_and_box(value, min, max);
+  const bool typed = inspector_drag_float("##box", value, (max - min) / 200.0F,
+                                          min, max, format);
+  end_slider_row();
+  return slid || typed;
 }
 
 bool inspector_combo(const char *label, int *index, const char *const *names,
                      int count) noexcept {
   begin_property(label);
+  cap_value_width(kChoiceWidth);
   const bool changed = combo(kPropertyValueId, index, names, count);
   end_property();
   return changed;
 }
 
-bool inspector_input_floats(const char *label, float *values, int count,
-                            ComponentLetters letters) noexcept {
-  char sample[32] = {};
-  format_sample("%.3f", sample, sizeof(sample));
-  return draw_lettered(
-      label, count, letters, sample, [&](int i, float) noexcept {
-        return inspector_input_float("##component", &values[i]);
-      });
-}
-
 bool inspector_drag_floats(const char *label, float *values, int count,
                            ComponentLetters letters, const DragRange &range,
                            const char *format) noexcept {
-  char sample[32] = {};
-  format_sample(format, sample, sizeof(sample));
   return draw_lettered(
-      label, count, letters, sample, [&](int i, float inset) noexcept {
-        char padded[80] = {};
-        lettered_format(format, inset, padded, sizeof(padded));
+      label, count, letters, kVectorSamples, [&](int i) noexcept {
         return inspector_drag_float("##component", &values[i], range.speed,
-                                    range.min, range.max, padded);
+                                    range.min, range.max, format);
       });
 }
 
@@ -540,21 +614,6 @@ bool inspector_drag_float3(const char *label, float *values, float speed,
                            float min, float max, const char *format) noexcept {
   return inspector_drag_floats(label, values, 3, ComponentLetters::Xyzw,
                                DragRange{speed, min, max}, format);
-}
-
-bool inspector_slider_float3(const char *label, float *values, float min,
-                             float max, const char *format) noexcept {
-  char sample[32] = {};
-  format_sample(format, sample, sizeof(sample));
-  return draw_lettered(label, 3, ComponentLetters::Xyzw, sample,
-                       [&](int i, float inset) noexcept {
-                         char padded[80] = {};
-                         lettered_format(format, inset, padded,
-                                         sizeof(padded));
-                         return inspector_slider_float("##component",
-                                                       &values[i], min, max,
-                                                       padded);
-                       });
 }
 
 bool inspector_linear_color3(const char *label, float *linear,
@@ -565,6 +624,30 @@ bool inspector_linear_color3(const char *label, float *linear,
 bool inspector_linear_color4(const char *label, float *linear,
                              int flags) noexcept {
   return linear_color_field(label, linear, 4, flags);
+}
+
+bool inspector_input_float(const char *label, float *value) noexcept {
+  return inspector_drag_float(label, value);
+}
+
+bool inspector_input_int(const char *label, std::int32_t *value) noexcept {
+  return inspector_drag_int(label, value);
+}
+
+bool inspector_input_uint(const char *label, std::uint32_t *value) noexcept {
+  return inspector_drag_uint(label, value);
+}
+
+bool inspector_input_floats(const char *label, float *values, int count,
+                            ComponentLetters letters) noexcept {
+  return inspector_drag_floats(label, values, count, letters, DragRange{});
+}
+
+bool inspector_slider_float3(const char *label, float *values, float min,
+                             float max, const char *format) noexcept {
+  return inspector_drag_floats(label, values, 3, ComponentLetters::Xyzw,
+                               DragRange{(max - min) / 200.0F, min, max},
+                               format);
 }
 
 } // namespace engine::editor

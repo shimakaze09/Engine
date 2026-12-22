@@ -17,6 +17,7 @@
 #include "engine/core/string_util.h"
 
 #include "editor_facet_controls.h"
+#include "editor_facet_menus.h"
 #include "editor_hub_gallery.h"
 #include "editor_recent_projects.h"
 #include "editor_session.h"

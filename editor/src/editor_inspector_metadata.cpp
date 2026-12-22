@@ -2,6 +2,7 @@
 // tables and the pure Euler/layer-name helpers declared in
 // editor_inspector_metadata.h.
 
+#include "editor_facet_combos.h"
 #include "editor_inspector_metadata.h"
 
 #include <cstdio>

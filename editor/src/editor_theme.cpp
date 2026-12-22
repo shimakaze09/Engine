@@ -27,6 +27,8 @@ constexpr const char *kAccentKey = "Accent=";
 
 // Each value is checked by engine_unit_editor_theme: text tokens at 4.5:1
 // and graphic tokens at 3:1 on canvas, panel, raised, control and hover.
+// What is drawn on glass reads as well over a black and over a white
+// scene, so glass can be no clearer than it is.
 constexpr ThemeTokens kDark{
     .canvas = 0x0E0F11FFU,
     .panel = 0x17181BFFU,
@@ -41,7 +43,7 @@ constexpr ThemeTokens kDark{
     .textSecondary = 0xA3A4ABFFU,
     .textTertiary = 0x95969EFFU,
     .icon = 0xB4B5BCFFU,
-    .glass = 0x17181C9EU,
+    .glass = 0x17181CEEU,
     .glassBorder = 0xFFFFFF1FU,
     .success = 0x3DD68CFFU,
     .warning = 0xF5B83DFFU,
@@ -72,7 +74,7 @@ constexpr ThemeTokens kLight{
     .textSecondary = 0x4B4C54FFU,
     .textTertiary = 0x626369FFU,
     .icon = 0x4A4B52FFU,
-    .glass = 0xFAFAFCA8U,
+    .glass = 0xFAFAFCEEU,
     .glassBorder = 0xFFFFFFBFU,
     .success = 0x188A4EFFU,
     .warning = 0xA36B05FFU,
@@ -288,8 +290,8 @@ ImVec4 theme_color_vec4(ThemeColor color) noexcept {
 }
 
 ImU32 theme_color_u32(ThemeColor color) noexcept {
-  return IM_COL32(channel(color, 24U), channel(color, 16U), channel(color, 8U),
-                  channel(color, 0U));
+  return ImGui::GetColorU32(IM_COL32(channel(color, 24U), channel(color, 16U),
+                                     channel(color, 8U), channel(color, 0U)));
 }
 
 const ThemeTokens &current_theme_tokens() noexcept {
@@ -360,16 +362,14 @@ void paint_controls(ImGuiStyle &style, const ThemeTokens &t,
   set(ImGuiCol_ResizeGripHovered, a.soft);
   set(ImGuiCol_ResizeGripActive, a.base);
   set(ImGuiCol_InputTextCursor, t.text);
-  // The selected tab merges into its panel; the focused panel's tab
-  // carries the accent line.
+  // A tab is its label on the card: mark_front_tabs underlines the one in
+  // front, whose fill would end short of the panel it stands for.
   set(ImGuiCol_TabHovered, t.hover);
   set(ImGuiCol_Tab, kClear);
-  // The shown tab sits on a control pill in its card's tab row, as a
-  // segmented control's chosen segment does.
-  set(ImGuiCol_TabSelected, t.control);
+  set(ImGuiCol_TabSelected, kClear);
   set(ImGuiCol_TabSelectedOverline, kClear);
   set(ImGuiCol_TabDimmed, kClear);
-  set(ImGuiCol_TabDimmedSelected, t.control);
+  set(ImGuiCol_TabDimmedSelected, kClear);
   set(ImGuiCol_TabDimmedSelectedOverline, kClear);
 }
 
@@ -429,7 +429,9 @@ void apply_theme_metrics(ImGuiStyle &style) noexcept {
   style.ChildBorderSize = 1.0F;
   style.PopupRounding = 12.0F;
   style.PopupBorderSize = 1.0F;
-  style.FramePadding = ImVec2(8.0F, 5.0F);
+  // A field or button is 23 pixels tall, as Windows sets its own, over a
+  // 15 pixel line of text.
+  style.FramePadding = ImVec2(8.0F, 4.0F);
   style.FrameRounding = 6.0F;
   style.FrameBorderSize = 0.0F;
   style.ItemSpacing = ImVec2(8.0F, 6.0F);
@@ -446,6 +448,11 @@ void apply_theme_metrics(ImGuiStyle &style) noexcept {
   style.TabBarOverlineSize = 0.0F;
   // The canvas between docked panels, so each reads as a card.
   style.DockingSeparatorSize = 6.0F;
+  // A titled rule between groups is a hairline, as every other rule is.
+  style.SeparatorTextBorderSize = 1.0F;
+  // A tab that can be closed has its own close button; the one ImGui adds
+  // at the end of the row would close every tab in it.
+  style.DockingNodeHasCloseButton = false;
 }
 
 void register_editor_theme() noexcept {

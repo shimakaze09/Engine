@@ -22,6 +22,7 @@
 #include "imgui.h"
 
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_widgets.h"
 #include "editor_panels_asset_document.h"
 #include "editor_particle_edit.h"

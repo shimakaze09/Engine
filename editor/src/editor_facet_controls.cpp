@@ -1,6 +1,7 @@
 // Implements Facet's shared controls (editor_facet_controls.h).
 
 #include "editor_facet_controls.h"
+#include "editor_facet_tooltip.h"
 
 #include "editor_fonts.h"
 #include "editor_session.h"
@@ -9,14 +10,15 @@
 #include "imgui_internal.h"
 
 #include "engine/core/app_icon.h"
-#include "engine/core/string_util.h"
 
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
+#include <utility>
 
 namespace engine::editor {
 
@@ -58,14 +60,16 @@ bool symbol_button(const SymbolButton &button) noexcept {
   // The symbol keeps Facet's 16 at scale 1 inside the frame's padding.
   const float glyph = std::min(editor_px(16.0F),
                                side - (ImGui::GetStyle().FramePadding.y * 2.0F));
+  // A disabled region fades the buttons in it, as every control; one turned
+  // off by itself has a fade of its own.
   ImVec4 inkColor = theme_color_vec4(ink);
-  inkColor.w *= button.enabled ? 1.0F : 0.6F;
+  inkColor.w *= button.enabled ? ImGui::GetStyle().Alpha : 0.6F;
   draw_symbol(list, button.symbol,
               ImVec2(min.x + ((side - glyph) * 0.5F),
                      min.y + ((side - glyph) * 0.5F)),
               glyph, ImGui::ColorConvertFloat4ToU32(inkColor));
   if ((button.tooltip != nullptr) && (button.tooltip[0] != '\0')) {
-    ImGui::SetItemTooltip("%s", button.tooltip);
+    show_item_tooltip("%s", button.tooltip);
   }
   return clicked && button.enabled;
 }
@@ -107,6 +111,66 @@ void draw_icon_tile(ImDrawList *list, ImVec2 min, float side) noexcept {
 }
 
 } // namespace
+
+float draw_cut_text(const char *text, const char *end, ImVec2 at, float right,
+                    const ImVec4 &color) noexcept {
+  // Without an end ImGui stops at "##", as in a label.
+  const char *const last = (end != nullptr) ? end : text + std::strlen(text);
+  const ImVec2 size = ImGui::CalcTextSize(text, last);
+  ImGui::PushStyleColor(ImGuiCol_Text, color);
+  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), at,
+                            ImVec2(right, at.y + size.y), right, text, last,
+                            &size);
+  ImGui::PopStyleColor();
+  return std::min(at.x + size.x, right);
+}
+
+void quiet_note(const char *text, ThemeTone tone) noexcept {
+  ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(tone));
+  ImGui::TextWrapped("%s", text);
+  ImGui::PopStyleColor();
+}
+
+bool chip(const char *text, bool first, bool removable) noexcept {
+  const float height = ImGui::GetFrameHeight();
+  const float line = ImGui::GetFontSize();
+  const float pad = ImGui::GetStyle().FramePadding.x;
+  const float cross = removable ? std::round(line * 0.75F) : 0.0F;
+  const float tail = removable ? (cross + editor_px(4.0F)) : 0.0F;
+  const float room = ImGui::GetContentRegionAvail().x;
+  const float width =
+      std::min(ImGui::CalcTextSize(text).x + (pad * 2.0F) + tail, room);
+  const float gap = editor_px(4.0F);
+  const float right = ImGui::GetCursorScreenPos().x + room;
+  if (!first && ((ImGui::GetItemRectMax().x + gap + width) <= right)) {
+    ImGui::SameLine(0.0F, gap);
+  }
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  ImGui::PushID(text);
+  const bool clicked =
+      ImGui::InvisibleButton("##chip", ImVec2(width, height)) && removable;
+  ImGui::PopID();
+  const bool lit = removable && ImGui::IsItemHovered();
+  const ThemeTokens &t = current_theme_tokens();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const ImVec2 max(min.x + width, min.y + height);
+  const float rounding = ImGui::GetStyle().FrameRounding;
+  list->AddRectFilled(min, max, theme_color_u32(t.track), rounding);
+  if (lit) {
+    list->AddRect(min, max, theme_color_u32(t.textTertiary), rounding, 0,
+                  std::max(1.0F, editor_px(1.0F)));
+  }
+  static_cast<void>(draw_cut_text(
+      text, nullptr, ImVec2(min.x + pad, min.y + ((height - line) * 0.5F)),
+      max.x - tail - editor_px(2.0F), theme_color_vec4(t.text)));
+  if (removable) {
+    draw_symbol(list, Symbol::Close,
+                ImVec2(max.x - pad - cross + editor_px(2.0F),
+                       min.y + ((height - cross) * 0.5F)),
+                cross, theme_color_u32(lit ? t.text : t.icon));
+  }
+  return clicked;
+}
 
 void draw_app_icon(ImDrawList *list, ImVec2 at, float size) noexcept {
   // On whole pixels, so the strokes that cover whole pixels at this size do.
@@ -194,10 +258,12 @@ void end_capsule() noexcept {
   list->ChannelsMerge();
 }
 
+float toolbar_rule_width() noexcept { return editor_px(9.0F); }
+
 void toolbar_rule() noexcept {
   const float height = ImGui::GetFrameHeight();
   const ImVec2 at = ImGui::GetCursorScreenPos();
-  const float width = editor_px(9.0F);
+  const float width = toolbar_rule_width();
   ImGui::Dummy(ImVec2(width, height));
   const float x = at.x + (width * 0.5F);
   ImGui::GetWindowDrawList()->AddLine(
@@ -210,11 +276,35 @@ namespace {
 /// The room between a segment's label and its count.
 float count_gap() noexcept { return editor_px(5.0F); }
 
+/// The side of the symbol a segment draws in its label's place.
+float segment_glyph() noexcept { return editor_px(15.0F); }
+
+/// Draws what a segment `height` pixels tall names itself by at `at`, its
+/// left end on the text's line: `symbol`, or without one `label`. Returns
+/// the width drawn.
+float draw_segment_face(ImVec2 at, float height, const char *label,
+                        Symbol symbol, ImU32 ink) noexcept {
+  const char *labelEnd = ImGui::FindRenderedTextEnd(label);
+  ImGui::LogText(" %.*s", static_cast<int>(labelEnd - label), label);
+  if (symbol == Symbol::Count) {
+    ImGui::GetWindowDrawList()->AddText(at, ink, label, labelEnd);
+    return ImGui::CalcTextSize(label, labelEnd).x;
+  }
+  const float glyph = segment_glyph();
+  const float top = at.y - ImGui::GetStyle().FramePadding.y;
+  draw_symbol(ImGui::GetWindowDrawList(), symbol,
+              ImVec2(at.x, top + ((height - glyph) * 0.5F)), glyph, ink);
+  show_item_tooltip("%.*s", static_cast<int>(labelEnd - label), label);
+  return glyph;
+}
+
 } // namespace
 
-bool segment_toggle(const char *label, bool *on, const char *count) noexcept {
+bool segment_toggle(const char *label, bool *on, const char *count,
+                    Symbol symbol) noexcept {
   const ImVec2 min = ImGui::GetCursorScreenPos();
-  const ImVec2 size(segment_width(label, count), ImGui::GetFrameHeight());
+  const ImVec2 size(segment_width(label, count, symbol),
+                    ImGui::GetFrameHeight());
   const bool clicked = ImGui::InvisibleButton(label, size);
   const bool hovered = ImGui::IsItemHovered();
   const bool held = ImGui::IsItemActive();
@@ -237,25 +327,24 @@ bool segment_toggle(const char *label, bool *on, const char *count) noexcept {
     list->AddRectFilled(min, ImVec2(min.x + size.x, min.y + size.y),
                         theme_color_u32(fill), style.FrameRounding);
   }
-  const char *labelEnd = ImGui::FindRenderedTextEnd(label);
-  list->AddText(
-      ImVec2(min.x + style.FramePadding.x, min.y + style.FramePadding.y),
-      theme_color_u32(*on ? a.text : t.textSecondary), label, labelEnd);
-  ImGui::LogText(" %.*s", static_cast<int>(labelEnd - label), label);
+  const ImVec2 face(min.x + style.FramePadding.x, min.y + style.FramePadding.y);
+  const float drawn =
+      draw_segment_face(face, size.y, label, symbol,
+                        theme_color_u32(*on ? a.text : t.textSecondary));
   if ((count != nullptr) && (count[0] != '\0')) {
-    list->AddText(ImVec2(min.x + style.FramePadding.x +
-                             ImGui::CalcTextSize(label, labelEnd).x +
-                             count_gap(),
-                         min.y + style.FramePadding.y),
+    list->AddText(ImVec2(face.x + drawn + count_gap(), face.y),
                   theme_color_u32(t.textTertiary), count);
     ImGui::LogText(" %s", count);
   }
   return clicked;
 }
 
-float segment_width(const char *label, const char *count) noexcept {
-  float width = ImGui::CalcTextSize(label, nullptr, true).x +
-                (ImGui::GetStyle().FramePadding.x * 2.0F);
+float segment_width(const char *label, const char *count,
+                    Symbol symbol) noexcept {
+  float width =
+      ((symbol == Symbol::Count) ? ImGui::CalcTextSize(label, nullptr, true).x
+                                 : segment_glyph()) +
+      (ImGui::GetStyle().FramePadding.x * 2.0F);
   if ((count != nullptr) && (count[0] != '\0')) {
     width += count_gap() + ImGui::CalcTextSize(count).x;
   }
@@ -281,7 +370,7 @@ bool draw_search_clear(const char *id, char *text) noexcept {
               ImVec2(min.x + inset, min.y + inset), glyph,
               theme_color_u32(ImGui::IsItemHovered() ? tokens.text
                                                      : tokens.textTertiary));
-  ImGui::SetItemTooltip("Clear");
+  show_item_tooltip("Clear");
   if (clicked) {
     text[0] = '\0';
   }
@@ -291,7 +380,8 @@ bool draw_search_clear(const char *id, char *text) noexcept {
 } // namespace
 
 bool search_field(const char *id, const char *hint, char *text,
-                  std::size_t capacity, float width) noexcept {
+                  std::size_t capacity, float width,
+                  const char *tooltip) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
   const float glyph = editor_px(14.0F);
   const ImVec2 min = ImGui::GetCursorScreenPos();
@@ -307,6 +397,9 @@ bool search_field(const char *id, const char *hint, char *text,
   bool changed = ImGui::InputTextWithHint(id, hint, text, capacity,
                                           ImGuiInputTextFlags_EscapeClearsAll);
   ImGui::PopStyleVar();
+  if ((tooltip != nullptr) && !ImGui::IsItemActive()) {
+    show_item_tooltip("%s", tooltip);
+  }
   const float height = ImGui::GetItemRectSize().y;
   draw_symbol(ImGui::GetWindowDrawList(), Symbol::Search,
               ImVec2(min.x + style.FramePadding.x,
@@ -371,6 +464,17 @@ ImU32 row_ink(bool selected, ThemeColor rest) noexcept {
   return theme_color_u32(selected ? current_accent_colors().onBase : rest);
 }
 
+void draw_row_chevron(ImVec2 at, float height, bool open, ImU32 ink) noexcept {
+  const float slot = ImGui::GetFontSize();
+  const float side = slot * 0.75F;
+  draw_symbol(
+      ImGui::GetWindowDrawList(),
+      open ? Symbol::ChevronDown : Symbol::ChevronRight,
+      ImVec2(at.x + ImGui::GetStyle().FramePadding.x + ((slot - side) * 0.5F),
+             at.y + ((height - side) * 0.5F)),
+      side, ink);
+}
+
 void end_rows() noexcept {
   ImGui::PopStyleColor(3);
   ImGui::GetWindowDrawList()->ChannelsMerge();
@@ -422,54 +526,6 @@ bool nav_row(Symbol symbol, const char *label, bool selected,
 
 namespace {
 
-/// The card being drawn: where it starts, the right edge it ends at, what
-/// its rows' right edge was before it narrowed them, and how many property
-/// rows it holds so far. Main thread only, like ImGui.
-struct CardState final {
-  int depth = 0;
-  CardRows spread = CardRows::Close;
-  ImVec2 min{};
-  float maxX = 0.0F;
-  float savedWorkMaxX = 0.0F;
-  float savedContentMaxX = 0.0F;
-  int rows = 0;
-};
-CardState g_card{};
-
-/// Its own splitter, as the Entities and Assets rows use the draw list's,
-/// so a card around such a list never nests one split inside the other.
-ImDrawListSplitter g_cardSplitter{};
-
-float card_inset() noexcept { return editor_px(10.0F); }
-
-/// The room above a card's first row and below its last, past the item
-/// spacing each of those has already.
-float card_padding() noexcept {
-  return editor_px((g_card.spread == CardRows::Apart) ? 6.0F : 2.0F);
-}
-
-/// A hairline above every property row of a card but its first, midway
-/// between the two.
-void separate_card_row() noexcept {
-  if ((g_card.depth != 1) || (g_card.rows++ == 0)) {
-    return;
-  }
-  // Rows spread apart have an empty line of their own between them, with
-  // the item spacing on either side of it.
-  const float line =
-      (g_card.spread == CardRows::Apart) ? editor_px(4.0F) : 0.0F;
-  float room = ImGui::GetStyle().ItemSpacing.y;
-  if (line > 0.0F) {
-    ImGui::Dummy(ImVec2(0.0F, line));
-    room = (room * 2.0F) + line;
-  }
-  const float middle = room * 0.5F;
-  const float y = std::round(ImGui::GetCursorScreenPos().y - middle);
-  ImGui::GetWindowDrawList()->AddLine(
-      ImVec2(g_card.min.x + card_inset(), y), ImVec2(g_card.maxX, y),
-      theme_color_u32(current_theme_tokens().hairline));
-}
-
 /// Draws a dashed line from `a` to `b`, `dash` on and `gap` off.
 void dashed_line(ImDrawList *list, ImVec2 a, ImVec2 b, ImU32 color,
                  float dash, float gap) noexcept {
@@ -518,96 +574,6 @@ void dashed_rect(ImDrawList *list, ImVec2 min, ImVec2 max, ImU32 color,
 
 } // namespace
 
-void begin_card(CardRows rows) noexcept {
-  if (g_card.depth++ > 0) {
-    return;
-  }
-  g_card.spread = rows;
-  ImGuiWindow *window = ImGui::GetCurrentWindow();
-  g_card.min = ImGui::GetCursorScreenPos();
-  g_card.maxX = g_card.min.x + ImGui::GetContentRegionAvail().x;
-  g_card.savedWorkMaxX = window->WorkRect.Max.x;
-  g_card.savedContentMaxX = window->ContentRegionRect.Max.x;
-  g_card.rows = 0;
-  g_cardSplitter.Split(window->DrawList, 2);
-  g_cardSplitter.SetCurrentChannel(window->DrawList, 1);
-  ImGui::Dummy(ImVec2(0.0F, card_padding()));
-  ImGui::Indent(card_inset());
-  // The rows' own right edge, so a row's value ends inside the card.
-  window->WorkRect.Max.x = g_card.maxX - card_inset();
-  window->ContentRegionRect.Max.x = g_card.maxX - card_inset();
-}
-
-void end_card() noexcept {
-  if ((g_card.depth == 0) || (--g_card.depth > 0)) {
-    return;
-  }
-  ImGuiWindow *window = ImGui::GetCurrentWindow();
-  ImGui::Unindent(card_inset());
-  window->WorkRect.Max.x = g_card.savedWorkMaxX;
-  window->ContentRegionRect.Max.x = g_card.savedContentMaxX;
-  // The last row's item spacing, which the cursor is past, and the padding
-  // make the same room here as above the first row.
-  const float bottom = ImGui::GetCursorScreenPos().y + card_padding();
-  ImGui::Dummy(ImVec2(0.0F, card_padding()));
-  g_cardSplitter.SetCurrentChannel(window->DrawList, 0);
-  const ThemeTokens &tokens = current_theme_tokens();
-  const float rounding = editor_px(8.0F);
-  const ImVec2 max(g_card.maxX, bottom);
-  window->DrawList->AddRectFilled(g_card.min, max,
-                                  theme_color_u32(tokens.raised), rounding);
-  window->DrawList->AddRect(g_card.min, max, theme_color_u32(tokens.hairline),
-                            rounding);
-  g_cardSplitter.Merge(window->DrawList);
-}
-
-bool toggle_switch(const char *id, bool *on) noexcept {
-  const float frame = ImGui::GetFrameHeight();
-  const float height = std::round(frame * 0.72F);
-  const float width = std::round(height * 1.75F);
-  const float avail = ImGui::GetContentRegionAvail().x;
-  if (avail > width) {
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + avail - width);
-  }
-  const ImVec2 at = ImGui::GetCursorScreenPos();
-  const bool clicked = ImGui::InvisibleButton(id, ImVec2(width, frame));
-  if (clicked) {
-    *on = !*on;
-  }
-  ImGui::LogText("%s", *on ? "[x]" : "[ ]");
-  // The knob eases to its side over about a tenth of a second.
-  ImGuiStorage *storage = ImGui::GetStateStorage();
-  const ImGuiID key = ImGui::GetItemID();
-  const float target = *on ? 1.0F : 0.0F;
-  float t = storage->GetFloat(key, target);
-  const float step = ImGui::GetIO().DeltaTime * 10.0F;
-  t = (t < target) ? std::min(target, t + step) : std::max(target, t - step);
-  storage->SetFloat(key, t);
-
-  const ThemeTokens &tokens = current_theme_tokens();
-  const ImVec2 min(at.x, at.y + std::round((frame - height) * 0.5F));
-  const ImVec2 max(min.x + width, min.y + height);
-  const ImU32 track = ImGui::IsItemHovered()
-                          ? theme_color_u32(tokens.hairlineStrong)
-                          : theme_color_u32(tokens.track);
-  ImDrawList *list = ImGui::GetWindowDrawList();
-  list->AddRectFilled(min, max, track, height * 0.5F);
-  if (t > 0.0F) {
-    const ImU32 accent = theme_color_u32(current_accent_colors().base);
-    list->AddRectFilled(min, max,
-                        (accent & ~IM_COL32_A_MASK) |
-                            (static_cast<ImU32>(255.0F * t)
-                             << IM_COL32_A_SHIFT),
-                        height * 0.5F);
-  }
-  const float inset = editor_px(2.0F);
-  const float radius = (height * 0.5F) - inset;
-  const float x = min.x + inset + radius + (t * (width - (2.0F * (inset + radius))));
-  list->AddCircleFilled(ImVec2(x, min.y + (height * 0.5F)), radius,
-                        IM_COL32_WHITE);
-  return clicked;
-}
-
 bool dashed_button(const char *label) noexcept {
   const float width = ImGui::GetContentRegionAvail().x;
   const float height = ImGui::GetFrameHeight() + editor_px(6.0F);
@@ -640,123 +606,50 @@ bool dashed_button(const char *label) noexcept {
 
 namespace {
 
-/// The widest property label `window` drew last frame that fitted beside
-/// its value, after counting `labelWidth` into this frame's when it is no
-/// wider than `limit`: the column every row of the window lines its value
-/// up behind, as Unity's Inspector lines up every component's values
-/// behind one label width. A label past the limit sits above its value
-/// and leaves the column to the rest.
-float shared_label_column(ImGuiWindow *window, float labelWidth,
-                          float limit) noexcept {
-  ImGuiStorage &storage = window->StateStorage;
-  const ImGuiID frameKey = ImHashStr("##facet_label_frame", 0U, window->ID);
-  const ImGuiID widestKey = ImHashStr("##facet_label_widest", 0U, window->ID);
-  const ImGuiID columnKey = ImHashStr("##facet_label_column", 0U, window->ID);
-  const int frame = ImGui::GetFrameCount();
-  if (storage.GetInt(frameKey, -1) != frame) {
-    storage.SetInt(frameKey, frame);
-    storage.SetFloat(columnKey, storage.GetFloat(widestKey, 0.0F));
-    storage.SetFloat(widestKey, 0.0F);
+/// Draws `text` centred on the panel's width, wrapped a margin inside it,
+/// in `ink`.
+void centred_lines(const char *text, ThemeColor ink) noexcept {
+  const float margin = editor_px(16.0F);
+  const float left = ImGui::GetCursorPosX();
+  const float width = ImGui::GetContentRegionAvail().x;
+  const float room = std::max(1.0F, width - (margin * 2.0F));
+  ImGui::PushStyleColor(ImGuiCol_Text, theme_color_vec4(ink));
+  const char *end = text + std::strlen(text);
+  for (const char *line = text; line < end;) {
+    // At least one whole character, however narrow the panel.
+    const char *next = ImGui::GetFont()->CalcWordWrapPosition(
+        ImGui::GetFontSize(), line, end, room);
+    ImGui::SetCursorPosX(
+        left +
+        std::max(margin, (width - ImGui::CalcTextSize(line, next).x) * 0.5F));
+    ImGui::TextUnformatted(line, next);
+    line = next;
+    while ((line < end) && (*line == ' ')) {
+      ++line;
+    }
   }
-  if (labelWidth <= limit) {
-    storage.SetFloat(widestKey,
-                     std::max(storage.GetFloat(widestKey, 0.0F), labelWidth));
-  }
-  return storage.GetFloat(columnKey, 0.0F);
+  ImGui::PopStyleColor();
 }
 
 } // namespace
 
-void begin_property(const char *label, float minValueWidth) noexcept {
-  ImGui::PushID(label);
-  const char *end = ImGui::FindRenderedTextEnd(label);
-  if (end == label) {
-    return;
+void empty_state(Symbol symbol, const char *title, const char *hint) noexcept {
+  const ThemeTokens &t = current_theme_tokens();
+  const ImVec2 room = ImGui::GetContentRegionAvail();
+  const float glyph = editor_px(28.0F);
+  const float text = ImGui::GetTextLineHeightWithSpacing() * 3.0F;
+  // A third of the way down reads as the panel's middle.
+  const float above = (room.y - glyph - text) * 0.33F;
+  ImGui::Dummy(ImVec2(0.0F, std::clamp(above, 0.0F, editor_px(120.0F))));
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  ImGui::Dummy(ImVec2(room.x, glyph));
+  draw_symbol(ImGui::GetWindowDrawList(), symbol,
+              ImVec2(at.x + ((room.x - glyph) * 0.5F), at.y), glyph,
+              theme_color_u32(t.textTertiary));
+  centred_lines(title, t.textSecondary);
+  if ((hint != nullptr) && (hint[0] != '\0')) {
+    centred_lines(hint, t.textTertiary);
   }
-  separate_card_row();
-  const ImGuiStyle &style = ImGui::GetStyle();
-  const float available = ImGui::GetContentRegionAvail().x;
-  const ImVec2 size = ImGui::CalcTextSize(label, end);
-  const float labelWidth = size.x + style.ItemSpacing.x;
-  // Unity's Inspector gives its labels about two fifths of the row; here
-  // the column widens to the window's widest label, up to half the row,
-  // so no label is cut short, and a label that will not fit beside its
-  // value sits above it instead, as a narrow panel's vectors do.
-  const float preferred =
-      std::clamp(available * 0.4F, editor_px(84.0F), editor_px(160.0F));
-  const float limit = std::max(preferred, available * 0.5F);
-  const float shared =
-      shared_label_column(ImGui::GetCurrentWindow(), labelWidth, limit);
-  const float twoColumn = std::max(preferred, std::min(shared, limit));
-  const bool stacked = (labelWidth > twoColumn) ||
-                       ((available - twoColumn) < minValueWidth);
-  const float column = stacked ? available : twoColumn;
-  const float height = ImGui::GetFrameHeight();
-  const ImVec2 min = ImGui::GetCursorScreenPos();
-  ImGui::Dummy(ImVec2(column, height));
-  const bool hovered = ImGui::IsItemHovered();
-  const float textMax = min.x + column - style.ItemSpacing.x;
-  ImGui::PushStyleColor(ImGuiCol_Text,
-                        theme_color_vec4(current_theme_tokens().textSecondary));
-  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(),
-                            ImVec2(min.x, min.y + style.FramePadding.y),
-                            ImVec2(textMax, min.y + height), textMax, label,
-                            end, &size);
-  ImGui::PopStyleColor();
-  if (hovered && ((min.x + size.x) > textMax)) {
-    ImGui::SetTooltip("%.*s", static_cast<int>(end - label), label);
-  }
-  if (stacked) {
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + editor_px(12.0F));
-  } else {
-    ImGui::SameLine(0.0F, 0.0F);
-  }
-  ImGui::SetNextItemWidth(-FLT_MIN);
-}
-
-void end_property() noexcept { ImGui::PopID(); }
-
-void nice_label(const char *name, char *out, std::size_t capacity) noexcept {
-  if ((out == nullptr) || (capacity == 0U)) {
-    return;
-  }
-  out[0] = '\0';
-  if (name == nullptr) {
-    return;
-  }
-  const auto upper = [](char c) noexcept { return (c >= 'A') && (c <= 'Z'); };
-  const auto lower = [](char c) noexcept { return (c >= 'a') && (c <= 'z'); };
-  const auto digit = [](char c) noexcept { return (c >= '0') && (c <= '9'); };
-  std::size_t length = 0U;
-  const auto put = [&](char c) noexcept {
-    if ((length + 1U) < capacity) {
-      out[length++] = c;
-    }
-  };
-  bool wordStart = true;
-  char previous = '\0';
-  for (const char *at = name; *at != '\0'; ++at) {
-    const char c = *at;
-    if (c == '_') {
-      wordStart = length > 0U;
-      previous = c;
-      continue;
-    }
-    // A capital starts a word after a lower-case letter, and ends an
-    // acronym when a lower-case letter follows it; a number starts one
-    // after a letter, and keeps a capital after it ("speed2D" reads
-    // "Speed 2D").
-    const bool capitalBreak =
-        upper(c) && (lower(previous) || (upper(previous) && lower(at[1])));
-    const bool numberBreak = digit(c) && (lower(previous) || upper(previous));
-    if ((length > 0U) && (wordStart || capitalBreak || numberBreak)) {
-      put(' ');
-    }
-    put(((length == 0U) || wordStart) ? core::ascii_upper(c) : c);
-    wordStart = false;
-    previous = c;
-  }
-  out[length] = '\0';
 }
 
 namespace {
@@ -764,63 +657,72 @@ namespace {
 /// The glyph a section header's symbol is drawn at.
 float header_glyph() noexcept { return editor_px(16.0F); }
 
-/// The label a section header shows: spaces that clear its chevron and
-/// symbol, then `label`, then "###" and `label` again, so the padding never
-/// changes which state is read. A label too long for `out` is shown
-/// unpadded rather than cut, since a cut label would read another
-/// section's state.
-const char *padded_header_label(const char *label, char *out,
-                                std::size_t size) noexcept {
-  // A framed leaf draws its label from the frame's padding, where an arrow
-  // would be; the chevron takes that slot, the symbol follows a padding
-  // later, and the label's leading spaces clear both.
-  const float labelOffset = ImGui::GetFontSize() +
-                            ImGui::GetStyle().FramePadding.x + header_glyph() +
-                            editor_px(6.0F);
-  const int pad = label_pad_spaces(labelOffset);
-  const int written =
-      std::snprintf(out, size, "%*s%s###%s", pad, "", label, label);
-  return ((written >= 0) && (static_cast<std::size_t>(written) < size))
-             ? out
-             : label;
+/// The room between a header and what follows it, its own rows or the
+/// header after it when it is closed.
+float header_gap() noexcept { return std::round(editor_px(4.0F)); }
+
+/// Where the window keeps the height the cursor had after the header drawn
+/// last in it.
+ImGuiID header_end_key() noexcept {
+  return ImHashStr("##facet_header_end", 0U, ImGui::GetCurrentWindow()->ID);
 }
 
-/// Draws the header just drawn's hairline, its chevron and its symbol,
-/// from the cursor x the header started at.
-void draw_header_marks(float cursorX, Symbol symbol, bool open) noexcept {
-  const ImGuiStyle &style = ImGui::GetStyle();
+/// Opens the room above a header that parts its section from the one
+/// before: more than there is below it, so a header reads as its own
+/// rows'. One at its window's top, or right under a closed one, needs none.
+void part_section() noexcept {
+  const ImGuiWindow *window = ImGui::GetCurrentWindow();
+  const bool first =
+      window->DC.CursorPos.y <= (window->DC.CursorStartPos.y + 1.0F);
+  const float above =
+      ImGui::GetStateStorage()->GetFloat(header_end_key(), -1.0F);
+  if (!first && (ImGui::GetCursorPosY() != above)) {
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round(editor_px(8.0F)));
+  }
+}
+
+/// Sets the cursor where what follows the header just drawn starts. The
+/// window's own cursor is moved, as ImGui wants an item after one set
+/// through its call and a closed header may be the last thing drawn.
+void end_header() noexcept {
+  ImGui::GetCurrentWindow()->DC.CursorPos.y +=
+      header_gap() - ImGui::GetStyle().ItemSpacing.y;
+  ImGui::GetStateStorage()->SetFloat(header_end_key(), ImGui::GetCursorPosY());
+}
+
+/// Draws the chevron, symbol and label of the header just drawn, from the
+/// cursor x it started at. The label is in the title face and cut where a
+/// control laid over the row's end begins.
+void draw_header_face(float cursorX, const char *label, Symbol symbol,
+                      bool open) noexcept {
   const ThemeTokens &t = current_theme_tokens();
-  const ImVec2 min = ImGui::GetItemRectMin();
-  const ImVec2 max = ImGui::GetItemRectMax();
-  const float height = max.y - min.y;
-  ImDrawList *list = ImGui::GetWindowDrawList();
-  list->AddLine(ImVec2(min.x, min.y), ImVec2(max.x, min.y),
-                theme_color_u32(t.hairline));
-  const float chevronSlot = ImGui::GetFontSize();
-  const float chevronX = cursorX + style.FramePadding.x;
-  const float chevron = chevronSlot * 0.75F;
-  draw_symbol(list, open ? Symbol::ChevronDown : Symbol::ChevronRight,
-              ImVec2(chevronX + ((chevronSlot - chevron) * 0.5F),
-                     min.y + ((height - chevron) * 0.5F)),
-              chevron, theme_color_u32(t.textTertiary));
+  const float top = ImGui::GetItemRectMin().y;
+  const float height = ImGui::GetItemRectSize().y;
+  const float right = ImGui::GetItemRectMax().x - height;
+  draw_row_chevron(ImVec2(cursorX, top), height, open,
+                   theme_color_u32(t.textTertiary));
   const float glyph = header_glyph();
-  draw_symbol(list, symbol,
-              ImVec2(chevronX + chevronSlot + style.FramePadding.x,
-                     min.y + ((height - glyph) * 0.5F)),
-              glyph, theme_color_u32(t.icon));
+  const float symbolX = cursorX + ImGui::GetTreeNodeToLabelSpacing();
+  draw_symbol(ImGui::GetWindowDrawList(), symbol,
+              ImVec2(symbolX, top + ((height - glyph) * 0.5F)), glyph,
+              theme_color_u32(t.icon));
+  push_title_font();
+  static_cast<void>(
+      draw_cut_text(label, ImGui::FindRenderedTextEnd(label),
+                    ImVec2(symbolX + glyph + editor_px(6.0F),
+                           top + ((height - ImGui::GetFontSize()) * 0.5F)),
+                    right, ImGui::GetStyleColorVec4(ImGuiCol_Text)));
+  pop_title_font();
 }
 
 } // namespace
 
 bool section_header(const char *label, Symbol symbol,
                     bool defaultOpen) noexcept {
-  // The label in the title face, measured in it too, so its padding clears
-  // the symbol exactly.
-  push_title_font();
-  char shown[256] = {};
-  const char *text = padded_header_label(label, shown, sizeof(shown));
+  part_section();
+  ImGui::PushID(label);
   ImGuiStorage *storage = ImGui::GetStateStorage();
-  const ImGuiID id = ImGui::GetID(text);
+  const ImGuiID id = ImGui::GetID("##header");
   bool open = storage->GetBool(id, defaultOpen);
 
   const ThemeTokens &t = current_theme_tokens();
@@ -828,16 +730,22 @@ bool section_header(const char *label, Symbol symbol,
   ImGui::PushStyleColor(ImGuiCol_HeaderHovered, theme_color_vec4(t.hover));
   ImGui::PushStyleColor(ImGuiCol_HeaderActive,
                         theme_color_vec4(t.segmentOn));
-  // A framed leaf: ImGui draws the row and the label, and opening is ours.
-  // The label is placed from the cursor, while the frame reaches a little
-  // past it.
+  // A framed leaf with no label: ImGui draws the row, and opening is ours.
+  // A label it drew would widen the panel's content by all of itself.
+  // A caller may lay a control over the row's end, whose clicks are not the
+  // row's: the flag a tree node has for that reaches only the node's own
+  // press, not IsItemClicked, which opens the section here.
   const float cursorX = ImGui::GetCursorScreenPos().x;
+  ImGui::SetNextItemAllowOverlap();
+  // ImGui widens a framed node by half the window's padding at each side;
+  // with none of it the row is as wide as the card under it.
+  ImGuiWindow *window = ImGui::GetCurrentWindow();
+  const float padding = std::exchange(window->WindowPadding.x, 0.0F);
   static_cast<void>(ImGui::TreeNodeEx(
-      text, ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_Leaf |
-                 ImGuiTreeNodeFlags_NoTreePushOnOpen |
-                 ImGuiTreeNodeFlags_SpanAvailWidth |
-                 ImGuiTreeNodeFlags_AllowOverlap));
-  pop_title_font();
+      "##header", ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_Leaf |
+                      ImGuiTreeNodeFlags_NoTreePushOnOpen |
+                      ImGuiTreeNodeFlags_SpanAvailWidth));
+  window->WindowPadding.x = padding;
   ImGui::PopStyleColor(3);
   if (ImGui::IsItemClicked(ImGuiMouseButton_Left) ||
       (ImGui::IsItemFocused() &&
@@ -846,109 +754,9 @@ bool section_header(const char *label, Symbol symbol,
     open = !open;
     storage->SetBool(id, open);
   }
-  draw_header_marks(cursorX, symbol, open);
-  return open;
-}
-
-float combo_chevron_room() noexcept {
-  return (ImGui::GetFontSize() * 0.75F) +
-         (ImGui::GetStyle().FramePadding.x * 2.0F);
-}
-
-bool begin_combo(const char *id, const char *preview,
-                 ImGuiComboFlags flags) noexcept {
-  // The frame is measured before ImGui begins the menu, which would make
-  // the menu the current window; the face goes on the field's own window.
-  ImDrawList *list = ImGui::GetWindowDrawList();
-  const ImVec2 min = ImGui::GetCursorScreenPos();
-  const ImVec2 max(min.x + ImGui::CalcItemWidth(),
-                   min.y + ImGui::GetFrameHeight());
-  const bool open =
-      ImGui::BeginCombo(id, "", flags | ImGuiComboFlags_NoArrowButton);
-  const float glyph = ImGui::GetFontSize() * 0.75F;
-  const float pad = ImGui::GetStyle().FramePadding.x;
-  const float chevron = max.x - pad - glyph;
-  draw_symbol(list, Symbol::ChevronDown,
-              ImVec2(chevron, min.y + ((max.y - min.y - glyph) * 0.5F)), glyph,
-              ImGui::GetColorU32(theme_color_u32(current_theme_tokens().icon)));
-  if (preview != nullptr) {
-    const float textMax = chevron - editor_px(4.0F);
-    ImGui::RenderTextEllipsis(
-        list, ImVec2(min.x + pad, min.y + ImGui::GetStyle().FramePadding.y),
-        ImVec2(textMax, max.y), textMax, preview, nullptr, nullptr);
-  }
-  return open;
-}
-
-bool combo(const char *id, int *index, const char *const *names,
-           int count) noexcept {
-  const bool valid = (*index >= 0) && (*index < count);
-  bool changed = false;
-  if (!begin_combo(id, valid ? names[*index] : "")) {
-    return false;
-  }
-  for (int i = 0; i < count; ++i) {
-    ImGui::PushID(i);
-    const bool chosen = i == *index;
-    if (ImGui::Selectable(names[i], chosen) && !chosen) {
-      *index = i;
-      changed = true;
-    }
-    if (chosen && ImGui::IsWindowAppearing()) {
-      ImGui::SetItemDefaultFocus();
-    }
-    ImGui::PopID();
-  }
-  ImGui::EndCombo();
-  return changed;
-}
-
-namespace {
-
-/// The run of spaces a menu row passes ImGui as its icon, so ImGui keeps a
-/// symbol column as wide as a symbol in every row of the menu.
-const char *menu_gutter() noexcept {
-  static char gutter[72] = {};
-  const int spaces = label_pad_spaces(ImGui::GetFontSize());
-  std::memset(gutter, ' ', static_cast<std::size_t>(spaces));
-  gutter[spaces] = '\0';
-  return gutter;
-}
-
-/// Draws `symbol` on `list` in the symbol column of the menu row that
-/// started at `row`, on the line its label is written on.
-void draw_menu_symbol(ImDrawList *list, Symbol symbol, ImVec2 row,
-                      float iconOffset, bool enabled) noexcept {
-  const float glyph = ImGui::GetFontSize() * 0.9F;
-  const ThemeTokens &t = current_theme_tokens();
-  draw_symbol(list, symbol,
-              ImVec2(row.x + iconOffset,
-                     row.y + ((ImGui::GetFontSize() - glyph) * 0.5F)),
-              glyph, theme_color_u32(enabled ? t.icon : t.textTertiary));
-}
-
-} // namespace
-
-bool menu_item(Symbol symbol, const char *label, const char *shortcut,
-               bool checked, bool enabled) noexcept {
-  ImGuiWindow *window = ImGui::GetCurrentWindow();
-  const ImVec2 row = window->DC.CursorPos;
-  const float iconOffset = static_cast<float>(window->DC.MenuColumns.OffsetIcon);
-  const bool clicked =
-      ImGui::MenuItemEx(label, menu_gutter(), shortcut, checked, enabled);
-  draw_menu_symbol(window->DrawList, symbol, row, iconOffset, enabled);
-  return clicked;
-}
-
-bool begin_menu(Symbol symbol, const char *label, bool enabled) noexcept {
-  // Measured, and drawn on the parent's list, before an open submenu
-  // makes its own window current.
-  ImGuiWindow *window = ImGui::GetCurrentWindow();
-  const ImVec2 row = window->DC.CursorPos;
-  const float iconOffset = static_cast<float>(window->DC.MenuColumns.OffsetIcon);
-  ImDrawList *list = window->DrawList;
-  const bool open = ImGui::BeginMenuEx(label, menu_gutter(), enabled);
-  draw_menu_symbol(list, symbol, row, iconOffset, enabled);
+  draw_header_face(cursorX, label, symbol, open);
+  end_header();
+  ImGui::PopID();
   return open;
 }
 

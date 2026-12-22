@@ -237,7 +237,7 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         name="the menu field",
-        owner="editor/src/editor_facet_controls.cpp",
+        owner="editor/src/editor_facet_combos.cpp",
         # ImGui's own combo is what a copy looks like: it ends its frame in
         # a filled arrow block, so the Inspector's menus, the top bar's
         # speed and the import settings each read in a different hand from

@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
 #include "editor_reference_pickers.h"
 #include "editor_script_properties.h"
 #include "editor_session.h"

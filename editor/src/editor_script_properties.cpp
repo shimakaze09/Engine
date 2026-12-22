@@ -8,6 +8,8 @@
 #include "editor_commands.h"
 #include "editor_component_registry.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_combos.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_widgets.h"
 #include "editor_reference_pickers.h"
 #include "editor_session.h"

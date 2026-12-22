@@ -1,8 +1,9 @@
 // Verifies Facet's shared controls (editor/src/editor_facet_controls.h) on
 // headless ImGui frames: a symbol button reports a click only while it is
-// enabled; a section header starts in its default state, opens and closes
-// on a click, keeps that state per label, and still toggles with a label
-// too long to pad; a property row puts its label in the left column and
+// enabled, and fades with a region that is turned off; a section header
+// starts in its default state, opens and closes on a click, keeps that state
+// per label, and still toggles with a label too long to pad; a property row
+// puts its label in the left column and
 // its value from there to the row's end, and a "##" row only the value;
 // a window's rows line their values up behind its widest label, up to
 // half the row, so no label is cut short, and a label wider than that
@@ -26,6 +27,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
@@ -37,7 +39,10 @@
 #include "../test_harness.h"
 #include "editor_component_registry.h"
 #include "editor_entity_symbol.h"
+#include "editor_facet_combos.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_menus.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_widgets.h"
 #include "editor_panels_inspector_generic.h"
 #include "editor_symbols.h"
@@ -124,7 +129,7 @@ bool click(ImVec2 at, const ProbeOptions &options,
 }
 
 void check_controls() noexcept {
-  // Longer than the header's padded label holds, so it is shown unpadded.
+  // Several times as long as the window is wide.
   std::string longLabel(300U, 'x');
   ProbeOptions options{};
   options.longLabel = longLabel.c_str();
@@ -150,6 +155,38 @@ void check_controls() noexcept {
   check(frame.longOpen, "a section with a long label opens by default");
   click(frame.longCenter, options, &frame);
   check(!frame.longOpen, "a section with a long label still toggles");
+  check(ImGui::FindWindowByName("Probe")->ScrollMax.x == 0.0F,
+        "and its label, cut, makes the window no wider");
+}
+
+/// How opaque a symbol button's symbol is drawn, up to 255, in a region
+/// that is on or turned off.
+unsigned symbol_opacity(bool regionOn) noexcept {
+  ImGui::NewFrame();
+  ImGui::Begin("Probe");
+  ImGui::BeginDisabled(!regionOn);
+  const ImDrawList *const list = ImGui::GetWindowDrawList();
+  const int first = list->VtxBuffer.Size;
+  SymbolButton button{};
+  button.id = "##faded";
+  button.symbol = Symbol::Gear;
+  static_cast<void>(symbol_button(button));
+  unsigned strongest = 0U;
+  for (int i = first; i < list->VtxBuffer.Size; ++i) {
+    const ImU32 color = list->VtxBuffer[i].col;
+    strongest = std::max(strongest, (color >> IM_COL32_A_SHIFT) & 0xFFU);
+  }
+  ImGui::EndDisabled();
+  ImGui::End();
+  ImGui::Render();
+  return strongest;
+}
+
+void check_symbol_fade() noexcept {
+  const auto faded = static_cast<unsigned>(
+      std::lround(ImGui::GetStyle().DisabledAlpha * 255.0F));
+  check((symbol_opacity(true) == 255U) && (symbol_opacity(false) == faded),
+        "a region turned off fades its symbol buttons as its text");
 }
 
 std::string nice(const char *name) {
@@ -356,8 +393,8 @@ void check_component_letters() noexcept {
   static_cast<void>(inspector_drag_float3("Offset", values, 0.1F, 0.0F, 0.0F));
   const ImVec2 threeMin = ImGui::GetItemRectMin();
   const ImVec2 threeMax = ImGui::GetItemRectMax();
-  static_cast<void>(
-      inspector_input_floats("Plane", values, 4, ComponentLetters::Xyzw));
+  static_cast<void>(inspector_drag_floats("Plane", values, 4,
+                                          ComponentLetters::Xyzw, DragRange{}));
   const ImVec2 fourMax = ImGui::GetItemRectMax();
   ImGui::End();
   ImGui::Render();
@@ -380,8 +417,8 @@ void check_narrow_fit() noexcept {
   const float right =
       ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
   float values[4] = {};
-  static_cast<void>(
-      inspector_input_floats("Plane", values, 4, ComponentLetters::Xyzw));
+  static_cast<void>(inspector_drag_floats("Plane", values, 4,
+                                          ComponentLetters::Xyzw, DragRange{}));
   const ImVec2 fourMax = ImGui::GetItemRectMax();
   ImGui::End();
   ImGui::Render();
@@ -724,6 +761,7 @@ int main() {
   paint_editor_theme();
 
   check_controls();
+  check_symbol_fade();
   check_labels();
   check_property_rows();
   check_label_column();

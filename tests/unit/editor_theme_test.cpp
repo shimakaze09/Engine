@@ -1,10 +1,11 @@
 // Verifies Facet's theme (editor/src/editor_theme.h): every text token
 // meets 4.5:1 and every graphic token 3:1 on each surface in both themes,
-// every accent keeps white text at 4.5:1 and its text colour at 4.5:1;
-// theme and accent names round-trip and unknown ones are refused; the
-// mapping paints every ImGui colour slot; the layout file keeps the
-// choice; and a changed cvar repaints the style once, while an unknown
-// name leaves it alone.
+// and on the Scene view's glass over a black and a white scene; every
+// accent keeps white text at 4.5:1 and its text colour at 4.5:1; theme
+// and accent names round-trip and unknown ones are refused; the mapping
+// paints every ImGui colour slot; the layout file keeps the choice; and a
+// changed cvar repaints the style once, while an unknown name leaves it
+// alone.
 
 #include "editor_theme.h"
 
@@ -19,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <initializer_list>
 
 namespace {
 
@@ -102,6 +104,50 @@ void check_token_contrast(engine::tests::TestContext &t) noexcept {
       t.check((a.soft & 0xFFU) < 0xFFU, "the soft accent is translucent");
       t.check((a.soft & 0xFFFFFF00U) == (a.base & 0xFFFFFF00U),
               "the soft accent is the base colour");
+    }
+  }
+}
+
+/// `top` drawn over the opaque `bottom`, as its alpha blends it.
+ThemeColor over(ThemeColor top, ThemeColor bottom) noexcept {
+  const float alpha = static_cast<float>(top & 0xFFU) / 255.0F;
+  ThemeColor out = 0xFFU;
+  for (const unsigned shift : {24U, 16U, 8U}) {
+    const auto above = static_cast<float>((top >> shift) & 0xFFU);
+    const auto below = static_cast<float>((bottom >> shift) & 0xFFU);
+    const float mixed = below + ((above - below) * alpha);
+    out |= static_cast<ThemeColor>(std::lround(mixed)) << shift;
+  }
+  return out;
+}
+
+/// What is drawn on the Scene view's glass reads over the darkest and the
+/// brightest scene there is: the glass lets some of the scene through, so
+/// neither is the glass's own colour.
+void check_glass_contrast(engine::tests::TestContext &t) noexcept {
+  for (const EditorTheme theme : kThemes) {
+    const ThemeTokens &k = theme_tokens(theme);
+    const char *name = engine::editor::editor_theme_name(theme);
+    t.check((k.glass & 0xFFU) < 0xFFU, "the glass is translucent");
+    for (const ThemeColor scene : {0x000000FFU, 0xFFFFFFFFU}) {
+      const ThemeColor ground = over(k.glass, scene);
+      bool textOk = true;
+      for (const ThemeColor color : {k.text, k.textSecondary, k.textTertiary}) {
+        textOk = textOk && (contrast_ratio(color, ground) >= 4.5F);
+      }
+      for (std::uint8_t i = 0U; i < kEditorAccentCount; ++i) {
+        // A tool that is on: its accent's text on its soft fill.
+        const AccentColors a =
+            accent_colors(static_cast<EditorAccent>(i), theme);
+        textOk =
+            textOk && (contrast_ratio(a.text, over(a.soft, ground)) >= 4.5F);
+      }
+      t.check(textOk, name);
+      bool graphicsOk = true;
+      for (const ThemeColor color : {k.icon, k.axisX, k.axisY, k.axisZ}) {
+        graphicsOk = graphicsOk && (contrast_ratio(color, ground) >= 3.0F);
+      }
+      t.check(graphicsOk, name);
     }
   }
 }
@@ -266,6 +312,7 @@ int main() {
   static_cast<void>(engine::core::initialize_logging());
   check_contrast_definition(t);
   check_token_contrast(t);
+  check_glass_contrast(t);
   check_names(t);
   check_mapping(t);
   check_preference(t);

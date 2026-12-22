@@ -69,7 +69,12 @@ engine_add_module_library(engine_editor
     src/editor_preferences.cpp
     src/editor_symbols.cpp
     src/editor_entity_symbol.cpp
+    src/editor_facet_combos.cpp
     src/editor_facet_controls.cpp
+    src/editor_facet_menus.cpp
+    src/editor_facet_properties.cpp
+    src/editor_facet_tooltip.cpp
+    src/editor_number_field.cpp
     src/editor_chrome.cpp
     src/editor_dialog.cpp
     src/editor_document_prompts.cpp

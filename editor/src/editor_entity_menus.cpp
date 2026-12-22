@@ -7,6 +7,7 @@
 #include "imgui.h"
 
 #include "editor_facet_controls.h"
+#include "editor_facet_menus.h"
 #include "editor_session.h"
 #include "editor_symbols.h"
 #include "engine/core/string_util.h"

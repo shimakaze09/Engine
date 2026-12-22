@@ -5,6 +5,7 @@
 
 #include "editor_commands.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
