@@ -100,13 +100,24 @@ std::size_t shader_program_capacity() noexcept;
 // Call once per frame.
 void check_shader_reload() noexcept;
 
-/// Writes "<dir>/bgfx/cooked/<file>" for the source at `sourcePath`: the
-/// stem every cooked file of that source shares, its binaries
-/// ("<stem>.<variant>.<profile>.bin") and, for an authored surface, the
-/// cook's index ("<stem>.index"). False when it does not fit `capacity`.
-/// Cannot fail otherwise; allocates nothing.
+/// The folder beside a shader source that holds its cooked files.
+inline constexpr const char *kCookedShaderFolder = "bgfx/cooked";
+/// What follows a cooked surface's stem in the name of its index.
+inline constexpr const char *kCookedSurfaceIndexSuffix = ".index";
+
+/// Writes "<dir>/bgfx/cooked/<file>" for the source at `sourcePath`, a VFS
+/// path or an OS one with either separator: the stem every cooked file of
+/// that source shares, its binaries ("<stem>.<variant>.<profile>.bin")
+/// and, for an authored surface, the cook's index. False when it does not
+/// fit `capacity`. Cannot fail otherwise; allocates nothing.
 bool cooked_shader_base_path(const char *sourcePath, char *out,
                              std::size_t capacity) noexcept;
+
+/// Writes the path of the index the cook of the authored surface at
+/// `surfacePath` writes after every binary: the cook's primary output,
+/// which its stamp sits beside. Fails as cooked_shader_base_path does.
+bool cooked_surface_index_path(const char *surfacePath, char *out,
+                               std::size_t capacity) noexcept;
 
 /// Monotonic count of successful program (re)links. Caches that store
 /// device program handles or resolved ShaderParams snapshot this and

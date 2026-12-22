@@ -109,23 +109,11 @@ bool read_index(const char *text, std::size_t size,
   return true;
 }
 
-/// "<dir>/bgfx/cooked/<file>.index": the surface cook's index for the
-/// surface at `surfacePath`; false when it does not fit.
-bool index_path(const char *surfacePath, char *out,
-                std::size_t capacity) noexcept {
-  char base[512] = {};
-  if (!cooked_shader_base_path(surfacePath, base, sizeof(base))) {
-    return false;
-  }
-  const int written = std::snprintf(out, capacity, "%s.index", base);
-  return (written > 0) && (static_cast<std::size_t>(written) < capacity);
-}
-
 /// Reads `surfacePath`'s declarations into `out`; null, or why not.
 const char *read_declarations(const char *surfacePath,
                               ReadDeclarations *out) noexcept {
   char path[512] = {};
-  if (!index_path(surfacePath, path, sizeof(path))) {
+  if (!cooked_surface_index_path(surfacePath, path, sizeof(path))) {
     return "its cook's index path does not fit";
   }
   char *text = nullptr;

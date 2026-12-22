@@ -17,6 +17,7 @@
 
 #include "engine/core/atomic_file.h"
 #include "engine/core/file_read.h"
+#include "engine/renderer/shader_system.h"
 #include "importer.h"
 #include "surface_parameters.h"
 
@@ -25,10 +26,6 @@ namespace {
 
 /// The engine fragment source a surface is wrapped by.
 constexpr const char *kForwardSource = "pbr.fs.sc";
-
-/// The folder beside a surface its cook writes to, where the shader
-/// system looks for a program's cooked stages.
-constexpr const char *kCookedFolder = "bgfx/cooked";
 
 /// The define that has the forward pass include the authored fragment,
 /// as authored_surface.sh on the include path.
@@ -55,10 +52,12 @@ std::vector<std::vector<std::string>> surface_variants() {
 }
 
 /// "<dir>/bgfx/cooked/<file>": where the shader system looks for the
-/// cooked stages of a program whose source is `inputPath`.
+/// cooked stages of a program whose source is `inputPath`
+/// (renderer::cooked_shader_base_path), at any length of path.
 std::filesystem::path cooked_base(const char *inputPath) {
   const std::filesystem::path source(inputPath);
-  return source.parent_path() / kCookedFolder / source.filename();
+  return source.parent_path() / renderer::kCookedShaderFolder /
+         source.filename();
 }
 
 /// No import setting changes a surface's cook; its profiles join the key
@@ -151,7 +150,8 @@ bool read_declarations(const char *path,
 CookResult cook_surface(const CookRequest &request) {
   CookResult result{};
   const std::filesystem::path base = cooked_base(request.inputPath);
-  const std::filesystem::path index = base.string() + ".index";
+  const std::filesystem::path index =
+      base.string() + renderer::kCookedSurfaceIndexSuffix;
   if (std::filesystem::path(request.outputPath).lexically_normal() !=
       index.lexically_normal()) {
     std::fprintf(stderr,
@@ -203,7 +203,7 @@ const Importer kSurfaceImporter{"surface",
                                 &cook_surface,
                                 true,
                                 true,
-                                kCookedFolder,
+                                renderer::kCookedShaderFolder,
                                 false};
 
 } // namespace engine::tools

@@ -754,15 +754,28 @@ bool cooked_shader_base_path(const char *sourcePath, char *out,
   if ((sourcePath == nullptr) || (out == nullptr) || (capacity == 0U)) {
     return false;
   }
-  const char *slash = std::strrchr(sourcePath, '/');
-  const std::size_t dirLength =
-      (slash != nullptr) ? static_cast<std::size_t>(slash - sourcePath) + 1U
-                         : 0U;
-  const char *file = (slash != nullptr) ? (slash + 1U) : sourcePath;
-  const int written =
-      std::snprintf(out, capacity, "%.*sbgfx/cooked/%s",
-                    static_cast<int>(dirLength), sourcePath, file);
+  const char *file = sourcePath;
+  for (const char *at = sourcePath; *at != '\0'; ++at) {
+    if ((*at == '/') || (*at == '\\')) {
+      file = at + 1;
+    }
+  }
+  const int written = std::snprintf(out, capacity, "%.*s%s/%s",
+                                    static_cast<int>(file - sourcePath),
+                                    sourcePath, kCookedShaderFolder, file);
   return (written > 0) && (static_cast<std::size_t>(written) < capacity);
+}
+
+bool cooked_surface_index_path(const char *surfacePath, char *out,
+                               std::size_t capacity) noexcept {
+  if (!cooked_shader_base_path(surfacePath, out, capacity)) {
+    return false;
+  }
+  const std::size_t length = std::strlen(out);
+  const int written = std::snprintf(out + length, capacity - length, "%s",
+                                    kCookedSurfaceIndexSuffix);
+  return (written > 0) &&
+         (static_cast<std::size_t>(written) < (capacity - length));
 }
 
 void check_shader_reload() noexcept {
