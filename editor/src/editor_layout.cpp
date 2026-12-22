@@ -160,6 +160,11 @@ bool editor_layout_save() noexcept {
   if (ImGui::GetCurrentContext() == nullptr) {
     return false;
   }
+  // Until the splash ends, the window and the panels have its size; stored,
+  // that would be the size the next session opens at.
+  if (core::platform_splash_shown()) {
+    return false;
+  }
   if (g_loadFailed) {
     if (!g_refusalLogged) {
       g_refusalLogged = true;
@@ -220,8 +225,9 @@ void editor_layout_save_if_dirty() noexcept {
   if (ImGui::GetCurrentContext() == nullptr) {
     return;
   }
+  // Behind the splash nothing is stored, so the flag waits for its end.
   ImGuiIO &io = ImGui::GetIO();
-  if (!io.WantSaveIniSettings) {
+  if (!io.WantSaveIniSettings || core::platform_splash_shown()) {
     return;
   }
   // Cleared whether or not the write succeeds: a failing destination

@@ -3029,10 +3029,13 @@ set_tests_properties(engine_integration_renderer_backend_failure PROPERTIES
     ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 
 # A project opens behind the editor's loading screen, which names each
-# stage and is what first shows the window; the hub shows none.
+# stage and is what first shows the window; the hub shows none. Behind it
+# wait the main window's own size and the panels laid out for it.
 engine_add_test_executable(engine_integration_project_loading_screen
     SOURCES
     project_loading_screen_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
     PRIVATE_DEPS
     engine_runtime
     LABELS

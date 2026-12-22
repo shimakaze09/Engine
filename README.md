@@ -256,7 +256,8 @@ A project opens behind a splash, as Unity's and Unreal's editors open
 theirs: a small window naming the project, the stage the load has reached
 (starting audio, indexing assets, loading materials, opening the scene) and
 a bar of how far it has come. Once the editor has drawn its first frames
-the splash closes and the main window appears at its stored size
+the splash closes and the main window appears at its stored size, or on a
+first launch at its default size with the default panels laid out in it
 (`engine_integration_project_loading_screen`). The hub opens without one.
 
 File > Open Project... and File > Close Project leave the open project for

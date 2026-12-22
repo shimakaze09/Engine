@@ -628,7 +628,10 @@ name each stage of opening a run as it begins
 (`engine/runtime/loading_progress.h`), and the editor bridge's
 `present_loading` draws and presents it on a splash: the window, shown small
 and borderless (`core::platform_begin_splash`) until the editor's first frames
-are drawn, then hidden and revealed again at the main window's geometry.
+are drawn, then hidden, given back its own size and frame, and revealed again
+at the stored geometry or that size. No layout is stored before then, and a
+default one is laid out again in the main window
+(`engine_integration_project_loading_screen`).
 
 ### `player/`
 
