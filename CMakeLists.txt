@@ -710,6 +710,11 @@ add_subdirectory(renderer)
 add_subdirectory(audio)
 add_subdirectory(runtime)
 add_subdirectory(editor)
+# Ahead of the applications, which carry the icon it writes. Whatever
+# ENGINE_BUILD_TOOLS says, because it is a step of their own build.
+if(NOT (ENGINE_TARGET_PLATFORM STREQUAL "Web"))
+    add_subdirectory(tools/app_icon)
+endif()
 add_subdirectory(app)
 add_subdirectory(player)
 

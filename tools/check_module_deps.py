@@ -303,6 +303,8 @@ SANCTIONED_SDL_USERS: dict[str, str] = {
         "the simulated keys and pointer steps, which are SDL events",
     "core/src/platform_window_frame.cpp":
         "SDL's borderless windows and hit testing for the app-drawn frame",
+    "core/src/platform_window_icon.cpp":
+        "the icon a window carries itself, set through SDL",
     "editor/src/editor.cpp": "the ImGui SDL3 backend's one driver",
 }
 

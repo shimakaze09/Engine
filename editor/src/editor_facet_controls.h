@@ -44,9 +44,11 @@ void push_title_font(float scale = 1.0F) noexcept;
 /// Pops what push_title_font pushed.
 void pop_title_font() noexcept;
 
-/// Draws the Facet mark, an accent square with two facets, `side` pixels
-/// square with its corner at `min`. Main thread, inside a frame.
-void draw_facet_mark(ImDrawList *list, ImVec2 min, float side) noexcept;
+/// Draws the engine's icon (engine/core/app_icon.h) `size` pixels square
+/// with its corner at `at`, both taken to whole pixels, in its own colours
+/// whatever the theme and accent, as the taskbar shows it. Main thread,
+/// inside a frame.
+void draw_app_icon(ImDrawList *list, ImVec2 at, float size) noexcept;
 
 /// A button in the accent, for the one action a screen leads with (New
 /// Project, Create): the accent's base fill and its on-colour text.

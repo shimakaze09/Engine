@@ -6,7 +6,7 @@
 # platform (see engine_add_executable_target). Built beside the editor so
 # both find the engine's content and the sample project there.
 engine_add_executable_target(engine_player
-    GUI
+    GUI "Engine Player"
     SOURCES
     main.cpp
     PRIVATE_DEPS

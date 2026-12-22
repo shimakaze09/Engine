@@ -8,6 +8,7 @@
 
 #include "imgui_internal.h"
 
+#include "engine/core/app_icon.h"
 #include "engine/core/string_util.h"
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <iterator>
 
 namespace engine::editor {
 
@@ -74,21 +76,66 @@ void push_title_font(float scale) noexcept {
 
 void pop_title_font() noexcept { ImGui::PopFont(); }
 
-void draw_facet_mark(ImDrawList *list, ImVec2 min, float side) noexcept {
-  const ImVec2 max(min.x + side, min.y + side);
-  list->AddRectFilled(min, max, theme_color_u32(current_accent_colors().base),
-                      side * 0.3F);
-  const auto p = [&](float u, float v) noexcept {
-    return ImVec2(min.x + (u * side), min.y + (v * side));
+namespace {
+
+constexpr ImU32 opaque_rgb(std::uint32_t rgb) noexcept {
+  return IM_COL32((rgb >> 16U) & 0xFFU, (rgb >> 8U) & 0xFFU, rgb & 0xFFU, 255);
+}
+
+ImU32 white_at(float opacity) noexcept {
+  return ImGui::ColorConvertFloat4ToU32(ImVec4(1.0F, 1.0F, 1.0F, opacity));
+}
+
+/// The icon's tile: a rounded square shaded along its gradient.
+void draw_icon_tile(ImDrawList *list, ImVec2 min, float side) noexcept {
+  const int first = list->VtxBuffer.Size;
+  list->AddRectFilled(min, ImVec2(min.x + side, min.y + side), IM_COL32_WHITE,
+                      side * core::app_icon::kCornerRadius);
+  // ImGui mixes from one point to another by how far along the line between
+  // them a vertex is; the line whose length is the inverse of the
+  // gradient's makes that the icon's own x and y weights.
+  constexpr float kLengthSquared =
+      (core::app_icon::kGradientX * core::app_icon::kGradientX) +
+      (core::app_icon::kGradientY * core::app_icon::kGradientY);
+  const ImVec2 end(
+      min.x + ((side * core::app_icon::kGradientX) / kLengthSquared),
+      min.y + ((side * core::app_icon::kGradientY) / kLengthSquared));
+  ImGui::ShadeVertsLinearColorGradientKeepAlpha(
+      list, first, list->VtxBuffer.Size, min, end,
+      opaque_rgb(core::app_icon::kTileLight),
+      opaque_rgb(core::app_icon::kTileDark));
+}
+
+} // namespace
+
+void draw_app_icon(ImDrawList *list, ImVec2 at, float size) noexcept {
+  // On whole pixels, so the strokes that cover whole pixels at this size do.
+  const ImVec2 min(std::round(at.x), std::round(at.y));
+  const float side = std::round(size);
+  draw_icon_tile(list, min, side);
+  // The whole letter at the faintest face's white, then each face brings
+  // its own part up to its white.
+  float base = 1.0F;
+  for (const core::AppIconFacet &facet : core::kAppIconFacets) {
+    base = std::min(base, facet.white);
+  }
+  ImVec2 points[std::size(core::kAppIconOutline)];
+  const auto place = [&](const core::AppIconPoint *from, int count) noexcept {
+    for (int i = 0; i < count; ++i) {
+      points[i] =
+          ImVec2(min.x + (from[i].x * side), min.y + (from[i].y * side));
+    }
   };
-  // The two facets in the accent's on-colour, the far one fainter.
-  const ImU32 on = theme_color_u32(current_accent_colors().onBase);
-  const ImU32 faint = (on & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 97);
-  list->AddTriangleFilled(p(0.225F, 0.225F), p(0.635F, 0.225F),
-                          p(0.225F, 0.635F), faint);
-  list->AddTriangleFilled(p(0.775F, 0.775F), p(0.44F, 0.775F),
-                          p(0.775F, 0.44F),
-                          (on & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 230));
+  constexpr int kOutlineCount =
+      static_cast<int>(std::size(core::kAppIconOutline));
+  place(core::kAppIconOutline, kOutlineCount);
+  list->AddConcavePolyFilled(points, kOutlineCount, white_at(base));
+  for (const core::AppIconFacet &facet : core::kAppIconFacets) {
+    place(facet.points, facet.pointCount);
+    list->AddConvexPolyFilled(
+        points, facet.pointCount,
+        white_at(1.0F - ((1.0F - facet.white) / (1.0F - base))));
+  }
 }
 
 bool primary_button(const char *label) noexcept {

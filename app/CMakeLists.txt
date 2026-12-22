@@ -3,7 +3,7 @@
 # GUI: the editor is a windowed application that runs without a terminal
 # on every desktop platform (see engine_add_executable_target).
 engine_add_executable_target(engine_editor_app
-    GUI
+    GUI "Engine Editor"
     SOURCES
     main.cpp
     PRIVATE_DEPS

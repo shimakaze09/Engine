@@ -4018,8 +4018,20 @@ engine_add_test_executable(engine_unit_editor_entity_clipboard
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_app_icon
+    SOURCES
+    app_icon_test.cpp
+    ${CMAKE_SOURCE_DIR}/tools/app_icon/icon_files.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/tools/app_icon
+    ${ENGINE_STB_INCLUDE_DIR}
+    PRIVATE_DEPS
+    engine_core
+)
+
 # The editor and the player run without a terminal on each desktop
-# platform: read from each target's own build properties.
+# platform, under the engine's icon and a name a person reads: from each
+# target's own build properties and the files it was built into.
 if(TARGET engine_editor_app AND TARGET engine_player
    AND NOT (ENGINE_TARGET_PLATFORM STREQUAL "Web"))
     engine_add_test_executable(engine_unit_app_gui_target
@@ -4028,6 +4040,8 @@ if(TARGET engine_editor_app AND TARGET engine_player
         PRIVATE_DEPS
         engine_core
         COMPILE_DEFINITIONS
+        "ENGINE_APP_FILE=\"$<TARGET_FILE:engine_editor_app>\""
+        "ENGINE_PLAYER_FILE=\"$<TARGET_FILE:engine_player>\""
         "ENGINE_APP_WIN32_EXECUTABLE=$<BOOL:$<TARGET_PROPERTY:engine_editor_app,WIN32_EXECUTABLE>>"
         "ENGINE_APP_MACOSX_BUNDLE=$<BOOL:$<TARGET_PROPERTY:engine_editor_app,MACOSX_BUNDLE>>"
         "ENGINE_APP_DESKTOP_FILE=\"$<TARGET_FILE_DIR:engine_editor_app>/engine_editor_app.desktop\""
@@ -4035,4 +4049,5 @@ if(TARGET engine_editor_app AND TARGET engine_player
         "ENGINE_PLAYER_MACOSX_BUNDLE=$<BOOL:$<TARGET_PROPERTY:engine_player,MACOSX_BUNDLE>>"
         "ENGINE_PLAYER_DESKTOP_FILE=\"$<TARGET_FILE_DIR:engine_player>/engine_player.desktop\""
     )
+    add_dependencies(engine_unit_app_gui_target engine_editor_app engine_player)
 endif()

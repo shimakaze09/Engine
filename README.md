@@ -104,7 +104,7 @@ pinned commit; only SDL3 is looked up locally first.
 - `samples/island/`: the sample game, a project of its own: `island.project` and the scripts, scenes and content under its `assets/`, mounted at `assets/`
 - `engine_assets/`: the engine's own content (shaders and their cook manifest, editor fonts, the web shell, the bootstrap mesh), mounted at `engine/`
 - `tests/`: unit, integration, smoke, benchmark, and CMake configure-rejection tests
-- `tools/`: asset packer (glTF/GLB → `.mesh`, shader-manifest cook, `--init-meta`, `--move`), `engine_validate` content checker, Lua binding generator, content generators, audit gates and their self-tests, CI helpers
+- `tools/`: asset packer (glTF/GLB → `.mesh`, shader-manifest cook, `--init-meta`, `--move`), `engine_validate` content checker, the application icon's writer, Lua binding generator, content generators, audit gates and their self-tests, CI helpers
 - `docs/`: architecture invariants, product vision, decision records
 - `.claude/skills/`: the procedures agents and contributors follow
 - `.github/workflows/`: CI definitions
@@ -231,6 +231,10 @@ Run the app after build:
   without Terminal. The bundle finds the engine content and the sample the
   build copies beside it (`engine_player_executable` runs the player bundle
   that way); the editor on Metal still awaits a Mac observation (#672).
+
+Both applications carry the engine's icon where their platform looks for
+one: in the `.exe`, in the bundle, and in the desktop entry
+(`engine_unit_app_gui_target`).
 
 The editor opens the project named on its command line, either the
 project's directory or its `.project` file (`engine_editor_app

@@ -1,0 +1,30 @@
+// What Windows shows @target@ as: the icon of its file, its window and its
+// taskbar button, and the name Task Manager lists it under. The numbers
+// are the resource compiler's own, written out so that no SDK header is
+// needed.
+
+// The first icon in the file is the one every reader takes.
+1 ICON "@icon@"
+
+1 VERSIONINFO
+FILEVERSION @Engine_VERSION_MAJOR@, @Engine_VERSION_MINOR@, @Engine_VERSION_PATCH@, 0
+PRODUCTVERSION @Engine_VERSION_MAJOR@, @Engine_VERSION_MINOR@, @Engine_VERSION_PATCH@, 0
+FILEOS 0x40004L // Windows NT.
+FILETYPE 0x1L // An application.
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0" // US English, UTF-16.
+        BEGIN
+            VALUE "FileDescription", "@name@"
+            VALUE "FileVersion", "@Engine_VERSION@"
+            VALUE "OriginalFilename", "@target@.exe"
+            VALUE "ProductName", "Engine"
+            VALUE "ProductVersion", "@Engine_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

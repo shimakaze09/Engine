@@ -260,10 +260,10 @@ void draw_hub_title_bar() noexcept {
   const float height = ImGui::GetWindowHeight();
   const float side = editor_px(18.0F);
   const ImVec2 at = ImGui::GetCursorScreenPos();
-  draw_facet_mark(ImGui::GetWindowDrawList(),
-                  ImVec2(at.x + editor_px(4.0F),
-                         ImGui::GetWindowPos().y + ((height - side) * 0.5F)),
-                  side);
+  draw_app_icon(ImGui::GetWindowDrawList(),
+                ImVec2(at.x + editor_px(4.0F),
+                       ImGui::GetWindowPos().y + ((height - side) * 0.5F)),
+                side);
   ImGui::Dummy(ImVec2(side + editor_px(12.0F), 0.0F));
   ImGui::TextDisabled("Engine");
   end_caption_with_controls();

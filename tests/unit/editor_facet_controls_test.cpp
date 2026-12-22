@@ -15,7 +15,8 @@
 // its rows from both edges; a switch flips its value on a click and a dashed
 // button reports its click; and every component the Inspector can show and
 // every asset type the Assets panel lists has a symbol, a component's the same
-// one an entity with only that component shows.
+// one an entity with only that component shows; and the engine's icon fills
+// its own square on whole pixels, in the same colours whatever the accent.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -26,10 +27,12 @@
 #include "imgui_internal.h"
 
 #include <cfloat>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <initializer_list>
 #include <string>
+#include <vector>
 
 #include "../test_harness.h"
 #include "editor_component_registry.h"
@@ -654,6 +657,51 @@ void check_component_symbols() noexcept {
         "a Script section shows the scripted entity's symbol");
 }
 
+/// The vertices one icon put in the foreground list, on a frame of its own.
+std::vector<ImDrawVert> icon_vertices(ImVec2 at, float size) {
+  ImGui::NewFrame();
+  ImDrawList *list = ImGui::GetForegroundDrawList();
+  const int first = list->VtxBuffer.Size;
+  draw_app_icon(list, at, size);
+  std::vector<ImDrawVert> vertices(list->VtxBuffer.Data + first,
+                                   list->VtxBuffer.Data + list->VtxBuffer.Size);
+  ImGui::Render();
+  return vertices;
+}
+
+/// The icon's tile reaches the edges of its square, taken to whole pixels,
+/// plus the half pixel ImGui softens an edge over, and nothing leaves it;
+/// and another accent leaves its colours as they were.
+void check_app_icon() {
+  const std::vector<ImDrawVert> iris =
+      icon_vertices(ImVec2(10.3F, 20.6F), 23.8F);
+  ImVec2 min(FLT_MAX, FLT_MAX);
+  ImVec2 max(-FLT_MAX, -FLT_MAX);
+  for (const ImDrawVert &vertex : iris) {
+    min = ImMin(min, vertex.pos);
+    max = ImMax(max, vertex.pos);
+  }
+  // The corners' arcs come from ImGui's table of sines, which leaves their
+  // ends under a ten-thousandth of a pixel short of the square's edge.
+  const auto on = [](float value, float edge) noexcept {
+    return std::fabs(value - edge) < 1.0e-4F;
+  };
+  check(on(min.x, 9.5F) && on(min.y, 20.5F) && on(max.x, 34.5F) &&
+            on(max.y, 45.5F),
+        "the icon fills its square on whole pixels and stays in it");
+  static_cast<void>(engine::core::cvar_set_string("editor.accent", "ember"));
+  paint_editor_theme();
+  const std::vector<ImDrawVert> ember =
+      icon_vertices(ImVec2(10.3F, 20.6F), 23.8F);
+  static_cast<void>(engine::core::cvar_set_string("editor.accent", "iris"));
+  paint_editor_theme();
+  bool same = !iris.empty() && (iris.size() == ember.size());
+  for (std::size_t i = 0U; same && (i < iris.size()); ++i) {
+    same = iris[i].col == ember[i].col;
+  }
+  check(same, "the icon keeps its colours whatever the accent");
+}
+
 } // namespace
 
 int main() {
@@ -688,6 +736,7 @@ int main() {
   check_component_symbols();
   check_combo();
   check_menu_item();
+  check_app_icon();
 
   ImGui::DestroyContext();
   engine::core::shutdown_cvars();

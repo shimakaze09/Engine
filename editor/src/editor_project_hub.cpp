@@ -592,11 +592,12 @@ void draw_samples_page() noexcept {
   }
 }
 
-/// The Facet mark beside "Engine" over "Project hub", heading the sidebar.
+/// The engine's icon beside "Engine" over "Project hub", heading the
+/// sidebar.
 void draw_hub_brand() noexcept {
   const float side = editor_px(28.0F);
   const ImVec2 at = ImGui::GetCursorScreenPos();
-  draw_facet_mark(ImGui::GetWindowDrawList(), at, side);
+  draw_app_icon(ImGui::GetWindowDrawList(), at, side);
   ImGui::SetCursorScreenPos(ImVec2(at.x + side + editor_px(10.0F),
                                    at.y + (side * 0.5F) -
                                        ImGui::GetTextLineHeight()));

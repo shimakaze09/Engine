@@ -675,9 +675,10 @@ window filling its monitor's work area, the taskbar left shown and two pixels
 kept for one that auto-hides, the maximize button named to Windows for Windows
 11's snap layouts, and DWM's shadow and rounded corners:
 `engine_unit_platform_window_frame`,
-`engine_unit_platform_window_frame_window`), and the OS services that do not
-use SDL -- environment, random bytes, process memory, console attach, temp and
-save directories -- in `platform_os_windows.cpp` or `platform_os_posix.cpp`,
+`engine_unit_platform_window_frame_window`), the icon a window is given on
+Linux, where it carries its own, in `platform_window_icon.cpp`, and the OS services that do not use SDL --
+environment, random bytes, process memory, console attach, temp and save
+directories -- in `platform_os_windows.cpp` or `platform_os_posix.cpp`,
 whichever CMake selects; paths, the capability row per platform (Windows,
 Linux, macOS, web, iOS, Android: main-loop ownership, threads, audio unlock,
 whether the main thread may block, touch), the typed native window a render
@@ -696,7 +697,9 @@ registration winning through `console_register_replacing`:
 JSON, atomic and durable file writes, job system, allocators, profiler,
 reflection, entity handle, service locator, `AssetGuid`/`AssetRef` value types,
 mesh and animation asset formats, `Rng`, simulation clock, debug draw, shared
-primitives such as `FixedHashTable`.
+primitives such as `FixedHashTable`, and the engine's icon, whose shapes
+`engine/core/app_icon.h` defines once for the editor's windows, the platform's
+and the files the executables carry (`engine_unit_app_icon`).
 
 ### `math/`
 
@@ -1179,7 +1182,7 @@ callbacks and mesh reference resolution, frame pacing.
 ### `editor/`
 
 ImGui editor: the project hub it is while no project is open (a sidebar of its
-pages under the Facet mark, as Unity Hub's is: Projects, with Open and New
+pages under the engine's icon, as Unity Hub's is: Projects, with Open and New
 Project and a row per recent project with its name over its location; New
 Project, the templates the editor ships as cards with a picture of the editor's
 own drawing (`editor_hub_gallery.h`), the chosen one's contents beside them
@@ -1216,7 +1219,7 @@ the Keyboard page of Edit > Preferences rebinds them, saved with the layout;
 Preferences lists its pages, Appearance with the theme as picture cards, Font,
 Scene View, Autosave and Keyboard, down its left side, as macOS's System
 Settings does: `engine_unit_editor_preferences_panel`), the Facet top bar
-(`editor_chrome.h`: the mark and menus, the play controls and simulation speed
+(`editor_chrome.h`: the engine's icon and menus, the play controls and simulation speed
 centred, and on the right the open project's name, as Unreal's title bar shows
 it, the scene's name and unsaved mark heading the Entities panel, then, while
 `editor.custom_frame` is on (the default on Windows and Linux; Window Frame on
@@ -1456,8 +1459,11 @@ references resolve to nothing: `engine_validate_cli_names_dangling_asset_refs`,
 `engine_validate_cli_names_dangling_document_refs`; with `--bake-navmesh` it
 writes each scene's NavMeshSurface files through the editor's own bake path and
 with `--check-navmesh` fails on a file that is missing or no longer what the
-scene bakes: `engine_integration_engine_validate_navmesh`), binding generator,
-asset generators, the audit gates and their self-tests, CI helpers.
+scene bakes: `engine_integration_engine_validate_navmesh`), the application
+icon's writer (`tools/app_icon`, which the build runs to draw the engine's icon
+into the `.ico`, `.icns` or `.png` that both windowed applications carry
+on their platform: `engine_unit_app_icon`, `engine_unit_app_gui_target`),
+binding generator, asset generators, the audit gates and their self-tests, CI helpers.
 
 ### `tests/`
 

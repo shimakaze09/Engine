@@ -159,9 +159,6 @@
    }
   },
   "core/src/platform.cpp": {
-   "initialize_platform_impl": {
-    "lines": [84]
-   },
    "translate_event": {
     "lines": [104]
    }

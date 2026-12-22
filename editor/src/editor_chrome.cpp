@@ -1,4 +1,4 @@
-// Implements the editor's top bar (editor_chrome.h): the Facet mark, the
+// Implements the editor's top bar (editor_chrome.h): the engine's icon, the
 // menus, the centred play controls and, on the right, the Log's unseen
 // problems and the open project's name. Whether an agent is connected over
 // MCP is the server's business, not the chrome's, so the bar does not show
@@ -101,15 +101,16 @@ struct BarCursor final {
   void advance(float width, float gap) noexcept { x += width + gap; }
 };
 
-/// Draws the Facet mark and leaves the cursor after it.
-void draw_mark(float barHeight) noexcept {
-  const float side = editor_px(20.0F);
+/// Draws the engine's icon at the bar's start, as Unreal's title bar does,
+/// and leaves the cursor after it.
+void draw_bar_icon(float barHeight) noexcept {
+  const float side = editor_px(24.0F);
   const ImVec2 at = ImGui::GetCursorScreenPos();
-  draw_facet_mark(ImGui::GetWindowDrawList(),
-                  ImVec2(at.x + editor_px(4.0F),
-                         ImGui::GetWindowPos().y + ((barHeight - side) * 0.5F)),
-                  side);
-  ImGui::Dummy(ImVec2(side + editor_px(12.0F), 0.0F));
+  draw_app_icon(ImGui::GetWindowDrawList(),
+                ImVec2(at.x + editor_px(2.0F),
+                       ImGui::GetWindowPos().y + ((barHeight - side) * 0.5F)),
+                side);
+  ImGui::Dummy(ImVec2(side + editor_px(10.0F), 0.0F));
 }
 
 /// One-shot automation hook: the editor.autoplay cvar enters play mode on
@@ -464,7 +465,7 @@ void draw_top_bar() noexcept {
   }
   const float barHeight = ImGui::GetWindowHeight();
   begin_caption();
-  draw_mark(barHeight);
+  draw_bar_icon(barHeight);
   const float menusStart = ImGui::GetCursorScreenPos().x;
   draw_main_menus();
   const float menusEnd = ImGui::GetItemRectMax().x;

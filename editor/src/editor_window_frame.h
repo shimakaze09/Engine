@@ -53,7 +53,7 @@ void end_caption_with_controls() noexcept;
 const core::WindowFrameLayout &caption_layout() noexcept;
 
 /// The title bar over the project hub, after applying the frame
-/// preference: the Facet mark, the app's name and the window's buttons.
+/// preference: the engine's icon, its name and the window's buttons.
 /// Nothing while the OS draws the frame; the hub then starts at the top
 /// of the window. Main thread, before the hub.
 void draw_hub_title_bar() noexcept;
