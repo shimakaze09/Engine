@@ -264,6 +264,23 @@ void draw_hub_title_bar() noexcept {
   ImGui::EndMainMenuBar();
 }
 
+void keep_size_while_minimized() noexcept {
+  ImGuiIO &io = ImGui::GetIO();
+  if ((io.DisplaySize.x > 0.0F) && (io.DisplaySize.y > 0.0F)) {
+    return;
+  }
+  const ImVec2 last = ImGui::GetMainViewport()->Size;
+  if ((last.x > 0.0F) && (last.y > 0.0F)) {
+    io.DisplaySize = last;
+    return;
+  }
+  int width = 0;
+  int height = 0;
+  core::render_drawable_size(&width, &height);
+  io.DisplaySize =
+      ImVec2(static_cast<float>(width), static_cast<float>(height));
+}
+
 void draw_window_frame_preference() noexcept {
   begin_property("Window Frame");
   begin_capsule();

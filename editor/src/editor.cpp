@@ -442,6 +442,7 @@ namespace {
 void begin_imgui_frame() noexcept {
   ImGui_ImplBgfx_NewFrame();
   ImGui_ImplSDL3_NewFrame();
+  keep_size_while_minimized();
   ImGui::NewFrame();
 }
 

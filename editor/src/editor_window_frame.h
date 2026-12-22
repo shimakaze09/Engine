@@ -61,4 +61,11 @@ void draw_hub_title_bar() noexcept;
 /// The Preferences row choosing Facet's frame or the system's.
 void draw_window_frame_preference() noexcept;
 
+/// Gives ImGui's next frame a size while the window is minimized, which the
+/// SDL backend reports as none: the size the last frame had, or, for a
+/// window that started minimized, the one it will open with. Panels laid
+/// out in no room would stay slivers once the window is back. Once a frame,
+/// after the backends' NewFrame and before ImGui's; main thread.
+void keep_size_while_minimized() noexcept;
+
 } // namespace engine::editor
