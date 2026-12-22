@@ -20,6 +20,7 @@
 #include <string>
 
 #include "../test_harness.h"
+#include "editor_panel_windows.h"
 #include "editor_panels_console.h"
 #include "editor_panels_diagnostics.h"
 #include "engine/core/cvar.h"
@@ -64,18 +65,19 @@ int main() {
   io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
 
   engine::editor::register_stats_cvars();
+  engine::editor::register_panel_cvars();
+  const char *const profilerCvar =
+      engine::editor::panel_window(engine::editor::EditorPanel::Profiler).cvar;
   g_tests.check(
       !engine::core::cvar_get_bool(engine::editor::kShowStatsCvar, true),
       "the stats overlay is off by default");
-  g_tests.check(
-      !engine::core::cvar_get_bool(engine::editor::kShowProfilerCvar, true),
-      "the Profiler window is closed by default");
+  g_tests.check(!engine::core::cvar_get_bool(profilerCvar, true),
+                "the Profiler window is closed by default");
   const engine::core::EngineStats stats{};
   g_tests.check(!profiler_frame(stats), "a closed Profiler draws nothing");
 
-  g_tests.check(
-      engine::core::cvar_set_bool(engine::editor::kShowProfilerCvar, true),
-      "open the Profiler");
+  g_tests.check(engine::core::cvar_set_bool(profilerCvar, true),
+                "open the Profiler");
   g_tests.check(profiler_frame(stats), "an open Profiler draws its window");
 
   std::string text;
@@ -127,8 +129,7 @@ int main() {
   g_tests.check(text.find("1.250 ms") != std::string::npos,
                 "a measured GPU timing is printed");
 
-  static_cast<void>(
-      engine::core::cvar_set_bool(engine::editor::kShowProfilerCvar, false));
+  static_cast<void>(engine::core::cvar_set_bool(profilerCvar, false));
   g_tests.check(!profiler_frame(stats), "closing it again hides it");
 
   // The log centre is the Log panel, named as Unreal's Output Log is,

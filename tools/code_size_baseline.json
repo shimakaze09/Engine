@@ -271,11 +271,6 @@
     "nesting": [5]
    }
   },
-  "editor/src/editor_panels_rendering.cpp": {
-   "draw_setting": {
-    "nesting": [5]
-   }
-  },
   "editor/src/editor_panels_viewport.cpp": {
    "draw_scene_viewport_panel": {
     "cognitive": [57],
