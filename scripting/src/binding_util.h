@@ -51,15 +51,6 @@ bool copy_path_strict(char *dst, std::size_t dstCapacity, const char *src,
 /// the call site.
 bool script_path_in_jail(const char *path, const char *context) noexcept;
 
-/// Resolves a script path to the OS path its chunk is read from: through
-/// the VFS mount when the path's prefix is mounted, so scripts load from
-/// the configured asset root rather than from wherever the process was
-/// launched; a path under no mount keeps its cwd-relative spelling,
-/// which is what tests and tooling that write scripts beside the binary
-/// rely on. False when the resolved path does not fit outCapacity.
-bool resolve_script_os_path(const char *path, char *out,
-                            std::size_t outCapacity) noexcept;
-
 /// Logs the Lua error on top of the stack, then pops it. The error carries
 /// its call stack when it came from traced_pcall or
 /// push_coroutine_traceback, which capture it before the stack unwinds.
@@ -103,11 +94,10 @@ bool protected_c_operation(lua_State *state, LuaDispatchFn trampoline,
                            void *args, int nresults,
                            const char *context) noexcept;
 
-/// Loads a Lua chunk from path under protection (luaL_loadfile can raise
-/// LUA_ERRMEM building the chunk name before the protected parse), in a
-/// namespace of its own (script_namespaces.h); on success the chunk
-/// function is left on the stack, on failure the error is logged and the
-/// stack is balanced.
+/// Loads the script at path as a chunk named by it (script_chunk.h) under
+/// protection, in a namespace of its own (script_namespaces.h); on success
+/// the chunk function is left on the stack, on failure the error is logged
+/// and the stack is balanced.
 bool protected_load_chunk(lua_State *state, const char *path,
                           const char *context) noexcept;
 

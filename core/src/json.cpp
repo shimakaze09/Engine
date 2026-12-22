@@ -1811,15 +1811,13 @@ bool JsonParser::copy_string(const JsonValue &value, char *out,
 
 bool JsonParser::copy_string_strict(const JsonValue &value, char *out,
                                     std::size_t outCapacity) const noexcept {
-  std::size_t requiredLength = 0U;
-  if (!copy_string(value, out, outCapacity, &requiredLength)) {
-    return false;
-  }
-  if (requiredLength >= outCapacity) {
+  std::size_t length = 0U;
+  const bool whole =
+      copy_string(value, out, outCapacity, &length) && (length < outCapacity);
+  if (!whole && (out != nullptr) && (outCapacity > 0U)) {
     out[0] = '\0';
-    return false;
   }
-  return true;
+  return whole;
 }
 
 namespace {

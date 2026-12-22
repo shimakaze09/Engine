@@ -1,10 +1,16 @@
 # Applies the engine's local changes to the fetched Lua 5.4 source at
-# configure time, before any of it compiles: read-only tables, the way the
-# engine keeps scripts from changing its API (decision 0029). A table
-# marked read-only reads at full speed, with no proxy or metamethod in the
-# way, and every write to it -- an assignment, rawset, table.insert,
-# setmetatable -- raises "attempt to modify a read-only table". Each
-# change is a literal replacement that applies exactly once and is
+# configure time, before any of it compiles. There are two:
+#
+# - Read-only tables, the way the engine keeps scripts from changing its
+#   API (decision 0029). A table marked read-only reads at full speed, with
+#   no proxy or metamethod in the way, and every write to it -- an
+#   assignment, rawset, table.insert, setmetatable -- raises "attempt to
+#   modify a read-only table".
+# - Room for a script's whole path in its errors. Lua describes a chunk in
+#   LUA_IDSIZE bytes and cuts the front off a longer name, and the 60 it
+#   ships with are fewer than many scripts' paths: a cut one names no file.
+#
+# Each change is a literal replacement that applies exactly once and is
 # idempotent: an already-patched tree is left alone, and a tree holding
 # neither text stops the configure, because a Lua update changed the code
 # the change targets and it must be re-checked.
@@ -26,8 +32,8 @@ function(engine_patch_lua_file file original patched description)
        OR (NOT _patchedAt EQUAL -1))
         message(FATAL_ERROR
             "Lua patch '${description}' no longer applies to ${file}: the "
-            "code it changes moved. Re-check it against the new Lua "
-            "(docs/decisions/0029-every-script-has-its-own-namespace.md).")
+            "code it changes moved. Re-check it against the new Lua (what "
+            "each change is for is at the top of cmake/patch_lua.cmake).")
     endif()
     string(REPLACE "${original}" "${patched}" _content "${_content}")
     file(WRITE "${file}" "${_content}")
@@ -36,6 +42,16 @@ endfunction()
 
 # Patches the Lua tree at `lua_dir`.
 function(engine_patch_lua lua_dir)
+    # A chunk's description holds the longest path a script component names,
+    # which scripting/src/script_chunk.cpp checks as it compiles.
+    engine_patch_lua_file("${lua_dir}/luaconf.h"
+        [==[
+#define LUA_IDSIZE	60
+]==]
+        [==[
+#define LUA_IDSIZE	128	/* engine: a script's whole path */
+]==]
+        "room for a script's whole path")
     # A table flag for read-only tables, in the one free bit of Table.flags.
     engine_patch_lua_file("${lua_dir}/lobject.h"
         [==[

@@ -1,12 +1,13 @@
 // The splash a run opens behind (platform_begin_splash in
 // engine/core/platform.h): the one window, shown small and borderless while
 // a project loads, as Unity's and Unreal's editors show a splash before
-// their main window, then hidden and given back its frame for the main
-// window to be revealed. Whether the window is a splash, and the border
-// and resizing it gives back, are kept on the window itself, in its SDL
-// properties, so they end with it.
+// their main window, then hidden and given back its size and frame for the
+// main window to be revealed. Whether the window is a splash, and the size,
+// border and resizing it gives back, are kept on the window itself, in its
+// SDL properties, so they end with it.
 
 #include "engine/core/platform.h"
+#include "engine/core/platform_window_frame.h"
 
 #include "platform_internal.h"
 
@@ -21,6 +22,8 @@ using platform_detail::g_window;
 using platform_detail::log_sdl_error;
 
 constexpr const char *kSplashProperty = "engine.splash";
+constexpr const char *kWidthProperty = "engine.splash.width";
+constexpr const char *kHeightProperty = "engine.splash.height";
 constexpr const char *kBorderedProperty = "engine.splash.bordered";
 constexpr const char *kResizableProperty = "engine.splash.resizable";
 
@@ -37,6 +40,19 @@ int scaled(int side) noexcept {
   const float factor = displayScale / pixelDensity;
   return (factor > 1.01F) ? static_cast<int>(static_cast<float>(side) * factor)
                           : side;
+}
+
+/// Records on the window what the splash gives back when it ends.
+bool record_main_window(SDL_PropertiesID properties) noexcept {
+  const SDL_WindowFlags flags = SDL_GetWindowFlags(g_window);
+  WindowGeometry geometry{};
+  return (properties != 0U) && platform_window_geometry(&geometry) &&
+         SDL_SetNumberProperty(properties, kWidthProperty, geometry.width) &&
+         SDL_SetNumberProperty(properties, kHeightProperty, geometry.height) &&
+         SDL_SetBooleanProperty(properties, kBorderedProperty,
+                                (flags & SDL_WINDOW_BORDERLESS) == 0U) &&
+         SDL_SetBooleanProperty(properties, kResizableProperty,
+                                (flags & SDL_WINDOW_RESIZABLE) != 0U);
 }
 
 /// Shows the window as the splash: borderless, fixed, centred.
@@ -64,12 +80,7 @@ bool platform_begin_splash(int width, int height) noexcept {
     return false;
   }
   const SDL_PropertiesID properties = SDL_GetWindowProperties(g_window);
-  const SDL_WindowFlags flags = SDL_GetWindowFlags(g_window);
-  if ((properties == 0U) ||
-      !SDL_SetBooleanProperty(properties, kBorderedProperty,
-                              (flags & SDL_WINDOW_BORDERLESS) == 0U) ||
-      !SDL_SetBooleanProperty(properties, kResizableProperty,
-                              (flags & SDL_WINDOW_RESIZABLE) != 0U) ||
+  if (!record_main_window(properties) ||
       !SDL_SetBooleanProperty(properties, kSplashProperty, true)) {
     log_sdl_error("failed to record the splash");
     return false;
@@ -96,21 +107,30 @@ void platform_end_splash() noexcept {
   if (g_headless) {
     return;
   }
-  if (!SDL_HideWindow(g_window) ||
-      !SDL_SetWindowBordered(
-          g_window,
-          SDL_GetBooleanProperty(properties, kBorderedProperty, true)) ||
+  // An app that took the frame over behind the splash, as the editor's
+  // first frame does, keeps it: with the system's back on, SDL would add
+  // that frame to every size the window is given.
+  const bool bordered =
+      !platform_custom_frame() &&
+      SDL_GetBooleanProperty(properties, kBorderedProperty, true);
+  if (!SDL_HideWindow(g_window) || !SDL_SetWindowBordered(g_window, bordered) ||
       !SDL_SetWindowResizable(
           g_window,
           SDL_GetBooleanProperty(properties, kResizableProperty, true))) {
     log_sdl_error("failed to end the splash");
   }
   // The splash's size reached the queue as resize events; read after the
-  // main window's geometry is applied, they would read as its size.
+  // main window has its own back, they would read as its size.
   SDL_PumpEvents();
   SDL_FlushEvent(SDL_EVENT_WINDOW_RESIZED);
   SDL_FlushEvent(SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED);
   SDL_FlushEvent(SDL_EVENT_WINDOW_MOVED);
+  WindowGeometry geometry{};
+  geometry.width =
+      static_cast<int>(SDL_GetNumberProperty(properties, kWidthProperty, 0));
+  geometry.height =
+      static_cast<int>(SDL_GetNumberProperty(properties, kHeightProperty, 0));
+  static_cast<void>(platform_apply_window_geometry(geometry));
 }
 
 } // namespace engine::core

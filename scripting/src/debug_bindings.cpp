@@ -3,9 +3,11 @@
 #include "debug_bindings.h"
 
 #include "debug_stop_handler.h"
-#include "script_namespaces.h"
 #include "engine/core/logging.h"
+#include "engine/core/string_util.h"
 #include "engine/scripting/script_limits.h"
+#include "script_chunk.h"
+#include "script_namespaces.h"
 
 extern "C" {
 #include "lauxlib.h"
@@ -31,9 +33,10 @@ struct ProfilerEntry final {
 
 constexpr std::size_t kMaxBreakpoints = 64U;
 
-/// Stores one source-line breakpoint.
+/// One breakpoint. `file` is as its setter names it: a script gives the
+/// end of a script's path, an editor the script's whole path on disk.
 struct DebugBreakpoint final {
-  char file[160] = {};
+  char file[kMaxScriptOsPath] = {};
   int line = 0;
   bool active = false;
 };
@@ -125,6 +128,15 @@ void profiler_record_sample(const char *name) noexcept {
   }
 }
 
+/// Whether a breakpoint set on `file` stands in the script at `path`.
+bool breakpoint_in_script(const char *file, const char *path) noexcept {
+  const std::size_t pathLength = std::strlen(path);
+  const std::size_t fileLength = std::strlen(file);
+  return ((pathLength >= fileLength) &&
+          (std::strcmp(path + (pathLength - fileLength), file) == 0)) ||
+         script_is_file(path, file);
+}
+
 /// Returns whether a source/line location matches a registered breakpoint.
 bool debugger_line_matches(const char *source, int line) noexcept {
   if ((source == nullptr) || (line <= 0)) {
@@ -140,11 +152,7 @@ bool debugger_line_matches(const char *source, int line) noexcept {
     if (!g_breakpoints[i].active || (g_breakpoints[i].line != line)) {
       continue;
     }
-    const char *bp = g_breakpoints[i].file;
-    const std::size_t srcLen = std::strlen(normalizedSource);
-    const std::size_t bpLen = std::strlen(bp);
-    if ((bpLen > 0U) && (srcLen >= bpLen) &&
-        (std::strcmp(normalizedSource + (srcLen - bpLen), bp) == 0)) {
+    if (breakpoint_in_script(g_breakpoints[i].file, normalizedSource)) {
       return true;
     }
   }
@@ -403,10 +411,16 @@ int lua_engine_debugger_add_watch(lua_State *state) noexcept {
     lua_pushboolean(state, 0);
     return 1;
   }
-  std::snprintf(g_watchExprs[g_watchCount], sizeof(g_watchExprs[0]), "%s",
-                expr);
-  ++g_watchCount;
-  lua_pushboolean(state, 1);
+  // A cut expression is another one, whose value would show for this one.
+  const bool held = core::copy_string_strict(g_watchExprs[g_watchCount],
+                                             sizeof(g_watchExprs[0]), expr);
+  if (held) {
+    ++g_watchCount;
+  } else {
+    core::log_message(core::LogLevel::Error, "scripting",
+                      "watch refused: its expression is too long");
+  }
+  lua_pushboolean(state, held ? 1 : 0);
   return 1;
 }
 
@@ -597,29 +611,31 @@ void debugger_clear_breakpoints_for_source(const char *file) noexcept {
     return;
   }
 
-  // Compare against the same truncation add applies when storing.
-  char stored[sizeof(g_breakpoints[0].file)] = {};
-  std::snprintf(stored, sizeof(stored), "%s", file);
   for (std::size_t i = 0U; i < kMaxBreakpoints; ++i) {
     if (g_breakpoints[i].active &&
-        (std::strcmp(g_breakpoints[i].file, stored) == 0)) {
+        (std::strcmp(g_breakpoints[i].file, file) == 0)) {
       g_breakpoints[i] = DebugBreakpoint{};
     }
   }
 }
 
 bool debugger_add_breakpoint(const char *file, int line) noexcept {
-  if ((file == nullptr) || (line <= 0)) {
+  if ((file == nullptr) || (file[0] == '\0') || (line <= 0)) {
     return false;
   }
   for (std::size_t i = 0U; i < kMaxBreakpoints; ++i) {
-    if (!g_breakpoints[i].active) {
-      std::snprintf(g_breakpoints[i].file, sizeof(g_breakpoints[i].file), "%s",
-                    file);
-      g_breakpoints[i].line = line;
-      g_breakpoints[i].active = true;
-      return true;
+    if (g_breakpoints[i].active) {
+      continue;
     }
+    if (!core::copy_string_strict(g_breakpoints[i].file,
+                                  sizeof(g_breakpoints[i].file), file)) {
+      core::log_message(core::LogLevel::Error, "scripting",
+                        "breakpoint refused: its file's path is too long");
+      return false;
+    }
+    g_breakpoints[i].line = line;
+    g_breakpoints[i].active = true;
+    return true;
   }
   return false;
 }

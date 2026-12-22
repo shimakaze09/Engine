@@ -5,14 +5,16 @@
 // writes the World as a scene, scene_open loads one, holding the agent's
 // next call until it has replaced the World, and scenes lists the ones the
 // project's document names. An entity is named by its persistent id, which
-// a saved and reopened scene keeps. An editor not in Play records each
-// create, set and delete as one undo step through the editor bridge.
+// a saved and reopened scene keeps. Through the editor bridge, an editor
+// not in Play records each create, set and delete as one undo step, and
+// its scene document does the opening and saving.
 
 #include "agent_commands.h"
 
 #include "engine/content/project_document.h"
 #include "engine/core/console.h"
 #include "engine/core/json.h"
+#include "engine/core/text_parse.h"
 #include "engine/engine_config.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/scene_serializer.h"
@@ -59,10 +61,19 @@ constexpr ConsoleArg kSetArgs[] = {
      "the entity's component of that type",
      false, 0.0, 0.0},
 };
-constexpr ConsoleArg kSceneArgs[] = {
+constexpr ConsoleArg kSaveArgs[] = {
     {"path", ConsoleValueType::String, true,
-     "The scene's path in the project, such as assets/level.scene", false,
-     0.0, 0.0},
+     "The scene's path in the project, such as assets/level.scene", false, 0.0,
+     0.0},
+};
+constexpr ConsoleArg kOpenArgs[] = {
+    {"path", ConsoleValueType::String, true,
+     "The scene's path in the project, such as assets/level.scene", false, 0.0,
+     0.0},
+    {"discard", ConsoleValueType::Boolean, false,
+     "true drops the unsaved changes of the scene open in the editor, "
+     "which refuses to open another over them without it",
+     false, 0.0, 0.0},
 };
 
 constexpr ConsoleCommandSpec kListSpec{
@@ -99,8 +110,9 @@ constexpr ConsoleCommandSpec kDeleteSpec{
     ConsoleValueType::Boolean, "True once it is deleted", true};
 constexpr ConsoleCommandSpec kSaveSpec{
     "scene_save",
-    "Save the World as a scene file in the project",
-    kSceneArgs,
+    "Save the World as a scene file in the project; in the editor, not in "
+    "Play, that file is then the open scene, as after Save As",
+    kSaveArgs,
     1U,
     ConsoleValueType::Boolean,
     "True once the file is written",
@@ -109,10 +121,11 @@ constexpr ConsoleCommandSpec kOpenSpec{
     "scene_open",
     "Open a scene from the project in place of the World; the next call "
     "waits for it",
-    kSceneArgs,
-    1U,
+    kOpenArgs,
+    2U,
     ConsoleValueType::Boolean,
-    "True once the load is queued; entities shows what it loaded",
+    "True once it is open or its load is queued; entities shows what it "
+    "loaded",
     true};
 constexpr ConsoleCommandSpec kScenesSpec{
     "scenes",
@@ -286,12 +299,31 @@ void cmd_delete(const char *const *args, int, void *) noexcept {
   core::console_return_boolean(true);
 }
 
+/// Room for the editor's reason in the console's error text, after the
+/// command's name.
+constexpr std::size_t kEditorReasonBytes = 232U;
+
+/// Fails `command` with the reason the editor gave.
+void fail_with_reason(const char *command,
+                      const char (&reason)[kEditorReasonBytes]) noexcept {
+  char text[kEditorReasonBytes + 24U] = {};
+  std::snprintf(text, sizeof(text), "%.12s refused: %s", command, reason);
+  core::console_fail(text);
+}
+
 void cmd_save(const char *const *args, int, void *) noexcept {
   const World *world = agent_world_or_fail("scene_save");
   if ((world == nullptr) || !scene_path_ok("scene_save", args[1])) {
     return;
   }
-  if (!save_scene(*world, args[1])) {
+  const EditorBridge *editor = editor_bridge();
+  if ((editor != nullptr) && (editor->save_agent_scene != nullptr)) {
+    char reason[kEditorReasonBytes] = {};
+    if (!editor->save_agent_scene(args[1], reason, sizeof(reason))) {
+      fail_with_reason("scene_save", reason);
+      return;
+    }
+  } else if (!save_scene(*world, args[1])) {
     core::console_fail("scene_save: the scene could not be written; the log "
                        "says why");
     return;
@@ -299,12 +331,27 @@ void cmd_save(const char *const *args, int, void *) noexcept {
   core::console_return_boolean(true);
 }
 
-void cmd_open(const char *const *args, int, void *) noexcept {
+void cmd_open(const char *const *args, int argCount, void *) noexcept {
   if ((agent_world_or_fail("scene_open") == nullptr) ||
       !scene_path_ok("scene_open", args[1])) {
     return;
   }
-  if (!scripting::request_scene_load(args[1])) {
+  const EditorBridge *editor = editor_bridge();
+  AgentSceneOpen opened = AgentSceneOpen::InPlay;
+  if ((editor != nullptr) && (editor->open_agent_scene != nullptr)) {
+    bool discard = false;
+    if (argCount > 2) {
+      static_cast<void>(core::parse_bool_token(args[2], &discard));
+    }
+    char reason[kEditorReasonBytes] = {};
+    opened = editor->open_agent_scene(args[1], discard, reason, sizeof(reason));
+    if (opened == AgentSceneOpen::Refused) {
+      fail_with_reason("scene_open", reason);
+      return;
+    }
+  }
+  if ((opened == AgentSceneOpen::InPlay) &&
+      !scripting::request_scene_load(args[1])) {
     core::console_fail("scene_open refused: another scene change is "
                        "pending, or the path does not fit");
     return;

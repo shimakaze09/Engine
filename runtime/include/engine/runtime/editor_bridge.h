@@ -31,6 +31,14 @@ class World;
 /// begin hooks of a session are not dispatched around a pause.
 enum class PlayTransition : std::uint8_t { Start, Stop, Pause, Resume };
 
+/// What the editor did with an agent's scene_open.
+enum class AgentSceneOpen : std::uint8_t {
+  Opened,  ///< The scene is open, as the editor's scene document.
+  Refused, ///< Nothing changed; the reason was written.
+  InPlay,  ///< Nothing was done: the World is the running game's, so the
+           ///< runtime opens the scene as a script's load does.
+};
+
 /// Function-pointer bridge the runtime uses to reach the editor. Initialize,
 /// shutdown, new-frame, and render callbacks run with the render context
 /// current. Initialize takes no window: the editor finds the platform
@@ -96,6 +104,19 @@ struct EditorBridge final {
       nullptr;
   void (*end_agent_edit)(core::PersistentId persistentId,
                          bool applied) noexcept = nullptr;
+  // An agent's scene_open and scene_save of the project path `path`. While
+  // the editor is not in Play the World is its scene document's, so the
+  // editor opens and saves it, and what it saves to next, its undo history
+  // and Recent Scenes follow; opening refuses to drop unsaved changes
+  // unless `discardChanges`, and saving is refused in Play. Neither waits
+  // for a person; a refusal writes why into `outReason`. Main thread, the
+  // World in its Input phase; null leaves the World to the runtime, whose
+  // it is in the player.
+  AgentSceneOpen (*open_agent_scene)(const char *path, bool discardChanges,
+                                     char *outReason,
+                                     std::size_t capacity) noexcept = nullptr;
+  bool (*save_agent_scene)(const char *path, char *outReason,
+                           std::size_t capacity) noexcept = nullptr;
   // Draws and presents one loading-screen frame naming `stage`, while a
   // run opens and before its first frame (present_loading_stage). Main thread, render context
   // current; null shows no loading screen.

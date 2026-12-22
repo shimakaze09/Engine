@@ -91,6 +91,23 @@ const char *needs_person(EditorAction action) noexcept {
   }
 }
 
+/// Why the file.save just run wrote nothing; nullptr when it wrote the
+/// scene. The prompt it opened over an outside change is closed again,
+/// since the reason gives an agent the same choice; `promptWasOpen` keeps
+/// one a person already had open.
+const char *save_failure(bool promptWasOpen) noexcept {
+  if (scene_document_conflict_open()) {
+    if (!promptWasOpen) {
+      scene_document_conflict_choose_cancel();
+    }
+    return "the file changed on disk since it was opened; run scene_save "
+           "with its path to overwrite it, or scene_open with discard true "
+           "to read it again";
+  }
+  const char *error = scene_document_last_error();
+  return (error[0] != '\0') ? error : nullptr;
+}
+
 void cmd_actions(const char *const *, int, void *) noexcept {
   const std::size_t count = editor_shortcut_count();
   for (std::size_t i = 0U; i < count; ++i) {
@@ -121,9 +138,19 @@ void cmd_action(const char *const *args, int, void *) noexcept {
     core::console_fail(reason);
     return;
   }
+  const bool promptWasOpen = scene_document_conflict_open();
   if (!run_editor_action(action)) {
     std::snprintf(reason, sizeof(reason), "action: %s cannot run now",
                   args[1]);
+    core::console_fail(reason);
+    return;
+  }
+  const char *unsaved = (action == EditorAction::SaveScene)
+                            ? save_failure(promptWasOpen)
+                            : nullptr;
+  if (unsaved != nullptr) {
+    std::snprintf(reason, sizeof(reason), "action: %.24s wrote nothing: %.200s",
+                  args[1], unsaved);
     core::console_fail(reason);
     return;
   }

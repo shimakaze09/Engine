@@ -106,6 +106,16 @@ void persist(const RecentList &list) noexcept {
   }
 }
 
+/// Where `path` is in `list`; its count when it is not there.
+std::size_t position_of(const RecentList &list, const char *path) noexcept {
+  std::size_t position = 0U;
+  while ((position < list.count) &&
+         (std::strcmp(list.entries[position], path) != 0)) {
+    ++position;
+  }
+  return position;
+}
+
 } // namespace
 
 bool recent_entry_is_file(const char *path) noexcept {
@@ -203,13 +213,7 @@ void recent_list_add(RecentList *list, const char *path) noexcept {
   recent_list_load_once(list);
   // The entries after the new front, oldest dropped past capacity: shift
   // down over the old copy of `path` (or the last kept entry).
-  std::size_t end = list->count;
-  for (std::size_t i = 0U; i < list->count; ++i) {
-    if (std::strcmp(list->entries[i], path) == 0) {
-      end = i;
-      break;
-    }
-  }
+  std::size_t end = position_of(*list, path);
   if ((end == list->count) && (list->count == capacity_of(*list))) {
     end = list->count - 1U;
   } else if (end == list->count) {
@@ -241,6 +245,24 @@ void recent_list_remove(RecentList *list, const char *path) noexcept {
     list->count = kept;
     persist(*list);
   }
+}
+
+void recent_list_rename(RecentList *list, const char *from,
+                        const char *to) noexcept {
+  if ((list == nullptr) || (from == nullptr) || (to == nullptr) ||
+      (to[0] == '\0') || (std::strcmp(from, to) == 0)) {
+    return;
+  }
+  const std::size_t length = std::strlen(to);
+  recent_list_load_once(list);
+  if ((length >= kMaxRecentPathLength) ||
+      (position_of(*list, from) == list->count)) {
+    return;
+  }
+  // An entry already at `to` is of a file that is gone from there.
+  recent_list_remove(list, to);
+  std::memcpy(list->entries[position_of(*list, from)], to, length + 1U);
+  persist(*list);
 }
 
 std::size_t recent_list_count(RecentList *list) noexcept {

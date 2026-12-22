@@ -204,7 +204,8 @@ int check_dirty_new_discard_performs_new() {
 }
 
 /// EXPECTATION: choosing Save on a titled, dirty document saves in place
-/// (no dialog needed) and then continues the deferred Open.
+/// (no dialog needed) and then continues the deferred Open, which leaves
+/// the opened scene the most recent one, as an Open with no prompt does.
 int check_dirty_open_save_continues_with_titled_document() {
   if (!ensure_scratch_root()) {
     return 1;
@@ -257,6 +258,14 @@ int check_dirty_open_save_continues_with_titled_document() {
   editor_set_world(nullptr);
   if (!ok) {
     return 8;
+  }
+  char target[kMaxRecentPathLength] = {};
+  char current[kMaxRecentPathLength] = {};
+  if (!recent_scene_entry(targetPath, target, sizeof(target)) ||
+      !recent_scene_entry(currentPath, current, sizeof(current)) ||
+      (std::strcmp(recent_scene_at(0U), target) != 0) ||
+      (std::strcmp(recent_scene_at(1U), current) != 0)) {
+    return 10;
   }
 
   // The resave to currentPath before switching must have actually landed

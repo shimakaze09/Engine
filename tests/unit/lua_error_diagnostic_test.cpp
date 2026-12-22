@@ -1,14 +1,20 @@
 // Pins that a Lua error reaches the diagnostic sinks as a record naming
 // the script and line Lua reported, through the production load and
 // error-logging path, so the editor console navigates without parsing
-// the message text.
+// the message text. A project's script is named whole, by its path in the
+// project, wherever the project's folder is.
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <string>
+#include <system_error>
 
 #include "../test_harness.h"
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
+#include "engine/core/vfs.h"
+#include "engine/math/script_behaviours.h"
 #include "engine/scripting/scripting.h"
 
 namespace {
@@ -17,22 +23,27 @@ constexpr const char *kScriptPath = "lua_error_diagnostic_test.lua";
 
 engine::core::Diagnostic g_last{};
 int g_scriptingRecords = 0;
+/// The last Info line of the scripting channel, which is where print writes.
+char g_printed[engine::core::Diagnostic::kMaxMessage] = {};
 
 void capture(const engine::core::Diagnostic &record, void *) noexcept {
   if (std::strcmp(record.channel, "scripting") == 0) {
     g_last = record;
     ++g_scriptingRecords;
+    if (record.level == engine::core::LogLevel::Info) {
+      std::snprintf(g_printed, sizeof(g_printed), "%s", record.message);
+    }
   }
 }
 
-bool write_script(const char *code) noexcept {
+bool write_script(const char *code, const char *path = kScriptPath) noexcept {
   FILE *file = nullptr;
 #ifdef _WIN32
-  if (fopen_s(&file, kScriptPath, "wb") != 0) {
+  if (fopen_s(&file, path, "wb") != 0) {
     file = nullptr;
   }
 #else
-  file = std::fopen(kScriptPath, "wb");
+  file = std::fopen(path, "wb");
 #endif
   if (file == nullptr) {
     return false;
@@ -41,6 +52,94 @@ bool write_script(const char *code) noexcept {
   const bool ok = (std::fwrite(code, 1U, length, file) == length);
   std::fclose(file);
   return ok;
+}
+
+/// A script named by the longest path a component holds, in a project
+/// whose folder has an ordinary name (#1621): Lua described both by their
+/// last 56 bytes, so the message, the record and the traceback named a
+/// file that does not exist.
+void check_project_script_is_named_whole(engine::tests::TestContext &ctx) {
+  constexpr std::size_t kLongest =
+      engine::math::ScriptBehaviour::kMaxPathLength;
+  std::string path = "assets/scripts/";
+  path.append(kLongest - path.size() - 4U, 'n');
+  path += ".lua";
+
+  std::error_code ec{};
+  const std::filesystem::path project =
+      std::filesystem::absolute("lua error project", ec);
+  std::filesystem::create_directories(project / "scripts", ec);
+  const std::string file =
+      (project / path.substr(std::strlen("assets/"))).string();
+  ctx.check(!ec && engine::core::initialize_vfs() &&
+                engine::core::mount("assets", project.string().c_str()) &&
+                write_script("print('hello')\n"
+                             "local function strike()\n"
+                             "  error('no target')\n"
+                             "end\n"
+                             "strike()\n",
+                             file.c_str()),
+            "write the project's script");
+
+  ctx.check(!engine::scripting::load_script(path.c_str()),
+            "the project's script fails to load");
+  const std::string message = g_last.message;
+  ctx.check(
+      message.starts_with("lua error (load_script): " + path + ":3: no target"),
+      "the error names the script whole, by its path in the project");
+  ctx.check((path == g_last.path) && (g_last.line == 3),
+            "and so does the record the Log selects it by");
+  ctx.check(message.find("\t" + path + ":5: in ") != std::string::npos,
+            "and every line of the traceback");
+  ctx.check(message.find(project.filename().string()) == std::string::npos,
+            "and none of them says where the project is");
+  ctx.check(path + ":1: hello" == g_printed, "print names the script alike");
+  std::printf("project script error: %s\nprinted: %s\n", message.c_str(),
+              g_printed);
+
+  ctx.check(!engine::scripting::load_script("assets/scripts/gone.lua"),
+            "a script that is not there fails to load");
+  std::printf("missing script error: %s\n", g_last.message);
+  constexpr const char *kMissing =
+      "lua error (load_script): cannot open assets/scripts/gone.lua: ";
+  ctx.check(
+      (std::strncmp(g_last.message, kMissing, std::strlen(kMissing)) == 0) &&
+          (g_last.message[std::strlen(kMissing)] != '\0'),
+      "and its error names it the same way, with the reason");
+
+  engine::core::shutdown_vfs();
+  std::filesystem::remove_all(project, ec);
+}
+
+/// What a script may open with before its first line of Lua: the byte order
+/// mark Windows editors write, and a first line for a shell to read. Neither
+/// is Lua, and neither moves the lines after it.
+void check_script_preamble(engine::tests::TestContext &ctx) {
+  constexpr const char *kMark = "\xEF\xBB\xBF";
+  constexpr const char *kShellLine = "#!/usr/bin/env lua\r\n";
+  constexpr const char *kBody = "local x = 1\r\nerror('late')\r\n";
+  struct Case final {
+    std::string text;
+    int line;
+    const char *name;
+  };
+  const Case cases[] = {
+      {std::string(kMark) + kBody, 2, "a byte order mark is skipped"},
+      {std::string(kShellLine) + kBody, 3, "a shell line is skipped"},
+      {std::string(kMark) + kShellLine + kBody, 3, "and so are both"},
+  };
+  for (const Case &one : cases) {
+    const bool failed = write_script(one.text.c_str()) &&
+                        !engine::scripting::load_script(kScriptPath);
+    ctx.check(failed && (g_last.line == one.line) &&
+                  (std::strstr(g_last.message, "late") != nullptr),
+              one.name);
+  }
+  for (const char *empty : {"", "#", "#!lua\n"}) {
+    ctx.check(write_script(empty) &&
+                  engine::scripting::load_script(kScriptPath),
+              "a script with no Lua in it loads and does nothing");
+  }
 }
 
 } // namespace
@@ -121,6 +220,9 @@ int main() {
             "the unparsable script fails to load");
   ctx.check((g_scriptingRecords >= 1) && (g_last.line == 2),
             "a syntax error names its line");
+
+  check_script_preamble(ctx);
+  check_project_script_is_named_whole(ctx);
 
   engine::scripting::shutdown_scripting();
   engine::core::log_unregister_diagnostic_sink(&capture, nullptr);

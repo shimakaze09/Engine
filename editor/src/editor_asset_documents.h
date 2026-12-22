@@ -1,7 +1,8 @@
 // Declares the editor's asset documents as one list -- the Material
-// Editor's and the Particle System Editor's -- for the gates that span
-// every document: undo and redo go to the one that is the undo target,
-// and quitting or switching projects asks first while any is dirty.
+// Editor's, the Particle System Editor's and the Post Profile Editor's --
+// for what spans every document: undo and redo go to the one that is the
+// undo target, quitting or switching projects asks first while any is
+// dirty, and each follows an asset the editor moves.
 
 #pragma once
 

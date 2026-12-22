@@ -74,6 +74,37 @@ bool resolve_layout_directory(char *out, std::size_t capacity) noexcept {
   return core::platform_get_save_dir(out, capacity);
 }
 
+/// Writes the `size` bytes at `settings` as the stored layout, creating the
+/// layout directory first; a failed step is logged and returns false with
+/// the previous layout kept.
+bool write_layout(const char *settings, std::size_t size) noexcept {
+  // platform_get_save_dir composes a path without creating it, so the
+  // first save of a fresh profile has to — through the durable creator,
+  // so the layout's own durability is not staked on a directory entry
+  // that never reached storage.
+  char directory[900] = {};
+  if (resolve_layout_directory(directory, sizeof(directory)) &&
+      !core::create_directories_durably(directory)) {
+    core::log_message(core::LogLevel::Error, kLogChannel,
+                      "could not create the layout directory; not saved");
+    return false;
+  }
+
+  char path[1024] = {};
+  if (!editor_layout_path(path, sizeof(path))) {
+    core::log_message(core::LogLevel::Error, kLogChannel,
+                      "no layout directory available; layout not saved");
+    return false;
+  }
+
+  if (!core::atomic_write_file(path, settings, size)) {
+    core::log_message(core::LogLevel::Error, kLogChannel,
+                      "failed to write the editor layout");
+    return false;
+  }
+  return true;
+}
+
 } // namespace
 
 void editor_layout_reset() noexcept {
@@ -160,6 +191,11 @@ bool editor_layout_save() noexcept {
   if (ImGui::GetCurrentContext() == nullptr) {
     return false;
   }
+  // Until the splash ends, the window and the panels have its size; stored,
+  // that would be the size the next session opens at.
+  if (core::platform_splash_shown()) {
+    return false;
+  }
   if (g_loadFailed) {
     if (!g_refusalLogged) {
       g_refusalLogged = true;
@@ -189,39 +225,16 @@ bool editor_layout_save() noexcept {
     return false;
   }
 
-  // platform_get_save_dir composes a path without creating it, so the
-  // first save of a fresh profile has to — through the durable creator,
-  // so the layout's own durability is not staked on a directory entry
-  // that never reached storage.
-  char directory[900] = {};
-  if (resolve_layout_directory(directory, sizeof(directory)) &&
-      !core::create_directories_durably(directory)) {
-    core::log_message(core::LogLevel::Error, kLogChannel,
-                      "could not create the layout directory; not saved");
-    return false;
-  }
-
-  char path[1024] = {};
-  if (!editor_layout_path(path, sizeof(path))) {
-    core::log_message(core::LogLevel::Error, kLogChannel,
-                      "no layout directory available; layout not saved");
-    return false;
-  }
-
-  if (!core::atomic_write_file(path, settings, size)) {
-    core::log_message(core::LogLevel::Error, kLogChannel,
-                      "failed to write the editor layout");
-    return false;
-  }
-  return true;
+  return write_layout(settings, size);
 }
 
 void editor_layout_save_if_dirty() noexcept {
   if (ImGui::GetCurrentContext() == nullptr) {
     return;
   }
+  // Behind the splash nothing is stored, so the flag waits for its end.
   ImGuiIO &io = ImGui::GetIO();
-  if (!io.WantSaveIniSettings) {
+  if (!io.WantSaveIniSettings || core::platform_splash_shown()) {
     return;
   }
   // Cleared whether or not the write succeeds: a failing destination

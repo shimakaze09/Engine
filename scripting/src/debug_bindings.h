@@ -71,7 +71,9 @@ void debugger_clear_breakpoints() noexcept;
 /// Clears only the breakpoints registered for one source file, matching the
 /// DAP setBreakpoints per-source replace contract.
 void debugger_clear_breakpoints_for_source(const char *file) noexcept;
-/// Adds a debugger breakpoint matched by source suffix and line.
+/// Adds a breakpoint on `line`, counted from 1, of the script `file` names:
+/// by the end of its path in the project, or by its whole path on disk.
+/// False when the table is full, or `file` is empty or too long to hold.
 bool debugger_add_breakpoint(const char *file, int line) noexcept;
 
 /// Updates the sandbox-enabled flag used by the debug hook.

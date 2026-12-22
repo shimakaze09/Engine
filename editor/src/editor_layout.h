@@ -29,14 +29,17 @@ bool editor_layout_initialize() noexcept;
 bool editor_layout_load() noexcept;
 
 /// Stages the current ImGui layout through the atomic writer. False when
-/// there is no context, ImGui yields no settings, the staged write
-/// failed, or a stored layout failed to load this session; every false
-/// path leaves an already-stored layout byte-for-byte intact rather than
-/// replacing it with a shorter, empty, or default document.
+/// there is no context, the window is still the splash
+/// (core::platform_splash_shown), whose size is not the layout's, ImGui
+/// yields no settings, the staged write failed, or a stored layout failed
+/// to load this session; every false path leaves an already-stored layout
+/// byte-for-byte intact rather than replacing it with a shorter, empty, or
+/// default document.
 bool editor_layout_save() noexcept;
 
 /// Saves only when ImGui has flagged its settings dirty, clearing the
-/// flag; runs once per frame in place of ImGui's own periodic writer.
+/// flag; runs once per frame in place of ImGui's own periodic writer. A
+/// flag raised behind the splash is kept for the first frame after it.
 void editor_layout_save_if_dirty() noexcept;
 
 /// Clears the session's refusal latches (a stored layout that could not

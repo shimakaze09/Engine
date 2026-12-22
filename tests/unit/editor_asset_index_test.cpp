@@ -11,7 +11,9 @@
 // production entry points — scene Open routes through the #158 unsaved-change
 // gate and a mesh Open places through execute_asset_instantiate, not a copied
 // model of either. A path an agent's command names resolves through the
-// open project's content mount, or from the working directory (#1615).
+// open project's content mount, or from the working directory (#1615), and
+// a file or folder has the one path its row is listed by however it is
+// named (#1620).
 
 #include "editor_asset_index.h"
 #include "editor_commands.h"
@@ -686,17 +688,19 @@ int check_overlong_paths_are_skipped() {
   return 0;
 }
 
-/// Whether agent_asset_os_path gives `expected` for `argument`, with room
-/// for exactly it and not a byte less; a null `expected` is a refusal.
-bool agent_path_is(const char *argument, const char *expected) {
-  char out[64] = "unchanged";
+/// A function that writes the path it makes of another.
+using PathFn = bool (*)(const char *, char *, std::size_t) noexcept;
+
+/// Whether `resolve` gives `expected` for `argument`, with room for exactly
+/// it and not a byte less; a null `expected` is a refusal.
+bool path_is(PathFn resolve, const char *argument, const char *expected) {
+  char out[kMaxAssetIndexPath] = "unchanged";
   if (expected == nullptr) {
-    return !agent_asset_os_path(argument, out, sizeof(out)) && (out[0] == '\0');
+    return !resolve(argument, out, sizeof(out)) && (out[0] == '\0');
   }
   const std::size_t fits = std::strlen(expected) + 1U;
-  return agent_asset_os_path(argument, out, fits) &&
-         (std::strcmp(out, expected) == 0) &&
-         !agent_asset_os_path(argument, out, fits - 1U) && (out[0] == '\0');
+  return resolve(argument, out, fits) && (std::strcmp(out, expected) == 0) &&
+         !resolve(argument, out, fits - 1U) && (out[0] == '\0');
 }
 
 /// EXPECTATION (#1615): an agent's command names an asset by its path in
@@ -712,7 +716,7 @@ int check_agent_asset_os_path() {
     engine::core::shutdown_vfs();
     return result;
   };
-  if (!agent_path_is("assets/crate.gltf", nullptr)) {
+  if (!path_is(&agent_asset_os_path, "assets/crate.gltf", nullptr)) {
     return finish(902);
   }
   if (!engine::core::mount("assets", "D:/games/island/content")) {
@@ -738,7 +742,7 @@ int check_agent_asset_os_path() {
       {"C:/assets/crate.gltf", nullptr},
   };
   for (const Case &entry : kCases) {
-    if (!agent_path_is(entry.argument, entry.expected)) {
+    if (!path_is(&agent_asset_os_path, entry.argument, entry.expected)) {
       std::fprintf(stderr, "an agent's path resolves wrongly: %s\n",
                    (entry.argument != nullptr) ? entry.argument : "(null)");
       return finish(904);
@@ -748,6 +752,72 @@ int check_agent_asset_os_path() {
   if (agent_asset_os_path("assets", nullptr, sizeof(out)) ||
       agent_asset_os_path("assets", out, 0U)) {
     return finish(905);
+  }
+  return finish(0);
+}
+
+/// EXPECTATION (#1620): a file or folder has one listed path, the one its
+/// entry or its folder's row holds, whether it is named by its path in the
+/// project, with either separator, or by its path on disk. One not on disk
+/// yet has the path it will be listed by, and nothing outside the project
+/// has any. asset_index_find gives the entry there, and none for what the
+/// index holds no asset for.
+int check_asset_listed_path() {
+  if (!rebuild_scratch_tree() || !rebuild_asset_index() ||
+      !engine::core::initialize_vfs()) {
+    return 1001;
+  }
+  const auto finish = [](int result) noexcept {
+    engine::core::shutdown_vfs();
+    return result;
+  };
+  const AssetIndexEntry *nested = find_entry_by_leaf("sub/nested.mesh");
+  AssetChildFolderCache folders{};
+  static_cast<void>(
+      refresh_child_folder_cache("assets/engine_asset_index_test", &folders));
+  if ((nested == nullptr) || (folders.children.size() != 1U) ||
+      !engine::core::mount("assets", "assets")) {
+    return finish(1002);
+  }
+  const std::filesystem::path onDisk(nested->osPath);
+  const std::string absolute = std::filesystem::absolute(onDisk).string();
+  const std::string later = (onDisk.parent_path() / "later.mat").string();
+  struct Case final {
+    const char *path;
+    const char *expected;
+  };
+  const Case cases[] = {
+      {"assets/engine_asset_index_test/sub/nested.mesh", nested->osPath},
+      {"assets\\engine_asset_index_test\\sub\\nested.mesh", nested->osPath},
+      {nested->osPath, nested->osPath},
+      {absolute.c_str(), nested->osPath},
+      {"assets/engine_asset_index_test/sub", folders.children[0].c_str()},
+      {"assets", asset_index_root_folder()},
+      {"assets/engine_asset_index_test/sub/later.mat", later.c_str()},
+      {"elsewhere/nested.mesh", nullptr},
+      {"assets/../nested.mesh", nullptr},
+      {"", nullptr},
+      {nullptr, nullptr},
+  };
+  for (const Case &entry : cases) {
+    if (!path_is(&asset_listed_path, entry.path, entry.expected)) {
+      std::fprintf(stderr, "listed by the wrong path: %s\n",
+                   (entry.path != nullptr) ? entry.path : "(null)");
+      return finish(1003);
+    }
+  }
+  char out[8] = {};
+  if (asset_listed_path("assets", nullptr, sizeof(out)) ||
+      asset_listed_path("assets", out, 0U)) {
+    return finish(1004);
+  }
+  if ((asset_index_find(absolute.c_str()) != nested) ||
+      (asset_index_find("assets/engine_asset_index_test/sub") != nullptr) ||
+      (asset_index_find("assets/engine_asset_index_test/thing.png.meta") !=
+       nullptr) ||
+      (asset_index_find("assets/engine_asset_index_test/gone.mesh") !=
+       nullptr)) {
+    return finish(1005);
   }
   return finish(0);
 }
@@ -839,6 +909,7 @@ int main() {
       {"check_hidden_content_is_not_indexed",
        &check_hidden_content_is_not_indexed},
       {"check_agent_asset_os_path", &check_agent_asset_os_path},
+      {"check_asset_listed_path", &check_asset_listed_path},
   };
 
   // The open-gate check saves and opens scenes, which adds them to the

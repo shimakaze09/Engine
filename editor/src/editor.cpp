@@ -56,6 +56,7 @@
 #include "editor_action_commands.h"
 #include "editor_scene_view_commands.h"
 #include "editor_agent_edits.h"
+#include "editor_agent_scene.h"
 #include "editor_audio_preview.h"
 #include "editor_loading_screen.h"
 #include "editor_autosave.h"
@@ -130,6 +131,22 @@ void setup_default_dock_layout(ImGuiID dockspaceId) noexcept {
   ImGui::DockBuilderFinish(dockspaceId);
 }
 
+/// Builds the default layout into a dock space that has none. A docked
+/// panel keeps its width as the window grows, so a layout built behind the
+/// splash, at the splash's size, is built again once the main window has
+/// its own. Inside the dock space's host window, before the dock space.
+void ensure_dock_layout(ImGuiID dockspaceId) noexcept {
+  ImGuiStorage *storage = ImGui::GetStateStorage();
+  const ImGuiID builtOnSplash = ImGui::GetID("DefaultLayoutBuiltOnSplash");
+  const bool onSplash = core::platform_splash_shown();
+  if ((ImGui::DockBuilderGetNode(dockspaceId) != nullptr) &&
+      (onSplash || !storage->GetBool(builtOnSplash))) {
+    return;
+  }
+  setup_default_dock_layout(dockspaceId);
+  storage->SetBool(builtOnSplash, onSplash);
+}
+
 /// The dock space the panels dock into, over the work area the bars
 /// leave, on the canvas with a gap of it around and between the panels so
 /// each reads as a card. Its id, or 0 with no main viewport.
@@ -165,11 +182,7 @@ ImGuiID draw_dock_space() noexcept {
   ImGui::PopStyleVar(3);
 
   const ImGuiID dockspaceId = ImGui::GetID("EditorDockSpace");
-
-  if (ImGui::DockBuilderGetNode(dockspaceId) == nullptr) {
-    setup_default_dock_layout(dockspaceId);
-  }
-
+  ensure_dock_layout(dockspaceId);
   ImGui::DockSpace(dockspaceId, ImVec2(0.0F, 0.0F), ImGuiDockNodeFlags_None);
   ImGui::PopStyleColor(2);
   ImGui::End();
@@ -652,6 +665,8 @@ const runtime::EditorBridge kRuntimeEditorBridge = {
     &game_owns_keyboard,
     &begin_agent_edit,
     &end_agent_edit,
+    &open_agent_scene,
+    &save_agent_scene,
     &present_loading_screen,
 };
 

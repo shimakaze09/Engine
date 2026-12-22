@@ -592,6 +592,17 @@ read from the coroutine, which keeps its frames. A traceback built after
 `lua_pcall` returns describes only its own caller
 (`engine_unit_lua_error_diagnostic`).
 
+A script's chunk is named by the path the script was asked for, such as
+`assets/scripts/<name>.lua`, never by its file on disk. So an error, a
+traceback, `print` and the debugger name it as the project does, wherever
+the project's folder is (`engine_unit_lua_error_diagnostic`).
+`scripting/src/script_chunk.h` owns finding a script's file and naming its
+chunk. Lua cuts the front off a chunk's name past `LUA_IDSIZE` bytes, so
+`cmake/patch_lua.cmake` also raises that to hold the longest path a script
+component takes. A debug client knows files by their path on disk, and the
+debug server translates between the two where it reads and answers it
+(`scripting/src/dap_source.h`: `engine_integration_dap`).
+
 Every script-reachable filesystem path is VFS-jailed as defence in depth:
 relative, forward slashes, no drive designators, no `..`. Script chunks
 and their hot-reload watches resolve through the VFS mount when the
@@ -628,7 +639,11 @@ name each stage of opening a run as it begins
 (`engine/runtime/loading_progress.h`), and the editor bridge's
 `present_loading` draws and presents it on a splash: the window, shown small
 and borderless (`core::platform_begin_splash`) until the editor's first frames
-are drawn, then hidden and revealed again at the main window's geometry.
+are drawn, then hidden, given back its own size and frame, and revealed again
+at the stored geometry or that size. No layout is stored before then, and a
+default one is laid out again in the main window
+(`engine_integration_project_loading_screen`,
+`engine_unit_platform_window_frame_window`).
 
 ### `player/`
 
@@ -1185,7 +1200,10 @@ and a session marker there makes the next start after a crash or a fatal offer
 the last copy to Recover, Inspect or Discard before the startup scene opens
 (`engine_unit_editor_autosave`); Save stops rather than write over a scene or
 material whose file's content changed on disk since it was opened or saved,
-offering Overwrite, Reload or Save As, and writes a file deleted since again),
+offering Overwrite, Reload or Save As, and writes a file deleted since again; an
+agent's `scene_open` and `scene_save` reach the same scene document through the
+editor bridge, refused with a reason where a person would be asked:
+`engine_integration_editor_agent_scene`),
 hierarchy (a drag onto a row, or onto empty space to unparent, keeps the entity
 where it is in the world, as Unity's SetParent and Godot's reparent do, warning
 when a parent's non-uniform scale shears it: `engine_unit_command_history`),

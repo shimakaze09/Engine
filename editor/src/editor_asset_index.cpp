@@ -100,6 +100,16 @@ bool copy_whole(char *out, std::size_t capacity,
   return true;
 }
 
+/// `path` as a path from `root`; empty when it lies outside it.
+std::filesystem::path path_below(const std::filesystem::path &path,
+                                 const std::filesystem::path &root) noexcept {
+  std::error_code ec{};
+  const std::filesystem::path relative =
+      std::filesystem::relative(path, root, ec);
+  const bool inside = !ec && !relative.empty() && (*relative.begin() != "..");
+  return inside ? relative : std::filesystem::path();
+}
+
 /// Builds the VFS virtual path ("<mount>/<relative>") for an indexed entry;
 /// leaves outPath empty when the entry falls outside the configured root.
 /// False only when the path does not fit the field whole.
@@ -107,10 +117,8 @@ bool make_virtual_path(const std::filesystem::path &entryPath,
                        const std::filesystem::path &root, char *outPath,
                        std::size_t capacity) noexcept {
   outPath[0] = '\0';
-  std::error_code ec{};
-  const std::filesystem::path relative =
-      std::filesystem::relative(entryPath, root, ec);
-  if (ec || relative.empty() || (*relative.begin() == "..")) {
+  const std::filesystem::path relative = path_below(entryPath, root);
+  if (relative.empty()) {
     return true;
   }
   const std::string generic = relative.generic_string();
@@ -446,6 +454,37 @@ bool asset_virtual_path(const char *osPath, char *out,
          (out[0] != '\0');
 }
 
+bool asset_listed_path(const char *path, char *out,
+                       std::size_t capacity) noexcept {
+  if ((out == nullptr) || (capacity == 0U)) {
+    return false;
+  }
+  out[0] = '\0';
+  if ((path == nullptr) || (path[0] == '\0')) {
+    return false;
+  }
+  char resolved[kMaxAssetIndexPath] = {};
+  const bool inProject =
+      core::vfs_resolve_os_path(path, resolved, sizeof(resolved));
+  // The walk joins each name it finds to the root it was given, and so
+  // does this.
+  std::filesystem::path listed(active_config().editorAssetRoot);
+  const std::filesystem::path relative =
+      path_below(std::filesystem::path(inProject ? resolved : path), listed);
+  if (relative.empty()) {
+    return false;
+  }
+  for (const std::filesystem::path &part : relative) {
+    if (part != ".") {
+      listed /= part;
+    }
+  }
+  std::error_code ec{};
+  const bool folder = std::filesystem::is_directory(listed, ec) && !ec;
+  return copy_whole(out, capacity,
+                    folder ? listed.generic_string() : listed.string());
+}
+
 bool agent_asset_os_path(const char *argument, char *out,
                          std::size_t capacity) noexcept {
   if ((out == nullptr) || (capacity == 0U)) {
@@ -487,6 +526,19 @@ const AssetIndexEntry *asset_index_entry(std::size_t index) noexcept {
     return nullptr;
   }
   return &g_index[index];
+}
+
+const AssetIndexEntry *asset_index_find(const char *path) noexcept {
+  char listed[kMaxAssetIndexPath] = {};
+  if (!asset_listed_path(path, listed, sizeof(listed))) {
+    return nullptr;
+  }
+  for (const AssetIndexEntry &entry : g_index) {
+    if (std::strcmp(entry.osPath, listed) == 0) {
+      return &entry;
+    }
+  }
+  return nullptr;
 }
 
 std::size_t asset_index_part(std::size_t parent, std::size_t part) noexcept {

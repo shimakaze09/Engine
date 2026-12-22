@@ -44,9 +44,10 @@ void present_loading_frame(runtime::LoadingStage stage) noexcept;
 void draw_loading_overlay() noexcept;
 
 /// Ends the splash once its owed frames are drawn: the window is hidden,
-/// given its stored geometry and revealed by the frames that follow
-/// (core::platform_end_splash). Called as an editor frame begins, before
-/// the frame is rendered, so it renders at the main window's size.
+/// given back its own size, or the stored geometry when there is one, and
+/// revealed by the frames that follow (core::platform_end_splash). Called
+/// as an editor frame begins, before the frame is rendered, so it renders
+/// at the main window's size.
 /// Nothing while frames are still owed or no splash is shown. Main thread.
 void end_splash_when_loaded() noexcept;
 

@@ -162,6 +162,8 @@ void recent_scenes_load_once() noexcept;
 void recent_scenes_add(const char *path) noexcept;
 /// Drops the scene at OS path `path`, matched by its entry.
 void recent_scenes_remove(const char *path) noexcept;
+/// Lists the scene that was at OS path `from` where it is now, `to`.
+void recent_scenes_rename(const char *from, const char *to) noexcept;
 std::size_t recent_scene_count() noexcept;
 /// The entry at `index`, which is also its menu label; "" past the end.
 const char *recent_scene_at(std::size_t index) noexcept;

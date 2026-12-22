@@ -1,9 +1,9 @@
 // Declares the editor's cached content-browser asset index: a one-time
 // filesystem walk with per-entry type classification, change-driven filter
 // caching, and folder navigation queries, and the conversions between an
-// asset's path on disk and its path in the project. Keeps
-// editor_panels_assets.cpp free of per-frame directory walks or O(assets)
-// string scans.
+// asset's path on disk, its path in the project and the one its row is
+// listed by. Keeps editor_panels_assets.cpp free of per-frame directory
+// walks or O(assets) string scans.
 
 #pragma once
 
@@ -85,6 +85,13 @@ bool rebuild_asset_index() noexcept;
 /// outside the root or does not fit whole.
 bool asset_virtual_path(const char *osPath, char *out,
                         std::size_t capacity) noexcept;
+/// The path the index lists the project's file or folder at `path` by,
+/// whether or not it lists it yet: the asset root as configured with each
+/// name below it joined on, a folder's in the generic spelling. `path` is
+/// its path in the project or any spelling of its path on disk. False,
+/// with `out` empty, outside the asset root or when it does not fit whole.
+bool asset_listed_path(const char *path, char *out,
+                       std::size_t capacity) noexcept;
 /// The OS path of the file or folder an agent's command names by
 /// `argument`: one of the open project's by its VFS form, whatever folder
 /// the editor was started in, and any other by its path from the working
@@ -99,6 +106,10 @@ const char *asset_index_root_folder() noexcept;
 std::size_t asset_index_count() noexcept;
 /// Entry at `index`, or nullptr when out of range.
 const AssetIndexEntry *asset_index_entry(std::size_t index) noexcept;
+/// The entry of the asset at `path`, taken as asset_listed_path takes it,
+/// or nullptr when the project lists none there. It reads the disk, so it
+/// is for an author's action, never for a frame.
+const AssetIndexEntry *asset_index_find(const char *path) noexcept;
 /// The index of the `part`th part of the entry at `parent`, in index
 /// order, or kNoAssetEntry when either is out of range.
 std::size_t asset_index_part(std::size_t parent, std::size_t part) noexcept;

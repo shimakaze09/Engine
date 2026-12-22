@@ -6,6 +6,7 @@
 #include "debug_bindings.h"
 #include "lua_math_values.h"
 #include "lua_state.h"
+#include "script_chunk.h"
 #include "script_namespaces.h"
 
 extern "C" {
@@ -55,8 +56,8 @@ int coroutine_traceback_trampoline(lua_State *state) noexcept {
 }
 
 /// Reads the "<chunk>:<line>:" prefix Lua's luaL_where puts on a runtime
-/// or syntax error into the record's path and line. The chunk is the
-/// script's path as loaded; the first colon followed by digits and another
+/// or syntax error into the record's path and line. The chunk is the path
+/// the script was asked for; the first colon followed by digits and another
 /// colon ends it, so a drive letter ("C:/...") is never mistaken for it.
 void fill_lua_where(const char *message, core::Diagnostic *record) noexcept {
   if (message == nullptr) {
@@ -88,24 +89,21 @@ void fill_lua_where(const char *message, core::Diagnostic *record) noexcept {
   }
 }
 
-/// Carries a chunk path into the protected load trampoline, and the path
-/// of the host script whose namespace it runs in, or null for a namespace
-/// of its own.
+/// Carries a script's path and its file into the protected load
+/// trampoline, and the path of the host script whose namespace it runs in,
+/// or null for a namespace of its own.
 struct ChunkLoadArgs final {
   const char *path = nullptr;
+  const char *osPath = nullptr;
   const char *hostPath = nullptr;
 };
 
-/// Protected trampoline: loads the chunk file as text only, re-raising the
-/// load error (syntax, I/O, memory, or a bytecode chunk) so the wrapping
-/// pcall catches it, and gives the chunk its namespace. Script sources are
-/// always text: Lua's undumper trusts its input, so a .lua file that
-/// begins with the bytecode signature is a load error, never a chunk.
+/// Protected trampoline: loads the script, whose load error (syntax, I/O,
+/// memory, or a bytecode chunk) the wrapping pcall catches, and gives the
+/// chunk its namespace.
 int chunk_load_trampoline(lua_State *state) noexcept {
   auto *args = static_cast<ChunkLoadArgs *>(lua_touserdata(state, 1));
-  if (luaL_loadfilex(state, args->path, "t") != LUA_OK) {
-    return lua_error(state);
-  }
+  load_script_chunk(state, args->path, args->osPath);
   if (args->hostPath != nullptr) {
     push_host_namespace(state, args->hostPath);
   } else {
@@ -120,14 +118,15 @@ bool load_chunk_in(lua_State *state, const char *path, const char *hostPath,
   if ((state == nullptr) || (path == nullptr)) {
     return false;
   }
-  char osPath[1024] = {};
+  char osPath[kMaxScriptOsPath] = {};
   if (!resolve_script_os_path(path, osPath, sizeof(osPath))) {
     core::log_message(core::LogLevel::Error, "scripting",
                       "script path too long to resolve");
     return false;
   }
   ChunkLoadArgs args{};
-  args.path = osPath;
+  args.path = path;
+  args.osPath = osPath;
   args.hostPath = hostPath;
   return protected_c_operation(state, &chunk_load_trampoline, &args, 1,
                                context);
@@ -366,22 +365,6 @@ bool protected_c_operation(lua_State *state, LuaDispatchFn trampoline,
     log_lua_error(state, context);
     return false;
   }
-  return true;
-}
-
-bool resolve_script_os_path(const char *path, char *out,
-                            std::size_t outCapacity) noexcept {
-  if ((path == nullptr) || (out == nullptr) || (outCapacity == 0U)) {
-    return false;
-  }
-  if (core::vfs_resolve_os_path(path, out, outCapacity)) {
-    return true;
-  }
-  const std::size_t length = std::strlen(path);
-  if (length >= outCapacity) {
-    return false;
-  }
-  std::memcpy(out, path, length + 1U);
   return true;
 }
 

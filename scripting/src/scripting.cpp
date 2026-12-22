@@ -37,6 +37,7 @@
 #include "render_layer_bindings.h"
 #include "runtime_binding.h"
 #include "scene_bindings.h"
+#include "script_chunk.h"
 #include "script_function.h"
 #include "script_namespaces.h"
 #include "script_property_bindings.h"

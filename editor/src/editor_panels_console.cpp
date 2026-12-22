@@ -3,6 +3,7 @@
 
 #include "editor_panels_console.h"
 
+#include "editor_asset_index.h"
 #include "editor_console_capture.h"
 #include "editor_console_commands.h"
 #include "editor_facet_controls.h"
@@ -56,11 +57,23 @@ ImVec4 level_color(core::LogLevel level) noexcept {
   }
 }
 
-/// Selects the asset at `path` so the Assets panel highlights it and the
-/// Inspector shows it — the "navigate to source" action for script
-/// and asset diagnostics (there is no OS text-editor integration yet; this
-/// is the documented fallback scope).
-void select_asset_in_browser(const char *path) noexcept { select_asset(path); }
+/// Shows the asset a line names at `path`, its path in the project or on
+/// disk, in the Assets panel and the Inspector: the "navigate to source"
+/// action for script and asset diagnostics, since there is no OS
+/// text-editor integration yet. A path the project lists no asset at, such
+/// as one outside it or a file since deleted, selects nothing: what the
+/// Inspector edits is the project's.
+void select_asset_in_browser(const char *path) noexcept {
+  const AssetIndexEntry *entry = asset_index_find(path);
+  if (entry != nullptr) {
+    content_browser_reveal(*entry);
+    return;
+  }
+  char message[kConsolePathCapacity + 64U] = {};
+  std::snprintf(message, sizeof(message), "the project lists no asset at %s",
+                path);
+  core::log_message(core::LogLevel::Warning, "editor", message);
+}
 
 /// Runs an entry's primary navigation action (double-click or the detail
 /// pane's button): select the referenced asset/script in the Assets panel,

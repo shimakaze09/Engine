@@ -7,11 +7,12 @@
 // (editor_asset_move_references.h); the asset packer moves the files
 // (asset_packer --move), run to completion on the main thread as Unity's
 // AssetDatabase.MoveAsset completes before it returns; the documents are
-// rewritten as one transaction; then the reimports still waiting and the
-// session's catalog records and loaded entries follow under the ids they
-// had (runtime::editor_relocate_moved_assets), the Assets panel's index is
-// rebuilt and a rewritten open scene is reopened. asset_move gives an
-// agent the same move (decision 0027).
+// rewritten as one transaction; then the reimports still waiting, what the
+// editor has open, selected and listed (editor_asset_move_follow.h) and
+// the session's catalog records and loaded entries follow, the last under
+// the ids they had (runtime::editor_relocate_moved_assets), the Assets
+// panel's index is rebuilt and a rewritten open scene is reopened.
+// asset_move gives an agent the same move (decision 0027).
 
 #pragma once
 

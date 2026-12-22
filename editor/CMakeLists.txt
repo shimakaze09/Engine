@@ -27,12 +27,14 @@ engine_add_module_library(engine_editor
     src/editor_collider_gizmo.cpp
     src/editor_light_gizmos.cpp
     src/editor_agent_edits.cpp
+    src/editor_agent_scene.cpp
     src/editor_audio_gizmo.cpp
     src/editor_audio_preview.cpp
     src/editor_import_contents.cpp
     src/editor_asset_packer.cpp
     src/editor_reimport.cpp
     src/editor_asset_move.cpp
+    src/editor_asset_move_follow.cpp
     src/editor_asset_move_references.cpp
     src/editor_selection_commands.cpp
     src/editor_action_commands.cpp
