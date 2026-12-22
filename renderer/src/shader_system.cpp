@@ -10,14 +10,15 @@
 #include <memory>
 #include <new>
 
+#include "engine/content/asset_type_table.h"
+#include "engine/core/diagnostic.h"
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 #include "engine/renderer/material.h"
-#include "program_capacity.h"
 #include "engine/renderer/render_device.h"
-#include "engine/core/diagnostic.h"
+#include "program_capacity.h"
 
 namespace engine::renderer {
 
@@ -498,6 +499,62 @@ void log_shader_path_error(const char *path, const char *reason) noexcept {
                             path, reason);
 }
 
+/// The stage of `entry` no cooked binary was read for, or null when the
+/// device was given one for each.
+const char *uncooked_stage(const ShaderEntry &entry) noexcept {
+  if (entry.watchVertPath[0] == '\0') {
+    return entry.vertPath;
+  }
+  return ((entry.fragPath[0] != '\0') && (entry.watchFragPath[0] == '\0'))
+             ? entry.fragPath
+             : nullptr;
+}
+
+/// What cooks the shader source at `path`: a project's surface is an asset
+/// of its own, the engine's shaders are cooked with the build.
+const char *cook_advice(const char *path) noexcept {
+  return (content::classify_asset_path(path).tag ==
+          content::AssetTypeTag::Surface)
+             ? "Reimport it, or run asset_packer on it, to cook it"
+             : "the shader cook, bgfx_shader_cook, writes it";
+}
+
+/// Writes why `entry`'s first load linked no program to `out`, and returns
+/// the source to look at.
+const char *describe_failed_load(const ShaderEntry &entry, char *out,
+                                 std::size_t capacity) noexcept {
+  const RenderDevice *dev = render_device();
+  if ((entry.fragPath[0] == '\0') && ((dev == nullptr) || !dev->caps.compute)) {
+    std::snprintf(out, capacity, "%s: the device has no compute stage",
+                  entry.vertPath);
+    return entry.vertPath;
+  }
+  const char *profile =
+      ((dev != nullptr) && (dev->cooked_program_profile != nullptr))
+          ? dev->cooked_program_profile()
+          : "unknown";
+  const char *between = (entry.fragPath[0] != '\0') ? " " : "";
+  const char *uncooked = uncooked_stage(entry);
+  if (uncooked == nullptr) {
+    std::snprintf(out, capacity,
+                  "%s%s%s: the device did not link the cooked shader binaries "
+                  "for the '%s' profile",
+                  entry.vertPath, between, entry.fragPath, profile);
+    return entry.vertPath;
+  }
+  char expected[kMaxPathLength * 2U] = {};
+  if (!build_cooked_shader_path(uncooked, entry.defines, entry.defineCount,
+                                profile, expected, sizeof(expected))) {
+    expected[0] = '\0';
+  }
+  std::snprintf(out, capacity,
+                "%s%s%s: the cooked binary of %s for the '%s' profile is "
+                "missing or unreadable (looked for %s); %s",
+                entry.vertPath, between, entry.fragPath, uncooked, profile,
+                expected, cook_advice(uncooked));
+  return uncooked;
+}
+
 bool try_reload_entry(ShaderEntry &entry) noexcept {
   // Programs link exclusively from the shaderc cook; there is no
   // runtime source-compile fallback. The watched paths are the
@@ -517,34 +574,20 @@ bool try_reload_entry(ShaderEntry &entry) noexcept {
     entry.vertMtime = core::vfs_file_mtime(entry.watchVertPath);
     entry.fragMtime = core::vfs_file_mtime(entry.watchFragPath);
     char message[1280] = {};
+    const char *about = entry.vertPath;
     if (entry.deviceProgram == kInvalidDeviceProgram) {
-      // A first load has no old program to keep: say what was missing.
-      const RenderDevice *dev = render_device();
-      const char *profile =
-          ((dev != nullptr) && (dev->cooked_program_profile != nullptr))
-              ? dev->cooked_program_profile()
-              : "unknown";
-      char expected[kMaxPathLength * 2U] = {};
-      if (!build_cooked_shader_path(entry.vertPath, entry.defines,
-                                    entry.defineCount, profile, expected,
-                                    sizeof(expected))) {
-        expected[0] = '\0';
-      }
-      std::snprintf(message, sizeof(message),
-                    "%s %s: cooked shader binaries for the '%s' profile are "
-                    "missing or unreadable (looked for %s); the shader cook, "
-                    "bgfx_shader_cook, writes them",
-                    entry.vertPath, entry.fragPath, profile, expected);
+      // A first load has no old program to keep: say why there is none.
+      about = describe_failed_load(entry, message, sizeof(message));
     } else {
       std::snprintf(message, sizeof(message),
                     "%s %s: cooked shader binaries unavailable — keeping old "
                     "program until the cooked files change again",
                     entry.vertPath, entry.fragPath);
     }
-    // The record names the vertex stage; the text names both.
+    // The record names one stage's source; the text names both.
     core::Diagnostic record = core::make_diagnostic(
         core::LogLevel::Error, core::LogChannel::Shader, message);
-    core::diagnostic_set_path(&record, entry.vertPath);
+    core::diagnostic_set_path(&record, about);
     core::log_diagnostic(record);
     return false;
   }

@@ -2027,6 +2027,7 @@ engine_add_test_executable(engine_unit_shader_system
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
+    engine_content
     engine_core
     engine_math
 )
@@ -3081,8 +3082,19 @@ engine_add_test_executable(engine_unit_shader_reload
     ${CMAKE_SOURCE_DIR}/renderer/include
     ${CMAKE_SOURCE_DIR}/renderer/src
     PRIVATE_DEPS
+    engine_content
     engine_core
     engine_math
+)
+
+engine_add_test_executable(engine_unit_shader_load_report
+    SOURCES
+    shader_load_report_test.cpp
+    ../fake_render_device.cpp
+    PRIVATE_DEPS
+    engine_renderer
+    engine_content
+    engine_core
 )
 
 # The whole library with the fake device in place of the real one, since

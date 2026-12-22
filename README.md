@@ -1653,6 +1653,7 @@ for any change to math, ECS, physics, renderer, or scripting behavior.
 	- Build from repository root; the build output holds the copied `engine_assets/` and `samples/island/` beside the editor.
 - Shader or render issues:
 	- Verify the shaderc cook ran (`ENGINE_BGFX_SHADERC=ON`) and the cooked binaries exist under `build/engine_assets/shaders/bgfx/cooked/`. When the renderer cannot build itself, the Scene and Game views say why in place of the image, naming the cooked folder it read (`engine_integration_renderer_backend_failure`).
+	- A material that names a surface but draws physically based is waiting for the surface's cook. The Console's error names the file it looked for; Reimport the surface to cook it (`engine_unit_shader_load_report`).
 
 ## License
 
