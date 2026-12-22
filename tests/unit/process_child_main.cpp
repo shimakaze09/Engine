@@ -61,7 +61,7 @@ int run_mode(int argc, char **argv) {
   }
   if ((std::strcmp(mode, "count") == 0) && (argc > 2)) {
     const long bytes = std::atol(argv[2]);
-    char record[16] = {};
+    char record[32] = {}; // any long fits; the first eight are written
     for (long i = 0; i < bytes; ++i) {
       if ((i % 8) == 0) {
         std::snprintf(record, sizeof(record), "%07ld ", i / 8);
