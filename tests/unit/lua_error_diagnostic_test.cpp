@@ -24,7 +24,7 @@ constexpr const char *kScriptPath = "lua_error_diagnostic_test.lua";
 engine::core::Diagnostic g_last{};
 int g_scriptingRecords = 0;
 /// The last Info line of the scripting channel, which is where print writes.
-char g_printed[512] = {};
+char g_printed[engine::core::Diagnostic::kMaxMessage] = {};
 
 void capture(const engine::core::Diagnostic &record, void *) noexcept {
   if (std::strcmp(record.channel, "scripting") == 0) {
