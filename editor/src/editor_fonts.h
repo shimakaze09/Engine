@@ -40,11 +40,13 @@ struct EditorFontResult final {
 };
 
 /// Adds the editor fonts to `atlas` at `sizePixels`, the body font first so
-/// it is the atlas's default. `cjkOverride`, when
-/// non-empty, is tried before the bundled face and the system candidates. Needs
-/// a renderer that honours ImGui's texture requests, since glyphs are
-/// rasterized as they are first drawn rather than baked from fixed ranges. Logs
-/// what it could not load; never fails the editor over a font.
+/// it is the atlas's default; a CJK character stands as tall beside Latin
+/// text as it does in a browser, the two faces' ems being the same, and the
+/// letters of a line, tails and all, stay inside its height. `cjkOverride`,
+/// when non-empty, is tried before the bundled face and the system
+/// candidates. Needs a renderer that honours ImGui's texture requests, since
+/// glyphs are rasterized as they are first drawn rather than baked from fixed
+/// ranges. Logs what it could not load; never fails the editor over a font.
 EditorFontResult load_editor_fonts(ImFontAtlas *atlas, float sizePixels,
                                    const char *cjkOverride) noexcept;
 

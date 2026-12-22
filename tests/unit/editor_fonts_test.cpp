@@ -1,10 +1,11 @@
 // The editor's font chain (#610): Inter for Latin text with a CJK face
 // merged behind it, so a Chinese or Japanese entity name, folder or field
 // renders instead of drawing as missing-glyph boxes, in the body font and
-// in the SemiBold title face alike. The face is the
-// author's chosen file, else the Noto Sans SC that ships in the engine's
-// content (engine/fonts), else a system font; so the glyph checks run on
-// every machine, fonts or not. The chosen file persists as a preference in the
+// in the SemiBold title face alike, set to the em of the Latin text beside
+// it, and every letter inside its own line. The face is the author's chosen
+// file, else the Noto Sans SC that ships in the engine's content
+// (engine/fonts), else a system font; so the glyph checks run on every
+// machine, fonts or not. The chosen file persists as a preference in the
 // layout file.
 
 #include "editor_fonts.h"
@@ -19,6 +20,7 @@
 
 #include <imgui.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -29,6 +31,9 @@ namespace {
 using engine::editor::EditorFontResult;
 using engine::editor::load_editor_fonts;
 using engine::tests::TestContext;
+
+/// The size the fonts are loaded at, their line's height in pixels.
+constexpr float kFontSize = 17.0F;
 
 int g_overrideWarnings = 0;
 
@@ -49,13 +54,68 @@ EditorFontResult with_fonts(const char *cjkOverride, Probe &&probe) {
   ImGuiContext *context = ImGui::CreateContext();
   ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
   const EditorFontResult result =
-      load_editor_fonts(ImGui::GetIO().Fonts, 17.0F, cjkOverride);
+      load_editor_fonts(ImGui::GetIO().Fonts, kFontSize, cjkOverride);
   ImFont *font = (ImGui::GetIO().Fonts->Fonts.Size > 0)
                      ? ImGui::GetIO().Fonts->Fonts[0]
                      : nullptr;
   probe(font);
   ImGui::DestroyContext(context);
   return result;
+}
+
+/// Whether `glyph`, just rasterized into `atlas`, has ink to see lower than
+/// `line` pixels from the top of its line. A glyph's box is rounded out to
+/// whole pixels, so its last row may hold a few thousandths of a pixel's
+/// ink; white text over black covering under 1/64 of a pixel stays within
+/// 4 of 255 levels of the black beside it, which no eye tells apart.
+bool inks_below(const ImFontAtlas &atlas, const ImFontGlyph &glyph,
+                float line) {
+  constexpr unsigned char kSeenCoverage = 4U;
+  ImTextureData *texture = atlas.TexData;
+  const auto pixel = [](float uv, int size) noexcept {
+    return static_cast<int>(std::lround(uv * static_cast<float>(size)));
+  };
+  const int left = pixel(glyph.U0, texture->Width);
+  const int right = pixel(glyph.U1, texture->Width);
+  const int bottom = pixel(glyph.V1, texture->Height);
+  const int past = static_cast<int>(std::ceil(glyph.Y1 - line));
+  for (int y = bottom - past; y < bottom; ++y) {
+    for (int x = left; x < right; ++x) {
+      const auto *at =
+          static_cast<const unsigned char *>(texture->GetPixelsAt(x, y));
+      if (at[texture->BytesPerPixel - 1] >= kSeenCoverage) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/// How many of the letters with tails `font` was asked for, and how many of
+/// them have ink outside their line, over every whole size from 13 pixels to
+/// 48.
+struct TailCount final {
+  int letters = 0;
+  int hanging = 0;
+};
+
+void count_tails(ImFont *font, TailCount *count) {
+  for (int size = 13; (font != nullptr) && (size <= 48); ++size) {
+    const auto line = static_cast<float>(size);
+    ImFontBaked *baked = font->GetFontBaked(line);
+    for (const char letter : {'g', 'j', 'p', 'q', 'y'}) {
+      const ImFontGlyph *glyph =
+          baked->FindGlyphNoFallback(static_cast<ImWchar>(letter));
+      if (glyph == nullptr) {
+        continue;
+      }
+      ++count->letters;
+      if (inks_below(*ImGui::GetIO().Fonts, *glyph, line)) {
+        ++count->hanging;
+        std::printf("%c hangs out of a line of %d pixels\n", letter, size);
+      }
+    }
+  }
 }
 
 } // namespace
@@ -109,6 +169,41 @@ int main() {
   t.check((titled.title != nullptr) && titleBeside,
           "Inter SemiBold loads as the title face, beside the body font");
   t.check(titleGlyphs, "a Chinese title resolves to glyphs as a row does");
+
+  // --- An ideograph is one em wide in its own face, and a line sets every
+  // face to one em, so its width is Inter's em: 2048 units of a line of
+  // 2478 (its ascender 1984, its descender -494). The tolerance is a
+  // float's rounding over those few operations.
+  float bodyWidth = 0.0F;
+  float titleWidth = 0.0F;
+  static_cast<void>(with_fonts("", [&](ImFont *body) {
+    constexpr const char *kLord = "\xE4\xB8\xBB";
+    constexpr float kAnyWidth = 1.0e6F;
+    ImFont *title = engine::editor::editor_title_font();
+    if ((body != nullptr) && (title != nullptr)) {
+      bodyWidth = body->CalcTextSizeA(kFontSize, kAnyWidth, 0.0F, kLord).x;
+      titleWidth =
+          title->CalcTextSizeA(kFontSize * 2.0F, kAnyWidth, 0.0F, kLord).x;
+    }
+  }));
+  constexpr float kInterEm = kFontSize * 2048.0F / 2478.0F;
+  t.check(std::fabs(bodyWidth - kInterEm) < 1.0e-3F,
+          "a Chinese character is set to the em of the text beside it");
+  t.check(std::fabs(titleWidth - (kInterEm * 2.0F)) < 2.0e-3F,
+          "in a title too, at any size");
+
+  // --- The tails of letters end inside their line at every size, so text
+  // cut to its line keeps them. ImGui's own baseline sets 15 pixel text a
+  // pixel low, where the hub's rows, the Log and the asset tiles cut the
+  // tails off.
+  TailCount tails{};
+  static_cast<void>(with_fonts("", [&tails](ImFont *body) {
+    count_tails(body, &tails);
+    count_tails(engine::editor::editor_title_font(), &tails);
+  }));
+  constexpr int kFacesSizesLetters = 2 * 36 * 5;
+  t.check((tails.letters == kFacesSizesLetters) && (tails.hanging == 0),
+          "no letter's tail hangs out of its line, in either face");
 
   // --- An override that cannot be read is reported and does not stop the
   // chain.
