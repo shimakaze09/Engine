@@ -492,12 +492,14 @@ See the `serialization` skill for the procedure.
   loads one whose surface a cook has finished since its last try (the
   cook's index, written after every binary, has moved),
   and a loaded program follows its recook through the shader system's own
-  reload. A surface declares its parameters (surface.sh's `ENGINE_PARAM_*`
-  lines), which the cook records in its index beside the binaries and the
-  renderer registers for the surface's id with each cook it loads, so a
-  material's values reach the surface as they would a preset's. The
-  material editor picks a material's program among the catalogued
-  surfaces (`engine_unit_material_program`,
+  reload, at its surface's new path when the editor moves or renames the
+  surface (`engine_unit_surface_relocation`,
+  `engine_integration_editor_surface_gpu`). A surface declares its
+  parameters (surface.sh's `ENGINE_PARAM_*` lines), which the cook records
+  in its index beside the binaries and the renderer registers for the
+  surface's id with each cook it loads, so a material's values reach the
+  surface as they would a preset's. The material editor picks a material's
+  program among the catalogued surfaces (`engine_unit_material_program`,
   `engine_unit_editor_material_edit`, `engine_unit_surface_parameters`,
   `engine_integration_authored_surface_gpu`). A pass binds one program per run;
   scene captures and reflection-probe faces do too, so a capture shades a
@@ -1417,10 +1419,13 @@ project's copied identities are not the engine's too).
 Asset packer (one importer per cooked asset type behind
 `tools/asset_packer/importer.h`, chosen by the type table's classification of
 the source; the packer hashes, keys, skips an up-to-date cook and stamps what
-the importer wrote; it is built beside the editor, whose Reimport runs it as a
-child process, one cook at a time, rather than linking the importers in:
-`engine_integration_editor_reimport`, decision
-[0030](decisions/0030-the-editor-imports-through-the-packer.md)),
+the importer wrote; it is built beside the editor, whose Reimport, Move and
+Rename run it as a child process, one at a time, rather than linking the
+importers in: `engine_integration_editor_reimport`,
+`engine_integration_editor_asset_move`; every run is given the shader compiler
+built beside the packer in `shader_tools/` and the engine's shader sources,
+which a surface is compiled with: `engine_integration_editor_surface_cook`,
+decision [0030](decisions/0030-the-editor-imports-through-the-packer.md)),
 `engine_validate` content checker (catalogues the
 engine's, the project's and each package's content as bootstrap does, then
 fails on any scene reference that resolves to nothing, and on any catalogued

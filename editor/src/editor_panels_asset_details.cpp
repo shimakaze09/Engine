@@ -1,7 +1,8 @@
 // Implements what the Inspector shows for a selected asset or folder: a
 // header with its icon, name, type and project path, its labels, the
 // Import Settings over its .meta (or a folder's), which saves an edit at
-// once, and a model source's Reimport and recorded Contents.
+// once, the Reimport of a source the asset packer cooks, and a model's
+// recorded Contents.
 
 #include "editor_panels_asset_details.h"
 
@@ -425,7 +426,8 @@ void draw_asset_header(const char *assetPath, bool folder) noexcept {
 
 /// Draws a cooked source's Reimport button, which cooks it again with its
 /// settings as saved, and why its last reimport failed when it did. The
-/// queue runs the cook; a mesh in use reloads once its stamp changes.
+/// queue runs the cook, and what is loaded from it reloads
+/// (editor_reimport.h).
 void draw_reimport_row(const char *assetPath) noexcept {
   ReimportQueue &queue = editor_session().reimport;
   const ReimportJob *job = queue.latest_for(assetPath);
@@ -463,9 +465,11 @@ void draw_asset_inspector(const char *assetPath) noexcept {
   draw_import_settings_inspector(assetPath);
   const content::AssetClassification classification =
       content::classify_asset_path(assetPath);
+  if (is_reimportable(assetPath)) {
+    draw_reimport_row(assetPath);
+  }
   if (classification.source &&
       (classification.tag == content::AssetTypeTag::Mesh)) {
-    draw_reimport_row(assetPath);
     draw_source_contents(assetPath);
   }
   // Last, as Unity's Asset Labels sit at the Inspector's foot.

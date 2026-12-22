@@ -1,11 +1,13 @@
 // Declares the editor's Move and Rename: a source, or a folder of assets,
 // moved to another folder of the project with every reference to it kept
 // and nothing recooked, or renamed in its folder, which recooks a source
-// under its new name (decision 0031). The documents that name a moved asset
-// by its path are planned first (editor_asset_move_references.h); the
-// asset packer moves the files (asset_packer --move), run to completion
-// on the main thread as Unity's AssetDatabase.MoveAsset completes before
-// it returns; the documents are rewritten as one transaction; then the
+// under its new name (decision 0031). A reimport that is running finishes
+// first, since the packer may move the files it reads and writes. The
+// documents that name a moved asset by its path are planned
+// (editor_asset_move_references.h); the asset packer moves the files
+// (asset_packer --move), run to completion on the main thread as Unity's
+// AssetDatabase.MoveAsset completes before it returns; the documents are
+// rewritten as one transaction; then the reimports still waiting and the
 // session's catalog records and loaded entries follow under the ids they
 // had (runtime::editor_relocate_moved_assets), the Assets panel's index is
 // rebuilt and a rewritten open scene is reopened. asset_move gives an
@@ -20,6 +22,8 @@
 #include "editor_asset_move_prompt.h"
 
 namespace engine::editor {
+
+class ReimportQueue;
 
 /// How long the packer may take to move the files before it is ended.
 inline constexpr std::uint32_t kAssetMoveTimeoutMs = 600000U;
@@ -47,8 +51,9 @@ enum class AssetMoveRefusal : std::uint8_t {
   Refused,
   /// The packer could not copy every file and put back what it had.
   CopyFailed,
-  /// A renamed source did not cook under its new name; the packer put
-  /// back what it had, so the source and its cooked set are as they were.
+  /// A renamed source did not cook under its new name, a surface with no
+  /// shader compiler to cook it among them; the packer put back what it
+  /// had, so the source and its cooked set are as they were.
   CookFailed,
   /// The packer did not start, ran past the timeout, or failed otherwise.
   PackerFailed,
@@ -79,10 +84,13 @@ struct AssetMoveFailure final {
 /// Moves the file or folder at OS path `from` to `to`, both under the
 /// project's asset root: a file keeps its name in another folder, or
 /// takes a new one with its extension in the same folder, which recooks
-/// it; a folder may take a new name. Main thread; blocks while the packer
-/// copies and cooks.
+/// it; a folder may take a new name. `queue` holds the session's
+/// reimports: the running one finishes before the files move, and the
+/// ones waiting for a moved source cook it where it went. Main thread;
+/// blocks while that reimport runs and the packer copies and cooks.
 std::expected<AssetMoveResult, AssetMoveFailure>
-move_project_asset(const char *from, const char *to) noexcept;
+move_project_asset(ReimportQueue &queue, const char *from,
+                   const char *to) noexcept;
 
 /// Opens `prompt` for the file or folder at OS path `from`, with its
 /// current folder in the field.
@@ -100,13 +108,16 @@ bool asset_rename_destination(const char *from, const char *name, char *out,
                               std::size_t size) noexcept;
 
 /// Draws `prompt` while it is open. Move or Rename (or Enter) moves the
-/// entry into the folder typed, or renames it to the name typed; a
-/// refusal keeps the prompt open with the reason.
-void draw_asset_move_prompt(AssetMovePrompt *prompt) noexcept;
+/// entry into the folder typed, or renames it to the name typed, through
+/// move_project_asset with `queue`; a refusal keeps the prompt open with
+/// the reason.
+void draw_asset_move_prompt(AssetMovePrompt *prompt,
+                            ReimportQueue &queue) noexcept;
 
-/// Registers asset_move, which moves a project file or folder and returns
-/// how many catalogued assets moved with it. False when the console
-/// refuses it.
-bool register_asset_move_command() noexcept;
+/// Registers asset_move, which moves a project file or folder through
+/// move_project_asset with `queue`, which must outlive it, and returns how
+/// many catalogued assets moved with it. False when `queue` is null or the
+/// console refuses it.
+bool register_asset_move_command(ReimportQueue *queue) noexcept;
 
 } // namespace engine::editor

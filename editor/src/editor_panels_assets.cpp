@@ -794,7 +794,8 @@ void draw_asset_browser_panel() noexcept {
   draw_assets_space_menu(browser);
   ImGui::EndChild();
   draw_new_asset_prompt();
-  draw_asset_move_prompt(&editor_session().contentBrowser.movePrompt);
+  draw_asset_move_prompt(&editor_session().contentBrowser.movePrompt,
+                         editor_session().reimport);
   draw_find_usages_popup();
   ImGui::End();
 }

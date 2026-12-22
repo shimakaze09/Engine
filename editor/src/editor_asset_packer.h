@@ -1,0 +1,87 @@
+// Declares how the editor finds the asset packer and builds its command
+// line. A reimport, a move and a rename all run it through here, so each
+// gives it the same tools: the packer shipped beside the editor, the
+// shader compiler shipped beside that packer, and the engine's shader
+// sources, which the cook of a surface compiles its fragment into.
+
+#pragma once
+
+#include <cstddef>
+#include <initializer_list>
+
+#include "engine/core/process.h"
+
+namespace engine::editor {
+
+/// Longest path of a tool or of a folder it reads, terminator included.
+inline constexpr std::size_t kPackerPathBytes = 512U;
+
+/// The asset packer, and what it compiles a surface's shaders with.
+struct PackerTools final {
+  char packer[kPackerPathBytes] = {};
+  /// bgfx's shader compiler. It and the two folders below are all set or,
+  /// when any is missing, all empty.
+  char shaderCompiler[kPackerPathBytes] = {};
+  /// The folder of the bgfx headers a shader includes.
+  char shaderIncludes[kPackerPathBytes] = {};
+  /// The folder of the engine's shader sources.
+  char engineShaders[kPackerPathBytes] = {};
+
+  /// Whether the packer can cook a source that compiles shaders.
+  bool can_compile_shaders() const noexcept {
+    return shaderCompiler[0] != '\0';
+  }
+};
+
+/// What an author reads when there is no packer to run.
+inline constexpr const char *kNoPackerText =
+    "no asset packer beside the editor, nor where ENGINE_ASSET_PACKER names "
+    "one";
+/// What an author reads when a surface has no shader compiler to cook it.
+inline constexpr const char *kNoShaderCompilerText =
+    "a surface needs the shader compiler, and there is none beside the asset "
+    "packer; build the engine with ENGINE_BGFX_SHADERC=ON";
+
+/// Finds the packer: the file the ENGINE_ASSET_PACKER environment variable
+/// names when it is set, else the one shipped beside the editor
+/// (core::find_app_content_file). Then its toolchain: shader_tools/ in the
+/// packer's own folder, where the build puts the compiler and the bgfx
+/// headers, and bgfx/ under EngineConfig::shaderRootPath. False, `out`
+/// empty, when there is no packer; an engine built without the shader
+/// compiler has a packer and no toolchain. Reads the filesystem.
+bool find_packer_tools(PackerTools *out) noexcept;
+
+/// Whether cooking the source at `sourcePath` compiles shaders, and so
+/// needs PackerTools::can_compile_shaders: a surface's does.
+bool cook_compiles_shaders(const char *sourcePath) noexcept;
+
+/// The command line of one packer run. It points into the tools and the
+/// words given, which must outlive the process's start.
+class PackerCommand final {
+public:
+  /// `tools`' packer given `words` in order, then the toolchain when there
+  /// is one: the packer uses it for a surface and ignores it for any other
+  /// source. At most kMaxWords words.
+  PackerCommand(const PackerTools &tools,
+                std::initializer_list<const char *> words) noexcept;
+
+  /// The process to start, with both output streams captured and the end
+  /// of them kept, where the packer says why it failed: a shader compiler
+  /// can print more than the capture holds first.
+  core::ProcessSpec process() const noexcept;
+
+  static constexpr std::size_t kMaxWords = 5U;
+
+private:
+  /// The packer, the words, three toolchain flags with their values and
+  /// the terminating null.
+  const char *argv_[1U + kMaxWords + 6U + 1U] = {};
+};
+
+/// Copies the last bytes of `text`, what the packer printed, that fit
+/// `out`, from a line start when it is cut and without the trailing
+/// newline: where the packer says why it failed.
+void keep_output_tail(const char *text, std::size_t length, char *out,
+                      std::size_t size) noexcept;
+
+} // namespace engine::editor

@@ -7,9 +7,10 @@ it (recorded on #1094).
 **Status:** In force (#150). The contract is
 `engine_integration_asset_packer_move`,
 `engine_integration_asset_packer_surface` for a surface and, from the
-editor,
-`engine_integration_editor_asset_move` and
-`engine_integration_editor_asset_rename`.
+editor, `engine_integration_editor_asset_move`,
+`engine_integration_editor_asset_rename` and, for a surface,
+`engine_integration_editor_surface_cook` and
+`engine_integration_editor_surface_gpu`.
 
 ## Context
 
@@ -63,7 +64,9 @@ from its source's.
   owns the records a move must keep true. The editor runs it as it runs a
   cook (decision 0030), to completion as Unity's `AssetDatabase.MoveAsset`
   does, then moves the session's records of what moved to their new
-  paths under the ids they had (#1606).
+  paths under the ids they had (#1606), and with a surface's record the
+  shader programs loaded from it, which follow its cook at the new path
+  (#1614).
 - **A move that would break a path is refused** with nothing written: a
   dependency the source itself names relatively must stay where the
   source finds it, so moving a glTF without a texture it reads that is
@@ -73,8 +76,8 @@ from its source's.
   (a surface's engine shaders, found from the toolchain), and only the
   first refuses. A surface's rename cooks it again with the shader
   toolchain flags given to `--move`, and without them fails, changing
-  nothing. A cooked file or a sidecar moves only
-  with its source.
+  nothing; the editor gives them to every run of the packer (decision
+  0030). A cooked file or a sidecar moves only with its source.
 - **The documents that name a moved asset by its path follow it**
   (#1608), as Godot's FileSystem dock rewrites a moved file's dependents
   and its project settings' main scene and autoloads. Scripts, animation
@@ -103,6 +106,8 @@ from its source's.
   The packer moves files alone, as it reads no documents.
 - Reopening a rewritten open scene drops its undo history, as reloading
   a scene from disk does.
+- The editor waits for a move, so renaming a surface holds it while the
+  packer compiles every variant and profile of the surface again.
 - A moved folder costs a copy of every file in it, not a rename of the
   directory: a rename would be one atomic step only on one volume, and
   the copy is what lets a failure leave the origin whole.

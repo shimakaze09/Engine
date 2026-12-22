@@ -9,6 +9,7 @@
 
 #include "editor_asset_index.h"
 #include "editor_asset_move_references.h"
+#include "editor_asset_packer.h"
 #include "editor_reimport.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/cook_contract.h"
@@ -72,26 +73,19 @@ bool plan_move(const char *from, const char *to, PlannedMove *out) noexcept {
 }
 
 /// Runs `asset_packer --move from to --root <asset root>` to exit, keeping
-/// the tail of what it printed in `message`.
-std::expected<int, AssetMoveRefusal> run_packer(const char *from,
+/// the end of what it printed in `message`, or, for a surface it had to
+/// cook with no shader compiler to do it, what the author can do about it.
+std::expected<int, AssetMoveRefusal> run_packer(const PackerTools &tools,
+                                                const char *from,
                                                 const char *to, char *message,
                                                 std::size_t size) noexcept {
-  char packer[kAssetMovePathBytes] = {};
-  if (!locate_asset_packer(packer, sizeof(packer))) {
-    return std::unexpected(AssetMoveRefusal::NoPacker);
-  }
-  const char *const argv[] = {packer, "--move", from,
-                              to,     "--root", active_config().editorAssetRoot,
-                              nullptr};
-  core::ProcessSpec spec{};
-  spec.argv = argv;
-  spec.standardOutput = core::ProcessStream::Capture;
-  spec.standardError = core::ProcessStream::Capture;
+  const PackerCommand command(
+      tools, {"--move", from, to, "--root", active_config().editorAssetRoot});
   core::ChildProcess child{};
   core::ProcessRunLimits limits{};
   limits.timeoutMs = kAssetMoveTimeoutMs;
   const std::expected<int, core::ProcessError> exit =
-      core::run_process(spec, child, limits);
+      core::run_process(command.process(), child, limits);
   keep_output_tail(child.output(), child.output_size(), message, size);
   if (!exit.has_value()) {
     std::snprintf(message, size, "%s",
@@ -99,6 +93,10 @@ std::expected<int, AssetMoveRefusal> run_packer(const char *from,
                       ? "the asset packer could not start"
                       : "the asset packer ran too long and was ended");
     return std::unexpected(AssetMoveRefusal::PackerFailed);
+  }
+  if ((*exit == kPackerCookFailed) && cook_compiles_shaders(from) &&
+      !tools.can_compile_shaders()) {
+    std::snprintf(message, size, "%s", kNoShaderCompilerText);
   }
   return *exit;
 }
@@ -116,10 +114,11 @@ std::size_t name_offset(const char *path) noexcept {
 
 /// Moves the files back after the documents could not follow, so the
 /// project is as it was; logged when even that fails.
-void move_back(const char *from, const char *to) noexcept {
+void move_back(const PackerTools &tools, const char *from,
+               const char *to) noexcept {
   char message[1024] = {};
   const std::expected<int, AssetMoveRefusal> exit =
-      run_packer(to, from, message, sizeof(message));
+      run_packer(tools, to, from, message, sizeof(message));
   if (!exit.has_value() || (*exit != 0)) {
     core::log_path_diagnostic(core::LogLevel::Error, kLogChannel, to,
                               "asset move: the files could not be moved back "
@@ -140,45 +139,10 @@ AssetMoveRefusal refusal_for_exit(int exit) noexcept {
                                      : AssetMoveRefusal::PackerFailed;
 }
 
-} // namespace
-
-std::expected<AssetMoveResult, AssetMoveFailure>
-move_project_asset(const char *from, const char *to) noexcept {
-  PlannedMove planned{};
-  if (!plan_move(from, to, &planned)) {
-    return fail(AssetMoveRefusal::NoSuchAsset,
-                "nothing to move there, or a path lies outside the project's "
-                "assets");
-  }
-  AssetMoveFailure failure{};
-  ReferenceRewritePlan rewrites{};
-  if (!plan_reference_rewrites(planned.move, &rewrites, failure.message,
-                               sizeof(failure.message))) {
-    failure.refusal = AssetMoveRefusal::ReferencesBlocked;
-    return std::unexpected(failure);
-  }
-  const std::expected<int, AssetMoveRefusal> exit =
-      run_packer(from, to, failure.message, sizeof(failure.message));
-  if (!exit.has_value() ||
-      ((*exit != 0) && (*exit != kPackerCleanupIncomplete))) {
-    failure.refusal = exit.has_value() ? refusal_for_exit(*exit) : exit.error();
-    return std::unexpected(failure);
-  }
-  if (!commit_reference_rewrites(rewrites, failure.message,
-                                 sizeof(failure.message))) {
-    move_back(from, to);
-    failure.refusal = AssetMoveRefusal::DocumentWriteFailed;
-    return std::unexpected(failure);
-  }
-  const runtime::AssetRelocationReport report =
-      runtime::editor_relocate_moved_assets(planned.move);
-  static_cast<void>(rebuild_asset_index());
-  reopen_rewritten_scene(rewrites);
-  AssetMoveResult result{};
-  result.relocated = report.relocated;
-  result.refused = report.refused;
-  result.rewritten = rewrites.count;
-  result.originsLeft = (*exit == kPackerCleanupIncomplete);
+/// Logs a move that happened, and, when the packer left originals behind,
+/// its `message`, which names them.
+void log_move(const char *from, const char *to, const AssetMoveResult &result,
+              const char *message) noexcept {
   const bool renamed =
       std::strcmp(from + name_offset(from), to + name_offset(to)) != 0;
   char line[kAssetMovePathBytes * 2U + 128U] = {};
@@ -189,8 +153,59 @@ move_project_asset(const char *from, const char *to) noexcept {
                 result.rewritten);
   core::log_message(core::LogLevel::Info, kLogChannel, line);
   if (result.originsLeft) {
-    core::log_message(core::LogLevel::Warning, kLogChannel, failure.message);
+    core::log_message(core::LogLevel::Warning, kLogChannel, message);
   }
+}
+
+} // namespace
+
+std::expected<AssetMoveResult, AssetMoveFailure>
+move_project_asset(ReimportQueue &queue, const char *from,
+                   const char *to) noexcept {
+  PlannedMove planned{};
+  if (!plan_move(from, to, &planned)) {
+    return fail(AssetMoveRefusal::NoSuchAsset,
+                "nothing to move there, or a path lies outside the project's "
+                "assets");
+  }
+  PackerTools tools{};
+  if (!find_packer_tools(&tools)) {
+    return fail(AssetMoveRefusal::NoPacker, kNoPackerText);
+  }
+  // Before the references are planned: what the running cook makes is
+  // catalogued when it finishes, and moves with its source.
+  queue.settle(kReimportTimeoutNs);
+  AssetMoveFailure failure{};
+  ReferenceRewritePlan rewrites{};
+  if (!plan_reference_rewrites(planned.move, &rewrites, failure.message,
+                               sizeof(failure.message))) {
+    failure.refusal = AssetMoveRefusal::ReferencesBlocked;
+    return std::unexpected(failure);
+  }
+  const std::expected<int, AssetMoveRefusal> exit =
+      run_packer(tools, from, to, failure.message, sizeof(failure.message));
+  if (!exit.has_value() ||
+      ((*exit != 0) && (*exit != kPackerCleanupIncomplete))) {
+    failure.refusal = exit.has_value() ? refusal_for_exit(*exit) : exit.error();
+    return std::unexpected(failure);
+  }
+  if (!commit_reference_rewrites(rewrites, failure.message,
+                                 sizeof(failure.message))) {
+    move_back(tools, from, to);
+    failure.refusal = AssetMoveRefusal::DocumentWriteFailed;
+    return std::unexpected(failure);
+  }
+  queue.follow_move(planned.move);
+  const runtime::AssetRelocationReport report =
+      runtime::editor_relocate_moved_assets(planned.move);
+  static_cast<void>(rebuild_asset_index());
+  reopen_rewritten_scene(rewrites);
+  AssetMoveResult result{};
+  result.relocated = report.relocated;
+  result.refused = report.refused;
+  result.rewritten = rewrites.count;
+  result.originsLeft = (*exit == kPackerCleanupIncomplete);
+  log_move(from, to, result, failure.message);
   return result;
 }
 
@@ -265,13 +280,13 @@ bool prompt_destination(AssetMovePrompt *prompt,
 
 /// Moves or renames the prompt's entry. False with the reason in the
 /// prompt when it did not happen.
-bool move_from_prompt(AssetMovePrompt *prompt) noexcept {
+bool move_from_prompt(AssetMovePrompt *prompt, ReimportQueue &queue) noexcept {
   char to[kAssetMovePathBytes] = {};
   if (!prompt_destination(prompt, to)) {
     return false;
   }
   const std::expected<AssetMoveResult, AssetMoveFailure> moved =
-      move_project_asset(prompt->from, to);
+      move_project_asset(queue, prompt->from, to);
   if (!moved.has_value()) {
     std::snprintf(prompt->error, sizeof(prompt->error), "%s",
                   moved.error().message);
@@ -282,7 +297,8 @@ bool move_from_prompt(AssetMovePrompt *prompt) noexcept {
 
 } // namespace
 
-void draw_asset_move_prompt(AssetMovePrompt *prompt) noexcept {
+void draw_asset_move_prompt(AssetMovePrompt *prompt,
+                            ReimportQueue &queue) noexcept {
   if (prompt == nullptr) {
     return;
   }
@@ -310,7 +326,7 @@ void draw_asset_move_prompt(AssetMovePrompt *prompt) noexcept {
   ImGui::SameLine();
   if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
     ImGui::CloseCurrentPopup();
-  } else if (move && move_from_prompt(prompt)) {
+  } else if (move && move_from_prompt(prompt, queue)) {
     ImGui::CloseCurrentPopup();
   }
   ImGui::EndPopup();
@@ -341,7 +357,24 @@ constexpr core::ConsoleCommandSpec kMoveSpec{
     "How many catalogued assets moved, each keeping its id",
     false};
 
-void move_command(const char *const *args, int, void *) noexcept {
+/// Fails the command with `message`. A failure the console cannot hold
+/// whole, as a surface's compile error is, is printed whole first, and
+/// the command fails with its end, where the packer says what it did.
+void report_failure(const char *message) noexcept {
+  constexpr char kPrefix[] = "asset_move: ";
+  char reason[sizeof(core::ConsoleResult::error)] = {};
+  constexpr std::size_t kPrefixBytes = sizeof(kPrefix) - 1U;
+  const std::size_t length = std::strlen(message);
+  if (length >= (sizeof(reason) - kPrefixBytes)) {
+    core::console_print(message);
+  }
+  std::memcpy(reason, kPrefix, kPrefixBytes);
+  keep_output_tail(message, length, reason + kPrefixBytes,
+                   sizeof(reason) - kPrefixBytes);
+  core::console_fail(reason);
+}
+
+void move_command(const char *const *args, int, void *userData) noexcept {
   // An agent's paths stay inside the project: relative, with no "." or
   // ".." segment, as a cook stamp's paths are.
   if (!content::cook_stamp_path_is_contained(args[1]) ||
@@ -350,12 +383,10 @@ void move_command(const char *const *args, int, void *) noexcept {
     return;
   }
   const std::expected<AssetMoveResult, AssetMoveFailure> moved =
-      move_project_asset(args[1], args[2]);
+      move_project_asset(*static_cast<ReimportQueue *>(userData), args[1],
+                         args[2]);
   if (!moved.has_value()) {
-    char reason[sizeof(AssetMoveFailure::message) + 16U] = {};
-    std::snprintf(reason, sizeof(reason), "asset_move: %s",
-                  moved.error().message);
-    core::console_fail(reason);
+    report_failure(moved.error().message);
     return;
   }
   core::console_return_integer(static_cast<std::int64_t>(moved->relocated));
@@ -363,8 +394,9 @@ void move_command(const char *const *args, int, void *) noexcept {
 
 } // namespace
 
-bool register_asset_move_command() noexcept {
-  return core::console_register(kMoveSpec, &move_command, nullptr);
+bool register_asset_move_command(ReimportQueue *queue) noexcept {
+  return (queue != nullptr) &&
+         core::console_register(kMoveSpec, &move_command, queue);
 }
 
 } // namespace engine::editor

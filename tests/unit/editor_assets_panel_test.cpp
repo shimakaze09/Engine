@@ -9,8 +9,10 @@
 // view, select on a click and open a folder on a double-click, while the
 // view button switches to the list and back. A selected asset clears the
 // entity selection and is shown in the Inspector, with its project path,
-// never under the panel's tiles. A model's cooked parts, which its cook
-// stamp names, fold under its tile until its expander opens it. The panel never scrolls as a
+// never under the panel's tiles; the Inspector offers a Reimport for a
+// source the asset packer cooks, a model or a surface, and for no other
+// asset. A model's cooked parts, which its cook stamp names, fold under
+// its tile until its expander opens it. The panel never scrolls as a
 // whole: rows that fit show no scroll bar, and rows taller than it scroll
 // under its toolbar.
 
@@ -371,6 +373,29 @@ void check_fits() noexcept {
   static_cast<void>(frame());
 }
 
+/// Selects the asset at OS path `path` and returns what the Inspector
+/// shows for it.
+std::string inspected(const char *path) noexcept {
+  select_asset(path);
+  return inspector_frame();
+}
+
+void check_reimport_row() {
+  if (!write_file(fs::path("assets") / "glow.surface",
+                  "ENGINE_PARAM_FLOAT(u_glow, 0.5);\n")) {
+    g_tests.fail("write a surface");
+    return;
+  }
+  const std::string surface = inspected("assets/glow.surface");
+  check(has(surface, "assets/glow.surface") && has(surface, "Reimport"),
+        "a surface has a Reimport button");
+  check(has(inspected("assets/props/rock.gltf"), "Reimport"),
+        "a model has one");
+  const std::string material = inspected("assets/ground.mat");
+  check(has(material, "assets/ground.mat") && !has(material, "Reimport"),
+        "a material, which is not cooked, has none");
+}
+
 void check_search() noexcept {
   ContentBrowserState &browser = editor_session().contentBrowser;
   std::snprintf(browser.filter.query, sizeof(browser.filter.query), "rock");
@@ -422,6 +447,7 @@ int main() {
   check_grid();
   check_parts();
   check_fits();
+  check_reimport_row();
 
   ImGui::DestroyContext();
   asset_index_reset();

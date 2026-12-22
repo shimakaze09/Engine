@@ -2,13 +2,17 @@
 // observed without a real shader compiler: it records the argument vector it
 // was launched with and writes stub bytes to the output path the cook asked
 // for, so a cook driven against it reaches its commit stage. The stub bytes
-// carry the source file's text, so two generations of a cooked output can be
-// told apart, and a source containing FAKE_SHADERC_FAIL makes the run fail
-// the way a compile error does. The recording is
+// carry the source file's text, and an authored surface's, which reaches a
+// compiler through its include path, so two generations of a cooked output
+// can be told apart. Text containing FAKE_SHADERC_FAIL makes the run fail
+// the way a compile error does; FAKE_SHADERC_FAIL_LOUDLY also prints more
+// than core's process runner keeps before the line that says why, as the
+// real compiler prints the whole source before its error. The recording is
 // what the argv suite asserts on - one line per argument, so an argument that
 // was split or rewritten on its way to the child is visible as a line count
 // or a line body that does not match what the manifest authored.
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -67,15 +71,33 @@ const char *argument_after(int argc, char **argv, const char *flag) {
   return value;
 }
 
-/// The whole text of the source following -f; empty when there is none.
-std::string read_source(int argc, char **argv) {
-  const char *sourcePath = argument_after(argc, argv, "-f");
-  if (sourcePath == nullptr) {
-    return {};
-  }
-  std::ifstream in(sourcePath, std::ios::binary);
+/// The whole text of the file at `path`; empty when there is none.
+std::string read_text(const std::string &path) {
+  std::ifstream in(path, std::ios::binary);
   return std::string(std::istreambuf_iterator<char>(in),
                      std::istreambuf_iterator<char>());
+}
+
+/// The whole text of the source following -f, then of the authored surface
+/// (authored_surface.sh) in any folder following -i; empty when there is
+/// none.
+std::string read_source(int argc, char **argv) {
+  const char *sourcePath = argument_after(argc, argv, "-f");
+  std::string text = (sourcePath != nullptr) ? read_text(sourcePath) : "";
+  for (int i = 1; (i + 1) < argc; ++i) {
+    if (std::strcmp(argv[i], "-i") == 0) {
+      text += read_text(std::string(argv[i + 1]) + "/authored_surface.sh");
+    }
+  }
+  return text;
+}
+
+/// Prints a listing longer than core::kProcessOutputBytes, then the reason.
+void print_long_failure() {
+  for (int line = 0; line < 600; ++line) {
+    std::fprintf(stderr, "%6d: a line of the source being compiled\n", line);
+  }
+  std::fprintf(stderr, "fake shaderc: the reason comes last\n");
 }
 
 /// Writes stub bytes to the path following -o; false when no output path was
@@ -87,6 +109,9 @@ bool write_stub_output(int argc, char **argv) {
   }
   const std::string source = read_source(argc, argv);
   if (source.find("FAKE_SHADERC_FAIL") != std::string::npos) {
+    if (source.find("FAKE_SHADERC_FAIL_LOUDLY") != std::string::npos) {
+      print_long_failure();
+    }
     return false;
   }
   std::ofstream out(outPath, std::ios::binary | std::ios::trunc);

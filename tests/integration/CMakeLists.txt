@@ -325,6 +325,42 @@ if(TARGET bgfx_shader_cook)
         SKIP_REGULAR_EXPRESSION "SKIPPED:"
     )
 
+    # The GPU host cooks, renames and moves the surface the driver writes
+    # into the sample project through the editor, and reads what a material
+    # naming it draws after each; the driver removes it all again.
+    engine_add_executable_target(editor_surface_gpu_host
+        SOURCES
+        editor_surface_gpu_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/renderer/src
+        ${CMAKE_SOURCE_DIR}/editor/src
+        PRIVATE_DEPS
+        engine_editor
+        engine_runtime
+        engine_renderer
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        SDL_MAIN_HANDLED
+    )
+    add_dependencies(editor_surface_gpu_host asset_packer shaderc)
+
+    add_test(
+        NAME engine_integration_editor_surface_gpu
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DHOST=$<TARGET_FILE:editor_surface_gpu_host>"
+            "-DSURFACE=${CMAKE_SOURCE_DIR}/tests/data/soft_toon.surface"
+            "-DBUILD_ROOT=${CMAKE_BINARY_DIR}"
+            "-DSOURCE_ROOT=${CMAKE_SOURCE_DIR}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/editor_surface_gpu_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_editor_surface_gpu
+        PROPERTIES LABELS "gpu;integration"
+        SKIP_REGULAR_EXPRESSION "SKIPPED:"
+    )
+
     engine_add_test_executable(engine_integration_compute_dispatch_gpu
         SOURCES
         compute_dispatch_gpu_test.cpp
@@ -3147,6 +3183,40 @@ if(TARGET asset_packer)
         ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
         ENGINE_TEST_SOURCE_GLTF="${CMAKE_SOURCE_DIR}/samples/island/assets/props/coin.gltf")
     add_dependencies(engine_integration_editor_asset_rename asset_packer)
+
+    engine_add_test_executable(engine_integration_editor_surface_cook
+        SOURCES
+        editor_surface_cook_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/editor/src
+        PRIVATE_DEPS
+        engine_editor
+        engine_runtime
+        engine_renderer
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        SDL_MAIN_HANDLED
+        LABELS
+        integration
+    )
+    target_compile_definitions(engine_integration_editor_surface_cook
+        PRIVATE
+        ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
+        ENGINE_TEST_FAKE_SHADERC="$<TARGET_FILE:engine_test_fake_shaderc>"
+        ENGINE_TEST_SURFACE="${CMAKE_SOURCE_DIR}/tests/data/soft_toon.surface")
+    add_dependencies(engine_integration_editor_surface_cook asset_packer
+        engine_test_fake_shaderc)
+    # The same rename through the compiler this build made, where it made
+    # one: the packer finds it, and the headers a shader includes, beside
+    # itself.
+    if(TARGET shaderc)
+        add_dependencies(engine_integration_editor_surface_cook shaderc)
+        add_test(NAME engine_integration_editor_surface_shipped_tools
+            COMMAND engine_integration_editor_surface_cook --shipped-tools)
+        set_tests_properties(engine_integration_editor_surface_shipped_tools
+            PROPERTIES LABELS integration)
+    endif()
 endif()
 
 engine_add_test_executable(engine_integration_scene_environment
