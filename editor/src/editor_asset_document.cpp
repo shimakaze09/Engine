@@ -175,6 +175,9 @@ bool asset_document_reload(AssetDocument &document,
   }
   finalize_gesture(ops);
   if ((ops.reload == nullptr) || !ops.reload(ops.context)) {
+    std::snprintf(document.lastSaveError, sizeof(document.lastSaveError),
+                  "%.200s could not be read again; the Log says why",
+                  document.virtualPath);
     return false;
   }
   document.lastSaveError[0] = '\0';

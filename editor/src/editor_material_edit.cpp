@@ -101,9 +101,8 @@ bool write_material(void *) noexcept {
   return true;
 }
 
-/// Copies a loaded bridge state into the panel state and marks the
-/// document clean at the current history position.
-void adopt_loaded_state(const runtime::EditorMaterialState &loaded) noexcept {
+/// Copies a loaded bridge state into the panel state.
+void show_loaded_state(const runtime::EditorMaterialState &loaded) noexcept {
   g_state.materialId = loaded.materialId;
   g_state.buffer = loaded.params;
   g_state.textureSlots = loaded.textureSlots;
@@ -112,16 +111,41 @@ void adopt_loaded_state(const runtime::EditorMaterialState &loaded) noexcept {
   g_state.hasParent = loaded.hasParent;
   std::snprintf(g_state.parentVirtualPath, sizeof(g_state.parentVirtualPath),
                 "%s", loaded.parentVirtualPath);
-  asset_document_mark_saved(g_state, g_history);
 }
 
+/// Opens a gesture on the open material whose starting point is what
+/// `params`, `slots` and `parameters` hold.
+void begin_gesture(
+    const renderer::Material &params,
+    const renderer::MaterialTextureSlots &slots,
+    const renderer::MaterialParameterValues &parameters) noexcept {
+  g_state.gestureActive = true;
+  g_state.gestureBeforeParams = params;
+  g_state.gestureBeforeSlots = slots;
+  g_state.gestureBeforeParameters = parameters;
+  g_state.gestureBeforeOverrides =
+      runtime::editor_material_overrides(g_state.materialId);
+}
+
+/// The gate's reload step: the file's material replaces the live record as
+/// one undoable edit, so Undo brings back what it replaced. One that would
+/// not open until now has no record to replace, nor anything to go back to.
 bool reload_material(void *) noexcept {
+  // Taken before the record is read again, which drops its overrides too.
+  if (g_state.found) {
+    begin_gesture(g_state.buffer, g_state.textureSlots, g_state.parameters);
+  }
   const runtime::EditorMaterialState reloaded =
-      runtime::editor_reload_material(g_state.virtualPath);
+      g_state.found ? runtime::editor_reload_material(g_state.virtualPath)
+                    : runtime::editor_load_material(g_state.virtualPath);
   if (!reloaded.found) {
+    g_state.gestureActive = false;
     return false;
   }
-  adopt_loaded_state(reloaded);
+  g_state.found = true;
+  show_loaded_state(reloaded);
+  finalize_pending_gesture();
+  asset_document_mark_saved(g_state, g_history);
   return true;
 }
 
@@ -142,7 +166,8 @@ void perform_open_material(void *, const char *virtualPath) noexcept {
   std::snprintf(g_state.virtualPath, sizeof(g_state.virtualPath), "%s",
                 virtualPath);
   if (loaded.found) {
-    adopt_loaded_state(loaded);
+    show_loaded_state(loaded);
+    asset_document_mark_saved(g_state, g_history);
   }
 }
 
@@ -186,7 +211,7 @@ CommandHistory &material_editor_history() noexcept { return g_history; }
 
 AssetDocumentRef material_editor_document() noexcept {
   AssetDocumentRef ref{};
-  ref.kind = "material";
+  ref.kind = "Material";
   ref.document = &g_state;
   ref.history = &g_history;
   ref.ops = material_ops();
@@ -243,14 +268,9 @@ void material_editor_apply_frame(
 
   if (anyFieldChangedThisFrame) {
     if (!g_state.gestureActive) {
-      g_state.gestureActive = true;
-      g_state.gestureBeforeParams = beforeFrameParams;
-      g_state.gestureBeforeSlots = beforeFrameSlots;
-      g_state.gestureBeforeParameters = (beforeFrameParameters != nullptr)
-                                            ? *beforeFrameParameters
-                                            : g_state.parameters;
-      g_state.gestureBeforeOverrides =
-          runtime::editor_material_overrides(g_state.materialId);
+      begin_gesture(beforeFrameParams, beforeFrameSlots,
+                    (beforeFrameParameters != nullptr) ? *beforeFrameParameters
+                                                       : g_state.parameters);
     }
     static_cast<void>(runtime::editor_set_material_params(
         g_state.materialId, g_state.buffer, g_state.textureSlots));

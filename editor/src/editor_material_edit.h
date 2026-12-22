@@ -162,9 +162,10 @@ bool save_material_editor() noexcept;
 /// now holds, as the author chose Overwrite.
 bool save_material_editor_overwrite() noexcept;
 
-/// Re-reads the file from disk, discarding any unsaved live edits; a
-/// malformed file leaves the current buffer and the live database record
-/// both untouched (reload_material_asset's contract) and returns false.
+/// Re-reads the file from disk over any unsaved live edits, which Undo
+/// brings back; a malformed file leaves the current buffer and the live
+/// database record both untouched (reload_material_asset's contract) and
+/// returns false.
 bool reload_material_editor_from_disk() noexcept;
 
 } // namespace engine::editor

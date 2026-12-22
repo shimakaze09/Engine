@@ -479,10 +479,22 @@ int check_dirtiness_follows_undo_across_saved_position() noexcept {
   if (!material_editor_history().redo() || material_editor_is_dirty()) {
     return 8;
   }
-  // Reload marks the current position saved without touching the stack.
-  if (!material_editor_history().undo() || !reload_material_editor_from_disk() ||
-      material_editor_is_dirty() || !material_editor_history().can_redo()) {
+  // Reload is a step of its own, as any edit after an undo is (#1634: it
+  // once replaced the values under the history, and the next undo lost
+  // them): Undo brings back what it replaced, unsaved, and Redo the file's
+  // value, saved.
+  if (!material_editor_history().undo() ||
+      !reload_material_editor_from_disk() || material_editor_is_dirty() ||
+      !exactly_equal(roughness_live(kVirtualPathA), 0.6F)) {
     return 9;
+  }
+  if (!material_editor_history().undo() || !material_editor_is_dirty() ||
+      !exactly_equal(roughness_live(kVirtualPathA), 0.5F)) {
+    return 10;
+  }
+  if (!material_editor_history().redo() || material_editor_is_dirty() ||
+      !exactly_equal(roughness_live(kVirtualPathA), 0.6F)) {
+    return 11;
   }
   return 0;
 }
