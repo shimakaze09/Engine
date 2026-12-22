@@ -126,6 +126,7 @@ engine_add_module_library(engine_core
     src/mcp_stdio.cpp
     src/platform.cpp
     src/platform_cursor.cpp
+    src/platform_desktop.cpp
     src/game_cursor.cpp
     src/platform_file_dialogs.cpp
     src/platform_process.cpp

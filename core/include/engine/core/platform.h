@@ -561,5 +561,16 @@ bool platform_get_app_dir(char *outBuffer,
 /// OS temp directory.
 bool platform_get_temp_dir(char *outBuffer,
                            std::size_t bufferCapacity) noexcept;
+/// The folder the user keeps documents in, as the system names it, where an
+/// app offers to put new work. False, with the buffer emptied, when the
+/// system names none or it does not fit. Main thread.
+bool platform_get_documents_dir(char *outBuffer,
+                                std::size_t bufferCapacity) noexcept;
+
+/// Shows the folder at `path`, an absolute path, in the system's file
+/// manager. False, logged, when no folder is there or the system refuses;
+/// false in an unattended run, where the window it opens would be left on
+/// screen. Main thread.
+bool platform_show_folder(const char *path) noexcept;
 
 } // namespace engine::core

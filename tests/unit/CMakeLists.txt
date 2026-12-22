@@ -3488,9 +3488,13 @@ engine_add_test_executable(engine_unit_platform_caps
     engine_core
 )
 
+# Reaches core's private platform header for the file URL a folder is shown
+# through off Windows, which every host then checks.
 engine_add_test_executable(engine_unit_platform_paths
     SOURCES
     platform_paths_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/core/src
     PRIVATE_DEPS
     engine_core
 )

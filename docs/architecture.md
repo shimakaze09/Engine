@@ -676,9 +676,12 @@ kept for one that auto-hides, the maximize button named to Windows for Windows
 11's snap layouts, and DWM's shadow and rounded corners:
 `engine_unit_platform_window_frame`,
 `engine_unit_platform_window_frame_window`), the icon a window is given on
-Linux, where it carries its own, in `platform_window_icon.cpp`, and the OS services that do not use SDL --
-environment, random bytes, process memory, console attach, temp and save
-directories -- in `platform_os_windows.cpp` or `platform_os_posix.cpp`,
+Linux, where it carries its own, in `platform_window_icon.cpp`, the user's
+documents folder and a folder shown in the system's file manager in
+`platform_desktop.cpp` (`engine_unit_platform_paths`), and the OS services that
+do not use SDL -- environment, random bytes, process memory, console attach,
+temp and save directories -- in `platform_os_windows.cpp` or
+`platform_os_posix.cpp`,
 whichever CMake selects; paths, the capability row per platform (Windows,
 Linux, macOS, web, iOS, Android: main-loop ownership, threads, audio unlock,
 whether the main thread may block, touch), the typed native window a render

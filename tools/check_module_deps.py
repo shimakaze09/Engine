@@ -293,6 +293,8 @@ SANCTIONED_SDL_USERS: dict[str, str] = {
     "core/src/platform.cpp": "the platform layer SDL is the implementation of",
     "core/src/platform_cursor.cpp":
         "the platform layer's mouse capture and cursor modes",
+    "core/src/platform_desktop.cpp":
+        "the user's folders and the system's file manager, asked through SDL",
     "core/src/platform_file_dialogs.cpp":
         "SDL's native dialogs and their filter and window types",
     "core/src/platform_process_sdl.cpp":

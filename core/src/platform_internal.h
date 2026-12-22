@@ -3,7 +3,9 @@
 // capture and cursor modes), platform_synthetic_input.cpp (simulated keys,
 // text and pointer steps), platform_file_dialogs.cpp (native and scripted
 // dialogs), platform_window_frame.cpp (the app-drawn frame),
-// platform_window_icon.cpp (the icon a window carries itself), the per-OS
+// platform_window_icon.cpp (the icon a window carries itself),
+// platform_splash.cpp (the splash the window is while a project loads),
+// platform_desktop.cpp (the user's folders and the file manager), the per-OS
 // platform_frame_*.cpp files (what a native frame does that SDL's
 // borderless window leaves out) and the per-OS platform_os_*.cpp files
 // (services that do not touch SDL). Only state and helpers that more than
@@ -111,6 +113,12 @@ bool copy_normalized_path(const char *path, char *outBuffer,
 /// fit in `capacity`.
 bool append_path_segment(char *base, std::size_t capacity,
                          const char *segment) noexcept;
+
+/// Writes the file URL of the absolute path `path`, every byte a URL's path
+/// does not carry as it is escaped. False, with `out` emptied, for a path
+/// that does not start at the root or a URL that does not fit. Defined in
+/// platform_desktop.cpp.
+bool file_url(const char *path, char *out, std::size_t capacity) noexcept;
 
 /// Builds the per-user data root the save directory lives under. Defined by
 /// the OS file CMake selects for the target.
