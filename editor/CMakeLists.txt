@@ -78,6 +78,7 @@ engine_add_module_library(engine_editor
     src/editor_facet_properties.cpp
     src/editor_facet_tooltip.cpp
     src/editor_number_field.cpp
+    src/editor_file_manager.cpp
     src/editor_chrome.cpp
     src/editor_main_menus.cpp
     src/editor_dialog.cpp

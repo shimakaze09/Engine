@@ -1,5 +1,5 @@
-// Verifies the editor's Audio Source preview on the null audio device,
-// against a catalog the editor asset service publishes:
+// Verifies the editor's sound preview on the null audio device, against a
+// catalog the editor asset service publishes:
 // - Preview plays the source's sound, flat, and reports its entity; Stop
 //   silences it and releases the sound;
 // - the preview stops once its entity is not the one selected, or once a
@@ -8,7 +8,9 @@
 //   previous preview has stopped;
 // - audio_preview <id> previews the editor World's entity and returns
 //   true; audio_preview <id> false stops it; an id with no source, and
-//   any preview while a run plays, are refused.
+//   any preview while a run plays, are refused;
+// - a sound asset plays once by its path, until another asset is selected
+//   or a run plays, and sound_preview <path> does the same for an agent.
 
 #include "editor_audio_preview.h"
 
@@ -25,9 +27,11 @@
 #include "wav_fixture.h"
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <new>
+#include <string>
 #include <system_error>
 
 namespace {
@@ -103,6 +107,45 @@ void check_preview(rt::World &world) {
   static_cast<void>(world.destroy_entity(second));
 }
 
+/// A sound asset's own preview, `selected` standing for the asset chosen in
+/// the Assets panel.
+void check_sound_asset() {
+  constexpr const char *kLevel = "sounds/level.wav";
+  constexpr const char *kChosen = "C:/project/sounds/level.wav";
+  const std::size_t soundsBefore = engine::audio::audio_loaded_sound_count();
+  std::snprintf(ed::editor_session().selectedAssetPath,
+                sizeof(ed::editor_session().selectedAssetPath), "%s", kChosen);
+  g_tests.check(ed::start_sound_preview(kLevel) &&
+                    (std::strcmp(ed::sound_preview_path(), kLevel) == 0) &&
+                    (ed::audio_preview_entity() == rt::kInvalidEntity) &&
+                    (peak_after_a_block() > 0.1F),
+                "a sound asset plays by its path, and no entity's does");
+  ed::update_audio_preview(rt::kInvalidEntity, true, kChosen);
+  g_tests.check(std::strcmp(ed::sound_preview_path(), kLevel) == 0,
+                "it plays on while it stays the asset selected");
+  for (int i = 0; i < 30; ++i) {
+    static_cast<void>(peak_after_a_block());
+  }
+  g_tests.check((ed::sound_preview_path()[0] == '\0') &&
+                    (engine::audio::audio_loaded_sound_count() == soundsBefore),
+                "it plays once, and then its sound is released");
+
+  static_cast<void>(ed::start_sound_preview(kLevel));
+  ed::update_audio_preview(rt::kInvalidEntity, true, "C:/project/other.wav");
+  g_tests.check(ed::sound_preview_path()[0] == '\0',
+                "selecting another asset stops it");
+  static_cast<void>(ed::start_sound_preview(kLevel));
+  ed::update_audio_preview(rt::kInvalidEntity, false, kChosen);
+  g_tests.check(ed::sound_preview_path()[0] == '\0', "and so does a run");
+  g_tests.check(!ed::start_sound_preview("sounds/missing.wav") &&
+                    !ed::start_sound_preview("") &&
+                    !ed::start_sound_preview(std::string(600U, 'a').c_str()) &&
+                    (ed::sound_preview_path()[0] == '\0'),
+                "a sound that is not there, or whose path does not fit, does "
+                "not start");
+  ed::editor_session().selectedAssetPath[0] = '\0';
+}
+
 /// Runs `line` and returns its result.
 engine::core::ConsoleResult run(const char *line) noexcept {
   engine::core::ConsoleResult result{};
@@ -137,7 +180,28 @@ void check_command(rt::World &world) {
   g_tests.check(!run(line).ok &&
                     (ed::audio_preview_entity() == rt::kInvalidEntity),
                 "no preview starts while a run plays");
+  g_tests.check(!run("sound_preview sounds/level.wav").ok &&
+                    (ed::sound_preview_path()[0] == '\0'),
+                "nor does a sound asset's");
   ed::editor_session().playState = ed::PlayState::Stopped;
+  ed::editor_session().world = nullptr;
+}
+
+void check_sound_command(rt::World &world) {
+  ed::editor_session().world = &world;
+  const engine::core::ConsoleResult played =
+      run("sound_preview sounds/level.wav");
+  g_tests.check(
+      played.ok && played.boolean &&
+          (std::strcmp(ed::sound_preview_path(), "sounds/level.wav") == 0),
+      "sound_preview <path> plays a sound asset");
+  const engine::core::ConsoleResult stopped =
+      run("sound_preview sounds/level.wav false");
+  g_tests.check(stopped.ok && !stopped.boolean &&
+                    (ed::sound_preview_path()[0] == '\0'),
+                "sound_preview <path> false stops it");
+  g_tests.check(!run("sound_preview sounds/missing.wav").ok,
+                "a sound that is not there is refused");
   ed::editor_session().world = nullptr;
 }
 
@@ -174,7 +238,9 @@ int main() {
   service.catalog = catalog.get();
   rt::set_editor_asset_service(&service);
   check_preview(*world);
+  check_sound_asset();
   check_command(*world);
+  check_sound_command(*world);
   ed::stop_audio_preview();
   rt::set_editor_asset_service(nullptr);
   engine::audio::unload_all_sounds();

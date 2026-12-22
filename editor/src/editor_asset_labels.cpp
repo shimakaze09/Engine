@@ -5,6 +5,7 @@
 
 #include "editor_asset_index.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_tooltip.h"
 #include "editor_session.h"
 #include "editor_symbols.h"
 #include "editor_theme.h"
@@ -33,16 +34,6 @@ struct LabelEditState final {
 };
 LabelEditState g_edit{};
 
-const AssetIndexEntry *find_entry(const char *osPath) noexcept {
-  for (std::size_t i = 0U; i < asset_index_count(); ++i) {
-    const AssetIndexEntry *entry = asset_index_entry(i);
-    if ((entry != nullptr) && (std::strcmp(entry->osPath, osPath) == 0)) {
-      return entry;
-    }
-  }
-  return nullptr;
-}
-
 void log_label_problem(const char *assetOsPath, const char *what) noexcept {
   char message[kMaxAssetIndexPath + 128U] = {};
   std::snprintf(message, sizeof(message), "labels for %s: %s", assetOsPath,
@@ -50,34 +41,18 @@ void log_label_problem(const char *assetOsPath, const char *what) noexcept {
   core::log_message(core::LogLevel::Error, "editor", message);
 }
 
-/// The asset's labels as buttons that flow along the row and wrap at the
-/// panel's edge; a click removes that label.
+/// The asset's labels as chips; a click removes that label.
 void draw_label_chips(const char *assetOsPath,
                       const content::AssetLabels &labels) noexcept {
-  const float right =
-      ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
   for (std::size_t i = 0U; i < labels.count; ++i) {
-    char button[content::AssetMetadata::kMaxTagLength + 8U] = {};
-    std::snprintf(button, sizeof(button), "%s  x", labels.names[i].data());
-    // Chips flow along the row and wrap at the panel's edge.
-    const float width = ImGui::CalcTextSize(button).x +
-                        (ImGui::GetStyle().FramePadding.x * 2.0F);
-    if ((i > 0U) && ((ImGui::GetItemRectMax().x +
-                      ImGui::GetStyle().ItemSpacing.x + width) <= right)) {
-      ImGui::SameLine();
-    }
-    ImGui::PushID(static_cast<int>(i));
-    if (ImGui::SmallButton(button)) {
+    if (chip(labels.names[i].data(), i == 0U, true)) {
       content::AssetLabels edited = labels;
       static_cast<void>(
           content::asset_labels_remove(&edited, labels.names[i].data()));
       static_cast<void>(save_asset_labels(assetOsPath, edited));
     }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-      ImGui::SetTooltip("Remove the label; search for it with l:%s",
-                        labels.names[i].data());
-    }
-    ImGui::PopID();
+    show_item_tooltip("Remove the label; search for it with l:%s",
+                      labels.names[i].data());
   }
 }
 
@@ -103,7 +78,7 @@ bool save_asset_labels(const char *assetOsPath,
     return false;
   }
   static_cast<void>(set_asset_index_labels(assetOsPath, labels));
-  const AssetIndexEntry *entry = find_entry(assetOsPath);
+  const AssetIndexEntry *entry = asset_index_listed(assetOsPath);
   if ((entry != nullptr) && (entry->virtualPath[0] != '\0')) {
     // The catalog may not know the asset (no runtime service in a tool,
     // or an asset outside the mount); the sidecar is the truth either way.
@@ -122,14 +97,14 @@ void draw_asset_labels_row(const char *assetOsPath) noexcept {
     std::snprintf(g_edit.assetOsPath, sizeof(g_edit.assetOsPath), "%s",
                   assetOsPath);
   }
-  const AssetIndexEntry *entry = find_entry(assetOsPath);
+  const AssetIndexEntry *entry = asset_index_listed(assetOsPath);
   // A cooked output has no sidecar to keep labels in; its source's are
   // the ones a search finds, so it shows none.
   if ((entry == nullptr) || !entry->hasSidecar) {
     return;
   }
   ImGui::PushID("AssetLabels");
-  if (!section_header("Labels", Symbol::Filter)) {
+  if (!section_header("Labels", Symbol::Tag)) {
     ImGui::PopID();
     return;
   }
@@ -143,8 +118,9 @@ void draw_asset_labels_row(const char *assetOsPath) noexcept {
                                ImGuiInputTextFlags_EnterReturnsTrue)) {
     content::AssetLabels edited = labels;
     if (!content::asset_label_is_valid(g_edit.typed)) {
-      g_edit.problem = "A label is 1 to 31 bytes of letters (CJK, kana and "
-                       "Hangul included), digits, '_', '-' or '.'.";
+      g_edit.problem = "A label takes letters, digits, '_', '-' and '.' but "
+                       "no spaces, and at most 31 of them. A letter beyond A "
+                       "to Z counts as 2 or more.";
     } else if (content::asset_labels_has(labels, g_edit.typed)) {
       g_edit.problem = nullptr;
       g_edit.typed[0] = '\0';
@@ -154,7 +130,8 @@ void draw_asset_labels_row(const char *assetOsPath) noexcept {
       g_edit.problem = nullptr;
       g_edit.typed[0] = '\0';
     } else {
-      g_edit.problem = "The sidecar could not be written; the Log says why.";
+      g_edit.problem = "The .meta file beside the asset could not be "
+                       "written; the Log says why.";
     }
     ImGui::SetKeyboardFocusHere(-1);
   }

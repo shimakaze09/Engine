@@ -626,28 +626,4 @@ bool inspector_linear_color4(const char *label, float *linear,
   return linear_color_field(label, linear, 4, flags);
 }
 
-bool inspector_input_float(const char *label, float *value) noexcept {
-  return inspector_drag_float(label, value);
-}
-
-bool inspector_input_int(const char *label, std::int32_t *value) noexcept {
-  return inspector_drag_int(label, value);
-}
-
-bool inspector_input_uint(const char *label, std::uint32_t *value) noexcept {
-  return inspector_drag_uint(label, value);
-}
-
-bool inspector_input_floats(const char *label, float *values, int count,
-                            ComponentLetters letters) noexcept {
-  return inspector_drag_floats(label, values, count, letters, DragRange{});
-}
-
-bool inspector_slider_float3(const char *label, float *values, float min,
-                             float max, const char *format) noexcept {
-  return inspector_drag_floats(label, values, 3, ComponentLetters::Xyzw,
-                               DragRange{(max - min) / 200.0F, min, max},
-                               format);
-}
-
 } // namespace engine::editor

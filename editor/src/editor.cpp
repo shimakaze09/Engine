@@ -84,6 +84,7 @@
 #include "editor_panels_post_profile.h"
 #include "editor_panels_rendering.h"
 #include "editor_panels_viewport.h"
+#include "editor_asset_create.h"
 #include "editor_asset_move.h"
 #include "editor_play_mode.h"
 #include "editor_play_recording.h"
@@ -164,6 +165,7 @@ void register_editor_console_commands() noexcept {
   static_cast<void>(register_recording_commands());
   static_cast<void>(register_audio_preview_command());
   static_cast<void>(register_import_contents_command());
+  static_cast<void>(register_asset_create_command());
   static_cast<void>(register_reimport_commands(&editor_session().reimport));
   static_cast<void>(register_asset_move_command(&editor_session().reimport));
   static_cast<void>(register_selection_commands());
@@ -395,7 +397,8 @@ void editor_render(float frameMs, float utilizationPct) noexcept {
   draw_editor_panels(frameMs, utilizationPct);
   draw_loading_overlay();
   // A preview plays only for the selection, and only while editing.
-  update_audio_preview(selected_entity(), world_is_editable());
+  update_audio_preview(selected_entity(), world_is_editable(),
+                       editor_session().selectedAssetPath);
   // The frame's relative motion is spent, whether or not a drag read it.
   editor_session().sceneMouseDeltaX = 0.0F;
   editor_session().sceneMouseDeltaY = 0.0F;

@@ -66,7 +66,7 @@ void check_engine_commands_are_described() noexcept {
   expect(engine::editor::register_recording_commands(),
          "the recording commands register");
   expect(engine::editor::register_audio_preview_command(),
-         "audio_preview registers");
+         "audio_preview and sound_preview register");
   expect(engine::editor::register_import_contents_command(),
          "import_contents registers");
   expect(engine::editor::register_selection_commands(),
@@ -115,6 +115,7 @@ void check_engine_commands_are_described() noexcept {
                                        "audio_source",
                                        "particle_emitter",
                                        "audio_preview",
+                                       "sound_preview",
                                        "import_contents",
                                        "scenes",
                                        "selection",

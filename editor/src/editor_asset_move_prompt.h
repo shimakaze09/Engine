@@ -16,6 +16,8 @@ struct AssetMovePrompt final {
   bool openRequested = false;
   /// A rename in place (the name field) rather than a move (the folder).
   bool rename = false;
+  /// The entry is a folder, whose name has no extension to keep.
+  bool isFolder = false;
   char from[kAssetMovePathBytes] = {};
   /// By its path in the project, such as assets/props.
   char folder[kAssetMovePathBytes] = {};

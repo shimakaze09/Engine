@@ -560,11 +560,14 @@ const AssetIndexEntry *asset_index_entry(std::size_t index) noexcept {
 
 const AssetIndexEntry *asset_index_find(const char *path) noexcept {
   char listed[kMaxAssetIndexPath] = {};
-  if (!asset_listed_path(path, listed, sizeof(listed))) {
-    return nullptr;
-  }
+  return asset_listed_path(path, listed, sizeof(listed))
+             ? asset_index_listed(listed)
+             : nullptr;
+}
+
+const AssetIndexEntry *asset_index_listed(const char *osPath) noexcept {
   for (const AssetIndexEntry &entry : g_index) {
-    if (std::strcmp(entry.osPath, listed) == 0) {
+    if (std::strcmp(entry.osPath, osPath) == 0) {
       return &entry;
     }
   }
@@ -693,6 +696,12 @@ AssetOpenAction resolve_asset_open_action(content::AssetTypeTag kind,
     break;
   }
   return AssetOpenAction::SelectOnly;
+}
+
+bool asset_opens(content::AssetTypeTag kind, bool isSource) noexcept {
+  const AssetOpenAction action = resolve_asset_open_action(kind, isSource);
+  return (action == AssetOpenAction::OpenScene) ||
+         (action == AssetOpenAction::EditInPlace);
 }
 
 } // namespace engine::editor

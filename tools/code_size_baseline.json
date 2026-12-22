@@ -194,7 +194,7 @@
   },
   "editor/src/editor.cpp": {
    "initialize_editor": {
-    "lines": [75]
+    "lines": [70]
    }
   },
   "editor/src/editor_asset_create.cpp": {
@@ -222,14 +222,6 @@
    "execute": {
     "cognitive": [39],
     "lines": [82]
-   }
-  },
-  "editor/src/editor_panels_asset_details.cpp": {
-   "draw_folder_import_settings": {
-    "lines": [71]
-   },
-   "draw_import_settings_inspector": {
-    "lines": [77]
    }
   },
   "editor/src/editor_panels_diagnostics.cpp": {

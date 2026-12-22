@@ -11,8 +11,11 @@
 
 #include "editor_asset_index.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
+#include "editor_reference_pickers.h"
 #include "engine/core/console.h"
 #include "engine/runtime/editor_asset_service.h"
+
 #include "imgui.h"
 
 namespace engine::editor {
@@ -27,7 +30,8 @@ struct ContentsCache final {
 
 ContentsCache g_cache{};
 
-/// What to say for a source with no listing, or nullptr for a Valid one.
+/// What import_contents says for a source with no listing, or nullptr for a
+/// Valid one.
 const char *state_note(content::SourceContents::State state) noexcept {
   switch (state) {
   case content::SourceContents::State::Missing:
@@ -53,6 +57,59 @@ void format_entry(const content::SourceContentsEntry &entry, char *out,
                 static_cast<unsigned>(entry.primitive), entry.material,
                 (entry.output[0] != '\0') ? entry.output : "not imported: ",
                 (entry.output[0] != '\0') ? "" : entry.notImported);
+}
+
+/// The Contents section's line for a source with no listing, which says how
+/// to get one; nullptr for a Valid one.
+const char *panel_note(content::SourceContents::State state) noexcept {
+  switch (state) {
+  case content::SourceContents::State::Missing:
+    return "Not cooked yet: Reimport lists what the file holds.";
+  case content::SourceContents::State::Unreadable:
+  case content::SourceContents::State::Malformed:
+    return "The list its last cook made cannot be read: Reimport makes it "
+           "again.";
+  case content::SourceContents::State::NotRecorded:
+    return "The last cook listed nothing: the file holds a single part, or "
+           "needs a Reimport.";
+  case content::SourceContents::State::Valid:
+    return nullptr;
+  }
+  return nullptr;
+}
+
+/// Whether the entry beside `index` is of the same mesh, so that a part has
+/// to be told from the mesh's others.
+bool mesh_has_parts(const content::SourceContents &record,
+                    std::uint32_t index) noexcept {
+  const std::uint32_t mesh = record.entries[index].mesh;
+  return ((index > 0U) && (record.entries[index - 1U].mesh == mesh)) ||
+         (((index + 1U) < record.count) &&
+          (record.entries[index + 1U].mesh == mesh));
+}
+
+/// One part's row: its mesh's name, numbered where the mesh has several
+/// parts, and the file it was cooked into; the rest shows on hover.
+void draw_part_row(const content::SourceContents &record,
+                   std::uint32_t index) noexcept {
+  const content::SourceContentsEntry &entry = record.entries[index];
+  char label[content::kSourceContentsNameBytes + 32U] = {};
+  if (entry.meshName[0] != '\0') {
+    std::snprintf(label, sizeof(label), "%s", entry.meshName);
+  } else {
+    std::snprintf(label, sizeof(label), "Mesh %u",
+                  static_cast<unsigned>(entry.mesh));
+  }
+  if (mesh_has_parts(record, index)) {
+    const std::size_t length = std::strlen(label);
+    std::snprintf(label + length, sizeof(label) - length, " %u",
+                  static_cast<unsigned>(entry.primitive) + 1U);
+  }
+  char whole[2 * content::kSourceContentsPathBytes] = {};
+  format_entry(entry, whole, sizeof(whole));
+  text_row(label,
+           (entry.output[0] != '\0') ? path_leaf(entry.output) : "Not imported",
+           whole);
 }
 
 constexpr core::ConsoleArg kContentsArgs[] = {
@@ -142,27 +199,25 @@ void draw_source_contents(const char *sourcePath) noexcept {
   if ((record == nullptr) || !section_header("Contents", Symbol::Scene)) {
     return;
   }
-  const char *note = state_note(record->state);
+  const char *note = panel_note(record->state);
   if (note != nullptr) {
-    ImGui::TextWrapped("%s", note);
+    quiet_note(note);
     return;
   }
-  char line[2 * content::kSourceContentsPathBytes] = {};
+  begin_card();
   for (std::uint32_t index = 0U; index < record->count; ++index) {
-    const content::SourceContentsEntry &entry = record->entries[index];
-    format_entry(entry, line, sizeof(line));
-    if (entry.output[0] != '\0') {
-      ImGui::TextWrapped("%s", line);
-    } else {
-      ImGui::TextDisabled("%s", line);
-    }
-  }
-  if (record->omitted > 0U) {
-    ImGui::TextDisabled("... and %u more primitives",
-                        static_cast<unsigned>(record->omitted));
+    draw_part_row(*record, index);
   }
   if (record->modelPrefab[0] != '\0') {
-    ImGui::Text("Model prefab: %s", record->modelPrefab);
+    text_row("Prefab", path_leaf(record->modelPrefab), record->modelPrefab);
+    explain_row("The whole model, its parts placed as the file has them.");
+  }
+  end_card();
+  if (record->omitted > 0U) {
+    char more[64] = {};
+    std::snprintf(more, sizeof(more), "And %u more, which the list leaves out.",
+                  static_cast<unsigned>(record->omitted));
+    quiet_note(more);
   }
 }
 

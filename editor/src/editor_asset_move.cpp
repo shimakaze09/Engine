@@ -226,6 +226,7 @@ void open_asset_move_prompt(AssetMovePrompt *prompt,
   }
   *prompt = AssetMovePrompt{};
   prompt->openRequested = true;
+  prompt->isFolder = core::os_directory_exists(from);
   std::snprintf(prompt->from, sizeof(prompt->from), "%s", from);
   // The folder it is in: everything before its name's separator.
   const std::size_t name = name_offset(from);
@@ -316,6 +317,16 @@ bool move_from_prompt(AssetMovePrompt *prompt, ReimportQueue &queue) noexcept {
   return true;
 }
 
+/// How many bytes of the prompt's name come before a file's extension,
+/// which a rename keeps; 0, for all of them, for a folder's name or one
+/// that is nothing but an extension.
+std::size_t name_before_extension(const AssetMovePrompt &prompt) noexcept {
+  const char *dot = std::strrchr(prompt.name, '.');
+  return (prompt.isFolder || (dot == nullptr))
+             ? 0U
+             : static_cast<std::size_t>(dot - prompt.name);
+}
+
 /// The folder rows a move's list shows before it scrolls.
 constexpr std::size_t kFolderRowsShown = 8U;
 
@@ -375,6 +386,7 @@ void draw_asset_move_prompt(AssetMovePrompt *prompt,
   field.text = prompt->rename ? prompt->name : prompt->folder;
   field.capacity = kAssetMovePathBytes;
   field.focus = prompt->focusField;
+  field.selected = prompt->rename ? name_before_extension(*prompt) : 0U;
   prompt->focusField = false;
   if (dialog_field(field)) {
     prompt->error[0] = '\0';

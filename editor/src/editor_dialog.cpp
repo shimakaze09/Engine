@@ -10,6 +10,7 @@
 #include "imgui_internal.h"
 
 #include "editor_facet_controls.h"
+#include "editor_facet_tooltip.h"
 #include "editor_session.h"
 
 namespace engine::editor {
@@ -87,7 +88,7 @@ bool draw_button(const DialogButton &button) noexcept {
     pressed = ImGui::Button(button.label, size);
   }
   if (button.tooltip != nullptr) {
-    ImGui::SetItemTooltip("%s", button.tooltip);
+    show_item_tooltip("%s", button.tooltip);
   }
   return pressed;
 }
@@ -220,7 +221,17 @@ bool dialog_field(const DialogField &field) noexcept {
   ImGui::SetNextItemWidth(-FLT_MIN);
   ImGui::InputText(field.id, field.text, field.capacity,
                    ImGuiInputTextFlags_AutoSelectAll);
-  return ImGui::IsItemEdited();
+  const bool edited = ImGui::IsItemEdited();
+  // A click selects all of it, as in every other field; only the keyboard
+  // the dialog itself hands over starts with a part.
+  if ((field.selected > 0U) && ImGui::IsItemActivated() &&
+      !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    if (ImGuiInputTextState *state =
+            ImGui::GetInputTextState(ImGui::GetItemID())) {
+      state->SetSelection(0, static_cast<int>(field.selected));
+    }
+  }
+  return edited;
 }
 
 void dialog_error(const char *error) noexcept {

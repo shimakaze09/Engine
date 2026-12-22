@@ -183,6 +183,7 @@ void draw_usage_row(const char *osPath) noexcept {
                 named ? entry->virtualPath : osPath);
   const bool clicked =
       ImGui::Selectable(label, false, ImGuiSelectableFlags_AllowDoubleClick);
+  row_pill(false);
   const ImVec2 min = ImGui::GetItemRectMin();
   const float height = ImGui::GetItemRectSize().y;
   draw_symbol(ImGui::GetWindowDrawList(),
@@ -204,11 +205,13 @@ void draw_usage_list(const AssetUsages &usages) noexcept {
       static_cast<float>(usages.count) * ImGui::GetTextLineHeightWithSpacing();
   ImGui::BeginChild("##usages",
                     ImVec2(0.0F, std::min(rows, editor_px(260.0F))));
+  begin_rows();
   for (std::size_t i = 0U; i < usages.count; ++i) {
     ImGui::PushID(static_cast<int>(i));
     draw_usage_row(usages.paths[i]);
     ImGui::PopID();
   }
+  end_rows();
   ImGui::EndChild();
 }
 

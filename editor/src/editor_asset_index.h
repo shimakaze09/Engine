@@ -115,6 +115,9 @@ const AssetIndexEntry *asset_index_entry(std::size_t index) noexcept;
 /// or nullptr when the project lists none there. It reads the disk, so it
 /// is for an author's action, never for a frame.
 const AssetIndexEntry *asset_index_find(const char *path) noexcept;
+/// The entry listed by exactly `osPath`, as the selection keeps it, or
+/// nullptr. It reads no disk: a scan of the index, for one asset a frame.
+const AssetIndexEntry *asset_index_listed(const char *osPath) noexcept;
 /// The index of the `part`th part of the entry at `parent`, in index
 /// order, or kNoAssetEntry when either is out of range.
 std::size_t asset_index_part(std::size_t parent, std::size_t part) noexcept;
@@ -212,5 +215,10 @@ enum class AssetOpenAction : std::uint8_t {
 /// only selects: the runtime cannot load it.
 AssetOpenAction resolve_asset_open_action(content::AssetTypeTag kind,
                                           bool isSource = false) noexcept;
+
+/// True when opening an asset of `kind` opens it somewhere: a scene as the
+/// document, or an asset in its own editor. One that is placed instead, or
+/// only selected, offers no Open.
+bool asset_opens(content::AssetTypeTag kind, bool isSource) noexcept;
 
 } // namespace engine::editor

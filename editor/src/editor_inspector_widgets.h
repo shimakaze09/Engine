@@ -106,15 +106,4 @@ bool inspector_linear_color3(const char *label, float *linear,
 bool inspector_linear_color4(const char *label, float *linear,
                              int flags = 0) noexcept;
 
-/// The fields' names before they were one: each is the drag field of its
-/// type, for the panels still calling it so.
-bool inspector_input_float(const char *label, float *value) noexcept;
-bool inspector_input_int(const char *label, std::int32_t *value) noexcept;
-bool inspector_input_uint(const char *label, std::uint32_t *value) noexcept;
-bool inspector_input_floats(const char *label, float *values, int count,
-                            ComponentLetters letters) noexcept;
-bool inspector_slider_float3(const char *label, float *values, float min,
-                             float max,
-                             const char *format = "%.3f") noexcept;
-
 } // namespace engine::editor

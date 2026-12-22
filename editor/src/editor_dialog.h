@@ -49,6 +49,9 @@ struct DialogField final {
   std::size_t capacity = 0U;
   /// Gives the field the keyboard, with all its text selected.
   bool focus = false;
+  /// How many bytes at the start of its text `focus` selects instead, so
+  /// typing leaves the rest, such as a file's extension; 0 selects all.
+  std::size_t selected = 0U;
 };
 
 /// Draws `field` across the dialog. True when its text changed this frame.
