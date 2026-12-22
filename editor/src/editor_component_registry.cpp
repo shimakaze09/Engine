@@ -1,5 +1,6 @@
 // Implements the registry-generated ComponentEditType capture/apply/presence
-// dispatch declared in editor_component_registry.h.
+// dispatch and the components' symbols declared in
+// editor_component_registry.h.
 
 #include "editor_component_registry.h"
 
@@ -7,6 +8,37 @@
 #include "engine/runtime/serialization_keys.h"
 
 #include <cstring>
+
+// The symbol of each registry row.
+#define ENGINE_ICR_SYMBOL(Type) ENGINE_ICR_SYMBOL_##Type
+#define ENGINE_ICR_SYMBOL_Transform Move
+#define ENGINE_ICR_SYMBOL_RigidBody Physics
+#define ENGINE_ICR_SYMBOL_Collider Collider
+#define ENGINE_ICR_SYMBOL_MeshComponent Mesh
+#define ENGINE_ICR_SYMBOL_NameComponent Entity
+#define ENGINE_ICR_SYMBOL_LightComponent Sun
+#define ENGINE_ICR_SYMBOL_ScriptComponent Script
+#define ENGINE_ICR_SYMBOL_SpringArmComponent Link
+#define ENGINE_ICR_SYMBOL_PointLightComponent Bulb
+#define ENGINE_ICR_SYMBOL_SpotLightComponent Spot
+#define ENGINE_ICR_SYMBOL_ReflectionProbeComponent Reflection
+#define ENGINE_ICR_SYMBOL_SceneCaptureComponent Capture
+#define ENGINE_ICR_SYMBOL_FoliagePatchComponent Foliage
+#define ENGINE_ICR_SYMBOL_AnimationComponent Keyframe
+#define ENGINE_ICR_SYMBOL_CameraComponent Camera
+#define ENGINE_ICR_SYMBOL_SkyLightComponent Sky
+#define ENGINE_ICR_SYMBOL_TagSetComponent Tag
+#define ENGINE_ICR_SYMBOL_CharacterControllerComponent Person
+#define ENGINE_ICR_SYMBOL_NavMeshSurfaceComponent Navmesh
+#define ENGINE_ICR_SYMBOL_NavAgentComponent Route
+#define ENGINE_ICR_SYMBOL_ScriptPropertiesComponent Variable
+#define ENGINE_ICR_SYMBOL_AudioSourceComponent Audio
+#define ENGINE_ICR_SYMBOL_ParticleEmitterComponent Sparkle
+#define ENGINE_ICR_SYMBOL_MaterialSlotsComponent Material
+#define ENGINE_ICR_SYMBOL_PostVolumeComponent Sliders
+#define ENGINE_ICR_SYMBOL_DecalComponent Decal
+#define ENGINE_ICR_SYMBOL_MeshScatterComponent Scatter
+#define ENGINE_ICR_SYMBOL_FogComponent Fog
 
 namespace engine::editor {
 
@@ -81,6 +113,17 @@ bool find_component_edit_type(const char *sceneKey,
     }
   }
   return false;
+}
+
+Symbol component_symbol(ComponentEditType type) noexcept {
+  switch (type) {
+#define ENGINE_ICR_SYMBOL_ROW(Type, Key, GetFn, AddFn, RemoveFn)               \
+  case ComponentEditType::ENGINE_ICR_ALIAS(Type):                              \
+    return Symbol::ENGINE_ICR_SYMBOL(Type);
+    ENGINE_PERSISTENT_COMPONENT_TABLE(ENGINE_ICR_SYMBOL_ROW)
+#undef ENGINE_ICR_SYMBOL_ROW
+  }
+  return Symbol::Entity;
 }
 
 } // namespace engine::editor
