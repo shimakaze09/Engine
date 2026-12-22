@@ -1,10 +1,13 @@
-// Verifies that initialize_editor survives a missing editor font file: the
-// bundled face is loaded through a readable-file probe, so an absent asset
-// takes the logged built-in-font fallback instead of tripping ImGui's hard
-// assert inside its file loader (regression test for #408). Drives the
-// production initialize_editor entry point from a working directory with
-// no engine_assets/ tree under the engine mount bootstrap sets up, and
-// reads the fallback through a registered log sink.
+// Verifies that the editor's start survives what it needs being absent:
+// - a missing editor font file: the bundled face is loaded through a
+//   readable-file probe, so an absent asset takes the logged built-in-font
+//   fallback instead of tripping ImGui's hard assert inside its file loader
+//   (regression test for #408). Drives the production initialize_editor
+//   entry point from a working directory with no engine_assets/ tree under
+//   the engine mount bootstrap sets up;
+// - no render device, as in a headless run: the editor's ImGui renderer
+//   refuses to start instead of calling into a bgfx nothing started.
+// Both are read through a registered log sink.
 
 #include "../asset_root.h"
 #include "../test_harness.h"
@@ -12,6 +15,7 @@
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 #include "engine/editor/editor.h"
+#include "imgui_impl_bgfx.h"
 
 #include <cstddef>
 #include <cstring>
@@ -112,6 +116,31 @@ void check_present_font_is_loaded() noexcept {
                 "present font: no fallback warning");
 }
 
+/// Counts the editor's errors that name a missing render device.
+void device_error_sink(engine::core::LogLevel level, const char *channel,
+                       const char *message, void *userData) noexcept {
+  if ((level == engine::core::LogLevel::Error) &&
+      (std::strcmp(channel, "editor") == 0) &&
+      (std::strstr(message, "no render device") != nullptr)) {
+    ++*static_cast<std::size_t *>(userData);
+  }
+}
+
+/// EXPECTATION: with no render device the editor's ImGui renderer does not
+/// start, and one error says why. Without the check the call dies inside
+/// bgfx, which has its allocator from the device.
+void check_refused_without_a_device() noexcept {
+  std::size_t errors = 0U;
+  if (!engine::core::log_register_sink(&device_error_sink, &errors)) {
+    g_tests.fail("log sink registered");
+    return;
+  }
+  const bool started = ImGui_ImplBgfx_Init();
+  engine::core::log_unregister_sink(&device_error_sink, &errors);
+  g_tests.check(!started && (errors == 1U),
+                "no render device: the editor's renderer refuses and says so");
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -123,6 +152,7 @@ int main() {
                 "mount the engine content");
   check_missing_font_takes_fallback();
   check_present_font_is_loaded();
+  check_refused_without_a_device();
   engine::core::shutdown_logging();
   return g_tests.finish("editor_font_fallback_test");
 }

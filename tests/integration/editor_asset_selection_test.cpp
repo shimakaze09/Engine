@@ -35,6 +35,7 @@
 #include "editor_theme.h"
 #include "engine/core/logging.h"
 #include "engine/engine.h"
+#include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/engine_pipeline.h"
 #include "engine/scripting/scripting.h"
 
@@ -135,20 +136,27 @@ const ImGuiWindow *region(const char *panel, const char *id) {
   return nullptr;
 }
 
-/// The middle of the `row`th item of the menu opened last; (-1, -1) when
-/// none is open.
-ImVec2 menu_item_at(int row) {
+/// Moves the mouse down the Assets panel's menu opened last until it is on
+/// the item `label` names, and returns where that is; (-1, -1) when no menu
+/// is open or it has no such item.
+ImVec2 point_at_menu_item(const char *label) {
   const ImGuiContext &g = *GImGui;
   if (g.OpenPopupStack.empty() || (g.OpenPopupStack.back().Window == nullptr)) {
     return ImVec2(-1.0F, -1.0F);
   }
-  const ImRect menu = g.OpenPopupStack.back().Window->Rect();
-  const ImGuiStyle &style = ImGui::GetStyle();
-  const float step = ImGui::GetFontSize() + style.ItemSpacing.y;
-  return ImVec2(menu.Min.x + (menu.GetWidth() * 0.3F),
-                menu.Min.y + style.WindowPadding.y +
-                    (ImGui::GetFontSize() * 0.5F) +
-                    (step * static_cast<float>(row)));
+  ImGuiWindow *const menu = g.OpenPopupStack.back().Window;
+  const ImRect rows = menu->Rect();
+  const float x = rows.Min.x + (rows.GetWidth() * 0.3F);
+  // Finer than half a row, so no item is stepped over.
+  const float step = ImGui::GetFontSize() * 0.4F;
+  for (float y = rows.Min.y + step; y < rows.Max.y; y += step) {
+    ImGui::GetIO().AddMousePosEvent(x, y);
+    static_cast<void>(frame(&draw_asset_browser_panel));
+    if (g.HoveredId == menu->GetID(label)) {
+      return ImVec2(x, y);
+    }
+  }
+  return ImVec2(-1.0F, -1.0F);
 }
 
 /// The entry the index lists for the asset at `virtualPath`, or null.
@@ -202,16 +210,13 @@ void create_through_prompt() {
                panel->Pos.y + panel->Size.y - 20.0F),
         ImGuiMouseButton_Right);
   ImGuiIO &io = ImGui::GetIO();
-  const ImVec2 create = menu_item_at(0);
-  io.AddMousePosEvent(create.x, create.y);
+  static_cast<void>(point_at_menu_item("Create"));
   for (int i = 0; i < 4; ++i) {
     static_cast<void>(frame(&draw_asset_browser_panel));
   }
-  // Across to the submenu, then down it to its second entry.
-  const ImVec2 material = menu_item_at(1);
-  io.AddMousePosEvent(material.x, create.y);
-  static_cast<void>(frame(&draw_asset_browser_panel));
-  click(&draw_asset_browser_panel, material, ImGuiMouseButton_Left);
+  // The submenu beside it is the menu opened last now.
+  click(&draw_asset_browser_panel, point_at_menu_item("Material..."),
+        ImGuiMouseButton_Left);
   io.AddInputCharactersUTF8("Fresh");
   static_cast<void>(frame(&draw_asset_browser_panel));
   io.AddKeyEvent(ImGuiKey_Enter, true);
@@ -366,6 +371,10 @@ int main() {
     g_tests.fail("write the project");
     return g_tests.finish("editor asset selection tests");
   }
+  // The panels are drawn here on their own. The editor's bridge, which its
+  // library registers, would open the editor itself, and a headless run has
+  // no render device for it to draw with.
+  engine::runtime::set_editor_bridge(nullptr);
   engine::EngineConfig config{};
   config.core.platform.headless = true;
   config.assetMount = "assets";

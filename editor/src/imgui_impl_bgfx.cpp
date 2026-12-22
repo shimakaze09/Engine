@@ -15,6 +15,7 @@
 
 #include "imgui_impl_bgfx.h"
 
+#include "engine/core/logging.h"
 #include "engine/renderer/render_device.h"
 
 #include <imgui.h>
@@ -129,6 +130,13 @@ void update_texture(ImTextureData *tex) noexcept {
 } // namespace
 
 bool ImGui_ImplBgfx_Init() {
+  // bgfx allocates every handle from what the render device starts it with.
+  if (engine::renderer::render_device() == nullptr) {
+    engine::core::log_message(engine::core::LogLevel::Error, "editor",
+                              "the editor cannot draw: no render device is "
+                              "running, as in a headless run");
+    return false;
+  }
   const bgfx::RendererType::Enum type = bgfx::getRendererType();
   g_program = bgfx::createProgram(
       bgfx::createEmbeddedShader(kEmbeddedShaders, type, "vs_ocornut_imgui"),
