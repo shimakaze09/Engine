@@ -69,4 +69,9 @@ struct FileFingerprint final {
 FileReadResult file_fingerprint(const char *path,
                                 FileFingerprint *out) noexcept;
 
+/// The fingerprint file_fingerprint gives a file holding exactly the
+/// `size` bytes at `data`, for contents held in memory. `data` may be null
+/// when `size` is 0.
+FileFingerprint bytes_fingerprint(const void *data, std::size_t size) noexcept;
+
 } // namespace engine::core

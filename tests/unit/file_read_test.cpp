@@ -1,8 +1,9 @@
 // Verifies core::read_whole_file's outcome contract (issue #321): Ok versus
 // the ordinary Absent case versus the two fault classes (Unreadable,
 // TooLarge) that persisting callers must never mistake for "no stored file",
-// and core::read_file_prefix, which reads the start of a file and nothing
-// more.
+// core::read_file_prefix, which reads the start of a file and nothing more,
+// and that core::bytes_fingerprint gives contents held in memory the
+// fingerprint core::file_fingerprint gives a file holding them.
 
 #include "engine/core/file_read.h"
 #include "../test_harness.h"
@@ -44,6 +45,32 @@ bool write_bytes(const std::filesystem::path &path, std::size_t size) {
   }
   std::fclose(file);
   return ok;
+}
+
+/// The fingerprint of the same bytes in memory and in a file: at the
+/// 4096-byte chunk a file is read by, on either side of it, and for
+/// nothing at all.
+void check_fingerprints(const std::filesystem::path &root) {
+  using engine::core::bytes_fingerprint;
+  using engine::core::file_fingerprint;
+  using engine::core::FileFingerprint;
+  using engine::core::FileReadResult;
+  const std::string path = (root / "fingerprint.bin").string();
+  for (const std::size_t size : {0U, 1U, 4095U, 4096U, 4097U, 10000U}) {
+    const std::string bytes(size, 'a');
+    FileFingerprint inFile{};
+    check(write_bytes(path, size) &&
+              (file_fingerprint(path.c_str(), &inFile) == FileReadResult::Ok) &&
+              (bytes_fingerprint(bytes.data(), size) == inFile),
+          ("bytes match the file holding them, size " + std::to_string(size))
+              .c_str());
+  }
+  const FileFingerprint empty = bytes_fingerprint(nullptr, 0U);
+  check(empty.exists && (empty.size == 0U) && !(empty == FileFingerprint{}),
+        "no bytes are an empty file, not an absent one");
+  check(!(bytes_fingerprint("abc", 3U) == bytes_fingerprint("abd", 3U)) &&
+            !(bytes_fingerprint("abc", 3U) == bytes_fingerprint("abc", 2U)),
+        "a changed byte and a missing one each change the fingerprint");
 }
 
 } // namespace
@@ -160,6 +187,8 @@ int main() {
   check(read_file_prefix(okPath.string().c_str(), prefix, 0U, &size) ==
             FileReadResult::Unreadable,
         "a zero-capacity prefix is Unreadable");
+
+  check_fingerprints(root);
 
   fs::remove_all(root, ec);
   return g_tests.finish("core file_read tests");

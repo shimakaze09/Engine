@@ -38,6 +38,15 @@ std::FILE *open_file_for_read(const char *path,
   return file;
 }
 
+/// Continues the 64-bit FNV-1a `hash` over the `size` bytes at `data`.
+std::uint64_t append_bytes(std::uint64_t hash, const unsigned char *data,
+                           std::size_t size) noexcept {
+  for (std::size_t i = 0U; i < size; ++i) {
+    hash = fnv1a_64_append(hash, data[i]);
+  }
+  return hash;
+}
+
 } // namespace
 
 FileReadResult read_whole_file(const char *path, char *out,
@@ -113,9 +122,7 @@ FileReadResult file_fingerprint(const char *path,
   unsigned char chunk[4096];
   for (;;) {
     const std::size_t count = std::fread(chunk, 1U, sizeof(chunk), file);
-    for (std::size_t i = 0U; i < count; ++i) {
-      hash = fnv1a_64_append(hash, chunk[i]);
-    }
+    hash = append_bytes(hash, chunk, count);
     size += count;
     if (count < sizeof(chunk)) {
       break;
@@ -130,6 +137,15 @@ FileReadResult file_fingerprint(const char *path,
   out->size = size;
   out->hash = hash;
   return FileReadResult::Ok;
+}
+
+FileFingerprint bytes_fingerprint(const void *data, std::size_t size) noexcept {
+  FileFingerprint fingerprint{};
+  fingerprint.exists = true;
+  fingerprint.size = size;
+  fingerprint.hash = append_bytes(
+      kFnv1a64Offset, static_cast<const unsigned char *>(data), size);
+  return fingerprint;
 }
 
 } // namespace engine::core
