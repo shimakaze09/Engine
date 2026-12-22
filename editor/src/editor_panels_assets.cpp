@@ -160,8 +160,9 @@ void draw_new_asset_prompt() noexcept {
     const NewAssetResult result =
         create_new_asset(g_newAsset.kind, g_newAsset.folder, g_newAsset.name);
     if (result.failure == NewAssetFailure::None) {
-      if (g_newAsset.kind != NewAssetKind::Folder) {
-        select_asset(result.osPath);
+      const AssetIndexEntry *made = asset_index_find(result.osPath);
+      if (made != nullptr) {
+        select_asset(made->osPath);
       }
       ImGui::CloseCurrentPopup();
     } else {

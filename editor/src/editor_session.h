@@ -465,11 +465,16 @@ void content_browser_state_set_directory_override_for_tests(
 /// rollback a real windowed backend failure reaches.
 void editor_set_initialize_failure_for_tests(bool fail) noexcept;
 
-/// Navigates the content browser to `folder` ("" = index root), recording
-/// history so back/forward can retrace it, ends any search so the folder's
-/// own contents show, and persists the new folder. A no-op when `folder`
-/// is already the current folder.
+/// Navigates the content browser to `folder` ("" or the index root's own
+/// path is the root), recording history so back/forward can retrace it,
+/// ends any search so the folder's own contents show, and persists the new
+/// folder. Where the browser already is in `folder`, only the search ends.
 void content_browser_navigate(const char *folder) noexcept;
+/// Shows `entry` in the Assets panel and the Inspector, as Unity's Ping and
+/// Unreal's Browse to Asset do: goes to the folder it is in, ending any
+/// search, lets its type past the type filter, opens the source it is a
+/// part of, and selects it.
+void content_browser_reveal(const AssetIndexEntry &entry) noexcept;
 /// True when a back-navigation step is available.
 bool content_browser_can_go_back() noexcept;
 /// True when a forward-navigation step is available.

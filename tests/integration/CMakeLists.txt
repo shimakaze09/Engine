@@ -2816,6 +2816,23 @@ set_tests_properties(
     PROPERTIES LABELS integration
 )
 
+engine_add_test_executable(engine_integration_editor_asset_selection
+    SOURCES
+    editor_asset_selection_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    engine_runtime
+    engine_scripting
+    engine_core
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+    LABELS
+    integration
+)
+
 engine_add_test_executable(engine_integration_hotreload
     SOURCES
     hotreload_test.cpp

@@ -602,11 +602,15 @@ void content_browser_navigate(const char *folder) noexcept {
     hist.position = 0U;
   }
 
-  const char *target = (folder != nullptr) ? folder : "";
+  // An asset at the root names its folder by the root's own path.
+  const bool toRoot = (folder == nullptr) ||
+                      (std::strcmp(folder, asset_index_root_folder()) == 0);
+  const char *target = toRoot ? "" : folder;
   // Compared with where the browser is, not with the history's step: the
   // folder can be set without a step (a restored session, a reset view),
   // and a step to it must still go there.
   if (std::strcmp(cb.filter.folder, target) == 0) {
+    cb.filter.query[0] = '\0';
     return;
   }
 
@@ -625,6 +629,21 @@ void content_browser_navigate(const char *folder) noexcept {
   std::snprintf(cb.filter.folder, sizeof(cb.filter.folder), "%s", target);
   cb.filter.query[0] = '\0';
   content_browser_state_persist();
+}
+
+void content_browser_reveal(const AssetIndexEntry &entry) noexcept {
+  ContentBrowserState &browser = editor_session().contentBrowser;
+  const AssetIndexEntry *source = asset_index_entry(entry.parent);
+  if ((source != nullptr) &&
+      !content_browser_expanded(browser, source->osPath)) {
+    content_browser_toggle_expanded(browser, source->osPath);
+  }
+  if ((browser.filter.typeMask & asset_kind_bit(entry.kind)) == 0U) {
+    browser.filter.typeMask |= asset_kind_bit(entry.kind);
+    content_browser_state_persist();
+  }
+  content_browser_navigate(entry.folder);
+  select_asset(entry.osPath);
 }
 
 bool content_browser_can_go_back() noexcept {
