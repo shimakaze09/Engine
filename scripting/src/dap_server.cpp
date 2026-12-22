@@ -675,24 +675,20 @@ void handle_evaluate(int requestSeq, lua_State *L,
                      const core::JsonParser &parser,
                      const core::JsonValue &args) noexcept {
   const core::JsonValue *exprVal = parser.get_object_field(args, "expression");
-  const char *exprStr = nullptr;
-  std::size_t exprLen = 0U;
-  if (exprVal != nullptr) {
-    parser.as_string(*exprVal, &exprStr, &exprLen);
-  }
-
-  char expr[512]{};
-  if (exprStr != nullptr && exprLen > 0U) {
-    const std::size_t copyLen =
-        exprLen < sizeof(expr) - 1U ? exprLen : sizeof(expr) - 1U;
-    std::memcpy(expr, exprStr, copyLen);
+  char expr[4096]{};
+  // A cut expression is another one, whose value would answer for this one.
+  if ((exprVal != nullptr) &&
+      !parser.copy_string_strict(*exprVal, expr, sizeof(expr))) {
+    send_error_response(requestSeq, "evaluate",
+                        "the expression is not text of at most 4095 bytes");
+    return;
   }
 
   char resultBuf[512] = "nil";
   const char *typeName = "nil";
 
   if (L != nullptr && expr[0] != '\0') {
-    char chunk[600]{};
+    char chunk[sizeof("return ()") + sizeof(expr)]{};
     std::snprintf(chunk, sizeof(chunk), "return (%s)", expr);
 
     // The expression runs under its own instruction budget on a thread

@@ -164,28 +164,16 @@ bool send_all(SocketHandle s, const char *data, std::size_t len) noexcept {
 
 bool send_dap_request(SocketHandle s, int seq, const char *command,
                       const char *argumentsJson) noexcept {
-  char body[2048] = {};
-  if (argumentsJson == nullptr) {
-    std::snprintf(body, sizeof(body),
-                  "{\"seq\":%d,\"type\":\"request\",\"command\":\"%s\"}", seq,
-                  command);
-  } else {
-    std::snprintf(
-        body, sizeof(body),
-        "{\"seq\":%d,\"type\":\"request\",\"command\":\"%s\",\"arguments\":%s}",
-        seq, command, argumentsJson);
+  std::string body = "{\"seq\":" + std::to_string(seq) +
+                     ",\"type\":\"request\",\"command\":\"" + command + "\"";
+  if (argumentsJson != nullptr) {
+    body += std::string(",\"arguments\":") + argumentsJson;
   }
-
-  char header[128] = {};
-  const int headerLen =
-      std::snprintf(header, sizeof(header), "Content-Length: %u\r\n\r\n",
-                    static_cast<unsigned>(std::strlen(body)));
-  if (headerLen <= 0) {
-    return false;
-  }
-
-  return send_all(s, header, static_cast<std::size_t>(headerLen)) &&
-         send_all(s, body, std::strlen(body));
+  body += "}";
+  const std::string header =
+      "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n";
+  return send_all(s, header.data(), header.size()) &&
+         send_all(s, body.data(), body.size());
 }
 
 bool try_extract_dap_message(std::string *buffer,
@@ -292,6 +280,8 @@ struct ClientResult {
   bool firstEvaluateAnswered = false;
   bool evaluateBoundedErrorSeen = false;
   bool evaluateAfterwardsOk = false;
+  bool secondEvaluateAnswered = false;
+  bool quotedEvaluateOk = false;
   bool continueAckSeen = false;
 };
 
@@ -498,8 +488,20 @@ void run_mock_dap_client(const PauseTarget &target,
         }
         continue;
       }
-      result->evaluateAfterwardsOk =
-          body.find("\"result\":\"42\"") != std::string::npos;
+      if (!result->secondEvaluateAnswered) {
+        result->secondEvaluateAnswered = true;
+        result->evaluateAfterwardsOk =
+            body.find("\"result\":\"42\"") != std::string::npos;
+        // JSON escapes the quotes of a Lua string, and Lua must not see the
+        // escapes.
+        if (!send_dap_request(sock, seq++, "evaluate",
+                              R"({"expression":"\"a\" .. \"b\""})")) {
+          break;
+        }
+        continue;
+      }
+      result->quotedEvaluateOk =
+          body.find(R"("result":"\"ab\"")") != std::string::npos;
       if (!send_dap_request(sock, seq++, "continue", "{\"threadId\":1}")) {
         break;
       }
@@ -735,11 +737,12 @@ bool run_pause_session(const char *path, const char *file,
       clientResult.referenceBoundariesRejected &&
       clientResult.validReferencesAccepted &&
       clientResult.evaluateBoundedErrorSeen &&
-      clientResult.evaluateAfterwardsOk && clientResult.continueAckSeen;
+      clientResult.evaluateAfterwardsOk && clientResult.quotedEvaluateOk &&
+      clientResult.continueAckSeen;
   if (!ok) {
     std::printf("\n    callOk=%d connected=%d stopped=%d line=%d path=%d "
                 "refsRejected=%d refsAccepted=%d "
-                "evalBounded=%d evalAfter=%d continue=%d\n",
+                "evalBounded=%d evalAfter=%d evalQuoted=%d continue=%d\n",
                 callOk ? 1 : 0, clientResult.connected ? 1 : 0,
                 clientResult.stoppedEventSeen ? 1 : 0,
                 clientResult.stackLineMatched ? 1 : 0,
@@ -748,6 +751,7 @@ bool run_pause_session(const char *path, const char *file,
                 clientResult.validReferencesAccepted ? 1 : 0,
                 clientResult.evaluateBoundedErrorSeen ? 1 : 0,
                 clientResult.evaluateAfterwardsOk ? 1 : 0,
+                clientResult.quotedEvaluateOk ? 1 : 0,
                 clientResult.continueAckSeen ? 1 : 0);
   }
   return ok;
@@ -829,6 +833,26 @@ bool test_dap_refuses_unreadable_source_path() noexcept {
       std::printf("(%.300s) ", response.c_str());
       ok = false;
     }
+  }
+  return ok;
+}
+
+/// An expression is evaluated whole or refused with the reason: cut, it is
+/// another expression, and its value would answer for the one asked.
+bool test_dap_evaluates_an_expression_whole() noexcept {
+  const auto answer = [](std::size_t length) {
+    return answer_to("evaluate",
+                     "{\"expression\":\"" + std::string(length, '1') + "\"}");
+  };
+  const std::string longest = answer(4095U);
+  const std::string tooLong = answer(4096U);
+  const bool ok =
+      (longest.find("\"success\":true") != std::string::npos) &&
+      (tooLong.find("\"success\":false,\"command\":\"evaluate\","
+                    "\"message\":\"the expression is not text of at most "
+                    "4095 bytes\"") != std::string::npos);
+  if (!ok) {
+    std::printf("(%.200s | %.200s) ", longest.c_str(), tooLong.c_str());
   }
   return ok;
 }
@@ -1165,6 +1189,10 @@ int main() {
   const bool unreadableOk = test_dap_refuses_unreadable_source_path();
   std::printf(unreadableOk ? "PASS\n" : "FAIL\n");
 
+  std::printf("  dap_test::evaluates_an_expression_whole ... ");
+  const bool wholeOk = test_dap_evaluates_an_expression_whole();
+  std::printf(wholeOk ? "PASS\n" : "FAIL\n");
+
   std::printf("  dap_test::attach_while_stopped ... ");
   const bool attachOk = test_dap_attach_while_stopped();
   std::printf(attachOk ? "PASS\n" : "FAIL\n");
@@ -1173,7 +1201,8 @@ int main() {
   const bool untornOk = test_dap_large_response_never_truncated();
   std::printf(untornOk ? "PASS\n" : "FAIL\n");
   return (restartOk && oversizedOk && overflowOk && unknownOk && largeListOk &&
-          breakpointOk && diskPathOk && unreadableOk && attachOk && untornOk)
+          breakpointOk && diskPathOk && unreadableOk && wholeOk && attachOk &&
+          untornOk)
              ? 0
              : 1;
 }

@@ -411,10 +411,16 @@ int lua_engine_debugger_add_watch(lua_State *state) noexcept {
     lua_pushboolean(state, 0);
     return 1;
   }
-  std::snprintf(g_watchExprs[g_watchCount], sizeof(g_watchExprs[0]), "%s",
-                expr);
-  ++g_watchCount;
-  lua_pushboolean(state, 1);
+  // A cut expression is another one, whose value would show for this one.
+  const bool held = core::copy_string_strict(g_watchExprs[g_watchCount],
+                                             sizeof(g_watchExprs[0]), expr);
+  if (held) {
+    ++g_watchCount;
+  } else {
+    core::log_message(core::LogLevel::Error, "scripting",
+                      "watch refused: its expression is too long");
+  }
+  lua_pushboolean(state, held ? 1 : 0);
   return 1;
 }
 
