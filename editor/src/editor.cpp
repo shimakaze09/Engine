@@ -240,7 +240,7 @@ void register_editor_console_commands() noexcept {
   static_cast<void>(register_audio_preview_command());
   static_cast<void>(register_import_contents_command());
   static_cast<void>(register_reimport_commands(&editor_session().reimport));
-  static_cast<void>(register_asset_move_command());
+  static_cast<void>(register_asset_move_command(&editor_session().reimport));
   static_cast<void>(register_selection_commands());
   static_cast<void>(register_action_commands());
   static_cast<void>(register_scene_view_command());

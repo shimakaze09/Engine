@@ -1612,6 +1612,16 @@ def test_duplicate_primitive_gate():
               "duplicate primitives: asking the catalog for a path's id "
               "passes")
         check(run([script, "--root", case(
+            "cooked_shader_folder", "editor/src/a.cpp",
+            "// Purpose.\nauto p = dir + \"/bgfx/cooked/\" + name;\n")]) != 0,
+              "duplicate primitives: spelling the cooked shader folder is a "
+              "finding")
+        check(run([script, "--root", case(
+            "cooked_shader_comment", "editor/src/a.cpp",
+            "// Purpose.\n// \"<dir>/bgfx/cooked/x\" is where it goes.\n"
+            "bool ok = cooked_shader_base_path(p, out, n);\n")]) == 0,
+              "duplicate primitives: asking for the cooked path passes")
+        check(run([script, "--root", case(
             "tilde_back", "tools/t/a.cpp",
             "// Purpose.\nbool h = name.back() == '~';\n")]) != 0,
               "duplicate primitives: a trailing '~' test is a finding")

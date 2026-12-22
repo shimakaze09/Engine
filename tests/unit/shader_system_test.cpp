@@ -355,6 +355,31 @@ static void test_capacity_holds_published_limit() {
   ++g_passed;
 }
 
+/// Where a source's cooked files are, for a VFS path and for an OS path
+/// with either separator. A path that does not fit is refused.
+static void test_cooked_paths() {
+  using namespace engine::renderer;
+  char out[64] = {};
+  TEST_ASSERT(
+      cooked_shader_base_path("assets/fx/glow.surface", out, sizeof(out)) &&
+      (std::strcmp(out, "assets/fx/bgfx/cooked/glow.surface") == 0));
+  TEST_ASSERT(
+      cooked_surface_index_path("assets/fx/glow.surface", out, sizeof(out)) &&
+      (std::strcmp(out, "assets/fx/bgfx/cooked/glow.surface.index") == 0));
+  TEST_ASSERT(
+      cooked_surface_index_path("C:\\game/fx\\glow.surface", out,
+                                sizeof(out)) &&
+      (std::strcmp(out, "C:\\game/fx\\bgfx/cooked/glow.surface.index") == 0));
+  TEST_ASSERT(cooked_surface_index_path("glow", out, sizeof(out)) &&
+              (std::strcmp(out, "bgfx/cooked/glow.index") == 0));
+  const std::size_t exact = std::strlen("bgfx/cooked/glow.index") + 1U;
+  TEST_ASSERT(cooked_surface_index_path("glow", out, exact));
+  TEST_ASSERT(!cooked_surface_index_path("glow", out, exact - 1U));
+  TEST_ASSERT(!cooked_surface_index_path("glow", out, 4U));
+  TEST_ASSERT(!cooked_surface_index_path(nullptr, out, sizeof(out)));
+  ++g_passed;
+}
+
 static void test_check_reload_without_init() {
   using namespace engine::renderer;
   // Should not crash when system is not initialized.
@@ -388,6 +413,8 @@ int main() {
   RUN_TEST(test_stale_handle_rejected_after_slot_reuse);
   int before_test_capacity_holds_published_limit = g_failed;
   RUN_TEST(test_capacity_holds_published_limit);
+  int before_test_cooked_paths = g_failed;
+  RUN_TEST(test_cooked_paths);
   int before_test_check_reload_without_init = g_failed;
   RUN_TEST(test_check_reload_without_init);
 

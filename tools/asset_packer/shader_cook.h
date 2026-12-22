@@ -65,10 +65,10 @@ bool fragment_cook_inputs(const ShaderToolchain &toolchain,
                           std::vector<std::string> *outPaths);
 
 /// Compiles every variant of `cook` in every profile of `toolchain` into
-/// memory, then writes them all, each atomically, and appends their paths
-/// to `outOutputs`. shaderc's own messages reach standard error, so an
-/// author reads the compiler's reason. False when a compile or a write
-/// fails, after saying which; a failed compile writes nothing.
+/// memory, several at a time, then writes them all, each atomically, and
+/// appends their paths to `outOutputs`. False when a compile or a write
+/// fails, after saying which and, for a compile, what shaderc said, which
+/// is the author's to read; a failed compile writes nothing.
 bool cook_fragment_variants(const ShaderToolchain &toolchain,
                             const FragmentVariantCook &cook,
                             std::vector<std::string> *outOutputs);

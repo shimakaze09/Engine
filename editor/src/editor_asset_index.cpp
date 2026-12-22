@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "engine/content/asset_catalog.h"
@@ -19,6 +20,7 @@
 #include "engine/content/cook_contract.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
+#include "engine/core/vfs.h"
 #include "engine/engine.h"
 
 namespace engine::editor {
@@ -442,6 +444,26 @@ bool asset_virtual_path(const char *osPath, char *out,
              std::filesystem::path(active_config().editorAssetRoot), out,
              capacity) &&
          (out[0] != '\0');
+}
+
+bool agent_asset_os_path(const char *argument, char *out,
+                         std::size_t capacity) noexcept {
+  if ((out == nullptr) || (capacity == 0U)) {
+    return false;
+  }
+  out[0] = '\0';
+  // The containment a cook stamp's paths meet.
+  if (!content::cook_stamp_path_is_contained(argument)) {
+    return false;
+  }
+  const std::string_view path(argument);
+  const std::string_view mount(active_config().assetMount);
+  const bool inProject =
+      path.starts_with(mount) &&
+      ((path.size() == mount.size()) || (path[mount.size()] == '/') ||
+       (path[mount.size()] == '\\'));
+  return inProject ? core::vfs_resolve_os_path(argument, out, capacity)
+                   : core::copy_string_strict(out, capacity, argument);
 }
 
 const char *asset_index_root_folder() noexcept { return g_rootOsPath.c_str(); }

@@ -308,7 +308,8 @@ void run_engine() {
   } else {
     std::unique_ptr<ReimportQueue> queue(new (std::nothrow) ReimportQueue());
     engine::EnginePipeline pipeline;
-    if ((queue == nullptr) || !engine::editor::register_asset_move_command()) {
+    if ((queue == nullptr) ||
+        !engine::editor::register_asset_move_command(queue.get())) {
       g_tests.fail("register the move command");
     } else if (!pipeline.initialize(0U)) {
       g_tests.fail("initialize the pipeline");
@@ -318,7 +319,8 @@ void run_engine() {
     if (queue != nullptr) {
       queue->finish(engine::editor::kReimportShutdownWaitNs);
     }
-    static_cast<void>(engine::core::console_unregister("asset_move", nullptr));
+    static_cast<void>(
+        engine::core::console_unregister("asset_move", queue.get()));
     pipeline.teardown();
     engine::shutdown();
   }

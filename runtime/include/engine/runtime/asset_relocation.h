@@ -3,8 +3,8 @@
 // where each goes and which documents name them, so the editor can
 // rewrite the paths those documents hold, and, once asset_packer --move
 // has moved the files, moving each carried asset's catalog record and
-// loaded renderer entries to the new path under the id it already had,
-// so nothing holding the id reloads or re-resolves.
+// what the renderer loaded from it to the new path under the id it
+// already had, so nothing holding the id re-resolves.
 
 #pragma once
 
@@ -68,11 +68,12 @@ std::size_t find_moved_asset_referrers(const content::AssetCatalog &catalog,
                                        std::size_t maxIds) noexcept;
 
 /// After the files moved, points the catalog record of every asset the
-/// move carries at its new path (content::relocate_asset), and that
-/// asset's loaded mesh, texture or material entry with it
+/// move carries at its new path (content::relocate_asset), and what was
+/// loaded from that asset with it: its mesh, texture or material entry
 /// (renderer::relocate_asset_sources), resolving a mesh's new OS path
-/// through the mount. `database` may be null for a session with no
-/// renderer. Cold: one per editor move.
+/// through the mount, or the programs a surface was loaded into
+/// (renderer::relocate_shader_source). `database` may be null for a
+/// session with no renderer. Cold: one per editor move. Main thread.
 AssetRelocationReport relocate_moved_assets(content::AssetCatalog *catalog,
                                             renderer::AssetDatabase *database,
                                             const AssetMove &move) noexcept;

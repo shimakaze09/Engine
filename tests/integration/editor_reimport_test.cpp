@@ -145,11 +145,16 @@ std::uint32_t reimport_scaled(engine::EnginePipeline &pipeline,
   const std::string line = std::string("asset_reimport ") + kSource;
   const engine::core::ConsoleResult first = run(line.c_str());
   const engine::core::ConsoleResult second = run(line.c_str());
+  const engine::core::ConsoleResult byProjectPath =
+      run("asset_reimport assets/props/prop.gltf");
   g_tests.check(first.ok && (first.type == engine::core::ConsoleValueType::Integer) &&
                     (first.integer > 0),
                 "asset_reimport returns a job id");
   g_tests.check(second.ok && (second.integer == first.integer),
                 "a second request for a waiting source joins it");
+  g_tests.check(byProjectPath.ok && (byProjectPath.integer == first.integer),
+                "so does one naming it by its path in the project, whatever "
+                "folder the editor runs in (#1615)");
   const auto id = static_cast<std::uint32_t>(first.integer);
   g_tests.check(run_job(pipeline, queue, id), "the reimport finishes");
   return id;

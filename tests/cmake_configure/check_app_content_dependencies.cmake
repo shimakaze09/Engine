@@ -1,6 +1,7 @@
-# Asserts an executable depends on every target that produces the content
-# it loads at startup (engine content, the sample project, the shader
-# cook), so building it alone still produces that content (#1215). Run with
+# Asserts an executable depends on every target that produces what it
+# loads at startup (engine content, the sample project, the shader cook)
+# and the tools it runs (the asset packer, the shader compiler), so
+# building it alone still produces them (#1215). Run with
 #   cmake -DTARGET_NAME=<executable> -DDEPENDENCIES=<a|b|...>
 #         -DEXPECTED=<a|b|...> -P check_app_content_dependencies.cmake
 # where DEPENDENCIES is the target's MANUALLY_ADDED_DEPENDENCIES.
@@ -24,6 +25,6 @@ if(_missing)
     list(JOIN _missing ", " _missing_text)
     message(FATAL_ERROR
         "${TARGET_NAME} does not depend on ${_missing_text}: building it "
-        "alone leaves out content it loads at startup")
+        "alone leaves out content it loads or a tool it runs")
 endif()
-message(STATUS "${TARGET_NAME} depends on everything it loads at startup")
+message(STATUS "${TARGET_NAME} depends on everything it loads and runs")

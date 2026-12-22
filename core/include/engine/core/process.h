@@ -22,6 +22,12 @@ enum class ProcessStream : std::uint8_t {
   Capture, ///< The child's output buffer (ChildProcess::output).
 };
 
+/// Which part of an output longer than the capture is kept.
+enum class ProcessCapture : std::uint8_t {
+  Beginning, ///< The first kProcessOutputBytes.
+  End,       ///< The last bytes, at least half of kProcessOutputBytes.
+};
+
 /// What to run and where its output goes. With both streams captured they
 /// share the buffer in the order the child wrote them.
 struct ProcessSpec final {
@@ -30,11 +36,14 @@ struct ProcessSpec final {
   const char *const *argv = nullptr;
   ProcessStream standardOutput = ProcessStream::Inherit;
   ProcessStream standardError = ProcessStream::Inherit;
+  /// End for a tool that says why it failed last, after output that may
+  /// be longer than the capture.
+  ProcessCapture capture = ProcessCapture::Beginning;
 };
 
-/// How many bytes of captured output a child keeps: the first ones. Later
-/// bytes are still read, so the child never stalls on a full pipe, and
-/// dropped, and output_truncated says so.
+/// The most captured output a child keeps, ProcessSpec::capture saying
+/// which part of a longer one. The rest is still read, so the child never
+/// stalls on a full pipe, and dropped, and output_truncated says so.
 inline constexpr std::size_t kProcessOutputBytes = 16384U;
 
 /// Where a ChildProcess is in its life.
@@ -93,6 +102,7 @@ private:
   int exitCode_ = -1;
   std::size_t outputSize_ = 0U;
   bool truncated_ = false;
+  ProcessCapture capture_ = ProcessCapture::Beginning;
   char output_[kProcessOutputBytes + 1U] = {};
 };
 

@@ -455,6 +455,18 @@ RULES: tuple[Rule, ...] = (
                  "content/src/asset_catalog_table.cpp",
                  "tools/asset_packer/cook_stamp.cpp"),
     ),
+    Rule(
+        name="where a shader's cooked files are",
+        owner="renderer/include/engine/renderer/shader_system.h",
+        # The folder a shader's cook writes to and the shader system reads
+        # from: the packer, the parameter registry and the program table
+        # each built a cooked surface's path from its own copy of the name
+        # (#1612). A comment may name the folder.
+        pattern=r"^(?!\s*//)[^\"]*\"[^\"]*bgfx/cooked",
+        remedy="include engine/renderer/shader_system.h and call "
+        "cooked_shader_base_path or cooked_surface_index_path, or use "
+        "kCookedShaderFolder",
+    ),
 )
 
 

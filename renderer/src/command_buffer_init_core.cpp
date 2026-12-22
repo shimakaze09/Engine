@@ -71,10 +71,10 @@ void describe_shader_failure(const char *what, char *out,
   static_cast<void>(std::snprintf(
       out, capacity,
       "the engine's %s shader program did not load: its cooked binaries "
-      "for the '%s' profile are missing or unreadable under "
-      "%s/bgfx/cooked. Building engine_editor_app, engine_player or "
-      "bgfx_shader_cook cooks them",
-      what, profile, osRoot));
+      "for the '%s' profile are missing or unreadable under %s/%s. "
+      "Building engine_editor_app, engine_player or bgfx_shader_cook "
+      "cooks them",
+      what, profile, osRoot, kCookedShaderFolder));
 }
 
 bool init_backend_core(BackendState &backend) noexcept {

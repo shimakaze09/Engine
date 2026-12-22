@@ -1,0 +1,162 @@
+// Implements finding the asset packer and its shader toolchain and
+// building its command line, declared in editor_asset_packer.h.
+
+#include "editor_asset_packer.h"
+
+#include <cstdio>
+#include <cstring>
+#include <string_view>
+
+#include "engine/content/asset_type_table.h"
+#include "engine/core/app_content.h"
+#include "engine/core/assertion.h"
+#include "engine/core/platform.h"
+#include "engine/core/vfs.h"
+#include "engine/engine_config.h"
+
+namespace engine::editor {
+
+namespace {
+
+#if defined(_WIN32)
+constexpr const char *kPackerName = "asset_packer.exe";
+constexpr const char *kShaderCompilerName = "shaderc.exe";
+#else
+constexpr const char *kPackerName = "asset_packer";
+constexpr const char *kShaderCompilerName = "shaderc";
+#endif
+
+/// The folder beside the packer that holds the shader compiler and the
+/// bgfx headers a shader includes; the root CMakeLists.txt fills it.
+constexpr const char *kShaderToolsFolder = "shader_tools";
+/// The header every bgfx shader includes, so a folder without it is not
+/// the one the compiler needs.
+constexpr const char *kShaderHeaderName = "bgfx_shader.sh";
+
+/// Writes "<folder>/<name>" to `out`. False when it does not fit whole.
+bool join_path(const char *folder, const char *name, char *out,
+               std::size_t size) noexcept {
+  const int written = std::snprintf(out, size, "%s/%s", folder, name);
+  return (written > 0) && (static_cast<std::size_t>(written) < size);
+}
+
+/// Writes the asset packer's path to `out`; "" and false when there is
+/// none.
+bool find_packer(char *out, std::size_t size) noexcept {
+  if (!core::non_empty_env("ENGINE_ASSET_PACKER", out, size)) {
+    return core::find_app_content_file(kPackerName, out, size);
+  }
+  if (core::os_file_exists(out)) {
+    return true;
+  }
+  out[0] = '\0';
+  return false;
+}
+
+/// Fills the toolchain of `tools`, whose packer is set. False when a part
+/// of it is missing or a path to one does not fit.
+bool find_toolchain(PackerTools *tools) noexcept {
+  const std::string_view packer(tools->packer);
+  // Up to and including the last separator; empty for a bare name, which
+  // is a file in the working directory.
+  const std::string_view folder =
+      packer.substr(0U, packer.find_last_of("/\\") + 1U);
+  const int written = std::snprintf(
+      tools->shaderIncludes, sizeof(tools->shaderIncludes), "%.*s%s",
+      static_cast<int>(folder.size()), folder.data(), kShaderToolsFolder);
+  char header[kPackerPathBytes] = {};
+  char sources[kPackerPathBytes] = {};
+  return (written > 0) &&
+         (static_cast<std::size_t>(written) < sizeof(tools->shaderIncludes)) &&
+         join_path(tools->shaderIncludes, kShaderHeaderName, header,
+                   sizeof(header)) &&
+         core::os_file_exists(header) &&
+         join_path(tools->shaderIncludes, kShaderCompilerName,
+                   tools->shaderCompiler, sizeof(tools->shaderCompiler)) &&
+         core::os_file_exists(tools->shaderCompiler) &&
+         join_path(active_config().shaderRootPath, "bgfx", sources,
+                   sizeof(sources)) &&
+         core::vfs_resolve_os_path(sources, tools->engineShaders,
+                                   sizeof(tools->engineShaders)) &&
+         core::os_directory_exists(tools->engineShaders);
+}
+
+} // namespace
+
+bool find_packer_tools(PackerTools *out) noexcept {
+  if (out == nullptr) {
+    return false;
+  }
+  *out = PackerTools{};
+  if (!find_packer(out->packer, sizeof(out->packer))) {
+    return false;
+  }
+  if (!find_toolchain(out)) {
+    out->shaderCompiler[0] = '\0';
+    out->shaderIncludes[0] = '\0';
+    out->engineShaders[0] = '\0';
+  }
+  return true;
+}
+
+bool cook_compiles_shaders(const char *sourcePath) noexcept {
+  const content::AssetClassification classification =
+      content::classify_asset_path(sourcePath);
+  return classification.source &&
+         (classification.tag == content::AssetTypeTag::Surface);
+}
+
+PackerCommand::PackerCommand(
+    const PackerTools &tools,
+    std::initializer_list<const char *> words) noexcept {
+  ENGINE_ASSERT(words.size() <= kMaxWords);
+  std::size_t count = 0U;
+  argv_[count++] = tools.packer;
+  for (const char *word : words) {
+    argv_[count++] = word;
+  }
+  if (tools.can_compile_shaders()) {
+    argv_[count++] = "--shaderc";
+    argv_[count++] = tools.shaderCompiler;
+    argv_[count++] = "--shader-include";
+    argv_[count++] = tools.shaderIncludes;
+    argv_[count++] = "--engine-shaders";
+    argv_[count++] = tools.engineShaders;
+  }
+}
+
+core::ProcessSpec PackerCommand::process() const noexcept {
+  core::ProcessSpec spec{};
+  spec.argv = argv_;
+  spec.standardOutput = core::ProcessStream::Capture;
+  spec.standardError = core::ProcessStream::Capture;
+  spec.capture = core::ProcessCapture::End;
+  return spec;
+}
+
+void keep_output_tail(const char *text, std::size_t length, char *out,
+                      std::size_t size) noexcept {
+  if ((text == nullptr) || (out == nullptr) || (size == 0U)) {
+    return;
+  }
+  // The trailing newline goes first, so the search below for the start of
+  // a line never settles on the end of the text.
+  std::size_t end = length;
+  while ((end > 0U) && ((text[end - 1U] == '\n') || (text[end - 1U] == '\r') ||
+                        (text[end - 1U] == ' '))) {
+    --end;
+  }
+  std::size_t start = (end > (size - 1U)) ? (end - (size - 1U)) : 0U;
+  if (start > 0U) {
+    const void *newline = std::memchr(text + start, '\n', end - start);
+    if (newline != nullptr) {
+      start =
+          static_cast<std::size_t>(static_cast<const char *>(newline) - text) +
+          1U;
+    }
+  }
+  std::memcpy(out, text + start, end - start);
+  out[end - start] = '\0';
+}
+
+} // namespace engine::editor

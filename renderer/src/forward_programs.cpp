@@ -412,13 +412,10 @@ ShaderProgramHandle load_authored_variant(const ForwardPrograms &programs,
 /// of the cook's index, which the surface cook writes after every binary,
 /// so a cook caught halfway has not moved it. 0 for none.
 std::int64_t authored_stamp(const char *surfacePath) noexcept {
-  char base[512] = {};
-  char index[520] = {};
-  if (!cooked_shader_base_path(surfacePath, base, sizeof(base)) ||
-      (std::snprintf(index, sizeof(index), "%s.index", base) <= 0)) {
-    return 0;
-  }
-  return core::vfs_file_mtime(index);
+  char index[512] = {};
+  return cooked_surface_index_path(surfacePath, index, sizeof(index))
+             ? core::vfs_file_mtime(index)
+             : 0;
 }
 
 /// Loads and registers id `id`'s program and skinned sibling from

@@ -10,14 +10,15 @@
 #include <memory>
 #include <new>
 
+#include "engine/content/asset_type_table.h"
+#include "engine/core/diagnostic.h"
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 #include "engine/renderer/material.h"
-#include "program_capacity.h"
 #include "engine/renderer/render_device.h"
-#include "engine/core/diagnostic.h"
+#include "program_capacity.h"
 
 namespace engine::renderer {
 
@@ -235,6 +236,43 @@ void remove_variants_for_handle(ShaderProgramHandle handle) noexcept {
       variant = ShaderVariantEntry{};
     }
   }
+}
+
+/// The cache key of a loaded entry's paths and defines.
+ShaderVariantKey entry_variant_key(const ShaderEntry &entry) noexcept {
+  ShaderDefine defines[kMaxShaderDefines] = {};
+  for (std::size_t i = 0U; i < entry.defineCount; ++i) {
+    defines[i] = ShaderDefine{entry.defines[i].name, entry.defines[i].value};
+  }
+  return shader_variant_key(ShaderVariantDesc{entry.vertPath, entry.fragPath,
+                                              defines, entry.defineCount});
+}
+
+/// Points one stage of an entry at `to` when it was read from `from`, and
+/// its watch, the cooked binary it linked, at the same binary of `to`. A
+/// binary whose new path does not fit is not watched, as it could not be
+/// read.
+void relocate_stage(const char *from, const char *to,
+                    char (&path)[kMaxPathLength],
+                    char (&watch)[kMaxPathLength * 2U]) noexcept {
+  if (std::strcmp(path, from) != 0) {
+    return;
+  }
+  safe_copy_path(path, to);
+  char fromBase[kMaxPathLength * 2U] = {};
+  char toBase[kMaxPathLength * 2U] = {};
+  char moved[kMaxPathLength * 2U] = {};
+  if (cooked_shader_base_path(from, fromBase, sizeof(fromBase)) &&
+      cooked_shader_base_path(to, toBase, sizeof(toBase)) &&
+      (std::strncmp(watch, fromBase, std::strlen(fromBase)) == 0)) {
+    const int written = std::snprintf(moved, sizeof(moved), "%s%s", toBase,
+                                      watch + std::strlen(fromBase));
+    if ((written <= 0) ||
+        (static_cast<std::size_t>(written) >= sizeof(moved))) {
+      moved[0] = '\0';
+    }
+  }
+  core::copy_string(watch, sizeof(watch), moved);
 }
 
 /// Builds the cooked shader binary path beside a source path:
@@ -461,6 +499,62 @@ void log_shader_path_error(const char *path, const char *reason) noexcept {
                             path, reason);
 }
 
+/// The stage of `entry` no cooked binary was read for, or null when the
+/// device was given one for each.
+const char *uncooked_stage(const ShaderEntry &entry) noexcept {
+  if (entry.watchVertPath[0] == '\0') {
+    return entry.vertPath;
+  }
+  return ((entry.fragPath[0] != '\0') && (entry.watchFragPath[0] == '\0'))
+             ? entry.fragPath
+             : nullptr;
+}
+
+/// What cooks the shader source at `path`: a project's surface is an asset
+/// of its own, the engine's shaders are cooked with the build.
+const char *cook_advice(const char *path) noexcept {
+  return (content::classify_asset_path(path).tag ==
+          content::AssetTypeTag::Surface)
+             ? "Reimport it, or run asset_packer on it, to cook it"
+             : "the shader cook, bgfx_shader_cook, writes it";
+}
+
+/// Writes why `entry`'s first load linked no program to `out`, and returns
+/// the source to look at.
+const char *describe_failed_load(const ShaderEntry &entry, char *out,
+                                 std::size_t capacity) noexcept {
+  const RenderDevice *dev = render_device();
+  if ((entry.fragPath[0] == '\0') && ((dev == nullptr) || !dev->caps.compute)) {
+    std::snprintf(out, capacity, "%s: the device has no compute stage",
+                  entry.vertPath);
+    return entry.vertPath;
+  }
+  const char *profile =
+      ((dev != nullptr) && (dev->cooked_program_profile != nullptr))
+          ? dev->cooked_program_profile()
+          : "unknown";
+  const char *between = (entry.fragPath[0] != '\0') ? " " : "";
+  const char *uncooked = uncooked_stage(entry);
+  if (uncooked == nullptr) {
+    std::snprintf(out, capacity,
+                  "%s%s%s: the device did not link the cooked shader binaries "
+                  "for the '%s' profile",
+                  entry.vertPath, between, entry.fragPath, profile);
+    return entry.vertPath;
+  }
+  char expected[kMaxPathLength * 2U] = {};
+  if (!build_cooked_shader_path(uncooked, entry.defines, entry.defineCount,
+                                profile, expected, sizeof(expected))) {
+    expected[0] = '\0';
+  }
+  std::snprintf(out, capacity,
+                "%s%s%s: the cooked binary of %s for the '%s' profile is "
+                "missing or unreadable (looked for %s); %s",
+                entry.vertPath, between, entry.fragPath, uncooked, profile,
+                expected, cook_advice(uncooked));
+  return uncooked;
+}
+
 bool try_reload_entry(ShaderEntry &entry) noexcept {
   // Programs link exclusively from the shaderc cook; there is no
   // runtime source-compile fallback. The watched paths are the
@@ -480,34 +574,20 @@ bool try_reload_entry(ShaderEntry &entry) noexcept {
     entry.vertMtime = core::vfs_file_mtime(entry.watchVertPath);
     entry.fragMtime = core::vfs_file_mtime(entry.watchFragPath);
     char message[1280] = {};
+    const char *about = entry.vertPath;
     if (entry.deviceProgram == kInvalidDeviceProgram) {
-      // A first load has no old program to keep: say what was missing.
-      const RenderDevice *dev = render_device();
-      const char *profile =
-          ((dev != nullptr) && (dev->cooked_program_profile != nullptr))
-              ? dev->cooked_program_profile()
-              : "unknown";
-      char expected[kMaxPathLength * 2U] = {};
-      if (!build_cooked_shader_path(entry.vertPath, entry.defines,
-                                    entry.defineCount, profile, expected,
-                                    sizeof(expected))) {
-        expected[0] = '\0';
-      }
-      std::snprintf(message, sizeof(message),
-                    "%s %s: cooked shader binaries for the '%s' profile are "
-                    "missing or unreadable (looked for %s); the shader cook, "
-                    "bgfx_shader_cook, writes them",
-                    entry.vertPath, entry.fragPath, profile, expected);
+      // A first load has no old program to keep: say why there is none.
+      about = describe_failed_load(entry, message, sizeof(message));
     } else {
       std::snprintf(message, sizeof(message),
                     "%s %s: cooked shader binaries unavailable — keeping old "
                     "program until the cooked files change again",
                     entry.vertPath, entry.fragPath);
     }
-    // The record names the vertex stage; the text names both.
+    // The record names one stage's source; the text names both.
     core::Diagnostic record = core::make_diagnostic(
         core::LogLevel::Error, core::LogChannel::Shader, message);
-    core::diagnostic_set_path(&record, entry.vertPath);
+    core::diagnostic_set_path(&record, about);
     core::log_diagnostic(record);
     return false;
   }
@@ -754,15 +834,28 @@ bool cooked_shader_base_path(const char *sourcePath, char *out,
   if ((sourcePath == nullptr) || (out == nullptr) || (capacity == 0U)) {
     return false;
   }
-  const char *slash = std::strrchr(sourcePath, '/');
-  const std::size_t dirLength =
-      (slash != nullptr) ? static_cast<std::size_t>(slash - sourcePath) + 1U
-                         : 0U;
-  const char *file = (slash != nullptr) ? (slash + 1U) : sourcePath;
-  const int written =
-      std::snprintf(out, capacity, "%.*sbgfx/cooked/%s",
-                    static_cast<int>(dirLength), sourcePath, file);
+  const char *file = sourcePath;
+  for (const char *at = sourcePath; *at != '\0'; ++at) {
+    if ((*at == '/') || (*at == '\\')) {
+      file = at + 1;
+    }
+  }
+  const int written = std::snprintf(out, capacity, "%.*s%s/%s",
+                                    static_cast<int>(file - sourcePath),
+                                    sourcePath, kCookedShaderFolder, file);
   return (written > 0) && (static_cast<std::size_t>(written) < capacity);
+}
+
+bool cooked_surface_index_path(const char *surfacePath, char *out,
+                               std::size_t capacity) noexcept {
+  if (!cooked_shader_base_path(surfacePath, out, capacity)) {
+    return false;
+  }
+  const std::size_t length = std::strlen(out);
+  const int written = std::snprintf(out + length, capacity - length, "%s",
+                                    kCookedSurfaceIndexSuffix);
+  return (written > 0) &&
+         (static_cast<std::size_t>(written) < (capacity - length));
 }
 
 void check_shader_reload() noexcept {
@@ -786,6 +879,45 @@ void check_shader_reload() noexcept {
       try_reload_entry(entry);
     }
   }
+}
+
+bool relocate_shader_source(const char *from, const char *to) noexcept {
+  if ((from == nullptr) || (to == nullptr)) {
+    return false;
+  }
+  const bool fits = string_fits(to, kMaxPathLength);
+  bool followed = true;
+  for (std::size_t i = 0U; i < kMaxShaderPrograms; ++i) {
+    ShaderEntry &entry = g_entries[i];
+    if (!entry.active || ((std::strcmp(entry.vertPath, from) != 0) &&
+                          (std::strcmp(entry.fragPath, from) != 0))) {
+      continue;
+    }
+    if (!fits) {
+      followed = false;
+      continue;
+    }
+    relocate_stage(from, to, entry.vertPath, entry.watchVertPath);
+    relocate_stage(from, to, entry.fragPath, entry.watchFragPath);
+    // A later load of the new path is this program, not a second one.
+    const ShaderProgramHandle handle{static_cast<std::uint32_t>(i + 1U),
+                                     entry.generation};
+    for (ShaderVariantEntry &variant : g_variants) {
+      if (variant.active && (variant.handle == handle)) {
+        variant.key = entry_variant_key(entry);
+      }
+    }
+  }
+  if (!followed) {
+    char reason[192] = {};
+    std::snprintf(reason, sizeof(reason),
+                  "a loaded shader moved to a path past the %zu characters "
+                  "the shader system holds; it draws as it last loaded and "
+                  "follows no recook there",
+                  kMaxPathLength - 1U);
+    log_shader_path_error(to, reason);
+  }
+  return followed;
 }
 
 } // namespace engine::renderer
