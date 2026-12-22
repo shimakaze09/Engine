@@ -1,13 +1,14 @@
 // Implements the child-process runner declared in process.h over the
 // platform backend (platform_process_backend.h): the capture buffer that
-// keeps the first bytes and drains the rest, the poll and kill life cycle,
-// and run_process's timeout and cancel flag.
+// keeps the first or the last bytes and drains the rest, the poll and kill
+// life cycle, and run_process's timeout and cancel flag.
 
 #include "engine/core/process.h"
 
 #include "platform_process_backend.h"
 
 #include <chrono>
+#include <cstring>
 #include <thread>
 
 namespace engine::core {
@@ -23,6 +24,7 @@ bool ChildProcess::start(const ProcessSpec &spec) noexcept {
   exitCode_ = -1;
   outputSize_ = 0U;
   truncated_ = false;
+  capture_ = spec.capture;
   output_[0] = '\0';
   handle_ = process_backend::spawn(spec);
   if (handle_ == nullptr) {
@@ -44,8 +46,18 @@ void ChildProcess::drain() noexcept {
     }
     if (room > 0U) {
       outputSize_ += read;
-    } else {
-      truncated_ = true;
+      continue;
+    }
+    truncated_ = true;
+    if (capture_ == ProcessCapture::End) {
+      // Only what does not fit costs the older half, so output that ends
+      // on the buffer's last byte is kept whole.
+      constexpr std::size_t kHalf = kProcessOutputBytes / 2U;
+      static_assert((kProcessOutputBytes % 2U == 0U) &&
+                    (sizeof(scratch) <= kHalf));
+      std::memcpy(output_, output_ + kHalf, kHalf);
+      std::memcpy(output_ + kHalf, scratch, read);
+      outputSize_ = kHalf + read;
     }
   }
   output_[outputSize_] = '\0';

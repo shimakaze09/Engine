@@ -3,14 +3,16 @@
 // argument reaches the child verbatim, shell metacharacters and quotes
 // included; standard output and error are captured together, alone or
 // discarded; a variable set after startup reaches the child; output past
-// the capture is dropped without stalling the child; a timeout, a cancel
-// flag and kill end a running child; a program that does not exist does
-// not start; and poll reports a child's exit without waiting on it.
+// the capture is dropped without stalling the child, its first bytes kept
+// or, asked for, its last; a timeout, a cancel flag and kill end a running
+// child; a program that does not exist does not start; and poll reports a
+// child's exit without waiting on it.
 
 #include "../test_harness.h"
 
 #include "engine/core/process.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
@@ -25,6 +27,7 @@
 namespace {
 
 using engine::core::ChildProcess;
+using engine::core::ProcessCapture;
 using engine::core::ProcessError;
 using engine::core::ProcessSpec;
 using engine::core::ProcessState;
@@ -143,6 +146,52 @@ void test_truncation(TestContext &t) {
           "the capture stays null-terminated");
 }
 
+/// What the child's "count" mode writes: eight-byte numbered records.
+std::string counted(std::size_t bytes) {
+  std::string text{};
+  for (std::size_t i = 0U; text.size() < bytes; ++i) {
+    std::string number = std::to_string(i);
+    text += std::string(7U - number.size(), '0') + number + " ";
+  }
+  text.resize(bytes);
+  return text;
+}
+
+/// A capture of the end keeps a short output whole and a long one's last
+/// bytes, in order, at least half a buffer of them.
+void test_capture_end(TestContext &t) {
+  constexpr std::size_t kLimit = engine::core::kProcessOutputBytes;
+  for (const std::size_t bytes : {std::size_t{0U}, kLimit - 1U, kLimit,
+                                  kLimit + 1U, 5U * kLimit + 123U}) {
+    const std::string size = std::to_string(bytes);
+    const char *const argv[] = {ENGINE_TEST_PROCESS_CHILD, "count",
+                                size.c_str(), nullptr};
+    ProcessSpec spec{};
+    spec.argv = argv;
+    spec.standardOutput = ProcessStream::Capture;
+    spec.capture = ProcessCapture::End;
+    ChildProcess child{};
+    const auto result = engine::core::run_process(spec, child);
+    const std::string written = counted(bytes);
+    const std::string kept(child.output(), child.output_size());
+    const bool cut = bytes > kLimit;
+    const bool right =
+        cut ? (written.ends_with(kept) && (kept.size() >= (kLimit / 2U)))
+            : (kept == written);
+    t.check(result.has_value() && (*result == 0) && right &&
+                (child.output_truncated() == cut) &&
+                (child.output()[child.output_size()] == '\0'),
+            "a capture of the end keeps the last bytes written");
+    if (!right) {
+      std::fprintf(
+          stderr, "wrote %zu bytes, kept %zu ending \"%s\"\n", bytes,
+          kept.size(),
+          kept.substr(kept.size() - std::min<std::size_t>(kept.size(), 24U))
+              .c_str());
+    }
+  }
+}
+
 void test_ending_a_child(TestContext &t) {
   {
     ChildProcess child{};
@@ -208,6 +257,7 @@ int main() {
   test_streams(t);
   test_environment(t);
   test_truncation(t);
+  test_capture_end(t);
   test_ending_a_child(t);
   test_start_and_poll(t);
   return t.finish("process_test");

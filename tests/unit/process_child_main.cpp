@@ -1,8 +1,9 @@
 // The child engine_unit_process runs through core's process runner: each
 // mode does one observable thing -- exit with a status, echo its argument
 // vector, write to standard output and error, report an environment
-// variable, write more than the capture keeps, or sleep -- so the suite
-// can check what the runner hands a child and what it reads back.
+// variable, write more than the capture keeps, the same byte or numbered,
+// or sleep -- so the suite can check what the runner hands a child and
+// what it reads back.
 
 #include <chrono>
 #include <cstdio>
@@ -55,6 +56,17 @@ int run_mode(int argc, char **argv) {
     const long bytes = std::atol(argv[2]);
     for (long i = 0; i < bytes; ++i) {
       std::fputc('x', stdout);
+    }
+    return 0;
+  }
+  if ((std::strcmp(mode, "count") == 0) && (argc > 2)) {
+    const long bytes = std::atol(argv[2]);
+    char record[16] = {};
+    for (long i = 0; i < bytes; ++i) {
+      if ((i % 8) == 0) {
+        std::snprintf(record, sizeof(record), "%07ld ", i / 8);
+      }
+      std::fputc(record[i % 8], stdout);
     }
     return 0;
   }
