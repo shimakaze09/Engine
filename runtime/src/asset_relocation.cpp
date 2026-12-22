@@ -15,6 +15,7 @@
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 #include "engine/renderer/asset_database.h"
+#include "engine/renderer/shader_system.h"
 
 namespace engine::runtime {
 
@@ -152,13 +153,22 @@ void log_refused(content::AssetId id, const char *to,
   core::log_path_diagnostic(core::LogLevel::Warning, kChannel, to, message);
 }
 
-/// Moves the loaded entries of `id` to `virtualPath`, resolving the OS
-/// path a mesh's loads read through the mount.
-void relocate_entries(renderer::AssetDatabase *database, content::AssetId id,
-                      const char *virtualPath) noexcept {
+/// Moves what the session loaded from `record`, whose catalog record is
+/// already at `virtualPath`, to that path: the programs a surface was
+/// loaded into, or the database's entries, resolving the OS path a mesh's
+/// loads read through the mount. `from` is the path the record had.
+void relocate_loaded(renderer::AssetDatabase *database,
+                     const content::AssetMetadata &record, const char *from,
+                     const char *virtualPath) noexcept {
+  if (record.typeTag == content::AssetTypeTag::Surface) {
+    // A path the shader system cannot hold is logged there.
+    static_cast<void>(renderer::relocate_shader_source(from, virtualPath));
+    return;
+  }
   if (database == nullptr) {
     return;
   }
+  const content::AssetId id = record.assetId;
   char osPath[sizeof(RecordPath)] = {};
   if (!core::vfs_resolve_os_path(virtualPath, osPath, sizeof(osPath)) ||
       !renderer::relocate_asset_sources(database, id, virtualPath, osPath)) {
@@ -258,6 +268,10 @@ AssetRelocationReport relocate_moved_assets(content::AssetCatalog *catalog,
       ++report.refused;
       continue;
     }
+    // Relocating rewrites the record's path, which is what the session
+    // loaded a surface by.
+    RecordPath from = {};
+    std::memcpy(from, record.filePath.data(), sizeof(from));
     const content::AssetId id = record.assetId;
     const content::AssetRelocation result =
         content::relocate_asset(catalog, id, to);
@@ -269,7 +283,7 @@ AssetRelocationReport relocate_moved_assets(content::AssetCatalog *catalog,
       ++report.refused;
       continue;
     }
-    relocate_entries(database, id, to);
+    relocate_loaded(database, record, from, to);
     ++report.relocated;
   }
   return report;

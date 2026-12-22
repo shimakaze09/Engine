@@ -100,6 +100,17 @@ std::size_t shader_program_capacity() noexcept;
 // Call once per frame.
 void check_shader_reload() noexcept;
 
+/// Follows the shader source at VFS path `from` to `to`, where it and its
+/// cooked files were moved: every program loaded from it keeps its handle
+/// and what it draws with, and check_shader_reload watches the files at
+/// `to` from then on, so it links them once when they are not the ones it
+/// linked (a rename cooked them again) and not when they only moved, their
+/// modification times kept. A load of `to` is then that program. False,
+/// with an Error logged and nothing changed, when a program was loaded
+/// from `from` and `to` is longer than the shader system holds: it draws
+/// as it did and follows no recook. Main thread; allocates nothing.
+bool relocate_shader_source(const char *from, const char *to) noexcept;
+
 /// The folder beside a shader source that holds its cooked files.
 inline constexpr const char *kCookedShaderFolder = "bgfx/cooked";
 /// What follows a cooked surface's stem in the name of its index.

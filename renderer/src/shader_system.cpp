@@ -237,6 +237,43 @@ void remove_variants_for_handle(ShaderProgramHandle handle) noexcept {
   }
 }
 
+/// The cache key of a loaded entry's paths and defines.
+ShaderVariantKey entry_variant_key(const ShaderEntry &entry) noexcept {
+  ShaderDefine defines[kMaxShaderDefines] = {};
+  for (std::size_t i = 0U; i < entry.defineCount; ++i) {
+    defines[i] = ShaderDefine{entry.defines[i].name, entry.defines[i].value};
+  }
+  return shader_variant_key(ShaderVariantDesc{entry.vertPath, entry.fragPath,
+                                              defines, entry.defineCount});
+}
+
+/// Points one stage of an entry at `to` when it was read from `from`, and
+/// its watch, the cooked binary it linked, at the same binary of `to`. A
+/// binary whose new path does not fit is not watched, as it could not be
+/// read.
+void relocate_stage(const char *from, const char *to,
+                    char (&path)[kMaxPathLength],
+                    char (&watch)[kMaxPathLength * 2U]) noexcept {
+  if (std::strcmp(path, from) != 0) {
+    return;
+  }
+  safe_copy_path(path, to);
+  char fromBase[kMaxPathLength * 2U] = {};
+  char toBase[kMaxPathLength * 2U] = {};
+  char moved[kMaxPathLength * 2U] = {};
+  if (cooked_shader_base_path(from, fromBase, sizeof(fromBase)) &&
+      cooked_shader_base_path(to, toBase, sizeof(toBase)) &&
+      (std::strncmp(watch, fromBase, std::strlen(fromBase)) == 0)) {
+    const int written = std::snprintf(moved, sizeof(moved), "%s%s", toBase,
+                                      watch + std::strlen(fromBase));
+    if ((written <= 0) ||
+        (static_cast<std::size_t>(written) >= sizeof(moved))) {
+      moved[0] = '\0';
+    }
+  }
+  core::copy_string(watch, sizeof(watch), moved);
+}
+
 /// Builds the cooked shader binary path beside a source path:
 /// "<dir>/bgfx/cooked/<file>.<variantKey>.<profile>.bin",
 /// where variantKey is the entry's define names sorted and joined with
@@ -799,6 +836,45 @@ void check_shader_reload() noexcept {
       try_reload_entry(entry);
     }
   }
+}
+
+bool relocate_shader_source(const char *from, const char *to) noexcept {
+  if ((from == nullptr) || (to == nullptr)) {
+    return false;
+  }
+  const bool fits = string_fits(to, kMaxPathLength);
+  bool followed = true;
+  for (std::size_t i = 0U; i < kMaxShaderPrograms; ++i) {
+    ShaderEntry &entry = g_entries[i];
+    if (!entry.active || ((std::strcmp(entry.vertPath, from) != 0) &&
+                          (std::strcmp(entry.fragPath, from) != 0))) {
+      continue;
+    }
+    if (!fits) {
+      followed = false;
+      continue;
+    }
+    relocate_stage(from, to, entry.vertPath, entry.watchVertPath);
+    relocate_stage(from, to, entry.fragPath, entry.watchFragPath);
+    // A later load of the new path is this program, not a second one.
+    const ShaderProgramHandle handle{static_cast<std::uint32_t>(i + 1U),
+                                     entry.generation};
+    for (ShaderVariantEntry &variant : g_variants) {
+      if (variant.active && (variant.handle == handle)) {
+        variant.key = entry_variant_key(entry);
+      }
+    }
+  }
+  if (!followed) {
+    char reason[192] = {};
+    std::snprintf(reason, sizeof(reason),
+                  "a loaded shader moved to a path past the %zu characters "
+                  "the shader system holds; it draws as it last loaded and "
+                  "follows no recook there",
+                  kMaxPathLength - 1U);
+    log_shader_path_error(to, reason);
+  }
+  return followed;
 }
 
 } // namespace engine::renderer

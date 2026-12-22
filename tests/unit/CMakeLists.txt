@@ -3063,6 +3063,19 @@ engine_add_test_executable(engine_unit_shader_reload
     engine_math
 )
 
+# The whole library with the fake device in place of the real one, since
+# the session's move reaches the shader system through the runtime.
+engine_add_test_executable(engine_unit_surface_relocation
+    SOURCES
+    surface_relocation_test.cpp
+    ../fake_render_device.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_mesh_primitives
     SOURCES
     mesh_primitives_test.cpp
