@@ -622,7 +622,8 @@ save, one entry per OS and configuration:
   timing, error handling, portable fopen, duplicate primitives, asset
   metadata paths, asset identity, shader variants, document references, array value-initialization)
 - `clang-tidy` with warnings-as-errors
-- ASAN/UBSAN and TSAN sanitizer lanes
+- ASAN/UBSAN and TSAN sanitizer lanes, which build and run the unit suites
+  (`cmake --build build --target engine_unit_tests`)
 - Coverage with a minimum-threshold gate
 - Benchmark runs gated against `tests/benchmark/perf_baseline.json`
 - A final quality gate that requires all of the above

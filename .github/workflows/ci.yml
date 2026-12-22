@@ -732,9 +732,10 @@ jobs:
           key: deps-v4-ubuntu-24.04-sources-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: deps-v4-ubuntu-24.04-sources-
 
-      # Line tables only (-g1): a sanitizer report still names file and
-      # line, and every Debug test executable links the whole engine, so
-      # full debug info filled the runner's disk once the suite grew.
+      # Every Debug test program links the whole engine, so all of them
+      # under a sanitizer outgrow the runner's disk. Line tables only
+      # (-g1): a report still names file and line. And only the programs
+      # this lane runs (engine_unit_tests).
       - name: Configure (ASAN+UBSAN)
         run: >
           cmake -S . -B build
@@ -746,7 +747,7 @@ jobs:
           -DENGINE_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --parallel 4
+        run: cmake --build build --parallel 4 --target engine_unit_tests
 
       - name: Test under sanitizers
         env:
@@ -780,7 +781,8 @@ jobs:
           key: deps-v4-ubuntu-24.04-sources-${{ hashFiles('CMakeLists.txt') }}
           restore-keys: deps-v4-ubuntu-24.04-sources-
 
-      # Line tables only, for the ASAN lane's reason.
+      # Line tables and the lane's own programs only, for the ASAN lane's
+      # reason.
       - name: Configure (TSAN)
         run: >
           cmake -S . -B build
@@ -794,7 +796,7 @@ jobs:
           -DENGINE_BUILD_TESTS=ON
 
       - name: Build
-        run: cmake --build build --parallel 4
+        run: cmake --build build --parallel 4 --target engine_unit_tests
 
       - name: Test under TSAN
         env:

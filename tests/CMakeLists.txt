@@ -6,6 +6,17 @@ add_subdirectory(smoke)
 add_subdirectory(benchmark)
 add_subdirectory(cmake_configure)
 
+# Everything the suites without an integration, gpu or benchmark label run:
+# tests/unit's programs, with what they start, and the validator. The
+# sanitizer lanes run no other suite, and each of the others' programs links
+# the whole engine, so a build of them all outgrows a runner's disk.
+get_property(engine_unit_programs DIRECTORY unit PROPERTY BUILDSYSTEM_TARGETS)
+add_custom_target(engine_unit_tests)
+add_dependencies(engine_unit_tests ${engine_unit_programs})
+if(TARGET engine_validate)
+    add_dependencies(engine_unit_tests engine_validate)
+endif()
+
 # Every test reads and writes per-user data (editor layout, recent lists,
 # per-project save slots) under a directory of its own in the build tree,
 # never the developer's: the platform save base follows XDG_DATA_HOME on
