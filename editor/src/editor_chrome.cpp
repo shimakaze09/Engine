@@ -1,8 +1,8 @@
 // Implements the editor's top bar (editor_chrome.h): the engine's icon, the
 // menus, the centred play controls and, on the right, the Log's unseen
-// problems and the open project's name. Whether an agent is connected over
-// MCP is the server's business, not the chrome's, so the bar does not show
-// it.
+// problems, a scene that could not be saved and the open project's name.
+// Whether an agent is connected over MCP is the server's business, not the
+// chrome's, so the bar does not show it.
 
 #include "editor_chrome.h"
 
@@ -181,8 +181,9 @@ void draw_play_controls(BarCursor &cursor, float side, float spacing) noexcept {
 }
 
 /// The play controls in their capsule, then the simulation speed and the
-/// recording status, centred in the bar but never over the menus.
-void draw_transport(float menusEnd, float barHeight) noexcept {
+/// recording status, centred in the bar but never over the menus. Returns
+/// where they end.
+float draw_transport(float menusEnd, float barHeight) noexcept {
   run_autoplay_once();
   const ImGuiStyle &style = ImGui::GetStyle();
   const float side = ImGui::GetFontSize() + (editor_px(kControlPadding) * 2.0F);
@@ -208,22 +209,50 @@ void draw_transport(float menusEnd, float barHeight) noexcept {
   cursor.advance(comboWidth, editor_px(10.0F));
   // Placed only before a cue: a cursor moved with no item after it is an
   // ImGui error.
+  float end = x + groupWidth;
   if (recording_status_shown()) {
     cursor.place_text();
     draw_recording_status();
+    end = std::max(end, ImGui::GetItemRectMax().x);
   }
   caption_control(x, barPos.y, x + groupWidth, barPos.y + barHeight);
+  return end;
 }
 
-/// The project chip: the open project's name, as Unreal's title bar shows
-/// it at its right. The scene's name and unsaved mark head the Entities
-/// panel, as Unity's Hierarchy shows them.
-void draw_project_chip(BarCursor &cursor, float side) noexcept {
-  const float inner = editor_px(8.0F);
-  const char *name = editor_session().projectName;
-  if (name[0] == '\0') {
+/// Copies `text` into `out`, cut with "..." so it fits `width` pixels in
+/// the current font. The display only: what it was cut from is kept whole
+/// where it came from.
+void fit_text(const char *text, float width, char *out,
+              std::size_t capacity) noexcept {
+  std::snprintf(out, capacity, "%s", text);
+  if (ImGui::CalcTextSize(out).x <= width) {
     return;
   }
+  // The longest prefix that fits with the ellipsis, found by halving.
+  std::size_t lo = 0U;
+  std::size_t hi = std::strlen(out);
+  while (lo < hi) {
+    const std::size_t mid = (lo + hi + 1U) / 2U;
+    char trial[kConsoleMessageCapacity + 4U] = {};
+    std::snprintf(trial, sizeof(trial), "%.*s...", static_cast<int>(mid), text);
+    if (ImGui::CalcTextSize(trial).x <= width) {
+      lo = mid;
+    } else {
+      hi = mid - 1U;
+    }
+  }
+  std::snprintf(out, capacity, "%.*s...", static_cast<int>(lo), text);
+}
+
+/// The room inside the project chip on each side of its name.
+float chip_inset() noexcept { return editor_px(8.0F); }
+
+/// The project chip: the open project's `name`, as Unreal's title bar shows
+/// it at its right. The scene's name and unsaved mark head the Entities
+/// panel, as Unity's Hierarchy shows them.
+void draw_project_chip(BarCursor &cursor, float side,
+                       const char *name) noexcept {
+  const float inner = chip_inset();
   cursor.place(side);
   begin_capsule();
   ImGui::Dummy(ImVec2(inner, side));
@@ -237,51 +266,77 @@ void draw_project_chip(BarCursor &cursor, float side) noexcept {
   end_capsule();
 }
 
-/// The width draw_project_chip takes; none without a project.
-float project_chip_width() noexcept {
+/// What the bar says of a scene whose last save was refused or failed.
+constexpr const char *kNotSaved = "Not saved";
+
+/// The right-hand group's items, measured before they are drawn, since the
+/// group is laid out from the bar's right edge. A width of zero leaves its
+/// item out.
+struct StatusGroup final {
+  float console = 0.0F;
+  float notSaved = 0.0F;
+  float chip = 0.0F;
+  /// The project's name as the chip shows it, cut to the room it has.
+  char project[sizeof(EditorSession::projectName) + 4U] = {};
+
+  float width(float gap) const noexcept {
+    return ((console > 0.0F) ? (console + gap) : 0.0F) +
+           ((notSaved > 0.0F) ? (notSaved + gap) : 0.0F) + chip;
+  }
+};
+
+/// Measures the group's items for `room` pixels. The project's name gives
+/// way first: it is cut, and left out where hardly any of it would show.
+StatusGroup measure_status_group(float room, float gap) noexcept {
+  StatusGroup group{};
+  group.console = console_status_indicator_width();
+  group.notSaved = (scene_document_last_error()[0] != '\0')
+                       ? ImGui::CalcTextSize(kNotSaved).x
+                       : 0.0F;
   const char *name = editor_session().projectName;
-  return (name[0] == '\0') ? 0.0F
-                           : (editor_px(16.0F) + ImGui::CalcTextSize(name).x);
+  const float nameRoom = room - group.width(gap) - (chip_inset() * 2.0F);
+  if ((name[0] != '\0') && (nameRoom >= editor_px(24.0F))) {
+    fit_text(name, nameRoom, group.project, sizeof(group.project));
+    group.chip = ImGui::CalcTextSize(group.project).x + (chip_inset() * 2.0F);
+  }
+  return group;
 }
 
-/// The right-hand group, laid out against the bar's right edge: unseen
-/// Log warnings and errors, a failed save's refusal (File > Save As opens
-/// no prompt, so this is where it is seen), and the project chip.
-void draw_status_group(float barHeight) noexcept {
+/// The right-hand group, laid out against the bar's right edge and clear of
+/// `transportEnd`: unseen Log warnings and errors, a scene that could not be
+/// saved, with the reason in its tooltip (File > Save As opens no prompt, so
+/// this is where it is seen), and the project chip.
+void draw_status_group(float transportEnd, float barHeight) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                       ImVec2(style.FramePadding.x, editor_px(kControlPadding)));
-  const float side = ImGui::GetFrameHeight();
   const float gap = editor_px(10.0F);
-  const char *saveError = scene_document_last_error();
-  const float consoleWidth = console_status_indicator_width();
-  const float errorWidth =
-      (saveError[0] != '\0') ? ImGui::CalcTextSize(saveError).x : 0.0F;
-  float width = project_chip_width();
-  width += (consoleWidth > 0.0F) ? (consoleWidth + gap) : 0.0F;
-  width += (errorWidth > 0.0F) ? (errorWidth + gap) : 0.0F;
   const ImVec2 barPos = ImGui::GetWindowPos();
-  const float right = barPos.x + ImGui::GetWindowWidth() -
-                      window_controls_width() - editor_px(10.0F);
-  BarCursor cursor{right - width, barPos.y, barHeight};
-  // Only the Log's indicator takes the mouse: the refusal and the project
-  // chip are labels, so the bar moves the window from them too.
-  if (consoleWidth > 0.0F) {
-    caption_control(right - width, barPos.y, right - width + consoleWidth,
+  const float right =
+      barPos.x + ImGui::GetWindowWidth() - window_controls_width() - gap;
+  const StatusGroup group =
+      measure_status_group(right - transportEnd - gap, gap);
+  BarCursor cursor{right - group.width(gap), barPos.y, barHeight};
+  // The project chip is a label, so the bar moves the window from it too;
+  // the others take the mouse.
+  if (group.console > 0.0F) {
+    caption_control(cursor.x, barPos.y, cursor.x + group.console,
                     barPos.y + barHeight);
-  }
-
-  if (consoleWidth > 0.0F) {
     cursor.place_text();
     draw_console_status_indicator();
-    cursor.advance(consoleWidth, gap);
+    cursor.advance(group.console, gap);
   }
-  if (saveError[0] != '\0') {
+  if (group.notSaved > 0.0F) {
+    caption_control(cursor.x, barPos.y, cursor.x + group.notSaved,
+                    barPos.y + barHeight);
     cursor.place_text();
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", saveError);
-    cursor.advance(errorWidth, gap);
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", kNotSaved);
+    ImGui::SetItemTooltip("%s", scene_document_last_error());
+    cursor.advance(group.notSaved, gap);
   }
-  draw_project_chip(cursor, side);
+  if (group.chip > 0.0F) {
+    draw_project_chip(cursor, ImGui::GetFrameHeight(), group.project);
+  }
   ImGui::PopStyleVar();
 }
 
@@ -329,30 +384,6 @@ const LastProblem &last_problem() noexcept {
     }
   }
   return g_lastProblem;
-}
-
-/// Copies `text` into `out`, cut with "..." so it fits `width` pixels in
-/// the current font. The display only: the Log keeps the whole message.
-void fit_text(const char *text, float width, char *out,
-              std::size_t capacity) noexcept {
-  std::snprintf(out, capacity, "%s", text);
-  if (ImGui::CalcTextSize(out).x <= width) {
-    return;
-  }
-  // The longest prefix that fits with the ellipsis, found by halving.
-  std::size_t lo = 0U;
-  std::size_t hi = std::strlen(out);
-  while (lo < hi) {
-    const std::size_t mid = (lo + hi + 1U) / 2U;
-    char trial[kConsoleMessageCapacity + 4U] = {};
-    std::snprintf(trial, sizeof(trial), "%.*s...", static_cast<int>(mid), text);
-    if (ImGui::CalcTextSize(trial).x <= width) {
-      lo = mid;
-    } else {
-      hi = mid - 1U;
-    }
-  }
-  std::snprintf(out, capacity, "%.*s...", static_cast<int>(lo), text);
 }
 
 /// The canvas tinted toward the accent: the bar's colour while a session
@@ -415,8 +446,8 @@ float draw_status_right(float height, float pad) noexcept {
   return width;
 }
 
-/// The Log's latest warning or error at the bar's left, cut to `room`;
-/// clicking it opens and focuses the Log.
+/// The Log's latest warning or error at the bar's left, its first line cut
+/// to `room`; clicking it opens and focuses the Log, which has all of it.
 void draw_last_problem(float height, float pad, float room) noexcept {
   const LastProblem &problem = last_problem();
   const float glyph = editor_px(14.0F);
@@ -424,8 +455,12 @@ void draw_last_problem(float height, float pad, float room) noexcept {
   if (!problem.found || (room <= glyph + gap)) {
     return;
   }
+  char line[kConsoleMessageCapacity] = {};
+  std::snprintf(line, sizeof(line), "%.*s",
+                static_cast<int>(std::strcspn(problem.message, "\r\n")),
+                problem.message);
   char shown[kConsoleMessageCapacity + 4U] = {};
-  fit_text(problem.message, room - glyph - gap, shown, sizeof(shown));
+  fit_text(line, room - glyph - gap, shown, sizeof(shown));
   const float shownWidth = glyph + gap + ImGui::CalcTextSize(shown).x;
   ImGui::SetCursorPos(ImVec2(pad, 0.0F));
   const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -472,8 +507,8 @@ void draw_top_bar() noexcept {
   const float menusEnd = ImGui::GetItemRectMax().x;
   const float barTop = ImGui::GetWindowPos().y;
   caption_control(menusStart, barTop, menusEnd, barTop + barHeight);
-  draw_transport(menusEnd, barHeight);
-  draw_status_group(barHeight);
+  const float transportEnd = draw_transport(menusEnd, barHeight);
+  draw_status_group(transportEnd, barHeight);
   end_caption_with_controls();
   ImGui::EndMainMenuBar();
   draw_document_prompts();
