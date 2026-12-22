@@ -8,6 +8,8 @@
 
 #include <cstddef>
 
+#include "editor_facet_menus.h"
+#include "editor_facet_tooltip.h"
 #include "editor_play_recording.h"
 #include "editor_shortcuts.h"
 #include "editor_theme.h"
@@ -25,7 +27,7 @@ constexpr std::size_t kMaxPath = 1024U;
 void draw_recording_menu_items() noexcept {
   editor_action_menu_item(EditorAction::RecordPlay);
   editor_action_menu_item(EditorAction::ReplayLatest);
-  if (!ImGui::BeginMenu("Replay", recorded_play_can_start())) {
+  if (!begin_menu("Replay", recorded_play_can_start())) {
     return;
   }
   char directory[kMaxPath] = {};
@@ -36,7 +38,7 @@ void draw_recording_menu_items() noexcept {
     ImGui::TextDisabled("No recordings yet: Record Play makes one");
   }
   for (std::size_t i = 0U; i < list.count; ++i) {
-    if (ImGui::MenuItem(list.names[i])) {
+    if (menu_item(list.names[i])) {
       static_cast<void>(start_replay(list.names[i]));
     }
   }
@@ -57,12 +59,12 @@ void draw_recording_status() noexcept {
   }
   if (recording) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "REC");
-    ImGui::SetItemTooltip("This session is being recorded; Stop saves it to "
-                          "the project's Recordings folder");
+    show_item_tooltip("This session is being recorded; Stop saves it to "
+                      "the project's Recordings folder");
   } else {
     ImGui::TextColored(theme_tone_color(ThemeTone::Info), "REPLAY");
-    ImGui::SetItemTooltip("This session replays a recording; the Log says "
-                          "whether it matched");
+    show_item_tooltip("This session replays a recording; the Log says "
+                      "whether it matched");
   }
 }
 

@@ -246,7 +246,7 @@
   "editor/src/editor_panels_viewport.cpp": {
    "draw_scene_viewport_panel": {
     "cognitive": [57],
-    "lines": [199]
+    "lines": [196]
    }
   },
   "editor/src/editor_project_files.cpp": {

@@ -13,6 +13,7 @@
 #include "editor_console_capture.h"
 #include "editor_live_edit.h"
 #include "editor_multi_edit.h"
+#include "editor_panel_windows.h"
 #include "editor_session.h"
 #include "editor_view_drag.h"
 #include "engine/core/logging.h"
@@ -150,10 +151,11 @@ void start_play_mode() noexcept {
                              : runtime::PlayTransition::Start);
   editor_session().playState = PlayState::Playing;
   editor_session().stepRequested = false;
-  // Play brings the Game view forward, so the game has the input focus,
-  // and a Scene view camera drag lets the mouse go for it.
+  // Play brings the Game view forward, opening it when it was closed, so
+  // the game has the input focus, and a Scene view camera drag lets the
+  // mouse go for it.
   cancel_view_drag(editor_session().sceneDrag);
-  editor_session().pendingViewFocus = kGameViewWindow;
+  show_panel(EditorPanel::Game);
   // "Current session" in the Console's filter reads as "since I hit Play."
   console_capture_begin_session();
   core::log_message(core::LogLevel::Trace, "editor", "play");
@@ -192,7 +194,9 @@ void stop_play_mode() noexcept {
   record_play_transition(runtime::PlayTransition::Stop);
   editor_session().playState = PlayState::Stopped;
   editor_session().stepRequested = false;
-  editor_session().pendingViewFocus = kSceneViewWindow;
+  if (panel_shown(EditorPanel::Scene)) {
+    show_panel(EditorPanel::Scene);
+  }
   editor_session().playStopPending = true;
   // A gesture opened against the play-time world must not record against
   // the world the restore will bring back.

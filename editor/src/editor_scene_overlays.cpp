@@ -1,16 +1,21 @@
 // Implements the Scene view's overlays (editor_scene_overlays.h): each a
 // glass panel holding Facet symbol buttons, placed against a corner of the
-// view's image, its rectangle kept so a press on it never reaches the view.
+// view's image where it is clear of the ones before it, its rectangle kept
+// so a press on it never reaches the view.
 
 #include "editor_scene_overlays.h"
 
+#include "editor_entity_symbol.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_tooltip.h"
+#include "editor_number_field.h"
 #include "editor_orientation_gizmo.h"
 #include "editor_panels_diagnostics.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
 #include "editor_theme.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #include "engine/core/cvar.h"
@@ -103,7 +108,7 @@ void draw_2d_toggle() noexcept {
     static_cast<void>(run_editor_action(EditorAction::Toggle2D));
   }
   char tooltip[128] = {};
-  ImGui::SetItemTooltip(
+  show_item_tooltip(
       "%s", action_tooltip(tooltip, sizeof(tooltip),
                            "2D view: looks at the XY plane, orthographic, "
                            "with the orbit locked",
@@ -123,14 +128,14 @@ void draw_grid_and_snap() noexcept {
   ImGui::SameLine();
   const float framePadding = ImGui::GetStyle().FramePadding.x * 2.0F;
   ImGui::SetNextItemWidth(ImGui::CalcTextSize("10.00").x + framePadding);
-  if (editor_session().gizmoOp == ImGuizmo::ROTATE) {
-    ImGui::DragFloat("##SnapStep", &editor_session().snapAngleDegrees, 1.0F,
-                     1.0F, 90.0F, "%.0f");
-  } else {
-    ImGui::DragFloat("##SnapStep", &editor_session().snapStep, 0.05F, 0.05F,
-                     10.0F, "%.2f");
-  }
-  ImGui::SetItemTooltip("Snap step");
+  const bool turns = editor_session().gizmoOp == ImGuizmo::ROTATE;
+  const float least = turns ? 1.0F : 0.05F;
+  const float most = turns ? 90.0F : 10.0F;
+  static_cast<void>(number_field(
+      "##SnapStep", ImGuiDataType_Float,
+      turns ? &editor_session().snapAngleDegrees : &editor_session().snapStep,
+      NumberDrag{least, &least, &most, turns ? "%.0f" : "%.2f"}));
+  show_item_tooltip("Snap step");
 }
 
 /// The stats overlay toggle, a cvar and a saved preference.
@@ -138,7 +143,7 @@ void draw_stats_toggle() noexcept {
   bool showStats = core::cvar_get_bool(kShowStatsCvar, false);
   const bool before = showStats;
   view_toggle("##view_stats", Symbol::Stats, &showStats,
-              "Frame rate, draw calls and memory over the Game view; "
+              "Frame rate, draw calls and memory over the view; "
               "Window > Profiler has the detail",
               true);
   if (showStats != before) {
@@ -161,15 +166,15 @@ void draw_fly_speed() noexcept {
   ImGui::SameLine(0.0F, style.ItemInnerSpacing.x);
   ImGui::SetNextItemWidth(speedWidth);
   float &flySpeed = editor_session().editorCamera.flySpeed;
-  if (ImGui::DragFloat(
-          "##FlySpeed", &flySpeed, 0.05F, EditorCamera::kMinFlySpeed,
-          EditorCamera::kMaxFlySpeed, "%.2f",
-          ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic)) {
+  const NumberDrag drag{
+      0.05F, &EditorCamera::kMinFlySpeed, &EditorCamera::kMaxFlySpeed, "%.2f",
+      ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic};
+  if (number_field("##FlySpeed", ImGuiDataType_Float, &flySpeed, drag)) {
     ImGui::MarkIniSettingsDirty();
   }
-  ImGui::SetItemTooltip("Fly speed: hold the right mouse button in the "
-                        "Scene view and use WASD, Q/E; Shift is four times "
-                        "as fast, the wheel changes the speed");
+  show_item_tooltip("Fly speed: hold the right mouse button in the "
+                    "Scene view and use WASD, Q/E; Shift is four times "
+                    "as fast, the wheel changes the speed");
 }
 
 /// The overlays drawn this frame; a press inside one is the overlay's.
@@ -180,9 +185,9 @@ struct OverlayRects final {
 };
 OverlayRects g_overlays{};
 
-void remember_overlay(ImVec2 min, ImVec2 max) noexcept {
+void remember_overlay(const ImRect &rect) noexcept {
   if (g_overlays.count < OverlayRects::kCapacity) {
-    g_overlays.rects[g_overlays.count++] = ImRect(min, max);
+    g_overlays.rects[g_overlays.count++] = rect;
   }
 }
 
@@ -190,79 +195,196 @@ void remember_overlay(ImVec2 min, ImVec2 max) noexcept {
 float overlay_margin() noexcept { return editor_px(10.0F); }
 float overlay_padding() noexcept { return editor_px(4.0F); }
 
-/// A glass panel behind `draw`'s controls, from `origin` (or, with
-/// `fromBottom`, ending at it), drawn behind them through its own
-/// splitter; the panel's rectangle is remembered.
+/// Whether an overlay at `rect` keeps its margin inside `image` and lies
+/// clear of those already drawn this frame.
+bool has_room(const ImRect &rect, const ImRect &image) noexcept {
+  ImRect inside = image;
+  // Half a pixel to spare, so that rounding never hides one that just fits.
+  inside.Expand(0.5F - overlay_margin());
+  if (!inside.Contains(rect)) {
+    return false;
+  }
+  for (int i = 0; i < g_overlays.count; ++i) {
+    if (g_overlays.rects[i].Overlaps(rect)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// The height of a glass panel that holds one row of controls.
+float glass_row_height() noexcept {
+  return ImGui::GetFrameHeight() + (overlay_padding() * 2.0F);
+}
+
+/// A glass panel behind `draw`'s controls with its corner at `min`, drawn
+/// behind them through its own splitter. Returns the panel's rectangle,
+/// which is remembered.
 template <typename DrawFn>
-void glass_panel(ImVec2 origin, bool fromBottom, DrawFn draw) noexcept {
+ImRect glass_panel(ImVec2 min, DrawFn draw) noexcept {
   static ImDrawListSplitter splitter{};
   ImDrawList *list = ImGui::GetWindowDrawList();
   const float pad = overlay_padding();
-  // A bottom panel is placed from last frame's height, kept per origin.
-  ImGuiStorage *storage = ImGui::GetStateStorage();
-  const ImGuiID key = ImGui::GetID(fromBottom ? "##glass_bottom" : "##glass");
-  const float height = storage->GetFloat(key, ImGui::GetFrameHeight() + pad * 2.0F);
-  const ImVec2 min(origin.x, fromBottom ? origin.y - height : origin.y);
   splitter.Split(list, 2);
   splitter.SetCurrentChannel(list, 1);
   ImGui::SetCursorScreenPos(ImVec2(min.x + pad, min.y + pad));
   ImGui::BeginGroup();
   draw();
   ImGui::EndGroup();
-  const ImVec2 max(ImGui::GetItemRectMax().x + pad,
-                   ImGui::GetItemRectMax().y + pad);
-  storage->SetFloat(key, max.y - min.y);
+  const ImRect panel(min, ImVec2(ImGui::GetItemRectMax().x + pad,
+                                 ImGui::GetItemRectMax().y + pad));
   splitter.SetCurrentChannel(list, 0);
   const ThemeTokens &tokens = current_theme_tokens();
   const float rounding = editor_px(10.0F);
-  list->AddRectFilled(min, max, theme_color_u32(tokens.glass), rounding);
-  list->AddRect(min, max, theme_color_u32(tokens.glassBorder), rounding);
+  list->AddRectFilled(panel.Min, panel.Max, theme_color_u32(tokens.glass),
+                      rounding);
+  list->AddRect(panel.Min, panel.Max, theme_color_u32(tokens.glassBorder),
+                rounding);
   splitter.Merge(list);
-  remember_overlay(min, max);
+  remember_overlay(panel);
+  return panel;
 }
 
-/// The selected entity's name and position, against the image's bottom
-/// right, read only.
-void draw_selection_chip(ImVec2 imageMax) noexcept {
+/// The view's own settings at the image's bottom left: the 2D view, the
+/// grid and snapping, then the camera's speed and the stats overlay, on a
+/// second row where the image is too narrow for one. Returns the panel's
+/// rectangle.
+ImRect draw_view_settings(const ImRect &image) noexcept {
+  const float margin = overlay_margin();
+  const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
+  // The width of one row, measured from its halves whichever way they
+  // were laid out, so the choice never swings between two frames.
+  ImGuiStorage *storage = ImGui::GetStateStorage();
+  const ImGuiID key = ImGui::GetID("##settings_width");
+  const bool oneRow = storage->GetFloat(key, 0.0F) <=
+                      image.GetWidth() - ((margin + overlay_padding()) * 2.0F);
+  const float height = glass_row_height() +
+                       (oneRow ? 0.0F : (ImGui::GetFrameHeight() + spacing.y));
+  const ImVec2 min(image.Min.x + margin, image.Max.y - margin - height);
+  return glass_panel(min, [&]() noexcept {
+    ImGui::BeginGroup();
+    draw_2d_toggle();
+    ImGui::SameLine();
+    toolbar_rule();
+    ImGui::SameLine();
+    draw_grid_and_snap();
+    ImGui::EndGroup();
+    float width = ImGui::GetItemRectSize().x;
+    if (oneRow) {
+      ImGui::SameLine();
+      toolbar_rule();
+      ImGui::SameLine();
+    }
+    ImGui::BeginGroup();
+    draw_fly_speed();
+    ImGui::SameLine();
+    toolbar_rule();
+    ImGui::SameLine();
+    draw_stats_toggle();
+    ImGui::EndGroup();
+    width +=
+        ImGui::GetItemRectSize().x + toolbar_rule_width() + (spacing.x * 2.0F);
+    storage->SetFloat(key, width);
+  });
+}
+
+/// The transform tools at the image's top left, where they stand clear of
+/// the view's settings. Returns the panel's rectangle, empty when it is
+/// not drawn.
+ImRect draw_tool_rail(const ImRect &image) noexcept {
+  const float margin = overlay_margin();
+  const ImVec2 min(image.Min.x + margin, image.Min.y + margin);
+  // Four buttons and the rule between them.
+  const float side = ImGui::GetFrameHeight();
+  const float spacing = ImGui::GetStyle().ItemSpacing.y;
+  const float pad = overlay_padding() * 2.0F;
+  const ImVec2 max(min.x + side + pad, min.y + (side * 4.0F) + editor_px(6.0F) +
+                                           (spacing * 4.0F) + pad);
+  if (!has_room(ImRect(min, max), image)) {
+    return ImRect(image.Min, image.Min);
+  }
+  return glass_panel(min, []() noexcept { draw_transform_tools(); });
+}
+
+/// What the selection chip says of the selected entity.
+struct SelectionText final {
+  char title[kEntityLabelSize] = {};
+  char position[64] = {};
+};
+
+/// Fills `out` from the selected entity; false when there is none.
+bool selection_text(SelectionText &out) noexcept {
   const runtime::Entity entity = selected_entity();
   runtime::World *world = editor_session().world;
   runtime::Transform transform{};
   if ((world == nullptr) || (entity == runtime::kInvalidEntity) ||
       !world->get_transform(entity, &transform)) {
-    return;
+    return false;
   }
-  runtime::NameComponent name{};
-  char title[sizeof(runtime::NameComponent::name) + 16U] = {};
-  if (world->get_name_component(entity, &name) && (name.name[0] != '\0')) {
-    std::snprintf(title, sizeof(title), "%s", name.name);
-  } else {
-    std::snprintf(title, sizeof(title), "Entity [%u]", entity.index);
-  }
-  char position[64] = {};
-  std::snprintf(position, sizeof(position), "%.2f, %.2f, %.2f",
+  entity_display_label(*world, entity, out.title, sizeof(out.title));
+  std::snprintf(out.position, sizeof(out.position), "%.2f, %.2f, %.2f",
                 static_cast<double>(transform.position.x),
                 static_cast<double>(transform.position.y),
                 static_cast<double>(transform.position.z));
+  return true;
+}
+
+/// The chip's two texts on one row, `titleWidth` of the title shown.
+void draw_selection_text(const SelectionText &text, float titleWidth,
+                         float inset, float gap) noexcept {
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const float width =
+      (inset * 2.0F) + titleWidth + gap + ImGui::CalcTextSize(text.position).x;
+  ImGui::Dummy(ImVec2(width, ImGui::GetFrameHeight()));
+  const float y = at.y + ImGui::GetStyle().FramePadding.y;
+  // A pixel past the title's own width, so one that fits is never cut.
+  const float titleMax = at.x + inset + titleWidth + 1.0F;
   push_title_font();
-  const float titleWidth = ImGui::CalcTextSize(title).x;
+  ImGui::RenderTextEllipsis(
+      ImGui::GetWindowDrawList(), ImVec2(at.x + inset, y),
+      ImVec2(titleMax, y + ImGui::GetTextLineHeight() + editor_px(2.0F)),
+      titleMax, text.title, nullptr, nullptr);
   pop_title_font();
+  ImGui::PushStyleColor(ImGuiCol_Text,
+                        theme_color_vec4(current_theme_tokens().textTertiary));
+  ImGui::RenderText(ImVec2(at.x + inset + titleWidth + gap, y), text.position);
+  ImGui::PopStyleColor();
+}
+
+/// The selected entity's name and position, read only, at the image's
+/// bottom right: beside the view's settings, or above them where one row
+/// does not hold both. A name too long for the row is cut.
+void draw_selection_chip(const ImRect &image, const ImRect &settings,
+                         float railRight) noexcept {
+  SelectionText text{};
+  if (!selection_text(text)) {
+    return;
+  }
+  push_title_font();
+  const float full = ImGui::CalcTextSize(text.title).x;
+  pop_title_font();
+  const float margin = overlay_margin();
+  const float inset = editor_px(6.0F);
   const float gap = editor_px(8.0F);
-  const float width = titleWidth + gap + ImGui::CalcTextSize(position).x +
-                      (overlay_padding() * 2.0F) + editor_px(8.0F);
-  const ImVec2 origin(imageMax.x - overlay_margin() - width,
-                      imageMax.y - overlay_margin());
-  glass_panel(origin, true, [&]() noexcept {
-    ImGui::Dummy(ImVec2(editor_px(2.0F), ImGui::GetFrameHeight()));
-    ImGui::SameLine(0.0F, editor_px(2.0F));
-    const float textY = ImGui::GetCursorPosY() + ImGui::GetStyle().FramePadding.y;
-    ImGui::SetCursorPosY(textY);
-    push_title_font();
-    ImGui::TextUnformatted(title);
-    pop_title_font();
-    ImGui::SameLine(0.0F, gap);
-    ImGui::SetCursorPosY(textY);
-    ImGui::TextDisabled("%s", position);
-  });
+  const float rest = ((overlay_padding() + inset) * 2.0F) + gap +
+                     ImGui::CalcTextSize(text.position).x;
+  const float right = image.Max.x - margin;
+  const float beside = right - (settings.Max.x + margin);
+  const bool above = (full + rest) > beside;
+  const float room = above ? (right - (railRight + margin)) : beside;
+  const float shown = std::min(full, room - rest);
+  // Too little of the name to tell it by leaves the view to the scene.
+  if (shown < std::min(full, ImGui::GetFontSize() * 2.0F)) {
+    return;
+  }
+  const float bottom = above ? (settings.Min.y - margin) : settings.Max.y;
+  const ImRect chip(ImVec2(right - shown - rest, bottom - glass_row_height()),
+                    ImVec2(right, bottom));
+  if (has_room(chip, image)) {
+    static_cast<void>(glass_panel(chip.Min, [&]() noexcept {
+      draw_selection_text(text, shown, inset, gap);
+    }));
+  }
 }
 
 /// The projection under the orientation gizmo, centred on `centreX` from
@@ -272,34 +394,42 @@ void draw_projection_chip(float centreX, float top) noexcept {
                           ? "Ortho###view_projection"
                           : "Persp###view_projection";
   const float width = segment_width(label) + (overlay_padding() * 2.0F);
-  glass_panel(ImVec2(centreX - (width * 0.5F), top), false, [&]() noexcept {
+  const ImVec2 min(centreX - (width * 0.5F), top);
+  static_cast<void>(glass_panel(min, [&]() noexcept {
     bool on = false;
     if (segment_toggle(label, &on)) {
       static_cast<void>(run_editor_action(EditorAction::ToggleProjection));
     }
     char tooltip[96] = {};
-    ImGui::SetItemTooltip("%s", action_tooltip(tooltip, sizeof(tooltip),
-                                               "Perspective or orthographic",
-                                               EditorAction::ToggleProjection));
-  });
+    show_item_tooltip("%s", action_tooltip(tooltip, sizeof(tooltip),
+                                           "Perspective or orthographic",
+                                           EditorAction::ToggleProjection));
+  }));
 }
 
 /// The orientation gizmo against the image's top right, with the
-/// projection under it; neither shows in a 2D view, whose direction and
-/// projection are fixed.
-void draw_view_orientation(ImVec2 imageMin, ImVec2 imageMax) noexcept {
+/// projection under it, where they stand clear of the other overlays.
+/// Neither shows in a 2D view, whose direction and projection are fixed.
+void draw_view_orientation(const ImRect &image) noexcept {
   EditorCamera &camera = editor_session().editorCamera;
   if (camera.view2D) {
     return;
   }
   const float margin = overlay_margin();
   const float radius = editor_px(36.0F);
-  const ImVec2 centre(imageMax.x - margin - radius,
-                      imageMin.y + margin + radius);
+  const ImVec2 centre(image.Max.x - margin - radius,
+                      image.Min.y + margin + radius);
+  const ImRect disc(ImVec2(centre.x - radius, centre.y - radius),
+                    ImVec2(centre.x + radius, centre.y + radius));
+  const float chipTop = disc.Max.y + editor_px(6.0F);
+  if (!has_room(
+          ImRect(disc.Min, ImVec2(disc.Max.x, chipTop + glass_row_height())),
+          image)) {
+    return;
+  }
   static_cast<void>(draw_orientation_gizmo(camera, centre, radius));
-  remember_overlay(ImVec2(centre.x - radius, centre.y - radius),
-                   ImVec2(centre.x + radius, centre.y + radius));
-  draw_projection_chip(centre.x, centre.y + radius + editor_px(6.0F));
+  remember_overlay(disc);
+  draw_projection_chip(centre.x, chipTop);
 }
 
 } // namespace
@@ -309,33 +439,20 @@ void draw_scene_overlays(ImVec2 imageMin, ImVec2 imageSize) noexcept {
   if ((imageSize.x <= 0.0F) || (imageSize.y <= 0.0F)) {
     return;
   }
-  const float margin = overlay_margin();
-  const ImVec2 imageMax(imageMin.x + imageSize.x, imageMin.y + imageSize.y);
+  const ImRect image(
+      imageMin, ImVec2(imageMin.x + imageSize.x, imageMin.y + imageSize.y));
   ImGui::PushID("##scene_overlays");
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
                       ImVec2(editor_px(2.0F), editor_px(2.0F)));
-  glass_panel(ImVec2(imageMin.x + margin, imageMin.y + margin), false,
-              []() noexcept { draw_transform_tools(); });
-  glass_panel(ImVec2(imageMin.x + margin, imageMax.y - margin), true,
-              []() noexcept {
-                draw_2d_toggle();
-                ImGui::SameLine();
-                toolbar_rule();
-                ImGui::SameLine();
-                draw_grid_and_snap();
-                ImGui::SameLine();
-                toolbar_rule();
-                ImGui::SameLine();
-                draw_fly_speed();
-                ImGui::SameLine();
-                toolbar_rule();
-                ImGui::SameLine();
-                draw_stats_toggle();
-              });
+  // In the order each keeps its place where the image is too small for all.
+  const ImRect settings = draw_view_settings(image);
+  const ImRect rail = draw_tool_rail(image);
+  draw_view_orientation(image);
+  draw_selection_chip(image, settings, rail.Max.x);
   ImGui::PopStyleVar();
-  draw_selection_chip(imageMax);
-  draw_view_orientation(imageMin, imageMax);
   ImGui::PopID();
+  editor_session().sceneStatsPos =
+      ImVec2(rail.Max.x + overlay_margin(), image.Min.y + overlay_margin());
 }
 
 bool scene_overlay_contains(ImVec2 point) noexcept {

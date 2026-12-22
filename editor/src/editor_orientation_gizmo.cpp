@@ -6,6 +6,7 @@
 #include "editor_orientation_gizmo.h"
 
 #include "editor_facet_controls.h"
+#include "editor_facet_tooltip.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
@@ -51,16 +52,24 @@ ViewBasis view_basis(const EditorCamera &camera) noexcept {
   return basis;
 }
 
-ImU32 axis_colour(std::uint8_t axis) noexcept {
+ThemeColor axis_colour(std::uint8_t axis) noexcept {
   const ThemeTokens &tokens = current_theme_tokens();
   switch (axis) {
   case 0U:
-    return theme_color_u32(tokens.axisX);
+    return tokens.axisX;
   case 1U:
-    return theme_color_u32(tokens.axisY);
+    return tokens.axisY;
   default:
-    return theme_color_u32(tokens.axisZ);
+    return tokens.axisZ;
   }
+}
+
+/// Black or white, whichever reads better on `fill`.
+ThemeColor letter_colour(ThemeColor fill) noexcept {
+  constexpr ThemeColor kBlack = 0x000000FFU;
+  constexpr ThemeColor kWhite = 0xFFFFFFFFU;
+  return (contrast_ratio(kBlack, fill) > contrast_ratio(kWhite, fill)) ? kBlack
+                                                                       : kWhite;
 }
 
 /// `colour` with its alpha scaled by `scale`.
@@ -90,7 +99,8 @@ const OrientationArm *arm_at(const std::array<OrientationArm, 6> &arms,
 void draw_arm(ImDrawList *list, const OrientationArm &arm, ImVec2 centre,
               float length, float knob, bool hovered) noexcept {
   const ImVec2 tip(centre.x + (arm.x * length), centre.y + (arm.y * length));
-  const ImU32 colour = axis_colour(arm.axis);
+  const ThemeColor tone = axis_colour(arm.axis);
+  const ImU32 colour = theme_color_u32(tone);
   if (arm.positive) {
     list->AddLine(centre, tip, colour, editor_px(2.0F));
     list->AddCircleFilled(tip, knob, colour);
@@ -98,7 +108,7 @@ void draw_arm(ImDrawList *list, const OrientationArm &arm, ImVec2 centre,
     push_title_font(0.8F);
     const ImVec2 size = ImGui::CalcTextSize(&letter, &letter + 1);
     list->AddText(ImVec2(tip.x - (size.x * 0.5F), tip.y - (size.y * 0.5F)),
-                  IM_COL32_WHITE, &letter, &letter + 1);
+                  theme_color_u32(letter_colour(tone)), &letter, &letter + 1);
     pop_title_font();
   } else {
     list->AddCircleFilled(tip, knob * 0.7F, faded(colour, 0.55F));
@@ -200,11 +210,11 @@ bool draw_orientation_gizmo(EditorCamera &camera, ImVec2 centre,
     draw_arm(list, arm, centre, length, knob, &arm == under);
   }
   if (under != nullptr) {
-    ImGui::SetTooltip("View from %s%c", under->positive ? "+" : "-",
-                      "XYZ"[under->axis]);
+    show_tooltip("View from %s%c", under->positive ? "+" : "-",
+                 "XYZ"[under->axis]);
   } else if (onCentre) {
-    ImGui::SetTooltip(camera.orthographic ? "Orthographic; click for perspective"
-                                          : "Perspective; click for orthographic");
+    show_tooltip(camera.orthographic ? "Orthographic; click for perspective"
+                                     : "Perspective; click for orthographic");
   }
   if (clicked && (under != nullptr)) {
     look_from_axis(camera, under->axis, under->positive);

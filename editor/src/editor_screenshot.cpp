@@ -5,6 +5,7 @@
 
 #include "editor_screenshot.h"
 
+#include "editor_panel_windows.h"
 #include "editor_project_files.h"
 #include "editor_session.h"
 
@@ -94,8 +95,9 @@ bool begin_game_view_screenshot_frame(bool visible) noexcept {
                         "shown");
       return false;
     }
-    // A tab behind another comes to the front, as Play brings it.
-    editor_session().pendingViewFocus = kGameViewWindow;
+    // A view that is closed or behind another tab comes to the front, as
+    // Play brings it.
+    show_panel(EditorPanel::Game);
     return false;
   }
   // The Game view renders only while shown, so its image is this size's

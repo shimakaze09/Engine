@@ -4128,6 +4128,19 @@ engine_add_test_executable(engine_unit_editor_panel_widths
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_scene_overlays
+    SOURCES
+    editor_scene_overlays_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_picker_lists
     SOURCES
     editor_picker_lists_test.cpp
