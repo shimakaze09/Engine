@@ -203,7 +203,7 @@ int main() {
     std::fprintf(stderr, "FAIL: fixture setup\n");
     return 1;
   }
-  if (!au::initialize_audio()) {
+  if (!au::initialize_audio(au::AudioConfig{})) {
     ctx.skip("sound reload (no audio device)");
   } else {
     check_reload(ctx, scratch);
