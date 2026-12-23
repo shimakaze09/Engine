@@ -7,17 +7,20 @@
 
 #include "asset_move.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+#include "cooked_documents.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_type_table.h"
 #include "engine/content/cook_contract.h"
@@ -43,9 +46,15 @@ std::string normal(const fs::path &path) {
 struct RenamedCook final {
   fs::path output{};
   /// What the cook is expected to write, each old output's path under the
-  /// new name and its stamp: none exists before, so a failed cook removes
-  /// them.
+  /// new name, its stamp and its journal: none exists before. The
+  /// documents are apart, since one of them might be an author's by the
+  /// time the cook is undone.
   std::vector<fs::path> expected{};
+  std::vector<fs::path> expectedDocuments{};
+  /// What the old cooked set records of the documents its author changed,
+  /// each by the path it is carried to, and of those an asset of its own
+  /// had the place of, by the path they have now, so the cook knows them.
+  RecordedDocuments documents{};
 };
 
 /// Every file a move carries, origin to destination, and the directories
@@ -61,9 +70,11 @@ struct MovePlan final {
   /// Origin directories of a folder move, parents first.
   std::vector<fs::path> originDirectories{};
   /// A rename's cooks under the new name, and the old cooked sets it
-  /// removes once they succeed.
+  /// removes once they succeed, a document only while nobody has changed
+  /// it.
   std::vector<RenamedCook> recooks{};
   std::vector<fs::path> retired{};
+  std::vector<RecordedDocument> retiredDocuments{};
   /// The diagnostic of a refusal.
   std::string refusal{};
 };
@@ -142,11 +153,12 @@ void plan_thumbnails(MovePlan *plan, const fs::path &fromDir,
   }
 }
 
-/// True when `file` is a sidecar, a cook stamp or an output a stamp beside
-/// it lists: each moves only with its source.
+/// True when `file` is a sidecar, a cook's stamp or journal, or an output a
+/// stamp beside it lists: each moves only with its source.
 bool is_carried_by_a_source(const fs::path &file) {
   if (content::is_asset_sidecar_path(file.string().c_str()) ||
-      has_suffix(file, content::kCookStampSuffix)) {
+      has_suffix(file, content::kCookStampSuffix) ||
+      has_suffix(file, content::kCookJournalSuffix)) {
     return true;
   }
   const std::string target = normal(file);
@@ -255,9 +267,31 @@ bool read_source_stamp(MovePlan *plan, const fs::path &stamp,
   return false;
 }
 
+/// The output whose cook stamp is at `stamp`.
+std::string stamped_output(const fs::path &stamp) {
+  std::string output = stamp.string();
+  output.resize(output.size() - std::strlen(content::kCookStampSuffix));
+  return output;
+}
+
+/// Reads what the cooks of `from` to `output` record of its documents,
+/// refusing a record that cannot be read.
+bool read_source_documents(MovePlan *plan, const fs::path &from,
+                           const std::string &output,
+                           RecordedDocuments *recorded) {
+  if (read_recorded_documents(from.string().c_str(), output.c_str(),
+                              recorded)) {
+    return true;
+  }
+  plan->refusal = "what was cooked from it cannot be told from what was "
+                  "changed after";
+  return false;
+}
+
 /// Adds the stamps `from`'s GUID produced, beside it or in the folder its
-/// importer cooks to, each with every output it lists and the parts its
-/// cook read.
+/// importer cooks to, each with every output it lists, the journal of a
+/// cook that did not finish with the documents it names, and the parts
+/// its cook read.
 bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
                       const fs::path &toDir) {
   std::string guid{};
@@ -267,7 +301,10 @@ bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
   const fs::path fromDir = from.parent_path();
   for (const fs::path &stamp : source_stamps(from, guid)) {
     StampFiles named{};
-    if (!read_source_stamp(plan, stamp, from, &named)) {
+    RecordedDocuments recorded{};
+    const std::string cooked = stamped_output(stamp);
+    if (!read_source_stamp(plan, stamp, from, &named) ||
+        !read_source_documents(plan, from, cooked, &recorded)) {
       return false;
     }
     for (const OutputRecord &output : named.outputs) {
@@ -275,7 +312,14 @@ bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
           fs::path(output.path).lexically_relative(fromDir);
       plan_file(plan, output.path, toDir / relative);
     }
+    for (const RecordedDocument &document : recorded.documents) {
+      const fs::path relative =
+          fs::path(document.path).lexically_relative(normal(fromDir));
+      plan_file(plan, document.path, toDir / relative);
+    }
     plan_read_parts(plan, named, fromDir, toDir);
+    const fs::path journal(cook_journal_path(cooked));
+    plan_file(plan, journal, toDir / journal.lexically_relative(fromDir));
     plan_file(plan, stamp, toDir / stamp.lexically_relative(fromDir));
     plan->stampImporters[normal(stamp)] = source_importer(from);
   }
@@ -287,33 +331,59 @@ bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
 /// not the stem and a suffix, so the output is not named after it.
 fs::path renamed_output(const fs::path &path, const std::string &fromStem,
                         const std::string &toStem) {
-  const std::string name = path.filename().string();
-  if ((name.size() <= fromStem.size()) ||
-      (name.compare(0U, fromStem.size(), fromStem) != 0) ||
-      (name[fromStem.size()] != '.')) {
-    return fs::path{};
-  }
-  return path.parent_path() / (toStem + name.substr(fromStem.size()));
+  const std::string subName =
+      output_sub_name(fromStem, path.filename().string());
+  return subName.empty() ? fs::path{}
+                         : path.parent_path() / (toStem + "." + subName);
 }
 
 /// Plans one cooked set of a renamed source: its cook under the new name,
-/// and the old outputs and stamp retired once that succeeds.
+/// and the old outputs, stamp and journal retired once that succeeds. A
+/// document its author changed is no cook's to make again, so it is
+/// carried to its new name with what the old set records of it, by which
+/// the cook knows it and keeps it.
 bool plan_renamed_cook(MovePlan *plan, const fs::path &stamp,
                        const StampFiles &named, const fs::path &from,
                        const fs::path &to) {
   const std::string fromStem = from.stem().string();
   const std::string toStem = to.stem().string();
-  std::string output = stamp.string();
-  output.resize(output.size() - std::strlen(content::kCookStampSuffix));
+  const std::string output = stamped_output(stamp);
+  RecordedDocuments recorded{};
+  if (!read_source_documents(plan, from, output, &recorded)) {
+    return false;
+  }
   RenamedCook cook{};
   cook.output = renamed_output(fs::path(output), fromStem, toStem);
   cook.expected.emplace_back(cook.output.string() + content::kCookStampSuffix);
+  cook.expected.emplace_back(cook_journal_path(cook.output.string()));
+  cook.documents.source = {recorded.source.guid, cook.output.stem().string()};
+  cook.documents.renamedFrom = output;
   bool named_after = !cook.output.empty();
   for (const OutputRecord &file : named.outputs) {
     const fs::path renamed = renamed_output(file.path, fromStem, toStem);
     named_after = named_after && !renamed.empty();
-    cook.expected.push_back(renamed);
-    plan->retired.emplace_back(file.path);
+    if (!file.document) {
+      cook.expected.push_back(renamed);
+      plan->retired.emplace_back(file.path);
+    }
+  }
+  for (RecordedDocument &document : recorded.documents) {
+    const fs::path renamed = renamed_output(document.path, fromStem, toStem);
+    named_after = named_after && !renamed.empty();
+    if (document_was_changed(document)) {
+      plan_file(plan, document.path, renamed);
+      document.path = normal(renamed);
+      cook.documents.documents.push_back(document);
+    } else {
+      cook.expectedDocuments.push_back(renamed);
+      plan->retiredDocuments.push_back(document);
+    }
+  }
+  for (const BlockedDocument &document : recorded.blocked) {
+    const fs::path renamed = renamed_output(document.path, fromStem, toStem);
+    named_after = named_after && !renamed.empty();
+    cook.documents.blocked.push_back(
+        BlockedDocument{normal(renamed), document.guid});
   }
   if (!named_after) {
     plan->refusal = stamp.generic_string() +
@@ -324,12 +394,25 @@ bool plan_renamed_cook(MovePlan *plan, const fs::path &stamp,
     return false;
   }
   plan->retired.push_back(stamp);
+  plan->retired.emplace_back(cook_journal_path(output));
   plan->recooks.push_back(std::move(cook));
   return true;
 }
 
-/// Plans the cooks a rename makes: one per stamp `from`'s GUID produced,
-/// as a move carries them.
+/// Whether the stamp at `stamp`, which names the files `named`, is where a
+/// cook wrote it: beside the output it is named after, which it lists. A
+/// copy of a stamp under another name, as a sync tool leaves one, is not,
+/// and is no cook to make again.
+bool is_a_cooks_stamp(const fs::path &stamp, const StampFiles &named) {
+  const std::string output = normal(stamped_output(stamp));
+  return std::any_of(named.outputs.begin(), named.outputs.end(),
+                     [&output](const OutputRecord &listed) {
+                       return normal(listed.path) == output;
+                     });
+}
+
+/// Plans the cooks a rename makes: one per cook that wrote a stamp for
+/// `from`'s GUID.
 bool plan_renamed_cooks(MovePlan *plan, const fs::path &from,
                         const fs::path &to) {
   std::string guid{};
@@ -339,7 +422,8 @@ bool plan_renamed_cooks(MovePlan *plan, const fs::path &from,
   for (const fs::path &stamp : source_stamps(from, guid)) {
     StampFiles named{};
     if (!read_source_stamp(plan, stamp, from, &named) ||
-        !plan_renamed_cook(plan, stamp, named, from, to)) {
+        (is_a_cooks_stamp(stamp, named) &&
+         !plan_renamed_cook(plan, stamp, named, from, to))) {
       return false;
     }
   }
@@ -496,6 +580,8 @@ bool check_destinations(MovePlan *plan, const fs::path &to) {
   }
   for (const RenamedCook &cook : plan->recooks) {
     written.insert(written.end(), cook.expected.begin(), cook.expected.end());
+    written.insert(written.end(), cook.expectedDocuments.begin(),
+                   cook.expectedDocuments.end());
   }
   for (const fs::path &destination : written) {
     if (fs::exists(destination, ec)) {
@@ -521,18 +607,6 @@ bool build_plan(MovePlan *plan, const fs::path &from, const fs::path &to,
          check_dependencies(plan, root);
 }
 
-/// Reads the whole of `from` into `bytes`.
-bool read_bytes(const fs::path &from, std::string *bytes) {
-  std::ifstream in(from, std::ios::binary | std::ios::ate);
-  const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
-  if (size < 0) {
-    return false;
-  }
-  bytes->resize(static_cast<std::size_t>(size));
-  in.seekg(0);
-  return (size == 0) || (in.read(bytes->data(), size) && (in.gcount() == size));
-}
-
 /// The bytes the move writes at `to` for `from`: its own, except that a
 /// cook stamp this packer reads records its dependencies again from its
 /// new folder, each at the path the move gives it, so a stamp that moves
@@ -543,7 +617,7 @@ bool moved_bytes(const MovePlan &plan, const fs::path &from, const fs::path &to,
   StampFiles named{};
   if (!has_suffix(from, content::kCookStampSuffix) ||
       !read_stamp_files(from, &named)) {
-    return read_bytes(from, bytes);
+    return read_whole_file(from.string(), bytes) == FileRead::Ok;
   }
   const std::size_t suffix = std::strlen(content::kCookStampSuffix);
   std::string output = from.string();
@@ -559,39 +633,50 @@ bool moved_bytes(const MovePlan &plan, const fs::path &from, const fs::path &to,
       bytes);
 }
 
-bool copy_file_atomically(const MovePlan &plan, const fs::path &from,
-                          const fs::path &to) {
+/// When the file was last written; none when that cannot be told.
+std::optional<fs::file_time_type> write_time(const fs::path &file) {
+  std::error_code ec{};
+  const fs::file_time_type time = fs::last_write_time(file, ec);
+  return ec ? std::nullopt : std::optional<fs::file_time_type>(time);
+}
+
+/// One file the copy phase wrote, and when its origin had last been
+/// written before it was read.
+struct CopiedFile final {
+  fs::path from{};
+  fs::path to{};
+  std::optional<fs::file_time_type> modified{};
+};
+
+bool copy_file_atomically(const MovePlan &plan, const CopiedFile &file) {
   std::string bytes{};
-  if (!moved_bytes(plan, from, to, &bytes)) {
-    return false;
-  }
-  static const char kEmpty = '\0';
-  if (!core::atomic_write_file(to.generic_string().c_str(),
-                               bytes.empty() ? &kEmpty : bytes.data(),
-                               bytes.size())) {
+  core::AtomicFileWriter writer{};
+  if (!moved_bytes(plan, file.from, file.to, &bytes) ||
+      !writer.begin(file.to.generic_string().c_str()) ||
+      !writer.write(bytes.data(), bytes.size()) || !writer.commit()) {
     return false;
   }
   // The copy keeps the file's modification time, as mv does, so a running
   // editor's hot-reload polls, which watch it, see nothing to reload. A
   // time that cannot be kept costs one reload of the same bytes.
-  std::error_code ec{};
-  const fs::file_time_type modified = fs::last_write_time(from, ec);
-  if (!ec) {
-    fs::last_write_time(to, modified, ec);
+  if (file.modified.has_value()) {
+    std::error_code ec{};
+    fs::last_write_time(file.to, *file.modified, ec);
   }
   return true;
 }
 
-/// What the copy phase created, for a rollback.
+/// What the copy phase created: for a rollback, and to tell an origin that
+/// was written since from the one that was copied.
 struct Written final {
-  std::vector<fs::path> files{};
+  std::vector<CopiedFile> files{};
   std::vector<fs::path> directories{};
 };
 
 void roll_back(const Written &written) {
   std::error_code ec{};
   for (auto it = written.files.rbegin(); it != written.files.rend(); ++it) {
-    fs::remove(*it, ec);
+    fs::remove(it->to, ec);
   }
   for (auto it = written.directories.rbegin(); it != written.directories.rend();
        ++it) {
@@ -621,21 +706,42 @@ bool make_parents(const fs::path &file, Written *written) {
 /// removes what it wrote.
 bool copy_all(const MovePlan &plan, Written *written) {
   for (const auto &[from, to] : plan.files) {
-    if (!make_parents(to, written) || !copy_file_atomically(plan, from, to)) {
+    const CopiedFile file{from, to, write_time(from)};
+    if (!make_parents(to, written) || !copy_file_atomically(plan, file)) {
       std::fprintf(stderr, "error: could not copy %s to %s; nothing moved\n",
                    from.string().c_str(), to.string().c_str());
       roll_back(*written);
       return false;
     }
-    written->files.push_back(to);
+    written->files.push_back(file);
   }
   return true;
 }
 
+/// Removes what the cooks of the renamed source `source` wrote: every
+/// document their records name that is still as a cook wrote it, and every
+/// other file they were expected to write, none of which was there before
+/// (check_destinations).
+void remove_recooked(const MovePlan &plan, const std::string &source) {
+  std::error_code ec{};
+  for (const RenamedCook &cook : plan.recooks) {
+    RecordedDocuments recorded{};
+    static_cast<void>(read_recorded_documents(
+        source.c_str(), cook.output.string().c_str(), &recorded));
+    for (const RecordedDocument &document : recorded.documents) {
+      if (!document_was_changed(document)) {
+        fs::remove(document.path, ec);
+      }
+    }
+    for (const fs::path &file : cook.expected) {
+      fs::remove(file, ec);
+    }
+  }
+}
+
 /// Cooks the renamed source `to` once per cooked set it had, through the
 /// same cook the command line runs, with the toolchain flags the move was
-/// given (a surface's); on a failure removes what the cooks wrote, each a
-/// path that did not exist before (check_destinations).
+/// given (a surface's); on a failure removes what the cooks wrote.
 bool recook_renamed(const MovePlan &plan, const fs::path &to, char *program,
                     const std::vector<char *> &cookFlags) {
   std::string source = to.string();
@@ -644,19 +750,15 @@ bool recook_renamed(const MovePlan &plan, const fs::path &to, char *program,
     std::vector<char *> args{program, source.data(), output.data()};
     args.insert(args.end(), cookFlags.begin(), cookFlags.end());
     args.push_back(nullptr);
-    if (run_cook(static_cast<int>(args.size() - 1U), args.data()) == 0) {
+    if (run_cook(static_cast<int>(args.size() - 1U), args.data(),
+                 &cook.documents) == 0) {
       continue;
     }
     std::fprintf(stderr,
                  "error: %s did not cook under its new name; "
                  "nothing was renamed\n",
                  source.c_str());
-    std::error_code ec{};
-    for (const RenamedCook &written : plan.recooks) {
-      for (const fs::path &file : written.expected) {
-        fs::remove(file, ec);
-      }
-    }
+    remove_recooked(plan, source);
     return false;
   }
   return true;
@@ -671,31 +773,61 @@ int removal_rank(const fs::path &file) {
   return content::is_asset_sidecar_path(file.string().c_str()) ? 2 : 1;
 }
 
+/// Removes `origin`, a file or an emptied folder; one already gone is as
+/// good. One that was saved during the move stays, since only it holds
+/// what was saved. False, naming it, when it is still there.
+bool remove_origin(const fs::path &origin, bool savedSince) {
+  std::error_code ec{};
+  if (savedSince) {
+    std::fprintf(stderr,
+                 "error: moved, but %s was saved meanwhile, so it stays\n",
+                 origin.string().c_str());
+    return false;
+  }
+  fs::remove(origin, ec);
+  if (ec) {
+    std::fprintf(stderr, "error: moved, but could not remove %s\n",
+                 origin.string().c_str());
+  }
+  return !ec;
+}
+
+/// Whether the origin of `file` was written after it was read.
+bool saved_since(const CopiedFile &file) {
+  const std::optional<fs::file_time_type> now = write_time(file.from);
+  return now.has_value() && file.modified.has_value() &&
+         (*now != *file.modified);
+}
+
+/// Removes the origins and the retired cooked files of one removal_rank.
+bool remove_ranked(const MovePlan &plan, const Written &written, int rank) {
+  bool complete = true;
+  for (const fs::path &file : plan.retired) {
+    if (removal_rank(file) == rank) {
+      complete = remove_origin(file, false) && complete;
+    }
+  }
+  for (const CopiedFile &file : written.files) {
+    if (removal_rank(file.from) == rank) {
+      complete = remove_origin(file.from, saved_since(file)) && complete;
+    }
+  }
+  return complete;
+}
+
 /// Removes every origin and every cooked file a rename retired; false,
 /// naming each, when some remain.
-bool remove_origins(const MovePlan &plan) {
-  std::vector<fs::path> origins(plan.retired);
-  for (const auto &[from, to] : plan.files) {
-    origins.push_back(from);
+bool remove_origins(const MovePlan &plan, const Written &written) {
+  bool complete = remove_ranked(plan, written, 0);
+  complete = remove_ranked(plan, written, 1) && complete;
+  for (const RecordedDocument &document : plan.retiredDocuments) {
+    complete = remove_origin(document.path, document_was_changed(document)) &&
+               complete;
   }
-  bool complete = true;
-  std::error_code ec{};
-  for (int rank = 0; rank <= 2; ++rank) {
-    for (const fs::path &from : origins) {
-      if ((removal_rank(from) == rank) && !fs::remove(from, ec)) {
-        std::fprintf(stderr, "error: moved, but could not remove %s\n",
-                     from.string().c_str());
-        complete = false;
-      }
-    }
-  }
+  complete = remove_ranked(plan, written, 2) && complete;
   for (auto it = plan.originDirectories.rbegin();
        it != plan.originDirectories.rend(); ++it) {
-    if (!fs::remove(*it, ec)) {
-      std::fprintf(stderr, "error: moved, but could not remove %s\n",
-                   it->string().c_str());
-      complete = false;
-    }
+    complete = remove_origin(*it, false) && complete;
   }
   return complete;
 }
@@ -773,7 +905,7 @@ int run_asset_move(int argc, char **argv) {
     roll_back(written);
     return kMoveCookFailed;
   }
-  if (!remove_origins(plan)) {
+  if (!remove_origins(plan, written)) {
     return kMoveCleanupIncomplete;
   }
   if (from.filename() != to.filename()) {

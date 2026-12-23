@@ -110,7 +110,7 @@ int check_stamp_paths_are_relative_to_the_stamp() {
   }
   const std::uint64_t sourceHash = 0x1122334455667788ULL;
   const std::uint64_t importHash = 0x99AABBCCDDEEFF00ULL;
-  const std::vector<std::string> outputs{output, sidecar};
+  const CookOutputs outputs{{output, sidecar}, {}, {}};
   if (!write_cook_stamp(output.c_str(), nullptr,
                    sourceHash, dependencies, importHash,
                         kPlatform, outputs)) {
@@ -267,7 +267,7 @@ int check_overlong_output_path_refuses_the_stamp() {
     return 821;
   }
   const std::vector<DependencyDigest> noDependencies{};
-  const std::vector<std::string> outputs{output, longOutput};
+  const CookOutputs outputs{{output, longOutput}, {}, {}};
   const bool written =
       write_cook_stamp(output.c_str(), nullptr,
                    0x1122334455667788ULL, noDependencies,
@@ -370,7 +370,7 @@ int check_dependency_on_another_volume_is_stamped() {
 
   const std::uint64_t sourceHash = 0x1122334455667788ULL;
   const std::uint64_t importHash = 0x99AABBCCDDEEFF00ULL;
-  const std::vector<std::string> outputs{kOutputPath};
+  const CookOutputs outputs{{kOutputPath}, {}, {}};
   if (!write_cook_stamp(kOutputPath, nullptr,
                    sourceHash, dependencies, importHash,
                         kPlatform, outputs)) {
@@ -435,7 +435,7 @@ int check_tool_version_gates_recook() {
     return 402;
   }
 
-  const std::vector<std::string> outputs{kOutputPath};
+  const CookOutputs outputs{{kOutputPath}, {}, {}};
   if (!write_cook_stamp(kOutputPath, nullptr,
                    sourceHash, dependencies, importHash,
                         kPlatform, outputs)) {
@@ -530,7 +530,7 @@ int check_platform_tag_gates_recook() {
   const std::uint64_t sourceHash = 0x1122334455667788ULL;
   const std::uint64_t importHash = 0x99AABBCCDDEEFF00ULL;
   const std::vector<DependencyDigest> dependencies{};
-  const std::vector<std::string> outputs{kOutputPath};
+  const CookOutputs outputs{{kOutputPath}, {}, {}};
 
   if (!write_cook_stamp(kOutputPath, nullptr,
                    sourceHash, dependencies, importHash,
@@ -599,7 +599,7 @@ int check_output_manifest_owns_output_set() {
   const std::uint64_t sourceHash = 0x1122334455667788ULL;
   const std::uint64_t importHash = 0x99AABBCCDDEEFF00ULL;
   const std::vector<DependencyDigest> dependencies{};
-  const std::vector<std::string> outputs{kOutputPath, kSidecarPath};
+  const CookOutputs outputs{{kOutputPath, kSidecarPath}, {}, {}};
 
   if (!write_cook_stamp(kOutputPath, nullptr,
                    sourceHash, dependencies, importHash,
@@ -719,7 +719,7 @@ int check_logic_revision_and_schema_gate_recook() {
   const std::uint64_t sourceHash = 0x1122334455667788ULL;
   const std::uint64_t settingsHash = 0x99AABBCCDDEEFF00ULL;
   const std::vector<DependencyDigest> dependencies{};
-  const std::vector<std::string> outputs{kOutputPath};
+  const CookOutputs outputs{{kOutputPath}, {}, {}};
 
   const std::uint64_t keyA = cook_settings_key(settingsHash, "logic-a");
   const std::uint64_t keyB = cook_settings_key(settingsHash, "logic-b");

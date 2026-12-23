@@ -3249,6 +3249,39 @@ if(ENGINE_BUILD_TOOLS)
         SOURCES
         cook_stamp_test.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/stale_outputs.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer
+        ${ENGINE_CGLTF_INCLUDE_DIR}
+        PRIVATE_DEPS
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        _CRT_SECURE_NO_WARNINGS
+    )
+
+    engine_add_test_executable(engine_unit_document_mark
+        SOURCES
+        document_mark_test.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/document_mark.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer
+        ${ENGINE_CGLTF_INCLUDE_DIR}
+        PRIVATE_DEPS
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        _CRT_SECURE_NO_WARNINGS
+    )
+
+    engine_add_test_executable(engine_unit_cooked_documents
+        SOURCES
+        cooked_documents_test.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cooked_documents.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/document_mark.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/stale_outputs.cpp
         PRIVATE_INCLUDE_DIRS
         ${CMAKE_SOURCE_DIR}/tools/asset_packer
         ${ENGINE_CGLTF_INCLUDE_DIR}
@@ -3408,6 +3441,10 @@ if(ENGINE_BUILD_TOOLS)
         SOURCES
         gltf_material_cook_test.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/gltf_material_cook.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cooked_documents.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/document_mark.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/stale_outputs.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/anim_cook.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cgltf_impl.cpp
         PRIVATE_DEPS
@@ -3418,6 +3455,8 @@ if(ENGINE_BUILD_TOOLS)
         PRIVATE_INCLUDE_DIRS
         ${CMAKE_SOURCE_DIR}/tools/asset_packer
         ${ENGINE_CGLTF_INCLUDE_DIR}
+        COMPILE_DEFINITIONS
+        _CRT_SECURE_NO_WARNINGS
     )
 endif()
 

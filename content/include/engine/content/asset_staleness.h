@@ -18,12 +18,24 @@ namespace engine::content {
 /// carries no sources -- and for an asset with no sidecar or stamp.
 void warn_if_cooked_asset_stale(const char *cookedPath) noexcept;
 
+/// Whether the output a cook stamp records as `recordedPath`, relative to
+/// the stamp, is a document an author edits too: a type whose authored
+/// file is what the runtime reads (AssetSourcePolicy::Source), as a
+/// model's materials and prefab are. What an author changed in one stays:
+/// the packer writes over or removes only a file that is as a cook wrote
+/// it (kCookedDocumentMarkKey in cook_contract.h), and a load accepts
+/// whatever the file holds. False in a folder is_in_hidden_content_folder
+/// hides, as a thumbnail is, and for null. Pure.
+bool cook_output_is_document(const char *recordedPath) noexcept;
+
 /// Validates the cooked asset's generation against its .cookstamp output
 /// manifest before a load accepts it: every essential output
 /// the stamp certifies must exist with matching content bytes, so a torn
 /// or mixed cook (new mesh beside an old sidecar, or the reverse) is
-/// rejected instead of silently loaded. Presentation outputs under
-/// .thumbnails/ only warn. A stamp declaring a newer schema than
+/// rejected instead of silently loaded. Two kinds of output never reject
+/// it: a presentation output under .thumbnails/ only warns, and a document
+/// (cook_output_is_document) may hold anything, warning when it is
+/// missing. A stamp declaring a newer schema than
 /// cook_contract.h's, or a TOOL_VERSION other than its, is rejected: it
 /// certifies outputs of a format or import semantics this build was not
 /// cooked against. A missing stamp or a pre-manifest schema is accepted

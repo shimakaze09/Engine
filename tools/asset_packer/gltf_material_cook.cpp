@@ -12,13 +12,12 @@
 
 #include "anim_cook.h"
 #include "engine/content/asset_sidecar.h"
-#include "engine/core/atomic_file.h"
 #include "engine/core/json.h"
 
 namespace engine::tools {
 namespace {
 
-/// Exit code for a material sub-asset that cannot be written.
+/// Exit code for a material sub-asset that cannot be built or written.
 constexpr int kMaterialCookFailed = 25;
 
 /// The identity of the image `view` samples: the GUID of the .meta beside
@@ -77,21 +76,38 @@ bool material_name(const cgltf_data &data, const cgltf_material &material,
          derive_unique_clip_name(fallback, index, usedNames, outName);
 }
 
-/// Writes `material` as the material document at `path`, committed
-/// atomically; false after naming the failure on stderr.
-bool write_material_file(const cgltf_material &material, const char *inputPath,
-                         const std::string &path) {
+/// Adds `material` to `documents` as the material document at `path`.
+DocumentOutcome add_material_document(const cgltf_material &material,
+                                      const char *inputPath,
+                                      const std::string &path,
+                                      DocumentWriter *documents) {
   renderer::Material params{};
   renderer::MaterialTextureRefs textures{};
   material_from_gltf(material, inputPath, &params, &textures);
   core::JsonWriter writer{core::JsonLayout::Lines};
   renderer::write_material_document(writer, params, textures);
-  if (!writer.ok() || !core::atomic_write_file(path.c_str(), writer.result(),
-                                               writer.result_size())) {
-    std::fprintf(stderr, "error: failed to write material: %s\n", path.c_str());
-    return false;
+  if (!writer.ok()) {
+    std::fprintf(stderr, "error: the material %s cannot be built\n",
+                 path.c_str());
+    return DocumentOutcome::Failed;
   }
-  return true;
+  return documents->add(path, writer.result(), writer.result_size(),
+                        kMaterialCookFailed);
+}
+
+/// The reference to the asset of its own at `path`, for a material whose
+/// place it has; nil, said on stderr, when its .meta cannot be read.
+core::AssetRef own_material_ref(const std::string &path) {
+  content::AssetSidecar sidecar{};
+  if (content::read_asset_sidecar(path.c_str(), &sidecar) !=
+      content::SidecarReadResult::Ok) {
+    std::fprintf(stderr,
+                 "warning: %s.meta cannot be read, so the sections the "
+                 "material is for draw with slot 0's\n",
+                 path.c_str());
+    return core::AssetRef{};
+  }
+  return core::asset_ref_primary(sidecar.guid);
 }
 
 /// Whether `material` is among `cooked` already.
@@ -183,7 +199,7 @@ void material_from_gltf(const cgltf_material &material, const char *inputPath,
 int cook_gltf_materials(const cgltf_data &data, const char *inputPath,
                         const std::string &base,
                         const std::vector<CookedPrimitive> &primitives,
-                        std::vector<std::string> *outputs,
+                        DocumentWriter *documents,
                         std::vector<CookedMaterial> *outMaterials) {
   std::unordered_set<std::string> usedNames{};
   for (const CookedPrimitive &primitive : primitives) {
@@ -202,13 +218,18 @@ int cook_gltf_materials(const cgltf_data &data, const char *inputPath,
                    name.c_str());
       continue;
     }
-    const std::string path = base + "." + name + ".mat";
-    if (!write_material_file(*material, inputPath, path)) {
+    CookedMaterial cooked{material, base + "." + name + ".mat", {}};
+    const DocumentOutcome outcome =
+        add_material_document(*material, inputPath, cooked.path, documents);
+    if (outcome == DocumentOutcome::Failed) {
       return kMaterialCookFailed;
     }
-    std::printf("cooked material: %s\n", path.c_str());
-    outputs->push_back(path);
-    outMaterials->push_back(CookedMaterial{material, path});
+    if (outcome == DocumentOutcome::Cooked) {
+      std::printf("cooked material: %s\n", cooked.path.c_str());
+    } else if (outcome == DocumentOutcome::Blocked) {
+      cooked.ownRef = own_material_ref(cooked.path);
+    }
+    outMaterials->push_back(cooked);
   }
   return 0;
 }

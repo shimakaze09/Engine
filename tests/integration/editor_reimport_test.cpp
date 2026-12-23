@@ -10,8 +10,10 @@
 // source joins it. The Contents lookup, which shares the output lookup,
 // finds the same real cook (#1599). A source cooked for the first time is
 // in the catalog as soon as its cook succeeds, by the identity its stamp
-// records, rather than at the next project open (#1600). Each wait is a bounded harness
-// timeout; no elapsed time is asserted.
+// records, rather than at the next project open (#1600). A cook that keeps a
+// file its author made says so in the editor's log, which takes over each
+// warning the packer prints (#1644). Each wait is a bounded harness timeout;
+// no elapsed time is asserted.
 
 #include <cstdint>
 #include <cstdlib>
@@ -24,11 +26,14 @@
 #include <new>
 #include <string>
 #include <system_error>
+#include <vector>
 
+#include "editor_asset_packer.h"
 #include "editor_reimport.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/console.h"
+#include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_asset_service.h"
@@ -87,6 +92,35 @@ std::string read_bytes(const fs::path &path) {
   return std::string((std::istreambuf_iterator<char>(in)),
                      std::istreambuf_iterator<char>());
 }
+
+void write_bytes(const fs::path &path, const std::string &bytes) {
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out << bytes;
+}
+
+/// The warnings logged while one of these is alive.
+class WarningLog final {
+public:
+  WarningLog() noexcept {
+    g_tests.check(engine::core::log_register_sink(&keep, &m_lines),
+                  "watch the log");
+  }
+  ~WarningLog() noexcept { engine::core::log_unregister_sink(&keep, &m_lines); }
+  WarningLog(const WarningLog &) = delete;
+  WarningLog &operator=(const WarningLog &) = delete;
+
+  const std::vector<std::string> &lines() const noexcept { return m_lines; }
+
+private:
+  static void keep(engine::core::LogLevel level, const char * /*channel*/,
+                   const char *message, void *userData) noexcept {
+    if (level == engine::core::LogLevel::Warning) {
+      static_cast<std::vector<std::string> *>(userData)->emplace_back(message);
+    }
+  }
+
+  std::vector<std::string> m_lines{};
+};
 
 /// The loaded mesh's half extents; false when it is not loaded.
 bool half_extents(engine::math::Vec3 *out) {
@@ -201,9 +235,93 @@ void check_first_cook(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
                 "cooking it again keeps the record");
 }
 
+/// The warnings the log takes from a run that printed `output`.
+std::vector<std::string> logged_warnings(const std::string &output) {
+  WarningLog log{};
+  engine::editor::log_packer_warnings(output.data(), output.size(),
+                                      "editor.test");
+  return log.lines();
+}
+
+/// Each line the packer marks as a warning is logged without the mark, up
+/// to a limit, past which the log says how many more there are. One about
+/// a file its author wrote, which no later run repeats, never falls under
+/// it (#1644).
+void check_warning_lines() {
+  using Lines = std::vector<std::string>;
+  g_tests.check(logged_warnings("").empty() &&
+                    logged_warnings("cooked material: a.mat\n").empty(),
+                "a run with no warning logs none");
+  g_tests.check(logged_warnings("cooked a\nwarning: one\r\nwarning: two") ==
+                    Lines{"one", "two"},
+                "each warning, whatever ends its line");
+  g_tests.check(logged_warnings("cooked matwarning: one\nerial: a.mat\n") ==
+                    Lines{"one"},
+                "one the packer printed in the middle of a buffered line");
+  std::string output{};
+  for (std::size_t i = 0U; i < engine::editor::kLoggedPackerWarnings; ++i) {
+    output += "warning: " + std::to_string(i) + "\n";
+  }
+  const Lines full = logged_warnings(output);
+  g_tests.check((full.size() == engine::editor::kLoggedPackerWarnings) &&
+                    (full.back() == "15"),
+                "as many as the limit are each logged");
+  const Lines past = logged_warnings(output + "warning: 16\n");
+  g_tests.check((past.size() == engine::editor::kLoggedPackerWarnings + 1U) &&
+                    (past.back() == "1 more warning from the asset packer"),
+                "one past it is counted");
+  g_tests.check(logged_warnings(output + "warning: 16\nwarning: 17\n").back() ==
+                    "2 more warnings from the asset packer",
+                "and so are two");
+  const std::string kept = "kept a.mat as its author has it";
+  const std::string back = "b.mat is the source's again: it is gone";
+  const Lines once =
+      logged_warnings(output + "warning: 16\nwarning: " + kept +
+                      "\nwarning: " + back + "\nwarning: " + kept + "\n");
+  g_tests.check((once.size() == engine::editor::kLoggedPackerWarnings + 4U) &&
+                    (once[once.size() - 4U] == kept) &&
+                    (once[once.size() - 3U] == back) &&
+                    (once[once.size() - 2U] == kept) &&
+                    (once.back() == "1 more warning from the asset packer"),
+                "past it, each about an author's file is logged still");
+}
+
+/// A reimport that keeps the model prefab its author changed, where the
+/// source now makes another, is a success, and the log says what was kept.
+void check_kept_document_is_logged(engine::EnginePipeline &pipeline,
+                                   ReimportQueue &queue) {
+  constexpr const char *kText = "an author's prefab";
+  const fs::path prefab = engine::tests::prop_file(kProject, "fresh.prefab");
+  // The prefab names its entity for the glTF node, which is renamed.
+  const std::string node = "\"name\": \"coin\"";
+  std::string source = read_bytes(kFreshSource);
+  const std::size_t at = source.rfind(node);
+  g_tests.check((read_bytes(prefab).find(node) != std::string::npos) &&
+                    (at != std::string::npos),
+                "the cooks before made a prefab of the source's node");
+  if (at == std::string::npos) {
+    return;
+  }
+  source.replace(at, node.size(), "\"name\": \"medal\"");
+  write_bytes(kFreshSource, source);
+  write_bytes(prefab, kText);
+  WarningLog log{};
+  const auto id = queue.request(kFreshSource);
+  g_tests.check(id.has_value() && run_job(pipeline, queue, *id) &&
+                    (queue.find(*id)->state == ReimportState::Succeeded),
+                "the reimport succeeds");
+  std::size_t naming = 0U;
+  for (const std::string &line : log.lines()) {
+    naming += (line.find("fresh.prefab") != std::string::npos) ? 1U : 0U;
+  }
+  g_tests.check((naming == 1U) && (read_bytes(prefab) == kText),
+                "the author's prefab stays, and one warning says so");
+}
+
 void run_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
   check_refusals(queue);
   check_first_cook(pipeline, queue);
+  check_kept_document_is_logged(pipeline, queue);
   g_tests.check(engine::runtime::editor_request_mesh_asset(kMeshPath) != 0U,
                 "the cooked mesh is requested");
   engine::math::Vec3 first{};
@@ -250,11 +368,7 @@ void run_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
   // A source that no longer cooks keeps the previous output and mesh.
   const fs::path mesh = engine::tests::prop_file(kProject, "prop.mesh");
   const std::string before = read_bytes(mesh);
-  {
-    std::ofstream broken(engine::tests::prop_file(kProject, "prop.gltf"),
-                         std::ios::binary | std::ios::trunc);
-    broken << "{ not a glTF";
-  }
+  write_bytes(engine::tests::prop_file(kProject, "prop.gltf"), "{ not a glTF");
   const auto failing = queue.request(kSource);
   g_tests.check(failing.has_value() && run_job(pipeline, queue, *failing),
                 "the failing reimport finishes");
@@ -317,6 +431,8 @@ void run_engine() {
 } // namespace
 
 int main() {
+  static_cast<void>(engine::core::initialize_logging());
+  check_warning_lines();
   set_packer_env(ENGINE_TEST_ASSET_PACKER);
   std::error_code copyEc{};
   if (!engine::tests::write_prop_project(kProject, ENGINE_TEST_SOURCE_GLTF) ||

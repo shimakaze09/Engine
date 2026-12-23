@@ -321,7 +321,9 @@ field from a newer build) still loads, and is named by path as an
 save drops it. The JSON parser records each member a reader finds, and
 the loader walks the document for the rest; keys retired on purpose are
 listed so that older files load silently
-(`engine_unit_scene_validation_report`, `engine_unit_prefab`). Sidecars
+(`engine_unit_scene_validation_report`, `engine_unit_prefab`), and the mark
+the asset packer signs a cooked prefab or material with is its own to read,
+so no load names it (`engine_unit_gltf_material_cook`). Sidecars
 and materials, which other builds also write, keep their unread
 top-level members verbatim through a rewrite
 (`engine_unit_asset_sidecar`, `engine_unit_material_writer`); the
@@ -763,7 +765,9 @@ so a cooked model prefab needs no sidecar:
 one finished cook's outputs from its stamp, so the editor's Reimport catalogues
 a first cook without walking the mount again:
 `engine_unit_asset_catalog_cook_outputs`), cook contract and cook-stamp
-validation (torn, mixed, newer-schema and foreign-tool cooks are refused),
+validation (torn, mixed, newer-schema and foreign-tool cooks are refused, while
+a material or prefab a cook made may hold what its author saved there:
+`engine_unit_asset_generation_check`),
 provenance, dependency edges (a material's parent and textures, a cooked
 output's cook-stamp dependencies, and the reference index of
 `asset_references.h`: every asset a scene, prefab, material or animation
@@ -1520,7 +1524,13 @@ project's copied identities are not the engine's too).
 Asset packer (one importer per cooked asset type behind
 `tools/asset_packer/importer.h`, chosen by the type table's classification of
 the source; the packer hashes, keys, skips an up-to-date cook and stamps what
-the importer wrote; it is built beside the editor, whose Reimport, Move and
+the importer wrote; the outputs an author edits too, a model's materials and
+prefab, go through one writer that replaces only what a cook wrote,
+`tools/asset_packer/cooked_documents.h`, going by the mark each ends in,
+`document_mark.h` beside it: `engine_unit_cooked_documents`,
+`engine_unit_document_mark`,
+`engine_integration_asset_packer_authored_documents`;
+it is built beside the editor, whose Reimport, Move and
 Rename run it as a child process, one at a time, rather than linking the
 importers in: `engine_integration_editor_reimport`,
 `engine_integration_editor_asset_move`; every run is given the shader compiler

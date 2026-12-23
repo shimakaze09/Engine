@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "engine/content/asset_metadata.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/cook_contract.h"
+#include "engine/core/asset_identity.h"
 #include "engine/core/mesh_asset.h"
 
 /// Interleaved vertex/index payload extracted from one glTF primitive,
@@ -73,6 +75,46 @@ struct DependencyDigest final {
 struct OutputRecord final {
   std::string path{};
   std::uint64_t hash = 0ULL;
+  /// Whether it is a document its author may change
+  /// (content::cook_output_is_document), so its hash is that of what the
+  /// cook made, not its file's.
+  bool document = false;
+};
+
+/// One document a cook answers for: an output its author may change too
+/// (content::cook_output_is_document), so the stamp records what the cook
+/// made of it, whatever its file holds.
+struct CookedDocument final {
+  std::string path{};
+  /// Which of the source's documents it is, as its mark says it
+  /// (document_origin in document_mark.h).
+  std::uint64_t origin = 0ULL;
+  /// The hash of what the cook made of it (document_content_hash); for one
+  /// it did not make, of what the last cook that did made.
+  std::uint64_t hash = 0ULL;
+  /// What the file is still to be given, mark included; none when it holds
+  /// that already or stays as its author has it.
+  std::optional<std::string> text{};
+  /// The packer's exit code when `text` cannot be written.
+  int writeFailed = 0;
+};
+
+/// One document the source makes whose path an asset of its own holds.
+struct BlockedDocument final {
+  std::string path{};
+  /// That asset's identity, nil when its .meta cannot be read.
+  engine::core::AssetGuid guid{};
+};
+
+/// The files one cook answers for, which its stamp lists.
+struct CookOutputs final {
+  /// Every output, in the order the stamp lists them.
+  std::vector<std::string> paths{};
+  /// Those that are documents. Every other output is hashed from its file.
+  std::vector<CookedDocument> documents{};
+  /// No outputs, but recorded: once the path is free, or holds an asset of
+  /// another identity, the source is cooked again.
+  std::vector<BlockedDocument> blocked{};
 };
 
 /// The stamp schema and importer tool version are the content module's
@@ -95,14 +137,14 @@ inline constexpr const char *kMeshCookLogicRevision = "mesh-cook-logic-4";
 /// Revision of what a cook under importAllPrimitives writes beside the
 /// meshes, the model prefab, fed into the key of those cooks alone. Bump
 /// on a change to the prefab's content.
-inline constexpr char kAllPrimitivesOutputRevision[] = "model-prefab-1";
+inline constexpr char kAllPrimitivesOutputRevision[] = "model-prefab-2";
 
 /// Revision of what a cook under primitivesAsSections makes of a source:
 /// which primitives share a mesh, their sections' slots, the material
 /// sub-assets, and the prefab entity naming each mesh and its slots'
 /// materials. Fed into the key of those cooks alone; bump on a change to
 /// any of them.
-inline constexpr char kSectionsOutputRevision[] = "mesh-sections-2";
+inline constexpr char kSectionsOutputRevision[] = "mesh-sections-3";
 
 #ifndef ENGINE_COOK_PLATFORM
 #define ENGINE_COOK_PLATFORM "Unknown"
@@ -133,18 +175,39 @@ using ImportSettings = engine::content::MeshImportSettings;
 /// Never rewrites a sidecar that already exists. Non-zero on any failure.
 int run_init_meta(int argc, char **argv);
 
+namespace engine::tools {
+struct RecordedDocuments;
+struct SourceContentsRecord;
+} // namespace engine::tools
+
 /// Runs `asset_packer <source> <output> [flags]`: cooks one source through
 /// the importer that claims its type and certifies the outputs with a cook
 /// stamp. argv[0] is the program; the exit status is the command line's.
-/// The rename half of --move runs it in process for the renamed source.
-int run_cook(int argc, char **argv);
+/// The rename half of --move runs it in process for the renamed source,
+/// with `renamed` what the old name's stamp records of the documents it
+/// carried to the new one, which has no stamp yet; null reads the
+/// output's own.
+int run_cook(int argc, char **argv,
+             const engine::tools::RecordedDocuments *renamed = nullptr);
 
 /// Whether the file exists and is readable.
 bool file_exists(const char *path);
+/// What came of reading a file: it is not there, it was read whole, or it
+/// is there and could not be.
+enum class FileRead : std::uint8_t { Absent, Ok, Unreadable };
+/// Reads the whole file at `path` into `bytes`. Only a regular file is
+/// read: a device or a FIFO would be read until it ends, which it may
+/// never do.
+FileRead read_whole_file(const std::string &path, std::string *bytes);
 /// Writes a text buffer to a file; false on IO failure.
 bool write_text_file(const char *path, const char *text, std::size_t textSize);
 /// Formats a 64-bit value as 16 lowercase hex digits.
 void format_hex_u64(std::uint64_t value, char (&out)[17]) noexcept;
+/// `value` as format_hex_u64 writes it.
+std::string hex_text(std::uint64_t value);
+/// Reads back what hex_text wrote; false, with `value` as it was, for
+/// anything but 16 hex digits.
+bool parse_hex_text(const std::string &digits, std::uint64_t *value);
 /// FNV-1a hash of the file's bytes; ok reports read success.
 std::uint64_t hash_file_contents(const char *path, bool *ok);
 /// Creates the directory (and parents) when missing.
@@ -168,21 +231,45 @@ std::uint64_t cook_settings_key(std::uint64_t importSettingsHash,
 /// for a file on another volume, which has no relative form, by its
 /// normalized absolute path. Empty when neither can be formed.
 std::string cook_record_path(const char *outputPath, const std::string &path);
+/// The file a cook record beside `outputPath` names as `recorded`: joined
+/// under the output's directory, an absolute one as it is.
+std::string stamp_joined_path(const char *outputPath,
+                              const std::string &recorded);
+/// One absolute, lexically normalized, `/`-separated spelling of an OS
+/// path, so two invocations naming the same file compare equal whatever
+/// form each used.
+std::string normalized_os_path(const std::string &path);
+/// Whether two normalized paths name one file: they are equal, or differ in
+/// letter case alone on a file system that folds it, which is asked how it
+/// folds a letter outside ASCII.
+bool names_same_file(const std::string &a, const std::string &b);
+/// Appends the line "<key> <value> <path>" to `record`, the text of a cook
+/// record beside `outputPath`, with `path`, an output or a blocked
+/// document, relative to the record's directory. False, said on stderr,
+/// when the path lies outside that directory or the line would be longer
+/// than kMaxCookStampLineBytes.
+bool append_record_line(std::string *record, const char *outputPath,
+                        const char *key, const std::string &value,
+                        const std::string &path);
 /// Sorts digests by path for deterministic stamp layout.
 void sort_dependency_digests(std::vector<DependencyDigest> &digests);
+/// What `name`, a file's, adds to `stem` and a dot: "walk.anim" for
+/// "character.walk.anim" and "character". Empty for a name that does not
+/// start with them, so is not that of an output cooked under that stem.
+std::string output_sub_name(const std::string &stem, const std::string &name);
 /// The sub-asset local id of `outputPath` among what `sourcePath` cooks
-/// to: content::asset_local_id of the output's file name after the
-/// source's stem and a dot, so "character.walk.anim" from
-/// "character.gltf" is "walk.anim". False, with nothing written, for an
-/// output not named that way, which has no local id. The cook stamp
-/// records exactly this id, and the catalog reads it from there.
+/// to: content::asset_local_id of the output's sub-name after the source's
+/// stem (output_sub_name). False, with nothing written, for an output not
+/// named that way, which has no local id. The cook stamp records exactly
+/// this id, and the catalog reads it from there.
 bool cooked_output_local_id(const char *sourcePath,
                             const std::string &outputPath,
                             std::uint64_t *outLocalId);
 /// Writes the cook stamp recording source/settings hashes, dependency
-/// digests, and the output manifest hashed from the committed files;
-/// an unreadable listed output fails the write so the stamp can never
-/// certify an output set it could not fingerprint.
+/// digests, and the output manifest hashed from the committed files, a
+/// document's hash as `outputs` gives it, then the blocked documents.
+/// An output that cannot be read, or a document that is not there, fails
+/// the write, so the stamp never certifies a set that is not whole.
 /// Schema 4 records every dependency and output path relative to the
 /// stamp's directory; an output outside it, or a line that would not fit
 /// kMaxCookStampLineBytes, refuses the stamp instead of truncating.
@@ -197,14 +284,13 @@ bool cooked_output_local_id(const char *sourcePath,
 bool write_cook_stamp(const char *outputPath, const char *sourcePath,
                       std::uint64_t sourceHash,
                       const std::vector<DependencyDigest> &dependencies,
-                      std::uint64_t importSettingsHash,
-                      const char *platformTag,
-                      const std::vector<std::string> &outputPaths);
+                      std::uint64_t importSettingsHash, const char *platformTag,
+                      const CookOutputs &outputs);
 /// Reads the stamp of `outputPath`: its source hash, its dependencies and
 /// outputs as paths joined under the stamp's directory, and, for each
 /// non-null pointer, its settings key, tool version, platform tag and
-/// schema. False for a stamp that is absent, of another schema, or
-/// corrupt.
+/// schema, each 0 or empty when the stamp has no such line. False for a
+/// stamp that is absent, of another schema, or corrupt.
 bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
                      std::vector<DependencyDigest> *outDependencies,
                      std::uint64_t *outImportSettingsHash,
@@ -222,25 +308,43 @@ bool relocate_cook_stamp(
     const char *outputPath, const char *toOutputPath,
     const std::function<std::string(const std::string &)> &relocate,
     std::string *outText);
-/// True when the output must be recooked: stamp missing, legacy, or
-/// stale hashes, a platform-tag mismatch, a manifest-listed output
-/// missing, or (with verifyOutputHashes) one whose bytes changed.
+/// True when the output must be recooked: stamp missing, legacy, without
+/// an output manifest, or stale hashes, a platform-tag mismatch, a
+/// manifest-listed output missing, or (with verifyOutputHashes) one whose
+/// bytes changed, unless it is a document, which is its author's to
+/// change.
 bool should_repack(const char *outputPath, std::uint64_t sourceHash,
                    const std::vector<DependencyDigest> &dependencies,
                    std::uint64_t importSettingsHash, const char *platformTag,
                    bool verifyOutputHashes = false);
+/// Whether every output the stamp of `outputPath` lists, documents aside,
+/// is there and holds the bytes the stamp records; false when the stamp
+/// cannot be read. Reads each of them whole.
+bool stamped_outputs_hold(const char *outputPath);
 /// Whether the tag is a valid single-token platform name for the stamp.
 bool is_valid_platform_tag(const char *platformTag);
 /// Deletes previous-manifest outputs the current cook no longer
 /// produces (renamed/removed clips, hull-less recooks); a failed
-/// deletion returns false and must block the new stamp.
+/// deletion returns false and must block the new stamp. One whose name
+/// changed in letter case alone, where that names the same file, takes the
+/// new spelling instead. A document is left alone: it may be its author's
+/// by now (retire_documents in cooked_documents.h).
 /// Only schema-4 manifests are retired, only inside the stamp's
 /// directory and only regular files; a legacy manifest is left alone and
 /// an escaping or non-file entry blocks.
 bool remove_stale_outputs(const char *outputPath,
                           const std::vector<std::string> &currentOutputs);
-/// Deletes pre-manifest orphan sidecars unaccounted for by any cookstamp
-/// manifest.
+/// Deletes the cooked output at `path`, which its source no longer makes,
+/// saying so on stdout; one already gone is as good. False, with the reason
+/// on stderr, when it is no regular file or cannot be deleted.
+bool remove_stale_output(const std::string &path);
+/// Gives the file of the output now named `to` that spelling, where it had
+/// `from`, another name for the same file (names_same_file): the name the
+/// stamp records is then the one a file system that tells letter cases
+/// apart finds. False, with the reason on stderr, when it cannot be renamed.
+bool respell_output(const std::string &from, const std::string &to);
+/// Deletes same-base cooked sidecars that no cook stamp's manifest and no
+/// sibling .mesh accounts for.
 bool sweep_orphan_outputs(const char *outputPath);
 
 /// Rotates positions and normals from the declared source up axis
@@ -265,10 +369,6 @@ bool extract_primitive(const cgltf_primitive *primitive, PrimitiveData *outData,
 /// Writes the cooked .mesh file: v1 to v3 when one of them holds the
 /// primitive's streams, else v4 of one section (core::mesh_file_version).
 bool write_mesh_file(const char *outputPath, const PrimitiveData &data);
-namespace engine::tools {
-struct SourceContentsRecord;
-} // namespace engine::tools
-
 /// Writes the .cookmeta metadata sidecar; with `contents`, the primary
 /// output's, recording what the cook made of every primitive of the
 /// source (engine/content/source_contents.h).

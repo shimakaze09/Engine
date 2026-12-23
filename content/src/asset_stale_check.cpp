@@ -11,6 +11,8 @@
 
 #include "engine/content/asset_staleness.h"
 
+#include "engine/content/asset_catalog.h"
+#include "engine/content/asset_type_table.h"
 #include "engine/content/cook_contract.h"
 
 #include <atomic>
@@ -389,6 +391,28 @@ bool is_presentation_output(const char *path) noexcept {
          (std::strstr(path, "\\.thumbnails\\") != nullptr);
 }
 
+/// Whether an asset still loads when the output its stamp records as
+/// `recordedPath`, at `outputPath`, is missing (`present` false) or does
+/// not match: a document, which its author may have changed, or a
+/// presentation output. Warns unless it is a document that is there.
+bool output_may_differ(const char *recordedPath, const char *outputPath,
+                       bool present) noexcept {
+  const bool document = cook_output_is_document(recordedPath);
+  if (document && present) {
+    return true;
+  }
+  if (!document && !is_presentation_output(outputPath)) {
+    return false;
+  }
+  char message[640] = {};
+  std::snprintf(
+      message, sizeof(message), "cooked %s %s (re-run the asset packer): %s",
+      document ? "document" : "thumbnail",
+      present ? "does not match its cook stamp" : "is missing", outputPath);
+  core::log_message(core::LogLevel::Warning, "assets", message);
+  return true;
+}
+
 /// Parses an unsigned decimal value after `prefix` on `line`; false when
 /// the line does not start with the prefix or carries no plain number.
 bool parse_prefixed_uint(const char *line, const char *prefix,
@@ -561,16 +585,8 @@ std::uint32_t validate_stamp_outputs(const char *cookedPath,
 
     std::uint64_t currentHash = 0ULL;
     const bool hashed = hash_file_bytes(outputPath, &currentHash);
-    if (hashed && (currentHash == recordedHash)) {
-      continue;
-    }
-    if (is_presentation_output(outputPath)) {
-      char message[640] = {};
-      std::snprintf(message, sizeof(message),
-                    "cooked thumbnail %s than its cook stamp records "
-                    "(re-run the asset packer): %s",
-                    hashed ? "is newer or older" : "is missing", outputPath);
-      core::log_message(core::LogLevel::Warning, "assets", message);
+    if ((hashed && (currentHash == recordedHash)) ||
+        output_may_differ(recordedPath, outputPath, hashed)) {
       continue;
     }
     char message[640] = {};
@@ -626,6 +642,14 @@ std::uint32_t compute_generation_verdict(const char *cookedPath,
 }
 
 } // namespace
+
+bool cook_output_is_document(const char *recordedPath) noexcept {
+  const AssetClassification type = classify_asset_path(recordedPath);
+  return asset_is_runtime_form(type) &&
+         (asset_type_descriptor(type.tag).policy ==
+          AssetSourcePolicy::Source) &&
+         !is_in_hidden_content_folder(recordedPath);
+}
 
 bool cooked_asset_generation_ok(const char *cookedPath) noexcept {
   if (cookedPath == nullptr) {

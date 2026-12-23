@@ -6,11 +6,14 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <cgltf.h>
 
+#include "cooked_documents.h"
+#include "engine/core/asset_identity.h"
 #include "packer_shared.h"
 
 namespace engine::tools {
@@ -24,11 +27,15 @@ struct CookedPrimitive final {
   std::string path{};
 };
 
-/// One glTF material the cook wrote as a material sub-asset, and the
-/// file it went to.
+/// One glTF material the cook made a material sub-asset of, and the file
+/// it is.
 struct CookedMaterial final {
   const cgltf_material *material = nullptr;
   std::string path{};
+  /// Set when the file is an asset of its own that had the path before the
+  /// cook wanted it, and so stands for the material: its reference, nil
+  /// when its .meta cannot be read.
+  std::optional<core::AssetRef> ownRef{};
 };
 
 /// What the model prefab is built from.
@@ -49,7 +56,7 @@ struct ModelPrefabCook final {
   const std::vector<CookedMaterial> *materials = nullptr;
 };
 
-/// Writes the prefab of `data`'s default scene (else its first, else
+/// Cooks the prefab of `data`'s default scene (else its first, else
 /// every parentless node): a root named after the source with each scene
 /// root node under it, every node an entity with its name and local
 /// transform, carrying its mesh's one cooked primitive itself, its mesh
@@ -57,11 +64,12 @@ struct ModelPrefabCook final {
 /// cooked primitive when it has several. A mesh names its (first)
 /// primitive's glTF material's base colour, metallic, roughness and (when
 /// blended) alpha. Skin joints are left out: a skinned mesh animates through
-/// its cooked skeleton, not through entities. On success appends the prefab to
-/// `outputs` and returns 0; a source with no identity writes no prefab and
-/// returns 0 after a warning; otherwise returns the packer's exit code after
-/// explaining the failure on stderr.
+/// its cooked skeleton, not through entities. The prefab goes to
+/// `documents`, which keeps a file its author changed. Returns 0 then, and
+/// for a source with no identity, which has no prefab, after a warning;
+/// otherwise returns the packer's exit code after explaining the failure on
+/// stderr.
 int cook_model_prefab(const cgltf_data &data, const ModelPrefabCook &cook,
-                      std::vector<std::string> *outputs);
+                      DocumentWriter *documents);
 
 } // namespace engine::tools

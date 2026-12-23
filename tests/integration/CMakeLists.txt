@@ -2754,6 +2754,22 @@ if(ENGINE_BUILD_TOOLS)
         engine_renderer
     )
 
+    # The packer cooks and recooks a model whose material and prefab an
+    # author edited, and the host loads the cooked mesh beside them.
+    add_test(
+        NAME engine_integration_asset_packer_authored_documents
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DHOST=$<TARGET_FILE:asset_stale_load_host>"
+            "-DMODEL_GLTF=${CMAKE_SOURCE_DIR}/tests/data/model_hierarchy.gltf"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/authored_documents_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_authored_documents_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_authored_documents
+        PROPERTIES LABELS integration
+    )
+
     add_test(
         NAME engine_integration_asset_runtime_stale_warning
         COMMAND ${CMAKE_COMMAND}

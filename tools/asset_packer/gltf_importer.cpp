@@ -9,6 +9,7 @@
 // records what became of each primitive of a source that holds more than
 // one.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -433,6 +434,8 @@ struct ModelCook final {
   const PrimitiveCook *cook = nullptr;
   const cgltf_data *data = nullptr;
   std::vector<std::string> *outputs = nullptr;
+  /// Writes the materials and the model prefab, whose files join `outputs`.
+  DocumentWriter *documents = nullptr;
   /// Every primitive cooked, with the file it went into; the primary's
   /// first.
   std::vector<CookedPrimitive> *cooked = nullptr;
@@ -653,7 +656,9 @@ int cook_other_primitives(const PrimitiveCook &cook, const cgltf_data &data,
 }
 
 /// Writes the model prefab of the node hierarchy, naming every cooked
-/// primitive, beside the primary, and records it.
+/// primitive, beside the primary, and records it when it is an output: the
+/// model has none without an identity, or where an asset of its own has
+/// the prefab's place.
 int write_model_prefab(const ModelCook &model) {
   ModelPrefabCook prefab{};
   prefab.inputPath = model.cook->inputPath;
@@ -665,8 +670,9 @@ int write_model_prefab(const ModelCook &model) {
   prefab.primitives = model.cooked;
   prefab.materials = model.materials;
   const int prefabExitCode =
-      cook_model_prefab(*model.data, prefab, model.outputs);
-  if (prefabExitCode == 0) {
+      cook_model_prefab(*model.data, prefab, model.documents);
+  if (std::find(model.outputs->begin(), model.outputs->end(),
+                prefab.prefabPath) != model.outputs->end()) {
     model.record->modelPrefab =
         std::filesystem::path(prefab.prefabPath).filename().generic_string();
   }
@@ -715,7 +721,7 @@ int cook_selected_mesh(const ModelCook &model, const char *outputPath,
   if (exitCode == 0) {
     exitCode =
         cook_gltf_materials(*model.data, model.cook->inputPath, base,
-                            *model.cooked, model.outputs, model.materials);
+                            *model.cooked, model.documents, model.materials);
   }
   return ((exitCode != 0) || !cooked.importAllPrimitives)
              ? exitCode
@@ -752,7 +758,7 @@ CookResult cook_gltf(const CookRequest &request) {
   const std::uint64_t sourceHash = request.sourceHash;
   const std::uint64_t importSettingsHash = request.settingsKey;
   CookResult result{};
-  std::vector<std::string> &cookedOutputs = result.outputs;
+  std::vector<std::string> &cookedOutputs = result.outputs.paths;
 
   cgltf_options options{};
   cgltf_data *data = nullptr;
@@ -842,7 +848,8 @@ CookResult cook_gltf(const CookRequest &request) {
   std::vector<CookedPrimitive> primitives{};
   std::vector<CookedMaterial> materials{};
   SourceContentsRecord record = begin_source_contents(*data);
-  const ModelCook model{&cook,       data,    &cookedOutputs,
+  DocumentWriter documents(*request.recorded, &result.outputs);
+  const ModelCook model{&cook,       data,    &cookedOutputs, &documents,
                         &primitives, &record, &materials};
   int exitCode =
       importSettings.primitivesAsSections

@@ -646,7 +646,8 @@ int run_shader_cook(int argc, char **argv) {
   // manifest, not from an asset that carries an identity, so the stamp
   // records no provenance for them.
   if (!write_cook_stamp(stampBase.c_str(), nullptr, sourceHash, digests,
-                        settingsHash, platformTag, outputs)) {
+                        settingsHash, platformTag,
+                        CookOutputs{outputs, {}, {}})) {
     std::fprintf(stderr, "shader cook: stamp write failed\n");
     return 1;
   }

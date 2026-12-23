@@ -35,6 +35,8 @@ namespace {
 using engine::core::detail::CreateDirectoryOutcome;
 using engine::core::detail::DirectoryHandle;
 using engine::core::detail::durable_create_directories;
+using engine::core::detail::durable_prepare;
+using engine::core::detail::durable_publish;
 using engine::core::detail::durable_replace;
 using engine::core::detail::kDirectoryDurabilityUnavailable;
 using engine::core::detail::kInvalidDirectoryHandle;
@@ -1112,6 +1114,64 @@ void check_unc_root_segments_are_skipped(engine::tests::TestContext &ctx) {
 #endif
 }
 
+/// EXPECTATION: the protocol's halves are its steps parted before the
+/// rename. The first touches no destination, the second starts with the
+/// rename, and is refused what the first could not do.
+void check_halves(engine::tests::TestContext &ctx) {
+  const std::vector<Step> prepares = {Step::FileFlush, Step::FileSync,
+                                      Step::FileClose};
+  std::FILE *file = begin_case();
+  const SyncResult prepared = durable_prepare(file, "a.tmp", recording_ops());
+  ctx.check((prepared == SyncResult::Synced) && steps_are(prepares),
+            "the first half flushes, syncs and closes, and no more");
+  static_cast<void>(begin_case());
+  ctx.check((durable_publish("a.tmp", "a", prepared, recording_ops()) ==
+             ReplaceOutcome::Durable) &&
+                steps_are({Step::Rename, Step::DirectoryOpen,
+                           Step::DirectorySync, Step::DirectoryClose}),
+            "the second renames and syncs the entry");
+
+  for (const Step fault : prepares) {
+    file = begin_case();
+    g_recorder.fail_at(fault);
+    ctx.check((durable_prepare(file, "a.tmp", recording_ops()) ==
+               SyncResult::Failed) &&
+                  g_recorder.temporaryRemoved,
+              "a failed first half removes the temporary");
+  }
+  static_cast<void>(begin_case());
+  ctx.check((durable_publish("a.tmp", "a", SyncResult::Failed,
+                             recording_ops()) == ReplaceOutcome::Failed) &&
+                g_recorder.steps.empty(),
+            "and there is no second one after it");
+  static_cast<void>(begin_case());
+  g_recorder.fail_at(Step::Rename);
+  ctx.check((durable_publish("a.tmp", "a", prepared, recording_ops()) ==
+             ReplaceOutcome::Failed) &&
+                g_recorder.temporaryRemoved,
+            "a failed rename removes it too");
+
+  file = begin_case();
+  g_recorder.fileSyncResult = SyncResult::Degraded;
+  const SyncResult weaker = durable_prepare(file, "a.tmp", recording_ops());
+  ctx.check((weaker == SyncResult::Degraded) &&
+                (durable_publish("a.tmp", "a", weaker, recording_ops()) ==
+                 ReplaceOutcome::ReplacedNotDurable),
+            "a weaker sync in the first is reported by the second");
+
+  file = begin_case();
+  ctx.check((durable_prepare(nullptr, "a.tmp", recording_ops()) ==
+             SyncResult::Failed) &&
+                (durable_prepare(file, nullptr, recording_ops()) ==
+                 SyncResult::Failed) &&
+                (durable_publish(nullptr, "a", prepared, recording_ops()) ==
+                 ReplaceOutcome::Failed) &&
+                (durable_publish("a.tmp", nullptr, prepared, recording_ops()) ==
+                 ReplaceOutcome::Failed) &&
+                g_recorder.steps.empty(),
+            "a null argument touches nothing");
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -1132,6 +1192,7 @@ int main() {
   check_directory_durability_unavailable(ctx);
   check_pre_rename_faults(ctx);
   check_null_arguments(ctx);
+  check_halves(ctx);
   check_parent_directory_resolution(ctx);
   check_production_path(ctx);
   check_production_replacement_boundaries(ctx);

@@ -119,7 +119,7 @@ void inherit_destination_mode(const char *destination, std::FILE *file) noexcept
 // succeed, so a refused begin can never arm cleanup with a truncated
 // path that aliases the destination or an unrelated file.
 bool AtomicFileWriter::begin(const char *destinationPath) noexcept {
-  if ((destinationPath == nullptr) || (m_file != nullptr)) {
+  if ((destinationPath == nullptr) || (m_file != nullptr) || m_prepared) {
     return false;
   }
 
@@ -173,15 +173,40 @@ bool AtomicFileWriter::write(const void *data, std::size_t sizeBytes) noexcept {
   return true;
 }
 
-bool AtomicFileWriter::commit() noexcept {
+bool AtomicFileWriter::prepare() noexcept {
   if (m_file == nullptr) {
+    return false;
+  }
+  std::FILE *file = m_file;
+  m_file = nullptr;
+  const detail::SyncResult result = detail::durable_prepare(
+      file, m_tempPath, detail::production_replace_ops());
+  m_prepared = result != detail::SyncResult::Failed;
+  m_syncDegraded = result == detail::SyncResult::Degraded;
+  if (!m_prepared) {
+    m_tempPath[0] = '\0';
+    m_destinationPath[0] = '\0';
+  }
+  return m_prepared;
+}
+
+bool AtomicFileWriter::commit() noexcept {
+  if ((m_file == nullptr) && !m_prepared) {
     return false;
   }
 
   std::FILE *file = m_file;
   m_file = nullptr;
-  const detail::ReplaceOutcome outcome = detail::durable_replace(
-      file, m_tempPath, m_destinationPath, detail::production_replace_ops());
+  const detail::ReplaceOps &ops = detail::production_replace_ops();
+  const detail::ReplaceOutcome outcome =
+      m_prepared
+          ? detail::durable_publish(m_tempPath, m_destinationPath,
+                                    m_syncDegraded
+                                        ? detail::SyncResult::Degraded
+                                        : detail::SyncResult::Synced,
+                                    ops)
+          : detail::durable_replace(file, m_tempPath, m_destinationPath, ops);
+  m_prepared = false;
   // On the web the file system has no directory sync; a save outlives the
   // page through the flush the platform schedules for its mount instead.
   const bool persistedByPlatform =
@@ -228,6 +253,7 @@ void AtomicFileWriter::abort() noexcept {
         detail::production_replace_ops().remove_file(m_tempPath));
     m_tempPath[0] = '\0';
   }
+  m_prepared = false;
   m_destinationPath[0] = '\0';
 }
 

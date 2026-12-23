@@ -1,6 +1,7 @@
 // Implements the packer's incremental cook bookkeeping: content and
 // import-settings hashing, dependency digests, cook stamps and their
-// relocation for a move, and the should-repack decision.
+// relocation for a move, and the should-repack decision. What a cook no
+// longer makes is stale_outputs.cpp's.
 
 #include "packer_shared.h"
 
@@ -8,9 +9,11 @@
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/content/asset_staleness.h"
 #include "engine/content/cook_contract.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -18,12 +21,14 @@
 #include <fstream>
 #include <functional>
 #include <string>
+#include <system_error>
 #include <vector>
 
+#include "engine/content/asset_type_table.h"
 #include "engine/core/atomic_file.h"
 #include "engine/core/hash.h"
 #include "engine/core/json.h"
-#include "engine/content/asset_type_table.h"
+#include "engine/core/string_util.h"
 
 bool file_exists(const char *path) {
   if (path == nullptr) {
@@ -46,6 +51,30 @@ bool file_exists(const char *path) {
   return true;
 }
 
+FileRead read_whole_file(const std::string &path, std::string *bytes) {
+  bytes->clear();
+  const std::filesystem::path file(path);
+  std::error_code ec{};
+  const std::filesystem::file_type type =
+      std::filesystem::status(file, ec).type();
+  if (type == std::filesystem::file_type::not_found) {
+    return FileRead::Absent;
+  }
+  if (type != std::filesystem::file_type::regular) {
+    return FileRead::Unreadable;
+  }
+  std::ifstream in(file, std::ios::binary | std::ios::ate);
+  const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
+  if (size < 0) {
+    return FileRead::Unreadable;
+  }
+  bytes->resize(static_cast<std::size_t>(size));
+  in.seekg(0);
+  const bool whole =
+      (size == 0) || (in.read(bytes->data(), size) && (in.gcount() == size));
+  return whole ? FileRead::Ok : FileRead::Unreadable;
+}
+
 /// Writes a complete text buffer through a staged atomic replacement so
 /// interrupted cooks cannot leave truncated outputs.
 bool write_text_file(const char *path, const char *text, std::size_t textSize) {
@@ -57,6 +86,25 @@ bool write_text_file(const char *path, const char *text, std::size_t textSize) {
 
 void format_hex_u64(std::uint64_t value, char (&out)[17]) noexcept {
   std::snprintf(out, 17U, "%016llx", static_cast<unsigned long long>(value));
+}
+
+std::string hex_text(std::uint64_t value) {
+  char digits[17] = {};
+  format_hex_u64(value, digits);
+  return digits;
+}
+
+bool parse_hex_text(const std::string &digits, std::uint64_t *value) {
+  const char *const end = digits.data() + digits.size();
+  std::uint64_t parsed = 0ULL;
+  const std::from_chars_result result =
+      std::from_chars(digits.data(), end, parsed, 16);
+  if ((digits.size() != 16U) || (result.ec != std::errc{}) ||
+      (result.ptr != end)) {
+    return false;
+  }
+  *value = parsed;
+  return true;
 }
 
 std::uint64_t hash_file_contents(const char *path, bool *ok) {
@@ -121,19 +169,6 @@ std::filesystem::path stamp_directory(const char *outputPath) {
   return parent.empty() ? std::filesystem::path(".") : parent;
 }
 
-/// One absolute, lexically normalized, `/`-separated spelling of an OS
-/// path so two invocations naming the same file compare equal whatever
-/// form each used.
-std::string normalized_os_path(const std::string &path) {
-  std::error_code ec{};
-  const std::filesystem::path absolute =
-      std::filesystem::absolute(std::filesystem::path(path), ec);
-  if (ec) {
-    return std::filesystem::path(path).lexically_normal().generic_string();
-  }
-  return absolute.lexically_normal().generic_string();
-}
-
 /// Rewrites an invoked OS path relative to the stamp's directory, the
 /// form a schema-4 stamp records; empty when it cannot be
 /// expressed.
@@ -155,16 +190,6 @@ std::string stamp_relative_path(const char *outputPath,
   return target.lexically_relative(base).generic_string();
 }
 
-/// Joins a schema-4 recorded path back under the stamp's directory.
-std::string stamp_joined_path(const char *outputPath,
-                              const std::string &recorded) {
-  const std::filesystem::path base = stamp_directory(outputPath);
-  if (base == std::filesystem::path(".")) {
-    return std::filesystem::path(recorded).lexically_normal().string();
-  }
-  return (base / std::filesystem::path(recorded)).lexically_normal().string();
-}
-
 /// Appends one stamp line, refusing anything the readers would not take
 /// back whole.
 bool append_stamp_line(std::string *stamp, const std::string &line) {
@@ -180,14 +205,129 @@ bool append_stamp_line(std::string *stamp, const std::string &line) {
   return true;
 }
 
+/// The document among `outputs` at `path`, or null for another output.
+const CookedDocument *find_document(const CookOutputs &outputs,
+                                    const std::string &path) {
+  for (const CookedDocument &document : outputs.documents) {
+    if (document.path == path) {
+      return &document;
+    }
+  }
+  return nullptr;
+}
+
+/// Where the first ASCII character of `text` from `at` on is; its size when
+/// there is none.
+std::size_t next_ascii(const std::string &text, std::size_t at) noexcept {
+  while ((at < text.size()) &&
+         (static_cast<unsigned char>(text[at]) >= 0x80U)) {
+    ++at;
+  }
+  return at;
+}
+
+/// Whether two names are equal once their letters are folded and every
+/// character outside ASCII is left out: true for two that differ in letter
+/// case alone, and for some that do not.
+bool equal_in_ascii(const std::string &a, const std::string &b) noexcept {
+  std::size_t i = next_ascii(a, 0U);
+  std::size_t j = next_ascii(b, 0U);
+  while ((i < a.size()) && (j < b.size()) &&
+         (engine::core::ascii_lower(a[i]) == engine::core::ascii_lower(b[j]))) {
+    i = next_ascii(a, i + 1U);
+    j = next_ascii(b, j + 1U);
+  }
+  return (i == a.size()) && (j == b.size());
+}
+
+/// The hash the stamp records for the output at `path`: the one
+/// `document` gives when it is one whose file is there, else of the
+/// committed bytes, so a missing or unreadable output blocks the commit
+/// marker instead of being certified.
+bool output_hash(const CookedDocument *document, const std::string &path,
+                 std::uint64_t *outHash) {
+  bool ok = false;
+  if (document != nullptr) {
+    std::error_code ec{};
+    ok = std::filesystem::is_regular_file(std::filesystem::path(path), ec);
+    *outHash = document->hash;
+  } else {
+    *outHash = hash_file_contents(path.c_str(), &ok);
+  }
+  if (!ok) {
+    std::fprintf(stderr,
+                 "error: cooked output missing or not a regular file at "
+                 "stamp time: %s\n",
+                 path.c_str());
+  }
+  return ok;
+}
+
+/// The path a stamp records for `path`, an output or a blocked document;
+/// empty, said on stderr, when it lies outside the stamp's directory.
+std::string contained_stamp_path(const char *outputPath,
+                                 const std::string &path) {
+  std::string relative = stamp_relative_path(outputPath, path);
+  if (!engine::content::cook_stamp_path_is_contained(relative.c_str())) {
+    std::fprintf(stderr,
+                 "error: cooked output lies outside the cook stamp's "
+                 "directory and cannot be certified: %s\n",
+                 path.c_str());
+    relative.clear();
+  }
+  return relative;
+}
+
 } // namespace
+
+std::string normalized_os_path(const std::string &path) {
+  std::error_code ec{};
+  const std::filesystem::path absolute =
+      std::filesystem::absolute(std::filesystem::path(path), ec);
+  if (ec) {
+    return std::filesystem::path(path).lexically_normal().generic_string();
+  }
+  return absolute.lexically_normal().generic_string();
+}
+
+bool names_same_file(const std::string &a, const std::string &b) {
+  if (a == b) {
+    return true;
+  }
+  // Two hard links are one file too, and deleting one of them leaves the
+  // other: names that differ in more than an ASCII letter's case are taken
+  // for one only where the file has a single entry.
+  const std::filesystem::path file(a);
+  std::error_code ec{};
+  return equal_in_ascii(a, b) &&
+         std::filesystem::equivalent(file, std::filesystem::path(b), ec) &&
+         (engine::core::equals_ignoring_case(a.c_str(), b.c_str()) ||
+          (std::filesystem::hard_link_count(file, ec) == 1U));
+}
+
+std::string stamp_joined_path(const char *outputPath,
+                              const std::string &recorded) {
+  const std::filesystem::path base = stamp_directory(outputPath);
+  if (base == std::filesystem::path(".")) {
+    return std::filesystem::path(recorded).lexically_normal().string();
+  }
+  return (base / std::filesystem::path(recorded)).lexically_normal().string();
+}
 
 std::string cook_record_path(const char *outputPath, const std::string &path) {
   const std::string relative = stamp_relative_path(outputPath, path);
   return relative.empty() ? normalized_os_path(path) : relative;
 }
 
-/// Builds the requested runtime data for dependency digests.
+bool append_record_line(std::string *record, const char *outputPath,
+                        const char *key, const std::string &value,
+                        const std::string &path) {
+  const std::string relative = contained_stamp_path(outputPath, path);
+  return !relative.empty() &&
+         append_stamp_line(record,
+                           std::string(key) + " " + value + " " + relative);
+}
+
 bool build_dependency_digests(const std::vector<std::string> &dependencyPaths,
                               std::vector<DependencyDigest> *outDigests) {
   if (outDigests == nullptr) {
@@ -213,23 +353,27 @@ bool build_dependency_digests(const std::vector<std::string> &dependencyPaths,
   return true;
 }
 
+std::string output_sub_name(const std::string &stem, const std::string &name) {
+  return ((name.size() > (stem.size() + 1U)) &&
+          (name.compare(0U, stem.size(), stem) == 0) &&
+          (name[stem.size()] == '.'))
+             ? name.substr(stem.size() + 1U)
+             : std::string{};
+}
+
 bool cooked_output_local_id(const char *sourcePath,
                             const std::string &outputPath,
                             std::uint64_t *outLocalId) {
   if ((sourcePath == nullptr) || (outLocalId == nullptr)) {
     return false;
   }
-  const std::string sourceStem =
-      std::filesystem::path(sourcePath).stem().string();
-  const std::string outputName =
-      std::filesystem::path(outputPath).filename().string();
-  if ((outputName.size() <= (sourceStem.size() + 1U)) ||
-      (outputName.compare(0U, sourceStem.size(), sourceStem) != 0) ||
-      (outputName[sourceStem.size()] != '.')) {
+  const std::string subName =
+      output_sub_name(std::filesystem::path(sourcePath).stem().string(),
+                      std::filesystem::path(outputPath).filename().string());
+  if (subName.empty()) {
     return false;
   }
-  *outLocalId = engine::content::asset_local_id(
-      outputName.substr(sourceStem.size() + 1U).c_str());
+  *outLocalId = engine::content::asset_local_id(subName.c_str());
   return true;
 }
 
@@ -295,9 +439,6 @@ bool make_cookstamp_path(const char *outputPath, char *outPath,
   return (written > 0) && (written < static_cast<int>(outPathSize));
 }
 
-/// Writes cook stamp data including the output manifest: every listed
-/// output is re-hashed from its committed bytes, so an unreadable
-/// output blocks the commit marker instead of being certified.
 bool is_valid_platform_tag(const char *platformTag) {
   if ((platformTag == nullptr) || (platformTag[0] == '\0')) {
     return false;
@@ -313,9 +454,8 @@ bool is_valid_platform_tag(const char *platformTag) {
 bool write_cook_stamp(const char *outputPath, const char *sourcePath,
                       std::uint64_t sourceHash,
                       const std::vector<DependencyDigest> &dependencies,
-                      std::uint64_t importSettingsHash,
-                      const char *platformTag,
-                      const std::vector<std::string> &outputPaths) {
+                      std::uint64_t importSettingsHash, const char *platformTag,
+                      const CookOutputs &outputs) {
   char stampPath[512] = {};
   if (!make_cookstamp_path(outputPath, stampPath, sizeof(stampPath))) {
     return false;
@@ -382,36 +522,19 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
                    dependency.path.c_str());
       return false;
     }
-    char hashText[17] = {};
-    format_hex_u64(dependency.hash, hashText);
-    if (!append_stamp_line(&stamp, std::string("DEP_HASH ") + hashText +
+    if (!append_stamp_line(&stamp, "DEP_HASH " + hex_text(dependency.hash) +
                                        " " + relative)) {
       return false;
     }
   }
-  for (const std::string &producedPath : outputPaths) {
-    const std::string relative = stamp_relative_path(outputPath, producedPath);
-    if (!engine::content::cook_stamp_path_is_contained(relative.c_str())) {
-      std::fprintf(stderr,
-                   "error: cooked output lies outside the cook stamp's "
-                   "directory and cannot be certified: %s\n",
-                   producedPath.c_str());
-      return false;
-    }
-    bool hashOk = false;
-    const std::uint64_t producedHash =
-        hash_file_contents(producedPath.c_str(), &hashOk);
-    if (!hashOk) {
-      std::fprintf(stderr,
-                   "error: cooked output missing or not a regular file at "
-                   "stamp time: %s\n",
-                   producedPath.c_str());
-      return false;
-    }
-    char hashText[17] = {};
-    format_hex_u64(producedHash, hashText);
-    if (!append_stamp_line(&stamp, std::string("OUTPUT ") + hashText + " " +
-                                       relative)) {
+  for (const std::string &producedPath : outputs.paths) {
+    const std::string relative = contained_stamp_path(outputPath, producedPath);
+    const CookedDocument *document = find_document(outputs, producedPath);
+    std::uint64_t producedHash = 0ULL;
+    if (relative.empty() ||
+        !output_hash(document, producedPath, &producedHash) ||
+        !append_record_line(&stamp, outputPath, "OUTPUT",
+                            hex_text(producedHash), producedPath)) {
       return false;
     }
 
@@ -421,7 +544,7 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     // the source is known for certain; the catalog never re-derives it.
     // A path the catalog hides (the thumbnail cache, a '~' folder) is
     // never catalogued, so what lives there gets none.
-    if (!haveSourceGuid || relative.empty() ||
+    if (!haveSourceGuid ||
         engine::content::is_hidden_content_path(relative.c_str()) ||
         !engine::content::asset_is_runtime_form(
             engine::content::classify_asset_path(relative.c_str()))) {
@@ -431,10 +554,17 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     if (!cooked_output_local_id(sourcePath, relative, &localId)) {
       continue;
     }
-    char localText[17] = {};
-    format_hex_u64(localId, localText);
-    if (!append_stamp_line(&stamp, std::string("ASSET ") + localText + " " +
-                                       relative)) {
+    if (!append_record_line(&stamp, outputPath, "ASSET", hex_text(localId),
+                            producedPath)) {
+      return false;
+    }
+  }
+  for (const BlockedDocument &document : outputs.blocked) {
+    char guidText[engine::content::kAssetGuidTextLength + 1U] = {};
+    if (!engine::content::format_asset_guid(document.guid, guidText,
+                                            sizeof(guidText)) ||
+        !append_record_line(&stamp, outputPath, "BLOCKED", guidText,
+                            document.path)) {
       return false;
     }
   }
@@ -465,6 +595,10 @@ bool relocate_cook_stamp(
   outText->clear();
   std::string line{};
   while (std::getline(in, line)) {
+    // A checkout may have given the stamp CR LF line ends.
+    if (!line.empty() && (line.back() == '\r')) {
+      line.pop_back();
+    }
     if ((line.compare(0U, key.size(), key) != 0) || (line.size() <= pathAt)) {
       *outText += line;
       *outText += '\n';
@@ -481,11 +615,6 @@ bool relocate_cook_stamp(
   return in.eof();
 }
 
-/// Reads cook stamp data. outToolVersion reports 0 for stamps written
-/// before the TOOL_VERSION key existed, which forces one recook;
-/// outOutputs (nullable) receives the output manifest, empty for
-/// pre-manifest stamps; outPlatformTag (nullable) reads empty for
-/// stamps written before the platform tag joined the cook key.
 bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
                      std::vector<DependencyDigest> *outDependencies,
                      std::uint64_t *outImportSettingsHash,
@@ -535,6 +664,8 @@ bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
   if (outSchema != nullptr) {
     *outSchema = 0U;
   }
+  // A path stops at a CR as at the LF: the terminator a checkout may have
+  // given the stamp's lines.
   char line[kMaxCookStampLineBytes] = {};
   while (std::fgets(line, static_cast<int>(sizeof(line)), file) != nullptr) {
     const std::size_t lineLength = std::strlen(line);
@@ -593,7 +724,7 @@ bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
     }
 
     char depPath[kMaxCookStampLineBytes] = {};
-    if (std::sscanf(line, "DEP_HASH %llx %1023[^\n]", &hash, depPath) == 2) {
+    if (std::sscanf(line, "DEP_HASH %llx %1023[^\r\n]", &hash, depPath) == 2) {
       DependencyDigest dep{};
       dep.path = (schema >= 4U) ? stamp_joined_path(outputPath, depPath)
                                 : std::string(depPath);
@@ -602,7 +733,7 @@ bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
       continue;
     }
 
-    if (std::sscanf(line, "OUTPUT %llx %1023[^\n]", &hash, depPath) == 2) {
+    if (std::sscanf(line, "OUTPUT %llx %1023[^\r\n]", &hash, depPath) == 2) {
       if ((schema >= 4U) &&
           !engine::content::cook_stamp_path_is_contained(depPath)) {
         // An output outside the stamp's directory was never written by
@@ -615,6 +746,7 @@ bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
         record.path = (schema >= 4U) ? stamp_joined_path(outputPath, depPath)
                                      : std::string(depPath);
         record.hash = static_cast<std::uint64_t>(hash);
+        record.document = engine::content::cook_output_is_document(depPath);
         outOutputs->push_back(record);
       }
     }
@@ -640,11 +772,37 @@ bool dependency_digests_equal(const std::vector<DependencyDigest> &a,
   return true;
 }
 
-/// Returns whether the output set must be recooked. A current-version
-/// stamp without a manifest never certifies a cook (legacy or tampered
-/// stamps recook instead of hiding missing sidecars), and
-/// every manifest-listed output must exist — verifyOutputHashes
-/// additionally re-hashes each one against its recorded fingerprint.
+namespace {
+
+/// Whether the output `record` lists is there and, with `verifyHash`, holds
+/// the bytes the stamp records, which a document need not.
+bool output_is_current(const OutputRecord &record, bool verifyHash) {
+  if (!file_exists(record.path.c_str())) {
+    return false;
+  }
+  if (!verifyHash || record.document) {
+    return true;
+  }
+  bool hashOk = false;
+  const std::uint64_t currentHash =
+      hash_file_contents(record.path.c_str(), &hashOk);
+  return hashOk && (currentHash == record.hash);
+}
+
+} // namespace
+
+bool stamped_outputs_hold(const char *outputPath) {
+  std::uint64_t sourceHash = 0ULL;
+  std::vector<DependencyDigest> dependencies{};
+  std::vector<OutputRecord> outputs{};
+  return read_cook_stamp(outputPath, &sourceHash, &dependencies, nullptr,
+                         nullptr, &outputs, nullptr, nullptr) &&
+         std::all_of(
+             outputs.begin(), outputs.end(), [](const OutputRecord &record) {
+               return record.document || output_is_current(record, true);
+             });
+}
+
 bool should_repack(const char *outputPath, std::uint64_t sourceHash,
                    const std::vector<DependencyDigest> &dependencies,
                    std::uint64_t importSettingsHash, const char *platformTag,
@@ -686,287 +844,12 @@ bool should_repack(const char *outputPath, std::uint64_t sourceHash,
   }
 
   for (const OutputRecord &record : previousOutputs) {
-    if (!file_exists(record.path.c_str())) {
+    if (!output_is_current(record, verifyOutputHashes)) {
       return true;
-    }
-    if (verifyOutputHashes) {
-      bool hashOk = false;
-      const std::uint64_t currentHash =
-          hash_file_contents(record.path.c_str(), &hashOk);
-      if (!hashOk || (currentHash != record.hash)) {
-        return true;
-      }
     }
   }
 
   return !dependency_digests_equal(previousDependencies, dependencies);
-}
-
-/// Retires previous-manifest outputs the current cook no longer
-/// produces, after the new outputs committed and before the new stamp:
-/// a failed deletion must block the stamp so it can never certify an
-/// output set still containing stale files. Pre-manifest
-/// stamps list nothing, so their strays are out of reach here and are
-/// retired by the one-time tool-version recook only going forward.
-bool remove_stale_outputs(const char *outputPath,
-                          const std::vector<std::string> &currentOutputs) {
-  std::uint64_t previousSourceHash = 0ULL;
-  std::vector<DependencyDigest> previousDependencies{};
-  std::vector<OutputRecord> previousOutputs{};
-  std::uint32_t previousSchema = 0U;
-  if (!read_cook_stamp(outputPath, &previousSourceHash, &previousDependencies,
-                       nullptr, nullptr, &previousOutputs, nullptr,
-                       &previousSchema)) {
-    return true;
-  }
-  if (previousSchema < 4U) {
-    // A legacy manifest's paths were whatever the old invocation named,
-    // with no containment; retiring them could delete anything.
-    // The tool-version recook re-certifies the set; strays are the
-    // orphan sweep's, which only reaches same-base siblings.
-    std::printf("legacy cook stamp: stale outputs not retired: %s\n",
-                outputPath);
-    return true;
-  }
-
-  const std::filesystem::path stampDir =
-      std::filesystem::absolute(stamp_directory(outputPath)).lexically_normal();
-  std::vector<std::string> currentNormalized{};
-  currentNormalized.reserve(currentOutputs.size());
-  for (const std::string &current : currentOutputs) {
-    currentNormalized.push_back(normalized_os_path(current));
-  }
-
-  for (const OutputRecord &record : previousOutputs) {
-    const std::string normalized = normalized_os_path(record.path);
-    const bool stillProduced =
-        std::find(currentNormalized.begin(), currentNormalized.end(),
-                  normalized) != currentNormalized.end();
-    if (stillProduced) {
-      continue;
-    }
-    // The reader already refused an escaping path; this re-checks the
-    // joined result so no removal can ever reach outside the stamp's
-    // directory, and never removes anything but a regular file.
-    const std::filesystem::path candidate(normalized);
-    std::string stampDirText = stampDir.generic_string();
-    while (!stampDirText.empty() && (stampDirText.back() == '/')) {
-      stampDirText.pop_back();
-    }
-    stampDirText += "/";
-    if (normalized.compare(0U, stampDirText.size(), stampDirText) != 0) {
-      std::fprintf(stderr,
-                   "error: stale cooked output outside the stamp "
-                   "directory; not removed: %s\n",
-                   record.path.c_str());
-      return false;
-    }
-    std::error_code kindError{};
-    if (std::filesystem::exists(candidate, kindError) && !kindError &&
-        !std::filesystem::is_regular_file(candidate, kindError)) {
-      std::fprintf(stderr,
-                   "error: stale cooked output is not a regular file; not "
-                   "removed: %s\n",
-                   record.path.c_str());
-      return false;
-    }
-    std::error_code removeError{};
-    const bool removed =
-        std::filesystem::remove(candidate, removeError);
-    if (removeError) {
-      std::fprintf(stderr, "error: failed to remove stale cooked output: %s\n",
-                   record.path.c_str());
-      return false;
-    }
-    if (removed) {
-      std::printf("removed stale cooked output: %s\n", record.path.c_str());
-    }
-  }
-
-  return true;
-}
-
-bool retire_stale_thumbnail(const char *thumbPath, const char *checksumPath) {
-  bool ok = true;
-  const char *paths[2] = {thumbPath, checksumPath};
-  for (const char *path : paths) {
-    if ((path == nullptr) || (path[0] == '\0')) {
-      continue;
-    }
-    std::error_code removeError{};
-    static_cast<void>(
-        std::filesystem::remove(std::filesystem::path(path), removeError));
-    if (removeError) {
-      std::fprintf(stderr,
-                   "error: failed to retire stale thumbnail output: %s\n",
-                   path);
-      ok = false;
-    }
-  }
-  return ok;
-}
-
-namespace {
-
-/// Filename component of a manifest or disk path (either separator).
-std::string manifest_entry_filename(const std::string &path) {
-  const std::size_t separator = path.find_last_of("/\\");
-  return (separator == std::string::npos) ? path : path.substr(separator + 1U);
-}
-
-/// Whether the name ends with the given suffix.
-bool name_ends_with(const std::string &name, const char *suffix) {
-  const std::size_t suffixLength = std::strlen(suffix);
-  return (name.size() >= suffixLength) &&
-         (name.compare(name.size() - suffixLength, suffixLength, suffix) == 0);
-}
-
-} // namespace
-
-/// Deletes same-base cooked sidecars no cookstamp manifest or sibling .mesh accounts for.
-bool sweep_orphan_outputs(const char *outputPath) {
-  if (outputPath == nullptr) {
-    return false;
-  }
-
-  std::uint64_t stampSourceHash = 0ULL;
-  std::vector<DependencyDigest> stampDependencies{};
-  std::vector<OutputRecord> stampOutputs{};
-  if (!read_cook_stamp(outputPath, &stampSourceHash, &stampDependencies,
-                       nullptr, nullptr, &stampOutputs, nullptr, nullptr) ||
-      stampOutputs.empty()) {
-    std::fprintf(stderr,
-                 "error: orphan sweep needs a manifest-bearing cook stamp: "
-                 "%s.cookstamp\n",
-                 outputPath);
-    return false;
-  }
-
-  const std::filesystem::path cookedPath(outputPath);
-  std::filesystem::path directory = cookedPath.parent_path();
-  if (directory.empty()) {
-    directory = ".";
-  }
-
-  std::string baseName = cookedPath.filename().string();
-  const std::size_t baseDot = baseName.rfind('.');
-  if (baseDot != std::string::npos) {
-    baseName.resize(baseDot);
-  }
-  const std::string basePrefix = baseName + ".";
-
-  const std::string outputFilename = cookedPath.filename().string();
-  std::vector<std::string> protectedNames{};
-  std::vector<std::string> siblingMeshNames{};
-  std::error_code scanError{};
-  for (std::filesystem::directory_iterator
-           entry(directory, scanError),
-       end{};
-       !scanError && (entry != end); entry.increment(scanError)) {
-    const std::string entryName = entry->path().filename().string();
-    if (name_ends_with(entryName, engine::content::kCookStampSuffix)) {
-      const std::string ownerPath =
-          (directory / entryName.substr(0U, entryName.size() - 10U)).string();
-      std::uint64_t siblingSourceHash = 0ULL;
-      std::vector<DependencyDigest> siblingDependencies{};
-      std::vector<OutputRecord> siblingOutputs{};
-      if (read_cook_stamp(ownerPath.c_str(), &siblingSourceHash,
-                          &siblingDependencies, nullptr, nullptr,
-                          &siblingOutputs, nullptr, nullptr)) {
-        for (const OutputRecord &record : siblingOutputs) {
-          protectedNames.push_back(manifest_entry_filename(record.path));
-        }
-      }
-    }
-    if (name_ends_with(entryName, ".mesh") && (entryName != outputFilename)) {
-      siblingMeshNames.push_back(entryName);
-    }
-  }
-  if (scanError) {
-    std::fprintf(stderr, "error: orphan sweep failed to scan directory: %s\n",
-                 directory.string().c_str());
-    return false;
-  }
-
-  // Everything a mesh cook leaves beside its output: the derived asset
-  // types' cooked forms (from the type table) plus the cook's own sidecars.
-  std::vector<const char *> sweptSuffixes = {".hull", ".cookmeta"};
-  for (std::size_t i = 0U; i < engine::content::kAssetTypeCount; ++i) {
-    const engine::content::AssetTypeDescriptor &row =
-        engine::content::asset_type_descriptor(
-            static_cast<engine::content::AssetTypeTag>(i));
-    if (row.policy != engine::content::AssetSourcePolicy::Derived) {
-      continue;
-    }
-    for (std::size_t j = 0U; j < row.cookedSuffixCount; ++j) {
-      sweptSuffixes.push_back(row.cookedSuffixes[j]);
-    }
-  }
-  std::vector<std::string> orphanNames{};
-  scanError.clear();
-  for (std::filesystem::directory_iterator
-           entry(directory, scanError),
-       end{};
-       !scanError && (entry != end); entry.increment(scanError)) {
-    const std::string entryName = entry->path().filename().string();
-    if (entryName.compare(0U, basePrefix.size(), basePrefix) != 0) {
-      continue;
-    }
-    const char *matchedSuffix = nullptr;
-    for (const char *suffix : sweptSuffixes) {
-      if (name_ends_with(entryName, suffix)) {
-        matchedSuffix = suffix;
-        break;
-      }
-    }
-    if (matchedSuffix == nullptr) {
-      continue;
-    }
-    if (std::find(protectedNames.begin(), protectedNames.end(), entryName) !=
-        protectedNames.end()) {
-      continue;
-    }
-    const std::string stem =
-        entryName.substr(0U, entryName.size() - std::strlen(matchedSuffix));
-    std::string owningMesh{};
-    if ((std::strcmp(matchedSuffix, ".hull") == 0) ||
-        (std::strcmp(matchedSuffix, ".cookmeta") == 0)) {
-      owningMesh = stem;
-    } else if (std::strcmp(matchedSuffix, ".skel") == 0) {
-      owningMesh = stem + ".mesh";
-    } else {
-      const std::size_t clipDot = stem.rfind('.');
-      if (clipDot != std::string::npos) {
-        owningMesh = stem.substr(0U, clipDot) + ".mesh";
-      }
-    }
-    if (!owningMesh.empty() &&
-        (std::find(siblingMeshNames.begin(), siblingMeshNames.end(),
-                   owningMesh) != siblingMeshNames.end())) {
-      continue;
-    }
-    orphanNames.push_back(entryName);
-  }
-  if (scanError) {
-    std::fprintf(stderr, "error: orphan sweep failed to scan directory: %s\n",
-                 directory.string().c_str());
-    return false;
-  }
-
-  std::sort(orphanNames.begin(), orphanNames.end());
-  for (const std::string &orphanName : orphanNames) {
-    const std::filesystem::path orphanPath = directory / orphanName;
-    std::error_code removeError{};
-    if (!std::filesystem::remove(orphanPath, removeError) || removeError) {
-      std::fprintf(stderr, "error: failed to remove orphan cooked output: %s\n",
-                   orphanPath.string().c_str());
-      return false;
-    }
-    std::printf("removed orphan cooked output: %s\n",
-                orphanPath.string().c_str());
-  }
-
-  return true;
 }
 
 // Cooked ids must agree byte-for-byte with the runtime's — one shared
