@@ -44,7 +44,9 @@ std::size_t poll_mesh_changes(AssetManager *manager,
       record.generationKnown = true;
       continue;
     }
-    if ((now == record.generationWriteTime) ||
+    // What has no file now was moved, deleted or is being replaced, not
+    // edited.
+    if ((now == 0) || (now == record.generationWriteTime) ||
         content::has_pending_asset_request(manager, AssetRequestType::Reload,
                                            record.id)) {
       continue;

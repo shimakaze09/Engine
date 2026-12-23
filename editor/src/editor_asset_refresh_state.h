@@ -7,6 +7,9 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
+
+#include "engine/content/asset_metadata.h"
 
 namespace engine::editor {
 
@@ -36,6 +39,11 @@ struct AssetRefreshState final {
   /// be rebuilt for them while more are left.
   bool indexBehind = false;
   std::uint64_t indexAtNs = 0U;
+  /// The folder was taken in since the author was last told which assets
+  /// documents use though their file is gone.
+  bool missingUntold = false;
+  /// The assets the author was told of, for as long as that is so.
+  std::vector<content::AssetId> missing{};
   /// Takes the folder in at once, after the cook that is running, whether or
   /// not the scene plays; null until the first frame with a project.
   void (*takeInNow)() noexcept = nullptr;

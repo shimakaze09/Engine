@@ -13,8 +13,10 @@
 #include "engine/core/platform.h"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 #ifdef _WIN32
 #include <process.h>
@@ -131,6 +133,7 @@ bool AtomicFileWriter::begin(const char *destinationPath) noexcept {
 
   const std::uint32_t serial =
       g_tempSerial.fetch_add(1U, std::memory_order_relaxed);
+  // As is_staged_file reads it.
   char temp[sizeof(m_tempPath)] = {};
   const int tempFormatted =
       std::snprintf(temp, sizeof(temp), "%s.new.%lu.%u", destination,
@@ -265,6 +268,27 @@ bool atomic_write_file(const char *path, const void *data,
 
   AtomicFileWriter writer{};
   return writer.begin(path) && writer.write(data, size) && writer.commit();
+}
+
+namespace {
+
+/// `name` without the number it ends in and the dot before that; empty when it
+/// does not end so.
+std::string_view without_number(std::string_view name) noexcept {
+  const std::size_t dot = name.find_last_not_of("0123456789");
+  return ((dot != std::string_view::npos) && (name[dot] == '.') &&
+          ((dot + 1U) < name.size()))
+             ? name.substr(0U, dot)
+             : std::string_view{};
+}
+
+} // namespace
+
+bool is_staged_file(const char *path) noexcept {
+  constexpr std::string_view kMark = ".new";
+  const std::string_view name = without_number(without_number(
+      (path != nullptr) ? std::string_view(path) : std::string_view{}));
+  return (name.size() > kMark.size()) && name.ends_with(kMark);
 }
 
 bool create_directories_durably(const char *directoryPath) noexcept {

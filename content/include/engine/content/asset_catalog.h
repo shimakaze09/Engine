@@ -366,6 +366,11 @@ struct RelocatedAsset final {
   bool replaced = false;
 };
 
+/// The virtual path the file of the asset `record` was last found at: the
+/// record's own, or `from` for one that made way (RelocatedAsset::replaced).
+/// Cold path: it allocates.
+std::string last_found_path(const AssetMetadata &record);
+
 /// How a mount is walked.
 struct MountWalk final {
   /// Whether its files were given their identities just before

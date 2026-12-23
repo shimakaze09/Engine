@@ -77,6 +77,12 @@ private:
 bool atomic_write_file(const char *path, const void *data,
                        std::size_t size) noexcept;
 
+/// Whether the file at `path` is named as an AtomicFileWriter names the
+/// temporary of a file it has not put in place yet. One comes and goes with
+/// every write, so it is no change to the folder it is in; one that a killed
+/// process left is of no use to anybody.
+bool is_staged_file(const char *path) noexcept;
+
 /// Creates every missing segment of directoryPath and — where the
 /// platform exposes a directory-sync primitive — syncs the parent that
 /// now carries each newly created entry, so a file committed into the

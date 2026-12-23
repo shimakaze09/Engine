@@ -792,6 +792,15 @@ bool has_hidden_component(const char *relative, bool andName) noexcept {
 
 } // namespace
 
+std::string last_found_path(const AssetMetadata &record) {
+  std::string path(record.filePath.data());
+  // Behind it is what put_aside added, once for each time.
+  while (path.ends_with('~')) {
+    path.pop_back();
+  }
+  return path;
+}
+
 bool is_hidden_content_path(const char *relative) noexcept {
   return has_hidden_component(relative, true);
 }

@@ -638,4 +638,14 @@ AssetRefreshReport editor_refresh_assets(AssetMovedCallback moved,
                                 moved, userData);
 }
 
+std::vector<content::MissingAsset>
+editor_missing_assets(const core::AssetGuid *source) {
+  if ((g_editorAssetService == nullptr) ||
+      (g_editorAssetService->catalog == nullptr)) {
+    return {};
+  }
+  return content::find_missing_assets(*g_editorAssetService->catalog,
+                                      active_config().assetMount, source);
+}
+
 } // namespace engine::runtime

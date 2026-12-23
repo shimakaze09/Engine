@@ -4,7 +4,8 @@
 // names the texture and the material inheriting it; a reload whose file
 // no longer loads keeps the previous handle and releases nothing; a
 // Failed texture recovers once its file loads; an id nothing loaded is
-// not reloaded; and the poll reloads only textures whose file time moved.
+// not reloaded; and the poll reloads only textures whose file time moved,
+// so one whose file is gone or came back as it was stays (#1652).
 
 #include <chrono>
 #include <cstdio>
@@ -296,6 +297,48 @@ int check_failed_recovers(engine::renderer::AssetDatabase *database) noexcept {
   return 0;
 }
 
+/// Polls until every texture the database can hold was checked, and returns
+/// how many reloaded.
+std::size_t sweep(engine::renderer::AssetDatabase *database) noexcept {
+  std::size_t reloaded = 0U;
+  for (std::size_t poll = 0U;
+       poll < engine::renderer::AssetDatabase::kMaxTextureAssets /
+                  engine::renderer::kTextureReloadPollSlots;
+       ++poll) {
+    reloaded += engine::renderer::poll_texture_changes(
+        database, g_catalog, &recording_load, &recording_release, nullptr);
+  }
+  return reloaded;
+}
+
+/// EXPECTATION (#1652): a texture whose file was moved away stays in use,
+/// and is loaded again only once a file with another time is there. On base
+/// the missing file counted as an edit, and its load failed with an error.
+int check_gone(engine::renderer::AssetDatabase *database) noexcept {
+  AssetId parent = 0U;
+  AssetId child = 0U;
+  if (load_materials(database, "good v1", &parent, &child) != 0) {
+    return 40;
+  }
+  const TextureHandle first = albedo_of(database, parent);
+  const std::size_t loads = g_log.loads;
+  std::error_code ec{};
+  std::filesystem::rename(kTextureOs, kOtherOs, ec);
+  if (ec || (sweep(database) != 0U) || (g_log.loads != loads) ||
+      (g_log.releases != 0U) || (albedo_of(database, parent) != first)) {
+    return 41;
+  }
+  std::filesystem::rename(kOtherOs, kTextureOs, ec);
+  if (ec || (sweep(database) != 0U) || (g_log.loads != loads)) {
+    return 42;
+  }
+  if (!save_file(kTextureOs, "good v2") || (sweep(database) != 1U) ||
+      (g_log.loads != loads + 1U)) {
+    return 43;
+  }
+  return 0;
+}
+
 /// An id no material resolved has no record to replace.
 int check_not_loaded(engine::renderer::AssetDatabase *database) noexcept {
   if (!write_file(kOtherOs, "good") ||
@@ -335,7 +378,7 @@ int main() {
   using Check = int (*)(engine::renderer::AssetDatabase *) noexcept;
   for (const Check check :
        {Check{&check_ready_reload}, Check{&check_failed_recovers},
-        Check{&check_not_loaded}}) {
+        Check{&check_gone}, Check{&check_not_loaded}}) {
     std::unique_ptr<engine::renderer::AssetDatabase> database(
         new (std::nothrow) engine::renderer::AssetDatabase());
     if (database == nullptr) {

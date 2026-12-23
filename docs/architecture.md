@@ -856,7 +856,9 @@ lives is the content catalog's, which the renderer reads and never owns),
 mesh/texture loading, texture hot reload (which also recovers a texture that
 failed to load), mesh hot reload (a used mesh whose `.cookstamp` changed
 reloads staged, keeping the previous mesh when the new one does not load;
-`engine_integration_pipeline_mesh_hot_reload`), materials (loader, writer, parent inheritance with per-field
+`engine_integration_pipeline_mesh_hot_reload`), neither of which takes a file
+that is gone for an edited one, so what was loaded from it stays
+(`engine_unit_texture_hot_reload`), materials (loader, writer, parent inheritance with per-field
 override masks, re-resolved through the catalog's edges when a parent or
 texture changes; a material owns its textures, so a texture no material names
 any more gives back its record and its device texture; Alpha Mode is glTF's:
@@ -1091,7 +1093,8 @@ generation-checked handle that moves, re-gains, pauses and stops one voice, as
 an emitter needs: `engine_unit_audio_voice`), 3D listener, streaming music,
 decode budgets, hot reload (a loaded sound whose file time changed decodes
 again and swaps in under the same handle, its voices stopped, or keeps the old
-decode when the new file fails: `engine_unit_audio_sound_reload`). The
+decode when the new file fails or there is none:
+`engine_unit_audio_sound_reload`). The
 runtime's play session owns the audio its scripts load: its end unloads every
 sound and stops every voice and the music
 (`engine_integration_play_session_audio`). Decodes WAV, Ogg Vorbis, MP3 and
@@ -1399,7 +1402,9 @@ it has settled, or at once when an author asks:
 `engine_integration_editor_asset_settle`; `editor_asset_imports.h`: each source
 never cooked and each texture without a picture goes to the reimport queue while
 that is idle, one at a time, and one that failed waits until a file its cook
-could read, or a setting of it, changes, or an author asks;
+could read, or a setting of it, changes, or an author asks; an asset that is
+gone while documents use it is named once, when no import is left that could
+make it again;
 `editor_cook_output.h`: a cook writes to what its source was cooked to before,
 and never over another source's; `asset_refresh` and `asset_import_status` for
 an agent: `engine_integration_editor_asset_import`; what is open, selected or

@@ -21,8 +21,12 @@
 #include "editor_import_settings.h"
 #include "editor_reimport.h"
 #include "editor_session.h"
+#include "engine/content/asset_provenance.h"
+#include "engine/content/asset_references.h"
 #include "engine/content/content_signature.h"
+#include "engine/content/cook_contract.h"
 #include "engine/core/console.h"
+#include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/core/vfs.h"
 #include "engine/engine.h"
@@ -32,6 +36,7 @@ namespace engine::editor {
 
 namespace {
 
+constexpr const char *kLogChannel = "assets";
 constexpr std::uint64_t kSecondNs = 1000000000ULL;
 /// How long the folder has to stay as it is before a change is taken in, and
 /// how many times its own duration a look is kept apart from the one before,
@@ -48,6 +53,9 @@ constexpr std::uint64_t kLookAgainNs = 2ULL * kSecondNs;
 /// apart from the one before, so a large project spends at most a twentieth of
 /// its time on it.
 constexpr std::uint64_t kIndexShare = 20ULL;
+/// How many assets whose file is gone are named one by one; the rest are only
+/// counted, as when a folder that half the project uses was deleted.
+constexpr std::size_t kNamedMissing = 16U;
 
 bool scene_is_playing() noexcept {
   return editor_session().playState != PlayState::Stopped;
@@ -95,9 +103,59 @@ void note_outside_move(const runtime::AssetMove &move,
                                              move.toVirtualPath);
 }
 
+/// "<document>", or "<document> and <n> more" for an asset that several use.
+std::string users_of(const content::MissingAsset &asset) {
+  return (asset.documents < 2U)
+             ? asset.document
+             : asset.document + " and " + std::to_string(asset.documents - 1U) +
+                   " more";
+}
+
+/// Names the assets that documents use though their file is gone, or with
+/// `source` those it was cooked to, each once for as long as that is so. What
+/// was loaded from one stays in use, so nothing else shows it before the
+/// project is next opened.
+void tell_missing_assets(const core::AssetGuid *source) {
+  std::vector<content::AssetId> &told = editor_session().assetRefresh.missing;
+  const std::vector<content::MissingAsset> missing =
+      runtime::editor_missing_assets(source);
+  if (source == nullptr) {
+    std::erase_if(told, [&missing](content::AssetId id) {
+      return std::none_of(
+          missing.begin(), missing.end(),
+          [id](const content::MissingAsset &asset) { return asset.id == id; });
+    });
+  }
+  std::size_t news = 0U;
+  for (const content::MissingAsset &asset : missing) {
+    if (std::find(told.begin(), told.end(), asset.id) != told.end()) {
+      continue;
+    }
+    told.push_back(asset.id);
+    ++news;
+    if (news <= kNamedMissing) {
+      const std::string problem =
+          "the asset that was here is gone, but " + users_of(asset) +
+          ((asset.documents < 2U) ? " still uses it" : " still use it") +
+          "; bring it back, or choose another asset there";
+      core::log_path_diagnostic(core::LogLevel::Warning, kLogChannel,
+                                asset.path.c_str(), problem.c_str());
+    }
+  }
+  if (news > kNamedMissing) {
+    char message[96] = {};
+    std::snprintf(message, sizeof(message),
+                  "assets that documents still use are gone: %zu more",
+                  news - kNamedMissing);
+    core::log_message(core::LogLevel::Warning, kLogChannel, message);
+  }
+}
+
 /// Catalogues what the cook that wrote `output` made. A file may have another
 /// name since, as one has that was left out when the rest of its source's were
-/// renamed outside, so what the editor keeps by path follows.
+/// renamed outside, so what the editor keeps by path follows. What the source
+/// is no longer cooked to is told at once; what else is gone may only have
+/// moved since the folder was last taken in.
 void take_in_cook(const char *output) noexcept {
   OutsideMoves moves{};
   // A refusal or an identity conflict is logged by path; the cook itself
@@ -106,6 +164,11 @@ void take_in_cook(const char *output) noexcept {
       runtime::editor_catalog_cook(output, &note_outside_move, &moves));
   if (!moves.empty()) {
     follow_outside_moves(moves);
+  }
+  const core::AssetGuid source = content::cook_stamp_source(
+      (std::string(output) + content::kCookStampSuffix).c_str());
+  if (core::asset_guid_is_valid(source)) {
+    tell_missing_assets(&source);
   }
 }
 
@@ -146,6 +209,7 @@ take_in(const std::optional<std::uint64_t> &signature,
   invalidate_source_contents_cache();
   rebuild_index(nowNs);
   leave_deleted_paths();
+  state.missingUntold = true;
   plan_next_look(signature, report, nowNs, core::platform_ticks_ns() - start);
   return report;
 }
@@ -177,6 +241,16 @@ bool look_is_due(std::uint64_t nowNs) noexcept {
   // enough, but for what the author did elsewhere.
   return (state.lookAtNs != 0U) && (nowNs >= state.lookAtNs) && !dragging &&
          !scene_is_playing() && (state.wasAway || session.imports.idle());
+}
+
+/// Whether the folder is, for all the editor knows, as it was last taken in,
+/// and nothing is left that could make a file in it.
+bool is_as_taken_in(std::uint64_t nowNs) noexcept {
+  const EditorSession &session = editor_session();
+  const AssetRefreshState &state = session.assetRefresh;
+  return session.imports.idle() && session.reimport.idle() &&
+         !state.met.has_value() &&
+         ((state.lookAtNs == 0U) || (nowNs < state.lookAtNs));
 }
 
 /// Takes the folder in when an author asked, or when it changed and has
@@ -272,14 +346,19 @@ void update_project_assets(std::uint64_t nowNs) noexcept {
   }
   // While a change settles, an import would unsettle it.
   imports.update(session.reimport, !playing && !state.met.has_value());
+  if (state.missingUntold && is_as_taken_in(nowNs)) {
+    state.missingUntold = false;
+    tell_missing_assets(nullptr);
+  }
 }
 
 namespace {
 
 constexpr core::ConsoleCommandSpec kRefreshSpec{
     "asset_refresh",
-    "Take in the files copied, moved or renamed in the project's asset folder "
-    "outside the editor, now; new sources are imported in the background",
+    "Take in what was copied, moved, renamed or deleted in the project's asset "
+    "folder outside the editor, now, and name the assets that are gone and "
+    "still used; new sources are imported in the background",
     nullptr,
     0U,
     core::ConsoleValueType::Integer,
@@ -314,6 +393,17 @@ void print_failure(const char *why) noexcept {
   core::console_print(line);
 }
 
+/// Prints how many assets documents use though their file is gone, and which.
+void print_missing() {
+  const std::vector<content::MissingAsset> missing =
+      runtime::editor_missing_assets();
+  print_count("missing", missing.size());
+  for (std::size_t i = 0U; i < std::min(missing.size(), kNamedMissing); ++i) {
+    core::console_print(("missing_asset: " + missing[i].path).c_str());
+    core::console_print(("used_by: " + users_of(missing[i])).c_str());
+  }
+}
+
 void refresh_command(const char *const *, int, void *) noexcept {
   if (!has_open_project()) {
     core::console_fail("asset_refresh: no project is open");
@@ -334,6 +424,7 @@ void refresh_command(const char *const *, int, void *) noexcept {
   print_count("unread_folders", report.unread);
   print_count("added", report.added);
   print_count("moved", report.moved);
+  print_missing();
   session.imports.update(session.reimport, !scene_is_playing());
   core::console_return_integer(
       static_cast<std::int64_t>(session.imports.status().left));

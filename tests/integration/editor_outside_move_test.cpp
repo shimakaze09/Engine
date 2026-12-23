@@ -15,7 +15,10 @@
 // - a material that was deleted while it was open, or a model while it was
 //   selected, is not taken for another of its name in the folder its
 //   neighbour went to, then or later, and Save writes the material again where
-//   it was.
+//   it was;
+// - the Log names a deleted file that others use, with the first of them, once
+//   until it is back, and only the first sixteen of many; neither one that
+//   moved nor one that nothing uses is named (#1652).
 // There is no asset packer here, which is said once and stops only imports.
 
 #include <cstdint>
@@ -27,6 +30,7 @@
 #include <new>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "../unit/editor_scene_document_fixture.h"
 #include "editor_asset_documents.h"
@@ -292,6 +296,85 @@ void check_deleted_document() {
                 "one alone");
 }
 
+/// Keeps what is logged of assets in use that are gone.
+void keep_gone_line(engine::core::LogLevel level, const char * /*channel*/,
+                    const char *message, void *userData) noexcept {
+  if ((level == engine::core::LogLevel::Warning) &&
+      (std::strstr(message, "still use") != nullptr)) {
+    static_cast<std::vector<std::string> *>(userData)->emplace_back(message);
+  }
+}
+
+/// A material that two others name as their parent: moved, deleted, put back
+/// and deleted again.
+void check_deleted_in_use(const std::vector<std::string> &gone) {
+  const std::string guid = "6d4b0f2e-93a7-4c15-8e6b-27f1d05a9c38";
+  const std::string plain = "{\"version\": 4}\n";
+  const std::string child = "{\"version\": 4, \"parent\": \"" + guid + "\"}\n";
+  const std::string meta =
+      "{\"schemaVersion\": 1, \"guid\": \"" + guid + "\"}\n";
+  g_tests.check(write_text("yard/base.mat", plain) &&
+                    write_text("yard/base.mat.meta", meta) &&
+                    write_text("yard/box.mat", child) &&
+                    write_text("yard/crate.mat", child) &&
+                    write_text("yard/unused.mat", plain),
+                "copy in a material that two others use, and one of no use");
+  come_back();
+  g_tests.check(rename_outside("yard/base.mat", "yard/stone.mat"),
+                "move the one they use");
+  come_back();
+  g_tests.check(gone.empty(), "one that moved is not said to be gone");
+  g_tests.check(delete_with_sidecar("yard/stone.mat") &&
+                    delete_with_sidecar("yard/unused.mat"),
+                "delete both");
+  come_back();
+  g_tests.check((gone.size() == 1U) &&
+                    (gone[0] ==
+                     "assets/yard/stone.mat: the asset that was here is gone, "
+                     "but assets/yard/box.mat and 1 more still use it; bring "
+                     "it back, or choose another asset there"),
+                "the Log names the one in use, and what uses it");
+  g_tests.check(write_text("yard/other.mat", plain), "copy another one in");
+  come_back();
+  g_tests.check(gone.size() == 1U, "it is not said again");
+  g_tests.check(write_text("yard/stone.mat", plain) &&
+                    write_text("yard/stone.mat.meta", meta),
+                "put it back");
+  come_back();
+  g_tests.check((gone.size() == 1U) && delete_with_sidecar("yard/stone.mat"),
+                "then delete it again");
+  come_back();
+  g_tests.check(gone.size() == 2U, "which is said");
+}
+
+/// Eighteen materials a scene names, all deleted at once.
+void check_many_deleted_in_use(std::vector<std::string> &gone) {
+  std::vector<std::string> names{};
+  std::string scene = "{\"version\": 6, \"used\": [";
+  bool ready = true;
+  for (int i = 10; i < 28; ++i) {
+    names.push_back("shed/m" + std::to_string(i) + ".mat");
+    scene += ((i == 10) ? "\"assets/" : ", \"assets/") + names.back() + "\"";
+    ready = write_text(names.back().c_str(), "{\"version\": 4}\n") && ready;
+  }
+  g_tests.check(ready && write_text("yard/all.scene", scene + "]}\n"),
+                "copy in a scene and what it uses");
+  come_back();
+  gone.clear();
+  for (const std::string &name : names) {
+    ready = delete_with_sidecar(name.c_str()) && ready;
+  }
+  come_back();
+  g_tests.check(
+      ready && (gone.size() == 17U) &&
+          gone[0].starts_with("assets/shed/m10.mat: ") &&
+          (gone[0].find("assets/yard/all.scene still uses it") !=
+           std::string::npos) &&
+          gone[15].starts_with("assets/shed/m25.mat: ") &&
+          (gone[16] == "assets that documents still use are gone: 2 more"),
+      "sixteen are named and the rest counted");
+}
+
 /// OutsideMoves by itself: an asset by name, a folder by what left it, and
 /// nothing for a path that is still there or that nothing explains.
 void check_where_paths_went() {
@@ -354,6 +437,12 @@ void run_checks() {
   check_deleted();
   check_where_paths_went();
   check_deleted_document();
+  std::vector<std::string> gone{};
+  g_tests.check(engine::core::log_register_sink(&keep_gone_line, &gone),
+                "watch the log for what is gone");
+  check_deleted_in_use(gone);
+  check_many_deleted_in_use(gone);
+  engine::core::log_unregister_sink(&keep_gone_line, &gone);
   g_tests.check(packerLines == 1, "the missing packer is said once");
   editor_set_world(nullptr);
   g_tests.check(recent.disarm(), "the real recent-scenes file is untouched");

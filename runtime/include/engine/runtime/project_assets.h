@@ -94,10 +94,10 @@ AssetRefreshReport refresh_project_assets(content::AssetCatalog *catalog,
 /// file of another name since, as one is that was left out when the rest of its
 /// source's files were renamed outside the editor, which the cook ends: its
 /// record goes there, and its loaded entries with it, of which `moved` is told
-/// when given. False
-/// when the stamp cannot be read, or an output was refused or claims an
-/// identity another asset holds; each is logged by path. `database` may be
-/// null for a session with no renderer. Main thread.
+/// when given. Then records again what the source's cooked documents
+/// reference. False when the stamp cannot be read, or an output was refused or
+/// claims an identity another asset holds; each is logged by path. `database`
+/// may be null for a session with no renderer. Main thread.
 bool take_in_cook(content::AssetCatalog *catalog,
                   renderer::AssetDatabase *database, const EngineConfig &config,
                   const char *stampOsPath, AssetMovedCallback moved,

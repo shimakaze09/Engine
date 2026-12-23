@@ -28,6 +28,9 @@
 //   editor cook it over and over;
 // - one copied beside itself, .meta and all, under another name is not cooked,
 //   and leaves the original the assets it has, until its .meta is deleted;
+// - what a model was cooked to, deleted while the model is there, is made
+//   again and not said to be gone; a material its next Reimport no longer makes
+//   is, at once, when a scene uses it (#1652);
 // - a model copied in under the name of one that was deleted is not placed as
 //   that one, whose cooked files are still there, but imported;
 // - a model's folder copied whole, sidecars and cooked files included, leaves
@@ -49,6 +52,7 @@
 #include <initializer_list>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "editor_asset_documents.h"
 #include "editor_asset_move.h"
@@ -597,6 +601,72 @@ void check_name_of_deleted_model(engine::EnginePipeline &pipeline) {
                 "and is with its own once it is imported");
 }
 
+/// Deletes every file in the project's folder `folder` that is named after
+/// `base` but the model and its sidecar.
+bool delete_cooked(const char *folder, const std::string &base) {
+  std::vector<fs::path> cooked{};
+  std::error_code ec{};
+  for (const fs::directory_entry &entry :
+       fs::directory_iterator(in_project(folder), ec)) {
+    const std::string name = entry.path().filename().string();
+    if (name.starts_with(base + ".") && !name.starts_with(base + ".gltf")) {
+      cooked.push_back(entry.path());
+    }
+  }
+  bool deleted = !ec && !cooked.empty();
+  for (const fs::path &file : cooked) {
+    deleted = fs::remove(file, ec) && deleted;
+  }
+  return deleted;
+}
+
+/// A scene that uses a material of a cooked model: the model's cooked files
+/// are deleted, and then the model has that material no more.
+void check_cooked_files_in_use(engine::EnginePipeline &pipeline) {
+  const std::string model = "8c3f6e21-0b9d-4a57-92e4-d1a75f08b6c3";
+  char skin[engine::content::kAssetRefTextLength + 1U] = {};
+  g_tests.check(copy_model_with_materials("room/pump", model) &&
+                    come_back(pipeline) &&
+                    engine::content::format_asset_ref(
+                        {guid_of("room/pump.gltf"),
+                         engine::content::asset_local_id("Skin.mat")},
+                        skin, sizeof(skin)) &&
+                    write_bytes("room/hall.scene",
+                                std::string("{\"version\": 6, \"used\": \"") +
+                                    skin + "\"}") &&
+                    come_back(pipeline),
+                "a scene uses a material of an imported model");
+  LogWatch gone(engine::core::LogLevel::Warning, "still use");
+  g_tests.check(delete_cooked("room", "pump") && come_back(pipeline) &&
+                    exists("room/pump.Skin.mat") && (gone.count() == 0U),
+                "its cooked files, deleted, are made again, and not said to be "
+                "gone");
+
+  const std::string path = in_project("room/pump.gltf").string();
+  std::string text = read_bytes(path);
+  const std::size_t at = text.find("\"Skin\"");
+  g_tests.check(
+      (at != std::string::npos) &&
+          write_bytes("room/pump.gltf", text.replace(at, 6U, "\"Hide\"")) &&
+          editor_session().reimport.request(path.c_str()).has_value() &&
+          settle(pipeline) && exists("room/pump.Hide.mat") &&
+          !exists("room/pump.Skin.mat"),
+      "with the material renamed in the model, Reimport makes "
+      "another");
+  g_tests.check((gone.count() == 1U) &&
+                    gone.is("assets/room/pump.Skin.mat: the asset that was "
+                            "here is gone, but assets/room/hall.scene still "
+                            "uses it; bring it back, or choose another asset "
+                            "there"),
+                "which says at once that the scene used the first");
+  g_tests.check(
+      run("asset_refresh").ok && printed_since(0U, "missing: 1") &&
+          printed_since(0U, "missing_asset: assets/room/pump.Skin.mat") &&
+          printed_since(0U, "used_by: assets/room/hall.scene") &&
+          settle(pipeline) && (gone.count() == 1U),
+      "asset_refresh says so too, and the Log not again");
+}
+
 /// A folder duplicated with all that is in it: the copy of the model has the
 /// original's identity, and so does the copy of its mesh.
 void check_copied_folder(engine::EnginePipeline &pipeline) {
@@ -730,6 +800,7 @@ void check_first_run(engine::EnginePipeline &pipeline) {
   check_renamed_in_part(pipeline);
   check_copied_beside(pipeline);
   check_name_of_deleted_model(pipeline);
+  check_cooked_files_in_use(pipeline);
   check_copied_folder(pipeline);
   check_copied_sources(pipeline);
   check_shared_name(pipeline);

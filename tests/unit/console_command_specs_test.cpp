@@ -10,6 +10,8 @@
 //   what it stored.
 // - Arguments that do not fit a spec are refused before the handler runs,
 //   with the usage line printed.
+// - An Integer argument takes any value its range allows, an entity's id
+//   above a signed 32-bit integer's included (#1651).
 // - A handler reports failure through console_fail, and the completeness
 //   check refuses each kind of incomplete spec, a command registered
 //   without one included.
@@ -32,6 +34,7 @@
 #include <iterator>
 #include <memory>
 #include <new>
+#include <string>
 
 namespace {
 
@@ -278,6 +281,52 @@ void check_arguments_are_checked() noexcept {
   expect(true, "result calls outside a handler do nothing");
 }
 
+/// What spec.wide was last called with.
+char g_wideArgument[32] = {};
+
+void wide_command(const char *const *args, int, void *) noexcept {
+  std::snprintf(g_wideArgument, sizeof(g_wideArgument), "%s", args[1]);
+  engine::core::console_return_integer(0);
+}
+
+constexpr ConsoleArg kWideArgs[] = {
+    {"id", ConsoleValueType::Integer, true, "An id, 1 to 4294967295", true, 1.0,
+     4294967295.0},
+};
+constexpr ConsoleCommandSpec kWideSpec{
+    "spec.wide", "A test command",          kWideArgs,
+    1U,          ConsoleValueType::Integer, "0",
+    false};
+
+void check_an_integer_is_wide() noexcept {
+  expect(engine::core::console_register(kWideSpec, &wide_command, nullptr),
+         "the wide command registers");
+  constexpr const char *kTaken[] = {"1", "2147483647", "2147483648",
+                                    "3640429360", "4294967295"};
+  for (const char *id : kTaken) {
+    const ConsoleResult r = run((std::string("spec.wide ") + id).c_str());
+    if (!r.ok || (std::strcmp(g_wideArgument, id) != 0)) {
+      std::fprintf(stderr, "FAIL: %s was not taken: %s\n", id, r.error);
+      ++g_failures;
+    }
+  }
+  constexpr const char *kRefused[] = {"0",
+                                      "-1",
+                                      "4294967296",
+                                      "9223372036854775807",
+                                      "9223372036854775808",
+                                      "99999999999999999999"};
+  g_wideArgument[0] = '\0';
+  for (const char *id : kRefused) {
+    const ConsoleResult r = run((std::string("spec.wide ") + id).c_str());
+    if (r.ran || (std::strstr(r.error, "is not a valid id") == nullptr) ||
+        (g_wideArgument[0] != '\0')) {
+      std::fprintf(stderr, "FAIL: %s was not refused\n", id);
+      ++g_failures;
+    }
+  }
+}
+
 void check_incomplete_specs_are_refused() noexcept {
   using engine::core::console_spec_is_complete;
   ConsoleCommandSpec spec = kToolSpec;
@@ -342,6 +391,7 @@ int main() {
   check_engine_commands_are_described();
   check_get_and_set_are_typed();
   check_arguments_are_checked();
+  check_an_integer_is_wide();
   check_incomplete_specs_are_refused();
   engine::core::shutdown_console();
   engine::core::shutdown_cvars();

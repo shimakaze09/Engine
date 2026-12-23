@@ -48,7 +48,8 @@ inline constexpr std::size_t kTextureReloadPollSlots = 64U;
 
 /// Checks the next kTextureReloadPollSlots texture records, resuming where
 /// the last call stopped, and reloads each Ready or Failed one whose source
-/// file time differs from the recorded one. One stat per record checked,
+/// file time differs from the recorded one. One whose file is gone stays as
+/// it is, until one with another time is there. One stat per record checked,
 /// and only records the table holds count, so every loaded texture is
 /// checked within ceil(loaded / kTextureReloadPollSlots) calls however
 /// large the table. Editor only: a player's content does not change under

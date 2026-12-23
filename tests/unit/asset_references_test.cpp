@@ -9,6 +9,10 @@
 //   dangling, and logs a document that will not read;
 // - dependents, change notification and the dependency closure follow the
 //   document edges, through a material to its texture;
+// - an asset that documents reference and whose file is gone is found, with
+//   the first document and how many there are, also when another asset has its
+//   path now; one nothing references is not, nor one only a deleted document
+//   did, nor a built-in mesh, nor another mount's (#1652);
 // - a path rewrite replaces exactly the string values its mapper maps,
 //   escaped, never a key or an AssetRef, keeps every other byte, and
 //   refuses text that is not JSON and a mapped path that does not fit.
@@ -261,6 +265,116 @@ void check_index() {
   std::filesystem::remove_all(kRoot, ec);
 }
 
+/// Deletes the file and the sidecar of `relative` under the root.
+bool remove_asset(const char *relative) {
+  std::error_code ec{};
+  const std::string path = std::string(kRoot) + "/" + relative;
+  return std::filesystem::remove(path, ec) &&
+         std::filesystem::remove(path + ".meta", ec);
+}
+
+/// A material that names the texture `guid`.
+std::string material_of(const char *guid) {
+  return std::string("{\"version\": 4, \"textures\": {\"albedo\": \"") + guid +
+         "\"}}";
+}
+
+bool is_missing(const ct::MissingAsset &asset, const char *path,
+                const char *document, std::size_t documents) {
+  return (asset.path == path) && (asset.document == document) &&
+         (asset.documents == documents);
+}
+
+constexpr const char *kTakenGuid = "33333333-0000-4000-8000-000000000001";
+constexpr const char *kTakerGuid = "33333333-0000-4000-8000-000000000002";
+
+/// Two materials of one texture, a scene of a built-in mesh and a script, a
+/// material whose texture's name another texture takes, one that is deleted
+/// with its texture, and a texture nothing uses.
+bool author_missing_tree() {
+  char cube[ct::kAssetRefTextLength + 1U] = {};
+  return ct::format_asset_ref(
+             ct::asset_ref_primary(ct::builtin_asset_guid(
+                 ct::builtin_mesh_path(ct::BuiltinMesh::Cube))),
+             cube, sizeof(cube)) &&
+         author("tex.png", "x", kTextureGuid) &&
+         author("b.mat", material_of(kTextureGuid), kMaterialGuid) &&
+         author("a.mat", material_of(kTextureGuid), kBigGuid) &&
+         author("game.lua", "-- script", kScriptGuid) &&
+         author("level.scene",
+                std::string("{\"version\": 6, \"mesh\": \"") + cube +
+                    "\", \"script\": \"assets/game.lua\"}",
+                kSceneGuid) &&
+         author("taken.png", "x", kTakenGuid) &&
+         author("taker.png", "x", kTakerGuid) &&
+         author("taken.mat", material_of(kTakenGuid),
+                "33333333-0000-4000-8000-000000000003") &&
+         author("old.png", "x", "33333333-0000-4000-8000-000000000004") &&
+         author("old.mat", material_of("33333333-0000-4000-8000-000000000004"),
+                "33333333-0000-4000-8000-000000000005") &&
+         author("unused.png", "x", "33333333-0000-4000-8000-000000000006");
+}
+
+void check_missing() {
+  std::error_code ec{};
+  std::filesystem::remove_all(kRoot, ec);
+  const auto catalog = make_catalog();
+  if (!author_missing_tree() || (catalog == nullptr) ||
+      !engine::core::initialize_vfs() ||
+      !engine::core::mount("assets", kRoot) ||
+      !ct::register_builtin_mesh_record(catalog.get(), ct::BuiltinMesh::Cube) ||
+      !ct::register_mounted_assets(catalog.get(), "assets", kRoot).ok) {
+    g_tests.fail("author, mount and catalogue the tree");
+    return;
+  }
+  const auto take_in = [&catalog]() {
+    static_cast<void>(
+        ct::register_mounted_assets(catalog.get(), "assets", kRoot));
+    static_cast<void>(ct::index_catalogued_documents(catalog.get()));
+    return ct::find_missing_assets(*catalog, "assets");
+  };
+  g_tests.check(take_in().empty(), "with every file there none is missing");
+  g_tests.check(remove_asset("tex.png") && remove_asset("game.lua") &&
+                    remove_asset("old.png") && remove_asset("old.mat") &&
+                    remove_asset("unused.png") && remove_asset("taken.png"),
+                "delete a script and textures, one with the material that "
+                "used it");
+  const std::string root = std::string(kRoot) + "/";
+  std::filesystem::rename(root + "taker.png", root + "taken.png", ec);
+  std::filesystem::rename(root + "taker.png.meta", root + "taken.png.meta", ec);
+  g_tests.check(!ec, "give one of them the name of another texture");
+  const std::vector<ct::MissingAsset> missing = take_in();
+  g_tests.check(
+      (missing.size() == 3U) &&
+          is_missing(missing[0], "assets/game.lua", "assets/level.scene", 1U) &&
+          is_missing(missing[1], "assets/taken.png", "assets/taken.mat", 1U) &&
+          is_missing(missing[2], "assets/tex.png", "assets/a.mat", 2U),
+      "what documents still use is missing, by the path it had, each "
+      "with the first of its documents, and nothing else is");
+  g_tests.check(
+      (missing.size() == 3U) &&
+          (missing[2].id == ct::make_asset_id_from_path("assets/tex.png")),
+      "under the id it is known by");
+
+  ct::AssetGuid texture{};
+  ct::AssetGuid taker{};
+  static_cast<void>(ct::parse_asset_guid(kTextureGuid, &texture));
+  static_cast<void>(ct::parse_asset_guid(kTakerGuid, &taker));
+  const std::vector<ct::MissingAsset> own =
+      ct::find_missing_assets(*catalog, "assets", &texture);
+  g_tests.check((own.size() == 1U) && (own[0].path == "assets/tex.png") &&
+                    ct::find_missing_assets(*catalog, "assets", &taker).empty(),
+                "of one source's assets only its own are looked at");
+  g_tests.check(ct::find_missing_assets(*catalog, "asset").empty() &&
+                    ct::find_missing_assets(*catalog, nullptr).empty(),
+                "nor are those of another mount");
+  g_tests.check(author("tex.png", "x", kTextureGuid) &&
+                    (take_in().size() == 2U),
+                "one whose file is back is not missing any more");
+  engine::core::shutdown_vfs();
+  std::filesystem::remove_all(kRoot, ec);
+}
+
 constexpr const char *kRefText = "22222222-0000-4000-8000-000000000001";
 
 /// Maps "assets/a/x.lua" to "assets/b/x.lua", "assets/q.lua" to a path
@@ -332,6 +446,7 @@ int main() {
   check_scanner();
   check_table();
   check_index();
+  check_missing();
   check_rewrite();
   engine::core::shutdown_logging();
   return g_tests.finish("asset references");

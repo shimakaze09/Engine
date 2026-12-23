@@ -5,7 +5,8 @@
 // from it, and the caller is told where it went, also for files that took one
 // another's names; so do the outputs of a model that were renamed with it, or
 // after it by its next cook; a document read before the asset it names arrived
-// references it afterwards, and a deleted one nothing; files that cannot be
+// references it afterwards, and a deleted one nothing; what a cook wrote
+// references what it names now; files that cannot be
 // given an identity are named, up to a limit; a folder that cannot be read is
 // named once and leaves out itself; and without a project, or a folder to
 // walk, nothing is touched.
@@ -470,6 +471,59 @@ void test_a_deleted_document_names_nothing() {
                 "once it is deleted it does not, and nothing is said of it");
 }
 
+/// Writes the stamp of a cook of `model` that made `outputs` beside the mesh
+/// hero.mesh, and takes that cook in.
+bool take_in_hero(const Project &project, const ct::AssetGuid &model,
+                  std::initializer_list<const char *> outputs) {
+  const std::string stamp = (project.root / "hero.mesh.cookstamp").string();
+  return project.write("hero.mesh.cookstamp",
+                       engine::tests::asset_stamp_text(model, outputs)) &&
+         rt::take_in_cook(project.catalog.get(), nullptr, project.config,
+                          stamp.c_str(), nullptr, nullptr);
+}
+
+/// A model whose next cook gives its material a parent, and whose one after
+/// that makes no material (#1652).
+void test_a_cook_says_what_its_documents_name() {
+  const Project project{};
+  const std::unique_ptr<er::AssetDatabase> database(new (std::nothrow)
+                                                        er::AssetDatabase());
+  ct::AssetGuid model{};
+  const ct::AssetId skin =
+      load_cooked_material(project, database.get(), &model);
+  ct::AssetSidecar parent{};
+  parent.guid = ct::generate_asset_guid();
+  char named[ct::kAssetRefTextLength + 1U] = {};
+  if ((skin == ct::kInvalidAssetId) ||
+      !ct::format_asset_ref(ct::asset_ref_primary(parent.guid), named,
+                            sizeof(named)) ||
+      !project.write("base.mat", "{\"version\": 4}") ||
+      !ct::write_asset_sidecar((project.root / "base.mat").string().c_str(),
+                               parent) ||
+      !project.refresh().ok) {
+    g_tests.fail("a cooked model and another material could be taken in");
+    return;
+  }
+  const ct::AssetMetadata *base = project.record("assets/base.mat");
+  const ct::AssetId id = (base != nullptr) ? base->assetId : 0U;
+  ct::AssetId users[2] = {};
+  g_tests.check(
+      project.write("hero.Skin.mat", std::string("{\"version\": 4, "
+                                                 "\"parent\": \"") +
+                                         named + "\"}") &&
+          take_in_hero(project, model, {"hero.mesh", "hero.Skin.mat"}) &&
+          (ct::find_asset_referrers(project.catalog.get(), id, users, 2U) ==
+           1U) &&
+          (users[0] == skin),
+      "what a cook wrote references what it names, before the next refresh");
+  std::error_code ec{};
+  g_tests.check(fs::remove(project.root / "hero.Skin.mat", ec) &&
+                    take_in_hero(project, model, {"hero.mesh"}) &&
+                    (ct::find_asset_referrers(project.catalog.get(), id,
+                                              nullptr, 0U) == 0U),
+                "and what it no longer makes, nothing");
+}
+
 void test_failures_are_named_up_to_a_limit() {
   const Project project{};
   bool written = project.catalog != nullptr;
@@ -545,6 +599,7 @@ int main() {
   test_an_unreadable_folder_is_named_once();
   test_a_document_names_what_arrives_later();
   test_a_deleted_document_names_nothing();
+  test_a_cook_says_what_its_documents_name();
   test_failures_are_named_up_to_a_limit();
   test_nothing_without_a_project();
   engine::core::shutdown_vfs();

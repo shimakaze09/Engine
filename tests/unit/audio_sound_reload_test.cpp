@@ -2,8 +2,9 @@
 // module: a sound whose file changes decodes again under the same handle,
 // its voices stop between the two hooks (the first seeing them still
 // sounding), a file that no longer decodes keeps the old sound and its
-// voices, an unchanged file decodes nothing, a stale handle is refused,
-// and one poll checks at most kSoundReloadPollSlots loaded sounds.
+// voices, an unchanged file decodes nothing, nor does one that is gone or
+// came back as it was (#1652), a stale handle is refused, and one poll
+// checks at most kSoundReloadPollSlots loaded sounds.
 
 #include "engine/audio/audio.h"
 
@@ -125,6 +126,38 @@ void check_reload(engine::tests::TestContext &ctx, const fs::path &scratch) {
   ctx.check(!au::reload_sound(sound, hooks), "a stale handle is refused");
 }
 
+/// EXPECTATION (#1652): a sound whose file was moved away plays on, and is
+/// decoded again only once a file with another time is there. On base the
+/// missing file counted as an edit, and its decode failed with an error.
+void check_gone(engine::tests::TestContext &ctx, const fs::path &scratch) {
+  std::error_code ec;
+  const fs::path file = scratch / "gone.wav";
+  const fs::path away = scratch / "away.wav";
+  ctx.check(write_wav(file, 220U, 440U, 100), "write a sound");
+  const au::SoundHandle sound = au::load_sound("reload/gone.wav");
+  au::VoiceDesc loop{};
+  loop.params.loop = true;
+  const au::VoiceHandle voice = au::play_voice(sound, loop);
+  const std::size_t decodes = au::audio_decoder_opens();
+  const au::SoundReloadHooks none{};
+  fs::rename(file, away, ec);
+  ctx.check(!ec && (au::poll_sound_changes(none) == 0U) &&
+                (au::audio_decoder_opens() == decodes) &&
+                au::voice_active(voice),
+            "a sound whose file is gone plays on and is not decoded");
+  fs::rename(away, file, ec);
+  ctx.check(!ec && (au::poll_sound_changes(none) == 0U) &&
+                (au::audio_decoder_opens() == decodes),
+            "nor is it once the same file is back");
+  fs::remove(file, ec);
+  ctx.check(!ec && (au::poll_sound_changes(none) == 0U) &&
+                write_wav(file, 330U, 330U * 4U, 100, 2U),
+            "another file takes its place");
+  touch_later(file, 2);
+  ctx.check(au::poll_sound_changes(none) == 1U, "and that one is loaded");
+  au::unload_sound(sound);
+}
+
 void check_poll_bound(engine::tests::TestContext &ctx, const fs::path &scratch) {
   constexpr std::size_t kCount = au::kSoundReloadPollSlots + 4U;
   au::SoundHandle sounds[kCount] = {};
@@ -174,6 +207,7 @@ int main() {
     ctx.skip("sound reload (no audio device)");
   } else {
     check_reload(ctx, scratch);
+    check_gone(ctx, scratch);
     check_poll_bound(ctx, scratch);
     au::shutdown_audio();
   }

@@ -561,7 +561,8 @@ std::int64_t texture_input_write_time(const char *virtualPath) noexcept {
   }
   const std::int64_t image = core::vfs_file_mtime(virtualPath);
   char osPath[1024] = {};
-  if (!core::vfs_resolve_os_path(virtualPath, osPath, sizeof(osPath))) {
+  if ((image == 0) ||
+      !core::vfs_resolve_os_path(virtualPath, osPath, sizeof(osPath))) {
     return image;
   }
   // The texture's settings live in its own sidecar or an enclosing

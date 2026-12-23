@@ -8,7 +8,10 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "engine/content/asset_identity.h"
 #include "engine/core/diagnostic.h"
@@ -160,30 +163,30 @@ void collect_target(const DocumentReference &reference,
   targets.ids[targets.count++] = id;
 }
 
-/// Reads and indexes one document record, adding to `report`.
-void index_one(AssetCatalog *catalog, const AssetMetadata &document,
-               const RefResolver &resolver, DocumentTargets &targets,
-               DocumentIndexReport *report) noexcept {
+/// Reads and indexes one document record, adding to `report`. Returns why
+/// references of it are left out, to read after its path, or null; static
+/// storage.
+const char *index_one(AssetCatalog *catalog, const AssetMetadata &document,
+                      const RefResolver &resolver, DocumentTargets &targets,
+                      DocumentIndexReport *report) noexcept {
   const AssetId documentId = document.assetId;
   const char *path = document.filePath.data();
   // The catalog keeps the record of a file that was deleted.
   if (!core::vfs_file_exists(path)) {
     static_cast<void>(
         set_document_references(catalog, documentId, nullptr, 0U));
-    return;
+    return nullptr;
   }
   void *data = nullptr;
   std::size_t size = 0U;
   const core::Status read = core::vfs_read_binary_bounded(
       path, kMaxReferencingDocumentBytes, &data, &size);
   if (!read.succeeded()) {
-    core::log_path_diagnostic(core::LogLevel::Warning, kLogChannel, path,
-                              "the document could not be read, or is larger "
-                              "than 4 MB, so its references are not indexed");
     static_cast<void>(
         set_document_references(catalog, documentId, nullptr, 0U));
     ++report->failed;
-    return;
+    return "the document could not be read, or is larger than 4 MB, so its "
+           "references are not indexed";
   }
   targets.resolver = &resolver;
   targets.count = 0U;
@@ -193,28 +196,71 @@ void index_one(AssetCatalog *catalog, const AssetMetadata &document,
       static_cast<const char *>(data), size, &collect_target, &targets);
   core::vfs_free(data);
   if (!scanned) {
-    core::log_path_diagnostic(core::LogLevel::Warning, kLogChannel, path,
-                              "the document is not JSON, so its references "
-                              "are not indexed");
     static_cast<void>(
         set_document_references(catalog, documentId, nullptr, 0U));
     ++report->failed;
-    return;
-  }
-  if (targets.dropped > 0U) {
-    core::log_path_diagnostic(core::LogLevel::Warning, kLogChannel, path,
-                              "the document references more distinct assets "
-                              "than one document's index holds (4096); the "
-                              "rest are not indexed");
+    return "the document is not JSON, so its references are not indexed";
   }
   if (!set_document_references(catalog, documentId, targets.ids,
                                targets.count)) {
     ++report->failed;
-    return;
+    return nullptr;
   }
   ++report->documents;
   report->references += targets.count;
   report->dangling += targets.dangling;
+  return (targets.dropped > 0U)
+             ? "the document references more distinct assets than one "
+               "document's index holds (4096); the rest are not indexed"
+             : nullptr;
+}
+
+/// index_one for the catalogued document `document`, if it is of a kind that
+/// references assets.
+const char *index_document(AssetCatalog *catalog, AssetId document,
+                           DocumentIndexReport *report) noexcept {
+  const AssetMetadata *record = find_asset_metadata(catalog, document);
+  if ((record == nullptr) || !asset_kind_references_assets(record->typeTag)) {
+    return nullptr;
+  }
+  std::unique_ptr<DocumentTargets> targets(new (std::nothrow)
+                                               DocumentTargets());
+  if (targets == nullptr) {
+    ++report->failed;
+    return nullptr;
+  }
+  RefResolver resolver{};
+  resolver.catalog = catalog;
+  // Copied: indexing writes the reference table, never the records, but
+  // the record is read after the document's bytes are.
+  const AssetMetadata copy = *record;
+  return index_one(catalog, copy, resolver, *targets, report);
+}
+
+/// Logs what index_one returned for the document at `path`.
+void log_unindexed(const char *path, const char *why) noexcept {
+  if (why != nullptr) {
+    core::log_path_diagnostic(core::LogLevel::Warning, kLogChannel, path, why);
+  }
+}
+
+/// The path of the first document, in byte order, that references `target`;
+/// `count` is set to how many do.
+std::string first_referrer(const AssetCatalog &catalog, AssetId target,
+                           std::size_t *count) {
+  std::vector<AssetId> documents(
+      find_asset_referrers(&catalog, target, nullptr, 0U));
+  *count = find_asset_referrers(&catalog, target, documents.data(),
+                                documents.size());
+  std::string first{};
+  for (const AssetId document : documents) {
+    const AssetMetadata *record = find_asset_metadata(&catalog, document);
+    if ((record != nullptr) &&
+        (first.empty() || (first > record->filePath.data()))) {
+      first = record->filePath.data();
+    }
+  }
+  return first;
 }
 
 } // namespace
@@ -338,6 +384,41 @@ std::size_t find_asset_referrers(const AssetCatalog *catalog, AssetId target,
   return found;
 }
 
+std::vector<MissingAsset> find_missing_assets(const AssetCatalog &catalog,
+                                              const char *mountPrefix,
+                                              const AssetGuid *source) {
+  std::vector<MissingAsset> missing{};
+  if (mountPrefix == nullptr) {
+    return missing;
+  }
+  std::vector<AssetId> targets(catalog.referenceCount);
+  for (std::size_t i = 0U; i < targets.size(); ++i) {
+    targets[i] = catalog.references[i].target;
+  }
+  std::sort(targets.begin(), targets.end());
+  targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+  const std::string prefix = std::string(mountPrefix) + "/";
+  for (const AssetId target : targets) {
+    const AssetMetadata *record = find_asset_metadata(&catalog, target);
+    if ((record == nullptr) ||
+        ((source != nullptr) && (record->ref.guid != *source)) ||
+        !std::string_view(record->filePath.data()).starts_with(prefix) ||
+        core::vfs_file_exists(record->filePath.data())) {
+      continue;
+    }
+    MissingAsset asset{};
+    asset.id = target;
+    asset.path = last_found_path(*record);
+    asset.document = first_referrer(catalog, target, &asset.documents);
+    missing.push_back(std::move(asset));
+  }
+  std::sort(missing.begin(), missing.end(),
+            [](const MissingAsset &a, const MissingAsset &b) {
+              return a.path < b.path;
+            });
+  return missing;
+}
+
 std::size_t collect_asset_closure(const AssetCatalog *catalog, AssetId root,
                                   AssetId *outIds,
                                   std::size_t maxIds) noexcept {
@@ -412,23 +493,26 @@ std::size_t collect_asset_closure(const AssetCatalog *catalog, AssetId root,
 DocumentIndexReport index_document_references(AssetCatalog *catalog,
                                               AssetId document) noexcept {
   DocumentIndexReport report{};
-  const AssetMetadata *record = find_asset_metadata(catalog, document);
-  if ((record == nullptr) || !asset_kind_references_assets(record->typeTag)) {
-    return report;
+  const char *why = index_document(catalog, document, &report);
+  if (why != nullptr) {
+    log_unindexed(find_asset_metadata(catalog, document)->filePath.data(), why);
   }
-  std::unique_ptr<DocumentTargets> targets(new (std::nothrow)
-                                               DocumentTargets());
-  if (targets == nullptr) {
-    ++report.failed;
-    return report;
-  }
-  RefResolver resolver{};
-  resolver.catalog = catalog;
-  // Copied: indexing writes the reference table, never the records, but
-  // the record is read after the document's bytes are.
-  const AssetMetadata copy = *record;
-  index_one(catalog, copy, resolver, *targets, &report);
   return report;
+}
+
+void index_cooked_documents(AssetCatalog *catalog,
+                            const AssetGuid &source) noexcept {
+  if (!core::asset_guid_is_valid(source)) {
+    return;
+  }
+  DocumentIndexReport report{};
+  const std::size_t records = asset_catalog_record_count(catalog);
+  for (std::size_t i = 0U; i < records; ++i) {
+    const AssetMetadata *record = asset_catalog_record(catalog, i);
+    if ((record != nullptr) && (record->ref.guid == source)) {
+      static_cast<void>(index_document(catalog, record->assetId, &report));
+    }
+  }
 }
 
 DocumentIndexReport index_catalogued_documents(AssetCatalog *catalog) noexcept {
@@ -468,7 +552,8 @@ DocumentIndexReport index_catalogued_documents(AssetCatalog *catalog) noexcept {
     const AssetMetadata *record = asset_catalog_record(catalog, i);
     if ((record != nullptr) && asset_kind_references_assets(record->typeTag)) {
       const AssetMetadata copy = *record;
-      index_one(catalog, copy, resolver, *targets, &report);
+      log_unindexed(copy.filePath.data(),
+                    index_one(catalog, copy, resolver, *targets, &report));
     }
   }
   char message[160] = {};
