@@ -4,12 +4,14 @@
 engine_add_module_library(engine_content
     SOURCES
     src/asset_catalog.cpp
+    src/asset_identification.cpp
     src/asset_identity.cpp
     src/asset_provenance.cpp
     src/asset_ref_json.cpp
     src/asset_references.cpp
     src/asset_reference_rewrite.cpp
     src/asset_sidecar.cpp
+    src/content_signature.cpp
     src/document_mark.cpp
     src/import_settings_resolve.cpp
     src/project_document.cpp

@@ -24,6 +24,7 @@
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_type_table.h"
+#include "engine/content/content_walk.h"
 #include "engine/content/cook_contract.h"
 #include "engine/core/atomic_file.h"
 #include "engine/core/file_read.h"
@@ -539,22 +540,28 @@ bool source_names_dependencies(const MovePlan &plan, const fs::path &stamp) {
 /// left behind by a dependency that moves is always refused, since
 /// nothing rewrites it.
 bool check_dependencies(MovePlan *plan, const fs::path &root) {
-  std::error_code ec{};
-  for (fs::recursive_directory_iterator it(root, ec), end; !ec && (it != end);
-       it.increment(ec)) {
+  std::vector<fs::path> stamps{};
+  static_cast<void>(
+      content::walk_content(root, [&stamps](const content::WalkedPath &path) {
+        if (!path.folder &&
+            has_suffix(path.entry.path(), content::kCookStampSuffix)) {
+          stamps.push_back(path.entry.path());
+        }
+        return true;
+      }));
+  for (const fs::path &stamp : stamps) {
     StampFiles named{};
-    if (!has_suffix(it->path(), content::kCookStampSuffix) ||
-        !read_stamp_files(it->path(), &named)) {
+    if (!read_stamp_files(stamp, &named)) {
       continue;
     }
-    const bool stampMoves = plan->carried.count(normal(it->path())) != 0U;
+    const bool stampMoves = plan->carried.count(normal(stamp)) != 0U;
     for (const DependencyDigest &dependency : named.dependencies) {
       const bool dependencyMoves =
           plan->carried.count(normal(dependency.path)) != 0U;
       if ((stampMoves != dependencyMoves) &&
-          named_relatively(it->path(), dependency.path) &&
-          (dependencyMoves || source_names_dependencies(*plan, it->path()))) {
-        plan->refusal = it->path().generic_string() + " names " +
+          named_relatively(stamp, dependency.path) &&
+          (dependencyMoves || source_names_dependencies(*plan, stamp))) {
+        plan->refusal = stamp.generic_string() + " names " +
                         fs::path(dependency.path).generic_string() +
                         " relative to itself, and only one of them would "
                         "move; move them together";

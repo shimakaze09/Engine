@@ -1,6 +1,7 @@
-// Cooked-asset fixtures shared by the tests that exercise the generation
-// gate: a minimal valid cooked mesh, the packer's output-manifest hash,
-// and a cook stamp written from OUTPUT lines.
+// Cooked-asset fixtures shared by the tests: for the generation gate a minimal
+// valid cooked mesh, the packer's output-manifest hash and a cook stamp
+// written from OUTPUT lines, and for what a project's stamps say of its files
+// one that gives outputs their identities.
 
 #pragma once
 
@@ -9,7 +10,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
+#include <string>
 
+#include "engine/content/asset_identity.h"
 #include "engine/content/cook_contract.h"
 #include "engine/core/hash.h"
 #include "engine/core/mesh_asset.h"
@@ -121,6 +125,25 @@ inline bool write_certifying_stamp(const char *meshPath) noexcept {
   std::snprintf(outputs, sizeof(outputs), "OUTPUT %016llx %s\n",
                 static_cast<unsigned long long>(meshHash), meshPath);
   return write_stamp(meshPath, outputs);
+}
+
+/// The stamp of a finished cook of the source `source` whose outputs, beside
+/// it, are `names`, each "<what they are all named after>.<sub-name>".
+inline std::string asset_stamp_text(const engine::core::AssetGuid &source,
+                                    std::initializer_list<const char *> names) {
+  char guid[engine::content::kAssetGuidTextLength + 1U] = {};
+  static_cast<void>(
+      engine::content::format_asset_guid(source, guid, sizeof(guid)));
+  std::string text = "SCHEMA " +
+                     std::to_string(engine::content::kCookStampSchema) +
+                     "\nSOURCE_GUID " + guid + "\n";
+  for (const std::string name : names) {
+    const std::uint64_t localId =
+        engine::content::asset_local_id(name.c_str() + name.find('.') + 1U);
+    text += std::string("ASSET ") + engine::core::hex_u64(localId).text + " " +
+            name + "\n";
+  }
+  return text;
 }
 
 /// Removes the mesh and its stamp.

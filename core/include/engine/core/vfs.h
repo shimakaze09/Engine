@@ -73,6 +73,11 @@ bool os_directory_exists(const char *osPath) noexcept;
 /// True when the OS path (not a virtual one) names an existing file that
 /// is not a directory; false for null or empty. No allocation.
 bool os_file_exists(const char *osPath) noexcept;
+/// True when another program still has the file at the OS path open to write
+/// it, or lets nobody else read it, as one that copies the file there does
+/// until it has it whole. Only Windows can tell: false on every other
+/// system, and for a path that is no file. No allocation.
+bool os_file_is_being_written(const char *osPath) noexcept;
 
 /// Size in bytes of the regular file the virtual path resolves to; false
 /// when the path does not resolve or names something other than a regular

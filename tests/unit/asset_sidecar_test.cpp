@@ -7,17 +7,18 @@
 // mesh's importAllPrimitives written only when off and primitivesAsSections
 // only when on, and refused when not a boolean), a
 // folder's one block per type (the bytes, a round trip, a refusal per
-// malformed form), the
-// atomic write refusing a nil identity, keys a newer build wrote surviving
-// an older build's rewrite (and being named on read), and — the
-// part that matters most — each read failure reporting which failure it was, so
-// no caller can mistake "could not read the identity" for "there is no identity
-// yet" and mint a new one over the top of a live asset.
+// malformed form), the atomic write refusing a nil identity, a first
+// sidecar never replacing one that is there by then, keys a newer build
+// wrote surviving an older build's rewrite (and being named on read), and —
+// the part that matters most — each read failure reporting which failure it
+// was, so no caller can mistake "could not read the identity" for "there is
+// no identity yet" and mint a new one over the top of a live asset.
 
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -730,6 +731,44 @@ void test_write_refuses_nil(engine::tests::TestContext &ctx) noexcept {
             "the refused write left the previous identity intact");
 }
 
+/// A copy brings an asset's own sidecar a moment after the asset, when an
+/// import may be about to give it a new one.
+void test_create_replaces_nothing(engine::tests::TestContext &ctx) noexcept {
+  const std::string asset = root_path("created.gltf");
+  ct::AssetSidecar first{};
+  first.guid = ct::generate_asset_guid();
+  ct::AssetSidecar read{};
+  ctx.check(write_text(asset, "x") &&
+                (ct::create_asset_sidecar(asset.c_str(), first) ==
+                 ct::SidecarCreateResult::Created) &&
+                (ct::read_asset_sidecar(asset.c_str(), &read) ==
+                 ct::SidecarReadResult::Ok) &&
+                (read.guid == first.guid),
+            "an asset without a sidecar is given one");
+  ct::AssetSidecar second{};
+  second.guid = ct::generate_asset_guid();
+  for (const char *there : {"", "{ not a sidecar"}) {
+    if (there[0] != '\0') {
+      ctx.check(write_text(asset + ".meta", there), "damage the sidecar");
+    }
+    std::string before{};
+    std::string after{};
+    ctx.check(read_text(asset + ".meta", &before) &&
+                  (ct::create_asset_sidecar(asset.c_str(), second) ==
+                   ct::SidecarCreateResult::AlreadyThere) &&
+                  read_text(asset + ".meta", &after) && (before == after),
+              "one that is there stays as it is, whatever it holds");
+  }
+  const std::string other = root_path("created_nil.gltf");
+  ctx.check((ct::create_asset_sidecar(other.c_str(), ct::AssetSidecar{}) ==
+             ct::SidecarCreateResult::Failed) &&
+                !std::filesystem::exists(other + ".meta"),
+            "one without an identity is not made");
+  ctx.check(ct::create_asset_sidecar(root_path("none/late.gltf").c_str(),
+                                     second) == ct::SidecarCreateResult::Failed,
+            "nor is one in a folder that is gone");
+}
+
 void test_local_ids(engine::tests::TestContext &ctx) noexcept {
   // One source here produces a mesh, a skeleton and three clips, so a
   // reference needs the sub-asset's name as well as the source's GUID.
@@ -886,6 +925,7 @@ int main() {
   test_unknown_keys_survive_a_rewrite(ctx);
   engine::core::log_unregister_sink(&note_warning, nullptr);
   test_write_refuses_nil(ctx);
+  test_create_replaces_nothing(ctx);
   test_local_ids(ctx);
 
   std::filesystem::remove_all(kRoot, ec);

@@ -113,4 +113,20 @@ SidecarReadResult read_asset_sidecar(const char *assetOsPath,
 bool write_asset_sidecar(const char *assetOsPath,
                          const AssetSidecar &sidecar) noexcept;
 
+/// What create_asset_sidecar did.
+enum class SidecarCreateResult : std::uint8_t {
+  Created,
+  /// One is there already, and was left as it is, whatever it holds.
+  AlreadyThere,
+  /// Nothing was written, for a reason write_asset_sidecar fails for.
+  Failed,
+};
+
+/// write_asset_sidecar for an asset that has none: it looks once more when
+/// only the rename is left, so a sidecar another program put there meanwhile,
+/// as a copy of the asset does a moment after the asset, is kept. Call it
+/// only from an import.
+SidecarCreateResult create_asset_sidecar(const char *assetOsPath,
+                                         const AssetSidecar &sidecar) noexcept;
+
 } // namespace engine::content

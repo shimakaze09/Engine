@@ -704,7 +704,7 @@ bool write_metadata_file(
   writer.write_bool("generateNormals", importSettings.generateNormals);
   // Only when on, so a .cookmeta of a cook with it off, as every cook was
   // before the setting, is unchanged, and its absence always means off
-  // (init_meta.cpp recovers it so).
+  // (content::identify_assets recovers it so).
   if (importSettings.importAllPrimitives) {
     writer.write_bool("importAllPrimitives", true);
   }

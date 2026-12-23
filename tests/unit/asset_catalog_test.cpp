@@ -707,6 +707,57 @@ void test_cook_dependencies_become_edges() noexcept {
   std::filesystem::remove_all(kDepRoot, ec);
 }
 
+/// A glTF may name a texture in other letters than its file has, which a
+/// file system that folds case opens all the same: the edge is to the
+/// texture's own record, under the spelling the walk catalogued it by.
+/// Nothing to hold where such a name opens no file, or where the platform
+/// does not answer with the file's own.
+void test_a_dependency_takes_its_files_spelling() noexcept {
+  using engine::content::AssetId;
+  constexpr const char *kDepRoot = "asset_catalog_spelling_root";
+
+  std::error_code ec{};
+  std::filesystem::remove_all(kDepRoot, ec);
+  const std::filesystem::path root(kDepRoot);
+  if (!write_file(root / "props/coin.gltf") ||
+      !write_file(root / "props/coin.mesh") ||
+      !write_file(root / "textures/coin.png")) {
+    g_tests.fail("the dependency tree could be written");
+    return;
+  }
+  const std::filesystem::path found =
+      std::filesystem::canonical(root / "Textures" / "COIN.png", ec);
+  if (!ec && (found.filename() == "coin.png")) {
+    const engine::content::AssetGuid coin = identify(root, "props/coin.gltf");
+    static_cast<void>(identify(root, "textures/coin.png"));
+    const bool stamped =
+        write_stamp(root, "props/coin.mesh.cookstamp", coin, {"coin.mesh"});
+    {
+      std::ofstream out(root / "props/coin.mesh.cookstamp",
+                        std::ios::binary | std::ios::app);
+      out << "DEP_HASH 0000000000000001 ../Textures/COIN.png\n";
+    }
+    std::unique_ptr<engine::content::AssetCatalog> store(
+        new (std::nothrow) engine::content::AssetCatalog());
+    AssetId deps[engine::content::AssetMetadata::kMaxDependencies] = {};
+    check(stamped && (store != nullptr) &&
+              engine::content::register_mounted_assets(store.get(), kPrefix,
+                                                       kDepRoot)
+                  .ok &&
+              (engine::content::get_dependencies(
+                   store.get(),
+                   engine::content::make_asset_id_from_path(
+                       "kit/props/coin.mesh"),
+                   deps,
+                   engine::content::AssetMetadata::kMaxDependencies) == 1U) &&
+              (deps[0] == engine::content::make_asset_id_from_path(
+                              "kit/textures/coin.png")),
+          "a cook that read a texture under other letters depends on the "
+          "texture's record");
+  }
+  std::filesystem::remove_all(kDepRoot, ec);
+}
+
 /// A project past the old 4096-record table mounts whole (#696): more
 /// authored files than that, and more cooked outputs than one provenance
 /// index used to hold, each registered and each resolving, the cooked ones
@@ -1029,6 +1080,7 @@ int main() {
   test_identity_survives_relocation();
   test_identity_validation_fails_closed();
   test_cook_dependencies_become_edges();
+  test_a_dependency_takes_its_files_spelling();
   test_large_project_mounts_whole();
   test_labels_become_tags();
   test_identity_claimed_across_mounts();

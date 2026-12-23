@@ -535,9 +535,37 @@ engine_add_test_executable(engine_unit_asset_catalog_relocate
     engine_content
 )
 
+engine_add_test_executable(engine_unit_asset_provenance
+    SOURCES
+    asset_provenance_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_asset_identification
+    SOURCES
+    asset_identification_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_content_signature
+    SOURCES
+    content_signature_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_document_mark
     SOURCES
     document_mark_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_content_walk
+    SOURCES
+    content_walk_test.cpp
     PRIVATE_DEPS
     engine_content
 )

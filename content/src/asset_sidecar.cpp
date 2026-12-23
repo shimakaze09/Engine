@@ -13,6 +13,7 @@
 #include "engine/core/file_read.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
+#include "engine/core/vfs.h"
 
 namespace engine::content {
 namespace {
@@ -664,22 +665,29 @@ void append_carried_members(SidecarText &text, const char *path,
       parser, *parser.root(), tracker, carry, &text));
 }
 
-} // namespace
+/// A sidecar's text, in a buffer the next one composed takes; `size` is 0
+/// when it could not be composed.
+struct SidecarDocument final {
+  const char *text = nullptr;
+  std::size_t size = 0U;
+};
 
-bool write_asset_sidecar(const char *assetOsPath,
-                         const AssetSidecar &sidecar) noexcept {
-  char path[1024] = {};
-  if (!asset_sidecar_path(assetOsPath, path, sizeof(path))) {
-    return false;
+/// Composes the sidecar of the asset at `assetOsPath`, whose own path goes
+/// into `path`. Logs why it could not.
+SidecarDocument compose_sidecar(const char *assetOsPath,
+                                const AssetSidecar &sidecar, char *path,
+                                std::size_t pathSize) noexcept {
+  if (!asset_sidecar_path(assetOsPath, path, pathSize)) {
+    return {};
   }
   if (!asset_guid_is_valid(sidecar.guid)) {
     log_sidecar_problem(path, "was not written: a sidecar must carry a real "
                               "identity, and this one is nil");
-    return false;
+    return {};
   }
   char guidText[kAssetGuidTextLength + 1U] = {};
   if (!format_asset_guid(sidecar.guid, guidText, sizeof(guidText))) {
-    return false;
+    return {};
   }
   const ImportSettingsKind kind = settings_kind_of(assetOsPath);
   if (!sidecar.folder &&
@@ -688,7 +696,7 @@ bool write_asset_sidecar(const char *assetOsPath,
        (sidecar.hasAudioImport && (kind != ImportSettingsKind::Audio)))) {
     log_sidecar_problem(path, "was not written: it carries import settings "
                               "for another type of asset");
-    return false;
+    return {};
   }
 
   // Hand-built rather than routed through JsonWriter: the whole point of
@@ -705,22 +713,58 @@ bool write_asset_sidecar(const char *assetOsPath,
   }
   append_import_blocks(text, sidecar);
   if (!append_labels(text, sidecar.labels, path)) {
-    return false;
+    return {};
   }
   append_carried_members(text, path, kind);
   text.append("%s", "\n}\n");
   if (text.written <= 0) {
     log_sidecar_problem(path, "was not written: it would not fit in a "
                               "sidecar; the previous one is left as it was");
+    return {};
+  }
+  return SidecarDocument{document, static_cast<std::size_t>(text.written)};
+}
+
+} // namespace
+
+bool write_asset_sidecar(const char *assetOsPath,
+                         const AssetSidecar &sidecar) noexcept {
+  char path[1024] = {};
+  const SidecarDocument document =
+      compose_sidecar(assetOsPath, sidecar, path, sizeof(path));
+  if (document.size == 0U) {
     return false;
   }
-  if (!core::atomic_write_file(path, document,
-                               static_cast<std::size_t>(text.written))) {
+  if (!core::atomic_write_file(path, document.text, document.size)) {
     log_sidecar_problem(path, "could not be written; the previous identity is "
                               "left as it was");
     return false;
   }
   return true;
+}
+
+SidecarCreateResult create_asset_sidecar(const char *assetOsPath,
+                                         const AssetSidecar &sidecar) noexcept {
+  char path[1024] = {};
+  const SidecarDocument document =
+      compose_sidecar(assetOsPath, sidecar, path, sizeof(path));
+  if (document.size == 0U) {
+    return SidecarCreateResult::Failed;
+  }
+  core::AtomicFileWriter writer{};
+  const bool staged = writer.begin(path) &&
+                      writer.write(document.text, document.size) &&
+                      writer.prepare();
+  if (staged && core::os_file_exists(path)) {
+    writer.abort();
+    return SidecarCreateResult::AlreadyThere;
+  }
+  if (!staged || !writer.commit()) {
+    log_sidecar_problem(path, "could not be written, so the asset has no "
+                              "identity yet");
+    return SidecarCreateResult::Failed;
+  }
+  return SidecarCreateResult::Created;
 }
 
 } // namespace engine::content
