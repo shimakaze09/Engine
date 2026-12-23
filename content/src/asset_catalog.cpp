@@ -645,7 +645,8 @@ void take_identity(const CatalogueTarget &target, AssetId id,
 }
 
 /// Counts the asset at `file`'s new record, which has no identity, and names
-/// it when there is something to say: as news when it is about to get one.
+/// it when there is something to say. That one is about to get an identity is
+/// no news for an author: the cook it waits for says what became of it.
 void report_unidentified(const FoundFile &file, MountRegistration *result) {
   ++(file.awaitsIdentity ? result->awaitingIdentity : result->unidentified);
   if (file.unidentifiedWhy == nullptr) {
@@ -654,7 +655,7 @@ void report_unidentified(const FoundFile &file, MountRegistration *result) {
   char problem[320] = {};
   std::snprintf(problem, sizeof(problem), "asset catalog: this asset %s",
                 file.unidentifiedWhy);
-  core::log_path_diagnostic(file.awaitsIdentity ? core::LogLevel::Info
+  core::log_path_diagnostic(file.awaitsIdentity ? core::LogLevel::Trace
                                                 : core::LogLevel::Error,
                             "assets", file.virtualPath.c_str(), problem);
 }

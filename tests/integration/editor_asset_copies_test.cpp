@@ -133,6 +133,7 @@ void check_copied_folder(engine::EnginePipeline &pipeline) {
   const std::map<std::string, std::string> original = files_of("props", "coin");
   LogWatch errors(engine::core::LogLevel::Error, "");
   LogWatch told(engine::core::LogLevel::Info, "an identity of its own");
+  LogWatch news(engine::core::LogLevel::Info, "");
   std::error_code ec{};
   fs::copy(in_project("props"), in_project("props - Copy"),
            fs::copy_options::recursive, ec);
@@ -140,6 +141,10 @@ void check_copied_folder(engine::EnginePipeline &pipeline) {
       !ec && come_back(pipeline) && (told.count() == 1U) &&
           told.is(said_of("props - Copy/coin.gltf", "props/coin.gltf").c_str()),
       "its folder is copied whole");
+  g_tests.check((news.count() == 3U) &&
+                    news.says("imported assets/props - Copy/coin.gltf"),
+                "the Log says that a folder is new, what is a copy in it, and "
+                "that it is cooked, and no more");
   g_tests.check((mesh_id("props - Copy/coin.gltf") != 0U) &&
                     (mesh_id("props - Copy/coin.gltf") != id) &&
                     (parts_of("props - Copy/coin.gltf") > 0U) &&
