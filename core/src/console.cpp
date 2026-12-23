@@ -123,14 +123,15 @@ void format_usage(const CommandEntry &entry, char *out,
   }
 }
 
-/// Reads `token` as an Integer or Number argument through the same strict
-/// parsers a cvar value goes through (text_parse.h); false when it is not
-/// one.
+/// Reads `token` as an Integer or Number argument, as strictly as a cvar's
+/// value is read (text_parse.h); false when it is not one.
 bool parse_numeric_token(ConsoleValueType type, const char *token,
                          double *out) noexcept {
   if (type == ConsoleValueType::Integer) {
-    int parsed = 0;
-    const bool ok = parse_int_token(token, &parsed);
+    // Wide, so that the argument's own range decides: an entity's id takes
+    // all 32 bits of an unsigned integer.
+    std::int64_t parsed = 0;
+    const bool ok = parse_int64_token(token, &parsed);
     *out = static_cast<double>(parsed);
     return ok;
   }

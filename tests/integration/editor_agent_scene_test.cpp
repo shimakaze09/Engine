@@ -1,7 +1,7 @@
-// Verifies what an agent's scene_open and scene_save do in the editor
-// (#1622, #1623): through the console commands an MCP call runs, the
-// editor's own bridge and the production pipeline running headless, on a
-// project of two scenes. While the editor is not in Play both act on its
+// Verifies what an agent's scene_open, scene_save and entity commands do in
+// the editor (#1622, #1623, #1651): through the console commands an MCP call
+// runs, the editor's own bridge and the production pipeline running headless,
+// on a project of two scenes. While the editor is not in Play both act on its
 // scene document: the opened or saved scene is the one Save writes next,
 // so a Save never puts one scene's content in another's file, its undo
 // history starts afresh, and unsaved changes, an Inspector edit in
@@ -97,6 +97,18 @@ engine::core::ConsoleResult call(engine::EnginePipeline &pipeline,
 bool refused(const engine::core::ConsoleResult &result, const char *mention) {
   return !result.ok &&
          (std::string(result.error).find(mention) != std::string::npos);
+}
+
+/// Whether a line the console still holds has `text`.
+bool printed(const char *text) {
+  char line[1200] = {};
+  for (std::size_t i = 0U; i < engine::core::console_output_line_count(); ++i) {
+    if (engine::core::console_get_output_line(i, line, sizeof(line)) &&
+        (std::string(line).find(text) != std::string::npos)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool world_has(const char *entity) {
@@ -351,6 +363,29 @@ void check_refused_open(engine::EnginePipeline &pipeline) {
                 "a scene_save that cannot write leaves the document");
 }
 
+/// The editor gives an entity an id from all of its type's range (#1651), so
+/// about half of them are above a signed integer's.
+void check_every_id(engine::EnginePipeline &pipeline) {
+  g_tests.check(start_over(pipeline), "start: an id in the upper half");
+  std::string scene = scene_text("C");
+  const std::string low = "\"persistentId\": 1,";
+  scene.replace(scene.find(low), low.size(), "\"persistentId\": 3640429360,");
+  write_text(in_project("other.scene"), scene);
+  g_tests.check(call(pipeline, "scene_open assets/other.scene").ok &&
+                    call(pipeline, "entity_get 3640429360").ok &&
+                    printed("{\"persistentId\":3640429360,"),
+                "entity_get prints the entity with it");
+  g_tests.check(
+      call(pipeline, "entity_set 3640429360 {\"name\":\"Renamed\"}").ok &&
+          world_has("Renamed") && !world_has("EntityC"),
+      "entity_set changes it");
+  g_tests.check(call(pipeline, "entity_delete 3640429360").ok &&
+                    !world_has("Renamed"),
+                "entity_delete deletes it");
+  g_tests.check(refused(call(pipeline, "entity_get 4294967296"), "not a valid"),
+                "an id past the range is refused");
+}
+
 void run_checks(engine::EnginePipeline &pipeline) {
   ed::scene_document_arm_startup_scene();
   ed::scene_document_open_startup_scene();
@@ -366,6 +401,7 @@ void run_checks(engine::EnginePipeline &pipeline) {
   check_paused(pipeline);
   check_save_reports(pipeline);
   check_refused_open(pipeline);
+  check_every_id(pipeline);
   ed::stop_play_mode();
   g_tests.check(pipeline.execute_frame(), "the last frame runs");
 }
