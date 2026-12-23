@@ -452,9 +452,9 @@ MountRegistration finish_registration(RegistrationTally *tally,
   return result;
 }
 
-} // namespace
-
-bool is_hidden_content_path(const char *relative) noexcept {
+/// Whether a component of `relative` is hidden, its last one only counting
+/// with `andName`.
+bool has_hidden_component(const char *relative, bool andName) noexcept {
   if (relative == nullptr) {
     return false;
   }
@@ -463,7 +463,8 @@ bool is_hidden_content_path(const char *relative) noexcept {
   for (const char *at = relative;; ++at) {
     const bool end = *at == '\0';
     if (end || (*at == '/') || (*at == '\\')) {
-      if ((at > start) && ((*start == '.') || (*(at - 1) == '~'))) {
+      if ((at > start) && (!end || andName) &&
+          ((*start == '.') || (*(at - 1) == '~'))) {
         return true;
       }
       if (end) {
@@ -472,6 +473,16 @@ bool is_hidden_content_path(const char *relative) noexcept {
       start = at + 1;
     }
   }
+}
+
+} // namespace
+
+bool is_hidden_content_path(const char *relative) noexcept {
+  return has_hidden_component(relative, true);
+}
+
+bool is_in_hidden_content_folder(const char *relative) noexcept {
+  return has_hidden_component(relative, false);
 }
 
 MountRegistration register_mounted_assets(AssetCatalog *catalog,

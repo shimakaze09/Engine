@@ -23,10 +23,18 @@ namespace engine::content {
 /// exception is a DEP_HASH on another volume than the stamp, which has
 /// no relative form — Windows drives share no root — and is recorded by
 /// its normalized absolute path: still the same file from any working
-/// directory, and a dependency is only read, never removed. A stamp
-/// declaring a higher schema was written by a newer packer whose lines
-/// this reader cannot interpret, so it certifies nothing here; a lower or
-/// absent schema is a legacy stamp that recooks.
+/// directory, and a dependency is only read, never removed. Schema 5
+/// records the producer: SOURCE_GUID, and an ASSET line with the local id
+/// of each output that is a runtime asset form. An OUTPUT hash is that of
+/// the file's bytes, except for a document (cook_output_is_document),
+/// which may be its author's: its hash is that of the text the cook made
+/// of it, whatever the file holds, without the mark a cook signs it with
+/// (kCookedDocumentMarkKey). One more line is the packer's alone, and a
+/// reader skips a line it does not know: BLOCKED, the identity of the
+/// asset of its own that holds a document's path. A stamp declaring a
+/// higher schema was written by a newer packer whose lines this reader
+/// cannot interpret, so it certifies nothing here; a lower or absent
+/// schema is a legacy stamp that recooks.
 inline constexpr std::uint32_t kCookStampSchema = 5U;
 
 /// Importer contract version baked into every cook stamp: bump whenever
@@ -52,6 +60,27 @@ inline constexpr std::uint32_t kCookedRecordSchema = 3U;
 /// writes `<output>.cookstamp` last, as the commit of everything it
 /// certifies.
 inline constexpr const char *kCookStampSuffix = ".cookstamp";
+
+/// The suffix of the journal a cook keeps beside its stamp from before it
+/// writes over an output the last stamp lists, or writes the first of its
+/// documents, until its own stamp is written, with a "WROTE <hash> <path>"
+/// line for each document it makes, unless the last stamp gives it that
+/// hash. A cook that fails before it replaced anything takes it back, so
+/// one that is there says a cook stopped part way: the source is cooked
+/// again, although the last stamp's inputs may be what they were, and the
+/// files it names are found though no stamp lists them. Only the packer
+/// reads it.
+inline constexpr const char *kCookJournalSuffix = ".cookjournal";
+
+/// The key of the mark a cook signs a document (cook_output_is_document)
+/// with: the last member of the file, 16 hex digits hashed from the rest of
+/// it, the source and the document's name after the source's. While it
+/// holds, the file is as a cook wrote it, so the next cook may replace it.
+/// Only the packer reads it. A loader looks the key up without using it,
+/// so as not to report it as one nobody knows, and a writer that carries
+/// what it does not know carries it: a document saved with a change in it
+/// has a mark that no longer holds.
+inline constexpr const char *kCookedDocumentMarkKey = "cookedHash";
 
 /// Longest stamp line the writer emits and either reader accepts,
 /// terminator included. A path that would not fit is refused at write

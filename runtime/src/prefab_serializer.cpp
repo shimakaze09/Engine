@@ -9,8 +9,10 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <utility>
 
 #include "component_registry.h"
+#include "engine/content/cook_contract.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
 #include "engine/physics/physics.h"
@@ -596,16 +598,18 @@ bool read_prefab_document(const char *path, std::unique_ptr<char[]> *buf,
     return false;
   }
   *root = *rootPtr;
+  // The mark a cook signs a prefab with is the asset packer's to read, so
+  // it is not reported as a key nothing knows.
+  core::JsonValue mark{};
+  static_cast<void>(
+      parser->get_object_field(*root, content::kCookedDocumentMarkKey, &mark));
   return true;
 }
 
-} // namespace
-
-bool save_prefab(const World &world, Entity entity, const char *path) noexcept {
-  if (!world.is_alive(entity) || (path == nullptr)) {
-    log_prefab_error("save_prefab: invalid entity or null path");
-    return false;
-  }
+/// Writes the document of the prefab `entity` roots into `w`; false, with
+/// the reason logged, when it cannot be one.
+bool serialize_prefab(const World &world, Entity entity,
+                      core::JsonWriter &w) noexcept {
   std::unique_ptr<PrefabMember[]> members;
   std::size_t count = 0U;
   if (!collect_members(world, entity, &members, &count)) {
@@ -622,15 +626,52 @@ bool save_prefab(const World &world, Entity entity, const char *path) noexcept {
   if (!find_reflected_component_descriptors(&descs, kPrefabLogChannel)) {
     return false;
   }
-  core::JsonWriter w{core::JsonLayout::Lines};
   if (!write_prefab_document(w, world, members.get(), count, descs)) {
     log_prefab_error("save_prefab: JSON serialization failed");
+    return false;
+  }
+  return true;
+}
+
+} // namespace
+
+bool save_prefab(const World &world, Entity entity, const char *path) noexcept {
+  if (!world.is_alive(entity) || (path == nullptr)) {
+    log_prefab_error("save_prefab: invalid entity or null path");
+    return false;
+  }
+  core::JsonWriter w{core::JsonLayout::Lines};
+  if (!serialize_prefab(world, entity, w)) {
     return false;
   }
   if (!write_text_file(path, w.result(), w.result_size())) {
     log_prefab_error("save_prefab: failed to write file");
     return false;
   }
+  return true;
+}
+
+bool save_prefab(const World &world, Entity entity,
+                 std::unique_ptr<char[]> *outText,
+                 std::size_t *outSize) noexcept {
+  if (!world.is_alive(entity) || (outText == nullptr) || (outSize == nullptr)) {
+    log_prefab_error("save_prefab: invalid entity or no output");
+    return false;
+  }
+  core::JsonWriter w{core::JsonLayout::Lines};
+  if (!serialize_prefab(world, entity, w)) {
+    return false;
+  }
+  const std::size_t size = w.result_size();
+  std::unique_ptr<char[]> text(new (std::nothrow) char[size + 1U]);
+  if (text == nullptr) {
+    log_prefab_error("save_prefab: out of memory for the prefab document");
+    return false;
+  }
+  std::memcpy(text.get(), w.result(), size);
+  text[size] = '\0';
+  *outText = std::move(text);
+  *outSize = size;
   return true;
 }
 

@@ -46,8 +46,8 @@
     "nesting": [5]
    },
    "validate_stamp_outputs": {
-    "cognitive": [57],
-    "lines": [187]
+    "cognitive": [53],
+    "lines": [179]
    }
   },
   "content/src/asset_streaming.cpp": {
@@ -669,7 +669,7 @@
    },
    "parse_material_text": {
     "cognitive": [53],
-    "lines": [162],
+    "lines": [158],
     "parameters": [10]
    },
    "resolve_one_texture_slot": {

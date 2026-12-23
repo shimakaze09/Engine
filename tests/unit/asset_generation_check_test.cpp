@@ -7,8 +7,10 @@
 // test-only reset, a stamp from another tool version or a newer stamp
 // schema rejects even with intact outputs (#424), a schema-4 manifest resolves
 // relative to its stamp from any working directory and never outside it, a
-// non-regular file is refused without being opened (#527), and a stamp whose
-// lines end in CR LF certifies exactly what its LF form does.
+// non-regular file is refused without being opened (#527), a stamp whose
+// lines end in CR LF certifies exactly what its LF form does, and a document
+// a cook made beside its mesh, which its author may change or delete, never
+// makes the mesh refuse to load (#1644).
 
 #include <array>
 #include <chrono>
@@ -26,6 +28,7 @@
 #include "engine/content/asset_staleness.h"
 #include "engine/content/cook_contract.h"
 #include "engine/core/hash.h"
+#include "engine/core/logging.h"
 #include "engine/core/mesh_asset.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/render_device.h"
@@ -561,6 +564,102 @@ int check_crlf_stamp_certifies_like_lf() {
   return 0;
 }
 
+/// What the log said while a check ran: every warning, and those that name
+/// `path`.
+struct Warnings final {
+  const char *path = nullptr;
+  int all = 0;
+  int naming = 0;
+};
+
+void count_warning(engine::core::LogLevel level, const char * /*channel*/,
+                   const char *message, void *userData) noexcept {
+  auto *warnings = static_cast<Warnings *>(userData);
+  if (level == engine::core::LogLevel::Warning) {
+    ++warnings->all;
+    warnings->naming += (std::strstr(message, warnings->path) != nullptr);
+  }
+}
+
+/// EXPECTATION: only an output of a type an author writes is a document,
+/// and in a folder that is hidden none is, though a name of its own that
+/// starts with a dot hides nothing.
+int check_which_outputs_are_documents() {
+  using engine::content::cook_output_is_document;
+  for (const char *path :
+       {"cart.Red.mat", "cart.prefab", "parts/cart.mat", ".cart.Red.mat"}) {
+    if (!cook_output_is_document(path)) {
+      std::fprintf(stderr, "%s is a document\n", path);
+      return 590;
+    }
+  }
+  for (const char *path :
+       {"cart.mesh", "cart.mesh.cookmeta", "cart.skel", "cart.walk.anim",
+        ".thumbnails/cart.mesh.png", ".thumbnails/cart.mat",
+        "Samples~/cart.mat", "cart", ""}) {
+    if (cook_output_is_document(path)) {
+      std::fprintf(stderr, "%s is no document\n", path);
+      return 591;
+    }
+  }
+  return cook_output_is_document(nullptr) ? 592 : 0;
+}
+
+/// EXPECTATION (#1644): whatever the material a cook made holds now, the
+/// mesh beside it loads without a word; with the material gone it loads
+/// with one warning, which names it; and a changed mesh beside a changed
+/// material is refused as ever. On base a material saved in the editor, or
+/// deleted, made its mesh refuse to load.
+int check_document_never_rejects() {
+  constexpr const char *kMesh = "gen_check_document.mesh";
+  constexpr const char *kMaterial = "gen_check_document.Red.mat";
+  remove_with_stamp(kMesh);
+  std::uint64_t meshHash = 0ULL;
+  if (!write_valid_mesh(kMesh) || !hash_file(kMesh, &meshHash)) {
+    return 593;
+  }
+  // The recorded hash is of no file here: what a cook wrote before the
+  // author changed it.
+  char outputs[512] = {};
+  std::snprintf(outputs, sizeof(outputs),
+                "OUTPUT %016llx %s\nOUTPUT 0000000000000001 %s\n",
+                static_cast<unsigned long long>(meshHash), kMesh, kMaterial);
+  const char authored[] = "{\"roughness\": 0.25}";
+  if (!write_stamp(kMesh, outputs) ||
+      !write_bytes(kMaterial, authored, sizeof(authored) - 1U)) {
+    return 594;
+  }
+  Warnings warnings{};
+  warnings.path = kMaterial;
+  if (!engine::core::initialize_logging() ||
+      !engine::core::log_register_sink(&count_warning, &warnings)) {
+    return 595;
+  }
+  int result = 0;
+  if (!load_mesh(kMesh) || (warnings.all != 0)) {
+    result = 596;
+  }
+  engine::content::reset_cooked_asset_stale_warnings();
+  static_cast<void>(std::remove(kMaterial));
+  if ((result == 0) &&
+      (!load_mesh(kMesh) || (warnings.all != 1) || (warnings.naming != 1))) {
+    result = 597;
+  }
+  engine::content::reset_cooked_asset_stale_warnings();
+  const char junk[] = "not the certified bytes";
+  if ((result == 0) &&
+      (!write_bytes(kMaterial, authored, sizeof(authored) - 1U) ||
+       !write_bytes(kMesh, junk, sizeof(junk) - 1U) ||
+       engine::content::cooked_asset_generation_ok(kMesh))) {
+    result = 598;
+  }
+  engine::core::log_unregister_sink(&count_warning, &warnings);
+  engine::core::shutdown_logging();
+  remove_with_stamp(kMesh);
+  static_cast<void>(std::remove(kMaterial));
+  return result;
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -617,5 +716,14 @@ int main() {
     return result;
   }
   engine::content::reset_cooked_asset_stale_warnings();
-  return check_crlf_stamp_certifies_like_lf();
+  result = check_crlf_stamp_certifies_like_lf();
+  if (result != 0) {
+    return result;
+  }
+  result = check_which_outputs_are_documents();
+  if (result != 0) {
+    return result;
+  }
+  engine::content::reset_cooked_asset_stale_warnings();
+  return check_document_never_rejects();
 }

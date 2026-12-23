@@ -14,6 +14,7 @@
 
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_ref_json.h"
+#include "engine/content/cook_contract.h"
 #include "engine/core/diagnostic.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
@@ -235,6 +236,23 @@ void clear_runtime_state(Material *params) noexcept {
   params->authoredProgram = 0U;
 }
 
+/// Names each member of the document that nothing looked up: a newer
+/// build's, or one misspelt. The mark a cook signs the file with is the
+/// asset packer's to read.
+void report_unread_members(const core::JsonParser &parser,
+                           const core::JsonValue &root,
+                           const core::JsonReadTracker &tracker,
+                           const char *virtualPath) noexcept {
+  core::JsonValue mark{};
+  static_cast<void>(
+      parser.get_object_field(root, content::kCookedDocumentMarkKey, &mark));
+  char document[320] = {};
+  std::snprintf(document, sizeof(document), "material '%s'", virtualPath);
+  static_cast<void>(core::json_log_unread_members(
+      root, tracker, kMaterialLogChannel, document,
+      "a top-level key is kept when the material is saved"));
+}
+
 /// Parses one material file's JSON text and registers the resolved record;
 /// both fixed tables are preflighted for space first so the two mutations
 /// complete together. The text buffer must stay alive for the whole call:
@@ -408,11 +426,7 @@ bool parse_material_text(AssetDatabase *database,
     *outSlots = slots;
   }
   if (commit) {
-    char document[320] = {};
-    std::snprintf(document, sizeof(document), "material '%s'", virtualPath);
-    static_cast<void>(core::json_log_unread_members(
-        *root, readTracker, kMaterialLogChannel, document,
-        "a top-level key is kept when the material is saved"));
+    report_unread_members(parser, *root, readTracker, virtualPath);
   }
   return true;
 }

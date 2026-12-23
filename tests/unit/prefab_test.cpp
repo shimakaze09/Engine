@@ -823,12 +823,14 @@ void note_unknown_key(engine::core::LogLevel level, const char *channel,
 
 /// A prefab key no reader looks up (a misspelt component) still
 /// instantiates, and the prefab channel logs one Warning naming its path,
-/// so it is not lost unseen when the prefab is saved again.
+/// so it is not lost unseen when the prefab is saved again. The mark a
+/// cook signs a model's prefab with is no such key (#1644).
 int verify_prefab_reports_unknown_keys() {
   remove_prefab_file();
   constexpr const char *kTypoPrefab =
       "{\"version\":6,\"components\":{\"Transform\":{\"position\":[0,1,0]},"
-      "\"Transfrom\":{\"position\":[1,2,3]}}}";
+      "\"Transfrom\":{\"position\":[1,2,3]}},"
+      "\"cookedHash\":\"0123456789abcdef\"}";
   if (!write_prefab_text(kTypoPrefab)) {
     return 700;
   }

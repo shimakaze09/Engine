@@ -349,6 +349,10 @@ struct MountRegistration final {
 /// pickers. False for null or an empty path. Pure.
 bool is_hidden_content_path(const char *relative) noexcept;
 
+/// is_hidden_content_path for the folders `relative` goes through, leaving
+/// out its last component.
+bool is_in_hidden_content_folder(const char *relative) noexcept;
+
 /// Registers every runtime-form asset file under `osRoot` as
 /// `mountPrefix/<relative path>`, typed by the asset type table: the
 /// cooked form of a cooked or derived type, the authored form of a source

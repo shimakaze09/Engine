@@ -47,9 +47,11 @@
 //       "u_rimColor": [r, g, b, a],                // 2-4 numbers: a vector
 //       "u_rimWidth": 0.3,                         // a number: a scalar
 //       "u_ramp": "<guid>"                         // a texture, linear
-//     }                                            // unless its import
+//     },                                           // unless its import
 //                                                  // settings say sRGB
-//   }
+//     "cookedHash": "<16 hex digits>"              // a cooked material's,
+//   }                                              // which the asset packer
+//                                                  // reads, no loader
 // A texture slot written as null clears a slot the parent fills; a
 // material with no parent has nothing to clear and refuses null. The same
 // holds for a parameter: null drops a value the parent authors. Parameter
