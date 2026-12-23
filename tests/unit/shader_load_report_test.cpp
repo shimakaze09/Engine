@@ -2,11 +2,13 @@
 // the stage with no cooked binary, by the path it was looked for at, and
 // what cooks that stage, which for a project's surface is the editor's
 // Reimport or asset_packer and for an engine shader the build's cook.
-// Binaries the device was given and would not link are not called missing,
-// and neither is a compute stage on a device that has none. Each error's
-// record names the source it is about. Whether a source is cooked at all is
-// answered without an error. The fake device reads the spirv profile, and
-// links whatever it is given until it is told to refuse.
+// A stage is looked for by the defines that change it alone, and one whose
+// variant is not cooked is missing whatever else of its source is. Binaries
+// the device was given and would not link are not called missing, and neither
+// is a compute stage on a device that has none. Each error's record names the
+// source it is about. Whether a source is cooked at all is answered without
+// an error. The fake device reads the spirv profile, and links whatever it is
+// given until it is told to refuse.
 
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
@@ -37,6 +39,11 @@ constexpr const char *kVertex = "assets/pass.vert";
 constexpr const char *kFragment = "assets/pass.frag";
 constexpr const char *kCompute = "assets/cull.cs";
 constexpr const char *kSurface = "assets/fx/glow.surface";
+
+/// A define only the fragment stage reads, and one only the vertex stage
+/// does.
+constexpr er::ShaderDefine kFull{"PBR_FULL", "1", er::ShaderStages::Fragment};
+constexpr er::ShaderDefine kPosed{"SKINNED", "1", er::ShaderStages::Vertex};
 
 /// The last Error logged, and how many there were.
 engine::core::Diagnostic g_error{};
@@ -74,16 +81,17 @@ bool start_clean() {
   return !ec && er::initialize_shader_system();
 }
 
-/// Writes the default cooked binary of the source at virtual path `source`.
-bool cook(const char *source) {
+/// Writes the cooked binary of the source at virtual path `source` for the
+/// variant keyed `variant`.
+bool cook(const char *source, const char *variant = "default") {
   char base[256] = {};
   if (!er::cooked_shader_base_path(source, base, sizeof(base))) {
     return false;
   }
   // The virtual path's "assets/" is the project's folder.
   const fs::path file =
-      fs::path(kProject) /
-      (std::string(base).substr(std::strlen("assets/")) + ".default.spirv.bin");
+      fs::path(kProject) / (std::string(base).substr(std::strlen("assets/")) +
+                            "." + variant + ".spirv.bin");
   std::error_code ec{};
   fs::create_directories(file.parent_path(), ec);
   std::ofstream out(file, std::ios::binary | std::ios::trunc);
@@ -92,13 +100,13 @@ bool cook(const char *source) {
   return !ec && out.good();
 }
 
-/// Loads the PBR_FULL variant of the vertex stage with `fragment`.
-bool loads(const char *fragment) {
-  const er::ShaderDefine full{"PBR_FULL", "1"};
+/// Loads the variant of the vertex stage with `fragment` that `define` asks
+/// for.
+bool loads(const char *fragment, const er::ShaderDefine &define = kFull) {
   er::ShaderVariantDesc desc{};
   desc.vertPath = kVertex;
   desc.fragPath = fragment;
-  desc.defines = &full;
+  desc.defines = &define;
   desc.defineCount = 1U;
   return er::load_shader_variant(desc) != er::kInvalidShaderProgram;
 }
@@ -126,7 +134,7 @@ void check_uncooked_surface() {
 void check_uncooked_engine_stage() {
   g_tests.check(start_clean(), "start with nothing cooked");
   g_tests.check(!loads(kFragment) && about(kVertex) &&
-                    said("assets/bgfx/cooked/pass.vert.PBR_FULL.spirv.bin") &&
+                    said("assets/bgfx/cooked/pass.vert.default.spirv.bin") &&
                     said("bgfx_shader_cook") && !said("Reimport"),
                 "the first stage with no cook is named, with the build's cook");
   g_tests.check(start_clean() && cook(kVertex), "cook the vertex stage");
@@ -136,8 +144,30 @@ void check_uncooked_engine_stage() {
                 "then the second, once the first is cooked");
 }
 
-void check_refused_binaries() {
+void check_uncooked_variant() {
   g_tests.check(start_clean() && cook(kVertex) && cook(kSurface),
+                "cook both stages without the define");
+  g_tests.check(!loads(kSurface) && about(kSurface) &&
+                    said("assets/fx/bgfx/cooked/glow.surface.PBR_FULL."
+                         "spirv.bin"),
+                "no other variant of a stage stands in for the one asked for");
+  g_tests.check(cook(kSurface, "PBR_FULL") && loads(kSurface),
+                "cooked, it links to a vertex stage its define leaves alone");
+}
+
+void check_define_on_other_stages() {
+  g_tests.check(start_clean() && cook(kVertex, "SKINNED") && cook(kFragment),
+                "cook a posed vertex stage and a plain fragment");
+  g_tests.check(loads(kFragment, kPosed) && (g_errors == 0U),
+                "a define of the vertex stage alone asks for that fragment");
+  const er::ShaderDefine both{"SKINNED", "1", er::ShaderStages::Both};
+  g_tests.check(!loads(kFragment, both) && about(kFragment) &&
+                    said("assets/bgfx/cooked/pass.frag.SKINNED.spirv.bin"),
+                "the same define on both stages is another variant");
+}
+
+void check_refused_binaries() {
+  g_tests.check(start_clean() && cook(kVertex) && cook(kSurface, "PBR_FULL"),
                 "cook both stages");
   engine::tests::fake_log().failKinds =
       engine::tests::fake_kind_bit(engine::tests::FakeKind::Program);
@@ -188,6 +218,8 @@ int main() {
   }
   check_uncooked_surface();
   check_uncooked_engine_stage();
+  check_uncooked_variant();
+  check_define_on_other_stages();
   check_refused_binaries();
   check_compute();
   check_is_cooked();

@@ -5,6 +5,7 @@
 #include "gbuffer_pass.h"
 
 #include "command_buffer_init_internal.h"
+#include "shader_defines.h"
 
 #include "engine/core/logging.h"
 
@@ -77,9 +78,8 @@ void load_instanced(GBufferPassResources &pass,
   if (!dev->caps.instancing) {
     return;
   }
-  const ShaderDefine instanced{"INSTANCED", "1"};
   pass.instancedShader = load_configured_shader_variant(
-      "gbuffer.vert", "gbuffer.frag", &instanced, 1U);
+      "gbuffer.vert", "gbuffer.frag", &kInstancedDefine, 1U);
   pass.instancedProgram = shader_device_program(pass.instancedShader);
   if (pass.instancedProgram == kInvalidDeviceProgram) {
     core::log_message(core::LogLevel::Info, "renderer",
@@ -109,9 +109,8 @@ void load_list(GBufferPassResources &pass, const RenderDevice *dev) noexcept {
   if (!dev->caps.compute || !dev->caps.drawIndirect) {
     return;
   }
-  const ShaderDefine list{"INSTANCE_LIST", "1"};
-  pass.listShader =
-      load_configured_shader_variant("gbuffer.vert", "gbuffer.frag", &list, 1U);
+  pass.listShader = load_configured_shader_variant(
+      "gbuffer.vert", "gbuffer.frag", &kInstanceListDefine, 1U);
   resolve_list(pass, dev);
   if (pass.listProgram == kInvalidDeviceProgram) {
     core::log_message(core::LogLevel::Warning, "renderer",
@@ -127,9 +126,8 @@ void load_skinned(GBufferPassResources &pass,
   if (dev->set_param_mat4_array == nullptr) {
     return;
   }
-  const ShaderDefine skinned{"SKINNED", "1"};
   pass.skinned.shader = load_configured_shader_variant(
-      "gbuffer.vert", "gbuffer.frag", &skinned, 1U);
+      "gbuffer.vert", "gbuffer.frag", &kSkinnedDefine, 1U);
   pass.skinnedAvailable = resolve_program(pass.skinned, dev, true);
   if (!pass.skinnedAvailable) {
     core::log_message(core::LogLevel::Warning, "renderer",

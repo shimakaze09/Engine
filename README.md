@@ -1687,9 +1687,10 @@ Tool behavior:
   that it is unlit). `asset_packer shaders/x.surface
   shaders/bgfx/cooked/x.surface.index --shaderc <path> --shader-include
   <bgfx src> --engine-shaders engine_assets/shaders/bgfx [--profiles
-  <csv>]` compiles the forward pass around it, in the four variants a
-  shading program is asked for and each profile, into `bgfx/cooked/`
-  beside it, with an index recording the parameters it declares
+  <csv>]` compiles the forward pass around it, without and with the shadow
+  and image-based sampling a device may lack the samplers for, in each
+  profile, into `bgfx/cooked/` beside it, with an index recording the
+  parameters it declares
   (`ENGINE_PARAM_FLOAT(u_name, 0.6);` and its two- to four-component
   siblings, and up to two textures, `ENGINE_PARAM_TEXTURE(s_ramp);`,
   which sample on units 5 and 6, the forward pass's free ones; surface.sh's

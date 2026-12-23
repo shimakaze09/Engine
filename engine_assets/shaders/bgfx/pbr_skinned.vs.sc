@@ -4,11 +4,11 @@ $output v_worldpos, v_normal, v_texcoord0, v_texcoord1, v_color0
 // SKINNED forward vertex stage: four-joint linear-blend skinning from the
 // u_bones mat4 array (uploaded via set_param_mat4_array), then pbr.vs.sc's
 // non-instanced path incl. foliage wind. Cooked as pbr.vert's SKINNED
-// variants, one per shading model, so a Toon, Unlit or transparent skinned
-// surface is posed as the G-buffer and shadow passes pose it; shaderc
-// cannot guard $input lines, hence the separate source. The palette has
-// its own name rather than the G-buffer's uBones so the two passes' upload
-// caches never describe each other's value.
+// variant and linked to every shading model's fragment, so a Toon, Unlit or
+// transparent skinned surface is posed as the G-buffer and shadow passes
+// pose it; shaderc cannot guard $input lines, hence the separate source. The
+// palette has its own name rather than the G-buffer's uBones so the two
+// passes' upload caches never describe each other's value.
 
 #include <bgfx_shader.sh>
 #include "foliage_sway.sh"

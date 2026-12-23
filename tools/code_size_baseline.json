@@ -680,14 +680,6 @@
     "parameters": [7]
    }
   },
-  "renderer/src/shader_system.cpp": {
-   "read_cooked_stage": {
-    "parameters": [8]
-   },
-   "try_cooked_program": {
-    "lines": [63]
-   }
-  },
   "renderer/src/shadow_caster_draw.cpp": {
    "draw_shadow_caster": {
     "lines": [68]

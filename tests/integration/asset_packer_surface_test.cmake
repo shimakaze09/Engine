@@ -1,9 +1,9 @@
 # Verifies the authored surface cook (#644) through the real packer and
 # shaderc on tests/data/soft_toon.surface:
-# - it cooks the forward pass around the surface in the four variants a
-#   shading program is asked for (default, PBR_FULL, SKINNED and both),
-#   in each profile named, under bgfx/cooked/ beside it, behind an index
-#   the cook stamp certifies, and a second run is up to date;
+# - it cooks the forward pass around the surface in the two variants a
+#   shading program's fragment is asked for (default and PBR_FULL), and in
+#   no other, in each profile named, under bgfx/cooked/ beside it, behind an
+#   index the cook stamp certifies, and a second run is up to date;
 # - without the toolchain it refuses, naming the flags;
 # - to any other output it refuses, naming where a surface cooks to;
 # - a surface that does not compile fails the cook, naming the file, and
@@ -56,7 +56,7 @@ function(expect_code want what)
     endif()
 endfunction()
 
-set(variants default PBR_FULL SKINNED PBR_FULL-SKINNED)
+set(variants default PBR_FULL)
 
 # Every binary of `profiles` is there and the stamp names it.
 function(expect_binaries what)
@@ -73,13 +73,13 @@ function(expect_binaries what)
     endforeach()
 endfunction()
 
-# Cooked in two profiles: eight binaries, an index and a stamp.
+# Cooked in two profiles: four binaries, an index and a stamp.
 pack("${source}" "${index}" ${toolchain} --profiles spirv,glsl)
 expect_code(0 "the cook")
 expect_binaries("the cook" spirv glsl)
-expect("${out}" "cooked surface: 8 binaries" "the summary")
+expect("${out}" "cooked surface: 4 binaries" "the summary")
 file(READ "${WORKDIR}/${index}" listing)
-expect("${listing}" "${name}.PBR_FULL-SKINNED.spirv.bin" "the index")
+expect("${listing}" "${name}.PBR_FULL.spirv.bin" "the index")
 pack("${source}" "${index}" ${toolchain} --profiles spirv,glsl)
 expect_code(0 "a second cook")
 expect("${out}" "up-to-date" "a second cook")
@@ -118,7 +118,7 @@ set(profiles spirv,glsl,essl)
 file(MAKE_DIRECTORY "${WORKDIR}/shaders/deep" "${WORKDIR}/shaders/outer")
 pack(--move "${source}" "shaders/deep/${name}")
 expect_code(0 "a move")
-expect("${out}" "(16 files, no recook)" "a move")
+expect("${out}" "(10 files, no recook)" "a move")
 if(EXISTS "${WORKDIR}/shaders/bgfx/cooked/${name}.index")
     message(FATAL_ERROR "a move left the cooked set behind")
 endif()

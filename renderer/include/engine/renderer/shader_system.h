@@ -20,10 +20,20 @@ struct ShaderProgramHandle final {
 
 inline constexpr ShaderProgramHandle kInvalidShaderProgram{};
 
-/// Stores one preprocessor definition requested by a shader variant.
+/// The stages of a program a define changes. A stage is cooked in, and
+/// looked up by, only the defines that change it, so a define that names a
+/// stage its source does not read asks for a binary no cook writes.
+enum class ShaderStages : std::uint8_t {
+  Vertex = 1U,
+  Fragment = 2U,
+  Both = 3U,
+};
+
+/// One preprocessor definition a shader variant is asked for with.
 struct ShaderDefine final {
   const char *name = nullptr;
   const char *value = nullptr;
+  ShaderStages stages = ShaderStages::Both;
 };
 
 /// Stores the deterministic cache key for a shader source and define set.
@@ -63,7 +73,11 @@ ShaderProgramHandle load_compute_program(const char *computePath) noexcept;
 /// Computes a stable key for a shader path pair and unordered define set.
 ShaderVariantKey shader_variant_key(const ShaderVariantDesc &desc) noexcept;
 
-/// Loads a shader variant, compiling and caching it when the key is absent.
+/// Loads a shader variant and caches it under its key; the same variant
+/// asked for again is the same program. Each stage loads the binary cooked
+/// for the defines that change it. kInvalidShaderProgram, with an Error
+/// naming the stage and where it was looked for, when that is missing: no
+/// other variant stands in for it. Main thread.
 ShaderProgramHandle load_shader_variant(
     const ShaderVariantDesc &desc) noexcept;
 

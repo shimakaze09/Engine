@@ -16,6 +16,7 @@
 #include "frame_pass.h"
 #include "render_device_bgfx.h"
 #include "render_device_bgfx_internal.h"
+#include "shader_defines.h"
 #include "view_textures.h"
 
 #include "../test_harness.h"
@@ -1144,12 +1145,11 @@ void test_index_ranges(TestContext &t) {
   render_device_bgfx_frame();
 }
 
-/// Variant stage fallback: SKINNED only recooks the vertex stage, so the
-/// production loader must pair the flagged vertex binary with the
-/// default fragment cook instead of failing the program (a fresh cook
-/// exposed this: stale dev-era fragment-variant files had been masking
-/// the miss).
-void test_cooked_variant_stage_fallback(TestContext &t) {
+/// SKINNED only changes the vertex stage, so the production loader must
+/// pair the flagged vertex binary with the default fragment cook instead of
+/// failing the program (a fresh cook exposed this: stale dev-era
+/// fragment-variant files had been masking the miss).
+void test_cooked_vertex_only_variant(TestContext &t) {
   namespace fs = std::filesystem;
   const fs::path tree =
       fs::temp_directory_path() / "engine_bgfx_cooked_vfs";
@@ -1171,11 +1171,10 @@ void test_cooked_variant_stage_fallback(TestContext &t) {
           "cooked tree mounted");
   t.check(initialize_shader_system(), "shader system initialized");
 
-  const ShaderDefine skinned{"SKINNED", "1"};
   ShaderVariantDesc desc{};
   desc.vertPath = "assets/shaders/gbuffer.vert";
   desc.fragPath = "assets/shaders/gbuffer.frag";
-  desc.defines = &skinned;
+  desc.defines = &kSkinnedDefine;
   desc.defineCount = 1U;
   const ShaderProgramHandle variant = load_shader_variant(desc);
   t.check(variant.id != 0U,
@@ -1188,8 +1187,7 @@ void test_cooked_variant_stage_fallback(TestContext &t) {
 
 /// PBR_FULL variant: the forward shadow/IBL sampling program must cook,
 /// load through the production variant loader, and expose its shadow
-/// and IBL uniforms — on a cook without the variant, the stage fallback
-/// silently loads the reduced fragment and these names do not resolve.
+/// and IBL uniforms, which the reduced fragment does not have.
 void test_cooked_pbr_full_variant(TestContext &t) {
   namespace fs = std::filesystem;
   const fs::path tree =
@@ -1211,11 +1209,10 @@ void test_cooked_pbr_full_variant(TestContext &t) {
           "PBR_FULL cooked tree mounted");
   t.check(initialize_shader_system(), "shader system initialized (PBR_FULL)");
 
-  const ShaderDefine fullDefine{"PBR_FULL", "1"};
   ShaderVariantDesc desc{};
   desc.vertPath = "assets/shaders/pbr.vert";
   desc.fragPath = "assets/shaders/pbr.frag";
-  desc.defines = &fullDefine;
+  desc.defines = &kPbrFullDefine;
   desc.defineCount = 1U;
   const ShaderProgramHandle full = load_shader_variant(desc);
   t.check(full.id != 0U, "PBR_FULL variant links (default vertex cook)");
@@ -1249,8 +1246,8 @@ void test_cooked_instanced_variant(TestContext &t) {
   fs::create_directories(tree / "shaders" / "bgfx" / "cooked", ec);
   const fs::path src{ENGINE_TEST_COOKED_SHADER_DIR};
   bool copied = true;
-  for (const char *name : {"gbuffer.vert.INSTANCED.spirv.bin",
-                           "gbuffer.frag.INSTANCED.spirv.bin"}) {
+  for (const char *name :
+       {"gbuffer.vert.INSTANCED.spirv.bin", "gbuffer.frag.default.spirv.bin"}) {
     fs::copy_file(src / name, tree / "shaders" / "bgfx" / "cooked" / name,
                   fs::copy_options::overwrite_existing, ec);
     copied = copied && !ec;
@@ -1262,11 +1259,10 @@ void test_cooked_instanced_variant(TestContext &t) {
   t.check(initialize_shader_system(),
           "shader system initialized (INSTANCED)");
 
-  const ShaderDefine instanced{"INSTANCED", "1"};
   ShaderVariantDesc desc{};
   desc.vertPath = "assets/shaders/gbuffer.vert";
   desc.fragPath = "assets/shaders/gbuffer.frag";
-  desc.defines = &instanced;
+  desc.defines = &kInstancedDefine;
   desc.defineCount = 1U;
   const ShaderProgramHandle handle = load_shader_variant(desc);
   t.check(handle.id != 0U, "INSTANCED variant links");
@@ -1403,7 +1399,7 @@ int main() {
   test_cooked_programs(t);
   test_frame_pipelines(t);
   test_index_ranges(t);
-  test_cooked_variant_stage_fallback(t);
+  test_cooked_vertex_only_variant(t);
   test_cooked_pbr_full_variant(t);
   test_cooked_instanced_variant(t);
 #endif

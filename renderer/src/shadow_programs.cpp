@@ -5,6 +5,7 @@
 #include "shadow_programs.h"
 
 #include "command_buffer_init_internal.h"
+#include "shader_defines.h"
 
 #include "engine/core/logging.h"
 #include "engine/renderer/shader_system.h"
@@ -117,7 +118,7 @@ bool resolve_masked_program(MaskedShadowProgram &masked,
 /// the variant's family keeps casting full silhouettes.
 void load_masked_program(MaskedShadowProgram &masked, const RenderDevice *dev,
                          const MaskedVariant &variant) noexcept {
-  const ShaderDefine defines[] = {{"MASKED", "1"}, {"SKINNED", "1"}};
+  const ShaderDefine defines[] = {kMaskedDefine, kSkinnedDefine};
   masked.shaderHandle = load_configured_shader_variant(
       variant.vert, variant.frag, defines, variant.skinned ? 2U : 1U);
   if (resolve_masked_program(masked, dev, variant)) {
@@ -187,10 +188,9 @@ void load_skinned(ShadowPrograms &programs, const RenderDevice *dev) noexcept {
   if (!programs.depthAvailable || (dev->set_param_mat4_array == nullptr)) {
     return;
   }
-  const ShaderDefine skinnedDefine{"SKINNED", "1"};
   SkinnedShadowDepthProgram &skinned = programs.skinned;
   skinned.shader = load_configured_shader_variant(
-      "shadow_depth.vert", "shadow_depth.frag", &skinnedDefine, 1U);
+      "shadow_depth.vert", "shadow_depth.frag", &kSkinnedDefine, 1U);
   if (resolve_skinned(skinned, dev)) {
     return;
   }
@@ -245,9 +245,8 @@ void load_listed(ListedShadowProgram &listed, const RenderDevice *dev,
   if (!dev->caps.drawIndirect) {
     return;
   }
-  const ShaderDefine listDefine{"INSTANCE_LIST", "1"};
   listed.shader = load_configured_shader_variant(
-      variant.vertex, variant.fragment, &listDefine, 1U);
+      variant.vertex, variant.fragment, &kInstanceListDefine, 1U);
   if ((listed.shader != kInvalidShaderProgram) &&
       resolve_listed(listed, dev, variant)) {
     return;

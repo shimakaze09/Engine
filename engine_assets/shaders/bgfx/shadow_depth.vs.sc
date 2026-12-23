@@ -1,8 +1,7 @@
 $input a_position
 
-// Shadow depth vertex stage:
-// u_lightMVP already contains the model matrix (light VP x model on the
-// CPU). The SKINNED variant lands with the skinning unit.
+// Shadow depth vertex stage: u_lightMVP already contains the model matrix
+// (light VP x model on the CPU). Its variants are sources of their own.
 
 #include <bgfx_shader.sh>
 

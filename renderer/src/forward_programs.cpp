@@ -6,6 +6,7 @@
 #include "forward_programs.h"
 
 #include "command_buffer_init_internal.h"
+#include "shader_defines.h"
 #include "texture_units.h"
 
 #include "engine/core/logging.h"
@@ -222,22 +223,18 @@ void refresh_shading_programs(ForwardPrograms &programs) noexcept {
   }
 }
 
-/// The defines a forward variant asks for: `model`'s and `skinned`'s
-/// where set, and PBR_FULL where the device has the samplers its shadow
-/// and IBL sampling needs, so the cooked variant the manifest lists is
-/// exactly the one requested: a missing stage variant falls back to the
-/// stage's default binary in silence.
-std::size_t variant_defines(ShaderDefine (&defines)[3], const char *model,
-                            const char *sibling, bool full) noexcept {
+/// The defines a forward variant asks for: `model`'s and `sibling`'s where
+/// set, and PBR_FULL where the device has the samplers its shadow and IBL
+/// sampling needs.
+std::size_t variant_defines(ShaderDefine (&defines)[3],
+                            const ShaderDefine *model,
+                            const ShaderDefine *sibling, bool full) noexcept {
   std::size_t count = 0U;
-  if (sibling != nullptr) {
-    defines[count++] = ShaderDefine{sibling, "1"};
-  }
-  if (model != nullptr) {
-    defines[count++] = ShaderDefine{model, "1"};
-  }
-  if (full) {
-    defines[count++] = ShaderDefine{"PBR_FULL", "1"};
+  for (const ShaderDefine *define :
+       {sibling, model, full ? &kPbrFullDefine : nullptr}) {
+    if (define != nullptr) {
+      defines[count++] = *define;
+    }
   }
   return count;
 }
@@ -252,13 +249,13 @@ ShaderProgramHandle load_variant(const ShaderDefine *defines,
 /// One forward variant per shading model, with its define.
 struct ModelVariant final {
   ShadingModel model;
-  const char *define;
+  const ShaderDefine *define;
   const char *name;
 };
 constexpr ModelVariant kModelVariants[] = {
     {ShadingModel::Pbr, nullptr, "physically-based"},
-    {ShadingModel::Toon, "ENGINE_SHADING_TOON", "toon"},
-    {ShadingModel::Unlit, "ENGINE_SHADING_UNLIT", "unlit"}};
+    {ShadingModel::Toon, &kToonDefine, "toon"},
+    {ShadingModel::Unlit, &kUnlitDefine, "unlit"}};
 
 /// Loads and registers each shading model's program past the
 /// physically-based one. Soft-fail per model: a model whose program does
@@ -301,7 +298,7 @@ void load_instanced(ForwardPrograms &programs, const RenderDevice *dev,
   }
   ShaderDefine defines[3] = {};
   const std::size_t count =
-      variant_defines(defines, nullptr, "INSTANCED", full);
+      variant_defines(defines, nullptr, &kInstancedDefine, full);
   programs.instancedShader = load_variant(defines, count);
   programs.instancedProgram = shader_device_program(programs.instancedShader);
   if (programs.instancedProgram == kInvalidDeviceProgram) {
@@ -334,10 +331,10 @@ void load_list(ForwardPrograms &programs, const RenderDevice *dev,
   if (!dev->caps.compute || !dev->caps.drawIndirect) {
     return;
   }
-  const ShaderDefine defines[3] = {ShaderDefine{"INSTANCED", "1"},
-                                   ShaderDefine{"INSTANCE_LIST", "1"},
-                                   ShaderDefine{"PBR_FULL", "1"}};
-  programs.listShader = load_variant(defines, full ? 3U : 2U);
+  ShaderDefine defines[3] = {};
+  const std::size_t count =
+      variant_defines(defines, nullptr, &kInstanceListDefine, full);
+  programs.listShader = load_variant(defines, count);
   resolve_list(programs, dev);
   if (programs.listProgram == kInvalidDeviceProgram) {
     core::log_message(core::LogLevel::Warning, "renderer",
@@ -360,7 +357,7 @@ void load_skinned(ForwardPrograms &programs, const RenderDevice *dev,
   for (const ModelVariant &variant : kModelVariants) {
     ShaderDefine defines[3] = {};
     const std::size_t count =
-        variant_defines(defines, variant.define, "SKINNED", full);
+        variant_defines(defines, variant.define, &kSkinnedDefine, full);
     const std::uint8_t id = shading_program_id(variant.model);
     if (register_skinned_shading_program(programs, id,
                                          load_variant(defines, count)) !=
@@ -398,9 +395,9 @@ std::uint8_t free_authored_id(const ForwardPrograms &programs) noexcept {
 
 /// Loads `surfacePath`'s forward variant, `sibling`'s where set: the
 /// shared vertex stage with the surface's cooked fragment.
-ShaderProgramHandle load_authored_variant(const ForwardPrograms &programs,
-                                          const char *surfacePath,
-                                          const char *sibling) noexcept {
+ShaderProgramHandle
+load_authored_variant(const ForwardPrograms &programs, const char *surfacePath,
+                      const ShaderDefine *sibling) noexcept {
   ShaderDefine defines[3] = {};
   const std::size_t count =
       variant_defines(defines, nullptr, sibling, programs.fullVariants);
@@ -430,7 +427,8 @@ bool load_authored_program(ForwardPrograms &programs, std::uint8_t id,
           load_authored_variant(programs, surfacePath, nullptr)) ==
       ShadingProgramRegistration::Registered;
   static_cast<void>(register_skinned_shading_program(
-      programs, id, load_authored_variant(programs, surfacePath, "SKINNED")));
+      programs, id,
+      load_authored_variant(programs, surfacePath, &kSkinnedDefine)));
   return loaded;
 }
 

@@ -4,6 +4,7 @@
 #include "velocity_pass.h"
 
 #include "command_buffer_init_internal.h"
+#include "shader_defines.h"
 
 #include "engine/core/logging.h"
 
@@ -68,13 +69,13 @@ bool init_velocity_pass(VelocityPassResources &pass,
                         const RenderDevice *dev) noexcept {
   pass.rigid.shader =
       load_configured_shader_program("velocity.vert", "velocity.frag");
-  const ShaderDefine defines[] = {{"MASKED", "1"}, {"SKINNED", "1"}};
   pass.skinned.shader = load_configured_shader_variant(
-      "velocity.vert", "velocity.frag", &defines[1], 1U);
+      "velocity.vert", "velocity.frag", &kSkinnedDefine, 1U);
   pass.rigidMasked.shader = load_configured_shader_variant(
-      "velocity.vert", "velocity.frag", &defines[0], 1U);
+      "velocity.vert", "velocity.frag", &kMaskedDefine, 1U);
+  const ShaderDefine both[] = {kMaskedDefine, kSkinnedDefine};
   pass.skinnedMasked.shader = load_configured_shader_variant(
-      "velocity.vert", "velocity.frag", defines, 2U);
+      "velocity.vert", "velocity.frag", both, 2U);
   static_cast<void>(resolve_velocity_pass(pass, dev));
   if (!pass.available) {
     core::log_message(core::LogLevel::Warning, "renderer",
