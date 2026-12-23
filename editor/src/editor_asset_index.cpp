@@ -381,13 +381,32 @@ ParsedQuery parse_query(const char *query) noexcept {
   return parsed;
 }
 
-/// Sorts g_folderPaths so that each folder comes before what is in it.
-void sort_folder_paths() noexcept {
-  // Compared name by name: by character, "props-old" would part "props"
-  // from what is in it.
-  std::sort(g_folderPaths.begin(), g_folderPaths.end(),
+/// `c` as is_listed_before compares it: a letter without its case, and a
+/// separator before anything a name can hold, or "props-old" would part
+/// "props" from what is in it.
+constexpr unsigned char listing_key(char c) noexcept {
+  return static_cast<unsigned char>((c == '/') ? '\1' : core::ascii_lower(c));
+}
+
+/// Whether what lies at `a` is listed before what lies at `b`, both paths with
+/// '/' between their names: by name, a folder before what is in it. A file
+/// system lists a folder in an order of its own, or in none.
+bool is_listed_before(const char *a, const char *b) noexcept {
+  std::size_t i = 0U;
+  while ((a[i] != '\0') && (listing_key(a[i]) == listing_key(b[i]))) {
+    ++i;
+  }
+  const unsigned char keyA = listing_key(a[i]);
+  const unsigned char keyB = listing_key(b[i]);
+  // Two names may differ in letter case alone.
+  return (keyA != keyB) ? (keyA < keyB) : (std::strcmp(a, b) < 0);
+}
+
+/// Sorts `paths` as is_listed_before says.
+void sort_listed(std::vector<std::string> *paths) noexcept {
+  std::sort(paths->begin(), paths->end(),
             [](const std::string &a, const std::string &b) {
-              return std::filesystem::path(a) < std::filesystem::path(b);
+              return is_listed_before(a.c_str(), b.c_str());
             });
 }
 
@@ -439,8 +458,12 @@ bool rebuild_asset_index() noexcept {
   g_folderPaths.emplace_back(active_config().assetMount);
   // The walk that catalogues the project names a folder that cannot be read.
   static_cast<void>(content::walk_content(root, &list_walked));
+  std::sort(g_index.begin(), g_index.end(),
+            [](const AssetIndexEntry &a, const AssetIndexEntry &b) {
+              return is_listed_before(a.virtualPath, b.virtualPath);
+            });
   link_parts(root);
-  sort_folder_paths();
+  sort_listed(&g_folderPaths);
 
   return true;
 }
@@ -661,7 +684,7 @@ bool refresh_child_folder_cache(const char *folder,
     }
   }
 
-  std::sort(cache->children.begin(), cache->children.end());
+  sort_listed(&cache->children);
   cache->appliedGeneration = g_generation;
   std::snprintf(cache->appliedFolder, sizeof(cache->appliedFolder), "%s",
                requested);

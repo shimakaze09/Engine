@@ -6,7 +6,8 @@
 // What is missing is read from the asset index whenever that changed, so a
 // file copied in, one that moved and a project cloned without its cooked
 // files are all taken up the same way. The imports go to the reimport queue
-// (editor_reimport.h) one at a time and only while it has nothing else to do,
+// (editor_reimport.h) one at a time, in the order the index lists their
+// sources, those of pictures last, and only while it has nothing else to do,
 // so what an author asks for waits for one of them at most. A source whose
 // import failed is tried again once it, its settings, those of a folder it is
 // in or a file beside it that its cook could read has changed, once the source

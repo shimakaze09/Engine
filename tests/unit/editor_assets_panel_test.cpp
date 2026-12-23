@@ -1,6 +1,7 @@
 // Verifies the Assets panel's Facet toolbar and rows on a scratch project,
 // through the production panel on headless ImGui frames: a folder lists
-// its subfolders and assets by name, each with its symbol rather than a
+// its subfolders and assets by name, whatever their letter case and the order
+// the file system has them in (#1637), each with its symbol rather than a
 // "[Folder]" or "[Mesh]" prefix; the path reads "Assets / props" inside a
 // folder and its "Assets" button goes back to the root; Back and Forward
 // retrace the history and are disabled where there is none; the type
@@ -29,6 +30,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 
@@ -175,6 +177,32 @@ void check_rows() noexcept {
         "an asset row shows its name without a type prefix");
   check(has(inside, "Assets") && has(inside, "props"),
         "inside a folder the path reads Assets / props");
+}
+
+/// EXPECTATION (#1637): folders and assets come by name. On base assets came
+/// as the file system has them, which on Linux and macOS is in no order, and on
+/// Windows with '_' after the letters; and folders in capitals came first.
+void check_order() noexcept {
+  const char *const names[] = {"bark",       "Moss",      "wood",    "clay.mat",
+                               "rock_b.mat", "rocka.mat", "Sand.mat"};
+  const fs::path order = fs::path("assets") / "order";
+  std::error_code ec{};
+  bool ready = fs::create_directories(order, ec);
+  // The last first, for a file system that lists them as they were made.
+  for (std::size_t i = std::size(names); i-- > 0U;) {
+    const fs::path path = order / names[i];
+    ready = (path.has_extension() ? write_file(path)
+                                  : fs::create_directories(path, ec)) &&
+            ready;
+  }
+  check(ready && rebuild_asset_index(), "folders and files are made");
+  content_browser_navigate(order.generic_string().c_str());
+  const std::string listed = frame();
+  std::size_t at = 0U;
+  for (const char *name : names) {
+    at = listed.find(name, at);
+    check(at != std::string::npos, "each is listed after the ones before it");
+  }
 }
 
 /// A session that starts in a remembered folder, with no history yet, still
@@ -489,6 +517,7 @@ int main() {
   check_fits();
   check_reimport_row();
   check_move_prompt();
+  check_order();
 
   ImGui::DestroyContext();
   asset_index_reset();
