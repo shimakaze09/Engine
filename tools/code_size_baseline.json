@@ -2,7 +2,7 @@
  "files": {
   "audio/src/audio.cpp": 1032,
   "core/src/json.cpp": 1909,
-  "physics/src/convex_hull.cpp": 1108,
+  "physics/src/convex_hull.cpp": 1051,
   "physics/src/narrow_phase.cpp": 1064,
   "physics/src/physics.cpp": 1123,
   "physics/src/physics_query.cpp": 1260,
@@ -377,15 +377,6 @@
     "lines": [78]
    }
   },
-  "physics/src/contact_manifold.cpp": {
-   "manifold_add_contact": {
-    "parameters": [9]
-   },
-   "reduce_manifold": {
-    "cognitive": [26],
-    "lines": [84]
-   }
-  },
   "physics/src/contact_resolution.cpp": {
    "apply_velocity_impulse": {
     "cognitive": [74],
@@ -406,7 +397,7 @@
    },
    "resolve_manifold_contact": {
     "cognitive": [150],
-    "lines": [291],
+    "lines": [290],
     "nesting": [5],
     "parameters": [19]
    },

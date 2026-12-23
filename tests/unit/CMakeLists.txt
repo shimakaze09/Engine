@@ -2574,6 +2574,7 @@ engine_add_test_executable(engine_unit_manifold
     manifold_test.cpp
     PRIVATE_DEPS
     engine_physics
+    engine_runtime
 )
 
 engine_add_test_executable(engine_unit_manifold_warmstart

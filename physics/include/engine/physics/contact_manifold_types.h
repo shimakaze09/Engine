@@ -18,7 +18,6 @@ struct ManifoldContact final {
   math::Vec3 normal{};
   float penetration = 0.0F;
   float accumulatedNormalImpulse = 0.0F;
-  std::uint32_t featureId = 0U;
 };
 
 /// Persistent contact set for one collider-entity pair (4 warm-started
