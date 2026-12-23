@@ -467,30 +467,31 @@ ReplaceOutcome sync_replaced_entry(const char *destinationPath,
 
 } // namespace
 
-ReplaceOutcome durable_replace(std::FILE *file, const char *tempPath,
-                               const char *destinationPath,
-                               const ReplaceOps &ops) noexcept {
-  if ((file == nullptr) || (tempPath == nullptr) ||
-      (destinationPath == nullptr)) {
-    return ReplaceOutcome::Failed;
+SyncResult durable_prepare(std::FILE *file, const char *tempPath,
+                           const ReplaceOps &ops) noexcept {
+  if ((file == nullptr) || (tempPath == nullptr)) {
+    return SyncResult::Failed;
   }
-
-  bool staged = ops.flush_file(file);
-  bool payloadDegraded = false;
-  if (staged) {
-    const SyncResult sync = ops.sync_file(file);
-    staged = (sync != SyncResult::Failed);
-    payloadDegraded = (sync == SyncResult::Degraded);
-  }
+  SyncResult prepared =
+      ops.flush_file(file) ? ops.sync_file(file) : SyncResult::Failed;
   // The close runs even after a failed flush or sync: the descriptor is
   // released either way, and its own failure still fails the commit.
-  staged = ops.close_file(file) && staged;
-
-  if (!staged) {
+  if (!ops.close_file(file)) {
+    prepared = SyncResult::Failed;
+  }
+  if (prepared == SyncResult::Failed) {
     static_cast<void>(ops.remove_file(tempPath));
+  }
+  return prepared;
+}
+
+ReplaceOutcome durable_publish(const char *tempPath,
+                               const char *destinationPath, SyncResult prepared,
+                               const ReplaceOps &ops) noexcept {
+  if ((tempPath == nullptr) || (destinationPath == nullptr) ||
+      (prepared == SyncResult::Failed)) {
     return ReplaceOutcome::Failed;
   }
-
   if (!ops.rename_file(tempPath, destinationPath)) {
     static_cast<void>(ops.remove_file(tempPath));
     return ReplaceOutcome::Failed;
@@ -502,9 +503,20 @@ ReplaceOutcome durable_replace(std::FILE *file, const char *tempPath,
   // whose sync was degraded keeps the replacement from being durable
   // whatever the entry's own sync achieves.
   const ReplaceOutcome outcome = sync_replaced_entry(destinationPath, ops);
-  return (payloadDegraded && (outcome == ReplaceOutcome::Durable))
+  return ((prepared == SyncResult::Degraded) &&
+          (outcome == ReplaceOutcome::Durable))
              ? ReplaceOutcome::ReplacedNotDurable
              : outcome;
+}
+
+ReplaceOutcome durable_replace(std::FILE *file, const char *tempPath,
+                               const char *destinationPath,
+                               const ReplaceOps &ops) noexcept {
+  if (destinationPath == nullptr) {
+    return ReplaceOutcome::Failed;
+  }
+  return durable_publish(tempPath, destinationPath,
+                         durable_prepare(file, tempPath, ops), ops);
 }
 
 } // namespace engine::core::detail

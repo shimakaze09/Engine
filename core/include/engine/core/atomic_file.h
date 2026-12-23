@@ -14,6 +14,9 @@ namespace engine::core {
 /// begin opens a uniquely named sibling temporary, write appends checked
 /// chunks (any failure aborts and removes the temporary), commit
 /// flushes, syncs, closes, and atomically renames over the destination.
+/// A writer that may replace the destination only while it holds what it
+/// expects calls prepare first and looks after it: the syncs are what
+/// takes time, and only the rename is left then.
 /// abort — also run by the destructor — discards the staged temporary
 /// and leaves the destination untouched. One destination per writer at
 /// a time; concurrent commits resolve as last-writer-wins.
@@ -32,12 +35,16 @@ public:
   bool begin(const char *destinationPath) noexcept;
   /// Appends one checked chunk; a short write aborts the stage.
   bool write(const void *data, std::size_t sizeBytes) noexcept;
-  /// Flush + sync + close + atomic rename, then a parent-directory sync
-  /// where the rename alone does not put the entry on storage (POSIX;
-  /// Windows renames write-through), so the new directory entry is
-  /// durable and not just the bytes behind it. Each sync is the
-  /// platform's strongest: on Apple F_FULLFSYNC, which empties the
-  /// drive's write cache that fsync leaves full. False leaves the
+  /// Flush + sync + close, after which nothing can be appended and commit
+  /// only renames. False when no stage is open, and, with the temporary
+  /// removed, when a step fails.
+  bool prepare() noexcept;
+  /// prepare, unless that was done, + atomic rename, then a
+  /// parent-directory sync where the rename alone does not put the entry
+  /// on storage (POSIX; Windows renames write-through), so the new
+  /// directory entry is durable and not just the bytes behind it. Each
+  /// sync is the platform's strongest: on Apple F_FULLFSYNC, which empties
+  /// the drive's write cache that fsync leaves full. False leaves the
   /// previous destination intact with the temporary removed. True once
   /// the rename has committed: a directory sync that fails afterwards, or
   /// a sync that had to fall back to a weaker primitive, is logged as an
@@ -50,6 +57,10 @@ public:
 
 private:
   std::FILE *m_file = nullptr;
+  /// Whether prepare has run, so only the rename is left, and whether its
+  /// sync got only as far as a weaker primitive.
+  bool m_prepared = false;
+  bool m_syncDegraded = false;
   char m_tempPath[1024] = {};
   char m_destinationPath[1024] = {};
 };

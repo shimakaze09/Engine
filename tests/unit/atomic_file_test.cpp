@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <string>
 
@@ -228,6 +229,49 @@ int check_rename_failure_cleans_temporary() {
 
 } // namespace
 
+/// EXPECTATION: a prepared writer leaves the destination as it is, so its
+/// caller can look at it once more, takes no more bytes and opens no other
+/// file; commit then replaces the destination, and abort or destruction
+/// leaves it, with no temporary behind.
+int check_prepared_writer() {
+  cleanup();
+  if (!engine::core::atomic_write_file(kPath, "old", 3U)) {
+    return 80;
+  }
+  engine::core::AtomicFileWriter writer{};
+  if (writer.prepare() || !writer.begin(kPath) || !writer.write("new", 3U) ||
+      !writer.prepare()) {
+    return 81;
+  }
+  if ((read_all(kPath) != "old") || (leftover_temporaries(kTempPrefix) != 1U)) {
+    return 82;
+  }
+  if (writer.prepare() || writer.write("more", 4U) || writer.begin(kPath)) {
+    return 83;
+  }
+  if (!writer.commit() || writer.commit() || (read_all(kPath) != "new") ||
+      (leftover_temporaries(kTempPrefix) != 0U)) {
+    return 84;
+  }
+  for (const bool abort : {true, false}) {
+    engine::core::AtomicFileWriter discarded{};
+    if (!discarded.begin(kPath) || !discarded.write("doomed", 6U) ||
+        !discarded.prepare()) {
+      return 85;
+    }
+    if (abort) {
+      discarded.abort();
+      if (discarded.commit() || !discarded.begin(kPath)) {
+        return 86;
+      }
+    }
+  }
+  return ((read_all(kPath) == "new") &&
+          (leftover_temporaries(kTempPrefix) == 0U))
+             ? 0
+             : 87;
+}
+
 /// Runs this executable or test program.
 /// EXPECTATION (review item 9): the streaming writer concatenates its
 /// chunks into exactly the destination bytes on commit, an abort (or
@@ -390,6 +434,9 @@ int main() {
   }
   if (result == 0) {
     result = check_streaming_writer();
+  }
+  if (result == 0) {
+    result = check_prepared_writer();
   }
   if (result == 0) {
     result = check_overlong_temp_path_leaves_destination();

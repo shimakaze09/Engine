@@ -190,10 +190,25 @@ CreateDirectoryOutcome
 durable_create_directories(const char *directoryPath,
                            const ReplaceOps &ops) noexcept;
 
-/// Runs the protocol over an open staged file. The file is closed in
-/// every outcome, and a failure before the rename removes the temporary
-/// and leaves the destination untouched. A null argument reports Failed
-/// without touching the filesystem.
+/// The protocol's first half: flushes, syncs and closes an open staged
+/// file, which leaves only durable_publish between it and the
+/// destination. The file is closed in every outcome, and Failed removes
+/// the temporary. A null argument reports Failed without touching the
+/// filesystem.
+SyncResult durable_prepare(std::FILE *file, const char *tempPath,
+                           const ReplaceOps &ops) noexcept;
+
+/// The second half: renames what durable_prepare left at `tempPath`, with
+/// `prepared` its result, over the destination, then syncs the entry.
+/// Failed removes the temporary and leaves the destination untouched.
+ReplaceOutcome durable_publish(const char *tempPath,
+                               const char *destinationPath, SyncResult prepared,
+                               const ReplaceOps &ops) noexcept;
+
+/// Runs the protocol over an open staged file, both halves in one. The
+/// file is closed in every outcome, and a failure before the rename
+/// removes the temporary and leaves the destination untouched. A null
+/// argument reports Failed without touching the filesystem.
 ReplaceOutcome durable_replace(std::FILE *file, const char *tempPath,
                                const char *destinationPath,
                                const ReplaceOps &ops) noexcept;
