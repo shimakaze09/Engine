@@ -785,7 +785,9 @@ for one still being written or made by a cook:
 each copy that came with the `.meta` of its original, told from that by the
 record of what each path held the last time, `known_identities.h`:
 `engine_unit_asset_identification_copies`, `engine_unit_copied_identities`,
-`engine_unit_known_identities`; whether a file no cook stamp lists is its
+`engine_unit_known_identities`, one of the records that `line_record.h` keeps
+and never takes for whole when they are damaged: `engine_unit_line_record`;
+whether a file no cook stamp lists is its
 author's, or that of a cook which has not finished or whose stamp is gone, is
 one rule, `document_maker` in `asset_provenance.h`:
 `engine_unit_asset_provenance`; a cook renamed by hand with its model still
@@ -799,7 +801,8 @@ keeps its record and id, as does what a model was cooked to and renamed with,
 while a new file at an old name takes over no record of a model that is still
 there: `engine_unit_asset_catalog_rewalk`,
 `engine_unit_asset_catalog_renamed_cook`;
-`content_signature.h` tells that a folder changed without opening a file in it:
+`content_signature.h` tells that a folder changed without opening a file in it,
+and that what a cook read or made did by its stamp alone:
 `engine_unit_content_signature`), runtime staleness warnings for a cooked asset
 whose source or cook dependency changed (the cook's records name those files
 relative to themselves, so the check holds from any working directory and after
@@ -858,8 +861,11 @@ Asset database of GPU-side resource records and asset manager (residency, LRU
 eviction over the `asset.cache_size_mb` budget; what an asset is and where it
 lives is the content catalog's, which the renderer reads and never owns),
 mesh/texture loading, texture hot reload (which also recovers a texture that
-failed to load), mesh hot reload (a used mesh whose `.cookstamp` changed
-reloads staged, keeping the previous mesh when the new one does not load;
+failed to load), mesh hot reload (a used mesh whose `.cookstamp` is not the
+one it was loaded from, or failed to load from, reloads staged, keeping the
+previous mesh when the new one does not load; a streamed load carries the time
+of the cook it read, so one that lands right after it is seen
+(`engine_unit_streamed_mesh_reload`);
 `engine_integration_pipeline_mesh_hot_reload`), neither of which takes a file
 that is gone for an edited one, so what was loaded from it stays
 (`engine_unit_texture_hot_reload`), materials (loader, writer, parent inheritance with per-field
@@ -1406,7 +1412,11 @@ it has settled, or at once when an author asks:
 `engine_integration_editor_asset_settle`; `editor_asset_imports.h`: each source
 never cooked and each texture without a picture goes to the reimport queue while
 that is idle, one at a time, and one that failed waits until a file its cook
-could read, or a setting of it, changes, or an author asks; an asset that is
+could read, or a setting of it, changes, or an author asks; then each whose
+files are not as its last import read or left them, by the numbers that
+`editor_import_state.h` keeps between sessions, for the packer to tell whether
+anything in them changed: `engine_integration_editor_asset_changes`,
+`engine_unit_editor_import_state`; an asset that is
 gone while documents use it is named once, when no import is left that could
 make it again;
 `editor_cook_output.h`: a cook writes to what its source was cooked to before,

@@ -50,9 +50,6 @@
    "load_asset_async": {
     "lines": [61]
    },
-   "streaming_worker_main": {
-    "nesting": [5]
-   },
    "update_asset_streaming": {
     "lines": [95]
    }
@@ -268,9 +265,6 @@
   "editor/src/editor_session.cpp": {
    "content_browser_state_load_once": {
     "lines": [87]
-   },
-   "load_thumbnail_texture": {
-    "lines": [108]
    }
   },
   "editor/src/editor_shortcuts.cpp": {

@@ -65,6 +65,11 @@ struct LoadRequest final {
   LoadPriority priority = LoadPriority::Normal;
   LoadingState state = LoadingState::Queued;
   std::uint64_t loadedSizeBytes = 0ULL;
+  /// When the cook at `sourcePath` last changed
+  /// (cooked_generation_write_time), read right before its load ran, so a
+  /// cook that lands during the load or after it shows as another time. 0
+  /// before the load, and when no file was there.
+  std::int64_t cookWriteTime = 0;
   /// When the request was queued, in queue order: among equal priorities
   /// the older request is scheduled first, whatever slot it occupies.
   std::uint64_t enqueueOrdinal = 0ULL;
@@ -209,13 +214,21 @@ void begin_streaming_frame(AssetStreamingQueue *queue) noexcept;
 /// Query how many requests are currently queued or in-flight.
 std::size_t pending_load_count(const AssetStreamingQueue *queue) noexcept;
 
-/// One request that reached Ready or Failed, as collect_terminal_loads
-/// reports it.
+/// One request that reached Ready or Failed, as get_terminal_load and
+/// collect_terminal_loads report it.
 struct TerminalLoad final {
   LoadHandle handle{};
   AssetId assetId = kInvalidAssetId;
   LoadingState state = LoadingState::Queued;
+  /// The cook the request loaded or failed to load: its
+  /// LoadRequest::cookWriteTime.
+  std::int64_t cookWriteTime = 0;
 };
+
+/// Reports the Ready or Failed request `handle` names. False, writing
+/// nothing, while that request still runs and once the handle is stale.
+bool get_terminal_load(const AssetStreamingQueue *queue, LoadHandle handle,
+                       TerminalLoad *out) noexcept;
 
 /// Copies every Ready or Failed request into `out`, up to `capacity`, and
 /// returns how many were written. A snapshot taken under the queue's lock,

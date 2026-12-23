@@ -570,6 +570,13 @@ engine_add_test_executable(engine_unit_asset_identification_copies
     engine_content
 )
 
+engine_add_test_executable(engine_unit_line_record
+    SOURCES
+    line_record_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_known_identities
     SOURCES
     known_identities_test.cpp
@@ -2759,6 +2766,15 @@ engine_add_test_executable(engine_unit_streaming_script_retire
     engine_runtime
 )
 
+engine_add_test_executable(engine_unit_streamed_mesh_reload
+    SOURCES
+    streamed_mesh_reload_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_runtime
+)
+
 # ---- P1-M4-D: LRU Eviction ----
 
 engine_add_test_executable(engine_unit_lru_cache
@@ -3411,6 +3427,7 @@ if(ENGINE_BUILD_TOOLS)
         PRIVATE_INCLUDE_DIRS
         ${CMAKE_SOURCE_DIR}/tools/asset_packer
         PRIVATE_DEPS
+        engine_content
         engine_core
         COMPILE_DEFINITIONS
         _CRT_SECURE_NO_WARNINGS
@@ -4255,6 +4272,19 @@ engine_add_test_executable(engine_unit_editor_asset_menus
 engine_add_test_executable(engine_unit_editor_asset_details
     SOURCES
     editor_asset_details_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_import_state
+    SOURCES
+    editor_import_state_test.cpp
     PRIVATE_INCLUDE_DIRS
     ${CMAKE_SOURCE_DIR}/editor/include
     ${CMAKE_SOURCE_DIR}/editor/src

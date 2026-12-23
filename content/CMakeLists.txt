@@ -17,6 +17,7 @@ engine_add_module_library(engine_content
     src/document_mark.cpp
     src/import_settings_resolve.cpp
     src/known_identities.cpp
+    src/line_record.cpp
     src/project_document.cpp
     src/project_layers.cpp
     src/asset_request_queue.cpp

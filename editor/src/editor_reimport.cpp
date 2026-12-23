@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -14,6 +15,8 @@
 #include "editor_asset_packer.h"
 #include "editor_cook_output.h"
 #include "engine/content/asset_type_table.h"
+#include "engine/content/content_signature.h"
+#include "engine/content/cook_contract.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
@@ -49,6 +52,16 @@ void write_job_asset(const char *sourcePath, char *out,
   }
 }
 
+/// The state of a file that a run for `job` writes whenever it makes anything:
+/// a texture's picture, or the stamp of a cook.
+std::uint64_t written_state(const ReimportJob &job) {
+  return (job.purpose == ReimportPurpose::Picture)
+             ? asset_picture_state(job.source)
+             : content::file_signature(
+                   (std::string(job.output) + content::kCookStampSuffix)
+                       .c_str());
+}
+
 /// Puts in the message of `job` why the packer failed, from the `length`
 /// bytes at `output` that it printed.
 void tell_failure(ReimportJob &job, const char *output,
@@ -62,14 +75,18 @@ void tell_failure(ReimportJob &job, const char *output,
                       job.source, job.message, sizeof(job.message));
 }
 
-/// Logs that `job`, whose source is new to the project, did not work. A
-/// texture without a picture still draws in the game, so that is a warning.
+/// Logs that `job`, which nobody asked for by itself, did not work. A texture
+/// without a picture still draws in the game, so that is a warning.
 void log_import_failure(const ReimportJob &job) noexcept {
   const bool picture = job.purpose == ReimportPurpose::Picture;
   char line[kReimportPathBytes + kReimportMessageBytes + 64U] = {};
-  std::snprintf(line, sizeof(line), "%s %s: %s",
+  std::snprintf(line, sizeof(line), "%s %s%s: %s",
                 picture ? "no picture could be made of" : "could not import",
-                job.asset, job.message);
+                job.asset,
+                (job.purpose == ReimportPurpose::Update)
+                    ? " again; the previous output is kept"
+                    : "",
+                job.message);
   core::log_message(picture ? core::LogLevel::Warning : core::LogLevel::Error,
                     kLogChannel, line);
 }
@@ -86,8 +103,10 @@ void log_finished(const ReimportJob &job) noexcept {
   }
   char line[kReimportPathBytes * 2U + kReimportMessageBytes + 64U] = {};
   if (job.state == ReimportState::Succeeded) {
-    std::snprintf(line, sizeof(line), "reimported %s -> %s", job.source,
-                  job.output);
+    std::snprintf(line, sizeof(line),
+                  job.madeFiles ? "reimported %s -> %s"
+                                : "already up to date: %s -> %s",
+                  job.source, job.output);
     core::log_message(core::LogLevel::Info, kLogChannel, line);
     return;
   }
@@ -221,10 +240,14 @@ bool ReimportQueue::start(ReimportJob &job) noexcept {
                                     job.message, sizeof(job.message))) {
     return false;
   }
+  writtenBefore_ = written_state(job);
   // The packer puts a texture's picture beside the output it is given, and a
-  // texture is its own.
-  const char *output = picture ? job.source : job.output;
-  if (!child_.start(PackerCommand(*tools, {job.source, output}).process())) {
+  // texture is its own. A cook looks into its outputs too, so one that a
+  // checkout or a sync brought from another cook is made again.
+  const PackerCommand command =
+      picture ? PackerCommand(*tools, {job.source, job.source})
+              : PackerCommand(*tools, {job.source, job.output, "--verify"});
+  if (!child_.start(command.process())) {
     std::snprintf(job.message, sizeof(job.message),
                   "the asset packer could not start");
     return false;
@@ -246,13 +269,15 @@ void ReimportQueue::finish_running(bool ended) noexcept {
   } else if (job.state == ReimportState::Failed) {
     tell_failure(job, child_.output(), child_.output_size());
   } else {
+    job.madeFiles = written_state(job) != writtenBefore_;
     keep_output_tail(child_.output(), child_.output_size(), job.message,
                      sizeof(job.message));
   }
   log_finished(job);
   if (job.state == ReimportState::Succeeded) {
     log_packer_warnings(child_.output(), child_.output_size(), kLogChannel);
-    if (job.purpose != ReimportPurpose::Picture) {
+    if ((job.purpose != ReimportPurpose::Picture) &&
+        (job.madeFiles || (job.purpose != ReimportPurpose::Update))) {
       take_in(job.output);
     }
   }

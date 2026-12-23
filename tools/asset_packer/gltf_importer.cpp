@@ -301,9 +301,10 @@ hash_mesh_settings(const content::ResolvedImportSettings &settings) {
   return hash_import_settings(settings.mesh);
 }
 
-/// A glTF's external buffers and images, so a change to one recooks: the
-/// stamp's dependency lines are where the relationship persists. A source
-/// that will not parse adds nothing; its cook reports the failure.
+/// A glTF's external buffers and images, so a change to one recooks, and so
+/// does one that comes to be there: the stamp's dependency lines are where the
+/// relationship persists. A source that will not parse adds nothing; its cook
+/// reports the failure.
 void discover_gltf_dependencies(
     const DependencyQuery &query,
     std::vector<DependencyDigest> *outDependencies) {
@@ -420,8 +421,7 @@ int write_primitive_outputs(const PrimitiveCook &cook, const char *outputPath,
       build_thumbnail_checksum_path(thumbPath, thumbChecksumPath,
                                     sizeof(thumbChecksumPath));
   if (!thumbPathsOk ||
-      !generate_mesh_thumbnail(cook.inputPath, outputPath, primitiveData,
-                               cook.settingsKey)) {
+      !generate_mesh_thumbnail(outputPath, primitiveData, cook.settingsKey)) {
     std::fprintf(stderr, "warning: mesh thumbnail generation failed: %s\n",
                  outputPath);
     // A failed regeneration must not leave the previous generation's

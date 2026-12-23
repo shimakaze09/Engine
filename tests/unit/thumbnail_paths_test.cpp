@@ -3,7 +3,8 @@
 // redirected into the working directory, truncated path assembly is
 // rejected before any write, the PNG/checksum pair publishes atomically
 // as a unit with an unwritable destination failing cleanly, and a
-// successful publication is skip-gated on the second cook.
+// successful publication is skip-gated on the second cook, for as long as the
+// mesh is the one it shows and the picture is there.
 
 // stb implementations, warning-suppressed exactly as the packer driver
 // does (third-party code compiled under the engine's strict flags).
@@ -93,11 +94,7 @@ int check_nearest_surface_wins() {
   if (ec) {
     return 131;
   }
-  const std::string sourcePath = std::string(kWorkDir) + "/depth.gltf";
   const std::string outputPath = std::string(kWorkDir) + "/depth.mesh";
-  if (!write_file(sourcePath.c_str(), "source-bytes")) {
-    return 132;
-  }
   PrimitiveData data{};
   data.hasUVs = false;
   data.hasSkin = false;
@@ -112,8 +109,7 @@ int check_nearest_surface_wins() {
       0.0F,  3.0F,  1.0F,  0.0F, 0.0F, 1.0F,  //
   };
   data.interleavedVertices.assign(vertices, vertices + 36);
-  if (!generate_mesh_thumbnail(sourcePath.c_str(), outputPath.c_str(), data,
-                               3U)) {
+  if (!generate_mesh_thumbnail(outputPath.c_str(), data, 3U)) {
     return 133;
   }
   char thumbPath[512] = {};
@@ -162,7 +158,7 @@ int check_overlong_destination_refused() {
   // build must leave the working directory untouched.
   remove_all(".thumbnails");
   const PrimitiveData triangle = make_triangle();
-  if (generate_mesh_thumbnail(nullptr, outputPath.c_str(), triangle, 0U)) {
+  if (generate_mesh_thumbnail(outputPath.c_str(), triangle, 0U)) {
     return 103;
   }
   std::error_code ec{};
@@ -205,15 +201,9 @@ int check_publication_and_skip_gate() {
     return 121;
   }
 
-  const std::string sourcePath = std::string(kWorkDir) + "/asset.gltf";
   const std::string outputPath = std::string(kWorkDir) + "/asset.mesh";
-  if (!write_file(sourcePath.c_str(), "source-bytes")) {
-    return 122;
-  }
-
   const PrimitiveData triangle = make_triangle();
-  if (!generate_mesh_thumbnail(sourcePath.c_str(), outputPath.c_str(),
-                               triangle, 7U)) {
+  if (!generate_mesh_thumbnail(outputPath.c_str(), triangle, 7U)) {
     return 123;
   }
 
@@ -234,14 +224,34 @@ int check_publication_and_skip_gate() {
     return 126;
   }
 
-  // Second cook with unchanged source + settings must skip via the gate
-  // and leave the published pair in place.
-  if (!generate_mesh_thumbnail(sourcePath.c_str(), outputPath.c_str(),
-                               triangle, 7U)) {
+  // A second cook of the same mesh by the same settings must skip via the
+  // gate and leave the published pair in place.
+  if (!write_file(thumbPath, "as it was") ||
+      !generate_mesh_thumbnail(outputPath.c_str(), triangle, 7U)) {
     return 127;
   }
-  if (std::filesystem::file_size(thumbPath, ec) != pngSize) {
+  if (std::filesystem::file_size(thumbPath, ec) != std::strlen("as it was")) {
     return 128;
+  }
+
+  // Another mesh is drawn, whichever of its source's files made it one.
+  PrimitiveData taller = triangle;
+  taller.interleavedVertices[13U] = 3.0F;
+  if (!generate_mesh_thumbnail(outputPath.c_str(), taller, 7U) ||
+      (std::filesystem::file_size(thumbPath, ec) == std::strlen("as it was"))) {
+    return 129;
+  }
+  // So is one by other settings or another revision of the cook.
+  if (!write_file(thumbPath, "as it was") ||
+      !generate_mesh_thumbnail(outputPath.c_str(), taller, 8U) ||
+      (std::filesystem::file_size(thumbPath, ec) == std::strlen("as it was"))) {
+    return 130;
+  }
+  // And one whose picture was deleted, though its checksum was not.
+  if (!std::filesystem::remove(thumbPath, ec) ||
+      !generate_mesh_thumbnail(outputPath.c_str(), taller, 8U) ||
+      !std::filesystem::exists(thumbPath, ec)) {
+    return 137;
   }
 
   remove_all(kWorkDir);
@@ -263,15 +273,9 @@ int check_unwritable_destination_fails_cleanly() {
     return 132;
   }
 
-  const std::string sourcePath = std::string(kWorkDir) + "/asset.gltf";
   const std::string outputPath = std::string(kWorkDir) + "/asset.mesh";
-  if (!write_file(sourcePath.c_str(), "source-bytes")) {
-    return 133;
-  }
-
   const PrimitiveData triangle = make_triangle();
-  if (generate_mesh_thumbnail(sourcePath.c_str(), outputPath.c_str(), triangle,
-                              7U)) {
+  if (generate_mesh_thumbnail(outputPath.c_str(), triangle, 7U)) {
     return 134; // publication into a blocked destination must fail
   }
   if (!std::filesystem::is_regular_file(blocker, ec)) {

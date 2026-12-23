@@ -33,6 +33,7 @@ engine_add_module_library(engine_editor
     src/editor_audio_gizmo.cpp
     src/editor_audio_preview.cpp
     src/editor_import_contents.cpp
+    src/editor_import_state.cpp
     src/editor_asset_packer.cpp
     src/editor_reimport.cpp
     src/editor_cook_output.cpp

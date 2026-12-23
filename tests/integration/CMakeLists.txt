@@ -2417,6 +2417,19 @@ if(ENGINE_BUILD_TOOLS)
     )
 
     add_test(
+        NAME engine_integration_asset_packer_absent_image
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DMULTI_GLTF=${CMAKE_SOURCE_DIR}/tests/data/multi_primitive.gltf"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/absent_image_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_absent_image_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_absent_image
+        PROPERTIES LABELS integration
+    )
+
+    add_test(
         NAME engine_integration_asset_packer_many_deps
         COMMAND ${CMAKE_COMMAND}
             "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
@@ -3295,6 +3308,57 @@ if(TARGET asset_packer)
         ENGINE_TEST_PROPS="${CMAKE_SOURCE_DIR}/samples/island/assets/props"
         ENGINE_TEST_MATERIALS_GLTF="${CMAKE_SOURCE_DIR}/tests/data/multi_primitive.gltf")
     add_dependencies(engine_integration_editor_asset_copies asset_packer)
+
+    engine_add_test_executable(engine_integration_editor_asset_changes
+        SOURCES
+        editor_asset_changes_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/editor/src
+        ${CMAKE_SOURCE_DIR}/runtime/src
+        PRIVATE_DEPS
+        engine_editor
+        engine_runtime
+        engine_renderer
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        SDL_MAIN_HANDLED
+        LABELS
+        integration
+    )
+    target_compile_definitions(engine_integration_editor_asset_changes
+        PRIVATE
+        ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
+        ENGINE_TEST_PROPS="${CMAKE_SOURCE_DIR}/samples/island/assets/props"
+        ENGINE_TEST_MATERIALS_GLTF="${CMAKE_SOURCE_DIR}/tests/data/multi_primitive.gltf")
+    add_dependencies(engine_integration_editor_asset_changes asset_packer)
+
+    engine_add_test_executable(engine_integration_editor_import_restart
+        SOURCES
+        editor_import_restart_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/audio/src
+        ${CMAKE_SOURCE_DIR}/editor/src
+        ${CMAKE_SOURCE_DIR}/runtime/src
+        PRIVATE_DEPS
+        engine_editor
+        engine_runtime
+        engine_renderer
+        engine_audio
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        SDL_MAIN_HANDLED
+        LABELS
+        integration
+    )
+    target_compile_definitions(engine_integration_editor_import_restart
+        PRIVATE
+        ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
+        ENGINE_TEST_PROPS="${CMAKE_SOURCE_DIR}/samples/island/assets/props"
+        ENGINE_TEST_MATERIALS_GLTF="${CMAKE_SOURCE_DIR}/tests/data/multi_primitive.gltf"
+        ENGINE_TEST_SOUND="${CMAKE_SOURCE_DIR}/samples/island/assets/sounds/alarm.wav")
+    add_dependencies(engine_integration_editor_import_restart asset_packer)
 
     engine_add_test_executable(engine_integration_editor_asset_move
         SOURCES

@@ -1,14 +1,16 @@
 // Declares the editor's queue of runs of the asset packer it ships beside
 // itself (editor_asset_packer.h): the cook of a source again, which an author
-// asks for, and the first cook of a new one and the picture of a texture,
-// which the imports ask for (editor_asset_imports.h). Each is a child
-// process, run one at a time and polled each frame, so the editor keeps
-// drawing while it cooks and a crash in an importer ends only the child. A
-// cook writes its outputs and then its stamp; the mesh hot-reload poll sees
-// the stamp change and swaps the new mesh in, and the shader poll sees a
-// surface's new binaries and links them. A cook that failed keeps what is
-// loaded serving. asset_reimport and asset_reimport_status give an agent the
-// same queue (decision 0027).
+// asks for, and the first cook of a new one, the cook of one that changed and
+// the picture of a texture, which the imports ask for
+// (editor_asset_imports.h). Each is a child process, run one at a time and
+// polled each frame, so the editor keeps drawing while it cooks and a crash in
+// an importer ends only the child. The packer goes by what is in the files, so
+// a run for a source whose cook is as it was left makes nothing. A cook writes
+// its outputs and then its stamp; the mesh hot-reload poll sees the stamp
+// change and swaps the new mesh in, and the shader poll sees a surface's new
+// binaries and links them. A cook that failed keeps what is loaded serving.
+// asset_reimport and asset_reimport_status give an agent the same queue
+// (decision 0027).
 
 #pragma once
 
@@ -43,6 +45,9 @@ enum class ReimportPurpose : std::uint8_t {
   Reimport,
   /// Cook a source that was never cooked.
   Import,
+  /// Cook one that was, if anything it reads, or that its last cook made, is
+  /// not as it was then.
+  Update,
   /// Make the picture the Assets panel shows of a texture. Nothing else is
   /// made from one: the engine loads it as its author saved it.
   Picture,
@@ -92,6 +97,9 @@ struct ReimportJob final {
   char output[kReimportPathBytes] = {};
   /// The packer's exit status once finished; -1 when it never ran.
   int exitCode = -1;
+  /// Whether the run made anything, once it succeeded: false when all was as
+  /// the last one left it.
+  bool madeFiles = false;
   /// When finished: the end of what the packer printed, led by why it
   /// failed when it did (packer_failure_text), or why it did not run or
   /// was ended.
@@ -162,6 +170,9 @@ private:
   /// Index of the running job in jobs_, or kReimportJobCapacity.
   std::size_t running_ = kReimportJobCapacity;
   std::uint64_t runningSinceNs_ = 0U;
+  /// The state, when the running job started, of a file it writes if it makes
+  /// anything.
+  std::uint64_t writtenBefore_ = 0U;
   /// Whether a cook finished that no update has reported yet.
   bool unreported_ = false;
   /// What takes in a cook that worked; null for the catalog alone.

@@ -153,7 +153,7 @@ void check_copied_files(engine::EnginePipeline &pipeline) {
                 "the new folder has one too, and the model's buffer none");
   const engine::editor::AssetIndexEntry *texture = listed("looks/gold.png");
   const engine::editor::AssetIndexEntry *model = listed("props/coin.gltf");
-  g_tests.check((texture != nullptr) && texture->hasThumbnail &&
+  g_tests.check((texture != nullptr) && (texture->pictureState != 0U) &&
                     texture->hasSidecar &&
                     exists("looks/.thumbnails/gold.png.png"),
                 "the texture's tile shows its picture");
@@ -581,7 +581,7 @@ void check_copied_folder(engine::EnginePipeline &pipeline) {
   LogWatch failures(engine::core::LogLevel::Error, "could not import");
   LogWatch claims(engine::core::LogLevel::Error, "claims the identity");
   g_tests.check(copy_files("props/coin", "kit/coin", kSourceFiles) &&
-                    copy_files("props/coin", "kit/coin", kCookedFiles) &&
+                    copy_cook("props/coin", "kit/coin") &&
                     forget_identities() && come_back(pipeline),
                 "a model's folder is copied whole");
   g_tests.check((claims.count() == 2U) && claims.says("assets/kit/coin.") &&
@@ -732,7 +732,7 @@ int main() {
   run_engine(&check_first_run);
   run_engine(&check_reopening);
   g_tests.check(copy_files("pack/coin", "a_copy/coin", kSourceFiles) &&
-                    copy_files("pack/coin", "a_copy/coin", kCookedFiles) &&
+                    copy_cook("pack/coin", "a_copy/coin") &&
                     forget_identities(),
                 "copy a model's folder whole while no editor is open");
   run_engine(&check_copied_while_closed);

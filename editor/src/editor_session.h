@@ -54,6 +54,8 @@ struct ThumbnailEntry final {
   renderer::DeviceTextureHandle texture{};
   int width = 0;
   int height = 0;
+  /// The picture's state when it was loaded (load_thumbnail_texture).
+  std::uint64_t state = 0U;
   /// Editor frame the entry was last drawn in; the least recent one not
   /// drawn this frame is evicted first.
   std::uint64_t lastUsedFrame = 0U;
@@ -492,8 +494,12 @@ renderer::TextureDesc thumbnail_texture_desc(int width, int height,
 /// Loads (and caches) the thumbnail texture for an asset path through the
 /// renderer's RenderDevice; invalid handle on miss, or when every cached
 /// thumbnail is drawn this frame and none can make room (logged once).
+/// `state` stands for the picture's file (AssetIndexEntry::pictureState): one
+/// cached under another is loaded again, unless this frame draws it already,
+/// and then the next frame does.
 renderer::DeviceTextureHandle
-load_thumbnail_texture(const char *assetPath) noexcept;
+load_thumbnail_texture(const char *assetPath,
+                       std::uint64_t state = 0U) noexcept;
 /// Releases cached thumbnail textures owned by the editor through the
 /// renderer's RenderDevice.
 void clear_thumbnail_cache() noexcept;

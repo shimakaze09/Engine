@@ -17,6 +17,7 @@
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_provenance.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/content/content_signature.h"
 #include "engine/content/content_walk.h"
 #include "engine/content/cook_contract.h"
 #include "engine/content/source_contents.h"
@@ -43,12 +44,20 @@ std::vector<std::string> g_folders{};
 // What asset_index_folders lists: those folders and the root by their
 // project paths.
 std::vector<std::string> g_folderPaths{};
+// Moves on with every change to the index: its upper half counts the walks,
+// its lower half the changes since the last one.
 std::uint64_t g_generation = 0ULL;
+constexpr unsigned kWalkShift = 32U;
 bool g_built = false;
 // OS path the index was built from; "" folder in AssetFilterState/
 // asset_index_child_folders means this root, since entry.folder stores the
 // real root path (not an empty sentinel) for top-level files.
 std::string g_rootOsPath{};
+
+/// Moves the generation on for an index that is made anew.
+void begin_walk() noexcept {
+  g_generation = (asset_index_walk() + 1U) << kWalkShift;
+}
 
 /// Resolves the "" == index root sentinel to the real root OS path.
 const char *resolve_folder(const char *requested) noexcept {
@@ -142,13 +151,7 @@ bool index_file(const content::WalkedPath &file,
     return false;
   }
   out->kind = classify_asset_kind(out->osPath, &out->isSource);
-
-  std::error_code thumbEc{};
-  const std::filesystem::path thumbPath =
-      path.parent_path() / ".thumbnails" /
-      (nameStr + ".png");
-  out->hasThumbnail =
-      std::filesystem::is_regular_file(thumbPath, thumbEc) && !thumbEc;
+  out->pictureState = asset_picture_state(out->osPath);
 
   // The labels live in the entry's own sidecar; an entry without a
   // readable one (a cooked output, an unimported file) carries none.
@@ -179,6 +182,17 @@ std::size_t source_of(const AssetIndexEntry &output,
     }
   }
   return sources.front();
+}
+
+/// Notes that the entry at `output` is what the source at `source` is cooked
+/// to, and whether it was renamed since. The first counts when a source with
+/// none beside it has several elsewhere.
+void link_primary_output(std::size_t source, std::size_t output, bool renamed) {
+  AssetIndexEntry &entry = g_index[source];
+  entry.cookRenamed |= renamed;
+  if (entry.primaryOutput == kNoAssetEntry) {
+    entry.primaryOutput = output;
+  }
 }
 
 /// Makes each output a source's cook recorded a part of that source, and
@@ -213,10 +227,10 @@ link_cooked_outputs(const content::ProvenanceIndex &provenance) {
       continue;
     }
     g_index[i].parent = source;
-    g_index[source].cookRenamed |=
-        record->renamed &&
-        (record->ref.localId ==
-         content::primary_output_local_id(g_index[source].kind));
+    if (record->ref.localId ==
+        content::primary_output_local_id(g_index[source].kind)) {
+      link_primary_output(source, i, record->renamed);
+    }
     for (std::uint32_t d = 0U; d < record->dependencyCount; ++d) {
       readBy.emplace(
           content::make_path_key(
@@ -270,8 +284,9 @@ void group_parts() {
     AssetIndexEntry &source = g_index[parent];
     g_parts[source.firstPart + source.partCount] = i;
     ++source.partCount;
-    if (!source.hasThumbnail && (source.thumbnailPart == kNoAssetEntry) &&
-        g_index[i].hasThumbnail) {
+    if ((source.pictureState == 0U) &&
+        (source.thumbnailPart == kNoAssetEntry) &&
+        (g_index[i].pictureState != 0U)) {
       source.thumbnailPart = i;
     }
   }
@@ -435,7 +450,7 @@ bool is_hidden_from_index(const char *filename) noexcept {
          has_suffix(filename, content::kCookStampSuffix) ||
          has_suffix(filename, content::kCookJournalSuffix) ||
          has_suffix(filename, ".checksum") ||
-         (std::strcmp(filename, "generated.manifest") == 0);
+         (std::strcmp(filename, content::kGeneratedManifestName) == 0);
 }
 
 bool rebuild_asset_index() noexcept {
@@ -444,7 +459,7 @@ bool rebuild_asset_index() noexcept {
   g_folders.clear();
   g_folderPaths.clear();
   g_built = true;
-  ++g_generation;
+  begin_walk();
 
   const std::filesystem::path root(active_config().editorAssetRoot);
   g_rootOsPath = root.generic_string();
@@ -554,7 +569,7 @@ void asset_index_reset() noexcept {
   g_folderPaths.shrink_to_fit();
   g_rootOsPath.clear();
   g_built = false;
-  ++g_generation;
+  begin_walk();
 }
 
 const AssetIndexEntry *asset_index_entry(std::size_t index) noexcept {
@@ -588,6 +603,8 @@ std::size_t asset_index_part(std::size_t parent, std::size_t part) noexcept {
 }
 
 std::uint64_t asset_index_generation() noexcept { return g_generation; }
+
+std::uint64_t asset_index_walk() noexcept { return g_generation >> kWalkShift; }
 
 bool asset_index_built() noexcept { return g_built; }
 
@@ -631,15 +648,28 @@ bool set_asset_index_labels(const char *osPath,
   return false;
 }
 
-bool set_asset_index_pictured(const char *osPath) noexcept {
+bool renew_asset_index_picture(const char *osPath) noexcept {
   for (AssetIndexEntry &entry : g_index) {
     if (std::strcmp(entry.osPath, osPath) == 0) {
-      entry.hasThumbnail = true;
-      ++g_generation;
+      entry.pictureState = asset_picture_state(osPath);
       return true;
     }
   }
   return false;
+}
+
+std::string asset_picture_path(const char *osPath) {
+  const std::filesystem::path path(osPath);
+  return (path.parent_path() / ".thumbnails" /
+          (path.filename().string() + ".png"))
+      .string();
+}
+
+std::uint64_t asset_picture_state(const char *osPath) {
+  const std::string picture = asset_picture_path(osPath);
+  return core::os_file_exists(picture.c_str())
+             ? content::file_signature(picture.c_str())
+             : 0U;
 }
 
 bool refresh_asset_filter_cache(const AssetFilterState &filter,

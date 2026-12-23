@@ -6,11 +6,19 @@
 
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #include "engine/content/asset_catalog.h"
+#include "engine/content/asset_identity.h"
+#include "engine/content/asset_sidecar.h"
 #include "engine/content/content_walk.h"
+#include "engine/content/cook_contract.h"
+#include "engine/core/file_read.h"
 #include "engine/core/hash.h"
+#include "engine/core/nothrow_buffer.h"
+
+#include "cook_stamp_lines.h"
 
 namespace engine::content {
 namespace {
@@ -28,6 +36,24 @@ signature_of(const char *name,
       core::fnv1a_64_append_u64(core::fnv1a_64(name),
                                 static_cast<std::uint64_t>(size)),
       static_cast<std::uint64_t>(written.count()));
+}
+
+/// The number of the file at `listed`, a path from `folder`, by that path.
+std::uint64_t listed_signature(const std::filesystem::path &folder,
+                               const std::string &listed) {
+  std::error_code ec{};
+  return signature_of(listed.c_str(),
+                      std::filesystem::directory_entry(folder / listed, ec));
+}
+
+/// The number of the sidecar beside the file at `listed`; 0 for a path too
+/// long to have one.
+std::uint64_t listed_sidecar_signature(const std::filesystem::path &folder,
+                                       const std::string &listed) {
+  char sidecar[1024] = {};
+  return asset_sidecar_path(listed.c_str(), sidecar, sizeof(sidecar))
+             ? listed_signature(folder, sidecar)
+             : 0U;
 }
 
 } // namespace
@@ -92,6 +118,41 @@ folder_files_signature(const char *osFolder,
         return false;
       }));
   return sum;
+}
+
+CookedFiles cooked_files_signature(const char *osOutput) {
+  CookedFiles files{};
+  if ((osOutput == nullptr) || (osOutput[0] == '\0')) {
+    return files;
+  }
+  const std::filesystem::path output(osOutput);
+  const std::filesystem::path folder = output.parent_path();
+  const std::string name = output.filename().string();
+  files.made = listed_signature(folder, name + kCookStampSuffix) +
+               listed_signature(folder, name + kCookJournalSuffix);
+  core::NothrowBuffer<char> bytes{};
+  std::size_t size = 0U;
+  if (core::read_whole_file((output.string() + kCookStampSuffix).c_str(),
+                            &bytes, &size) != core::FileReadResult::Ok) {
+    return files;
+  }
+  std::string_view text(bytes.data(), size);
+  while (!text.empty()) {
+    const std::string_view line = take_stamp_line(&text);
+    const std::string dependency(stamped_file(line, "DEP_HASH").path);
+    const std::string made(stamped_file(line, "OUTPUT").path);
+    const std::string blocked(
+        stamped_file(line, "BLOCKED", kAssetGuidTextLength).path);
+    if (!dependency.empty()) {
+      files.read += listed_signature(folder, dependency);
+    } else if (!made.empty()) {
+      files.made += listed_signature(folder, made);
+    } else if (!blocked.empty()) {
+      files.made += listed_signature(folder, blocked) +
+                    listed_sidecar_signature(folder, blocked);
+    }
+  }
+  return files;
 }
 
 } // namespace engine::content

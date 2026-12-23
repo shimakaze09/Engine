@@ -452,6 +452,14 @@ bool source_names_dependencies(const MovePlan &plan, const fs::path &stamp) {
          it->second->sourceNamesDependencies;
 }
 
+/// Whether `dependency` was not there at the cook and still is not, so a move
+/// parts nothing from it: the source looks for it from its new folder.
+bool is_still_absent(const DependencyDigest &dependency) {
+  std::error_code ec{};
+  return (dependency.hash == content::kAbsentDependencyHash) &&
+         !fs::exists(fs::path(dependency.path), ec);
+}
+
 /// Refuses the plan when a stamp under `root` and a dependency it names
 /// relatively end up on different sides of the move, unless the stamp
 /// moves and its importer finds that dependency itself: the stamp is then
@@ -477,7 +485,7 @@ bool check_dependencies(MovePlan *plan, const fs::path &root) {
     for (const DependencyDigest &dependency : named.dependencies) {
       const bool dependencyMoves =
           plan->carried.count(normal(dependency.path)) != 0U;
-      if ((stampMoves != dependencyMoves) &&
+      if ((stampMoves != dependencyMoves) && !is_still_absent(dependency) &&
           named_relatively(stamp, dependency.path) &&
           (dependencyMoves || source_names_dependencies(*plan, stamp))) {
         plan->refusal = stamp.generic_string() + " names " +
@@ -545,14 +553,17 @@ bool build_plan(MovePlan *plan, const fs::path &from, const fs::path &to,
 }
 
 /// The bytes the move writes at `to` for `from`: its own, except that a
-/// cook stamp this packer reads records its dependencies again from its
-/// new folder, each at the path the move gives it, so a stamp that moves
-/// away from the engine shaders it was cooked against still names them.
-/// Every other line, the outputs and every hash, is kept.
+/// cook stamp this packer reads, of a source that does not name its
+/// dependencies itself, records them again from its new folder, each at the
+/// path the move gives it, so a stamp that moves away from the engine shaders
+/// it was cooked against still names them. Every other line, the outputs and
+/// every hash, is kept. What a source names, there or not, lies the same way
+/// from its stamp after the move as before.
 bool moved_bytes(const MovePlan &plan, const fs::path &from, const fs::path &to,
                  std::string *bytes) {
   StampFiles named{};
   if (!has_suffix(from, content::kCookStampSuffix) ||
+      source_names_dependencies(plan, from) ||
       !read_stamp_files(from, &named)) {
     core::NothrowBuffer<char> whole{};
     std::size_t size = 0U;

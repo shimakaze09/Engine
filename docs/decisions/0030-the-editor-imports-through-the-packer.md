@@ -5,11 +5,15 @@ instruction to settle technical design from how established engines do
 it (recorded on #1094).
 
 **Status:** In force (#150). The contract is
-`engine_integration_editor_reimport`, for a surface
+`engine_integration_editor_reimport`, for a mesh, a texture and a sound from
+the copied file to the project's next opening
+`engine_integration_editor_import_restart`, for a surface
 `engine_integration_editor_surface_cook`, for what appears in the project
 by itself `engine_integration_editor_asset_import`,
 `engine_integration_editor_asset_settle` and
-`engine_integration_editor_outside_move`, for what is copied together with its
+`engine_integration_editor_outside_move`, for what changes there once it was
+imported `engine_integration_editor_asset_changes` and
+`engine_unit_editor_import_state`, for what is copied together with its
 `.meta` `engine_integration_editor_asset_copies`,
 `engine_unit_asset_identification_copies`, `engine_unit_copied_identities` and
 `engine_unit_known_identities`, for a model renamed together with
@@ -230,9 +234,37 @@ processes. Both keep the editor responsive and survive a worker's crash.
     scene plays: a cook would take the processor from it and change meshes
     under it. Nor does it while a change settles, which what it writes
     would unsettle: what was copied in meanwhile is taken in first.
-  - A source that failed is tried again once a file its cook could read, or
-    its import settings, change, or an author asks for a refresh. A broken
-    model would otherwise be cooked at every return to the editor.
+  - What changed since it was imported goes to the packer after that (#150).
+    Which sources those are is told in two steps, as Godot tells it: it
+    compares the times of a file and of its settings with those it remembers,
+    looks whether what it imported them to is there, and hashes any of it only
+    where that says something. The editor keeps one number for each source, by
+    the names, sizes and times of the files its import read and of those it
+    made, and asks the packer about each source that has another number now.
+    The packer goes by what is in the files, so it cooks those that changed.
+    With any other it is done at once, and the editor remembers it as it is:
+    a file that was only written again costs a look, not a cook.
+  - An import reads the source, its settings, those of the folders it is in,
+    and every file the stamp of its last cook lists, there or not; the packer
+    counts too. What it made counts like what it read, so an output that was
+    deleted, or that a checkout brought from another cook, is made again.
+    Unity imports an asset again in the same way once anything it depends on
+    has changed, whether that is known beforehand or only its import tells.
+  - Only the stamp of a cook says what that read, and any of it may have
+    changed while it ran, so a source that was just cooked is asked about once
+    more when the folder was listed again. Once only: what the packer never
+    finds as it left it would be cooked for ever.
+  - The numbers are kept between sessions, in the project's per-user folder,
+    since every checkout gives its files times of its own. Opening a project
+    asks only about what changed since, and where there are none yet, as on
+    another machine, about every source once, in the background.
+  - An import setting is saved as it is edited, and is such a change: a model
+    whose author does not press Reimport is cooked with it when the folder is
+    next taken in.
+  - A source that failed is tried again once a file its cook could read, its
+    import settings, or what its last cook made change, or an author asks for
+    a refresh. A broken model would otherwise be cooked at every return to the
+    editor. What it was cooked to before stays in use until then.
   - Where two sources cook to one name, the first keeps it. The second
     cook would replace what every reference to the first's names.
 - An agent reaches it through `asset_reimport` and
@@ -241,10 +273,13 @@ processes. Both keep the editor responsive and survive a worker's crash.
 
 ## Consequences
 
-- Each cook pays a process start, which a single reimport does not
-  notice; a bulk reimport of a project, or the first import of one cloned
-  without its cooked files, does, and is a reason to let the packer take
-  several sources in one run, not to link it in.
+- Each cook pays a process start, and so does each look at a source that
+  turns out to be up to date: 0.03 s for a model of the island sample (Debug
+  build, Windows, 2026-12-24). A single reimport does not notice; a bulk
+  reimport of a project, the first import of one cloned without its cooked
+  files, and the first opening of one on another machine do, and are a
+  reason to let the packer take several sources in one run, not to link it
+  in.
 - The catalog is built by the mount walk, so a cook from the editor
   catalogues its own outputs: when a reimport succeeds, the editor reads
   the cook's stamp into the catalog (`content::register_cook_outputs`),
@@ -253,9 +288,7 @@ processes. Both keep the editor responsive and survive a worker's crash.
   referenced at once (#1600). What another program changed is found by
   walking the mount again, which keeps the record and id of a file that
   moved.
-- A texture edited in another program keeps its old picture, and a model
-  cooked before the images it reads arrived keeps the look it was cooked
-  with, until each is imported again: the editor imports what never was,
-  not yet what changed since (#150).
+- An edit that keeps the size and the time of a file is not noticed.
+  Reimport looks into the files whatever their times say.
 - The importers stay free to depend on what tools may, and the editor
   stays free of them.

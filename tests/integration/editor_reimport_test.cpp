@@ -6,8 +6,9 @@
 // mesh changes to match the source's new scale factor without a restart.
 // A source that no longer cooks fails with the packer's diagnostic, its
 // previous output kept byte for byte and its mesh still serving. Requests
-// that cannot run are refused by name, and a second request for a waiting
-// source joins it. The Contents lookup, which shares the output lookup,
+// that cannot run are refused by name, a second request for a waiting source
+// joins it, and one for a source that is as its cook left it makes nothing and
+// says so. The Contents lookup, which shares the output lookup,
 // finds the same real cook (#1599). A source cooked for the first time is
 // in the catalog as soon as its cook succeeds, by the identity its stamp
 // records, rather than at the next project open (#1600). A cook that keeps a
@@ -85,27 +86,29 @@ void write_bytes(const fs::path &path, const std::string &bytes) {
   out << bytes;
 }
 
-/// The warnings logged while one of these is alive.
-class WarningLog final {
+/// The lines of one level logged while one of these is alive.
+class LoggedLines final {
 public:
-  WarningLog() noexcept {
-    g_tests.check(engine::core::log_register_sink(&keep, &m_lines),
+  explicit LoggedLines(engine::core::LogLevel level) noexcept : m_level(level) {
+    g_tests.check(engine::core::log_register_sink(&keep, this),
                   "watch the log");
   }
-  ~WarningLog() noexcept { engine::core::log_unregister_sink(&keep, &m_lines); }
-  WarningLog(const WarningLog &) = delete;
-  WarningLog &operator=(const WarningLog &) = delete;
+  ~LoggedLines() noexcept { engine::core::log_unregister_sink(&keep, this); }
+  LoggedLines(const LoggedLines &) = delete;
+  LoggedLines &operator=(const LoggedLines &) = delete;
 
   const std::vector<std::string> &lines() const noexcept { return m_lines; }
 
 private:
   static void keep(engine::core::LogLevel level, const char * /*channel*/,
                    const char *message, void *userData) noexcept {
-    if (level == engine::core::LogLevel::Warning) {
-      static_cast<std::vector<std::string> *>(userData)->emplace_back(message);
+    LoggedLines &self = *static_cast<LoggedLines *>(userData);
+    if (level == self.m_level) {
+      self.m_lines.emplace_back(message);
     }
   }
 
+  const engine::core::LogLevel m_level;
   std::vector<std::string> m_lines{};
 };
 
@@ -226,7 +229,7 @@ void check_first_cook(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
 
 /// The warnings the log takes from a run that printed `output`.
 std::vector<std::string> logged_warnings(const std::string &output) {
-  WarningLog log{};
+  LoggedLines log(engine::core::LogLevel::Warning);
   engine::editor::log_packer_warnings(output.data(), output.size(),
                                       "editor.test");
   return log.lines();
@@ -324,7 +327,7 @@ void check_kept_document_is_logged(engine::EnginePipeline &pipeline,
   source.replace(at, node.size(), "\"name\": \"medal\"");
   write_bytes(kFreshSource, source);
   write_bytes(prefab, kText);
-  WarningLog log{};
+  LoggedLines log(engine::core::LogLevel::Warning);
   const auto id = queue.request(kFreshSource);
   g_tests.check(id.has_value() && run_job(pipeline, queue, *id) &&
                     (queue.find(*id)->state == ReimportState::Succeeded),
@@ -335,6 +338,26 @@ void check_kept_document_is_logged(engine::EnginePipeline &pipeline,
   }
   g_tests.check((naming == 1U) && (read_bytes(prefab) == kText),
                 "the author's prefab stays, and one warning says so");
+}
+
+/// A reimport of a source that is as its last cook left it makes nothing.
+void check_up_to_date(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
+  const fs::path stamp =
+      engine::tests::prop_file(kProject, "prop.mesh.cookstamp");
+  std::error_code ec{};
+  const fs::file_time_type written = fs::last_write_time(stamp, ec);
+  LoggedLines log(engine::core::LogLevel::Info);
+  const auto id = queue.request(kSource);
+  g_tests.check(!ec && id.has_value() && run_job(pipeline, queue, *id) &&
+                    (queue.find(*id)->state == ReimportState::Succeeded) &&
+                    !queue.find(*id)->madeFiles &&
+                    (fs::last_write_time(stamp, ec) == written),
+                "a source that is as its cook left it is not cooked again");
+  std::size_t saying = 0U;
+  for (const std::string &line : log.lines()) {
+    saying += line.starts_with("already up to date: ") ? 1U : 0U;
+  }
+  g_tests.check(saying == 1U, "and the log says that it is up to date");
 }
 
 void run_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
@@ -356,7 +379,7 @@ void run_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
   char expected[engine::editor::kReimportPathBytes] = {};
   g_tests.check(engine::runtime::editor_primary_output_os_path(
                     kSource, expected, sizeof(expected)) &&
-                    (job != nullptr) &&
+                    (job != nullptr) && job->madeFiles &&
                     (std::strcmp(job->output, expected) == 0),
                 "the cook writes the output the catalog records");
   // The import inspector's Contents reads the same record (#1599): a
@@ -383,6 +406,7 @@ void run_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
                 "the reimported mesh replaces the loaded one");
   g_tests.check((scaled.y == 2.0F * first.y) && (scaled.z == 2.0F * first.z),
                 "every extent doubles, exactly");
+  check_up_to_date(pipeline, queue);
 
   // A source that no longer cooks keeps the previous output and mesh.
   const fs::path mesh = engine::tests::prop_file(kProject, "prop.mesh");

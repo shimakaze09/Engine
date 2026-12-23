@@ -151,24 +151,29 @@ inline bool mesh_is_referable(const char *relative) {
   return mesh_id(relative) != 0U;
 }
 
+/// The path of the file called `name` that the editor keeps of the project for
+/// its user, whether or not the project is open; empty when there is no folder
+/// for it.
+inline fs::path user_file(const char *name) {
+  const bool open = engine::core::project_data_named();
+  char folder[1024] = {};
+  const bool found = (open || engine::core::set_project_data_root(g_project)) &&
+                     engine::core::project_data_dir(folder, sizeof(folder));
+  if (!open) {
+    engine::core::clear_project_data_root();
+  }
+  return found ? fs::path(folder) / name : fs::path();
+}
+
 /// Removes what the editor keeps of which identity each of the project's files
 /// had, so a copy made since it last looked is told from its original by
 /// nothing, as one made on another machine. False when it is still there. The
 /// project need not be open.
 inline bool forget_identities() {
-  const bool open = engine::core::project_data_named();
-  char folder[1024] = {};
+  const fs::path record = user_file("asset_identities.txt");
   std::error_code ec{};
-  const bool found = (open || engine::core::set_project_data_root(g_project)) &&
-                     engine::core::project_data_dir(folder, sizeof(folder));
-  const fs::path record = fs::path(folder) / "asset_identities.txt";
-  if (found) {
-    fs::remove(record, ec);
-  }
-  if (!open) {
-    engine::core::clear_project_data_root();
-  }
-  return found && !fs::exists(record, ec);
+  fs::remove(record, ec);
+  return !record.empty() && !fs::exists(record, ec);
 }
 
 /// The Assets panel's row for the file at `relative`, or nullptr.

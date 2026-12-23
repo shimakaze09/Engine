@@ -262,6 +262,22 @@ bool set_mesh_asset_size(AssetDatabase *database, content::AssetId id,
   return true;
 }
 
+bool set_mesh_asset_generation(AssetDatabase *database, content::AssetId id,
+                               std::int64_t writeTime) noexcept {
+  if ((database == nullptr) || (id == content::kInvalidAssetId)) {
+    return false;
+  }
+
+  const std::size_t slot = find_mesh_asset_slot(database, id);
+  if (slot == database->meshAssets.size()) {
+    return false;
+  }
+
+  database->meshAssets[slot].generationWriteTime = writeTime;
+  database->meshAssets[slot].generationKnown = true;
+  return true;
+}
+
 /// Clears requestedResident on the coldest assets until resident bytes fit
 /// the budget — declarative eviction: the asset manager's residency sync
 /// sees the cleared flag and unloads the GPU mesh on its next pass.

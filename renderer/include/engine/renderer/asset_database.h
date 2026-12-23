@@ -309,6 +309,13 @@ inline constexpr std::uint64_t kMeshEvictionMinAgeFrames = 60ULL;
 bool set_mesh_asset_size(AssetDatabase *database, content::AssetId id,
                          std::uint64_t sizeBytes) noexcept;
 
+/// Records which cooked generation the mesh was last loaded from, or failed
+/// to load from: `writeTime` is content::cooked_generation_write_time read
+/// before that load. The mesh hot-reload poll reloads the mesh once the
+/// file has another. False when the id is unknown.
+bool set_mesh_asset_generation(AssetDatabase *database, content::AssetId id,
+                               std::int64_t writeTime) noexcept;
+
 /// Marks the coldest unpinned streamed meshes non-resident (LRU order, age
 /// hysteresis, retained records skipped) until the resident total fits the
 /// budget and every refused claim has a record on its way (see

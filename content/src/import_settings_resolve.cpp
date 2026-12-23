@@ -13,7 +13,9 @@
 #include <system_error>
 
 #include "engine/content/asset_sidecar.h"
+#include "engine/content/content_signature.h"
 #include "engine/content/project_document.h"
+#include "engine/core/hash.h"
 #include "engine/core/vfs.h"
 
 namespace engine::content {
@@ -231,6 +233,25 @@ std::int64_t import_settings_write_time(const char *assetOsPath) noexcept {
     return true;
   });
   return times.newestSidecarWriteTime;
+}
+
+std::uint64_t import_settings_signature(const char *osPath) noexcept {
+  if ((osPath == nullptr) || (osPath[0] == '\0')) {
+    return 0U;
+  }
+  std::uint64_t signature = core::kFnv1a64Offset;
+  const auto add = [&signature](const char *path) noexcept {
+    char sidecar[1024] = {};
+    if (asset_sidecar_path(path, sidecar, sizeof(sidecar))) {
+      signature = core::fnv1a_64_append_u64(signature, file_signature(sidecar));
+    }
+  };
+  add(osPath);
+  walk_settings_folders(osPath, [&add](const std::string &folderPath) {
+    add(folderPath.c_str());
+    return true;
+  });
+  return signature;
 }
 
 } // namespace engine::content
