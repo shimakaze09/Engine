@@ -185,8 +185,9 @@ CookResult cook_surface(const CookRequest &request) {
     result.exitCode = kSurfaceWriteFailed;
     return result;
   }
-  result.outputs.emplace_back(request.outputPath);
-  result.outputs.insert(result.outputs.end(), binaries.begin(), binaries.end());
+  std::vector<std::string> &outputs = result.outputs.paths;
+  outputs.emplace_back(request.outputPath);
+  outputs.insert(outputs.end(), binaries.begin(), binaries.end());
   result.summary = "cooked surface: " + std::to_string(binaries.size()) +
                    " binaries, " + std::to_string(parameters.size()) +
                    " parameters -> " + index.generic_string();

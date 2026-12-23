@@ -6,21 +6,35 @@
 // and a texture on TEXCOORD_1 sampling the second UV set; and the cook
 // writes one material sub-asset per material its primitives
 // use, in first-use order, a colliding name falling back to the
-// material's index.
+// material's index, while an asset of its own that has a sub-asset's path
+// keeps its file and stands for the material (#1644); and the editor opens
+// and saves a cooked material as the cook wrote it, so that a change alone
+// makes it the author's.
 
 #include "gltf_material_cook.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <memory>
+#include <new>
 #include <string>
 #include <vector>
 
 #include <cgltf.h>
 
+#include "cooked_documents.h"
+#include "document_mark.h"
+#include "engine/content/asset_catalog.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/core/logging.h"
+#include "engine/core/vfs.h"
+#include "engine/renderer/asset_database.h"
+#include "engine/renderer/material_loader.h"
+#include "engine/renderer/material_writer.h"
 
 namespace {
 
@@ -162,20 +176,28 @@ void check_materials(const cgltf_data &data,
 }
 
 /// EXPECTATION: one sub-asset per material used, in first-use order, the
-/// second "Glass" as its index.
+/// second "Glass" as its index, each written once the cook writes its
+/// documents.
 void check_cook(const cgltf_data &data) {
   std::vector<engine::tools::CookedPrimitive> primitives{};
   primitives.reserve(5U);
   for (std::size_t p = 0U; p < 5U; ++p) {
     primitives.push_back(engine::tools::CookedPrimitive{0U, p, "x.mesh"});
   }
-  std::vector<std::string> outputs{};
+  const engine::tools::RecordedDocuments recorded{};
+  CookOutputs outputs{};
+  engine::tools::DocumentWriter documents(recorded, &outputs);
   std::vector<engine::tools::CookedMaterial> materials{};
   expect(engine::tools::cook_gltf_materials(data, kGltfPath, kOutputBase,
-                                            primitives, &outputs,
+                                            primitives, &documents,
                                             &materials) == 0,
          "the materials cook");
   const std::string base(kOutputBase);
+  const std::string meshPath = base + ".mesh";
+  expect(engine::tools::write_documents(meshPath.c_str(), recorded, &outputs) ==
+             0,
+         "the materials are written");
+  engine::tools::remove_cook_journal(meshPath.c_str());
   expect((materials.size() == 3U) &&
              (materials[0].material == &data.materials[0]) &&
              (materials[0].path == base + ".Glass.mat") &&
@@ -185,9 +207,9 @@ void check_cook(const cgltf_data &data) {
              (materials[2].path == base + ".material3.mat"),
          "each material used once, in first-use order, the colliding name "
          "as its index");
-  expect(outputs == std::vector<std::string>{base + ".Glass.mat",
-                                             base + ".Leaf.mat",
-                                             base + ".material3.mat"},
+  expect(outputs.paths == std::vector<std::string>{base + ".Glass.mat",
+                                                   base + ".Leaf.mat",
+                                                   base + ".material3.mat"},
          "every file is an output");
   const std::string glass = read_text((base + ".Glass.mat").c_str());
   expect((glass.find("\"alphaMode\": \"blend\"") != std::string::npos) &&
@@ -198,7 +220,138 @@ void check_cook(const cgltf_data &data) {
   expect((leaf.find("\"texture\": \"") != std::string::npos) &&
              (leaf.find("\"uvSet\": 1") != std::string::npos),
          "a slot on the second UV set is written with its set");
-  for (const std::string &path : outputs) {
+  for (const std::string &path : outputs.paths) {
+    static_cast<void>(std::remove(path.c_str()));
+  }
+}
+
+/// EXPECTATION: a material with a .meta of its own at a sub-asset's path
+/// keeps its bytes, is no output, and is what the model's sections name,
+/// by the identity in that .meta, or by none when it cannot be read.
+void check_own_material(const cgltf_data &data) {
+  constexpr const char *kOwnGuid = "0f1d5c2a-6b7e-4a39-9c84-51e2d7f6a803";
+  constexpr const char *kOwnText = "an author's material";
+  const std::string path = std::string(kOutputBase) + ".Glass.mat";
+  engine::content::AssetSidecar sidecar{};
+  expect(write_text(path.c_str(), kOwnText) &&
+             engine::content::parse_asset_guid(kOwnGuid, &sidecar.guid) &&
+             engine::content::write_asset_sidecar(path.c_str(), sidecar),
+         "the author's material and its .meta write");
+
+  const std::vector<engine::tools::CookedPrimitive> primitives{
+      engine::tools::CookedPrimitive{0U, 0U, "x.mesh"}};
+  const engine::tools::RecordedDocuments recorded{};
+  for (const bool readable : {true, false}) {
+    expect(readable || write_text((path + ".meta").c_str(), "not a sidecar"),
+           "the broken .meta writes");
+    CookOutputs outputs{};
+    engine::tools::DocumentWriter documents(recorded, &outputs);
+    std::vector<engine::tools::CookedMaterial> materials{};
+    expect(engine::tools::cook_gltf_materials(data, kGltfPath, kOutputBase,
+                                              primitives, &documents,
+                                              &materials) == 0,
+           "the cook goes on");
+    expect((read_text(path.c_str()) == kOwnText) && outputs.paths.empty() &&
+               (outputs.blocked.size() == 1U) &&
+               (outputs.blocked[0].path == path),
+           "the author's file stays and is no output");
+    expect((materials.size() == 1U) && materials[0].ownRef.has_value() &&
+               (*materials[0].ownRef ==
+                (readable ? engine::core::asset_ref_primary(sidecar.guid)
+                          : engine::core::AssetRef{})),
+           "it stands for the glTF material");
+  }
+  static_cast<void>(std::remove(path.c_str()));
+  static_cast<void>(std::remove((path + ".meta").c_str()));
+}
+
+/// What the engine complained of while a check listened.
+std::vector<std::string> g_complaints{};
+
+void note_complaint(engine::core::LogLevel level, const char * /*channel*/,
+                    const char *message, void * /*userData*/) noexcept {
+  if ((level == engine::core::LogLevel::Warning) ||
+      (level == engine::core::LogLevel::Error)) {
+    g_complaints.emplace_back(message);
+  }
+}
+
+/// Opens the cooked material at `path`, whose document is `origin`, and
+/// saves it the way the editor does.
+void check_saves(const std::string &path, std::uint64_t origin) {
+  const std::unique_ptr<engine::content::AssetCatalog> catalog(
+      new (std::nothrow) engine::content::AssetCatalog());
+  const std::unique_ptr<engine::renderer::AssetDatabase> database(
+      new (std::nothrow) engine::renderer::AssetDatabase());
+  expect((catalog != nullptr) && (database != nullptr), "the tables allocate");
+  if ((catalog == nullptr) || (database == nullptr)) {
+    return;
+  }
+  const std::string cooked = read_text(path.c_str());
+  const std::string virtualPath = "mat/" + path;
+  g_complaints.clear();
+  const auto loaded = engine::renderer::load_material_asset(
+      database.get(), catalog.get(), virtualPath.c_str());
+  const Material *found =
+      loaded.has_value()
+          ? engine::renderer::find_material_params(database.get(), *loaded)
+          : nullptr;
+  expect((found != nullptr) && g_complaints.empty(),
+         "the editor opens it without a word");
+  if (found == nullptr) {
+    return;
+  }
+  const auto save = [&](float roughness) {
+    Material params = *found;
+    params.roughness = roughness;
+    return engine::renderer::save_material_asset(
+        catalog.get(), virtualPath.c_str(), params,
+        engine::renderer::MaterialTextureSlots{},
+        engine::renderer::MaterialParent{});
+  };
+  const float roughness = found->roughness;
+  expect(save(roughness) && (read_text(path.c_str()) == cooked),
+         "saved unchanged, it is as the cook wrote it, the mark included");
+  expect(save(0.25F) && !engine::tools::mark_holds(
+                            engine::tools::read_document_file(path), origin),
+         "saved with a change, it is its author's");
+  expect(save(roughness) && (read_text(path.c_str()) == cooked) &&
+             engine::tools::mark_holds(engine::tools::read_document_file(path),
+                                       origin),
+         "with the change undone, it is the cook's again");
+}
+
+/// EXPECTATION: a cooked material's mark holds through the editor's own
+/// load and save until something in it changes.
+void check_editor_save(const cgltf_data &data) {
+  // It names no texture, which a save would have to look up.
+  const std::vector<engine::tools::CookedPrimitive> primitives{
+      engine::tools::CookedPrimitive{0U, 3U, "x.mesh"}};
+  const engine::tools::RecordedDocuments recorded{};
+  CookOutputs outputs{};
+  engine::tools::DocumentWriter documents(recorded, &outputs);
+  std::vector<engine::tools::CookedMaterial> materials{};
+  const std::string meshPath = std::string(kOutputBase) + ".mesh";
+  const bool cooked =
+      (engine::tools::cook_gltf_materials(data, kGltfPath, kOutputBase,
+                                          primitives, &documents,
+                                          &materials) == 0) &&
+      (engine::tools::write_documents(meshPath.c_str(), recorded, &outputs) ==
+       0) &&
+      (outputs.documents.size() == 1U);
+  engine::tools::remove_cook_journal(meshPath.c_str());
+  const bool ready = engine::core::initialize_vfs() &&
+                     engine::core::mount("mat", ".") &&
+                     engine::core::initialize_logging() &&
+                     engine::core::log_register_sink(&note_complaint, nullptr);
+  expect(cooked && ready, "a material cooks, and the engine's files mount");
+  if (cooked && ready) {
+    check_saves(outputs.paths[0], outputs.documents[0].origin);
+  }
+  engine::core::log_unregister_sink(&note_complaint, nullptr);
+  engine::core::shutdown_logging();
+  engine::core::shutdown_vfs();
+  for (const std::string &path : outputs.paths) {
     static_cast<void>(std::remove(path.c_str()));
   }
 }
@@ -218,6 +371,8 @@ int main() {
   if (parsed) {
     check_materials(*data, guid);
     check_cook(*data);
+    check_own_material(*data);
+    check_editor_save(*data);
   }
   cgltf_free(data);
   for (const std::string &path :

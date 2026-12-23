@@ -16,11 +16,13 @@ inline constexpr int kMoveRefused = 30;
 /// A copy failed; everything written was removed and the origin is as
 /// it was.
 inline constexpr int kMoveCopyFailed = 31;
-/// Everything is at the destination, but some origin files could not be
-/// removed; each is named, and deleting them finishes the move.
+/// Everything is at the destination, but some origin files are still there,
+/// each named: one that could not be removed, which deleting it finishes,
+/// or one that was saved during the move, which holds what was saved.
 inline constexpr int kMoveCleanupIncomplete = 32;
-/// A renamed source did not cook under its new name; everything written
-/// was removed and the origin, with its cooked set, is as it was.
+/// A renamed source did not cook under its new name; what was written was
+/// removed, but for an output other than a document that the old cooked set
+/// does not have, and the origin, with that set, is as it was.
 inline constexpr int kMoveCookFailed = 33;
 
 /// Runs `asset_packer --move <from> <to> [--root <dir>]`, with a
@@ -36,25 +38,34 @@ inline constexpr int kMoveCookFailed = 33;
 /// the source, its `.meta` sidecar and its thumbnails take the new name,
 /// the source is cooked once per cooked set it had, through the cook the
 /// command line runs, to that set's primary output named after the new
-/// name, and only then are the old outputs and stamps removed. Each
-/// output keeps the local id its sub-name gives it, so every reference by
-/// GUID still resolves. A cook that fails removes what it and the copy
-/// wrote, leaving the origin and its cooked set as they were
-/// (kMoveCookFailed). A stamp listing an output not named after the
-/// source refuses the rename.
+/// name, and only then are the old outputs and stamps removed. A material
+/// or a prefab of the set that its author changed takes the new name too,
+/// with what the old stamp records of it, so the cook keeps it as it would
+/// under the old name (cooked_documents.h), with a warning only when the
+/// source changed as well since it was last cooked. An asset of its own in
+/// the place of one stays under its name, so the cook writes the source's
+/// and warns that the model uses that again. Each output keeps the local
+/// id its sub-name gives it, so every reference by GUID still resolves. A
+/// cook that fails is undone (kMoveCookFailed). A stamp listing an output
+/// not named after the source refuses the rename; one that does not list
+/// the output it is named after itself, a copy some other program made, is
+/// left where it is.
 ///
 /// A file moves with its `.meta`
 /// sidecar, its thumbnails, every output and cook stamp its GUID produced
 /// in the folder its importer cooks to (beside it, or a surface's
-/// `bgfx/cooked/`), and the files those cooks read under its folder that
-/// have no sidecar, so are no asset of their own (a glTF's `.bin`, which
-/// the editor shows as part of its source); a folder moves whole, with its
-/// own sidecar.
+/// `bgfx/cooked/`), the journal of a cook that did not finish and the
+/// documents it names, and the files those cooks read under its folder
+/// that have no sidecar, so are no asset of their own (a glTF's `.bin`,
+/// which the editor shows as part of its source); a folder moves whole,
+/// with its own sidecar.
 /// The stamps and `.cookmeta` records name every file relative to
 /// themselves, so what moves with them still holds; a moved stamp records
 /// a dependency that stays (the engine shaders a surface is compiled
 /// into) again from its new folder, keeping every hash. The next cook of
-/// the moved source is skipped as up to date.
+/// the moved source is skipped as up to date, unless an asset of its own
+/// had the place of one of its documents: that asset stays, so the next
+/// cook writes the source's and warns as a rename's does.
 ///
 /// Refused, with nothing written, when a cook stamp under `--root` (by
 /// default the folder `from` is in) names a dependency by a relative path,

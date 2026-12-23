@@ -52,15 +52,23 @@ from its source's.
   packer's `--move` given a new name in the same folder copies the
   source, its sidecar and its thumbnails to the new name, cooks the
   source there once per cooked set it had, through the cook its command
-  line runs, and only then removes the old outputs and stamps. An output
+  line runs, and only then removes the old outputs and stamps. A stamp
+  that does not list the output it is named after, a copy some other
+  program made of one, is no cooked set, and stays. An output
   is named after its source's stem and its local id comes from the rest
   of its name, so each keeps its identity, and every reference by GUID
   still resolves; the session moves each record to its renamed output
-  under the id it had. A cook that fails removes what the rename wrote
-  and leaves the source and its cooked set as they were, as a failed
-  reimport keeps the previous artifact. A rename keeps the extension,
-  which says what the file is; a folder rename is a move, since every
-  file in it keeps its name.
+  under the id it had. A material or prefab its author changed is carried
+  to the new name as it is, with what the old stamp records of it, so the
+  cook there keeps it (decision 0030). An asset of its own that has the
+  place of one keeps its name, so the model goes back to the source's,
+  which the packer warns of; a move leaves it where it is too, and the
+  next cook warns. A cook that fails leaves the source and its cooked set
+  as they were, as a failed reimport keeps the previous artifact, and what
+  it wrote is removed, but for an output other than a document that the
+  old set did not have. A rename keeps
+  the extension, which says what the file is; a folder rename is a move,
+  since every file in it keeps its name.
 - **The packer moves**, as `asset_packer --move <from> <to>`, because it
   owns the records a move must keep true. The editor runs it as it runs a
   cook (decision 0030), to completion as Unity's `AssetDatabase.MoveAsset`
@@ -106,7 +114,9 @@ from its source's.
 - **Copy, then remove.** Every file is written at the destination through
   an atomic write before any origin is removed, stamps first and sidecars
   last, so a failure or an interruption leaves at worst two copies, which
-  the catalog reports as a duplicate identity, and never loses one.
+  the catalog reports as a duplicate identity, and never loses one. An
+  origin saved after it was copied stays too, since only it holds what
+  was saved, and the move names it.
 
 ## Consequences
 

@@ -10,6 +10,7 @@
 
 #include <cgltf.h>
 
+#include "cooked_documents.h"
 #include "engine/renderer/material.h"
 #include "engine/renderer/material_writer.h"
 #include "model_prefab.h"
@@ -32,17 +33,19 @@ void material_from_gltf(const cgltf_material &material, const char *inputPath,
                         renderer::Material *outParams,
                         renderer::MaterialTextureRefs *outTextures);
 
-/// Writes every glTF material that `primitives` use, in the order they
+/// Cooks every glTF material that `primitives` use, in the order they
 /// first appear, to "<base>.<material name>.mat" (a material with no name,
 /// or one whose sanitized name another took, as "material<index>"),
-/// appending each file to `outputs` and to `outMaterials`. A primitive
+/// into `documents`, which keeps a file its author changed, and appends
+/// each to `outMaterials`. A primitive
 /// with no material makes none, and a material whose name still collides
 /// is named on stderr as not imported. Returns 0, or the packer's exit
-/// code after naming on stderr a file that cannot be written.
+/// code after naming on stderr a file that cannot be read or a material
+/// that cannot be built.
 int cook_gltf_materials(const cgltf_data &data, const char *inputPath,
                         const std::string &base,
                         const std::vector<CookedPrimitive> &primitives,
-                        std::vector<std::string> *outputs,
+                        DocumentWriter *documents,
                         std::vector<CookedMaterial> *outMaterials);
 
 } // namespace engine::tools

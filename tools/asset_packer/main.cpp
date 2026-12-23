@@ -13,6 +13,7 @@
 #include "engine/core/atomic_file.h"
 
 #include "asset_move.h"
+#include "cooked_documents.h"
 #include "generated_manifest.h"
 #include "importer.h"
 #include "packer_shared.h"
@@ -87,7 +88,8 @@ int main(int argc, char **argv) {
   return run_cook(argc, argv);
 }
 
-int run_cook(int argc, char **argv) {
+int run_cook(int argc, char **argv,
+             const engine::tools::RecordedDocuments *renamed) {
   if (argc < 3) {
     print_usage();
     return 1;
@@ -245,7 +247,21 @@ int run_cook(int argc, char **argv) {
     }
   }
 
+  // Read before the cook, whose stamp replaces the one that says them. A
+  // renamed source's old set is still there, its stamp the one that tells
+  // whether the source changed too.
+  engine::tools::RecordedDocuments recorded{};
+  if (renamed != nullptr) {
+    recorded = *renamed;
+    recorded.onlyRenamed =
+        !should_repack(recorded.renamedFrom.c_str(), sourceHash,
+                       dependencyDigests, settingsKey, platformTag);
+  } else if (!engine::tools::read_recorded_documents(inputPath, outputPath,
+                                                     &recorded)) {
+    return 10;
+  }
   if (!forceRepack && importer->stamped &&
+      !engine::tools::documents_need_cook(recorded) &&
       !should_repack(outputPath, sourceHash, dependencyDigests, settingsKey,
                      platformTag, verifyOutputs)) {
     std::printf("asset up-to-date; skipped recook: %s\n", outputPath);
@@ -255,6 +271,11 @@ int run_cook(int argc, char **argv) {
     return 0;
   }
 
+  const int journalExitCode =
+      engine::tools::begin_cook_journal(outputPath, recorded);
+  if (journalExitCode != 0) {
+    return journalExitCode;
+  }
   engine::tools::CookRequest request{};
   request.inputPath = inputPath;
   request.outputPath = outputPath;
@@ -263,27 +284,36 @@ int run_cook(int argc, char **argv) {
   request.dependencies = &dependencyDigests;
   request.settingsKey = settingsKey;
   request.shaders = &shaders;
-  const engine::tools::CookResult cooked = importer->cook(request);
+  request.recorded = &recorded;
+  engine::tools::CookResult cooked = importer->cook(request);
   if (cooked.exitCode != 0) {
+    engine::tools::settle_failed_cook(outputPath, recorded);
     return cooked.exitCode;
   }
   if (!importer->stamped) {
     return 0;
   }
 
-  if (!remove_stale_outputs(outputPath, cooked.outputs)) {
+  const int documentsExitCode =
+      engine::tools::write_documents(outputPath, recorded, &cooked.outputs);
+  if (documentsExitCode != 0) {
+    return documentsExitCode;
+  }
+  if (!engine::tools::retire_documents(recorded, &cooked.outputs) ||
+      !remove_stale_outputs(outputPath, cooked.outputs.paths)) {
     return 18;
   }
 
   // The stamp is the cook's commit marker: written only after every
   // output above landed (and stale outputs of the previous manifest were
-  // retired), so any interruption leaves no fresh stamp and the next run
-  // recooks the full output set.
+  // retired), so any interruption leaves no fresh stamp but the journal,
+  // and the next run recooks the full output set.
   if (!write_cook_stamp(outputPath, inputPath, sourceHash, dependencyDigests,
                         settingsKey, platformTag, cooked.outputs)) {
     std::fprintf(stderr, "error: failed to write cook stamp\n");
     return 13;
   }
+  engine::tools::remove_cook_journal(outputPath);
 
   if (sweepOrphans && !sweep_orphan_outputs(outputPath)) {
     return 19;

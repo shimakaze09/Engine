@@ -138,7 +138,8 @@ bool write_file(const fs::path &path, const char *text = "{}") {
 
 /// A model source with what its cook made beside it: the stamp names the
 /// source by its sidecar's GUID, the mesh and the clip as its assets, and
-/// the buffer as a file it read.
+/// the buffer as a file it read; and the journal a later cook left when it
+/// stopped.
 bool write_hero_model() {
   const fs::path assets("assets");
   return write_file(assets / "hero.gltf") &&
@@ -148,6 +149,7 @@ bool write_hero_model() {
          write_file(assets / "hero.bin") && write_file(assets / "hero.mesh") &&
          write_file(assets / "hero.mesh.hull") &&
          write_file(assets / "hero.walk.anim") &&
+         write_file(assets / "hero.mesh.cookjournal") &&
          write_file(assets / "hero.mesh.cookstamp",
                     "SCHEMA 5\n"
                     "SOURCE_GUID 379c998f-6eb1-4d93-b620-eeca50ff1083\n"
@@ -276,6 +278,7 @@ void check_parts() noexcept {
             !has(closed, "hero.walk.anim") && !has(closed, "hero.bin"),
         "a model's cooked mesh, clip and buffer fold under it");
   check(!has(closed, "hero.mesh.hull"), "a mesh's cooked hull is hidden");
+  check(!has(closed, "hero.mesh.cookjournal"), "and so is a cook's journal");
   const std::string model = indexed_path("hero.gltf");
   const ImVec2 expander = find_in_panel(model.c_str(), "##expand", 4.0F);
   check(expander.x >= 0.0F, "the model's tile has an expander");

@@ -158,8 +158,8 @@ bool primitive_mesh(const PrefabBuild &build, std::size_t m, std::size_t p,
   return false;
 }
 
-/// The reference to glTF `material`'s material sub-asset, or a nil one
-/// when none was cooked for it.
+/// The reference to glTF `material`'s material sub-asset, or to the asset
+/// that has its place, or a nil one when none was cooked for it.
 core::AssetRef material_ref(const PrefabBuild &build,
                             const cgltf_material *material) {
   if ((build.cook.materials == nullptr) || (material == nullptr)) {
@@ -167,8 +167,13 @@ core::AssetRef material_ref(const PrefabBuild &build,
   }
   for (const CookedMaterial &cooked : *build.cook.materials) {
     std::uint64_t localId = 0ULL;
-    if ((cooked.material == material) &&
-        cooked_output_local_id(build.cook.inputPath, cooked.path, &localId)) {
+    if (cooked.material != material) {
+      continue;
+    }
+    if (cooked.ownRef.has_value()) {
+      return *cooked.ownRef;
+    }
+    if (cooked_output_local_id(build.cook.inputPath, cooked.path, &localId)) {
       return core::AssetRef{build.guid, localId};
     }
   }
@@ -315,7 +320,7 @@ bool add_nodes(PrefabBuild &build, Entity root) {
 } // namespace
 
 int cook_model_prefab(const cgltf_data &data, const ModelPrefabCook &cook,
-                      std::vector<std::string> *outputs) {
+                      DocumentWriter *documents) {
   content::AssetSidecar sidecar{};
   if (content::read_asset_sidecar(cook.inputPath, &sidecar) !=
       content::SidecarReadResult::Ok) {
@@ -342,16 +347,20 @@ int cook_model_prefab(const cgltf_data &data, const ModelPrefabCook &cook,
       name_fits(cook.rootName) ? cook.rootName : std::string("model");
   const Entity root = add_member(*world, kInvalidEntity, rootName.c_str(),
                                  runtime::Transform{});
-  if ((root == kInvalidEntity) || !add_nodes(build, root)) {
+  std::unique_ptr<char[]> text{};
+  std::size_t size = 0U;
+  if ((root == kInvalidEntity) || !add_nodes(build, root) ||
+      !runtime::save_prefab(*world, root, &text, &size)) {
     return kPrefabBuildFailed;
   }
-  if (!runtime::save_prefab(*world, root, cook.prefabPath.c_str())) {
-    std::fprintf(stderr, "error: failed to write model prefab: %s\n",
-                 cook.prefabPath.c_str());
+  const DocumentOutcome outcome =
+      documents->add(cook.prefabPath, text.get(), size, kPrefabWriteFailed);
+  if (outcome == DocumentOutcome::Failed) {
     return kPrefabWriteFailed;
   }
-  outputs->push_back(cook.prefabPath);
-  std::printf("cooked model prefab: %s\n", cook.prefabPath.c_str());
+  if (outcome == DocumentOutcome::Cooked) {
+    std::printf("cooked model prefab: %s\n", cook.prefabPath.c_str());
+  }
   return 0;
 }
 

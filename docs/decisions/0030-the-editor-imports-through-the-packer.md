@@ -5,8 +5,10 @@ instruction to settle technical design from how established engines do
 it (recorded on #1094).
 
 **Status:** In force (#150). The contract is
-`engine_integration_editor_reimport` and, for a surface,
-`engine_integration_editor_surface_cook`.
+`engine_integration_editor_reimport`, for a surface
+`engine_integration_editor_surface_cook` and, for the files an author
+edits too, `engine_integration_asset_packer_authored_documents`,
+`engine_unit_cooked_documents` and `engine_unit_document_mark`.
 
 ## Context
 
@@ -70,8 +72,57 @@ processes. Both keep the editor responsive and survive a worker's crash.
   hot-reload poll reloads a mesh in use whose `.cookstamp` changed, so a
   command-line cook reaches it the same way. A loaded surface follows
   through the shader system's poll of its binaries. A cook that fails
-  leaves the previous output, and the staged reload keeps the previous
-  mesh.
+  leaves the previous stamp, and the staged reload keeps the previous
+  mesh. One that had replaced some of the outputs by then leaves its
+  journal too, by which the next run cooks the source again even if the
+  change it cooked for was undone (#1647).
+- **A cook never takes a file from its author** (#1644). A model's
+  materials and prefab are outputs of its cook, and the same files are
+  what an author opens and saves in the editor. A cook replaces or
+  retires one only while it is as a cook wrote it; any other file stays.
+  One the stamp lists, or one with no `.meta`, stands for the source's: it
+  remains an output, and once its change is undone, or it is deleted, the
+  next cook writes the source's again. One the stamp does not list that
+  has a `.meta` is an asset of its own that happens to have the name,
+  whatever it holds: it is no output, or two references would name one
+  file, and the model prefab names it as the material. The stamp records
+  its identity, so the source is cooked again once the path is free or
+  holds another asset. The packer says what it kept, warning once of each
+  other one the source has for it, and the editor's log always shows such
+  a warning. A load follows the same rule: the stamp certifies every other
+  output, and a document may hold what its author wrote. Unreal's FBX
+  scene import never writes over a material the project has, on import or
+  reimport; Godot 3.5 imports a material it saved as a file again only
+  once that file is deleted; and a change to a model in Unity leaves its
+  extracted materials as they are. Here a material nobody changed still
+  follows its source.
+- **A document says itself that a cook wrote it.** Its last member,
+  `"cookedHash"`, is a hash of the rest of its text, of the source's
+  identity and of which of the source's documents it is. Once an author
+  has changed the file, or copied another document over it, the mark is
+  wrong or gone, while moving or renaming the source changes nothing. Hack
+  Codegen's SignedSource marks generated code the same way, with a
+  checksum of the file in the file, to tell that somebody edited it. The
+  stamp alone cannot say so much: it knows nothing of a document that a
+  stopped or a discarded cook left, or that came from another commit than
+  its own, and nothing at all once it is deleted or damaged, and a packer
+  going by it took files of its own for an author's and stopped updating
+  them. It follows that an older cook's document that version control
+  brings back is a cook's, and is replaced. The editor carries the mark
+  through a save of a material, which stays the cook's until something in
+  it changes, and leaves it out of a prefab it saves.
+- **The stamp and the journal say what cooks made of each document.** By
+  the stamp the packer knows one that an older build wrote without a mark,
+  a checkout's CR LF line ends aside, warns of a kept one only when the
+  source has changed its own, and cooks again when one is a cook's but not
+  the last one's. A cook lists what it is about to write in a journal
+  beside the stamp and deletes that once it has stamped its work, so one
+  that stopped half way is run again, and what it wrote moves with its
+  source.
+- **A document is looked at once more before it is replaced**, when the
+  new one is on storage beside it and only the rename is left, so one its
+  author saves while the source cooks stays too. A save between that look
+  and the rename is lost, since a rename replaces whatever is there.
 - An agent reaches it through `asset_reimport` and
   `asset_reimport_status` (decision 0027).
 

@@ -87,6 +87,7 @@ bool is_hidden_from_index(const std::filesystem::path &path) noexcept {
          has_suffix(filename.c_str(), ".cookmeta") ||
          has_suffix(filename.c_str(), ".hull") ||
          has_suffix(filename.c_str(), content::kCookStampSuffix) ||
+         has_suffix(filename.c_str(), content::kCookJournalSuffix) ||
          has_suffix(filename.c_str(), ".checksum") ||
          (filename == "generated.manifest");
 }

@@ -759,8 +759,9 @@ bool cook_and_write_convex_hull(const char *outputPath,
   const std::size_t vertexCount =
       data.interleavedVertices.size() / strideFloats;
   if (vertexCount < 4U) {
-    std::fprintf(stderr, "warning: too few vertices (%zu) for convex hull\n",
-                 vertexCount);
+    std::fprintf(stderr,
+                 "warning: no convex hull for %s: %zu vertices are too few\n",
+                 outputPath, vertexCount);
     return removeStaleHull();
   }
 
@@ -777,7 +778,10 @@ bool cook_and_write_convex_hull(const char *outputPath,
                                           hull)) {
     // Degenerate geometry cannot produce a hull; the cook proceeds
     // without the sidecar, matching the too-few-vertices skip above.
-    std::fprintf(stderr, "warning: convex hull build failed\n");
+    std::fprintf(stderr,
+                 "warning: no convex hull for %s: its vertices enclose no "
+                 "volume\n",
+                 outputPath);
     return removeStaleHull();
   }
 

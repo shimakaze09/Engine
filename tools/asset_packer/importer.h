@@ -19,6 +19,7 @@
 #include "engine/content/asset_type_table.h"
 #include "engine/content/import_settings_resolve.h"
 
+#include "cooked_documents.h"
 #include "packer_shared.h"
 #include "shader_cook.h"
 
@@ -40,6 +41,9 @@ struct CookRequest final {
   /// The shaderc toolchain, for an importer that compiles shaders; null
   /// for the others.
   const ShaderToolchain *shaders = nullptr;
+  /// What the cooks before recorded of the output's documents, for the
+  /// DocumentWriter an importer adds a document to. Never null.
+  const RecordedDocuments *recorded = nullptr;
 };
 
 /// What an importer's dependency discovery reads.
@@ -55,8 +59,8 @@ struct CookResult final {
   /// Zero on success, else the packer's exit code for the failure, which
   /// the cook has already explained on stderr.
   int exitCode = 0;
-  /// Every file the cook committed, in the order the stamp lists them.
-  std::vector<std::string> outputs{};
+  /// Every file the cook answers for, in the order the stamp lists them.
+  CookOutputs outputs{};
   /// One line for stdout once the outputs are certified.
   std::string summary{};
 };
