@@ -2,8 +2,8 @@
 // no renderer dependency: this target links engine_content only. Covers the
 // moved AssetCatalog contract — registration/lookup round trip, tags, a
 // cross-type dependency edge (Script -> Mesh, the renderer/non-render
-// crossing #171 requires), dependency-ordered load with cycle rejection,
-// and the shared path-hash identity constructor. Also covers what the
+// crossing #171 requires), and the shared path-hash identity constructor.
+// Also covers what the
 // catalog adds as the engine's one asset record (#680): the change
 // generation, the keep-first write rule, the capacity probe and the
 // lookup by path, and change notification through the recorded edges.
@@ -38,18 +38,6 @@ engine::content::AssetMetadata make_meta(engine::content::AssetId id,
   meta.typeTag = tag;
   std::snprintf(meta.filePath.data(), meta.filePath.size(), "%s", path);
   return meta;
-}
-
-int g_loadOrderCount = 0;
-engine::content::AssetId g_loadOrder[8] = {};
-
-bool record_load(engine::content::AssetId id, void *userData) noexcept {
-  static_cast<void>(userData);
-  if (g_loadOrderCount < 8) {
-    g_loadOrder[g_loadOrderCount] = id;
-  }
-  ++g_loadOrderCount;
-  return true;
 }
 
 } // namespace
@@ -99,27 +87,16 @@ int main() {
         "type scan finds exactly the mesh");
 
   // Cross-type dependency: the script depends on the mesh.
-  CHECK(add_asset_dependency(store.get(), scriptId, meshId),
-        "cross-type dependency edge records");
+  AssetMetadata dependent =
+      make_meta(scriptId, AssetTypeTag::Script, "assets/scripts/ai.lua");
+  CHECK(asset_metadata_add_dependency(&dependent, meshId) &&
+            asset_metadata_add_dependency(&dependent, meshId) &&
+            register_asset_metadata(store.get(), dependent),
+        "a cross-type dependency edge records, given twice");
   AssetId deps[4] = {};
   CHECK(get_dependencies(store.get(), scriptId, deps, 4U) == 1U &&
             deps[0] == meshId,
-        "dependency query returns the mesh");
-
-  // Dependency-ordered load: mesh before script.
-  g_loadOrderCount = 0;
-  CHECK(load_with_dependencies(store.get(), scriptId, &record_load, nullptr),
-        "dependency-ordered load succeeds");
-  CHECK(g_loadOrderCount == 2 && g_loadOrder[0] == meshId &&
-            g_loadOrder[1] == scriptId,
-        "dependencies load before the dependent");
-
-  // Cycle rejection.
-  CHECK(add_asset_dependency(store.get(), meshId, scriptId),
-        "reverse edge records");
-  g_loadOrderCount = 0;
-  CHECK(!load_with_dependencies(store.get(), scriptId, &record_load, nullptr),
-        "cycle is rejected");
+        "dependency query returns the mesh, once");
 
   // Reset boundary.
   clear_asset_catalog(store.get());
@@ -163,12 +140,6 @@ int main() {
   CHECK(add_asset_tag(store.get(), meshId, "prop"), "the same tag again");
   CHECK(store->generation == generation,
         "a tag the record already carries is no write");
-  CHECK(add_asset_dependency(store.get(), meshId, scriptId), "a new edge");
-  CHECK(store->generation == generation + 1U, "a new edge moves it once");
-  generation = store->generation;
-  CHECK(add_asset_dependency(store.get(), meshId, scriptId), "the same edge");
-  CHECK(store->generation == generation,
-        "an edge the record already carries is no write");
   CHECK(!add_asset_tag(store.get(), scriptId, "absent"),
         "tagging an uncatalogued id is refused");
   CHECK(store->generation == generation, "a refused tag leaves the generation");

@@ -775,7 +775,7 @@ controller names, recorded when the catalog is filled and again when the editor
 saves the document, read by one scanner that Find Usages shares) with change
 notification (a change reaches every dependent, transitively, found by scanning
 the forward edges), the closure of everything an asset needs
-(`collect_asset_closure`) and ordered load, what it takes to bring a folder that
+(`collect_asset_closure`), what it takes to bring a folder that
 another program changed up to date (`content_walk.h` is the one walk of a
 content folder, which passes over a folder in it that cannot be read and says
 which: `engine_unit_content_walk`; `asset_identification.h` gives each new file

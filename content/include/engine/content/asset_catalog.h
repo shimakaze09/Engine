@@ -232,10 +232,6 @@ std::size_t find_assets_of_type(const AssetCatalog *catalog,
 std::size_t get_dependencies(const AssetCatalog *catalog, AssetId id,
                              AssetId *outIds, std::size_t maxIds) noexcept;
 
-/// Records a directed dependency edge id -> depId; false when full.
-bool add_asset_dependency(AssetCatalog *catalog, AssetId id,
-                          AssetId depId) noexcept;
-
 /// Copies up to maxIds ids of the catalogued assets that depend directly
 /// on `id` into outIds and returns how many there are, which may exceed
 /// maxIds. An asset depends on `id` when its dependency list records it or,
@@ -295,17 +291,6 @@ std::uint32_t asset_reload_generation(const AssetCatalog *catalog,
 /// committed calls this. False, with nothing moved, when the catalog does
 /// not hold the id.
 bool note_asset_reloaded(AssetCatalog *catalog, AssetId id) noexcept;
-
-/// Loads an asset and all its dependencies depth-first, dependency-first,
-/// invoking loadCallback exactly once per distinct asset in dependency
-/// order (callers reach their own state through userData), so a shared
-/// dependency is never loaded twice however wide the graph. False on a
-/// cycle, excessive depth, a failed callback, or a graph that reaches more
-/// ids the catalog holds no metadata for than the traversal can remember —
-/// that limit is reported rather than met by repeating a load.
-bool load_with_dependencies(AssetCatalog *catalog, AssetId rootId,
-                            bool (*loadCallback)(AssetId id, void *userData),
-                            void *userData) noexcept;
 
 // --- Mount walk ---
 
