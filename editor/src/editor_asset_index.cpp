@@ -435,7 +435,7 @@ bool is_hidden_from_index(const char *filename) noexcept {
          has_suffix(filename, content::kCookStampSuffix) ||
          has_suffix(filename, content::kCookJournalSuffix) ||
          has_suffix(filename, ".checksum") ||
-         (std::strcmp(filename, "generated.manifest") == 0);
+         (std::strcmp(filename, content::kGeneratedManifestName) == 0);
 }
 
 bool rebuild_asset_index() noexcept {

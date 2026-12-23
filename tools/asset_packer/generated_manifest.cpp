@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <string>
 
+#include "engine/content/cook_contract.h"
 #include "engine/core/file_read.h"
 #include "engine/core/hash.h"
 #include "engine/core/json.h"
@@ -16,7 +17,6 @@
 
 namespace {
 
-constexpr const char *kManifestName = "generated.manifest";
 constexpr std::uint64_t kManifestSchema = 1U;
 
 void format_message(char *message, std::size_t capacity, const char *what,
@@ -42,7 +42,8 @@ bool generated_source_certified(const char *path, std::uint64_t contentHash,
   engine::core::NothrowBuffer<char> text{};
   std::size_t size = 0U;
   const engine::core::FileReadResult read = engine::core::read_whole_file(
-      (directory / kManifestName).string().c_str(), &text, &size);
+      (directory / engine::content::kGeneratedManifestName).string().c_str(),
+      &text, &size);
   if (read == engine::core::FileReadResult::Absent) {
     return true; // not a generated directory
   }
@@ -114,11 +115,10 @@ bool generated_source_certified(const char *path, std::uint64_t contentHash,
       std::filesystem::file_size(sourcePath, sizeError);
   if (sizeError || (actualBytes != listedBytes) ||
       (contentHash != listedHash)) {
-    format_message(message, messageCapacity,
-                   "source disagrees with its generated manifest: the "
-                   "generator's publish was interrupted, so this is a mixed "
-                   "generation; re-run the generator before cooking",
-                   path);
+    const std::string what =
+        name + " is not as generated.manifest beside it lists it; run its "
+               "generator again, or, if you edited it, delete its entry there";
+    format_message(message, messageCapacity, what.c_str(), path);
     return false;
   }
   return true;

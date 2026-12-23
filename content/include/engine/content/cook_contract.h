@@ -79,6 +79,12 @@ inline constexpr const char *kCookStampSuffix = ".cookstamp";
 /// lists (asset_provenance.h).
 inline constexpr const char *kCookJournalSuffix = ".cookjournal";
 
+/// The file a program that generates sources writes last beside them, which
+/// lists each with its size and hash. The packer cooks nothing that it lists
+/// with others: the generator was stopped part way, or somebody edited the
+/// file since.
+inline constexpr const char *kGeneratedManifestName = "generated.manifest";
+
 /// The key of the mark a cook signs a document (cook_output_is_document)
 /// with: the last member of the file, 16 hex digits hashed from the rest of
 /// it, the source and the document's name after the source's. While it

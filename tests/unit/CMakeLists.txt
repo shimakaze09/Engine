@@ -3418,6 +3418,7 @@ if(ENGINE_BUILD_TOOLS)
         PRIVATE_INCLUDE_DIRS
         ${CMAKE_SOURCE_DIR}/tools/asset_packer
         PRIVATE_DEPS
+        engine_content
         engine_core
         COMPILE_DEFINITIONS
         _CRT_SECURE_NO_WARNINGS
