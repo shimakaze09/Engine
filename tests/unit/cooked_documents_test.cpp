@@ -29,8 +29,8 @@
 #include <vector>
 
 #include "cooked_documents.h"
-#include "document_mark.h"
 #include "engine/content/asset_identity.h"
+#include "engine/content/document_mark.h"
 #include "engine/core/hash.h"
 #include "packer_shared.h"
 
@@ -114,7 +114,8 @@ std::string crlf(const std::string &text) {
 /// The line of a cook record saying `key` of `bytes` at `path`.
 std::string record_line(const char *key, const std::string &bytes,
                         const std::string &path) {
-  return std::string(key) + " " + hex_text(hash_of(bytes)) + " " + path + "\n";
+  return std::string(key) + " " + engine::core::hex_u64(hash_of(bytes)).text +
+         " " + path + "\n";
 }
 
 engine::core::AssetGuid guid_of(const std::string &text) {
@@ -124,13 +125,13 @@ engine::core::AssetGuid guid_of(const std::string &text) {
 }
 
 std::uint64_t origin_of(const std::string &path) {
-  return engine::tools::document_origin({guid_of(kSourceGuid), "cart"}, path);
+  return engine::content::document_origin({guid_of(kSourceGuid), "cart"}, path);
 }
 
 /// `text` as a cook of the source writes it at `path`.
 std::string marked(const std::string &text, const std::string &path = kRed) {
   const std::optional<std::string> with =
-      engine::tools::marked_document(text, origin_of(path));
+      engine::content::marked_document(text, origin_of(path));
   g_tests.check(with.has_value(), "the document takes a mark");
   return with.has_value() ? *with : std::string{};
 }

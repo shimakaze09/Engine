@@ -21,10 +21,13 @@
 #include <vector>
 
 #include "cooked_documents.h"
+#include "engine/content/asset_identity.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_type_table.h"
 #include "engine/content/cook_contract.h"
 #include "engine/core/atomic_file.h"
+#include "engine/core/file_read.h"
+#include "engine/core/nothrow_buffer.h"
 #include "importer.h"
 #include "packer_shared.h"
 
@@ -331,8 +334,8 @@ bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
 /// not the stem and a suffix, so the output is not named after it.
 fs::path renamed_output(const fs::path &path, const std::string &fromStem,
                         const std::string &toStem) {
-  const std::string subName =
-      output_sub_name(fromStem, path.filename().string());
+  const std::string name = path.filename().string();
+  const std::string subName(content::cooked_sub_name(fromStem, name));
   return subName.empty() ? fs::path{}
                          : path.parent_path() / (toStem + "." + subName);
 }
@@ -617,7 +620,14 @@ bool moved_bytes(const MovePlan &plan, const fs::path &from, const fs::path &to,
   StampFiles named{};
   if (!has_suffix(from, content::kCookStampSuffix) ||
       !read_stamp_files(from, &named)) {
-    return read_whole_file(from.string(), bytes) == FileRead::Ok;
+    core::NothrowBuffer<char> whole{};
+    std::size_t size = 0U;
+    if (core::read_whole_file(from.string().c_str(), &whole, &size) !=
+        core::FileReadResult::Ok) {
+      return false;
+    }
+    bytes->assign(whole.data(), size);
+    return true;
   }
   const std::size_t suffix = std::strlen(content::kCookStampSuffix);
   std::string output = from.string();

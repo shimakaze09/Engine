@@ -13,7 +13,6 @@
 #include "engine/content/cook_contract.h"
 
 #include <algorithm>
-#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -51,30 +50,6 @@ bool file_exists(const char *path) {
   return true;
 }
 
-FileRead read_whole_file(const std::string &path, std::string *bytes) {
-  bytes->clear();
-  const std::filesystem::path file(path);
-  std::error_code ec{};
-  const std::filesystem::file_type type =
-      std::filesystem::status(file, ec).type();
-  if (type == std::filesystem::file_type::not_found) {
-    return FileRead::Absent;
-  }
-  if (type != std::filesystem::file_type::regular) {
-    return FileRead::Unreadable;
-  }
-  std::ifstream in(file, std::ios::binary | std::ios::ate);
-  const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
-  if (size < 0) {
-    return FileRead::Unreadable;
-  }
-  bytes->resize(static_cast<std::size_t>(size));
-  in.seekg(0);
-  const bool whole =
-      (size == 0) || (in.read(bytes->data(), size) && (in.gcount() == size));
-  return whole ? FileRead::Ok : FileRead::Unreadable;
-}
-
 /// Writes a complete text buffer through a staged atomic replacement so
 /// interrupted cooks cannot leave truncated outputs.
 bool write_text_file(const char *path, const char *text, std::size_t textSize) {
@@ -82,29 +57,6 @@ bool write_text_file(const char *path, const char *text, std::size_t textSize) {
     return false;
   }
   return engine::core::atomic_write_file(path, text, textSize);
-}
-
-void format_hex_u64(std::uint64_t value, char (&out)[17]) noexcept {
-  std::snprintf(out, 17U, "%016llx", static_cast<unsigned long long>(value));
-}
-
-std::string hex_text(std::uint64_t value) {
-  char digits[17] = {};
-  format_hex_u64(value, digits);
-  return digits;
-}
-
-bool parse_hex_text(const std::string &digits, std::uint64_t *value) {
-  const char *const end = digits.data() + digits.size();
-  std::uint64_t parsed = 0ULL;
-  const std::from_chars_result result =
-      std::from_chars(digits.data(), end, parsed, 16);
-  if ((digits.size() != 16U) || (result.ec != std::errc{}) ||
-      (result.ptr != end)) {
-    return false;
-  }
-  *value = parsed;
-  return true;
 }
 
 std::uint64_t hash_file_contents(const char *path, bool *ok) {
@@ -353,23 +305,16 @@ bool build_dependency_digests(const std::vector<std::string> &dependencyPaths,
   return true;
 }
 
-std::string output_sub_name(const std::string &stem, const std::string &name) {
-  return ((name.size() > (stem.size() + 1U)) &&
-          (name.compare(0U, stem.size(), stem) == 0) &&
-          (name[stem.size()] == '.'))
-             ? name.substr(stem.size() + 1U)
-             : std::string{};
-}
-
 bool cooked_output_local_id(const char *sourcePath,
                             const std::string &outputPath,
                             std::uint64_t *outLocalId) {
   if ((sourcePath == nullptr) || (outLocalId == nullptr)) {
     return false;
   }
-  const std::string subName =
-      output_sub_name(std::filesystem::path(sourcePath).stem().string(),
-                      std::filesystem::path(outputPath).filename().string());
+  const std::string stem = std::filesystem::path(sourcePath).stem().string();
+  const std::string name =
+      std::filesystem::path(outputPath).filename().string();
+  const std::string subName(engine::content::cooked_sub_name(stem, name));
   if (subName.empty()) {
     return false;
   }
@@ -522,8 +467,10 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
                    dependency.path.c_str());
       return false;
     }
-    if (!append_stamp_line(&stamp, "DEP_HASH " + hex_text(dependency.hash) +
-                                       " " + relative)) {
+    if (!append_stamp_line(&stamp,
+                           std::string("DEP_HASH ") +
+                               engine::core::hex_u64(dependency.hash).text +
+                               " " + relative)) {
       return false;
     }
   }
@@ -534,7 +481,8 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     if (relative.empty() ||
         !output_hash(document, producedPath, &producedHash) ||
         !append_record_line(&stamp, outputPath, "OUTPUT",
-                            hex_text(producedHash), producedPath)) {
+                            engine::core::hex_u64(producedHash).text,
+                            producedPath)) {
       return false;
     }
 
@@ -554,7 +502,8 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     if (!cooked_output_local_id(sourcePath, relative, &localId)) {
       continue;
     }
-    if (!append_record_line(&stamp, outputPath, "ASSET", hex_text(localId),
+    if (!append_record_line(&stamp, outputPath, "ASSET",
+                            engine::core::hex_u64(localId).text,
                             producedPath)) {
       return false;
     }

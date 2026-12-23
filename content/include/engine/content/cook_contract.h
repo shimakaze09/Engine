@@ -69,17 +69,18 @@ inline constexpr const char *kCookStampSuffix = ".cookstamp";
 /// one that is there says a cook stopped part way: the source is cooked
 /// again, although the last stamp's inputs may be what they were, and the
 /// files it names are found though no stamp lists them. Only the packer
-/// reads it.
+/// reads what is in it; that it is there also tells who made a file no stamp
+/// lists (asset_provenance.h).
 inline constexpr const char *kCookJournalSuffix = ".cookjournal";
 
 /// The key of the mark a cook signs a document (cook_output_is_document)
 /// with: the last member of the file, 16 hex digits hashed from the rest of
 /// it, the source and the document's name after the source's. While it
-/// holds, the file is as a cook wrote it, so the next cook may replace it.
-/// Only the packer reads it. A loader looks the key up without using it,
-/// so as not to report it as one nobody knows, and a writer that carries
-/// what it does not know carries it: a document saved with a change in it
-/// has a mark that no longer holds.
+/// holds, the file is as a cook wrote it (document_mark.h), so the next cook
+/// may replace it, and it is given no identity of its own. A loader looks the
+/// key up without using it, so as not to report it as one nobody knows, and a
+/// writer that carries what it does not know carries it: a document saved
+/// with a change in it has a mark that no longer holds.
 inline constexpr const char *kCookedDocumentMarkKey = "cookedHash";
 
 /// Longest stamp line the writer emits and either reader accepts,

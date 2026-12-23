@@ -535,6 +535,13 @@ engine_add_test_executable(engine_unit_asset_catalog_relocate
     engine_content
 )
 
+engine_add_test_executable(engine_unit_document_mark
+    SOURCES
+    document_mark_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_asset_type_query
     SOURCES
     asset_type_query_test.cpp
@@ -3267,26 +3274,10 @@ if(ENGINE_BUILD_TOOLS)
         _CRT_SECURE_NO_WARNINGS
     )
 
-    engine_add_test_executable(engine_unit_document_mark
-        SOURCES
-        document_mark_test.cpp
-        ${CMAKE_SOURCE_DIR}/tools/asset_packer/document_mark.cpp
-        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
-        PRIVATE_INCLUDE_DIRS
-        ${CMAKE_SOURCE_DIR}/tools/asset_packer
-        ${ENGINE_CGLTF_INCLUDE_DIR}
-        PRIVATE_DEPS
-        engine_content
-        engine_core
-        COMPILE_DEFINITIONS
-        _CRT_SECURE_NO_WARNINGS
-    )
-
     engine_add_test_executable(engine_unit_cooked_documents
         SOURCES
         cooked_documents_test.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cooked_documents.cpp
-        ${CMAKE_SOURCE_DIR}/tools/asset_packer/document_mark.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/stale_outputs.cpp
         PRIVATE_INCLUDE_DIRS
@@ -3449,7 +3440,6 @@ if(ENGINE_BUILD_TOOLS)
         gltf_material_cook_test.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/gltf_material_cook.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cooked_documents.cpp
-        ${CMAKE_SOURCE_DIR}/tools/asset_packer/document_mark.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/stale_outputs.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/anim_cook.cpp

@@ -87,10 +87,10 @@ struct OutputRecord final {
 struct CookedDocument final {
   std::string path{};
   /// Which of the source's documents it is, as its mark says it
-  /// (document_origin in document_mark.h).
+  /// (content::document_origin).
   std::uint64_t origin = 0ULL;
-  /// The hash of what the cook made of it (document_content_hash); for one
-  /// it did not make, of what the last cook that did made.
+  /// The hash of what the cook made of it (content::document_content_hash);
+  /// for one it did not make, of what the last cook that did made.
   std::uint64_t hash = 0ULL;
   /// What the file is still to be given, mark included; none when it holds
   /// that already or stays as its author has it.
@@ -192,22 +192,8 @@ int run_cook(int argc, char **argv,
 
 /// Whether the file exists and is readable.
 bool file_exists(const char *path);
-/// What came of reading a file: it is not there, it was read whole, or it
-/// is there and could not be.
-enum class FileRead : std::uint8_t { Absent, Ok, Unreadable };
-/// Reads the whole file at `path` into `bytes`. Only a regular file is
-/// read: a device or a FIFO would be read until it ends, which it may
-/// never do.
-FileRead read_whole_file(const std::string &path, std::string *bytes);
 /// Writes a text buffer to a file; false on IO failure.
 bool write_text_file(const char *path, const char *text, std::size_t textSize);
-/// Formats a 64-bit value as 16 lowercase hex digits.
-void format_hex_u64(std::uint64_t value, char (&out)[17]) noexcept;
-/// `value` as format_hex_u64 writes it.
-std::string hex_text(std::uint64_t value);
-/// Reads back what hex_text wrote; false, with `value` as it was, for
-/// anything but 16 hex digits.
-bool parse_hex_text(const std::string &digits, std::uint64_t *value);
 /// FNV-1a hash of the file's bytes; ok reports read success.
 std::uint64_t hash_file_contents(const char *path, bool *ok);
 /// Creates the directory (and parents) when missing.
@@ -253,15 +239,11 @@ bool append_record_line(std::string *record, const char *outputPath,
                         const std::string &path);
 /// Sorts digests by path for deterministic stamp layout.
 void sort_dependency_digests(std::vector<DependencyDigest> &digests);
-/// What `name`, a file's, adds to `stem` and a dot: "walk.anim" for
-/// "character.walk.anim" and "character". Empty for a name that does not
-/// start with them, so is not that of an output cooked under that stem.
-std::string output_sub_name(const std::string &stem, const std::string &name);
 /// The sub-asset local id of `outputPath` among what `sourcePath` cooks
 /// to: content::asset_local_id of the output's sub-name after the source's
-/// stem (output_sub_name). False, with nothing written, for an output not
-/// named that way, which has no local id. The cook stamp records exactly
-/// this id, and the catalog reads it from there.
+/// stem (content::cooked_sub_name). False, with nothing written, for an
+/// output not named that way, which has no local id. The cook stamp records
+/// exactly this id, and the catalog reads it from there.
 bool cooked_output_local_id(const char *sourcePath,
                             const std::string &outputPath,
                             std::uint64_t *outLocalId);

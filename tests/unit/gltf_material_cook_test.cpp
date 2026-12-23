@@ -26,10 +26,10 @@
 #include <cgltf.h>
 
 #include "cooked_documents.h"
-#include "document_mark.h"
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/content/document_mark.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 #include "engine/renderer/asset_database.h"
@@ -312,12 +312,12 @@ void check_saves(const std::string &path, std::uint64_t origin) {
   const float roughness = found->roughness;
   expect(save(roughness) && (read_text(path.c_str()) == cooked),
          "saved unchanged, it is as the cook wrote it, the mark included");
-  expect(save(0.25F) && !engine::tools::mark_holds(
-                            engine::tools::read_document_file(path), origin),
+  expect(save(0.25F) && !engine::content::mark_holds(
+                            engine::content::read_document_file(path), origin),
          "saved with a change, it is its author's");
   expect(save(roughness) && (read_text(path.c_str()) == cooked) &&
-             engine::tools::mark_holds(engine::tools::read_document_file(path),
-                                       origin),
+             engine::content::mark_holds(
+                 engine::content::read_document_file(path), origin),
          "with the change undone, it is the cook's again");
 }
 

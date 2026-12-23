@@ -20,8 +20,6 @@ engine_add_executable_target(asset_packer
     stale_outputs.cpp
     cooked_documents.cpp
     cooked_documents.h
-    document_mark.cpp
-    document_mark.h
     generated_manifest.cpp
     init_meta.cpp
     generated_manifest.h

@@ -16,25 +16,26 @@
 #include <string>
 #include <system_error>
 
-#include "document_mark.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/document_mark.h"
+#include "engine/core/file_read.h"
 #include "engine/core/hash.h"
 #include "engine/core/json.h"
-#include "packer_shared.h"
 
 #include "../test_harness.h"
 
 namespace {
 
 namespace fs = std::filesystem;
-using engine::tools::document_content_hash;
-using engine::tools::document_origin;
-using engine::tools::DocumentFile;
-using engine::tools::DocumentSource;
-using engine::tools::mark_holds;
-using engine::tools::marked_document;
-using engine::tools::read_document_file;
+using engine::content::document_content_hash;
+using engine::content::document_origin;
+using engine::content::DocumentFile;
+using engine::content::DocumentSource;
+using engine::content::mark_holds;
+using engine::content::marked_document;
+using engine::content::read_document_file;
+using engine::core::FileReadResult;
 
 engine::tests::TestContext g_tests{};
 
@@ -132,15 +133,16 @@ void check_holding() {
   const std::string marked = marked_text();
   for (const std::string &bytes : {marked, crlf(marked)}) {
     const DocumentFile file = read_back(bytes);
-    g_tests.check((file.read == FileRead::Ok) && mark_holds(file, origin) &&
+    g_tests.check((file.read == FileReadResult::Ok) &&
+                      mark_holds(file, origin) &&
                       (file.content == hash_of(kText)),
                   "it holds in the file it was made for");
   }
   const DocumentFile unmarked = read_back(kText);
-  g_tests.check((unmarked.read == FileRead::Ok) && !unmarked.mark.has_value() &&
-                    !mark_holds(unmarked, origin) &&
-                    (unmarked.content == hash_of(kText)),
-                "a file without one holds none");
+  g_tests.check(
+      (unmarked.read == FileReadResult::Ok) && !unmarked.mark.has_value() &&
+          !mark_holds(unmarked, origin) && (unmarked.content == hash_of(kText)),
+      "a file without one holds none");
 
   bool any = false;
   for (std::size_t i = 0U; i < marked.size(); ++i) {
@@ -187,21 +189,12 @@ void check_no_file() {
   const DocumentFile absent = read_document_file(kFile);
   fs::create_directory(kFile, ec);
   const DocumentFile folder = read_document_file(kFile);
-  g_tests.check((absent.read == FileRead::Absent) &&
-                    (folder.read == FileRead::Unreadable) &&
+  g_tests.check((absent.read == FileReadResult::Absent) &&
+                    (folder.read == FileReadResult::Unreadable) &&
                     !mark_holds(absent, red_origin()) &&
                     !mark_holds(folder, red_origin()),
                 "no file, and what is no file, hold none");
   fs::remove(kFile, ec);
-  std::string bytes = "before";
-  put(std::string("a\0b", 3U));
-  g_tests.check((read_whole_file(kFile, &bytes) == FileRead::Ok) &&
-                    (bytes == std::string("a\0b", 3U)),
-                "a file is read whole, whatever it holds");
-  put("");
-  g_tests.check((read_whole_file(kFile, &bytes) == FileRead::Ok) &&
-                    bytes.empty(),
-                "and so is an empty one");
 }
 
 } // namespace

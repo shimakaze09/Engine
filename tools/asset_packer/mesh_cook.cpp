@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "engine/core/atomic_file.h"
+#include "engine/core/hash.h"
 #include "engine/core/json.h"
 #include "engine/core/mesh_asset.h"
 #include "engine/math/vec3.h"
@@ -657,8 +658,7 @@ bool write_metadata_file(
     }
   }
 
-  char sourceHashText[17] = {};
-  format_hex_u64(sourceHash, sourceHashText);
+  const engine::core::HexU64 sourceHashText = engine::core::hex_u64(sourceHash);
 
   engine::core::JsonWriter writer{};
   writer.begin_object();
@@ -666,7 +666,7 @@ bool write_metadata_file(
   // records them, so neither the working directory of this cook nor a
   // later move of the whole set changes what they name.
   writer.write_uint("schemaVersion", engine::content::kCookedRecordSchema);
-  writer.write_string("assetId", sourceHashText);
+  writer.write_string("assetId", sourceHashText.text);
   writer.write_string("typeTag", "mesh");
   const std::string portableSource = cook_record_path(outputPath, inputPath);
   const std::string portableOutput = cook_record_path(outputPath, outputPath);
@@ -676,7 +676,7 @@ bool write_metadata_file(
   writer.write_uint("assetFormatVersion",
                     engine::core::mesh_file_version(primitive_streams(data),
                                                     section_count(data)));
-  writer.write_string("sourceContentHash", sourceHashText);
+  writer.write_string("sourceContentHash", sourceHashText.text);
   writer.write_uint64("fileSize", outputFileSize);
   writer.write_uint64("vertexCount", static_cast<std::uint64_t>(vertexCount));
   writer.write_uint64("indexCount", static_cast<std::uint64_t>(indexCount));
@@ -684,13 +684,11 @@ bool write_metadata_file(
   writer.end_array();
   writer.begin_array("dependencies");
   for (const DependencyDigest &dependency : dependencies) {
-    char dependencyHashText[17] = {};
-    format_hex_u64(dependency.hash, dependencyHashText);
     const std::string portableDependency =
         cook_record_path(outputPath, dependency.path);
     writer.begin_object();
     writer.write_string("path", portableDependency.c_str());
-    writer.write_string("hash", dependencyHashText);
+    writer.write_string("hash", engine::core::hex_u64(dependency.hash).text);
     writer.end_object();
   }
   writer.end_array();

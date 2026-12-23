@@ -2,29 +2,26 @@
 // laying it out as the last member of a document one of the engine's
 // writers wrote, taking it off again, and the hashes it is made of.
 
-#include "document_mark.h"
+#include "engine/content/document_mark.h"
 
 #include <filesystem>
 #include <string_view>
 
-#include "engine/content/asset_identity.h"
 #include "engine/content/cook_contract.h"
 #include "engine/core/hash.h"
+#include "engine/core/nothrow_buffer.h"
 #include "engine/core/string_util.h"
 
-namespace engine::tools {
+namespace engine::content {
 namespace {
 
 /// How the engine's writers end a document, each member on a line of its
 /// own (core::JsonLayout::Lines).
 constexpr std::string_view kDocumentEnd = "\n}\n";
 
-/// The digits of a hash as hex_text writes it.
-constexpr std::size_t kHashDigits = 16U;
-
 /// What the mark's member adds after the last one, up to its digits.
 std::string mark_start() {
-  return std::string(",\n  \"") + content::kCookedDocumentMarkKey + "\": \"";
+  return std::string(",\n  \"") + kCookedDocumentMarkKey + "\": \"";
 }
 
 /// What follows its digits.
@@ -45,7 +42,7 @@ std::string in_lower_case(std::string name) {
   return name;
 }
 
-std::string with_lf_ends(const std::string &text) {
+std::string with_lf_ends(std::string_view text) {
   std::string out{};
   out.reserve(text.size());
   for (std::size_t i = 0U; i < text.size(); ++i) {
@@ -64,7 +61,7 @@ std::string with_lf_ends(const std::string &text) {
 std::optional<std::uint64_t> take_mark(std::string *text) {
   const std::string start = mark_start();
   const std::string end = mark_end();
-  const std::size_t length = start.size() + kHashDigits + end.size();
+  const std::size_t length = start.size() + core::kHexU64Digits + end.size();
   if (text->size() < length) {
     return std::nullopt;
   }
@@ -72,7 +69,8 @@ std::optional<std::uint64_t> take_mark(std::string *text) {
   std::uint64_t mark = 0ULL;
   if ((text->compare(at, start.size(), start) != 0) ||
       (text->compare(text->size() - end.size(), end.size(), end) != 0) ||
-      !parse_hex_text(text->substr(at + start.size(), kHashDigits), &mark)) {
+      !core::parse_hex_u64(text->data() + at + start.size(),
+                           core::kHexU64Digits, &mark)) {
     return std::nullopt;
   }
   text->replace(at, length, kDocumentEnd);
@@ -82,7 +80,8 @@ std::optional<std::uint64_t> take_mark(std::string *text) {
 /// The mark of the document `origin` names holding what hashes to
 /// `content`.
 std::uint64_t document_mark(std::uint64_t origin, std::uint64_t content) {
-  return hash_text(hex_text(origin) + hex_text(content));
+  return hash_text(std::string(core::hex_u64(origin).text) +
+                   core::hex_u64(content).text);
 }
 
 } // namespace
@@ -91,12 +90,12 @@ std::uint64_t document_origin(const DocumentSource &source,
                               const std::string &path) {
   const std::string name =
       in_lower_case(std::filesystem::path(path).filename().string());
-  const std::string subName = output_sub_name(in_lower_case(source.base), name);
-  char guid[content::kAssetGuidTextLength + 1U] = {};
-  static_cast<void>(
-      content::format_asset_guid(source.guid, guid, sizeof(guid)));
+  const std::string base = in_lower_case(source.base);
+  const std::string_view subName = cooked_sub_name(base, name);
+  char guid[kAssetGuidTextLength + 1U] = {};
+  static_cast<void>(format_asset_guid(source.guid, guid, sizeof(guid)));
   return hash_text(std::string(guid) + " " +
-                   (subName.empty() ? name : subName));
+                   std::string(subName.empty() ? name : subName));
 }
 
 std::uint64_t document_content_hash(const std::string &text) {
@@ -116,16 +115,17 @@ std::optional<std::string> marked_document(const std::string &text,
     return std::nullopt;
   }
   const std::uint64_t mark = document_mark(origin, document_content_hash(text));
-  return text.substr(0U, text.size() - end) + mark_start() + hex_text(mark) +
-         mark_end();
+  return text.substr(0U, text.size() - end) + mark_start() +
+         core::hex_u64(mark).text + mark_end();
 }
 
 DocumentFile read_document_file(const std::string &path) {
   DocumentFile file{};
-  std::string text{};
-  file.read = read_whole_file(path, &text);
-  if (file.read == FileRead::Ok) {
-    text = with_lf_ends(text);
+  core::NothrowBuffer<char> bytes{};
+  std::size_t size = 0U;
+  file.read = core::read_whole_file(path.c_str(), &bytes, &size);
+  if (file.read == core::FileReadResult::Ok) {
+    std::string text = with_lf_ends(std::string_view(bytes.data(), size));
     file.mark = take_mark(&text);
     file.content = hash_text(text);
   }
@@ -133,8 +133,8 @@ DocumentFile read_document_file(const std::string &path) {
 }
 
 bool mark_holds(const DocumentFile &file, std::uint64_t origin) {
-  return (file.read == FileRead::Ok) &&
+  return (file.read == core::FileReadResult::Ok) &&
          (file.mark == document_mark(origin, file.content));
 }
 
-} // namespace engine::tools
+} // namespace engine::content

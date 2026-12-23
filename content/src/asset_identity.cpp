@@ -183,6 +183,14 @@ AssetGuid builtin_asset_guid(const char *virtualPath) noexcept {
   return guid;
 }
 
+std::string_view cooked_sub_name(std::string_view stem,
+                                 std::string_view name) noexcept {
+  return (!stem.empty() && (name.size() > (stem.size() + 1U)) &&
+          name.starts_with(stem) && (name[stem.size()] == '.'))
+             ? name.substr(stem.size() + 1U)
+             : std::string_view{};
+}
+
 std::uint64_t asset_local_id(const char *subName) noexcept {
   if ((subName == nullptr) || (subName[0] == '\0')) {
     return 0U;

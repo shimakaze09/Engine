@@ -1,9 +1,9 @@
 // Declares the rule a cook writes its documents by: the outputs an author
 // edits too (content::cook_output_is_document), a model's materials and
 // its prefab. A cook replaces or removes one only while the file is a
-// cook's own: its mark holds (document_mark.h), or it holds what the cook
-// stamp, or the journal of a cook that did not finish, says one made.
-// Anything else at its path is the author's, and stays.
+// cook's own: its mark holds (content's document_mark.h), or it holds what
+// the cook stamp, or the journal of a cook that did not finish, says one
+// made. Anything else at its path is the author's, and stays.
 //
 // begin_cook_journal comes before the importer writes anything. The
 // importer hands each document to a DocumentWriter, which decides what
@@ -20,7 +20,8 @@
 #include <string>
 #include <vector>
 
-#include "document_mark.h"
+#include "engine/content/document_mark.h"
+
 #include "packer_shared.h"
 
 namespace engine::tools {
@@ -30,7 +31,7 @@ struct RecordedDocument final {
   /// Joined under the stamp's directory and normalized
   /// (normalized_os_path), so equal paths name one file.
   std::string path{};
-  /// Which of the source's documents it is (document_origin).
+  /// Which of the source's documents it is (content::document_origin).
   std::uint64_t origin = 0ULL;
   /// The content hash of what the last cook that finished made of it, as
   /// the stamp says; none for one that only a journal names.
@@ -41,7 +42,7 @@ struct RecordedDocument final {
 
 /// What the cooks before this one recorded of an output's documents.
 struct RecordedDocuments final {
-  DocumentSource source{};
+  content::DocumentSource source{};
   /// One for each file.
   std::vector<RecordedDocument> documents{};
   std::vector<BlockedDocument> blocked{};

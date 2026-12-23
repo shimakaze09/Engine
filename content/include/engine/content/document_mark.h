@@ -1,10 +1,11 @@
 // Declares the mark a cook signs each document it writes with
-// (content::kCookedDocumentMarkKey): the file's last member, a hash of
-// everything before it, of the source it comes from and of which of the
-// source's documents it is. A file whose mark holds is as a cook wrote it,
-// whatever became of the stamp that listed it. An author's change leaves a
-// mark that no longer holds, or none, and so does a copy of one document
-// put in another's place.
+// (kCookedDocumentMarkKey): the file's last member, a hash of everything
+// before it, of the source it comes from and of which of the source's
+// documents it is. A file whose mark holds is as a cook wrote it, whatever
+// became of the stamp that listed it: the asset packer may write over it, and
+// it is given no identity of its own (document_maker in asset_provenance.h).
+// An author's change leaves a mark that no longer holds, or none, and so does
+// a copy of one document put in another's place.
 
 #pragma once
 
@@ -12,16 +13,15 @@
 #include <optional>
 #include <string>
 
-#include "engine/core/asset_identity.h"
+#include "engine/content/asset_identity.h"
+#include "engine/core/file_read.h"
 
-#include "packer_shared.h"
-
-namespace engine::tools {
+namespace engine::content {
 
 /// Whose documents are meant: the source's .meta identity, nil when it has
 /// none, and the name every output of its cook starts with.
 struct DocumentSource final {
-  core::AssetGuid guid{};
+  AssetGuid guid{};
   std::string base{};
 };
 
@@ -46,16 +46,17 @@ std::optional<std::string> marked_document(const std::string &text,
 
 /// What the file at a document's path holds.
 struct DocumentFile final {
-  FileRead read = FileRead::Absent;
+  core::FileReadResult read = core::FileReadResult::Absent;
   /// The hash of its text (document_content_hash).
   std::uint64_t content = 0ULL;
   /// Its mark; none when there is none where a cook writes it.
   std::optional<std::uint64_t> mark{};
 };
 
+/// Reads the whole file at `path`: for an import or a cook, never a frame.
 DocumentFile read_document_file(const std::string &path);
 
 /// Whether `file` is as a cook wrote the document `origin` names.
 bool mark_holds(const DocumentFile &file, std::uint64_t origin);
 
-} // namespace engine::tools
+} // namespace engine::content
