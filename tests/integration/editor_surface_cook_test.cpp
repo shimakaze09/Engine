@@ -24,7 +24,6 @@
 // harness timeout; no elapsed time is asserted.
 
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -47,6 +46,7 @@
 #include "engine/runtime/engine_pipeline.h"
 
 #include "../asset_root.h"
+#include "../environment.h"
 #include "../test_harness.h"
 #include "../tool_run.h"
 #include "cooked_mesh_project.h"
@@ -141,14 +141,6 @@ std::string project_tree() {
 
 bool bridge_is_playing() noexcept { return false; }
 bool bridge_is_paused() noexcept { return false; }
-
-void set_packer_env(const std::string &value) {
-#if defined(_WIN32)
-  static_cast<void>(_putenv_s("ENGINE_ASSET_PACKER", value.c_str()));
-#else
-  static_cast<void>(setenv("ENGINE_ASSET_PACKER", value.c_str(), 1));
-#endif
-}
 
 /// Runs `line` on the console and returns its result.
 ConsoleResult run(const std::string &line) {
@@ -449,7 +441,8 @@ bool prepare_tools() {
       fs::copy_file(ENGINE_TEST_FAKE_SHADERC,
                     compiler / (std::string("shaderc") + kExe), ec);
   std::ofstream(compiler / "bgfx_shader.sh") << "// stub\n";
-  set_packer_env(fs::absolute(packer).string());
+  static_cast<void>(engine::tests::set_environment(
+      "ENGINE_ASSET_PACKER", fs::absolute(packer).string().c_str()));
   return copied && fs::exists(compiler / "bgfx_shader.sh");
 }
 
@@ -489,7 +482,8 @@ bool prepare_fake_run() {
 /// The shipped-tools project: a surface that compiles, never cooked.
 bool prepare_shipped_run() {
   g_project = "editor_surface_shipped_project";
-  set_packer_env(ENGINE_TEST_ASSET_PACKER);
+  static_cast<void>(engine::tests::set_environment("ENGINE_ASSET_PACKER",
+                                                   ENGINE_TEST_ASSET_PACKER));
   std::error_code ec{};
   return prepare_project({}) &&
          fs::copy_file(ENGINE_TEST_SURFACE, g_project / "fx/glow.surface",

@@ -16,7 +16,6 @@
 // no elapsed time is asserted.
 
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <expected>
 #include <filesystem>
@@ -41,6 +40,7 @@
 #include "engine/runtime/engine_pipeline.h"
 
 #include "../asset_root.h"
+#include "../environment.h"
 #include "../test_harness.h"
 #include "../tool_run.h"
 #include "cooked_mesh_project.h"
@@ -73,19 +73,6 @@ constexpr const char *kFreshSource = "editor_reimport_project/props/fresh.gltf";
 
 bool bridge_is_playing() noexcept { return false; }
 bool bridge_is_paused() noexcept { return false; }
-
-/// Sets ENGINE_ASSET_PACKER for this process; an empty value removes it.
-void set_packer_env(const char *value) {
-#if defined(_WIN32)
-  static_cast<void>(_putenv_s("ENGINE_ASSET_PACKER", value));
-#else
-  if (value[0] == '\0') {
-    static_cast<void>(unsetenv("ENGINE_ASSET_PACKER"));
-  } else {
-    static_cast<void>(setenv("ENGINE_ASSET_PACKER", value, 1));
-  }
-#endif
-}
 
 std::string read_bytes(const fs::path &path) {
   std::ifstream in(path, std::ios::binary);
@@ -163,12 +150,14 @@ void check_refusals(ReimportQueue &queue) {
   g_tests.check(!run("asset_reimport ../editor_reimport_project/props/prop.gltf")
                      .ok,
                 "an agent's path leaving the project is refused");
-  set_packer_env("editor_reimport_project/no_packer_here");
+  static_cast<void>(engine::tests::set_environment(
+      "ENGINE_ASSET_PACKER", "editor_reimport_project/no_packer_here"));
   const auto noPacker = queue.request(kSource);
   g_tests.check(!noPacker.has_value() &&
                     (noPacker.error() == ReimportRefusal::NoPacker),
                 "with no packer to run, the request is refused");
-  set_packer_env(ENGINE_TEST_ASSET_PACKER);
+  static_cast<void>(engine::tests::set_environment("ENGINE_ASSET_PACKER",
+                                                   ENGINE_TEST_ASSET_PACKER));
 }
 
 /// Reimports at scale 2 through the console and returns the job's id.
@@ -433,7 +422,8 @@ void run_engine() {
 int main() {
   static_cast<void>(engine::core::initialize_logging());
   check_warning_lines();
-  set_packer_env(ENGINE_TEST_ASSET_PACKER);
+  static_cast<void>(engine::tests::set_environment("ENGINE_ASSET_PACKER",
+                                                   ENGINE_TEST_ASSET_PACKER));
   std::error_code copyEc{};
   if (!engine::tests::write_prop_project(kProject, ENGINE_TEST_SOURCE_GLTF) ||
       !fs::copy_file(engine::tests::prop_file(kProject, "prop.gltf"),

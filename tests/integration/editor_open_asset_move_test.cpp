@@ -19,7 +19,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -50,6 +49,7 @@
 #include "engine/runtime/world.h"
 
 #include "../asset_root.h"
+#include "../environment.h"
 #include "../test_harness.h"
 #include "../tool_run.h"
 
@@ -574,14 +574,6 @@ void check_scenes() {
 bool bridge_is_playing() noexcept { return false; }
 bool bridge_is_paused() noexcept { return false; }
 
-void set_packer_env(const char *value) {
-#if defined(_WIN32)
-  static_cast<void>(_putenv_s("ENGINE_ASSET_PACKER", value));
-#else
-  static_cast<void>(setenv("ENGINE_ASSET_PACKER", value, 1));
-#endif
-}
-
 void run_checks() {
   // The panel's own state goes beside the project, not to the developer's.
   content_browser_state_set_directory_override_for_tests(kStateFolder);
@@ -637,7 +629,8 @@ void run_engine() {
 } // namespace
 
 int main() {
-  set_packer_env(ENGINE_TEST_ASSET_PACKER);
+  static_cast<void>(engine::tests::set_environment("ENGINE_ASSET_PACKER",
+                                                   ENGINE_TEST_ASSET_PACKER));
   if (!write_project()) {
     g_tests.fail("write the project");
     return g_tests.finish("editor open asset move tests");
