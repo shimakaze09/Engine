@@ -556,10 +556,10 @@ inline constexpr std::uint32_t kInstanceElements = 5U;
 /// it: binds, parameter uploads and the draw itself
 /// (DeviceDebugStats::frameBinds and the rest). Every call into this table
 /// is indirect, which the renderer's hot path is allowed only within a
-/// budget. A draw of its own material costs 25 calls on the forward path
-/// and 27 on the deferred path (engine_integration_device_call_budget_gpu,
-/// Linux, lavapipe, 2026-12-14); the budget leaves a fifth of that as
-/// headroom, so an upload or bind added to every draw shows as a failure.
+/// budget. A draw of its own material costs 28 calls on the forward path
+/// and 31 on the deferred path (engine_integration_device_call_budget_gpu,
+/// Windows, a GTX 980 on Vulkan, 2026-12-24), one short of the budget: the
+/// second upload or bind added to every draw there shows as a failure.
 inline constexpr std::uint32_t kDeviceCallsPerDrawBudget = 32U;
 
 /// Counters for dropped invalid-handle/invalid-argument operations; a
