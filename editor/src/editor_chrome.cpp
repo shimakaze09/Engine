@@ -452,24 +452,27 @@ float draw_status_right(float height, float pad) noexcept {
 
 /// The imports the editor runs by itself, ending at `right`: the one running
 /// and how many follow it, or how many wait while the scene plays. Returns
-/// the width it took, 0 when there is nothing to import.
+/// the width it took, 0 when there is nothing to import, and while it cannot
+/// be told yet whether anything that was imported before changed.
 float draw_import_progress(float height, float right) noexcept {
   const AssetImportStatus status = editor_session().imports.status();
-  if ((status.left == 0U) || status.noPacker) {
+  if ((status.left == 0U) || status.noPacker || status.brief) {
     return 0.0F;
   }
   char text[160] = {};
   if (status.running[0] != '\0') {
     char name[96] = {};
     fit_text(path_leaf(status.running), editor_px(220.0F), name, sizeof(name));
+    const char *doing = status.updating ? "Updating" : "Importing";
     if (status.left == 1U) {
-      std::snprintf(text, sizeof(text), "Importing %s", name);
+      std::snprintf(text, sizeof(text), "%s %s", doing, name);
     } else {
-      std::snprintf(text, sizeof(text), "Importing %s and %zu more", name,
+      std::snprintf(text, sizeof(text), "%s %s and %zu more", doing, name,
                     status.left - 1U);
     }
   } else if (editor_session().playState != PlayState::Stopped) {
-    std::snprintf(text, sizeof(text), "%zu to import after Stop", status.left);
+    std::snprintf(text, sizeof(text), "%zu to %s after Stop", status.left,
+                  status.updating ? "update" : "import");
   } else {
     return 0.0F;
   }

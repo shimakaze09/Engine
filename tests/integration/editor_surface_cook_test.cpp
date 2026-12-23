@@ -21,6 +21,9 @@
 //   there, is imported by the editor itself, and the cook is then its own; so
 //   is one renamed outside the editor with its cook, whose index has the names
 //   its binaries had.
+// - One edited outside the editor is cooked again by the editor itself, and so
+//   is each of them when a header changed that their cooks read, and one when
+//   a file it was cooked to is gone (#150).
 //
 // With --shipped-tools the suite runs one rename through the packer, the
 // compiler and the bgfx headers as this build shipped them, so the layout
@@ -404,6 +407,37 @@ void check_renamed_with_its_cook(engine::EnginePipeline &pipeline) {
                 "once too");
 }
 
+/// That surface written by another program, and then a header that every
+/// surface's cook reads, which lies outside the project, where only a refresh
+/// looks.
+void check_changed_outside(engine::EnginePipeline &pipeline) {
+  using engine::editor::editor_session;
+  constexpr const char *kSurface = "looks/torch.surface";
+  write_surface(kSurface, "fifth generation");
+  g_tests.check(let_editor_work(pipeline) &&
+                    file_holds(cooked(kSurface, kBinary), "fifth generation") &&
+                    (editor_session().imports.status().imported == 3U),
+                "a surface edited outside the editor is cooked again, alone");
+  const std::string stamp = cooked(kSurface, ".index.cookstamp");
+  const std::string other = cooked("looks/spark.surface", ".index.cookstamp");
+  const std::string before = read_bytes(stamp);
+  const std::string otherBefore = read_bytes(other);
+  std::ofstream(g_tools / "shader_tools" / "bgfx_shader.sh")
+      << "// another stub\n";
+  engine::editor::request_asset_refresh();
+  g_tests.check(let_editor_work(pipeline) && (read_bytes(stamp) != before) &&
+                    (read_bytes(other) != otherBefore) &&
+                    (editor_session().imports.status().imported == 5U) &&
+                    (editor_session().imports.status().failed == 0U),
+                "so is each when a header changed that their cooks read");
+  std::error_code ec{};
+  g_tests.check(fs::remove(cooked(kSurface, kBinary), ec) &&
+                    let_editor_work(pipeline) &&
+                    file_holds(cooked(kSurface, kBinary), "fifth generation") &&
+                    (editor_session().imports.status().imported == 6U),
+                "and one when a file it was cooked to was deleted");
+}
+
 /// Ends the editor's own work, as closing the project does.
 void stop_editor_work() {
   using engine::editor::editor_session;
@@ -445,6 +479,7 @@ void run_fake_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
   check_moves_and_jobs(pipeline, queue);
   check_name_taken_over(pipeline);
   check_renamed_with_its_cook(pipeline);
+  check_changed_outside(pipeline);
   stop_editor_work();
 }
 

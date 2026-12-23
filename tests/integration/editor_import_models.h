@@ -44,7 +44,24 @@ inline bool copy_files(const std::string &from, const std::string &to,
   return copied;
 }
 
-/// The bytes of all that the cook of the model `base` made.
+/// Those a cook makes in the hidden folder beside them.
+inline constexpr const char *kPictureFiles[] = {".mesh.png", ".mesh.checksum"};
+
+/// The model `base` as the files of its mesh's picture are named.
+inline std::string picture_base(const std::string &base) {
+  const fs::path model = base;
+  return (model.parent_path() / ".thumbnails" / model.filename())
+      .generic_string();
+}
+
+/// Copies all that the cook of the project's model `from` made to the model
+/// `to`, its picture included, as copying the whole folder does.
+inline bool copy_cook(const std::string &from, const std::string &to) {
+  return copy_files(from, to, kCookedFiles) &&
+         copy_files(picture_base(from), picture_base(to), kPictureFiles);
+}
+
+/// The bytes of all that the cook of the model `base` made, but its picture.
 inline std::string cooked_bytes(const std::string &base) {
   std::string bytes{};
   for (const char *file : kCookedFiles) {

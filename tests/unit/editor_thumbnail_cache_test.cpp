@@ -2,8 +2,9 @@
 // device: a folder of 200 assets shows every thumbnail at once (the cache
 // once stopped at 128 and left the rest blank), a folder larger than the
 // cache's slots still shows each thumbnail as it scrolls into view by
-// releasing the least recently drawn, and a thumbnail drawn this frame is
-// never released to make room for another.
+// releasing the least recently drawn, a thumbnail drawn this frame is never
+// released to make room for another, and one whose file is another is loaded
+// again from the next frame on (#150).
 
 #include "editor_session.h"
 
@@ -51,6 +52,43 @@ std::string write_thumbnail(const std::filesystem::path &dir, std::size_t i) {
     std::fclose(file);
   }
   return (dir / name).string();
+}
+
+/// A picture that is made again, and one that comes late.
+void check_changed_thumbnail(TestContext &t, const std::filesystem::path &dir) {
+  constexpr engine::renderer::DeviceTextureHandle kNone =
+      engine::renderer::kInvalidDeviceTexture;
+  t.check(engine::core::cvar_set_int("editor.thumbnail_cache_kb", 1024),
+          "give the budget back");
+  engine::editor::clear_thumbnail_cache();
+  engine::editor::advance_thumbnail_frame();
+  const std::string path = write_thumbnail(dir, 0U);
+  const auto load = [&path](std::uint64_t state) {
+    return load_thumbnail_texture(path.c_str(), state);
+  };
+  const engine::renderer::DeviceTextureHandle first = load(1U);
+  t.check((first != kNone) && (load(2U) == first),
+          "a thumbnail this frame draws stays for all of it");
+  engine::editor::advance_thumbnail_frame();
+  const engine::renderer::DeviceTextureHandle second = load(2U);
+  t.check((second != kNone) && (second != first) &&
+              (editor_session().thumbnailCount == 1U) &&
+              (editor_session().thumbnailBytes == 4U),
+          "from the next on it is the new one, in the place of the old");
+  engine::editor::advance_thumbnail_frame();
+  t.check(load(2U) == second, "which is not loaded again");
+
+  std::error_code ec{};
+  const std::filesystem::path png = dir / ".thumbnails" / "asset_0.mesh.png";
+  std::filesystem::remove(png, ec);
+  engine::editor::advance_thumbnail_frame();
+  t.check((load(0U) == kNone) && (editor_session().thumbnailCount == 1U) &&
+              (editor_session().thumbnailBytes == 0U),
+          "one that is gone is remembered as missing");
+  static_cast<void>(write_thumbnail(dir, 0U));
+  t.check((load(0U) == kNone) && (load(3U) != kNone) &&
+              (editor_session().thumbnailCount == 1U),
+          "and shows in the frame that knows it is there");
 }
 
 } // namespace
@@ -138,6 +176,8 @@ int main() {
   t.check((editor_session().thumbnailBytes <= 1024U) &&
               (editor_session().thumbnailCount == 256U),
           "and the cache holds no more bytes than the budget");
+
+  check_changed_thumbnail(t, dir);
 
   engine::editor::clear_thumbnail_cache();
   engine::renderer::shutdown_render_device();

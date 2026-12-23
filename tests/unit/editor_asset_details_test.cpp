@@ -7,18 +7,21 @@
 // asset takes its folder's settings until an edit gives it its own, which
 // Revert to Inherited drops; labels wrap inside the panel and a click
 // removes one; a model whose import failed says why, also once the queue has
-// forgotten the run; nothing reaches past the panel's edge at any width; and
-// no two rows answer to one id.
+// forgotten the run, and whether it was imported before (#150); nothing reaches
+// past the panel's edge at any width; and no two rows answer to one id.
 
 #include "editor_project_fixture.h"
 #include "editor_ui_fixture.h"
 
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <initializer_list>
 #include <iterator>
 #include <string>
+#include <system_error>
 
+#include "../cook_fixture.h"
 #include "../environment.h"
 #include "../test_harness.h"
 #include "editor_asset_index.h"
@@ -230,6 +233,49 @@ void check_labels(EditorUi &ui) {
         "a click on a label removes it");
 }
 
+/// The same model once it was cooked, by what lies beside it.
+void check_failed_update(EditorUi &ui) {
+  engine::content::AssetSidecar sidecar{};
+  check((engine::content::read_asset_sidecar(kModel, &sidecar) ==
+         engine::content::SidecarReadResult::Ok) &&
+            engine::tests::write_file("assets/props/hero.mesh", "mesh") &&
+            engine::tests::write_file(
+                "assets/props/hero.mesh.cookstamp",
+                engine::tests::asset_stamp_text(sidecar.guid, {"hero.mesh"})
+                    .c_str()) &&
+            rebuild_asset_index(),
+        "a model could be cooked");
+  EditorSession &session = editor_session();
+  session.imports.update(session.reimport, true);
+  // What was never imported comes first.
+  for (int others = 0;
+       (others < 8) && (session.reimport.latest_for(kModel) == nullptr);
+       ++others) {
+    static_cast<void>(session.reimport.update(1U));
+    static_cast<void>(session.imports.finish(session.reimport));
+    session.imports.update(session.reimport, true);
+  }
+  check((session.reimport.latest_for(kModel) != nullptr) &&
+            holds(inspect(ui, kModel), "Reimport") &&
+            !holds(inspect(ui, kModel), "Reimporting"),
+        "a look at whether it changed does not take Reimport away");
+  static_cast<void>(session.reimport.update(1U));
+  static_cast<void>(session.imports.finish(session.reimport));
+  const char *why = session.imports.failure(kModel);
+  const std::string told = std::string("The last reimport failed: ") +
+                           ((why != nullptr) ? why : "(nothing)");
+  check((why != nullptr) && holds(inspect(ui, kModel), told.c_str()),
+        "one that was imported before says that the last import failed");
+  session.reimport.finish(0U);
+  check(holds(inspect(ui, kModel), told.c_str()),
+        "and still does when the queue holds other runs");
+  session.imports.reset();
+  std::error_code ec{};
+  std::filesystem::remove("assets/props/hero.mesh", ec);
+  std::filesystem::remove("assets/props/hero.mesh.cookstamp", ec);
+  check(!ec && rebuild_asset_index(), "the cook is taken away again");
+}
+
 /// A model the packer could not import, while the queue holds the run and once
 /// it holds only others.
 void check_failed_import(EditorUi &ui) {
@@ -252,6 +298,7 @@ void check_failed_import(EditorUi &ui) {
             holds(inspect(ui, kModel), told.c_str()),
         "and still does when the queue holds other runs");
   session.imports.reset();
+  check_failed_update(ui);
   check(engine::tests::set_environment("ENGINE_ASSET_PACKER", ""),
         "take the packer's name back");
 }

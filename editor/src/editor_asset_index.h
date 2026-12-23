@@ -51,7 +51,8 @@ struct AssetIndexEntry final {
   /// True for the authored source of a cooked type (a .gltf beside its
   /// .mesh): browsable, but not the form the runtime loads.
   bool isSource = false;
-  bool hasThumbnail = false;
+  /// The state of its own picture (asset_picture_state); 0 without one.
+  std::uint64_t pictureState = 0U;
   /// True when the entry has a readable sidecar of its own, the only
   /// place its labels can be kept (a cooked output has none).
   bool hasSidecar = false;
@@ -73,6 +74,10 @@ struct AssetIndexEntry final {
   /// For a source with no thumbnail of its own, the part whose thumbnail
   /// stands for it (the model's cooked mesh); kNoAssetEntry otherwise.
   std::size_t thumbnailPart = kNoAssetEntry;
+  /// For a source, the part that is its primary output, the one in its own
+  /// folder when it was cooked to several by hand; kNoAssetEntry when it is
+  /// not there.
+  std::size_t primaryOutput = kNoAssetEntry;
   /// For a source, whether what it was cooked to was renamed outside the
   /// editor since (content::ProvenanceIndex::Entry::renamed), by its primary
   /// output: that is what the editor cooks a source to, whatever else was
@@ -128,17 +133,27 @@ const AssetIndexEntry *asset_index_listed(const char *osPath) noexcept;
 /// The index of the `part`th part of the entry at `parent`, in index
 /// order, or kNoAssetEntry when either is out of range.
 std::size_t asset_index_part(std::size_t parent, std::size_t part) noexcept;
-/// Monotonic counter bumped by every rebuild_asset_index call so dependent
-/// filter caches can detect staleness without a deep compare.
+/// Monotonic counter bumped by every change to the index, a rebuild or new
+/// labels, so dependent filter caches can detect staleness without a deep
+/// compare.
 std::uint64_t asset_index_generation() noexcept;
+/// Counts the rebuilds: the same number while the index lists the same files,
+/// whatever becomes of their labels and pictures.
+std::uint64_t asset_index_walk() noexcept;
 /// Replaces the labels of the entry at `osPath` after its sidecar was
 /// written, and bumps the generation so filter caches recompute. False
 /// when the index has no such entry.
 bool set_asset_index_labels(const char *osPath,
                             const content::AssetLabels &labels) noexcept;
-/// Lists the entry at `osPath` as having a picture of its own, once one was
-/// made, and bumps the generation. False when the index has no such entry.
-bool set_asset_index_pictured(const char *osPath) noexcept;
+/// Reads the picture state of the entry at `osPath` again, once a picture of it
+/// was made. False when the index has no such entry.
+bool renew_asset_index_picture(const char *osPath) noexcept;
+/// The OS path of the picture that the asset packer makes of the file at
+/// `osPath`, whether or not it has.
+std::string asset_picture_path(const char *osPath);
+/// The number of that picture by its size and time (content::file_signature);
+/// 0 when it is not there. Reads the disk.
+std::uint64_t asset_picture_state(const char *osPath);
 /// Whether the browser hides the file called `filename` from authors: what
 /// the catalog hides (a dot-file), and the import metadata and cook
 /// bookkeeping beside the content, a mesh's cooked collision hull among it,

@@ -6,7 +6,8 @@
 // Log holds no warning, then the latest warning or error, cut to fit,
 // which opens and focuses the Log when clicked; it reads the play state;
 // and it names what the editor imports by itself and how many follow, or
-// how many wait while the scene plays (#1637). As the window's title bar,
+// how many wait while the scene plays (#1637), and what it imports again, once
+// that is worth telling (#150). As the window's title bar,
 // the top bar moves the window from its empty stretches and the project's
 // name and from none of its menus or buttons. A scene that could not be
 // saved and a long project name keep to the room at its right end.
@@ -19,13 +20,16 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <initializer_list>
 #include <memory>
 #include <new>
 #include <string>
 #include <utility>
 
+#include "../cook_fixture.h"
 #include "../environment.h"
 #include "../test_harness.h"
 #include "editor_asset_index.h"
@@ -37,6 +41,7 @@
 #include "editor_session.h"
 #include "editor_theme.h"
 #include "editor_window_frame.h"
+#include "engine/content/asset_sidecar.h"
 #include "engine/core/cvar.h"
 #include "engine/core/local_time.h"
 #include "engine/core/logging.h"
@@ -333,6 +338,42 @@ float width_of(const std::string &drawn) noexcept {
   return width;
 }
 
+/// The same two once they were cooked, by what lies beside them. Whether
+/// either changed only the packer can tell.
+void check_update_progress(EditorSession &session) noexcept {
+  constexpr std::uint64_t kHalfSecondNs = 500000000ULL;
+  for (const char *base : {"assets/props/crate", "assets/props/lamp"}) {
+    engine::content::AssetSidecar sidecar{};
+    const std::string name = std::string(base).substr(13U) + ".mesh";
+    const bool cooked =
+        (engine::content::read_asset_sidecar(
+             (std::string(base) + ".gltf").c_str(), &sidecar) ==
+         engine::content::SidecarReadResult::Ok) &&
+        engine::tests::write_file(std::string(base) + ".mesh", "mesh") &&
+        engine::tests::write_file(
+            std::string(base) + ".mesh.cookstamp",
+            engine::tests::asset_stamp_text(sidecar.guid, {name.c_str()})
+                .c_str());
+    check(cooked, "a model could be cooked");
+  }
+  check(rebuild_asset_index(), "the project is listed again");
+  session.playState = PlayState::Playing;
+  session.imports.update(session.reimport, false, kHalfSecondNs);
+  session.imports.update(session.reimport, false, 2U * kHalfSecondNs - 1U);
+  check((session.imports.status().left == 2U) &&
+            !has(status_frame(), "after Stop"),
+        "two that were imported before are looked at without a word");
+  session.imports.update(session.reimport, false, 2U * kHalfSecondNs);
+  check(has(status_frame(), "2 to update after Stop"),
+        "unless that takes more than a moment");
+  session.playState = PlayState::Stopped;
+  session.imports.update(session.reimport, true, 3U * kHalfSecondNs);
+  check(has(status_frame(), "Updating crate.gltf and 1 more"),
+        "and then as what it is");
+  session.imports.reset();
+  session.reimport.finish(0U);
+}
+
 /// Two models new to a project. The imports are asked for and the queue that
 /// runs them is not advanced, so no packer is started.
 void check_import_progress() noexcept {
@@ -367,6 +408,7 @@ void check_import_progress() noexcept {
   session.reimport.finish(0U);
   check(!has(status_frame(), "mport"),
         "with nothing to import the bar says nothing of it");
+  check_update_progress(session);
   asset_index_reset();
   static_cast<void>(set_environment("ENGINE_ASSET_PACKER", ""));
 }

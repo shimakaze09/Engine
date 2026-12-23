@@ -63,11 +63,14 @@ bool scene_is_playing() noexcept {
   return editor_session().playState != PlayState::Stopped;
 }
 
-/// Lists the folder again, and says when it next may be while imports are left.
+/// Lists the folder again, with what there is to import in it, and says when
+/// it next may be while imports are left.
 void rebuild_index(std::uint64_t nowNs) noexcept {
-  AssetRefreshState &state = editor_session().assetRefresh;
+  EditorSession &session = editor_session();
+  AssetRefreshState &state = session.assetRefresh;
   const std::uint64_t start = core::platform_ticks_ns();
   static_cast<void>(rebuild_asset_index());
+  session.imports.update(session.reimport, false, nowNs);
   const std::uint64_t took = core::platform_ticks_ns() - start;
   state.indexBehind = false;
   state.indexAtNs = nowNs + took * kIndexShare;
@@ -240,9 +243,12 @@ bool look_is_due(std::uint64_t nowNs) noexcept {
   const bool dragging =
       (ImGui::GetCurrentContext() != nullptr) && ImGui::IsAnyMouseDown();
   // The imports change the folder, so one look after the last of them is
-  // enough, but for what the author did elsewhere.
+  // enough, but for what the author did elsewhere, and for a change that was
+  // met: the imports wait until it has settled.
   return (state.lookAtNs != 0U) && (nowNs >= state.lookAtNs) && !dragging &&
-         !scene_is_playing() && (state.wasAway || session.imports.idle());
+         !scene_is_playing() &&
+         (state.wasAway || state.met.has_value() ||
+          session.imports.imported_all());
 }
 
 /// Whether the folder is, for all the editor knows, as it was last taken in,
@@ -331,7 +337,7 @@ void update_project_assets(std::uint64_t nowNs) noexcept {
     look_for_asset_changes();
   }
   const bool playing = scene_is_playing();
-  if (state.indexBehind && imports.idle() && (state.lookAtNs == 0U)) {
+  if (state.indexBehind && imports.imported_all() && (state.lookAtNs == 0U)) {
     // The last import is done: what it made is taken in whole.
     state.lookAtNs = 1U;
   }
@@ -339,7 +345,7 @@ void update_project_assets(std::uint64_t nowNs) noexcept {
     look(nowNs);
   }
   if (state.indexBehind && !playing &&
-      (imports.idle() || (nowNs >= state.indexAtNs))) {
+      (imports.imported_all() || (nowNs >= state.indexAtNs))) {
     // What an import made shows without waiting for the folder to be taken in.
     rebuild_index(nowNs);
   }
@@ -347,7 +353,7 @@ void update_project_assets(std::uint64_t nowNs) noexcept {
     static_cast<void>(rebuild_asset_index());
   }
   // While a change settles, an import would unsettle it.
-  imports.update(session.reimport, !playing && !state.met.has_value());
+  imports.update(session.reimport, !playing && !state.met.has_value(), nowNs);
   if (state.missingUntold && is_as_taken_in(nowNs)) {
     state.missingUntold = false;
     tell_missing_assets(nullptr);
@@ -358,21 +364,24 @@ namespace {
 
 constexpr core::ConsoleCommandSpec kRefreshSpec{
     "asset_refresh",
-    "Take in what was copied, moved, renamed or deleted in the project's asset "
-    "folder outside the editor, now, and name the copies that were given an "
-    "identity of their own and the assets that are gone and still used; new "
-    "sources are imported in the background",
+    "Take in what was copied, edited, moved, renamed or deleted in the "
+    "project's asset folder outside the editor, now, and name the copies that "
+    "were given an identity of their own and the assets that are gone and "
+    "still used; new sources, and those that changed since they were imported, "
+    "are imported in the background",
     nullptr,
     0U,
     core::ConsoleValueType::Integer,
-    "How many sources wait to be imported; asset_import_status follows them",
+    "How many sources wait to be imported, or to be checked for changes since "
+    "they were; asset_import_status follows them",
     false};
 
 constexpr core::ConsoleCommandSpec kImportStatusSpec{
     "asset_import_status",
-    "Report the background imports: how many sources are left, the one "
-    "running, how many were imported since the project was opened, and those "
-    "that failed, each with why",
+    "Report the background imports: how many sources are left to import or to "
+    "check for changes since they were, the one running, how many were "
+    "imported since the project was opened, and those that failed, each with "
+    "why",
     nullptr,
     0U,
     core::ConsoleValueType::String,
@@ -422,8 +431,8 @@ void refresh_command(const char *const *, int, void *) noexcept {
     return;
   }
   EditorSession &session = editor_session();
-  const runtime::AssetRefreshReport report = take_in_settled();
   session.imports.retry();
+  const runtime::AssetRefreshReport report = take_in_settled();
   if (!report.ok) {
     core::console_fail("asset_refresh: the project's asset folder could not "
                        "be read, so nothing in it was taken in");
@@ -438,7 +447,8 @@ void refresh_command(const char *const *, int, void *) noexcept {
   print_count("added", report.added);
   print_count("moved", report.moved);
   print_missing();
-  session.imports.update(session.reimport, !scene_is_playing());
+  session.imports.update(session.reimport, !scene_is_playing(),
+                         core::platform_ticks_ns());
   core::console_return_integer(
       static_cast<std::int64_t>(session.imports.status().left));
 }

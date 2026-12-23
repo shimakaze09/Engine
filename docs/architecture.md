@@ -1409,7 +1409,11 @@ it has settled, or at once when an author asks:
 `engine_integration_editor_asset_settle`; `editor_asset_imports.h`: each source
 never cooked and each texture without a picture goes to the reimport queue while
 that is idle, one at a time, and one that failed waits until a file its cook
-could read, or a setting of it, changes, or an author asks; an asset that is
+could read, or a setting of it, changes, or an author asks; then each whose
+files are not as its last import read or left them, by the numbers that
+`editor_import_state.h` keeps between sessions, for the packer to tell whether
+anything in them changed: `engine_integration_editor_asset_changes`,
+`engine_unit_editor_import_state`; an asset that is
 gone while documents use it is named once, when no import is left that could
 make it again;
 `editor_cook_output.h`: a cook writes to what its source was cooked to before,

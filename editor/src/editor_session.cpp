@@ -114,6 +114,21 @@ std::size_t thumbnail_bytes(int width, int height) noexcept {
          4U;
 }
 
+/// Releases the cached thumbnail at `index`; the last one takes its slot.
+void release_thumbnail(std::size_t index) noexcept {
+  EditorSession &session = editor_session();
+  ThumbnailEntry &entry = session.thumbnailCache[index];
+  const renderer::RenderDevice *device = renderer::render_device();
+  if ((entry.texture != renderer::kInvalidDeviceTexture) &&
+      (device != nullptr) && (device->destroy_texture != nullptr)) {
+    device->destroy_texture(entry.texture);
+  }
+  session.thumbnailBytes -= thumbnail_bytes(entry.width, entry.height);
+  --session.thumbnailCount;
+  entry = session.thumbnailCache[session.thumbnailCount];
+  session.thumbnailCache[session.thumbnailCount] = ThumbnailEntry{};
+}
+
 /// Evicts least-recently drawn thumbnails, never one drawn this frame,
 /// until a new entry of `bytes` fits in a free slot and the budget.
 bool make_thumbnail_room(std::size_t bytes) noexcept {
@@ -142,18 +157,43 @@ bool make_thumbnail_room(std::size_t bytes) noexcept {
       }
       return false;
     }
-    ThumbnailEntry &victim = session.thumbnailCache[oldest];
-    const renderer::RenderDevice *device = renderer::render_device();
-    if ((victim.texture != renderer::kInvalidDeviceTexture) &&
-        (device != nullptr) && (device->destroy_texture != nullptr)) {
-      device->destroy_texture(victim.texture);
-    }
-    session.thumbnailBytes -= thumbnail_bytes(victim.width, victim.height);
-    victim = session.thumbnailCache[session.thumbnailCount - 1U];
-    session.thumbnailCache[session.thumbnailCount - 1U] = ThumbnailEntry{};
-    --session.thumbnailCount;
+    release_thumbnail(oldest);
   }
   return true;
+}
+
+/// Makes `entry` the texture of its asset's picture, and room for it in the
+/// cache; false when there can be none. One whose picture is not there or does
+/// not decode is left without a texture, to be remembered as such: its file is
+/// not opened again each frame its row is drawn.
+bool read_thumbnail(ThumbnailEntry &entry) noexcept {
+  core::NothrowBuffer<char> file{};
+  std::size_t size = 0U;
+  int width = 0;
+  int height = 0;
+  int channels = 0;
+  unsigned char *pixels = nullptr;
+  if ((core::read_whole_file(asset_picture_path(entry.path).c_str(), &file,
+                             &size) == core::FileReadResult::Ok) &&
+      (size <= static_cast<std::size_t>(std::numeric_limits<int>::max()))) {
+    pixels = stbi_load_from_memory(
+        reinterpret_cast<const unsigned char *>(file.data()),
+        static_cast<int>(size), &width, &height, &channels, 4);
+  }
+  const bool fits = make_thumbnail_room(
+      (pixels != nullptr) ? thumbnail_bytes(width, height) : 0U);
+  const renderer::RenderDevice *device = renderer::render_device();
+  if (fits && (pixels != nullptr) && (device != nullptr) &&
+      (device->create_texture != nullptr)) {
+    entry.texture =
+        device->create_texture(thumbnail_texture_desc(width, height, pixels));
+  }
+  if (entry.texture != renderer::kInvalidDeviceTexture) {
+    entry.width = width;
+    entry.height = height;
+  }
+  stbi_image_free(pixels);
+  return fits;
 }
 
 } // namespace
@@ -168,131 +208,45 @@ void register_thumbnail_cache_cvars() noexcept {
 void advance_thumbnail_frame() noexcept { ++editor_session().thumbnailFrame; }
 
 renderer::DeviceTextureHandle
-load_thumbnail_texture(const char *assetPath) noexcept {
+load_thumbnail_texture(const char *assetPath, std::uint64_t state) noexcept {
   if (assetPath == nullptr) {
     return renderer::kInvalidDeviceTexture;
   }
-
   EditorSession &session = editor_session();
   for (std::size_t i = 0U; i < session.thumbnailCount; ++i) {
     ThumbnailEntry &cached = session.thumbnailCache[i];
-    if (std::strcmp(cached.path, assetPath) == 0) {
+    if (std::strcmp(cached.path, assetPath) != 0) {
+      continue;
+    }
+    // What this frame draws already has to last until it is drawn.
+    const bool drawn = (cached.lastUsedFrame == session.thumbnailFrame) &&
+                       (cached.texture != renderer::kInvalidDeviceTexture);
+    if ((cached.state == state) || drawn) {
       cached.lastUsedFrame = session.thumbnailFrame;
       return cached.texture;
     }
+    release_thumbnail(i);
+    break;
   }
-  // A thumbnail that cannot be produced is remembered as such, so a
-  // missing or corrupt file is not opened and decoded again every frame
-  // the row is visible; clear_thumbnail_cache forgets it.
-  const auto remember_missing = [assetPath]() noexcept {
-    if (!make_thumbnail_room(0U)) {
-      return renderer::kInvalidDeviceTexture;
-    }
-    EditorSession &owner = editor_session();
-    auto &entry = owner.thumbnailCache[owner.thumbnailCount];
-    std::snprintf(entry.path, sizeof(entry.path), "%s", assetPath);
-    entry.texture = renderer::kInvalidDeviceTexture;
-    entry.width = 0;
-    entry.height = 0;
-    entry.lastUsedFrame = owner.thumbnailFrame;
-    ++owner.thumbnailCount;
-    return renderer::kInvalidDeviceTexture;
-  };
-
-  std::string assetStr(assetPath);
-  std::size_t lastSlash = assetStr.find_last_of("/\\");
-  std::string thumbPath;
-  if (lastSlash != std::string::npos) {
-    thumbPath = assetStr.substr(0, lastSlash) + "/.thumbnails/" +
-                assetStr.substr(lastSlash + 1U) + ".png";
-  } else {
-    thumbPath = ".thumbnails/" + assetStr + ".png";
-  }
-
-  // Load file into memory (stbi_load not available: renderer uses
-  // STBI_NO_STDIO).
-  FILE *fp = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&fp, thumbPath.c_str(), "rb") != 0) {
-    fp = nullptr;
-  }
-#else
-  fp = std::fopen(thumbPath.c_str(), "rb");
-#endif
-  if (fp == nullptr) {
-    return remember_missing();
-  }
-  std::fseek(fp, 0, SEEK_END);
-  const long fileLen = std::ftell(fp);
-  std::fseek(fp, 0, SEEK_SET);
-  if ((fileLen <= 0) ||
-      (static_cast<unsigned long>(fileLen) >
-       static_cast<unsigned long>(std::numeric_limits<int>::max()))) {
-    std::fclose(fp);
-    return remember_missing();
-  }
-  std::vector<unsigned char> fileData(static_cast<std::size_t>(fileLen));
-  const std::size_t bytesRead =
-      std::fread(fileData.data(), 1U, fileData.size(), fp);
-  std::fclose(fp);
-  if (bytesRead != fileData.size()) {
-    return remember_missing();
-  }
-
-  int w = 0;
-  int h = 0;
-  int channels = 0;
-  const int stbSize = static_cast<int>(fileData.size());
-  unsigned char *pixels = stbi_load_from_memory(
-      fileData.data(), stbSize, &w, &h, &channels, 4);
-  if (pixels == nullptr) {
-    return remember_missing();
-  }
-
-  // Routed through the renderer's RenderDevice instead of
-  // calling glGenTextures/glTexImage2D directly: the graphics API stays
-  // inside the renderer backend, and the editor only ever sees the opaque
-  // device texture handle create_texture returns.
-  if (!make_thumbnail_room(thumbnail_bytes(w, h))) {
-    stbi_image_free(pixels);
+  ThumbnailEntry entry{};
+  std::snprintf(entry.path, sizeof(entry.path), "%s", assetPath);
+  entry.state = state;
+  entry.lastUsedFrame = session.thumbnailFrame;
+  if (!read_thumbnail(entry)) {
     return renderer::kInvalidDeviceTexture;
   }
-  renderer::DeviceTextureHandle tex{};
-  const renderer::RenderDevice *device = renderer::render_device();
-  if ((device != nullptr) && (device->create_texture != nullptr)) {
-    tex = device->create_texture(thumbnail_texture_desc(w, h, pixels));
-  }
-  stbi_image_free(pixels);
-
-  if (tex != renderer::kInvalidDeviceTexture) {
-    auto &entry = session.thumbnailCache[session.thumbnailCount];
-    std::snprintf(entry.path, sizeof(entry.path), "%s", assetPath);
-    entry.texture = tex;
-    entry.width = w;
-    entry.height = h;
-    entry.lastUsedFrame = session.thumbnailFrame;
-    session.thumbnailBytes += thumbnail_bytes(w, h);
-    ++session.thumbnailCount;
-    return tex;
-  }
-  return remember_missing();
+  session.thumbnailBytes += thumbnail_bytes(entry.width, entry.height);
+  session.thumbnailCache[session.thumbnailCount] = entry;
+  ++session.thumbnailCount;
+  return entry.texture;
 }
 
 /// Releases cached thumbnail textures owned by the editor through the
 /// renderer's RenderDevice.
 void clear_thumbnail_cache() noexcept {
-  const renderer::RenderDevice *device = renderer::render_device();
-  for (std::size_t i = 0U; i < editor_session().thumbnailCount; ++i) {
-    const renderer::DeviceTextureHandle tex =
-        editor_session().thumbnailCache[i].texture;
-    if ((tex != renderer::kInvalidDeviceTexture) && (device != nullptr) &&
-        (device->destroy_texture != nullptr)) {
-      device->destroy_texture(tex);
-    }
-    editor_session().thumbnailCache[i] = ThumbnailEntry{};
+  while (editor_session().thumbnailCount > 0U) {
+    release_thumbnail(editor_session().thumbnailCount - 1U);
   }
-  editor_session().thumbnailCount = 0U;
-  editor_session().thumbnailBytes = 0U;
   g_thumbnailCacheFullWarned = false;
 }
 
@@ -308,10 +262,11 @@ imgui_texture_id(renderer::DeviceTextureHandle texture) noexcept {
 
 std::uint64_t asset_picture(const AssetIndexEntry &entry) noexcept {
   const AssetIndexEntry *pictured =
-      entry.hasThumbnail ? &entry : asset_index_entry(entry.thumbnailPart);
-  return (pictured != nullptr)
-             ? imgui_texture_id(load_thumbnail_texture(pictured->osPath))
-             : 0U;
+      (entry.pictureState != 0U) ? &entry
+                                 : asset_index_entry(entry.thumbnailPart);
+  return (pictured != nullptr) ? imgui_texture_id(load_thumbnail_texture(
+                                     pictured->osPath, pictured->pictureState))
+                               : 0U;
 }
 
 namespace {

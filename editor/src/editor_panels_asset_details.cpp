@@ -495,8 +495,12 @@ bool draw_use_button(const char *assetPath,
 /// is loaded from it reloads (editor_reimport.h).
 void draw_reimport_button(const char *assetPath,
                           const ReimportJob *job) noexcept {
-  const bool busy = (job != nullptr) && ((job->state == ReimportState::Queued) ||
-                                         (job->state == ReimportState::Running));
+  // What the editor runs by itself for a source that was imported before is
+  // mostly over at once, with nothing to do.
+  const bool busy = (job != nullptr) &&
+                    (job->purpose != ReimportPurpose::Update) &&
+                    ((job->state == ReimportState::Queued) ||
+                     (job->state == ReimportState::Running));
   ImGui::BeginDisabled(busy);
   const bool importing = busy && (job->purpose == ReimportPurpose::Import);
   const bool pressed = ImGui::Button(importing ? "Importing..."
@@ -526,20 +530,22 @@ void draw_reimport_button(const char *assetPath,
 /// the queue still holds, or else the import the editor started by itself.
 void draw_cook_failure(const ReimportJob *job,
                        const AssetIndexEntry *entry) noexcept {
+  const AssetImports &imports = editor_session().imports;
   const char *why = nullptr;
+  bool again = false;
   if (job != nullptr) {
     why = (job->state == ReimportState::Failed) ? job->message : nullptr;
+    again = job->purpose != ReimportPurpose::Import;
   } else if (entry != nullptr) {
-    why = editor_session().imports.failure(entry->virtualPath);
+    why = imports.failure(entry->virtualPath);
+    again = imports.failed_again(entry->virtualPath);
   }
   if (why == nullptr) {
     return;
   }
-  const bool reimport =
-      (job != nullptr) && (job->purpose == ReimportPurpose::Reimport);
   ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
   ImGui::TextWrapped(
-      reimport ? "The last reimport failed: %s" : "Not imported: %s", why);
+      again ? "The last reimport failed: %s" : "Not imported: %s", why);
   ImGui::PopStyleColor();
 }
 
