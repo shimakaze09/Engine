@@ -18,6 +18,7 @@
 #include "engine/content/content_signature.h"
 #include "engine/content/cook_stamp_names.h"
 #include "engine/content/import_settings_resolve.h"
+#include "engine/core/atomic_file.h"
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
@@ -35,9 +36,10 @@ using FolderStates = std::map<std::string, std::uint64_t>;
 
 /// Whether the cook of a source could read the file called `filename` beside
 /// it: another source, a texture, or a file of no type the engine knows, as a
-/// glTF's .bin is. What a cook makes is none of these.
+/// glTF's .bin is. What a cook makes is none of these, nor is what one that is
+/// running has yet to put in place.
 bool cook_could_read(const char *filename) noexcept {
-  if (is_hidden_from_index(filename)) {
+  if (is_hidden_from_index(filename) || core::is_staged_file(filename)) {
     return false;
   }
   const content::AssetClassification type =

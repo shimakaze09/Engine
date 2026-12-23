@@ -272,6 +272,41 @@ int check_prepared_writer() {
              : 87;
 }
 
+/// EXPECTATION: a file that a writer has open or prepared is known by its name
+/// for one that is not in place yet, wherever it is, and nothing else is.
+int check_staged_file_known() {
+  cleanup();
+  engine::core::AtomicFileWriter writer{};
+  if (!writer.begin(kPath) || !writer.write("new", 3U) || !writer.prepare()) {
+    return 90;
+  }
+  std::error_code ec{};
+  int staged = 0;
+  for (const auto &entry : std::filesystem::directory_iterator(".", ec)) {
+    const std::string name = entry.path().filename().string();
+    if (name.rfind(kTempPrefix, 0U) == 0U) {
+      ++staged;
+      if (!engine::core::is_staged_file(name.c_str()) ||
+          !engine::core::is_staged_file(entry.path().string().c_str())) {
+        return 91;
+      }
+    }
+  }
+  if ((staged != 1) || !writer.commit()) {
+    return 92;
+  }
+  for (const char *other :
+       {kPath, "", "a.new", "a.new.1", "a.new.1.", "a.new.1.x", "a.new..1",
+        "a.new.x.1", "a.renew.1.2", "a.1.2", "new.1.2", ".new.1.2", ".1.2",
+        "1.2"}) {
+    if (engine::core::is_staged_file(other)) {
+      std::printf("'%s' was taken for a staged file\n", other);
+      return 93;
+    }
+  }
+  return engine::core::is_staged_file(nullptr) ? 94 : 0;
+}
+
 /// Runs this executable or test program.
 /// EXPECTATION (review item 9): the streaming writer concatenates its
 /// chunks into exactly the destination bytes on commit, an abort (or
@@ -437,6 +472,9 @@ int main() {
   }
   if (result == 0) {
     result = check_prepared_writer();
+  }
+  if (result == 0) {
+    result = check_staged_file_known();
   }
   if (result == 0) {
     result = check_overlong_temp_path_leaves_destination();

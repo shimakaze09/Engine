@@ -13,7 +13,8 @@
 //   is next taken in, but while others are left at most for a twentieth of the
 //   time;
 // - Refresh, asset_refresh and new settings for its folder each try a model
-//   again that did not cook;
+//   again that did not cook, and what another cook is about to put in place
+//   beside it does not;
 // - a texture costs one walk of the folder, and any number of models two, so
 //   what the editor writes there itself is not taken for a change.
 
@@ -227,6 +228,10 @@ void check_tried_again(engine::EnginePipeline &pipeline) {
   g_tests.check(write_bytes("wip/ring.gltf", "{ not a glTF") &&
                     come_back(pipeline) && (failures.count() == 1U),
                 "a model that does not cook is reported");
+  g_tests.check(write_bytes("wip/gem.mesh.new.4321.0", "half a mesh") &&
+                    come_back(pipeline) && (failures.count() == 1U),
+                "what a cook beside it has yet to put in place does not have "
+                "it tried again");
   engine::editor::request_asset_refresh();
   g_tests.check(settle(pipeline) && (failures.count() == 2U),
                 "Refresh tries it again");
