@@ -562,27 +562,6 @@ void bgfx_bind_render_target(RenderTargetHandle target) noexcept {
   ctx.passFormats = (record != nullptr) ? record->formats : TargetFormats{};
 }
 
-void bgfx_copy_depth(RenderTargetHandle source, RenderTargetHandle destination,
-                     std::int32_t width, std::int32_t height) noexcept {
-  BgfxDeviceContext &ctx = device_context();
-  BgfxTargetRecord *src = ctx.targets.resolve(source.value);
-  BgfxTargetRecord *dst = ctx.targets.resolve(destination.value);
-  if ((src == nullptr) || (dst == nullptr) || (src->depthTexture == 0U) ||
-      (dst->depthTexture == 0U) || (width <= 0) || (height <= 0)) {
-    drop_operation("copy_depth: stale target or missing depth attachment");
-    return;
-  }
-  BgfxTextureRecord *srcTexture = ctx.textures.resolve(src->depthTexture);
-  BgfxTextureRecord *dstTexture = ctx.textures.resolve(dst->depthTexture);
-  if ((srcTexture == nullptr) || (dstTexture == nullptr)) {
-    drop_operation("copy_depth: stale depth texture");
-    return;
-  }
-  bgfx::blit(ctx.currentView, dstTexture->handle, 0U, 0U, srcTexture->handle,
-             0U, 0U, static_cast<std::uint16_t>(width),
-             static_cast<std::uint16_t>(height));
-}
-
 // --- Timestamp queries (caps.timestampQueries is false) ---
 
 DeviceQueryHandle bgfx_create_timestamp_query() noexcept {
@@ -661,7 +640,6 @@ void fill_bgfx_render_device(RenderDevice *device) noexcept {
   device->draw_indexed_instanced = &bgfx_draw_indexed_instanced;
   fill_bgfx_target_entries(device);
   device->bind_render_target = &bgfx_bind_render_target;
-  device->copy_depth = &bgfx_copy_depth;
   fill_bgfx_state_entries(device);
   device->create_timestamp_query = &bgfx_create_timestamp_query;
   device->destroy_timestamp_query = &bgfx_destroy_timestamp_query;

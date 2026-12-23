@@ -152,11 +152,9 @@ struct BgfxGeometryRecord final {
   std::uint64_t instancedInput = 0U;
 };
 
-/// Frame buffer behind one engine render-target handle; the depth
-/// attachment's engine handle backs copy_depth blits.
+/// Frame buffer behind one engine render-target handle.
 struct BgfxTargetRecord final {
   bgfx::FrameBufferHandle handle = BGFX_INVALID_HANDLE;
-  std::uint32_t depthTexture = 0U;
   /// The one extent every attachment renders at, kept so binding the
   /// target can give its view a rect covering the whole thing. Without
   /// that a pass which binds and never sets a viewport inherits whatever

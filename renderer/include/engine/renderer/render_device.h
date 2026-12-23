@@ -408,9 +408,8 @@ struct RenderState final {
   BlendMode blend = BlendMode::Disabled;
   CullMode cull = CullMode::None;
   // Color-channel write mask; false renders depth-only into a color
-  // target (the deferred depth-seed pass on backends without depth
-  // blits). After the fields above so existing positional initializers
-  // keep their meaning.
+  // target (the deferred path's depth-seed pass). After the fields above
+  // so existing positional initializers keep their meaning.
   bool colorWrite = true;
   StencilState stencil{};
 
@@ -472,10 +471,6 @@ struct DeviceCaps final {
   // texture_slots_free before it decodes a file, so a full table refuses
   // the texture with one diagnostic instead of after the upload.
   std::uint32_t maxTextures = 0U;
-  // Depth attachments copy between render targets through copy_depth;
-  // false means the backend cannot blit depth (bgfx's Vulkan/WebGL
-  // paths) and the caller must seed depth with a draw instead.
-  bool depthBlit = false;
   // Layered 2-D textures (TextureKind::Tex2DArray). false means
   // create_texture refuses every array descriptor; nothing the renderer
   // draws needs one (the shadow sets are 2-D atlases). bgfx reports none
@@ -771,10 +766,6 @@ struct RenderDevice final {
   // for the back buffer or a handle the device does not hold.
   bool (*target_formats)(RenderTargetHandle target,
                          TargetFormats *out) noexcept = nullptr;
-  // Copies the depth attachment contents between equal-sized targets.
-  void (*copy_depth)(RenderTargetHandle source, RenderTargetHandle destination,
-                     std::int32_t width,
-                     std::int32_t height) noexcept = nullptr;
 
   // State, viewport, clear.
   void (*apply_render_state)(const RenderState &state) noexcept = nullptr;

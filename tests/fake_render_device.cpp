@@ -122,9 +122,6 @@ void bind_render_target(renderer::RenderTargetHandle target) noexcept {
   g_log.boundRenderTarget = target.value;
 }
 
-void copy_depth(renderer::RenderTargetHandle, renderer::RenderTargetHandle,
-                std::int32_t, std::int32_t) noexcept {}
-
 void set_param_mat4(renderer::ShaderParam, const float *) noexcept {}
 void set_param_mat3(renderer::ShaderParam, const float *) noexcept {}
 void set_param_f32(renderer::ShaderParam, float) noexcept {}

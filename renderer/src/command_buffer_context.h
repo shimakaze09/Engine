@@ -292,9 +292,9 @@ struct BackendState final {
   // id; a view's camera picks the one lighting it.
   std::array<ReflectionProbeSlot, kMaxReflectionProbes> reflectionProbes{};
 
-  // Depth-seed pass (loaded when !caps.depthBlit): copies the G-buffer
-  // depth into the scene target with a fullscreen draw before the
-  // depth-tested sky pass.
+  // Depth-seed pass (seed_scene_depth): copies the G-buffer depth into the
+  // scene target with a fullscreen draw before the depth-tested sky,
+  // forward and transparent draws.
   ShaderProgramHandle depthCopyShaderHandle{};
   DeviceProgramHandle depthCopyProgram{};
   ShaderParam depthCopyDepthLoc{};

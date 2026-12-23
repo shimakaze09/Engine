@@ -342,7 +342,7 @@ BgfxTextureRecord texture_record(const TextureDesc &desc, bool hasPixels,
       (desc.kind == TextureKind::Cube) ? desc.width : desc.height;
   record.layers = (desc.kind == TextureKind::Tex2DArray) ? desc.layers : 1;
   // Empty creation ("null for an empty target" per the contract) is the
-  // render-target signal — bgfx requires RT/blit intent at creation
+  // render-target signal — bgfx requires that intent at creation
   // while the engine descriptor carries none — unless the descriptor
   // opts into the cpu-updatable usage, whose textures are created empty
   // precisely so bgfx keeps them mutable for update_texture.
@@ -380,9 +380,6 @@ std::uint64_t texture_flags(const TextureDesc &desc,
   }
   if (record.renderTarget) {
     flags |= BGFX_TEXTURE_RT;
-    if (is_depth_format(desc.format)) {
-      flags |= BGFX_TEXTURE_BLIT_DST;
-    }
   }
   return flags;
 }

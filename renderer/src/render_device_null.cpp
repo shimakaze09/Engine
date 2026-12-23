@@ -102,8 +102,6 @@ null_create_render_target(const RenderTargetDesc &) noexcept {
 }
 void null_destroy_render_target(RenderTargetHandle) noexcept {}
 void null_bind_render_target(RenderTargetHandle) noexcept {}
-void null_copy_depth(RenderTargetHandle, RenderTargetHandle, std::int32_t,
-                     std::int32_t) noexcept {}
 
 void null_apply_render_state(const RenderState &) noexcept {}
 void null_set_viewport(std::int32_t, std::int32_t, std::int32_t,
@@ -210,7 +208,6 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   device->caps.uniformBlocks = true;
   device->caps.timestampQueries = true;
   device->caps.cookedPrograms = true;
-  device->caps.depthBlit = true;
   device->caps.textureArrays = true;
   // Generous so headless tests exercise the full pass list.
   device->caps.maxTextureSamplers = 32U;
@@ -241,7 +238,6 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   device->create_render_target = &null_create_render_target;
   device->destroy_render_target = &null_destroy_render_target;
   device->bind_render_target = &null_bind_render_target;
-  device->copy_depth = &null_copy_depth;
   fill_null_state_entries(device);
   fill_null_compute_entries(device);
   device->create_timestamp_query = &null_create_timestamp_query;

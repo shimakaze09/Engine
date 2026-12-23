@@ -134,8 +134,6 @@ renderer::RenderTargetHandle
 create_render_target(const renderer::RenderTargetDesc &) noexcept;
 void destroy_render_target(renderer::RenderTargetHandle target) noexcept;
 void bind_render_target(renderer::RenderTargetHandle target) noexcept;
-void copy_depth(renderer::RenderTargetHandle, renderer::RenderTargetHandle,
-                std::int32_t, std::int32_t) noexcept;
 
 void set_param_mat4(renderer::ShaderParam, const float *) noexcept;
 void set_param_mat3(renderer::ShaderParam, const float *) noexcept;

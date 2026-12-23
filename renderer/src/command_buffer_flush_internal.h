@@ -279,14 +279,13 @@ void flush_forward_path(FrameFlushContext &ctx,
 /// Seeds the scene target's depth with the deferred path's G-buffer depth,
 /// once a frame (ctx.sceneDepthSeeded), for what draws into the scene
 /// target after the deferred lighting and must be hidden by its opaque
-/// surfaces: by a depth blit, or else a fullscreen depth-only draw. False
-/// when the device can do neither. The seed is a pass of its own, as the
-/// blit is: the caller binds the scene target after it, opening a fresh
-/// view. On bgfx's Direct3D 12 backend a sky drawn in the seed's view took
-/// none of its own uniforms and came out one fixed colour whatever the
-/// turbidity, on WARP and reported on hardware; in a view of its own it
-/// draws as the forward path does (engine_integration_deferred_sky_gpu).
-/// Render thread.
+/// surfaces: a fullscreen depth-only draw. False when its program is
+/// unavailable. The seed is a pass of its own: the caller binds the scene
+/// target after it, opening a fresh view. On bgfx's Direct3D 12 backend a
+/// sky drawn in the seed's view took none of its own uniforms and came out
+/// one fixed colour whatever the turbidity, on WARP and reported on
+/// hardware; in a view of its own it draws as the forward path does
+/// (engine_integration_deferred_sky_gpu). Render thread.
 bool seed_scene_depth(FrameFlushContext &ctx) noexcept;
 
 /// The Game view's present: clears the back buffer for the editor overlay

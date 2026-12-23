@@ -155,7 +155,6 @@ bgfx_create_render_target(const RenderTargetDesc &desc) noexcept {
   if (!append_attachments(ctx, desc, &attachments, &record.formats)) {
     return RenderTargetHandle{};
   }
-  record.depthTexture = desc.depth.texture.value;
   record.width = attachments.width;
   record.height = attachments.height;
   record.handle =

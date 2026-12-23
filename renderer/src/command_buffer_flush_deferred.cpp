@@ -248,20 +248,11 @@ bool seed_scene_depth(FrameFlushContext &ctx) noexcept {
   const TargetRect rect{0, 0, ctx.drawableWidth, ctx.drawableHeight};
   const RenderTargetHandle sceneTarget =
       pass_resource_target(passRes.sceneColor);
-  if (dev->caps.depthBlit && (dev->copy_depth != nullptr)) {
-    dev->copy_depth(pass_resource_target(passRes.gbufferAlbedo), sceneTarget,
-                    ctx.drawableWidth, ctx.drawableHeight);
-    ctx.sceneDepthSeeded = true;
-    return true;
-  }
-  // No depth blit: seed the scene target's depth with a fullscreen draw
-  // (DepthTest::Always writes every texel; colorWrite off leaves the
-  // lighting output untouched).
   if (backend.depthCopyProgram == kInvalidDeviceProgram) {
     return false;
   }
-  // Every pixel's depth is written from the G-buffer's, and the lit colour
-  // is kept.
+  // A fullscreen draw writes every pixel's depth from the G-buffer's
+  // (DepthTest::Always), and the lit colour is kept (colorWrite off).
   constexpr PassAttachments kSeedDepth{.depthLoad = LoadOp::DontCare,
                                        .formats = &kSceneFormats};
   bind_pass_target(dev, sceneTarget, rect, kSeedDepth);

@@ -449,9 +449,9 @@ void test_wide_texture_uploads(TestContext &t) {
   dev->destroy_texture(updatable);
 }
 
-/// Render targets: empty-created color+depth attachments compose, a
-/// sampled (texel-created) texture is rejected as an attachment, and
-/// copy_depth between two depth-carrying targets is accepted.
+/// Render targets: empty-created color+depth attachments compose, as does
+/// a depth-only target, and a sampled (texel-created) texture is rejected
+/// as an attachment.
 void test_render_targets(TestContext &t) {
   const RenderDevice *dev = render_device();
   TextureDesc colorDesc{};
@@ -486,8 +486,7 @@ void test_render_targets(TestContext &t) {
   dev->bind_render_target(target);
   dev->set_viewport(0, 0, 8, 8);
   dev->clear(ClearFlags::ColorDepth, 0.0f, 0.0f, 0.0f, 1.0f);
-  dev->copy_depth(target, target2, 8, 8);
-  t.check(dropped(dev) == before, "bind/viewport/clear/copy_depth accepted");
+  t.check(dropped(dev) == before, "bind/viewport/clear accepted");
 
   const std::uint8_t texels[4] = {};
   TextureDesc sampledDesc{};

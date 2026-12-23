@@ -100,19 +100,15 @@ void fake_draw_indexed(DeviceGeometryHandle, std::int32_t,
                        std::int32_t) noexcept {
   g_log.record(Call::Draw);
 }
-/// Installs the fake device table and clears its log. `depthBlit` picks
-/// which arm of seed_scene_depth the path takes, because each
-/// arm binds the scene target on its own.
-void reset_fake_device(bool depthBlit) noexcept {
+/// Installs the fake device table and clears its log.
+void reset_fake_device() noexcept {
   g_log = FakeDeviceLog{};
   tests::reset_fake_device();
   RenderDevice &device = tests::fake_device();
-  device.caps.depthBlit = depthBlit;
   device.bind_render_target = &fake_bind_render_target;
   device.set_viewport = &fake_set_viewport;
   device.draw = &fake_draw;
   device.draw_indexed = &fake_draw_indexed;
-  device.copy_depth = &tests::fake::copy_depth;
   device.clear = &tests::fake::clear;
   device.bind_program = &tests::fake::bind_program;
   device.bind_texture_slot = &tests::fake::bind_texture_slot;
@@ -295,6 +291,9 @@ void check_every_draw_follows_a_viewport(const char *what) noexcept {
 
 /// Runs the deferred path and the rows the frame pass table runs over it.
 void flush_deferred_rows(FrameFlushContext &ctx) noexcept {
+  // As the view's flush marks its frame ahead of the rows; without it the
+  // rows over the path draw as in a forward frame and seed no depth.
+  ctx.deferred = true;
   flush_deferred_path(ctx, g_light, g_targets);
   if (sky_drawn(ctx)) {
     flush_sky_pass(ctx);
@@ -304,25 +303,15 @@ void flush_deferred_rows(FrameFlushContext &ctx) noexcept {
   }
 }
 
-/// The depth-blit arm of seed_scene_depth copies the depth and returns,
-/// and the forward tail's draws run on the bind that follows it.
-void test_depth_blit_path() noexcept {
-  reset_backend();
-  reset_draws();
-  reset_fake_device(true);
-  FrameFlushContext ctx = make_context();
-  flush_deferred_rows(ctx);
-  check_every_draw_follows_a_viewport("depth blit");
-}
-
-/// Without the blit capability seed_scene_depth seeds depth with its own
-/// fullscreen draw, which must also be scoped.
+/// seed_scene_depth seeds depth with a fullscreen draw of its own, which
+/// must be scoped as the forward tail's draws after it are.
 void test_depth_seed_path() noexcept {
   reset_backend();
   reset_draws();
-  reset_fake_device(false);
+  reset_fake_device();
   FrameFlushContext ctx = make_context();
   flush_deferred_rows(ctx);
+  CHECK(ctx.sceneDepthSeeded, "the flush seeded the scene's depth");
   check_every_draw_follows_a_viewport("depth seed");
 }
 
@@ -334,7 +323,7 @@ void test_depth_seed_path() noexcept {
 void test_forward_over_uploads_camera_forward() noexcept {
   reset_backend();
   reset_draws();
-  reset_fake_device(true);
+  reset_fake_device();
   g_programs.cameraForwardOrthoLocation = kForwardOrtho;
   CameraState &camera = g_backend.view().camera;
   camera.position = engine::math::Vec3(0.0F, 0.0F, 5.0F);
@@ -353,7 +342,6 @@ void test_forward_over_uploads_camera_forward() noexcept {
 
 /// Runs this executable or test program.
 int main() {
-  test_depth_blit_path();
   test_depth_seed_path();
   test_forward_over_uploads_camera_forward();
   if (g_failures != 0) {
