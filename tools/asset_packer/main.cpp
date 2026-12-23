@@ -262,6 +262,7 @@ int run_cook(int argc, char **argv,
   }
   if (!forceRepack && importer->stamped &&
       !engine::tools::documents_need_cook(recorded) &&
+      stamp_names_source(outputPath, inputPath) &&
       !should_repack(outputPath, sourceHash, dependencyDigests, settingsKey,
                      platformTag, verifyOutputs)) {
     std::printf("asset up-to-date; skipped recook: %s\n", outputPath);

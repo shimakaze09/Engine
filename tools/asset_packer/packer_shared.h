@@ -299,6 +299,13 @@ bool should_repack(const char *outputPath, std::uint64_t sourceHash,
                    const std::vector<DependencyDigest> &dependencies,
                    std::uint64_t importSettingsHash, const char *platformTag,
                    bool verifyOutputHashes = false);
+/// Whether the stamp of `outputPath` records the identity the source at
+/// `sourcePath` has now. It does not for a source that was cooked before it
+/// had one, or that has another since, as a copy whose sidecar was made anew:
+/// the catalog knows what is cooked by the identity in its stamp, so that
+/// source is cooked again whatever else is as it was. True for a source
+/// without an identity: the one recorded is the best there is.
+bool stamp_names_source(const char *outputPath, const char *sourcePath);
 /// Whether every output the stamp of `outputPath` lists, documents aside,
 /// is there and holds the bytes the stamp records; false when the stamp
 /// cannot be read. Reads each of them whole.

@@ -12,7 +12,6 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <optional>
 #include <string>
@@ -22,6 +21,7 @@
 
 #include "cooked_documents.h"
 #include "engine/content/asset_identity.h"
+#include "engine/content/asset_provenance.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_type_table.h"
 #include "engine/content/content_walk.h"
@@ -108,23 +108,6 @@ bool read_stamp_files(const fs::path &stampPath, StampFiles *out) {
                          nullptr, nullptr, &out->outputs, nullptr, nullptr);
 }
 
-/// The SOURCE_GUID a stamp records, as text; empty when it records none.
-std::string stamp_source_guid(const fs::path &stampPath) {
-  std::ifstream stamp(stampPath, std::ios::binary);
-  std::string line{};
-  const std::string key = "SOURCE_GUID ";
-  while (std::getline(stamp, line)) {
-    if (line.compare(0U, key.size(), key) == 0) {
-      std::string guid = line.substr(key.size());
-      while (!guid.empty() && ((guid.back() == '\r') || (guid.back() == ' '))) {
-        guid.pop_back();
-      }
-      return guid;
-    }
-  }
-  return std::string{};
-}
-
 bool has_suffix(const fs::path &path, const char *suffix) {
   const std::string name = path.filename().string();
   const std::size_t length = std::strlen(suffix);
@@ -200,22 +183,14 @@ void plan_read_parts(MovePlan *plan, const StampFiles &named,
   }
 }
 
-/// Writes `from`'s sidecar GUID as text to `guid`, empty unless the
-/// sidecar reads.
+/// Reads the identity `from`'s sidecar gives it, nil unless that reads.
 content::SidecarReadResult sidecar_guid(const fs::path &from,
-                                        std::string *guid) {
+                                        core::AssetGuid *guid) {
   content::AssetSidecar sidecar{};
-  char text[content::kAssetGuidTextLength + 1U] = {};
-  guid->clear();
   const content::SidecarReadResult read =
       content::read_asset_sidecar(from.string().c_str(), &sidecar);
-  if (read != content::SidecarReadResult::Ok) {
-    return read;
-  }
-  if (!content::format_asset_guid(sidecar.guid, text, sizeof(text))) {
-    return content::SidecarReadResult::Malformed;
-  }
-  *guid = text;
+  *guid = (read == content::SidecarReadResult::Ok) ? sidecar.guid
+                                                   : content::kNilAssetGuid;
   return read;
 }
 
@@ -229,7 +204,7 @@ const Importer *source_importer(const fs::path &source) {
 /// The cook stamps `source`'s GUID produced, in the folder its importer
 /// cooks to.
 std::vector<fs::path> source_stamps(const fs::path &source,
-                                    const std::string &guid) {
+                                    const core::AssetGuid &guid) {
   const Importer *importer = source_importer(source);
   fs::path folder = source.parent_path();
   if (importer != nullptr) {
@@ -237,18 +212,18 @@ std::vector<fs::path> source_stamps(const fs::path &source,
   }
   std::vector<fs::path> stamps{};
   for (const fs::path &stamp : stamps_in(folder)) {
-    if (stamp_source_guid(stamp) == guid) {
+    if (content::cook_stamp_source(stamp.string().c_str()) == guid) {
       stamps.push_back(stamp);
     }
   }
   return stamps;
 }
 
-/// Writes `from`'s sidecar GUID as text to `guid`, empty when it has no
-/// sidecar: a file with none (a glTF's buffer) has no identity and so no
-/// cooked set. Refused when the sidecar cannot be read, since its cooked
-/// set cannot be told apart.
-bool read_source_guid(MovePlan *plan, const fs::path &from, std::string *guid) {
+/// Reads the identity `from`'s sidecar gives it, nil when it has none: a
+/// file without one (a glTF's buffer) has no cooked set either. Refused when
+/// the sidecar cannot be read, since its cooked set cannot be told apart.
+bool read_source_guid(MovePlan *plan, const fs::path &from,
+                      core::AssetGuid *guid) {
   const content::SidecarReadResult read = sidecar_guid(from, guid);
   if ((read == content::SidecarReadResult::Ok) ||
       (read == content::SidecarReadResult::Absent)) {
@@ -298,8 +273,9 @@ bool read_source_documents(MovePlan *plan, const fs::path &from,
 /// its cook read.
 bool plan_cooked_sets(MovePlan *plan, const fs::path &from,
                       const fs::path &toDir) {
-  std::string guid{};
-  if (!read_source_guid(plan, from, &guid) || guid.empty()) {
+  core::AssetGuid guid{};
+  if (!read_source_guid(plan, from, &guid) ||
+      !content::asset_guid_is_valid(guid)) {
     return plan->refusal.empty();
   }
   const fs::path fromDir = from.parent_path();
@@ -419,8 +395,9 @@ bool is_a_cooks_stamp(const fs::path &stamp, const StampFiles &named) {
 /// `from`'s GUID.
 bool plan_renamed_cooks(MovePlan *plan, const fs::path &from,
                         const fs::path &to) {
-  std::string guid{};
-  if (!read_source_guid(plan, from, &guid) || guid.empty()) {
+  core::AssetGuid guid{};
+  if (!read_source_guid(plan, from, &guid) ||
+      !content::asset_guid_is_valid(guid)) {
     return plan->refusal.empty();
   }
   for (const fs::path &stamp : source_stamps(from, guid)) {
@@ -472,7 +449,7 @@ bool plan_source_move(MovePlan *plan, const fs::path &from,
 void note_stamp_importers(MovePlan *plan) {
   for (const auto &[from, to] : plan->files) {
     const Importer *importer = source_importer(from);
-    std::string guid{};
+    core::AssetGuid guid{};
     if ((importer == nullptr) ||
         (sidecar_guid(from, &guid) != content::SidecarReadResult::Ok)) {
       continue;

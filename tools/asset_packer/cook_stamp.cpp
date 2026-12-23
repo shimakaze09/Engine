@@ -8,6 +8,7 @@
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_metadata.h"
+#include "engine/content/asset_provenance.h"
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_staleness.h"
 #include "engine/content/cook_contract.h"
@@ -739,6 +740,17 @@ bool output_is_current(const OutputRecord &record, bool verifyHash) {
 }
 
 } // namespace
+
+bool stamp_names_source(const char *outputPath, const char *sourcePath) {
+  engine::content::AssetSidecar sidecar{};
+  if (engine::content::read_asset_sidecar(sourcePath, &sidecar) !=
+      engine::content::SidecarReadResult::Ok) {
+    return true;
+  }
+  char stampPath[512] = {};
+  return make_cookstamp_path(outputPath, stampPath, sizeof(stampPath)) &&
+         (engine::content::cook_stamp_source(stampPath) == sidecar.guid);
+}
 
 bool stamped_outputs_hold(const char *outputPath) {
   std::uint64_t sourceHash = 0ULL;
