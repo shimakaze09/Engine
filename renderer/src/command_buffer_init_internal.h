@@ -1,6 +1,6 @@
 // Declares the backend initialization stages command_buffer.cpp sequences:
-// the hard-fail core (device, shader system, default program),
-// then the soft-fail environment, lighting, and post/overlay groups whose
+// the hard-fail core (device, shader system, cooked shaders), then the
+// soft-fail environment, lighting, and post/overlay groups whose
 // availability flags gate their passes.
 
 #pragma once
@@ -35,9 +35,13 @@ load_configured_vertex_variant(const char *vertFileName, const char *fragPath,
                                const ShaderDefine *defines,
                                std::size_t defineCount) noexcept;
 
-/// Hard-fail core: render device, shader system, the default program, and
-/// the fullscreen attribute-less geometry. On any failure the partial state is
-/// unwound and the backend is marked failed.
+/// Whether the configured shader root's `fileName` is cooked for the open
+/// device (shader_is_cooked).
+bool configured_shader_is_cooked(const char *fileName) noexcept;
+
+/// Hard-fail core: render device, shader system, the engine's shaders being
+/// cooked at all, and the fullscreen attribute-less geometry. On any failure
+/// the partial state is unwound and the backend is marked failed.
 bool init_backend_core(BackendState &backend) noexcept;
 
 /// Whether `dev` can run the deferred path's programs: the deferred
@@ -128,10 +132,6 @@ inline void recompute_availability(bool *availability, bool reflectionOk,
   }
   *availability = nowAvailable;
 }
-
-/// Default fallback program: id only, no cached uniforms.
-bool resolve_default_program_state(BackendState &backend,
-                                   const RenderDevice *dev) noexcept;
 
 /// Cubemap skybox program.
 bool resolve_skybox_program_state(BackendState &backend,

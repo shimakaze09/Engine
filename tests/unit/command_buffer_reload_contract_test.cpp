@@ -57,8 +57,6 @@ constexpr const char *kShaderMount = "cbshdr";
 // Every shader file initialize_backend loads, so no family soft-fails
 // for a missing file; the fake device never inspects the source text.
 constexpr const char *kShaderFiles[] = {
-    "default.vert",
-    "default.frag",
     "pbr.vert",
     "pbr.frag",
     "fullscreen.vert",

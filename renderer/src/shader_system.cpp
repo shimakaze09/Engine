@@ -860,6 +860,19 @@ bool cooked_shader_base_path(const char *sourcePath, char *out,
   return (written > 0) && (static_cast<std::size_t>(written) < capacity);
 }
 
+bool shader_is_cooked(const char *sourcePath) noexcept {
+  const RenderDevice *dev = render_device();
+  if ((sourcePath == nullptr) || (dev == nullptr) ||
+      (dev->cooked_program_profile == nullptr)) {
+    return false;
+  }
+  char path[kMaxPathLength * 2U] = {};
+  return build_cooked_shader_path(sourcePath, nullptr, 0U,
+                                  dev->cooked_program_profile(), path,
+                                  sizeof(path)) &&
+         core::vfs_file_exists(path);
+}
+
 bool cooked_surface_index_path(const char *surfacePath, char *out,
                                std::size_t capacity) noexcept {
   if (!cooked_shader_base_path(surfacePath, out, capacity)) {

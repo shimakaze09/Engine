@@ -250,7 +250,7 @@ static void test_load_without_init_returns_invalid() {
   using namespace engine::renderer;
   // System not initialized — should return invalid.
   const ShaderProgramHandle h = load_shader_program(
-      "assets/shaders/default.vert", "assets/shaders/default.frag");
+      "assets/shaders/pbr.vert", "assets/shaders/pbr.frag");
   TEST_ASSERT(h == kInvalidShaderProgram);
   ++g_passed;
 }

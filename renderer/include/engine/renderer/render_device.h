@@ -448,6 +448,10 @@ enum class PrimitiveTopology : std::uint8_t {
 /// report failure or are dropped; callers gate through these flags rather
 /// than probing backend identity.
 struct DeviceCaps final {
+  // Whether what is drawn reaches a picture. false on the null device,
+  // which takes every call and shows nothing: what only a picture would
+  // miss, such as shaders that were never cooked, is no error there.
+  bool draws = true;
   bool instancing = false;      // draw_indexed_instanced + instance streams
   bool uniformBlocks = false;   // uniform buffers + program block binding
   bool timestampQueries = false;

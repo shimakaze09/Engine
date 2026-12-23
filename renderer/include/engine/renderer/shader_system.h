@@ -136,6 +136,12 @@ inline constexpr const char *kCookedSurfaceIndexSuffix = ".index";
 bool cooked_shader_base_path(const char *sourcePath, char *out,
                              std::size_t capacity) noexcept;
 
+/// Whether the shader source at VFS path `sourcePath` is cooked for the open
+/// device: its binary without defines is there for the device's profile.
+/// False with no device open, or one that names no profile. Logs nothing;
+/// allocates nothing.
+bool shader_is_cooked(const char *sourcePath) noexcept;
+
 /// Writes the path of the index the cook of the authored surface at
 /// `surfacePath` writes after every binary: the cook's primary output,
 /// which its stamp sits beside. Fails as cooked_shader_base_path does.

@@ -226,10 +226,6 @@ struct BackendState final {
   // triggers refresh_backend_program_state.
   std::uint64_t programCacheEpoch = 0U;
 
-  // Fallback shader (kept for compatibility).
-  ShaderProgramHandle defaultShaderHandle{};
-  DeviceProgramHandle defaultProgram{};
-
   // The forward programs are the forward path row's (forward_programs_state.h)
   // and the present blit the present row's (present_pass_state.h).
 

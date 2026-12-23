@@ -80,6 +80,12 @@ load_configured_compute_program(const char *computeShader) noexcept {
   return load_compute_program(computePath);
 }
 
+bool configured_shader_is_cooked(const char *fileName) noexcept {
+  char path[512]{};
+  return make_shader_path(fileName, path, sizeof(path)) &&
+         shader_is_cooked(path);
+}
+
 /// Loads a shader-pair variant from the configured shader root with the
 /// given preprocessor defines.
 ShaderProgramHandle load_configured_shader_variant(
@@ -191,7 +197,6 @@ void refresh_backend_program_state(BackendState &backend,
     return;
   }
 
-  static_cast<void>(resolve_default_program_state(backend, dev));
   backend.depthCopyProgram =
       shader_device_program(backend.depthCopyShaderHandle);
   if ((backend.depthCopyProgram != kInvalidDeviceProgram) &&
@@ -213,17 +218,15 @@ void refresh_backend_program_state(BackendState &backend,
 
 namespace {
 
-/// Destroys `shader` when it is loaded and resets it, and invalidates the
-/// device program cached from it, when the caller keeps one.
+/// Destroys `shader` when it is loaded and resets it, and invalidates
+/// `program`, the device program cached from it.
 void release_shader(ShaderProgramHandle &shader,
-                    DeviceProgramHandle *program = nullptr) noexcept {
+                    DeviceProgramHandle &program) noexcept {
   if (shader != kInvalidShaderProgram) {
     destroy_shader_program(shader);
     shader = ShaderProgramHandle{};
   }
-  if (program != nullptr) {
-    *program = kInvalidDeviceProgram;
-  }
+  program = kInvalidDeviceProgram;
 }
 
 /// Destroys `texture` when it exists and the device can, and resets it.
@@ -278,12 +281,10 @@ void destroy_backend_resources(BackendState *backend) noexcept {
   backend->instanceAttributes.clear();
   backend->staticMeshBatches.clear();
 
-  release_shader(backend->depthCopyShaderHandle, &backend->depthCopyProgram);
+  release_shader(backend->depthCopyShaderHandle, backend->depthCopyProgram);
 
-  release_shader(backend->defaultShaderHandle);
   release_texture(backend->fallbackTexture2D, dev);
   release_texture(backend->fallbackCubemap, dev);
-  backend->defaultProgram = kInvalidDeviceProgram;
   backend->initialized = false;
   shutdown_gpu_profiler();
 }

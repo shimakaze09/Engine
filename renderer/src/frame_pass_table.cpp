@@ -187,8 +187,6 @@ void run_forward_over(FrameFlushContext &ctx) noexcept {
 /// by.
 constexpr const char *kGBufferRow = "g-buffer";
 constexpr const char *kDeferredPathRow = "deferred path";
-/// The forward path row, whose state engine_forward_programs finds.
-constexpr const char *kForwardPathRow = "forward path";
 /// The instance-set row, whose state engine_instance_sets finds.
 constexpr const char *kInstanceSetRow = "instance sets";
 bool is_forward(const FrameFlushContext &ctx) noexcept { return !ctx.deferred; }

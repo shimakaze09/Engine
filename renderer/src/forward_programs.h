@@ -16,6 +16,14 @@ namespace engine::renderer {
 
 struct BackendState;
 
+/// The frame pass table's row these programs are the state of, and what a
+/// report that they did not load calls them.
+inline constexpr const char *kForwardPathRow = "forward path";
+
+/// The vertex stage every forward program draws with, in the engine's
+/// shader root.
+inline constexpr const char *kForwardVertexShader = "pbr.vert";
+
 /// What a registration did, so a caller that cannot draw the program it
 /// asked for learns which of the two reasons applied rather than reading
 /// a bare false.

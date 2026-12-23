@@ -32,7 +32,7 @@
 // path is built beside the source path, so an absent root misses on
 // every lane, cooked or not. That costs these cases nothing — they are
 // about whether initialization is ATTEMPTED after shutdown, and the
-// attempt announces its device before it reaches any shader — and it
+// attempt announces its device before it asks for any shader — and it
 // buys two things. The failed backend supplies the control below, since
 // that is the one state which already latched correctly; and forcing the
 // failure here rather than inheriting it from ENGINE_BGFX_SHADERC=OFF
@@ -56,10 +56,12 @@ namespace {
 namespace rr = engine::renderer;
 
 /// Counts what a stretch of renderer work logged, split into the device
-/// announcements the contract is about and everything else.
+/// announcements the contract is about and everything else, and how much of
+/// it was a Warning or worse.
 struct LogTally final {
   std::size_t records = 0U;
   std::size_t deviceInitializations = 0U;
+  std::size_t problems = 0U;
 };
 
 LogTally g_tally;
@@ -70,13 +72,15 @@ LogTally g_tally;
 constexpr const char *kDeviceInitPrefix = "render device: ";
 
 /// Log sink: tallies every record, and separately those announcing a
-/// freshly created render device.
+/// freshly created render device and those that are problems.
 void tally_sink(engine::core::LogLevel level, const char *channel,
                 const char *message, void *userData) noexcept {
-  static_cast<void>(level);
   static_cast<void>(channel);
   static_cast<void>(userData);
   ++g_tally.records;
+  if (level >= engine::core::LogLevel::Warning) {
+    ++g_tally.problems;
+  }
   if ((message != nullptr) &&
       (std::strncmp(message, kDeviceInitPrefix,
                     std::strlen(kDeviceInitPrefix)) == 0)) {
@@ -98,16 +102,21 @@ LogTally flush_and_tally() noexcept {
 /// never initializes anything.
 ///
 /// It also establishes the state the control depends on. The absent
-/// shader root makes the default-shader load fail, and that failure path
-/// unwinds the device it had just created, so a null device afterwards is
+/// shader root holds no cooked shaders, and the failure that is unwinds
+/// the device it had just created, so a null device afterwards is
 /// public witness that initialization was attempted and left the backend
 /// in its failed state — the precondition the next case reads as given.
+/// The null device draws nothing, so shaders it would have drawn with are
+/// no problem to report (#476).
 void check_cold_flush_initializes_the_device(engine::tests::TestContext &ctx) {
   const LogTally cold = flush_and_tally();
   ctx.check(cold.deviceInitializations == 1U,
             "cold: the first flush initializes a render device");
   ctx.check(rr::render_device() == nullptr,
             "cold: the failed initialization unwound the device it made");
+  ctx.check((cold.records == 2U) && (cold.problems == 0U),
+            "cold: shaders that were never cooked are said once, and are no "
+            "error on a device that draws nothing");
 }
 
 /// The control, and the reason this defect stayed latent: a backend that
@@ -295,7 +304,7 @@ int main() {
       "r_null_device", true,
       "Test/CI: replace the render device with a null backend (#196)"));
   static_cast<void>(engine::core::cvar_set_bool("r_null_device", true));
-  // Forces backend initialization to fail at the default-shader load on
+  // Forces backend initialization to fail for want of cooked shaders on
   // every lane: the cooked binary path is built beside the source path,
   // so a root holding no shaders misses whether or not the lane cooked
   // any. See the file header — this is what keeps the control case from

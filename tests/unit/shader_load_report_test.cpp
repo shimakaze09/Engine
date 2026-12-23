@@ -4,8 +4,9 @@
 // Reimport or asset_packer and for an engine shader the build's cook.
 // Binaries the device was given and would not link are not called missing,
 // and neither is a compute stage on a device that has none. Each error's
-// record names the source it is about. The fake device reads the spirv
-// profile, and links whatever it is given until it is told to refuse.
+// record names the source it is about. Whether a source is cooked at all is
+// answered without an error. The fake device reads the spirv profile, and
+// links whatever it is given until it is told to refuse.
 
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
@@ -49,6 +50,7 @@ void keep_error(const engine::core::Diagnostic &diagnostic, void *) noexcept {
 }
 
 const char *spirv_profile() noexcept { return "spirv"; }
+const char *dx11_profile() noexcept { return "dx11"; }
 
 /// Starts a check with no project files, no program and no error kept.
 bool start_clean() {
@@ -159,6 +161,23 @@ void check_compute() {
       "a device with no compute stage is why, not a missing file");
 }
 
+void check_is_cooked() {
+  g_tests.check(start_clean(), "start with nothing cooked");
+  g_tests.check(!er::shader_is_cooked(kVertex), "an uncooked source is not");
+  g_tests.check(cook(kVertex) && er::shader_is_cooked(kVertex) &&
+                    !er::shader_is_cooked(kFragment),
+                "a cooked one is, and says nothing of another");
+  er::RenderDevice &device = engine::tests::fake_device();
+  device.cooked_program_profile = &dx11_profile;
+  g_tests.check(!er::shader_is_cooked(kVertex),
+                "a cook for another profile is none for this device");
+  device.cooked_program_profile = nullptr;
+  g_tests.check(!er::shader_is_cooked(kVertex) &&
+                    !er::shader_is_cooked(nullptr),
+                "nor is one for a device that names no profile, or no source");
+  g_tests.check(g_errors == 0U, "asking logs no error");
+}
+
 } // namespace
 
 int main() {
@@ -171,6 +190,7 @@ int main() {
   check_uncooked_engine_stage();
   check_refused_binaries();
   check_compute();
+  check_is_cooked();
 
   er::shutdown_shader_system();
   engine::core::log_unregister_diagnostic_sink(&keep_error, nullptr);
