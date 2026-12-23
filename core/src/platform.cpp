@@ -553,11 +553,6 @@ void platform_close_gamepad(std::uint32_t instanceId) noexcept {
 }
 
 /// Initializes the owning system for platform.
-bool initialize_platform() noexcept {
-  return initialize_platform_impl(1280, 720, "engine", false);
-}
-
-/// Initializes the owning system for platform.
 bool initialize_platform(const PlatformConfig &config) noexcept {
   const int w = (config.width > 0) ? config.width : 1280;
   const int h = (config.height > 0) ? config.height : 720;
@@ -668,16 +663,8 @@ bool platform_translate_native_event(const void *nativeEvent,
   return true;
 }
 
-float platform_display_scale() noexcept {
-  if (g_window == nullptr) {
-    return 1.0F;
-  }
-  const float scale = SDL_GetWindowDisplayScale(g_window);
-  // SDL reports 0 on failure; a caller multiplying by it would collapse
-  // the UI to nothing.
-  return (scale > 0.0F) ? scale : 1.0F;
-}
-
+// SDL reports 0 for a factor it could not read; a caller multiplying by it
+// would collapse the UI to nothing.
 float content_scale_for(float displayScale, float pixelDensity) noexcept {
   const float display = (displayScale > 0.0F) ? displayScale : 1.0F;
   const float density = (pixelDensity > 0.0F) ? pixelDensity : 1.0F;

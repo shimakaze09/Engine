@@ -16,9 +16,9 @@ int main() {
     std::fprintf(stderr, "FAIL: the job system did not start\n");
     return 1;
   }
-  if (engine::core::worker_count() != kWorkers) {
-    std::fprintf(stderr, "FAIL: %u workers started, not %u\n",
-                 engine::core::worker_count(), kWorkers);
+  if (engine::core::thread_count() != kWorkers + 1U) {
+    std::fprintf(stderr, "FAIL: %u threads run jobs, not %u\n",
+                 engine::core::thread_count(), kWorkers + 1U);
     return 2;
   }
   std::printf("job_system_exit: exiting with %u workers alive\n", kWorkers);

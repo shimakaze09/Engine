@@ -6,7 +6,7 @@
 #include <cstdint>
 
 // Debug Draw API.
-// Submit shapes (lines, spheres, text) with a frame lifetime.  The renderer or
+// Submit shapes (lines, spheres) with a frame lifetime.  The renderer or
 // an overlay system calls debug_draw_tick() once per frame to decrement
 // lifetimes and expire old entries, then reads geometry via the accessor
 // functions.  All functions are noexcept.
@@ -47,14 +47,6 @@ struct DebugSphere final {
   std::uint32_t lifeFrames = 1U;
 };
 
-/// 2D text label queued for debug rendering.
-struct DebugText final {
-  DebugVec3 position{};
-  char text[128] = {};
-  DebugColor color{};
-  std::uint32_t lifeFrames = 1U;
-};
-
 /// Initializes the owning system for debug draw.
 bool initialize_debug_draw() noexcept;
 /// Shuts down the owning system for debug draw.
@@ -66,9 +58,6 @@ void debug_draw_line(DebugVec3 from, DebugVec3 to, DebugColor color = {},
                      std::uint32_t lifeFrames = 1U) noexcept;
 void debug_draw_sphere(DebugVec3 center, float radius, DebugColor color = {},
                        std::uint32_t lifeFrames = 1U) noexcept;
-void debug_draw_text(DebugVec3 position, const char *text,
-                     DebugColor color = {},
-                     std::uint32_t lifeFrames = 1U) noexcept;
 
 // Decrement lifetimes; remove entries that reach zero.  Call once per frame.
 void debug_draw_tick() noexcept;
@@ -79,8 +68,5 @@ std::size_t debug_draw_get_lines(DebugLine *out,
 /// Copies queued spheres into out; returns the count copied.
 std::size_t debug_draw_get_spheres(DebugSphere *out,
                                    std::size_t maxEntries) noexcept;
-/// Copies queued text labels into out; returns the count copied.
-std::size_t debug_draw_get_texts(DebugText *out,
-                                 std::size_t maxEntries) noexcept;
 
 } // namespace engine::core

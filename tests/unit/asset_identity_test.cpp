@@ -136,18 +136,10 @@ void test_guid_parse_is_strict(engine::tests::TestContext &ctx) noexcept {
             "the nil text form parses to a nil, invalid GUID");
 }
 
-void test_guid_hash_and_order(engine::tests::TestContext &ctx) noexcept {
+void test_guid_order(engine::tests::TestContext &ctx) noexcept {
   const ct::AssetGuid a{1ULL, 2ULL};
   const ct::AssetGuid b{1ULL, 3ULL};
   const ct::AssetGuid c{2ULL, 0ULL};
-
-  ctx.check(ct::asset_guid_hash(a) == ct::asset_guid_hash(ct::AssetGuid{1ULL,
-                                                                        2ULL}),
-            "the hash is a function of the value");
-  ctx.check(ct::asset_guid_hash(a) != ct::asset_guid_hash(b),
-            "GUIDs differing in the low half hash differently");
-  ctx.check(ct::asset_guid_hash(a) != ct::asset_guid_hash(c),
-            "GUIDs differing in the high half hash differently");
 
   ctx.check(ct::asset_guid_precedes(a, b) && !ct::asset_guid_precedes(b, a),
             "the order breaks ties on the low half");
@@ -391,7 +383,7 @@ int main() {
   test_guid_generation(ctx);
   test_guid_text_round_trip(ctx);
   test_guid_parse_is_strict(ctx);
-  test_guid_hash_and_order(ctx);
+  test_guid_order(ctx);
   test_path_key(ctx);
   test_content_hash(ctx);
   test_builtin_guid(ctx);

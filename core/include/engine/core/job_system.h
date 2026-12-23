@@ -65,22 +65,17 @@ Status end_frame_graph() noexcept;
 JobHandle submit(Job job) noexcept;
 /// Orders prerequisite before dependent; false for invalid handles.
 bool add_dependency(JobHandle prerequisite, JobHandle dependent) noexcept;
-/// Blocks until the requested job completes (or the graph fails), executing
-/// any ready job from the current graph meanwhile (global helping); never
-/// alters current_thread_index(). Unrelated pending jobs do not extend the
-/// wait; use wait_all before end_frame_graph to drain the whole graph.
-void wait(JobHandle handle) noexcept;
 /// Blocks until every job in the current graph completes (or the graph
-/// fails), with the same global-helping contract as wait.
+/// fails), executing ready jobs from that graph meanwhile, whichever
+/// thread readied them; never alters current_thread_index(). Call it
+/// before end_frame_graph, outside any job: a job that waits for the
+/// graph waits for itself.
 void wait_all() noexcept;
 /// Returns whether is valid handle.
 bool is_valid_handle(JobHandle handle) noexcept;
-/// Returns whether is completed.
-bool is_completed(JobHandle handle) noexcept;
 
-/// Number of worker threads (excludes the main thread).
-std::uint32_t worker_count() noexcept;
-/// worker_count() plus the main thread.
+/// Threads that run jobs: the workers plus the main thread, which helps
+/// while it waits.
 std::uint32_t thread_count() noexcept;
 
 /// Returns and resets the accumulated stats.

@@ -293,7 +293,7 @@ bool run_with_worker_count(std::uint32_t workerCount, std::uint64_t *outHash,
   }
 
   if (outActualWorkers != nullptr) {
-    *outActualWorkers = engine::core::worker_count();
+    *outActualWorkers = engine::core::thread_count() - 1U;
   }
 
   engine::core::shutdown_job_system();

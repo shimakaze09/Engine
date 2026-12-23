@@ -40,9 +40,8 @@ void release_debug_overlay_scratch(DebugOverlayPassResources &pass) noexcept;
 
 /// Draws the frame's debug lines, and each wire sphere as three great
 /// circles, into the scene colour, depth-tested, when the pass is
-/// available; reports text primitives once, which nothing draws; then
-/// ages every debug primitive by one frame, available or not. Render
-/// thread; allocates nothing.
+/// available; then ages every debug primitive by one frame, available or
+/// not. Render thread; allocates nothing.
 void flush_debug_overlay_pass(FrameFlushContext &ctx,
                               DebugOverlayPassResources &pass) noexcept;
 

@@ -1,8 +1,7 @@
 // Implements the debug overlay pass's flush and scratch declared in
 // debug_overlay_pass.h: the frame's lines, and its wire spheres as three
 // tessellated great circles, streamed through one line program in chunks
-// over the scene colour; text primitives log a one-time unsupported
-// diagnostic.
+// over the scene colour.
 
 #include "debug_overlay_pass.h"
 
@@ -11,7 +10,6 @@
 #include "pass_target.h"
 #include "target_formats.h"
 
-#include "engine/core/logging.h"
 #include "engine/math/mat4.h"
 #include "engine/renderer/pass_resources.h"
 
@@ -142,20 +140,6 @@ void draw_primitives(const FrameFlushContext &ctx,
       RenderState{DepthTest::Less, true, BlendMode::Disabled, CullMode::Back});
 }
 
-/// Says once that text primitives are gathered but not drawn.
-void report_text(DebugOverlayPassResources &pass) noexcept {
-  if (pass.textReported) {
-    return;
-  }
-  core::DebugText probe[1]{};
-  if (core::debug_draw_get_texts(probe, 1U) > 0U) {
-    core::log_message(core::LogLevel::Warning, "renderer",
-                      "debug text primitives are collected but not "
-                      "rendered; no font pipeline exists yet");
-    pass.textReported = true;
-  }
-}
-
 } // namespace
 
 bool allocate_debug_overlay_scratch(DebugOverlayPassResources &pass) noexcept {
@@ -185,7 +169,6 @@ void flush_debug_overlay_pass(FrameFlushContext &ctx,
   if (pass.available) {
     draw_primitives(ctx, pass);
   }
-  report_text(pass);
   core::debug_draw_tick();
 }
 

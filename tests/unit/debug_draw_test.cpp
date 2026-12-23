@@ -1,7 +1,6 @@
 // Verifies debug draw test behavior for the Engine test suite.
 
 #include <cstdio>
-#include <cstring>
 
 #include "engine/core/debug_draw.h"
 
@@ -72,27 +71,6 @@ static bool test_draw_sphere_and_query() noexcept {
   return true;
 }
 
-static bool test_draw_text_and_query() noexcept {
-  initialize_debug_draw();
-
-  const DebugVec3 pos{0.0F, 1.0F, 0.0F};
-  debug_draw_text(pos, "Hello");
-
-  DebugText texts[4] = {};
-  const std::size_t count = debug_draw_get_texts(texts, 4U);
-  if (count != 1U) {
-    shutdown_debug_draw();
-    return false;
-  }
-  if (std::strcmp(texts[0].text, "Hello") != 0) {
-    shutdown_debug_draw();
-    return false;
-  }
-
-  shutdown_debug_draw();
-  return true;
-}
-
 static bool test_lifetime_expires_after_tick() noexcept {
   initialize_debug_draw();
 
@@ -139,19 +117,6 @@ static bool test_lifetime_persists_multiple_frames() noexcept {
   return true;
 }
 
-static bool test_null_text_ignored() noexcept {
-  initialize_debug_draw();
-  debug_draw_text({}, nullptr);
-  DebugText texts[4] = {};
-  const std::size_t count = debug_draw_get_texts(texts, 4U);
-  if (count != 0U) {
-    shutdown_debug_draw();
-    return false;
-  }
-  shutdown_debug_draw();
-  return true;
-}
-
 /// Runs this executable or test program.
 int main() {
   struct {
@@ -161,11 +126,9 @@ int main() {
       {"init_shutdown", test_init_shutdown},
       {"draw_line_and_query", test_draw_line_and_query},
       {"draw_sphere_and_query", test_draw_sphere_and_query},
-      {"draw_text_and_query", test_draw_text_and_query},
       {"lifetime_expires_after_tick", test_lifetime_expires_after_tick},
       {"lifetime_persists_multiple_frames",
        test_lifetime_persists_multiple_frames},
-      {"null_text_ignored", test_null_text_ignored},
   };
 
   int failures = 0;

@@ -98,8 +98,6 @@ struct NativeWindow final {
 std::uint64_t platform_ticks_ns() noexcept;
 
 /// Initializes the owning system for platform.
-bool initialize_platform() noexcept;
-/// Initializes the owning system for platform.
 bool initialize_platform(const PlatformConfig &config) noexcept;
 /// Shuts down the owning system for platform.
 void shutdown_platform() noexcept;
@@ -263,18 +261,13 @@ void platform_close_gamepad(std::uint32_t instanceId) noexcept;
 
 // ----- Window ----------------------------------------------------------------
 
-/// The window's content scale, for sizing UI to the display: 1.0 at the
-/// platform's reference density, 2.0 on a typical HiDPI laptop. 1.0 when
-/// there is no window or the platform cannot tell, so a caller can
-/// multiply by it unconditionally.
-float platform_display_scale() noexcept;
-
-/// The display scale with the window's pixel density divided out: what a
+/// The display's scale with the window's pixel density divided out: what a
 /// UI laid out in window units should scale by. On a Retina Mac the
-/// display scale is 2 because the backbuffer has two pixels per window
+/// display's scale is 2 because the backbuffer has two pixels per window
 /// unit, and a renderer drawing at framebuffer size already applies that;
 /// the content scale is 1. On Windows at 150% the window units are
-/// pixels, so both are 1.5. 1.0 when there is no window.
+/// pixels, so both are 1.5. 1.0 when there is no window, so a caller can
+/// multiply by it unconditionally.
 float platform_content_scale() noexcept;
 
 /// content scale = display scale / pixel density, with 1.0 for either

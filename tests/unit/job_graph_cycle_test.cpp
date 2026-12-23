@@ -8,11 +8,17 @@
 
 #include "engine/core/job_system.h"
 
+#include <atomic>
 #include <cstdio>
 
 namespace {
 
-void noop_job(void *data) noexcept { static_cast<void>(data); }
+std::atomic<int> g_runs{0};
+
+void counting_job(void *data) noexcept {
+  static_cast<void>(data);
+  g_runs.fetch_add(1, std::memory_order_relaxed);
+}
 
 /// Shuts the job system down before returning a code, so an early exit
 /// never leaves the worker threads holding the process open.
@@ -31,7 +37,7 @@ int main() {
   }
 
   engine::core::Job job{};
-  job.function = &noop_job;
+  job.function = &counting_job;
 
   // Ending a graph that was never begun is a contract violation the
   // status names, not a silent false.
@@ -62,9 +68,8 @@ int main() {
   }
 
   // The refusals leave the graph intact: it dispatches and completes.
-  // Completion is read before end_frame_graph, which retires the handles.
   engine::core::wait_all();
-  if (!engine::core::is_completed(c)) {
+  if (g_runs.load(std::memory_order_relaxed) != 3) {
     std::fprintf(stderr, "FAIL: the graph did not complete after refusals\n");
     return finish(5);
   }

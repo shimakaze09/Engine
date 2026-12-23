@@ -71,7 +71,6 @@ struct alignas(64) ThreadStats final {
 struct JobNode final {
   Job job{};
   std::atomic<std::uint32_t> remainingDependencies = 0U;
-  std::atomic<bool> completed = false;
   std::uint32_t generation = 0U;
   std::uint32_t firstDependentEdge = kInvalidIndex;
   bool active = false;
@@ -250,7 +249,6 @@ public:
     JobNode &node = m_nodes[nodeIndex];
     node.job = job;
     node.remainingDependencies.store(0U, std::memory_order_release);
-    node.completed.store(false, std::memory_order_release);
     node.generation = m_generation;
     node.firstDependentEdge = kInvalidIndex;
     node.active = true;
@@ -302,54 +300,6 @@ public:
     return true;
   }
 
-  // Waiting helps globally: the caller drains any ready job from the current
-  // graph while it waits, whatever thread it is, and never mutates the
-  // caller's thread-local worker index.
-  void wait_for_handle(JobHandle handle) noexcept {
-    if (!is_initialized()) {
-      return;
-    }
-
-    std::uint32_t nodeIndex = kInvalidIndex;
-
-    {
-      std::lock_guard<std::mutex> lock(m_graphMutex);
-
-      if (!m_graphActive || !is_valid_handle_locked(handle)) {
-        return;
-      }
-
-      nodeIndex = decode_handle_index(handle);
-
-      if (!m_graphDispatched) {
-        dispatch_graph_locked();
-      }
-    }
-
-    while (true) {
-      if (m_graphDispatchFailed.load(std::memory_order_acquire)) {
-        break;
-      }
-
-      // Handle-specific exit: whole-graph draining is wait_all's job.
-      if (is_completed_fast(nodeIndex)) {
-        break;
-      }
-
-      std::uint32_t readyNodeIndex = kInvalidIndex;
-      if (pop_ready_job(&readyNodeIndex)) {
-        execute_job(readyNodeIndex);
-        continue;
-      }
-
-      // Timed wait (not predicate wait): this thread must also wake to steal
-      // newly readied jobs, which signal m_workAvailable rather than
-      // m_completed — and with zero workers it is the only executor.
-      std::unique_lock<std::mutex> lock(m_completionMutex);
-      m_completed.wait_for(lock, std::chrono::milliseconds(1));
-    }
-  }
-
   /// Public drain: blocks until the current graph has no pending jobs.
   void wait_all() noexcept {
     if (!is_initialized()) {
@@ -363,19 +313,6 @@ public:
     std::lock_guard<std::mutex> lock(m_graphMutex);
     return is_valid_handle_locked(handle);
   }
-
-  bool is_completed(JobHandle handle) noexcept {
-    std::lock_guard<std::mutex> lock(m_graphMutex);
-
-    if (!is_valid_handle_locked(handle)) {
-      return false;
-    }
-
-    const std::uint32_t index = decode_handle_index(handle);
-    return m_nodes[index].completed.load(std::memory_order_acquire);
-  }
-
-  std::uint32_t worker_count() const noexcept { return m_workerCount; }
 
   std::uint32_t thread_count() const noexcept { return m_workerCount + 1U; }
 
@@ -395,8 +332,9 @@ public:
   }
 
 private:
-  // Same global-helping and thread-index-preserving contract as
-  // wait_for_handle.
+  // Waiting helps globally: the caller drains any ready job from the current
+  // graph while it waits, whatever thread it is, and never mutates the
+  // caller's thread-local worker index.
   void wait_for_all_jobs() noexcept {
     {
       std::lock_guard<std::mutex> lock(m_graphMutex);
@@ -416,6 +354,9 @@ private:
         continue;
       }
 
+      // Timed wait (not predicate wait): this thread must also wake to steal
+      // newly readied jobs, which signal m_workAvailable rather than
+      // m_completed — and with zero workers it is the only executor.
       std::unique_lock<std::mutex> lock(m_completionMutex);
       m_completed.wait_for(lock, std::chrono::milliseconds(1));
     }
@@ -529,7 +470,6 @@ private:
   void reset_graph_state_locked() noexcept {
     for (std::size_t i = 0U; i < m_nodeCount; ++i) {
       m_nodes[i].active = false;
-      m_nodes[i].completed.store(false, std::memory_order_release);
     }
 
     m_nodeCount = 0U;
@@ -609,14 +549,6 @@ private:
     m_queueHead = (m_queueHead + 1U) % m_readyQueue.size();
     --m_queueCount;
     return true;
-  }
-
-  bool is_completed_fast(std::uint32_t nodeIndex) const noexcept {
-    if (nodeIndex == kInvalidIndex) {
-      return false;
-    }
-
-    return m_nodes[nodeIndex].completed.load(std::memory_order_acquire);
   }
 
   bool validate_graph_acyclic() const noexcept {
@@ -710,8 +642,8 @@ private:
       edgeIndex = m_edges[edgeIndex].nextEdge;
     }
 
-    node.completed.store(true, std::memory_order_release);
-
+    // The release makes the job's writes visible to the waiter that reads
+    // zero pending jobs.
     const bool wasLastJob =
         (m_pendingJobs.fetch_sub(1U, std::memory_order_acq_rel) == 1U);
 
@@ -851,8 +783,6 @@ bool add_dependency(JobHandle prerequisite, JobHandle dependent) noexcept {
   return g_jobSystem.add_dependency(prerequisite, dependent);
 }
 
-void wait(JobHandle handle) noexcept { g_jobSystem.wait_for_handle(handle); }
-
 /// Blocks until every job in the current graph completes or the graph fails.
 void wait_all() noexcept { g_jobSystem.wait_all(); }
 
@@ -860,13 +790,6 @@ void wait_all() noexcept { g_jobSystem.wait_all(); }
 bool is_valid_handle(JobHandle handle) noexcept {
   return g_jobSystem.is_valid_handle(handle);
 }
-
-/// Returns whether is completed.
-bool is_completed(JobHandle handle) noexcept {
-  return g_jobSystem.is_completed(handle);
-}
-
-std::uint32_t worker_count() noexcept { return g_jobSystem.worker_count(); }
 
 std::uint32_t thread_count() noexcept { return g_jobSystem.thread_count(); }
 

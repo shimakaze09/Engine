@@ -1,8 +1,8 @@
 // Verifies the named log channels: every channel has a non-empty name,
-// no two channels share one, the enum overload of log_message reaches a
-// sink under exactly that name, and the scripting channel is spelled one
-// way across the tree (a sink that saw "Scripting" or "script" would
-// escape the console's Script filter).
+// no two channels share one, a record logged under a channel's enumerator
+// reaches a sink under exactly that name, and the scripting channel is
+// spelled one way across the tree (a sink that saw "Scripting" or "script"
+// would escape the console's Script filter).
 
 #include <cstdio>
 #include <cstring>
@@ -82,12 +82,13 @@ int main() {
   check(engine::core::initialize_logging(), "initialize logging");
   check(engine::core::log_register_sink(&record_sink, nullptr),
         "register sink");
-  engine::core::log_message(engine::core::LogLevel::Info,
-                            engine::core::LogChannel::Scripting, "hello");
+  engine::core::log_path_diagnostic(engine::core::LogLevel::Info,
+                                    engine::core::LogChannel::Scripting,
+                                    "main.lua", "hello");
   check(std::strcmp(g_lastChannel, "scripting") == 0,
-        "the enum overload reaches the sink under the channel's name");
-  check(std::strcmp(g_lastMessage, "hello") == 0,
-        "the enum overload forwards the message unchanged");
+        "the enumerator reaches the sink under the channel's name");
+  check(std::strcmp(g_lastMessage, "main.lua: hello") == 0,
+        "with the message it was logged with");
   engine::core::log_unregister_sink(&record_sink, nullptr);
   engine::core::shutdown_logging();
 

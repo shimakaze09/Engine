@@ -206,7 +206,7 @@ int main() {
     return 2;
   }
 
-  const std::uint32_t machineWorkers = engine::core::worker_count();
+  const std::uint32_t machineWorkers = engine::core::thread_count() - 1U;
   int result = 0;
   for (const std::uint32_t workers : {0U, 1U, machineWorkers}) {
     const int outcome = check_with_workers(workers);

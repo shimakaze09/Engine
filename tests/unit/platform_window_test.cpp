@@ -185,14 +185,12 @@ int main() {
 
   // Before the platform exists there is no window: every call must say so
   // rather than dereference a null one.
-  CHECK(platform_display_scale() == 1.0F,
-        "display scale is 1.0 with no window, so callers can multiply by it");
   CHECK(!platform_set_window_title("no window"),
         "setting a title with no window is refused");
   CHECK(!platform_caps().hasWindow,
         "the capabilities report no window before the platform exists");
   CHECK(platform_content_scale() == 1.0F,
-        "content scale is 1.0 with no window");
+        "content scale is 1.0 with no window, so callers can multiply by it");
   {
     WindowGeometry none{};
     CHECK(!platform_window_geometry(&none), "no geometry without a window");
@@ -340,8 +338,8 @@ int main() {
   CHECK(platform_window_revealed(), "the second present shows the window");
   platform_note_frame_presented();
   CHECK(platform_window_revealed(), "later presents keep it shown");
-  const float scale = platform_display_scale();
-  CHECK(scale > 0.0F, "a window reports a positive display scale");
+  const float scale = platform_content_scale();
+  CHECK(scale > 0.0F, "a window reports a positive content scale");
 
   // Mouse capture for camera drags: held until let go, let go by a lost
   // window focus whoever held it, and never held past shutdown.

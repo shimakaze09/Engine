@@ -32,7 +32,6 @@ using engine::core::rng_from_seed;
 using engine::core::rng_hash_append;
 using engine::core::rng_next_double;
 using engine::core::rng_next_float;
-using engine::core::rng_next_u32;
 using engine::core::rng_next_u64;
 using engine::core::rng_range;
 
@@ -96,7 +95,6 @@ void check_reproducible_and_independent() noexcept {
 
 void check_null_is_survivable() noexcept {
   check(rng_next_u64(nullptr) == 0U, "a null stream yields zero");
-  check(rng_next_u32(nullptr) == 0U, "a null stream yields zero for 32 bits");
   check(rng_next_float(nullptr) == 0.0F, "a null stream yields zero float");
 }
 

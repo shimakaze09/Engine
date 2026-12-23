@@ -53,9 +53,6 @@ struct CVarHandle final {
   static constexpr std::uint32_t kInvalidIndex = 0xFFFFFFFFU;
   std::uint32_t index = kInvalidIndex;
   std::uint32_t generation = 0U;
-
-  /// True when the handle was resolved (it may still be stale).
-  bool resolved() const noexcept { return index != kInvalidIndex; }
 };
 
 /// Initializes the owning system for cvars.

@@ -39,9 +39,6 @@ struct DebugOverlayPassResources final {
   core::DebugLine *lines = nullptr;
   core::DebugSphere *spheres = nullptr;
   float *chunk = nullptr;
-  /// Text primitives are gathered but not drawn; the first frame that
-  /// holds one says so, once.
-  bool textReported = false;
 };
 
 } // namespace engine::renderer

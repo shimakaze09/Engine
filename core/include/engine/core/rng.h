@@ -67,12 +67,6 @@ constexpr std::uint64_t rng_next_u64(Rng *rng) noexcept {
   return result;
 }
 
-/// The next 32 bits, taken from the high half: xoshiro's low bits are the
-/// weakest, and a caller asking for 32 should not be handed them.
-constexpr std::uint32_t rng_next_u32(Rng *rng) noexcept {
-  return static_cast<std::uint32_t>(rng_next_u64(rng) >> 32U);
-}
-
 /// A float in [0, 1). Built by scaling 24 random bits by 2^-24, which is
 /// exact in binary32, so the result is identical on every platform and
 /// needs no library call. The interval excludes one deliberately: callers
