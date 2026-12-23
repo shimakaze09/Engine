@@ -3,7 +3,8 @@
 // with the sidecar, and another takes its place with every other byte as it
 // was, in one another program wrote too; a nil identity, a sidecar that does
 // not read and one that is not there are each refused, and the disk stays as it
-// was.
+// was. The call that reads all of a sidecar does log what is wrong with it,
+// with its path in the record.
 
 #include <cstdio>
 #include <filesystem>
@@ -14,6 +15,7 @@
 
 #include "../test_harness.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
 
 namespace {
@@ -147,6 +149,27 @@ void check_refused() {
   g_tests.check(log.lines == 0, "and the log is told of none of it");
 }
 
+void keep_record(const engine::core::Diagnostic &record,
+                 void *userData) noexcept {
+  *static_cast<engine::core::Diagnostic *>(userData) = record;
+}
+
+void check_told() {
+  engine::core::Diagnostic told{};
+  static_cast<void>(
+      engine::core::log_register_diagnostic_sink(&keep_record, &told));
+  ct::AssetSidecar sidecar{};
+  const bool refused = write_sidecar_text("{\"schemaVersion\": 1}") &&
+                       (ct::read_asset_sidecar(kAsset, &sidecar) ==
+                        ct::SidecarReadResult::Malformed);
+  engine::core::log_unregister_diagnostic_sink(&keep_record, &told);
+  const std::string path = std::string(kAsset) + ".meta";
+  g_tests.check(refused && (told.level == engine::core::LogLevel::Error) &&
+                    (path == told.path) &&
+                    (path + ": has no guid field" == told.message),
+                "reading all of a sidecar tells what is wrong, and where");
+}
+
 } // namespace
 
 int main() {
@@ -160,6 +183,7 @@ int main() {
   check_replaced();
   check_this_builds_own();
   check_refused();
+  check_told();
   fs::remove_all(kRoot, ec);
   engine::core::shutdown_logging();
   return g_tests.finish("asset sidecar identity tests");

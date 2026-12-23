@@ -103,10 +103,7 @@ void log_sidecar_problem(const char *path, const char *problem) noexcept {
   if (path == nullptr) {
     return; // the writer reading back what it replaces stays quiet
   }
-  char message[512] = {};
-  std::snprintf(message, sizeof(message), "asset sidecar: %s: %s", path,
-                problem);
-  core::log_message(core::LogLevel::Error, kLogChannel, message);
+  core::log_path_diagnostic(core::LogLevel::Error, kLogChannel, path, problem);
 }
 
 /// The import settings blocks a sidecar carries: an asset's one, of its
