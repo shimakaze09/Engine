@@ -196,12 +196,15 @@ void draw_mesh_import_settings(const char *path,
 /// gives no settings to show.
 void draw_settings_problem(ImportSettingsDocument::State state,
                            const char *owner) noexcept {
-  const char *problem = "is malformed";
   if (state == ImportSettingsDocument::State::Missing) {
-    problem = "is missing";
-  } else if (state == ImportSettingsDocument::State::Unreadable) {
-    problem = "could not be read";
+    // A folder without one is offered it, so this is an asset's.
+    quiet_note("Not imported yet: this file has no .meta beside it. Refresh "
+               "in the Assets panel gives it one.");
+    return;
   }
+  const char *problem = (state == ImportSettingsDocument::State::Unreadable)
+                            ? "could not be read"
+                            : "is malformed";
   char note[128] = {};
   std::snprintf(note, sizeof(note),
                 "The .meta file beside this %s %s, so its import settings "
@@ -495,7 +498,10 @@ void draw_reimport_button(const char *assetPath,
   const bool busy = (job != nullptr) && ((job->state == ReimportState::Queued) ||
                                          (job->state == ReimportState::Running));
   ImGui::BeginDisabled(busy);
-  const bool pressed = ImGui::Button(busy ? "Reimporting..." : "Reimport");
+  const bool importing = busy && (job->purpose == ReimportPurpose::Import);
+  const bool pressed = ImGui::Button(importing ? "Importing..."
+                                     : busy    ? "Reimporting..."
+                                               : "Reimport");
   ImGui::EndDisabled();
   const bool configured = content::import_settings_kind(
                               content::classify_asset_path(assetPath).tag) !=
@@ -516,8 +522,29 @@ void draw_reimport_button(const char *assetPath,
   }
 }
 
+/// Says why the source's last cook failed, when it did: `job`, the newest one
+/// the queue still holds, or else the import the editor started by itself.
+void draw_cook_failure(const ReimportJob *job,
+                       const AssetIndexEntry *entry) noexcept {
+  const char *why = nullptr;
+  if (job != nullptr) {
+    why = (job->state == ReimportState::Failed) ? job->message : nullptr;
+  } else if (entry != nullptr) {
+    why = editor_session().imports.failure(entry->virtualPath);
+  }
+  if (why == nullptr) {
+    return;
+  }
+  const bool reimport =
+      (job != nullptr) && (job->purpose == ReimportPurpose::Reimport);
+  ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
+  ImGui::TextWrapped(
+      reimport ? "The last reimport failed: %s" : "Not imported: %s", why);
+  ImGui::PopStyleColor();
+}
+
 /// The row of what can be done with the asset, and under it why its last
-/// reimport failed when it did.
+/// cook failed when it did.
 void draw_asset_actions(const char *assetPath,
                         const AssetIndexEntry *entry) noexcept {
   const bool cooked = is_reimportable(assetPath);
@@ -530,11 +557,7 @@ void draw_asset_actions(const char *assetPath,
   }
   const ReimportJob *job = editor_session().reimport.latest_for(assetPath);
   draw_reimport_button(assetPath, job);
-  if ((job != nullptr) && (job->state == ReimportState::Failed)) {
-    ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
-    ImGui::TextWrapped("The last reimport failed: %s", job->message);
-    ImGui::PopStyleColor();
-  }
+  draw_cook_failure(job, entry);
 }
 
 } // namespace

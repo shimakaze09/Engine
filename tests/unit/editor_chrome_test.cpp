@@ -4,11 +4,12 @@
 // button (both on the menus); the Play button plays and, now reading
 // Stop, stops. The status bar (#747) shows nothing on the left while the
 // Log holds no warning, then the latest warning or error, cut to fit,
-// which opens and focuses the Log when clicked; and it reads the play
-// state. As the window's title bar, the top bar moves the window from its
-// empty stretches and the project's name and from none of its menus or
-// buttons. A scene that could not be saved and a long project name keep to
-// the room at its right end.
+// which opens and focuses the Log when clicked; it reads the play state;
+// and it names what the editor imports by itself and how many follow, or
+// how many wait while the scene plays (#1637). As the window's title bar,
+// the top bar moves the window from its empty stretches and the project's
+// name and from none of its menus or buttons. A scene that could not be
+// saved and a long project name keep to the room at its right end.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -25,10 +26,13 @@
 #include <string>
 #include <utility>
 
+#include "../environment.h"
 #include "../test_harness.h"
+#include "editor_asset_index.h"
 #include "editor_chrome.h"
 #include "editor_console_capture.h"
 #include "editor_preferences.h"
+#include "editor_project_fixture.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
 #include "editor_theme.h"
@@ -321,6 +325,52 @@ void check_saved_time() noexcept {
   editor_session().document.savedAt = 0;
 }
 
+/// How wide `drawn`, the texts of one frame of the bar, is side by side.
+float width_of(const std::string &drawn) noexcept {
+  ImGui::NewFrame();
+  const float width = ImGui::CalcTextSize(drawn.c_str()).x;
+  ImGui::Render();
+  return width;
+}
+
+/// Two models new to a project. The imports are asked for and the queue that
+/// runs them is not advanced, so no packer is started.
+void check_import_progress() noexcept {
+  using engine::tests::set_environment;
+  using engine::tests::write_asset;
+  engine::tests::ScratchProject project("editor_chrome_project");
+  if (!project.ready() || !engine::tests::write_file("packer", "") ||
+      !write_asset("assets/props/crate.gltf", '1') ||
+      !write_asset("assets/props/lamp.gltf", '2') ||
+      !set_environment("ENGINE_ASSET_PACKER", "packer") ||
+      !rebuild_asset_index()) {
+    check(false, "a project with two new models could be written");
+    return;
+  }
+  EditorSession &session = editor_session();
+  session.playState = PlayState::Playing;
+  session.imports.update(session.reimport, false);
+  check(has(status_frame(), "2 to import after Stop"),
+        "during play the bar counts the imports that wait for Stop");
+  session.playState = PlayState::Stopped;
+  session.imports.update(session.reimport, true);
+  check(has(status_frame(), "Importing crate.gltf and 1 more"),
+        "after it, it names the one running and counts the others");
+  engine::core::log_message(engine::core::LogLevel::Warning, "test",
+                            std::string(200U, 'W').c_str());
+  const std::string crowded = status_frame();
+  check(has(crowded, "WWW...") && has(crowded, "Importing crate.gltf") &&
+            (width_of(crowded) < ImGui::GetIO().DisplaySize.x),
+        "a long warning is cut short of it");
+  console_capture_clear();
+  session.imports.reset();
+  session.reimport.finish(0U);
+  check(!has(status_frame(), "mport"),
+        "with nothing to import the bar says nothing of it");
+  asset_index_reset();
+  static_cast<void>(set_environment("ENGINE_ASSET_PACKER", ""));
+}
+
 } // namespace
 
 int main() {
@@ -362,6 +412,7 @@ int main() {
   check_saved_time();
 
   editor_set_world(nullptr);
+  check_import_progress();
   ImGui::DestroyContext();
   console_capture_shutdown();
   engine::core::shutdown_cvars();

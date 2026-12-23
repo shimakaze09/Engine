@@ -17,6 +17,8 @@
 //   what the reimport's job and the rename's failure say.
 // - A move waits for the reimport that is running, whose files it moves,
 //   and the ones still waiting cook their sources where they went.
+// - A surface copied in under the name of a deleted one, whose cook is still
+//   there, is imported by the editor itself, and the cook is then its own.
 //
 // With --shipped-tools the suite runs one rename through the packer, the
 // compiler and the bgfx headers as this build shipped them, so the layout
@@ -34,10 +36,15 @@
 #include <system_error>
 #include <vector>
 
+#include "editor_asset_index.h"
 #include "editor_asset_move.h"
 #include "editor_asset_packer.h"
+#include "editor_asset_refresh.h"
 #include "editor_reimport.h"
+#include "editor_session.h"
+#include "engine/content/asset_provenance.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/core/asset_identity.h"
 #include "engine/core/console.h"
 #include "engine/core/platform.h"
 #include "engine/engine.h"
@@ -158,17 +165,24 @@ bool names_the_remedy(const char *text) {
   return std::strstr(text, "ENGINE_BGFX_SHADERC=ON") != nullptr;
 }
 
+/// The identity of the surface `relative`; nil when it has none.
+engine::core::AssetGuid surface_guid(const char *relative) {
+  engine::content::AssetSidecar sidecar{};
+  return (engine::content::read_asset_sidecar(in_project(relative).c_str(),
+                                              &sidecar) ==
+          engine::content::SidecarReadResult::Ok)
+             ? sidecar.guid
+             : engine::core::AssetGuid{};
+}
+
 /// The id the catalog gives the surface `relative`'s identity, 0 when it
 /// has none.
 std::uint64_t surface_id(const char *relative) {
-  engine::content::AssetSidecar sidecar{};
-  if (engine::content::read_asset_sidecar(in_project(relative).c_str(),
-                                          &sidecar) !=
-      engine::content::SidecarReadResult::Ok) {
-    return 0U;
-  }
-  return engine::runtime::editor_asset_id(
-      engine::core::AssetRef{sidecar.guid, 0U});
+  const engine::core::AssetGuid guid = surface_guid(relative);
+  return engine::core::asset_guid_is_valid(guid)
+             ? engine::runtime::editor_asset_id(
+                   engine::core::AssetRef{guid, 0U})
+             : 0U;
 }
 
 /// The catalogued path of asset `id`, or "".
@@ -320,6 +334,47 @@ void check_moves_and_jobs(engine::EnginePipeline &pipeline,
                 "its job is the source's at its new path");
 }
 
+/// Another surface under the name of one that was deleted with its .meta but
+/// not its cook: its text is even the same, so nothing but its identity tells
+/// that the cook is not its own. The editor's own work of a frame is run, on
+/// the queue of its session.
+void check_name_taken_over(engine::EnginePipeline &pipeline) {
+  using engine::editor::editor_session;
+  constexpr const char *kSurface = "looks/lamp.surface";
+  const std::string stamp = cooked(kSurface, ".index.cookstamp");
+  const engine::core::AssetGuid deleted = surface_guid(kSurface);
+  std::error_code ec{};
+  g_tests.check(
+      fs::remove(in_project("looks/lamp.surface.meta"), ec) &&
+          (engine::content::cook_stamp_source(stamp.c_str()) == deleted),
+      "a deleted surface's cook is left under the name of another");
+  std::uint64_t nowNs = 1U;
+  engine::editor::look_for_asset_changes();
+  const bool done = engine::tests::run_frames_until(
+      pipeline,
+      [&nowNs]() {
+        nowNs += 250ULL * 1000000ULL;
+        engine::editor::update_project_assets(nowNs);
+      },
+      []() {
+        return editor_session().imports.idle() &&
+               editor_session().reimport.idle() &&
+               (editor_session().assetRefresh.lookAtNs == 0U);
+      });
+  const engine::core::AssetGuid own = surface_guid(kSurface);
+  g_tests.check(done && engine::core::asset_guid_is_valid(own) &&
+                    !(own == deleted) &&
+                    (engine::content::cook_stamp_source(stamp.c_str()) == own),
+                "the editor gives that one an identity and cooks it");
+  g_tests.check((editor_session().imports.status().imported == 1U) &&
+                    (editor_session().imports.status().failed == 0U),
+                "it alone, and once");
+  editor_session().reimport.finish(engine::editor::kReimportShutdownWaitNs);
+  editor_session().imports.reset();
+  editor_session().assetRefresh = engine::editor::AssetRefreshState{};
+  engine::editor::asset_index_reset();
+}
+
 void check_sources() {
   using engine::editor::is_reimportable;
   g_tests.check(is_reimportable("fx/glow.surface") &&
@@ -350,6 +405,7 @@ void run_fake_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
   check_broken_surface(pipeline, queue);
   check_rename();
   check_moves_and_jobs(pipeline, queue);
+  check_name_taken_over(pipeline);
 }
 
 /// A rename through the tools this build shipped: the surface, cooked for

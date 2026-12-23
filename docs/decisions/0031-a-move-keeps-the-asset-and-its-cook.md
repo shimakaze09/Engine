@@ -6,8 +6,9 @@ it (recorded on #1094).
 
 **Status:** In force (#150). The contract is
 `engine_integration_asset_packer_move`,
-`engine_integration_asset_packer_surface` for a surface and, from the
-editor, `engine_integration_editor_asset_move`,
+`engine_integration_asset_packer_surface` for a surface,
+`engine_integration_asset_packer_renamed_source` for a source renamed
+outside and, from the editor, `engine_integration_editor_asset_move`,
 `engine_integration_editor_asset_rename`,
 `engine_integration_editor_open_asset_move` for what the editor has open
 and, for a surface, `engine_integration_editor_surface_cook` and
@@ -69,6 +70,17 @@ from its source's.
   old set did not have. A rename keeps
   the extension, which says what the file is; a folder rename is a move,
   since every file in it keeps its name.
+- **A source renamed in another program keeps its cooked set** (#1637),
+  whose names nothing changed. A cook of it to that set gives each output
+  the local id it had, by the set's own name rather than the source's: the
+  set is the source's while the stamp names the source's identity and
+  records the output under it. That identity is the one the source had when
+  the cook began, since a rename during the cook takes the `.meta` along.
+  Any other name a source is cooked to has no identity, or one asset would
+  have two files. The next rename here gives the source and its set one name
+  again; back to the name the set has, it leaves the set as it is. It
+  refuses when two sets would take that name, and names both, so the one
+  nobody uses can be deleted.
 - **The packer moves**, as `asset_packer --move <from> <to>`, because it
   owns the records a move must keep true. The editor runs it as it runs a
   cook (decision 0030), to completion as Unity's `AssetDatabase.MoveAsset`

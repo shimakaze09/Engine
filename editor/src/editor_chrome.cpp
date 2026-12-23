@@ -16,6 +16,7 @@
 #include "editor_panels_console.h"
 #include "editor_play_mode.h"
 #include "editor_play_recording_menu.h"
+#include "editor_reference_pickers.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
@@ -449,6 +450,36 @@ float draw_status_right(float height, float pad) noexcept {
   return width;
 }
 
+/// The imports the editor runs by itself, ending at `right`: the one running
+/// and how many follow it, or how many wait while the scene plays. Returns
+/// the width it took, 0 when there is nothing to import.
+float draw_import_progress(float height, float right) noexcept {
+  const AssetImportStatus status = editor_session().imports.status();
+  if ((status.left == 0U) || status.noPacker) {
+    return 0.0F;
+  }
+  char text[160] = {};
+  if (status.running[0] != '\0') {
+    char name[96] = {};
+    fit_text(path_leaf(status.running), editor_px(220.0F), name, sizeof(name));
+    if (status.left == 1U) {
+      std::snprintf(text, sizeof(text), "Importing %s", name);
+    } else {
+      std::snprintf(text, sizeof(text), "Importing %s and %zu more", name,
+                    status.left - 1U);
+    }
+  } else if (editor_session().playState != PlayState::Stopped) {
+    std::snprintf(text, sizeof(text), "%zu to import after Stop", status.left);
+  } else {
+    return 0.0F;
+  }
+  const float width = ImGui::CalcTextSize(text).x;
+  ImGui::SetCursorPos(
+      ImVec2(right - width, (height - ImGui::GetFontSize()) * 0.5F));
+  ImGui::TextColored(theme_tone_color(ThemeTone::Secondary), "%s", text);
+  return width;
+}
+
 /// The Log's latest warning or error at the bar's left, its first line cut
 /// to `room`; clicking it opens and focuses the Log, which has all of it.
 void draw_last_problem(float height, float pad, float room) noexcept {
@@ -539,10 +570,13 @@ void draw_status_bar() noexcept {
   ImGui::PopStyleVar(3);
   ImGui::PopStyleColor();
   if (open) {
-    const float rightWidth = draw_status_right(height, pad);
-    draw_last_problem(height, pad,
-                      ImGui::GetWindowWidth() - (pad * 2.0F) - rightWidth -
-                          editor_px(24.0F));
+    const float gap = editor_px(24.0F);
+    const float statusLeft =
+        ImGui::GetWindowWidth() - pad - draw_status_right(height, pad);
+    const float importWidth = draw_import_progress(height, statusLeft - gap);
+    const float shownLeft =
+        (importWidth > 0.0F) ? (statusLeft - gap - importWidth) : statusLeft;
+    draw_last_problem(height, pad, shownLeft - gap - pad);
   }
   ImGui::End();
 }

@@ -359,6 +359,9 @@ bool perform_scene_save() noexcept {
                       : "the scene cannot be saved while playing");
     return report_save_failure(session);
   }
+  if (!core::os_file_exists(session.document.path)) {
+    find_moved_document();
+  }
   if (!session.document.overwriteDiskConflict) {
     core::FileFingerprint onDisk{};
     const core::FileReadResult read =
@@ -387,6 +390,15 @@ bool perform_scene_save() noexcept {
   }
   mark_document_saved(session);
   return true;
+}
+
+void scene_document_follow_file(const char *path) noexcept {
+  SceneDocumentState &doc = editor_session().document;
+  if (!doc.hasPath || (path == nullptr)) {
+    return;
+  }
+  std::snprintf(doc.path, sizeof(doc.path), "%s", path);
+  set_display_name_from_path(doc, path);
 }
 
 bool scene_path_passes_jail_under(const char *path, const char *root) noexcept {

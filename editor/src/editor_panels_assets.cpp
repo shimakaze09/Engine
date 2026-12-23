@@ -10,6 +10,7 @@
 #include "editor_asset_labels.h"
 #include "editor_asset_move.h"
 #include "editor_asset_place.h"
+#include "editor_asset_refresh.h"
 #include "editor_asset_usages.h"
 #include "editor_commands.h"
 #include "editor_dialog.h"
@@ -759,9 +760,9 @@ constexpr float kToolbarButtons = 4.0F;
 constexpr float kToolbarButtonGap = 2.0F;
 
 /// The type filter button over the asset type list, on while a type is
-/// hidden, then the view, Refresh and Create. The index notices no change
-/// made outside the editor, so Refresh stays a visible button as well as a
-/// menu item.
+/// hidden, then the view, Refresh and Create. The editor looks for files
+/// changed outside it when its window gets the focus; Refresh is for one that
+/// changes while it has it.
 void draw_toolbar_buttons(ContentBrowserState &browser) noexcept {
   SymbolButton filter{};
   filter.id = "##type_filter";
@@ -788,10 +789,11 @@ void draw_toolbar_buttons(ContentBrowserState &browser) noexcept {
   SymbolButton refresh{};
   refresh.id = "##refresh";
   refresh.symbol = Symbol::Loop;
-  refresh.tooltip = "Refresh: look for files changed outside the editor";
+  refresh.tooltip = "Refresh: import files copied, moved or changed outside "
+                    "the editor. It also does so when you come back to it.";
   ImGui::SameLine(0.0F, editor_px(kToolbarButtonGap));
   if (symbol_button(refresh)) {
-    static_cast<void>(rebuild_asset_index());
+    request_asset_refresh();
   }
   ImGui::SameLine(0.0F, editor_px(kToolbarButtonGap));
   draw_create_button(browser);
@@ -911,7 +913,7 @@ void draw_assets_space_menu(const ContentBrowserState &browser) noexcept {
     draw_create_menu(browser.filter.folder);
     ImGui::Separator();
     if (menu_item(Symbol::Loop, "Refresh")) {
-      static_cast<void>(rebuild_asset_index());
+      request_asset_refresh();
     }
     ImGui::EndPopup();
   }
@@ -927,8 +929,8 @@ void draw_asset_browser_panel() noexcept {
                        ImGuiWindowFlags_NoScrollWithMouse)) {
     return;
   }
-  // Cold: only runs once per process (or on the explicit Refresh button),
-  // never per frame.
+  // Once at most: a project's first frame lists it before this one draws
+  // (update_project_assets).
   if (!asset_index_built()) {
     static_cast<void>(rebuild_asset_index());
   }

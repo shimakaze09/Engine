@@ -448,8 +448,7 @@ bool run_play_action(EditorAction action) noexcept {
 bool run_save() noexcept {
   const AssetDocumentRef asset = asset_document_save_target();
   if (asset.document != nullptr) {
-    return asset_document_save(*asset.document, *asset.history, asset.ops,
-                               false);
+    return save_editor_document(asset, false);
   }
   request_save_scene();
   return true;

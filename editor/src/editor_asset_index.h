@@ -129,6 +129,14 @@ std::uint64_t asset_index_generation() noexcept;
 /// when the index has no such entry.
 bool set_asset_index_labels(const char *osPath,
                             const content::AssetLabels &labels) noexcept;
+/// Lists the entry at `osPath` as having a picture of its own, once one was
+/// made, and bumps the generation. False when the index has no such entry.
+bool set_asset_index_pictured(const char *osPath) noexcept;
+/// Whether the browser hides the file called `filename` from authors: what
+/// the catalog hides (a dot-file), and the import metadata and cook
+/// bookkeeping beside the content, a mesh's cooked collision hull among it,
+/// as Unity hides .meta files and Godot hides .import files.
+bool is_hidden_from_index(const char *filename) noexcept;
 /// True once rebuild_asset_index has run at least once this process.
 bool asset_index_built() noexcept;
 /// Drops the index and its root so the next editor session walks afresh;

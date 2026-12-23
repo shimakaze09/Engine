@@ -35,6 +35,9 @@ engine_add_module_library(engine_editor
     src/editor_import_contents.cpp
     src/editor_asset_packer.cpp
     src/editor_reimport.cpp
+    src/editor_cook_output.cpp
+    src/editor_asset_imports.cpp
+    src/editor_asset_refresh.cpp
     src/editor_asset_move.cpp
     src/editor_asset_move_follow.cpp
     src/editor_asset_move_references.cpp

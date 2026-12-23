@@ -12,12 +12,13 @@
 
 #include "editor_asset_index.h"
 #include "editor_asset_packer.h"
+#include "editor_cook_output.h"
 #include "engine/content/asset_type_table.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
-#include "engine/renderer/shader_system.h"
 #include "engine/runtime/editor_asset_service.h"
 
 namespace engine::editor {
@@ -25,49 +26,6 @@ namespace engine::editor {
 namespace {
 
 constexpr const char *kLogChannel = "editor.reimport";
-
-/// The suffix a cook of `sourcePath` gives its primary output beside it,
-/// or nullptr when the path is not the source form of a type the packer
-/// cooks to such a file. A shader has none: it cooks through its manifest,
-/// every variant at once.
-const char *cooked_suffix(const char *sourcePath) noexcept {
-  const content::AssetClassification classification =
-      content::classify_asset_path(sourcePath);
-  const content::AssetTypeDescriptor &type =
-      content::asset_type_descriptor(classification.tag);
-  if (!classification.source ||
-      (type.policy != content::AssetSourcePolicy::Cooked) ||
-      (type.cookedSuffixCount == 0U)) {
-    return nullptr;
-  }
-  return type.cookedSuffixes[0];
-}
-
-/// Where a source never cooked before gets its primary output: a surface,
-/// the cooked index the shader system finds its programs by; any other,
-/// its own name with its type's cooked suffix. False when it has no
-/// extension or the result does not fit.
-bool default_output(const char *sourcePath, char *out,
-                    std::size_t size) noexcept {
-  if (cook_compiles_shaders(sourcePath)) {
-    return renderer::cooked_surface_index_path(sourcePath, out, size);
-  }
-  const char *suffix = cooked_suffix(sourcePath);
-  const char *slash = std::strrchr(sourcePath, '/');
-  const char *backslash = std::strrchr(sourcePath, '\\');
-  if ((slash == nullptr) || ((backslash != nullptr) && (backslash > slash))) {
-    slash = backslash;
-  }
-  const char *dot = std::strrchr(sourcePath, '.');
-  if ((suffix == nullptr) || (dot == nullptr) ||
-      ((slash != nullptr) && (dot < slash))) {
-    return false;
-  }
-  const int written =
-      std::snprintf(out, size, "%.*s%s", static_cast<int>(dot - sourcePath),
-                    sourcePath, suffix);
-  return (written > 0) && (static_cast<std::size_t>(written) < size);
-}
 
 /// The tools a cook of `sourcePath` runs, or the refusal naming the one
 /// that is missing.
@@ -104,8 +62,28 @@ void tell_failure(ReimportJob &job, const char *output,
                       job.source, job.message, sizeof(job.message));
 }
 
-/// Logs how `job` finished.
+/// Logs that `job`, whose source is new to the project, did not work. A
+/// texture without a picture still draws in the game, so that is a warning.
+void log_import_failure(const ReimportJob &job) noexcept {
+  const bool picture = job.purpose == ReimportPurpose::Picture;
+  char line[kReimportPathBytes + kReimportMessageBytes + 64U] = {};
+  std::snprintf(line, sizeof(line), "%s %s: %s",
+                picture ? "no picture could be made of" : "could not import",
+                job.asset, job.message);
+  core::log_message(picture ? core::LogLevel::Warning : core::LogLevel::Error,
+                    kLogChannel, line);
+}
+
+/// Logs how `job` finished. An import that worked is counted where it was
+/// asked for (editor_asset_imports.h), as a pack of a thousand would push
+/// everything else out of the Log.
 void log_finished(const ReimportJob &job) noexcept {
+  if (job.purpose != ReimportPurpose::Reimport) {
+    if (job.state == ReimportState::Failed) {
+      log_import_failure(job);
+    }
+    return;
+  }
   char line[kReimportPathBytes * 2U + kReimportMessageBytes + 64U] = {};
   if (job.state == ReimportState::Succeeded) {
     std::snprintf(line, sizeof(line), "reimported %s -> %s", job.source,
@@ -127,17 +105,29 @@ void log_finished(const ReimportJob &job) noexcept {
 
 bool is_reimportable(const char *sourcePath) noexcept {
   return cook_compiles_shaders(sourcePath) ||
-         (cooked_suffix(sourcePath) != nullptr);
+         (cooked_output_suffix(sourcePath) != nullptr);
+}
+
+bool can_picture(const char *sourcePath) noexcept {
+  if (content::classify_asset_path(sourcePath).tag !=
+      content::AssetTypeTag::Texture) {
+    return false;
+  }
+  const char *suffix = std::strrchr(sourcePath, '.');
+  return (suffix != nullptr) && !core::equals_ignoring_case(suffix, ".dds") &&
+         !core::equals_ignoring_case(suffix, ".ktx2");
 }
 
 std::expected<std::uint32_t, ReimportRefusal>
-ReimportQueue::request(const char *sourcePath) noexcept {
+ReimportQueue::request(const char *sourcePath,
+                       ReimportPurpose purpose) noexcept {
   if ((sourcePath == nullptr) || (sourcePath[0] == '\0') ||
       (std::strlen(sourcePath) >= kReimportPathBytes) ||
       !core::os_file_exists(sourcePath)) {
     return std::unexpected(ReimportRefusal::NoSuchSource);
   }
-  if (!is_reimportable(sourcePath)) {
+  if ((purpose == ReimportPurpose::Picture) ? !can_picture(sourcePath)
+                                            : !is_reimportable(sourcePath)) {
     return std::unexpected(ReimportRefusal::NotCookable);
   }
   const std::expected<PackerTools, ReimportRefusal> tools =
@@ -159,6 +149,7 @@ ReimportQueue::request(const char *sourcePath) noexcept {
   }
   *slot = ReimportJob{};
   slot->id = nextId_;
+  slot->purpose = purpose;
   nextId_ = (nextId_ == UINT32_MAX) ? 1U : (nextId_ + 1U);
   std::memcpy(slot->source, sourcePath, std::strlen(sourcePath) + 1U);
   std::memcpy(slot->asset, asset, sizeof(asset));
@@ -207,26 +198,38 @@ void ReimportQueue::start_next(std::uint64_t nowNs) noexcept {
   if (next == nullptr) {
     return;
   }
-  const std::expected<PackerTools, ReimportRefusal> tools =
-      find_cook_tools(next->source);
-  const bool placed =
-      runtime::editor_primary_output_os_path(next->source, next->output,
-                                             sizeof(next->output)) ||
-      default_output(next->source, next->output, sizeof(next->output));
-  if (!tools.has_value() || !placed ||
-      !child_.start(
-          PackerCommand(*tools, {next->source, next->output}).process())) {
+  if (!start(*next)) {
     next->state = ReimportState::Failed;
-    std::snprintf(next->message, sizeof(next->message), "%s",
-                  !tools.has_value() ? reimport_refusal_text(tools.error())
-                  : !placed          ? "no output path fits for this source"
-                                     : "the asset packer could not start");
     log_finished(*next);
     return;
   }
   next->state = ReimportState::Running;
   running_ = static_cast<std::size_t>(next - jobs_);
   runningSinceNs_ = nowNs;
+}
+
+bool ReimportQueue::start(ReimportJob &job) noexcept {
+  const std::expected<PackerTools, ReimportRefusal> tools =
+      find_cook_tools(job.source);
+  if (!tools.has_value()) {
+    std::snprintf(job.message, sizeof(job.message), "%s",
+                  reimport_refusal_text(tools.error()));
+    return false;
+  }
+  const bool picture = job.purpose == ReimportPurpose::Picture;
+  if (!picture && !cook_output_path(job.source, job.output, sizeof(job.output),
+                                    job.message, sizeof(job.message))) {
+    return false;
+  }
+  // The packer puts a texture's picture beside the output it is given, and a
+  // texture is its own.
+  const char *output = picture ? job.source : job.output;
+  if (!child_.start(PackerCommand(*tools, {job.source, output}).process())) {
+    std::snprintf(job.message, sizeof(job.message),
+                  "the asset packer could not start");
+    return false;
+  }
+  return true;
 }
 
 void ReimportQueue::finish_running(bool ended) noexcept {
@@ -249,11 +252,26 @@ void ReimportQueue::finish_running(bool ended) noexcept {
   log_finished(job);
   if (job.state == ReimportState::Succeeded) {
     log_packer_warnings(child_.output(), child_.output_size(), kLogChannel);
-    // A source cooked for the first time is referable at once. A refusal
-    // or identity conflict is logged by path; the cook itself succeeded.
-    static_cast<void>(runtime::editor_catalog_cook(job.output, nullptr, nullptr));
+    if (job.purpose != ReimportPurpose::Picture) {
+      take_in(job.output);
+    }
   }
   unreported_ = true;
+}
+
+void ReimportQueue::take_in(const char *output) noexcept {
+  if (takeIn_ != nullptr) {
+    takeIn_(output);
+    return;
+  }
+  // A refusal or an identity conflict is logged by path; the cook itself
+  // succeeded.
+  static_cast<void>(runtime::editor_catalog_cook(output, nullptr, nullptr));
+}
+
+void ReimportQueue::take_in_with(
+    void (*takeIn)(const char *output) noexcept) noexcept {
+  takeIn_ = takeIn;
 }
 
 void ReimportQueue::settle(std::uint64_t timeoutNs) noexcept {
@@ -294,6 +312,16 @@ void ReimportQueue::finish(std::uint64_t timeoutNs) noexcept {
     job = ReimportJob{};
   }
   unreported_ = false;
+}
+
+bool ReimportQueue::idle() const noexcept {
+  for (const ReimportJob &job : jobs_) {
+    if ((job.id != 0U) && ((job.state == ReimportState::Queued) ||
+                           (job.state == ReimportState::Running))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 const ReimportJob *ReimportQueue::find(std::uint32_t id) const noexcept {

@@ -1512,8 +1512,10 @@ instance's own member; one to an entity outside the prefab is left
 empty with a Warning. Duplicate and Paste remap the same references
 onto the copies, keep one to an entity that was not copied, and empty
 it in a paste into another document
-(`engine_unit_editor_duplicate_entity`, `engine_unit_editor_entity_clipboard`). A model places the mesh cooked from it,
-and a skinned
+(`engine_unit_editor_duplicate_entity`, `engine_unit_editor_entity_clipboard`).
+A model places the mesh cooked from it, wherever that is; one with no
+mesh yet is refused, and the Log says whether its import is still to come
+or why it failed (`engine_integration_editor_asset_import`). A skinned
 mesh plays the animation controller in its folder that drives its
 skeleton, when exactly one does (`engine_unit_editor_asset_place`).
 
@@ -1567,6 +1569,12 @@ before the stamp, opens (`engine_unit_project_document`,
 The scripting surface is still evolving. Some APIs are generated from annotated accessors, while the hand-written surface lives in domain binding translation units under `scripting/src/` (entity lifecycle, body, mesh/material, physics, lights, camera, audio, input, timers, coroutines, and more).
 
 ## Assets and mesh conversion
+
+Copy a file into the project's asset folder with any program, and the editor imports it when its window gets the focus back, as Unity and Godot do. It waits until the folder has been still for a moment, so a copy still under way is left to finish; Refresh in the Assets panel takes the folder in at once, and tries again what failed (`engine_integration_editor_asset_settle`). Each new file and folder gets a `.meta` beside it that holds its identity, so a material or a scene can use it straight away. The asset packer then cooks each model and surface that was never cooked, and makes the picture of each texture whose tile has none, in the background and one at a time (`engine_integration_editor_asset_import`), while the status bar names the one it is on and counts the others (`engine_unit_editor_chrome`). An import that fails is reported once in the Log with the reason, which the Inspector shows too (`engine_unit_editor_asset_details`) and which names the `.bin` a `.gltf` was copied without; it is tried again when the source, its import settings or a file beside it changes. Of two sources that cook to one name, such as `coin.gltf` and `coin.glb`, the first keeps it, and the Log says to rename one. A copy made together with its `.meta` has the original's identity: the Log names both, neither is cooked over the other's files, and once the copy's `.meta` is deleted, Refresh makes it an asset of its own. A folder that cannot be read is named in the Log and left as it is, and everything beside it is imported (`engine_unit_project_assets`). Nothing is imported by itself while the scene plays. Opening a project imports what in it never was.
+
+A file moved or renamed outside the editor together with its `.meta` keeps its identity, even when files took one another's names: what references it still finds it, and what the editor has open, selected or listed follows it, unsaved changes included (`engine_unit_project_assets`, `engine_integration_editor_outside_move`). Save writes such a file where it is now, even before the editor has noticed that it moved. A model renamed there keeps what it was cooked to under the old name, also when it is cooked again, until the editor renames both; one renamed together with everything it was cooked to is cooked under its new name, and each of those files is still the asset it was (`engine_integration_editor_asset_import`, `engine_integration_asset_packer_renamed_source`). What names a file by its path, as a scene names a script, is rewritten only by the editor's own **Move To...** and **Rename...**, below.
+
+`asset_refresh` takes the folder in for an agent and returns how many sources are left to import, and `asset_import_status` returns `importing`, `paused`, `no_packer` or `idle`, with the counts and why each source that failed did. `asset_packer --init-meta <folder>` writes the missing `.meta` files from the command line (`engine_unit_asset_identification`).
 
 Selecting a model source also lists its Contents in the Inspector: every mesh and primitive the file holds beside the cooked `.mesh` the cook made of it, or "Not imported", with its material and the reason on hover, and the model prefab. The cook records this in the primary output's `.cookmeta` for a source of more than one primitive (`engine_integration_asset_packer_source_contents`, `engine_unit_source_contents`), since the editor cannot read a model format itself; it is read once per selection, and `import_contents <path>` prints it for an agent (`engine_unit_editor_import_contents`).
 

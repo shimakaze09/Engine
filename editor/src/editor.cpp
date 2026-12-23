@@ -86,6 +86,7 @@
 #include "editor_panels_viewport.h"
 #include "editor_asset_create.h"
 #include "editor_asset_move.h"
+#include "editor_asset_refresh.h"
 #include "editor_play_mode.h"
 #include "editor_play_recording.h"
 #include "editor_preferences.h"
@@ -167,6 +168,7 @@ void register_editor_console_commands() noexcept {
   static_cast<void>(register_import_contents_command());
   static_cast<void>(register_asset_create_command());
   static_cast<void>(register_reimport_commands(&editor_session().reimport));
+  static_cast<void>(register_asset_refresh_commands());
   static_cast<void>(register_asset_move_command(&editor_session().reimport));
   static_cast<void>(register_selection_commands());
   static_cast<void>(register_action_commands());
@@ -263,6 +265,8 @@ void shutdown_editor() noexcept {
   stop_audio_preview();
   // A cook ended part way would leave its outputs and stamp out of step.
   editor_session().reimport.finish(kReimportShutdownWaitNs);
+  editor_session().imports.reset();
+  editor_session().assetRefresh = AssetRefreshState{};
   // Clean unless the run is ending on a fatal: the quit prompt has
   // already settled unsaved changes.
   autosave_end_session();
@@ -337,6 +341,9 @@ void begin_imgui_frame() noexcept {
 }
 
 void present_loading_screen(runtime::LoadingStage stage) noexcept {
+  if (stage == runtime::LoadingStage::Assets) {
+    note_assets_before_opening();
+  }
   if (loading_screen_shown()) {
     // The back buffer follows the window here, as a frame's begin makes it
     // follow, so the splash is drawn at the splash's own size.
@@ -365,12 +372,7 @@ void editor_new_frame() noexcept {
   }
   scene_document_open_startup_scene();
   static_cast<void>(autosave_tick(core::platform_ticks_ns()));
-  if (editor_session().reimport.update(core::platform_ticks_ns())) {
-    // What the cook wrote: new sub-assets for the Assets panel, and the
-    // contents its record lists.
-    invalidate_source_contents_cache();
-    static_cast<void>(rebuild_asset_index());
-  }
+  update_project_assets(core::platform_ticks_ns());
   scene_document_update_window_title();
 
   // Between frames, so a theme, accent or interface scale chosen last frame
@@ -424,6 +426,8 @@ void editor_process_event(const core::PlatformEvent &event) noexcept {
     editor_session().sceneMouseDeltaY += event.deltaY;
   } else if (event.kind == core::PlatformEventKind::WindowFocusLost) {
     editor_session().sceneFocusLost = true;
+  } else if (event.kind == core::PlatformEventKind::WindowFocusGained) {
+    look_for_asset_changes();
   }
 
   // Otherwise only the native event is read here: the ImGui SDL3 backend

@@ -127,7 +127,9 @@ void asset_document_close(AssetDocument &document, CommandHistory &history,
 /// `overwrite`, refuses with diskConflict set and the file untouched when
 /// the file changed on disk since it was opened, reloaded or last saved;
 /// then writes it and marks the document saved. False on refusal or a
-/// failed write, with lastSaveError naming why.
+/// failed write, with lastSaveError naming why. An author's Save goes through
+/// save_editor_document (editor_asset_documents.h), which first finds a file
+/// that moved.
 bool asset_document_save(AssetDocument &document, const CommandHistory &history,
                          const AssetDocumentOps &ops, bool overwrite) noexcept;
 

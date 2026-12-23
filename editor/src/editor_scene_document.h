@@ -65,6 +65,11 @@ bool perform_scene_save() noexcept;
 /// if the written file had been opened.
 bool perform_scene_save_as(const char *path) noexcept;
 
+/// Makes `path` the document's own, after its file went there outside the
+/// editor: what is unsaved stays unsaved, and Save writes there. No-op for an
+/// untitled document. `path` fits, as every path the document takes does.
+void scene_document_follow_file(const char *path) noexcept;
+
 /// True when `path`'s parent directory resolves inside `root` — the
 /// stand-in project jail until true project roots exist. Pure/
 /// testable core behind scene_path_passes_jail().
