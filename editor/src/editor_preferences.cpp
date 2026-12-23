@@ -1,35 +1,34 @@
-// Implements the editor preferences declared in editor_preferences.h: an
-// ImGui settings section named [EnginePreferences][Editor] holding one
-// key=value line per preference, the main window's geometry restored from
-// it, and the window that edits them.
+// Implements the pages that edit the editor's preferences and the window
+// that shows them (editor_preferences.h).
 
 #include "editor_preferences.h"
 
 #include "editor_autosave.h"
+#include "editor_facet_combos.h"
 #include "editor_facet_controls.h"
-#include "editor_panels_diagnostics.h"
-
+#include "editor_facet_menus.h"
+#include "editor_facet_properties.h"
+#include "editor_facet_tooltip.h"
+#include "editor_inspector_widgets.h"
+#include "editor_look.h"
+#include "editor_panel_windows.h"
+#include "editor_preference_store.h"
 #include "editor_scene_query.h"
 #include "editor_session.h"
+#include "editor_settings_pages.h"
 #include "editor_shortcuts.h"
 #include "editor_theme.h"
 #include "editor_window_frame.h"
 
 #include <algorithm>
-#include <cctype>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <iterator>
-#include <system_error>
 
 #include "engine/core/cvar.h"
-#include "engine/core/logging.h"
-#include "engine/core/platform.h"
-#include "engine/core/text_parse.h"
+#include "engine/core/string_util.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -37,235 +36,23 @@ namespace engine::editor {
 
 namespace {
 
-constexpr const char *kCjkFontCvar = "editor.cjk_font";
 constexpr const char *kShowPreferencesCvar = "editor.show_preferences";
-constexpr const char *kSectionType = "EnginePreferences";
-constexpr const char *kCjkFontKey = "CjkFont=";
-constexpr const char *kWindowSizeKey = "WindowSize=";
-constexpr const char *kWindowMaximizedKey = "WindowMaximized=";
-/// A rebound shortcut: Shortcut.<action id>=<chord>, one line per action
-/// whose chords differ from the default.
-constexpr const char *kShortcutKey = "Shortcut.";
-/// Which axes the move and rotate handles follow: World or Local.
-constexpr const char *kGizmoSpaceKey = "GizmoSpace=";
-/// Whether the Scene view draws its reference grid: 1 or 0.
-constexpr const char *kShowGridKey = "ShowGrid=";
-/// Whether the stats overlay (r_showStats) is shown: 1 or 0.
-constexpr const char *kShowStatsKey = "ShowStats=";
-/// The Scene camera's fly speed in metres per second.
-constexpr const char *kCameraSpeedKey = "CameraSpeed=";
-/// The Scene view's icon size, a multiple of the UI scale's.
-constexpr const char *kIconScaleKey = "IconScale=";
-/// Minutes between autosaves of an unsaved scene; 0 is off.
-constexpr const char *kAutosaveMinutesKey = "AutosaveMinutes=";
 
-/// The geometry the layout file stored, and whether it waits to be
-/// applied.
-core::WindowGeometry g_storedGeometry{};
-bool g_geometryPending = false;
-
-char g_loadedCjkFont[512] = {};
-/// The path being edited in the window, seeded from the cvar when the
-/// window opens.
-char g_fontDraft[512] = {};
-bool g_draftSeeded = false;
-
-void *read_open(ImGuiContext *, ImGuiSettingsHandler *,
-                const char *name) noexcept {
-  // One section; any non-null entry token lets ImGui route its lines here.
-  return (std::strcmp(name, "Editor") == 0) ? static_cast<void *>(&g_fontDraft)
-                                            : nullptr;
-}
-
-/// Before the layout file is read: nothing staged yet.
-void read_init(ImGuiContext *, ImGuiSettingsHandler *) noexcept {
-  begin_stored_shortcuts();
-}
-
-/// After it is read: the stored bindings apply together, so their
-/// conflicts are judged on the final table (see commit_stored_shortcuts).
-void apply_all(ImGuiContext *, ImGuiSettingsHandler *) noexcept {
-  commit_stored_shortcuts();
-}
-
-/// Reads a stored positive number: the whole token, no leading space, no
-/// overflow, finite and above zero.
-bool parse_positive_float(const char *value, float *out) noexcept {
-  float parsed = 0.0F;
-  if (!core::parse_float_token(value, &parsed) || (parsed <= 0.0F)) {
-    return false;
-  }
-  *out = parsed;
-  return true;
-}
-
-void read_line(ImGuiContext *, ImGuiSettingsHandler *, void *,
-               const char *line) noexcept {
-  const std::size_t shortcutKeyLength = std::strlen(kShortcutKey);
-  if (std::strncmp(line, kShortcutKey, shortcutKeyLength) == 0) {
-    const char *id = line + shortcutKeyLength;
-    const char *equals = std::strchr(id, '=');
-    char idBuffer[64] = {};
-    const std::size_t idLength =
-        (equals != nullptr) ? static_cast<std::size_t>(equals - id) : 0U;
-    if ((idLength == 0U) || (idLength >= sizeof(idBuffer))) {
-      core::log_message(core::LogLevel::Warning, "editor",
-                        "stored shortcut line without an action id ignored");
-      return;
-    }
-    std::memcpy(idBuffer, id, idLength);
-    static_cast<void>(stage_stored_shortcut(idBuffer, equals + 1));
-    return;
-  }
-  const std::size_t spaceKeyLength = std::strlen(kGizmoSpaceKey);
-  if (std::strncmp(line, kGizmoSpaceKey, spaceKeyLength) == 0) {
-    const char *value = line + spaceKeyLength;
-    if (std::strcmp(value, "World") == 0) {
-      editor_session().gizmoWorldSpace = true;
-    } else if (std::strcmp(value, "Local") == 0) {
-      editor_session().gizmoWorldSpace = false;
-    } else {
-      core::log_message(core::LogLevel::Warning, "editor",
-                        "stored GizmoSpace is neither World nor Local; "
-                        "ignored");
-    }
-    return;
-  }
-  const std::size_t speedKeyLength = std::strlen(kCameraSpeedKey);
-  if (std::strncmp(line, kCameraSpeedKey, speedKeyLength) == 0) {
-    float speed = 0.0F;
-    if (parse_positive_float(line + speedKeyLength, &speed)) {
-      editor_session().editorCamera.flySpeed = std::clamp(
-          speed, EditorCamera::kMinFlySpeed, EditorCamera::kMaxFlySpeed);
-    } else {
-      core::log_message(core::LogLevel::Warning, "editor",
-                        "stored CameraSpeed is not a positive number; "
-                        "ignored");
-    }
-    return;
-  }
-  const std::size_t iconKeyLength = std::strlen(kIconScaleKey);
-  if (std::strncmp(line, kIconScaleKey, iconKeyLength) == 0) {
-    float scale = 0.0F;
-    if (parse_positive_float(line + iconKeyLength, &scale)) {
-      editor_session().iconScale =
-          std::clamp(scale, kMinSceneIconScale, kMaxSceneIconScale);
-    } else {
-      core::log_message(core::LogLevel::Warning, "editor",
-                        "stored IconScale is not a positive number; "
-                        "ignored");
-    }
-    return;
-  }
-  const std::size_t autosaveKeyLength = std::strlen(kAutosaveMinutesKey);
-  if (std::strncmp(line, kAutosaveMinutesKey, autosaveKeyLength) == 0) {
-    const char *value = line + autosaveKeyLength;
-    const char *valueEnd = value + std::strlen(value);
-    int minutes = 0;
-    const std::from_chars_result parsed =
-        std::from_chars(value, valueEnd, minutes);
-    if ((parsed.ec == std::errc{}) && (parsed.ptr == valueEnd) &&
-        (minutes >= 0) && (minutes <= kMaxAutosaveMinutes)) {
-      set_autosave_minutes(minutes);
-    } else {
-      core::log_message(core::LogLevel::Warning, "editor",
-                        "stored AutosaveMinutes is not 0 to 60; ignored");
-    }
-    return;
-  }
-  const std::size_t statsKeyLength = std::strlen(kShowStatsKey);
-  if (std::strncmp(line, kShowStatsKey, statsKeyLength) == 0) {
-    const char *value = line + statsKeyLength;
-    if ((value[0] == '0' || value[0] == '1') && (value[1] == '\0')) {
-      static_cast<void>(core::cvar_set_bool(kShowStatsCvar, value[0] == '1'));
-    } else {
-      core::log_message(core::LogLevel::Warning, "editor",
-                        "stored ShowStats is neither 0 nor 1; ignored");
-    }
-    return;
-  }
-  const std::size_t gridKeyLength = std::strlen(kShowGridKey);
-  if (std::strncmp(line, kShowGridKey, gridKeyLength) == 0) {
-    const char *value = line + gridKeyLength;
-    if ((value[0] == '0' || value[0] == '1') && (value[1] == '\0')) {
-      editor_session().showGrid = value[0] == '1';
-    } else {
-      core::log_message(core::LogLevel::Warning, "editor",
-                        "stored ShowGrid is neither 0 nor 1; ignored");
-    }
-    return;
-  }
-  const std::size_t keyLength = std::strlen(kCjkFontKey);
-  if (std::strncmp(line, kCjkFontKey, keyLength) == 0) {
-    static_cast<void>(core::cvar_set_string(kCjkFontCvar, line + keyLength));
-    return;
-  }
-  const std::size_t sizeKeyLength = std::strlen(kWindowSizeKey);
-  const std::size_t maximizedKeyLength = std::strlen(kWindowMaximizedKey);
-  const char *const end = line + std::strlen(line);
-  if (std::strncmp(line, kWindowSizeKey, sizeKeyLength) == 0) {
-    // WindowSize=<width>x<height>, both positive, nothing after.
-    int width = 0;
-    int height = 0;
-    const std::from_chars_result w =
-        std::from_chars(line + sizeKeyLength, end, width);
-    if ((w.ec != std::errc{}) || (w.ptr == end) || (*w.ptr != 'x')) {
-      return;
-    }
-    const std::from_chars_result h = std::from_chars(w.ptr + 1, end, height);
-    if ((h.ec == std::errc{}) && (h.ptr == end) && (width > 0) &&
-        (height > 0)) {
-      g_storedGeometry.width = width;
-      g_storedGeometry.height = height;
-      g_geometryPending = true;
-    }
-  } else if (std::strncmp(line, kWindowMaximizedKey, maximizedKeyLength) == 0) {
-    int maximized = 0;
-    const std::from_chars_result m =
-        std::from_chars(line + maximizedKeyLength, end, maximized);
-    if ((m.ec == std::errc{}) && (m.ptr == end)) {
-      g_storedGeometry.maximized = (maximized != 0);
-    }
-  }
-}
-
-void write_all(ImGuiContext *, ImGuiSettingsHandler *handler,
-               ImGuiTextBuffer *buffer) noexcept {
-  buffer->appendf("[%s][Editor]\n", handler->TypeName);
-  buffer->appendf("%s%s\n", kCjkFontKey,
-                  core::cvar_get_string(kCjkFontCvar, ""));
-  // The live window's geometry; without a window (a headless run) the one
-  // that was read is carried through, so such a run never forgets it.
-  core::WindowGeometry geometry{};
-  if (!core::platform_window_geometry(&geometry) || (geometry.width <= 0) ||
-      (geometry.height <= 0)) {
-    geometry = g_storedGeometry;
-  }
-  if ((geometry.width > 0) && (geometry.height > 0)) {
-    buffer->appendf("%s%dx%d\n", kWindowSizeKey, geometry.width,
-                    geometry.height);
-    buffer->appendf("%s%d\n", kWindowMaximizedKey, geometry.maximized ? 1 : 0);
-  }
-  buffer->appendf("%s%s\n", kGizmoSpaceKey,
-                  editor_session().gizmoWorldSpace ? "World" : "Local");
-  buffer->appendf("%s%d\n", kShowGridKey, editor_session().showGrid ? 1 : 0);
-  buffer->appendf("%s%d\n", kShowStatsKey,
-                  core::cvar_get_bool(kShowStatsCvar, false) ? 1 : 0);
-  buffer->appendf("%s%.9g\n", kCameraSpeedKey,
-                  static_cast<double>(editor_session().editorCamera.flySpeed));
-  buffer->appendf("%s%.9g\n", kIconScaleKey,
-                  static_cast<double>(editor_session().iconScale));
-  buffer->appendf("%s%d\n", kAutosaveMinutesKey, autosave_minutes());
-  for (std::size_t i = 0U; i < editor_shortcut_count(); ++i) {
-    const EditorShortcut &row = editor_shortcut_at(i);
-    char chord[40] = {};
-    if (editor_action_rebound(row.action) &&
-        format_key_chord(row.chord, chord, sizeof(chord))) {
-      buffer->appendf("%s%s=%s\n", kShortcutKey, row.id, chord);
-    }
-  }
-  buffer->append("\n");
-}
+/// What the pages hold between frames.
+struct PreferencesState final {
+  /// The page shown, kept while the editor runs.
+  std::size_t page = 0U;
+  /// The font path being typed, seeded from the cvar when the pages open.
+  char fontDraft[512] = {};
+  bool draftSeeded = false;
+  /// What the Keyboard page's list is cut down to.
+  char shortcutQuery[64] = {};
+  /// Why the last shortcut pressed was refused, and the action it was
+  /// pressed for.
+  char refusal[128] = {};
+  EditorAction refused = EditorAction::Count;
+};
+PreferencesState g_state{};
 
 /// The key a capture takes: the first keyboard key other than a modifier
 /// pressed this frame, or ImGuiKey_None. Mouse buttons and gamepad keys
@@ -285,15 +72,37 @@ ImGuiKey captured_key() noexcept {
   return ImGuiKey_None;
 }
 
-/// Ends a chord capture the window no longer has focus for, or binds the
-/// chord just pressed; a chord another action holds, or a key that cannot
-/// be bound, is refused and named in `refusal`.
-void take_captured_chord(char *refusal, std::size_t size) noexcept {
+/// Binds `chord` to `action`, or keeps why it cannot be for its row.
+void bind_captured_chord(EditorAction action, ImGuiKeyChord chord) noexcept {
+  EditorAction conflict = EditorAction::Count;
+  if (rebind_editor_action(action, chord, &conflict)) {
+    ImGui::MarkIniSettingsDirty();
+    return;
+  }
+  g_state.refused = action;
+  if (conflict != EditorAction::Count) {
+    // The action's name, without the "..." its menu item ends in.
+    const char *label = editor_shortcut(conflict).label;
+    const auto length = static_cast<int>(std::strcspn(label, "."));
+    std::snprintf(g_state.refusal, sizeof(g_state.refusal),
+                  "%.*s already uses that shortcut.", length, label);
+  } else {
+    std::snprintf(g_state.refusal, sizeof(g_state.refusal),
+                  "That key cannot be a shortcut.");
+  }
+}
+
+/// Ends a capture whose keys go elsewhere now, to another window or into a
+/// field being typed in, or gives its action the chord just pressed. Escape
+/// and a second click on the row cancel it too, so a capture never takes a
+/// key meant for something else.
+void take_captured_chord() noexcept {
   const EditorAction capturing = shortcut_capture_target();
   if (capturing == EditorAction::Count) {
     return;
   }
-  if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+  if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) ||
+      ImGui::GetIO().WantTextInput) {
     end_shortcut_capture();
     return;
   }
@@ -302,77 +111,126 @@ void take_captured_chord(char *refusal, std::size_t size) noexcept {
     return;
   }
   if (key != ImGuiKey_Escape) {
-    const ImGuiKeyChord chord =
-        static_cast<ImGuiKeyChord>(ImGui::GetIO().KeyMods) | key;
-    EditorAction conflict = EditorAction::Count;
-    if (rebind_editor_action(capturing, chord, &conflict)) {
-      refusal[0] = '\0';
-      ImGui::MarkIniSettingsDirty();
-    } else if (conflict != EditorAction::Count) {
-      std::snprintf(refusal, size, "That chord is %s's.",
-                    editor_shortcut(conflict).label);
-    } else {
-      std::snprintf(refusal, size, "That key cannot be bound.");
-    }
+    bind_captured_chord(
+        capturing, static_cast<ImGuiKeyChord>(ImGui::GetIO().KeyMods) | key);
   }
   end_shortcut_capture();
 }
 
-/// One action's row: its label, and its chord as a button that starts or
-/// ends a capture, with Remove Shortcut on its context menu.
-void draw_shortcut_row(const EditorShortcut &row, char *refusal) noexcept {
-  ImGui::TableNextRow();
-  ImGui::TableNextColumn();
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted(row.label);
-  ImGui::TableNextColumn();
-  ImGui::PushID(row.id);
+/// One action's row: its label, and its shortcut as a field that a click
+/// starts or ends a capture in, with Remove Shortcut on its context menu
+/// and, under it, why the last one pressed for it was refused.
+void draw_shortcut_row(const EditorShortcut &row) noexcept {
+  constexpr float kFieldWidth = 180.0F;
+  begin_property(row.label);
   const bool capturing = shortcut_capture_target() == row.action;
-  const char *shown =
-      capturing ? "Press a chord..." : editor_shortcut_text(row.action);
-  if (ImGui::Button((shown[0] != '\0') ? shown : "(none)")) {
+  const char *text = editor_shortcut_text(row.action);
+  const bool none = !capturing && (text[0] == '\0');
+  const ImVec4 ink = capturing
+                         ? theme_tone_color(ThemeTone::Info)
+                         : (none ? theme_tone_color(ThemeTone::Tertiary)
+                                 : ImGui::GetStyleColorVec4(ImGuiCol_Text));
+  ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0F, 0.5F));
+  ImGui::PushStyleColor(ImGuiCol_Text, ink);
+  char shown[64] = {};
+  std::snprintf(shown, sizeof(shown), "%s###shortcut",
+                capturing ? "Press the new keys" : (none ? "None" : text));
+  const float room = ImGui::GetContentRegionAvail().x;
+  const bool pressed = ImGui::Button(
+      shown, ImVec2(std::min(room, editor_px(kFieldWidth)), 0.0F));
+  ImGui::PopStyleColor();
+  ImGui::PopStyleVar();
+  show_item_tooltip("%s", capturing ? "Escape keeps the shortcut it has"
+                                    : "Click, then press the new keys");
+  if (pressed) {
+    g_state.refused = EditorAction::Count;
     if (capturing) {
       end_shortcut_capture();
     } else {
       begin_shortcut_capture(row.action);
     }
-    refusal[0] = '\0';
   }
-  if (ImGui::BeginPopupContextItem("binding_menu")) {
-    if (ImGui::MenuItem("Remove Shortcut", nullptr, false, row.chord != 0) &&
+  if (begin_row_menu("binding_menu")) {
+    if (menu_item(Symbol::Close, "Remove Shortcut", nullptr, false,
+                  row.chord != 0) &&
         rebind_editor_action(row.action, 0, nullptr)) {
       ImGui::MarkIniSettingsDirty();
     }
     ImGui::EndPopup();
   }
-  ImGui::PopID();
+  end_property();
+  if (g_state.refused == row.action) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s",
+                       g_state.refusal);
+  }
 }
 
-/// The Shortcuts section: every action's chord, rebound by clicking it and
-/// pressing the new one, or removed from its context menu. Escape,
-/// clicking it again or leaving the window cancels, so a capture never
-/// outlives the window's focus and swallows keys meant elsewhere. A chord
-/// another action holds is refused and named.
-void draw_shortcut_bindings() noexcept {
-  static char s_refusal[128] = {};
-  take_captured_chord(s_refusal, sizeof(s_refusal));
-  begin_card();
-  if (ImGui::BeginTable("shortcuts", 2,
-                        ImGuiTableFlags_RowBg |
-                            ImGuiTableFlags_SizingFixedFit)) {
-    for (std::size_t i = 0U; i < editor_shortcut_count(); ++i) {
-      draw_shortcut_row(editor_shortcut_at(i), s_refusal);
+/// The group `row` is listed in, the first word of its id ("file.save"):
+/// writes it with a capital into `out`.
+void shortcut_group(const EditorShortcut &row, char *out,
+                    std::size_t capacity) noexcept {
+  const char *dot = std::strchr(row.id, '.');
+  const int length = (dot != nullptr) ? static_cast<int>(dot - row.id)
+                                      : static_cast<int>(std::strlen(row.id));
+  std::snprintf(out, capacity, "%.*s", length, row.id);
+  out[0] = core::ascii_upper(out[0]);
+}
+
+/// Whether `row`'s action or its shortcut holds what is searched for.
+bool shortcut_matches(const EditorShortcut &row) noexcept {
+  const char *query = g_state.shortcutQuery;
+  return (query[0] == '\0') || core::contains_ignoring_case(row.label, query) ||
+         core::contains_ignoring_case(editor_shortcut_text(row.action), query);
+}
+
+/// Every shortcut that matches the search, a card for each group.
+void draw_shortcut_groups() noexcept {
+  char group[24] = {};
+  for (std::size_t i = 0U; i < editor_shortcut_count(); ++i) {
+    const EditorShortcut &row = editor_shortcut_at(i);
+    if (!shortcut_matches(row)) {
+      continue;
     }
-    ImGui::EndTable();
+    char next[24] = {};
+    shortcut_group(row, next, sizeof(next));
+    if (std::strcmp(group, next) != 0) {
+      if (group[0] != '\0') {
+        end_card();
+      }
+      std::snprintf(group, sizeof(group), "%s", next);
+      page_heading(group);
+      begin_card();
+    }
+    draw_shortcut_row(row);
   }
-  if (s_refusal[0] != '\0') {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s", s_refusal);
+  if (group[0] != '\0') {
+    end_card();
+  } else {
+    quiet_note("No action or shortcut matches the search.");
   }
-  if (ImGui::Button("Restore defaults")) {
+}
+
+/// The Keyboard page: every action's shortcut, changed by clicking it and
+/// pressing the new keys, under a search and the way back to the defaults.
+void draw_shortcut_bindings() noexcept {
+  take_captured_chord();
+  constexpr const char *kRestore = "Restore Defaults";
+  const ImGuiStyle &style = ImGui::GetStyle();
+  const float restore =
+      ImGui::CalcTextSize(kRestore).x + (style.FramePadding.x * 2.0F);
+  const float room =
+      ImGui::GetContentRegionAvail().x - restore - style.ItemSpacing.x;
+  static_cast<void>(search_field(
+      "##shortcut_search", "Search", g_state.shortcutQuery,
+      sizeof(g_state.shortcutQuery), std::max(room, editor_px(80.0F))));
+  ImGui::SameLine();
+  if (ImGui::Button(kRestore)) {
+    g_state.refused = EditorAction::Count;
     reset_editor_shortcuts();
     ImGui::MarkIniSettingsDirty();
   }
-  end_card();
+  show_item_tooltip("Puts every shortcut back to the one it came with");
+  draw_shortcut_groups();
 }
 
 /// A theme as a card with a small picture of the editor in its colours,
@@ -422,26 +280,8 @@ bool theme_card(const char *label, EditorTheme theme, float width) noexcept {
   return clicked;
 }
 
-/// The Appearance page: the theme as cards, then the window frame and the
-/// accent. Each sets its cvar, and the style repaints on the next frame
-/// (refresh_editor_theme), which also keeps the choice in the layout file.
-void draw_appearance() noexcept {
-  const EditorTheme theme = current_editor_theme();
-  const float gap = editor_px(10.0F);
-  const float cardWidth =
-      std::min(editor_px(220.0F), (ImGui::GetContentRegionAvail().x - gap) * 0.5F);
-  if (theme_card("Dark", EditorTheme::Dark, cardWidth)) {
-    static_cast<void>(core::cvar_set_string(
-        "editor.theme", editor_theme_name(EditorTheme::Dark)));
-  }
-  ImGui::SameLine(0.0F, gap);
-  if (theme_card("Light", EditorTheme::Light, cardWidth)) {
-    static_cast<void>(core::cvar_set_string(
-        "editor.theme", editor_theme_name(EditorTheme::Light)));
-  }
-  ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
-  begin_card();
-  draw_window_frame_preference();
+/// The accents as swatches, the one in use ringed.
+void draw_accent_row(EditorTheme theme) noexcept {
   constexpr const char *kAccentLabels[kEditorAccentCount] = {"Iris", "Ocean",
                                                              "Jade", "Ember"};
   begin_property("Accent");
@@ -460,7 +300,7 @@ void draw_appearance() noexcept {
       static_cast<void>(
           core::cvar_set_string("editor.accent", editor_accent_name(accent)));
     }
-    ImGui::SetItemTooltip("%s", kAccentLabels[i]);
+    show_item_tooltip("%s", kAccentLabels[i]);
     if (accent == current_editor_accent()) {
       // The chosen swatch carries a ring in the text colour, outside its
       // edge so the swatch itself stays the accent.
@@ -476,71 +316,121 @@ void draw_appearance() noexcept {
     ImGui::PopID();
   }
   end_property();
-  end_card();
 }
 
-/// The Font page: the CJK face in use, and the file to use next time.
-void draw_font_section() noexcept {
-  begin_card();
-  ImGui::TextWrapped("In use for Chinese and Japanese text: %s",
-                     (g_loadedCjkFont[0] != '\0') ? g_loadedCjkFont : "none");
-  begin_property("Font file");
-  ImGui::InputTextWithHint(kPropertyValueId, "empty uses the bundled face",
-                           g_fontDraft, sizeof(g_fontDraft));
-  if (ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("A .ttf, .ttc or .otf file with the characters "
-                      "your project uses");
+/// How large the interface is drawn, over the display's own scale. A list
+/// of steps rather than a slider, whose track would move under the pointer
+/// as it took effect.
+void draw_interface_scale_row() noexcept {
+  constexpr int kPercents[] = {75, 90, 100, 110, 125, 150, 175, 200};
+  const int current = static_cast<int>(std::lround(interface_scale() * 100.0F));
+  char label[16] = {};
+  std::snprintf(label, sizeof(label), "%d%%", current);
+  begin_property("Interface Scale");
+  cap_value_width(kChoiceWidth);
+  if (begin_combo(kPropertyValueId, label)) {
+    for (const int percent : kPercents) {
+      std::snprintf(label, sizeof(label), "%d%%", percent);
+      if (choice_item(label, percent == current)) {
+        set_interface_scale(static_cast<float>(percent) / 100.0F);
+      }
+    }
+    ImGui::EndCombo();
   }
+  show_item_tooltip("Size of the editor's text and controls, over the "
+                    "scale the display is set to");
   end_property();
+}
+
+/// The font Chinese and Japanese text is in, and the file to use next time.
+void draw_cjk_font() noexcept {
+  begin_card(CardRows::Apart);
+  const char *loaded = loaded_cjk_font();
+  const char *name = loaded;
+  for (const char *at = loaded; *at != '\0'; ++at) {
+    name = ((*at == '/') || (*at == '\\')) ? (at + 1) : name;
+  }
+  if (loaded[0] != '\0') {
+    text_row("In Use", name, loaded);
+  } else {
+    text_row("In Use", "None");
+  }
+  begin_property("Font File");
+  ImGui::InputTextWithHint(kPropertyValueId, "The bundled font",
+                           g_state.fontDraft, sizeof(g_state.fontDraft));
+  show_item_tooltip("A .ttf, .ttc or .otf file with the characters your "
+                    "project uses");
+  end_property();
+  begin_value_row("##font_buttons");
   if (ImGui::Button("Apply")) {
-    static_cast<void>(core::cvar_set_string(kCjkFontCvar, g_fontDraft));
+    choose_cjk_font(g_state.fontDraft);
     ImGui::MarkIniSettingsDirty();
   }
   ImGui::SameLine();
-  if (ImGui::Button("Use bundled")) {
-    g_fontDraft[0] = '\0';
-    static_cast<void>(core::cvar_set_string(kCjkFontCvar, ""));
+  if (ImGui::Button("Use Bundled")) {
+    g_state.fontDraft[0] = '\0';
+    choose_cjk_font("");
     ImGui::MarkIniSettingsDirty();
-  }
-  ImGui::TextDisabled("Takes effect the next time the editor starts.");
-  end_card();
-}
-
-/// The Scene View page: the size of the light and camera icons.
-void draw_scene_view_section() noexcept {
-  begin_card();
-  begin_property("Icon Size");
-  if (ImGui::SliderFloat(kPropertyValueId, &editor_session().iconScale,
-                         kMinSceneIconScale, kMaxSceneIconScale, "%.2fx",
-                         ImGuiSliderFlags_AlwaysClamp)) {
-    ImGui::MarkIniSettingsDirty();
-  }
-  if (ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("Size of the light and camera icons in the Scene "
-                      "view, which are picked within what they draw");
   }
   end_property();
   end_card();
+  quiet_note("Used the next time the editor starts.");
 }
 
-/// The Autosave page: how often an unsaved scene is copied aside.
-void draw_autosave_section() noexcept {
-  begin_card();
-  int minutes = autosave_minutes();
-  begin_property("Every");
-  if (ImGui::SliderInt(kPropertyValueId, &minutes, 0, kMaxAutosaveMinutes,
-                       (minutes == 0) ? "off" : "%d min",
-                       ImGuiSliderFlags_AlwaysClamp)) {
+/// The Appearance page: the theme as cards, then the window frame, the
+/// accent, the interface scale and the font for the characters Inter has
+/// not. All but the font set a cvar, which applies on the next frame
+/// (refresh_editor_theme, refresh_editor_scale) and is kept in the layout
+/// file.
+void draw_appearance() noexcept {
+  const EditorTheme theme = current_editor_theme();
+  const float gap = editor_px(10.0F);
+  const float cardWidth = std::min(
+      editor_px(220.0F), (ImGui::GetContentRegionAvail().x - gap) * 0.5F);
+  if (theme_card("Dark", EditorTheme::Dark, cardWidth)) {
+    static_cast<void>(core::cvar_set_string(
+        "editor.theme", editor_theme_name(EditorTheme::Dark)));
+  }
+  ImGui::SameLine(0.0F, gap);
+  if (theme_card("Light", EditorTheme::Light, cardWidth)) {
+    static_cast<void>(core::cvar_set_string(
+        "editor.theme", editor_theme_name(EditorTheme::Light)));
+  }
+  ImGui::Dummy(ImVec2(0.0F, editor_px(4.0F)));
+  begin_card(CardRows::Apart);
+  draw_window_frame_preference();
+  draw_accent_row(theme);
+  draw_interface_scale_row();
+  end_card();
+  page_heading("Chinese and Japanese Font");
+  draw_cjk_font();
+}
+
+/// The Scene page: the size of the light and camera icons, and how often an
+/// unsaved scene is copied aside.
+void draw_scene_page() noexcept {
+  begin_card(CardRows::Apart);
+  float &iconScale = editor_session().iconScale;
+  if (inspector_slider_float("Icon Size", &iconScale, kMinSceneIconScale,
+                             kMaxSceneIconScale, "%.2fx")) {
+    // A typed number may pass the slider's ends.
+    iconScale = std::clamp(iconScale, kMinSceneIconScale, kMaxSceneIconScale);
+    ImGui::MarkIniSettingsDirty();
+  }
+  end_card();
+  quiet_note("The size of the light and camera icons in the Scene view.");
+  page_heading("Autosave");
+  begin_card(CardRows::Apart);
+  std::int32_t minutes = autosave_minutes();
+  if (inspector_slider_int("Interval", &minutes, 0, kMaxAutosaveMinutes,
+                           (minutes == 0) ? "Off" : "%d min")) {
     set_autosave_minutes(minutes);
     ImGui::MarkIniSettingsDirty();
   }
-  if (ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("How often an unsaved scene is copied to the "
-                      "project's data folder, never over its file. After "
-                      "a crash the next launch offers the copy.");
-  }
-  end_property();
   end_card();
+  quiet_note("How often an unsaved scene is copied to the project's data "
+             "folder, never over its own file. After a crash, the next launch "
+             "offers the copy.");
 }
 
 /// One page of the Preferences window.
@@ -551,105 +441,75 @@ struct PreferencesPage final {
 };
 
 constexpr PreferencesPage kPages[] = {
-    {"Appearance", Symbol::Eye, &draw_appearance},
-    {"Font", Symbol::Book, &draw_font_section},
-    {"Scene View", Symbol::Camera, &draw_scene_view_section},
-    {"Autosave", Symbol::Clock, &draw_autosave_section},
-    {"Keyboard", Symbol::Terminal, &draw_shortcut_bindings},
+    {"Appearance", Symbol::Paint, &draw_appearance},
+    {"Scene", Symbol::Scene, &draw_scene_page},
+    {"Keyboard", Symbol::Keyboard, &draw_shortcut_bindings},
 };
 constexpr std::size_t kPageCount = std::size(kPages);
-constexpr std::size_t kKeyboardPage = 4U;
+constexpr std::size_t kKeyboardPage = 2U;
 
-/// The page shown, kept while the editor runs.
-std::size_t g_page = 0U;
-
-/// The pages down the window's left side, the shown one on the accent
-/// pill, as macOS's System Settings lists its panes.
+/// The pages down the left side, where a click shows one.
 void draw_pages_nav() noexcept {
-  ImGui::BeginChild("##preferences_pages", ImVec2(editor_px(180.0F), 0.0F));
-  // Room above the first row, so its pill is not cut by the child's edge.
-  ImGui::Dummy(ImVec2(0.0F, editor_px(2.0F)));
-  begin_rows();
+  begin_page_list("##preferences_pages");
   for (std::size_t i = 0U; i < kPageCount; ++i) {
-    if (nav_row(kPages[i].symbol, kPages[i].label, i == g_page, nullptr)) {
-      g_page = i;
+    if (nav_row(kPages[i].symbol, kPages[i].label, i == g_state.page,
+                nullptr)) {
+      g_state.page = i;
     }
   }
-  end_rows();
-  ImGui::EndChild();
+  end_page_list();
 }
 
-/// The shown page: its title, then its body. A shortcut capture never
-/// outlives the Keyboard page it was started from.
+/// The shown page. A shortcut capture never outlives the Keyboard page it
+/// was started from.
 void draw_current_page() noexcept {
-  if (g_page != kKeyboardPage) {
+  if (g_state.page != kKeyboardPage) {
     end_shortcut_capture();
   }
-  ImGui::BeginChild("##preferences_page");
-  push_title_font(1.4F);
-  ImGui::TextUnformatted(kPages[g_page].label);
-  pop_title_font();
-  ImGui::Dummy(ImVec2(0.0F, editor_px(6.0F)));
-  kPages[g_page].draw();
-  ImGui::EndChild();
+  const PreferencesPage &page = kPages[g_state.page];
+  // Its own id, so each page keeps where it was scrolled to.
+  char id[48] = {};
+  std::snprintf(id, sizeof(id), "##preferences_page_%s", page.label);
+  begin_page(id, page.label);
+  page.draw();
+  end_page();
 }
 
 } // namespace
 
 void register_editor_preferences() noexcept {
-  static_cast<void>(core::cvar_register_string(
-      kCjkFontCvar, "",
-      "Font file for Chinese and Japanese text in the editor; empty uses the "
-      "bundled Noto Sans SC. Set from Edit > Preferences"));
   static_cast<void>(
       core::cvar_register_bool(kShowPreferencesCvar, false,
                                "Toggle the Preferences window (Edit menu)"));
-  if ((ImGui::GetCurrentContext() == nullptr) ||
-      (ImGui::FindSettingsHandler(kSectionType) != nullptr)) {
-    return;
-  }
-  ImGuiSettingsHandler handler{};
-  handler.TypeName = kSectionType;
-  handler.TypeHash = ImHashStr(kSectionType);
-  handler.ReadInitFn = &read_init;
-  handler.ReadOpenFn = &read_open;
-  handler.ReadLineFn = &read_line;
-  handler.ApplyAllFn = &apply_all;
-  handler.WriteAllFn = &write_all;
-  ImGui::AddSettingsHandler(&handler);
+  register_look_cvars();
+  register_preference_store();
 }
 
-void apply_stored_window_geometry() noexcept {
-  if (!g_geometryPending) {
-    return;
+void draw_preferences_pages() noexcept {
+  if (!g_state.draftSeeded) {
+    std::snprintf(g_state.fontDraft, sizeof(g_state.fontDraft), "%s",
+                  chosen_cjk_font());
+    g_state.draftSeeded = true;
   }
-  g_geometryPending = false;
-  static_cast<void>(core::platform_apply_window_geometry(g_storedGeometry));
+  draw_pages_nav();
+  draw_current_page();
 }
 
-void set_loaded_cjk_font(const char *path) noexcept {
-  std::snprintf(g_loadedCjkFont, sizeof(g_loadedCjkFont), "%s",
-                (path != nullptr) ? path : "");
+void leave_preferences_pages() noexcept {
+  g_state.draftSeeded = false;
+  g_state.refused = EditorAction::Count;
+  end_shortcut_capture();
 }
 
 void draw_editor_preferences_panel() noexcept {
   if (!core::cvar_get_bool(kShowPreferencesCvar, false)) {
-    g_draftSeeded = false;
-    end_shortcut_capture();
+    leave_preferences_pages();
     return;
   }
-  if (!g_draftSeeded) {
-    std::snprintf(g_fontDraft, sizeof(g_fontDraft), "%s",
-                  core::cvar_get_string(kCjkFontCvar, ""));
-    g_draftSeeded = true;
-  }
   bool open = true;
-  ImGui::SetNextWindowSize(ImVec2(editor_px(760.0F), editor_px(520.0F)),
-                           ImGuiCond_FirstUseEver);
+  place_window_centred(ImVec2(editor_px(760.0F), editor_px(560.0F)));
   if (ImGui::Begin("Preferences", &open)) {
-    draw_pages_nav();
-    ImGui::SameLine(0.0F, editor_px(16.0F));
-    draw_current_page();
+    draw_preferences_pages();
   } else {
     end_shortcut_capture(); // collapsed
   }
@@ -657,22 +517,6 @@ void draw_editor_preferences_panel() noexcept {
   if (!open) {
     static_cast<void>(core::cvar_set_bool(kShowPreferencesCvar, false));
   }
-}
-
-std::size_t editor_preferences_section(char *out,
-                                       std::size_t capacity) noexcept {
-  ImGuiSettingsHandler *handler = ImGui::FindSettingsHandler(kSectionType);
-  if ((handler == nullptr) || (out == nullptr) || (capacity == 0U)) {
-    return 0U;
-  }
-  ImGuiTextBuffer buffer;
-  handler->WriteAllFn(ImGui::GetCurrentContext(), handler, &buffer);
-  const std::size_t size = static_cast<std::size_t>(buffer.size());
-  if (size + 1U > capacity) {
-    return 0U;
-  }
-  std::memcpy(out, buffer.c_str(), size + 1U);
-  return size;
 }
 
 } // namespace engine::editor

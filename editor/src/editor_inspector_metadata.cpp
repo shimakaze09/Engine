@@ -17,11 +17,11 @@ constexpr float kPi = 3.14159265358979323846F;
 constexpr float kRadToDeg = 180.0F / kPi;
 constexpr float kDegToRad = kPi / 180.0F;
 
-// Enum label tables for the two current Enum-widget fields; only the
-// analytically authorable Collider shapes are offered (a convex hull needs
+// The names of each Enum-widget field's values, by value. Only the
+// analytically authorable Collider shapes are offered: a convex hull needs
 // primitive-spawn provenance and heightfields are not editor-authorable at
 // all, so switching a live collider into either would create a payload-
-// less shape) -- matches the pre-existing custom combo's authorable count.
+// less shape.
 constexpr const char *kColliderShapeLabels[] = {"Box", "Sphere", "Capsule"};
 constexpr const char *kLightTypeLabels[] = {"Directional", "Point"};
 /// audio::AudioBus's values in order: what an AudioSource's bus field holds.
@@ -29,8 +29,12 @@ constexpr const char *kAudioBusLabels[] = {"Master", "Music", "SFX"};
 /// FogComponent::distanceMode's values in order.
 constexpr const char *kFogDistanceModeLabels[] = {
     "None", "Linear", "Exponential", "Exponential Squared"};
+constexpr std::uint32_t kLinearFog = 1U << 1U;
+constexpr std::uint32_t kExponentialFog = (1U << 2U) | (1U << 3U);
 constexpr const char *kCameraProjectionLabels[] = {"Perspective",
                                                     "Orthographic"};
+constexpr std::uint32_t kPerspective = 1U << 0U;
+constexpr std::uint32_t kOrthographic = 1U << 1U;
 // Indexed by math::BodyType.
 constexpr const char *kBodyTypeLabels[] = {"Dynamic", "Kinematic", "Static"};
 
@@ -38,29 +42,30 @@ constexpr const char *kBodyTypeLabels[] = {"Dynamic", "Kinematic", "Static"};
 // the generic Auto path -- omission never hides a field.
 constexpr FieldMetadata kFieldMetadataTable[] = {
     {"engine::runtime::Collider", "shape", "Shape", "Shape",
-     "Box, Sphere and Capsule are analytic shapes; Mesh collides with the "
-     "triangles of a mesh asset and is static geometry only. Convex hull "
-     "and heightfield shapes are set by primitive spawn/import, not this "
-     "combo.",
+     "The shape other objects collide with; it need not match the mesh. Mesh "
+     "uses a mesh's own triangles, for things that never move.",
      0.0F, 0.0F, 0.0F, InspectorWidget::Enum, false, false,
      kColliderShapeLabels, 3U, true},
-    {"engine::runtime::LightComponent", "type", "Type", "Light", nullptr, 0.0F,
-     0.0F, 0.0F, InspectorWidget::Enum, false, false, kLightTypeLabels, 2U,
-     true},
+    {"engine::runtime::LightComponent", "type", "Type", "Light",
+     "Directional lights the whole scene from one side, as the sun does. "
+     "Point shines every way from where the object is.",
+     0.0F, 0.0F, 0.0F, InspectorWidget::Enum, false, false, kLightTypeLabels,
+     2U, true},
     {"engine::runtime::Transform", "position", "Position", "Transform",
-     "World-relative position of the object's local origin.", 0.05F, 0.0F, 0.0F,
-     InspectorWidget::Drag, false, false},
+     "Where the object is, in meters: from its parent, or in the world when "
+     "it has none.",
+     0.05F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::Transform", "rotation", "Rotation", "Transform",
-     "Orientation as pitch, yaw and roll. Stored internally as a "
-     "normalized quaternion; the three angles are a display projection "
-     "recomputed each frame, never the source of truth.",
+     "How the object is turned, in degrees about its X, Y and Z axes "
+     "(pitch, yaw and roll).",
      1.0F, 0.0F, 0.0F, InspectorWidget::EulerDegrees, false, false},
     {"engine::runtime::Transform", "scale", "Scale", "Transform",
-     "Non-uniform local scale multiplier.", 0.02F, 0.0F, 0.0F,
-     InspectorWidget::Drag, false, false},
+     "The object's size along each of its own axes; 1 is the size it was "
+     "made at.",
+     0.02F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::Transform", "parentId", "Parent Id", "Transform",
-     "Internal persistent id of the parent transform; use Reparent in the "
-     "Hierarchy panel instead of editing this directly.",
+     "The persistent id of the object's parent. To change the parent, drag "
+     "the object onto another in the Entities panel.",
      0.0F, 0.0F, 0.0F, InspectorWidget::Auto, true, true},
 
     {"engine::runtime::RigidBody", "bodyType", "Body Type", "Physics",
@@ -71,8 +76,9 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      0.0F, 0.0F, 0.0F, InspectorWidget::Enum, false, false, kBodyTypeLabels,
      3U},
     {"engine::runtime::RigidBody", "inverseMass", "Inverse Mass", "Physics",
-     "1 / mass, used while the body is Dynamic. 0 on a Dynamic "
-     "body means infinite mass; prefer Body Type Kinematic or Static.",
+     "One divided by the mass, so a heavier body has a smaller value. Only a "
+     "Dynamic body uses it; at 0 no force moves it, which Kinematic and "
+     "Static say better.",
      0.01F, 0.0F, 1000.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::RigidBody", "gravityScale", "Gravity Scale", "Physics",
      "How much of the world's gravity the body feels: 1 the full pull, 0 "
@@ -80,62 +86,72 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      0.01F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::RigidBody", "inverseInertia", "Inverse Inertia",
      "Physics",
-     "1 / rotational inertia about each body axis. 0 locks that axis. "
-     "Editing it marks the tensor authored; otherwise it is derived from "
-     "the colliders the body owns.",
+     "How easily the body turns about each of its own axes: a smaller value "
+     "resists more, and 0 stops it turning about that axis. Editing it turns "
+     "Authored Inertia on.",
      0.01F, 0.0F, 1000.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::RigidBody", "inertiaAuthored", "Authored Inertia",
      "Physics",
-     "On: the inverse inertia above is content and kept as typed. Off: "
-     "the engine derives it from the body's colliders and rewrites it when "
-     "they change.",
+     "On keeps the Inverse Inertia as typed. Off works it out from the "
+     "body's colliders, again whenever they change.",
      0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
     {"engine::runtime::RigidBody", "velocity", "Velocity", "Physics",
-     "Linear velocity.", 0.05F, 0.0F, 0.0F, InspectorWidget::Drag, true, false},
+     "How fast the body moves along each of the world's axes, in meters per "
+     "second.",
+     0.05F, 0.0F, 0.0F, InspectorWidget::Drag, true, false},
     {"engine::runtime::RigidBody", "acceleration", "Acceleration", "Physics",
-     "Accumulated linear acceleration for the current step.", 0.05F, 0.0F, 0.0F,
-     InspectorWidget::Drag, true, false},
+     "How much its velocity changes each second besides what gravity and "
+     "contacts do.",
+     0.05F, 0.0F, 0.0F, InspectorWidget::Drag, true, false},
     {"engine::runtime::RigidBody", "angularVelocity", "Angular Velocity",
-     "Physics", "Angular velocity.", 0.05F, 0.0F, 0.0F, InspectorWidget::Drag,
-     true, false},
+     "Physics",
+     "How fast the body turns about each of the world's axes, in radians per "
+     "second.",
+     0.05F, 0.0F, 0.0F, InspectorWidget::Drag, true, false},
     {"engine::runtime::RigidBody", "sleeping", "Sleeping", "Physics",
-     "Simulation runtime state, not authored data.", 0.0F, 0.0F, 0.0F,
-     InspectorWidget::Auto, true, false},
+     "Whether the physics has set the body aside because it came to rest; "
+     "being touched wakes it.",
+     0.0F, 0.0F, 0.0F, InspectorWidget::Auto, true, false},
 
     {"engine::runtime::Collider", "restitution", "Bounciness",
      "Physics Material",
-     "Fraction of impact speed returned on collision "
-     "(0 = no bounce, 1 = perfectly elastic).",
+     "How much of its speed a hit gives back: 0 never bounces, 1 bounces "
+     "without losing any.",
      0.0F, 0.0F, 1.0F, InspectorWidget::Slider, false, false},
     {"engine::runtime::Collider", "staticFriction", "Static Friction",
-     "Physics Material",
-     "Friction coefficient resisting the start of "
-     "relative sliding.",
+     "Physics Material", "How strongly it holds on before it starts to slide.",
      0.0F, 0.0F, 2.0F, InspectorWidget::Slider, false, false},
     {"engine::runtime::Collider", "dynamicFriction", "Dynamic Friction",
-     "Physics Material",
-     "Friction coefficient resisting ongoing relative "
-     "sliding.",
-     0.0F, 0.0F, 2.0F, InspectorWidget::Slider, false, false},
+     "Physics Material", "How strongly it is held back while it slides.", 0.0F,
+     0.0F, 2.0F, InspectorWidget::Slider, false, false},
     {"engine::runtime::Collider", "density", "Density", "Physics Material",
-     "Mass per unit volume, used to derive body mass from this shape.", 0.05F,
-     0.0F, 0.0F, InspectorWidget::Drag, false, false},
+     "How heavy this shape is for its size beside the body's other shapes, "
+     "which decides how the body turns. The mass itself is the Rigid Body's.",
+     0.05F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::Collider", "collisionLayer", "Collision Layer",
-     "Collision", "Layers this collider belongs to.", 0.0F, 0.0F, 0.0F,
-     InspectorWidget::LayerMask, false, false},
+     "Collision",
+     "The layers this collider is on. Project Settings name them and say "
+     "which collide.",
+     0.0F, 0.0F, 0.0F, InspectorWidget::LayerMask, false, false},
     {"engine::runtime::Collider", "collisionMask", "Collides With", "Collision",
-     "Layers this collider is tested against.", 0.0F, 0.0F, 0.0F,
-     InspectorWidget::LayerMask, false, false},
-    {"engine::runtime::Collider", "isTrigger", "Is Trigger", "Collision",
+     "The layers it collides with; the other collider has to list its layer "
+     "too.",
+     0.0F, 0.0F, 0.0F, InspectorWidget::LayerMask, false, false},
+    {"engine::runtime::Collider", "isTrigger", "Trigger", "Collision",
      "Reports when other colliders enter and leave it instead of blocking "
      "them (Lua engine.on_trigger_handler). Raycasts and other queries pass "
      "through it.",
      0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
     {"engine::runtime::Collider", "localPosition", "Local Position", "Shape",
-     nullptr, 0.02F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
+     "Where the shape's center is from the entity's origin.", 0.02F, 0.0F, 0.0F,
+     InspectorWidget::Drag, false, false},
+    {"engine::runtime::Collider", "localRotation", "Local Rotation", "Shape",
+     "How the shape is turned in the entity, as pitch, yaw and roll.", 1.0F,
+     0.0F, 0.0F, InspectorWidget::EulerDegrees, false, false},
     {"engine::runtime::Collider", "halfExtents", "Half Extents", "Shape",
-     "Meaning depends on Shape: box half-size, sphere/capsule radius in x, "
-     "or hull bounds.",
+     "Half the shape's size along each axis. A Sphere takes its radius from "
+     "X; a Capsule its radius from X and half the length of its straight "
+     "middle from Y.",
      0.02F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
 
     {"engine::runtime::FogComponent", "distanceMode", "Distance Fog",
@@ -143,37 +159,42 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      0.0F, 0.0F, InspectorWidget::Enum, false, false, kFogDistanceModeLabels,
      4U},
     {"engine::runtime::FogComponent", "distanceStart", "Start", "Distance",
-     "Where linear fog begins, in metres from the camera.", 0.5F, 0.0F,
-     10000.0F, InspectorWidget::Drag, false, false, nullptr, 0U, false,
-     "distanceMode", 1U},
+     "Where the fog begins, in meters from the camera.", 0.5F, 0.0F, 10000.0F,
+     InspectorWidget::Drag, false, false, nullptr, 0U, false, "distanceMode",
+     kLinearFog},
     {"engine::runtime::FogComponent", "distanceEnd", "End", "Distance",
-     "Where linear fog hides everything, in metres from the camera.", 0.5F,
-     0.0F, 10000.0F, InspectorWidget::Drag, false, false, nullptr, 0U, false,
-     "distanceMode", 1U},
+     "Where the fog hides everything, in meters from the camera.", 0.5F, 0.0F,
+     10000.0F, InspectorWidget::Drag, false, false, nullptr, 0U, false,
+     "distanceMode", kLinearFog},
     {"engine::runtime::FogComponent", "distanceDensity", "Density", "Distance",
-     "How fast exponential fog thickens with distance.", 0.001F, 0.0F, 1.0F,
-     InspectorWidget::Drag, false, false},
+     "How fast the fog thickens with distance.", 0.001F, 0.0F, 1.0F,
+     InspectorWidget::Drag, false, false, nullptr, 0U, false, "distanceMode",
+     kExponentialFog},
     {"engine::runtime::FogComponent", "color", "Color", "Distance",
-     "The fog's colour, linear RGB; height fog takes it too.", 0.0F, 0.0F, 0.0F,
-     InspectorWidget::Color, false, false},
+     "What far things fade into; height fog has the same color.", 0.0F, 0.0F,
+     0.0F, InspectorWidget::Color, false, false},
     {"engine::runtime::FogComponent", "heightFog", "Height Fog", "Height",
      "Fog lying low over the ground, thinning upward.", 0.0F, 0.0F, 0.0F,
      InspectorWidget::Auto, false, false},
     {"engine::runtime::FogComponent", "heightBase", "Base Height", "Height",
-     "The world height in metres where the height fog is densest.", 0.1F,
-     -10000.0F, 10000.0F, InspectorWidget::Drag, false, false},
+     "The height above the world's origin where the height fog is densest, "
+     "in meters.",
+     0.1F, -10000.0F, 10000.0F, InspectorWidget::Drag, false, false, nullptr,
+     0U, false, "heightFog", kWhenOn},
     {"engine::runtime::FogComponent", "heightDensity", "Density", "Height",
      "The height fog's density at its base height.", 0.001F, 0.0F, 1.0F,
-     InspectorWidget::Drag, false, false},
+     InspectorWidget::Drag, false, false, nullptr, 0U, false, "heightFog",
+     kWhenOn},
     {"engine::runtime::FogComponent", "heightFalloff", "Falloff", "Height",
      "How fast the height fog thins above its base.", 0.001F, 0.0F, 10.0F,
-     InspectorWidget::Drag, false, false},
+     InspectorWidget::Drag, false, false, nullptr, 0U, false, "heightFog",
+     kWhenOn},
 
     {"engine::runtime::MeshScatterComponent", "count", "Count", "Scatter",
      "How many instances to scatter, up to 1,048,576.", 0.0F, 0.0F, 1048576.0F,
      InspectorWidget::Auto, false, false},
     {"engine::runtime::MeshScatterComponent", "size", "Size", "Scatter",
-     "The box's width, height and length in metres along the object's X, Y "
+     "The box's width, height and length in meters along the object's X, Y "
      "and Z, before its scale; a zero side scatters in a plane.",
      0.05F, 0.0F, 100000.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::MeshScatterComponent", "seed", "Seed", "Scatter",
@@ -192,48 +213,98 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "axis.",
      0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
     {"engine::runtime::MeshScatterComponent", "castShadows", "Cast Shadows",
-     "Scatter", nullptr, 0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
+     "Scatter", "Whether the copies throw shadows on what is behind them.",
+     0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
     {"engine::runtime::MeshScatterComponent", "receiveShadows",
-     "Receive Shadows", "Scatter", nullptr, 0.0F, 0.0F, 0.0F,
+     "Receive Shadows", "Scatter",
+     "Whether other things' shadows fall on the copies.", 0.0F, 0.0F, 0.0F,
      InspectorWidget::Auto, false, false},
     {"engine::runtime::DecalComponent", "size", "Size", "Decal",
-     "The box's width, depth and length in metres along the object's X, Y "
+     "The box's width, depth and length in meters along the object's X, Y "
      "and Z, before its scale; it projects down Y.",
      0.02F, 0.001F, 1000.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::DecalComponent", "sortOrder", "Sort Order", "Decal",
      "Where decals overlap, a higher order draws over a lower.", 0.0F, 0.0F,
      0.0F, InspectorWidget::Auto, false, false},
 
-    {"engine::runtime::PointLightComponent", "color", "Color", "Light", nullptr,
-     0.0F, 0.0F, 0.0F, InspectorWidget::Color, false, false},
+    {"engine::runtime::PointLightComponent", "color", "Color", "Light",
+     "Tints what the light falls on.", 0.0F, 0.0F, 0.0F, InspectorWidget::Color,
+     false, false},
+    {"engine::runtime::PointLightComponent", "intensity", "Intensity", "Light",
+     "How bright the light is; 0 gives none.", 0.01F, 0.0F, 100000.0F,
+     InspectorWidget::Drag, false, false},
     {"engine::runtime::PointLightComponent", "radius", "Range", "Light",
-     "Distance at which the light's contribution reaches zero.", 0.05F, 0.0F,
-     0.0F, InspectorWidget::Drag, false, false},
+     "How far the light reaches, in meters; it fades to nothing there.", 0.05F,
+     0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::PointLightComponent", "castShadow", "Cast Shadow",
      "Light",
-     "Renders a cubemap shadow for this light; the four nearest casters "
-     "shadow each frame.",
+     "Whether things in its light throw shadows. At most four Point Lights "
+     "do at a time, the nearest to the camera first.",
      0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
 
-    {"engine::runtime::SpotLightComponent", "color", "Color", "Light", nullptr,
-     0.0F, 0.0F, 0.0F, InspectorWidget::Color, false, false},
+    {"engine::runtime::SpotLightComponent", "color", "Color", "Light",
+     "Tints what the light falls on.", 0.0F, 0.0F, 0.0F, InspectorWidget::Color,
+     false, false},
+    {"engine::runtime::SpotLightComponent", "direction", "Direction", "Light",
+     "Which way the light shines, in the object's own axes: turning the "
+     "object turns the light.",
+     0.01F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::SpotLightComponent", "intensity", "Intensity", "Light",
+     "How bright the light is; 0 gives none.", 0.01F, 0.0F, 100000.0F,
+     InspectorWidget::Drag, false, false},
     {"engine::runtime::SpotLightComponent", "radius", "Range", "Light",
-     "Distance at which the light's contribution reaches zero.", 0.05F, 0.0F,
-     0.0F, InspectorWidget::Drag, false, false},
+     "How far the light reaches, in meters; it fades to nothing there.", 0.05F,
+     0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::SpotLightComponent", "innerConeAngle", "Inner Cone",
-     "Light", "Full-intensity cone half-angle.", 1.0F, 0.0F, 90.0F,
-     InspectorWidget::AngleDegrees, false, false},
+     "Light",
+     "How far from the middle of the beam the light stays at full strength, "
+     "in degrees.",
+     1.0F, 0.0F, 90.0F, InspectorWidget::AngleDegrees, false, false},
     {"engine::runtime::SpotLightComponent", "outerConeAngle", "Outer Cone",
-     "Light", "Falloff cone half-angle; must be >= Inner Cone.", 1.0F, 0.0F,
-     90.0F, InspectorWidget::AngleDegrees, false, false},
+     "Light",
+     "How far from the middle of the beam the light ends, in degrees; never "
+     "less than the Inner Cone.",
+     1.0F, 0.0F, 90.0F, InspectorWidget::AngleDegrees, false, false},
     {"engine::runtime::SpotLightComponent", "castShadow", "Cast Shadow",
      "Light",
-     "Renders a shadow map for this light; the four nearest casters shadow "
-     "each frame.",
+     "Whether things in its light throw shadows. At most four Spot Lights "
+     "do at a time, the nearest to the camera first.",
      0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
 
-    {"engine::runtime::LightComponent", "color", "Color", "Light", nullptr,
-     0.0F, 0.0F, 0.0F, InspectorWidget::Color, false, false},
+    {"engine::runtime::LightComponent", "color", "Color", "Light",
+     "Tints what the light falls on.", 0.0F, 0.0F, 0.0F, InspectorWidget::Color,
+     false, false},
+    {"engine::runtime::LightComponent", "direction", "Direction", "Light",
+     "Which way a directional light shines, in the object's own axes: "
+     "turning the object turns the light.",
+     0.01F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::LightComponent", "intensity", "Intensity", "Light",
+     "How bright the light is; 0 gives none.", 0.01F, 0.0F, 100000.0F,
+     InspectorWidget::Drag, false, false},
+
+    {"engine::runtime::SpringArmComponent", "armLength", "Arm Length", "Arm",
+     "How far behind the pivot the object's Camera stands, in meters, with "
+     "nothing in the way.",
+     0.05F, 0.0F, 10000.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::SpringArmComponent", "currentLength", "Current Length",
+     "Arm", "How long the arm is now, on its way to the length above.", 0.05F,
+     0.0F, 0.0F, InspectorWidget::Drag, true, true},
+    {"engine::runtime::SpringArmComponent", "offset", "Pivot Offset", "Arm",
+     "Where the pivot is from the object's origin, in the object's own axes.",
+     0.02F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::SpringArmComponent", "lagSpeed", "Lag Speed", "Arm",
+     "How quickly the arm stretches back to its length: higher is quicker.",
+     0.1F, 0.0F, 1000.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::SpringArmComponent", "collisionEnabled", "Collision",
+     "Arm",
+     "Shortens the arm when something stands between the pivot and the "
+     "Camera, so the view never passes through a wall.",
+     0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
+    {"engine::runtime::SpringArmComponent", "collisionRadius",
+     "Collision Radius", "Arm",
+     "How much room the Camera keeps around itself, in meters.", 0.01F, 0.0F,
+     100.0F, InspectorWidget::Drag, false, false, nullptr, 0U, false,
+     "collisionEnabled", kWhenOn},
 
     {"engine::runtime::ReflectionProbeComponent", "boxExtents", "Box Extents",
      "Probe",
@@ -247,8 +318,9 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "sky shows through there instead.",
      0.05F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::ReflectionProbeComponent", "intensity", "Intensity",
-     "Probe", "Scales the diffuse and specular light the probe gives.", 0.01F,
-     0.0F, 0.0F, InspectorWidget::Drag, false, false},
+     "Probe",
+     "How strong the probe's light and reflections are; 1 is as captured.",
+     0.01F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::ReflectionProbeComponent", "boxProjection",
      "Box Projection", "Probe",
      "Reflects against the box's walls rather than at infinity, for a probe "
@@ -256,41 +328,69 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      0.0F, 0.0F, 0.0F, InspectorWidget::Auto, false, false},
     {"engine::runtime::ReflectionProbeComponent", "prefilteredResolution",
      "Resolution", "Bake",
-     "Cubemap face size of the capture and of its specular prefilter "
-     "chain.",
+     "How sharp the reflections are: the size of each of the capture's six "
+     "faces, in pixels.",
      0.0F, 0.0F, 0.0F, InspectorWidget::Auto, true, false},
     {"engine::runtime::ReflectionProbeComponent", "irradianceResolution",
      "Irradiance Resolution", "Bake",
-     "Cubemap face size for the diffuse "
-     "irradiance map.",
+     "How fine the probe's soft, diffuse light is: the size of each of its "
+     "six faces, in pixels.",
      0.0F, 0.0F, 0.0F, InspectorWidget::Auto, true, false},
     {"engine::runtime::ReflectionProbeComponent", "mipLevels", "Mip Levels",
-     "Bake", nullptr, 0.0F, 0.0F, 0.0F, InspectorWidget::Auto, true, false},
+     "Bake", "How many steps the reflections blur in, for rougher surfaces.",
+     0.0F, 0.0F, 0.0F, InspectorWidget::Auto, true, false},
 
+    {"engine::runtime::SceneCaptureComponent", "enabled", "Enabled", "Capture",
+     "A disabled capture renders nothing."},
+    {"engine::runtime::SceneCaptureComponent", "width", "Width", "Capture",
+     "The width of the texture it renders into, in pixels."},
+    {"engine::runtime::SceneCaptureComponent", "height", "Height", "Capture",
+     "The height of the texture it renders into, in pixels."},
     {"engine::runtime::SceneCaptureComponent", "fovRadians", "Field of View",
-     "Capture", nullptr, 1.0F, 1.0F, 179.0F, InspectorWidget::AngleDegrees,
-     false, false},
+     "Capture", "How much it sees from top to bottom, in degrees.", 1.0F, 1.0F,
+     179.0F, InspectorWidget::AngleDegrees, false, false},
     {"engine::runtime::SceneCaptureComponent", "nearPlane", "Near Plane",
-     "Capture", nullptr, 0.01F, 0.001F, 0.0F, InspectorWidget::Drag, false,
-     false},
+     "Capture", "Nothing nearer than this is drawn, in meters.", 0.01F, 0.001F,
+     0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::SceneCaptureComponent", "farPlane", "Far Plane",
-     "Capture", nullptr, 0.5F, 0.001F, 0.0F, InspectorWidget::Drag, false,
-     false},
+     "Capture", "Nothing farther than this is drawn, in meters.", 0.5F, 0.001F,
+     0.0F, InspectorWidget::Drag, false, false},
 
+    {"engine::runtime::PostVolumeComponent", "global", "Global", "Volume",
+     "Covers the whole scene instead of the box."},
+    {"engine::runtime::PostVolumeComponent", "halfExtents", "Half Extents",
+     "Volume", "Half the box's size along each of the object's own axes.",
+     0.05F, 0.0F, 100000.0F, InspectorWidget::Drag, false, false, nullptr, 0U,
+     false, "global", kWhenOff},
+    {"engine::runtime::PostVolumeComponent", "blendDistance", "Blend Distance",
+     "Volume",
+     "How far outside the box the volume fades to nothing, in meters; 0 ends "
+     "it at the box.",
+     0.05F, 0.0F, 100000.0F, InspectorWidget::Drag, false, false, nullptr, 0U,
+     false, "global", kWhenOff},
+    {"engine::runtime::PostVolumeComponent", "priority", "Priority", "Volume",
+     "Where volumes overlap, a higher one applies over a lower.", 0.1F, 0.0F,
+     0.0F, InspectorWidget::Drag, false, false},
+    {"engine::runtime::PostVolumeComponent", "weight", "Weight", "Volume",
+     "How much of the profile replaces what it applies over.", 0.0F, 0.0F, 1.0F,
+     InspectorWidget::Slider, false, false},
+
+    {"engine::runtime::CameraComponent", "active", "Active", "Camera",
+     "Whether the game may show this camera."},
     {"engine::runtime::CameraComponent", "projection", "Projection", "Camera",
-     "Perspective renders with field-of-view depth; Orthographic "
-     "renders parallel-projected using Ortho Size as the half-height "
-     "(the sky keeps perspective directional sampling).",
+     "Perspective shows far things smaller. Orthographic shows everything at "
+     "one size however far it is, as 2D games and plans do.",
      0.0F, 0.0F, 0.0F, InspectorWidget::Enum, false, false,
      kCameraProjectionLabels, 2U},
     {"engine::runtime::CameraComponent", "fovRadians", "Field of View",
-     "Camera", nullptr, 1.0F, 1.0F, 179.0F, InspectorWidget::AngleDegrees,
-     false, false, nullptr, 0U, false, "projection", 0U},
+     "Camera", "How much the camera sees from top to bottom, in degrees.", 1.0F,
+     1.0F, 179.0F, InspectorWidget::AngleDegrees, false, false, nullptr, 0U,
+     false, "projection", kPerspective},
     {"engine::runtime::CameraComponent", "orthographicSize",
      "Orthographic Size", "Camera",
-     "Half-height of the orthographic view volume, in world units.", 0.1F,
-     0.01F, 0.0F, InspectorWidget::Drag, false, false, nullptr, 0U, false,
-     "projection", 1U},
+     "Half the height of what the camera sees, in meters.", 0.1F, 0.01F, 0.0F,
+     InspectorWidget::Drag, false, false, nullptr, 0U, false, "projection",
+     kOrthographic},
     {"engine::runtime::CharacterControllerComponent", "slopeLimit",
      "Slope Limit", "Character",
      "The steepest slope walked on; a steeper one is a wall.", 0.5F, 0.0F,
@@ -305,8 +405,8 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "The mixer bus it plays into, whose volume applies to it.", 0.0F, 0.0F,
      0.0F, InspectorWidget::Enum, false, false, kAudioBusLabels, 3U},
     {"engine::runtime::AudioSourceComponent", "volume", "Volume", "Audio",
-     "Gain on the sound, before the bus volume.", 0.01F, 0.0F, 4.0F,
-     InspectorWidget::Slider, false, false},
+     "How loud the sound is before its bus's volume; 1 is as recorded.", 0.01F,
+     0.0F, 4.0F, InspectorWidget::Slider, false, false},
     {"engine::runtime::AudioSourceComponent", "pitch", "Pitch", "Audio",
      "Playback rate: 2 plays an octave up and twice as fast.", 0.01F, 0.1F,
      4.0F, InspectorWidget::Slider, false, false},
@@ -314,11 +414,13 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "Audio",
      "Within this distance of the listener a spatial source plays at full "
      "volume.",
-     0.1F, 0.01F, 1000.0F, InspectorWidget::Drag, false, false},
+     0.1F, 0.01F, 1000.0F, InspectorWidget::Drag, false, false, nullptr, 0U,
+     false, "spatial", kWhenOn},
     {"engine::runtime::AudioSourceComponent", "rolloff", "Rolloff", "Audio",
      "How fast a spatial source quiets past Min Distance; 1 is the physical "
      "inverse law, 0 never quiets.",
-     0.01F, 0.0F, 10.0F, InspectorWidget::Drag, false, false},
+     0.01F, 0.0F, 10.0F, InspectorWidget::Drag, false, false, nullptr, 0U,
+     false, "spatial", kWhenOn},
     {"engine::runtime::AudioSourceComponent", "enabled", "Enabled", "Audio",
      "A disabled source is silent and starts nothing."},
     {"engine::runtime::AudioSourceComponent", "playOnStart", "Play On Start",
@@ -337,8 +439,8 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      "Particles stay where they were spawned as this object moves; off "
      "carries them along with it."},
     {"engine::runtime::ParticleEmitterComponent", "seed", "Seed", "Emission",
-     "The random stream's seed; 0 derives one from this object, so two "
-     "emitters of one Particle System differ.",
+     "Picks the random values its particles take: the same seed repeats them. "
+     "0 takes one from this object, so two emitters differ.",
      1.0F, 0.0F, 0.0F, InspectorWidget::Drag, true, false},
     {"engine::runtime::NavAgentComponent", "speed", "Speed", "Agent",
      "The top speed it walks at.", 0.05F, 0.01F, 100.0F, InspectorWidget::Drag,
@@ -357,19 +459,21 @@ constexpr FieldMetadata kFieldMetadataTable[] = {
      InspectorWidget::Drag, false, false},
     {"engine::runtime::NavAgentComponent", "baseOffset", "Base Offset", "Agent",
      "The height of this object's origin above the ground it walks: half "
-     "the capsule's height when the origin is the capsule's centre.",
+     "the capsule's height when the origin is the capsule's center.",
      0.01F, -10.0F, 10.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::CameraComponent", "nearPlane", "Near Plane", "Camera",
-     nullptr, 0.01F, 0.001F, 0.0F, InspectorWidget::Drag, false, false},
+     "Nothing nearer than this is drawn, in meters.", 0.01F, 0.001F, 0.0F,
+     InspectorWidget::Drag, false, false},
     {"engine::runtime::CameraComponent", "farPlane", "Far Plane", "Camera",
-     nullptr, 0.5F, 0.001F, 0.0F, InspectorWidget::Drag, false, false},
+     "Nothing farther than this is drawn, in meters.", 0.5F, 0.001F, 0.0F,
+     InspectorWidget::Drag, false, false},
     {"engine::runtime::CameraComponent", "priority", "Priority", "Camera",
-     "Highest active priority wins CameraManager's selection; ties resolve "
-     "by authoring order.",
+     "The game shows the active camera with the highest priority; of equal "
+     "ones, the first in the scene.",
      0.1F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
     {"engine::runtime::CameraComponent", "blendSpeed", "Blend Speed", "Camera",
-     "How fast CameraManager blends toward this camera once it "
-     "becomes active.",
+     "How fast the view moves over to this camera when the game starts to "
+     "show it: 1 takes a second, 5 a fifth of one.",
      0.1F, 0.0F, 0.0F, InspectorWidget::Drag, false, false},
 };
 
@@ -390,16 +494,16 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
     {"engine::runtime::RigidBody", "Rigid Body", "Physics",
      "Makes the object simulate under physics (gravity, forces, impacts)."},
     {"engine::runtime::Collider", "Collider", "Physics",
-     "Defines the object's collision shape and physical material."},
+     "The shape the object collides with, and how it bounces and slides."},
     {"engine::runtime::MeshComponent", "Mesh", "Rendering",
      "Renders a mesh asset with a material."},
     {"engine::runtime::LightComponent", "Light", "Rendering",
-     "Directional or point light, chosen by Type; a directional Light is "
-     "the scene's sun. Point Light and Spot Light add falloff control."},
+     "A directional or point light, chosen by Type; a directional one is the "
+     "scene's sun. Point Light and Spot Light also say how far they reach."},
     {"engine::runtime::PointLightComponent", "Point Light", "Rendering",
-     "Omnidirectional light with a falloff range."},
+     "Shines every way from the object, as far as its Range."},
     {"engine::runtime::SpotLightComponent", "Spot Light", "Rendering",
-     "Cone-shaped light with inner/outer falloff angles."},
+     "Shines in a cone from the object, as a torch does."},
     {"engine::runtime::ReflectionProbeComponent", "Reflection Probe",
      "Rendering",
      "Captures the scene around it into a cubemap that lights and reflects "
@@ -407,8 +511,8 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
      "the camera wins, and a Sky Light lights the views outside every box. "
      "Bake captures it again."},
     {"engine::runtime::SkyLightComponent", "Sky Light", "Rendering",
-     "Lights the whole scene from an environment map (.hdr): image-based "
-     "specular and diffuse light under any sky."},
+     "Lights the whole scene from an environment picture (.hdr), reflections "
+     "included, under any sky."},
     {"engine::runtime::PostVolumeComponent", "Post Volume", "Rendering",
      "Finishes the image with its Post Profile while the camera stands in "
      "its box, blending in over Blend Distance outside it; higher Priority "
@@ -422,13 +526,13 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
      "a random place, turn and size its Seed decides; a larger Count keeps "
      "the instances a smaller one placed."},
     {"engine::runtime::DecalComponent", "Decal", "Rendering",
-     "Projects its material's colour onto the surfaces inside its box, "
-     "down the object's -Y axis; Render Layers limit which surfaces it "
-     "covers, and a higher Sort Order draws over a lower."},
+     "Projects its material onto the surfaces inside its box, down the "
+     "object's Y axis, as a poster, a stain or a road mark."},
     {"engine::runtime::SceneCaptureComponent", "Scene Capture", "Rendering",
      "Renders the scene from this object's transform into a texture."},
     {"engine::runtime::FoliagePatchComponent", "Foliage Patch", "Rendering",
-     "Instanced foliage placement with wind and LODs."},
+     "Up to 64 copies of a plant, each placed by hand, that sway in the "
+     "wind."},
     {"engine::runtime::MaterialSlotsComponent", "Material Slots", "Rendering",
      "The materials of the Mesh's sections past the first, one per slot; "
      "an empty slot draws with the Mesh's own material."},
@@ -453,15 +557,16 @@ constexpr ComponentMetadata kComponentMetadataTable[] = {
      "(engine.move_character), sliding along walls, climbing steps and "
      "keeping off steep slopes."},
     {"engine::runtime::SpringArmComponent", "Spring Arm", "Gameplay",
-     "Camera boom that resolves collisions between its owner and a target "
-     "length."},
+     "Holds this object's Camera at a distance behind it, as a third-person "
+     "camera is, and draws it in when something stands in the way."},
     {"engine::runtime::ScriptComponent", "Script", "Gameplay",
      "Attaches a Lua behaviour script to this object."},
     {"engine::runtime::AnimationComponent", "Animation", "Gameplay",
-     "Drives a skeletal animation controller state machine."},
+     "Moves the object's skeleton through the states of an animation "
+     "controller."},
     {"engine::runtime::CameraComponent", "Camera", "Gameplay",
-     "Authored camera: pose follows this object's transform and publishes "
-     "into the CameraManager priority/blend stack when active."},
+     "What the game shows, seen from this object: of the active cameras, "
+     "the one with the highest Priority."},
 };
 
 } // namespace

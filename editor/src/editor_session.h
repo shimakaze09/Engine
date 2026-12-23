@@ -14,11 +14,13 @@
 #include "ImGuizmo.h"
 
 #include <array>
+#include <cfloat>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 
 #include "engine/content/project_document.h"
+#include "engine/core/nothrow_buffer.h"
 #include "engine/editor/command_history.h"
 #include "engine/editor/editor_camera.h"
 #include "engine/math/transform.h"
@@ -130,16 +132,60 @@ struct ConsolePanelState final {
   bool scrollToEnd = false;
 };
 
-/// Inspector panel view state: the Add Component search text.
-struct InspectorPanelState final {
-  char addComponentFilter[64] = {};
+/// A copy of the selection: an asset by its path, or entities in pick order
+/// with the content epoch their handles are from.
+struct SelectionCopy final {
+  core::NothrowBuffer<runtime::Entity> entities{};
+  std::uint32_t epoch = 0U;
+  char assetPath[512] = {};
 };
 
-/// Entities panel view state: the search over entity names. While it
-/// holds text the panel lists every matching entity flat, as Unity's
-/// Hierarchy search does.
+/// Inspector panel view state: the Add Component search text; what the
+/// panel showed in its last frame, so another selection starts at its top;
+/// and, for editor_inspector_subject.h, whether a field of it or a popup it
+/// opened was in use then, that field's ImGui id (0 for a popup) and the
+/// selection it was used with.
+struct InspectorPanelState final {
+  char addComponentFilter[64] = {};
+  std::uint32_t shownKey = 0U;
+  bool inUse = false;
+  ImGuiID fieldInUse = 0U;
+  SelectionCopy usedWith{};
+};
+
+/// Entities panel view state: the search over entity names, which lists
+/// every matching entity flat while it holds text, as Unity's Hierarchy
+/// search does; and the selection the tree last had in view, so that one
+/// made anywhere else is brought into view once.
 struct EntitiesPanelState final {
   char filter[64] = {};
+  runtime::Entity shownSelection = runtime::kInvalidEntity;
+};
+
+/// One size of the layout, a docked side's, a floating window's or a
+/// floating group's, as it is kept over changes of the UI scale.
+struct LayoutSize final {
+  /// The window's or the dock node's ImGui id.
+  ImGuiID id = 0U;
+  /// What it takes at a scale of 1, however little of it there was room for.
+  ImVec2 atOne{};
+  /// The middle a floating one stands about, wherever it had to be moved to
+  /// fit.
+  ImVec2 middle{};
+  /// The size the last change gave it, and the corner it put a floating one
+  /// at. Something with others the author has sized or moved since; nothing
+  /// has the ones here at first.
+  ImVec2 given{-1.0F, -1.0F};
+  ImVec2 put{-FLT_MAX, -FLT_MAX};
+};
+
+/// The layout's sizes are pixels, so they are right at one UI scale: that
+/// scale, which the layout file keeps beside them, and what the changes of it
+/// remember (editor_panel_windows.h).
+struct LayoutScaleState final {
+  /// 0 until a layout is drawn, or one stored with its scale is read.
+  float scale = 0.0F;
+  ImVector<LayoutSize> sizes{};
 };
 
 /// Owns editor UI/session state for the currently attached runtime world.
@@ -156,9 +202,8 @@ inline constexpr const char *kInspectorWindow = "Inspector";
 inline constexpr const char *kAssetsWindow = "Assets";
 inline constexpr const char *kLogWindow = "Log";
 
-/// The docked panel an edit command belongs to. Tracked as the panel that
-/// last had focus, so opening a menu or clicking the toolbar does not
-/// change which window Copy, Paste, Duplicate or Delete act in.
+/// The panels that dock around the views (editor_panel_windows.h holds
+/// each one's name, place and console variable).
 enum class EditorPanel : std::uint8_t {
   Scene,
   Game,
@@ -166,6 +211,9 @@ enum class EditorPanel : std::uint8_t {
   Inspector,
   Assets,
   Log,
+  Rendering,
+  Profiler,
+  Count,
 };
 
 struct EditorSession final {
@@ -227,10 +275,11 @@ struct EditorSession final {
   bool gizmoWorldSpace = false;
   // The Scene view's reference grid (editor_grid.h). A saved preference.
   bool showGrid = true;
-  // The UI scale fixed at initialize: the platform content scale times the
-  // editor.ui_scale cvar. The font and the style are built at it; every
-  // other pixel size goes through editor_px.
+  // The UI scale: the platform's content scale times the editor.ui_scale
+  // cvar, as the frame being drawn was begun. The font and the style are
+  // sized at it; every other pixel size goes through editor_px.
   float uiScale = 1.0F;
+  LayoutScaleState layoutScale{};
   // The Scene view's light and camera icon size, a multiple of the UI
   // scale's (scene_icon_metrics). A saved preference.
   float iconScale = 1.0F;
@@ -274,6 +323,9 @@ struct EditorSession final {
   // Scene panel for its drop ray and gizmo.
   ImVec2 sceneViewportScreenPos{};
   ImVec2 sceneViewportScreenSize{};
+  // Where the stats overlay's corner goes over that image, clear of the
+  // view's tools.
+  ImVec2 sceneStatsPos{};
   // The Scene view as the pipeline reads it next frame: whether its panel
   // was shown, and its image size in pixels.
   bool sceneViewShown = false;
@@ -291,10 +343,16 @@ struct EditorSession final {
   bool gameViewHovered = false;
   ImVec2 gameViewScreenPos{};
   ImVec2 gameViewScreenSize{};
-  // A panel to bring to the front on the next frame: the Game view on
-  // Play, so input reaches the game, and the Scene view on Stop.
+  // The window name of a panel to bring to the front on the next frame,
+  // with the focus: the Game view on Play, so input reaches the game, the
+  // Scene view on Stop, and a panel just opened.
   const char *pendingViewFocus = nullptr;
-  /// The docked panel that last had focus; Scene until one is focused.
+  // Window > Reset Layout: the next frame builds the default layout again.
+  bool layoutResetRequested = false;
+  /// The docked panel an edit command belongs to: the one that last had
+  /// focus, so opening a menu or clicking the toolbar does not change
+  /// which panel Copy, Paste, Duplicate or Delete act in. Scene until one
+  /// is focused.
   EditorPanel lastFocusedPanel = EditorPanel::Scene;
   char lastAppliedWindowTitle[640] = {};
   /// The open project's name, as its document gives it (or its file's
@@ -439,6 +497,11 @@ void register_thumbnail_cache_cvars() noexcept;
 /// with the same graphics device, so this is the one sanctioned use of the
 /// device's native texture id; 0 when the handle is stale or no device.
 std::uint64_t imgui_texture_id(renderer::DeviceTextureHandle texture) noexcept;
+
+/// The picture `entry` shows in the Assets panel and the Inspector, as an
+/// ImGui image id: its own thumbnail, or its cooked mesh's for a model
+/// without one; 0 when it has neither.
+std::uint64_t asset_picture(const AssetIndexEntry &entry) noexcept;
 
 /// Loads the open project's content-browser state (last-used folder and
 /// type mask) once per project; no-op after the first call, with no

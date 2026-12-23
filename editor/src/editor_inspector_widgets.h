@@ -1,21 +1,23 @@
-// Declares the Inspector's numeric widgets: the ImGui text, drag and
-// slider fields wrapped so a typed value reaches the component once,
-// when the edit ends. ImGui writes a text field's parsed value on every
-// keystroke, and a drag or slider does the same while its text-input
-// mode (double-click, Ctrl+click, keyboard focus) is open, so "0.3"
-// would reach the World as 0, then 0., then 0.3: two mutations the
+// Declares the Inspector's numeric widgets. Every number is one kind of
+// field (editor_number_field.h): dragged sideways it scrubs, clicked
+// (initialize_editor has a click open it) or reached with Tab it is typed
+// into. Here it is wrapped so a typed value reaches the component once,
+// when the edit ends: ImGui writes the parsed value on every keystroke, so
+// "0.3" would reach the World as 0, then 0., then 0.3: two mutations the
 // author never meant, and a refusal logged every frame for the ones a
-// component rejects. These widgets keep the in-progress value in a draft
-// while the field is being typed into and hand it over on Enter, Tab or
-// a click elsewhere; Escape discards it. A drag scrubbed with the mouse
-// still applies continuously. Each returns true on the frame the value
+// component rejects.
+// These keep the in-progress value in a draft while the field is being
+// typed into and hand it over on Enter, Tab or a click elsewhere; Escape
+// discards it. A drag scrubbed with the mouse still applies continuously,
+// except in the saved fields. Each returns true on the frame the value
 // changed, the way the ImGui call it wraps does for a scrub. The colour
 // field edits a colour stored in linear light, the way the renderer reads
 // it, through its sRGB encoding, so the swatch shows what is drawn. A
 // field of several components is one joined frame whose segments open
-// with their letters (X Y Z W, R G B A, U V) in the axis colours: the
-// letter says which component it is, for readers who cannot tell the
-// colours apart and in a project whose axes mean what it chooses. Each
+// with their letters (X Y Z W, R G B A, U V) in the axis colours, or with
+// Min and Max for a range: the letter says which component it is, for
+// readers who cannot tell the colours apart and in a project whose axes
+// mean what it chooses. Each
 // draws as a property row (begin_property): its label in the column at
 // the left and the field filling the rest; a "##" label draws only the
 // field.
@@ -26,20 +28,22 @@
 
 namespace engine::editor {
 
-/// InputFloat that reports and writes only when the edit ends.
-bool inspector_input_float(const char *label, float *value) noexcept;
-/// InputScalar for a signed 32-bit integer, committed when the edit ends.
-bool inspector_input_int(const char *label, std::int32_t *value) noexcept;
-/// InputScalar for an unsigned 32-bit integer, committed when the edit
-/// ends.
-bool inspector_input_uint(const char *label, std::uint32_t *value) noexcept;
+/// Forgets the value being typed, as Escape does. For a field that is not
+/// drawn again after its edit ended.
+void drop_typed_value() noexcept;
 
-/// DragFloat whose text-input mode commits when the edit ends; a scrub
-/// applies live. `min == max` leaves the range open, as ImGui does.
-bool inspector_drag_float(const char *label, float *value, float speed,
-                          float min, float max,
+/// A float: a scrub applies live, moving by `speed` per pixel, or by an
+/// amount that follows the value's size when `speed` is 0. `min == max`
+/// leaves the range open, as ImGui does; a typed value may pass it.
+bool inspector_drag_float(const char *label, float *value, float speed = 0.0F,
+                          float min = 0.0F, float max = 0.0F,
                           const char *format = "%.3f") noexcept;
-/// SliderFloat whose text-input mode commits when the edit ends.
+/// A whole number over all its type holds, scrubbed live.
+bool inspector_drag_int(const char *label, std::int32_t *value) noexcept;
+/// A whole number from 0 up over all its type holds, scrubbed live.
+bool inspector_drag_uint(const char *label, std::uint32_t *value) noexcept;
+/// A slider's track and a box with its value, which is typed and scrubbed
+/// as inspector_drag_float's field is.
 bool inspector_slider_float(const char *label, float *value, float min,
                             float max, const char *format = "%.3f") noexcept;
 /// A combo of `count` `names` on `label`'s property row; true on the frame
@@ -49,39 +53,44 @@ bool inspector_combo(const char *label, int *index, const char *const *names,
 
 /// Which letters name a field's components.
 enum class ComponentLetters : std::uint8_t {
-  Xyzw, ///< a vector or quaternion: X, Y, Z, W
-  Rgba, ///< a colour: R, G, B, A
-  Uv,   ///< a texture coordinate: U, V
+  Xyzw,  ///< a vector or quaternion: X, Y, Z, W
+  Rgba,  ///< a colour: R, G, B, A
+  Uv,    ///< a texture coordinate: U, V
+  Range, ///< the two ends of a range: Min, Max
 };
 
-/// A drag's speed per pixel and its range; `min == max` leaves the range
-/// open, as ImGui does.
+/// A drag's speed per pixel, 0 to follow the value's size, and its range;
+/// `min == max` leaves the range open, as ImGui does.
 struct DragRange final {
-  float speed = 0.1F;
+  float speed = 0.0F;
   float min = 0.0F;
   float max = 0.0F;
 };
 
-/// `count` (1 to 4) InputFloats as one lettered field on `label`'s row,
-/// each committing its own typed value when its edit ends, as
-/// inspector_input_float does; `values` points at `count` floats.
-bool inspector_input_floats(const char *label, float *values, int count,
-                            ComponentLetters letters) noexcept;
-/// `count` (1 to 4) DragFloats as one lettered field, each committed like
-/// inspector_drag_float; `values` points at `count` floats.
+/// inspector_drag_float for a value whose every change is saved to a file
+/// (an import setting): the value dragged to is shown, and handed over
+/// once, when the field is let go. `range` gives the speed too.
+bool inspector_saved_float(const char *label, float *value,
+                           const DragRange &range, const char *format) noexcept;
+/// inspector_saved_float for a whole number from 0 up.
+bool inspector_saved_index(const char *label, std::int32_t *value) noexcept;
+
+/// `count` (1 to 4) floats as one lettered field on `label`'s row, each
+/// scrubbed and typed as inspector_drag_float is; `values` points at
+/// `count` floats.
 bool inspector_drag_floats(const char *label, float *values, int count,
                            ComponentLetters letters, const DragRange &range,
                            const char *format = "%.3f") noexcept;
+/// inspector_slider_float for a whole number from `min` to `max`, whose
+/// track moves in whole steps.
+bool inspector_slider_int(const char *label, std::int32_t *value,
+                          std::int32_t min, std::int32_t max,
+                          const char *format = "%d") noexcept;
 /// Three DragFloats as one X, Y, Z field, each committing its own typed
 /// value when its edit ends; `values` points at three floats.
 bool inspector_drag_float3(const char *label, float *values, float speed,
                            float min, float max,
                            const char *format = "%.3f") noexcept;
-/// Three SliderFloats as one X, Y, Z field, committed like
-/// inspector_drag_float3.
-bool inspector_slider_float3(const char *label, float *values, float min,
-                             float max,
-                             const char *format = "%.3f") noexcept;
 
 /// A colour stored in linear light (material, light and mesh tints): its
 /// swatch, which opens a picker, then one R, G, B field. Shows and picks

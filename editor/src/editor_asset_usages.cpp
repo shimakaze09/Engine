@@ -6,6 +6,11 @@
 #include "editor_asset_usages.h"
 
 #include "editor_commands.h"
+#include "editor_dialog.h"
+#include "editor_entity_symbol.h"
+#include "editor_facet_controls.h"
+#include "editor_session.h"
+#include "editor_theme.h"
 
 #include "imgui.h"
 
@@ -14,6 +19,7 @@
 #include "engine/core/file_read.h"
 #include "engine/core/logging.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -56,7 +62,6 @@ void match_reference(const content::DocumentReference &reference,
 /// explicit request, never per frame.
 struct FindUsagesState final {
   bool openRequested = false;
-  bool windowOpen = false;
   bool searched = false;
   char targetName[kMaxAssetIndexName] = {};
   AssetUsages usages{};
@@ -164,39 +169,78 @@ void request_find_usages(const AssetIndexEntry &target,
   g_findUsages.openRequested = true;
 }
 
+namespace {
+
+/// One document that uses the asset: its type's symbol and its path, which
+/// a double-click opens.
+void draw_usage_row(const char *osPath) noexcept {
+  const AssetIndexEntry *entry = find_index_entry(osPath);
+  const char *path = osPath;
+  if ((entry != nullptr) && (entry->virtualPath[0] != '\0')) {
+    path = entry->virtualPath;
+  }
+  const float glyph = ImGui::GetFontSize();
+  char label[kMaxAssetIndexPath + 96U] = {};
+  std::snprintf(label, sizeof(label), "%*s%s",
+                label_pad_spaces(glyph + editor_px(8.0F)), "", path);
+  const bool clicked =
+      ImGui::Selectable(label, false, ImGuiSelectableFlags_AllowDoubleClick);
+  row_pill(false);
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const float height = ImGui::GetItemRectSize().y;
+  draw_symbol(ImGui::GetWindowDrawList(),
+              (entry != nullptr) ? asset_type_symbol(entry->kind)
+                                 : Symbol::File,
+              ImVec2(min.x + ImGui::GetStyle().FramePadding.x,
+                     min.y + ((height - glyph) * 0.5F)),
+              glyph, theme_color_u32(current_theme_tokens().icon));
+  if (clicked && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+      (entry != nullptr)) {
+    static_cast<void>(execute_asset_open(*entry));
+  }
+}
+
+/// The documents found, in a list that scrolls once it is longer than the
+/// dialog should be.
+void draw_usage_list(const AssetUsages &usages) noexcept {
+  const float rows =
+      static_cast<float>(usages.count) * ImGui::GetTextLineHeightWithSpacing();
+  ImGui::BeginChild("##usages",
+                    ImVec2(0.0F, std::min(rows, editor_px(260.0F))));
+  begin_rows();
+  for (std::size_t i = 0U; i < usages.count; ++i) {
+    ImGui::PushID(static_cast<int>(i));
+    draw_usage_row(usages.paths[i]);
+    ImGui::PopID();
+  }
+  end_rows();
+  ImGui::EndChild();
+}
+
+} // namespace
+
 void draw_find_usages_popup() noexcept {
   if (g_findUsages.openRequested) {
     g_findUsages.openRequested = false;
-    g_findUsages.windowOpen = true;
     ImGui::OpenPopup(kFindUsagesWindow);
   }
-  if (!ImGui::BeginPopupModal(kFindUsagesWindow, &g_findUsages.windowOpen,
-                              ImGuiWindowFlags_AlwaysAutoResize)) {
+  char title[kMaxAssetIndexName + 32U] = {};
+  std::snprintf(title, sizeof(title), "What uses %s", g_findUsages.targetName);
+  Dialog dialog{};
+  dialog.id = kFindUsagesWindow;
+  dialog.title = title;
+  dialog.symbol = Symbol::Link;
+  dialog.width = 560.0F;
+  if (!begin_dialog(dialog)) {
     return;
   }
   const AssetUsages &usages = g_findUsages.usages;
-  ImGui::Text("Documents that use %s:", g_findUsages.targetName);
-  ImGui::Separator();
   if (!g_findUsages.searched) {
-    ImGui::TextDisabled("The search could not run; the Log says why.");
+    ImGui::TextUnformatted("The search could not run; the Log says why.");
   } else if (usages.count == 0U) {
-    ImGui::TextDisabled("No scene, prefab, material or controller uses it.");
-  }
-  for (std::size_t i = 0U; i < usages.count; ++i) {
-    const AssetIndexEntry *entry = find_index_entry(usages.paths[i]);
-    char label[kMaxAssetIndexPath + 32U] = {};
-    std::snprintf(label, sizeof(label), "[%s] %s",
-                  (entry != nullptr) ? content::asset_type_label(entry->kind)
-                                     : "?",
-                  usages.paths[i]);
-    ImGui::PushID(static_cast<int>(i));
-    if (ImGui::Selectable(label, false,
-                          ImGuiSelectableFlags_AllowDoubleClick) &&
-        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
-        (entry != nullptr)) {
-      static_cast<void>(execute_asset_open(*entry));
-    }
-    ImGui::PopID();
+    ImGui::TextUnformatted("No scene, prefab, material or controller uses it.");
+  } else {
+    draw_usage_list(usages);
   }
   if (usages.truncated) {
     ImGui::TextDisabled("More documents use it than are listed (%zu shown).",
@@ -207,10 +251,12 @@ void draw_find_usages_popup() noexcept {
                         "names them.",
                         usages.skipped);
   }
-  if (ImGui::Button("Close")) {
+  constexpr DialogButton kButtons[] = {
+      {"Close", DialogButtonRole::Close, nullptr}};
+  if (dialog_buttons(kButtons) != kNoDialogButton) {
     ImGui::CloseCurrentPopup();
   }
-  ImGui::EndPopup();
+  end_dialog();
 }
 
 const AssetUsages &last_find_usages() noexcept { return g_findUsages.usages; }

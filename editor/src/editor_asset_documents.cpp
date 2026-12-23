@@ -48,6 +48,15 @@ AssetDocumentRef asset_document_undo_target() noexcept {
   return AssetDocumentRef{};
 }
 
+AssetDocumentRef asset_document_save_target() noexcept {
+  const AssetDocumentRef target = asset_document_undo_target();
+  if ((target.document != nullptr) &&
+      asset_document_is_dirty(*target.document, *target.history)) {
+    return target;
+  }
+  return AssetDocumentRef{};
+}
+
 bool save_dirty_asset_documents(char *error, std::size_t errorSize) noexcept {
   AssetDocumentRef documents[kEditorAssetDocumentCount] = {};
   const std::size_t count =

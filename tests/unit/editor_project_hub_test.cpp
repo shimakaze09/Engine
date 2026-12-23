@@ -7,8 +7,11 @@
 // listed and is marked missing until removed; creating a project from the
 // engine's template lists it by its .project document and requests the switch
 // to it; a project opened by its directory is listed by its document, once; a
-// name the document refuses creates nothing; and the hub draws its title,
-// actions and every recent project.
+// name the document refuses creates nothing; the hub draws its title,
+// actions and every recent project, which its search narrows; a click on a
+// project's row opens it, unless it is gone, and its menu takes it off the
+// list; the hub's Preferences page is the Preferences window's; and its
+// first frame lies under a title bar drawn in the same one.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -65,6 +68,24 @@ std::string hub_frame() {
   return text;
 }
 
+/// The hub's very first frame, under a bar drawn in the same frame, as the
+/// editor's own title bar is: a hub placed by the frame before, which had no
+/// bar, would lie under it.
+void check_first_frame() {
+  constexpr float kBar = 35.0F;
+  ImGui::NewFrame();
+  static_cast<void>(ImGui::BeginViewportSideBar(
+      "##bar", ImGui::GetMainViewport(), ImGuiDir_Up, kBar,
+      ImGuiWindowFlags_NoDecoration));
+  ImGui::End();
+  draw_project_hub();
+  const ImGuiWindow *const hub = ImGui::FindWindowByName(kProjectHubWindow);
+  g_tests.check((hub != nullptr) && (hub->Pos.y == kBar) &&
+                    (hub->Size.y == ImGui::GetIO().DisplaySize.y - kBar),
+                "the hub's first frame lies under the title bar");
+  ImGui::Render();
+}
+
 /// Draws one frame of the failed-open modal and returns what it rendered.
 std::string error_popup_frame() {
   ImGui::NewFrame();
@@ -76,16 +97,28 @@ std::string error_popup_frame() {
   return text;
 }
 
+/// Whether `window` is the hub's child window `child`, one inside it, or a
+/// child of that name inside another.
+bool is_hub_child(const ImGuiWindow *window, const std::string &child) {
+  const std::string name = window->Name;
+  const std::string prefix = std::string(kProjectHubWindow) + "/";
+  const std::size_t last = name.rfind('/');
+  return (name.compare(0U, prefix.size() + child.size(), prefix + child) ==
+          0) ||
+         ((name.compare(0U, prefix.size(), prefix) == 0) &&
+          (name.compare(last + 1U, child.size(), child) == 0));
+}
+
 /// Where the hub's item `id`, in its child window named from `child`, is,
 /// found by hovering across the child; (-1, -1) when nothing there hovers
-/// it.
-ImVec2 find_in_hub(const char *child, const char *id) {
-  const std::string prefix = std::string(kProjectHubWindow) + "/" + child;
+/// it. An item of a project's row is found by the row's index as well.
+ImVec2 find_in_hub(const char *child, const char *id, int row = -1) {
   for (ImGuiWindow *window : GImGui->Windows) {
-    if (std::strncmp(window->Name, prefix.c_str(), prefix.size()) != 0) {
+    if (!is_hub_child(window, child)) {
       continue;
     }
-    const ImGuiID target = window->GetID(id);
+    const ImGuiID target =
+        (row < 0) ? window->GetID(id) : ImHashStr(id, 0U, window->GetID(row));
     for (float y = window->Pos.y; y < window->Pos.y + window->Size.y;
          y += 6.0F) {
       for (float x = window->Pos.x; x < window->Pos.x + window->Size.x;
@@ -147,6 +180,96 @@ void check_pages(const std::string &location) {
                 : (page.find("No samples were installed") != std::string::npos),
       "Samples offers the sample beside the executable, or says there is "
       "none");
+}
+
+/// Types `text` into the field that has the keyboard and returns what the
+/// hub draws after it.
+std::string type_in_hub(const char *text) {
+  ImGui::GetIO().AddInputCharactersUTF8(text);
+  static_cast<void>(hub_frame());
+  return hub_frame();
+}
+
+/// The Projects page over the two projects the checks before it made,
+/// `location`'s "My Project", opened last, and "Game": the search keeps the
+/// rows whose name or path holds what is typed, a click opens a project
+/// that is there, and a row's menu takes it off the list.
+void check_projects_page(const std::string &location) {
+  const std::string game =
+      (fs::path(location) / "Game" / "Game.project").generic_string();
+  const std::string other =
+      (fs::path(location) / "My Project" / "My Project.project")
+          .generic_string();
+  std::string page =
+      click_hub(find_in_hub("##hub_sidebar", "###page_Projects"));
+  g_tests.check((page.find(game) != std::string::npos) &&
+                    (page.find(other) != std::string::npos) &&
+                    (page.find("Just now") != std::string::npos),
+                "the page lists both projects and when they were opened");
+
+  static_cast<void>(click_hub(find_in_hub("##recent", "##project", 1)));
+  g_tests.check((take_switch() == game) &&
+                    (game == recent_list_at(&recent_projects(), 0U)),
+                "a click on a project's row opens it");
+
+  static_cast<void>(click_hub(find_in_hub("##hub_page", "##project_search")));
+  page = type_in_hub("GAME.PRO");
+  g_tests.check((page.find(game) != std::string::npos) &&
+                    (page.find(other) == std::string::npos),
+                "the search keeps what it matches, in any case");
+  page = type_in_hub("x");
+  g_tests.check(
+      (page.find(game) == std::string::npos) &&
+          (page.find("No project matches \"GAME.PROx\".") != std::string::npos),
+      "and says when nothing does");
+  ImGuiIO &io = ImGui::GetIO();
+  io.AddKeyEvent(ImGuiKey_Escape, true);
+  static_cast<void>(hub_frame());
+  io.AddKeyEvent(ImGuiKey_Escape, false);
+  page = hub_frame();
+  g_tests.check((page.find(game) != std::string::npos) &&
+                    (page.find(other) != std::string::npos),
+                "Escape lists them all again");
+
+  std::error_code ec{};
+  fs::remove_all(fs::path(location) / "My Project", ec);
+  project_hub_reset();
+  static_cast<void>(click_hub(find_in_hub("##recent", "##project", 1)));
+  g_tests.check(take_switch() == "(none)",
+                "a click on a project that is gone opens nothing");
+  page = click_hub(find_in_hub("##recent", "##more", 1));
+  g_tests.check((page.find("Show in File Manager") != std::string::npos) &&
+                    (page.find("Copy Path") != std::string::npos) &&
+                    !GImGui->OpenPopupStack.empty(),
+                "its button opens the row's menu");
+  if (GImGui->OpenPopupStack.empty()) {
+    return;
+  }
+  const ImGuiWindow *menu = GImGui->OpenPopupStack.back().Window;
+  // Remove from List is the menu's last row.
+  static_cast<void>(
+      click_hub(ImVec2(menu->Pos.x + (menu->Size.x * 0.5F),
+                       menu->Pos.y + menu->Size.y - menu->WindowPadding.y -
+                           (ImGui::GetFontSize() * 0.5F))));
+  g_tests.check((recent_list_count(&recent_projects()) == 1U) &&
+                    (game == recent_list_at(&recent_projects(), 0U)) &&
+                    (take_switch() == "(none)"),
+                "and Remove from List takes that project off, no other");
+}
+
+/// The hub's Preferences are the window's own pages.
+void check_preferences_page() {
+  const std::string page =
+      click_hub(find_in_hub("##hub_sidebar", "###page_Preferences"));
+  g_tests.check((page.find("Appearance") != std::string::npos) &&
+                    (page.find("Accent") != std::string::npos) &&
+                    (page.find("Keyboard") != std::string::npos),
+                "the hub shows the Preferences window's pages");
+  const std::string scene =
+      click_hub(find_in_hub("##preferences_pages", "###page_Scene"));
+  g_tests.check((scene.find("Autosave") != std::string::npos) &&
+                    (scene.find("Accent") == std::string::npos),
+                "and opens the one chosen");
 }
 
 } // namespace
@@ -289,6 +412,7 @@ int main() {
                 "and creates and switches to nothing");
 
   // The screen.
+  check_first_frame();
   const std::string text = hub_frame();
   g_tests.check((text.find("Projects") != std::string::npos) &&
                     (text.find("New Project...") != std::string::npos) &&
@@ -330,6 +454,8 @@ int main() {
                     (gameFile == recent_list_at(&recent_projects(), 0U)),
                 "Remove drops it for good");
   check_pages(location);
+  check_projects_page(location);
+  check_preferences_page();
   ImGui::DestroyContext();
 
   project_hub_reset();

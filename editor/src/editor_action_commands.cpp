@@ -4,6 +4,8 @@
 
 #include "editor_action_commands.h"
 
+#include "editor_asset_documents.h"
+#include "editor_entity_creations.h"
 #include "editor_entity_menus.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
@@ -30,7 +32,10 @@ constexpr ConsoleArg kActionArgs[] = {
 
 constexpr ConsoleArg kCreateArgs[] = {
     {"what", ConsoleValueType::String, true,
-     "empty, camera, cube, sphere, cylinder, capsule, pyramid or plane",
+     "The menu item's name, a space written as _: empty, cube, sphere, "
+     "cylinder, capsule, pyramid, plane, camera, directional_light, "
+     "point_light, spot_light, sky_light, particle_emitter, decal, fog, "
+     "post_volume, reflection_probe or audio_source",
      false, 0.0, 0.0},
 };
 
@@ -73,7 +78,8 @@ const char *needs_person(EditorAction action) noexcept {
                  "file.save or scene_save first"
                : nullptr;
   case EditorAction::SaveScene:
-    return editor_session().document.hasPath
+    return (editor_session().document.hasPath ||
+            (asset_document_save_target().document != nullptr))
                ? nullptr
                : "the scene has no file yet, so it would open Save As; run "
                  "scene_save with a path";
@@ -139,15 +145,25 @@ void cmd_action(const char *const *args, int, void *) noexcept {
     return;
   }
   const bool promptWasOpen = scene_document_conflict_open();
+  const AssetDocumentRef asset = (action == EditorAction::SaveScene)
+                                     ? asset_document_save_target()
+                                     : AssetDocumentRef{};
   if (!run_editor_action(action)) {
+    if (asset.document != nullptr) {
+      std::snprintf(reason, sizeof(reason),
+                    "action: file.save wrote nothing: %.200s",
+                    asset.document->lastSaveError);
+      core::console_fail(reason);
+      return;
+    }
     std::snprintf(reason, sizeof(reason), "action: %s cannot run now",
                   args[1]);
     core::console_fail(reason);
     return;
   }
-  const char *unsaved = (action == EditorAction::SaveScene)
-                            ? save_failure(promptWasOpen)
-                            : nullptr;
+  const bool savedScene =
+      (action == EditorAction::SaveScene) && (asset.document == nullptr);
+  const char *unsaved = savedScene ? save_failure(promptWasOpen) : nullptr;
   if (unsaved != nullptr) {
     std::snprintf(reason, sizeof(reason), "action: %.24s wrote nothing: %.200s",
                   args[1], unsaved);
@@ -158,9 +174,9 @@ void cmd_action(const char *const *args, int, void *) noexcept {
 }
 
 void cmd_create(const char *const *args, int, void *) noexcept {
-  EntityMenuChoice choice{};
-  char reason[160] = {};
-  if (!find_entity_menu_creation(args[1], &choice)) {
+  const EntityCreation *creation = find_entity_creation(args[1]);
+  if (creation == nullptr) {
+    char reason[160] = {};
     std::snprintf(reason, sizeof(reason),
                   "create: '%.40s' is not something the creation menu makes",
                   args[1]);
@@ -168,7 +184,8 @@ void cmd_create(const char *const *args, int, void *) noexcept {
     return;
   }
   const runtime::World *world = editor_session().world;
-  if ((world == nullptr) || !run_entity_menu_choice(choice, {})) {
+  if ((world == nullptr) || !world_is_editable() ||
+      !create_from_menu(*creation, {})) {
     core::console_fail("create: the scene cannot be edited now");
     return;
   }

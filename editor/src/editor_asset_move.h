@@ -93,8 +93,9 @@ std::expected<AssetMoveResult, AssetMoveFailure>
 move_project_asset(ReimportQueue &queue, const char *from,
                    const char *to) noexcept;
 
-/// Opens `prompt` for the file or folder at OS path `from`, with its
-/// current folder in the field.
+/// Opens `prompt` for the file or folder at OS path `from`, with the
+/// project path of its current folder in the field, "" when it is in no
+/// folder of the project.
 void open_asset_move_prompt(AssetMovePrompt *prompt, const char *from) noexcept;
 
 /// Opens `prompt` to rename the file or folder at OS path `from`, with
@@ -108,10 +109,11 @@ void open_asset_rename_prompt(AssetMovePrompt *prompt,
 bool asset_rename_destination(const char *from, const char *name, char *out,
                               std::size_t size) noexcept;
 
-/// Draws `prompt` while it is open. Move or Rename (or Enter) moves the
-/// entry into the folder typed, or renames it to the name typed, through
-/// move_project_asset with `queue`; a refusal keeps the prompt open with
-/// the reason.
+/// Draws `prompt` while it is open. A move lists the project's folders to
+/// pick one from under the field it can be typed in. Move or Rename (or
+/// Enter) moves the entry into that folder, or renames it to the name
+/// typed, through move_project_asset with `queue`; a refusal keeps the
+/// prompt open with the reason.
 void draw_asset_move_prompt(AssetMovePrompt *prompt,
                             ReimportQueue &queue) noexcept;
 

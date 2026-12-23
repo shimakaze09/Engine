@@ -1,10 +1,15 @@
-// Verifies platform paths test behavior for the Engine test suite.
+// Verifies the platform's directories: each is a normalized path or a
+// refusal that empties the buffer, environment values never alias, the
+// documents folder is one the system names, a folder's file URL escapes
+// what a URL cannot carry, and showing a folder refuses what is not one
+// and opens nothing in an unattended run.
 
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
 
 #include "engine/core/platform.h"
+#include "platform_internal.h"
 
 using namespace engine::core;
 
@@ -73,6 +78,57 @@ bool test_default_save_dir() noexcept {
     return false;
   }
   return is_normalized_directory_path(path);
+}
+
+/// The documents folder is a normalized path, or a system that names none
+/// (a build machine without one) answers false with the buffer emptied.
+bool test_documents_dir() noexcept {
+  char path[1024] = {'x', '\0'};
+  if (!platform_get_documents_dir(path, sizeof(path))) {
+    return path[0] == '\0';
+  }
+  char tiny[2] = {'x', '\0'};
+  return is_normalized_directory_path(path) &&
+         !platform_get_documents_dir(tiny, sizeof(tiny)) && (tiny[0] == '\0');
+}
+
+/// A path's file URL keeps what a URL's path carries as it is and escapes
+/// the rest, byte by byte, so any script's name survives.
+bool test_file_url() noexcept {
+  using platform_detail::file_url;
+  char url[64] = {};
+  if (!file_url("/home/a-b_c.d~e/My Game#1", url, sizeof(url)) ||
+      (std::strcmp(url, "file:///home/a-b_c.d~e/My%20Game%231") != 0)) {
+    return false;
+  }
+  if (!file_url("/\xE6\x88\x91%", url, sizeof(url)) ||
+      (std::strcmp(url, "file:///%E6%88%91%25") != 0)) {
+    return false;
+  }
+  // "file://" and "/ab" take eleven bytes with the terminator.
+  char exact[11] = {};
+  char shortByOne[10] = {'x', '\0'};
+  return file_url("/ab", exact, sizeof(exact)) &&
+         (std::strcmp(exact, "file:///ab") == 0) &&
+         !file_url("/ab", shortByOne, sizeof(shortByOne)) &&
+         (shortByOne[0] == '\0') && !file_url("relative", url, sizeof(url)) &&
+         (url[0] == '\0') && !file_url("", url, sizeof(url)) &&
+         !file_url(nullptr, url, sizeof(url));
+}
+
+/// A path that is no folder is refused, and an unattended run opens no
+/// window even for one that is.
+bool test_show_folder_refusals() noexcept {
+  char temp[1024] = {};
+  if (platform_show_folder(nullptr) || platform_show_folder("") ||
+      platform_show_folder("/no/such/engine/folder") ||
+      !platform_get_temp_dir(temp, sizeof(temp))) {
+    return false;
+  }
+  platform_set_unattended(true);
+  const bool shown = platform_show_folder(temp);
+  platform_set_unattended(false);
+  return !shown;
 }
 
 bool set_env(const char *name, const char *value) noexcept {
@@ -148,6 +204,15 @@ int main() {
   }
   if (!test_env_values_do_not_alias()) {
     return 6;
+  }
+  if (!test_documents_dir()) {
+    return 7;
+  }
+  if (!test_file_url()) {
+    return 8;
+  }
+  if (!test_show_folder_refusals()) {
+    return 9;
   }
   return 0;
 }

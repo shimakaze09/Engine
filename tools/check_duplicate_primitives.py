@@ -237,13 +237,46 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         name="the menu field",
-        owner="editor/src/editor_facet_controls.cpp",
+        owner="editor/src/editor_facet_combos.cpp",
         # ImGui's own combo is what a copy looks like: it ends its frame in
         # a filled arrow block, so the Inspector's menus, the top bar's
         # speed and the import settings each read in a different hand from
         # the chevron Facet draws.
         pattern=r"\bImGui::(?:BeginCombo|Combo)\s*\(",
-        remedy="include editor_facet_controls.h and use begin_combo or combo",
+        remedy="include editor_facet_combos.h and use begin_combo or combo",
+    ),
+    Rule(
+        name="the menu row",
+        owner="editor/src/editor_facet_menus.cpp",
+        # ImGui's own rows are what a copy looks like: a square-cornered
+        # bar lights them, where every other row of the editor is rounded.
+        pattern=r"\bImGui::(?:MenuItem|BeginMenu)(?:Ex)?\s*\(",
+        remedy="include editor_facet_menus.h and use menu_item, check_item, "
+        "begin_menu or begin_bar_menu",
+    ),
+    Rule(
+        name="the tooltip",
+        owner="editor/src/editor_facet_tooltip.cpp",
+        # ImGui's own call is what a copy looks like: it writes a sentence
+        # as one line, however wide that makes the tip.
+        pattern=r"\bImGui::(?:SetTooltip|SetItemTooltip"
+        r"|Begin(?:Item)?Tooltip(?:Ex)?)\s*\(",
+        remedy="include editor_facet_tooltip.h and use show_item_tooltip, "
+        "show_tooltip or add_tooltip",
+    ),
+    Rule(
+        name="the number field",
+        owner="editor/src/editor_number_field.cpp",
+        # ImGui's own scalar fields are what a copy looks like: a drag
+        # centres its value and an input starts it at the left, both with
+        # the zeros that end its decimals, so the numbers of neighbouring
+        # rows did not line up.
+        pattern=r"\bImGui::(?:Drag|Input|Slider)"
+        r"(?:Float|Int|Double|Scalar)N?\s*\(",
+        remedy="include editor_number_field.h and use number_field, or the "
+        "labelled fields of editor_inspector_widgets.h",
+        # The slider's track, whose number beside it is a number_field.
+        allowed=("editor/src/editor_inspector_widgets.cpp",),
     ),
     Rule(
         name="the editor's section header",

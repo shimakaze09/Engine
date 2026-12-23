@@ -1,7 +1,8 @@
-// Declares the project hub's gallery: the templates a new project starts
-// from, the samples that come with the editor, the picture of the
-// editor's own drawing each is shown with, and the card the New Project
-// and Samples pages lay them out on.
+// Declares what the project hub's pages are drawn from: the templates a
+// new project starts from, the picture of the editor's own drawing each is
+// shown with, the card the New Project and Samples pages lay them out on,
+// the badge a project is known by, and the title and notice every page
+// opens with.
 
 #pragma once
 
@@ -59,6 +60,26 @@ std::span<const ProjectTemplate> project_templates() noexcept;
 void draw_hub_picture(ImDrawList *list, HubPicture picture, ImVec2 min,
                       ImVec2 max, float rounding,
                       ImDrawFlags corners) noexcept;
+
+/// Draws the badge of the project `name`, `side` pixels square with its
+/// corner at `at`: the project's initials (project_initials) on a colour
+/// its name picks, the same wherever it is shown and in either theme, so a
+/// project is found in a list before its name is read. `quiet` drains the
+/// colour, for a project that is gone. Main thread, inside a frame.
+void draw_project_badge(ImDrawList *list, const char *name, bool quiet,
+                        ImVec2 at, float side) noexcept;
+
+/// Draws a page's title over its one-line description; `subtitle` may be
+/// null. Main thread, inside a window.
+void draw_hub_title(const char *title, const char *subtitle) noexcept;
+
+/// Draws why the last open or create failed across the page, on a tinted
+/// panel with the error symbol; nothing for "". Main thread, inside a
+/// window.
+void draw_hub_notice(const char *text) noexcept;
+/// The height draw_hub_notice takes where it has `width` pixels, the room
+/// around it with it; 0 for "".
+float hub_notice_height(const char *text, float width) noexcept;
 
 /// What a gallery card shows.
 struct GalleryCard final {

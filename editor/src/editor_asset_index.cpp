@@ -42,6 +42,9 @@ std::vector<std::size_t> g_parts{};
 // from its row filters by the string its assets carry on every platform;
 // kept whether or not it holds an asset yet.
 std::vector<std::string> g_folders{};
+// What asset_index_folders lists: those folders and the root by their
+// project paths.
+std::vector<std::string> g_folderPaths{};
 std::uint64_t g_generation = 0ULL;
 bool g_built = false;
 // OS path the index was built from; "" folder in AssetFilterState/
@@ -122,9 +125,10 @@ bool make_virtual_path(const std::filesystem::path &entryPath,
     return true;
   }
   const std::string generic = relative.generic_string();
-  const int written = std::snprintf(outPath, capacity, "%s/%s",
-                                    active_config().assetMount,
-                                    generic.c_str());
+  const bool isRoot = generic == ".";
+  const int written =
+      std::snprintf(outPath, capacity, "%s%s%s", active_config().assetMount,
+                    isRoot ? "" : "/", isRoot ? "" : generic.c_str());
   if ((written < 0) || (static_cast<std::size_t>(written) >= capacity)) {
     outPath[0] = '\0';
     return false;
@@ -398,6 +402,24 @@ ParsedQuery parse_query(const char *query) noexcept {
   return parsed;
 }
 
+/// Fills g_folderPaths from the folders walked under `root`.
+void list_folder_paths(const std::filesystem::path &root) noexcept {
+  g_folderPaths.emplace_back(active_config().assetMount);
+  for (const std::string &walked : g_folders) {
+    char path[kMaxAssetIndexPath] = {};
+    if (make_virtual_path(walked, root, path, sizeof(path)) &&
+        (path[0] != '\0')) {
+      g_folderPaths.emplace_back(path);
+    }
+  }
+  // Compared name by name: by character, "props-old" would part "props"
+  // from what is in it.
+  std::sort(g_folderPaths.begin(), g_folderPaths.end(),
+            [](const std::string &a, const std::string &b) {
+              return std::filesystem::path(a) < std::filesystem::path(b);
+            });
+}
+
 } // namespace
 
 bool AssetFilterState::operator==(const AssetFilterState &other) const noexcept {
@@ -420,6 +442,7 @@ bool rebuild_asset_index() noexcept {
   g_index.clear();
   g_parts.clear();
   g_folders.clear();
+  g_folderPaths.clear();
   g_built = true;
   ++g_generation;
 
@@ -434,6 +457,7 @@ bool rebuild_asset_index() noexcept {
 
   walk_directory(root, root, 0U);
   link_parts(root);
+  list_folder_paths(root);
 
   return true;
 }
@@ -507,6 +531,10 @@ bool agent_asset_os_path(const char *argument, char *out,
 
 const char *asset_index_root_folder() noexcept { return g_rootOsPath.c_str(); }
 
+std::span<const std::string> asset_index_folders() noexcept {
+  return g_folderPaths;
+}
+
 std::size_t asset_index_count() noexcept { return g_index.size(); }
 
 void asset_index_reset() noexcept {
@@ -516,6 +544,8 @@ void asset_index_reset() noexcept {
   g_parts.shrink_to_fit();
   g_folders.clear();
   g_folders.shrink_to_fit();
+  g_folderPaths.clear();
+  g_folderPaths.shrink_to_fit();
   g_rootOsPath.clear();
   g_built = false;
   ++g_generation;
@@ -530,11 +560,14 @@ const AssetIndexEntry *asset_index_entry(std::size_t index) noexcept {
 
 const AssetIndexEntry *asset_index_find(const char *path) noexcept {
   char listed[kMaxAssetIndexPath] = {};
-  if (!asset_listed_path(path, listed, sizeof(listed))) {
-    return nullptr;
-  }
+  return asset_listed_path(path, listed, sizeof(listed))
+             ? asset_index_listed(listed)
+             : nullptr;
+}
+
+const AssetIndexEntry *asset_index_listed(const char *osPath) noexcept {
   for (const AssetIndexEntry &entry : g_index) {
-    if (std::strcmp(entry.osPath, listed) == 0) {
+    if (std::strcmp(entry.osPath, osPath) == 0) {
       return &entry;
     }
   }
@@ -663,6 +696,12 @@ AssetOpenAction resolve_asset_open_action(content::AssetTypeTag kind,
     break;
   }
   return AssetOpenAction::SelectOnly;
+}
+
+bool asset_opens(content::AssetTypeTag kind, bool isSource) noexcept {
+  const AssetOpenAction action = resolve_asset_open_action(kind, isSource);
+  return (action == AssetOpenAction::OpenScene) ||
+         (action == AssetOpenAction::EditInPlace);
 }
 
 } // namespace engine::editor

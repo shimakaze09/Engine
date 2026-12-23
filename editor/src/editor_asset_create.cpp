@@ -1,5 +1,5 @@
-// Implements creating a new folder, material, scene or Lua script from the
-// Assets panel: the name check, the jail and never-replace checks, the
+// Implements creating a new folder or asset file, for the Assets panel and
+// for asset_create: the name check, the jail and never-replace checks, the
 // write through each kind's own writer, and the sidecar identity that
 // makes a new file referenceable, rolled back if it cannot be given.
 
@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <new>
 #include <string>
@@ -15,11 +16,14 @@
 
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/atomic_file.h"
+#include "engine/core/console.h"
 #include "engine/core/diagnostic.h"
 #include "engine/core/logging.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
+#include "engine/runtime/particle_system.h"
+#include "engine/runtime/post_profile.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
 
@@ -30,6 +34,37 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr const char *kLogChannel = "editor";
+
+/// What each kind is called: in the Create menu, by an agent's command, and
+/// by the name its prompt starts with.
+struct KindFacts final {
+  const char *label;
+  const char *command;
+  const char *defaultName;
+  content::AssetTypeTag type;
+};
+
+/// In the order of NewAssetKind.
+constexpr KindFacts kKinds[] = {
+    {"Folder", "folder", "New Folder", content::AssetTypeTag::Unknown},
+    {"Scene", "scene", "New Scene", content::AssetTypeTag::Scene},
+    // A script is named as Lua modules are, so require() can name it.
+    {"Lua Script", "lua_script", "new_script", content::AssetTypeTag::Script},
+    {"Material", "material", "New Material", content::AssetTypeTag::Material},
+    {"Particle System", "particle_system", "New Particle System",
+     content::AssetTypeTag::ParticleSystem},
+    {"Post Profile", "post_profile", "New Post Profile",
+     content::AssetTypeTag::PostProfile},
+};
+static_assert(std::size(kKinds) ==
+                  static_cast<std::size_t>(NewAssetKind::Count),
+              "one row per kind");
+
+/// The row of `kind`; the folder's for a value outside the table.
+const KindFacts &kind_facts(NewAssetKind kind) noexcept {
+  const auto row = static_cast<std::size_t>(kind);
+  return kKinds[(row < std::size(kKinds)) ? row : 0U];
+}
 
 /// A new script: the lifecycle hooks the engine calls, empty.
 constexpr const char kNewScript[] =
@@ -59,7 +94,7 @@ bool occupied(const fs::path &path) noexcept {
   return fs::symlink_status(path, ec).type() != fs::file_type::not_found;
 }
 
-/// True when `folder` is the asset root or a folder inside it.
+/// True when `folder` exists and is the asset root or a folder inside it.
 bool inside_asset_root(const fs::path &folder) noexcept {
   std::error_code ec{};
   const fs::path root =
@@ -95,7 +130,16 @@ bool write_new_file(NewAssetKind kind, const char *path,
   }
   case NewAssetKind::LuaScript:
     return core::atomic_write_file(path, kNewScript, sizeof(kNewScript) - 1U);
+  case NewAssetKind::ParticleSystem: {
+    const runtime::ParticleSystemDesc system{};
+    return runtime::save_particle_system(virtualPath, system);
+  }
+  case NewAssetKind::PostProfile: {
+    const runtime::PostProfile profile{};
+    return runtime::save_post_profile(virtualPath, profile);
+  }
   case NewAssetKind::Folder:
+  case NewAssetKind::Count:
   default:
     return false;
   }
@@ -114,46 +158,21 @@ NewAssetResult refuse(NewAssetFailure failure, const char *name) noexcept {
 } // namespace
 
 const char *new_asset_label(NewAssetKind kind) noexcept {
-  switch (kind) {
-  case NewAssetKind::Folder:
-    return "Folder";
-  case NewAssetKind::Material:
-    return "Material";
-  case NewAssetKind::Scene:
-    return "Scene";
-  case NewAssetKind::LuaScript:
-  default:
-    return "Lua Script";
-  }
+  return kind_facts(kind).label;
+}
+
+content::AssetTypeTag new_asset_type(NewAssetKind kind) noexcept {
+  return kind_facts(kind).type;
 }
 
 const char *new_asset_default_name(NewAssetKind kind) noexcept {
-  switch (kind) {
-  case NewAssetKind::Folder:
-    return "New Folder";
-  case NewAssetKind::Material:
-    return "New Material";
-  case NewAssetKind::Scene:
-    return "New Scene";
-  case NewAssetKind::LuaScript:
-  default:
-    // A script is named as Lua modules are, so require() can name it.
-    return "new_script";
-  }
+  return kind_facts(kind).defaultName;
 }
 
 const char *new_asset_extension(NewAssetKind kind) noexcept {
-  switch (kind) {
-  case NewAssetKind::Material:
-    return ".mat";
-  case NewAssetKind::Scene:
-    return ".scene";
-  case NewAssetKind::LuaScript:
-    return ".lua";
-  case NewAssetKind::Folder:
-  default:
-    return "";
-  }
+  const content::AssetTypeDescriptor &type =
+      content::asset_type_descriptor(new_asset_type(kind));
+  return (type.sourceSuffixCount > 0U) ? type.sourceSuffixes[0] : "";
 }
 
 const char *new_asset_failure_text(NewAssetFailure failure) noexcept {
@@ -163,9 +182,9 @@ const char *new_asset_failure_text(NewAssetFailure failure) noexcept {
   case NewAssetFailure::InvalidName:
     return "a name cannot be empty, \".\" or \"..\", hold / \\ : * ? \" < > | "
            "or a control character, start or end with a space, end with a "
-           "dot, or be longer than 128 bytes";
+           "dot, or be longer than 128 letters, fewer for ones beyond A to Z";
   case NewAssetFailure::OutsideProject:
-    return "the folder is not inside the project's assets";
+    return "there is no such folder inside the project's assets";
   case NewAssetFailure::AlreadyExists:
     return "something with that name is already there";
   case NewAssetFailure::TooLong:
@@ -261,6 +280,78 @@ NewAssetResult create_new_asset(NewAssetKind kind, const char *folderOsPath,
   core::log_path_diagnostic(core::LogLevel::Info, kLogChannel, result.osPath,
                             "created");
   return result;
+}
+
+namespace {
+
+constexpr core::ConsoleArg kCreateArgs[] = {
+    {"kind", core::ConsoleValueType::String, true,
+     "What to create: folder, scene, lua_script, material, particle_system "
+     "or post_profile",
+     false, 0.0, 0.0},
+    {"path", core::ConsoleValueType::String, true,
+     "Where, by its path in the project, such as assets/effects/fire; the "
+     "kind's extension is added unless the name has it",
+     false, 0.0, 0.0},
+};
+
+constexpr core::ConsoleCommandSpec kCreateSpec{
+    "asset_create",
+    "Create an asset as the Assets panel's Create menu does: an empty "
+    "folder, scene or script, or a material, Particle System or Post "
+    "Profile of the defaults",
+    kCreateArgs,
+    2U,
+    core::ConsoleValueType::String,
+    "The new asset's path in the project",
+    false};
+
+/// The kind an agent names `command`; Count for a name no kind has.
+NewAssetKind kind_for_command(const char *command) noexcept {
+  for (std::size_t i = 0U; i < std::size(kKinds); ++i) {
+    if (std::strcmp(kKinds[i].command, command) == 0) {
+      return static_cast<NewAssetKind>(i);
+    }
+  }
+  return NewAssetKind::Count;
+}
+
+void cmd_asset_create(const char *const *args, int, void *) noexcept {
+  const NewAssetKind kind = kind_for_command(args[1]);
+  char path[kMaxAssetIndexPath] = {};
+  if (kind == NewAssetKind::Count) {
+    core::console_fail("asset_create: the kind is folder, scene, lua_script, "
+                       "material, particle_system or post_profile");
+    return;
+  }
+  if (!agent_asset_os_path(args[2], path, sizeof(path))) {
+    core::console_fail("asset_create: the path must stay inside the project");
+    return;
+  }
+  const fs::path target(path);
+  const NewAssetResult made =
+      create_new_asset(kind, target.parent_path().string().c_str(),
+                       target.filename().string().c_str());
+  if (made.failure != NewAssetFailure::None) {
+    char reason[320] = {};
+    std::snprintf(reason, sizeof(reason), "asset_create: %s",
+                  new_asset_failure_text(made.failure));
+    core::console_fail(reason);
+    return;
+  }
+  char created[kMaxAssetIndexPath] = {};
+  static_cast<void>(asset_virtual_path(made.osPath, created, sizeof(created)));
+  // A path the result cannot hold whole is printed whole.
+  if (std::strlen(created) >= sizeof(core::ConsoleResult::text)) {
+    core::console_print(created);
+  }
+  core::console_return_string(created);
+}
+
+} // namespace
+
+bool register_asset_create_command() noexcept {
+  return core::console_register(kCreateSpec, &cmd_asset_create, nullptr);
 }
 
 } // namespace engine::editor

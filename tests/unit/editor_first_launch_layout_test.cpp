@@ -5,7 +5,8 @@
 // geometry travels through the layout file's preferences section, so the
 // window a session left is the one the next one opens.
 
-#include "editor_panels_main.h"
+#include "editor_panels_entities.h"
+#include "editor_preference_store.h"
 #include "editor_preferences.h"
 
 #include "engine/core/cvar.h"

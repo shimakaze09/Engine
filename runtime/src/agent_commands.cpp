@@ -96,45 +96,6 @@ void cmd_pause(const char *const *args, int argCount, void *) noexcept {
   core::console_return_boolean(held);
 }
 
-/// Reads the key names in `args` (each token may hold several, split by
-/// spaces) into `wanted`. False, with the console told which name, when
-/// one names no key.
-bool read_keys(const char *const *args, int argCount,
-               bool (&wanted)[core::kMaxKeyCode + 1]) noexcept {
-  for (int i = 2; i < argCount; ++i) {
-    const char *at = args[i];
-    while (*at != '\0') {
-      while (*at == ' ') {
-        ++at;
-      }
-      char name[16] = {};
-      std::size_t length = 0U;
-      while ((at[length] != ' ') && (at[length] != '\0')) {
-        ++length;
-      }
-      if (length == 0U) {
-        break;
-      }
-      core::KeyScancode scancode = 0;
-      const bool fits = length < sizeof(name);
-      if (fits) {
-        std::memcpy(name, at, length);
-      }
-      if (!fits || !core::key_from_name(name, &scancode)) {
-        char reason[96] = {};
-        std::snprintf(reason, sizeof(reason),
-                      "step: '%.*s' names no key (W, SPACE, LSHIFT, ...)",
-                      static_cast<int>((length < 32U) ? length : 32U), at);
-        core::console_fail(reason);
-        return false;
-      }
-      wanted[scancode] = true;
-      at += length;
-    }
-  }
-  return true;
-}
-
 /// Releases the held keys `wanted` leaves out, then presses the ones it
 /// adds, as one frame's events. False when an event is refused.
 bool apply_keys(const bool (&wanted)[core::kMaxKeyCode + 1]) noexcept {
@@ -157,7 +118,7 @@ void cmd_step(const char *const *args, int argCount, void *) noexcept {
     return;
   }
   bool wanted[core::kMaxKeyCode + 1] = {};
-  if (!read_keys(args, argCount, wanted)) {
+  if (!agent_keys_or_fail("step", args, argCount, 2, wanted)) {
     return;
   }
   // The console checked the count against the spec's range already.
@@ -211,10 +172,12 @@ void cmd_quit(const char *const *, int, void *) noexcept {
 }
 
 /// Holds the agent's next call while a step's frames remain, a capture
-/// waits for its frame or an opened scene waits to replace the World.
+/// waits for its frame, the window has pointer steps, keys or text to
+/// answer or an opened scene waits to replace the World.
 bool agent_work_running(void *) noexcept {
   return (simulation_in_session() && (queued_simulation_steps() > 0U)) ||
-         agent_capture_pending() || agent_scene_change_pending();
+         agent_capture_pending() || agent_pointer_pending() ||
+         agent_keyboard_pending() || agent_scene_change_pending();
 }
 
 } // namespace
@@ -231,6 +194,41 @@ bool agent_path_stays_inside(const char *path) noexcept {
     }
     at += length;
     at += (*at != '\0') ? 1 : 0;
+  }
+  return true;
+}
+
+bool agent_keys_or_fail(const char *command, const char *const *args,
+                        int argCount, int first,
+                        bool (&wanted)[core::kMaxKeyCode + 1]) noexcept {
+  for (int i = first; i < argCount; ++i) {
+    const char *at = args[i];
+    while (*at != '\0') {
+      while (*at == ' ') {
+        ++at;
+      }
+      const std::size_t length = std::strcspn(at, " ");
+      if (length == 0U) {
+        break;
+      }
+      char name[16] = {};
+      core::KeyScancode scancode = 0;
+      const bool fits = length < sizeof(name);
+      if (fits) {
+        std::memcpy(name, at, length);
+      }
+      if (!fits || !core::key_from_name(name, &scancode)) {
+        char reason[96] = {};
+        std::snprintf(reason, sizeof(reason),
+                      "%s: '%.*s' names no key (W, SPACE, LSHIFT, ...)",
+                      command, static_cast<int>((length < 32U) ? length : 32U),
+                      at);
+        core::console_fail(reason);
+        return false;
+      }
+      wanted[scancode] = true;
+      at += length;
+    }
   }
   return true;
 }
@@ -268,6 +266,8 @@ void register_agent_commands() noexcept {
   core::register_log_journal_commands();
   register_agent_replay_commands();
   register_agent_capture_commands();
+  register_agent_pointer_commands();
+  register_agent_keyboard_commands();
   register_agent_scene_commands();
   register_agent_audio_commands();
   register_agent_render_commands();

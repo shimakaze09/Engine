@@ -1,20 +1,17 @@
 // Verifies the Rendering panel (editor_panels_rendering.h) on a headless
 // ImGui frame: every entry of the renderer's settings table shows as a row
 // under its section's header, and a click on a toggle's switch writes the
-// cvar the entry names.
+// cvar the entry names; a setting another leaves without effect says on its
+// row what it needs; and no two rows answer to one id.
 
-#if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
-    !defined(__PRFCHWINTRIN_H)
-#define __PRFCHWINTRIN_H // NOLINT(bugprone-reserved-identifier)
-#endif
-
-#include "imgui.h"
-#include "imgui_internal.h"
+#include "editor_ui_fixture.h"
 
 #include <cstddef>
+#include <cstdio>
 #include <string>
 
 #include "../test_harness.h"
+#include "editor_panel_windows.h"
 #include "editor_panels_rendering.h"
 #include "editor_theme.h"
 #include "engine/core/cvar.h"
@@ -134,6 +131,71 @@ void check_panel() noexcept {
                 "a click on the switch writes its cvar");
 }
 
+/// The first entry that has no effect as the settings stand.
+const RenderSettingEntry *first_without_effect() noexcept {
+  std::size_t count = 0U;
+  const RenderSettingEntry *entries =
+      engine::renderer::render_setting_entries(&count);
+  for (std::size_t i = 0U; i < count; ++i) {
+    if ((entries[i].applies != nullptr) && !entries[i].applies()) {
+      return &entries[i];
+    }
+  }
+  return nullptr;
+}
+
+/// Points at the middle of `label`'s row, a third of the way across, long
+/// enough for its tooltip, and returns what then shows.
+std::string row_help(const char *label) {
+  const ImVec2 at = find_in_panel(switch_id(label));
+  ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+  std::string text;
+  for (int i = 0; i < 45; ++i) {
+    text = panel_frame();
+  }
+  return text;
+}
+
+/// A setting that another leaves without effect is greyed and says what it
+/// needs; given that, it does not.
+void check_greyed_rows() {
+  // As the renderer registers it: the scene's own Fog decides.
+  static_cast<void>(engine::core::cvar_set_string("r_fog_source", "scene"));
+  const RenderSettingEntry *entry = first_without_effect();
+  g_tests.check((entry != nullptr) && (entry->needs != nullptr),
+                "a setting without effect names what it needs");
+  if ((entry == nullptr) || (entry->needs == nullptr)) {
+    return;
+  }
+  const std::string greyed = row_help(entry->label);
+  g_tests.check((greyed.find(entry->tooltip) != std::string::npos) &&
+                    (greyed.find(entry->needs) != std::string::npos),
+                "its row says what it does and what it needs");
+  static_cast<void>(engine::core::cvar_set_string("r_fog_source", "cvars"));
+  g_tests.check(entry->applies(), "that given, it has an effect");
+  const std::string lit = row_help(entry->label);
+  g_tests.check((lit.find(entry->tooltip) != std::string::npos) &&
+                    (lit.find(entry->needs) == std::string::npos),
+                "and its row only says what it does");
+}
+
+/// Over the panel made tall enough to show every row.
+void check_ids() {
+  ImGui::GetIO().DisplaySize.y = 2000.0F;
+  ImGui::SetWindowPos("Rendering", ImVec2(0.0F, 0.0F));
+  ImGui::SetWindowSize("Rendering", ImVec2(420.0F, 2000.0F));
+  static_cast<void>(panel_frame());
+  static_cast<void>(panel_frame());
+  const ImGuiWindow *const window = ImGui::FindWindowByName("Rendering");
+  const std::string shared = engine::tests::find_shared_ids(
+      window->Rect(), []() { static_cast<void>(panel_frame()); });
+  if (!shared.empty()) {
+    std::fprintf(stderr, "rows under one id at%s\n", shared.c_str());
+  }
+  g_tests.check(shared.empty() && (window->ScrollMax.y == 0.0F),
+                "no two rows of the whole panel answer to one id");
+}
+
 } // namespace
 
 int main() {
@@ -154,9 +216,11 @@ int main() {
   io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
   engine::editor::register_editor_theme();
   engine::editor::paint_editor_theme();
-  engine::editor::register_rendering_panel_cvars();
+  engine::editor::register_panel_cvars();
   register_setting_cvars();
   check_panel();
+  check_greyed_rows();
+  check_ids();
   ImGui::DestroyContext();
   engine::core::shutdown_cvars();
   engine::core::shutdown_logging();

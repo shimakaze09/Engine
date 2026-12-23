@@ -7,16 +7,20 @@
 // entries that no longer exist, and never overwrites a stored file this
 // session could not read: a file too large, unreadable, or not a list
 // stays byte for byte as it was. A stored key this build does not read is
-// named in the log.
+// named in the log. A list that keeps times gives each entry the time it
+// was last added and moves it with the entry, reads a list stored without
+// them, and refuses one whose times are not one whole number a path.
 
 #include "../test_harness.h"
 #include "editor_recent_list.h"
 #include "engine/core/logging.h"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -66,6 +70,70 @@ void note_unread_key(engine::core::LogLevel level, const char * /*channel*/,
 /// The entry at `index` equals `text`.
 bool is(RecentList *list, std::size_t index, const std::string &text) {
   return text == engine::editor::recent_list_at(list, index);
+}
+
+/// Whether the times of the entries of `list` are `expected`, in order.
+bool times_are(RecentList *list, std::initializer_list<std::int64_t> expected) {
+  std::size_t i = 0U;
+  for (const std::int64_t time : expected) {
+    if (engine::editor::recent_list_time_at(list, i++) != time) {
+      return false;
+    }
+  }
+  return engine::editor::recent_list_count(list) == expected.size();
+}
+
+/// A list that keeps times: each entry's own through every change, a list
+/// stored without them, and refused ones left as they were.
+void check_times(engine::tests::TestContext &t, const fs::path &stored) {
+  const auto timed = [] {
+    RecentList list = make_list(3U, false);
+    list.timesKey = "opened";
+    return list;
+  };
+  t.check(write_bytes(stored,
+                      "{\"items\":[\"a\",\"b\",\"c\"],\"opened\":[30,20,10]}"),
+          "a stored list with times");
+  RecentList list = timed();
+  t.check(times_are(&list, {30, 20, 10}), "each entry has its own time");
+  engine::editor::recent_list_remove(&list, "b");
+  engine::editor::recent_list_rename(&list, "a", "z");
+  t.check(is(&list, 0U, "z") && is(&list, 1U, "c") &&
+              times_are(&list, {30, 10}),
+          "a removed entry takes its time and a renamed one keeps it");
+  engine::editor::recent_list_add(&list, "c");
+  // Any time since this was written: the clock is not read here.
+  constexpr std::int64_t kRecently = 1'700'000'000;
+  t.check(is(&list, 0U, "c") &&
+              (engine::editor::recent_list_time_at(&list, 0U) > kRecently) &&
+              is(&list, 1U, "z") &&
+              (engine::editor::recent_list_time_at(&list, 1U) == 30),
+          "an entry added again has the time it was, the others theirs");
+  RecentList reloaded = timed();
+  t.check(engine::editor::recent_list_time_at(&reloaded, 0U) ==
+                  engine::editor::recent_list_time_at(&list, 0U) &&
+              (engine::editor::recent_list_time_at(&reloaded, 1U) == 30) &&
+              (engine::editor::recent_list_time_at(&reloaded, 2U) == 0),
+          "times are read back, and there is none past the end");
+
+  t.check(write_bytes(stored, "{\"items\":[\"a\"]}"), "a list without times");
+  RecentList older = timed();
+  t.check(times_are(&older, {0}), "it loads, the time not known");
+  RecentList plain = make_list(3U, false);
+  t.check(times_are(&plain, {0}), "a list that keeps no times has none");
+  for (const char *times :
+       {"[1]", "[1,2,3]", "[1,-2]", "[1,\"2\"]", "[1,2.5]", "{\"a\":1}"}) {
+    const std::string text =
+        std::string("{\"items\":[\"a\",\"b\"],\"opened\":") + times + "}";
+    t.check(write_bytes(stored, text), "a stored list with other times");
+    RecentList refused = timed();
+    engine::editor::recent_list_add(&refused, "m");
+    t.check((read_bytes(stored) == text) &&
+                (engine::editor::recent_list_count(&refused) == 1U),
+            "times that are not one whole number a path refuse the list");
+  }
+  std::error_code ec{};
+  fs::remove(stored, ec);
 }
 
 } // namespace
@@ -222,6 +290,8 @@ int main() {
               engine::editor::recent_list_count(&unreadable) == 1U,
           "a stored path that cannot be read is left alone");
   fs::remove_all(stored, ec);
+
+  check_times(t, stored);
 
   // Forgetting reads the stored file again, and a repaired file recovers.
   engine::editor::recent_list_forget(&unreadable);

@@ -8,7 +8,8 @@
 
 /// Creates the ImGui program and vertex layout and declares that this
 /// renderer honours ImGui's texture requests; the font atlas is created on
-/// the first frame that draws.
+/// the first frame that draws. False, with nothing held, when no render
+/// device is running (logged) or the program cannot be created.
 bool ImGui_ImplBgfx_Init();
 /// Destroys every bgfx resource the backend created.
 void ImGui_ImplBgfx_Shutdown();

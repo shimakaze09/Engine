@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -81,8 +82,8 @@ struct AssetIndexEntry final {
 /// asset root does not exist (the index is cleared either way).
 bool rebuild_asset_index() noexcept;
 /// The VFS form ("<mount>/<relative>") of `osPath`, a path under the
-/// editor's asset root. False, with `out` empty, when the path lies
-/// outside the root or does not fit whole.
+/// editor's asset root, whose own is the mount alone. False, with `out`
+/// empty, when the path lies outside the root or does not fit whole.
 bool asset_virtual_path(const char *osPath, char *out,
                         std::size_t capacity) noexcept;
 /// The path the index lists the project's file or folder at `path` by,
@@ -102,6 +103,10 @@ bool agent_asset_os_path(const char *argument, char *out,
 /// The folder the index walked, as a generic path; "" before the first
 /// rebuild. Every folder the index lists lies under it.
 const char *asset_index_root_folder() noexcept;
+/// The project paths of the folders the index lists, the asset root first
+/// and each folder before what is in it, for a list to pick one from.
+/// Valid until the next rebuild; empty before the first.
+std::span<const std::string> asset_index_folders() noexcept;
 /// Number of currently indexed entries.
 std::size_t asset_index_count() noexcept;
 /// Entry at `index`, or nullptr when out of range.
@@ -110,6 +115,9 @@ const AssetIndexEntry *asset_index_entry(std::size_t index) noexcept;
 /// or nullptr when the project lists none there. It reads the disk, so it
 /// is for an author's action, never for a frame.
 const AssetIndexEntry *asset_index_find(const char *path) noexcept;
+/// The entry listed by exactly `osPath`, as the selection keeps it, or
+/// nullptr. It reads no disk: a scan of the index, for one asset a frame.
+const AssetIndexEntry *asset_index_listed(const char *osPath) noexcept;
 /// The index of the `part`th part of the entry at `parent`, in index
 /// order, or kNoAssetEntry when either is out of range.
 std::size_t asset_index_part(std::size_t parent, std::size_t part) noexcept;
@@ -207,5 +215,10 @@ enum class AssetOpenAction : std::uint8_t {
 /// only selects: the runtime cannot load it.
 AssetOpenAction resolve_asset_open_action(content::AssetTypeTag kind,
                                           bool isSource = false) noexcept;
+
+/// True when opening an asset of `kind` opens it somewhere: a scene as the
+/// document, or an asset in its own editor. One that is placed instead, or
+/// only selected, offers no Open.
+bool asset_opens(content::AssetTypeTag kind, bool isSource) noexcept;
 
 } // namespace engine::editor

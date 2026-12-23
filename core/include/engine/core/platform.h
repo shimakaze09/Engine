@@ -163,6 +163,70 @@ void request_platform_quit() noexcept;
 /// keyboard's range or the event queue refuses the event. Main thread,
 /// with the platform initialized.
 bool platform_push_key(int scancode, bool down) noexcept;
+
+/// What one simulated pointer step does at its point.
+enum class PointerAction : std::uint8_t {
+  Move,       ///< Goes there and nothing else.
+  ButtonDown, ///< Goes there and presses `button`.
+  ButtonUp,   ///< Goes there and releases `button`.
+  Wheel,      ///< Goes there and turns the wheel by `wheel`.
+};
+
+/// One step of a simulated pointer.
+struct PointerStep final {
+  PointerAction action = PointerAction::Move;
+  /// The point, in pixels of the presented frame from its top left, as a
+  /// screenshot of the window shows it.
+  float x = 0.0F;
+  float y = 0.0F;
+  /// 0 left, 1 middle, 2 right, as PlatformEvent numbers them.
+  int button = 0;
+  /// Notches; positive scrolls up.
+  float wheel = 0.0F;
+};
+
+/// Most pointer steps that can wait at once.
+inline constexpr std::size_t kMaxPointerSteps = 64U;
+
+/// Queues `count` pointer steps to reach the engine as a mouse's events,
+/// one step each time the event queue is drained, which a run does once a
+/// frame: a press and its release land on frames of their own, as a
+/// person's do. The mouse itself stays where it is, and moving it takes the
+/// pointer back. False, with nothing queued, without a window, when the
+/// steps do not all fit, or when one names a point that is not finite or a
+/// button a mouse does not have. Main thread, with the platform
+/// initialized; allocates nothing.
+bool platform_push_pointer(const PointerStep *steps,
+                           std::size_t count) noexcept;
+
+/// How many queued pointer steps have not reached the engine yet. Main
+/// thread.
+std::size_t platform_pointer_steps_left() noexcept;
+
+/// Most keys one simulated chord holds at once.
+inline constexpr std::size_t kMaxChordKeys = 8U;
+
+/// Queues the `count` keys `scancodes` names (KeyScancode, input.h) going
+/// down in order, then coming up in reverse, as a person presses a shortcut
+/// with the window in front: a modifier counts as held for the keys after
+/// it. platform_push_key's events name no window, so only the game's input
+/// reads them; these reach the editor's controls as well. False, with
+/// nothing queued, without a window, for no keys or more than
+/// kMaxChordKeys, or for a scancode outside the keyboard's range; false too
+/// when the event queue is full. Main thread, with the platform
+/// initialized; allocates nothing.
+bool platform_press_keys(const int *scancodes, std::size_t count) noexcept;
+
+/// Most bytes of UTF-8 one platform_type_text takes.
+inline constexpr std::size_t kMaxTypedBytes = 511U;
+
+/// Hands `text` (UTF-8) to the window as typed, all of it the next time the
+/// event queue is drained; the field that has the keyboard takes it. False,
+/// with nothing queued, without a window, while earlier text waits, or for
+/// text that is empty, not UTF-8 or longer than kMaxTypedBytes. Main
+/// thread, with the platform initialized; allocates nothing.
+bool platform_type_text(const char *text) noexcept;
+
 /// Drawable size in pixels (may differ from window size on HiDPI).
 void render_drawable_size(int *outWidth, int *outHeight) noexcept;
 /// Copies the environment variable's value into `out`; false, with `out`
@@ -233,16 +297,19 @@ inline constexpr int kPresentsBeforeWindowShown = 2;
 /// Counts one presented frame and shows the window once
 /// kPresentsBeforeWindowShown have been presented. Idempotent past that; a
 /// headless window stays hidden but is counted the same way. A frame
-/// presented to the splash (platform_begin_splash) is not counted.
+/// presented to the splash (platform_begin_splash) is not counted; the
+/// first shows the splash.
 void platform_note_frame_presented() noexcept;
 
-/// Shows the window as a splash while a run opens, as Unity's and Unreal's
+/// Makes the window a splash while a run opens, as Unity's and Unreal's
 /// editors show one before their main window: borderless, not resizable,
-/// `width` x `height` in the display's own scale, centred and shown at
-/// once. Its frames do not count toward revealing the window. False, and
-/// nothing changes, once the window has been revealed or is a splash
-/// already, without a window, or for a size that is not positive. A
-/// headless window becomes a splash without showing. Main thread.
+/// `width` x `height` in the display's own scale and centred. Its first
+/// presented frame shows it (platform_note_frame_presented), so it is never
+/// on screen empty, and its frames do not count toward revealing the
+/// window. False, and nothing changes, once the window has been revealed or
+/// is a splash already, without a window, or for a size that is not
+/// positive. A headless window becomes a splash without showing. Main
+/// thread.
 bool platform_begin_splash(int width, int height) noexcept;
 
 /// Whether the window is a splash now. Main thread.
@@ -497,5 +564,16 @@ bool platform_get_app_dir(char *outBuffer,
 /// OS temp directory.
 bool platform_get_temp_dir(char *outBuffer,
                            std::size_t bufferCapacity) noexcept;
+/// The folder the user keeps documents in, as the system names it, where an
+/// app offers to put new work. False, with the buffer emptied, when the
+/// system names none or it does not fit. Main thread.
+bool platform_get_documents_dir(char *outBuffer,
+                                std::size_t bufferCapacity) noexcept;
+
+/// Shows the folder at `path`, an absolute path, in the system's file
+/// manager. False, logged, when no folder is there or the system refuses;
+/// false in an unattended run, where the window it opens would be left on
+/// screen. Main thread.
+bool platform_show_folder(const char *path) noexcept;
 
 } // namespace engine::core

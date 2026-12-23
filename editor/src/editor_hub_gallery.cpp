@@ -1,17 +1,22 @@
-// Implements the project hub's gallery: the table of shipped templates,
-// the pictures cards show, painted with ImGui's draw list in fixed
-// colours so a picture reads the same in either theme, as a photo on a
-// card would, and the card itself.
+// Implements what the project hub's pages are drawn from: the table of
+// shipped templates, the pictures cards show, painted with ImGui's draw
+// list in fixed colours so a picture reads the same in either theme, as a
+// photo on a card would, the card itself, a project's badge, and a page's
+// title and notice.
 
 #include "editor_hub_gallery.h"
 
 #include "imgui_internal.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <numbers>
 
+#include "engine/core/hash.h"
+
 #include "editor_facet_controls.h"
+#include "editor_recent_projects.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
@@ -237,7 +242,120 @@ void draw_card_face(const GalleryCard &card, ImVec2 min, ImVec2 max,
   }
 }
 
+/// A badge's colours, from its top left to its bottom right.
+struct BadgeColors final {
+  ThemeColor from = 0U;
+  ThemeColor to = 0U;
+};
+
+/// The colours a project's name picks from. White letters keep the 3:1 a
+/// large letter needs on the lighter end of each, and that end keeps 3:1
+/// against either theme's panel.
+constexpr std::array kBadgeColors{
+    BadgeColors{0x7C78F5FFU, 0x4640CCFFU},
+    BadgeColors{0x3E8AE6FFU, 0x1F56B8FFU},
+    BadgeColors{0x17978FFFU, 0x0B625FFFU},
+    BadgeColors{0x3B9A57FFU, 0x22673AFFU},
+    BadgeColors{0xC77A17FFU, 0x8F4E0CFFU},
+    BadgeColors{0xE0604AFFU, 0xA93624FFU},
+    BadgeColors{0xDB5488FFU, 0x9C2C5CFFU},
+    BadgeColors{0xA765DEFFU, 0x6B34A6FFU},
+};
+
 } // namespace
+
+void draw_project_badge(ImDrawList *list, const char *name, bool quiet,
+                        ImVec2 at, float side) noexcept {
+  const ThemeTokens &t = current_theme_tokens();
+  const BadgeColors chosen =
+      quiet ? BadgeColors{t.control, t.control}
+            : kBadgeColors[core::fnv1a_32(name) % kBadgeColors.size()];
+  const ImVec2 max(at.x + side, at.y + side);
+  const int first = list->VtxBuffer.Size;
+  list->AddRectFilled(at, max, IM_COL32_WHITE, side * 0.225F);
+  ImGui::ShadeVertsLinearColorGradientKeepAlpha(
+      list, first, list->VtxBuffer.Size, at, max, theme_color_u32(chosen.from),
+      theme_color_u32(chosen.to));
+  char initials[16] = {};
+  project_initials(name, initials, sizeof(initials));
+  push_title_font((side * 0.42F) / ImGui::GetStyle().FontSizeBase);
+  const ImVec2 size = ImGui::CalcTextSize(initials);
+  list->AddText(ImVec2(std::round(at.x + ((side - size.x) * 0.5F)),
+                       std::round(at.y + ((side - size.y) * 0.5F))),
+                quiet ? theme_color_u32(t.textTertiary) : IM_COL32_WHITE,
+                initials);
+  pop_title_font();
+}
+
+void draw_hub_title(const char *title, const char *subtitle) noexcept {
+  push_title_font(1.5F);
+  ImGui::TextUnformatted(title);
+  pop_title_font();
+  if (subtitle != nullptr) {
+    ImGui::PushStyleColor(ImGuiCol_Text,
+                          theme_tone_color(ThemeTone::Secondary));
+    ImGui::TextWrapped("%s", subtitle);
+    ImGui::PopStyleColor();
+  }
+  ImGui::Dummy(ImVec2(0.0F, editor_px(10.0F)));
+}
+
+namespace {
+
+/// Where a notice's text starts and how tall its box is.
+struct NoticeLayout final {
+  float pad = 0.0F;
+  float textX = 0.0F;
+  float height = 0.0F;
+};
+
+NoticeLayout notice_layout(const char *text, float width) noexcept {
+  NoticeLayout layout{};
+  layout.pad = editor_px(12.0F);
+  layout.textX = layout.pad + ImGui::GetFontSize() + editor_px(10.0F);
+  layout.height = ImGui::CalcTextSize(text, nullptr, false,
+                                      width - layout.textX - layout.pad)
+                      .y +
+                  (layout.pad * 2.0F);
+  return layout;
+}
+
+/// The room under a notice.
+float notice_gap() noexcept { return editor_px(8.0F); }
+
+} // namespace
+
+float hub_notice_height(const char *text, float width) noexcept {
+  return (text[0] == '\0') ? 0.0F
+                           : (notice_layout(text, width).height + notice_gap() +
+                              (ImGui::GetStyle().ItemSpacing.y * 2.0F));
+}
+
+void draw_hub_notice(const char *text) noexcept {
+  if (text[0] == '\0') {
+    return;
+  }
+  constexpr ThemeColor kRgb = 0xFFFFFF00U;
+  constexpr ThemeColor kTint = 0x26U;
+  const ThemeColor danger = current_theme_tokens().danger;
+  const float glyph = ImGui::GetFontSize();
+  const float width = ImGui::GetContentRegionAvail().x;
+  const auto [pad, textX, height] = notice_layout(text, width);
+  const ImVec2 min = ImGui::GetCursorScreenPos();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->AddRectFilled(min, ImVec2(min.x + width, min.y + height),
+                      theme_color_u32((danger & kRgb) | kTint),
+                      editor_px(10.0F));
+  draw_symbol(list, Symbol::Error, ImVec2(min.x + pad, min.y + pad), glyph,
+              theme_color_u32(danger));
+  ImGui::SetCursorScreenPos(ImVec2(min.x + textX, min.y + pad));
+  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width - textX - pad);
+  ImGui::TextUnformatted(text);
+  ImGui::PopTextWrapPos();
+  ImGui::SetCursorScreenPos(min);
+  ImGui::Dummy(ImVec2(width, height));
+  ImGui::Dummy(ImVec2(0.0F, notice_gap()));
+}
 
 std::span<const ProjectTemplate> project_templates() noexcept {
   return kTemplates;

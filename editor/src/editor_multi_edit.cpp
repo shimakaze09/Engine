@@ -212,23 +212,98 @@ bool gesture_matches_selection(const MultiEditGesture &gesture,
   return true;
 }
 
+/// The field an edit gives one new value on every member: where it is in
+/// the component of `type`, and the bytes of the value.
+struct FieldValue final {
+  ComponentEditType type = ComponentEditType::Transform;
+  std::size_t offset = 0U;
+  std::size_t size = 0U;
+  const std::byte *bytes = nullptr;
+};
+
+/// The value `source`'s `type` component holds in the field at `offset`;
+/// its bytes are null for a type that has no component.
+FieldValue field_value(ComponentEditType type, std::size_t offset,
+                       std::size_t size,
+                       const ComponentEditSnapshot &source) noexcept {
+  const auto *const member =
+      static_cast<const std::byte *>(component_member_ptr(type, source));
+  return {type, offset, size, (member != nullptr) ? member + offset : nullptr};
+}
+
+/// Writes `before` with `field`'s value into `*after`, repaired as an edit
+/// of one entity is. False for a type that has no component.
+bool with_field(const ComponentEditSnapshot &before, const FieldValue &field,
+                ComponentEditSnapshot *after) noexcept {
+  *after = before;
+  auto *const member =
+      static_cast<std::byte *>(component_member_ptr(field.type, after));
+  if (member == nullptr) {
+    return false;
+  }
+  std::memcpy(member + field.offset, field.bytes, field.size);
+  sanitize_staged_component(field.type, before, after);
+  return true;
+}
+
+/// Opens the gesture on the whole selection or not at all: an entity that
+/// cannot be captured has no undo endpoint, and neither does one the buffer
+/// could not be sized for.
+bool open_gesture(const FieldValue &field) noexcept {
+  const EditorSession &session = editor_session();
+  MultiEditGesture &gesture = g_multiGesture;
+  if (!gesture.entries.allocate(session.selectedEntityCount)) {
+    core::log_message(core::LogLevel::Error, "editor",
+                      "multi-edit could not start: out of memory for the "
+                      "selection's undo record");
+    return false;
+  }
+  for (std::size_t i = 0U; i < session.selectedEntityCount; ++i) {
+    MultiEditEntry &entry = gesture.entries[i];
+    const runtime::Entity entity = session.selectedEntities[i];
+    if (!session.world->is_alive(entity) ||
+        !capture_component_snapshot(field.type, entity, &entry.before)) {
+      return false;
+    }
+    entry.entity = entity;
+    entry.persistentId = session.world->persistent_id(entity);
+    entry.beforeExists = true;
+    entry.afterExists = true;
+  }
+  gesture.active = true;
+  gesture.type = field.type;
+  gesture.fieldOffset = field.offset;
+  gesture.fieldSize = field.size;
+  gesture.entryCount = session.selectedEntityCount;
+  inspector_commit_pending_edit();
+  return true;
+}
+
+/// Gives one member of the gesture the value, its component as it was
+/// parked in the entry's `after`. False when it is gone or the World
+/// refuses the component.
+bool stage_on_member(MultiEditEntry &entry, const FieldValue &field) noexcept {
+  ComponentEditSnapshot staged{};
+  return editor_session().world->is_alive(entry.entity) &&
+         capture_component_snapshot(field.type, entry.entity, &entry.after) &&
+         with_field(entry.after, field, &staged) &&
+         apply_component_snapshot(field.type, entry.entity, true, staged);
+}
+
 } // namespace
 
 bool multi_edit_stage_field(ComponentEditType type, std::size_t fieldOffset,
                             std::size_t fieldSize,
                             const ComponentEditSnapshot &fieldSource) noexcept {
-  EditorSession &session = editor_session();
-  runtime::World *const world = session.world;
-  if ((world == nullptr) || (session.selectedEntityCount == 0U)) {
+  const EditorSession &session = editor_session();
+  if ((session.world == nullptr) || (session.selectedEntityCount == 0U)) {
     return false;
   }
-  const void *sourceMember = component_member_ptr(type, fieldSource);
-  if (sourceMember == nullptr) {
+  const FieldValue field =
+      field_value(type, fieldOffset, fieldSize, fieldSource);
+  if (field.bytes == nullptr) {
     return false;
   }
-  const auto *sourceBytes =
-      static_cast<const std::byte *>(sourceMember) + fieldOffset;
-
   MultiEditGesture &gesture = g_multiGesture;
   if (gesture.active &&
       ((gesture.type != type) || (gesture.fieldOffset != fieldOffset) ||
@@ -236,69 +311,23 @@ bool multi_edit_stage_field(ComponentEditType type, std::size_t fieldOffset,
        !gesture_matches_selection(gesture, session))) {
     multi_edit_commit_gesture();
   }
-  if (!gesture.active) {
-    // Open on the whole selection or not at all: an entity that cannot
-    // be captured has no undo endpoint, and neither does one the buffer
-    // could not be sized for.
-    if (!gesture.entries.allocate(session.selectedEntityCount)) {
-      core::log_message(core::LogLevel::Error, "editor",
-                        "multi-edit could not start: out of memory for the "
-                        "selection's undo record");
-      return false;
-    }
-    std::size_t captured = 0U;
-    for (; captured < session.selectedEntityCount; ++captured) {
-      MultiEditEntry &entry = gesture.entries[captured];
-      const runtime::Entity entity = session.selectedEntities[captured];
-      if (!world->is_alive(entity) ||
-          !capture_component_snapshot(type, entity, &entry.before)) {
-        return false;
-      }
-      entry.entity = entity;
-      entry.persistentId = world->persistent_id(entity);
-      entry.beforeExists = true;
-      entry.afterExists = true;
-    }
-    gesture.active = true;
-    gesture.type = type;
-    gesture.fieldOffset = fieldOffset;
-    gesture.fieldSize = fieldSize;
-    gesture.entryCount = captured;
-    inspector_commit_pending_edit();
+  if (!gesture.active && !open_gesture(field)) {
+    return false;
   }
 
-  // This frame's value lands on every member or on none: each member's
-  // current value is parked in `after` so a refused write can roll the
-  // members already touched back to it.
-  std::size_t applied = 0U;
-  bool ok = true;
-  for (; applied < gesture.entryCount; ++applied) {
-    MultiEditEntry &entry = gesture.entries[applied];
-    if (!world->is_alive(entry.entity) ||
-        !capture_component_snapshot(type, entry.entity, &entry.after)) {
-      ok = false;
-      break;
-    }
-    ComponentEditSnapshot staged = entry.after;
-    void *stagedMember = component_member_ptr(type, &staged);
-    if (stagedMember == nullptr) {
-      ok = false;
-      break;
-    }
-    std::memcpy(static_cast<std::byte *>(stagedMember) + fieldOffset,
-                sourceBytes, fieldSize);
-    if (!apply_component_snapshot(type, entry.entity, true, staged)) {
-      ok = false;
-      break;
-    }
+  // This frame's value lands on every member or on none: where one refuses
+  // it, those already given it get back what they had.
+  std::size_t staged = 0U;
+  while ((staged < gesture.entryCount) &&
+         stage_on_member(gesture.entries[staged], field)) {
+    ++staged;
   }
-  if (ok) {
+  if (staged == gesture.entryCount) {
     return true;
   }
-  for (std::size_t i = 0U; i < applied; ++i) {
-    MultiEditEntry &entry = gesture.entries[i];
-    static_cast<void>(
-        apply_component_snapshot(type, entry.entity, true, entry.after));
+  for (std::size_t i = 0U; i < staged; ++i) {
+    static_cast<void>(apply_component_snapshot(type, gesture.entries[i].entity,
+                                               true, gesture.entries[i].after));
   }
   return false;
 }
@@ -372,12 +401,11 @@ bool apply_multi_field_edit(ComponentEditType type, std::size_t fieldOffset,
   if ((world == nullptr) || (session.selectedEntityCount == 0U)) {
     return false;
   }
-  const void *sourceMember = component_member_ptr(type, fieldSource);
-  if (sourceMember == nullptr) {
+  const FieldValue field =
+      field_value(type, fieldOffset, fieldSize, fieldSource);
+  if (field.bytes == nullptr) {
     return false;
   }
-  const auto *sourceBytes =
-      static_cast<const std::byte *>(sourceMember) + fieldOffset;
 
   auto *cmd = new (std::nothrow) MultiComponentEditCommand();
   if (cmd == nullptr) {
@@ -403,14 +431,11 @@ bool apply_multi_field_edit(ComponentEditType type, std::size_t fieldOffset,
       delete cmd;
       return false;
     }
-    ComponentEditSnapshot after = before;
-    void *afterMember = component_member_ptr(type, &after);
-    if (afterMember == nullptr) {
+    ComponentEditSnapshot after{};
+    if (!with_field(before, field, &after)) {
       delete cmd;
       return false;
     }
-    std::memcpy(static_cast<std::byte *>(afterMember) + fieldOffset,
-               sourceBytes, fieldSize);
 
     MultiEditEntry &entry = cmd->entries[cmd->entryCount++];
     entry.entity = entity;

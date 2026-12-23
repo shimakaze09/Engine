@@ -15,7 +15,6 @@
 #include "imgui_impl_bgfx.h"
 #include "backends/imgui_impl_sdl3.h"
 #include "imgui.h"
-#include "imgui_internal.h"
 
 #include <array>
 #include <cstddef>
@@ -61,29 +60,31 @@
 #include "editor_loading_screen.h"
 #include "editor_autosave.h"
 #include "editor_commands.h"
-#include "editor_transform_gizmo.h"
 #include "editor_window_frame.h"
 #include "editor_console_capture.h"
 #include "editor_entity_rename.h"
 #include "editor_theme.h"
 #include "editor_chrome.h"
-#include "editor_fonts.h"
 #include "editor_frame_history.h"
 #include "editor_import_contents.h"
 #include "editor_selection_commands.h"
 #include "editor_layout.h"
+#include "editor_look.h"
 #include "editor_material_edit.h"
+#include "editor_menu_keys.h"
 #include "editor_panels_assets.h"
 #include "editor_panels_console.h"
 #include "editor_panels_diagnostics.h"
 #include "editor_panels_inspector.h"
-#include "editor_panels_main.h"
+#include "editor_panels_entities.h"
 #include "editor_panel_frame.h"
+#include "editor_panel_windows.h"
 #include "editor_panels_material.h"
 #include "editor_panels_particle.h"
 #include "editor_panels_post_profile.h"
 #include "editor_panels_rendering.h"
 #include "editor_panels_viewport.h"
+#include "editor_asset_create.h"
 #include "editor_asset_move.h"
 #include "editor_play_mode.h"
 #include "editor_play_recording.h"
@@ -107,87 +108,6 @@ namespace {
 /// is acquired — the failure shape a windowed run reaches when a backend
 /// refuses, which headless tests cannot provoke for real.
 bool g_forceInitializeFailureForTests = false;
-
-void setup_default_dock_layout(ImGuiID dockspaceId) noexcept {
-  ImGui::DockBuilderRemoveNode(dockspaceId);
-  ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);
-  ImGui::DockBuilderSetNodeSize(dockspaceId, ImGui::GetMainViewport()->Size);
-
-  ImGuiID center = dockspaceId;
-  ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.20F,
-                                             nullptr, &center);
-  ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.25F,
-                                              nullptr, &center);
-  ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.25F,
-                                               nullptr, &center);
-
-  ImGui::DockBuilderDockWindow("Entities", left);
-  ImGui::DockBuilderDockWindow("Inspector", right);
-  ImGui::DockBuilderDockWindow("Assets", bottom);
-  ImGui::DockBuilderDockWindow("Log", bottom);
-  ImGui::DockBuilderDockWindow(kGameViewWindow, center);
-  ImGui::DockBuilderDockWindow(kSceneViewWindow, center);
-
-  ImGui::DockBuilderFinish(dockspaceId);
-}
-
-/// Builds the default layout into a dock space that has none. A docked
-/// panel keeps its width as the window grows, so a layout built behind the
-/// splash, at the splash's size, is built again once the main window has
-/// its own. Inside the dock space's host window, before the dock space.
-void ensure_dock_layout(ImGuiID dockspaceId) noexcept {
-  ImGuiStorage *storage = ImGui::GetStateStorage();
-  const ImGuiID builtOnSplash = ImGui::GetID("DefaultLayoutBuiltOnSplash");
-  const bool onSplash = core::platform_splash_shown();
-  if ((ImGui::DockBuilderGetNode(dockspaceId) != nullptr) &&
-      (onSplash || !storage->GetBool(builtOnSplash))) {
-    return;
-  }
-  setup_default_dock_layout(dockspaceId);
-  storage->SetBool(builtOnSplash, onSplash);
-}
-
-/// The dock space the panels dock into, over the work area the bars
-/// leave, on the canvas with a gap of it around and between the panels so
-/// each reads as a card. Its id, or 0 with no main viewport.
-ImGuiID draw_dock_space() noexcept {
-  const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  if (viewport == nullptr) {
-    return 0U;
-  }
-
-  // The work area this frame's bars leave: the top bar took its height
-  // off the viewport as it began.
-  const ImRect work =
-      static_cast<const ImGuiViewportP *>(viewport)->GetBuildWorkRect();
-  ImGui::SetNextWindowPos(work.Min);
-  ImGui::SetNextWindowSize(work.GetSize());
-  ImGui::SetNextWindowViewport(viewport->ID);
-
-  constexpr ImGuiWindowFlags kDockWindowFlags =
-      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
-      ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-      ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
-
-  const float gap = ImGui::GetStyle().DockingSeparatorSize;
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(gap, gap));
-  // The canvas fills the host and shows through the splitters between
-  // panels at rest, which ImGui paints in the border colour.
-  ImGui::PushStyleColor(ImGuiCol_WindowBg,
-                        theme_color_vec4(current_theme_tokens().canvas));
-  ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0F, 0.0F, 0.0F, 0.0F));
-  ImGui::Begin("##DockSpaceHost", nullptr, kDockWindowFlags);
-  ImGui::PopStyleVar(3);
-
-  const ImGuiID dockspaceId = ImGui::GetID("EditorDockSpace");
-  ensure_dock_layout(dockspaceId);
-  ImGui::DockSpace(dockspaceId, ImVec2(0.0F, 0.0F), ImGuiDockNodeFlags_None);
-  ImGui::PopStyleColor(2);
-  ImGui::End();
-  return dockspaceId;
-}
 
 void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   static_cast<void>(frameMs);
@@ -214,17 +134,8 @@ void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   frame_history_push(stats);
 
   const ImGuiID dockspace = draw_dock_space();
-  if (dockspace == 0U) {
-    return;
-  }
-
   draw_scene_viewport_panel();
   draw_game_view_panel();
-  // Play and Stop bring their view to the front once both panels exist.
-  if (editor_session().pendingViewFocus != nullptr) {
-    ImGui::SetWindowFocus(editor_session().pendingViewFocus);
-    editor_session().pendingViewFocus = nullptr;
-  }
   draw_entities_panel();
   draw_inspector_panel();
   // One lightweight overlay and one Profiler window, both off until asked
@@ -242,7 +153,9 @@ void draw_editor_panels(float frameMs, float utilizationPct) noexcept {
   draw_rendering_panel();
   draw_editor_preferences_panel();
   draw_project_settings_panel();
-  round_docked_panels(dockspace);
+  apply_panel_focus();
+  frame_docked_panels(dockspace);
+  mark_front_tabs(dockspace);
 }
 
 /// Registers the editor's console commands. A repeated initialization
@@ -252,6 +165,7 @@ void register_editor_console_commands() noexcept {
   static_cast<void>(register_recording_commands());
   static_cast<void>(register_audio_preview_command());
   static_cast<void>(register_import_contents_command());
+  static_cast<void>(register_asset_create_command());
   static_cast<void>(register_reimport_commands(&editor_session().reimport));
   static_cast<void>(register_asset_move_command(&editor_session().reimport));
   static_cast<void>(register_selection_commands());
@@ -264,28 +178,6 @@ void register_editor_console_commands() noexcept {
 void editor_set_initialize_failure_for_tests(bool fail) noexcept {
   g_forceInitializeFailureForTests = fail;
 }
-
-namespace {
-
-/// The editor's look at `uiScale`: its fonts, Facet's geometry and the
-/// colours of the stored theme and accent, and ImGuizmo's pixel sizes.
-void apply_editor_look(ImGuiIO &io, float uiScale) noexcept {
-  // Proper UI font (the 13px bitmap default reads as a debug tool), with a
-  // CJK face merged behind it; see editor_fonts.h. The preference that
-  // names it was restored with the layout above.
-  const EditorFontResult fonts = load_editor_fonts(
-      io.Fonts, 15.0F * uiScale, core::cvar_get_string("editor.cjk_font", ""));
-  set_loaded_cjk_font(fonts.cjkPath);
-
-  // Facet's geometry at scale 1, then the colours the stored theme and
-  // accent name (restored with the layout above), then the UI scale.
-  apply_theme_metrics(ImGui::GetStyle());
-  paint_editor_theme();
-  ImGui::GetStyle().ScaleAllSizes(uiScale);
-  configure_transform_gizmo(uiScale);
-}
-
-} // namespace
 
 /// Initializes the owning system for editor.
 bool initialize_editor(void *sdlWindow) noexcept {
@@ -301,37 +193,32 @@ bool initialize_editor(void *sdlWindow) noexcept {
   ImGui::CreateContext();
   ImGuiIO &io = ImGui::GetIO();
   io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+  // A click on a number opens it for typing; a drag still scrubs it.
+  io.ConfigDragClickToInputText = true;
+#if defined(NDEBUG)
+  // Two items under one id draw a red box that speaks to whoever wrote
+  // them; an author using the editor cannot act on it.
+  io.ConfigDebugHighlightIdConflicts = false;
+#endif
 
-  // Before any frame: takes layout persistence off ImGui's truncating
-  // ini writer and restores the stored layout, so the docking flag above
-  // is already set when the dock settings are parsed.
   // Before the layout is read: its preference lines set these.
   register_stats_cvars();
+  register_panel_cvars();
   register_editor_preferences();
   register_editor_theme();
   register_window_frame();
   register_project_settings();
+  // Before any frame: takes layout persistence off ImGui's truncating
+  // ini writer and restores the stored layout, with the docking flag above
+  // set when the dock settings are parsed.
   static_cast<void>(editor_layout_initialize());
   open_editor_window();
 
-  static_cast<void>(core::cvar_register_float(
-      "editor.ui_scale", 1.0F, "Editor UI scale multiplier"));
   static_cast<void>(core::cvar_register_bool(
       "editor.autoplay", false,
       "Enter play mode on the first eligible frame (scripted verification "
       "runs)"));
-  // Content scale, not display scale: the ImGui SDL3 backend already
-  // renders at the window's pixel density, so on Retina the display
-  // scale's 2x would size the UI twice.
-  const float uiScale = core::platform_content_scale() *
-                        core::cvar_get_float("editor.ui_scale", 1.0F);
-  editor_session().uiScale = uiScale;
-
-  apply_editor_look(io, uiScale);
-
-  static_cast<void>(core::cvar_register_bool(
-      "editor.show_log", true, "Toggle the editor Log panel (Window menu)"));
-  register_rendering_panel_cvars();
+  build_editor_look();
   register_thumbnail_cache_cvars();
   console_capture_initialize();
   register_editor_console_commands();
@@ -431,6 +318,10 @@ void reset_editor_session_residue() noexcept {
   editor_session().sceneMouseDeltaX = 0.0F;
   editor_session().sceneMouseDeltaY = 0.0F;
   editor_session().sceneFocusLost = false;
+  editor_session().pendingViewFocus = nullptr;
+  editor_session().layoutResetRequested = false;
+  editor_session().layoutScale = LayoutScaleState{};
+  editor_session().lastFocusedPanel = EditorPanel::Scene;
   project_hub_reset();
 }
 
@@ -441,6 +332,7 @@ namespace {
 void begin_imgui_frame() noexcept {
   ImGui_ImplBgfx_NewFrame();
   ImGui_ImplSDL3_NewFrame();
+  keep_size_while_minimized();
   ImGui::NewFrame();
 }
 
@@ -481,9 +373,11 @@ void editor_new_frame() noexcept {
   }
   scene_document_update_window_title();
 
-  // Between frames, so a theme or accent chosen last frame (Preferences,
-  // the console, an agent) paints this one whole.
+  // Between frames, so a theme, accent or interface scale chosen last frame
+  // (Preferences, the console, an agent) draws this one whole.
   static_cast<void>(refresh_editor_theme());
+  refresh_editor_scale();
+  update_menu_keys();
   begin_imgui_frame();
   ImGuizmo::BeginFrame();
 
@@ -503,10 +397,12 @@ void editor_render(float frameMs, float utilizationPct) noexcept {
   draw_editor_panels(frameMs, utilizationPct);
   draw_loading_overlay();
   // A preview plays only for the selection, and only while editing.
-  update_audio_preview(selected_entity(), world_is_editable());
+  update_audio_preview(selected_entity(), world_is_editable(),
+                       editor_session().selectedAssetPath);
   // The frame's relative motion is spent, whether or not a drag read it.
   editor_session().sceneMouseDeltaX = 0.0F;
   editor_session().sceneMouseDeltaY = 0.0F;
+  draw_window_shadows();
   ImGui::Render();
   ImGui_ImplBgfx_RenderDrawData(ImGui::GetDrawData());
 

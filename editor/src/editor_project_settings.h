@@ -2,11 +2,12 @@
 // Unity; Godot's Project > Project Settings): the settings a project
 // carries in its .project document, for everyone who opens it, where
 // Preferences hold one user's editor settings. Its categories, listed down
-// its left side under All: Scripting edits the Lua sandbox limits (the
-// instructions every script shares per frame and the memory the Lua
-// allocator may hold); Physics names the collision layers and sets which
-// layers collide (Unity's Layer Collision Matrix); Saves sets the largest
-// save slot the game may write. One Apply at the window's foot saves
+// its left side under All: Physics names the collision layers and sets
+// which layers collide (Unity's Layer Collision Matrix); Rendering names
+// the render layers; Saves sets the largest save slot the game may write;
+// Scripting edits the Lua sandbox limits (the instructions every script
+// shares per frame and the memory the Lua allocator may hold). One Apply at
+// the window's foot saves
 // every changed category through the document's staged writer, in one
 // write, and only then applies them to the running engine.
 
@@ -118,7 +119,8 @@ bool save_project_settings_drafts(const char *projectFile,
                                   runtime::World *world) noexcept;
 
 /// Registers the cvars that show the window and choose its category
-/// (editor.project_settings_page: all, scripting, physics or saves).
+/// (editor.project_settings_page: all, physics, rendering, saves or
+/// scripting).
 void register_project_settings() noexcept;
 
 /// Draws the window for the open project while

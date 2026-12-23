@@ -1,7 +1,11 @@
-// Verifies the docked panels' frame (editor_panel_frame.h) on a headless
-// ImGui frame with docking: the canvas is painted at the corners of each
-// visible docked panel, on that panel's own draw list and inside its dock
-// node, and nothing is painted for a panel hidden behind another's tab.
+// Verifies the windows' frames (editor_panel_frame.h) on a headless ImGui
+// frame with docking: the canvas is painted at the corners of each visible
+// docked panel, on that panel's own draw list and inside its dock node, and
+// nothing is painted for a panel hidden behind another's tab; the tab in
+// front is underlined, in the accent where its panel has the keyboard, and
+// the label behind it is quieter; a window that
+// floats and an open menu stand on a shadow that starts at their edge, lies
+// under what they draw and fades out, and a docked panel has none.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -47,15 +51,13 @@ void lay_out(ImGuiID dockspace) {
   ImGui::DockBuilderFinish(dockspace);
 }
 
-/// One frame of the dock space and its three panels; when `round` is set,
-/// the panels' corners are rounded after them. Returns the vertex counts
-/// before rounding in `before` and after it.
-PanelVertices panel_frame(bool round, PanelVertices *before) {
-  ImGui::NewFrame();
+/// Draws the dock space and its three panels.
+void draw_panels() {
   ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
   ImGui::SetNextWindowSize(ImVec2(800.0F, 600.0F));
   ImGui::Begin("Host", nullptr,
-               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoDocking);
+               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoDocking |
+                   ImGuiWindowFlags_NoMove);
   g_dockspace = ImGui::GetID("Dock");
   if (ImGui::DockBuilderGetNode(g_dockspace) == nullptr) {
     lay_out(g_dockspace);
@@ -68,15 +70,29 @@ PanelVertices panel_frame(bool round, PanelVertices *before) {
     ImGui::TextUnformatted(name);
     ImGui::End();
   }
-  const auto count = [](const char *name) {
-    const ImGuiWindow *window = ImGui::FindWindowByName(name);
-    return (window != nullptr) ? window->DrawList->VtxBuffer.Size : -1;
+}
+
+/// How many vertices `name`'s draw list holds; -1 for no such window.
+int vertices_of(const char *name) {
+  const ImGuiWindow *window = ImGui::FindWindowByName(name);
+  return (window != nullptr) ? window->DrawList->VtxBuffer.Size : -1;
+}
+
+/// One frame of the dock space and its three panels; when `round` is set,
+/// the panels' corners are rounded after them. Returns the vertex counts
+/// before rounding in `before` and after it.
+PanelVertices panel_frame(bool round, PanelVertices *before) {
+  ImGui::NewFrame();
+  draw_panels();
+  const auto count = []() {
+    return PanelVertices{vertices_of("Shown"), vertices_of("Hidden"),
+                         vertices_of("Right")};
   };
-  *before = PanelVertices{count("Shown"), count("Hidden"), count("Right")};
+  *before = count();
   if (round) {
-    engine::editor::round_docked_panels(g_dockspace);
+    engine::editor::frame_docked_panels(g_dockspace);
   }
-  const PanelVertices after{count("Shown"), count("Hidden"), count("Right")};
+  const PanelVertices after = count();
   ImGui::Render();
   return after;
 }
@@ -117,6 +133,53 @@ bool clipped_to_node(const char *name) {
   return false;
 }
 
+/// Whether `name`'s draw list holds a vertex of `color` from `from` on.
+bool painted(const char *name, int from, ImU32 color) {
+  const ImGuiWindow *window = ImGui::FindWindowByName(name);
+  for (int i = from;
+       (window != nullptr) && (i < window->DrawList->VtxBuffer.Size); ++i) {
+    if (window->DrawList->VtxBuffer[i].col == color) {
+      return true;
+    }
+  }
+  return false;
+}
+
+ImU32 tab_label(const char *name) {
+  const ImGuiWindow *window = ImGui::FindWindowByName(name);
+  return (window != nullptr)
+             ? window->DockStyle.Colors[ImGuiWindowDockStyleCol_Text]
+             : 0U;
+}
+
+/// The mark that says which tab is in front, and which panel has the
+/// keyboard, `Right` here.
+void check_front_tabs() {
+  using namespace engine::editor;
+  PanelVertices before{};
+  ImGui::SetWindowFocus("Right");
+  static_cast<void>(panel_frame(false, &before));
+  static_cast<void>(panel_frame(false, &before));
+  ImGui::NewFrame();
+  draw_panels();
+  const PanelVertices from{vertices_of("Shown"), vertices_of("Hidden"),
+                           vertices_of("Right")};
+  mark_front_tabs(g_dockspace);
+  const ImU32 accent = theme_color_u32(current_accent_colors().base);
+  g_tests.check((vertices_of("Shown") > from.shown) &&
+                    (vertices_of("Hidden") == from.hidden),
+                "the tab in front is underlined, the one behind it is not");
+  g_tests.check(painted("Right", from.right, accent) &&
+                    !painted("Shown", from.shown, accent),
+                "in the accent where the panel has the keyboard");
+  g_tests.check(
+      (tab_label("Shown") == theme_color_u32(current_theme_tokens().text)) &&
+          (tab_label("Hidden") ==
+           theme_color_u32(current_theme_tokens().textSecondary)),
+      "and the label behind it is quieter");
+  ImGui::Render();
+}
+
 void check_corners() {
   PanelVertices before{};
   for (int i = 0; i < 4; ++i) {
@@ -132,6 +195,103 @@ void check_corners() {
                 "in the canvas's colour, on the panel's own draw list");
   g_tests.check(clipped_to_node("Shown") && clipped_to_node("Right"),
                 "clipped to the panel's dock node");
+}
+
+/// Draws the panels, a window that floats over them and, over that, a menu,
+/// which `open` opens. Returns the menu's window, or null before it is
+/// placed.
+const ImGuiWindow *draw_floating(bool open) {
+  draw_panels();
+  ImGui::SetNextWindowPos(ImVec2(300.0F, 200.0F));
+  ImGui::SetNextWindowSize(ImVec2(200.0F, 150.0F));
+  ImGui::Begin("Float");
+  if (open) {
+    ImGui::OpenPopup("menu");
+  }
+  const ImGuiWindow *menu = nullptr;
+  if (ImGui::BeginPopup("menu")) {
+    ImGui::TextUnformatted("A row");
+    menu = ImGui::GetCurrentWindow();
+    ImGui::EndPopup();
+  }
+  ImGui::End();
+  return menu;
+}
+
+/// True when what `window`'s draw list gained from vertex `from` on is a
+/// shadow: black, outside the window but for its rounded edge, darkest
+/// where it starts and gone where it ends.
+bool is_shadow(const ImGuiWindow &window, int from) {
+  const ImVector<ImDrawVert> &all = window.DrawList->VtxBuffer;
+  if (all.Size <= from) {
+    return false;
+  }
+  const auto alpha = [&](int i) {
+    return (all[i].col & IM_COL32_A_MASK) >> IM_COL32_A_SHIFT;
+  };
+  // It starts two pixels under the window's edge, and the corners' arcs lie
+  // inside the window's rectangle, never further in than their radius.
+  constexpr float kUnder = 2.0F;
+  const float corner = window.WindowRounding;
+  ImRect inside(window.Pos, ImVec2(window.Pos.x + window.Size.x,
+                                   window.Pos.y + window.Size.y));
+  inside.Expand(-(corner + kUnder + 0.5F));
+  for (int i = from; i < all.Size; ++i) {
+    if (((all[i].col & ~IM_COL32_A_MASK) != 0U) || (alpha(i) > alpha(from)) ||
+        inside.Contains(all[i].pos)) {
+      return false;
+    }
+  }
+  return (alpha(from) > 0U) && (alpha(all.Size - 1) == 0U);
+}
+
+/// True when `window`'s list draws the indices from `from` on before any
+/// other, so everything else the window drew covers them, and draws every
+/// index once.
+bool drawn_first(const ImGuiWindow &window, int from) {
+  const ImDrawList &list = *window.DrawList;
+  unsigned int drawn = 0U;
+  for (const ImDrawCmd &cmd : list.CmdBuffer) {
+    drawn += cmd.ElemCount;
+  }
+  return (list.CmdBuffer.Size > 1) &&
+         (list.CmdBuffer[0].IdxOffset == static_cast<unsigned int>(from)) &&
+         (list.CmdBuffer[0].ElemCount ==
+          static_cast<unsigned int>(list.IdxBuffer.Size - from)) &&
+         (drawn == static_cast<unsigned int>(list.IdxBuffer.Size));
+}
+
+void check_shadows() {
+  for (int i = 0; i < 4; ++i) {
+    ImGui::NewFrame();
+    static_cast<void>(draw_floating(i == 0));
+    ImGui::Render();
+  }
+  ImGui::NewFrame();
+  const ImGuiWindow *menu = draw_floating(false);
+  const ImGuiWindow *floating = ImGui::FindWindowByName("Float");
+  if ((menu == nullptr) || (floating == nullptr)) {
+    ImGui::Render();
+    g_tests.check(false, "the floating window and its menu are open");
+    return;
+  }
+  const int docked = vertices_of("Shown");
+  const int host = vertices_of("Host");
+  const int floatingBefore = floating->DrawList->VtxBuffer.Size;
+  const int menuBefore = menu->DrawList->VtxBuffer.Size;
+  const int floatingIndices = floating->DrawList->IdxBuffer.Size;
+  const int menuIndices = menu->DrawList->IdxBuffer.Size;
+  engine::editor::draw_window_shadows();
+  g_tests.check(is_shadow(*floating, floatingBefore),
+                "a window that floats stands on a shadow");
+  g_tests.check(is_shadow(*menu, menuBefore), "so does an open menu");
+  g_tests.check(drawn_first(*floating, floatingIndices) &&
+                    drawn_first(*menu, menuIndices),
+                "the shadow lies under what the window drew");
+  g_tests.check((vertices_of("Shown") == docked) &&
+                    (vertices_of("Right") > 0) && (vertices_of("Host") == host),
+                "a docked panel and the dock space have none");
+  ImGui::Render();
 }
 
 } // namespace
@@ -155,6 +315,8 @@ int main() {
   engine::editor::register_editor_theme();
   engine::editor::paint_editor_theme();
   check_corners();
+  check_front_tabs();
+  check_shadows();
   ImGui::DestroyContext();
   engine::core::shutdown_cvars();
   engine::core::shutdown_logging();

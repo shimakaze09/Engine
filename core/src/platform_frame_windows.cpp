@@ -6,7 +6,8 @@
 //   whole primary screen, and Windows then takes it for a full-screen app
 //   and draws it over the taskbar.
 // - WM_NCCALCSIZE keeps the client area the whole window when maximized
-//   too, where SDL gives a maximized one the work area whatever its size.
+//   too, where SDL gives a maximized one the work area whatever its size,
+//   and leaves a minimized window none, as a native frame does.
 // - WM_NCHITTEST names the app's maximize button HTMAXBUTTON, so Windows 11
 //   shows its snap layouts on it; that button's presses and hover then
 //   arrive as non-client messages, which are tracked here for the app.
@@ -149,6 +150,18 @@ void hold_maximized_bounds(HWND hwnd, WINDOWPOS *pos) noexcept {
   pos->flags &= ~static_cast<UINT>(SWP_NOMOVE | SWP_NOSIZE);
 }
 
+/// The client area of a window without a frame: the whole window, or
+/// nothing while minimized. Windows shrinks a minimized window to a title
+/// bar's 160 x 28 or so, which must not read as a size the app was given;
+/// with no client area SDL answers with the size the window had.
+void size_client_area(HWND hwnd, NCCALCSIZE_PARAMS *params) noexcept {
+  if (IsIconic(hwnd)) {
+    RECT &client = params->rgrc[0];
+    client.right = client.left;
+    client.bottom = client.top;
+  }
+}
+
 /// Follows the pointer over the maximize button, asking Windows to say
 /// when it leaves the button's non-client area.
 void track_maximize_hover(HWND hwnd, bool over) noexcept {
@@ -217,6 +230,7 @@ LRESULT CALLBACK frame_proc(HWND hwnd, UINT message, WPARAM wParam,
     break;
   case WM_NCCALCSIZE:
     if ((wParam == static_cast<WPARAM>(TRUE)) && framed(hwnd)) {
+      size_client_area(hwnd, reinterpret_cast<NCCALCSIZE_PARAMS *>(lParam));
       return 0;
     }
     break;

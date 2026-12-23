@@ -13,7 +13,9 @@
 // menus and the Delete action offer: no Copy All button, no Delete Entity.
 // With no Camera the Game view says nothing renders the game and offers
 // Create Camera, which adds an active Main Camera in one undo step and
-// takes the notice away.
+// takes the notice away; made too low for its image, it still draws. A
+// right-click on the title bar of a panel that floats by itself opens the
+// menu that closes it, not the one its empty space has.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -33,6 +35,7 @@
 #include "editor_console_capture.h"
 #include "editor_panels_console.h"
 #include "editor_panels_diagnostics.h"
+#include "editor_panels_entities.h"
 #include "editor_panels_inspector.h"
 #include "editor_panels_viewport.h"
 #include "editor_session.h"
@@ -292,6 +295,71 @@ void check_game_view() noexcept {
   settle(game);
 }
 
+/// The Game view at every height from its title bar's up, with a Camera, so
+/// that nothing but the toolbar is drawn where there is no room for the
+/// image. ImGui reports a panel that lays itself out past its own end as an
+/// error, which stops a debug build.
+void check_low_game_view(World &world) noexcept {
+  const Entity eye = world.create_scene_object();
+  engine::runtime::CameraComponent camera{};
+  camera.active = true;
+  static_cast<void>(world.add_camera_component(eye, camera));
+  ImGuiIO &io = ImGui::GetIO();
+  int errors = 0;
+  io.ConfigErrorRecoveryEnableAssert = false;
+  GImGui->ErrorCallbackUserData = &errors;
+  GImGui->ErrorCallback = [](ImGuiContext *, void *count, const char *) {
+    ++*static_cast<int *>(count);
+  };
+  for (float height = 20.0F; height <= 120.0F; height += 2.0F) {
+    for (int i = 0; i < 2; ++i) {
+      ImGui::NewFrame();
+      ImGui::SetNextWindowPos(ImVec2(0.0F, 0.0F));
+      ImGui::SetNextWindowSize(ImVec2(300.0F, height));
+      draw_game_view_panel();
+      ImGui::Render();
+    }
+  }
+  GImGui->ErrorCallback = nullptr;
+  GImGui->ErrorCallbackUserData = nullptr;
+  io.ConfigErrorRecoveryEnableAssert = true;
+  check(errors == 0, "a Game view no taller than its toolbar still draws");
+  static_cast<void>(world.destroy_entity(eye));
+}
+
+/// A floating panel's title bar is part of the window whose empty space the
+/// panel's own menu opens over.
+void check_title_bars(World &world) noexcept {
+  const Entity entity = world.create_scene_object();
+  select_entity(entity, false);
+  struct Floating final {
+    const char *name;
+    PanelFn draw;
+  };
+  const Floating panels[] = {
+      {kEntitiesWindow, [] { draw_entities_panel(); }},
+      {kInspectorWindow, [] { draw_inspector_panel(); }},
+      {kGameViewWindow, [] { draw_game_view_panel(); }},
+  };
+  for (const Floating &panel : panels) {
+    settle(panel.draw);
+    const ImGuiWindow *window = ImGui::FindWindowByName(panel.name);
+    const ImRect bar = (window != nullptr) ? window->TitleBarRect() : ImRect();
+    const std::string text = right_click(panel.draw, bar.GetCenter());
+    char name[128] = {};
+    std::snprintf(name, sizeof(name),
+                  "a right-click on the title bar of %s offers Close alone",
+                  panel.name);
+    check((GImGui->OpenPopupStack.Size == 1) && has(text, "Close") &&
+              !has(text, "Create Empty") && !has(text, "Paste Component") &&
+              !has(text, "Take Screenshot"),
+          name);
+    settle(panel.draw);
+  }
+  clear_entity_selection();
+  static_cast<void>(world.destroy_entity(entity));
+}
+
 /// With no Camera the Game view names why nothing renders and offers
 /// Create Camera; the button makes one, the notice goes, one undo brings
 /// it back.
@@ -369,6 +437,8 @@ int main() {
   check_inspector(*world);
   check_game_view();
   check_game_view_camera_notice(*world);
+  check_low_game_view(*world);
+  check_title_bars(*world);
 
   editor_set_world(nullptr);
   ImGui::DestroyContext();

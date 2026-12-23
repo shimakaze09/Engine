@@ -1,8 +1,12 @@
 // Private declarations shared by the platform layer's translation units:
 // platform.cpp (SDL lifecycle, window, events), platform_cursor.cpp (mouse
-// capture and cursor modes), platform_file_dialogs.cpp (native and
-// scripted dialogs), platform_window_frame.cpp (the app-drawn frame), the
-// per-OS platform_frame_*.cpp files (what a native frame does that SDL's
+// capture and cursor modes), platform_synthetic_input.cpp (simulated keys,
+// text and pointer steps), platform_file_dialogs.cpp (native and scripted
+// dialogs), platform_window_frame.cpp (the app-drawn frame),
+// platform_window_icon.cpp (the icon a window carries itself),
+// platform_splash.cpp (the splash the window is while a project loads),
+// platform_desktop.cpp (the user's folders and the file manager), the per-OS
+// platform_frame_*.cpp files (what a native frame does that SDL's
 // borderless window leaves out) and the per-OS platform_os_*.cpp files
 // (services that do not touch SDL). Only state and helpers that more than
 // one of them needs live here; everything else stays file-local. The header
@@ -44,6 +48,28 @@ void let_cursor_go() noexcept;
 /// let_cursor_go, then forgets which refusals were logged, so the next run
 /// logs its own first one. Called as the platform shuts down.
 void reset_cursor_state() noexcept;
+
+/// Takes the next event of the simulated input into `outEvent`: the text
+/// waiting to be typed, then one pointer step's motion and its press,
+/// release or wheel. False once a step is done, and with none waiting, so a
+/// caller draining the event queue gets one step a drain. An event of typed
+/// text points at the platform's own copy, which stays until the next text
+/// is queued. Main thread; defined in platform_synthetic_input.cpp.
+bool next_synthetic_event(SDL_Event *outEvent) noexcept;
+
+/// Forgets the simulated input that waits, with the window it was meant
+/// for. Called as the platform shuts down.
+void reset_synthetic_input() noexcept;
+
+/// Gives the window just created the engine's icon where a window carries
+/// its own (Linux); nothing where the executable does. Defined in
+/// platform_window_icon.cpp.
+void give_window_icon() noexcept;
+
+/// Shows the splash once a frame has been presented to it; nothing when it
+/// is on screen already, or headless. Called for each frame presented while
+/// the window is a splash. Defined in platform_splash.cpp.
+void show_drawn_splash() noexcept;
 
 /// Forgets the app-drawn frame and its title bar layout with the window
 /// they belonged to. Called as the platform shuts down. Defined in
@@ -92,6 +118,12 @@ bool copy_normalized_path(const char *path, char *outBuffer,
 /// fit in `capacity`.
 bool append_path_segment(char *base, std::size_t capacity,
                          const char *segment) noexcept;
+
+/// Writes the file URL of the absolute path `path`, every byte a URL's path
+/// does not carry as it is escaped. False, with `out` emptied, for a path
+/// that does not start at the root or a URL that does not fit. Defined in
+/// platform_desktop.cpp.
+bool file_url(const char *path, char *out, std::size_t capacity) noexcept;
 
 /// Builds the per-user data root the save directory lives under. Defined by
 /// the OS file CMake selects for the target.

@@ -9,11 +9,14 @@
 
 #include "editor_shortcuts.h"
 
+#include "editor_asset_documents.h"
 #include "editor_commands.h"
 #include "editor_entity_clipboard.h"
 #include "editor_entity_rename.h"
+#include "editor_facet_menus.h"
 #include "editor_frame_selection.h"
 #include "editor_history.h"
+#include "editor_panel_windows.h"
 #include "editor_play_mode.h"
 #include "editor_play_recording.h"
 #include "editor_scene_document.h"
@@ -23,6 +26,7 @@
 #include "ImGuizmo.h"
 #include "imgui_internal.h"
 
+#include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/editor/editor_camera.h"
@@ -38,80 +42,92 @@ namespace {
 constexpr std::array<EditorShortcut,
                      static_cast<std::size_t>(EditorAction::Count)>
     kShortcuts = {{
-        {EditorAction::NewScene, "file.new_scene", "New Scene",
+        {EditorAction::NewScene, "file.new_scene", "New Scene", Symbol::Scene,
          ImGuiMod_Ctrl | ImGuiKey_N, 0, false},
         {EditorAction::OpenScene, "file.open_scene", "Open Scene...",
-         ImGuiMod_Ctrl | ImGuiKey_O, 0, false},
-        {EditorAction::SaveScene, "file.save", "Save",
+         Symbol::FolderOpen, ImGuiMod_Ctrl | ImGuiKey_O, 0, false},
+        {EditorAction::SaveScene, "file.save", "Save", Symbol::Save,
          ImGuiMod_Ctrl | ImGuiKey_S, 0, false},
-        {EditorAction::SaveSceneAs, "file.save_as", "Save As...",
+        {EditorAction::SaveSceneAs, "file.save_as", "Save As...", Symbol::Count,
          ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, 0, false},
         // No chord: the window manager's own close (Alt+F4, Cmd+Q) reaches
         // the same quit guard.
-        {EditorAction::Exit, "file.exit", "Exit", 0, 0, false},
-        {EditorAction::Undo, "edit.undo", "Undo", ImGuiMod_Ctrl | ImGuiKey_Z, 0,
-         true},
-        {EditorAction::Redo, "edit.redo", "Redo",
+        {EditorAction::Exit, "file.exit", "Exit", Symbol::Count, 0, 0, false},
+        {EditorAction::Undo, "edit.undo", "Undo", Symbol::Undo,
+         ImGuiMod_Ctrl | ImGuiKey_Z, 0, true},
+        {EditorAction::Redo, "edit.redo", "Redo", Symbol::Redo,
          ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z,
          ImGuiMod_Ctrl | ImGuiKey_Y, true},
         // The entity edits act where the author is editing entities: the
         // Scene view or the Entities panel.
-        {EditorAction::Copy, "edit.copy", "Copy", ImGuiMod_Ctrl | ImGuiKey_C, 0,
-         false, false, true},
-        {EditorAction::Paste, "edit.paste", "Paste", ImGuiMod_Ctrl | ImGuiKey_V,
-         0, false, false, true},
+        {EditorAction::Copy, "edit.copy", "Copy", Symbol::Count,
+         ImGuiMod_Ctrl | ImGuiKey_C, 0, false, false, true},
+        {EditorAction::Paste, "edit.paste", "Paste", Symbol::Count,
+         ImGuiMod_Ctrl | ImGuiKey_V, 0, false, false, true},
         {EditorAction::PasteAsChild, "edit.paste_as_child", "Paste As Child",
-         ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_V, 0, false, false, true},
-        {EditorAction::Duplicate, "edit.duplicate", "Duplicate",
+         Symbol::Count, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_V, 0, false,
+         false, true},
+        {EditorAction::Duplicate, "edit.duplicate", "Duplicate", Symbol::Count,
          ImGuiMod_Ctrl | ImGuiKey_D, 0, false, false, true},
         // Cmd+Backspace is the Mac chord (Ctrl maps to Cmd there), for
         // keyboards without a forward-delete key.
-        {EditorAction::Delete, "edit.delete", "Delete", ImGuiKey_Delete,
-         ImGuiMod_Ctrl | ImGuiKey_Backspace, false, false, true},
+        {EditorAction::Delete, "edit.delete", "Delete", Symbol::Trash,
+         ImGuiKey_Delete, ImGuiMod_Ctrl | ImGuiKey_Backspace, false, false,
+         true},
         {EditorAction::CreateEmpty, "entity.create_empty", "Create Empty",
-         ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_N, 0, false, false, true},
+         Symbol::Entity, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_N, 0, false,
+         false, true},
         // Unity's chords for GameObject > Create Empty Child and Rename.
         {EditorAction::CreateEmptyChild, "entity.create_empty_child",
-         "Create Empty Child", ImGuiMod_Alt | ImGuiMod_Shift | ImGuiKey_N, 0,
-         false, false, true},
-        {EditorAction::Rename, "entity.rename", "Rename", ImGuiKey_F2, 0, false,
-         false, true},
-        {EditorAction::GizmoTranslate, "tools.translate", "Move", ImGuiKey_W, 0,
-         false},
-        {EditorAction::GizmoRotate, "tools.rotate", "Rotate", ImGuiKey_E, 0,
-         false},
-        {EditorAction::GizmoScale, "tools.scale", "Scale", ImGuiKey_R, 0,
-         false},
+         "Create Empty Child", Symbol::Entity,
+         ImGuiMod_Alt | ImGuiMod_Shift | ImGuiKey_N, 0, false, false, true},
+        {EditorAction::Rename, "entity.rename", "Rename", Symbol::Count,
+         ImGuiKey_F2, 0, false, false, true},
+        {EditorAction::GizmoTranslate, "tools.translate", "Move", Symbol::Move,
+         ImGuiKey_W, 0, false},
+        {EditorAction::GizmoRotate, "tools.rotate", "Rotate", Symbol::Rotate,
+         ImGuiKey_E, 0, false},
+        {EditorAction::GizmoScale, "tools.scale", "Scale", Symbol::Scale,
+         ImGuiKey_R, 0, false},
         // Unity's chord for its handle-rotation toggle.
         {EditorAction::GizmoSpace, "tools.toggle_space", "World/Local Axes",
-         ImGuiKey_X, 0, false},
+         Symbol::World, ImGuiKey_X, 0, false},
         {EditorAction::FrameSelected, "view.frame_selected", "Frame Selected",
-         ImGuiKey_F, 0, false, false, true},
+         Symbol::Frame, ImGuiKey_F, 0, false, false, true},
         // Blender's and Godot's key for the Scene view's projection, and
         // Unity's for its 2D view.
         {EditorAction::ToggleProjection, "view.toggle_projection",
-         "Perspective/Orthographic", ImGuiKey_Keypad5, 0, false},
-        {EditorAction::Toggle2D, "view.toggle_2d", "2D View", ImGuiKey_2, 0,
-         false},
+         "Perspective/Orthographic", Symbol::Count, ImGuiKey_Keypad5, 0, false},
+        {EditorAction::Toggle2D, "view.toggle_2d", "2D View", Symbol::Count,
+         ImGuiKey_2, 0, false},
+        // Unreal's screenshot key, live while the game has the keyboard, as
+        // the picture is of the game.
+        {EditorAction::Screenshot, "view.screenshot", "Take Screenshot",
+         Symbol::Camera, ImGuiKey_F9, 0, false, true},
         // Unity's play chords, live while the game has the keyboard so a
         // running game can always be paused or stopped.
-        {EditorAction::PlayStop, "play.play_stop", "Play",
+        {EditorAction::PlayStop, "play.play_stop", "Play", Symbol::Play,
          ImGuiMod_Ctrl | ImGuiKey_P, 0, false, true},
-        {EditorAction::Pause, "play.pause", "Pause",
+        {EditorAction::Pause, "play.pause", "Pause", Symbol::Pause,
          ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P, 0, false, true},
-        {EditorAction::Step, "play.step", "Step",
+        {EditorAction::Step, "play.step", "Step", Symbol::Step,
          ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_P, 0, false, true},
-        // Unreal's screenshot key, live in play for the same reason.
-        {EditorAction::Screenshot, "view.screenshot", "Take Screenshot",
-         ImGuiKey_F9, 0, false, true},
         // Unreal's demorec and demoplay have no default chords either.
-        {EditorAction::RecordPlay, "play.record", "Record Play", 0, 0, false},
+        {EditorAction::RecordPlay, "play.record", "Record Play", Symbol::Count,
+         0, 0, false},
         {EditorAction::ReplayLatest, "play.replay_latest",
-         "Replay Latest Recording", 0, 0, false},
+         "Replay Latest Recording", Symbol::Loop, 0, 0, false},
         // Unreal's Play In Editor chord for taking the mouse back from a
         // game that captured it; Escape stays the game's.
         {EditorAction::ReleaseGameFocus, "play.release_game_focus",
-         "Release Game Focus", ImGuiMod_Shift | ImGuiKey_F1, 0, false, true},
+         "Release Game Focus", Symbol::Count, ImGuiMod_Shift | ImGuiKey_F1, 0,
+         false, true},
+        // The chord most desktop programs open their settings with.
+        {EditorAction::Preferences, "window.preferences", "Preferences...",
+         Symbol::Person, ImGuiMod_Ctrl | ImGuiKey_Comma, 0, false},
+        // No chord: moving every panel is out of a stray key's reach.
+        {EditorAction::ResetLayout, "window.reset_layout", "Reset Layout",
+         Symbol::Count, 0, 0, false},
     }};
 
 // Each row sits at its action's index, so a lookup is an index.
@@ -149,6 +165,9 @@ std::array<bool, kShortcuts.size()> g_stagedSet =
 struct KeyName final {
   ImGuiKey key = ImGuiKey_None;
   const char *name = nullptr;
+  /// How it is shown where its saved name is not how it reads; null for
+  /// as saved.
+  const char *shown = nullptr;
 };
 
 constexpr KeyName kNamedKeys[] = {
@@ -157,8 +176,8 @@ constexpr KeyName kNamedKeys[] = {
     {ImGuiKey_Insert, "Insert"},
     {ImGuiKey_Home, "Home"},
     {ImGuiKey_End, "End"},
-    {ImGuiKey_PageUp, "PageUp"},
-    {ImGuiKey_PageDown, "PageDown"},
+    {ImGuiKey_PageUp, "PageUp", "Page Up"},
+    {ImGuiKey_PageDown, "PageDown", "Page Down"},
     {ImGuiKey_Space, "Space"},
     {ImGuiKey_Enter, "Enter"},
     {ImGuiKey_Escape, "Escape"},
@@ -167,21 +186,23 @@ constexpr KeyName kNamedKeys[] = {
     {ImGuiKey_RightArrow, "Right"},
     {ImGuiKey_UpArrow, "Up"},
     {ImGuiKey_DownArrow, "Down"},
-    {ImGuiKey_Minus, "Minus"},
-    {ImGuiKey_Equal, "Equal"},
-    {ImGuiKey_LeftBracket, "LeftBracket"},
-    {ImGuiKey_RightBracket, "RightBracket"},
-    {ImGuiKey_Semicolon, "Semicolon"},
-    {ImGuiKey_Apostrophe, "Apostrophe"},
-    {ImGuiKey_Comma, "Comma"},
-    {ImGuiKey_Period, "Period"},
-    {ImGuiKey_Slash, "Slash"},
-    {ImGuiKey_Backslash, "Backslash"},
-    {ImGuiKey_GraveAccent, "GraveAccent"},
+    {ImGuiKey_Minus, "Minus", "-"},
+    {ImGuiKey_Equal, "Equal", "="},
+    {ImGuiKey_LeftBracket, "LeftBracket", "["},
+    {ImGuiKey_RightBracket, "RightBracket", "]"},
+    {ImGuiKey_Semicolon, "Semicolon", ";"},
+    {ImGuiKey_Apostrophe, "Apostrophe", "'"},
+    {ImGuiKey_Comma, "Comma", ","},
+    {ImGuiKey_Period, "Period", "."},
+    {ImGuiKey_Slash, "Slash", "/"},
+    {ImGuiKey_Backslash, "Backslash", "\\"},
+    {ImGuiKey_GraveAccent, "GraveAccent", "`"},
 };
 
-/// Writes `key`'s name into `out`; false for a key a binding cannot use.
-bool key_name(ImGuiKey key, char *out, std::size_t capacity) noexcept {
+/// Writes `key`'s name into `out`, as it is saved or, `forDisplay`, as it
+/// is shown; false for a key a binding cannot use.
+bool key_name(ImGuiKey key, bool forDisplay, char *out,
+              std::size_t capacity) noexcept {
   if ((key >= ImGuiKey_A) && (key <= ImGuiKey_Z)) {
     std::snprintf(out, capacity, "%c", 'A' + (key - ImGuiKey_A));
     return true;
@@ -191,7 +212,8 @@ bool key_name(ImGuiKey key, char *out, std::size_t capacity) noexcept {
     return true;
   }
   if ((key >= ImGuiKey_Keypad0) && (key <= ImGuiKey_Keypad9)) {
-    std::snprintf(out, capacity, "Keypad%c", '0' + (key - ImGuiKey_Keypad0));
+    std::snprintf(out, capacity, forDisplay ? "Keypad %c" : "Keypad%c",
+                  '0' + (key - ImGuiKey_Keypad0));
     return true;
   }
   if ((key >= ImGuiKey_F1) && (key <= ImGuiKey_F12)) {
@@ -200,18 +222,19 @@ bool key_name(ImGuiKey key, char *out, std::size_t capacity) noexcept {
   }
   for (const KeyName &named : kNamedKeys) {
     if (named.key == key) {
-      std::snprintf(out, capacity, "%s", named.name);
+      const bool sign = forDisplay && (named.shown != nullptr);
+      std::snprintf(out, capacity, "%s", sign ? named.shown : named.name);
       return true;
     }
   }
   return false;
 }
 
-/// The key named `name` (exactly as key_name writes it), or ImGuiKey_None.
+/// The key saved as `name`, or ImGuiKey_None.
 ImGuiKey key_from_name(const char *name, std::size_t length) noexcept {
   char buffer[16] = {};
   for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
-    if (key_name(static_cast<ImGuiKey>(k), buffer, sizeof(buffer)) &&
+    if (key_name(static_cast<ImGuiKey>(k), false, buffer, sizeof(buffer)) &&
         (std::strlen(buffer) == length) &&
         (std::strncmp(buffer, name, length) == 0)) {
       return static_cast<ImGuiKey>(k);
@@ -227,7 +250,7 @@ void write_chord(ImGuiKeyChord chord, bool forDisplay, char *out,
   out[0] = '\0';
   char key[16] = {};
   if ((chord == 0) || !key_name(static_cast<ImGuiKey>(chord & ~ImGuiMod_Mask_),
-                                key, sizeof(key))) {
+                                forDisplay, key, sizeof(key))) {
     return;
   }
   const bool mac = forDisplay && ImGui::GetIO().ConfigMacOSXBehaviors;
@@ -326,6 +349,8 @@ bool editor_action_enabled(EditorAction action) noexcept {
     // Available after a failed Stop restore: they are its recovery path.
     return world_can_load_scene();
   case EditorAction::SaveScene:
+    return world_is_editable() ||
+           (asset_document_save_target().document != nullptr);
   case EditorAction::CreateEmpty:
     return world_is_editable();
   case EditorAction::CreateEmptyChild:
@@ -334,6 +359,8 @@ bool editor_action_enabled(EditorAction action) noexcept {
     return world_is_editable() &&
            (selected_entity() != runtime::kInvalidEntity);
   case EditorAction::Exit:
+  case EditorAction::Preferences:
+  case EditorAction::ResetLayout:
     return true;
   case EditorAction::Undo:
     return editor_history_can_undo();
@@ -416,6 +443,53 @@ bool run_play_action(EditorAction action) noexcept {
   }
 }
 
+/// Saves the asset being edited, or asks the scene document to save. False
+/// when the asset was not written; its editor says why.
+bool run_save() noexcept {
+  const AssetDocumentRef asset = asset_document_save_target();
+  if (asset.document != nullptr) {
+    return asset_document_save(*asset.document, *asset.history, asset.ops,
+                               false);
+  }
+  request_save_scene();
+  return true;
+}
+
+/// The File menu's half of run_editor_action, for an enabled action.
+bool run_file_action(EditorAction action) noexcept {
+  switch (action) {
+  case EditorAction::NewScene:
+    request_scene_new();
+    return true;
+  case EditorAction::OpenScene:
+    request_open_scene_dialog();
+    return true;
+  case EditorAction::SaveScene:
+    return run_save();
+  case EditorAction::SaveSceneAs:
+    request_save_scene_as();
+    return true;
+  case EditorAction::Exit:
+    // The same guard a window close runs: play stops first, and a dirty
+    // document asks before anything is lost.
+    if (editor_handle_quit_request()) {
+      core::request_platform_quit();
+    }
+    return true;
+  default:
+    return false;
+  }
+}
+
+/// Renames the selected entity in its Entities panel row, opening the panel
+/// when it is closed and bringing it to the front of another tab.
+bool run_rename() noexcept {
+  if (!panel_on_screen(EditorPanel::Entities)) {
+    show_panel(EditorPanel::Entities);
+  }
+  return begin_entity_rename(selected_entity());
+}
+
 /// Creates an empty entity at `placement` and selects it; false when the
 /// creation fails.
 bool create_and_select(const EntitySpawnPlacement &placement) noexcept {
@@ -467,24 +541,11 @@ bool run_editor_action(EditorAction action) noexcept {
   }
   switch (action) {
   case EditorAction::NewScene:
-    request_scene_new();
-    return true;
   case EditorAction::OpenScene:
-    request_open_scene_dialog();
-    return true;
   case EditorAction::SaveScene:
-    request_save_scene();
-    return true;
   case EditorAction::SaveSceneAs:
-    request_save_scene_as();
-    return true;
   case EditorAction::Exit:
-    // The same guard a window close runs: play stops first, and a dirty
-    // document asks before anything is lost.
-    if (editor_handle_quit_request()) {
-      core::request_platform_quit();
-    }
-    return true;
+    return run_file_action(action);
   case EditorAction::Undo:
     editor_history_undo();
     return true;
@@ -509,7 +570,14 @@ bool run_editor_action(EditorAction action) noexcept {
     return create_and_select(placement);
   }
   case EditorAction::Rename:
-    return begin_entity_rename(selected_entity());
+    return run_rename();
+  case EditorAction::Preferences: {
+    const char *shown = "editor.show_preferences";
+    return core::cvar_set_bool(shown, !core::cvar_get_bool(shown, false));
+  }
+  case EditorAction::ResetLayout:
+    request_layout_reset();
+    return true;
   case EditorAction::GizmoTranslate:
   case EditorAction::GizmoRotate:
   case EditorAction::GizmoScale:
@@ -744,21 +812,10 @@ void update_focused_panel() noexcept {
   // panel; a popup or menu is a root of its own and matches none.
   const ImGuiWindow *root = context->NavWindow->RootWindow;
   const char *name = (root != nullptr) ? root->Name : "";
-  struct PanelName final {
-    const char *name;
-    EditorPanel panel;
-  };
-  static constexpr std::array<PanelName, 6U> kPanels = {{
-      {kSceneViewWindow, EditorPanel::Scene},
-      {kGameViewWindow, EditorPanel::Game},
-      {kEntitiesWindow, EditorPanel::Entities},
-      {kInspectorWindow, EditorPanel::Inspector},
-      {kAssetsWindow, EditorPanel::Assets},
-      {kLogWindow, EditorPanel::Log},
-  }};
-  for (const PanelName &entry : kPanels) {
-    if (std::strcmp(name, entry.name) == 0) {
-      editor_session().lastFocusedPanel = entry.panel;
+  for (std::size_t i = 0U; i < kEditorPanelCount; ++i) {
+    const auto panel = static_cast<EditorPanel>(i);
+    if (std::strcmp(name, panel_window(panel).name) == 0) {
+      editor_session().lastFocusedPanel = panel;
       return;
     }
   }
@@ -767,6 +824,11 @@ void update_focused_panel() noexcept {
 bool editor_action_in_focus_scope(EditorAction action) noexcept {
   if (!editor_shortcut(action).sceneEditing) {
     return true;
+  }
+  // While an asset's editor is in use, Undo and Save act on its asset, so a
+  // Delete pressed there is not meant for the scene either.
+  if (asset_document_undo_target().document != nullptr) {
+    return false;
   }
   const EditorPanel panel = editor_session().lastFocusedPanel;
   return (panel == EditorPanel::Scene) || (panel == EditorPanel::Entities);
@@ -800,18 +862,26 @@ const char *editor_action_label(EditorAction action) noexcept {
   return editor_shortcut(action).label;
 }
 
+Symbol editor_action_symbol(EditorAction action) noexcept {
+  if ((action == EditorAction::PlayStop) &&
+      (editor_session().playState != PlayState::Stopped)) {
+    return Symbol::Stop;
+  }
+  return editor_shortcut(action).symbol;
+}
+
 bool editor_action_menu_item_clicked(EditorAction action,
                                      bool checked) noexcept {
-  return ImGui::MenuItem(editor_action_label(action),
-                         editor_shortcut_text(action), checked,
-                         editor_action_enabled(action));
+  return menu_item(editor_action_symbol(action), editor_action_label(action),
+                   editor_shortcut_text(action), checked,
+                   editor_action_enabled(action));
 }
 
 bool editor_edit_menu_item(EditorAction action, bool checked) noexcept {
   const bool enabled =
       editor_action_in_focus_scope(action) && editor_action_enabled(action);
-  return ImGui::MenuItem(editor_action_label(action),
-                         editor_shortcut_text(action), checked, enabled) &&
+  return menu_item(editor_action_symbol(action), editor_action_label(action),
+                   editor_shortcut_text(action), checked, enabled) &&
          run_editor_action(action);
 }
 

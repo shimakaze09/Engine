@@ -7,11 +7,13 @@
 // Recent Projects keeps a project that is gone and the hub marks it), and
 // is written back through a staged atomic replacement after every change;
 // a stored list the session could not read is never overwritten, so a
-// transient read fault cannot erase it.
+// transient read fault cannot erase it. A list that names a times array
+// also keeps when each entry was last added.
 
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 namespace engine::editor {
 
@@ -22,11 +24,11 @@ inline constexpr std::size_t kMaxRecentEntries = 16U;
 inline constexpr std::size_t kMaxRecentPathLength = 512U;
 
 /// Longest stored list the reader accepts: every entry at its longest
-/// path with each character escaped (the writer escapes path separators),
-/// plus the JSON around them. A larger file is not one this editor wrote,
-/// and is kept untouched.
+/// path with each character escaped (the writer escapes path separators)
+/// and its time at a 64-bit integer's longest, plus the JSON around them.
+/// A larger file is not one this editor wrote, and is kept untouched.
 inline constexpr std::size_t kMaxStoredRecentListBytes =
-    (kMaxRecentEntries * ((2U * kMaxRecentPathLength) + 4U)) + 256U;
+    (kMaxRecentEntries * ((2U * kMaxRecentPathLength) + 4U + 22U)) + 256U;
 
 /// One list: what it is stored as, how long it may grow, which entries
 /// are still worth offering, and its session cache.
@@ -44,8 +46,14 @@ struct RecentList final {
   /// per-user save directory. False when there is none (no project open):
   /// the list then starts empty and is not saved.
   bool (*directory)(char *out, std::size_t capacity) noexcept = nullptr;
+  /// The JSON array holding when each entry was last added ("opened"),
+  /// beside the paths and as long; null for a list that keeps no times.
+  const char *timesKey = nullptr;
 
   char entries[kMaxRecentEntries][kMaxRecentPathLength] = {};
+  /// Seconds since 1970 (UTC) each entry was last added; 0 when that is
+  /// not known, as for an entry stored without times.
+  std::int64_t times[kMaxRecentEntries] = {};
   std::size_t count = 0U;
   bool loaded = false;
   /// The stored file exists but could not be read this session, so the
@@ -61,8 +69,8 @@ bool recent_entry_exists(const char *path) noexcept;
 /// Reads the stored list once per session; later calls do nothing.
 void recent_list_load_once(RecentList *list) noexcept;
 /// Moves `path` to the front (adding it when absent, dropping the oldest
-/// past capacity) and writes the list. An empty or overlong path is
-/// ignored.
+/// past capacity) with the current time, and writes the list. An empty or
+/// overlong path is ignored.
 void recent_list_add(RecentList *list, const char *path) noexcept;
 /// Drops `path` when present and writes the list.
 void recent_list_remove(RecentList *list, const char *path) noexcept;
@@ -75,6 +83,10 @@ void recent_list_rename(RecentList *list, const char *from,
 std::size_t recent_list_count(RecentList *list) noexcept;
 /// The entry at `index`, most recent first; "" past the end.
 const char *recent_list_at(RecentList *list, std::size_t index) noexcept;
+/// When the entry at `index` was last added, in seconds since 1970 (UTC);
+/// 0 when that is not known, in a list that keeps no times and past the
+/// end.
+std::int64_t recent_list_time_at(RecentList *list, std::size_t index) noexcept;
 /// Forgets the session cache, so the next access reads the stored file
 /// again.
 void recent_list_forget(RecentList *list) noexcept;

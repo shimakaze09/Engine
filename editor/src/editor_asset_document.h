@@ -47,6 +47,8 @@ struct AssetDocument {
   bool unsavedPromptOpen = false;
   PendingDocumentAction pendingAction = PendingDocumentAction::None;
   char pendingOpenPath[260] = {};
+  /// Why the last save, or the last reload, did nothing; empty after one
+  /// that went through.
   char lastSaveError[320] = {};
 
   /// What the file held when it was opened, reloaded or last saved.
@@ -71,8 +73,8 @@ struct AssetDocumentOps final {
   /// Writes the buffer to its file; false, with lastSaveError set, when
   /// it could not.
   bool (*write)(void *context) noexcept = nullptr;
-  /// Re-reads the file over the buffer and marks the document saved;
-  /// false, changing nothing, when it cannot be read.
+  /// Re-reads the file over the buffer, as one undoable edit, and marks
+  /// the document saved; false, changing nothing, when it cannot be read.
   bool (*reload)(void *context) noexcept = nullptr;
 };
 
@@ -80,7 +82,7 @@ struct AssetDocumentOps final {
 /// redo reach its history while it is the undo target, and quitting or
 /// switching projects asks first while it is dirty.
 struct AssetDocumentRef final {
-  /// What it holds, for the prompt: "material", "Particle System".
+  /// What it holds, as its window and the prompts name it: "Material".
   const char *kind = "asset";
   AssetDocument *document = nullptr;
   CommandHistory *history = nullptr;
@@ -129,8 +131,9 @@ void asset_document_close(AssetDocument &document, CommandHistory &history,
 bool asset_document_save(AssetDocument &document, const CommandHistory &history,
                          const AssetDocumentOps &ops, bool overwrite) noexcept;
 
-/// Re-reads the file, discarding unsaved edits; false, changing nothing,
-/// when nothing is open or the file cannot be read.
+/// Re-reads the file over unsaved edits, which Undo brings back; false,
+/// changing nothing, when nothing is open or, with lastSaveError naming the
+/// file, when it cannot be read.
 bool asset_document_reload(AssetDocument &document,
                            const AssetDocumentOps &ops) noexcept;
 

@@ -15,6 +15,7 @@
 #include "editor_entity_rename.h"
 #include "editor_panels_diagnostics.h"
 #include "editor_play_mode.h"
+#include "editor_preference_store.h"
 #include "editor_preferences.h"
 #include "editor_scene_document.h"
 #include "editor_scene_document_fixture.h"

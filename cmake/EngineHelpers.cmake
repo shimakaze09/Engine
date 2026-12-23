@@ -6,6 +6,8 @@ include(FetchContent)
 # Embedded in every engine executable on Windows: UTF-8 as the active code
 # page, so a UTF-8 path names the same file there as everywhere else.
 set(ENGINE_WINDOWS_UTF8_MANIFEST "${CMAKE_CURRENT_LIST_DIR}/windows_utf8.manifest")
+# The resources a windowed Windows application carries: its icon and name.
+set(ENGINE_WINDOWS_APP_RESOURCES "${CMAKE_CURRENT_LIST_DIR}/windows_app.rc.in")
 
 # Adds a fetched third-party CMake project under the policy defaults its
 # code was written for, wherever the project leaves a policy unset. A
@@ -137,9 +139,43 @@ function(engine_add_header_library target)
     endif()
 endfunction()
 
+# Gives <target>, a windowed application called <name>, the engine's icon
+# the way each desktop platform reads one: a resource in the .exe, a file in
+# the .app bundle, and on Linux a line in the desktop entry, which
+# engine_add_executable_target writes.
+function(engine_add_app_icon target name)
+    cmake_path(GET ENGINE_APP_ICON_FILE FILENAME icon)
+    if(ENGINE_TARGET_PLATFORM STREQUAL "Win64")
+        # An object library of its own, because the C++ warning flags of the
+        # executable are errors to a resource compiler.
+        set(_resources "${CMAKE_CURRENT_BINARY_DIR}/${target}.rc")
+        configure_file("${ENGINE_WINDOWS_APP_RESOURCES}" "${_resources}" @ONLY)
+        set_source_files_properties("${_resources}" PROPERTIES
+            OBJECT_DEPENDS "${ENGINE_APP_ICON_FILE}")
+        add_library(${target}_resources OBJECT "${_resources}")
+        set_property(TARGET ${target}_resources PROPERTY COMPILE_OPTIONS "")
+        # Found by its folder rather than by a path in the file, which a
+        # resource compiler would read in the machine's code page.
+        cmake_path(GET ENGINE_APP_ICON_FILE PARENT_PATH _icon_folder)
+        target_include_directories(${target}_resources PRIVATE
+            "${_icon_folder}")
+        add_dependencies(${target}_resources engine_app_icon_file)
+        target_sources(${target} PRIVATE
+            $<TARGET_OBJECTS:${target}_resources>)
+    elseif(ENGINE_TARGET_PLATFORM STREQUAL "macOS")
+        set_source_files_properties("${ENGINE_APP_ICON_FILE}" PROPERTIES
+            GENERATED TRUE
+            MACOSX_PACKAGE_LOCATION Resources)
+        target_sources(${target} PRIVATE "${ENGINE_APP_ICON_FILE}")
+        set_target_properties(${target} PROPERTIES
+            MACOSX_BUNDLE_ICON_FILE "${icon}")
+    endif()
+    add_dependencies(${target} engine_app_icon_file)
+endfunction()
+
 function(engine_add_executable_target target)
-    set(options GUI)
-    set(oneValueArgs RUNTIME_OUTPUT_DIRECTORY)
+    set(options)
+    set(oneValueArgs GUI RUNTIME_OUTPUT_DIRECTORY)
     set(multiValueArgs SOURCES PUBLIC_INCLUDE_DIRS PRIVATE_INCLUDE_DIRS PUBLIC_DEPS PRIVATE_DEPS COMPILE_DEFINITIONS)
     cmake_parse_arguments(ENGINE_EXE "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
 
@@ -151,8 +187,9 @@ function(engine_add_executable_target target)
     if(WIN32)
         target_sources(${target} PRIVATE "${ENGINE_WINDOWS_UTF8_MANIFEST}")
     endif()
-    # GUI: a windowed application that runs without a terminal on every
-    # desktop platform, each the way that platform defines it:
+    # GUI <name>: a windowed application, shown to a person as <name> under
+    # the engine's icon, that runs without a terminal on every desktop
+    # platform, each the way that platform defines it:
     # - Windows: the GUI subsystem, so no console window opens beside it
     #   (what SDL3's SDL_main.h and every shipping engine do). The entry
     #   point stays the portable int main: the CRT's mainCRTStartup calls
@@ -174,19 +211,23 @@ function(engine_add_executable_target target)
     elseif(ENGINE_EXE_GUI AND (ENGINE_TARGET_PLATFORM STREQUAL "macOS"))
         set_target_properties(${target} PROPERTIES
             MACOSX_BUNDLE TRUE
-            MACOSX_BUNDLE_BUNDLE_NAME "${target}"
+            MACOSX_BUNDLE_BUNDLE_NAME "${ENGINE_EXE_GUI}"
             MACOSX_BUNDLE_GUI_IDENTIFIER "org.engine.${target}")
     elseif(ENGINE_EXE_GUI AND (ENGINE_TARGET_PLATFORM STREQUAL "Linux"))
         file(GENERATE
             OUTPUT "$<TARGET_FILE_DIR:${target}>/${target}.desktop"
             CONTENT "[Desktop Entry]
 Type=Application
-Name=${target}
+Name=${ENGINE_EXE_GUI}
+Icon=${ENGINE_APP_ICON_FILE}
 Exec=\"$<TARGET_FILE:${target}>\"
 Path=$<TARGET_FILE_DIR:${target}>
 Terminal=false
 Categories=Development;
 ")
+    endif()
+    if(ENGINE_EXE_GUI AND NOT (ENGINE_TARGET_PLATFORM STREQUAL "Web"))
+        engine_add_app_icon(${target} "${ENGINE_EXE_GUI}")
     endif()
     engine_set_cxx23(${target} PRIVATE)
     engine_apply_strict_compile_options(${target})

@@ -2,14 +2,16 @@
 // name is checked whole (no separators, reserved characters, control
 // characters, edge spaces, a trailing dot, or more than 128 bytes). A
 // folder is created empty and listed at once, an empty folder included.
-// A material of the engine's defaults, an empty scene and a script with
-// the empty hooks are each written with the kind's extension (not
-// doubled when typed), given a sidecar identity and catalogued. Nothing
-// is created outside the project, over an existing name, or over a
-// sidecar left by a deleted asset, and a failed write leaves nothing. On
-// headless ImGui frames the panel's empty-space menu offers Create and
-// Refresh, no row offers an item that cannot run, and the name prompt
-// creates the asset or shows why it could not.
+// A material, a Particle System (#1635) and a Post Profile of the engine's
+// defaults, an empty scene and a script with the empty hooks are each
+// written with the kind's extension (not doubled when typed), given a
+// sidecar identity and catalogued. Nothing is created outside the project,
+// over an existing name, or over a sidecar left by a deleted asset, and a
+// failed write leaves nothing. asset_create makes the same by its path in
+// the project and answers with it, or says why not. On headless ImGui
+// frames the panel's empty-space menu offers Create and Refresh, no row
+// offers an item that cannot run, and the name prompt creates the asset or
+// shows why it could not.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -36,10 +38,13 @@
 #include "editor_session.h"
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/core/console.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
 #include "engine/runtime/editor_asset_service.h"
 #include "engine/runtime/editor_bridge.h"
+#include "engine/runtime/particle_system.h"
+#include "engine/runtime/post_profile.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/service_registry.h"
 #include "engine/runtime/world.h"
@@ -166,6 +171,73 @@ void check_create(const ct::AssetCatalog *catalog) noexcept {
         indexed || (std::strcmp(asset_index_entry(i)->name, "enemy.lua") == 0);
   }
   check(indexed, "the index is rebuilt with the new asset");
+}
+
+/// A Particle System and a Post Profile start as the engine's defaults.
+void check_create_effects(const ct::AssetCatalog *catalog) noexcept {
+  const fs::path root("assets");
+  const NewAssetResult particles =
+      create_new_asset(NewAssetKind::ParticleSystem, "", "Smoke");
+  const engine::runtime::ParticleSystemDesc plainSystem{};
+  engine::runtime::ParticleSystemDesc system{};
+  system.maxParticles = 7U;
+  check((particles.failure == NewAssetFailure::None) &&
+            engine::runtime::load_particle_system("assets/Smoke.particles",
+                                                  &system) &&
+            engine::runtime::particle_systems_equal(system, plainSystem) &&
+            identified(catalog, root / "Smoke.particles",
+                       "assets/Smoke.particles"),
+        "a Particle System is written of the defaults and catalogued");
+  const NewAssetResult look =
+      create_new_asset(NewAssetKind::PostProfile, "", "Night");
+  const engine::runtime::PostProfile plainLook{};
+  engine::runtime::PostProfile profile{};
+  profile.exposure = 7.0F;
+  check((look.failure == NewAssetFailure::None) &&
+            engine::runtime::load_post_profile("assets/Night.postprofile",
+                                               &profile) &&
+            (profile == plainLook) &&
+            identified(catalog, root / "Night.postprofile",
+                       "assets/Night.postprofile"),
+        "and so is a Post Profile");
+}
+
+/// Runs `line` as an agent does and returns what the console answered.
+engine::core::ConsoleResult run(const char *line) noexcept {
+  engine::core::ConsoleResult result{};
+  static_cast<void>(engine::core::console_execute(line, &result));
+  return result;
+}
+
+void check_command(const ct::AssetCatalog *catalog) noexcept {
+  check(register_asset_create_command(), "asset_create is registered");
+  const engine::core::ConsoleResult made =
+      run("asset_create post_profile assets/Props/Dusk");
+  check(made.ok &&
+            (std::strcmp(made.text, "assets/Props/Dusk.postprofile") == 0) &&
+            identified(catalog, fs::path("assets") / "Props/Dusk.postprofile",
+                       "assets/Props/Dusk.postprofile"),
+        "asset_create makes it at its path and answers with it");
+  const engine::core::ConsoleResult taken =
+      run("asset_create post_profile assets/Props/Dusk");
+  check(!taken.ok && (std::strstr(taken.error, "already there") != nullptr),
+        "a name already taken is refused");
+  const engine::core::ConsoleResult unknown =
+      run("asset_create sound assets/Props/Bell");
+  check(!unknown.ok &&
+            (std::strstr(unknown.error, "particle_system") != nullptr),
+        "an unknown kind is refused with the kinds there are");
+  const engine::core::ConsoleResult outside =
+      run("asset_create folder ../Escape");
+  check(!outside.ok &&
+            (std::strstr(outside.error, "inside the project") != nullptr) &&
+            !on_disk(fs::path("..") / "Escape"),
+        "a path that leaves the project is refused");
+  const engine::core::ConsoleResult nowhere =
+      run("asset_create folder assets/missing/Shelf");
+  check(!nowhere.ok &&
+            (std::strstr(nowhere.error, "no such folder") != nullptr),
+        "one in a folder that is not there is refused for that");
 }
 
 void check_refusals() noexcept {
@@ -372,7 +444,7 @@ int main() {
   fs::create_directories(fs::path(kWorkDir) / "assets", ec);
   fs::current_path(kWorkDir, ec);
   if (ec || !engine::core::initialize_logging() ||
-      !engine::core::initialize_vfs() ||
+      !engine::core::initialize_vfs() || !engine::core::initialize_console() ||
       !engine::core::mount("assets", "assets")) {
     return 2;
   }
@@ -399,6 +471,8 @@ int main() {
 
   check_names();
   check_create(catalog.get());
+  check_create_effects(catalog.get());
+  check_command(catalog.get());
   check_panel();
   check_refusals();
   check_too_long();
@@ -406,6 +480,7 @@ int main() {
   engine::runtime::set_editor_asset_service(nullptr);
   ImGui::DestroyContext();
   asset_index_reset();
+  engine::core::shutdown_console();
   engine::core::shutdown_vfs();
   engine::core::shutdown_logging();
   fs::current_path(previous, ec);

@@ -1,15 +1,17 @@
-// Implements the editor's Audio Source preview declared in
-// editor_audio_preview.h, on one steerable voice of the audio pool.
+// Implements the editor's sound preview declared in editor_audio_preview.h,
+// on one steerable voice of the audio pool.
 
 #include "editor_audio_preview.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "editor_session.h"
 #include "engine/audio/audio.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
+#include "engine/core/string_util.h"
 #include "engine/core/text_parse.h"
 #include "engine/runtime/editor_asset_service.h"
 
@@ -17,13 +19,30 @@ namespace engine::editor {
 
 namespace {
 
+/// What sounds, and of what: an entity's Audio Source, or a sound asset.
 struct Preview final {
   runtime::Entity entity{};
+  /// The asset's virtual path; empty for an entity's preview.
+  char asset[512] = {};
+  /// The asset that was selected when an asset's preview began.
+  char selection[sizeof(EditorSession::selectedAssetPath)] = {};
   audio::SoundHandle sound{};
   audio::VoiceHandle voice{};
 };
 
 Preview g_preview{};
+
+/// Loads the sound at `path`, or logs that it did not.
+audio::SoundHandle load_sound_at(const char *path) noexcept {
+  const audio::SoundHandle sound = audio::load_sound(path);
+  if (sound == audio::kInvalidSound) {
+    char message[600] = {};
+    std::snprintf(message, sizeof(message),
+                  "audio preview: %s did not load (see above)", path);
+    core::log_message(core::LogLevel::Warning, "editor", message);
+  }
+  return sound;
+}
 
 /// Loads the sound `source` names, or logs why not.
 audio::SoundHandle load_source_sound(
@@ -37,14 +56,34 @@ audio::SoundHandle load_source_sound(
                       "catalogued asset");
     return audio::kInvalidSound;
   }
-  const audio::SoundHandle sound = audio::load_sound(path);
+  return load_sound_at(path);
+}
+
+/// Starts `sound` as `desc` says and makes it the preview, whose subject
+/// the caller then names. False, the sound released, when no voice starts.
+bool play_preview(audio::SoundHandle sound,
+                  const audio::VoiceDesc &desc) noexcept {
   if (sound == audio::kInvalidSound) {
-    char message[320] = {};
-    std::snprintf(message, sizeof(message),
-                  "audio preview: %s did not load (see above)", path);
-    core::log_message(core::LogLevel::Warning, "editor", message);
+    return false;
   }
-  return sound;
+  const audio::VoiceHandle voice = audio::play_voice(sound, desc);
+  if (voice == audio::kInvalidVoice) {
+    audio::unload_sound(sound);
+    core::log_message(core::LogLevel::Warning, "editor",
+                      "audio preview: the voice did not start");
+    return false;
+  }
+  g_preview.sound = sound;
+  g_preview.voice = voice;
+  return true;
+}
+
+/// Ends the preview's bookkeeping once its sound has played out.
+void forget_ended_preview() noexcept {
+  if ((g_preview.sound != audio::kInvalidSound) &&
+      !audio::voice_active(g_preview.voice)) {
+    stop_audio_preview();
+  }
 }
 
 constexpr core::ConsoleArg kPreviewArgs[] = {
@@ -96,29 +135,79 @@ void audio_preview_command(const char *const *args, int argCount,
   }
 }
 
+constexpr core::ConsoleArg kSoundArgs[] = {
+    {"path", core::ConsoleValueType::String, true,
+     "The sound's path in the project, such as assets/sounds/door.wav", false,
+     0.0, 0.0},
+    {"play", core::ConsoleValueType::Boolean, false,
+     "true (the default) plays it once; false stops the preview", false, 0.0,
+     0.0},
+};
+
+constexpr core::ConsoleCommandSpec kSoundSpec{
+    "sound_preview",
+    "Play a sound asset once in the editor while no run plays, or stop the "
+    "preview",
+    kSoundArgs,
+    2U,
+    core::ConsoleValueType::Boolean,
+    "True while the preview sounds",
+    false};
+
+void sound_preview_command(const char *const *args, int argCount,
+                           void *) noexcept {
+  bool play = true;
+  if (argCount > 2) {
+    static_cast<void>(core::parse_bool_token(args[2], &play));
+  }
+  if (!play) {
+    stop_audio_preview();
+    core::console_return_boolean(false);
+  } else if (!world_is_editable()) {
+    core::console_fail("sound_preview: a run is playing");
+  } else if (!start_sound_preview(args[1])) {
+    core::console_fail("sound_preview: the sound did not play; the log says "
+                       "why");
+  } else {
+    core::console_return_boolean(true);
+  }
+}
+
 } // namespace
 
 bool start_audio_preview(runtime::Entity entity,
                          const runtime::AudioSourceComponent &source) noexcept {
   stop_audio_preview();
-  const audio::SoundHandle sound = load_source_sound(source);
-  if (sound == audio::kInvalidSound) {
-    return false;
-  }
   audio::VoiceDesc desc{};
   desc.params.volume = source.volume;
   desc.params.pitch = source.pitch;
   desc.params.loop = source.loop;
   desc.bus = static_cast<audio::AudioBus>(source.bus);
   desc.positional = false;
-  const audio::VoiceHandle voice = audio::play_voice(sound, desc);
-  if (voice == audio::kInvalidVoice) {
-    audio::unload_sound(sound);
-    core::log_message(core::LogLevel::Warning, "editor",
-                      "audio preview: the voice did not start");
+  if (!play_preview(load_source_sound(source), desc)) {
     return false;
   }
-  g_preview = Preview{entity, sound, voice};
+  g_preview.entity = entity;
+  return true;
+}
+
+bool start_sound_preview(const char *virtualPath) noexcept {
+  stop_audio_preview();
+  char path[sizeof(Preview::asset)] = {};
+  if ((virtualPath == nullptr) || (virtualPath[0] == '\0') ||
+      !core::copy_string_strict(path, sizeof(path), virtualPath)) {
+    core::log_message(core::LogLevel::Warning, "editor",
+                      "audio preview: the sound's path is empty or too long");
+    return false;
+  }
+  audio::VoiceDesc desc{};
+  desc.positional = false;
+  if (!play_preview(load_sound_at(path), desc)) {
+    return false;
+  }
+  std::memcpy(g_preview.asset, path, sizeof(path));
+  std::memcpy(g_preview.selection, editor_session().selectedAssetPath,
+              sizeof(g_preview.selection));
   return true;
 }
 
@@ -131,23 +220,35 @@ void stop_audio_preview() noexcept {
 }
 
 runtime::Entity audio_preview_entity() noexcept {
-  if ((g_preview.entity != runtime::kInvalidEntity) &&
-      !audio::voice_active(g_preview.voice)) {
-    stop_audio_preview();
-  }
+  forget_ended_preview();
   return g_preview.entity;
 }
 
-void update_audio_preview(runtime::Entity selected, bool editing) noexcept {
-  const runtime::Entity playing = audio_preview_entity();
-  if ((playing != runtime::kInvalidEntity) &&
-      (!editing || (playing != selected))) {
+const char *sound_preview_path() noexcept {
+  forget_ended_preview();
+  return g_preview.asset;
+}
+
+void update_audio_preview(runtime::Entity selected, bool editing,
+                          const char *selectedAsset) noexcept {
+  forget_ended_preview();
+  if (g_preview.sound == audio::kInvalidSound) {
+    return;
+  }
+  const bool shown =
+      (g_preview.asset[0] == '\0')
+          ? (g_preview.entity == selected)
+          : (std::strcmp(g_preview.selection, selectedAsset) == 0);
+  if (!editing || !shown) {
     stop_audio_preview();
   }
 }
 
 bool register_audio_preview_command() noexcept {
-  return core::console_register(kPreviewSpec, &audio_preview_command, nullptr);
+  const bool source =
+      core::console_register(kPreviewSpec, &audio_preview_command, nullptr);
+  return core::console_register(kSoundSpec, &sound_preview_command, nullptr) &&
+         source;
 }
 
 } // namespace engine::editor

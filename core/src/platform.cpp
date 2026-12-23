@@ -2,8 +2,9 @@
 // event pump and its translation to engine events, focus, display scale,
 // window geometry, gamepads, capability and native-handle reporting, and
 // the application and save directories. The mouse capture and cursor modes
-// live in platform_cursor.cpp, the file dialogs in platform_file_dialogs.cpp
-// and the per-OS services in platform_os_*.cpp.
+// live in platform_cursor.cpp, simulated keys and pointer steps in
+// platform_synthetic_input.cpp, the file dialogs in
+// platform_file_dialogs.cpp and the per-OS services in platform_os_*.cpp.
 
 #include "engine/core/platform.h"
 #include "engine/core/platform_event.h"
@@ -184,6 +185,7 @@ constexpr char kDefaultApplicationName[] = "Engine";
 /// Shuts down the owning system for platform resources.
 void shutdown_platform_resources() noexcept {
   platform_detail::reset_cursor_state();
+  platform_detail::reset_synthetic_input();
   platform_detail::reset_window_frame_state();
   if (g_window != nullptr) {
     SDL_DestroyWindow(g_window);
@@ -202,6 +204,51 @@ void shutdown_platform_resources() noexcept {
 
   shutdown_gamepads();
   SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+/// Creates the main window `width` x `height` in the display's own scale,
+/// centred, with the engine's icon. False, logged, when SDL refuses.
+bool create_main_window(const char *title, int width, int height) noexcept {
+  // The render backend owns its device and swapchain: the window is
+  // created without an OpenGL context, the backend reads the native
+  // handles below, and vsync is applied by the backend at its reset. A
+  // desktop window starts hidden and is shown by
+  // platform_note_frame_presented once the first real frames are on it;
+  // the web canvas is part of a page that is already showing, so it is
+  // never hidden.
+#if defined(__EMSCRIPTEN__)
+  constexpr SDL_WindowFlags kStartHidden = 0U;
+#else
+  constexpr SDL_WindowFlags kStartHidden = SDL_WINDOW_HIDDEN;
+#endif
+  g_window = SDL_CreateWindow(title, width, height,
+                              SDL_WINDOW_RESIZABLE |
+                                  SDL_WINDOW_HIGH_PIXEL_DENSITY | kStartHidden);
+  if (g_window == nullptr) {
+    log_sdl_error("failed to create SDL window");
+    return false;
+  }
+  // The configured size is meant in the display's own scale: on a
+  // platform whose window units are pixels (Windows, X11) a 200 %
+  // display would otherwise open a 1280x720 window holding a 640x360
+  // UI. Where window units already follow the display scale (macOS
+  // points) the two readings agree and nothing changes.
+  const float displayScale = SDL_GetWindowDisplayScale(g_window);
+  const float pixelDensity = SDL_GetWindowPixelDensity(g_window);
+  if ((displayScale > 0.0F) && (pixelDensity > 0.0F)) {
+    const float factor = displayScale / pixelDensity;
+    if (factor > 1.01F) {
+      static_cast<void>(SDL_SetWindowSize(
+          g_window, static_cast<int>(static_cast<float>(width) * factor),
+          static_cast<int>(static_cast<float>(height) * factor)));
+    }
+  }
+  static_cast<void>(SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED,
+                                          SDL_WINDOWPOS_CENTERED));
+  static_cast<void>(
+      SDL_GetWindowSize(g_window, &g_restoredWidth, &g_restoredHeight));
+  platform_detail::give_window_icon();
+  return true;
 }
 
 /// Initializes the owning system for platform impl.
@@ -249,45 +296,10 @@ bool initialize_platform_impl(int width, int height, const char *title,
     return true;
   }
 
-  // The render backend owns its device and swapchain: the window is
-  // created without an OpenGL context, the backend reads the native
-  // handles below, and vsync is applied by the backend at its reset. A
-  // desktop window starts hidden and is shown by
-  // platform_note_frame_presented once the first real frames are on it;
-  // the web canvas is part of a page that is already showing, so it is
-  // never hidden.
-#if defined(__EMSCRIPTEN__)
-  constexpr SDL_WindowFlags kStartHidden = 0U;
-#else
-  constexpr SDL_WindowFlags kStartHidden = SDL_WINDOW_HIDDEN;
-#endif
-  g_window = SDL_CreateWindow(title, width, height,
-                              SDL_WINDOW_RESIZABLE |
-                                  SDL_WINDOW_HIGH_PIXEL_DENSITY | kStartHidden);
-  if (g_window == nullptr) {
-    log_sdl_error("failed to create SDL window");
+  if (!create_main_window(title, width, height)) {
     shutdown_platform_resources();
     return false;
   }
-  // The configured size is meant in the display's own scale: on a
-  // platform whose window units are pixels (Windows, X11) a 200 %
-  // display would otherwise open a 1280x720 window holding a 640x360
-  // UI. Where window units already follow the display scale (macOS
-  // points) the two readings agree and nothing changes.
-  const float displayScale = SDL_GetWindowDisplayScale(g_window);
-  const float pixelDensity = SDL_GetWindowPixelDensity(g_window);
-  if ((displayScale > 0.0F) && (pixelDensity > 0.0F)) {
-    const float factor = displayScale / pixelDensity;
-    if (factor > 1.01F) {
-      static_cast<void>(SDL_SetWindowSize(
-          g_window, static_cast<int>(static_cast<float>(width) * factor),
-          static_cast<int>(static_cast<float>(height) * factor)));
-    }
-  }
-  static_cast<void>(SDL_SetWindowPosition(g_window, SDL_WINDOWPOS_CENTERED,
-                                          SDL_WINDOWPOS_CENTERED));
-  static_cast<void>(
-      SDL_GetWindowSize(g_window, &g_restoredWidth, &g_restoredHeight));
   g_platformRunning = true;
   return true;
 }
@@ -601,17 +613,6 @@ bool is_platform_running() noexcept { return g_platformRunning; }
 
 void request_platform_quit() noexcept { g_platformRunning = false; }
 
-bool platform_push_key(int scancode, bool down) noexcept {
-  if ((scancode <= 0) || (scancode >= SDL_SCANCODE_COUNT)) {
-    return false;
-  }
-  SDL_Event event{};
-  event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-  event.key.scancode = static_cast<SDL_Scancode>(scancode);
-  event.key.down = down;
-  return SDL_PushEvent(&event);
-}
-
 void render_drawable_size(int *outWidth, int *outHeight) noexcept {
   if ((outWidth == nullptr) || (outHeight == nullptr)) {
     return;
@@ -628,7 +629,13 @@ void render_drawable_size(int *outWidth, int *outHeight) noexcept {
 
 bool platform_poll_event(PlatformEvent *outEvent) noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
-  if ((outEvent == nullptr) || !SDL_PollEvent(&g_polledEvent)) {
+  if (outEvent == nullptr) {
+    return false;
+  }
+  // The OS's events come first, then typed text and one simulated pointer
+  // step, which ends this drain: the next one belongs to the next frame.
+  if (!SDL_PollEvent(&g_polledEvent) &&
+      !platform_detail::next_synthetic_event(&g_polledEvent)) {
     return false;
   }
   platform_detail::window_frame_event(g_polledEvent);
@@ -690,6 +697,7 @@ void platform_note_frame_presented() noexcept {
     return;
   }
   if (platform_splash_shown()) {
+    platform_detail::show_drawn_splash();
     return;
   }
   if (g_presentedFrames < kPresentsBeforeWindowShown) {

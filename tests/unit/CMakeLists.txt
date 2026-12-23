@@ -1409,6 +1409,17 @@ engine_add_test_executable(engine_unit_editor_recent_list
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_recent_projects
+    SOURCES
+    editor_recent_projects_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_user_data
     SOURCES
     editor_user_data_test.cpp
@@ -3488,9 +3499,13 @@ engine_add_test_executable(engine_unit_platform_caps
     engine_core
 )
 
+# Reaches core's private platform header for the file URL a folder is shown
+# through off Windows, which every host then checks.
 engine_add_test_executable(engine_unit_platform_paths
     SOURCES
     platform_paths_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/core/src
     PRIVATE_DEPS
     engine_core
 )
@@ -3781,6 +3796,32 @@ engine_add_test_executable(engine_unit_editor_scene_view_commands
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_agent_keyboard
+    SOURCES
+    agent_keyboard_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    # Reads the native events a control reads.
+    ${ENGINE_SDL_TARGET}
+    engine_runtime
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_agent_pointer
+    SOURCES
+    agent_pointer_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    # Names a key of its own to push beside the pointer's steps.
+    ${ENGINE_SDL_TARGET}
+    engine_runtime
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_agent_edits
     SOURCES
     editor_agent_edits_test.cpp
@@ -3885,6 +3926,32 @@ engine_add_test_executable(engine_unit_editor_add_component
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_inspector_subject
+    SOURCES
+    editor_inspector_subject_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_inspector_rows
+    SOURCES
+    editor_inspector_rows_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_panel_menus
     SOURCES
     editor_panel_menus_test.cpp
@@ -3923,6 +3990,29 @@ engine_add_test_executable(engine_unit_editor_facet_controls
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_editor_dialog
+    SOURCES
+    editor_dialog_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_menu_keys
+    SOURCES
+    editor_menu_keys_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
 engine_add_test_executable(engine_unit_editor_mesh_material
     SOURCES
     editor_mesh_material_test.cpp
@@ -3952,6 +4042,175 @@ engine_add_test_executable(engine_unit_editor_entity_menus
     SOURCES
     editor_entity_menus_test.cpp
     PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_panel_windows
+    SOURCES
+    editor_panel_windows_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_property_rows
+    SOURCES
+    editor_property_rows_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_asset_editors
+    SOURCES
+    editor_asset_editors_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_asset_menus
+    SOURCES
+    editor_asset_menus_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_asset_details
+    SOURCES
+    editor_asset_details_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_layer_matrix
+    SOURCES
+    editor_layer_matrix_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_panel_widths
+    SOURCES
+    editor_panel_widths_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_scene_overlays
+    SOURCES
+    editor_scene_overlays_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_picker_lists
+    SOURCES
+    editor_picker_lists_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_item_lists
+    SOURCES
+    editor_item_lists_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_preference_store
+    SOURCES
+    editor_preference_store_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_entity_creations
+    SOURCES
+    editor_entity_creations_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
+    ${CMAKE_SOURCE_DIR}/editor/src
+    ${CMAKE_SOURCE_DIR}/runtime/src
+    PRIVATE_DEPS
+    engine_editor
+    COMPILE_DEFINITIONS
+    SDL_MAIN_HANDLED
+)
+
+engine_add_test_executable(engine_unit_editor_entities_panel
+    SOURCES
+    editor_entities_panel_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/editor/include
     ${CMAKE_SOURCE_DIR}/editor/src
     ${CMAKE_SOURCE_DIR}/runtime/src
     PRIVATE_DEPS
@@ -4005,8 +4264,20 @@ engine_add_test_executable(engine_unit_editor_entity_clipboard
     SDL_MAIN_HANDLED
 )
 
+engine_add_test_executable(engine_unit_app_icon
+    SOURCES
+    app_icon_test.cpp
+    ${CMAKE_SOURCE_DIR}/tools/app_icon/icon_files.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/tools/app_icon
+    ${ENGINE_STB_INCLUDE_DIR}
+    PRIVATE_DEPS
+    engine_core
+)
+
 # The editor and the player run without a terminal on each desktop
-# platform: read from each target's own build properties.
+# platform, under the engine's icon and a name a person reads: from each
+# target's own build properties and the files it was built into.
 if(TARGET engine_editor_app AND TARGET engine_player
    AND NOT (ENGINE_TARGET_PLATFORM STREQUAL "Web"))
     engine_add_test_executable(engine_unit_app_gui_target
@@ -4015,6 +4286,8 @@ if(TARGET engine_editor_app AND TARGET engine_player
         PRIVATE_DEPS
         engine_core
         COMPILE_DEFINITIONS
+        "ENGINE_APP_FILE=\"$<TARGET_FILE:engine_editor_app>\""
+        "ENGINE_PLAYER_FILE=\"$<TARGET_FILE:engine_player>\""
         "ENGINE_APP_WIN32_EXECUTABLE=$<BOOL:$<TARGET_PROPERTY:engine_editor_app,WIN32_EXECUTABLE>>"
         "ENGINE_APP_MACOSX_BUNDLE=$<BOOL:$<TARGET_PROPERTY:engine_editor_app,MACOSX_BUNDLE>>"
         "ENGINE_APP_DESKTOP_FILE=\"$<TARGET_FILE_DIR:engine_editor_app>/engine_editor_app.desktop\""
@@ -4022,4 +4295,5 @@ if(TARGET engine_editor_app AND TARGET engine_player
         "ENGINE_PLAYER_MACOSX_BUNDLE=$<BOOL:$<TARGET_PROPERTY:engine_player,MACOSX_BUNDLE>>"
         "ENGINE_PLAYER_DESKTOP_FILE=\"$<TARGET_FILE_DIR:engine_player>/engine_player.desktop\""
     )
+    add_dependencies(engine_unit_app_gui_target engine_editor_app engine_player)
 endif()

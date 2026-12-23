@@ -7,7 +7,8 @@
 // which opens and focuses the Log when clicked; and it reads the play
 // state. As the window's title bar, the top bar moves the window from its
 // empty stretches and the project's name and from none of its menus or
-// buttons.
+// buttons. A scene that could not be saved and a long project name keep to
+// the room at its right end.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -22,6 +23,7 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <utility>
 
 #include "../test_harness.h"
 #include "editor_chrome.h"
@@ -190,6 +192,39 @@ void check_no_preferences_button() noexcept {
         "the bar holds no Preferences button");
 }
 
+/// A window too narrow for the longest project name beside "Not saved" with
+/// either frame: under the system's, a Mac's default, the bar has the room
+/// that the window's own controls take from it otherwise.
+constexpr float kNarrowWindow = 1000.0F;
+
+/// A refused save names the scene's whole path in its reason; written out,
+/// it ran over the bar's menus and buttons. The bar says it in two words.
+void check_status_group_room() noexcept {
+  float &windowWidth = ImGui::GetIO().DisplaySize.x;
+  const float usualWidth = std::exchange(windowWidth, kNarrowWindow);
+  EditorSession &session = editor_session();
+  std::snprintf(session.document.lastSaveError,
+                sizeof(session.document.lastSaveError), "%s",
+                "C:/games/lighthouse/assets/scenes/harbour_at_night.scene "
+                "changed on disk since it was opened; Overwrite, Reload or "
+                "Save As");
+  const std::string name(sizeof(session.projectName) - 1U, 'M');
+  std::snprintf(session.projectName, sizeof(session.projectName), "%s",
+                name.c_str());
+  const std::string text = frame();
+  check(has(text, "Not saved") && !has(text, "changed on disk"),
+        "a scene that could not be saved is marked, its reason left to the "
+        "tooltip");
+  check(has(text, "MMM...") && !has(text, name.c_str()),
+        "a project name with no room for all of it is cut");
+  check(find_in_bar("##play_stop").x >= 0.0F,
+        "the Play button is still in the clear");
+  session.document.lastSaveError[0] = '\0';
+  session.projectName[0] = '\0';
+  check(!has(frame(), "Not saved"), "a saved scene has no mark");
+  windowWidth = usualWidth;
+}
+
 /// Draws one frame of the status bar and returns the text it rendered.
 std::string status_frame() noexcept {
   ImGui::NewFrame();
@@ -242,6 +277,12 @@ void check_status_bar() noexcept {
   check(has(error, "Shader failed to compile") &&
             !has(error, "Disk nearly full"),
         "a newer error replaces it, and Info after it does not");
+
+  engine::core::log_message(engine::core::LogLevel::Error, "test",
+                            "Script stopped\nstack traceback: main.lua:4");
+  const std::string first = status_frame();
+  check(has(first, "Script stopped") && !has(first, "traceback"),
+        "of a message with several lines the bar shows the first");
 
   static_cast<void>(engine::core::cvar_set_bool("editor.show_log", false));
   editor_session().console.focusRequested = false;
@@ -316,6 +357,7 @@ int main() {
   check_play_button(*world);
   check_no_preferences_button();
   check_caption();
+  check_status_group_room();
   check_status_bar();
   check_saved_time();
 

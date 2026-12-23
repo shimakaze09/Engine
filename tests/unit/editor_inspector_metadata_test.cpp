@@ -2,11 +2,12 @@
 // degrees<->quaternion round-trip helpers (issue #156): field/component
 // metadata lookups hit for annotated rows and miss safely for unknown
 // ones, every metadata row resolves against the runtime reflection schema
-// (#177 item 4), and the Euler round trip is exact away from the pitch =
-// +-90 deg gimbal pole and stays a valid (renormalized) rotation at the
-// pole. Collision layer labels follow the project's names, falling back
-// to "Layer N", and a mask summary names its layers in bit order, says
-// "Nothing" and "Everything", and counts what does not fit.
+// (#177 item 4) and says what its value is for, and the Euler round trip is
+// exact away from the pitch = +-90 deg gimbal pole and stays a valid
+// (renormalized) rotation at the pole. Collision layer labels follow the
+// project's names, falling back to "Layer N", and a mask summary names its
+// layers in bit order, says "Nothing" and "Everything", and counts what does
+// not fit.
 
 #include "editor_inspector_metadata.h"
 
@@ -251,16 +252,32 @@ int check_metadata_rows_resolve_to_schema() noexcept {
         return 6;
       }
     }
-    if (row.shownWhenField != nullptr) {
-      const engine::core::TypeField *gate = type->find_field(row.shownWhenField);
+    if (row.appliesWhenField != nullptr) {
+      const engine::core::TypeField *gate =
+          type->find_field(row.appliesWhenField);
       using Kind = engine::core::TypeField::Kind;
       if ((gate == nullptr) ||
           ((gate->kind != Kind::Uint32) && (gate->kind != Kind::Int32) &&
            (gate->kind != Kind::Bool))) {
-        std::fprintf(stderr, "row %s.%s is shown by %s, no integer or bool "
-                             "field of its type\n",
-                     row.typeName, row.fieldName, row.shownWhenField);
+        std::fprintf(stderr,
+                     "row %s.%s is tied to %s, no integer or bool "
+                     "field of its type\n",
+                     row.typeName, row.fieldName, row.appliesWhenField);
         return 10;
+      }
+      if (row.appliesWhenValues == 0U) {
+        std::fprintf(stderr, "row %s.%s has a use at no value of %s\n",
+                     row.typeName, row.fieldName, row.appliesWhenField);
+        return 11;
+      }
+      const engine::editor::FieldMetadata *gateRow =
+          engine::editor::find_field_metadata(row.typeName,
+                                              row.appliesWhenField);
+      if ((gateRow != nullptr) && (gateRow->appliesWhenField != nullptr)) {
+        std::fprintf(stderr, "row %s.%s is tied to %s, itself tied to %s\n",
+                     row.typeName, row.fieldName, row.appliesWhenField,
+                     gateRow->appliesWhenField);
+        return 12;
       }
     }
   }
@@ -285,6 +302,27 @@ int check_metadata_rows_resolve_to_schema() noexcept {
     }
   }
   return 0;
+}
+
+/// Every row says what its value is for, in a sentence that is more than its
+/// label said again: the label alone cannot tell a newcomer.
+int check_every_row_has_help() noexcept {
+  std::size_t count = 0U;
+  const FieldMetadata *rows = engine::editor::field_metadata_rows(&count);
+  int result = 0;
+  for (std::size_t i = 0U; i < count; ++i) {
+    const FieldMetadata &row = rows[i];
+    const char *help = (row.tooltip != nullptr) ? row.tooltip : "";
+    const std::size_t length = std::strlen(help);
+    const std::size_t label =
+        (row.displayName != nullptr) ? std::strlen(row.displayName) : 0U;
+    if ((length <= (label + 1U)) || (help[length - 1U] != '.')) {
+      std::fprintf(stderr, "row %s.%s has no sentence of help: \"%s\"\n",
+                   row.typeName, row.fieldName, help);
+      result = 1;
+    }
+  }
+  return (count > 0U) ? result : 2;
 }
 
 /// Layer names cover the full advertised slot count and reject out-of-
@@ -385,6 +423,7 @@ int main() {
       {"layer_mask_summary", check_layer_mask_summary},
       {"metadata_rows_resolve_to_schema",
        check_metadata_rows_resolve_to_schema},
+      {"every_row_has_help", check_every_row_has_help},
   };
   for (const Case &c : cases) {
     const int result = c.fn();

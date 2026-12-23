@@ -2,10 +2,8 @@
 // results, so an agent can discover and call them (decision 0027).
 // - Every command the engine registers (core's built-ins, scripting's
 //   spawn and lua_definitions, the runtime's pause, step, hash, scene,
-//   entity, capture, Audio
-//   Source, Particle Emitter, GPU memory and play recording commands,
-//   core's log_mark
-//   and log_since, the
+//   entity, capture, pointer, key, Audio Source, Particle Emitter, GPU
+//   memory and play recording commands, core's log_mark and log_since, the
 //   editor's screenshot, recording, audio preview, import contents and
 //   selection commands) has a complete spec.
 // - get returns the cvar's value typed as the cvar is, and set returns
@@ -68,7 +66,7 @@ void check_engine_commands_are_described() noexcept {
   expect(engine::editor::register_recording_commands(),
          "the recording commands register");
   expect(engine::editor::register_audio_preview_command(),
-         "audio_preview registers");
+         "audio_preview and sound_preview register");
   expect(engine::editor::register_import_contents_command(),
          "import_contents registers");
   expect(engine::editor::register_selection_commands(),
@@ -101,6 +99,12 @@ void check_engine_commands_are_described() noexcept {
                                        "replay_report",
                                        "capture",
                                        "capture_report",
+                                       "pointer_move",
+                                       "pointer_click",
+                                       "pointer_drag",
+                                       "pointer_scroll",
+                                       "key_press",
+                                       "key_type",
                                        "entities",
                                        "entity_get",
                                        "entity_create",
@@ -111,6 +115,7 @@ void check_engine_commands_are_described() noexcept {
                                        "audio_source",
                                        "particle_emitter",
                                        "audio_preview",
+                                       "sound_preview",
                                        "import_contents",
                                        "scenes",
                                        "selection",

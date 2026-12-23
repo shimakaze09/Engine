@@ -11,6 +11,8 @@
 #define __PRFCHWINTRIN_H // NOLINT(bugprone-reserved-identifier)
 #endif
 
+#include "editor_symbols.h"
+
 #include "imgui.h"
 
 #include <cstddef>
@@ -42,13 +44,15 @@ enum class EditorAction : std::uint8_t {
   FrameSelected,
   ToggleProjection,
   Toggle2D,
+  Screenshot,
   PlayStop,
   Pause,
   Step,
-  Screenshot,
   RecordPlay,
   ReplayLatest,
   ReleaseGameFocus,
+  Preferences,
+  ResetLayout,
   Count,
 };
 
@@ -59,6 +63,8 @@ struct EditorShortcut final {
   const char *id = nullptr;
   /// Menu text.
   const char *label = nullptr;
+  /// The symbol before the label in a menu; Symbol::Count for none.
+  Symbol symbol = Symbol::Count;
   /// ImGuiKey plus ImGuiMod_* flags; 0 when the action has no chord.
   ImGuiKeyChord chord = 0;
   /// A second chord for the same action (Ctrl+Y beside Ctrl+Shift+Z);
@@ -98,6 +104,9 @@ bool run_editor_action(EditorAction action) noexcept;
 /// label, except that PlayStop reads "Stop" while a session runs, as
 /// Unity's Play toggle and UE5's play toolbar do.
 const char *editor_action_label(EditorAction action) noexcept;
+/// The symbol beside that label: the row's own, except that PlayStop shows
+/// Stop while a session runs.
+Symbol editor_action_symbol(EditorAction action) noexcept;
 
 /// The chord as menu text ("Ctrl+Shift+S"); "" for no chord. The pointer
 /// stays valid until the table's chords change.
@@ -161,9 +170,9 @@ void end_shortcut_capture() noexcept;
 /// dispatch_editor_shortcuts calls it first.
 void update_focused_panel() noexcept;
 
-/// True when `action` may act from the panel that last had focus: always,
-/// except for a scene-editing row, which needs the Scene view or the
-/// Entities panel.
+/// True when `action` may act from the window that last had focus: always,
+/// except for a scene-editing row, which needs the Scene view or the Entities
+/// panel, and no asset's editor in use since.
 bool editor_action_in_focus_scope(EditorAction action) noexcept;
 
 /// The Edit menu's form of editor_action_menu_item: also disabled while
@@ -172,9 +181,9 @@ bool editor_action_in_focus_scope(EditorAction action) noexcept;
 /// editor_action_menu_item, being in scope by where it opened.
 bool editor_edit_menu_item(EditorAction action, bool checked = false) noexcept;
 
-/// Draws the menu item for `action` with its label, chord and enabled
-/// state (checked when `checked`), and runs it when clicked. True when it
-/// ran.
+/// Draws the menu item for `action` with its symbol, label, chord and
+/// enabled state (checked when `checked`), and runs it when clicked. True
+/// when it ran.
 bool editor_action_menu_item(EditorAction action,
                              bool checked = false) noexcept;
 /// Draws the same menu item without running it: true when it was clicked

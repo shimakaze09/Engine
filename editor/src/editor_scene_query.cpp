@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "editor_entity_symbol.h"
 #include "engine/math/aabb.h"
 #include "engine/math/mat4.h"
 #include "engine/physics/collider.h"
@@ -222,11 +223,8 @@ bool game_camera_notice(const runtime::World &world, char *out,
                             "No camera renders the game. Create one, or "
                             "make a Camera active.");
   } else if (tieCount > 0U) {
-    runtime::NameComponent name{};
-    const char *label =
-        (world.get_name_component(camera, &name) && (name.name[0] != '\0'))
-            ? name.name
-            : "<unnamed>";
+    char label[kEntityLabelSize] = {};
+    entity_display_label(world, camera, label, sizeof(label));
     written = std::snprintf(
         out, capacity,
         "Camera \"%.48s\" ties in priority with %u other%s: raise the "

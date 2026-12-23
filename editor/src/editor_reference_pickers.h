@@ -33,9 +33,10 @@ struct EntityPickerResult final {
   char name[runtime::NameComponent::kMaxNameLength + 1U] = {};
 };
 
-/// Searches the world's alive entities for a NameComponent whose name
-/// contains `query` as a case-insensitive substring ("" matches every named
-/// entity), kept to the entities `filter` accepts.
+/// Searches the world's alive entities that have a NameComponent for those
+/// whose label (entity_display_label, so one with an empty name is found by
+/// what the Entities panel calls it) contains `query` in any case ("" matches
+/// each of them), kept to the entities `filter` accepts.
 /// Writes up to maxResults hits ordered by ascending entity index (stable,
 /// deterministic across calls) and returns the count written. Pure/headless:
 /// takes the World by reference, no ImGui dependency.
@@ -79,7 +80,7 @@ bool draw_entity_reference_picker(const char *label,
 /// `emptyName` names what an empty reference means, for a field whose
 /// empty value is a real thing, as a mesh with no material draws with the
 /// Default Material: the field shows it, symbol and all, and the list
-/// offers it in place of "<none>". Null shows an empty reference as None.
+/// offers it in place of None. Null shows an empty reference as None.
 bool draw_asset_reference_picker(const char *label,
                                  content::AssetTypeTag typeTag,
                                  std::uint64_t *value,
@@ -103,10 +104,10 @@ bool draw_path_reference_picker(const char *label, char *pathBuffer,
 /// field names what it holds; `path` itself when it has none. Any thread.
 const char *path_leaf(const char *path) noexcept;
 
-/// The list draw_path_reference_picker opens, for a popup or combo the
-/// caller has open: a search, None, then the project's files ending in
-/// `extension` that match it, the one `pathBuffer` names selected. True
-/// when a choice wrote `pathBuffer` ("" for None). Main thread.
+/// The list draw_path_reference_picker opens, without its None, for a popup
+/// the caller has open: a search, then the project's files ending in
+/// `extension` that match it, the one `pathBuffer` names checked. True when
+/// a choice wrote `pathBuffer`. Main thread.
 bool draw_path_choices(const char *extension, char *pathBuffer,
                        std::size_t pathBufferSize) noexcept;
 

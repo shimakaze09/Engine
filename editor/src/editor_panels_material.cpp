@@ -1,6 +1,5 @@
 // Implements the material editor panel declared in editor_panels_material.h:
-// the field widgets, with the undo-target tracking, save row and
-// unsaved-change prompt every asset editor shares
+// the material's fields in the window every asset editor shares
 // (editor_panels_asset_document.h); and the greyed material summary, drawn
 // from the same shading model names and texture slot rows so the two
 // always agree.
@@ -9,6 +8,8 @@
 
 #include "editor_panels_material.h"
 
+#include <cstddef>
+#include <cstdio>
 #include <iterator>
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
@@ -19,6 +20,8 @@
 #include "imgui.h"
 
 #include "editor_facet_controls.h"
+#include "editor_facet_menus.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_widgets.h"
 #include "editor_material_edit.h"
 #include "editor_panels_asset_document.h"
@@ -34,6 +37,11 @@ namespace engine::editor {
 
 namespace {
 
+constexpr AssetEditorWindow kWindow{
+    "Material Editor", ImVec2(420.0F, 640.0F),
+    "The scene shows edits as they are made; saving writes them to the "
+    "file."};
+
 constexpr const char *kAlphaModeNames[] = {"Opaque", "Mask", "Blend"};
 // Index order is the ShadingModel enumerator order, which the combo below
 // depends on; a new model needs a name here or it cannot be picked.
@@ -41,8 +49,28 @@ constexpr const char *kShadingModelNames[] = {"Physically Based", "Toon",
                                               "Unlit"};
 static_assert(std::size(kShadingModelNames) == renderer::kShadingModelCount,
               "name every shading model the renderer defines");
-/// What a material with no authored program shades with.
-constexpr const char *kShadingModelProgram = "Shading Model";
+/// What a material with no authored program shades with: its shading
+/// model's own.
+constexpr const char *kShadingModelProgram = "Built-In";
+
+/// How what is behind the surface shows; true if a field changed.
+bool draw_alpha_fields(renderer::Material &params) noexcept {
+  bool changed = false;
+  int alphaMode = static_cast<int>(params.alphaMode);
+  if (inspector_combo("Alpha Mode", &alphaMode, kAlphaModeNames, 3)) {
+    params.alphaMode = static_cast<renderer::AlphaMode>(alphaMode);
+    changed = true;
+  }
+  explain_row("Opaque hides what is behind it; Mask cuts holes where the "
+              "Opacity texture is under the cutoff, as in leaves; Blend "
+              "lets it show through softly, as in hair.");
+  if (params.alphaMode == renderer::AlphaMode::Mask) {
+    changed |= inspector_slider_float("Alpha Cutoff", &params.alphaCutoff, 0.0F,
+                                      1.0F, "%.2f");
+    explain_row("Where the Opacity texture is under this, there is a hole.");
+  }
+  return changed;
+}
 
 /// Draws every scalar/vector/enum field; returns true if any changed.
 bool draw_scalar_fields(renderer::Material &params) noexcept {
@@ -55,41 +83,36 @@ bool draw_scalar_fields(renderer::Material &params) noexcept {
     params.shadingModel = static_cast<renderer::ShadingModel>(shadingModel);
     changed = true;
   }
+  explain_row("How light meets the surface: as real matter, in flat bands, "
+              "or not at all.");
   // An authored surface shades the material in its model's place once
   // the surface's program loads; the empty value is the model itself.
   changed |= draw_asset_reference_picker(
       "Program", content::AssetTypeTag::Surface, &params.program, nullptr,
       kShadingModelProgram);
+  explain_row("A surface shader of the project's own, in the shading model's "
+              "place.");
   // Both are linear, as the shaders read them; the fields show and pick
   // their sRGB encoding so the swatch matches the surface.
   changed |= inspector_linear_color3("Albedo", &params.albedo.x);
+  explain_row("The surface's own color, times its Albedo texture.");
   // HDR, as Unity's emission colour is: a glowing surface is authored
   // above 1 so bloom picks it up.
   changed |= inspector_linear_color3("Emissive", &params.emissive.x,
                                      ImGuiColorEditFlags_HDR |
                                          ImGuiColorEditFlags_Float);
-  changed |= inspector_slider_float("Roughness", &params.roughness, 0.0F,
-                                    1.0F, "%.2f");
-  changed |= inspector_slider_float("Metallic", &params.metallic, 0.0F, 1.0F,
-                                    "%.2f");
+  explain_row("Light the surface gives off; past 1 it blooms.");
   changed |=
-      inspector_slider_float("Opacity", &params.opacity, 0.0F, 1.0F, "%.2f");
-
-  int alphaMode = static_cast<int>(params.alphaMode);
-  if (inspector_combo("Alpha Mode", &alphaMode, kAlphaModeNames, 3)) {
-    params.alphaMode = static_cast<renderer::AlphaMode>(alphaMode);
-    changed = true;
-  }
-  if (params.alphaMode == renderer::AlphaMode::Mask) {
-    changed |= inspector_slider_float("Alpha Cutoff", &params.alphaCutoff,
-                                      0.0F, 1.0F, "%.2f");
-  }
+      draw_finish_rows(&params.roughness, &params.metallic, &params.opacity);
+  changed |= draw_alpha_fields(params);
 
   const DragRange uvRange{0.01F, 0.0F, 0.0F};
   changed |= inspector_drag_floats("UV Tiling", &params.uvTiling.x, 2,
                                    ComponentLetters::Uv, uvRange);
+  explain_row("How many times the textures repeat across the mesh.");
   changed |= inspector_drag_floats("UV Offset", &params.uvOffset.x, 2,
                                    ComponentLetters::Uv, uvRange);
+  explain_row("How far the textures are moved along the mesh.");
   return changed;
 }
 
@@ -192,7 +215,7 @@ bool draw_parameter_value(renderer::AuthoredParameter &value) noexcept {
 }
 
 /// Marks the row from `top` to the last item as the material's own value,
-/// with a bar at the card's edge, as a variant's override is marked.
+/// with a bar at the window's edge, as a variant's override is marked.
 void mark_overridden_row(ImVec2 top) noexcept {
   const float x = ImGui::GetWindowPos().x + editor_px(2.0F);
   ImGui::GetWindowDrawList()->AddRectFilled(
@@ -216,9 +239,9 @@ bool draw_declared_parameter(
                  renderer::put_authored_parameter(state.parameters, value);
   if (own) {
     mark_overridden_row(top);
-    if (ImGui::BeginPopupContextItem("parameter_menu")) {
-      if (ImGui::MenuItem(state.hasParent ? "Revert to Parent"
-                                          : "Revert to Default")) {
+    if (begin_row_menu("parameter_menu")) {
+      if (menu_item(Symbol::Undo, state.hasParent ? "Revert to Parent"
+                                                  : "Revert to Default")) {
         changed |= renderer::remove_authored_parameter(state.parameters, name);
       }
       ImGui::EndPopup();
@@ -228,13 +251,41 @@ bool draw_declared_parameter(
   return changed;
 }
 
+/// Writes a shader parameter's value as text to read: its numbers, or that
+/// it is a texture.
+void format_parameter(const renderer::AuthoredParameter &parameter, char *out,
+                      std::size_t capacity) noexcept {
+  const math::Vec4 &value = parameter.value;
+  switch (renderer::authored_parameter_components(parameter.kind)) {
+  case 0U:
+    std::snprintf(out, capacity, "Texture");
+    return;
+  case 1U:
+    std::snprintf(out, capacity, "%g", static_cast<double>(value.x));
+    return;
+  case 2U:
+    std::snprintf(out, capacity, "%g, %g", static_cast<double>(value.x),
+                  static_cast<double>(value.y));
+    return;
+  case 3U:
+    std::snprintf(out, capacity, "%g, %g, %g", static_cast<double>(value.x),
+                  static_cast<double>(value.y), static_cast<double>(value.z));
+    return;
+  default:
+    std::snprintf(out, capacity, "%g, %g, %g, %g", static_cast<double>(value.x),
+                  static_cast<double>(value.y), static_cast<double>(value.z),
+                  static_cast<double>(value.w));
+    return;
+  }
+}
+
 /// The material's own values its program does not declare: listed, since
 /// nothing binds them, each with a way to drop it. True when one was
 /// dropped.
 bool draw_undeclared_parameters(
     MaterialEditorState &state,
     const renderer::ProgramParameterLayout &layout) noexcept {
-  bool changed = false;
+  bool headed = false;
   for (std::size_t i = 0U; i < state.parameters.count; ++i) {
     const char *name = state.parameters.entries[i].name.data();
     if (state.parameters.entries[i].kind ==
@@ -242,19 +293,20 @@ bool draw_undeclared_parameters(
         renderer::find_program_parameter(layout, name) != nullptr) {
       continue;
     }
-    ImGui::PushID(name);
-    ImGui::TextColored(theme_tone_color(ThemeTone::Warning),
-                       "%s: not declared by this shader", name);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Remove")) {
-      changed = renderer::remove_authored_parameter(state.parameters, name);
+    if (!headed) {
+      quiet_note("Values kept for parameters this shader does not declare:",
+                 ThemeTone::Warning);
+      headed = true;
     }
-    ImGui::PopID();
-    if (changed) {
-      break; // the entries after `i` moved down
+    char value[64] = {};
+    format_parameter(state.parameters.entries[i], value, sizeof(value));
+    // The entries after a removed one move down, so the list ends there for
+    // this frame.
+    if (kept_row(name, value, "Remove this value")) {
+      return renderer::remove_authored_parameter(state.parameters, name);
     }
   }
-  return changed;
+  return false;
 }
 
 /// The Shader Parameters section: a row per parameter the material's
@@ -285,6 +337,10 @@ bool draw_material_sections(MaterialEditorState &state) noexcept {
   bool changed = false;
   if (section_header("Parameters", Symbol::Material)) {
     begin_card();
+    if (state.hasParent) {
+      text_row("Parent", path_leaf(state.parentVirtualPath),
+               state.parentVirtualPath);
+    }
     changed |= draw_scalar_fields(state.buffer);
     end_card();
   }
@@ -297,23 +353,21 @@ bool draw_material_sections(MaterialEditorState &state) noexcept {
   return changed;
 }
 
-/// The material's path, its parent's, whether it is unsaved, and what an
-/// edit does.
-void draw_material_heading(const MaterialEditorState &state) noexcept {
-  ImGui::TextDisabled("%s", state.virtualPath);
-  if (state.hasParent) {
-    ImGui::TextDisabled("Parent: %s", state.parentVirtualPath);
-  }
-  if (material_editor_is_dirty()) {
-    ImGui::SameLine();
-    ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "(unsaved)");
-  }
-  ImGui::TextDisabled(
-      "Edits apply live to the viewport immediately; Save writes to disk.");
-  ImGui::Separator();
-}
-
 } // namespace
+
+bool draw_finish_rows(float *roughness, float *metallic,
+                      float *opacity) noexcept {
+  bool changed =
+      inspector_slider_float("Roughness", roughness, 0.0F, 1.0F, "%.2f");
+  explain_row("0 reflects sharply, as a mirror does; 1 spreads the light, as "
+              "chalk does.");
+  changed |= inspector_slider_float("Metallic", metallic, 0.0F, 1.0F, "%.2f");
+  explain_row("1 for bare metal, 0 for anything else.");
+  changed |= inspector_slider_float("Opacity", opacity, 0.0F, 1.0F, "%.2f");
+  explain_row("How solid the surface is; below 1 what is behind it shows "
+              "through.");
+  return changed;
+}
 
 void draw_material_shader(const renderer::Material &params) noexcept {
   int shadingModel = static_cast<int>(params.shadingModel);
@@ -323,6 +377,8 @@ void draw_material_shader(const renderer::Material &params) noexcept {
   static_cast<void>(
       inspector_combo("Shader", &shadingModel, kShadingModelNames,
                       static_cast<int>(renderer::kShadingModelCount)));
+  explain_row("How light meets the surface.",
+              "A material sets it, in the Material Editor.");
   if (program != content::kInvalidAssetId) {
     static_cast<void>(draw_asset_reference_picker(
         "Program", content::AssetTypeTag::Surface, &program));
@@ -331,7 +387,7 @@ void draw_material_shader(const renderer::Material &params) noexcept {
 }
 
 void draw_material_textures(const renderer::MaterialTextureSlots &slots) noexcept {
-  ImGui::SeparatorText("Textures");
+  group_heading("Textures");
   // A copy behind a disabled scope: the pickers show what the material
   // holds and nothing they do reaches it.
   renderer::MaterialTextureSlots shown = slots;
@@ -339,6 +395,7 @@ void draw_material_textures(const renderer::MaterialTextureSlots &slots) noexcep
   for (const TextureSlotRow &row : kTextureSlotRows) {
     static_cast<void>(draw_asset_reference_picker(
         row.label, content::AssetTypeTag::Texture, &(shown.*row.slot)));
+    explain_row("A material sets its textures, in the Material Editor.");
   }
   ImGui::EndDisabled();
 }
@@ -349,17 +406,9 @@ void draw_material_editor_panel() noexcept {
     return;
   }
 
-  bool stillOpen = true;
-  ImGui::SetNextWindowSize(ImVec2(editor_px(420.0F), editor_px(520.0F)),
-                           ImGuiCond_FirstUseEver);
-  const bool visible = ImGui::Begin("Material Editor", &stillOpen);
-  track_asset_document_undo_target(state);
-
-  if (visible && !state.found) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
-                       "Failed to load material: %s", state.virtualPath);
-  }
-
+  bool stayOpen = true;
+  const bool drawFields =
+      begin_asset_editor(kWindow, material_editor_document(), &stayOpen);
   bool changed = false;
   bool anyItemActive = false;
   // The gesture's "before" snapshot: taken before any widget below can
@@ -369,17 +418,13 @@ void draw_material_editor_panel() noexcept {
   const renderer::MaterialTextureSlots beforeFrameSlots = state.textureSlots;
   const renderer::MaterialParameterValues beforeFrameParameters =
       state.parameters;
-  const bool drawFields = visible && state.found;
   if (drawFields) {
-    draw_material_heading(state);
+    begin_asset_editor_body(state);
     changed |= draw_material_sections(state);
-
-    ImGui::Separator();
-    draw_asset_document_save_row(material_editor_document());
-
+    end_asset_editor_body();
     anyItemActive = ImGui::IsAnyItemActive();
   }
-  ImGui::End();
+  end_asset_editor();
 
   if (drawFields) {
     material_editor_apply_frame(beforeFrameParams, beforeFrameSlots, changed,
@@ -390,7 +435,7 @@ void draw_material_editor_panel() noexcept {
                              "Unsaved Material Changes###material_unsaved_"
                              "prompt");
 
-  if (!stillOpen) {
+  if (!stayOpen) {
     request_close_material_editor();
   }
 }

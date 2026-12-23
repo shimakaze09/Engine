@@ -15,6 +15,12 @@ namespace engine::editor {
 /// open_material_editor in editor_material_edit.h); a no-op when closed.
 void draw_material_editor_panel() noexcept;
 
+/// Draws a surface's Roughness, Metallic and Opacity sliders, each saying
+/// what it does: a material's own, and those a mesh or a foliage patch has
+/// itself. True when one changed. Main thread, inside a window.
+bool draw_finish_rows(float *roughness, float *metallic,
+                      float *opacity) noexcept;
+
 /// Draws `params`'s shading model as a greyed Shader row, and the
 /// authored surface it names under it as a greyed Program row: a
 /// material shown where it is not edited, as Unity greys a material its

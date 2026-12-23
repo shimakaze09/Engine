@@ -306,6 +306,14 @@ imgui_texture_id(renderer::DeviceTextureHandle texture) noexcept {
   return device->native_texture_id(texture);
 }
 
+std::uint64_t asset_picture(const AssetIndexEntry &entry) noexcept {
+  const AssetIndexEntry *pictured =
+      entry.hasThumbnail ? &entry : asset_index_entry(entry.thumbnailPart);
+  return (pictured != nullptr)
+             ? imgui_texture_id(load_thumbnail_texture(pictured->osPath))
+             : 0U;
+}
+
 namespace {
 
 constexpr const char *kContentBrowserLogChannel = "editor.content_browser";

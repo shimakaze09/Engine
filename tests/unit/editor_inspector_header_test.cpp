@@ -5,7 +5,8 @@
 // height, flush with its right edge at every font scale (a fixed pixel
 // offset used to push it off the header as the UI scaled), and opens the
 // component menu whose last item, Remove Component, is reported to the
-// caller.
+// caller, leaving the section open or closed as it was (#1632: a click on
+// the button used to fold the section under it too).
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -70,6 +71,7 @@ struct HeaderFrame final {
   ImVec2 buttonMax{};
   bool removeChosen = false;
   bool menuOpen = false;
+  bool sectionOpen = false;
 };
 
 /// Draws a Rigid Body header the way the Inspector does, with its options.
@@ -80,8 +82,8 @@ HeaderFrame header_frame(Entity entity) noexcept {
   ImGui::SetNextWindowSize(ImVec2(420.0F, 400.0F));
   ImGui::Begin("Probe");
   ImGui::PushID("Rigid Body");
-  static_cast<void>(engine::editor::section_header(
-      "Rigid Body", engine::editor::Symbol::Physics));
+  frame.sectionOpen = engine::editor::section_header(
+      "Rigid Body", engine::editor::Symbol::Physics);
   frame.headerMin = ImGui::GetItemRectMin();
   frame.headerMax = ImGui::GetItemRectMax();
   const bool popupWasOpen = ImGui::IsPopupOpen("component_menu");
@@ -129,6 +131,7 @@ void check_header_options(Entity entity, float fontScale) noexcept {
                             (frame.buttonMin.y + frame.buttonMax.y) * 0.5F);
   click(buttonCenter, entity, &frame);
   g_tests.check(frame.menuOpen, "clicking the options button opens the menu");
+  g_tests.check(frame.sectionOpen, "and leaves the section it belongs to open");
 
   // Remove Component is the menu's last item: click inside its row, once
   // the menu has had the frame a new popup takes to size itself.

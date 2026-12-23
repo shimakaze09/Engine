@@ -7,17 +7,26 @@
 #include "editor_project_settings.h"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <new>
 
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
+#include "editor_facet_tooltip.h"
+#include "editor_layer_matrix.h"
+#include "editor_number_field.h"
+#include "editor_panel_windows.h"
 #include "editor_session.h"
+#include "editor_settings_pages.h"
 #include "editor_theme.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
@@ -257,151 +266,119 @@ SettingsParts changed_parts(const ProjectSettingsDrafts &drafts,
 
 // --- Categories -----------------------------------------------------------
 
-/// A whole-number row on a card: `label`, then the field without
-/// steppers, with `tooltip` on hover.
-void draw_int_row(const char *label, int *value, const char *tooltip) noexcept {
+/// A limit's row on a card: `label`, then its number, which a drag moves by
+/// a share of its size, with `tooltip` on hover.
+void draw_limit_row(const char *label, int *value,
+                    const char *tooltip) noexcept {
+  constexpr int kMin = 0;
+  constexpr int kMax = std::numeric_limits<int>::max();
+  constexpr float kFieldWidth = 160.0F;
   begin_property(label);
-  ImGui::InputInt(kPropertyValueId, value, 0, 0);
-  ImGui::SetItemTooltip("%s", tooltip);
+  cap_value_width(kFieldWidth);
+  NumberDrag drag{};
+  drag.speed = std::max(0.1F, static_cast<float>(*value) * 0.005F);
+  drag.min = &kMin;
+  drag.max = &kMax;
+  static_cast<void>(
+      number_field(kPropertyValueId, ImGuiDataType_S32, value, drag));
   end_property();
+  explain_row(tooltip);
 }
 
-void draw_scripting() noexcept {
+void draw_scripting(bool /*alone*/) noexcept {
   ProjectSettingsDraft &draft = g_window.draft.scripting;
-  begin_card();
-  draw_int_row("Instructions per frame", &draft.instructionLimit,
-               "Lua instructions all scripts share in one frame; a script "
-               "that runs past it stops with an error instead of freezing "
-               "the game. 0 is unlimited.");
-  draw_int_row("Memory limit (MiB)", &draft.memoryLimitMiB,
-               "Memory the Lua scripts may hold; an allocation past it "
-               "fails with an error. 0 is unlimited.");
+  begin_card(CardRows::Apart);
+  draw_limit_row("Instructions per Frame", &draft.instructionLimit,
+                 "Lua instructions all scripts share in one frame; a script "
+                 "that runs past it stops with an error instead of freezing "
+                 "the game. 0 is unlimited.");
+  draw_limit_row("Memory Limit (MiB)", &draft.memoryLimitMiB,
+                 "Memory the Lua scripts may hold; an allocation past it "
+                 "fails with an error. 0 is unlimited.");
   end_card();
-  ImGui::TextDisabled("0 means unlimited. Scripts hold %.2f MiB now.",
-                      static_cast<double>(scripting::get_memory_used()) /
-                          static_cast<double>(kBytesPerMiB));
+  char note[96] = {};
+  std::snprintf(note, sizeof(note),
+                "0 means unlimited. Scripts hold %.2f MiB now.",
+                static_cast<double>(scripting::get_memory_used()) /
+                    static_cast<double>(kBytesPerMiB));
+  quiet_note(note);
 }
 
-/// The label a layer goes by in the matrix: its draft name, else
-/// "Layer N".
-const char *layer_label(const content::ProjectCollisionLayers &layers,
-                        std::uint32_t bit, char *scratch,
-                        std::size_t capacity) noexcept {
-  if (layers.names[bit][0] != '\0') {
-    return layers.names[bit];
-  }
-  std::snprintf(scratch, capacity, "Layer %u", bit);
-  return scratch;
+/// One layer's row: its bit's number, to the right of a column `digits`
+/// wide, and its name to the end of a row `width` wide.
+void draw_layer_name(char (&name)[content::kCollisionLayerNameCapacity],
+                     std::uint32_t bit, float digits, float width) noexcept {
+  char number[8] = {};
+  std::snprintf(number, sizeof(number), "%u", bit);
+  const float gap = ImGui::GetStyle().ItemSpacing.x;
+  const float left = ImGui::GetCursorPosX();
+  ImGui::SetCursorPosX(left + digits - ImGui::CalcTextSize(number).x);
+  ImGui::AlignTextToFramePadding();
+  ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Secondary));
+  ImGui::TextUnformatted(number);
+  ImGui::PopStyleColor();
+  ImGui::SameLine(0.0F, 0.0F);
+  ImGui::SetCursorPosX(left + digits + gap);
+  ImGui::SetNextItemWidth(width - digits - gap);
+  ImGui::InputTextWithHint("##name", "Unnamed", name, sizeof(name));
 }
 
-/// Unity's triangular Layer Collision Matrix over the layers worth
-/// showing: the named ones and any whose row is not the default.
-void draw_layer_matrix(content::ProjectCollisionLayers &layers) noexcept {
-  std::uint32_t shown[content::kMaxCollisionLayers] = {};
-  int count = 0;
-  for (std::uint32_t bit = 0U; bit < content::kMaxCollisionLayers; ++bit) {
-    if ((layers.names[bit][0] != '\0') ||
-        (layers.collides[bit] != 0xFFFFFFFFU)) {
-      shown[count++] = bit;
-    }
-  }
-  if (count == 0) {
-    ImGui::TextDisabled("Name a layer to choose which layers it collides "
-                        "with.");
-    return;
-  }
-  constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_SizingFixedFit |
-                                     ImGuiTableFlags_BordersInnerV |
-                                     ImGuiTableFlags_NoHostExtendX;
-  if (!ImGui::BeginTable("##layer_matrix", count + 1, kFlags)) {
-    return;
-  }
-  char scratch[24] = {};
-  ImGui::TableSetupColumn("##rows", ImGuiTableColumnFlags_WidthFixed);
-  // Columns run from the highest layer down, so each row's boxes start at
-  // its own layer and the grid is a triangle, as Unity draws it.
-  for (int k = count - 1; k >= 0; --k) {
-    ImGui::TableSetupColumn(
-        layer_label(layers, shown[k], scratch, sizeof(scratch)),
-        ImGuiTableColumnFlags_AngledHeader | ImGuiTableColumnFlags_WidthFixed);
-  }
-  ImGui::TableAngledHeadersRow();
-  for (int r = 0; r < count; ++r) {
-    const std::uint32_t row = shown[r];
-    ImGui::TableNextRow();
-    ImGui::TableNextColumn();
-    ImGui::TextUnformatted(layer_label(layers, row, scratch, sizeof(scratch)));
-    for (int k = count - 1; k >= 0; --k) {
-      ImGui::TableNextColumn();
-      const std::uint32_t column = shown[k];
-      if (column < row) {
-        continue;
-      }
-      bool collide = (layers.collides[row] & (1U << column)) != 0U;
-      ImGui::PushID(
-          static_cast<int>((row * content::kMaxCollisionLayers) + column));
-      if (ImGui::Checkbox("##pair", &collide)) {
-        content::set_collision_layer_pair(&layers, row, column, collide);
-      }
-      if (ImGui::IsItemHovered()) {
-        char other[24] = {};
-        ImGui::SetTooltip("%s and %s",
-                          layer_label(layers, row, scratch, sizeof(scratch)),
-                          layer_label(layers, column, other, sizeof(other)));
-      }
-      ImGui::PopID();
-    }
-  }
-  ImGui::EndTable();
-}
-
-/// The 32 layer names of `names`, two to a row, each its bit's number and
-/// a field, under `note`.
+/// The 32 layer names of `names` on a card, in two columns read down one
+/// after the other, under `note`.
 void draw_layer_names(char (&names)[32][content::kCollisionLayerNameCapacity],
                       const char *note) noexcept {
-  ImGui::TextDisabled("%s", note);
-  for (std::uint32_t bit = 0U; bit < 32U; ++bit) {
-    if ((bit % 2U) != 0U) {
-      ImGui::SameLine(editor_px(260.0F));
+  constexpr std::uint32_t kPerColumn = 16U;
+  quiet_note(note);
+  begin_card();
+  const float gap = editor_px(16.0F);
+  const float width =
+      std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5F);
+  const float digits = ImGui::CalcTextSize("00").x;
+  const ImVec2 close(ImGui::GetStyle().ItemSpacing.x, editor_px(3.0F));
+  for (std::uint32_t first = 0U; first < 32U; first += kPerColumn) {
+    if (first != 0U) {
+      ImGui::SameLine(0.0F, gap);
     }
-    ImGui::PushID(static_cast<int>(bit));
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%2u", bit);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(editor_px(200.0F));
-    ImGui::InputTextWithHint("##name", "unnamed", names[bit],
-                             sizeof(names[bit]));
-    ImGui::PopID();
+    ImGui::BeginGroup();
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, close);
+    for (std::uint32_t bit = first; bit < (first + kPerColumn); ++bit) {
+      ImGui::PushID(static_cast<int>(bit));
+      draw_layer_name(names[bit], bit, digits, width);
+      ImGui::PopID();
+    }
+    ImGui::PopStyleVar();
+    ImGui::EndGroup();
   }
+  end_card();
 }
 
-void draw_physics() noexcept {
+void draw_physics(bool alone) noexcept {
   content::ProjectCollisionLayers &layers = g_window.draft.layers;
-  if (section_header("Layer Names", Symbol::Variable, false)) {
+  if (section_header("Layer Names", Symbol::Tag, alone)) {
     draw_layer_names(layers.names,
-                     "Names label the 32 collision layer bits; a scene "
-                     "keeps its bits whatever they are called.");
+                     "What the 32 collision layers are called. A scene keeps "
+                     "its layers whatever their names.");
   }
-  if (section_header("Layer Collision Matrix", Symbol::Grid, false)) {
+  if (section_header("Layer Collision Matrix", Symbol::Grid, alone)) {
     draw_layer_matrix(layers);
   }
 }
 
-void draw_rendering() noexcept {
-  if (section_header("Render Layer Names", Symbol::Variable, false)) {
+void draw_rendering(bool alone) noexcept {
+  if (section_header("Render Layer Names", Symbol::Tag, alone)) {
     draw_layer_names(g_window.draft.renderLayers.names,
-                     "Names label the 32 render layer bits that meshes are "
-                     "on and culling masks select; a scene keeps its bits "
-                     "whatever they are called.");
+                     "What the 32 layers that meshes are on, and culling "
+                     "masks pick, are called. A scene keeps its layers "
+                     "whatever their names.");
   }
 }
 
-void draw_saves() noexcept {
-  begin_card();
-  draw_int_row("Largest save (MiB)", &g_window.draft.saveMiB,
-               "The largest save slot engine.save_data writes; a larger "
-               "save is refused and the previous one kept. Saves written "
-               "before a lower limit still load.");
+void draw_saves(bool /*alone*/) noexcept {
+  begin_card(CardRows::Apart);
+  draw_limit_row("Largest Save (MiB)", &g_window.draft.saveMiB,
+                 "The largest save slot engine.save_data writes; a larger "
+                 "save is refused and the previous one kept. Saves written "
+                 "before a lower limit still load.");
   end_card();
 }
 
@@ -433,25 +410,27 @@ void restore_saves() noexcept {
 }
 
 /// One category of the window: its row in the list, the page it draws,
-/// whether its draft differs from the document, and its defaults.
+/// whether its draft differs from the document, and its defaults. A page
+/// drawn `alone` opens its sections, which wait closed under All.
 struct SettingsCategory final {
   const char *label;
   const char *page; // the editor.project_settings_page value
   Symbol symbol;
-  void (*draw)() noexcept;
+  void (*draw)(bool alone) noexcept;
   bool (*changed)() noexcept;
   void (*restore)() noexcept;
 };
 
+/// By name, as every settings window lists its pages.
 constexpr SettingsCategory kCategories[] = {
-    {"Scripting", "scripting", Symbol::Script, &draw_scripting,
-     &scripting_changed, &restore_scripting},
     {"Physics", "physics", Symbol::Physics, &draw_physics, &physics_changed,
      &restore_physics},
     {"Rendering", "rendering", Symbol::Eye, &draw_rendering, &rendering_changed,
      &restore_rendering},
     {"Saves", "saves", Symbol::Save, &draw_saves, &saves_changed,
      &restore_saves},
+    {"Scripting", "scripting", Symbol::Script, &draw_scripting,
+     &scripting_changed, &restore_scripting},
 };
 constexpr std::size_t kCategoryCount = std::size(kCategories);
 /// The page index of All, past the categories.
@@ -474,14 +453,10 @@ bool any_changed() noexcept {
       [](const SettingsCategory &c) noexcept { return c.changed(); });
 }
 
-/// The categories down the window's left side under All, the shown one on
-/// the accent pill and each with unapplied edits marked, as the
-/// Preferences window lists its pages.
+/// The categories down the window's left side under All, each with
+/// unapplied edits marked, as the Preferences window lists its pages.
 void draw_category_list(std::size_t shown) noexcept {
-  ImGui::BeginChild("##settings_categories", ImVec2(editor_px(150.0F), 0.0F));
-  // Room above the first row, so its pill is not cut by the child's edge.
-  ImGui::Dummy(ImVec2(0.0F, editor_px(2.0F)));
-  begin_rows();
+  begin_page_list("##settings_categories");
   if (nav_row(Symbol::Gear, "All", shown == kAllPage,
               any_changed() ? "*" : nullptr)) {
     static_cast<void>(core::cvar_set_string(kPageCvar, "all"));
@@ -493,34 +468,35 @@ void draw_category_list(std::size_t shown) noexcept {
       static_cast<void>(core::cvar_set_string(kPageCvar, category.page));
     }
   }
-  end_rows();
-  ImGui::EndChild();
+  end_page_list();
 }
 
 /// The shown page: on All, every category under its own header with its
 /// settings indented beneath it; otherwise the one category under its
 /// title.
 void draw_page(std::size_t shown) noexcept {
-  ImGui::BeginChild("##settings_page");
   if (shown == kAllPage) {
+    begin_page("##settings_page_all", nullptr);
     const float indent = editor_px(14.0F);
     for (const SettingsCategory &category : kCategories) {
       ImGui::PushID(category.page);
       if (section_header(category.label, category.symbol)) {
         ImGui::Indent(indent);
-        category.draw();
+        category.draw(false);
         ImGui::Unindent(indent);
       }
       ImGui::PopID();
     }
-  } else {
-    push_title_font(1.4F);
-    ImGui::TextUnformatted(kCategories[shown].label);
-    pop_title_font();
-    ImGui::Dummy(ImVec2(0.0F, editor_px(6.0F)));
-    kCategories[shown].draw();
+    end_page();
+    return;
   }
-  ImGui::EndChild();
+  const SettingsCategory &category = kCategories[shown];
+  // Its own id, so each page keeps where it was scrolled to.
+  char id[48] = {};
+  std::snprintf(id, sizeof(id), "##settings_page_%s", category.page);
+  begin_page(id, category.label);
+  category.draw(true);
+  end_page();
 }
 
 /// Writes the first changed category's problem into `out`, after the
@@ -598,36 +574,57 @@ enum class SettingsAction : std::uint8_t {
   Restore,
 };
 
-/// Restore Defaults, Revert while anything differs from the document, and
-/// Apply, in the accent, while it differs and nothing blocks it, against
-/// the window's right edge.
+/// Whose settings these are, at the start of the action row and cut before
+/// `width` pixels, with the file Apply writes on hover.
+void draw_project_name(float width) noexcept {
+  char text[content::kProjectNameCapacity + 16U] = {};
+  std::snprintf(text, sizeof(text), "Project: %s", g_window.projectName);
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  const float height = ImGui::GetFrameHeight();
+  const ImVec2 size = ImGui::CalcTextSize(text);
+  const float y = at.y + ((height - size.y) * 0.5F);
+  ImGui::Dummy(
+      ImVec2(std::max(editor_px(1.0F), std::min(width, size.x)), height));
+  show_item_tooltip("Saved in %s, for everyone who opens the project",
+                    g_window.projectFile);
+  static_cast<void>(draw_cut_text(text, nullptr, ImVec2(at.x, y), at.x + width,
+                                  theme_tone_color(ThemeTone::Secondary)));
+}
+
+/// The project's name, then, against the window's right edge, Restore
+/// Defaults, Revert while anything differs from the document, and Apply,
+/// in the accent, while it differs and nothing blocks it.
 SettingsAction draw_actions(bool changed, bool valid) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
-  const float width =
+  const float buttons =
       ImGui::CalcTextSize("Restore Defaults").x +
       ImGui::CalcTextSize("Revert").x + ImGui::CalcTextSize("Apply").x +
       (style.FramePadding.x * 6.0F) + (style.ItemSpacing.x * 2.0F);
-  ImGui::SetCursorPosX(
-      ImGui::GetCursorPosX() +
-      std::max(0.0F, ImGui::GetContentRegionAvail().x - width));
+  const float left = ImGui::GetCursorPosX();
+  const float room = std::max(0.0F, ImGui::GetContentRegionAvail().x - buttons);
+  draw_project_name(room - editor_px(16.0F));
+  ImGui::SameLine(0.0F, 0.0F);
+  ImGui::SetCursorPosX(left + room);
   SettingsAction action = SettingsAction::None;
   if (ImGui::Button("Restore Defaults")) {
     action = SettingsAction::Restore;
   }
-  ImGui::SetItemTooltip("Puts the shown settings back to the engine's "
-                        "defaults; Apply saves them.");
+  show_item_tooltip("Puts the shown settings back to the engine's "
+                    "defaults; Apply saves them.");
   ImGui::SameLine();
   ImGui::BeginDisabled(!changed);
   if (ImGui::Button("Revert")) {
     action = SettingsAction::Revert;
   }
   ImGui::EndDisabled();
+  show_item_tooltip("Puts back what the project has saved");
   ImGui::SameLine();
   ImGui::BeginDisabled(!changed || !valid);
   if (primary_button("Apply")) {
     action = SettingsAction::Apply;
   }
   ImGui::EndDisabled();
+  show_item_tooltip("Saves the changes to the project and uses them now");
   return action;
 }
 
@@ -696,21 +693,12 @@ float footer_height(const char *status) noexcept {
 }
 
 void draw_settings() noexcept {
-  push_title_font(1.2F);
-  ImGui::Text("Project: %s", g_window.projectName);
-  pop_title_font();
-  ImGui::PushStyleColor(ImGuiCol_Text,
-                        ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-  ImGui::TextWrapped("Saved in %s, for everyone who opens the project.",
-                     g_window.projectFile);
-  ImGui::PopStyleColor();
   const std::size_t shown = shown_page();
   char status[200] = {};
   ThemeTone tone = ThemeTone::Secondary;
   const bool blocked = footer_status(status, sizeof(status), &tone);
   ImGui::BeginChild("##settings_body", ImVec2(0.0F, -footer_height(status)));
   draw_category_list(shown);
-  ImGui::SameLine();
   draw_page(shown);
   ImGui::EndChild();
   draw_footer(shown, status, tone, blocked);
@@ -794,8 +782,8 @@ const char *project_settings_problem(const ProjectSettingsDraft &draft,
                                      std::size_t memoryUsed) noexcept {
   if (!in_range(draft.instructionLimit, content::kProjectMinInstructionLimit,
                 content::kProjectMaxInstructionLimit)) {
-    return "Instructions per frame must be 0 (unlimited) or from 100000 to "
-           "1000000000.";
+    return "Instructions per frame must be 0 (unlimited) or from 100,000 to "
+           "1,000,000,000.";
   }
   if (!in_range(draft.memoryLimitMiB, content::kProjectMinMemoryLimitMiB,
                 content::kProjectMaxMemoryLimitMiB)) {
@@ -887,8 +875,7 @@ void draw_project_settings_window(const char *projectFile) noexcept {
     seed_window(projectFile);
   }
   bool open = true;
-  ImGui::SetNextWindowSize(ImVec2(editor_px(720.0F), editor_px(480.0F)),
-                           ImGuiCond_FirstUseEver);
+  place_window_centred(ImVec2(editor_px(760.0F), editor_px(560.0F)));
   if (ImGui::Begin("Project Settings", &open)) {
     if (g_window.readFailed) {
       ImGui::TextColored(theme_tone_color(ThemeTone::Danger),

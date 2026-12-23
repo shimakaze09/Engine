@@ -11,14 +11,11 @@ namespace engine::editor {
 /// The cvar that shows the stats overlay (the toolbar's Stats toggle,
 /// saved as ShowStats=).
 inline constexpr const char *kShowStatsCvar = "r_showStats";
-/// The cvar that shows the Profiler window (Window > Profiler).
-inline constexpr const char *kShowProfilerCvar = "editor.show_profiler";
 
-/// Registers r_showStats and editor.show_profiler, both off by default.
-/// Called before the layout is read, since its preferences set them.
+/// Registers r_showStats, off by default. Called before the layout is
+/// read, since a stored line sets it.
 void register_stats_cvars() noexcept;
-/// Draws the Profiler window while editor.show_profiler is set; its close
-/// button clears the cvar. It opens as a tab beside the Log.
+/// Draws the Profiler while it is open (editor_panel_windows.h).
 void draw_profiler_panel(const core::EngineStats &stats) noexcept;
 /// Draws the minimal stats overlay; the caller draws it only while
 /// r_showStats (the toolbar's Stats toggle) is set.

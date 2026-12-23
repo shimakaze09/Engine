@@ -1,8 +1,9 @@
 // Declares the renderer settings an author adjusts from the editor: each
 // entry names the cvar holding the setting, how to present it (a toggle, a
-// slider over a range, or a choice of named values) and what it does. The
-// renderer owns the list because it owns the cvars; the editor's Rendering
-// panel draws it and adds nothing of its own.
+// slider over a range, or a choice of named values), what it does, and what
+// it needs to have an effect. The renderer owns the list because it owns
+// the cvars; the editor's Rendering panel draws it and adds nothing of its
+// own.
 
 #pragma once
 
@@ -29,6 +30,14 @@ struct RenderSettingEntry final {
   const char *const *choices = nullptr;
   std::size_t choiceCount = 0U;
   const char *tooltip = "";
+  /// What each of `choices` is called where it is shown, in the same order;
+  /// null shows the values themselves.
+  const char *const *choiceLabels = nullptr;
+  /// Whether the setting has an effect while the others are as they stand;
+  /// null when it always has. Reads cvars, so main thread only.
+  bool (*applies)() noexcept = nullptr;
+  /// What to set for `applies` to hold, as a sentence for the author.
+  const char *needs = nullptr;
 };
 
 /// The settings in presentation order, grouped by section; `count`

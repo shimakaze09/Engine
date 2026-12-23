@@ -6,10 +6,7 @@
 
 namespace engine::editor {
 
-/// Registers editor.show_rendering, the panel's visibility.
-void register_rendering_panel_cvars() noexcept;
-
-/// Draws the Rendering panel while editor.show_rendering is set.
+/// Draws the Rendering panel while it is open (editor_panel_windows.h).
 void draw_rendering_panel() noexcept;
 
 } // namespace engine::editor

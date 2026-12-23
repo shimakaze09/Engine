@@ -5,13 +5,14 @@
 
 #include "editor_commands.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
+#include "editor_facet_tooltip.h"
 #include "editor_session.h"
 #include "editor_theme.h"
 
 #include "imgui.h"
 
 #include <cfloat>
-#include <cstdio>
 
 namespace engine::editor {
 
@@ -63,8 +64,8 @@ const char *apply_typed_tag(const runtime::TagSetComponent &current,
     return nullptr;
   case runtime::TagSetAdd::InvalidTag:
     *out = current;
-    return "A tag is 1 to 31 bytes of letters (CJK, kana and Hangul "
-           "included), digits, '_', '-' or '.'.";
+    return "A tag takes letters, digits, '_', '-' and '.' but no spaces, and "
+           "at most 31 of them. A letter beyond A to Z counts as 2 or more.";
   case runtime::TagSetAdd::Full:
     *out = current;
     return "An entity carries at most 8 tags.";
@@ -75,30 +76,19 @@ const char *apply_typed_tag(const runtime::TagSetComponent &current,
 
 namespace {
 
-/// The entity's tags, each after the last on the row: a button that
-/// removes it while `editable`, its text otherwise. Returns whether any
-/// was drawn.
+/// The entity's tags as chips, which a click removes while `editable`.
+/// Returns whether any was drawn.
 bool draw_tag_chips(runtime::Entity entity,
                     const runtime::TagSetComponent &tags,
                     bool editable) noexcept {
   for (std::size_t i = 0U; i < tags.count; ++i) {
-    if (i > 0U) {
-      ImGui::SameLine();
-    }
-    if (!editable) {
-      ImGui::TextUnformatted(tags.tags[i]);
-      continue;
-    }
-    char button[runtime::TagSetComponent::kMaxTagLength + 8U] = {};
-    std::snprintf(button, sizeof(button), "%s  x", tags.tags[i]);
-    ImGui::PushID(static_cast<int>(i));
-    const bool removed = ImGui::SmallButton(button);
-    if (!removed && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-      ImGui::SetTooltip("Remove the tag; scripts find tagged entities with "
-                        "engine.find_entities_by_tag(\"%s\")",
-                        tags.tags[i]);
-    }
-    ImGui::PopID();
+    const bool removed = chip(tags.tags[i], i == 0U, editable);
+    show_item_tooltip(
+        editable ? "Remove the tag. Scripts find tagged entities with\n"
+                   "engine.find_entities_by_tag(\"%s\")"
+                 : "Scripts find tagged entities with\n"
+                   "engine.find_entities_by_tag(\"%s\")",
+        tags.tags[i]);
     if (removed) {
       runtime::TagSetComponent edited = tags;
       static_cast<void>(runtime::tag_set_remove(&edited, tags.tags[i]));
@@ -110,10 +100,20 @@ bool draw_tag_chips(runtime::Entity entity,
 }
 
 /// The field that adds a typed tag on Enter, keeping the keyboard so the
-/// next one goes straight in; a refused tag is named under the row.
+/// next one goes straight in, beside the last tag where the row has room to
+/// type one and under it where it has not; a refused tag is named under the
+/// row.
 void draw_add_tag_field(runtime::Entity entity,
                         const runtime::TagSetComponent &tags,
                         bool hasTags) noexcept {
+  if (tags.count > 0U) {
+    const float right =
+        ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const float gap = editor_px(6.0F);
+    if ((right - ImGui::GetItemRectMax().x - gap) >= editor_px(80.0F)) {
+      ImGui::SameLine(0.0F, gap);
+    }
+  }
   ImGui::SetNextItemWidth(-FLT_MIN);
   if (!ImGui::InputTextWithHint("##AddTag", "Add tag", g_edit.typed,
                                 sizeof(g_edit.typed),
@@ -149,18 +149,17 @@ void draw_entity_tags_row(runtime::Entity entity, bool editable) noexcept {
   }
   ImGui::PushID("EntityTags");
   // A property row: the label, then the tags and the field that adds one,
-  // each after the last on the row.
+  // whose further lines a group keeps in the value column.
   begin_property("Tags");
+  ImGui::BeginGroup();
   const bool any = draw_tag_chips(entity, tags, editable);
   if (editable) {
-    if (any) {
-      ImGui::SameLine();
-    }
     draw_add_tag_field(entity, tags, hasTags);
   } else if (!any) {
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("none");
+    ImGui::TextDisabled("None");
   }
+  ImGui::EndGroup();
   end_property();
   if (editable && (g_edit.problem != nullptr)) {
     ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s",

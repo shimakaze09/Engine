@@ -1,12 +1,15 @@
 // Implements the editor's Rendering panel: one property row per entry of
 // the renderer's settings table, each section on a card under its header,
 // reading and writing the cvar the entry names, so a setting the renderer
-// adds appears here with no editor change.
+// adds appears here with no editor change. A setting with no effect as the
+// others stand is greyed and says what it needs.
 
 #include "editor_panels_rendering.h"
 
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_widgets.h"
+#include "editor_panel_windows.h"
 #include "editor_session.h"
 #include "editor_symbols.h"
 
@@ -21,8 +24,6 @@ namespace engine::editor {
 
 namespace {
 
-constexpr const char *kShowRenderingCvar = "editor.show_rendering";
-
 /// The symbol a section of the renderer's settings is headed by; a
 /// section the editor has no symbol for takes the settings gear.
 Symbol section_symbol(const char *section) noexcept {
@@ -31,9 +32,9 @@ Symbol section_symbol(const char *section) noexcept {
     Symbol symbol;
   };
   constexpr SectionSymbol kSymbols[] = {
-      {"Fog", Symbol::Smooth},
+      {"Fog", Symbol::Fog},
       {"Exposure", Symbol::Sun},
-      {"Post", Symbol::Eye},
+      {"Effects", Symbol::Sliders},
       {"Lighting", Symbol::Bulb},
   };
   for (const SectionSymbol &entry : kSymbols) {
@@ -44,48 +45,48 @@ Symbol section_symbol(const char *section) noexcept {
   return Symbol::Gear;
 }
 
+/// A choice's drop-down, writing its cvar when another is chosen.
+void draw_choice(const renderer::RenderSettingEntry &entry) noexcept {
+  const char *current = core::cvar_get_string(entry.cvar, "");
+  int selected = -1;
+  for (std::size_t i = 0U; i < entry.choiceCount; ++i) {
+    if (std::strcmp(current, entry.choices[i]) == 0) {
+      selected = static_cast<int>(i);
+    }
+  }
+  const char *const *names =
+      (entry.choiceLabels != nullptr) ? entry.choiceLabels : entry.choices;
+  if (inspector_combo(entry.label, &selected, names,
+                      static_cast<int>(entry.choiceCount)) &&
+      (selected >= 0)) {
+    static_cast<void>(core::cvar_set_string(
+        entry.cvar, entry.choices[static_cast<std::size_t>(selected)]));
+  }
+}
+
 /// Draws one setting as a property row, writing its cvar when the author
-/// changes it, with the entry's tooltip on hover: a toggle as a switch, a
-/// slider as a track and a value box, a choice as a menu.
+/// changes it: a toggle as a switch, a slider as a track and a value box, a
+/// choice as a drop-down. Hovering it says what it does and, while it is
+/// greyed for having no effect, what it needs.
 void draw_setting(const renderer::RenderSettingEntry &entry) noexcept {
-  switch (entry.kind) {
-  case renderer::RenderSettingKind::Toggle: {
+  const bool applies = (entry.applies == nullptr) || entry.applies();
+  ImGui::BeginDisabled(!applies);
+  if (entry.kind == renderer::RenderSettingKind::Toggle) {
     bool value = core::cvar_get_bool(entry.cvar, false);
-    begin_property(entry.label);
-    if (toggle_switch(kPropertyValueId, &value)) {
+    if (switch_row(entry.label, &value)) {
       static_cast<void>(core::cvar_set_bool(entry.cvar, value));
     }
-    end_property();
-    break;
-  }
-  case renderer::RenderSettingKind::Slider: {
+  } else if (entry.kind == renderer::RenderSettingKind::Slider) {
     float value = core::cvar_get_float(entry.cvar, entry.minValue);
     if (inspector_slider_float(entry.label, &value, entry.minValue,
                                entry.maxValue, "%.3f")) {
       static_cast<void>(core::cvar_set_float(entry.cvar, value));
     }
-    break;
+  } else {
+    draw_choice(entry);
   }
-  case renderer::RenderSettingKind::Choice: {
-    const char *current = core::cvar_get_string(entry.cvar, "");
-    int selected = -1;
-    for (std::size_t i = 0U; i < entry.choiceCount; ++i) {
-      if (std::strcmp(current, entry.choices[i]) == 0) {
-        selected = static_cast<int>(i);
-      }
-    }
-    if (inspector_combo(entry.label, &selected, entry.choices,
-                        static_cast<int>(entry.choiceCount)) &&
-        (selected >= 0)) {
-      static_cast<void>(core::cvar_set_string(
-          entry.cvar, entry.choices[static_cast<std::size_t>(selected)]));
-    }
-    break;
-  }
-  }
-  if ((entry.tooltip[0] != '\0') && ImGui::IsItemHovered()) {
-    ImGui::SetTooltip("%s", entry.tooltip);
-  }
+  ImGui::EndDisabled();
+  explain_row(entry.tooltip, applies ? nullptr : entry.needs);
 }
 
 /// The settings from `first` that share its section, on one card under
@@ -109,31 +110,17 @@ std::size_t draw_section(const renderer::RenderSettingEntry *entries,
 
 } // namespace
 
-void register_rendering_panel_cvars() noexcept {
-  static_cast<void>(core::cvar_register_bool(
-      kShowRenderingCvar, false,
-      "Toggle the editor Rendering panel (Window menu)"));
-}
-
 void draw_rendering_panel() noexcept {
-  if (!core::cvar_get_bool(kShowRenderingCvar, false)) {
+  if (!begin_panel(EditorPanel::Rendering)) {
     return;
   }
-  bool open = true;
-  ImGui::SetNextWindowSize(ImVec2(editor_px(380.0F), editor_px(520.0F)),
-                           ImGuiCond_FirstUseEver);
-  if (ImGui::Begin("Rendering", &open)) {
-    std::size_t count = 0U;
-    const renderer::RenderSettingEntry *entries =
-        renderer::render_setting_entries(&count);
-    for (std::size_t i = 0U; i < count;) {
-      i = draw_section(entries, count, i);
-    }
+  std::size_t count = 0U;
+  const renderer::RenderSettingEntry *entries =
+      renderer::render_setting_entries(&count);
+  for (std::size_t i = 0U; i < count;) {
+    i = draw_section(entries, count, i);
   }
   ImGui::End();
-  if (!open) {
-    static_cast<void>(core::cvar_set_bool(kShowRenderingCvar, false));
-  }
 }
 
 } // namespace engine::editor

@@ -13,7 +13,8 @@
 // model of either. A path an agent's command names resolves through the
 // open project's content mount, or from the working directory (#1615), and
 // a file or folder has the one path its row is listed by however it is
-// named (#1620).
+// named (#1620). The folders a move picks from are listed by their project
+// paths, as a tree reads.
 
 #include "editor_asset_index.h"
 #include "editor_commands.h"
@@ -30,11 +31,15 @@
 #include "engine/runtime/service_registry.h"
 #include "engine/runtime/world.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <new>
+#include <span>
 #include <string>
 #include <system_error>
 
@@ -822,6 +827,41 @@ int check_asset_listed_path() {
   return finish(0);
 }
 
+/// EXPECTATION: the folders are listed by their paths in the project, the
+/// asset root first and each before what is in it, also beside one whose
+/// name sorts between them by its characters ("sub-old", since '-' comes
+/// before '/').
+int check_folder_list() {
+  char inner[1024] = {};
+  char beside[1024] = {};
+  if (!rebuild_scratch_tree() ||
+      !make_scratch_path("sub/inner", inner, sizeof(inner)) ||
+      !make_scratch_path("sub-old", beside, sizeof(beside))) {
+    return 1101;
+  }
+  std::error_code ec{};
+  std::filesystem::create_directories(inner, ec);
+  std::filesystem::create_directories(beside, ec);
+  if (ec || !rebuild_asset_index()) {
+    return 1102;
+  }
+  const std::span<const std::string> folders = asset_index_folders();
+  if (folders.empty() || (folders[0] != "assets")) {
+    return 1103;
+  }
+  // The scratch tree's own, with nothing between them.
+  const char *const expected[] = {"assets/engine_asset_index_test",
+                                  "assets/engine_asset_index_test/sub",
+                                  "assets/engine_asset_index_test/sub/inner",
+                                  "assets/engine_asset_index_test/sub-old"};
+  const auto first = std::find(folders.begin(), folders.end(), expected[0]);
+  if ((folders.end() - first) <
+      static_cast<std::ptrdiff_t>(std::size(expected))) {
+    return 1104;
+  }
+  return std::equal(std::begin(expected), std::end(expected), first) ? 0 : 1105;
+}
+
 /// Runs this executable or test program.
 /// EXPECTATION (#1401): the browser hides what the catalog hides. A '~'
 /// folder (the project template's kind), a dot-folder and a dot-file are
@@ -910,6 +950,7 @@ int main() {
        &check_hidden_content_is_not_indexed},
       {"check_agent_asset_os_path", &check_agent_asset_os_path},
       {"check_asset_listed_path", &check_asset_listed_path},
+      {"check_folder_list", &check_folder_list},
   };
 
   // The open-gate check saves and opens scenes, which adds them to the

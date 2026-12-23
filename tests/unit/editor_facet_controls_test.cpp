@@ -1,8 +1,9 @@
 // Verifies Facet's shared controls (editor/src/editor_facet_controls.h) on
 // headless ImGui frames: a symbol button reports a click only while it is
-// enabled; a section header starts in its default state, opens and closes
-// on a click, keeps that state per label, and still toggles with a label
-// too long to pad; a property row puts its label in the left column and
+// enabled, and fades with a region that is turned off; a section header
+// starts in its default state, opens and closes on a click, keeps that state
+// per label, and still toggles with a label too long to pad; a property row
+// puts its label in the left column and
 // its value from there to the row's end, and a "##" row only the value;
 // a window's rows line their values up behind its widest label, up to
 // half the row, so no label is cut short, and a label wider than that
@@ -15,7 +16,8 @@
 // its rows from both edges; a switch flips its value on a click and a dashed
 // button reports its click; and every component the Inspector can show and
 // every asset type the Assets panel lists has a symbol, a component's the same
-// one an entity with only that component shows.
+// one an entity with only that component shows; and the engine's icon fills
+// its own square on whole pixels, in the same colours whatever the accent.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -25,16 +27,22 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <initializer_list>
 #include <string>
+#include <vector>
 
 #include "../test_harness.h"
 #include "editor_component_registry.h"
 #include "editor_entity_symbol.h"
+#include "editor_facet_combos.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_menus.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_widgets.h"
 #include "editor_panels_inspector_generic.h"
 #include "editor_symbols.h"
@@ -121,7 +129,7 @@ bool click(ImVec2 at, const ProbeOptions &options,
 }
 
 void check_controls() noexcept {
-  // Longer than the header's padded label holds, so it is shown unpadded.
+  // Several times as long as the window is wide.
   std::string longLabel(300U, 'x');
   ProbeOptions options{};
   options.longLabel = longLabel.c_str();
@@ -147,6 +155,38 @@ void check_controls() noexcept {
   check(frame.longOpen, "a section with a long label opens by default");
   click(frame.longCenter, options, &frame);
   check(!frame.longOpen, "a section with a long label still toggles");
+  check(ImGui::FindWindowByName("Probe")->ScrollMax.x == 0.0F,
+        "and its label, cut, makes the window no wider");
+}
+
+/// How opaque a symbol button's symbol is drawn, up to 255, in a region
+/// that is on or turned off.
+unsigned symbol_opacity(bool regionOn) noexcept {
+  ImGui::NewFrame();
+  ImGui::Begin("Probe");
+  ImGui::BeginDisabled(!regionOn);
+  const ImDrawList *const list = ImGui::GetWindowDrawList();
+  const int first = list->VtxBuffer.Size;
+  SymbolButton button{};
+  button.id = "##faded";
+  button.symbol = Symbol::Gear;
+  static_cast<void>(symbol_button(button));
+  unsigned strongest = 0U;
+  for (int i = first; i < list->VtxBuffer.Size; ++i) {
+    const ImU32 color = list->VtxBuffer[i].col;
+    strongest = std::max(strongest, (color >> IM_COL32_A_SHIFT) & 0xFFU);
+  }
+  ImGui::EndDisabled();
+  ImGui::End();
+  ImGui::Render();
+  return strongest;
+}
+
+void check_symbol_fade() noexcept {
+  const auto faded = static_cast<unsigned>(
+      std::lround(ImGui::GetStyle().DisabledAlpha * 255.0F));
+  check((symbol_opacity(true) == 255U) && (symbol_opacity(false) == faded),
+        "a region turned off fades its symbol buttons as its text");
 }
 
 std::string nice(const char *name) {
@@ -353,8 +393,8 @@ void check_component_letters() noexcept {
   static_cast<void>(inspector_drag_float3("Offset", values, 0.1F, 0.0F, 0.0F));
   const ImVec2 threeMin = ImGui::GetItemRectMin();
   const ImVec2 threeMax = ImGui::GetItemRectMax();
-  static_cast<void>(
-      inspector_input_floats("Plane", values, 4, ComponentLetters::Xyzw));
+  static_cast<void>(inspector_drag_floats("Plane", values, 4,
+                                          ComponentLetters::Xyzw, DragRange{}));
   const ImVec2 fourMax = ImGui::GetItemRectMax();
   ImGui::End();
   ImGui::Render();
@@ -377,8 +417,8 @@ void check_narrow_fit() noexcept {
   const float right =
       ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
   float values[4] = {};
-  static_cast<void>(
-      inspector_input_floats("Plane", values, 4, ComponentLetters::Xyzw));
+  static_cast<void>(inspector_drag_floats("Plane", values, 4,
+                                          ComponentLetters::Xyzw, DragRange{}));
   const ImVec2 fourMax = ImGui::GetItemRectMax();
   ImGui::End();
   ImGui::Render();
@@ -654,6 +694,51 @@ void check_component_symbols() noexcept {
         "a Script section shows the scripted entity's symbol");
 }
 
+/// The vertices one icon put in the foreground list, on a frame of its own.
+std::vector<ImDrawVert> icon_vertices(ImVec2 at, float size) {
+  ImGui::NewFrame();
+  ImDrawList *list = ImGui::GetForegroundDrawList();
+  const int first = list->VtxBuffer.Size;
+  draw_app_icon(list, at, size);
+  std::vector<ImDrawVert> vertices(list->VtxBuffer.Data + first,
+                                   list->VtxBuffer.Data + list->VtxBuffer.Size);
+  ImGui::Render();
+  return vertices;
+}
+
+/// The icon's tile reaches the edges of its square, taken to whole pixels,
+/// plus the half pixel ImGui softens an edge over, and nothing leaves it;
+/// and another accent leaves its colours as they were.
+void check_app_icon() {
+  const std::vector<ImDrawVert> iris =
+      icon_vertices(ImVec2(10.3F, 20.6F), 23.8F);
+  ImVec2 min(FLT_MAX, FLT_MAX);
+  ImVec2 max(-FLT_MAX, -FLT_MAX);
+  for (const ImDrawVert &vertex : iris) {
+    min = ImMin(min, vertex.pos);
+    max = ImMax(max, vertex.pos);
+  }
+  // The corners' arcs come from ImGui's table of sines, which leaves their
+  // ends under a ten-thousandth of a pixel short of the square's edge.
+  const auto on = [](float value, float edge) noexcept {
+    return std::fabs(value - edge) < 1.0e-4F;
+  };
+  check(on(min.x, 9.5F) && on(min.y, 20.5F) && on(max.x, 34.5F) &&
+            on(max.y, 45.5F),
+        "the icon fills its square on whole pixels and stays in it");
+  static_cast<void>(engine::core::cvar_set_string("editor.accent", "ember"));
+  paint_editor_theme();
+  const std::vector<ImDrawVert> ember =
+      icon_vertices(ImVec2(10.3F, 20.6F), 23.8F);
+  static_cast<void>(engine::core::cvar_set_string("editor.accent", "iris"));
+  paint_editor_theme();
+  bool same = !iris.empty() && (iris.size() == ember.size());
+  for (std::size_t i = 0U; same && (i < iris.size()); ++i) {
+    same = iris[i].col == ember[i].col;
+  }
+  check(same, "the icon keeps its colours whatever the accent");
+}
+
 } // namespace
 
 int main() {
@@ -676,6 +761,7 @@ int main() {
   paint_editor_theme();
 
   check_controls();
+  check_symbol_fade();
   check_labels();
   check_property_rows();
   check_label_column();
@@ -688,6 +774,7 @@ int main() {
   check_component_symbols();
   check_combo();
   check_menu_item();
+  check_app_icon();
 
   ImGui::DestroyContext();
   engine::core::shutdown_cvars();

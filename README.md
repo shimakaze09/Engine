@@ -104,7 +104,7 @@ pinned commit; only SDL3 is looked up locally first.
 - `samples/island/`: the sample game, a project of its own: `island.project` and the scripts, scenes and content under its `assets/`, mounted at `assets/`
 - `engine_assets/`: the engine's own content (shaders and their cook manifest, editor fonts, the web shell, the bootstrap mesh), mounted at `engine/`
 - `tests/`: unit, integration, smoke, benchmark, and CMake configure-rejection tests
-- `tools/`: asset packer (glTF/GLB → `.mesh`, shader-manifest cook, `--init-meta`, `--move`), `engine_validate` content checker, Lua binding generator, content generators, audit gates and their self-tests, CI helpers
+- `tools/`: asset packer (glTF/GLB → `.mesh`, shader-manifest cook, `--init-meta`, `--move`), `engine_validate` content checker, the application icon's writer, Lua binding generator, content generators, audit gates and their self-tests, CI helpers
 - `docs/`: architecture invariants, product vision, decision records
 - `.claude/skills/`: the procedures agents and contributors follow
 - `.github/workflows/`: CI definitions
@@ -232,20 +232,27 @@ Run the app after build:
   build copies beside it (`engine_player_executable` runs the player bundle
   that way); the editor on Metal still awaits a Mac observation (#672).
 
+Both applications carry the engine's icon where their platform looks for
+one: in the `.exe`, in the bundle, and in the desktop entry
+(`engine_unit_app_gui_target`).
+
 The editor opens the project named on its command line, either the
 project's directory or its `.project` file (`engine_editor_app
 path/to/my_game`), on its startup scene. Started with none, as from a file
 manager, it shows the project hub, as Unity Hub and Godot's project manager
 do:
 - the projects opened recently (the first start lists the sample the build
-  copies beside it, `build/samples/island`); Open or double-click one. One
-  no longer found (moved, deleted, or on a drive that is not connected)
-  stays listed as Missing, with Open off, until you Remove it, as Unity Hub
-  and Godot's project manager keep one (`engine_unit_editor_project_hub`);
+  copies beside it, `build/samples/island`), each with when it was last
+  opened: click one to open it, or search them by name or location. One no
+  longer found (moved, deleted, or on a drive that is not connected) stays
+  listed as Missing until you choose Remove from List in its "..." menu, as
+  Unity Hub and Godot's project manager keep one
+  (`engine_unit_editor_project_hub`, `engine_unit_editor_recent_projects`);
 - **Open...** picks a `.project` file;
-- **New Project...** makes one from the empty 3D template (a camera and a
-  light, as Unity's 3D template holds, and no script) in a folder you pick,
-  and opens it.
+- **New Project** makes one from the empty 3D template (a camera and a
+  light, as Unity's 3D template holds, and no script), under the name and in
+  the folder you give it, and opens it;
+- **Samples** opens the sample that comes with the editor.
 
 The hub loads only what it shows, so it starts quickly: it opens no audio
 device, and its frames are its UI over a cleared window, the renderer
@@ -274,7 +281,9 @@ whose file changed on disk after the editor opened or last saved it (a
 teammate's pull, another tool). It stops with the file untouched and offers
 Overwrite, Reload or Save As (an asset: Overwrite or Reload from Disk), as
 Unity and Godot ask about an asset changed outside the editor. A file deleted
-in the meantime is simply written again (`engine_unit_editor_scene_document`,
+in the meantime is simply written again. Reloading an asset is an edit like
+any other: Undo brings back the unsaved changes it replaced
+(`engine_unit_editor_scene_document`, `engine_unit_editor_material_document`,
 `engine_unit_editor_material_edit`, `engine_unit_editor_particle_document`,
 `engine_unit_editor_post_profile_document`).
 
@@ -381,7 +390,15 @@ player reads its keys once a frame, which a recording cannot reproduce
 frame.png` saves the next presented frame and holds the next call until
 it is written, and `capture_report` says whether it was; a headless player
 has no rendering device and refuses it (`engine_player_mcp_capture_gpu`
-runs it in a window).
+runs it in a window). `pointer_click`, `pointer_move`, `pointer_drag` and
+`pointer_scroll` act at a pixel of that picture: `pointer_click 120 48
+right` right-clicks there, and a count of 2 after the button
+double-clicks. They reach the engine as a mouse's events do, one step a
+frame, and leave the mouse itself where it is; the next call waits until
+the window has had the frames to answer (`engine_unit_agent_pointer`).
+`key_press ESCAPE` or `key_press LCTRL S` presses keys in the window, and
+`key_type` types text into the field that has the keyboard, whether or not
+the window is in front (`engine_unit_agent_keyboard`).
 
 An agent edits the running World in the scene file's own JSON, naming each
 entity by the persistent id a saved scene keeps. `entities` lists them,
@@ -418,10 +435,12 @@ selection, and `selection` lists it by id and name
 The editor's menus are also reachable as commands
 (`engine_unit_editor_action_commands`):
 
-- `create cube` makes what GameObject > 3D Object > Cube makes: a mesh, a
+- `create cube` makes what Entity > 3D Object > Cube makes: a mesh, a
   collider and a name, at the Scene camera's focus, selected, as one undo
-  step. It returns the new entity's id. `create` also takes `empty`,
-  `camera` and every other primitive.
+  step. It returns the new entity's id. `create` takes everything that menu
+  makes by its name there: `empty`, the other shapes, `camera`, a light such
+  as `point_light`, an effect such as `particle_emitter` or `fog`, and
+  `audio_source` (`engine_unit_editor_entity_creations`).
 - `action edit.undo` runs an action by the stable id its row has in the
   action table, as the menu item does. `actions` lists the ids and whether
   each can run now.
@@ -430,9 +449,11 @@ The editor's menus are also reachable as commands
   Save As (`scene_open`, `scene_save`), Rename (`entity_set`), a Save
   with no file yet, and New Scene over unsaved changes. Exit is refused
   too, as `quit` is in the editor.
-- `action file.save` fails with the reason when it wrote nothing, because
-  the file changed outside the editor or cannot be written
-  (`engine_integration_editor_agent_scene`).
+- `action file.save` writes what Ctrl+S writes: the asset being edited while
+  its editor is in use and has unsaved changes, and otherwise the scene
+  (`engine_unit_editor_asset_editors`). It fails with the reason when it
+  wrote nothing, because the file changed outside the editor or cannot be
+  written (`engine_integration_editor_agent_scene`).
 `scenes`
 lists the scenes the project's document names, in its order, the startup
 scene marked `(startup)` (`engine_player_mcp_scenes`).
@@ -447,17 +468,19 @@ as it was before Play. A device failure exits with code 4
 
 While a scene has unsaved changes the editor also copies it every five minutes
 to `Autosave/` in the same directory, never over the scene's file, as Unreal
-autosaves; Edit > Preferences sets the interval, or 0 for off. When the editor
-next opens a project after a crash, a kill or a fatal error, it offers the last
-copy before the startup scene loads: **Recover** opens it as the scene, unsaved,
-so Save replaces the file; **Inspect** opens it untitled; **Discard** opens the
-project as usual (`engine_unit_editor_autosave`).
+autosaves; Edit > Preferences > Scene sets the interval, or 0 for off. When
+the editor next opens a project after a crash, a kill or a fatal error, it
+offers the last copy before the startup scene loads: **Recover** opens it as
+the scene, unsaved, so Save replaces the file; **Inspect** opens it untitled;
+**Discard** opens the project as usual (`engine_unit_editor_autosave`).
 
 The editor's look is Facet: a dark or a light theme and an accent colour
 (Iris, Ocean, Jade or Ember), chosen under Edit > Preferences > Appearance, with
 `set editor.theme light` and `set editor.accent jade` at the console. The
 change applies on the next frame and is kept with the layout
-(`engine_unit_editor_theme`).
+(`engine_unit_editor_theme`). Interface Scale on the same page, or `set
+editor.ui_scale 1.25`, sizes the text, the controls and the panels over the
+scale the display is set to (`engine_unit_editor_panel_windows`).
 
 F9, the Game view's Screenshot button, Edit > Take Screenshot or the
 `screenshot` console command saves what the Game view shows as a PNG under
@@ -484,14 +507,22 @@ cook's record that ties them, never the file names; a search or a type filter
 lists the parts flat, and a mesh's cooked collision hull is hidden
 (`engine_unit_editor_assets_panel`).
 
+Create, on a right-click in the Assets panel or on the "+" of its toolbar,
+makes a folder, a scene, a Lua script, a material, a Particle System or a Post
+Profile in the folder shown, asking for its name first; `asset_create
+particle_system assets/effects/fire` makes the same for an agent and returns
+the new asset's path (`engine_unit_editor_asset_create`,
+`engine_unit_editor_asset_menus`).
+
 Selecting an asset or folder in the Assets panel makes it the selection, as
 in Unity: the entity selection clears and the Inspector shows the asset, with
-its name, type and project path, its Import Settings, a model's Contents and
-its Labels; selecting an entity clears it again
-(`engine_unit_editor_assets_panel`). Assets can be labelled, as Unity's Asset
-Labels are: type a label into the Inspector's Labels section and press Enter;
-its button removes it. A cooked output keeps no labels of its own, so it has
-no Labels section.
+its name, type and project path, what can be done with it (Open, Place in
+Scene, Preview for a sound, Reimport), its Import Settings, a model's Contents
+and its Labels; selecting an entity clears it again
+(`engine_unit_editor_assets_panel`, `engine_unit_editor_asset_details`).
+Assets can be labelled, as Unity's Asset Labels are: type a label into the
+Inspector's Labels section and press Enter; the cross on a label removes it. A
+cooked output keeps no labels of its own, so it has no Labels section.
 Labels are kept in the asset's `.meta` sidecar, so they are committed with the
 project, and `l:<label>` in the Assets search keeps the assets carrying it
 (`l:env rock` also needs "rock" in the name).
@@ -591,7 +622,8 @@ save, one entry per OS and configuration:
   timing, error handling, portable fopen, duplicate primitives, asset
   metadata paths, asset identity, shader variants, document references, array value-initialization)
 - `clang-tidy` with warnings-as-errors
-- ASAN/UBSAN and TSAN sanitizer lanes
+- ASAN/UBSAN and TSAN sanitizer lanes, which build and run the unit suites
+  (`cmake --build build --target engine_unit_tests`)
 - Coverage with a minimum-threshold gate
 - Benchmark runs gated against `tests/benchmark/perf_baseline.json`
 - A final quality gate that requires all of the above
@@ -715,11 +747,12 @@ names each persistent component by its scene key
 
 An entity runs up to eight behaviours, each a script, as a Unity
 GameObject carries several MonoBehaviours. The Script section in the
-Inspector lists them. Each one has an Enabled box, its script path, Up,
-Down and Remove buttons, and its property fields, and Add Behaviour
-appends another. Add, remove and reorder are each one undo step that keeps
-every property value with its script
-(`engine_unit_editor_script_properties`).
+Inspector lists them. Each one has its script, an Enabled switch and its
+property fields, and, once there are two or more, a menu beside its name with
+Move Up, Move Down and Remove Behaviour; Add Behaviour appends another. Add,
+remove and reorder are each one undo step that keeps every property value
+with its script (`engine_unit_editor_script_properties`,
+`engine_unit_editor_script_behaviour_rows`).
 
 - **Lifecycle.** Each behaviour begins, ticks and ends on its own, in list
   order (`engine_integration_script_behaviours`).
@@ -783,8 +816,9 @@ end
     change it.
   - A changed value is highlighted and its right-click menu offers Reset
     to Default.
-  - A value the script no longer declares is kept and listed with Remove,
-    never dropped (`engine_unit_world_script_properties`).
+  - A value the script no longer declares is kept, never dropped, and
+    listed under the script's fields with a button that removes it
+    (`engine_unit_world_script_properties`, `engine_unit_editor_item_lists`).
 - **Reading in Lua.** `engine.get_property` keeps Lua's integer or float
   subtype, returns a vec3 as an `engine.vec3` and a color as a table with
   `r`, `g`, `b` and `a` (`engine_integration_lua_script_properties`).
@@ -983,8 +1017,8 @@ of these: `engine.set_render_layers(e, mask)`, `set_cast_shadows(e, on)`,
 an integer of 32 bits (`engine_integration_lua_render_layers`). A project
 names its render layers in Edit > Project Settings... > Rendering, as
 Godot's `layer_names/3d_render` do, apart from its collision layers; the
-names only label the bits, and the Inspector's render layer and culling
-mask checkboxes show them (`engine_unit_project_document`,
+names only label the bits, and the Inspector's Render Layers and Culling
+Mask menus list the layers by them (`engine_unit_project_document`,
 `engine_unit_editor_project_settings`).
 
 A camera's **Overlay Layers**, none by default, are drawn over its
@@ -1059,8 +1093,9 @@ velocity (`engine_integration_render_prep_scatter`,
 `engine_integration_mesh_scatter_gpu`, `engine_unit_mesh_scatter`).
 
 A camera's image is finished by its **Post Profile** (a `.postprofile`
-asset, picked in the Camera's Inspector and edited in the Post Profile
-Editor, which opening one in the Assets panel or Edit Post Profile... on
+asset, made with Create > Post Profile in the Assets panel, picked in the
+Camera's Inspector and edited in the Post Profile Editor, which opening one
+in the Assets panel or Edit Post Profile... on
 the Camera opens, a document of its own with its own undo and Save, as
 the Particle System Editor is; a camera uses the saved profile from the
 next Play), as a Unity camera's volume profile finishes its image: the display transform (`reinhard`, `aces`,
@@ -1105,12 +1140,15 @@ height fog lying below Base Height and thinning upward by Falloff, both
 in its Color. The first Fog in the scene fogs every view of it, the
 reflection probes' and scene captures' included, and a scene without one
 has no fog, whatever the process's settings. The Rendering panel's Fog
-section is a debug override: its Fog source is `scene` by default,
-`cvars` draws the `r_fog_*` and `r_height_fog_*` settings below it
-instead, and `off` draws none (`engine_integration_scene_fog_gpu`,
-`engine_unit_scene_fog`). The sample's playable scenes carry a Fog;
-the startup scene and the empty project template, like Unity's empty 3D
-template, and the shading-models scene do not.
+section is a debug override: its Source is Fog Component by default (`set
+r_fog_source scene`), These Settings (`cvars`) draws the `r_fog_*` and
+`r_height_fog_*` settings below it instead, and None (`off`) draws none; a
+setting the chosen Source or Distance Fog does not use is greyed, and says on
+hover what would use it (`engine_integration_scene_fog_gpu`,
+`engine_unit_scene_fog`, `engine_unit_editor_rendering_panel`). The sample's
+playable scenes carry a Fog; the startup scene and the empty project
+template, like Unity's empty 3D template, and the shading-models scene do
+not.
 
 A Post Profile can also give its camera a **depth of field**, as a
 physical lens does: a focus distance in metres, an f-number and a focal
@@ -1180,7 +1218,7 @@ than their bounds (`engine_unit_tri_mesh`, `engine_unit_tri_mesh_collision`,
 `engine_integration_tri_mesh_pipeline`, which also holds the state hash
 equal at 1, 2 and 8 workers).
 
-A collider marked **Is Trigger** (the Inspector, or
+A collider marked **Trigger** (the Inspector, or
 `engine.set_trigger(e, true)`; `engine.is_trigger(e)` reads it) reports
 overlaps instead of colliding, as Unity's triggers and Godot's areas do.
 Bodies pass through it, it adds no mass to its body, and raycasts, sweeps
@@ -1209,7 +1247,8 @@ Physics (Godot's layer names, Unity's Layer Collision Matrix); the names
 only label the bits, so naming or renaming a layer changes no scene. Two
 colliders collide when each one's layer is in the other's mask and the
 matrix lets their layers meet; triggers follow the same rule. The
-Inspector labels the layer and mask checkboxes with the project's names.
+Inspector's Collision Layer and Collides With menus list the layers by the
+project's names.
 From Lua, `engine.layer_mask("Player", "Enemy")` returns the mask of the
 named layers (Unity's `LayerMask.GetMask`; an unknown name is an error,
 never a mask that means every layer), `engine.layer_bit(name)` the bit
@@ -1325,8 +1364,10 @@ waits for the reload to commit like any audio call
 `playing`, `paused` or `stopped` (`engine_player_mcp_audio_source`). In
 the editor, a selected source's Preview button auditions its sound, flat
 at its Volume, Pitch, Loop and Bus, until Stop, another selection or Play
-ends it (`engine_unit_editor_audio_preview`); an agent previews with
-`audio_preview <id> [true|false]`. The Scene view draws a spatial source's
+ends it, and a sound selected in the Assets panel has a Preview button of its
+own, which plays it once (`engine_unit_editor_audio_preview`); an agent
+previews with `audio_preview <id> [true|false]` and
+`sound_preview <path> [true|false]`. The Scene view draws a spatial source's
 attenuation as two spheres: Min Distance, within which it plays at full
 volume, and the distance where it has fallen to a tenth of that, by the
 mixer's own model (`engine_unit_editor_audio_gizmo`).
@@ -1353,19 +1394,20 @@ scene's surfaces and before post-processing (#618 tracks GPU simulation).
   destroying the emitter, changing its asset or replacing the scene frees
   its particles, and an asset that names nothing catalogued is named once
   in the log (`engine_unit_particle_emitters`).
-- **The editor.** Opening a Particle System in the Assets panel, or Edit
-  Particle System... on an emitter, opens it in the Particle System
-  Editor: every field in Emission, Shape, Motion, Colour over Life (a
-  gradient bar over its keys), Size over Life (the curve plotted over its
-  keys), Rendering and Collision sections, each kept in its range as it is
-  edited; and a preview of the asset simulated as it is edited, from the
-  front, framed to what its particles span, which starts over at each
-  edit and pauses or restarts on its buttons. The asset is a document of
-  its own, as a material is: its own undo history, which Edit > Undo
-  reaches while its panel was last focused, one step per drag; Save and
-  Reload from Disk; and closing it, opening another or quitting with it
-  unsaved asks first (`engine_unit_editor_particle_document`). Play loads
-  the saved file.
+- **The editor.** Create > Particle System in the Assets panel makes one.
+  Opening it there, or Edit Particle System... on an emitter, opens it in
+  the Particle System Editor: every field in Emission, Shape, Motion, Color
+  over Life (a gradient bar over its keys), Size over Life (the curve
+  plotted over its keys), Rendering and Collision sections, each kept in its
+  range as it is edited; and a preview of the asset simulated as it is
+  edited, from the front, framed to what its particles span, which starts
+  over at each edit and pauses or restarts on its buttons. The asset is a
+  document of its own, as a material is: its own undo history, which Edit >
+  Undo reaches while its panel was last focused, one step per drag; Save,
+  which Ctrl+S does too while its editor is in use, and Reload from Disk; and
+  closing it, opening another or quitting with it unsaved asks first
+  (`engine_unit_editor_particle_document`,
+  `engine_unit_editor_asset_editors`). Play loads the saved file.
 - **Drawing.** Each particle is a quad facing the camera, its size wide
   and turned by its rotation, showing its texture sheet cell, or a soft
   round dot when the asset names no texture; a texture loads once per
@@ -1452,7 +1494,7 @@ slot until the game next saves it, which moves it aside to
 x y z when given while keeping the prefab's rotation and scale; anything
 but three finite numbers refuses the command (`engine_integration_sandbox`). It changes the running game, so the
 editor's Log runs it only in Play; in Edit mode it is refused, since the
-entity would bypass undo and the unsaved-changes prompt: use the Create
+entity would bypass undo and the unsaved-changes prompt: use the Entity
 menu or drag the prefab in instead (`engine_unit_editor_console_commands`).
 A prefab, a cooked mesh or a model dragged from the Assets panel into the
 Scene view lands on what the cursor points at (the ground when nothing),
@@ -1526,9 +1568,9 @@ The scripting surface is still evolving. Some APIs are generated from annotated 
 
 ## Assets and mesh conversion
 
-Selecting a model source also lists its Contents in the Inspector: every mesh and primitive the file holds, with its material, and what the cook made of each, the cooked `.mesh` or why it made none, and the model prefab. The cook records this in the primary output's `.cookmeta` for a source of more than one primitive (`engine_integration_asset_packer_source_contents`, `engine_unit_source_contents`), since the editor cannot read a model format itself; it is read once per selection, and `import_contents <path>` prints it for an agent (`engine_unit_editor_import_contents`).
+Selecting a model source also lists its Contents in the Inspector: every mesh and primitive the file holds beside the cooked `.mesh` the cook made of it, or "Not imported", with its material and the reason on hover, and the model prefab. The cook records this in the primary output's `.cookmeta` for a source of more than one primitive (`engine_integration_asset_packer_source_contents`, `engine_unit_source_contents`), since the editor cannot read a model format itself; it is read once per selection, and `import_contents <path>` prints it for an agent (`engine_unit_editor_import_contents`).
 
-Selecting a mesh, texture or sound source shows its Import Settings in the Inspector, saved to the source's `.meta` as they are edited, as Unity's importer inspector does. A mesh's (mesh and primitive index, scale, up axis, generated normals, and Import All Primitives) are part of its cook, and its Reimport button cooks it again with them: the editor runs the asset packer it ships beside itself (or the one `ENGINE_ASSET_PACKER` names) in the background, a mesh in use reloads once the cook's stamp changes, and a cook that fails keeps the previous output and mesh and shows the packer's message. A source cooked for the first time is in the catalog as soon as its cook succeeds, so it can be placed without reopening the project. A `.surface` has the same Reimport button; the packer compiles it with the shader compiler the build puts beside it, in `shader_tools/`, and an editor built without one (`ENGINE_BGFX_SHADERC=OFF`) refuses the cook and says so (`engine_unit_editor_assets_panel`, `engine_integration_editor_surface_cook`). `asset_reimport <path>` queues the same cook for an agent and returns a job id, and `asset_reimport_status <job>` returns `queued`, `running`, `succeeded` or `failed` with the packer's output (`engine_integration_editor_reimport`). A cooked mesh in use also reloads when a command-line cook changes its stamp (`engine_integration_pipeline_mesh_hot_reload`). `asset_packer --move <from> <to>` moves a source to another folder with its `.meta`, its thumbnails and everything cooked from it, or a folder whole, so references by GUID still resolve and the next cook is skipped as up to date. Given a new name in the same folder, it renames a source instead: the source, its `.meta` and its thumbnails take the name, and since the cooked outputs are named after the source, it cooks the source again under the new name, each output keeping its identity, before removing the old cooked set; a rename whose cook fails changes nothing, and one that changes the extension, or moves and renames at once, is refused. A source's parts with no `.meta` of their own, such as the `.bin` a glTF reads, move with it, and it refuses, changing nothing, a move that would part a source from a file it reads that has its own `.meta` (`engine_integration_asset_packer_move`, decision 0031). A `.surface` moves with its cooked set from `bgfx/cooked/` beside it, its stamp naming the engine shaders again from the new folder, so it is up to date where it lands; renaming one cooks it again, which on the command line needs the toolchain flags its cook takes passed to `--move` (`engine_integration_asset_packer_surface`). In the editor, an asset's or folder's **Move To...** and **Rename...** in the Content Browser, or `asset_move <from> <to>` for an agent, run that move or rename and keep every moved asset's id for the session, so a placed mesh keeps serving and a reimport at its new path reaches it (`engine_integration_editor_asset_rename` for a rename). A material keeps drawing through a surface moved or renamed there, and follows each later cook of it at its new path (`engine_integration_editor_surface_gpu`). A move waits for a reimport that is running, and one still queued cooks the source where the move put it (`engine_integration_editor_surface_cook`). The scenes, prefabs, materials and controllers that name a moved script, controller or clip by its path, and the project file's scenes and main script, are rewritten to the new path with every other byte kept; an open scene that names one is saved first if it has unsaved changes and reopened after, and a move that cannot write a document puts everything back. Lua code that names a path is not rewritten (`engine_integration_editor_asset_move`, `engine_unit_asset_references`). An open material, Particle System or Post Profile stays open with its unsaved changes and saves to the moved file, and the selection, the Assets panel's folders and Recent Scenes follow the move (`engine_integration_editor_open_asset_move`). A texture's are applied when it loads: Color Space (Auto leaves it to the material slot, sRGB for base colour and emissive and linear for data maps; sRGB or Linear says what the file holds whatever samples it), Generate Mip Maps, Filter (Linear, or Nearest for pixel art) and Wrap (Repeat or Clamp). Editing them reloads the texture (`engine_unit_texture_loader_handles`, `engine_unit_editor_import_settings`). The `r_anisotropic_filtering` cvar, off by default, samples every mipmapped, non-nearest content texture anisotropically at the device's highest level, so a floor seen at a grazing angle stays sharp; it applies to textures loaded after it changes (`engine_unit_texture_loader_handles`, `engine_unit_render_device_bgfx`). A sound's are applied when `load_sound` decodes it: Sample Rate (Preserve keeps the file's, or 8,000 to 192,000 Hz resamples it) and Force To Mono, each shrinking the memory the decoded sound holds; they take effect the next time the sound loads, and `play_music` streams the file as it is (`engine_unit_audio_import_settings`). Selecting a folder shows the settings it sets for every asset below it, one block per type, each switched on by its Mesh, Texture or Audio Settings switch; an asset with no block of its own takes the nearest enclosing folder's, up to the project root, and its Import Settings say which folder they come from. Editing them gives the asset its own block, whole, and Revert to Inherited drops it again. A folder edit reloads the textures, and recooks the meshes, it configures (`engine_unit_import_settings_resolve`, `engine_unit_editor_import_settings`, `engine_integration_asset_packer_folder_settings`). Other asset types have no import settings yet.
+Selecting a mesh, texture or sound source shows its Import Settings in the Inspector, saved to the source's `.meta` as they are edited, as Unity's importer inspector does. A mesh's (mesh and primitive index, scale, up axis, generated normals, and Import All Primitives) are part of its cook, and its Reimport button cooks it again with them: the editor runs the asset packer it ships beside itself (or the one `ENGINE_ASSET_PACKER` names) in the background, a mesh in use reloads once the cook's stamp changes, and a cook that fails keeps the previous output and mesh and shows the packer's message. A source cooked for the first time is in the catalog as soon as its cook succeeds, so it can be placed without reopening the project. A `.surface` has the same Reimport button; the packer compiles it with the shader compiler the build puts beside it, in `shader_tools/`, and an editor built without one (`ENGINE_BGFX_SHADERC=OFF`) refuses the cook and says so (`engine_unit_editor_assets_panel`, `engine_integration_editor_surface_cook`). `asset_reimport <path>` queues the same cook for an agent and returns a job id, and `asset_reimport_status <job>` returns `queued`, `running`, `succeeded` or `failed` with the packer's output (`engine_integration_editor_reimport`). A cooked mesh in use also reloads when a command-line cook changes its stamp (`engine_integration_pipeline_mesh_hot_reload`). `asset_packer --move <from> <to>` moves a source to another folder with its `.meta`, its thumbnails and everything cooked from it, or a folder whole, so references by GUID still resolve and the next cook is skipped as up to date. Given a new name in the same folder, it renames a source instead: the source, its `.meta` and its thumbnails take the name, and since the cooked outputs are named after the source, it cooks the source again under the new name, each output keeping its identity, before removing the old cooked set; a rename whose cook fails changes nothing, and one that changes the extension, or moves and renames at once, is refused. A source's parts with no `.meta` of their own, such as the `.bin` a glTF reads, move with it, and it refuses, changing nothing, a move that would part a source from a file it reads that has its own `.meta` (`engine_integration_asset_packer_move`, decision 0031). A `.surface` moves with its cooked set from `bgfx/cooked/` beside it, its stamp naming the engine shaders again from the new folder, so it is up to date where it lands; renaming one cooks it again, which on the command line needs the toolchain flags its cook takes passed to `--move` (`engine_integration_asset_packer_surface`). In the editor, an asset's or folder's **Move To...**, which lists the project's folders to choose from, and **Rename...** in the Assets panel, or `asset_move <from> <to>` for an agent, run that move or rename and keep every moved asset's id for the session, so a placed mesh keeps serving and a reimport at its new path reaches it (`engine_integration_editor_asset_rename` for a rename). A material keeps drawing through a surface moved or renamed there, and follows each later cook of it at its new path (`engine_integration_editor_surface_gpu`). A move waits for a reimport that is running, and one still queued cooks the source where the move put it (`engine_integration_editor_surface_cook`). The scenes, prefabs, materials and controllers that name a moved script, controller or clip by its path, and the project file's scenes and main script, are rewritten to the new path with every other byte kept; an open scene that names one is saved first if it has unsaved changes and reopened after, and a move that cannot write a document puts everything back. Lua code that names a path is not rewritten (`engine_integration_editor_asset_move`, `engine_unit_asset_references`). An open material, Particle System or Post Profile stays open with its unsaved changes and saves to the moved file, and the selection, the Assets panel's folders and Recent Scenes follow the move (`engine_integration_editor_open_asset_move`). A texture's are applied when it loads: Color Space (Auto leaves it to the material slot, sRGB for base colour and emissive and linear for data maps; sRGB or Linear says what the file holds whatever samples it), Generate Mip Maps, Filter (Linear, or Nearest for pixel art) and Wrap (Repeat or Clamp). Editing them reloads the texture (`engine_unit_texture_loader_handles`, `engine_unit_editor_import_settings`). The `r_anisotropic_filtering` cvar, off by default, samples every mipmapped, non-nearest content texture anisotropically at the device's highest level, so a floor seen at a grazing angle stays sharp; it applies to textures loaded after it changes (`engine_unit_texture_loader_handles`, `engine_unit_render_device_bgfx`). A sound's are applied when `load_sound` decodes it: Sample Rate (Preserve keeps the file's, or 8,000 to 192,000 Hz resamples it) and Force To Mono, each shrinking the memory the decoded sound holds; they take effect the next time the sound loads, and `play_music` streams the file as it is (`engine_unit_audio_import_settings`). Selecting a folder shows the settings it sets for every asset below it, one block per type, each switched on by its Mesh, Texture or Audio Settings switch; an asset with no block of its own takes the nearest enclosing folder's, up to the project root, and its Import Settings say which folder they come from. Editing them gives the asset its own block, whole, and Revert to Inherited drops it again. A folder edit reloads the textures, and recooks the meshes, it configures (`engine_unit_import_settings_resolve`, `engine_unit_editor_import_settings`, `engine_integration_asset_packer_folder_settings`). Other asset types have no import settings yet.
 
 The runtime mounts the open project's content root at `assets/` and the engine's own content from `engine_assets/` at `engine/` (`EngineConfig::assetRoot` and `engineRoot`). `engine::open_project` sets the content root from the project document. A project's packages, the add-ons it depends on (Unity's packages, Godot's addons), are listed in its `.project` document as `"dependencies": [{"name": "ui_kit", "source": "packages/ui_kit"}]`; each lives in the project's `packages/<name>/` folder, is mounted at `packages/<name>/` and catalogued like the project's own content, so its assets are referenced and its scripts loaded by those paths (`engine_integration_project_open`). A package asset that claims another's identity is reported by path at startup (`engine_unit_asset_catalog`). The Assets panel does not list packages yet (#759). The engine's content is found through `ENGINE_ROOT`, then beside the executable (for a macOS `.app`, inside the bundle and then beside it; `engine_unit_app_content`), then in the working directory, unless the config names it; Building the editor or the player copies it, with its cooked shaders, and the sample project into the build output, and building the editor builds the packer and shader compiler it cooks with, so an IDE that builds only its launch target still gets them (`cmake_configure_engine_editor_app_builds_its_content`); a file deleted from either source is removed from its copy by the next build, while a file only the copy holds, such as one the editor saved there, is kept (`cmake_configure_sync_tree_removes_deleted_files`); bootstrap refuses an engine root that is not there and names where it looked.
 

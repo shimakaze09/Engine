@@ -58,4 +58,9 @@ runtime::Entity
 execute_asset_instantiate(const AssetPlacePayload &asset,
                           const EntitySpawnPlacement &placement) noexcept;
 
+/// Places `entry` as execute_asset_instantiate does, on the ground under
+/// the Scene camera's focus, for an asset placed without being dragged
+/// anywhere. Returns the new entity, or kInvalidEntity.
+runtime::Entity execute_asset_place(const AssetIndexEntry &entry) noexcept;
+
 } // namespace engine::editor

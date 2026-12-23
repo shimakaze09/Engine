@@ -84,6 +84,7 @@ endif()
 engine_add_module_library(engine_core
     SOURCES
     src/app_content.cpp
+    src/app_icon.cpp
     src/asset_identity.cpp
     src/assertion.cpp
     src/bootstrap.cpp
@@ -125,12 +126,15 @@ engine_add_module_library(engine_core
     src/mcp_stdio.cpp
     src/platform.cpp
     src/platform_cursor.cpp
+    src/platform_desktop.cpp
     src/game_cursor.cpp
     src/platform_file_dialogs.cpp
     src/platform_process.cpp
     ${ENGINE_CORE_PROCESS_SOURCE}
     src/platform_splash.cpp
+    src/platform_synthetic_input.cpp
     src/platform_window_frame.cpp
+    src/platform_window_icon.cpp
     ${ENGINE_CORE_PLATFORM_OS_SOURCE}
     ${ENGINE_CORE_SOCKET_SOURCE}
     ${ENGINE_CORE_FRAME_OS_SOURCE}

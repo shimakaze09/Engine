@@ -27,9 +27,11 @@ struct ParticlePreview final {
   bool playing = true;
   /// The buffer changed since the pool last started.
   bool restartPending = true;
-  /// Half the height the preview shows, in metres, eased toward what the
-  /// particles span so the view neither jumps nor clips them.
+  /// Half the height the preview shows and how far above the emitter its
+  /// middle is, in metres, both eased toward what the particles and the
+  /// emitter span, so the view neither jumps nor clips them.
   float viewExtent = 1.0F;
+  float viewCentre = 0.0F;
 };
 
 /// The Particle System editor's state: a value document of the asset
@@ -84,8 +86,8 @@ void particle_editor_prompt_choose_cancel(ParticleEditorState &state) noexcept;
 /// diskConflict, unless `overwrite`). False, the file untouched and
 /// lastSaveError set, on refusal, an invalid buffer or a failed write.
 bool save_particle_editor(ParticleEditorState &state, bool overwrite) noexcept;
-/// Re-reads the file over the buffer; false, changing nothing, when it
-/// will not load.
+/// Re-reads the file over the buffer as one undoable edit; false, with
+/// lastSaveError set and nothing else changed, when it will not load.
 bool reload_particle_editor_from_disk(ParticleEditorState &state) noexcept;
 
 /// Records the panel's frame: `beforeFrame` is the buffer before any widget

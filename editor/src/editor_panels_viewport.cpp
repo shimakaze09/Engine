@@ -5,25 +5,29 @@
 #include "editor_panels_viewport.h"
 
 #include "editor_asset_place.h"
+#include "editor_audio_gizmo.h"
 #include "editor_collider_gizmo.h"
 #include "editor_commands.h"
+#include "editor_entity_creations.h"
 #include "editor_entity_menus.h"
+#include "editor_entity_symbol.h"
+#include "editor_facet_menus.h"
+#include "editor_facet_tooltip.h"
 #include "editor_grid.h"
-#include "editor_audio_gizmo.h"
 #include "editor_light_gizmos.h"
+#include "editor_panel_windows.h"
 #include "editor_panels_diagnostics.h"
 #include "editor_play_recording.h"
 #include "editor_play_recording_menu.h"
+#include "editor_scene_overlays.h"
 #include "editor_scene_query.h"
+#include "editor_scene_view_camera.h"
 #include "editor_screenshot.h"
 #include "editor_session.h"
 #include "editor_shortcuts.h"
+#include "editor_theme.h"
 #include "editor_transform_util.h"
 #include "editor_view_drag.h"
-#include "editor_theme.h"
-#include "editor_scene_overlays.h"
-#include "editor_scene_view_camera.h"
-#include "editor_entity_symbol.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -522,15 +526,11 @@ void accept_scene_view_drop(ImVec2 imagePos, ImVec2 imageSize) noexcept {
 } // namespace
 
 void draw_scene_viewport_panel() noexcept {
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0F, 0.0F));
-  const bool visible = ImGui::Begin(kSceneViewWindow);
-  ImGui::PopStyleVar();
-
+  const bool visible = begin_panel(EditorPanel::Scene);
   editor_session().sceneViewShown = visible;
   if (!visible) {
     // A drag cannot outlive the view it turns.
     cancel_view_drag(editor_session().sceneDrag);
-    ImGui::End();
     return;
   }
 
@@ -696,8 +696,9 @@ void draw_scene_viewport_panel() noexcept {
           std::fmin(std::fmax(clickSession.scenePressPos.y, io.MousePos.y),
                     cursorScreenPos.y + regionSize.y));
       ImDrawList *drawList = ImGui::GetWindowDrawList();
-      drawList->AddRectFilled(lo, hi, IM_COL32(90, 150, 255, 40));
-      drawList->AddRect(lo, hi, IM_COL32(90, 150, 255, 200));
+      const AccentColors accent = current_accent_colors();
+      drawList->AddRectFilled(lo, hi, theme_color_u32(accent.soft));
+      drawList->AddRect(lo, hi, theme_color_u32(accent.base));
     }
     if (clickSession.scenePressPending &&
         ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
@@ -725,41 +726,48 @@ void draw_scene_viewport_panel() noexcept {
 namespace {
 
 /// The Game view's own toolbar row above its image, as Unity's Game view
-/// has one: the Take Screenshot button. Its tooltip is not drawn in the
-/// frame a screenshot is taken, where it could overlap the image.
+/// has one: the Take Screenshot button, with the same room over and under
+/// it. The cursor is left where the image starts. Its tooltip is not drawn
+/// in the frame a screenshot is taken, where it could overlap the image.
 void draw_game_view_toolbar(bool capturing) noexcept {
   // Offset from where the content starts: a docked window's origin lies
   // under its tab bar.
-  const ImGuiStyle &style = ImGui::GetStyle();
-  ImGui::SetCursorPos(
-      ImVec2(ImGui::GetCursorPosX() + style.ItemSpacing.x,
-             ImGui::GetCursorPosY() + (style.ItemSpacing.y * 0.5F)));
+  const ImVec2 start = ImGui::GetCursorPos();
+  // Whole pixels, so the image under the row lies on them.
+  const float room = std::round(editor_px(4.0F));
+  const float height = ImGui::GetFrameHeight() + (room * 2.0F);
+  // The row counts as content by itself: a panel no taller than it draws
+  // nothing under it, and ImGui refuses a cursor moved past the content.
+  ImGui::Dummy(ImVec2(0.0F, height));
+  ImGui::SetCursorPos(ImVec2(start.x + room, start.y + room));
   const bool enabled = editor_action_enabled(EditorAction::Screenshot);
   ImGui::BeginDisabled(!enabled);
-  if (ImGui::SmallButton("Screenshot")) {
+  if (ImGui::Button("Screenshot")) {
     static_cast<void>(run_editor_action(EditorAction::Screenshot));
   }
   ImGui::EndDisabled();
   if (!capturing && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip |
                                          ImGuiHoveredFlags_AllowWhenDisabled)) {
-    ImGui::SetTooltip("Save the Game view as a PNG in the project's "
-                      "Screenshots folder (%s)",
-                      editor_shortcut_text(EditorAction::Screenshot));
+    show_tooltip("Save the Game view as a PNG in the project's "
+                 "Screenshots folder (%s)",
+                 editor_shortcut_text(EditorAction::Screenshot));
   }
+  ImGui::SetCursorPos(ImVec2(start.x, start.y + height));
 }
 
 constexpr const char *kGameViewMenu = "game_view_menu";
 
 /// The Game view's own menu: its toolbar's actions and the stats overlay.
-/// A right-click on the toolbar row opens it; the image belongs to the
-/// game, which needs its right mouse button, so a right-click there opens
-/// nothing, as neither Unity's Game view nor Unreal's play viewport takes
-/// one. Nothing opens in the frame a screenshot is taken.
+/// A right-click on the toolbar row opens it, but not one that has opened the
+/// menu of the title bar over it; the image belongs to the game, which needs
+/// its right mouse button, so a right-click there opens nothing, as neither
+/// Unity's Game view nor Unreal's play viewport takes one. Nothing opens in
+/// the frame a screenshot is taken.
 void draw_game_view_menu(float imageTop, bool capturing) noexcept {
   if (!capturing && ImGui::IsWindowHovered() &&
       ImGui::IsMouseReleased(ImGuiMouseButton_Right) &&
       (ImGui::GetIO().MousePos.y < imageTop)) {
-    ImGui::OpenPopup(kGameViewMenu);
+    ImGui::OpenPopup(kGameViewMenu, ImGuiPopupFlags_NoOpenOverExistingPopup);
   }
   if (!ImGui::BeginPopup(kGameViewMenu)) {
     return;
@@ -768,16 +776,17 @@ void draw_game_view_menu(float imageTop, bool capturing) noexcept {
   ImGui::Separator();
   draw_recording_menu_items();
   ImGui::Separator();
-  bool showStats = core::cvar_get_bool(kShowStatsCvar, false);
-  if (ImGui::MenuItem("Stats", nullptr, &showStats)) {
-    static_cast<void>(core::cvar_set_bool(kShowStatsCvar, showStats));
+  const bool showStats = core::cvar_get_bool(kShowStatsCvar, false);
+  if (menu_item(Symbol::Stats, "Stats", nullptr, showStats)) {
+    static_cast<void>(core::cvar_set_bool(kShowStatsCvar, !showStats));
   }
   ImGui::EndPopup();
 }
 
-/// The Game view's camera notice, centred over its image in a dark box;
-/// with no camera at all it also offers Create Camera, as the one-click
-/// fix, when the world can be edited.
+/// The Game view's camera notice, centred over its image on a card of the
+/// theme's own, so it reads whatever the image shows; with no camera at all
+/// it also offers Create Camera, as the one-click fix, when the world can
+/// be edited.
 void draw_game_camera_notice(const char *notice, bool offerCreate,
                              const ImVec2 &imagePos,
                              const ImVec2 &regionSize) noexcept {
@@ -797,11 +806,15 @@ void draw_game_camera_notice(const char *notice, bool offerCreate,
                        center.y - (blockHeight * 0.5F));
   const ImVec2 pad = style.WindowPadding;
   const float boxWidth = std::max(textSize.x, buttonSize.x);
-  ImGui::GetWindowDrawList()->AddRectFilled(
-      ImVec2(center.x - (boxWidth * 0.5F) - pad.x, textPos.y - pad.y),
-      ImVec2(center.x + (boxWidth * 0.5F) + pad.x,
-             textPos.y + blockHeight + pad.y),
-      IM_COL32(20, 20, 20, 210), style.WindowRounding);
+  const ImVec2 boxMin(center.x - (boxWidth * 0.5F) - pad.x, textPos.y - pad.y);
+  const ImVec2 boxMax(center.x + (boxWidth * 0.5F) + pad.x,
+                      textPos.y + blockHeight + pad.y);
+  const ThemeTokens &tokens = current_theme_tokens();
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  list->AddRectFilled(boxMin, boxMax, theme_color_u32(tokens.panel),
+                      style.WindowRounding);
+  list->AddRect(boxMin, boxMax, theme_color_u32(tokens.hairlineStrong),
+                style.WindowRounding);
   ImGui::SetCursorScreenPos(textPos);
   // The wrap position is in window coordinates, not screen ones.
   ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + textSize.x);
@@ -815,9 +828,9 @@ void draw_game_camera_notice(const char *notice, bool offerCreate,
              textPos.y + textSize.y + style.ItemSpacing.y));
   ImGui::BeginDisabled(!world_is_editable());
   if (ImGui::Button(buttonLabel, buttonSize)) {
-    EntityMenuChoice choice{};
-    choice.kind = EntityMenuChoice::Kind::CreateCamera;
-    static_cast<void>(run_entity_menu_choice(choice, EntitySpawnPlacement{}));
+    if (const EntityCreation *camera = find_entity_creation("Camera")) {
+      static_cast<void>(create_from_menu(*camera, EntitySpawnPlacement{}));
+    }
   }
   ImGui::EndDisabled();
 }
@@ -825,23 +838,13 @@ void draw_game_camera_notice(const char *notice, bool offerCreate,
 } // namespace
 
 void draw_game_view_panel() noexcept {
-  // A layout saved before the Game view existed has no place for it: it
-  // opens as a tab beside the Scene view instead of floating.
-  const ImGuiWindow *sceneWindow = ImGui::FindWindowByName(kSceneViewWindow);
-  if ((sceneWindow != nullptr) && (sceneWindow->DockId != 0U)) {
-    ImGui::SetNextWindowDockID(sceneWindow->DockId, ImGuiCond_FirstUseEver);
-  }
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0F, 0.0F));
-  const bool visible = ImGui::Begin(kGameViewWindow);
-  ImGui::PopStyleVar();
-
+  const bool visible = begin_panel(EditorPanel::Game);
   EditorSession &session = editor_session();
   session.gameViewShown = visible;
   session.gameViewFocused = visible && ImGui::IsWindowFocused();
   session.gameViewHovered = visible && ImGui::IsWindowHovered();
   const bool capturing = begin_game_view_screenshot_frame(visible);
   if (!visible) {
-    ImGui::End();
     return;
   }
 

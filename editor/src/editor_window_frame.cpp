@@ -13,6 +13,7 @@
 #include "imgui_internal.h"
 
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
 #include "editor_session.h"
 #include "editor_symbols.h"
 #include "editor_theme.h"
@@ -248,26 +249,44 @@ void draw_hub_title_bar() noexcept {
   if (!g_custom) {
     return;
   }
+  // On the hub's own surface with no edge between, so the window reads as
+  // one: the sidebar under it carries the icon and the name.
   const ImGuiStyle &style = ImGui::GetStyle();
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                       ImVec2(style.FramePadding.x, editor_px(10.0F)));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
   const bool open = ImGui::BeginMainMenuBar();
-  ImGui::PopStyleVar();
+  ImGui::PopStyleVar(2);
   if (!open) {
     return;
   }
   begin_caption();
-  const float height = ImGui::GetWindowHeight();
-  const float side = editor_px(18.0F);
-  const ImVec2 at = ImGui::GetCursorScreenPos();
-  draw_facet_mark(ImGui::GetWindowDrawList(),
-                  ImVec2(at.x + editor_px(4.0F),
-                         ImGui::GetWindowPos().y + ((height - side) * 0.5F)),
-                  side);
-  ImGui::Dummy(ImVec2(side + editor_px(12.0F), 0.0F));
-  ImGui::TextDisabled("Engine");
   end_caption_with_controls();
   ImGui::EndMainMenuBar();
+}
+
+void keep_size_while_minimized() noexcept {
+  ImGuiIO &io = ImGui::GetIO();
+  if ((io.DisplaySize.x > 0.0F) && (io.DisplaySize.y > 0.0F)) {
+    return;
+  }
+  const ImVec2 last = ImGui::GetMainViewport()->Size;
+  if ((last.x > 0.0F) && (last.y > 0.0F)) {
+    io.DisplaySize = last;
+    return;
+  }
+  int width = 0;
+  int height = 0;
+  core::render_drawable_size(&width, &height);
+  io.DisplaySize =
+      ImVec2(static_cast<float>(width), static_cast<float>(height));
+}
+
+WindowRoom room_under_bars() noexcept {
+  const ImRect room =
+      static_cast<const ImGuiViewportP *>(ImGui::GetMainViewport())
+          ->GetBuildWorkRect();
+  return WindowRoom{room.Min, room.GetSize()};
 }
 
 void draw_window_frame_preference() noexcept {
@@ -275,7 +294,7 @@ void draw_window_frame_preference() noexcept {
   begin_capsule();
   bool facet = core::cvar_get_bool(kCustomFrameCvar, kCustomFrameDefault);
   bool system = !facet;
-  if (segment_toggle("Facet", &facet)) {
+  if (segment_toggle("Editor", &facet)) {
     static_cast<void>(core::cvar_set_bool(kCustomFrameCvar, true));
   }
   ImGui::SameLine(0.0F, editor_px(2.0F));

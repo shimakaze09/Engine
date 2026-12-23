@@ -4,7 +4,6 @@
 // shown in the Inspector (editor_panels_asset_details).
 
 #include "editor_panels_assets.h"
-#include "editor_panels_main.h"
 
 #include "editor_asset_create.h"
 #include "editor_asset_index.h"
@@ -13,8 +12,12 @@
 #include "editor_asset_place.h"
 #include "editor_asset_usages.h"
 #include "editor_commands.h"
+#include "editor_dialog.h"
 #include "editor_entity_symbol.h"
+#include "editor_facet_menus.h"
+#include "editor_file_manager.h"
 #include "editor_import_contents.h"
+#include "editor_panel_windows.h"
 #include "editor_session.h"
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
@@ -25,8 +28,9 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
-#include <array>
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -36,8 +40,9 @@
 #include <vector>
 
 #include "editor_facet_controls.h"
-#include "editor_symbols.h"
+#include "editor_facet_tooltip.h"
 #include "editor_import_settings.h"
+#include "editor_symbols.h"
 #include "engine/content/asset_import_settings.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/core/atomic_file.h"
@@ -80,7 +85,10 @@ void run_find_usages(const AssetIndexEntry &target) noexcept {
 struct NewAssetPrompt final {
   bool openRequested = false;
   NewAssetKind kind = NewAssetKind::Folder;
+  /// Where it goes, "" for the asset root, and what the prompt asks for,
+  /// which names that folder by its path in the project.
   char folder[kMaxAssetIndexPath] = {};
+  char question[kMaxAssetIndexPath + 16U] = {};
   char name[kMaxNewAssetName + 1U] = {};
   /// Why the last Create was refused, shown until the name changes.
   char error[320] = {};
@@ -93,36 +101,71 @@ NewAssetPrompt g_newAsset{};
 
 constexpr const char *kNewAssetPopup = "Create Asset";
 
-/// Draws the Create submenu's items; the one chosen asks for a name for a
-/// new asset of its kind in `folder` ("" is the asset root).
-void draw_create_menu(const char *folder) noexcept {
-  if (!begin_menu(Symbol::Plus, "Create")) {
-    return;
-  }
-  constexpr struct {
-    NewAssetKind kind;
-    Symbol symbol;
-  } kKinds[] = {
-      {NewAssetKind::Folder, Symbol::Folder},
-      {NewAssetKind::Material, Symbol::Material},
-      {NewAssetKind::Scene, Symbol::Scene},
-      {NewAssetKind::LuaScript, Symbol::Script},
-  };
-  for (const auto &entry : kKinds) {
-    const NewAssetKind kind = entry.kind;
+Symbol new_asset_symbol(NewAssetKind kind) noexcept {
+  return (kind == NewAssetKind::Folder)
+             ? Symbol::Folder
+             : asset_type_symbol(new_asset_type(kind));
+}
+
+/// Asks for a name for a new asset of `kind` in `folder`, "" for the
+/// asset root.
+void open_new_asset_prompt(NewAssetKind kind, const char *folder) noexcept {
+  g_newAsset.openRequested = true;
+  g_newAsset.kind = kind;
+  std::snprintf(g_newAsset.folder, sizeof(g_newAsset.folder), "%s", folder);
+  char where[kMaxAssetIndexPath] = {};
+  static_cast<void>(asset_virtual_path(
+      (folder[0] != '\0') ? folder : asset_index_root_folder(), where,
+      sizeof(where)));
+  std::snprintf(g_newAsset.question, sizeof(g_newAsset.question), "Name, in %s",
+                where);
+  std::snprintf(g_newAsset.name, sizeof(g_newAsset.name), "%s",
+                new_asset_default_name(kind));
+  g_newAsset.error[0] = '\0';
+}
+
+/// Draws an item for each thing that can be created, a folder and then the
+/// asset types; the one chosen asks for a name for a new one in `folder`
+/// ("" is the asset root).
+void draw_create_items(const char *folder) noexcept {
+  for (int i = 0; i < static_cast<int>(NewAssetKind::Count); ++i) {
+    const auto kind = static_cast<NewAssetKind>(i);
     char label[64] = {};
     std::snprintf(label, sizeof(label), "%s...", new_asset_label(kind));
-    if (menu_item(entry.symbol, label)) {
-      g_newAsset.openRequested = true;
-      g_newAsset.kind = kind;
-      std::snprintf(g_newAsset.folder, sizeof(g_newAsset.folder), "%s",
-                    (folder != nullptr) ? folder : "");
-      std::snprintf(g_newAsset.name, sizeof(g_newAsset.name), "%s",
-                    new_asset_default_name(kind));
-      g_newAsset.error[0] = '\0';
+    if (menu_item(new_asset_symbol(kind), label)) {
+      open_new_asset_prompt(kind, folder);
+    }
+    if (kind == NewAssetKind::Folder) {
+      ImGui::Separator();
     }
   }
-  ImGui::EndMenu();
+}
+
+/// The Create submenu, for a new asset in `folder`.
+void draw_create_menu(const char *folder) noexcept {
+  if (begin_menu(Symbol::Plus, "Create")) {
+    draw_create_items(folder);
+    ImGui::EndMenu();
+  }
+}
+
+/// Makes the asset the prompt describes and selects it. False, with the
+/// reason in the prompt and its name field to type in again, when it was
+/// not made.
+bool create_from_prompt() noexcept {
+  const NewAssetResult result =
+      create_new_asset(g_newAsset.kind, g_newAsset.folder, g_newAsset.name);
+  if (result.failure != NewAssetFailure::None) {
+    std::snprintf(g_newAsset.error, sizeof(g_newAsset.error), "%s",
+                  new_asset_failure_text(result.failure));
+    g_newAsset.focusName = true;
+    return false;
+  }
+  const AssetIndexEntry *made = asset_index_find(result.osPath);
+  if (made != nullptr) {
+    select_asset(made->osPath);
+  }
+  return true;
 }
 
 /// Draws the name prompt while it is open. Create (or Enter) makes the
@@ -133,75 +176,103 @@ void draw_new_asset_prompt() noexcept {
     g_newAsset.focusName = true;
     ImGui::OpenPopup(kNewAssetPopup);
   }
-  if (!ImGui::BeginPopupModal(kNewAssetPopup, nullptr,
-                              ImGuiWindowFlags_AlwaysAutoResize)) {
+  char title[64] = {};
+  std::snprintf(title, sizeof(title), "New %s",
+                new_asset_label(g_newAsset.kind));
+  Dialog dialog{};
+  dialog.id = kNewAssetPopup;
+  dialog.title = title;
+  dialog.symbol = new_asset_symbol(g_newAsset.kind);
+  if (!begin_dialog(dialog)) {
     return;
   }
-  ImGui::Text("Name of the new %s:", new_asset_label(g_newAsset.kind));
-  if (g_newAsset.focusName) {
-    g_newAsset.focusName = false;
-    ImGui::SetKeyboardFocusHere();
-  }
-  ImGui::SetNextItemWidth(editor_px(280.0F));
-  bool create = ImGui::InputText(
-      "##new_asset_name", g_newAsset.name, sizeof(g_newAsset.name),
-      ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-  if (ImGui::IsItemEdited()) {
+  DialogField field{};
+  field.label = g_newAsset.question;
+  field.id = "##new_asset_name";
+  field.text = g_newAsset.name;
+  field.capacity = sizeof(g_newAsset.name);
+  field.focus = g_newAsset.focusName;
+  g_newAsset.focusName = false;
+  if (dialog_field(field)) {
     g_newAsset.error[0] = '\0';
   }
-  if (g_newAsset.error[0] != '\0') {
-    ImGui::TextWrapped("%s", g_newAsset.error);
-  }
-  create = ImGui::Button("Create") || create;
-  ImGui::SameLine();
-  if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+  dialog_error(g_newAsset.error);
+  constexpr DialogButton kButtons[] = {
+      {"Cancel", DialogButtonRole::Cancel, nullptr},
+      {"Create", DialogButtonRole::Main, nullptr},
+  };
+  const int pressed = dialog_buttons(kButtons);
+  if ((pressed == 0) || ((pressed == 1) && create_from_prompt())) {
     ImGui::CloseCurrentPopup();
-  } else if (create) {
-    const NewAssetResult result =
-        create_new_asset(g_newAsset.kind, g_newAsset.folder, g_newAsset.name);
-    if (result.failure == NewAssetFailure::None) {
-      const AssetIndexEntry *made = asset_index_find(result.osPath);
-      if (made != nullptr) {
-        select_asset(made->osPath);
-      }
-      ImGui::CloseCurrentPopup();
-    } else {
-      std::snprintf(g_newAsset.error, sizeof(g_newAsset.error), "%s",
-                    new_asset_failure_text(result.failure));
-      g_newAsset.focusName = true;
-    }
   }
-  ImGui::EndPopup();
+  end_dialog();
 }
 
-/// Context menu for one browsed entry: Open, Show in Folder, Move To,
-/// Rename, Copy Reference and Find Usages. A part of a source (a cooked
-/// output) moves and is named only with its source, so it offers neither
-/// Move To nor Rename.
-void draw_context_menu(const AssetIndexEntry &entry) noexcept {
-  if (!ImGui::BeginPopupContextItem()) {
-    return;
+/// The items that rename the file or folder at `osPath` or move it to
+/// another folder, each through its prompt.
+void draw_relocate_items(const char *osPath) noexcept {
+  AssetMovePrompt *prompt = &editor_session().contentBrowser.movePrompt;
+  if (menu_item(Symbol::File, "Rename...")) {
+    open_asset_rename_prompt(prompt, osPath);
   }
-  if (ImGui::MenuItem("Open")) {
+  if (menu_item(Symbol::Folder, "Move To...")) {
+    open_asset_move_prompt(prompt, osPath);
+  }
+}
+
+/// The menu of the file or folder just drawn, the last item: true while it
+/// is open. A right-click selects what it opens on, as it does an entity, so
+/// what the menu is about stays marked and shows in the Inspector.
+bool begin_item_menu(const char *osPath) noexcept {
+  if (!ImGui::BeginPopupContextItem()) {
+    return false;
+  }
+  if (ImGui::IsWindowAppearing()) {
+    select_asset(osPath);
+  }
+  return true;
+}
+
+/// What the asset is for: Open for a scene or one with its own editor, and
+/// Place in Scene for a prefab, a mesh or a model. One of another type is
+/// used by giving it to a component, so it offers neither.
+void draw_use_items(const AssetIndexEntry &entry) noexcept {
+  if (asset_opens(entry.kind, entry.isSource) &&
+      menu_item(asset_type_symbol(entry.kind), "Open")) {
     static_cast<void>(execute_asset_open(entry));
   }
-  if (ImGui::MenuItem("Show in Folder")) {
+  if (asset_entry_is_placeable(entry) &&
+      menu_item(asset_type_symbol(entry.kind), "Place in Scene", nullptr, false,
+                world_is_editable())) {
+    static_cast<void>(execute_asset_place(entry));
+  }
+}
+
+/// Context menu for one browsed entry: what it is for, then where it is,
+/// Rename and Move To, and Copy Reference and Find Usages. While `searching`,
+/// which lists matches from every folder, it also offers the folder of one. A
+/// part of a source (a cooked output) moves and is named only with its
+/// source, so it offers neither Rename nor Move To.
+void draw_context_menu(const AssetIndexEntry &entry, bool searching) noexcept {
+  if (!begin_item_menu(entry.osPath)) {
+    return;
+  }
+  draw_use_items(entry);
+  if (searching && menu_item(Symbol::FolderOpen, "Go to Folder")) {
     content_browser_navigate(entry.folder);
   }
-  if ((entry.parent == kNoAssetEntry) && ImGui::MenuItem("Move To...")) {
-    open_asset_move_prompt(&editor_session().contentBrowser.movePrompt,
-                           entry.osPath);
+  show_in_file_manager_item(entry.osPath);
+  ImGui::Separator();
+  if (entry.parent == kNoAssetEntry) {
+    draw_relocate_items(entry.osPath);
+    ImGui::Separator();
   }
-  if ((entry.parent == kNoAssetEntry) && ImGui::MenuItem("Rename...")) {
-    open_asset_rename_prompt(&editor_session().contentBrowser.movePrompt,
-                             entry.osPath);
-  }
-  if (ImGui::MenuItem("Copy Reference")) {
+  if (menu_item(Symbol::Link, "Copy Reference")) {
     const char *reference =
         (entry.virtualPath[0] != '\0') ? entry.virtualPath : entry.osPath;
     ImGui::SetClipboardText(reference);
   }
-  if (ImGui::MenuItem("Find Usages")) {
+  if (menu_item(Symbol::Search, "Find Usages")) {
     run_find_usages(entry);
   }
   ImGui::EndPopup();
@@ -260,26 +331,21 @@ bool expander_hit(ImRect rect, bool *hovered) noexcept {
   const bool clicked = ImGui::InvisibleButton("##expand", rect.GetSize());
   *hovered = ImGui::IsItemHovered();
   if (*hovered) {
-    ImGui::SetTooltip("Show or hide what this was imported into");
+    show_tooltip("Show or hide what this was imported into");
   }
   ImGui::SetCursorScreenPos(cursor);
   return clicked;
 }
 
-/// Draws an expander over `rect`, on top of its item: a chevron pointing
-/// right when closed and down when open.
-void draw_expander(ImRect rect, bool expanded, bool hovered) noexcept {
-  const ThemeTokens &tokens = current_theme_tokens();
-  ImDrawList *list = ImGui::GetWindowDrawList();
-  // On a backing of its own, so it reads over a pale thumbnail.
-  list->AddRectFilled(rect.Min, rect.Max,
-                      theme_color_u32(hovered ? tokens.hover : tokens.raised),
-                      editor_px(4.0F));
+/// Draws an expander over `rect`, on top of its item, in `ink`: a chevron
+/// pointing right when closed and down when open.
+void draw_expander(ImRect rect, bool expanded, ImU32 ink) noexcept {
   const float glyph = std::min(rect.GetWidth(), rect.GetHeight()) * 0.75F;
   const ImVec2 centre = rect.GetCenter();
-  draw_symbol(list, expanded ? Symbol::ChevronDown : Symbol::ChevronRight,
+  draw_symbol(ImGui::GetWindowDrawList(),
+              expanded ? Symbol::ChevronDown : Symbol::ChevronRight,
               ImVec2(centre.x - (glyph * 0.5F), centre.y - (glyph * 0.5F)),
-              glyph, theme_color_u32(tokens.icon));
+              glyph, ink);
 }
 
 /// Draws `look` filling `rect`, in `ink` when it is a symbol.
@@ -298,26 +364,64 @@ void draw_item_look(const ItemLook &look, ImRect rect, ImU32 ink) noexcept {
 float tile_width() noexcept { return editor_px(84.0F); }
 float tile_symbol() noexcept { return editor_px(34.0F); }
 
-/// A tile's name, centred in the row from `at` to `right` and cut with
-/// "..." when it does not fit, whole in a tooltip while `hovered`.
-void draw_tile_name(const char *name, ImVec2 tile, ImVec2 at, float right,
-                    bool hovered) noexcept {
-  const ImVec2 size = ImGui::CalcTextSize(name);
-  const float textX = std::max(at.x, at.x + ((right - at.x - size.x) * 0.5F));
-  ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2(textX, at.y),
-                            ImVec2(right, at.y + size.y), right, name, nullptr,
-                            &size);
-  ImGui::LogRenderedText(&tile, name);
-  if (hovered && (size.x > (right - at.x))) {
-    ImGui::SetTooltip("%s", name);
+/// Where a tile's name goes on to its second line, `room` pixels being a
+/// line: its end when it fits whole, else after a space, '_' or '-' or
+/// before a '.'. A break in the line's first half counts only when the rest
+/// of the name fits the second line, and with no other break the name parts
+/// between two letters, so a short first word does not cost it its end.
+const char *tile_name_break(const char *name, float room) noexcept {
+  const char *cut = nullptr;
+  static_cast<void>(ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), room,
+                                                    0.0F, name, nullptr, &cut));
+  if (*cut == '\0') {
+    return cut;
   }
+  const char *const half = name + ((cut - name) / 2);
+  for (const char *at = cut; at > name; --at) {
+    if ((*at == '.') || (std::strchr(" _-", at[-1]) != nullptr)) {
+      return ((at > half) || (ImGui::CalcTextSize(at).x <= room)) ? at : cut;
+    }
+  }
+  return cut;
+}
+
+/// A tile's name in `area`, on two centred lines at most, the second cut
+/// with "..." where it does not fit and the whole name then in a tooltip
+/// while `hovered`. `tile` is where ImGui's text log places it.
+void draw_tile_name(const char *name, ImVec2 tile, ImRect area,
+                    bool hovered) noexcept {
+  const float room = area.GetWidth();
+  const char *const second = tile_name_break(name, room);
+  ImDrawList *list = ImGui::GetWindowDrawList();
+  const float first = ImGui::CalcTextSize(name, second).x;
+  list->AddText(ImVec2(area.Min.x + ((room - first) * 0.5F), area.Min.y),
+                ImGui::GetColorU32(ImGuiCol_Text), name, second);
+  ImGui::LogRenderedText(&tile, name);
+  if (*second == '\0') {
+    return;
+  }
+  const ImVec2 size = ImGui::CalcTextSize(second);
+  const float left = area.Min.x + std::max(0.0F, (room - size.x) * 0.5F);
+  ImGui::RenderTextEllipsis(
+      list, ImVec2(left, area.Min.y + ImGui::GetTextLineHeight()), area.Max,
+      area.Max.x, second, second + std::strlen(second), &size);
+  if (hovered && (size.x > room)) {
+    show_tooltip("%s", name);
+  }
+}
+
+/// Fills a tile's rounded rectangle, `radius` its corners at the default
+/// scale.
+void fill_tile(ImRect rect, ThemeColor fill, float radius) noexcept {
+  ImGui::GetWindowDrawList()->AddRectFilled(
+      rect.Min, rect.Max, theme_color_u32(fill), editor_px(radius));
 }
 
 /// Draws a grid tile: a rounded square holding the symbol or thumbnail,
 /// filled with the accent's soft colour when selected and the hover colour
-/// under the mouse, and the name under it cut to fit. Returns true when
-/// it was clicked; the tile is the last item. Wraps to the next line when
-/// the panel has no room for the tile beside the one before.
+/// under the mouse, and the name under it on up to two lines. Returns true
+/// when it was clicked; the tile is the last item. Wraps to the next line
+/// when the panel has no room for the tile beside the one before.
 bool grid_tile(const char *name, bool selected, const ItemLook &look,
                bool first, bool *toggled) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
@@ -331,8 +435,10 @@ bool grid_tile(const char *name, bool selected, const ItemLook &look,
   const float pad = editor_px(6.0F);
   const float gap = editor_px(4.0F);
   const float square = width - (pad * 2.0F);
-  const float height = pad + square + gap + ImGui::GetFontSize() + pad;
+  const float height =
+      pad + square + gap + (ImGui::GetTextLineHeight() * 2.0F) + pad;
   const ImVec2 min = ImGui::GetCursorScreenPos();
+  const ImRect tile(min, ImVec2(min.x + width, min.y + height));
   // At the square's right edge, as Unity's model tiles carry theirs.
   const float across = editor_px(18.0F);
   const float tall = editor_px(26.0F);
@@ -348,30 +454,33 @@ bool grid_tile(const char *name, bool selected, const ItemLook &look,
   const bool clicked = ImGui::InvisibleButton("##tile", ImVec2(width, height));
   const bool hovered = ImGui::IsItemHovered();
   const ThemeTokens &tokens = current_theme_tokens();
-  ImDrawList *list = ImGui::GetWindowDrawList();
   if (look.part) {
     // The band that groups an open source's parts after it.
-    list->AddRectFilled(min, ImVec2(min.x + width, min.y + height),
-                        theme_color_u32(tokens.control), editor_px(8.0F));
+    fill_tile(tile, tokens.control, 8.0F);
   }
   if (selected || hovered) {
-    list->AddRectFilled(
-        min, ImVec2(min.x + width, min.y + height),
-        theme_color_u32(selected ? current_accent_colors().soft : tokens.hover),
-        editor_px(8.0F));
+    fill_tile(tile, selected ? current_accent_colors().soft : tokens.hover,
+              8.0F);
   }
   const ImVec2 squareMin(min.x + pad, min.y + pad);
-  list->AddRectFilled(squareMin, ImVec2(squareMin.x + square, squareMin.y + square),
-                      theme_color_u32(tokens.raised), editor_px(8.0F));
-  const float side = (look.thumbnail != 0U) ? square : tile_symbol();
-  const ImVec2 lookMin(squareMin.x + ((square - side) * 0.5F),
-                       squareMin.y + ((square - side) * 0.5F));
-  draw_item_look(look, ImRect(lookMin, ImVec2(lookMin.x + side, lookMin.y + side)),
-                 theme_color_u32(tokens.icon));
-  draw_tile_name(name, min, ImVec2(min.x + pad, squareMin.y + square + gap),
-                 min.x + width - pad, hovered);
+  const ImRect face(squareMin,
+                    ImVec2(squareMin.x + square, squareMin.y + square));
+  fill_tile(face, tokens.raised, 8.0F);
+  ImRect picture = face;
+  if (look.thumbnail == 0U) {
+    picture.Expand((tile_symbol() - square) * 0.5F);
+  }
+  draw_item_look(look, picture, theme_color_u32(tokens.icon));
+  // Nearly to the tile's own edges, since a name needs the room more.
+  const float edge = editor_px(2.0F);
+  draw_tile_name(name, min,
+                 ImRect(tile.Min.x + edge, face.Max.y + gap, tile.Max.x - edge,
+                        tile.Max.y - pad),
+                 hovered);
   if (look.expandable) {
-    draw_expander(expander, look.expanded, expanderHovered);
+    // On a backing of its own, so it reads over a pale thumbnail.
+    fill_tile(expander, expanderHovered ? tokens.hover : tokens.raised, 4.0F);
+    draw_expander(expander, look.expanded, theme_color_u32(tokens.icon));
   }
   return clicked;
 }
@@ -388,7 +497,9 @@ ImRect row_symbol_rect(int depth) noexcept {
   const ImVec2 min = ImGui::GetItemRectMin();
   const float height = ImGui::GetItemRectSize().y;
   const float side = ImGui::GetFontSize();
-  const ImVec2 at(min.x + row_inset() +
+  // A Selectable's rectangle starts half an item spacing before its text.
+  const float left = min.x + std::trunc(ImGui::GetStyle().ItemSpacing.x * 0.5F);
+  const ImVec2 at(left + row_inset() +
                       (row_expander() * static_cast<float>(depth + 1)),
                   min.y + ((height - side) * 0.5F));
   return ImRect(at, ImVec2(at.x + side, at.y + side));
@@ -400,12 +511,14 @@ bool browser_item(const char *name, bool selected, const ItemLook &look,
     return grid_tile(name, selected, look, first, toggled);
   }
   const int depth = look.part ? 1 : 0;
-  // A row is a line high, at the cursor: its expander sits in the room
-  // list_row leaves at its left.
+  // A row is a line high and reaches half a spacing past it above and
+  // below: its expander fills the room list_row leaves at its left.
   const ImVec2 at = ImGui::GetCursorScreenPos();
-  const ImRect expander(ImVec2(at.x + row_inset(), at.y),
-                        ImVec2(at.x + row_inset() + row_expander(),
-                               at.y + ImGui::GetTextLineHeightWithSpacing()));
+  const float reach = std::trunc(ImGui::GetStyle().ItemSpacing.y * 0.5F);
+  const ImRect expander(
+      ImVec2(at.x + row_inset() - editor_px(3.0F), at.y - reach),
+      ImVec2(at.x + row_inset() + row_expander() - editor_px(3.0F),
+             at.y - reach + ImGui::GetTextLineHeightWithSpacing()));
   bool expanderHovered = false;
   if (look.expandable && expander_hit(expander, &expanderHovered) &&
       (toggled != nullptr)) {
@@ -417,7 +530,10 @@ bool browser_item(const char *name, bool selected, const ItemLook &look,
                              : row_ink(selected, current_theme_tokens().icon);
   draw_item_look(look, row_symbol_rect(depth), ink);
   if (look.expandable) {
-    draw_expander(expander, look.expanded, expanderHovered);
+    const ThemeTokens &tokens = current_theme_tokens();
+    draw_expander(
+        expander, look.expanded,
+        row_ink(selected, expanderHovered ? tokens.text : tokens.icon));
   }
   return clicked;
 }
@@ -449,30 +565,19 @@ void draw_folder_row(const char *folderOsPath, bool grid, bool first) noexcept {
     // settings.
     select_asset(folderOsPath);
   }
-  if (ImGui::BeginPopupContextItem()) {
-    if (ImGui::MenuItem("Open")) {
+  if (begin_item_menu(folderOsPath)) {
+    if (menu_item(Symbol::FolderOpen, "Open")) {
       content_browser_navigate(folderOsPath);
     }
-    if (ImGui::MenuItem("Move To...")) {
-      open_asset_move_prompt(&editor_session().contentBrowser.movePrompt,
-                             folderOsPath);
-    }
-    if (ImGui::MenuItem("Rename...")) {
-      open_asset_rename_prompt(&editor_session().contentBrowser.movePrompt,
-                               folderOsPath);
-    }
+    show_in_file_manager_item(folderOsPath);
     draw_create_menu(folderOsPath);
+    ImGui::Separator();
+    draw_relocate_items(folderOsPath);
     ImGui::EndPopup();
   }
   ImGui::PopID();
 }
 
-/// Draws one asset row: its type's symbol, or its thumbnail when cooked,
-/// then its name, a drag source for meshes (preserving the pinned
-/// ASSET_VIRTUAL_PATH viewport-drop contract), single-click select,
-/// double-click typed Open, and the context menu. A search result also
-/// names the folder it lives in, quieter, since results come from every
-/// folder at once.
 /// A search result's folder after its row's name, quieter, or on a
 /// tile's hover; logged either way, so ImGui's log and its copy capture
 /// carry where it lives.
@@ -488,7 +593,7 @@ void draw_result_folder(const AssetIndexEntry &entry, bool selected,
                 entry.virtualPath);
   ImGui::LogText("  %s", where);
   if (grid) {
-    ImGui::SetItemTooltip("%s\n%s", entry.name, where);
+    show_item_tooltip("%s\n%s", entry.name, where);
     return;
   }
   const ImRect icon = row_symbol_rect(0);
@@ -510,6 +615,12 @@ bool lists_flat(const ContentBrowserState &browser) noexcept {
          (browser.filter.typeMask != kAssetKindMaskAll);
 }
 
+/// Draws one asset row: its type's symbol, or its thumbnail when cooked,
+/// then its name, a drag source for meshes (preserving the pinned
+/// ASSET_VIRTUAL_PATH viewport-drop contract), single-click select,
+/// double-click typed Open, and the context menu. A search result also
+/// names the folder it lives in, quieter, since results come from every
+/// folder at once.
 void draw_asset_row(const AssetIndexEntry &entry, bool showFolder, bool grid,
                     bool first, bool part = false) noexcept {
   ImGui::PushID(entry.osPath);
@@ -518,13 +629,7 @@ void draw_asset_row(const AssetIndexEntry &entry, bool showFolder, bool grid,
   ContentBrowserState &browser = editor_session().contentBrowser;
   ItemLook look{};
   look.symbol = asset_type_symbol(entry.kind);
-  // A model with no thumbnail of its own shows its cooked mesh's.
-  const AssetIndexEntry *pictured =
-      entry.hasThumbnail ? &entry : asset_index_entry(entry.thumbnailPart);
-  look.thumbnail =
-      (pictured != nullptr)
-          ? imgui_texture_id(load_thumbnail_texture(pictured->osPath))
-          : 0U;
+  look.thumbnail = asset_picture(entry);
   // Parts open under their source in a folder; a search lists them flat.
   look.expandable = !lists_flat(browser) && (entry.partCount > 0U);
   look.expanded =
@@ -550,16 +655,16 @@ void draw_asset_row(const AssetIndexEntry &entry, bool showFolder, bool grid,
   // panel to place it.
   asset_place_drag_source(entry);
 
-  draw_context_menu(entry);
+  draw_context_menu(entry, browser.filter.query[0] != '\0');
   ImGui::PopID();
 }
 
-/// The type filter's popup: a checkbox per asset type, and All. Toggling
+/// The type filter's popup: a check row per asset type, and All. Toggling
 /// one mutates and persists the session's browser filter mask (an
 /// infrequent user action, not a per-frame write).
 void draw_type_filters(ContentBrowserState &browser) noexcept {
   bool all = browser.filter.typeMask == kAssetKindMaskAll;
-  if (ImGui::Checkbox("All types", &all) && all) {
+  if (check_item("All types", &all) && all) {
     browser.filter.typeMask = kAssetKindMaskAll;
     content_browser_state_persist();
   }
@@ -567,11 +672,8 @@ void draw_type_filters(ContentBrowserState &browser) noexcept {
   for (std::size_t i = 0U; i < std::size(kFilterKinds); ++i) {
     const content::AssetTypeTag kind = kFilterKinds[i];
     bool enabled = (browser.filter.typeMask & asset_kind_bit(kind)) != 0U;
-    ImGui::PushID(static_cast<int>(i));
-    symbol_item(asset_type_symbol(kind), ImGui::GetFontSize(),
-                theme_color_u32(current_theme_tokens().icon));
-    ImGui::SameLine();
-    if (ImGui::Checkbox(content::asset_type_label(kind), &enabled)) {
+    if (check_item(asset_type_symbol(kind), content::asset_type_label(kind),
+                   &enabled)) {
       if (enabled) {
         browser.filter.typeMask |= asset_kind_bit(kind);
       } else {
@@ -579,7 +681,6 @@ void draw_type_filters(ContentBrowserState &browser) noexcept {
       }
       content_browser_state_persist();
     }
-    ImGui::PopID();
   }
 }
 
@@ -636,10 +737,32 @@ void draw_history_buttons() noexcept {
   }
 }
 
+/// The one creation button, at the row's end as the Entities panel's is,
+/// over the menu that the empty space's Create opens.
+void draw_create_button(const ContentBrowserState &browser) noexcept {
+  SymbolButton create{};
+  create.id = "##create";
+  create.symbol = Symbol::Plus;
+  create.tooltip = "Create a folder or an asset here (also on right-click in "
+                   "the panel's empty space)";
+  if (symbol_button(create)) {
+    ImGui::OpenPopup("assets_create_menu");
+  }
+  if (ImGui::BeginPopup("assets_create_menu")) {
+    draw_create_items(browser.filter.folder);
+    ImGui::EndPopup();
+  }
+}
+
+/// How many buttons stand after the search, and the room between two.
+constexpr float kToolbarButtons = 4.0F;
+constexpr float kToolbarButtonGap = 2.0F;
+
 /// The type filter button over the asset type list, on while a type is
-/// hidden, then Refresh. The index notices no change made outside the
-/// editor, so Refresh stays a visible button as well as a menu item.
-void draw_filter_and_refresh(ContentBrowserState &browser) noexcept {
+/// hidden, then the view, Refresh and Create. The index notices no change
+/// made outside the editor, so Refresh stays a visible button as well as a
+/// menu item.
+void draw_toolbar_buttons(ContentBrowserState &browser) noexcept {
   SymbolButton filter{};
   filter.id = "##type_filter";
   filter.symbol = Symbol::Filter;
@@ -658,49 +781,50 @@ void draw_filter_and_refresh(ContentBrowserState &browser) noexcept {
   view.symbol = Symbol::Grid;
   view.on = browser.gridView;
   view.tooltip = "Show folders and assets as tiles; off, as a list";
-  ImGui::SameLine(0.0F, editor_px(2.0F));
+  ImGui::SameLine(0.0F, editor_px(kToolbarButtonGap));
   if (symbol_button(view)) {
     browser.gridView = !browser.gridView;
   }
   SymbolButton refresh{};
   refresh.id = "##refresh";
   refresh.symbol = Symbol::Loop;
-  refresh.tooltip = "Refresh: index the project's files again";
-  ImGui::SameLine(0.0F, editor_px(2.0F));
+  refresh.tooltip = "Refresh: look for files changed outside the editor";
+  ImGui::SameLine(0.0F, editor_px(kToolbarButtonGap));
   if (symbol_button(refresh)) {
     static_cast<void>(rebuild_asset_index());
   }
+  ImGui::SameLine(0.0F, editor_px(kToolbarButtonGap));
+  draw_create_button(browser);
 }
 
 /// The panel's toolbar row: back and forward, where you are, the search
-/// field filling what the row leaves, the type filter and Refresh. On a
-/// row too narrow for the search after the path, the search and the rest
-/// take the next line.
+/// field filling what the row leaves, then the panel's buttons. On a row
+/// too narrow for the search after the path, the search and the rest take
+/// the next line.
 void draw_toolbar(ContentBrowserState &browser) noexcept {
   draw_history_buttons();
   ImGui::SameLine();
   ImGui::AlignTextToFramePadding();
   draw_breadcrumb(browser);
   const float tail = ImGui::GetStyle().ItemSpacing.x +
-                     (ImGui::GetFrameHeight() * 3.0F) + editor_px(4.0F);
+                     (ImGui::GetFrameHeight() * kToolbarButtons) +
+                     (editor_px(kToolbarButtonGap) * (kToolbarButtons - 1.0F));
   ImGui::SameLine();
   if (ImGui::GetContentRegionAvail().x < (editor_px(140.0F) + tail)) {
     ImGui::NewLine();
   }
   char query[sizeof(browser.filter.query)] = {};
   std::snprintf(query, sizeof(query), "%s", browser.filter.query);
-  if (search_field("##content_browser_search",
-                   "Search the project (l:label)", query, sizeof(query),
-                   ImGui::GetContentRegionAvail().x - tail)) {
+  if (search_field("##content_browser_search", "Search the project", query,
+                   sizeof(query), ImGui::GetContentRegionAvail().x - tail,
+                   "Finds assets by name in every folder. Type l: and a "
+                   "label for the assets that carry it.")) {
     std::snprintf(browser.filter.query, sizeof(browser.filter.query), "%s",
                   query);
   }
-  draw_filter_and_refresh(browser);
+  draw_toolbar_buttons(browser);
 }
 
-/// The folder's subfolders, then its assets, or a search's matches from
-/// every folder. Both caches recompute only when the filter, the folder
-/// or the index generation changed since their last apply.
 /// The parts of the open source at `source`, after it.
 void draw_asset_parts(std::size_t source, bool grid) noexcept {
   for (std::size_t i = 0U;; ++i) {
@@ -713,6 +837,31 @@ void draw_asset_parts(std::size_t source, bool grid) noexcept {
   }
 }
 
+/// What the panel says when it lists nothing: that the search or the type
+/// filter matches nothing, that what the folder holds is listed elsewhere, or
+/// that it is empty.
+void draw_nothing_listed(const ContentBrowserState &browser) noexcept {
+  if (browser.filter.query[0] != '\0') {
+    char title[sizeof(browser.filter.query) + 32U] = {};
+    std::snprintf(title, sizeof(title), "No assets match \"%s\"",
+                  browser.filter.query);
+    empty_state(Symbol::Search, title, nullptr);
+  } else if (browser.filter.typeMask != kAssetKindMaskAll) {
+    empty_state(Symbol::Filter, "No assets of the types shown",
+                "The filter button chooses which types are listed.");
+  } else if (!browser.filterCache.matches.empty()) {
+    // Made from a source in another folder, whose row they open under.
+    empty_state(Symbol::FolderOpen, "Nothing of its own in this folder",
+                "Its files are listed under the source they were made from.");
+  } else {
+    empty_state(Symbol::FolderOpen, "This folder is empty",
+                "The + button creates an asset here, as a right-click does.");
+  }
+}
+
+/// The folder's subfolders, then its assets, or a search's matches from
+/// every folder. Both caches recompute only when the filter, the folder
+/// or the index generation changed since their last apply.
 void draw_asset_rows(ContentBrowserState &browser) noexcept {
   refresh_asset_filter_cache(browser.filter, &browser.filterCache);
   const bool searching = browser.filter.query[0] != '\0';
@@ -748,8 +897,8 @@ void draw_asset_rows(ContentBrowserState &browser) noexcept {
   if (!grid) {
     end_rows();
   }
-  if (searching && browser.filterCache.matches.empty()) {
-    ImGui::TextDisabled("No assets match \"%s\"", browser.filter.query);
+  if (first) {
+    draw_nothing_listed(browser);
   }
 }
 
@@ -761,7 +910,7 @@ void draw_assets_space_menu(const ContentBrowserState &browser) noexcept {
                                          ImGuiPopupFlags_NoOpenOverItems)) {
     draw_create_menu(browser.filter.folder);
     ImGui::Separator();
-    if (ImGui::MenuItem("Refresh")) {
+    if (menu_item(Symbol::Loop, "Refresh")) {
       static_cast<void>(rebuild_asset_index());
     }
     ImGui::EndPopup();
@@ -773,10 +922,9 @@ void draw_assets_space_menu(const ContentBrowserState &browser) noexcept {
 void draw_asset_browser_panel() noexcept {
   // The window itself never scrolls: the toolbar stays put and what is
   // under it scrolls in the region that fills the rest.
-  if (!ImGui::Begin(kAssetsWindow, nullptr,
-                    ImGuiWindowFlags_NoScrollbar |
-                        ImGuiWindowFlags_NoScrollWithMouse)) {
-    ImGui::End();
+  if (!begin_panel(EditorPanel::Assets,
+                   ImGuiWindowFlags_NoScrollbar |
+                       ImGuiWindowFlags_NoScrollWithMouse)) {
     return;
   }
   // Cold: only runs once per process (or on the explicit Refresh button),

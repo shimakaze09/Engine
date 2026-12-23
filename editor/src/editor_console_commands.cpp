@@ -139,7 +139,7 @@ bool run_console_line(const char *line, bool playing) noexcept {
     core::console_print(echo);
     core::console_print("Refused: this command changes the running game and "
                         "works only in Play. In Edit mode, add objects with "
-                        "the Create menu or by dragging a prefab from Assets, "
+                        "the Entity menu or by dragging a prefab from Assets, "
                         "so they can be undone and saved.");
     return false;
   }

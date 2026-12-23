@@ -1,7 +1,7 @@
-// Implements the project hub: the recent-projects list, opening a
-// project by its document, creating one from a template, and the
-// full-viewport screen that offers them, a sidebar of its pages
-// (Projects, New Project, Samples) beside the page shown.
+// Implements the project hub: opening a project by its document, creating
+// one from a template, and the full-viewport screen that offers them, a
+// sidebar of its pages (Projects, New Project, Samples, Preferences)
+// beside the page shown.
 
 #include "editor_project_hub.h"
 
@@ -25,13 +25,17 @@
 #include <system_error>
 
 #include "engine/content/project_document.h"
+#include "engine/core/engine_version.h"
 #include "engine/core/platform.h"
 #include "engine/engine.h"
 #include "engine/project.h"
 
+#include "editor_dialog.h"
 #include "editor_facet_controls.h"
 #include "editor_hub_gallery.h"
+#include "editor_hub_projects_page.h"
 #include "editor_play_mode.h"
+#include "editor_preferences.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
 #include "editor_theme.h"
@@ -48,6 +52,7 @@ enum class HubPage : std::uint8_t {
   Projects,
   NewProject,
   Samples,
+  Preferences,
 };
 
 /// The hub's per-session state.
@@ -57,6 +62,7 @@ struct HubState final {
   /// while a project is open, where the hub and its inline error are not.
   bool openErrorPending = false;
   HubPage page = HubPage::Projects;
+  ProjectsPageState projects{};
   /// The template the New Project page has chosen, into project_templates().
   std::size_t templateIndex = 0U;
   char newName[content::kProjectNameCapacity] = {};
@@ -70,70 +76,12 @@ struct HubState final {
 };
 
 HubState g_hub{};
-/// Kept whole: a project that is not found stays listed, marked, as Unity
-/// Hub and Godot's project manager keep one, so a project on a drive that
-/// is not connected comes back with it.
-RecentList g_recentProjects{"editor_recent_projects.json", "projects",
-                            kMaxRecentEntries, nullptr};
-
-/// Which recent projects were not found, checked when the list's entries
-/// change rather than every frame: a path on a network drive that is gone
-/// can stall each check.
-struct MissingCache final {
-  char checked[kMaxRecentEntries][kMaxRecentPathLength] = {};
-  std::size_t count = 0U;
-  bool valid = false;
-  bool missing[kMaxRecentEntries] = {};
-};
-
-MissingCache g_missing{};
-
-void refresh_missing(std::size_t count) noexcept {
-  bool same = g_missing.valid && (g_missing.count == count);
-  for (std::size_t i = 0U; same && (i < count); ++i) {
-    same = std::strcmp(g_missing.checked[i],
-                       recent_list_at(&g_recentProjects, i)) == 0;
-  }
-  if (same) {
-    return;
-  }
-  g_missing.valid = true;
-  g_missing.count = count;
-  for (std::size_t i = 0U; i < count; ++i) {
-    const char *path = recent_list_at(&g_recentProjects, i);
-    std::snprintf(g_missing.checked[i], sizeof(g_missing.checked[i]), "%s",
-                  path);
-    g_missing.missing[i] = !recent_entry_exists(path);
-  }
-}
-
 /// Records the last failure; "" forgets it, and any failed open with it.
 void set_error(const char *text) noexcept {
   std::snprintf(g_hub.error, sizeof(g_hub.error), "%s",
                 (text != nullptr) ? text : "");
   if (g_hub.error[0] == '\0') {
     g_hub.openErrorPending = false;
-  }
-}
-
-/// The directory a new project is suggested in: the one holding the most
-/// recent project, so projects made one after another land together.
-void suggest_location() noexcept {
-  if (g_hub.newLocation[0] != '\0') {
-    return;
-  }
-  const char *latest = recent_list_at(&g_recentProjects, 0U);
-  if (latest[0] == '\0') {
-    return;
-  }
-  std::error_code ec{};
-  fs::path project(latest);
-  if (!fs::is_directory(project, ec)) {
-    project = project.parent_path();
-  }
-  const std::string parent = project.parent_path().string();
-  if (parent.size() < sizeof(g_hub.newLocation)) {
-    std::memcpy(g_hub.newLocation, parent.c_str(), parent.size() + 1U);
   }
 }
 
@@ -160,145 +108,6 @@ bool take_dialog(core::FileDialogTicket *ticket, char *out,
   return true;
 }
 
-/// A recent project's row: what it needs to draw and what it chose.
-struct RecentRow final {
-  const char *path = "";
-  bool missing = false;
-  float height = 0.0F;
-  float padding = 0.0F;
-};
-
-/// The badge at a row's left: the project's folder symbol on a soft
-/// accent square, quiet for a project that is gone.
-void draw_project_badge(const RecentRow &row, ImVec2 rowMin) noexcept {
-  const ThemeTokens &t = current_theme_tokens();
-  const AccentColors accent = current_accent_colors();
-  const float badge = ImGui::GetTextLineHeight() * 1.6F;
-  const ImVec2 min(rowMin.x + row.padding,
-                   rowMin.y + ((row.height - badge) * 0.5F));
-  ImDrawList *list = ImGui::GetWindowDrawList();
-  list->AddRectFilled(min, ImVec2(min.x + badge, min.y + badge),
-                      theme_color_u32(row.missing ? t.control : accent.soft),
-                      ImGui::GetStyle().FrameRounding);
-  const float glyph = badge * 0.6F;
-  draw_symbol(list, Symbol::Folder,
-              ImVec2(min.x + ((badge - glyph) * 0.5F),
-                     min.y + ((badge - glyph) * 0.5F)),
-              glyph,
-              theme_color_u32(row.missing ? t.textTertiary : accent.text));
-}
-
-/// The project's name over its location, as items so they read and log as
-/// text; "Missing:" and the path for a project that is gone.
-void draw_project_text(const RecentRow &row, ImVec2 rowMin) noexcept {
-  char name[content::kProjectNameCapacity] = {};
-  if (!project_display_name(row.path, name, sizeof(name))) {
-    std::snprintf(name, sizeof(name), "(unnamed)");
-  }
-  const float line = ImGui::GetTextLineHeight();
-  const float textX = rowMin.x + row.padding + (line * 1.6F) + row.padding;
-  ImGui::SetCursorScreenPos(ImVec2(textX, rowMin.y + row.padding));
-  ImGui::TextUnformatted(name);
-  ImGui::SetCursorScreenPos(ImVec2(
-      textX, rowMin.y + row.padding + line + ImGui::GetStyle().ItemSpacing.y));
-  if (row.missing) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "Missing: %s",
-                       row.path);
-    ImGui::SetItemTooltip("Nothing is at this path now: the project was "
-                          "moved or deleted, or is on a drive that is not "
-                          "connected. Remove drops it from this list.");
-  } else {
-    ImGui::TextDisabled("%s", row.path);
-  }
-}
-
-/// Open and Remove at the row's end, centred on it. Returns which was
-/// clicked: 1 Open, 2 Remove, 0 neither.
-int draw_project_actions(const RecentRow &row, ImVec2 rowMin,
-                         float rowWidth) noexcept {
-  const ImGuiStyle &style = ImGui::GetStyle();
-  const float buttons = ImGui::CalcTextSize("Open").x +
-                        ImGui::CalcTextSize("Remove").x +
-                        (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
-  ImGui::SetCursorScreenPos(
-      ImVec2(rowMin.x + rowWidth - buttons - row.padding,
-             rowMin.y + ((row.height - ImGui::GetFrameHeight()) * 0.5F)));
-  int chosen = 0;
-  ImGui::BeginDisabled(row.missing);
-  if (ImGui::Button("Open")) {
-    chosen = 1;
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button("Remove")) {
-    chosen = 2;
-  }
-  ImGui::SetItemTooltip("Remove from this list; the project stays on disk");
-  return chosen;
-}
-
-/// One recent project's row; returns 1 to open it, 2 to remove it, 0 for
-/// neither. A double-click opens a project that is there.
-int draw_recent_row(const RecentRow &row) noexcept {
-  const ImVec2 rowMin = ImGui::GetCursorScreenPos();
-  const float rowWidth = ImGui::GetContentRegionAvail().x;
-  int chosen = 0;
-  if (ImGui::Selectable("##project", false,
-                        ImGuiSelectableFlags_AllowOverlap |
-                            ImGuiSelectableFlags_AllowDoubleClick,
-                        ImVec2(rowWidth, row.height)) &&
-      ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !row.missing) {
-    chosen = 1;
-  }
-  row_pill(false);
-  draw_project_badge(row, rowMin);
-  draw_project_text(row, rowMin);
-  const int action = draw_project_actions(row, rowMin, rowWidth);
-  // The row's own extent, laid out again so the next row starts under it
-  // rather than after the last thing drawn on it.
-  ImGui::SetCursorScreenPos(rowMin);
-  ImGui::Dummy(ImVec2(rowWidth, row.height));
-  return (action != 0) ? action : chosen;
-}
-
-/// The recent projects, a two-line row each: the project's symbol, its
-/// name and, under it, its location, or "Missing:" and the path for one
-/// that is gone; Open and Remove at the row's end.
-void draw_recent_rows() noexcept {
-  const std::size_t count = recent_list_count(&g_recentProjects);
-  if (count == 0U) {
-    ImGui::TextDisabled("No recent projects. Create one, or open one from "
-                        "disk.");
-    return;
-  }
-  refresh_missing(count);
-  RecentRow row{};
-  row.padding = editor_px(8.0F);
-  row.height = (ImGui::GetTextLineHeight() * 2.0F) +
-               ImGui::GetStyle().ItemSpacing.y + (row.padding * 2.0F);
-  // A copy of the path: Open or Remove below changes the list.
-  char chosen[kMaxRecentPathLength] = {};
-  int action = 0;
-  begin_rows();
-  for (std::size_t i = 0U; i < count; ++i) {
-    row.path = recent_list_at(&g_recentProjects, i);
-    row.missing = g_missing.missing[i];
-    ImGui::PushID(static_cast<int>(i));
-    const int clicked = draw_recent_row(row);
-    if (clicked != 0) {
-      action = clicked;
-      std::snprintf(chosen, sizeof(chosen), "%s", row.path);
-    }
-    ImGui::PopID();
-  }
-  end_rows();
-  if (action == 1) {
-    static_cast<void>(project_hub_open(chosen));
-  } else if (action == 2) {
-    recent_list_remove(&g_recentProjects, chosen);
-  }
-}
-
 /// The name a new project is suggested under, as Unity Hub suggests "My
 /// project": "My Project", numbered past any already in the location.
 void suggest_name() noexcept {
@@ -320,66 +129,53 @@ void suggest_name() noexcept {
   }
 }
 
+/// The directory of the sample beside the executable, looked for once a
+/// session; "" when there is none.
+const char *bundled_sample() noexcept {
+  if (!g_hub.samplesChecked) {
+    g_hub.samplesChecked = true;
+    if (!find_bundled_sample_project(g_hub.samplePath,
+                                     sizeof(g_hub.samplePath))) {
+      g_hub.samplePath[0] = '\0';
+    }
+  }
+  return g_hub.samplePath;
+}
+
 /// Shows the New Project page, its location suggested where the last
 /// project is, a name not yet taken there, and no earlier failure carried
 /// onto it.
 void open_new_project_page() noexcept {
   set_error("");
-  suggest_location();
+  if (g_hub.newLocation[0] == '\0') {
+    static_cast<void>(suggest_project_location(
+        bundled_sample(), g_hub.newLocation, sizeof(g_hub.newLocation)));
+  }
   suggest_name();
   g_hub.page = HubPage::NewProject;
 }
 
-/// A page's title over its one-line description.
-void draw_page_title(const char *title, const char *subtitle) noexcept {
-  push_title_font(1.5F);
-  ImGui::TextUnformatted(title);
-  pop_title_font();
-  if (subtitle != nullptr) {
-    ImGui::TextDisabled("%s", subtitle);
-  }
-  ImGui::Dummy(ImVec2(0.0F, editor_px(8.0F)));
-}
-
-/// The last open or create failure, wrapped to `width`.
-void draw_hub_error(float width) noexcept {
-  if (g_hub.error[0] == '\0') {
-    return;
-  }
-  ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Danger));
-  ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
-  ImGui::TextWrapped("%s", g_hub.error);
-  ImGui::PopTextWrapPos();
-  ImGui::PopStyleColor();
-}
-
-/// The Projects page: its title with Open and New Project, the accent
-/// button, at its end, then the recent projects.
-void draw_projects_page() noexcept {
-  const float width = ImGui::GetContentRegionAvail().x;
-  const ImVec2 at = ImGui::GetCursorScreenPos();
-  draw_page_title("Projects", nullptr);
-  const ImGuiStyle &style = ImGui::GetStyle();
-  const float buttons = ImGui::CalcTextSize("New Project...").x +
-                        ImGui::CalcTextSize("Open...").x +
-                        (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
-  const ImVec2 after = ImGui::GetCursorScreenPos();
-  ImGui::SetCursorScreenPos(ImVec2(at.x + width - buttons, at.y));
-  ImGui::BeginDisabled(g_hub.openDialog != core::kNoFileDialog);
-  if (ImGui::Button("Open...")) {
+/// The Projects page, and what it asked for.
+void show_projects_page() noexcept {
+  const ProjectsPageAnswer answer = draw_projects_page(
+      &g_hub.projects, g_hub.error, g_hub.openDialog != core::kNoFileDialog);
+  switch (answer.ask) {
+  case ProjectsPageAsk::OpenProject:
+    static_cast<void>(project_hub_open(answer.path));
+    break;
+  case ProjectsPageAsk::OpenFromDisk:
     project_hub_request_open_dialog();
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (primary_button("New Project...")) {
+    break;
+  case ProjectsPageAsk::NewProject:
     open_new_project_page();
+    break;
+  case ProjectsPageAsk::Samples:
+    g_hub.page = HubPage::Samples;
+    break;
+  case ProjectsPageAsk::None:
+  default:
+    break;
   }
-  ImGui::SetCursorScreenPos(after);
-  draw_hub_error(width);
-  ImGui::BeginChild("##recent", ImVec2(width, 0.0F), ImGuiChildFlags_None,
-                    ImGuiWindowFlags_None);
-  draw_recent_rows();
-  ImGui::EndChild();
 }
 
 /// How many cards of at least `minimum` fit `width` with `gap` between,
@@ -456,20 +252,29 @@ void draw_template_items(const ProjectTemplate &chosen) noexcept {
   }
 }
 
+/// A form field's label, nearer to its field than to what stands above it.
+void form_label(const char *label) noexcept {
+  const float spacing = ImGui::GetStyle().ItemSpacing.y;
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - spacing + editor_px(14.0F));
+  ImGui::TextColored(theme_tone_color(ThemeTone::Secondary), "%s", label);
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - spacing + editor_px(4.0F));
+}
+
 /// The new project's name and location, the folder button choosing the
 /// location, and where the project will be made.
 void draw_new_project_fields() noexcept {
   static_cast<void>(take_dialog(&g_hub.folderDialog, g_hub.newLocation,
                                 sizeof(g_hub.newLocation)));
-  ImGui::TextUnformatted("Name");
+  form_label("Name");
   ImGui::SetNextItemWidth(-FLT_MIN);
   ImGui::InputText("##project_name", g_hub.newName, sizeof(g_hub.newName));
-  ImGui::TextUnformatted("Location");
+  form_label("Location");
   ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x -
                           ImGui::GetFrameHeight() -
                           ImGui::GetStyle().ItemSpacing.x);
+  // A path too long for the field keeps its end in sight: the folder.
   ImGui::InputText("##project_location", g_hub.newLocation,
-                   sizeof(g_hub.newLocation));
+                   sizeof(g_hub.newLocation), ImGuiInputTextFlags_ElideLeft);
   ImGui::SameLine();
   SymbolButton browse{};
   browse.id = "##project_browse";
@@ -489,17 +294,13 @@ void draw_new_project_fields() noexcept {
   }
 }
 
-/// Cancel and Create Project at the bottom right of the detail.
+/// Cancel and Create Project, against the right of `width`.
 void draw_new_project_buttons(float width) noexcept {
   const ImGuiStyle &style = ImGui::GetStyle();
   const float buttons = ImGui::CalcTextSize("Cancel").x +
                         ImGui::CalcTextSize("Create Project").x +
                         (style.FramePadding.x * 4.0F) + style.ItemSpacing.x;
-  ImGui::SetCursorPos(
-      ImVec2(ImGui::GetCursorPosX() + width - buttons,
-             std::max(ImGui::GetCursorPosY(),
-                      ImGui::GetWindowHeight() - ImGui::GetFrameHeight() -
-                          style.WindowPadding.y)));
+  ImGui::SetCursorPosX(ImGui::GetCursorPosX() + width - buttons);
   if (ImGui::Button("Cancel")) {
     set_error("");
     g_hub.page = HubPage::Projects;
@@ -514,7 +315,7 @@ void draw_new_project_buttons(float width) noexcept {
 }
 
 /// The chosen template's picture, name, description and contents, then
-/// the form that creates the project from it.
+/// the fields of the project it will make.
 void draw_template_detail() noexcept {
   const std::span<const ProjectTemplate> templates = project_templates();
   const ProjectTemplate &chosen =
@@ -538,8 +339,22 @@ void draw_template_detail() noexcept {
   draw_template_items(chosen);
   ImGui::Separator();
   draw_new_project_fields();
-  draw_hub_error(width);
+}
+
+/// The chosen template's detail, which scrolls where it does not fit, over
+/// what went wrong and the buttons, which are always in sight.
+void draw_template_form() noexcept {
+  const float width = ImGui::GetContentRegionAvail().x;
+  const float footer = hub_notice_height(g_hub.error, width) +
+                       ImGui::GetFrameHeight() +
+                       ImGui::GetStyle().ItemSpacing.y;
+  ImGui::BeginGroup();
+  ImGui::BeginChild("##template_detail", ImVec2(0.0F, -footer));
+  draw_template_detail();
+  ImGui::EndChild();
+  draw_hub_notice(g_hub.error);
   draw_new_project_buttons(width);
+  ImGui::EndGroup();
 }
 
 /// The New Project page: the templates as cards, and beside them the
@@ -552,31 +367,23 @@ void draw_new_project_page() noexcept {
   ImGui::BeginChild("##templates", ImVec2(std::max(avail - detail - gap,
                                                    editor_px(200.0F)),
                                           0.0F));
-  draw_page_title("New Project", "Start from a template. Everything it adds "
-                                 "is ordinary project content you can "
-                                 "change.");
+  draw_hub_title("New Project", "Start from a template. Everything it adds "
+                                "is ordinary project content you can "
+                                "change.");
   draw_template_cards();
   ImGui::EndChild();
   ImGui::SameLine(0.0F, gap);
-  ImGui::BeginChild("##template_detail", ImVec2(0.0F, 0.0F));
-  draw_template_detail();
-  ImGui::EndChild();
+  draw_template_form();
 }
 
 /// The Samples page: each sample that came with the editor as a card,
 /// opened by Open or a double-click.
 void draw_samples_page() noexcept {
-  if (!g_hub.samplesChecked) {
-    g_hub.samplesChecked = true;
-    if (!find_bundled_sample_project(g_hub.samplePath,
-                                     sizeof(g_hub.samplePath))) {
-      g_hub.samplePath[0] = '\0';
-    }
-  }
-  draw_page_title("Samples", "Projects that come with the editor, ready to "
-                             "open and look around in.");
-  draw_hub_error(ImGui::GetContentRegionAvail().x);
-  if (g_hub.samplePath[0] == '\0') {
+  const char *sample = bundled_sample();
+  draw_hub_title("Samples", "Projects that come with the editor, ready to "
+                            "open and look around in.");
+  draw_hub_notice(g_hub.error);
+  if (sample[0] == '\0') {
     ImGui::TextDisabled("No samples were installed with the editor.");
     return;
   }
@@ -588,55 +395,64 @@ void draw_samples_page() noexcept {
   const CardClick click = gallery_card(card, grid.cardWidth);
   ImGui::Dummy(ImVec2(0.0F, editor_px(6.0F)));
   if (primary_button("Open Sample") || (click == CardClick::Activate)) {
-    static_cast<void>(project_hub_open(g_hub.samplePath));
+    static_cast<void>(project_hub_open(sample));
   }
 }
 
-/// The Facet mark beside "Engine" over "Project hub", heading the sidebar.
+/// The engine's icon beside "Engine" over its version, heading the
+/// sidebar.
 void draw_hub_brand() noexcept {
-  const float side = editor_px(28.0F);
+  const float side = editor_px(36.0F);
   const ImVec2 at = ImGui::GetCursorScreenPos();
-  draw_facet_mark(ImGui::GetWindowDrawList(), at, side);
-  ImGui::SetCursorScreenPos(ImVec2(at.x + side + editor_px(10.0F),
-                                   at.y + (side * 0.5F) -
-                                       ImGui::GetTextLineHeight()));
-  ImGui::BeginGroup();
+  draw_app_icon(ImGui::GetWindowDrawList(), at, side);
+  const float line = ImGui::GetTextLineHeight();
+  const float textX = at.x + side + editor_px(12.0F);
+  const float top = at.y + ((side - (line * 2.0F) - editor_px(3.0F)) * 0.5F);
+  ImGui::SetCursorScreenPos(ImVec2(textX, top));
   push_title_font();
   ImGui::TextUnformatted("Engine");
   pop_title_font();
-  ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y);
-  ImGui::TextDisabled("Project hub");
-  ImGui::EndGroup();
+  ImGui::SetCursorScreenPos(ImVec2(textX, top + line + editor_px(3.0F)));
+  ImGui::TextDisabled("%s", core::engine_version_string());
   ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + side));
-  ImGui::Dummy(ImVec2(0.0F, editor_px(16.0F)));
+  ImGui::Dummy(ImVec2(0.0F, editor_px(18.0F)));
 }
 
-/// The sidebar: the brand, then the pages as rows, the shown one on the
-/// accent pill and Projects with its count, as Unity Hub's sidebar lists
-/// its sections.
+/// One page's row in the sidebar; true on the click that leaves another
+/// page for it.
+bool page_row(Symbol symbol, const char *label, HubPage page,
+              const char *trailing) noexcept {
+  const bool shown = g_hub.page == page;
+  return nav_row(symbol, label, shown, trailing) && !shown;
+}
+
+/// The sidebar: the brand, then the pages as rows, Projects with its
+/// count, and Preferences by itself at the bottom.
 void draw_hub_sidebar() noexcept {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-                      ImVec2(editor_px(14.0F), editor_px(16.0F)));
-  ImGui::BeginChild("##hub_sidebar", ImVec2(editor_px(240.0F), 0.0F),
+                      ImVec2(editor_px(14.0F), editor_px(12.0F)));
+  ImGui::BeginChild("##hub_sidebar", ImVec2(editor_px(220.0F), 0.0F),
                     ImGuiChildFlags_AlwaysUseWindowPadding);
   ImGui::PopStyleVar();
   draw_hub_brand();
   char count[16] = {};
   std::snprintf(count, sizeof(count), "%zu",
-                recent_list_count(&g_recentProjects));
+                recent_list_count(&recent_projects()));
   begin_rows();
-  if (nav_row(Symbol::Folder, "Projects", g_hub.page == HubPage::Projects,
-              count)) {
+  if (page_row(Symbol::Folder, "Projects", HubPage::Projects, count)) {
     g_hub.page = HubPage::Projects;
   }
-  if (nav_row(Symbol::Template, "New Project",
-              g_hub.page == HubPage::NewProject, nullptr) &&
-      (g_hub.page != HubPage::NewProject)) {
+  if (page_row(Symbol::Template, "New Project", HubPage::NewProject, nullptr)) {
     open_new_project_page();
   }
-  if (nav_row(Symbol::Book, "Samples", g_hub.page == HubPage::Samples,
-              nullptr)) {
+  if (page_row(Symbol::Book, "Samples", HubPage::Samples, nullptr)) {
     g_hub.page = HubPage::Samples;
+  }
+  ImGui::SetCursorPosY(std::max(
+      ImGui::GetCursorPosY(),
+      ImGui::GetWindowHeight() - ImGui::GetFrameHeight() - editor_px(12.0F)));
+  if (page_row(Symbol::Gear, "Preferences", HubPage::Preferences, nullptr)) {
+    g_hub.page = HubPage::Preferences;
   }
   end_rows();
   ImGui::EndChild();
@@ -645,8 +461,10 @@ void draw_hub_sidebar() noexcept {
 /// The shown page on the raised panel beside the sidebar.
 void draw_hub_page() noexcept {
   const float margin = editor_px(12.0F);
-  ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX(),
-                             ImGui::GetCursorPosY() + margin));
+  // Under the hub's own title bar the page starts at it; the system's
+  // title bar is not part of the canvas, so the page keeps its margin.
+  const float top = window_frame_custom() ? 0.0F : margin;
+  ImGui::SetCursorPosY(ImGui::GetCursorPosY() + top);
   ImGui::PushStyleColor(ImGuiCol_ChildBg,
                         theme_color_vec4(current_theme_tokens().panel));
   ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, editor_px(12.0F));
@@ -664,41 +482,21 @@ void draw_hub_page() noexcept {
   case HubPage::Samples:
     draw_samples_page();
     break;
+  case HubPage::Preferences:
+    draw_preferences_pages();
+    break;
   case HubPage::Projects:
   default:
-    draw_projects_page();
+    show_projects_page();
     break;
   }
   ImGui::EndChild();
+  if (g_hub.page != HubPage::Preferences) {
+    leave_preferences_pages();
+  }
 }
 
 } // namespace
-
-RecentList &recent_projects() noexcept { return g_recentProjects; }
-
-bool project_display_name(const char *path, char *out,
-                          std::size_t capacity) noexcept {
-  if ((out == nullptr) || (capacity == 0U)) {
-    return false;
-  }
-  out[0] = '\0';
-  if ((path == nullptr) || (path[0] == '\0')) {
-    return false;
-  }
-  fs::path parsed(path);
-  while (!parsed.empty() && !parsed.has_filename()) {
-    parsed = parsed.parent_path();
-  }
-  const std::string name =
-      (parsed.extension() == content::kProjectFileExtension)
-          ? parsed.stem().string()
-          : parsed.filename().string();
-  if (name.empty() || (name.size() >= capacity)) {
-    return false;
-  }
-  std::memcpy(out, name.c_str(), name.size() + 1U);
-  return true;
-}
 
 namespace {
 
@@ -727,13 +525,13 @@ void read_project_name() noexcept {
 
 void project_hub_note_open_project() noexcept {
   if (has_open_project()) {
-    recent_list_add(&g_recentProjects, active_config().projectFile);
+    recent_list_add(&recent_projects(), active_config().projectFile);
   }
   read_project_name();
 }
 
 void project_hub_seed_bundled_sample() noexcept {
-  if (recent_list_count(&g_recentProjects) != 0U) {
+  if (recent_list_count(&recent_projects()) != 0U) {
     return;
   }
   // Listed by its document, as every opened project is, so opening it
@@ -743,7 +541,7 @@ void project_hub_seed_bundled_sample() noexcept {
   EngineConfig probe{};
   if (find_bundled_sample_project(sample, sizeof(sample)) &&
       open_project(sample, &storage, &probe).has_value()) {
-    recent_list_add(&g_recentProjects, storage.projectFile);
+    recent_list_add(&recent_projects(), storage.projectFile);
   }
 }
 
@@ -767,9 +565,9 @@ bool project_hub_open(const char *path) noexcept {
   set_error("");
   // A project chosen by its directory is listed by its document instead.
   if ((path != nullptr) && (std::strcmp(path, storage.projectFile) != 0)) {
-    recent_list_remove(&g_recentProjects, path);
+    recent_list_remove(&recent_projects(), path);
   }
-  recent_list_add(&g_recentProjects, storage.projectFile);
+  recent_list_add(&recent_projects(), storage.projectFile);
   if (editor_session().playState != PlayState::Stopped) {
     stop_play_mode();
   }
@@ -837,54 +635,52 @@ void draw_project_open_error_popup() noexcept {
   if (g_hub.openErrorPending && !ImGui::IsPopupOpen(kPopup)) {
     ImGui::OpenPopup(kPopup);
   }
-  const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  if (viewport != nullptr) {
-    ImGui::SetNextWindowSize(ImVec2(viewport->WorkSize.x * 0.5F, 0.0F),
-                             ImGuiCond_Appearing);
-  }
-  if (!ImGui::BeginPopupModal(kPopup, nullptr,
-                              ImGuiWindowFlags_AlwaysAutoResize)) {
-    return;
-  }
-  // Forgotten elsewhere (a later open that succeeded): nothing to show.
-  if (!g_hub.openErrorPending) {
-    ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
+  Dialog dialog{};
+  dialog.id = kPopup;
+  dialog.title = kPopup;
+  dialog.symbol = Symbol::Error;
+  dialog.tone = ThemeTone::Danger;
+  dialog.width = 560.0F;
+  if (!begin_dialog(dialog)) {
     return;
   }
   ImGui::TextUnformatted("The project was not opened; this one stays open.");
-  ImGui::Separator();
-  ImGui::TextWrapped("%s", g_hub.error);
-  if (ImGui::Button("OK")) {
+  ImGui::TextUnformatted(g_hub.error);
+  constexpr DialogButton kButtons[] = {
+      {"OK", DialogButtonRole::Close, nullptr}};
+  if (dialog_buttons(kButtons) != kNoDialogButton) {
     project_hub_acknowledge_error();
+  }
+  // Answered here, or forgotten elsewhere (a later open that succeeded).
+  if (!g_hub.openErrorPending) {
     ImGui::CloseCurrentPopup();
   }
-  ImGui::EndPopup();
+  end_dialog();
 }
 
 void draw_project_hub() noexcept {
   // The window's own title bar first, when the editor draws its frame; the
   // hub fills what it leaves.
   draw_hub_title_bar();
-  const ImGuiViewport *viewport = ImGui::GetMainViewport();
-  if (viewport == nullptr) {
-    return;
-  }
-  ImGui::SetNextWindowPos(viewport->WorkPos);
-  ImGui::SetNextWindowSize(viewport->WorkSize);
-  ImGui::SetNextWindowViewport(viewport->ID);
+  const WindowRoom room = room_under_bars();
+  ImGui::SetNextWindowPos(room.pos);
+  ImGui::SetNextWindowSize(room.size);
+  ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
   constexpr ImGuiWindowFlags kFlags =
       ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking |
       ImGuiWindowFlags_NoBringToFrontOnFocus;
-  // The sidebar and the page panel lay out their own padding.
+  // The window is the viewport's own surface, square and unedged to its
+  // corners; the sidebar and the page panel lay out their own padding.
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0F, 0.0F));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0F);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
   // The sidebar sits on the canvas, under the page's raised panel.
   ImGui::PushStyleColor(ImGuiCol_WindowBg,
                         theme_color_vec4(current_theme_tokens().canvas));
   const bool shown = ImGui::Begin(kProjectHubWindow, nullptr, kFlags);
   ImGui::PopStyleColor();
-  ImGui::PopStyleVar();
+  ImGui::PopStyleVar(3);
   if (shown) {
     draw_hub_sidebar();
     ImGui::SameLine(0.0F, 0.0F);
@@ -897,8 +693,7 @@ void project_hub_reset() noexcept {
   core::platform_abandon_file_dialog(g_hub.openDialog);
   core::platform_abandon_file_dialog(g_hub.folderDialog);
   g_hub = HubState{};
-  g_missing = MissingCache{};
-  recent_list_forget(&g_recentProjects);
+  recent_projects_reset();
 }
 
 } // namespace engine::editor

@@ -111,14 +111,21 @@ template <typename State> bool write_buffer(void *context) noexcept {
   return true;
 }
 
+/// The gate's reload step: the file's value replaces the buffer as one
+/// undoable edit, so Undo brings back what it replaced.
 template <typename State> bool reload_buffer(void *context) noexcept {
   State &state = state_of<State>(context);
   typename State::Value loaded{};
   if (!State::load_value(state.virtualPath, &loaded)) {
     return false;
   }
+  // An asset that would not open until now had no value to go back to.
+  state.gestureActive = state.found;
+  state.gestureBefore = state.buffer;
+  state.found = true;
   state.buffer = loaded;
   state.on_buffer_replaced();
+  finalize_gesture(state);
   asset_document_mark_saved(state, state.history);
   return true;
 }
@@ -234,8 +241,8 @@ bool save_value_document(State &state, bool overwrite) noexcept {
                              overwrite);
 }
 
-/// Re-reads the file over the buffer; false, changing nothing, when it
-/// will not load.
+/// Re-reads the file over the buffer as one undoable edit; false, with
+/// lastSaveError set and nothing else changed, when it will not load.
 template <typename State>
 bool reload_value_document(State &state) noexcept {
   return asset_document_reload(state, value_document_ops(state));

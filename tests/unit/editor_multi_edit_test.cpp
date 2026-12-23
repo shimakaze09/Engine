@@ -4,7 +4,9 @@
 // with "one entity's value", a batch field edit applying to every selected
 // entity as ONE undoable command that leaves sibling mixed fields alone,
 // atomic rollback when one selected entity can no longer accept the write,
-// and batch component removal as one undoable command too.
+// batch component removal as one undoable command too, and an inertia
+// tensor typed for several bodies being their author's from then on, as one
+// typed for a single body is.
 
 #include "editor_commands.h"
 #include "editor_multi_edit.h"
@@ -277,6 +279,55 @@ int check_batch_edit_over_many_entities() noexcept {
   }
   if (editor_session().commandHistory.can_undo()) {
     return 97; // the whole batch was one history entry
+  }
+  return 0;
+}
+
+/// EXPECTATION: a tensor typed for two bodies whose own are worked out from
+/// their shapes stays on both, each marked as having its author's, and one
+/// undo hands both back to their shapes.
+int check_typed_tensor_is_authored() noexcept {
+  std::unique_ptr<World> world(new (std::nothrow) World());
+  if (world == nullptr) {
+    return 110;
+  }
+  SessionWorldScope scope(world.get());
+  const Entity entities[] = {world->create_scene_object(),
+                             world->create_scene_object()};
+  for (const Entity entity : entities) {
+    if (!world->add_collider(entity, engine::runtime::Collider{}) ||
+        !world->add_rigid_body(entity, RigidBody{})) {
+      return 111;
+    }
+    select_entity(entity, true);
+  }
+  RigidBody worked{};
+  ComponentEditSnapshot typed{};
+  const engine::core::TypeField *field = rigid_body_field("inverseInertia");
+  if ((field == nullptr) || !world->get_rigid_body(entities[1], &worked) ||
+      worked.inertiaAuthored || uniform_inertia(worked.inverseInertia, 7.0F) ||
+      !selection_representative_component(ComponentEditType::RigidBody,
+                                          &typed)) {
+    return 112;
+  }
+  typed.rigidBody.inverseInertia = engine::math::Vec3(7.0F, 7.0F, 7.0F);
+  if (!multi_edit_stage_field(ComponentEditType::RigidBody, field->offset,
+                              field->size, typed)) {
+    return 113;
+  }
+  multi_edit_commit_gesture();
+  for (const Entity entity : entities) {
+    RigidBody body{};
+    if (!world->get_rigid_body(entity, &body) || !body.inertiaAuthored ||
+        !uniform_inertia(body.inverseInertia, 7.0F)) {
+      return 114;
+    }
+  }
+  RigidBody back{};
+  if (!editor_session().commandHistory.undo() ||
+      !world->get_rigid_body(entities[1], &back) || back.inertiaAuthored ||
+      (back.inverseInertia.x != worked.inverseInertia.x)) {
+    return 115;
   }
   return 0;
 }
@@ -719,6 +770,7 @@ int main() {
        &check_batch_edit_rolls_back_on_partial_failure},
       {"check_drag_gesture_records_one_command",
        &check_drag_gesture_records_one_command},
+      {"check_typed_tensor_is_authored", &check_typed_tensor_is_authored},
       {"check_batch_remove_single_command_undo_redo",
        &check_batch_remove_single_command_undo_redo},
       {"check_inventory_covers_registry_and_lists_camera",

@@ -141,6 +141,13 @@ bool console_spec_is_complete(const ConsoleCommandSpec &spec) noexcept;
 std::size_t console_get_specs(ConsoleCommandSpec *out,
                               std::size_t maxEntries) noexcept;
 
+/// Writes `args` from `first` on into `out` with a space between each: the
+/// rest of a line as its author wrote it, for a command whose Text argument
+/// was not quoted. False, with `out` emptied, when it does not fit
+/// `capacity` whole or there is nothing to write.
+bool console_join_args(const char *const *args, int argCount, int first,
+                       char *out, std::size_t capacity) noexcept;
+
 /// Runs `line` as console_execute does and fills `result` with its typed
 /// outcome. Returns what console_execute returns: false for a refused line
 /// or an unknown command. A described command whose arguments do not fit

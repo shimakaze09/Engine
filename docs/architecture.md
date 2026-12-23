@@ -637,11 +637,12 @@ or on none (the project hub), and after each run boots it again on the project
 the run switched to, until a run ends by quitting. Bootstrap and the pipeline
 name each stage of opening a run as it begins
 (`engine/runtime/loading_progress.h`), and the editor bridge's
-`present_loading` draws and presents it on a splash: the window, shown small
-and borderless (`core::platform_begin_splash`) until the editor's first frames
-are drawn, then hidden, given back its own size and frame, and revealed again
-at the stored geometry or that size. No layout is stored before then, and a
-default one is laid out again in the main window
+`present_loading` draws and presents it on a splash: the window, small and
+borderless (`core::platform_begin_splash`) and shown from the first of those
+frames until the editor's own first frames are drawn, then hidden, given back
+its own size and frame, and revealed again at the stored geometry or that size.
+No layout is stored before then, and a default one is laid out again in the
+main window
 (`engine_integration_project_loading_screen`,
 `engine_unit_platform_window_frame_window`).
 
@@ -658,7 +659,9 @@ includes and its CMake links.
 
 Bootstrap/config, the command-line parser every executable shares, platform
 (SDL glue in `platform.cpp`, the mouse capture and cursor modes in
-`platform_cursor.cpp`, the file dialogs in `platform_file_dialogs.cpp`, whose
+`platform_cursor.cpp`, the keys, text and pointer steps an agent or a test acts
+with in `platform_synthetic_input.cpp`, one pointer step handed over each time
+the event queue is drained, the file dialogs in `platform_file_dialogs.cpp`, whose
 answers arrive with `/` separators as the platform's other paths do, the local
 calendar time every timestamp reads in `local_time.cpp`
 (`engine_unit_local_time`), the app-drawn window frame in
@@ -673,9 +676,13 @@ window filling its monitor's work area, the taskbar left shown and two pixels
 kept for one that auto-hides, the maximize button named to Windows for Windows
 11's snap layouts, and DWM's shadow and rounded corners:
 `engine_unit_platform_window_frame`,
-`engine_unit_platform_window_frame_window`), and the OS services that do not
-use SDL -- environment, random bytes, process memory, console attach, temp and
-save directories -- in `platform_os_windows.cpp` or `platform_os_posix.cpp`,
+`engine_unit_platform_window_frame_window`), the icon a window is given on
+Linux, where it carries its own, in `platform_window_icon.cpp`, the user's
+documents folder and a folder shown in the system's file manager in
+`platform_desktop.cpp` (`engine_unit_platform_paths`), and the OS services that
+do not use SDL -- environment, random bytes, process memory, console attach,
+temp and save directories -- in `platform_os_windows.cpp` or
+`platform_os_posix.cpp`,
 whichever CMake selects; paths, the capability row per platform (Windows,
 Linux, macOS, web, iOS, Android: main-loop ownership, threads, audio unlock,
 whether the main thread may block, touch), the typed native window a render
@@ -694,7 +701,9 @@ registration winning through `console_register_replacing`:
 JSON, atomic and durable file writes, job system, allocators, profiler,
 reflection, entity handle, service locator, `AssetGuid`/`AssetRef` value types,
 mesh and animation asset formats, `Rng`, simulation clock, debug draw, shared
-primitives such as `FixedHashTable`.
+primitives such as `FixedHashTable`, and the engine's icon, whose shapes
+`engine/core/app_icon.h` defines once for the editor's windows, the platform's
+and the files the executables carry (`engine_unit_app_icon`).
 
 ### `math/`
 
@@ -1177,14 +1186,18 @@ callbacks and mesh reference resolution, frame pacing.
 ### `editor/`
 
 ImGui editor: the project hub it is while no project is open (a sidebar of its
-pages under the Facet mark, as Unity Hub's is: Projects, with Open and New
-Project and a row per recent project with its name over its location; New
+pages under the engine's icon, as Unity Hub's is: Projects, with a search, Open
+and New Project and a row per recent project with its name over its location and
+when it was last opened, which a click opens and whose menu shows its folder,
+copies its path or takes it off the list (`editor_hub_projects_page.h`, over
+`editor_recent_projects.h`: `engine_unit_editor_recent_projects`); New
 Project, the templates the editor ships as cards with a picture of the editor's
 own drawing (`editor_hub_gallery.h`), the chosen one's contents beside them
-over the name, suggested free in the last project's folder, and the location;
-and Samples, the sample beside the executable, to open:
-`engine_unit_editor_project_hub`; File > Open Project and Close Project switch
-through the unsaved-change prompt), session and play lifecycle (Play rebuilds
+over the name, suggested free in the last project's folder or the user's
+documents, and the location; Samples, the sample beside the executable, to
+open; and the editor's Preferences at the foot:
+`engine_unit_editor_project_hub`; File > Open Project and Close Project
+switch through the unsaved-change prompt), session and play lifecycle (Play rebuilds
 the World from the snapshot it takes, as Unreal's play-in-editor duplicates the
 editor world, so a session never runs on storage shaped by the edit history and
 the first Play after an edit matches every later one and the player
@@ -1209,16 +1222,24 @@ where it is in the world, as Unity's SetParent and Godot's reparent do, warning
 when a parent's non-uniform scale shears it: `engine_unit_command_history`),
 undoable commands, one action table (every shortcut's chord, menu label and
 enabled test; chords match exactly, only undo/redo repeat, the entity edits act
-only while the Scene view or the Entities panel was the panel last focused, and
+only while the Scene view or the Entities panel was the panel last focused and
+no asset's editor is in use since, Save writes the asset being edited while its
+editor is in use and has unsaved changes, and otherwise the scene
+(`engine_unit_editor_asset_editors`), and
 the Keyboard page of Edit > Preferences rebinds them, saved with the layout;
-Preferences lists its pages, Appearance with the theme as picture cards, Font,
-Scene View, Autosave and Keyboard, down its left side, as macOS's System
-Settings does: `engine_unit_editor_preferences_panel`), the Facet top bar
-(`editor_chrome.h`: the mark and menus, the play controls and simulation speed
-centred, and on the right the open project's name, as Unreal's title bar shows
-it, the scene's name and unsaved mark heading the Entities panel, then, while
-`editor.custom_frame` is on (the default on Windows and Linux; Window Frame on
-Edit > Preferences' Appearance page), the window's own minimize, maximize and
+Preferences, on Ctrl+, by default, lists its pages, Appearance with the theme as
+picture cards, Scene and Keyboard, down its left side, as macOS's System
+Settings does, in the page layout Project Settings shares
+(`editor_settings_pages.h`: `engine_unit_editor_preferences_panel`), the menu
+bar's menus (`editor_main_menus.h`, their rows drawn by
+`editor_facet_menus.h`), the Facet top bar
+(`editor_chrome.h`: the engine's icon and menus, the play controls and simulation speed
+centred, and on the right the Log's unseen problems, "Not saved" with its reason
+on hover once a save was refused, and the open project's name, cut to the room
+left, as Unreal's title bar shows it, the scene's name and unsaved mark heading
+the Entities panel, then, while `editor.custom_frame` is on (the default on
+Windows and Linux; Window Frame on Edit > Preferences' Appearance page), the
+window's own minimize, maximize and
 close, the bar being the window's title bar, moving it from every stretch
 outside its menus and buttons, as the hub's slim bar does over the hub
 (`editor_window_frame.h`); and the status bar along the bottom with the Log's
@@ -1235,7 +1256,9 @@ gizmo at the top right, `editor_orientation_gizmo.h`, the world's axes from the
 camera's view, positive ends lettered, nearer over farther, an end clicked
 turning the camera to look from that side, its centre and the Persp or Ortho
 chip under it switching the projection, as Unity's centre cube and label do,
-both hidden in a 2D view: `engine_unit_editor_orientation_gizmo`; an
+both hidden in a 2D view: `engine_unit_editor_orientation_gizmo`; in a view
+too small for all of them the name gives way first, then the gizmo, then the
+tools: `engine_unit_editor_scene_overlays`; an
 orthographic view keeps the perspective view's scale at the target and orbits
 on a right drag where a perspective one flies, and a 2D view, as Unity's 2D
 mode, looks down -Z at the XY plane orthographically, its orbit drags panning
@@ -1244,38 +1267,69 @@ and its grid on that plane, giving back the 3D view it replaced when it ends
 `view.toggle_projection` on Keypad 5 and `view.toggle_2d` on 2 toggle it:
 `engine_unit_editor_scene_view_commands`); a press on an overlay never picks,
 marquees or flies), Facet's shared controls (`editor_facet_controls.h`: the
-symbol button and capsule the bars are built from, and the section header every
+symbol button and capsule the bars are built from, the section header every
 collapsible section uses, a chevron, the section's symbol and its label on a
-row that fills only on hover, the card a section's rows sit in with a hairline
-between them, the switch a yes-or-no row uses, the dashed button that adds to a
-list, the menu field every choice uses, its choice cut to fit and a chevron at
-its end, and the menu row that sets a symbol before its label, as the creation,
-Create and Remove rows of the right-click menus do:
-`engine_unit_editor_facet_controls`), the Entities panel (a toolbar of a search
-over entity names, which lists the matches flat until cleared, and the "+" that
-opens the creation menu; the scene's name, with a dot while it has unsaved
-changes, heading the rows; each row the entity's symbol, the selection an
-accent pill: `engine_unit_editor_entity_menus`), the Facet theme
+row that fills only on hover, and the dashed button that adds to a list;
+`editor_facet_properties.h`: the row of a label and its value every settings
+and Inspector row is, the card a section's rows sit in and the switch a
+yes-or-no row uses, a value never narrower than a word takes, its label above
+it where both do not fit (`engine_unit_editor_property_rows`,
+`engine_unit_editor_panel_widths`); `editor_facet_combos.h`: the drop-down
+field, its choice cut to fit and a chevron at its end;
+`editor_facet_menus.h`: the menu row that sets a symbol before its label;
+`editor_facet_tooltip.h`: the wrapped tooltip; and `editor_number_field.h`:
+the one number field, which scrubs when dragged and takes typing on a click;
+`tools/check_duplicate_primitives.py` refuses a panel that calls ImGui for one
+of its own: `engine_unit_editor_facet_controls`), the one look of the editor's
+dialogs (`editor_dialog.h`: a heading beside a symbol, Enter pressing the main
+button and Escape the one that changes nothing, in the middle of the window
+whatever size it takes: `engine_unit_editor_dialog`) and the keyboard in an open
+menu (`editor_menu_keys.h`: Escape, the arrows and Enter, as the system's menus
+take them: `engine_unit_editor_menu_keys`), the Entities panel (a toolbar of a
+search over entity names, which lists the matches flat until cleared, and the
+"+" that opens the creation menu; the scene's name, with a dot while it has
+unsaved changes, heading the rows, which scroll under it; each row the entity's
+symbol and its label, the name or "Entity [n]" for one that has none, as every
+place that names an entity shows it (`editor_entity_symbol.h`); the selection
+an accent pill, brought into view with its parents opened when it was made
+elsewhere: `engine_unit_editor_entity_menus`,
+`engine_unit_editor_entities_panel`), the Facet theme
 (`editor_theme.h`: dark and light token tables, an accent preference, and the
 one table of status text tones every panel draws problems, warnings and live
 state with; `editor.theme` and `editor.accent` repaint the style on the next
-frame and are kept in the layout file: `engine_unit_editor_theme`), the docked
-panels as cards on the canvas, a gap of it around and between them, the shown
-tab on a pill in the card's tab row and every corner rounded, where ImGui's
-dock space rounds only its outer ones (`editor_panel_frame.h`:
+frame, as `editor.ui_scale` sizes it, and are kept in the layout file with the
+other preferences: `editor_look.h`, `editor_preference_store.h`,
+`engine_unit_editor_theme`, `engine_unit_editor_preference_store`), the
+dockable panels as one table (`editor_panel_windows.h`: each one's window, its
+symbol, the `editor.show_*` variable that opens it and its place in the default
+layout, which Window's rows, Reset Layout and the stored preferences all read,
+a panel that opens coming to the front with the focus; the layout file says
+which UI scale its sizes are for, so at another, the next monitor's or a new
+Interface Scale, its sides, windows and floating groups are sized to match
+once, and get their own sizes back with the old scale even where they had to be
+cut to fit: `engine_unit_editor_panel_windows`), docked
+as cards on the canvas, a gap of it around and between them, the front tab's
+label underlined, in the accent where its panel has the focus, and every
+corner rounded, where ImGui's
+dock space rounds only its outer ones, and a soft shadow under every window,
+menu and dialog that floats over them (`editor_panel_frame.h`:
 `engine_unit_editor_panel_frame`), Edit > Project Settings (the project's Lua
 instruction and memory limits, checked against their range and against what the
 running scripts already hold, its collision layer names and Unity-style
-triangular Layer Collision Matrix, and its largest save slot, its categories
+triangular Layer Collision Matrix (`editor_layer_matrix.h`:
+`engine_unit_editor_layer_matrix`), and its largest save slot, its categories
 listed down its left side under All, which shows each one under its own header
 with its settings indented beneath, and one action row at its foot: Restore
 Defaults for the categories shown, Revert and Apply for every change, the
 changed categories saved into the `.project` document in one write and applied
 at once (`engine_unit_editor_project_settings`); the Inspector's layer and mask
-checkboxes carry the project's names), right-click menus on the two windows
+menus list the project's names), right-click menus on the two windows
 that edit entities, as Unity's Hierarchy and Scene view have (on an entity: its
 edits, Rename, Frame Selected, Create Empty Child and 3D Object Child; on empty
-space: Create Empty, 3D Object, Camera and Paste, a Scene view creation landing
+space: the creations, one table for every menu and the `create` command
+(`editor_entity_creations.h`: Create Empty, the shapes, Camera, the lights, the
+effects and Audio Source: `engine_unit_editor_entity_creations`), and Paste, a
+Scene view creation landing
 where the click meets the ground; the Entities panel's "+" opens that same
 menu, as Unity's Hierarchy has its +, and neither the panel nor the Inspector
 repeats a menu's edits as buttons; in the Scene view a right press that does
@@ -1288,7 +1342,8 @@ dragged assets; one undoable step through the duplicate command, refused during
 Play; a skinned mesh takes the lone controller in its folder that drives its
 skeleton; `engine_unit_editor_asset_place`), asset index and content browser (a
 toolbar of Back and Forward, the folder's path from Assets as buttons, a search
-field, a type filter button, a grid-or-list view button and Refresh; folders
+field, a type filter button, a grid-or-list view button, Refresh and the "+"
+that opens Create; folders
 and assets as a grid of tiles, each its thumbnail or type symbol on a rounded
 square over its name, or as rows of symbol and name, a search result's folder
 beside its row or on its tile's hover: `engine_unit_editor_assets_panel`; its
@@ -1298,13 +1353,20 @@ there, so another project never opens at it
 (`engine_unit_editor_content_browser_state`); sidecar files hidden, every
 folder listed, an empty one included, a search that covers every folder, as
 Unity's Project window does, a right-click menu on empty space and on a folder
-with Create (a folder, a material, a scene or a Lua script, named in a prompt
+with Create (a folder, a scene, a Lua script, a material, a Particle System or
+a Post Profile, named in a prompt
 first, as Godot's FileSystem dock asks, never over an existing name or a
-leftover sidecar, and given its sidecar identity at once) and Refresh, with
-`l:<label>` terms keeping the assets an author labelled, a label row under the
-selection that adds and removes an asset's labels in its sidecar, and Find
+leftover sidecar, and given its sidecar identity at once; `asset_create` for an
+agent: `engine_unit_editor_asset_create`) and Refresh, an asset's own menu
+offering only what can be done with it (`engine_unit_editor_asset_menus`), with
+`l:<label>` terms keeping the assets an author labelled, and Find
 Usages, which lists the scenes, prefabs, materials and animation controllers
-naming an asset by its AssetRef, a sub-asset's included, or by its path),
+naming an asset by its AssetRef, a sub-asset's included, or by its path), the
+Inspector's face for a selected asset or folder
+(`editor_panels_asset_details.h`: its picture, name, type and path, a row of
+what can be done with it, its import settings and contents, and its labels,
+kept in its sidecar, as chips whose cross removes one:
+`engine_unit_editor_asset_details`),
 panels, the Scene view (orbit and flythrough editor camera, a flight past the
 click slop, an orbit and a pan holding the mouse so the camera keeps turning at
 the screen edge, the cursor put back where the drag began, and let go on
@@ -1319,7 +1381,8 @@ light gizmos, an Audio Source's attenuation spheres
 scale and an Icon Size preference and picked within what they draw, each the
 Facet symbol its Entities row shows (`editor_symbols.h`: the editor's own icon
 set as vector paths drawn through ImGui at any scale, and
-`editor_entity_symbol.h`: camera, light, mesh, script, then entity:
+`editor_entity_symbol.h`: a camera, a light, what an entity is made to be, a
+mesh, an effect or a sound, a script, then a plain entity:
 `engine_unit_editor_symbols`), and overlays, during play too; the move and
 rotate handles on world or local axes) and the Game view (what the
 highest-priority active Camera sees; with no Camera it is black, with a notice
@@ -1335,21 +1398,26 @@ top bar showing REC or REPLAY), a stats overlay (the Scene view's Stats toggle)
 and a Profiler window (Window > Profiler) graphing the last 300 frames, both
 off by default, the Rendering window (Window > Rendering), each entry of the
 renderer's settings table a property row on its section's card, a toggle a
-switch, a slider a track and a value box and a choice a menu
+switch, a slider a track and a value box and a choice a menu, one another
+setting rules out greyed with what would bring it back
 (`engine_unit_editor_rendering_panel`), the Log panel (the editor's log centre,
 collapsing identical lines wherever they fall, as Unity's Console does, every
 right-click in it offering Clear, Copy All and its Collapse, Autoscroll and
 Pause toggles, each line its level's symbol, the time it was logged on the
-computer's clock, its channel on a chip, its message cut to fit and a count
-chip for a repeat, an error's line tinted, its one toolbar row holding Clear, a
+computer's clock, its channel on a chip, its message, every message starting
+on one line and cut to fit, and a count
+chip for a repeat, an error's line tinted, its one toolbar row
+(`editor_log_toolbar.h`) holding Clear, a
 search field, the level filter as a segmented control showing each level's line
 count, Collapse, Autoscroll and Pause as symbols and a filter button over the
 channel and this-session filters, the filters moving to a second row in a
-narrow panel (`engine_unit_editor_log_toolbar`), a line's menu adding its Copy
+narrow panel and shrinking to symbols in one too short for that
+(`engine_unit_editor_log_toolbar`), a line's menu adding its Copy
 Message and navigation, with a command line under it that runs console
 commands, whose output lands in the log, with history and Tab completion of
 commands and cvar names), inspector metadata and drawers (the entity's symbol,
-name and an Advanced toggle across the top; a section only for each component
+name, kind and an Advanced toggle across the top; a section only for each
+component
 the entity has, headed by the component's symbol; every field a property row,
 its label, named as Unity names a field when no metadata names it, in a column
 at the left that every row of the panel lines its value up behind, as wide as
@@ -1358,9 +1426,11 @@ filling the rest, or on the line under the label when the label or the value
 does not fit beside the other, with no unit in the label, since the scene's
 scale is the author's; a vector's or colour's components one joined field whose
 segments open with their letters (X Y Z W, R G B, U V) in the axis colours, so
-a component reads by its letter as well as its colour, a colour's swatch before
+a component reads by its letter as well as its colour, a narrow field giving up
+decimals and then its letters, never a digit, a colour's swatch before
 them opening its picker (`editor_inspector_widgets.h`:
-`engine_unit_editor_facet_controls`); a reference to an entity, asset or file
+`engine_unit_editor_facet_controls`, `engine_unit_editor_property_rows`); a
+reference to an entity, asset or file
 its symbol and short name, the whole name on hover, "None" when empty, or what
 an empty reference means where it means something, and "Missing" when it no
 longer resolves (`engine_unit_editor_reference_look`); a Mesh section's
@@ -1372,17 +1442,27 @@ Material... opening the material editor, and not the mesh's values, only its
 fallback (`engine_unit_editor_mesh_material`); the material, Particle System
 and Post Profile editors are asset documents of their own on one gate,
 `editor_asset_document.h` (each its own history, which undo reaches while its
-panel is the undo target, the unsaved-change prompt in front of closing or
-switching it, and the disk check before a save), which
+panel is the undo target, a reload from disk a step in it, the unsaved-change
+prompt in front of closing or
+switching it, and the disk check before a save), in one window
+(`editor_panels_asset_document.h`: a bar of the file's name over its folder,
+Reload from Disk and Save, over the fields, which scroll:
+`engine_unit_editor_asset_editors`), which
 `editor_asset_documents.h` lists for the quit and project-switch prompt; the
 Particle System and Post Profile editors edit a plain value the runtime loads
 and saves whole, and share its buffer, gesture bracketing and undo command
 through `editor_value_document.h` (`engine_unit_editor_material_document`,
 `engine_unit_editor_particle_document`,
 `engine_unit_editor_post_profile_document`), with a heading over each category
-only where a component's shown fields fall into two or more, and a field that
+only where a component's shown fields fall into two or more, a field that
 matters only in one state of another shown only in it, as a camera's Field of
-View in perspective and its Orthographic Size in orthographic; the Script
+View in perspective and its Orthographic Size in orthographic, and one a
+switch turns off greyed, saying on hover which
+(`engine_unit_editor_inspector_rows`); a value typed in it lands on what it was
+typed for however the selection changes meanwhile, the panel drawing that once
+more before it turns to the new selection, whose fields have the same ids
+(`editor_inspector_subject.h`: `engine_unit_editor_inspector_subject`); the
+Script
 section's behaviour list, each behaviour its script as a Source reference and
 an Enabled switch, headed, when the entity runs more than one, by its script's
 name and a menu with Move Up, Move Down and Remove Behaviour, as Unity heads
@@ -1391,10 +1471,13 @@ each MonoBehaviour, then Add Behaviour, whose menu lists the project's scripts
 each one undoable step that keeps every override with its script, and under
 each the fields for the properties its script declares, each change an undoable
 edit of the entity's overrides, an overridden value highlighted with Reset to
-Default, a value the script no longer declares kept and listed with Remove:
-`engine_unit_editor_script_properties`; a right-click on the Inspector's Tags
-row under the name adds and removes an entity's tags as undoable edits
-(`engine_unit_editor_entity_tags`), its empty space offers Add Component, by
+Default, a value the script no longer declares kept and listed with a button
+that removes it: `engine_unit_editor_script_properties`,
+`engine_unit_editor_item_lists`; the Inspector's Tags
+row under the name shows an entity's tags as chips whose cross removes one,
+before a field that adds one, each an undoable edit
+(`engine_unit_editor_entity_tags`), a right-click on its empty space offers Add
+Component, by
 category, and Paste Component As New, enabled only while the component
 clipboard holds a component the entity lacks; the Add Component button under
 the sections opens a menu with the keyboard in its search, its entries under
@@ -1408,9 +1491,9 @@ named after the scene when it has no path yet and never over another file, with
 a sidecar identity a rebake keeps: `engine_unit_editor_nav_mesh_bake`), the
 entity clipboard (Copy, Paste, Paste As Child, built on the duplicate command),
 material editor, live edit (a value changed during Play is transient; Apply to
-authored value queues it for Stop to write as an undoable edit, and Cancel
-queued apply or Revert runtime edit withdraws it:
-`engine_unit_editor_live_edit`) and multi edit, cameras, command history
+Scene queues it for Stop to write as an undoable edit, and Cancel Apply or
+Revert withdraws it: `engine_unit_editor_live_edit`) and multi
+edit, cameras, command history
 (bounded by a 256 MiB byte budget, not a count, as Unreal's undo buffer is, so
 any number of edits stays undoable until the commands held pass it; then the
 oldest are dropped with one Warning, and a document whose dropped edits stay
@@ -1454,8 +1537,11 @@ references resolve to nothing: `engine_validate_cli_names_dangling_asset_refs`,
 `engine_validate_cli_names_dangling_document_refs`; with `--bake-navmesh` it
 writes each scene's NavMeshSurface files through the editor's own bake path and
 with `--check-navmesh` fails on a file that is missing or no longer what the
-scene bakes: `engine_integration_engine_validate_navmesh`), binding generator,
-asset generators, the audit gates and their self-tests, CI helpers.
+scene bakes: `engine_integration_engine_validate_navmesh`), the application
+icon's writer (`tools/app_icon`, which the build runs to draw the engine's icon
+into the `.ico`, `.icns` or `.png` that both windowed applications carry
+on their platform: `engine_unit_app_icon`, `engine_unit_app_gui_target`),
+binding generator, asset generators, the audit gates and their self-tests, CI helpers.
 
 ### `tests/`
 

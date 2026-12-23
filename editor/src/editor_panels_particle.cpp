@@ -1,10 +1,10 @@
 // Implements the Particle System Editor panel declared in
-// editor_panels_particle.h: the asset's fields in Emission, Shape, Motion,
-// Colour over Life, Size over Life, Rendering and Collision sections, a
-// preview of the asset simulated as it is edited, and the save row and
-// unsaved-change prompt every asset editor shares. Every frame's edits go
-// through clamp_particle_system, so the buffer is always an asset the
-// runtime accepts; the decisions are editor_particle_edit.cpp's.
+// editor_panels_particle.h: the window every asset editor shares, a preview
+// of the asset simulated as it is edited, which stays in view, and under it
+// the asset's fields in Emission, Shape, Motion, Color over Life, Size over
+// Life, Rendering and Collision sections. Every frame's edits go through
+// clamp_particle_system, so the buffer is always an asset the runtime
+// accepts; the decisions are editor_particle_edit.cpp's.
 
 #include "editor_panels_particle.h"
 
@@ -22,6 +22,7 @@
 #include "imgui.h"
 
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_widgets.h"
 #include "editor_panels_asset_document.h"
 #include "editor_particle_edit.h"
@@ -37,61 +38,85 @@ namespace {
 
 namespace rt = engine::runtime;
 
+constexpr AssetEditorWindow kWindow{
+    "Particle System Editor", ImVec2(420.0F, 700.0F),
+    "Emitters play the saved file, from the next Play."};
+
 // In ParticleShape's and ParticleBlend's value order.
 constexpr const char *kShapeNames[] = {"Point", "Sphere", "Cone", "Box"};
 constexpr const char *kBlendNames[] = {"Alpha", "Additive"};
 
-/// The preview's drawing height, in unscaled pixels.
-constexpr float kPreviewHeight = 220.0F;
+/// The preview's height, in unscaled pixels, and the most of the window it
+/// takes, so a low window keeps room for the fields.
+constexpr float kPreviewHeight = 190.0F;
+constexpr float kPreviewShare = 0.4F;
 /// How fast the preview's framing follows the particles, per second.
 constexpr float kViewEase = 3.0F;
+/// The least height from its middle the preview shows, in metres, and how
+/// much more than what it frames, so that nothing touches its edge.
+constexpr float kLeastExtent = 0.5F;
+constexpr float kViewMargin = 1.15F;
 
-bool bool_field(const char *label, bool *value) noexcept {
-  begin_property(label);
-  const bool changed = toggle_switch(kPropertyValueId, value);
-  end_property();
+/// A row of `value` with its explanation; the clamp that follows each frame
+/// keeps a count in range.
+bool count_field(const char *label, std::uint32_t *value,
+                 const char *tooltip) noexcept {
+  const bool changed = inspector_drag_uint(label, value);
+  explain_row(tooltip);
   return changed;
 }
 
-/// An unsigned count field; the clamp that follows each frame keeps it in
-/// range.
-bool count_field(const char *label, std::uint32_t *value) noexcept {
-  return inspector_input_uint(label, value);
+/// One number's row: how a drag moves it, how it reads, and what it is for.
+struct NumberRow final {
+  const char *label = "";
+  DragRange range{};
+  const char *format = "%.2f";
+  const char *tooltip = "";
+};
+
+bool number_row(const NumberRow &row, float *value) noexcept {
+  const bool changed =
+      inspector_drag_float(row.label, value, row.range.speed, row.range.min,
+                           row.range.max, row.format);
+  explain_row(row.tooltip);
+  return changed;
 }
 
-/// A random range as two drags on one row, the lower then the upper.
-bool range_field(const char *label, rt::ParticleRange *range, float speed,
-                 float min, float max) noexcept {
-  ImGui::PushID(label);
-  begin_property(label);
-  const float half =
-      (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) *
-      0.5F;
-  ImGui::SetNextItemWidth(half);
-  bool changed =
-      inspector_drag_float("##min", &range->min, speed, min, max, "%.2f");
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(half);
-  changed = inspector_drag_float("##max", &range->max, speed, min, max,
-                                 "%.2f") ||
-            changed;
-  end_property();
-  ImGui::PopID();
+/// A random range's row: its two ends in one field.
+bool range_row(const NumberRow &row, rt::ParticleRange *range) noexcept {
+  float ends[2] = {range->min, range->max};
+  const bool changed = inspector_drag_floats(
+      row.label, ends, 2, ComponentLetters::Range, row.range, row.format);
+  range->min = ends[0];
+  range->max = ends[1];
+  explain_row(row.tooltip);
+  return changed;
+}
+
+/// A slider's row from 0 to `most`, with its explanation.
+bool share_row(const char *label, float *value, float most, const char *format,
+               const char *tooltip) noexcept {
+  const bool changed = inspector_slider_float(label, value, 0.0F, most, format);
+  explain_row(tooltip);
   return changed;
 }
 
 bool draw_bursts(rt::ParticleSystemDesc &desc) noexcept {
+  const NumberRow time{"Time",
+                       {0.01F, 0.0F, desc.duration},
+                       "%.2f s",
+                       "When in the cycle it happens."};
   bool changed = false;
   ImGui::PushID("bursts");
   for (std::uint32_t i = 0U; i < desc.burstCount; ++i) {
     ImGui::PushID(static_cast<int>(i));
     char label[32] = {};
     std::snprintf(label, sizeof(label), "Burst %u", i + 1U);
-    ImGui::SeparatorText(label);
-    changed |= inspector_drag_float("Time", &desc.bursts[i].time, 0.01F, 0.0F,
-                                    desc.duration, "%.2f s");
-    changed |= count_field("Count", &desc.bursts[i].count);
-    if (ImGui::SmallButton("Remove")) {
+    const bool removed = item_heading(label, "Remove this burst");
+    changed |= number_row(time, &desc.bursts[i].time);
+    changed |= count_field("Count", &desc.bursts[i].count,
+                           "Particles it spawns at once.");
+    if (removed) {
       std::copy(desc.bursts + i + 1U, desc.bursts + desc.burstCount,
                 desc.bursts + i);
       --desc.burstCount;
@@ -109,12 +134,21 @@ bool draw_bursts(rt::ParticleSystemDesc &desc) noexcept {
 }
 
 bool draw_emission(rt::ParticleSystemDesc &desc) noexcept {
-  bool changed = count_field("Max Particles", &desc.maxParticles);
-  changed |= inspector_drag_float("Duration", &desc.duration, 0.05F, 0.05F,
-                                  3600.0F, "%.2f s");
-  changed |= bool_field("Looping", &desc.looping);
-  changed |=
-      inspector_drag_float("Rate", &desc.rate, 0.5F, 0.0F, 10000.0F, "%.1f /s");
+  bool changed = count_field("Max Particles", &desc.maxParticles,
+                             "The most alive at once; one spawned past it "
+                             "replaces the oldest.");
+  changed |= number_row({"Duration",
+                         {0.05F, 0.05F, 3600.0F},
+                         "%.2f s",
+                         "How long one cycle of emission lasts."},
+                        &desc.duration);
+  changed |= switch_row("Looping", &desc.looping);
+  explain_row("Starts the cycle over when it ends.");
+  changed |= number_row({"Rate",
+                         {0.5F, 0.0F, 10000.0F},
+                         "%.1f /s",
+                         "Particles spawned each second."},
+                        &desc.rate);
   return draw_bursts(desc) || changed;
 }
 
@@ -122,35 +156,66 @@ bool draw_shape(rt::ParticleSystemDesc &desc) noexcept {
   int shape = static_cast<int>(desc.shape);
   bool changed = inspector_combo("Shape", &shape, kShapeNames,
                                  static_cast<int>(std::size(kShapeNames)));
+  explain_row("Where particles start, and the way they set off.");
   desc.shape = static_cast<rt::ParticleShape>(shape);
   if ((desc.shape == rt::ParticleShape::Sphere) ||
       (desc.shape == rt::ParticleShape::Cone)) {
-    changed |= inspector_drag_float("Radius", &desc.radius, 0.01F, 0.0F,
-                                    1000.0F, "%.2f m");
+    changed |= number_row({"Radius",
+                           {0.01F, 0.0F, 1000.0F},
+                           "%.2f m",
+                           "The sphere's radius, or that of the cone's base."},
+                          &desc.radius);
   }
   if (desc.shape == rt::ParticleShape::Cone) {
-    changed |= inspector_slider_float("Angle", &desc.angle, 0.0F, 90.0F,
-                                      "%.1f deg");
+    changed |= share_row("Angle", &desc.angle, 90.0F, "%.1f\xC2\xB0",
+                         "How far the cone opens from its axis.");
   }
   if (desc.shape == rt::ParticleShape::Box) {
     changed |= inspector_drag_float3("Box Size", &desc.boxSize.x, 0.01F, 0.0F,
                                      1000.0F, "%.2f");
+    explain_row("The box's whole width, height and depth, in meters.");
   }
   return changed;
 }
 
 bool draw_motion(rt::ParticleSystemDesc &desc) noexcept {
-  bool changed =
-      range_field("Lifetime", &desc.lifetime, 0.01F, 0.01F, 3600.0F);
-  changed |= range_field("Speed", &desc.speed, 0.05F, -1000.0F, 1000.0F);
-  changed |= range_field("Size", &desc.size, 0.01F, 0.0F, 1000.0F);
-  changed |= range_field("Rotation", &desc.rotation, 1.0F, -360.0F, 360.0F);
-  changed |= range_field("Spin", &desc.angularVelocity, 1.0F, -3600.0F,
-                         3600.0F);
-  changed |= inspector_drag_float("Gravity", &desc.gravity, 0.01F, -100.0F,
-                                  100.0F, "%.2f x");
-  changed |=
-      inspector_drag_float("Drag", &desc.drag, 0.01F, 0.0F, 100.0F, "%.2f /s");
+  bool changed = range_row({"Lifetime",
+                            {0.01F, 0.01F, 3600.0F},
+                            "%.2f s",
+                            "How long each particle lives, picked at random "
+                            "between the two."},
+                           &desc.lifetime);
+  changed |= range_row({"Speed",
+                        {0.05F, -1000.0F, 1000.0F},
+                        "%.2f m/s",
+                        "How fast each sets off, along the shape's direction."},
+                       &desc.speed);
+  changed |= range_row({"Size",
+                        {0.01F, 0.0F, 1000.0F},
+                        "%.2f m",
+                        "How wide each is when it starts."},
+                       &desc.size);
+  changed |= range_row({"Rotation",
+                        {1.0F, -360.0F, 360.0F},
+                        "%.1f\xC2\xB0",
+                        "How far each is turned when it starts."},
+                       &desc.rotation);
+  changed |= range_row({"Spin",
+                        {1.0F, -3600.0F, 3600.0F},
+                        "%.1f\xC2\xB0/s",
+                        "How far each turns every second."},
+                       &desc.angularVelocity);
+  changed |= number_row({"Gravity",
+                         {0.01F, -100.0F, 100.0F},
+                         "%.2f x",
+                         "How strongly gravity pulls: 1 falls as anything "
+                         "does, less than 0 rises."},
+                        &desc.gravity);
+  changed |= number_row({"Drag",
+                         {0.01F, 0.0F, 100.0F},
+                         "%.2f /s",
+                         "The share of its speed each loses every second."},
+                        &desc.drag);
   return changed;
 }
 
@@ -164,7 +229,7 @@ ImU32 srgb_color(const math::Vec4 &linear) noexcept {
              std::clamp(linear.w, 0.0F, 1.0F)));
 }
 
-/// The colour curve as a bar across the panel, each key a tick under it.
+/// The colour curve as a bar across the card, each key a tick under it.
 void draw_gradient_bar(const rt::ParticleSystemDesc &desc) noexcept {
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   const float width = ImGui::GetContentRegionAvail().x;
@@ -238,26 +303,42 @@ void add_key(Key *keys, std::uint32_t *count, Fill fill) noexcept {
   ++*count;
 }
 
+/// The heading over key `index` of a curve; true when its button asks for
+/// the key to go.
+bool key_heading(std::uint32_t index) noexcept {
+  char label[32] = {};
+  std::snprintf(label, sizeof(label), "Key %u", index + 1U);
+  return item_heading(label, "Remove this key");
+}
+
+/// The row of where in a particle's life a key stands.
+bool key_time_row(float *t) noexcept {
+  return share_row("Time", t, 1.0F, "%.2f",
+                   "When in the particle's life: 0 is its start, 1 its end.");
+}
+
 bool draw_color_keys(rt::ParticleSystemDesc &desc) noexcept {
   bool changed = false;
-  ImGui::PushID("colour keys");
+  ImGui::PushID("color keys");
   for (std::uint32_t i = 0U; i < desc.colorKeyCount; ++i) {
     ImGui::PushID(static_cast<int>(i));
     rt::ParticleColorKey &key = desc.colorKeys[i];
-    changed |= inspector_slider_float("Time", &key.t, 0.0F, 1.0F, "%.2f");
-    changed |= inspector_linear_color3("Colour", &key.color.x,
+    const bool removed = key_heading(i);
+    changed |= key_time_row(&key.t);
+    changed |= inspector_linear_color3("Color", &key.color.x,
                                        ImGuiColorEditFlags_HDR |
                                            ImGuiColorEditFlags_Float);
-    changed |=
-        inspector_slider_float("Opacity", &key.color.w, 0.0F, 1.0F, "%.2f");
-    if (ImGui::SmallButton("Remove Key")) {
+    explain_row("The particle's color then; past 1 it glows.");
+    changed |= share_row("Opacity", &key.color.w, 1.0F, "%.2f",
+                         "How solid the particle is then.");
+    if (removed) {
       remove_key(desc.colorKeys, &desc.colorKeyCount, i);
       changed = true;
     }
     ImGui::PopID();
   }
   if ((desc.colorKeyCount < rt::kMaxParticleCurveKeys) &&
-      dashed_button("Add Colour Key")) {
+      dashed_button("Add Color Key")) {
     const rt::ParticleSystemDesc before = desc;
     add_key(desc.colorKeys, &desc.colorKeyCount,
             [&before](rt::ParticleColorKey &key) noexcept {
@@ -275,10 +356,14 @@ bool draw_size_keys(rt::ParticleSystemDesc &desc) noexcept {
   for (std::uint32_t i = 0U; i < desc.sizeKeyCount; ++i) {
     ImGui::PushID(static_cast<int>(i));
     rt::ParticleSizeKey &key = desc.sizeKeys[i];
-    changed |= inspector_slider_float("Time", &key.t, 0.0F, 1.0F, "%.2f");
-    changed |= inspector_drag_float("Scale", &key.scale, 0.01F, 0.0F, 1000.0F,
-                                    "%.2f x");
-    if (ImGui::SmallButton("Remove Key")) {
+    const bool removed = key_heading(i);
+    changed |= key_time_row(&key.t);
+    changed |= number_row({"Scale",
+                           {0.01F, 0.0F, 1000.0F},
+                           "%.2f x",
+                           "The particle's size then, against its start size."},
+                          &key.scale);
+    if (removed) {
       remove_key(desc.sizeKeys, &desc.sizeKeyCount, i);
       changed = true;
     }
@@ -301,27 +386,44 @@ bool draw_rendering(rt::ParticleSystemDesc &desc) noexcept {
   std::uint64_t textureId = runtime::editor_asset_id(desc.texture);
   bool changed = draw_asset_reference_picker(
       "Texture", content::AssetTypeTag::Texture, &textureId, &desc.texture);
+  explain_row("What each particle shows; None is a soft round dot.");
   int blend = static_cast<int>(desc.blend);
   changed |= inspector_combo("Blend", &blend, kBlendNames,
                              static_cast<int>(std::size(kBlendNames)));
+  explain_row("Alpha covers what is behind it, as smoke does; Additive adds "
+              "its light, as fire does.");
   desc.blend = static_cast<rt::ParticleBlend>(blend);
-  changed |= inspector_drag_float("Softness", &desc.softness, 0.01F, 0.0F,
-                                  100.0F, "%.2f m");
-  changed |= count_field("Sheet Columns", &desc.sheetColumns);
-  changed |= count_field("Sheet Rows", &desc.sheetRows);
-  changed |= inspector_drag_float("Sheet Frame Rate", &desc.sheetFrameRate,
-                                  0.5F, 0.0F, 240.0F, "%.1f fps");
+  changed |= number_row({"Softness",
+                         {0.01F, 0.0F, 100.0F},
+                         "%.2f m",
+                         "Over what distance a particle fades out where it "
+                         "meets a surface; 0 cuts it off."},
+                        &desc.softness);
+  changed |= count_field("Sheet Columns", &desc.sheetColumns,
+                         "How many pictures the texture holds side by side.");
+  changed |= count_field("Sheet Rows", &desc.sheetRows,
+                         "How many rows of pictures the texture holds.");
+  changed |= number_row({"Sheet Frame Rate",
+                         {0.5F, 0.0F, 240.0F},
+                         "%.1f fps",
+                         "How fast the pictures change; 0 shows them all "
+                         "once over the particle's life."},
+                        &desc.sheetFrameRate);
   return changed;
 }
 
 bool draw_collision(rt::ParticleSystemDesc &desc) noexcept {
-  bool changed = bool_field("Ground Collision", &desc.groundCollision);
-  if (desc.groundCollision) {
-    changed |= inspector_drag_float("Ground Height", &desc.groundHeight, 0.05F,
-                                    -100000.0F, 100000.0F, "%.2f m");
-    changed |=
-        inspector_slider_float("Bounce", &desc.bounce, 0.0F, 1.0F, "%.2f");
-  }
+  bool changed = switch_row("Ground Collision", &desc.groundCollision);
+  explain_row("Particles bounce off a level plane, not off the scene.");
+  const char *why =
+      desc.groundCollision ? nullptr : "To use it, turn on Ground Collision.";
+  ImGui::BeginDisabled(!desc.groundCollision);
+  changed |= inspector_drag_float("Ground Height", &desc.groundHeight, 0.05F,
+                                  -100000.0F, 100000.0F, "%.2f m");
+  explain_row("How high the plane lies in the world.", why);
+  changed |= inspector_slider_float("Bounce", &desc.bounce, 0.0F, 1.0F, "%.2f");
+  explain_row("The share of its falling speed a particle keeps.", why);
+  ImGui::EndDisabled();
   return changed;
 }
 
@@ -340,7 +442,7 @@ bool section(const char *label, Symbol symbol,
 
 bool draw_curves(rt::ParticleSystemDesc &desc) noexcept {
   bool changed = false;
-  if (section_header("Colour over Life", Symbol::Paint)) {
+  if (section_header("Color over Life", Symbol::Paint)) {
     begin_card();
     draw_gradient_bar(desc);
     changed |= draw_color_keys(desc);
@@ -365,82 +467,124 @@ bool draw_sections(rt::ParticleSystemDesc &desc) noexcept {
   return changed;
 }
 
-/// Eases the preview's framing toward what its particles span.
-void frame_preview(ParticlePreview &preview, float seconds) noexcept {
+/// Eases the preview's framing toward the emitter and its particles, which
+/// may all be to one side of it, in a canvas `aspect` times as wide as it is
+/// tall.
+void frame_preview(ParticlePreview &preview, float aspect,
+                   float seconds) noexcept {
   const runtime::ParticlePool &pool = preview.pool;
-  float span = 0.5F;
+  float low = 0.0F;
+  float high = 0.0F;
+  float side = 0.0F;
   for (std::uint32_t i = 0U; i < pool.alive_count(); ++i) {
     const math::Vec3 &p = pool.particles()[i].position;
-    span = std::max({span, std::fabs(p.x), std::fabs(p.y)});
+    low = std::min(low, p.y);
+    high = std::max(high, p.y);
+    side = std::max(side, std::fabs(p.x));
   }
-  const float target = span * 1.15F;
+  const float extent =
+      std::max({kLeastExtent, (high - low) * 0.5F, side / aspect}) *
+      kViewMargin;
   const float blend = std::min(1.0F, seconds * kViewEase);
-  preview.viewExtent += (target - preview.viewExtent) * blend;
+  preview.viewExtent += (extent - preview.viewExtent) * blend;
+  preview.viewCentre += (((high + low) * 0.5F) - preview.viewCentre) * blend;
 }
 
-/// The preview's particles, seen from the front with +Y up, centred on
-/// the emitter.
-void draw_preview_canvas(const ParticleEditorState &state) noexcept {
+/// The preview's particles in `size` pixels, seen from the front with +Y
+/// up, over a line at the emitter's height.
+void draw_preview_canvas(const ParticleEditorState &state,
+                         ImVec2 size) noexcept {
   const ImVec2 origin = ImGui::GetCursorScreenPos();
-  const ImVec2 size(ImGui::GetContentRegionAvail().x,
-                    editor_px(kPreviewHeight));
+  const ImVec2 end(origin.x + size.x, origin.y + size.y);
   ImDrawList *list = ImGui::GetWindowDrawList();
   const ThemeTokens &tokens = current_theme_tokens();
-  list->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y),
-                      theme_color_u32(tokens.canvas));
-  const ImVec2 centre(origin.x + (size.x * 0.5F), origin.y + (size.y * 0.5F));
-  list->AddLine(ImVec2(origin.x, centre.y), ImVec2(origin.x + size.x, centre.y),
-                theme_color_u32(tokens.hairline));
-  list->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y),
-                     true);
+  list->AddRectFilled(origin, end, theme_color_u32(tokens.canvas),
+                      ImGui::GetStyle().FrameRounding);
   const float scale = (size.y * 0.5F) / state.preview.viewExtent;
+  // Where the emitter is on the canvas.
+  const ImVec2 emitter(origin.x + (size.x * 0.5F),
+                       origin.y + (size.y * 0.5F) +
+                           (state.preview.viewCentre * scale));
+  list->PushClipRect(origin, end, true);
+  list->AddLine(ImVec2(origin.x, emitter.y), ImVec2(end.x, emitter.y),
+                theme_color_u32(tokens.hairlineStrong));
   const runtime::ParticleEmitterPlacement placement{};
   const runtime::ParticlePool &pool = state.preview.pool;
   for (std::uint32_t i = 0U; i < pool.alive_count(); ++i) {
     const runtime::ParticleLook look = pool.look(state.buffer, placement, i);
-    list->AddCircleFilled(
-        ImVec2(centre.x + (look.position.x * scale),
-               centre.y - (look.position.y * scale)),
-        std::max(1.0F, look.size * 0.5F * scale), srgb_color(look.color));
+    list->AddCircleFilled(ImVec2(emitter.x + (look.position.x * scale),
+                                 emitter.y - (look.position.y * scale)),
+                          std::max(1.0F, look.size * 0.5F * scale),
+                          srgb_color(look.color));
   }
   list->PopClipRect();
   ImGui::Dummy(size);
 }
 
-void draw_preview(ParticleEditorState &state, float seconds) noexcept {
-  particle_editor_advance_preview(state, seconds);
-  frame_preview(state.preview, seconds);
-  draw_preview_canvas(state);
-  ParticlePreview &preview = state.preview;
-  if (ImGui::Button(preview.playing ? "Pause" : "Play")) {
+/// Play or Pause, Restart and how many particles are alive, on one capsule
+/// at the cursor that is as wide whatever the count.
+void draw_preview_controls(ParticlePreview &preview) noexcept {
+  begin_capsule();
+  SymbolButton play{};
+  play.id = "##play";
+  play.symbol = preview.playing ? Symbol::Pause : Symbol::Play;
+  play.tooltip = preview.playing ? "Pause" : "Play";
+  if (symbol_button(play)) {
     preview.playing = !preview.playing;
   }
-  ImGui::SameLine();
-  if (ImGui::Button("Restart")) {
+  ImGui::SameLine(0.0F, 0.0F);
+  SymbolButton restart{};
+  restart.id = "##restart";
+  restart.symbol = Symbol::Loop;
+  restart.tooltip = "Restart";
+  if (symbol_button(restart)) {
     preview.restartPending = true;
     preview.playing = true;
   }
-  ImGui::SameLine();
+  ImGui::SameLine(0.0F, editor_px(6.0F));
+  char most[32] = {};
+  std::snprintf(most, sizeof(most), "%u particles",
+                rt::kMaxParticlesPerEmitter);
+  const float room = ImGui::CalcTextSize(most).x + editor_px(6.0F);
   const std::uint32_t alive = preview.pool.alive_count();
-  ImGui::TextDisabled("%u particle%s", alive, (alive == 1U) ? "" : "s");
+  const float left = ImGui::GetCursorPosX();
+  ImGui::AlignTextToFramePadding();
+  ImGui::TextColored(theme_tone_color(ThemeTone::Secondary), "%u particle%s",
+                     alive, (alive == 1U) ? "" : "s");
+  ImGui::SameLine(0.0F, 0.0F);
+  ImGui::Dummy(
+      ImVec2(std::max(left + room - ImGui::GetCursorPosX(), editor_px(1.0F)),
+             ImGui::GetFrameHeight()));
+  end_capsule();
 }
 
-/// The panel's contents while its asset is loaded; true when a field
-/// changed this frame.
+/// The preview across the window, its controls over its lower left.
+void draw_preview(ParticleEditorState &state, float seconds) noexcept {
+  const ImVec2 at = ImGui::GetCursorPos();
+  const ImVec2 size(ImGui::GetContentRegionAvail().x,
+                    std::min(editor_px(kPreviewHeight),
+                             ImGui::GetWindowHeight() * kPreviewShare));
+  particle_editor_advance_preview(state, seconds);
+  frame_preview(state.preview, size.x / size.y, seconds);
+  draw_preview_canvas(state, size);
+  const ImVec2 below = ImGui::GetCursorPos();
+  const float inset = editor_px(11.0F);
+  ImGui::SetCursorPos(
+      ImVec2(at.x + inset, at.y + size.y - inset - ImGui::GetFrameHeight()));
+  draw_preview_controls(state.preview);
+  ImGui::SetCursorPos(below);
+}
+
+/// The window's contents under its bar while its asset is loaded; true when
+/// a field changed this frame.
 bool draw_document(ParticleEditorState &state, float seconds) noexcept {
-  ImGui::TextDisabled("%s", state.virtualPath);
-  if (particle_editor_is_dirty(state)) {
-    ImGui::SameLine();
-    ImGui::TextColored(theme_tone_color(ThemeTone::Warning), "(unsaved)");
-  }
   draw_preview(state, seconds);
-  ImGui::Separator();
+  begin_asset_editor_body(state);
   const bool changed = draw_sections(state.buffer);
+  end_asset_editor_body();
   // Whatever a field let through, the buffer stays an asset the runtime
   // accepts.
   rt::clamp_particle_system(&state.buffer);
-  ImGui::Separator();
-  draw_asset_document_save_row(particle_editor_document(state));
   return changed;
 }
 
@@ -451,33 +595,26 @@ void draw_particle_editor_panel() noexcept {
   if (!state.open) {
     return;
   }
-  bool stillOpen = true;
-  ImGui::SetNextWindowSize(ImVec2(editor_px(420.0F), editor_px(640.0F)),
-                           ImGuiCond_FirstUseEver);
-  const bool visible = ImGui::Begin("Particle System Editor", &stillOpen);
-  track_asset_document_undo_target(state);
-  // Taken before any widget can change the buffer, so a gesture records
+  bool stayOpen = true;
+  const bool drawFields =
+      begin_asset_editor(kWindow, particle_editor_document(state), &stayOpen);
+  // Taken before any field can change the buffer, so a gesture records
   // where it truly began.
   const rt::ParticleSystemDesc beforeFrame = state.buffer;
   bool changed = false;
   bool anyItemActive = false;
-  const bool drawFields = visible && state.found;
-  if (visible && !state.found) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
-                       "Failed to load Particle System: %s", state.virtualPath);
-  }
   if (drawFields) {
     changed = draw_document(state, ImGui::GetIO().DeltaTime);
     anyItemActive = ImGui::IsAnyItemActive();
   }
-  ImGui::End();
+  end_asset_editor();
   if (drawFields) {
     particle_editor_apply_frame(state, beforeFrame, changed, anyItemActive);
   }
   draw_asset_document_prompt(particle_editor_document(state),
                              "Unsaved Particle System Changes###"
                              "particle_unsaved_prompt");
-  if (!stillOpen) {
+  if (!stayOpen) {
     request_close_particle_editor(state);
   }
 }

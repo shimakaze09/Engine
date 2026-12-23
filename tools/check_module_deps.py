@@ -293,14 +293,20 @@ SANCTIONED_SDL_USERS: dict[str, str] = {
     "core/src/platform.cpp": "the platform layer SDL is the implementation of",
     "core/src/platform_cursor.cpp":
         "the platform layer's mouse capture and cursor modes",
+    "core/src/platform_desktop.cpp":
+        "the user's folders and the system's file manager, asked through SDL",
     "core/src/platform_file_dialogs.cpp":
         "SDL's native dialogs and their filter and window types",
     "core/src/platform_process_sdl.cpp":
         "SDL's process API, the child-process runner's POSIX backend (#421)",
     "core/src/platform_splash.cpp":
         "the window shown as a splash while a run opens",
+    "core/src/platform_synthetic_input.cpp":
+        "the simulated keys, text and pointer steps, which are SDL events",
     "core/src/platform_window_frame.cpp":
         "SDL's borderless windows and hit testing for the app-drawn frame",
+    "core/src/platform_window_icon.cpp":
+        "the icon a window carries itself, set through SDL",
     "editor/src/editor.cpp": "the ImGui SDL3 backend's one driver",
 }
 

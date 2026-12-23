@@ -2,12 +2,12 @@
 // loads the resolved state, a field-edit gesture applies live immediately
 // and pushes exactly one undo step (onto the material document's own
 // history) once the gesture ends, undo/redo round trips through the live
-// database record, Save persists to disk, Reload discards unsaved edits and
-// reflects the file, the ungated close primitive does not discard
-// already-applied live edits, undo on a child hands a field back to its
-// parent, an undo or redo shows in the panel's fields, and the material's
-// own parameter values, and the authored program it names, edit, undo and
-// save the same way.
+// database record, Save persists to disk, Reload takes the file's values
+// over unsaved edits, which Undo brings back, the ungated close primitive
+// does not discard already-applied live edits, undo on a child hands a
+// field back to its parent, an undo or redo shows in the panel's fields,
+// and the material's own parameter values, and the authored program it
+// names, edit, undo and save the same way.
 
 #include "editor_commands.h"
 #include "editor_material_edit.h"
@@ -301,6 +301,12 @@ int check_save_and_reload() noexcept {
   if (!exactly_equal(state.buffer.roughness, 0.77F) ||
       material_editor_is_dirty()) {
     return finish(26);
+  }
+  // Undo brings the edit it replaced back, still unsaved (#1634).
+  if (!material_editor_history().undo() ||
+      !exactly_equal(state.buffer.roughness, 0.11F) ||
+      !material_editor_is_dirty()) {
+    return finish(27);
   }
 
   return finish(0);

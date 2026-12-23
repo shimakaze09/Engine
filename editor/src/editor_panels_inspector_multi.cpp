@@ -14,6 +14,7 @@
 #include "editor_component_ops.h"
 #include "editor_entity_symbol.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_metadata.h"
 #include "editor_multi_edit.h"
 #include "editor_panels_inspector_generic.h"
@@ -143,8 +144,11 @@ void draw_multi_component_section(const MultiSectionDesc &desc) noexcept {
   }
   if (open) {
     begin_card();
-    for (std::size_t i = 0U; i < typeDesc->fieldCount; ++i) {
-      const core::TypeField &field = typeDesc->fields[i];
+    const FieldRows rows = field_rows(*typeDesc, component, false);
+    const char *category = nullptr;
+    for (std::size_t i = 0U; i < rows.count; ++i) {
+      const core::TypeField &field = *rows.fields[i];
+      head_field_row(*typeDesc, rows, i, &category);
       const bool mixed =
           selection_field_is_mixed(desc.type, field.offset, field.size);
       // Drag widgets report a change every frame of the drag; the frames

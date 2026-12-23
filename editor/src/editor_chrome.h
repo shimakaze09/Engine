@@ -1,11 +1,11 @@
-// The editor window's chrome in Facet: one top bar holding the menus, the
-// play controls centred in a capsule with the simulation speed, and the
-// document chip (its Save button shown only while there are unsaved
-// changes) and Preferences on the right, then, while the editor draws the
-// window's frame, the window's buttons, the bar being the title bar
-// (editor_window_frame.h); and a status bar
-// along the bottom with the Log's latest warning or error, the play state,
-// the graphics API and the frame rate.
+// The editor window's chrome in Facet: one top bar holding the engine's icon
+// and the menus, the play controls centred in a capsule with the simulation
+// speed, and on the right the Log's problems not yet seen, "Not saved" once
+// a save was refused, and the open project's name, then, while the editor
+// draws the window's frame, the window's buttons, the bar being the title
+// bar (editor_window_frame.h); and a status bar along the bottom with the
+// Log's latest warning or error, the play state, the graphics API and the
+// frame rate.
 
 #pragma once
 
@@ -23,8 +23,8 @@ void draw_top_bar() noexcept;
 /// and focuses the Log), and on the right the play state with the
 /// simulation speed, the graphics API, the frame rate and, once this
 /// session has saved the scene, "Saved HH:MM" on the computer's clock. Its
-/// height comes off the work area as the top bar's does. Once per frame while a project is open,
-/// before the dock space; main thread.
+/// height comes off the work area as the top bar's does. Once per frame
+/// while a project is open, before the dock space; main thread.
 void draw_status_bar() noexcept;
 
 } // namespace engine::editor

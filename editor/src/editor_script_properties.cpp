@@ -7,8 +7,13 @@
 
 #include "editor_commands.h"
 #include "editor_component_registry.h"
+#include "editor_entity_symbol.h"
+#include "editor_facet_combos.h"
 #include "editor_facet_controls.h"
+#include "editor_facet_menus.h"
+#include "editor_facet_properties.h"
 #include "editor_inspector_widgets.h"
+#include "editor_number_field.h"
 #include "editor_reference_pickers.h"
 #include "editor_session.h"
 #include "editor_theme.h"
@@ -72,15 +77,27 @@ void scan_into(SchemaCacheEntry &entry, const char *path,
   entry.readable = true;
 }
 
-/// Room for the longest value format_value writes: a quoted string of
-/// kMaxTextLength bytes, or a color's "rgba(" and four %g numbers of up to
-/// 13 bytes each with their separators, plus the terminator.
-constexpr std::size_t kValueTextCapacity = 96U;
-static_assert(kValueTextCapacity >= ScriptPropertyValue::kMaxTextLength + 8U);
+/// Writes the entity `id` names, as format_script_value says.
+void format_entity(runtime::PersistentId id, char *out,
+                   std::size_t capacity) noexcept {
+  const runtime::World *world = editor_session().world;
+  const runtime::Entity entity = (world != nullptr)
+                                     ? world->find_entity_by_persistent_id(id)
+                                     : runtime::kInvalidEntity;
+  if ((world == nullptr) || !world->is_alive(entity)) {
+    std::snprintf(out, capacity, "entity %u", static_cast<unsigned>(id));
+    return;
+  }
+  char label[kEntityLabelSize] = {};
+  entity_display_label(*world, entity, label, sizeof(label));
+  // Display only: a name longer than the text's room is cut.
+  std::snprintf(out, capacity, "%.80s", label);
+}
 
-/// Writes a value as the Inspector shows it in text.
-void format_value(const ScriptPropertyValue &value, char *out,
-                  std::size_t capacity) noexcept {
+} // namespace
+
+void format_script_value(const ScriptPropertyValue &value, char *out,
+                         std::size_t capacity) noexcept {
   switch (value.type) {
   case ScriptPropertyType::Bool:
     std::snprintf(out, capacity, "%s", value.boolValue ? "true" : "false");
@@ -108,8 +125,7 @@ void format_value(const ScriptPropertyValue &value, char *out,
                   static_cast<double>(value.vector[3]));
     return;
   case ScriptPropertyType::Entity:
-    std::snprintf(out, capacity, "entity %u",
-                  static_cast<unsigned>(value.entity));
+    format_entity(value.entity, out, capacity);
     return;
   case ScriptPropertyType::Asset:
     if (!content::format_asset_ref(value.asset, out, capacity)) {
@@ -119,6 +135,8 @@ void format_value(const ScriptPropertyValue &value, char *out,
   }
   std::snprintf(out, capacity, "?");
 }
+
+namespace {
 
 /// Stages `after` as the entity's override set, one undoable edit.
 void stage_overrides(runtime::Entity entity,
@@ -141,9 +159,9 @@ bool draw_integer_value(const ScriptPropertyDecl &decl,
       decl.hasMax ? static_cast<std::int64_t>(decl.maxValue) : 0;
   const bool ranged = decl.hasMin && decl.hasMax;
   std::int64_t edited = value->integerValue;
-  if (!ImGui::DragScalar(kPropertyValueId, ImGuiDataType_S64, &edited, 0.25F,
-                         ranged ? &minValue : nullptr,
-                         ranged ? &maxValue : nullptr)) {
+  const NumberDrag drag{0.25F, ranged ? &minValue : nullptr,
+                        ranged ? &maxValue : nullptr};
+  if (!number_field(kPropertyValueId, ImGuiDataType_S64, &edited, drag)) {
     return false;
   }
   if (decl.hasMin && (edited < minValue)) {
@@ -183,8 +201,6 @@ bool draw_float_value(const ScriptPropertyDecl &decl,
 bool draw_value(const ScriptPropertyDecl &decl,
                 ScriptPropertyValue *value) noexcept {
   switch (decl.defaultValue.type) {
-  case ScriptPropertyType::Bool:
-    return toggle_switch(kPropertyValueId, &value->boolValue);
   case ScriptPropertyType::Integer:
     return draw_integer_value(decl, value);
   case ScriptPropertyType::Float:
@@ -202,6 +218,7 @@ bool draw_value(const ScriptPropertyDecl &decl,
     std::memcpy(value->text, text, sizeof(value->text));
     return true;
   }
+  case ScriptPropertyType::Bool:
   case ScriptPropertyType::Vec3:
   case ScriptPropertyType::Color:
   case ScriptPropertyType::Entity:
@@ -307,6 +324,9 @@ bool draw_field(const char *label, const ScriptPropertyDecl &decl,
     // shown as 8-bit codes, as those colours are, so four channels fit.
     return inspector_linear_color4(label, value->vector);
   }
+  if (decl.defaultValue.type == ScriptPropertyType::Bool) {
+    return switch_row(label, &value->boolValue);
+  }
   begin_property(label);
   const bool changed = draw_value(decl, value);
   end_property();
@@ -314,8 +334,8 @@ bool draw_field(const char *label, const ScriptPropertyDecl &decl,
 }
 
 /// Lists the values the entity keeps for properties its script does not
-/// declare (renamed, removed, or a script that does not read), each with
-/// Remove; they are never dropped silently.
+/// declare (renamed, removed, or a script that does not read), each with a
+/// button that removes it; they are never dropped silently.
 void draw_kept_values(runtime::Entity entity, std::size_t behaviour,
                       const ScriptPropertiesComponent &overrides,
                       const ScriptPropertySchema *schema) noexcept {
@@ -328,29 +348,22 @@ void draw_kept_values(runtime::Entity entity, std::size_t behaviour,
       continue;
     }
     if (!header) {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
-                         "Kept values the script does not declare:");
+      quiet_note("Values kept for properties its script does not declare:",
+                 ThemeTone::Warning);
       header = true;
     }
-    char text[kValueTextCapacity] = {};
-    format_value(entry.value, text, sizeof(text));
-    ImGui::PushID(entry.name);
-    ImGui::BulletText("%s = %s", entry.name, text);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Remove")) {
+    char text[kScriptValueTextSize] = {};
+    format_script_value(entry.value, text, sizeof(text));
+    if (kept_row(entry.name, text,
+                 "Remove this entity's value. It is kept until then, so a "
+                 "renamed or removed property loses nothing.")) {
       ScriptPropertiesComponent edited = overrides;
       static_cast<void>(
           runtime::script_properties_clear(&edited, behaviour, entry.name));
       stage_overrides(entity, overrides, edited);
       inspector_commit_pending_edit();
-      ImGui::PopID();
       return;
     }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-      ImGui::SetTooltip("Removes this entity's value. It is kept until then "
-                        "so a renamed or removed property loses nothing.");
-    }
-    ImGui::PopID();
   }
 }
 
@@ -409,6 +422,97 @@ bool script_properties_with_value(const ScriptPropertiesComponent &current,
   return true;
 }
 
+namespace {
+
+/// What resting on a property's row says: what the script says of it, then
+/// its name there, its type and its default, and whether this entity's
+/// value differs, with how to reset it while the scene can be edited.
+void explain_property(const ScriptPropertyDecl &decl,
+                      bool overridden) noexcept {
+  char shown[kScriptValueTextSize] = {};
+  format_script_value(decl.defaultValue, shown, sizeof(shown));
+  char about[sizeof(decl.name) + kScriptValueTextSize + 32U] = {};
+  std::snprintf(about, sizeof(about), "%s (%s, default %s)", decl.name,
+                scripting::script_property_type_name(decl.defaultValue.type),
+                shown);
+  explain_row(decl.tooltip, about);
+  if (overridden) {
+    explain_row(world_is_editable()
+                    ? "This entity's value differs; right-click to reset it."
+                    : "This entity's value differs.");
+  }
+}
+
+/// One property's row: the entity's value, in the accent's ink where it
+/// differs from the script's default, which a right-click resets it to, and
+/// under it what is wrong with a stored value of another type. An edit or a
+/// reset is staged as an edit of the entity's overrides.
+void draw_declared_property(
+    runtime::Entity entity, std::size_t behaviour,
+    const ScriptPropertyDecl &decl,
+    const ScriptPropertiesComponent &overrides) noexcept {
+  const ScriptPropertiesComponent::Override *entry =
+      runtime::script_property_override(overrides, behaviour, decl.name);
+  const bool stale =
+      (entry != nullptr) && (entry->value.type != decl.defaultValue.type);
+  const bool overridden = (entry != nullptr) && !stale;
+  ScriptPropertyValue value = overridden ? entry->value : decl.defaultValue;
+  char label[64] = {};
+  nice_label(decl.name, label, sizeof(label));
+  if (overridden) {
+    ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Info));
+  }
+  const bool changed = draw_field(label, decl, &value);
+  if (overridden) {
+    ImGui::PopStyleColor();
+  }
+  explain_property(decl, overridden);
+  bool reset = false;
+  if (begin_row_menu("PropertyMenu")) {
+    reset = menu_item(Symbol::Undo, "Reset to Default", nullptr, false,
+                      entry != nullptr);
+    ImGui::EndPopup();
+  }
+  if (stale) {
+    ImGui::TextColored(
+        theme_tone_color(ThemeTone::Danger),
+        "The stored value is a %s; the script now declares a %s.",
+        scripting::script_property_type_name(entry->value.type),
+        scripting::script_property_type_name(decl.defaultValue.type));
+    reset = value_button("Reset") || reset;
+  }
+  ScriptPropertiesComponent edited{};
+  if (reset) {
+    edited = overrides;
+    static_cast<void>(
+        runtime::script_properties_clear(&edited, behaviour, decl.name));
+    stage_overrides(entity, overrides, edited);
+    inspector_commit_pending_edit();
+  } else if (changed &&
+             script_properties_with_value(overrides, behaviour, decl.name,
+                                          value, decl.defaultValue, &edited)) {
+    stage_overrides(entity, overrides, edited);
+  }
+}
+
+/// What the script's declarations got wrong, a line each.
+void draw_schema_problems(const ScriptPropertySchema &schema,
+                          const char *scriptPath) noexcept {
+  for (std::size_t i = 0U; i < schema.diagnosticCount; ++i) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s line %u: %s",
+                       scriptPath,
+                       static_cast<unsigned>(schema.diagnostics[i].line),
+                       schema.diagnostics[i].message);
+  }
+  if (schema.droppedDiagnostics > 0U) {
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
+                       "%zu more problems in %s", schema.droppedDiagnostics,
+                       scriptPath);
+  }
+}
+
+} // namespace
+
 void draw_script_property_fields(runtime::Entity entity, std::size_t behaviour,
                                  const char *scriptPath) noexcept {
   runtime::World *world = editor_session().world;
@@ -424,79 +528,16 @@ void draw_script_property_fields(runtime::Entity entity, std::size_t behaviour,
 
   ImGui::PushID("ScriptProperties");
   if (schema == nullptr) {
-    ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "Script not found or unreadable: %s",
-                       scriptPath);
+    ImGui::TextColored(theme_tone_color(ThemeTone::Danger),
+                       "Script not found or unreadable: %s", scriptPath);
   } else {
     for (std::size_t i = 0U; i < schema->count; ++i) {
-      const ScriptPropertyDecl &decl = schema->properties[i];
-      const ScriptPropertiesComponent::Override *entry =
-          runtime::script_property_override(overrides, behaviour, decl.name);
-      const bool stale =
-          (entry != nullptr) && (entry->value.type != decl.defaultValue.type);
-      const bool overridden = (entry != nullptr) && !stale;
-      ScriptPropertyValue value = overridden ? entry->value : decl.defaultValue;
-
-      char label[64] = {};
-      nice_label(decl.name, label, sizeof(label));
-      ImGui::PushID(decl.name);
-      if (overridden) {
-        ImGui::PushStyleColor(ImGuiCol_Text, theme_tone_color(ThemeTone::Info));
-      }
-      const bool changed = draw_field(label, decl, &value);
-      if (overridden) {
-        ImGui::PopStyleColor();
-      }
-      if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-        char shown[kValueTextCapacity] = {};
-        format_value(decl.defaultValue, shown, sizeof(shown));
-        ImGui::SetTooltip(
-            "%s%s%s (%s, default %s)%s", decl.tooltip,
-            (decl.tooltip[0] != '\0') ? "\n" : "", decl.name,
-            scripting::script_property_type_name(decl.defaultValue.type), shown,
-            overridden ? "\nThis entity's value differs; "
-                         "right-click to reset it"
-                       : "");
-      }
-      bool reset = false;
-      if (ImGui::BeginPopupContextItem("PropertyMenu")) {
-        reset = ImGui::MenuItem("Reset to Default", nullptr, false,
-                                entry != nullptr);
-        ImGui::EndPopup();
-      }
-      if (stale) {
-        ImGui::TextColored(
-            theme_tone_color(ThemeTone::Danger),
-            "The stored value is a %s; the script now declares "
-            "a %s.",
-            scripting::script_property_type_name(entry->value.type),
-            scripting::script_property_type_name(decl.defaultValue.type));
-        ImGui::SameLine();
-        reset = ImGui::SmallButton("Reset") || reset;
-      }
-      ScriptPropertiesComponent edited{};
-      if (reset) {
-        edited = overrides;
-        static_cast<void>(
-            runtime::script_properties_clear(&edited, behaviour, decl.name));
-        stage_overrides(entity, overrides, edited);
-        inspector_commit_pending_edit();
-      } else if (changed &&
-                 script_properties_with_value(overrides, behaviour, decl.name,
-                                              value, decl.defaultValue,
-                                              &edited)) {
-        stage_overrides(entity, overrides, edited);
-      }
+      ImGui::PushID(schema->properties[i].name);
+      draw_declared_property(entity, behaviour, schema->properties[i],
+                             overrides);
       ImGui::PopID();
     }
-    for (std::size_t i = 0U; i < schema->diagnosticCount; ++i) {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%s line %u: %s", scriptPath,
-                         static_cast<unsigned>(schema->diagnostics[i].line),
-                         schema->diagnostics[i].message);
-    }
-    if (schema->droppedDiagnostics > 0U) {
-      ImGui::TextColored(theme_tone_color(ThemeTone::Danger), "%zu more problems in %s",
-                         schema->droppedDiagnostics, scriptPath);
-    }
+    draw_schema_problems(*schema, scriptPath);
   }
   draw_kept_values(entity, behaviour, overrides, schema);
   ImGui::PopID();

@@ -111,13 +111,9 @@ struct GizmoGesture final {
 /// Process-wide gizmo gesture behind gizmo_track_gesture.
 static GizmoGesture g_gizmoGesture{};
 
-/// Repairs state a raw field write could corrupt before it reaches the
-/// world: a changed controller path drops the cached controller binding
-/// and state-machine position, and an editable non-zero rotation is
-/// renormalized (a zeroed rotation falls back to the pre-edit value).
-static void sanitize_staged_component(ComponentEditType type,
-                                      const ComponentEditSnapshot &before,
-                                      ComponentEditSnapshot *after) noexcept {
+void sanitize_staged_component(ComponentEditType type,
+                               const ComponentEditSnapshot &before,
+                               ComponentEditSnapshot *after) noexcept {
   if (type == ComponentEditType::Animation) {
     if (std::strcmp(before.animation.controllerPath,
                     after->animation.controllerPath) != 0) {

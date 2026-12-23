@@ -1,11 +1,13 @@
 // Declares the editor's ComponentEditType/ComponentEditSnapshot pair,
-// generated from the runtime's authoritative persistent-component registry.
+// generated from the runtime's authoritative persistent-component registry,
+// and the symbol each component is shown by.
 
 #pragma once
 
 #include <cstdint>
 
 #include "component_registry.h"
+#include "editor_symbols.h"
 #include "engine/runtime/world.h"
 
 namespace engine::editor {
@@ -122,5 +124,10 @@ bool find_component_edit_type(const char *sceneKey,
 /// Component menu used to hand-roll for each branch).
 bool has_component_of_type(ComponentEditType type,
                            runtime::Entity entity) noexcept;
+
+/// The symbol a component of `type` is shown by: its Inspector section and
+/// its row in the Add Component menu. Every registry row names one, or it
+/// does not compile. Pure; any thread.
+Symbol component_symbol(ComponentEditType type) noexcept;
 
 } // namespace engine::editor
