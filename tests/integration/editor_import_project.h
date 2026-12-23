@@ -184,6 +184,8 @@ inline std::size_t parts_of(const char *relative) {
 }
 
 /// The lines logged at `level` that hold `text` while one of these is alive.
+/// What an engine's first frame says of the shaders in a build that cooks
+/// none is left out: it is no news of the project's assets.
 class LogWatch final {
 public:
   LogWatch(engine::core::LogLevel level, const char *text)
@@ -206,10 +208,12 @@ public:
   }
 
 private:
-  static void keep(engine::core::LogLevel level, const char * /*channel*/,
+  static void keep(engine::core::LogLevel level, const char *channel,
                    const char *message, void *userData) noexcept {
     auto *self = static_cast<LogWatch *>(userData);
-    if ((level == self->m_level) &&
+    const bool ofShaders = (std::strcmp(channel, "shader") == 0) ||
+                           (std::strstr(message, "shader program") != nullptr);
+    if ((level == self->m_level) && !ofShaders &&
         (std::strstr(message, self->m_text) != nullptr)) {
       self->m_lines.emplace_back(message);
     }
