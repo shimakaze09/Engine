@@ -33,21 +33,12 @@ namespace engine::renderer {
 
 struct RenderDevice;
 
-/// Stores up to kMaxSkinPalettes palettes for the next flush_renderer
-/// call; excess palettes are dropped with a log. Pass count 0 to clear.
+/// Stores up to kMaxSkinPalettes palettes for the views flushed until the
+/// next call; excess palettes are dropped with a log. Pass count 0 to clear.
 void set_skin_palettes(const SkinPalette *palettes,
                        std::size_t count) noexcept;
 /// Number of palettes currently stored for the next flush.
 std::size_t skin_palette_count() noexcept;
-
-/// Flushes queued work to the backing runtime system for renderer.
-/// `auxiliaryView` carries the camera-culled commands the shadow and
-/// capture passes still draw, each tagged by passMask.
-/// Renders the Game view: the active camera at the Game view size.
-void flush_renderer(CommandBufferView commandBufferView,
-                    const GpuMeshRegistry *registry, float timeSeconds,
-                    const SceneLightData &lights,
-                    CommandBufferView auxiliaryView = {}) noexcept;
 
 /// One view for flush_renderer_view: which, from where, at what size, and
 /// what it draws beside the scene.
@@ -99,7 +90,9 @@ struct RenderViewDesc final {
 /// frame: it owns the frame's once-only work (GPU profiler frame, quality
 /// preset, reflection-probe bakes, scene captures), the back-buffer clear and
 /// present, and the frame stats. Another view renders into its own targets
-/// only, from `commandBufferView` culled for its camera.
+/// only, from `commandBufferView` culled for its camera. `auxiliaryView`
+/// carries the commands that culling left out and the shadow and capture
+/// passes still draw, each tagged by passMask.
 void flush_renderer_view(const RenderViewDesc &view,
                          CommandBufferView commandBufferView,
                          const GpuMeshRegistry *registry, float timeSeconds,
@@ -134,8 +127,8 @@ const char *scene_rendering_failure() noexcept;
 bool set_shader_root_path(const char *path) noexcept;
 
 /// The Game view's size in pixels, set by the editor's Game panel. When
-/// positive, flush_renderer renders the Game view at this size instead of
-/// the back buffer's size.
+/// positive, a Game view whose RenderViewDesc names no size renders at this
+/// one instead of the back buffer's.
 void set_game_view_size(int width, int height) noexcept;
 /// The size the Game view renders at: the override when set, else the size
 /// of the back buffer the frame presents to (device_back_buffer_size), which
@@ -163,7 +156,7 @@ CameraState render_view_camera(RenderViewId view) noexcept;
 /// lifetime; a hidden view's count stands still.
 std::uint64_t render_view_frame_count(RenderViewId view) noexcept;
 
-/// Stats recorded by the most recent flush_renderer call.
+/// Stats of the most recent flush of the Game view that drew a scene.
 RendererFrameStats renderer_get_last_frame_stats() noexcept;
 
 } // namespace engine::renderer

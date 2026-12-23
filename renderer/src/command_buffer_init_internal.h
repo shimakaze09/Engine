@@ -159,7 +159,7 @@ bool resolve_environment_brdf_lut_program_state(
 /// Re-resolves every cached device program and shader param from the
 /// shader-system handles after a hot reload, and downgrades availability
 /// flags whose program lost a required param.
-/// Called by flush_renderer when shader_reload_epoch() moves past
+/// Called by flush_renderer_view when shader_reload_epoch() moves past
 /// BackendState::programCacheEpoch.
 void refresh_backend_program_state(BackendState &backend,
                                    const RenderDevice *dev) noexcept;

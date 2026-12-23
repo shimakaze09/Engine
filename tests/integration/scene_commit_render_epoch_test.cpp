@@ -76,7 +76,7 @@ bool bridge_is_playing() noexcept { return true; }
 bool bridge_is_paused() noexcept { return false; }
 
 /// Records the World epoch and camera the flush consumed: the pipeline
-/// calls the bridge's render callback after flush_renderer, in the same
+/// calls the bridge's render callback after flushing the views, in the same
 /// stage that collected the frame's lights and capture requests from the
 /// World, and before it restores the un-interpolated camera sample.
 void bridge_render(float, float) noexcept {

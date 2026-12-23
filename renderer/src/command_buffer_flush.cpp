@@ -399,17 +399,6 @@ void clear_for_ui(std::size_t viewIndex) noexcept {
 
 } // namespace
 
-void flush_renderer(CommandBufferView commandBufferView,
-                    const GpuMeshRegistry *registry, float timeSeconds,
-                    const SceneLightData &lights,
-                    CommandBufferView auxiliaryView) noexcept {
-  RenderViewDesc game{};
-  game.id = RenderViewId::Game;
-  game.camera = renderer_context().activeCamera;
-  flush_renderer_view(game, commandBufferView, registry, timeSeconds, lights,
-                      auxiliaryView);
-}
-
 void flush_renderer_view(const RenderViewDesc &view,
                          CommandBufferView commandBufferView,
                          const GpuMeshRegistry *registry, float timeSeconds,

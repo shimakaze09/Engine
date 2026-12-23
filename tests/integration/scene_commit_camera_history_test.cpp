@@ -64,7 +64,7 @@ bool bridge_is_playing() noexcept { return true; }
 bool bridge_is_paused() noexcept { return false; }
 
 /// Records the camera the flush consumed: the pipeline calls the bridge's
-/// render callback after flush_renderer and before it restores the
+/// render callback after flushing the views and before it restores the
 /// un-interpolated current sample.
 void bridge_render(float, float) noexcept {
   g_renderedCamera = engine::renderer::get_active_camera();

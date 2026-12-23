@@ -58,9 +58,9 @@ struct IblSelection final {
 
 struct RenderViewDesc;
 
-/// Everything flush_renderer computes once per frame and the pass functions
-/// share: targets, camera matrices, partition counts, feature toggles, and
-/// the accumulated frame stats. Shadow toggles are written by
+/// Everything a view's flush computes once and the pass functions share:
+/// targets, camera matrices, partition counts, feature toggles, and the
+/// accumulated frame stats. Shadow toggles are written by
 /// flush_shadow_passes and read by the lighting binds downstream.
 struct FrameFlushContext final {
   BackendState &backend;

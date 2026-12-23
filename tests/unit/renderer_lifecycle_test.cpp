@@ -88,12 +88,13 @@ void tally_sink(engine::core::LogLevel level, const char *channel,
   }
 }
 
-/// Runs one empty frame through the production flush entry point and
-/// reports what it logged.
+/// Runs one empty frame of the Game view through the production flush entry
+/// point and reports what it logged.
 LogTally flush_and_tally() noexcept {
   g_tally = LogTally{};
   const rr::SceneLightData lights{};
-  rr::flush_renderer(rr::CommandBufferView{}, nullptr, 0.0F, lights);
+  const rr::RenderViewDesc game{};
+  rr::flush_renderer_view(game, rr::CommandBufferView{}, nullptr, 0.0F, lights);
   return g_tally;
 }
 

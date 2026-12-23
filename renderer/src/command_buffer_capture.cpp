@@ -1,7 +1,7 @@
 // Implements scene-capture (render-to-texture) request storage and the
 // device render-target slots behind them. The capture pass itself runs inside
-// flush_renderer (command_buffer_flush.cpp) so it can share the forward-path
-// state; this TU owns everything that is not per-frame pass code.
+// the Game view's flush (command_buffer_flush.cpp) so it can share the
+// forward-path state; this TU owns everything that is not per-frame pass code.
 
 #include "command_buffer_capture.h"
 #include "target_formats.h"
