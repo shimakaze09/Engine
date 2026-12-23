@@ -42,8 +42,8 @@ void end_input_frame() noexcept;
 // (engine_integration_input_replay).
 //
 // Only the step snapshots are recorded: what on_fixed_tick and the mapper
-// read inside a step. Per-frame queries (on_tick, touch, the event bus)
-// answer from the live devices during a replay, as they always do.
+// read inside a step. Per-frame queries (on_tick, touch) answer from the
+// live devices during a replay, as they always do.
 //
 // The log is a versioned binary document (docs/architecture.md,
 // "Serialization"). A recording streams through a fixed ring into a staged

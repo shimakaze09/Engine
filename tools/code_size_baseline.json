@@ -79,8 +79,8 @@
   },
   "core/src/bootstrap.cpp": {
    "initialize_core": {
-    "cognitive": [44],
-    "lines": [163]
+    "cognitive": [41],
+    "lines": [152]
    }
   },
   "core/src/command_line.cpp": {

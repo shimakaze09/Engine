@@ -1,7 +1,6 @@
-// FNV-1a hash primitives shared engine-wide (replaces per-module copies of
-// the constants and loops in event bus, world name lookup, asset ids, shader
-// variant keys, and shadow cache keys), and the text files record a 64-bit
-// hash as.
+// The FNV-1a hashes the whole engine takes -- world name lookup, asset ids,
+// shader variant keys, shadow cache keys -- and the text files record a
+// 64-bit hash as.
 
 #pragma once
 

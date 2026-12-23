@@ -99,7 +99,6 @@ engine_add_module_library(engine_core
     src/engine_stats.cpp
     src/file_read.cpp
     src/mem_tracker.cpp
-    src/event_bus.cpp
     src/input.cpp
     src/input_log.cpp
     src/input_map.cpp

@@ -1252,13 +1252,6 @@ engine_add_test_executable(engine_unit_durable_replace
     engine_core
 )
 
-engine_add_test_executable(engine_unit_event_bus
-    SOURCES
-    event_bus_test.cpp
-    PRIVATE_DEPS
-    engine_core
-)
-
 engine_add_test_executable(engine_unit_input_steps
     SOURCES
     input_steps_test.cpp

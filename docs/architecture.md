@@ -205,9 +205,9 @@ because each of these does:
   by the step's tick. A replay feeds those to the steps in place of the
   recorded events, so with the delta override a run reproduces at any
   frame schedule (`engine_integration_input_replay`). Only step
-  snapshots are recorded; `on_tick`, touch and the event bus read live
-  devices during a replay. The pipeline ends a log with the play session,
-  whose ticks restart at zero. A play recording
+  snapshots are recorded; `on_tick` and touch read live devices during a
+  replay. The pipeline ends a log with the play session, whose ticks
+  restart at zero. A play recording
   (`runtime/include/engine/runtime/play_recording.h`) pairs the log with
   `World::state_hash` checkpoints the pipeline takes between frames, tick 0
   first, so a replay reports the first tick and hash section where it
@@ -699,8 +699,8 @@ registered recovery hook, the crash report, an error box and a plain exit code
 instead of abort), cvars, console (described commands, which a host that
 registers one on state it owns takes back with `console_unregister`, the newest
 registration winning through `console_register_replacing`:
-`engine_unit_console_registration`), event bus, input and input maps, VFS,
-JSON, atomic and durable file writes, job system, allocators, profiler,
+`engine_unit_console_registration`), input and input maps, VFS, JSON,
+atomic and durable file writes, job system, allocators, profiler,
 reflection, entity handle, service locator, `AssetGuid`/`AssetRef` value types,
 mesh and animation asset formats, `Rng`, simulation clock, debug draw, shared
 primitives such as `FixedHashTable`, and the engine's icon, whose shapes

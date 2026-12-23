@@ -1,7 +1,7 @@
-// Keyboard, mouse and gamepad state: what the platform's events left down,
-// the edges each frame and fixed step saw, and the bus events a change
-// emits. It sits below the action mapper and touch, which read it, and
-// below the input system (input.h), which drives it through each frame.
+// Keyboard, mouse and gamepad state: what the platform's events left down
+// and the edges each frame and fixed step saw. It sits below the action
+// mapper and touch, which read it, and below the input system (input.h),
+// which drives it through each frame.
 
 #pragma once
 
@@ -107,26 +107,5 @@ bool any_gamepad_button_pressed(int button) noexcept;
 /// The axis value, deadzone applied, of whichever connected controller
 /// pushes it furthest from rest (the lower slot on a tie).
 float any_gamepad_axis_value(int axis, int deadzone = 8000) noexcept;
-
-// ----- Input Events (for Event Bus subscribers) ----------------------------
-
-struct KeyEvent final {
-  KeyScancode scancode = 0;
-  bool down = false;
-};
-
-/// Mouse move event payload (position + delta).
-struct MouseMoveEvent final {
-  int x = 0;
-  int y = 0;
-  int deltaX = 0;
-  int deltaY = 0;
-};
-
-/// Mouse button event payload.
-struct MouseButtonEvent final {
-  int button = 0;
-  bool down = false;
-};
 
 } // namespace engine::core
