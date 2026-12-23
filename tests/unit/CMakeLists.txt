@@ -535,6 +535,13 @@ engine_add_test_executable(engine_unit_asset_catalog_relocate
     engine_content
 )
 
+engine_add_test_executable(engine_unit_asset_catalog_rewalk
+    SOURCES
+    asset_catalog_rewalk_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_asset_provenance
     SOURCES
     asset_provenance_test.cpp
