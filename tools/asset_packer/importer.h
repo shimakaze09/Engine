@@ -81,7 +81,8 @@ struct Importer final {
       const content::ResolvedImportSettings &settings) = nullptr;
   /// Appends the files the source pulls in (a glTF's buffers and images,
   /// the engine shader sources a surface is compiled into) to
-  /// `outDependencies`, each with its content hash, so a change to one
+  /// `outDependencies`, each with its content hash, or as absent when it is
+  /// not there and the source can be cooked without it, so a change to one
   /// recooks; may be null. A source that will not parse appends nothing,
   /// and the cook reports it.
   void (*discover_dependencies)(

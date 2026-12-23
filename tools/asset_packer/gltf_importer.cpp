@@ -301,9 +301,10 @@ hash_mesh_settings(const content::ResolvedImportSettings &settings) {
   return hash_import_settings(settings.mesh);
 }
 
-/// A glTF's external buffers and images, so a change to one recooks: the
-/// stamp's dependency lines are where the relationship persists. A source
-/// that will not parse adds nothing; its cook reports the failure.
+/// A glTF's external buffers and images, so a change to one recooks, and so
+/// does one that comes to be there: the stamp's dependency lines are where the
+/// relationship persists. A source that will not parse adds nothing; its cook
+/// reports the failure.
 void discover_gltf_dependencies(
     const DependencyQuery &query,
     std::vector<DependencyDigest> *outDependencies) {

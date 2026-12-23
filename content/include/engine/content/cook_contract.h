@@ -23,7 +23,8 @@ namespace engine::content {
 /// exception is a DEP_HASH on another volume than the stamp, which has
 /// no relative form — Windows drives share no root — and is recorded by
 /// its normalized absolute path: still the same file from any working
-/// directory, and a dependency is only read, never removed. Schema 5
+/// directory, and a dependency is only read, never removed. One the source
+/// names that was not there has kAbsentDependencyHash. Schema 5
 /// records the producer: SOURCE_GUID, and an ASSET line with the local id
 /// of each output that is a runtime asset form. An OUTPUT hash is that of
 /// the file's bytes, except for a document (cook_output_is_document),
@@ -87,6 +88,11 @@ inline constexpr const char *kCookJournalSuffix = ".cookjournal";
 /// writer that carries what it does not know carries it: a document saved
 /// with a change in it has a mark that no longer holds.
 inline constexpr const char *kCookedDocumentMarkKey = "cookedHash";
+
+/// The hash a stamp gives a dependency that was not there at the cook, as an
+/// image that a glTF names and nobody has copied yet: the file that comes to be
+/// there hashes to another number, so the source is cooked again with it.
+inline constexpr std::uint64_t kAbsentDependencyHash = 0U;
 
 /// Longest stamp line the writer emits and either reader accepts,
 /// terminator included. A path that would not fit is refused at write

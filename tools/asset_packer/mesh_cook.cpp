@@ -14,6 +14,7 @@
 #include <system_error>
 #include <vector>
 
+#include "engine/content/cook_contract.h"
 #include "engine/core/atomic_file.h"
 #include "engine/core/hash.h"
 #include "engine/core/json.h"
@@ -852,6 +853,19 @@ bool resolve_image_path(const char *inputPath, const char *imageUri,
   return true;
 }
 
+namespace {
+
+/// Whether a file that a glTF names, `path`, is not there but may come to be:
+/// nothing has the name, and a line of a stamp can hold it.
+bool is_awaited(const char *path) {
+  std::error_code ec{};
+  return (std::filesystem::status(std::filesystem::path(path), ec).type() ==
+          std::filesystem::file_type::not_found) &&
+         (std::strpbrk(path, "\r\n") == nullptr);
+}
+
+} // namespace
+
 /// Extracts validated glTF dependencies and cookstamp digests.
 bool extract_gltf_dependencies(const cgltf_data *data, const char *inputPath,
                                std::uint64_t meshAssetId,
@@ -888,10 +902,10 @@ bool extract_gltf_dependencies(const cgltf_data *data, const char *inputPath,
       bool hashOk = false;
       const std::uint64_t fileHash = hash_file_contents(resolvedPath, &hashOk);
       if (hashOk) {
-        DependencyDigest digest{};
-        digest.path = resolvedPath;
-        digest.hash = fileHash;
-        autoDepDigests->push_back(digest);
+        autoDepDigests->push_back(DependencyDigest{resolvedPath, fileHash});
+      } else if (is_awaited(resolvedPath)) {
+        autoDepDigests->push_back(DependencyDigest{
+            resolvedPath, engine::content::kAbsentDependencyHash});
       }
     }
   };

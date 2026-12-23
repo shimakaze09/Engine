@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "engine/content/asset_type_table.h"
+#include "engine/content/cook_contract.h"
 #include "engine/content/import_settings_resolve.h"
 #include "engine/core/atomic_file.h"
 
@@ -238,9 +239,9 @@ int run_cook(int argc, char **argv,
       return 21;
     }
     for (const DependencyDigest &dependency : dependencyDigests) {
-      if (!generated_source_certified(dependency.path.c_str(),
-                                      dependency.hash, refusal,
-                                      sizeof(refusal))) {
+      if ((dependency.hash != engine::content::kAbsentDependencyHash) &&
+          !generated_source_certified(dependency.path.c_str(), dependency.hash,
+                                      refusal, sizeof(refusal))) {
         std::fprintf(stderr, "error: %s\n", refusal);
         return 21;
       }

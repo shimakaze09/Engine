@@ -1708,10 +1708,13 @@ Tool behavior:
   committed on one OS is up to date on every other, and
   `tools/check_asset_identity.py` fails a committed stamp keyed to a
   platform. `--platform <tag>` keys a target-specific cook
-- Generates asset thumbnails, and records in the cook stamp every file the
-  cook read beside the source, so an edit to one forces a recook. A cook
-  that did not finish is run again even when the change it cooked for was
-  undone (`engine_integration_asset_packer_authored_documents`)
+- Generates asset thumbnails
+- Records in the cook stamp every file the cook read beside the source, so
+  an edit to one forces a recook, and every image a glTF names that was not
+  there, so the image forces one when it comes
+  (`engine_integration_asset_packer_absent_image`). A cook that did not
+  finish is run again even when the change it cooked for was undone
+  (`engine_integration_asset_packer_authored_documents`)
 
 ## Engine contributor rules
 

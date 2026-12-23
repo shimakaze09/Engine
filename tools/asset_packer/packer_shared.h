@@ -63,8 +63,8 @@ std::uint32_t primitive_streams(const PrimitiveData &data);
 /// UVs, 16 skinned, and 2 more for a second UV set and 4 more for colour.
 std::size_t primitive_stride_floats(const PrimitiveData &data);
 
-
-/// One dependency path with its content hash, for cook-stamp comparison.
+/// One dependency path with its content hash, for cook-stamp comparison;
+/// content::kAbsentDependencyHash for a file that is not there.
 struct DependencyDigest final {
   std::string path{};
   std::uint64_t hash = 0ULL;
@@ -423,7 +423,7 @@ bool cook_and_write_convex_hull(const char *outputPath,
 bool resolve_image_path(const char *inputPath, const char *imageUri,
                         char *outPath, std::size_t outPathSize);
 /// Collects the glTF's external dependencies (buffers, images) into the
-/// dependency graph and digest list.
+/// dependency graph and digest list, those that are not there included.
 bool extract_gltf_dependencies(const cgltf_data *data, const char *inputPath,
                                std::uint64_t meshAssetId,
                                engine::tools::DependencyGraph *graph,
