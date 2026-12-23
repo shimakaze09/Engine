@@ -3,7 +3,8 @@
 // engine_integration_renderer_backend_failure runs): bootstrap and the
 // pipeline name Starting audio, Indexing assets, Loading materials and
 // Opening the scene, once each and in that order, before the first frame,
-// each drawn on the splash while the main window stays hidden. The splash
+// each drawn on the splash while the main window stays hidden. Naming
+// Indexing assets, the editor notes what the project's folder holds. The splash
 // stays over the editor's first two frames; the third ends it, and the
 // main window is revealed by the frames after it. The hub opens no
 // project: it names the stages but materials, shows no splash, and its
@@ -25,6 +26,7 @@
 
 #include "../asset_root.h"
 #include "editor_layout.h"
+#include "editor_session.h"
 #include "engine/core/platform.h"
 #include "engine/engine.h"
 #include "engine/project.h"
@@ -55,6 +57,9 @@ engine::runtime::EditorBridge g_recording{};
 LoadingStage g_stages[kMaxStages] = {};
 bool g_revealed[kMaxStages] = {};
 bool g_splash[kMaxStages] = {};
+/// Whether the editor knew what the project's folder held once it had named
+/// the stage that catalogues it.
+bool g_folderNoted = false;
 /// The window and the Entities panel as a run of the editor left them,
 /// before shutting down.
 bool g_endRevealed = false;
@@ -66,6 +71,10 @@ int g_failures = 0;
 
 void record(LoadingStage stage) noexcept {
   g_editor->present_loading(stage);
+  if (stage == LoadingStage::Assets) {
+    g_folderNoted =
+        engine::editor::editor_session().assetRefresh.taken.has_value();
+  }
   if (g_count < kMaxStages) {
     g_stages[g_count] = stage;
     g_revealed[g_count] = engine::core::platform_window_revealed();
@@ -168,6 +177,8 @@ void check_project() noexcept {
   check(stages_are({LoadingStage::Audio, LoadingStage::Assets,
                     LoadingStage::Materials, LoadingStage::Scene}),
         "a project names audio, assets, materials and the scene, in order");
+  check(g_folderNoted, "the editor notes the project's files before they are "
+                       "catalogued");
   bool onSplash = (g_count == 4U);
   for (std::size_t i = 0U; onSplash && (i < g_count); ++i) {
     onSplash = g_splash[i] && !g_revealed[i];

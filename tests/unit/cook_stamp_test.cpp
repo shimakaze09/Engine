@@ -10,9 +10,13 @@
 // (audit #211); the cook key folds the mesh cook's logic revision and a
 // newer stamp schema recooks (#424); paths are recorded relative to the
 // stamp, retirement never leaves the stamp's directory, and an overlong
-// path refuses the stamp (#527).
+// path refuses the stamp (#527); and a stamp names the identity its source
+// had when the cook began, whether or not it is still there (#1637).
 
 #include "packer_shared.h"
+
+#include "engine/content/asset_identity.h"
+#include "engine/content/asset_provenance.h"
 
 #include <cerrno>
 #include <cstdint>
@@ -768,7 +772,50 @@ int check_logic_revision_and_schema_gate_recook() {
   return 0;
 }
 
+/// EXPECTATION (#1637): a source renamed while it is cooked takes its .meta
+/// along, so nothing is at its path when the stamp is written. The stamp names
+/// the identity all the same, and gives the output its id, so the source under
+/// its new name is what it was cooked from.
+int check_stamp_names_a_source_that_is_gone() {
+  remove_files();
+  engine::core::AssetGuid guid{};
+  engine::core::AssetGuid other{};
+  if (!write_file(kOutputPath, "cooked-bytes") ||
+      !engine::content::parse_asset_guid("0f1d5c2a-6b7e-4a39-9c84-51e2d7f6a803",
+                                         &guid) ||
+      !engine::content::parse_asset_guid("7c3e9b10-2d4f-4e58-8a61-b90f3c5d1e27",
+                                         &other)) {
+    return 1001;
+  }
+  const CookSource source{"cook_stamp_test_output.gltf", guid};
+  const CookOutputs outputs{{kOutputPath}, {}, {}};
+  if (file_exists(source.path) ||
+      !write_cook_stamp(kOutputPath, &source, 1U, {}, 2U, kPlatform, outputs)) {
+    remove_files();
+    return 1002;
+  }
+  if (!(engine::content::cook_stamp_source(kStampPath) == guid) ||
+      (read_text(kStampPath).find(std::string("\nASSET ")) ==
+       std::string::npos)) {
+    remove_files();
+    return 1003;
+  }
+  // One without an identity has none to compare.
+  if (!stamp_names_source(kOutputPath, guid) ||
+      stamp_names_source(kOutputPath, other) ||
+      !stamp_names_source(kOutputPath, engine::core::AssetGuid{})) {
+    remove_files();
+    return 1004;
+  }
+  remove_files();
+  return 0;
+}
+
 int main() {
+  const int identityResult = check_stamp_names_a_source_that_is_gone();
+  if (identityResult != 0) {
+    return identityResult;
+  }
   const int contractResult = check_logic_revision_and_schema_gate_recook();
   if (contractResult != 0) {
     return contractResult;

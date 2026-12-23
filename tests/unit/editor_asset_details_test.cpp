@@ -6,8 +6,9 @@
 // import setting with a switch, whose rows are there while it is on; an
 // asset takes its folder's settings until an edit gives it its own, which
 // Revert to Inherited drops; labels wrap inside the panel and a click
-// removes one; nothing reaches past the panel's edge at any width; and no
-// two rows answer to one id.
+// removes one; a model whose import failed says why, also once the queue has
+// forgotten the run; nothing reaches past the panel's edge at any width; and
+// no two rows answer to one id.
 
 #include "editor_project_fixture.h"
 #include "editor_ui_fixture.h"
@@ -18,6 +19,7 @@
 #include <iterator>
 #include <string>
 
+#include "../environment.h"
 #include "../test_harness.h"
 #include "editor_asset_index.h"
 #include "editor_panels_inspector.h"
@@ -228,6 +230,32 @@ void check_labels(EditorUi &ui) {
         "a click on a label removes it");
 }
 
+/// A model the packer could not import, while the queue holds the run and once
+/// it holds only others.
+void check_failed_import(EditorUi &ui) {
+  check(!holds(inspect(ui, kModel), "Not imported"),
+        "a model whose import was not tried yet has no failure to show");
+  // A packer that is no program, so that an import fails at once.
+  check(engine::tests::set_environment("ENGINE_ASSET_PACKER", kSound),
+        "name a packer that cannot run");
+  EditorSession &session = editor_session();
+  session.imports.update(session.reimport, true);
+  static_cast<void>(session.reimport.update(1U));
+  static_cast<void>(session.imports.finish(session.reimport));
+  const char *why = session.imports.failure(kModel);
+  const std::string told =
+      std::string("Not imported: ") + ((why != nullptr) ? why : "(nothing)");
+  check((why != nullptr) && holds(inspect(ui, kModel), told.c_str()),
+        "a model whose import failed says why");
+  session.reimport.finish(0U);
+  check((session.reimport.latest_for(kModel) == nullptr) &&
+            holds(inspect(ui, kModel), told.c_str()),
+        "and still does when the queue holds other runs");
+  session.imports.reset();
+  check(engine::tests::set_environment("ENGINE_ASSET_PACKER", ""),
+        "take the packer's name back");
+}
+
 /// Nothing an asset shows is cut by the panel's edge, and nothing shares an
 /// id with another row.
 void check_every_asset() {
@@ -295,6 +323,7 @@ int main() {
     check_folder_settings(ui);
     check_inherited_settings(ui);
     check_labels(ui);
+    check_failed_import(ui);
   }
   check_every_asset();
   select_asset("");

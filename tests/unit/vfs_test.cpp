@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <string>
 #include <system_error>
@@ -795,6 +796,34 @@ bool test_canonical_virtual_path() noexcept {
   return true;
 }
 
+/// A file a program has open to write is busy where the system can tell; one
+/// it only reads, one it closed and one that is not there are not.
+bool test_being_written() noexcept {
+  const char *path = "vfs_test_being_written.bin";
+  std::ofstream writer(path, std::ios::binary);
+#if defined(_WIN32)
+  constexpr bool kTells = true;
+#else
+  constexpr bool kTells = false;
+#endif
+  const bool during = os_file_is_being_written(path);
+  writer.close();
+  std::ifstream reader(path, std::ios::binary);
+  const bool read = os_file_is_being_written(path);
+  const bool opened = writer.good() && reader.good();
+  reader.close();
+  const bool after = os_file_is_being_written(path);
+  static_cast<void>(std::remove(path));
+  if (!opened || (during != kTells) || read || after ||
+      os_file_is_being_written(path) || os_file_is_being_written(nullptr) ||
+      os_file_is_being_written("") || os_file_is_being_written(".")) {
+    std::fprintf(stderr, "FAIL: a file being written is told from others\n");
+    return false;
+  }
+  std::printf("PASS: os_file_is_being_written\n");
+  return true;
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -846,6 +875,9 @@ int main() {
   }
   if (!test_canonical_virtual_path()) {
     return 16;
+  }
+  if (!test_being_written()) {
+    return 17;
   }
   return 0;
 }

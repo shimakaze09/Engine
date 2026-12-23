@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdio>
 
+#include "editor_asset_documents.h"
 #include "editor_dialog.h"
 #include "editor_entity_symbol.h"
 #include "editor_facet_controls.h"
@@ -103,8 +104,7 @@ void draw_bar_save(const AssetDocumentRef &ref, bool dirty, float width,
   const bool ready = dirty || window_in_use();
   ImGui::BeginDisabled(!ready);
   if (primary_button("Save", ImVec2(width, 0.0F)) && dirty) {
-    static_cast<void>(
-        asset_document_save(*ref.document, *ref.history, ref.ops, false));
+    static_cast<void>(save_editor_document(ref, false));
   }
   ImGui::EndDisabled();
   char save[32] = {};
@@ -160,8 +160,7 @@ void draw_problem(const AssetDocumentRef &ref) noexcept {
   show_item_tooltip("Reads the file again; Undo brings the edits back");
   ImGui::SameLine();
   if (ImGui::Button("Overwrite")) {
-    static_cast<void>(
-        asset_document_save(document, *ref.history, ref.ops, true));
+    static_cast<void>(save_editor_document(ref, true));
   }
   show_item_tooltip("Writes the edits over what the file holds now");
 }
@@ -270,7 +269,7 @@ void draw_asset_document_prompt(const AssetDocumentRef &ref,
     asset_document_prompt_cancel(document);
     break;
   case 2:
-    asset_document_prompt_save(document, *ref.history, ref.ops);
+    prompt_save_editor_document(ref);
     break;
   default:
     break;

@@ -1,9 +1,9 @@
 // Declares the rule a cook writes its documents by: the outputs an author
 // edits too (content::cook_output_is_document), a model's materials and
 // its prefab. A cook replaces or removes one only while the file is a
-// cook's own: its mark holds (document_mark.h), or it holds what the cook
-// stamp, or the journal of a cook that did not finish, says one made.
-// Anything else at its path is the author's, and stays.
+// cook's own: its mark holds (content's document_mark.h), or it holds what
+// the cook stamp, or the journal of a cook that did not finish, says one
+// made. Anything else at its path is the author's, and stays.
 //
 // begin_cook_journal comes before the importer writes anything. The
 // importer hands each document to a DocumentWriter, which decides what
@@ -20,7 +20,8 @@
 #include <string>
 #include <vector>
 
-#include "document_mark.h"
+#include "engine/content/document_mark.h"
+
 #include "packer_shared.h"
 
 namespace engine::tools {
@@ -30,7 +31,7 @@ struct RecordedDocument final {
   /// Joined under the stamp's directory and normalized
   /// (normalized_os_path), so equal paths name one file.
   std::string path{};
-  /// Which of the source's documents it is (document_origin).
+  /// Which of the source's documents it is (content::document_origin).
   std::uint64_t origin = 0ULL;
   /// The content hash of what the last cook that finished made of it, as
   /// the stamp says; none for one that only a journal names.
@@ -41,7 +42,9 @@ struct RecordedDocument final {
 
 /// What the cooks before this one recorded of an output's documents.
 struct RecordedDocuments final {
-  DocumentSource source{};
+  /// The source that is cooked, with the identity its .meta gave it when this
+  /// was read.
+  content::DocumentSource source{};
   /// One for each file.
   std::vector<RecordedDocument> documents{};
   std::vector<BlockedDocument> blocked{};
@@ -61,11 +64,14 @@ struct RecordedDocuments final {
 
 /// Reads what the stamp and the journal of `outputPath`, which
 /// `sourcePath` cooks to, record of its documents, nothing when there is
-/// neither. A stamp of any schema that records its paths relative to
-/// itself is read, one this build's read_cook_stamp refuses included. A
-/// malformed line is skipped, and one naming a path outside the stamp's
-/// directory, and one of the journal's for a file with a .meta, which is
-/// an asset of its own and no cook's. False, said on stderr, when the
+/// neither. Each has the name it has now, after a rename outside the engine
+/// (content::StampedNames). A stamp of any schema that records its paths
+/// relative to itself is read, one this build's read_cook_stamp refuses
+/// included. Skipped are a malformed line, one about a file outside the
+/// stamp's directory or not named after the output, which is no document of
+/// its cook, and one for a file with a .meta, an asset of its own and no
+/// cook's: any of the journal's, and one of the stamp's that had its name
+/// before the rest of the set was given it. False, said on stderr, when the
 /// stamp or the journal is there and cannot be read.
 bool read_recorded_documents(const char *sourcePath, const char *outputPath,
                              RecordedDocuments *out);
@@ -114,6 +120,12 @@ public:
   /// fail to write it.
   DocumentOutcome add(const std::string &path, const char *text,
                       std::size_t size, int writeFailed);
+
+  /// The source whose documents these are, with the identity it had when the
+  /// cook began. Borrowed from `recorded`.
+  [[nodiscard]] const content::DocumentSource &source() const noexcept {
+    return m_recorded->source;
+  }
 
 private:
   bool block(const std::string &path);

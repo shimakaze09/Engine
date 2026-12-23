@@ -40,12 +40,16 @@ struct CookedMaterial final {
 
 /// What the model prefab is built from.
 struct ModelPrefabCook final {
-  /// The source, whose ".meta" identity names every cooked mesh.
+  /// The source, for what is said about it.
   const char *inputPath = nullptr;
   /// Where the prefab goes: "<stem>.prefab" beside the cooked meshes.
   std::string prefabPath{};
   /// The root's name: the source's stem.
   std::string rootName{};
+  /// What the names of the cooked files start with (cooked_outputs_stem),
+  /// which the local ids the prefab names them by leave out; "" when they
+  /// have none, so it names no mesh.
+  std::string outputsStem{};
   /// The up-axis conversion and scale the meshes were cooked with, which
   /// every node transform takes too.
   const ImportSettings *settings = nullptr;
@@ -65,8 +69,9 @@ struct ModelPrefabCook final {
 /// primitive's glTF material's base colour, metallic, roughness and (when
 /// blended) alpha. Skin joints are left out: a skinned mesh animates through
 /// its cooked skeleton, not through entities. The prefab goes to
-/// `documents`, which keeps a file its author changed. Returns 0 then, and
-/// for a source with no identity, which has no prefab, after a warning;
+/// `documents`, whose source's identity names every cooked mesh, and which
+/// keeps a file its author changed. Returns 0 then, and for a source with no
+/// identity, which has no prefab, after a warning;
 /// otherwise returns the packer's exit code after explaining the failure on
 /// stderr.
 int cook_model_prefab(const cgltf_data &data, const ModelPrefabCook &cook,

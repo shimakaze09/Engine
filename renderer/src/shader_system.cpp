@@ -248,16 +248,30 @@ ShaderVariantKey entry_variant_key(const ShaderEntry &entry) noexcept {
                                               defines, entry.defineCount});
 }
 
-/// Points one stage of an entry at `to` when it was read from `from`, and
-/// its watch, the cooked binary it linked, at the same binary of `to`. A
-/// binary whose new path does not fit is not watched, as it could not be
-/// read.
-void relocate_stage(const char *from, const char *to,
-                    char (&path)[kMaxPathLength],
+/// The one of `moves` whose source was at `path`; nullptr when it did not
+/// move.
+const ShaderSourceMove *find_source_move(const ShaderSourceMove *moves,
+                                         std::size_t count,
+                                         const char *path) noexcept {
+  for (std::size_t i = 0U; i < count; ++i) {
+    if (std::strcmp(moves[i].from, path) == 0) {
+      return &moves[i];
+    }
+  }
+  return nullptr;
+}
+
+/// Points one stage of an entry where `move`, the one of its source, puts
+/// it, and its watch, the cooked binary it linked, at the same binary there;
+/// nothing for a source that did not move. A binary whose new path does not
+/// fit is not watched, as it could not be read.
+void relocate_stage(const ShaderSourceMove *move, char (&path)[kMaxPathLength],
                     char (&watch)[kMaxPathLength * 2U]) noexcept {
-  if (std::strcmp(path, from) != 0) {
+  if (move == nullptr) {
     return;
   }
+  const char *from = move->from;
+  const char *to = move->to;
   safe_copy_path(path, to);
   char fromBase[kMaxPathLength * 2U] = {};
   char toBase[kMaxPathLength * 2U] = {};
@@ -885,20 +899,34 @@ bool relocate_shader_source(const char *from, const char *to) noexcept {
   if ((from == nullptr) || (to == nullptr)) {
     return false;
   }
-  const bool fits = string_fits(to, kMaxPathLength);
-  bool followed = true;
+  const ShaderSourceMove move{from, to};
+  return relocate_shader_sources(&move, 1U);
+}
+
+bool relocate_shader_sources(const ShaderSourceMove *moves,
+                             std::size_t count) noexcept {
+  const char *refused = nullptr;
   for (std::size_t i = 0U; i < kMaxShaderPrograms; ++i) {
     ShaderEntry &entry = g_entries[i];
-    if (!entry.active || ((std::strcmp(entry.vertPath, from) != 0) &&
-                          (std::strcmp(entry.fragPath, from) != 0))) {
+    if (!entry.active) {
       continue;
     }
-    if (!fits) {
-      followed = false;
+    const ShaderSourceMove *vertex =
+        find_source_move(moves, count, entry.vertPath);
+    const ShaderSourceMove *fragment =
+        find_source_move(moves, count, entry.fragPath);
+    if ((vertex == nullptr) && (fragment == nullptr)) {
       continue;
     }
-    relocate_stage(from, to, entry.vertPath, entry.watchVertPath);
-    relocate_stage(from, to, entry.fragPath, entry.watchFragPath);
+    const bool vertexFits =
+        (vertex == nullptr) || string_fits(vertex->to, kMaxPathLength);
+    if (!vertexFits ||
+        ((fragment != nullptr) && !string_fits(fragment->to, kMaxPathLength))) {
+      refused = vertexFits ? fragment->to : vertex->to;
+      continue;
+    }
+    relocate_stage(vertex, entry.vertPath, entry.watchVertPath);
+    relocate_stage(fragment, entry.fragPath, entry.watchFragPath);
     // A later load of the new path is this program, not a second one.
     const ShaderProgramHandle handle{static_cast<std::uint32_t>(i + 1U),
                                      entry.generation};
@@ -908,16 +936,16 @@ bool relocate_shader_source(const char *from, const char *to) noexcept {
       }
     }
   }
-  if (!followed) {
+  if (refused != nullptr) {
     char reason[192] = {};
     std::snprintf(reason, sizeof(reason),
                   "a loaded shader moved to a path past the %zu characters "
                   "the shader system holds; it draws as it last loaded and "
                   "follows no recook there",
                   kMaxPathLength - 1U);
-    log_shader_path_error(to, reason);
+    log_shader_path_error(refused, reason);
   }
-  return followed;
+  return refused == nullptr;
 }
 
 } // namespace engine::renderer

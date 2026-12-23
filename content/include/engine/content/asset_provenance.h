@@ -27,6 +27,7 @@
 
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_metadata.h"
+#include "engine/content/content_walk.h"
 
 namespace engine::content {
 
@@ -46,6 +47,12 @@ struct ProvenanceIndex final {
     /// The run of `dependencies` the output's stamp recorded.
     std::uint32_t firstDependency = 0U;
     std::uint32_t dependencyCount = 0U;
+    /// Whether what the source was cooked to was renamed since, with its
+    /// stamp, as outside the engine: the stamp lists the names it had
+    /// (StampedNames), and `relativePath` is where this output is now. The
+    /// records the cook keeps beside it name the source as it was then, until
+    /// it is cooked again.
+    bool renamed = false;
   };
 
   /// Sorted by relativePath once the index is built.
@@ -58,16 +65,24 @@ struct ProvenanceIndex final {
   /// Outputs whose path is too long to record; a walk that reports any of
   /// these is incomplete and says so.
   std::size_t overflowed = 0U;
+  /// The folders whose stamps could not be looked for. An output they list
+  /// lies in the same folder, or below it.
+  UnreadFolders unread{};
 };
 
-/// Reads every "*.cookstamp" under `osRoot` and records what each one
-/// says produced its outputs. Paths are stored relative to `osRoot` with
-/// '/' separators, the same spelling the catalog walk uses. Each
-/// dependency is recorded as its virtual path, `mountPrefix/<path under
-/// osRoot>`; one outside `osRoot` has no such path and is left out. Returns false when the root cannot be walked;
-/// a stamp that cannot be read is skipped, because a cooked output with
-/// no readable provenance is reported as unidentified by the caller
-/// rather than guessed at here.
+/// Reads the stamp of every cooked asset under `osRoot` and records what each
+/// one says produced its outputs, by where they are now. A set of outputs that
+/// was copied to other names, the one the stamp is beside being there still as
+/// its cook left it, is left out: a copy is no second home of an asset, and
+/// which source it should have is for the cook that makes it anew to say. Paths
+/// are stored relative to `osRoot` with '/' separators, spelled as the disk
+/// spells them, as the catalog walk's are. Each dependency is recorded as its
+/// virtual path, `mountPrefix/<path under osRoot>`; one outside `osRoot` has no
+/// such path and is left out, and without a prefix none is recorded. Returns
+/// false when the root itself cannot be read to its end. A folder below it that
+/// cannot be is listed in the index, and a stamp that cannot be is skipped,
+/// because a cooked output with no readable provenance is reported as
+/// unidentified by the caller rather than guessed at here.
 bool build_provenance_index(const char *osRoot, const char *mountPrefix,
                             ProvenanceIndex *out) noexcept;
 
@@ -88,5 +103,43 @@ find_provenance_entry(const ProvenanceIndex &index,
 /// nil ref when no stamp claims it.
 AssetRef provenance_for_output(const ProvenanceIndex &index,
                                const char *relativePath) noexcept;
+
+/// The identity the source had whose cook wrote the stamp at `stampOsPath`;
+/// nil when it had none then, and for a stamp that is not there or cannot be
+/// read. The stamp of a cook that made no asset has it too, as a surface's.
+AssetGuid cook_stamp_source(const char *stampOsPath) noexcept;
+
+/// Who made a material or prefab that has no sidecar and that no cook stamp
+/// lists.
+enum class DocumentMaker : std::uint8_t {
+  /// Its author, so it gets an identity of its own.
+  Author,
+  /// Perhaps a cook that has not finished: it is named as the cook of a model
+  /// beside it names its own ("<model>.prefab", "<model>.<material>.mat"),
+  /// and that cook is running, stopped part way, or made nothing that is
+  /// there. Only the stamp such a cook ends with tells the model's from an
+  /// author's, so until then it is neither.
+  UnfinishedCook,
+  /// A cook that finished: the file is as that wrote it, by its mark
+  /// (document_mark.h), and the stamp that listed it is not there any more,
+  /// as after a checkout that put an older one back.
+  FormerCook,
+};
+
+/// Who made the document at `relativePath` below `osRoot`, whose stamps
+/// `index` holds. It may have been built before a cook that has finished
+/// since: what that one made is not its author's either way. Author for any
+/// other type of file, and for null. Reads the disk; allocates.
+DocumentMaker document_maker(const ProvenanceIndex &index, const char *osRoot,
+                             const char *relativePath) noexcept;
+
+/// Whether the cooked output at `relativePath` below `osRoot`, which no stamp
+/// of `index` lists, may be of a cook that has not finished
+/// (DocumentMaker::UnfinishedCook), whose stamp will say. Not so when every
+/// model it is named after has a finished cook, or there is none: then it is
+/// what a cook left that nothing tells of any more. False for null. Reads the
+/// disk; allocates.
+bool output_awaits_cook(const ProvenanceIndex &index, const char *osRoot,
+                        const char *relativePath) noexcept;
 
 } // namespace engine::content

@@ -535,6 +535,62 @@ engine_add_test_executable(engine_unit_asset_catalog_relocate
     engine_content
 )
 
+engine_add_test_executable(engine_unit_asset_catalog_rewalk
+    SOURCES
+    asset_catalog_rewalk_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_asset_catalog_renamed_cook
+    SOURCES
+    asset_catalog_renamed_cook_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_asset_provenance
+    SOURCES
+    asset_provenance_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_asset_identification
+    SOURCES
+    asset_identification_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_content_signature
+    SOURCES
+    content_signature_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_document_mark
+    SOURCES
+    document_mark_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_cook_stamp_names
+    SOURCES
+    cook_stamp_names_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_content_walk
+    SOURCES
+    content_walk_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_asset_type_query
     SOURCES
     asset_type_query_test.cpp
@@ -1346,6 +1402,13 @@ engine_add_test_executable(engine_unit_editor_session
 engine_add_test_executable(engine_unit_file_read
     SOURCES
     file_read_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_hash_text
+    SOURCES
+    hash_text_test.cpp
     PRIVATE_DEPS
     engine_core
 )
@@ -3115,6 +3178,25 @@ engine_add_test_executable(engine_unit_shader_load_report
     engine_core
 )
 
+engine_add_test_executable(engine_unit_project_assets
+    SOURCES
+    project_assets_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    engine_core
+)
+
+engine_add_test_executable(engine_unit_asset_relocation
+    SOURCES
+    asset_relocation_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_content
+    engine_core
+)
+
 # The whole library with the fake device in place of the real one, since
 # the session's move reaches the shader system through the runtime.
 engine_add_test_executable(engine_unit_surface_relocation
@@ -3260,11 +3342,12 @@ if(ENGINE_BUILD_TOOLS)
         _CRT_SECURE_NO_WARNINGS
     )
 
-    engine_add_test_executable(engine_unit_document_mark
+    engine_add_test_executable(engine_unit_cooked_documents
         SOURCES
-        document_mark_test.cpp
-        ${CMAKE_SOURCE_DIR}/tools/asset_packer/document_mark.cpp
+        cooked_documents_test.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cooked_documents.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/stale_outputs.cpp
         PRIVATE_INCLUDE_DIRS
         ${CMAKE_SOURCE_DIR}/tools/asset_packer
         ${ENGINE_CGLTF_INCLUDE_DIR}
@@ -3275,11 +3358,10 @@ if(ENGINE_BUILD_TOOLS)
         _CRT_SECURE_NO_WARNINGS
     )
 
-    engine_add_test_executable(engine_unit_cooked_documents
+    engine_add_test_executable(engine_unit_renamed_cook
         SOURCES
-        cooked_documents_test.cpp
+        renamed_cook_test.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cooked_documents.cpp
-        ${CMAKE_SOURCE_DIR}/tools/asset_packer/document_mark.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/stale_outputs.cpp
         PRIVATE_INCLUDE_DIRS
@@ -3442,7 +3524,6 @@ if(ENGINE_BUILD_TOOLS)
         gltf_material_cook_test.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/gltf_material_cook.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cooked_documents.cpp
-        ${CMAKE_SOURCE_DIR}/tools/asset_packer/document_mark.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/stale_outputs.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/anim_cook.cpp

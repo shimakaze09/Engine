@@ -12,7 +12,6 @@
 // bounded harness timeout; no elapsed time is asserted.
 
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -34,6 +33,7 @@
 #include "engine/runtime/engine_pipeline.h"
 
 #include "../asset_root.h"
+#include "../environment.h"
 #include "../test_harness.h"
 #include "../tool_run.h"
 #include "cooked_mesh_project.h"
@@ -72,14 +72,6 @@ void write_text(const fs::path &path, const std::string &text) {
 
 bool bridge_is_playing() noexcept { return false; }
 bool bridge_is_paused() noexcept { return false; }
-
-void set_packer_env(const char *value) {
-#if defined(_WIN32)
-  static_cast<void>(_putenv_s("ENGINE_ASSET_PACKER", value));
-#else
-  static_cast<void>(setenv("ENGINE_ASSET_PACKER", value, 1));
-#endif
-}
 
 std::string read_bytes(const fs::path &path) {
   std::ifstream in(path, std::ios::binary);
@@ -330,7 +322,8 @@ void run_engine() {
 } // namespace
 
 int main() {
-  set_packer_env(ENGINE_TEST_ASSET_PACKER);
+  static_cast<void>(engine::tests::set_environment("ENGINE_ASSET_PACKER",
+                                                   ENGINE_TEST_ASSET_PACKER));
   const bool written =
       engine::tests::write_prop_project(kProject, ENGINE_TEST_SOURCE_GLTF);
   write_text(engine::tests::prop_file(kProject, "hop.lua"), "return {}\n");

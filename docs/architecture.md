@@ -750,7 +750,7 @@ ill-fitting field), the asset catalog (the one record of every asset's path,
 identity, type and dependencies, with a change generation; what is content is
 one predicate, `is_hidden_content_path`, which hides a path with a component
 starting with '.' or ending with '~' (a `Samples~`-style folder, the project
-template's), and the mount walk, `asset_packer --init-meta`, cook stamps, the
+template's), and the mount walk, identification, cook stamps, the
 asset browser and the path pickers all ask it (`engine_unit_asset_catalog`,
 `engine_integration_asset_packer_init_meta_hidden`,
 `engine_unit_editor_asset_index`); it grows in pages as assets are catalogued,
@@ -775,14 +775,35 @@ controller names, recorded when the catalog is filled and again when the editor
 saves the document, read by one scanner that Find Usages shares) with change
 notification (a change reaches every dependent, transitively, found by scanning
 the forward edges), the closure of everything an asset needs
-(`collect_asset_closure`) and ordered load, runtime staleness warnings for a
-cooked asset whose source or cook dependency changed (the cook's records name
-those files relative to themselves, so the check holds from any working
-directory and after the set moves with its source;
+(`collect_asset_closure`) and ordered load, what it takes to bring a folder that
+another program changed up to date (`content_walk.h` is the one walk of a
+content folder, which passes over a folder in it that cannot be read and says
+which: `engine_unit_content_walk`; `asset_identification.h` gives each new file
+and folder its `.meta`, for the editor and `asset_packer --init-meta` alike, but
+for one still being written or made by a cook:
+`engine_unit_asset_identification`; whether a file no cook stamp lists is its
+author's, or that of a cook which has not finished or whose stamp is gone, is
+one rule, `document_maker` in `asset_provenance.h`:
+`engine_unit_asset_provenance`; a cook renamed by hand with its model still
+lists the names it had, and `cook_stamp_names.h` is the one rule that tells
+where its files and its model are now, a file the rename left out or whose new
+name an asset of the author's own has among them, for the catalog, the checks
+before a load and the packer alike:
+`engine_unit_cook_stamp_names`; walking a mount again adds what is new to
+the catalog, and a file that moved with its `.meta`, to another's name even,
+keeps its record and id, as does what a model was cooked to and renamed with,
+while a new file at an old name takes over no record of a model that is still
+there: `engine_unit_asset_catalog_rewalk`,
+`engine_unit_asset_catalog_renamed_cook`;
+`content_signature.h` tells that a folder changed without opening a file in it:
+`engine_unit_content_signature`), runtime staleness warnings for a cooked asset
+whose source or cook dependency changed (the cook's records name those files
+relative to themselves, so the check holds from any working directory and after
+the set moves, or is renamed, with its source;
 `engine_integration_asset_runtime_stale_warning`), the reload contract every
 hot-reload executor follows (prepare, validate, commit or roll back, record the
-asset's reload generation, notify dependents), transition queue, async
-streaming on worker threads.
+asset's reload generation, notify dependents), transition queue, async streaming
+on worker threads.
 
 ### `physics/`
 
@@ -1120,7 +1141,10 @@ project-switch handoff a run leaves its executable, the frame pipeline (which
 owns the engine's one content asset catalog and hands it to every consumer;
 `catalogue_engine_content` fills it with the engine's, the project's and each
 package's content and the built-in meshes, the one walk engine_validate's
-catalog takes too), play recordings (a session's input log with world-hash
+catalog takes too), the refresh of the open project's asset folder
+(`project_assets.h`: identities for new files, the catalog, what was loaded from
+a file that moved, and the reference index: `engine_unit_project_assets`), play
+recordings (a session's input log with world-hash
 checkpoints, and a replay's report of where it diverged), the collider mesh
 pass (each frame's Assets stage gives every TriMesh collider the collision mesh
 of the asset its reference names, built from the cooked file once per asset
@@ -1247,8 +1271,9 @@ window's own minimize, maximize and
 close, the bar being the window's title bar, moving it from every stretch
 outside its menus and buttons, as the hub's slim bar does over the hub
 (`editor_window_frame.h`); and the status bar along the bottom with the Log's
-latest warning or error, cut to fit, which opens the Log when clicked, the play
-state, the simulation speed, the graphics API the renderer draws with, the
+latest warning or error, cut to fit, which opens the Log when clicked, the
+source being imported and how many follow it, or how many wait for Stop, the
+play state, the simulation speed, the graphics API the renderer draws with, the
 frame rate and, once this session has saved the scene, "Saved HH:MM" on the
 computer's clock: `engine_unit_editor_chrome`,
 `engine_unit_editor_scene_document`), the Scene view's overlays, floating on
@@ -1366,10 +1391,24 @@ offering only what can be done with it (`engine_unit_editor_asset_menus`), with
 `l:<label>` terms keeping the assets an author labelled, and Find
 Usages, which lists the scenes, prefabs, materials and animation controllers
 naming an asset by its AssetRef, a sub-asset's included, or by its path), the
+import of files copied, moved or changed in the project's asset folder by
+another program (`editor_asset_refresh.h`: the editor looks on a project's first
+frame and when its window gets the focus back, at the folder's signature before
+any file, and never by itself while the scene plays; a change is taken in once
+it has settled, or at once when an author asks:
+`engine_integration_editor_asset_settle`; `editor_asset_imports.h`: each source
+never cooked and each texture without a picture goes to the reimport queue while
+that is idle, one at a time, and one that failed waits until a file its cook
+could read, or a setting of it, changes, or an author asks;
+`editor_cook_output.h`: a cook writes to what its source was cooked to before,
+and never over another source's; `asset_refresh` and `asset_import_status` for
+an agent: `engine_integration_editor_asset_import`; what is open, selected or
+listed follows a file that moved, and a Save finds it even before the editor has
+looked: `engine_integration_editor_outside_move`), the
 Inspector's face for a selected asset or folder
 (`editor_panels_asset_details.h`: its picture, name, type and path, a row of
-what can be done with it, its import settings and contents, and its labels,
-kept in its sidecar, as chips whose cross removes one:
+what can be done with it, its import settings and contents, and its labels, kept
+in its sidecar, as chips whose cross removes one:
 `engine_unit_editor_asset_details`),
 panels, the Scene view (orbit and flythrough editor camera, a flight past the
 click slop, an orbit and a pan holding the mouse so the camera keeps turning at
@@ -1526,8 +1565,8 @@ Asset packer (one importer per cooked asset type behind
 the source; the packer hashes, keys, skips an up-to-date cook and stamps what
 the importer wrote; the outputs an author edits too, a model's materials and
 prefab, go through one writer that replaces only what a cook wrote,
-`tools/asset_packer/cooked_documents.h`, going by the mark each ends in,
-`document_mark.h` beside it: `engine_unit_cooked_documents`,
+`tools/asset_packer/cooked_documents.h`, going by the mark each ends in
+(`document_mark.h` in `content/`): `engine_unit_cooked_documents`,
 `engine_unit_document_mark`,
 `engine_integration_asset_packer_authored_documents`;
 it is built beside the editor, whose Reimport, Move and

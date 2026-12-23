@@ -29,8 +29,10 @@
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/world.h"
 
+#include "editor_asset_imports.h"
 #include "editor_asset_index.h"
 #include "editor_asset_move_prompt.h"
+#include "editor_asset_refresh_state.h"
 #include "editor_console_capture.h"
 #include "editor_console_commands.h"
 #include "editor_particle_edit.h"
@@ -375,8 +377,14 @@ struct EditorSession final {
   ParticleEditorState particleEditor{};
   /// The Post Profile Editor's document (editor_post_profile_edit.h).
   PostProfileEditorState postProfileEditor{};
-  /// Sources waiting to be, or being, cooked again (editor_reimport.h).
+  /// Runs of the asset packer, waiting and running (editor_reimport.h).
   ReimportQueue reimport{};
+  /// First cooks and pictures of sources new to the project
+  /// (editor_asset_imports.h).
+  AssetImports imports{};
+  /// When the asset folder is looked at for changes made outside the editor
+  /// (editor_asset_refresh.h).
+  AssetRefreshState assetRefresh{};
 };
 
 /// Returns every piece of session state that outlives a world to its

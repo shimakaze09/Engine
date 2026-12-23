@@ -14,8 +14,11 @@ namespace engine::content {
 /// Logs a once-per-asset warning when the cooked file's recorded source,
 /// or any file its cook stamp records as a dependency (a glTF's external
 /// buffers and images), changed after the last cook, naming the changed
-/// dependency. Silent for a file that cannot be read -- a shipped build
-/// carries no sources -- and for an asset with no sidecar or stamp.
+/// dependency. A source renamed outside the engine together with what it was
+/// cooked to is looked for under the name it has now (source_now in
+/// cook_stamp_names.h), whatever has its old one. Silent for a file that
+/// cannot be read -- a shipped build carries no sources -- and for an asset
+/// with no sidecar or stamp.
 void warn_if_cooked_asset_stale(const char *cookedPath) noexcept;
 
 /// Whether the output a cook stamp records as `recordedPath`, relative to
@@ -32,7 +35,9 @@ bool cook_output_is_document(const char *recordedPath) noexcept;
 /// manifest before a load accepts it: every essential output
 /// the stamp certifies must exist with matching content bytes, so a torn
 /// or mixed cook (new mesh beside an old sidecar, or the reverse) is
-/// rejected instead of silently loaded. Two kinds of output never reject
+/// rejected instead of silently loaded. Outputs renamed outside the engine
+/// together with their stamp are looked for under the names they have now
+/// (StampedNames in cook_stamp_names.h). Two kinds of output never reject
 /// it: a presentation output under .thumbnails/ only warns, and a document
 /// (cook_output_is_document) may hold anything, warning when it is
 /// missing. A stamp declaring a newer schema than

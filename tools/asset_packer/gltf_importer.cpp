@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <string>
 #include <unordered_set>
@@ -186,6 +187,29 @@ const char *cgltf_result_name(cgltf_result result) {
   default:
     return "unrecognized result";
   }
+}
+
+/// Says which buffer of `data`, read from `inputPath`, could not be loaded:
+/// a .gltf copied without the .bin beside it is only fixed by an author who
+/// knows that file's name. cgltf loads the buffers in order and stops at the
+/// first it cannot.
+void report_unloaded_buffer(const cgltf_data &data, cgltf_result result,
+                            const char *inputPath) {
+  std::string name("its buffer");
+  for (cgltf_size i = 0U; i < data.buffers_count; ++i) {
+    const cgltf_buffer &buffer = data.buffers[i];
+    if ((buffer.data != nullptr) || (buffer.uri == nullptr)) {
+      continue;
+    }
+    // One written into the document as base64 has no name.
+    if (std::strncmp(buffer.uri, "data:", 5U) != 0) {
+      name = buffer.uri;
+      name.resize(cgltf_decode_uri(name.data()));
+    }
+    break;
+  }
+  std::fprintf(stderr, "error: the model cannot load %s (%s): %s\n",
+               name.c_str(), cgltf_result_name(result), inputPath);
 }
 
 /// Strips the mesh output's extension so cooked skeletal assets land
@@ -661,11 +685,14 @@ int cook_other_primitives(const PrimitiveCook &cook, const cgltf_data &data,
 /// the prefab's place.
 int write_model_prefab(const ModelCook &model) {
   ModelPrefabCook prefab{};
+  const char *primary = (*model.cooked)[0].path.c_str();
   prefab.inputPath = model.cook->inputPath;
-  prefab.prefabPath =
-      cooked_output_base((*model.cooked)[0].path.c_str()) + ".prefab";
+  prefab.prefabPath = cooked_output_base(primary) + ".prefab";
   prefab.rootName =
       std::filesystem::path(model.cook->inputPath).stem().string();
+  prefab.outputsStem = cooked_outputs_stem(
+      CookSource{model.cook->inputPath, model.documents->source().guid},
+      primary);
   prefab.settings = model.cook->settings;
   prefab.primitives = model.cooked;
   prefab.materials = model.materials;
@@ -770,7 +797,7 @@ CookResult cook_gltf(const CookRequest &request) {
 
   const cgltf_result loadResult = cgltf_load_buffers(&options, data, inputPath);
   if (loadResult != cgltf_result_success) {
-    std::fprintf(stderr, "error: failed to load glTF buffers\n");
+    report_unloaded_buffer(*data, loadResult, inputPath);
     cgltf_free(data);
     return failed(&result, 3);
   }

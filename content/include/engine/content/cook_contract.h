@@ -29,8 +29,11 @@ namespace engine::content {
 /// the file's bytes, except for a document (cook_output_is_document),
 /// which may be its author's: its hash is that of the text the cook made
 /// of it, whatever the file holds, without the mark a cook signs it with
-/// (kCookedDocumentMarkKey). One more line is the packer's alone, and a
-/// reader skips a line it does not know: BLOCKED, the identity of the
+/// (kCookedDocumentMarkKey). An OUTPUT or ASSET path ends in the name the
+/// cook gave the file; every reader asks StampedNames (cook_stamp_names.h)
+/// where that is now, since the files and their stamp may have been
+/// renamed together outside the engine. One more line is the packer's alone,
+/// and a reader skips a line it does not know: BLOCKED, the identity of the
 /// asset of its own that holds a document's path. A stamp declaring a
 /// higher schema was written by a newer packer whose lines this reader
 /// cannot interpret, so it certifies nothing here; a lower or absent
@@ -51,9 +54,11 @@ inline constexpr std::uint32_t kCookToolVersion = 4U;
 /// record's own directory with `/` separators (an absolute path only for
 /// a file on another volume), so the record names the same files from any
 /// working directory and a cooked set moved together with its source
-/// stays true without a rewrite. Version 2 recorded them relative to the
-/// working directory the packer happened to run in; its paths are not
-/// read.
+/// stays true without a rewrite. One renamed together with its source
+/// outside the engine keeps the names both had, so a reader asks source_now
+/// (cook_stamp_names.h) for the source's. Version 2 recorded the paths
+/// relative to the working directory the packer happened to run in; they
+/// are not read.
 inline constexpr std::uint32_t kCookedRecordSchema = 3U;
 
 /// The suffix a cooked output's stamp adds to the output's path: the cook
@@ -69,17 +74,18 @@ inline constexpr const char *kCookStampSuffix = ".cookstamp";
 /// one that is there says a cook stopped part way: the source is cooked
 /// again, although the last stamp's inputs may be what they were, and the
 /// files it names are found though no stamp lists them. Only the packer
-/// reads it.
+/// reads what is in it; that it is there also tells who made a file no stamp
+/// lists (asset_provenance.h).
 inline constexpr const char *kCookJournalSuffix = ".cookjournal";
 
 /// The key of the mark a cook signs a document (cook_output_is_document)
 /// with: the last member of the file, 16 hex digits hashed from the rest of
 /// it, the source and the document's name after the source's. While it
-/// holds, the file is as a cook wrote it, so the next cook may replace it.
-/// Only the packer reads it. A loader looks the key up without using it,
-/// so as not to report it as one nobody knows, and a writer that carries
-/// what it does not know carries it: a document saved with a change in it
-/// has a mark that no longer holds.
+/// holds, the file is as a cook wrote it (document_mark.h), so the next cook
+/// may replace it, and it is given no identity of its own. A loader looks the
+/// key up without using it, so as not to report it as one nobody knows, and a
+/// writer that carries what it does not know carries it: a document saved
+/// with a change in it has a mark that no longer holds.
 inline constexpr const char *kCookedDocumentMarkKey = "cookedHash";
 
 /// Longest stamp line the writer emits and either reader accepts,

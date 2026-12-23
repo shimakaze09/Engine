@@ -2673,6 +2673,59 @@ if(ENGINE_BUILD_TOOLS)
     )
 
     add_test(
+        NAME engine_integration_asset_packer_new_identity_recook
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DSRC_GLTF=${CMAKE_SOURCE_DIR}/samples/island/assets/props/coin.gltf"
+            "-DSRC_BIN=${CMAKE_SOURCE_DIR}/samples/island/assets/props/coin.bin"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/new_identity_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_new_identity_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_new_identity_recook
+        PROPERTIES LABELS integration
+    )
+
+    add_test(
+        NAME engine_integration_asset_packer_renamed_source
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DMULTI_GLTF=${CMAKE_SOURCE_DIR}/tests/data/multi_primitive.gltf"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/renamed_source_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_renamed_source_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_renamed_source
+        PROPERTIES LABELS integration
+    )
+
+    add_test(
+        NAME engine_integration_asset_packer_renamed_set
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DMULTI_GLTF=${CMAKE_SOURCE_DIR}/tests/data/multi_primitive.gltf"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/renamed_set_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_renamed_set_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_renamed_set
+        PROPERTIES LABELS integration
+    )
+
+    add_test(
+        NAME engine_integration_asset_packer_split_set
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DMULTI_GLTF=${CMAKE_SOURCE_DIR}/tests/data/multi_primitive.gltf"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/split_set_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_split_set_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_split_set
+        PROPERTIES LABELS integration
+    )
+
+    add_test(
         NAME engine_integration_asset_packer_legacy_stamp_recook
         COMMAND ${CMAKE_COMMAND}
             "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
@@ -3194,6 +3247,31 @@ if(TARGET asset_packer)
         ENGINE_TEST_SOURCE_GLTF="${CMAKE_SOURCE_DIR}/samples/island/assets/props/coin.gltf")
     add_dependencies(engine_integration_editor_reimport asset_packer)
 
+    engine_add_test_executable(engine_integration_editor_asset_import
+        SOURCES
+        editor_asset_import_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/editor/src
+        ${CMAKE_SOURCE_DIR}/runtime/src
+        PRIVATE_DEPS
+        engine_editor
+        engine_runtime
+        engine_renderer
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        SDL_MAIN_HANDLED
+        LABELS
+        integration
+    )
+    target_compile_definitions(engine_integration_editor_asset_import
+        PRIVATE
+        ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
+        ENGINE_TEST_PROPS="${CMAKE_SOURCE_DIR}/samples/island/assets/props"
+        ENGINE_TEST_MATERIALS_GLTF="${CMAKE_SOURCE_DIR}/tests/data/multi_primitive.gltf"
+        ENGINE_TEST_SOURCE_GLB="${CMAKE_SOURCE_DIR}/engine_assets/triangle.glb")
+    add_dependencies(engine_integration_editor_asset_import asset_packer)
+
     engine_add_test_executable(engine_integration_editor_asset_move
         SOURCES
         editor_asset_move_test.cpp
@@ -3259,6 +3337,46 @@ if(TARGET asset_packer)
         PRIVATE
         ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>")
     add_dependencies(engine_integration_editor_open_asset_move asset_packer)
+
+    engine_add_test_executable(engine_integration_editor_outside_move
+        SOURCES
+        editor_outside_move_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/editor/src
+        PRIVATE_DEPS
+        engine_editor
+        engine_runtime
+        engine_renderer
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        SDL_MAIN_HANDLED
+        LABELS
+        integration
+    )
+
+    engine_add_test_executable(engine_integration_editor_asset_settle
+        SOURCES
+        editor_asset_settle_test.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/editor/src
+        ${CMAKE_SOURCE_DIR}/runtime/src
+        PRIVATE_DEPS
+        engine_editor
+        engine_runtime
+        engine_renderer
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        SDL_MAIN_HANDLED
+        LABELS
+        integration
+    )
+    target_compile_definitions(engine_integration_editor_asset_settle
+        PRIVATE
+        ENGINE_TEST_ASSET_PACKER="$<TARGET_FILE:asset_packer>"
+        ENGINE_TEST_PROPS="${CMAKE_SOURCE_DIR}/samples/island/assets/props")
+    add_dependencies(engine_integration_editor_asset_settle asset_packer)
 
     engine_add_test_executable(engine_integration_editor_surface_cook
         SOURCES

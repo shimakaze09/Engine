@@ -8,9 +8,11 @@
 // schema rejects even with intact outputs (#424), a schema-4 manifest resolves
 // relative to its stamp from any working directory and never outside it, a
 // non-regular file is refused without being opened (#527), a stamp whose
-// lines end in CR LF certifies exactly what its LF form does, and a document
-// a cook made beside its mesh, which its author may change or delete, never
-// makes the mesh refuse to load (#1644).
+// lines end in CR LF certifies exactly what its LF form does, a stamp of any
+// length is read to its end, a set renamed outside the engine, whole or but for
+// one file, is checked where its files are now, its meshes against their own
+// source (#1637), and a document a cook made beside its mesh, which its author
+// may change or delete, never makes the mesh refuse to load (#1644).
 
 #include <array>
 #include <chrono>
@@ -284,6 +286,47 @@ int check_stamp_without_tool_version_rejects() {
       (engine::content::cooked_asset_generation_ok(kMesh) || load_mesh(kMesh))
           ? 583
           : 0;
+  remove_with_stamp(kMesh);
+  engine::content::reset_cooked_asset_stale_warnings();
+  return result;
+}
+
+/// A model of thousands of parts has a stamp of over a megabyte: what its
+/// last line certifies counts as what its first does.
+int check_long_manifest_is_read_whole() {
+  constexpr const char *kMesh = "gen_check_long.mesh";
+  remove_with_stamp(kMesh);
+  if (!write_valid_mesh(kMesh)) {
+    return 590;
+  }
+  std::uint64_t meshHash = 0ULL;
+  if (!hash_file(kMesh, &meshHash)) {
+    return 591;
+  }
+  char line[96] = {};
+  std::snprintf(line, sizeof(line), "SCHEMA %u\nTOOL_VERSION %u\n",
+                static_cast<unsigned int>(engine::content::kCookStampSchema),
+                static_cast<unsigned int>(engine::content::kCookToolVersion));
+  std::string text = line;
+  const std::string asset =
+      "ASSET 0000000000000001 " + std::string(200U, 'p') + ".mesh\n";
+  while (text.size() < (3U * 1024U * 1024U)) {
+    text += asset;
+  }
+  int result = 0;
+  for (const std::uint64_t hash : {meshHash, meshHash + 1U}) {
+    std::snprintf(line, sizeof(line), "OUTPUT %016llx %s\n",
+                  static_cast<unsigned long long>(hash), kMesh);
+    if (!write_stamp_text(kMesh, (text + line).c_str())) {
+      result = 592;
+      break;
+    }
+    engine::content::reset_cooked_asset_stale_warnings();
+    if (load_mesh(kMesh) != (hash == meshHash)) {
+      result = (hash == meshHash) ? 593 : 594;
+      break;
+    }
+  }
   remove_with_stamp(kMesh);
   engine::content::reset_cooked_asset_stale_warnings();
   return result;
@@ -660,6 +703,168 @@ int check_document_never_rejects() {
   return result;
 }
 
+/// EXPECTATION (#1637): a set that was renamed whole outside the engine, its
+/// stamp listing the names its files had, loads as it did before, whatever has
+/// those names now; with one of its files changed, or gone, it is refused as
+/// ever. On base the renamed mesh was refused, since no file had its old name,
+/// or since one did.
+int check_a_set_renamed_whole_loads() {
+  constexpr const char *kMesh = "gen_check_after.mesh";
+  constexpr const char *kSkeleton = "gen_check_after.skel";
+  constexpr const char *kFormer = "gen_check_before.skel";
+  remove_with_stamp(kMesh);
+  static_cast<void>(std::remove(kFormer));
+  const char skeleton[] = "a skeleton";
+  const char another[] = "another model's skeleton";
+  std::uint64_t meshHash = 0ULL;
+  std::uint64_t skeletonHash = 0ULL;
+  if (!write_valid_mesh(kMesh) || !hash_file(kMesh, &meshHash) ||
+      !write_bytes(kSkeleton, skeleton, sizeof(skeleton) - 1U) ||
+      !hash_file(kSkeleton, &skeletonHash)) {
+    return 610;
+  }
+  char outputs[512] = {};
+  std::snprintf(outputs, sizeof(outputs),
+                "OUTPUT %016llx %s\nOUTPUT %016llx gen_check_before.mesh\n",
+                static_cast<unsigned long long>(skeletonHash), kFormer,
+                static_cast<unsigned long long>(meshHash));
+  if (!write_stamp(kMesh, outputs) || !load_mesh(kMesh)) {
+    return 611;
+  }
+  engine::content::reset_cooked_asset_stale_warnings();
+  if (!write_bytes(kFormer, another, sizeof(another) - 1U) ||
+      !load_mesh(kMesh)) {
+    return 612;
+  }
+  engine::content::reset_cooked_asset_stale_warnings();
+  if (!write_bytes(kSkeleton, another, sizeof(another) - 1U) ||
+      load_mesh(kMesh)) {
+    return 613;
+  }
+  engine::content::reset_cooked_asset_stale_warnings();
+  if ((std::remove(kSkeleton) != 0) || load_mesh(kMesh)) {
+    return 614;
+  }
+  remove_with_stamp(kMesh);
+  static_cast<void>(std::remove(kFormer));
+  return 0;
+}
+
+/// EXPECTATION (#1637): a set of which the rename left one file under its old
+/// name loads as before, until a cook since has that name; a material of the
+/// author's own at the name another would have now does not make it refuse. On
+/// base the file left behind was missed.
+int check_a_set_renamed_in_part_loads() {
+  constexpr const char *kMesh = "gen_check_after.mesh";
+  constexpr const char *kLeft = "gen_check_before.skel";
+  constexpr const char *kOwn = "gen_check_after.Skin.mat";
+  constexpr const char *kOwnMeta = "gen_check_after.Skin.mat.meta";
+  constexpr const char *kOther = "gen_check_before.mesh";
+  remove_with_stamp(kMesh);
+  remove_with_stamp(kOther);
+  const char skeleton[] = "a skeleton";
+  const char own[] = "{}";
+  std::uint64_t meshHash = 0ULL;
+  std::uint64_t skeletonHash = 0ULL;
+  if (!write_valid_mesh(kMesh) || !hash_file(kMesh, &meshHash) ||
+      !write_bytes(kLeft, skeleton, sizeof(skeleton) - 1U) ||
+      !hash_file(kLeft, &skeletonHash) ||
+      !write_bytes(kOwn, own, sizeof(own) - 1U) ||
+      !write_bytes(kOwnMeta, own, sizeof(own) - 1U)) {
+    return 630;
+  }
+  char outputs[512] = {};
+  std::snprintf(outputs, sizeof(outputs),
+                "OUTPUT %016llx %s\nOUTPUT %016llx %s\n"
+                "OUTPUT %016llx gen_check_before.Skin.mat\n",
+                static_cast<unsigned long long>(skeletonHash), kLeft,
+                static_cast<unsigned long long>(meshHash), kOther, 1ULL);
+  int result = 0;
+  engine::content::reset_cooked_asset_stale_warnings();
+  if (!write_stamp(kMesh, outputs) || !load_mesh(kMesh)) {
+    result = 631;
+  }
+  engine::content::reset_cooked_asset_stale_warnings();
+  if ((result == 0) && (!write_stamp(kOther, "") || load_mesh(kMesh))) {
+    result = 632;
+  }
+  remove_with_stamp(kMesh);
+  remove_with_stamp(kOther);
+  for (const char *file : {kLeft, kOwn, kOwnMeta}) {
+    static_cast<void>(std::remove(file));
+  }
+  return result;
+}
+
+/// Writes the record a cook left beside `mesh`: that it was `output`, cooked
+/// from `source` when that held what hashes to `sourceHash`.
+bool write_record(const std::string &mesh, const char *output,
+                  const char *source, std::uint64_t sourceHash) {
+  char text[512] = {};
+  const int length =
+      std::snprintf(text, sizeof(text),
+                    "{\"schemaVersion\":%u,\"source\":\"%s\",\"output\":\"%s\","
+                    "\"sourceContentHash\":\"%016llx\"}",
+                    engine::content::kCookedRecordSchema, source, output,
+                    static_cast<unsigned long long>(sourceHash));
+  return write_bytes((mesh + ".cookmeta").c_str(), text,
+                     static_cast<std::size_t>(length));
+}
+
+/// How many of `meshes` a load says are stale.
+template <std::size_t N> int stale_among(const char *const (&meshes)[N]) {
+  Warnings warnings{};
+  warnings.path = "stale cooked asset (source changed";
+  if (!engine::core::initialize_logging() ||
+      !engine::core::log_register_sink(&count_warning, &warnings)) {
+    return -1;
+  }
+  engine::content::reset_cooked_asset_stale_warnings();
+  for (const char *mesh : meshes) {
+    engine::content::warn_if_cooked_asset_stale(mesh);
+  }
+  engine::core::log_unregister_sink(&count_warning, &warnings);
+  engine::core::shutdown_logging();
+  return (warnings.all == warnings.naming) ? warnings.naming : -1;
+}
+
+/// EXPECTATION (#1637): the meshes of a set renamed whole outside the engine,
+/// whose records name themselves and their source as they were, are told stale
+/// when their own source changed since its cook, and not for the model that
+/// has its old name now. On base they were held against that one.
+int check_a_renamed_set_knows_its_source() {
+  constexpr const char *kMeshes[] = {"gen_check_after.mesh",
+                                     "gen_check_after.Body.mesh"};
+  constexpr const char *kSource = "gen_check_after.gltf";
+  constexpr const char *kFormer = "gen_check_before.gltf";
+  const char model[] = "a model";
+  const char edited[] = "a model, edited";
+  const char another[] = "another model";
+  std::uint64_t cooked = 0ULL;
+  int result = 0;
+  if (!write_bytes(kSource, model, sizeof(model) - 1U) ||
+      !hash_file(kSource, &cooked) ||
+      !write_record(kMeshes[0], "gen_check_before.mesh", kFormer, cooked) ||
+      !write_record(kMeshes[1], "gen_check_before.Body.mesh", kFormer,
+                    cooked) ||
+      !write_bytes(kFormer, another, sizeof(another) - 1U)) {
+    result = 620;
+  } else if (stale_among(kMeshes) != 0) {
+    result = 621;
+  } else if (!write_bytes(kSource, edited, sizeof(edited) - 1U) ||
+             (stale_among(kMeshes) != 2)) {
+    result = 622;
+  } else if ((std::remove(kSource) != 0) || (stale_among(kMeshes) != 0)) {
+    result = 623; // with its source not there, nothing is said of either
+  }
+  static_cast<void>(std::remove(kFormer));
+  static_cast<void>(std::remove(kSource));
+  for (const char *mesh : kMeshes) {
+    static_cast<void>(std::remove((std::string(mesh) + ".cookmeta").c_str()));
+  }
+  return result;
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -696,6 +901,10 @@ int main() {
     return result;
   }
   engine::content::reset_cooked_asset_stale_warnings();
+  result = check_long_manifest_is_read_whole();
+  if (result != 0) {
+    return result;
+  }
   result = check_stamp_without_tool_version_rejects();
   if (result != 0) {
     return result;
@@ -721,6 +930,19 @@ int main() {
     return result;
   }
   result = check_which_outputs_are_documents();
+  if (result != 0) {
+    return result;
+  }
+  engine::content::reset_cooked_asset_stale_warnings();
+  result = check_a_set_renamed_whole_loads();
+  if (result != 0) {
+    return result;
+  }
+  result = check_a_set_renamed_in_part_loads();
+  if (result != 0) {
+    return result;
+  }
+  result = check_a_renamed_set_knows_its_source();
   if (result != 0) {
     return result;
   }

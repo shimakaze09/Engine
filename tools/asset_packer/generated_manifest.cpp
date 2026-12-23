@@ -4,69 +4,20 @@
 
 #include "generated_manifest.h"
 
-#include <cerrno>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <memory>
-#include <new>
 #include <string>
 
+#include "engine/core/file_read.h"
+#include "engine/core/hash.h"
 #include "engine/core/json.h"
+#include "engine/core/nothrow_buffer.h"
 
 namespace {
 
 constexpr const char *kManifestName = "generated.manifest";
 constexpr std::uint64_t kManifestSchema = 1U;
-constexpr std::size_t kMaxManifestBytes = 4U * 1024U * 1024U;
-
-/// Reads a whole file into `out`; false when absent, unreadable or too
-/// large. `exists` reports whether the file was there at all.
-bool read_whole_file(const std::filesystem::path &path, std::string *out,
-                     bool *exists) {
-  *exists = false;
-  FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, path.string().c_str(), "rb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(path.string().c_str(), "rb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-  *exists = true;
-  std::string text{};
-  char buffer[4096] = {};
-  std::size_t got = 0U;
-  while ((got = std::fread(buffer, 1U, sizeof(buffer), file)) > 0U) {
-    text.append(buffer, got);
-    if (text.size() > kMaxManifestBytes) {
-      std::fclose(file);
-      return false;
-    }
-  }
-  const bool readFailed = std::ferror(file) != 0;
-  std::fclose(file);
-  if (readFailed) {
-    return false;
-  }
-  *out = std::move(text);
-  return true;
-}
-
-bool parse_hex_u64(const char *text, std::uint64_t *outValue) {
-  errno = 0;
-  char *end = nullptr;
-  const unsigned long long value = std::strtoull(text, &end, 16);
-  if ((end == text) || (*end != '\0') || (errno == ERANGE)) {
-    return false;
-  }
-  *outValue = static_cast<std::uint64_t>(value);
-  return true;
-}
 
 void format_message(char *message, std::size_t capacity, const char *what,
                     const char *path) {
@@ -88,12 +39,14 @@ bool generated_source_certified(const char *path, std::uint64_t contentHash,
   if (directory.empty()) {
     directory = ".";
   }
-  std::string text{};
-  bool exists = false;
-  if (!read_whole_file(directory / kManifestName, &text, &exists)) {
-    if (!exists) {
-      return true; // not a generated directory
-    }
+  engine::core::NothrowBuffer<char> text{};
+  std::size_t size = 0U;
+  const engine::core::FileReadResult read = engine::core::read_whole_file(
+      (directory / kManifestName).string().c_str(), &text, &size);
+  if (read == engine::core::FileReadResult::Absent) {
+    return true; // not a generated directory
+  }
+  if (read != engine::core::FileReadResult::Ok) {
     format_message(message, messageCapacity,
                    "generated manifest unreadable (interrupted publish; "
                    "re-run the generator)",
@@ -103,8 +56,7 @@ bool generated_source_certified(const char *path, std::uint64_t contentHash,
 
   engine::core::JsonParser parser{};
   const engine::core::JsonValue *root = nullptr;
-  if (!parser.parse(text.data(), text.size()) ||
-      ((root = parser.root()) == nullptr) ||
+  if (!parser.parse(text.data(), size) || ((root = parser.root()) == nullptr) ||
       (root->type != engine::core::JsonValue::Type::Object)) {
     format_message(message, messageCapacity,
                    "generated manifest is not a JSON object (re-run the "
@@ -149,7 +101,8 @@ bool generated_source_certified(const char *path, std::uint64_t contentHash,
   if ((bytes == nullptr) || (hash == nullptr) ||
       !parser.as_uint64(*bytes, &listedBytes) ||
       !parser.copy_string(*hash, hashText, sizeof(hashText)) ||
-      !parse_hex_u64(hashText, &listedHash)) {
+      !engine::core::parse_hex_u64(hashText, std::strlen(hashText),
+                                   &listedHash)) {
     format_message(message, messageCapacity,
                    "generated manifest entry malformed (re-run the "
                    "generator)",

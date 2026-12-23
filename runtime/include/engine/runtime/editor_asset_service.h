@@ -18,6 +18,7 @@
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/program_parameters.h"
 #include "engine/runtime/asset_relocation.h"
+#include "engine/runtime/project_assets.h"
 
 namespace engine::runtime {
 
@@ -161,14 +162,21 @@ editor_establish_asset_identity(const char *osPath) noexcept;
 /// read is logged and keeps no references.
 void editor_index_document_references(const char *osPath) noexcept;
 
-/// Catalogues what the cook that wrote `outputOsPath`, a cooked output
-/// under the project's asset root, produced, from the stamp beside it
-/// (content::register_cook_outputs): a source the editor cooked for the
-/// first time can be placed and referenced at once. The editor calls it
-/// when a reimport succeeds. False when no runtime asset service is
-/// published, the stamp cannot be read, or an output was refused or
-/// claims an identity another asset holds; each is logged by path.
-bool editor_catalog_cook(const char *outputOsPath) noexcept;
+/// take_in_cook on the published catalog and asset database, for the cook
+/// that wrote `outputOsPath`, a cooked output under the project's asset root
+/// with its stamp beside it: a source the editor cooked for the first time can
+/// be placed and referenced at once. The editor calls it when a reimport
+/// succeeds. False, too, when no runtime asset service is published or the
+/// stamp's path is too long, which is logged.
+bool editor_catalog_cook(const char *outputOsPath, AssetMovedCallback moved,
+                         void *userData) noexcept;
+
+/// refresh_project_assets on the published catalog and asset database, for
+/// the open project: takes in the files added, moved or renamed in its asset
+/// folder since. The report's `ok` is false when no runtime asset service is
+/// published or no project is open.
+AssetRefreshReport editor_refresh_assets(AssetMovedCallback moved,
+                                         void *userData) noexcept;
 
 // --- Material editor bridge ---
 //

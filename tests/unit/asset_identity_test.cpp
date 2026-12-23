@@ -2,13 +2,16 @@
 // canonical text round trip with strict parsing, the built-in GUID's
 // derivation from the canonical path, the reference's two text shapes and
 // their strict parse, the canonical-path key's spelling independence and
-// case sensitivity, the case-only portability conflict check, and the
-// content hash. Also pins that the three are distinct types the compiler
-// will not let a caller interchange.
+// case sensitivity, the case-only portability conflict check, the content
+// hash, and the sub-name a cooked file's own adds to what its cook is named
+// after. Also pins that the three are distinct types the compiler will not
+// let a caller interchange.
 
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include "../test_harness.h"
@@ -152,6 +155,15 @@ void test_guid_hash_and_order(engine::tests::TestContext &ctx) noexcept {
             "the high half orders first");
   ctx.check(!ct::asset_guid_precedes(a, a),
             "the order is strict: nothing precedes itself");
+
+  ctx.check(ct::asset_ref_precedes({a, 9ULL}, {b, 1ULL}) &&
+                !ct::asset_ref_precedes({b, 1ULL}, {a, 9ULL}),
+            "references are ordered by their source's GUID first");
+  ctx.check(ct::asset_ref_precedes({a, 1ULL}, {a, 9ULL}) &&
+                !ct::asset_ref_precedes({a, 9ULL}, {a, 1ULL}),
+            "and those of one source by their local id");
+  ctx.check(!ct::asset_ref_precedes({a, 1ULL}, {a, 1ULL}),
+            "nor does a reference precede itself");
 }
 
 void test_path_key(engine::tests::TestContext &ctx) noexcept {
@@ -353,6 +365,24 @@ void test_ref_parse_is_strict(engine::tests::TestContext &ctx) noexcept {
             "every refusal leaves the out nil");
 }
 
+void test_cooked_sub_name(engine::tests::TestContext &ctx) noexcept {
+  const std::string_view name = "hero.v2.Red.mat";
+  const std::string_view sub = ct::cooked_sub_name("hero.v2", name);
+  ctx.check((sub == "Red.mat") && (sub.data() == (name.data() + 8U)),
+            "it is what follows the stem and a dot, within the name itself");
+  ctx.check((ct::cooked_sub_name("hero", name) == "v2.Red.mat") &&
+                (ct::cooked_sub_name("hero", "hero.mesh") == "mesh"),
+            "whatever dots either of them holds");
+  for (const char *stem : {"", "her", "hero.v", "Hero", "hero.v2.Red.mat",
+                           "hero.v2.Red.mat.old", "crate"}) {
+    ctx.check(ct::cooked_sub_name(stem, name).empty(),
+              "a name that is no stem and a suffix adds nothing");
+  }
+  ctx.check(ct::cooked_sub_name("hero", "hero.").empty() &&
+                ct::cooked_sub_name("hero", "").empty(),
+            "nor does one with nothing after the dot");
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -368,5 +398,6 @@ int main() {
   test_local_id_parse(ctx);
   test_ref_text_round_trip(ctx);
   test_ref_parse_is_strict(ctx);
+  test_cooked_sub_name(ctx);
   return ctx.finish("asset identity");
 }

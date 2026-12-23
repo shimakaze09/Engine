@@ -13,6 +13,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "engine/content/asset_metadata.h"
 
@@ -311,8 +313,14 @@ bool load_with_dependencies(AssetCatalog *catalog, AssetId rootId,
 struct MountRegistration final {
   /// Files registered by this walk.
   std::size_t registered = 0U;
-  /// Files whose id was already in the catalog; their record is kept.
+  /// Files whose path already had a record, which is kept.
   std::size_t alreadyKnown = 0U;
+  /// Of those, the ones whose record took the identity its file carries
+  /// now: a file given its sidecar since, or one whose sidecar changed.
+  std::size_t reidentified = 0U;
+  /// Files whose record was at another path, and followed them to theirs
+  /// under the id it had.
+  std::size_t relocated = 0U;
   /// Files that are not a runtime asset form: unclassified suffixes, the
   /// authored source of a cooked type, hidden entries.
   std::size_t skipped = 0U;
@@ -320,9 +328,15 @@ struct MountRegistration final {
   /// path does not fit a record whole.
   std::size_t refused = 0U;
   /// Registered files that came out with no persistent identity: a
-  /// source whose sidecar is absent, unreadable or malformed, or a
-  /// cooked output no cook stamp claims. Each is named in a diagnostic.
+  /// source whose sidecar is absent, unreadable or malformed, or what a cook
+  /// made that no cook stamp claims. Each is named in a diagnostic.
   std::size_t unidentified = 0U;
+  /// Registered files that have none yet and are about to get one: those a
+  /// cook that has not finished may have made (DocumentMaker::UnfinishedCook
+  /// in asset_provenance.h), each named as news rather than as an error, and
+  /// those with no sidecar in a mount whose files were just given theirs
+  /// (MountWalk::identified).
+  std::size_t awaitingIdentity = 0U;
   /// Registered files sharing a full AssetRef with another. Every path
   /// in every colliding set is named; the walk never picks a winner and
   /// never regenerates an identity to break the tie.
@@ -332,10 +346,36 @@ struct MountRegistration final {
   /// one teammate and not another.
   std::size_t caseCollisions = 0U;
   /// False when the mount did not index cleanly — any file refused, any
-  /// of the three counts above non-zero, or the root not walkable. The
-  /// records that were readable are still in the catalog, so a caller can
-  /// show the project while refusing to cook or package it.
+  /// of the four counts above non-zero, or a folder not readable to its
+  /// end. The records that were readable are still in the catalog, so a
+  /// caller can show the project while refusing to cook or package it.
   bool ok = false;
+};
+
+/// A record a walk, or taking in a cook, moved. The moves of one are all at
+/// once, since files may have taken one another's names: what else is kept by
+/// path is looked up in the whole list once, and not taken through it one move
+/// after another.
+struct RelocatedAsset final {
+  AssetId id = kInvalidAssetId;
+  /// The virtual paths the record had and has.
+  std::string from{};
+  std::string to{};
+  /// Whether it made way rather than followed its file: another asset's file
+  /// is at `from` now, its own is gone, and there is none at `to`.
+  bool replaced = false;
+};
+
+/// How a mount is walked.
+struct MountWalk final {
+  /// Whether its files were given their identities just before
+  /// (identify_assets). One with no sidecar is no error then: it was named
+  /// when it could not be given one, or it came since, as a copy under way
+  /// brings the next file, and the walk after the next identification finds it
+  /// with its own.
+  bool identified = false;
+  /// Takes the records the walk moved, when given.
+  std::vector<RelocatedAsset> *relocated = nullptr;
 };
 
 /// Whether `relative`, a path below a content root with '/' or '\\'
@@ -344,8 +384,8 @@ struct MountRegistration final {
 /// with '~' (a folder shipped beside the content without being part of
 /// it, as Unity never imports "Samples~"; the engine's project template
 /// is one). Every walk that decides what is content asks this one
-/// question, so they cannot disagree: the mount walk below, the packer's
-/// `--init-meta` and cook stamps, the asset browser and the path
+/// question, so they cannot disagree: the mount walk below, identification
+/// (asset_identification.h), cook stamps, the asset browser and the path
 /// pickers. False for null or an empty path. Pure.
 bool is_hidden_content_path(const char *relative) noexcept;
 
@@ -372,11 +412,26 @@ bool is_in_hidden_content_folder(const char *relative) noexcept;
 /// reference that resolves to nothing much later, with nothing to say
 /// why.
 ///
-/// Returns zero counts with `ok` false when either argument is null or
-/// the root cannot be walked.
+/// Walking a mount again brings the catalog up to date with its files. A
+/// new file gets a record. A file moved or renamed together with its
+/// sidecar (or, a cook's outputs, with their stamp) keeps the record and the
+/// id it had, which follow it as relocate_asset says, whatever was at its new
+/// path before: files that took one another's names each keep their own. Each
+/// record that moved is listed in `how.relocated` when given, so what was
+/// loaded from it can follow too. A record at a file's path is kept
+/// otherwise, and takes the identity the file carries, unless another asset
+/// has that one. The record of a file that is gone stays, but goes to a path
+/// no file is found at when its own is taken: by a file that moved there, or
+/// by what another model was cooked to while the one it is of is still in the
+/// mount, whose next cook makes it again.
+///
+/// A folder that cannot be read is named in a Warning and leaves out only
+/// what is in it. Returns zero counts with `ok` false when either argument is
+/// null or the root is no folder.
 MountRegistration register_mounted_assets(AssetCatalog *catalog,
                                           const char *mountPrefix,
-                                          const char *osRoot) noexcept;
+                                          const char *osRoot,
+                                          const MountWalk &how = {}) noexcept;
 
 /// Catalogues what one finished cook produced: every output the stamp at
 /// `stampOsPath` lists, under `osRoot`, mounted as `mountPrefix`. Each
@@ -384,17 +439,21 @@ MountRegistration register_mounted_assets(AssetCatalog *catalog,
 /// identity and dependency edges the stamp recorded), so a source cooked
 /// for the first time is referable at once rather than at the next
 /// project open, without walking the mount again. A record already held
-/// is kept and counted as already known; an output the stamp names that
-/// is not on disk is skipped. Identity is validated as the walk does,
-/// against what the catalog held before: an output claiming an identity
-/// another record holds is reported by path and clears `ok`.
+/// is kept, takes the identity the stamp gives it, and is counted as
+/// already known, unless it makes way for the output as in a walk; an output
+/// the stamp names that is not on disk is skipped. A source with a new name may
+/// cook to outputs of that name: the record of one whose former file is gone
+/// follows it, as in a walk, and is listed in `relocated` when given. Identity
+/// is validated as the walk does, against what the catalog held before: an
+/// output claiming an identity another record holds is reported by path and
+/// clears `ok`.
 ///
-/// Returns zero counts with `ok` false when an argument is null or empty
-/// or the stamp cannot be read.
-MountRegistration register_cook_outputs(AssetCatalog *catalog,
-                                        const char *mountPrefix,
-                                        const char *osRoot,
-                                        const char *stampOsPath) noexcept;
+/// Returns zero counts with `ok` false when an argument that may not be is
+/// null or empty or the stamp cannot be read.
+MountRegistration register_cook_outputs(
+    AssetCatalog *catalog, const char *mountPrefix, const char *osRoot,
+    const char *stampOsPath,
+    std::vector<RelocatedAsset> *relocated = nullptr) noexcept;
 
 /// The primitive meshes that ship with the engine under "builtin://".
 /// They carry no sidecar and no file, so no mount walk finds them; the

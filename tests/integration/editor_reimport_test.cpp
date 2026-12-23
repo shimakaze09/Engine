@@ -16,7 +16,6 @@
 // no elapsed time is asserted.
 
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <expected>
 #include <filesystem>
@@ -41,6 +40,7 @@
 #include "engine/runtime/engine_pipeline.h"
 
 #include "../asset_root.h"
+#include "../environment.h"
 #include "../test_harness.h"
 #include "../tool_run.h"
 #include "cooked_mesh_project.h"
@@ -73,19 +73,6 @@ constexpr const char *kFreshSource = "editor_reimport_project/props/fresh.gltf";
 
 bool bridge_is_playing() noexcept { return false; }
 bool bridge_is_paused() noexcept { return false; }
-
-/// Sets ENGINE_ASSET_PACKER for this process; an empty value removes it.
-void set_packer_env(const char *value) {
-#if defined(_WIN32)
-  static_cast<void>(_putenv_s("ENGINE_ASSET_PACKER", value));
-#else
-  if (value[0] == '\0') {
-    static_cast<void>(unsetenv("ENGINE_ASSET_PACKER"));
-  } else {
-    static_cast<void>(setenv("ENGINE_ASSET_PACKER", value, 1));
-  }
-#endif
-}
 
 std::string read_bytes(const fs::path &path) {
   std::ifstream in(path, std::ios::binary);
@@ -163,12 +150,14 @@ void check_refusals(ReimportQueue &queue) {
   g_tests.check(!run("asset_reimport ../editor_reimport_project/props/prop.gltf")
                      .ok,
                 "an agent's path leaving the project is refused");
-  set_packer_env("editor_reimport_project/no_packer_here");
+  static_cast<void>(engine::tests::set_environment(
+      "ENGINE_ASSET_PACKER", "editor_reimport_project/no_packer_here"));
   const auto noPacker = queue.request(kSource);
   g_tests.check(!noPacker.has_value() &&
                     (noPacker.error() == ReimportRefusal::NoPacker),
                 "with no packer to run, the request is refused");
-  set_packer_env(ENGINE_TEST_ASSET_PACKER);
+  static_cast<void>(engine::tests::set_environment("ENGINE_ASSET_PACKER",
+                                                   ENGINE_TEST_ASSET_PACKER));
 }
 
 /// Reimports at scale 2 through the console and returns the job's id.
@@ -241,6 +230,36 @@ std::vector<std::string> logged_warnings(const std::string &output) {
   engine::editor::log_packer_warnings(output.data(), output.size(),
                                       "editor.test");
   return log.lines();
+}
+
+/// What an author reads of a run that printed `output` for a.gltf.
+std::string failure_text(const char *output, std::size_t size = 256U) {
+  char text[256] = {};
+  engine::editor::packer_failure_text(output, "C:/p/a.gltf", text, size);
+  return text;
+}
+
+/// A failed run's text leads with the reason, and says neither "error" nor
+/// the path of the source that the line around it names.
+void check_failure_text() {
+  g_tests.check(failure_text("error: failed to parse: C:/p/a.gltf\r") ==
+                    "failed to parse",
+                "the reason alone, without the mark and the source's path");
+  g_tests.check(failure_text("error: cannot write C:/p/a.gltf") ==
+                    "cannot write C:/p/a.gltf",
+                "a path that ends the reason's own sentence stays");
+  g_tests.check(failure_text("warning: one\r\na.sh(3): error: two\r\n"
+                             "error: three") ==
+                    "three\nwarning: one\r\na.sh(3): error: two",
+                "the packer's line first, and what it printed before below");
+  g_tests.check(failure_text("cooked materror: one\nerial: a.mat") ==
+                    "one\ncooked mat\nerial: a.mat",
+                "one the packer printed in the middle of a buffered line");
+  g_tests.check((failure_text("it was ended") == "it was ended") &&
+                    failure_text("").empty(),
+                "what is not marked stays as it is");
+  g_tests.check(failure_text("one\nerror: 0123456789", 8U) == "0123456",
+                "what does not fit is cut from the end");
 }
 
 /// Each line the packer marks as a warning is logged without the mark, up
@@ -374,10 +393,11 @@ void run_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
                 "the failing reimport finishes");
   const ReimportJob *failed =
       failing.has_value() ? queue.find(*failing) : nullptr;
-  g_tests.check((failed != nullptr) &&
-                    (failed->state == ReimportState::Failed) &&
-                    (failed->exitCode != 0) && (failed->message[0] != '\0'),
-                "it fails with the packer's diagnostic");
+  g_tests.check(
+      (failed != nullptr) && (failed->state == ReimportState::Failed) &&
+          (failed->exitCode != 0) &&
+          (std::strcmp(failed->message, "failed to parse glTF file") == 0),
+      "it fails with the packer's diagnostic");
   g_tests.check(read_bytes(mesh) == before,
                 "the previous output is kept byte for byte");
   g_tests.check(engine::tests::run_poll_sweeps(pipeline),
@@ -433,7 +453,9 @@ void run_engine() {
 int main() {
   static_cast<void>(engine::core::initialize_logging());
   check_warning_lines();
-  set_packer_env(ENGINE_TEST_ASSET_PACKER);
+  check_failure_text();
+  static_cast<void>(engine::tests::set_environment("ENGINE_ASSET_PACKER",
+                                                   ENGINE_TEST_ASSET_PACKER));
   std::error_code copyEc{};
   if (!engine::tests::write_prop_project(kProject, ENGINE_TEST_SOURCE_GLTF) ||
       !fs::copy_file(engine::tests::prop_file(kProject, "prop.gltf"),

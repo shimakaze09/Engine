@@ -73,13 +73,20 @@ struct AssetIndexEntry final {
   /// For a source with no thumbnail of its own, the part whose thumbnail
   /// stands for it (the model's cooked mesh); kNoAssetEntry otherwise.
   std::size_t thumbnailPart = kNoAssetEntry;
+  /// For a source, whether what it was cooked to was renamed outside the
+  /// editor since (content::ProvenanceIndex::Entry::renamed), by its primary
+  /// output: that is what the editor cooks a source to, whatever else was
+  /// cooked from it by hand.
+  bool cookRenamed = false;
 };
 
 /// Rebuilds the process-wide asset index, and the folders it lists, by
-/// walking editor_asset_root() once. Cold path: called on explicit rescan and
-/// editor startup, never per frame. Skips sidecar/internal files (.cookmeta,
-/// .cookstamp, .cookjournal, .checksum) and the .thumbnails cache directories.
-/// False when the asset root does not exist (the index is cleared either way).
+/// walking editor_asset_root() once. Assets and folders come by name, letter
+/// case aside, in the same order on every platform. Cold path: called on
+/// explicit rescan and editor startup, never per frame. Skips sidecar/internal
+/// files (.cookmeta, .cookstamp, .cookjournal, .checksum) and the .thumbnails
+/// cache directories. False when the asset root does not exist (the index is
+/// cleared either way).
 bool rebuild_asset_index() noexcept;
 /// The VFS form ("<mount>/<relative>") of `osPath`, a path under the
 /// editor's asset root, whose own is the mount alone. False, with `out`
@@ -129,6 +136,14 @@ std::uint64_t asset_index_generation() noexcept;
 /// when the index has no such entry.
 bool set_asset_index_labels(const char *osPath,
                             const content::AssetLabels &labels) noexcept;
+/// Lists the entry at `osPath` as having a picture of its own, once one was
+/// made, and bumps the generation. False when the index has no such entry.
+bool set_asset_index_pictured(const char *osPath) noexcept;
+/// Whether the browser hides the file called `filename` from authors: what
+/// the catalog hides (a dot-file), and the import metadata and cook
+/// bookkeeping beside the content, a mesh's cooked collision hull among it,
+/// as Unity hides .meta files and Godot hides .import files.
+bool is_hidden_from_index(const char *filename) noexcept;
 /// True once rebuild_asset_index has run at least once this process.
 bool asset_index_built() noexcept;
 /// Drops the index and its root so the next editor session walks afresh;

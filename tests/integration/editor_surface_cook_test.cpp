@@ -17,6 +17,10 @@
 //   what the reimport's job and the rename's failure say.
 // - A move waits for the reimport that is running, whose files it moves,
 //   and the ones still waiting cook their sources where they went.
+// - A surface copied in under the name of a deleted one, whose cook is still
+//   there, is imported by the editor itself, and the cook is then its own; so
+//   is one renamed outside the editor with its cook, whose index has the names
+//   its binaries had.
 //
 // With --shipped-tools the suite runs one rename through the packer, the
 // compiler and the bgfx headers as this build shipped them, so the layout
@@ -24,7 +28,6 @@
 // harness timeout; no elapsed time is asserted.
 
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -35,10 +38,15 @@
 #include <system_error>
 #include <vector>
 
+#include "editor_asset_index.h"
 #include "editor_asset_move.h"
 #include "editor_asset_packer.h"
+#include "editor_asset_refresh.h"
 #include "editor_reimport.h"
+#include "editor_session.h"
+#include "engine/content/asset_provenance.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/core/asset_identity.h"
 #include "engine/core/console.h"
 #include "engine/core/platform.h"
 #include "engine/engine.h"
@@ -47,6 +55,8 @@
 #include "engine/runtime/engine_pipeline.h"
 
 #include "../asset_root.h"
+#include "../environment.h"
+#include "../model_files.h"
 #include "../test_harness.h"
 #include "../tool_run.h"
 #include "cooked_mesh_project.h"
@@ -142,14 +152,6 @@ std::string project_tree() {
 bool bridge_is_playing() noexcept { return false; }
 bool bridge_is_paused() noexcept { return false; }
 
-void set_packer_env(const std::string &value) {
-#if defined(_WIN32)
-  static_cast<void>(_putenv_s("ENGINE_ASSET_PACKER", value.c_str()));
-#else
-  static_cast<void>(setenv("ENGINE_ASSET_PACKER", value.c_str(), 1));
-#endif
-}
-
 /// Runs `line` on the console and returns its result.
 ConsoleResult run(const std::string &line) {
   ConsoleResult result{};
@@ -166,17 +168,24 @@ bool names_the_remedy(const char *text) {
   return std::strstr(text, "ENGINE_BGFX_SHADERC=ON") != nullptr;
 }
 
+/// The identity of the surface `relative`; nil when it has none.
+engine::core::AssetGuid surface_guid(const char *relative) {
+  engine::content::AssetSidecar sidecar{};
+  return (engine::content::read_asset_sidecar(in_project(relative).c_str(),
+                                              &sidecar) ==
+          engine::content::SidecarReadResult::Ok)
+             ? sidecar.guid
+             : engine::core::AssetGuid{};
+}
+
 /// The id the catalog gives the surface `relative`'s identity, 0 when it
 /// has none.
 std::uint64_t surface_id(const char *relative) {
-  engine::content::AssetSidecar sidecar{};
-  if (engine::content::read_asset_sidecar(in_project(relative).c_str(),
-                                          &sidecar) !=
-      engine::content::SidecarReadResult::Ok) {
-    return 0U;
-  }
-  return engine::runtime::editor_asset_id(
-      engine::core::AssetRef{sidecar.guid, 0U});
+  const engine::core::AssetGuid guid = surface_guid(relative);
+  return engine::core::asset_guid_is_valid(guid)
+             ? engine::runtime::editor_asset_id(
+                   engine::core::AssetRef{guid, 0U})
+             : 0U;
 }
 
 /// The catalogued path of asset `id`, or "".
@@ -328,6 +337,82 @@ void check_moves_and_jobs(engine::EnginePipeline &pipeline,
                 "its job is the source's at its new path");
 }
 
+/// Has the editor look at the project, and runs frames with its own work of
+/// one, on the queue of its session, until that is done. False on the harness
+/// timeout.
+bool let_editor_work(engine::EnginePipeline &pipeline) {
+  using engine::editor::editor_session;
+  static std::uint64_t nowNs = 1U;
+  engine::editor::look_for_asset_changes();
+  return engine::tests::run_frames_until(
+      pipeline,
+      []() {
+        nowNs += 250ULL * 1000000ULL;
+        engine::editor::update_project_assets(nowNs);
+      },
+      []() {
+        return editor_session().imports.idle() &&
+               editor_session().reimport.idle() &&
+               (editor_session().assetRefresh.lookAtNs == 0U);
+      });
+}
+
+/// Another surface under the name of one that was deleted with its .meta but
+/// not its cook: its text is even the same, so nothing but its identity tells
+/// that the cook is not its own.
+void check_name_taken_over(engine::EnginePipeline &pipeline) {
+  using engine::editor::editor_session;
+  constexpr const char *kSurface = "looks/lamp.surface";
+  const std::string stamp = cooked(kSurface, ".index.cookstamp");
+  const engine::core::AssetGuid deleted = surface_guid(kSurface);
+  std::error_code ec{};
+  g_tests.check(
+      fs::remove(in_project("looks/lamp.surface.meta"), ec) &&
+          (engine::content::cook_stamp_source(stamp.c_str()) == deleted),
+      "a deleted surface's cook is left under the name of another");
+  const bool done = let_editor_work(pipeline);
+  const engine::core::AssetGuid own = surface_guid(kSurface);
+  g_tests.check(done && engine::core::asset_guid_is_valid(own) &&
+                    !(own == deleted) &&
+                    (engine::content::cook_stamp_source(stamp.c_str()) == own),
+                "the editor gives that one an identity and cooks it");
+  g_tests.check((editor_session().imports.status().imported == 1U) &&
+                    (editor_session().imports.status().failed == 0U),
+                "it alone, and once");
+}
+
+/// That surface renamed with all its cook made, by which its index names them.
+void check_renamed_with_its_cook(engine::EnginePipeline &pipeline) {
+  using engine::editor::editor_session;
+  const fs::path folder = g_project / "looks";
+  const std::string index = cooked("looks/torch.surface", ".index");
+  const engine::core::AssetGuid guid = surface_guid("looks/lamp.surface");
+  g_tests.check(
+      engine::tests::rename_files_named_after(folder, "lamp", "torch") &&
+          engine::tests::rename_files_named_after(folder / "bgfx" / "cooked",
+                                                  "lamp", "torch") &&
+          file_holds(index, "lamp.surface."),
+      "a surface and its cook are renamed outside the editor");
+  g_tests.check(let_editor_work(pipeline) &&
+                    (surface_guid("looks/torch.surface") == guid) &&
+                    file_holds(index, "torch.surface.") &&
+                    !file_holds(index, "lamp.surface.") &&
+                    fs::exists(cooked("looks/torch.surface", kBinary)),
+                "the editor cooks it by the name it has");
+  g_tests.check((editor_session().imports.status().imported == 2U) &&
+                    (editor_session().imports.status().failed == 0U),
+                "once too");
+}
+
+/// Ends the editor's own work, as closing the project does.
+void stop_editor_work() {
+  using engine::editor::editor_session;
+  editor_session().reimport.finish(engine::editor::kReimportShutdownWaitNs);
+  editor_session().imports.reset();
+  editor_session().assetRefresh = engine::editor::AssetRefreshState{};
+  engine::editor::asset_index_reset();
+}
+
 void check_sources() {
   using engine::editor::is_reimportable;
   g_tests.check(is_reimportable("fx/glow.surface") &&
@@ -358,6 +443,9 @@ void run_fake_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
   check_broken_surface(pipeline, queue);
   check_rename();
   check_moves_and_jobs(pipeline, queue);
+  check_name_taken_over(pipeline);
+  check_renamed_with_its_cook(pipeline);
+  stop_editor_work();
 }
 
 /// A rename through the tools this build shipped: the surface, cooked for
@@ -449,7 +537,8 @@ bool prepare_tools() {
       fs::copy_file(ENGINE_TEST_FAKE_SHADERC,
                     compiler / (std::string("shaderc") + kExe), ec);
   std::ofstream(compiler / "bgfx_shader.sh") << "// stub\n";
-  set_packer_env(fs::absolute(packer).string());
+  static_cast<void>(engine::tests::set_environment(
+      "ENGINE_ASSET_PACKER", fs::absolute(packer).string().c_str()));
   return copied && fs::exists(compiler / "bgfx_shader.sh");
 }
 
@@ -489,7 +578,8 @@ bool prepare_fake_run() {
 /// The shipped-tools project: a surface that compiles, never cooked.
 bool prepare_shipped_run() {
   g_project = "editor_surface_shipped_project";
-  set_packer_env(ENGINE_TEST_ASSET_PACKER);
+  static_cast<void>(engine::tests::set_environment("ENGINE_ASSET_PACKER",
+                                                   ENGINE_TEST_ASSET_PACKER));
   std::error_code ec{};
   return prepare_project({}) &&
          fs::copy_file(ENGINE_TEST_SURFACE, g_project / "fx/glow.surface",

@@ -26,6 +26,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include "engine/core/asset_identity.h"
 
@@ -41,6 +42,7 @@ using core::asset_guid_hash;
 using core::asset_guid_is_valid;
 using core::asset_guid_precedes;
 using core::asset_ref_is_valid;
+using core::asset_ref_precedes;
 using core::asset_ref_primary;
 using core::kNilAssetGuid;
 
@@ -87,10 +89,17 @@ bool parse_asset_guid(const char *text, AssetGuid *out) noexcept;
 /// back to location, which is the thing a GUID exists to sever.
 AssetGuid builtin_asset_guid(const char *virtualPath) noexcept;
 
-/// The stable local id of a sub-asset named `subName` — the part of a
-/// cooked output's name after its source's stem, such as "walk.anim" for
-/// "character.walk.anim" produced from "character.gltf". Returns 0 for a
-/// null or empty name, which is the primary asset's id.
+/// What `name`, a cooked output's file name, adds to `stem`, the one its
+/// source's outputs start with, and a dot: "walk.anim" for
+/// "character.walk.anim" and "character". Empty for a name that does not
+/// start with them, so is not that of an output cooked under that stem, and
+/// for an empty stem. A view of `name`.
+std::string_view cooked_sub_name(std::string_view stem,
+                                 std::string_view name) noexcept;
+
+/// The stable local id of the sub-asset named `subName`, a cooked output's
+/// cooked_sub_name. Returns 0 for a null or empty name, which is the primary
+/// asset's id.
 std::uint64_t asset_local_id(const char *subName) noexcept;
 
 /// Parses a local id as the cook stamp and the reference text carry it:

@@ -11,8 +11,13 @@
 #include <memory>
 #include <new>
 
+#include "editor_asset_imports.h"
+#include "editor_asset_packer.h"
 #include "editor_component_registry.h"
+#include "editor_cook_output.h"
+#include "editor_reimport.h"
 #include "editor_session.h"
+#include "engine/content/asset_sidecar.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
@@ -30,7 +35,7 @@ constexpr std::size_t slot_of(ComponentEditType type) noexcept {
 
 /// Logs why a placement was refused, naming the asset.
 void log_refusal(const char *virtualPath, const char *reason) noexcept {
-  char message[640] = {};
+  char message[kReimportPathBytes + kReimportMessageBytes + 64U] = {};
   std::snprintf(message, sizeof(message), "cannot place '%s': %s",
                 (virtualPath != nullptr) ? virtualPath : "", reason);
   core::log_message(core::LogLevel::Warning, "editor", message);
@@ -155,9 +160,10 @@ EntityDuplicateCommand *capture_prefab(runtime::World &world,
   return command;
 }
 
-/// Fills `record` with a mesh entity: a name from the file, the mesh, and
-/// the controller beside it when one drives its skeleton.
-bool capture_mesh(const char *meshPath,
+/// Fills `record` with a mesh entity: a name from the file at `path`, which
+/// the author placed, the mesh, and the controller beside the mesh when one
+/// drives its skeleton.
+bool capture_mesh(const char *path, const char *meshPath,
                   EntityDuplicateRecord *record) noexcept {
   const std::uint64_t assetId = runtime::editor_request_mesh_asset(meshPath);
   if (assetId == 0ULL) {
@@ -165,7 +171,7 @@ bool capture_mesh(const char *meshPath,
   }
   record->present[slot_of(ComponentEditType::Transform)] = true;
   record->present[slot_of(ComponentEditType::Name)] = true;
-  make_asset_spawn_name(meshPath, &record->components.name);
+  make_asset_spawn_name(path, &record->components.name);
   record->present[slot_of(ComponentEditType::Mesh)] = true;
   record->components.mesh.meshAssetId = assetId;
   record->components.mesh.meshRef = runtime::editor_asset_ref(assetId);
@@ -179,6 +185,66 @@ bool capture_mesh(const char *meshPath,
   return true;
 }
 
+/// Logs why the model at `path`, `osPath` on disk, has no mesh to place: its
+/// import is still to come or did not work, or nothing has started one.
+void log_unimported(const char *path, const char *osPath) noexcept {
+  const EditorSession &session = editor_session();
+  if (session.imports.status().noPacker) {
+    log_refusal(path, kNoPackerText);
+    return;
+  }
+  const ReimportJob *job = session.reimport.latest_for(osPath);
+  const bool cooking =
+      (job != nullptr) && ((job->state == ReimportState::Queued) ||
+                           (job->state == ReimportState::Running));
+  if (cooking || session.imports.pending(path)) {
+    log_refusal(path, "the model is still being imported");
+    return;
+  }
+  const char *why = ((job != nullptr) && (job->state == ReimportState::Failed))
+                        ? job->message
+                        : session.imports.failure(path);
+  if (why == nullptr) {
+    log_refusal(path, "the model has no cooked mesh; Reimport in the "
+                      "Inspector makes it");
+    return;
+  }
+  char reason[kReimportMessageBytes + 32U] = {};
+  std::snprintf(reason, sizeof(reason), "the model was not imported: %.*s",
+                static_cast<int>(std::strcspn(why, "\r\n")), why);
+  log_refusal(path, reason);
+}
+
+/// Writes to `out` the project path of the mesh cooked from the model at
+/// `path`, which need not be beside it or share its name. False, after
+/// logging why, when the model has none.
+bool find_cooked_mesh(const char *path, char *out,
+                      std::size_t capacity) noexcept {
+  constexpr const char *kOutside = "it is outside the project's assets";
+  char source[kReimportPathBytes] = {};
+  char mesh[kReimportPathBytes] = {};
+  char why[kReimportMessageBytes] = {};
+  if (!core::vfs_resolve_os_path(path, source, sizeof(source))) {
+    log_refusal(path, kOutside);
+    return false;
+  }
+  if (!cook_output_path(source, mesh, sizeof(mesh), why, sizeof(why))) {
+    log_refusal(path, why);
+    return false;
+  }
+  content::AssetSidecar model{};
+  static_cast<void>(content::read_asset_sidecar(source, &model));
+  if (!core::os_file_exists(mesh) || cooked_from_another(mesh, model.guid)) {
+    log_unimported(path, source);
+    return false;
+  }
+  if (!asset_virtual_path(mesh, out, capacity)) {
+    log_refusal(path, kOutside);
+    return false;
+  }
+  return true;
+}
+
 /// A one-entity duplicate command for the mesh `path` names, or the mesh
 /// cooked from it when `path` is its source model. Null, after logging
 /// why, when there is no such mesh or no memory for the command.
@@ -187,10 +253,7 @@ EntityDuplicateCommand *capture_mesh_command(const char *path,
   char meshPath[512] = {};
   if (!isSource) {
     std::snprintf(meshPath, sizeof(meshPath), "%s", path);
-  } else if (!replace_suffix(path, ".mesh", meshPath, sizeof(meshPath)) ||
-             !core::vfs_file_exists(meshPath)) {
-    log_refusal(path, "the model has no cooked mesh yet; Reimport in the "
-                      "Inspector cooks it");
+  } else if (!find_cooked_mesh(path, meshPath, sizeof(meshPath))) {
     return nullptr;
   }
   auto *command = allocate_command<EntityDuplicateCommand>();
@@ -204,7 +267,7 @@ EntityDuplicateCommand *capture_mesh_command(const char *path,
     log_refusal(path, "it could not be recorded for undo (out of memory)");
     return nullptr;
   }
-  if (!capture_mesh(meshPath, &command->records[0])) {
+  if (!capture_mesh(path, meshPath, &command->records[0])) {
     delete command;
     return nullptr;
   }

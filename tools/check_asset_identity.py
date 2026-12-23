@@ -26,7 +26,10 @@ the stamp and the clone has a mesh whose identity nothing can name, so
 every reference to it fails to resolve while the file sits right there.
 This is how "assets/character.mesh" lost its mesh, skeleton and three
 animation clips: an ignore rule anchored to "assets/" dropped the stamp
-while the identical files under "assets/props/" were committed.
+while the identical files under "assets/props/" were committed. The names
+are taken as the stamp lists them, so a cooked set renamed by hand, whose
+stamp still lists the old ones, claims none of its files: cook its source
+again, which lists the new ones, before committing it.
 
 **A committed stamp keyed to one platform.** A committed cook must be up
 to date on every machine that clones it. A stamp whose PLATFORM line

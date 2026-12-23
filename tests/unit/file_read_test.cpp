@@ -1,7 +1,9 @@
 // Verifies core::read_whole_file's outcome contract (issue #321): Ok versus
 // the ordinary Absent case versus the two fault classes (Unreadable,
-// TooLarge) that persisting callers must never mistake for "no stored file",
-// core::read_file_prefix, which reads the start of a file and nothing more,
+// TooLarge) that persisting callers must never mistake for "no stored file";
+// that its form for a file of any size reads one whole whatever it holds, and
+// neither waits for what is no regular file nor returns a part of it;
+// core::read_file_prefix, which reads the start of a file and nothing more;
 // and that core::bytes_fingerprint gives contents held in memory the
 // fingerprint core::file_fingerprint gives a file holding them.
 
@@ -11,7 +13,15 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
+#include <system_error>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
+#include "engine/core/nothrow_buffer.h"
 
 namespace {
 
@@ -71,6 +81,57 @@ void check_fingerprints(const std::filesystem::path &root) {
   check(!(bytes_fingerprint("abc", 3U) == bytes_fingerprint("abd", 3U)) &&
             !(bytes_fingerprint("abc", 3U) == bytes_fingerprint("abc", 2U)),
         "a changed byte and a missing one each change the fingerprint");
+}
+
+/// The reader of a file of any size: its bytes and a terminator, whatever they
+/// are and however many, and nothing for what cannot be read whole.
+void check_any_size(const std::filesystem::path &root) {
+  using engine::core::FileReadResult;
+  using engine::core::NothrowBuffer;
+  using engine::core::read_whole_file;
+  const std::string path = (root / "any_size.bin").string();
+  for (const std::size_t size : {0U, 1U, 4096U, 1200000U}) {
+    std::string bytes(size, 'a');
+    if (size >= 4U) {
+      // A NUL, a CR LF and the byte Windows once took for the end of a text.
+      bytes.replace(0U, 4U, std::string("\0\r\n\x1a", 4U));
+    }
+    std::ofstream(path, std::ios::binary) << bytes;
+    NothrowBuffer<char> read{};
+    std::size_t count = 99U;
+    check(
+        (read_whole_file(path.c_str(), &read, &count) == FileReadResult::Ok) &&
+            (count == size) && (read.size() == (size + 1U)) &&
+            (std::string(read.data(), count) == bytes) && (read[size] == '\0'),
+        ("read whole and terminated, size " + std::to_string(size)).c_str());
+  }
+  NothrowBuffer<char> read{};
+  std::size_t count = 7U;
+  const auto refuses = [&read, &count](const char *what,
+                                       FileReadResult expected) {
+    return read.assign("old", 3U) &&
+           (read_whole_file(what, &read, &count) == expected) && read.empty() &&
+           (count == 7U);
+  };
+  check(
+      refuses((root / "missing.bin").string().c_str(), FileReadResult::Absent),
+      "a missing file is Absent, and leaves nothing of the last one");
+  check(refuses(root.string().c_str(), FileReadResult::Unreadable) &&
+            refuses(nullptr, FileReadResult::Unreadable),
+        "a folder, and no path, are Unreadable");
+  check(
+      (read_whole_file(path.c_str(),
+                       static_cast<NothrowBuffer<char> *>(nullptr),
+                       &count) == FileReadResult::Unreadable) &&
+          (read_whole_file(path.c_str(), &read, nullptr) == FileReadResult::Ok),
+      "it needs a buffer, and no count");
+#ifndef _WIN32
+  // Reading one waits for whoever writes to it, and nobody does.
+  const std::string fifo = (root / "fifo").string();
+  check((::mkfifo(fifo.c_str(), 0600) == 0) &&
+            refuses(fifo.c_str(), FileReadResult::Unreadable),
+        "a FIFO is Unreadable at once");
+#endif
 }
 
 } // namespace
@@ -189,6 +250,7 @@ int main() {
         "a zero-capacity prefix is Unreadable");
 
   check_fingerprints(root);
+  check_any_size(root);
 
   fs::remove_all(root, ec);
   return g_tests.finish("core file_read tests");

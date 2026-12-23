@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -17,7 +18,12 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_staleness.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/cook_stamp_names.h"
 #include "engine/core/atomic_file.h"
+#include "engine/core/file_read.h"
+#include "engine/core/hash.h"
+#include "engine/core/nothrow_buffer.h"
+#include "engine/core/string_util.h"
 
 namespace engine::tools {
 namespace {
@@ -44,19 +50,27 @@ bool is_recorded(const RecordedDocument &document, std::uint64_t content) {
 }
 
 /// Whether `file`, that of `document`, is a cook's own.
-bool is_cooks_own(const DocumentFile &file, const RecordedDocument &document) {
-  return (file.read == FileRead::Ok) && (mark_holds(file, document.origin) ||
-                                         is_recorded(document, file.content));
+bool is_cooks_own(const content::DocumentFile &file,
+                  const RecordedDocument &document) {
+  return (file.read == core::FileReadResult::Ok) &&
+         (mark_holds(file, document.origin) ||
+          is_recorded(document, file.content));
+}
+
+/// Whether a file that `read` tells of is there and could not be read.
+bool is_unreadable(core::FileReadResult read) {
+  return (read != core::FileReadResult::Ok) &&
+         (read != core::FileReadResult::Absent);
 }
 
 /// Whether `document` may take the place of `file`, which was looked for
 /// at its path: there is none, or it is a cook's own, or what the cook
 /// makes. `last` is what the cooks before recorded of the document, or
 /// null.
-bool may_replace(const DocumentFile &file, const CookedDocument &document,
-                 const RecordedDocument *last) {
-  if (file.read != FileRead::Ok) {
-    return file.read == FileRead::Absent;
+bool may_replace(const content::DocumentFile &file,
+                 const CookedDocument &document, const RecordedDocument *last) {
+  if (file.read != core::FileReadResult::Ok) {
+    return file.read == core::FileReadResult::Absent;
   }
   return (file.content == document.hash) || mark_holds(file, document.origin) ||
          ((last != nullptr) && is_recorded(*last, file.content));
@@ -64,19 +78,22 @@ bool may_replace(const DocumentFile &file, const CookedDocument &document,
 
 /// Reads the lines of the cook record at `path`, line ends off; one that
 /// is there and cannot be read is named on stderr.
-FileRead read_record_lines(const std::string &path,
-                           std::vector<std::string> *lines) {
-  std::string text{};
-  const FileRead read = read_whole_file(path, &text);
-  if (read == FileRead::Unreadable) {
+core::FileReadResult read_record_lines(const std::string &path,
+                                       std::vector<std::string> *lines) {
+  core::NothrowBuffer<char> bytes{};
+  std::size_t size = 0U;
+  const core::FileReadResult read =
+      core::read_whole_file(path.c_str(), &bytes, &size);
+  if (is_unreadable(read)) {
     std::fprintf(stderr,
                  "error: cannot read %s, which tells what a cook wrote from "
                  "what its author changed\n",
                  path.c_str());
   }
+  const std::string_view text(bytes.data(), size);
   for (std::size_t at = 0U; at < text.size();) {
     const std::size_t end = std::min(text.find('\n', at), text.size());
-    std::string line = text.substr(at, end - at);
+    std::string line(text.substr(at, end - at));
     if (!line.empty() && (line.back() == '\r')) {
       line.pop_back();
     }
@@ -96,31 +113,65 @@ bool take_key(const std::string &line, const char *key, std::string *rest) {
   return true;
 }
 
-/// Splits `text`, what follows a key in a record beside `outputPath`, into
-/// a value of `length` characters and the normalized path of the document
-/// it is about; false for a malformed line, for an output that is no
-/// document, and for a path outside the record's directory.
-bool split_line(const char *outputPath, const std::string &text,
-                std::size_t length, std::string *value, std::string *path) {
+/// The names the records beside one output, its stamp and its journal, give
+/// the documents cooked with it.
+struct RecordNames final {
+  /// Borrowed.
+  const char *output = nullptr;
+  content::StampedNames stamped;
+};
+
+/// Whether `name` is that of a file cooked with `output`: it starts with the
+/// stem of `output` and a dot, in letters of either case.
+bool is_named_after(const fs::path &output, const std::string &name) {
+  const std::string start = output.stem().string() + ".";
+  return (name.size() > start.size()) &&
+         core::equals_ignoring_case(name.substr(0U, start.size()).c_str(),
+                                    start.c_str());
+}
+
+/// Splits `text`, what follows a key in a record, into a value of `length`
+/// characters and the path it is about, as it is listed; false for a malformed
+/// line, and for a path outside the record's directory.
+bool split_line(const std::string &text, std::size_t length, std::string *value,
+                std::string *listed) {
   if ((text.size() <= (length + 1U)) || (text[length] != ' ')) {
     return false;
   }
-  const std::string recorded = text.substr(length + 1U);
-  if (!content::cook_stamp_path_is_contained(recorded.c_str()) ||
-      !content::cook_output_is_document(recorded.c_str())) {
-    return false;
-  }
   *value = text.substr(0U, length);
-  *path = normalized_os_path(stamp_joined_path(outputPath, recorded));
-  return true;
+  *listed = text.substr(length + 1U);
+  return content::cook_stamp_path_is_contained(listed->c_str());
 }
 
 /// split_line for a hash.
-bool split_hash_line(const char *outputPath, const std::string &text,
-                     std::uint64_t *hash, std::string *path) {
+bool split_hash_line(const std::string &text, std::uint64_t *hash,
+                     std::string *listed) {
   std::string digits{};
-  return split_line(outputPath, text, 16U, &digits, path) &&
-         parse_hex_text(digits, hash);
+  return split_line(text, core::kHexU64Digits, &digits, listed) &&
+         core::parse_hex_u64(digits.data(), digits.size(), hash);
+}
+
+/// Writes into `path` the normalized path of the document that is `current`
+/// now, relative to the records of `output`. False for an output that is no
+/// document, and for a file not named after `output`: after a rename outside
+/// the engine that is another cook's, or was left behind and could not be
+/// brought along (bring_left_behind).
+bool document_path(const char *output, const std::string &current,
+                   std::string *path) {
+  if (!content::cook_output_is_document(current.c_str()) ||
+      !is_named_after(output, fs::path(current).filename().string())) {
+    return false;
+  }
+  *path = normalized_os_path(stamp_joined_path(output, current));
+  return true;
+}
+
+/// What the file that a record names as `listed`, where a cook was to write
+/// it, is called now.
+std::string name_now(const RecordNames &names, const std::string &listed) {
+  const std::string now = names.stamped.now(listed);
+  // The journal of a cook begun since the rename has the new names.
+  return now.empty() ? listed : now;
 }
 
 /// What `recorded` holds of the file `path` names; null when nothing.
@@ -155,7 +206,7 @@ RecordedDocument *take_record(RecordedDocuments *recorded,
   const RecordedDocument *found = find_recorded(*recorded, path);
   if (found == nullptr) {
     recorded->documents.push_back(RecordedDocument{
-        path, document_origin(recorded->source, path), {}, {}});
+        path, content::document_origin(recorded->source, path), {}, {}});
     return &recorded->documents.back();
   }
   return &recorded->documents[static_cast<std::size_t>(
@@ -188,37 +239,40 @@ std::optional<core::AssetGuid> own_identity(const std::string &path) {
                                                   : core::kNilAssetGuid;
 }
 
-/// Takes what a line of the stamp of `outputPath` says of a document.
-void take_stamp_line(const char *outputPath, const std::string &line,
+/// Takes what a line of the stamp says of a document.
+void take_stamp_line(const RecordNames &names, const std::string &line,
                      RecordedDocuments *out) {
   std::string rest{};
+  std::string listed{};
   std::string path{};
   std::uint64_t hash = 0ULL;
   if (take_key(line, "OUTPUT", &rest)) {
-    if (split_hash_line(outputPath, rest, &hash, &path)) {
+    if (split_hash_line(rest, &hash, &listed) &&
+        document_path(names.output, names.stamped.find(listed), &path)) {
       take_record(out, path)->made = hash;
     }
   } else if (take_key(line, "BLOCKED", &rest)) {
     std::string guid{};
     BlockedDocument document{};
-    if (split_line(outputPath, rest, content::kAssetGuidTextLength, &guid,
-                   &document.path) &&
+    if (split_line(rest, content::kAssetGuidTextLength, &guid, &listed) &&
+        document_path(names.output, name_now(names, listed), &document.path) &&
         content::parse_asset_guid(guid.c_str(), &document.guid)) {
       out->blocked.push_back(document);
     }
   }
 }
 
-/// Takes what a line of the journal of `outputPath` says of a document. A
-/// file with a .meta that no stamp lists is an asset its author put where
-/// a cook that stopped was about to write.
-void take_journal_line(const char *outputPath, const std::string &line,
+/// Takes what a line of the journal says of a document. A file with a .meta
+/// that no stamp lists is an asset its author put where a cook that stopped
+/// was about to write.
+void take_journal_line(const RecordNames &names, const std::string &line,
                        RecordedDocuments *out) {
   std::string rest{};
+  std::string listed{};
   std::string path{};
   std::uint64_t hash = 0ULL;
-  if (take_key(line, "WROTE", &rest) &&
-      split_hash_line(outputPath, rest, &hash, &path) &&
+  if (take_key(line, "WROTE", &rest) && split_hash_line(rest, &hash, &listed) &&
+      document_path(names.output, name_now(names, listed), &path) &&
       ((find_recorded(*out, path) != nullptr) ||
        !own_identity(path).has_value())) {
     record_journaled(out, path, hash);
@@ -238,8 +292,9 @@ bool write_journal(const char *outputPath, RecordedDocuments recorded,
   bool whole = true;
   for (const RecordedDocument &document : recorded.documents) {
     for (const std::uint64_t hash : document.journaled) {
-      whole = whole && append_record_line(&journal, outputPath, "WROTE",
-                                          hex_text(hash), document.path);
+      whole =
+          whole && append_record_line(&journal, outputPath, "WROTE",
+                                      core::hex_u64(hash).text, document.path);
     }
   }
   const std::string path = cook_journal_path(outputPath);
@@ -292,8 +347,9 @@ bool write_document(const RecordedDocuments &recorded,
     std::fprintf(stderr, "error: failed to write %s\n", document->path.c_str());
     return false;
   }
-  const DocumentFile file = read_document_file(document->path);
-  if (file.read == FileRead::Unreadable) {
+  const content::DocumentFile file =
+      content::read_document_file(document->path);
+  if (is_unreadable(file.read)) {
     say_unreadable(document->path);
     return false;
   }
@@ -318,16 +374,16 @@ bool read_recorded_documents(const char *sourcePath, const char *outputPath,
   out->source.base = fs::path(outputPath).stem().string();
   std::vector<std::string> stamp{};
   std::vector<std::string> journal{};
-  const FileRead stampRead = read_record_lines(
+  const core::FileReadResult stampRead = read_record_lines(
       std::string(outputPath) + content::kCookStampSuffix, &stamp);
-  const FileRead journalRead =
+  const core::FileReadResult journalRead =
       read_record_lines(cook_journal_path(outputPath), &journal);
-  if ((stampRead == FileRead::Unreadable) ||
-      (journalRead == FileRead::Unreadable)) {
+  if (is_unreadable(stampRead) || is_unreadable(journalRead)) {
     return false;
   }
-  out->stamped = stampRead == FileRead::Ok;
-  out->unfinished = journalRead == FileRead::Ok;
+  out->stamped = stampRead == core::FileReadResult::Ok;
+  out->unfinished = journalRead == core::FileReadResult::Ok;
+  const RecordNames names{outputPath, content::read_stamped_names(outputPath)};
   bool relative = false;
   std::string rest{};
   for (const std::string &line : stamp) {
@@ -335,11 +391,11 @@ bool read_recorded_documents(const char *sourcePath, const char *outputPath,
       relative =
           std::strtoul(rest.c_str(), nullptr, 10) >= kFirstRelativeSchema;
     } else if (relative) {
-      take_stamp_line(outputPath, line, out);
+      take_stamp_line(names, line, out);
     }
   }
   for (const std::string &line : journal) {
-    take_journal_line(outputPath, line, out);
+    take_journal_line(names, line, out);
   }
   return true;
 }
@@ -352,16 +408,17 @@ bool documents_need_cook(const RecordedDocuments &recorded) {
                      }) ||
          std::any_of(recorded.documents.begin(), recorded.documents.end(),
                      [](const RecordedDocument &document) {
-                       const DocumentFile file =
-                           read_document_file(document.path);
+                       const content::DocumentFile file =
+                           content::read_document_file(document.path);
                        return is_cooks_own(file, document) &&
                               (document.made != file.content);
                      });
 }
 
 bool document_was_changed(const RecordedDocument &document) {
-  const DocumentFile file = read_document_file(document.path);
-  return (file.read != FileRead::Absent) && !is_cooks_own(file, document);
+  const content::DocumentFile file = content::read_document_file(document.path);
+  return (file.read != core::FileReadResult::Absent) &&
+         !is_cooks_own(file, document);
 }
 
 bool DocumentWriter::block(const std::string &path) {
@@ -385,8 +442,8 @@ bool DocumentWriter::block(const std::string &path) {
 
 DocumentOutcome DocumentWriter::add(const std::string &path, const char *text,
                                     std::size_t size, int writeFailed) {
-  const DocumentFile file = read_document_file(path);
-  if (file.read == FileRead::Unreadable) {
+  const content::DocumentFile file = content::read_document_file(path);
+  if (is_unreadable(file.read)) {
     say_unreadable(path);
     return DocumentOutcome::Failed;
   }
@@ -395,8 +452,9 @@ DocumentOutcome DocumentWriter::add(const std::string &path, const char *text,
     return DocumentOutcome::Blocked;
   }
   const std::string made(text, size);
-  const std::uint64_t origin = document_origin(m_recorded->source, path);
-  std::optional<std::string> marked = marked_document(made, origin);
+  const std::uint64_t origin =
+      content::document_origin(m_recorded->source, path);
+  std::optional<std::string> marked = content::marked_document(made, origin);
   if (!marked.has_value()) {
     std::fprintf(stderr,
                  "error: what the source makes of %s ends in no member a mark "
@@ -404,7 +462,7 @@ DocumentOutcome DocumentWriter::add(const std::string &path, const char *text,
                  path.c_str());
     return DocumentOutcome::Failed;
   }
-  CookedDocument document{path, origin, document_content_hash(made),
+  CookedDocument document{path, origin, content::document_content_hash(made),
                           std::nullopt, writeFailed};
   const bool kept = !may_replace(file, document, last);
   if (!kept && (!mark_holds(file, origin) || (file.content != document.hash))) {

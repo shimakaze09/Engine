@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/content/asset_type_table.h"
+
 namespace engine::content {
 
 struct AssetCatalog;
@@ -48,7 +50,8 @@ struct SourceContentsEntry final {
   std::uint32_t primitive = 0U;
   char meshName[kSourceContentsNameBytes] = {};
   char material[kSourceContentsNameBytes] = {};
-  /// The cooked .mesh, relative to the .cookmeta; empty when not imported.
+  /// The cooked .mesh, relative to the .cookmeta, by the name its cook gave
+  /// it; empty when not imported.
   char output[kSourceContentsPathBytes] = {};
   /// Why the cook made nothing of it; empty when `output` is set.
   char notImported[kSourceContentsPathBytes] = {};
@@ -88,11 +91,16 @@ struct SourceContents final {
 bool read_source_contents(const char *cookmetaPath,
                           SourceContents *out) noexcept;
 
+/// The local id of the primary output of a source of type `tag`, which its
+/// other outputs are named after: that of its cooked suffix, as the cook
+/// stamp names it ("prop.mesh" from "prop.gltf" is the sub-asset "mesh"). 0
+/// for a type that has none.
+std::uint64_t primary_output_local_id(AssetTypeTag tag) noexcept;
+
 /// The OS path of the source at OS path `sourceOsPath`'s primary output:
 /// the file a cook of it writes as `<stem><its type's cooked suffix>`,
-/// which the catalog records under the source's identity and the local
-/// id of that suffix, as the cook stamp names it ("prop.mesh" from
-/// "prop.gltf" is the sub-asset "mesh"). False, `out` empty, when the
+/// which the catalog records under the source's identity and
+/// primary_output_local_id. False, `out` empty, when the
 /// source's type is not cooked, it has no readable sidecar, nothing
 /// catalogued is its primary yet, or the path does not fit `size`. Cold
 /// path: the lookup is linear.

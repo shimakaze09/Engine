@@ -8,12 +8,12 @@
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_metadata.h"
-#include "engine/content/asset_sidecar.h"
+#include "engine/content/asset_provenance.h"
 #include "engine/content/asset_staleness.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/cook_stamp_names.h"
 
 #include <algorithm>
-#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -21,7 +21,9 @@
 #include <fstream>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "engine/content/asset_type_table.h"
@@ -51,30 +53,6 @@ bool file_exists(const char *path) {
   return true;
 }
 
-FileRead read_whole_file(const std::string &path, std::string *bytes) {
-  bytes->clear();
-  const std::filesystem::path file(path);
-  std::error_code ec{};
-  const std::filesystem::file_type type =
-      std::filesystem::status(file, ec).type();
-  if (type == std::filesystem::file_type::not_found) {
-    return FileRead::Absent;
-  }
-  if (type != std::filesystem::file_type::regular) {
-    return FileRead::Unreadable;
-  }
-  std::ifstream in(file, std::ios::binary | std::ios::ate);
-  const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
-  if (size < 0) {
-    return FileRead::Unreadable;
-  }
-  bytes->resize(static_cast<std::size_t>(size));
-  in.seekg(0);
-  const bool whole =
-      (size == 0) || (in.read(bytes->data(), size) && (in.gcount() == size));
-  return whole ? FileRead::Ok : FileRead::Unreadable;
-}
-
 /// Writes a complete text buffer through a staged atomic replacement so
 /// interrupted cooks cannot leave truncated outputs.
 bool write_text_file(const char *path, const char *text, std::size_t textSize) {
@@ -82,29 +60,6 @@ bool write_text_file(const char *path, const char *text, std::size_t textSize) {
     return false;
   }
   return engine::core::atomic_write_file(path, text, textSize);
-}
-
-void format_hex_u64(std::uint64_t value, char (&out)[17]) noexcept {
-  std::snprintf(out, 17U, "%016llx", static_cast<unsigned long long>(value));
-}
-
-std::string hex_text(std::uint64_t value) {
-  char digits[17] = {};
-  format_hex_u64(value, digits);
-  return digits;
-}
-
-bool parse_hex_text(const std::string &digits, std::uint64_t *value) {
-  const char *const end = digits.data() + digits.size();
-  std::uint64_t parsed = 0ULL;
-  const std::from_chars_result result =
-      std::from_chars(digits.data(), end, parsed, 16);
-  if ((digits.size() != 16U) || (result.ec != std::errc{}) ||
-      (result.ptr != end)) {
-    return false;
-  }
-  *value = parsed;
-  return true;
 }
 
 std::uint64_t hash_file_contents(const char *path, bool *ok) {
@@ -353,23 +308,15 @@ bool build_dependency_digests(const std::vector<std::string> &dependencyPaths,
   return true;
 }
 
-std::string output_sub_name(const std::string &stem, const std::string &name) {
-  return ((name.size() > (stem.size() + 1U)) &&
-          (name.compare(0U, stem.size(), stem) == 0) &&
-          (name[stem.size()] == '.'))
-             ? name.substr(stem.size() + 1U)
-             : std::string{};
-}
-
-bool cooked_output_local_id(const char *sourcePath,
+bool cooked_output_local_id(const std::string &stem,
                             const std::string &outputPath,
                             std::uint64_t *outLocalId) {
-  if ((sourcePath == nullptr) || (outLocalId == nullptr)) {
+  if (outLocalId == nullptr) {
     return false;
   }
-  const std::string subName =
-      output_sub_name(std::filesystem::path(sourcePath).stem().string(),
-                      std::filesystem::path(outputPath).filename().string());
+  const std::string name =
+      std::filesystem::path(outputPath).filename().string();
+  const std::string subName(engine::content::cooked_sub_name(stem, name));
   if (subName.empty()) {
     return false;
   }
@@ -451,7 +398,7 @@ bool is_valid_platform_tag(const char *platformTag) {
   return std::strlen(platformTag) < 64U;
 }
 
-bool write_cook_stamp(const char *outputPath, const char *sourcePath,
+bool write_cook_stamp(const char *outputPath, const CookSource *source,
                       std::uint64_t sourceHash,
                       const std::vector<DependencyDigest> &dependencies,
                       std::uint64_t importSettingsHash, const char *platformTag,
@@ -489,14 +436,11 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
   // output's provenance instead of inferring it from the filename.
   // A source with no sidecar has no identity to record; the cook still
   // runs, and the catalog reports the output as unidentified.
-  engine::content::AssetSidecar sidecar{};
   const bool haveSourceGuid =
-      (sourcePath != nullptr) &&
-      (engine::content::read_asset_sidecar(sourcePath, &sidecar) ==
-       engine::content::SidecarReadResult::Ok);
+      (source != nullptr) && engine::core::asset_guid_is_valid(source->guid);
   if (haveSourceGuid) {
     char guidText[engine::content::kAssetGuidTextLength + 1U] = {};
-    if (!engine::content::format_asset_guid(sidecar.guid, guidText,
+    if (!engine::content::format_asset_guid(source->guid, guidText,
                                             sizeof(guidText))) {
       return false;
     }
@@ -504,6 +448,8 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
       return false;
     }
   }
+  const std::string stem =
+      haveSourceGuid ? cooked_outputs_stem(*source, outputPath) : "";
   for (const DependencyDigest &dependency : dependencies) {
     // A dependency on another volume has no path relative to the stamp:
     // Windows drives share no root, so a project on one drive cooking
@@ -522,8 +468,10 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
                    dependency.path.c_str());
       return false;
     }
-    if (!append_stamp_line(&stamp, "DEP_HASH " + hex_text(dependency.hash) +
-                                       " " + relative)) {
+    if (!append_stamp_line(&stamp,
+                           std::string("DEP_HASH ") +
+                               engine::core::hex_u64(dependency.hash).text +
+                               " " + relative)) {
       return false;
     }
   }
@@ -534,7 +482,8 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     if (relative.empty() ||
         !output_hash(document, producedPath, &producedHash) ||
         !append_record_line(&stamp, outputPath, "OUTPUT",
-                            hex_text(producedHash), producedPath)) {
+                            engine::core::hex_u64(producedHash).text,
+                            producedPath)) {
       return false;
     }
 
@@ -544,17 +493,17 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     // the source is known for certain; the catalog never re-derives it.
     // A path the catalog hides (the thumbnail cache, a '~' folder) is
     // never catalogued, so what lives there gets none.
-    if (!haveSourceGuid ||
-        engine::content::is_hidden_content_path(relative.c_str()) ||
+    if (engine::content::is_hidden_content_path(relative.c_str()) ||
         !engine::content::asset_is_runtime_form(
             engine::content::classify_asset_path(relative.c_str()))) {
       continue;
     }
     std::uint64_t localId = 0ULL;
-    if (!cooked_output_local_id(sourcePath, relative, &localId)) {
+    if (!cooked_output_local_id(stem, relative, &localId)) {
       continue;
     }
-    if (!append_record_line(&stamp, outputPath, "ASSET", hex_text(localId),
+    if (!append_record_line(&stamp, outputPath, "ASSET",
+                            engine::core::hex_u64(localId).text,
                             producedPath)) {
       return false;
     }
@@ -615,6 +564,30 @@ bool relocate_cook_stamp(
   return in.eof();
 }
 
+namespace {
+
+/// Adds to `outputs` the one the stamp of `outputPath` lists as `listed`, a
+/// path relative to the stamp, unless an asset of its own has its place.
+void add_listed_output(const char *outputPath,
+                       const engine::content::StampedNames &names,
+                       const char *listed, std::uint64_t hash,
+                       std::vector<OutputRecord> *outputs) {
+  const std::string found = names.find(listed);
+  if (found.empty()) {
+    return;
+  }
+  OutputRecord record{};
+  record.path = stamp_joined_path(outputPath, found);
+  if (names.renamed() && (found == listed)) {
+    record.renamedPath = stamp_joined_path(outputPath, names.now(listed));
+  }
+  record.hash = hash;
+  record.document = engine::content::cook_output_is_document(listed);
+  outputs->push_back(std::move(record));
+}
+
+} // namespace
+
 bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
                      std::vector<DependencyDigest> *outDependencies,
                      std::uint64_t *outImportSettingsHash,
@@ -660,6 +633,8 @@ bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
   // Schema 4 paths are stamp-relative and OUTPUT paths contained; a
   // legacy stamp's paths are its invocation paths, kept verbatim only so
   // the tool-version gate can recook it — they are never retired.
+  const engine::content::StampedNames names =
+      engine::content::read_stamped_names(outputPath);
   std::uint32_t schema = 0U;
   if (outSchema != nullptr) {
     *outSchema = 0U;
@@ -741,10 +716,12 @@ bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
         std::fclose(file);
         return false;
       }
-      if (outOutputs != nullptr) {
+      if ((outOutputs != nullptr) && (schema >= 4U)) {
+        add_listed_output(outputPath, names, depPath,
+                          static_cast<std::uint64_t>(hash), outOutputs);
+      } else if (outOutputs != nullptr) {
         OutputRecord record{};
-        record.path = (schema >= 4U) ? stamp_joined_path(outputPath, depPath)
-                                     : std::string(depPath);
+        record.path = depPath;
         record.hash = static_cast<std::uint64_t>(hash);
         record.document = engine::content::cook_output_is_document(depPath);
         outOutputs->push_back(record);
@@ -772,10 +749,36 @@ bool dependency_digests_equal(const std::vector<DependencyDigest> &a,
   return true;
 }
 
-namespace {
+bool recorded_local_id(const char *outputPath, std::uint64_t *localId) {
+  char stampPath[512] = {};
+  if (!make_cookstamp_path(outputPath, stampPath, sizeof(stampPath))) {
+    return false;
+  }
+  // "ASSET <16 hex local id> <path relative to the stamp>".
+  const std::string key = "ASSET ";
+  constexpr std::size_t kIdDigits = engine::core::kHexU64Digits;
+  const std::size_t pathAt = key.size() + kIdDigits + 1U;
+  const std::string output = normalized_os_path(outputPath);
+  const engine::content::StampedNames names =
+      engine::content::read_stamped_names(outputPath);
+  std::ifstream stamp(std::filesystem::path(stampPath), std::ios::binary);
+  std::string line{};
+  while (std::getline(stamp, line)) {
+    if (!line.empty() && (line.back() == '\r')) {
+      line.pop_back();
+    }
+    if ((line.size() > pathAt) && (line.compare(0U, key.size(), key) == 0) &&
+        names_same_file(
+            normalized_os_path(stamp_joined_path(
+                outputPath, names.now(std::string_view(line).substr(pathAt)))),
+            output)) {
+      return engine::core::parse_hex_u64(line.data() + key.size(), kIdDigits,
+                                         localId);
+    }
+  }
+  return false;
+}
 
-/// Whether the output `record` lists is there and, with `verifyHash`, holds
-/// the bytes the stamp records, which a document need not.
 bool output_is_current(const OutputRecord &record, bool verifyHash) {
   if (!file_exists(record.path.c_str())) {
     return false;
@@ -789,7 +792,35 @@ bool output_is_current(const OutputRecord &record, bool verifyHash) {
   return hashOk && (currentHash == record.hash);
 }
 
-} // namespace
+bool stamp_names_source(const char *outputPath,
+                        const engine::core::AssetGuid &source) {
+  char stampPath[512] = {};
+  return !engine::core::asset_guid_is_valid(source) ||
+         (make_cookstamp_path(outputPath, stampPath, sizeof(stampPath)) &&
+          (engine::content::cook_stamp_source(stampPath) == source));
+}
+
+std::string cooked_outputs_stem(const CookSource &source,
+                                const char *outputPath) {
+  const std::filesystem::path output(outputPath);
+  // "knight.old.mesh" is named after knight.old or after knight, and only the
+  // id recorded for it says which.
+  const std::string outputStem = output.stem().string();
+  std::uint64_t recorded = 0ULL;
+  std::uint64_t named = 0ULL;
+  if (stamp_names_source(outputPath, source.guid) &&
+      recorded_local_id(outputPath, &recorded) &&
+      cooked_output_local_id(outputStem, outputPath, &named) &&
+      (named == recorded)) {
+    return outputStem;
+  }
+  const std::string sourceStem =
+      std::filesystem::path(source.path).stem().string();
+  const std::string name = output.filename().string();
+  return engine::content::cooked_sub_name(sourceStem, name).empty()
+             ? std::string{}
+             : sourceStem;
+}
 
 bool stamped_outputs_hold(const char *outputPath) {
   std::uint64_t sourceHash = 0ULL;
@@ -824,6 +855,12 @@ bool should_repack(const char *outputPath, std::uint64_t sourceHash,
   }
 
   if (previousToolVersion != kCookToolVersion) {
+    return true;
+  }
+
+  // The outputs of a set renamed outside the engine, and its stamp, name the
+  // source and one another as they were called when they were cooked.
+  if (engine::content::read_stamped_names(outputPath).renamed()) {
     return true;
   }
 

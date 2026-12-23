@@ -6,9 +6,16 @@ it (recorded on #1094).
 
 **Status:** In force (#150). The contract is
 `engine_integration_editor_reimport`, for a surface
-`engine_integration_editor_surface_cook` and, for the files an author
+`engine_integration_editor_surface_cook`, for what appears in the project
+by itself `engine_integration_editor_asset_import`,
+`engine_integration_editor_asset_settle` and
+`engine_integration_editor_outside_move`, for a model renamed together with
+its cook `engine_unit_cook_stamp_names`,
+`engine_unit_asset_catalog_renamed_cook` and
+`engine_integration_asset_packer_renamed_set` and, for the files an author
 edits too, `engine_integration_asset_packer_authored_documents`,
-`engine_unit_cooked_documents` and `engine_unit_document_mark`.
+`engine_unit_cooked_documents`, `engine_unit_document_mark` and
+`engine_unit_asset_provenance`.
 
 ## Context
 
@@ -63,11 +70,16 @@ processes. Both keep the editor responsive and survive a worker's crash.
   than leave its outputs and stamp out of step, and a move waits for one
   rather than move files it is reading or writing; a cook still queued
   then follows its source and cooks it where it went.
-- The cook writes the output the catalog records for the source, found
-  by the source's identity and the local id the cook stamp gives
-  `<stem><cooked suffix>`, else that name beside the source. A surface's
-  is its cooked index, in `bgfx/cooked/` beside it, where the shader
-  system loads its binaries from.
+- The cook writes `<stem><cooked suffix>` beside the source when that is
+  what the source was cooked to; else the output the catalog records for
+  it, found by the source's identity and the local id the cook stamp
+  gives it, so a source moved or renamed without its cooked files keeps
+  them; else, for a first cook, that name. A surface's is its cooked
+  index, in `bgfx/cooked/` beside it, where the shader system loads its
+  binaries from. A cook is up to date only under the identity its source
+  has now (`engine_integration_asset_packer_new_identity_recook`), so what
+  a deleted source left there is not taken for the cook of another that
+  was given its name.
 - The loaded mesh follows the cook through the stamp: the editor's
   hot-reload poll reloads a mesh in use whose `.cookstamp` changed, so a
   command-line cook reaches it the same way. A loaded surface follows
@@ -123,19 +135,98 @@ processes. Both keep the editor responsive and survive a worker's crash.
   new one is on storage beside it and only the rename is left, so one its
   author saves while the source cooks stays too. A save between that look
   and the rename is lost, since a rename replaces whatever is there.
+- **The editor imports what appears in the project by itself** (#1637). It
+  takes in what another program copied, moved or changed there when it opens
+  the project, when it is asked to, and when its window gets the focus back,
+  the moment at which Unity refreshes its asset database and Godot scans for
+  changed files. It compares a signature of the folder first, made of paths,
+  sizes and times, so coming back to an unchanged project opens no file. A
+  watch on the folder (#953) would only tell it sooner.
+  - A change is taken in once two looks, half a second apart or more, find
+    the folder the same, or after a minute if they never do. A copy may
+    bring a file's `.meta` after the file, and one the editor wrote in
+    between would give the file a second identity. For the same reason a
+    file another program still has open to write waits until it is closed,
+    on Windows, the one system that tells. A refresh somebody asks for
+    waits for nothing but such a file.
+  - Identity comes first. A new file gets its `.meta`, and a moved one is
+    known by the `.meta` that came with it, whatever name it took, another
+    file's included, so references, open documents and what was loaded
+    follow it. A Save of an open document that is no longer where it was
+    takes the folder in first, or it would leave a second file there. What
+    names a file by its path does not follow: rewriting it is part of a
+    move the editor makes (decision 0031).
+  - A cooked file's identity is the one its cook's stamp gives it, so one
+    that no stamp lists has none. A material or prefab may also be its
+    author's, and gets a `.meta` of its own then. Its name and its mark
+    tell which it is. One named as a model's cook names its own waits while
+    that cook has not finished, which would otherwise take it for an asset
+    of the author's and leave its own out. One whose mark says that a
+    finished cook wrote it gets no `.meta` either: its stamp was replaced,
+    as when a checkout puts an older one back, so the Log names it, and the
+    model's next cook lists it again.
+  - A model may be renamed together with everything it was cooked to. The
+    stamp lists the names the cook gave, which by then may be those of
+    another model's files, but it was renamed with the others, so its own
+    name says what theirs are now. A file the rename left out is still under
+    the name the stamp lists, and counts while no other cook has that name.
+    A material or prefab that had the new name before, and so has a `.meta`,
+    is an asset of its own and stays one. The engine, the editor and the
+    packer read every stamp by that one rule, and so does the check that says
+    a loaded mesh is older than its model; only the check on committed
+    content, `tools/check_asset_identity.py`, takes the names as listed, so
+    that such a model is cooked again before it is committed. The files stay
+    the assets they were, and what was loaded from them and what the editor
+    has open follows at once. The editor then cooks the model again, which
+    gives what was left out the new name too, so that a material its author
+    changed is still the model's, and lists the names they all have.
+  - A new model given the old name of one that was renamed is an asset of
+    its own, and so is what it is cooked to. A record the renamed one still
+    has there makes way for it, so what is placed of the one does not turn
+    into the other.
+  - A copy that brought the `.meta` along has the original's identity, and
+    nothing says which of the two a reference means, so the editor does not
+    choose: the Log names both and how to part them, and each keeps its own
+    cooked files, since neither's cook writes to the other's. A copy beside
+    its original, under another name, waits for an identity of its own: its
+    cook would make every one of the original's assets a second time.
+  - A folder that cannot be read, as one whose path is too long for Windows,
+    is named in the Log and leaves out only what is in it.
+  - Then each source never cooked, and each texture without a picture, goes
+    to the packer through the same queue, one at a time and only while an
+    author's own cook is not waiting. What each made shows in the Assets
+    panel as soon as it is done, though listing a large project again for
+    that takes at most a twentieth of the time while more are left; the
+    folder is taken in after the last. Nothing starts by itself while the
+    scene plays: a cook would take the processor from it and change meshes
+    under it. Nor does it while a change settles, which what it writes
+    would unsettle: what was copied in meanwhile is taken in first.
+  - A source that failed is tried again once a file its cook could read, or
+    its import settings, change, or an author asks for a refresh. A broken
+    model would otherwise be cooked at every return to the editor.
+  - Where two sources cook to one name, the first keeps it. The second
+    cook would replace what every reference to the first's names.
 - An agent reaches it through `asset_reimport` and
-  `asset_reimport_status` (decision 0027).
+  `asset_reimport_status`, and the imports through `asset_refresh` and
+  `asset_import_status` (decision 0027).
 
 ## Consequences
 
 - Each cook pays a process start, which a single reimport does not
-  notice; a bulk reimport of a project would, and is a reason to let the
-  packer take several sources in one run, not to link it in.
+  notice; a bulk reimport of a project, or the first import of one cloned
+  without its cooked files, does, and is a reason to let the packer take
+  several sources in one run, not to link it in.
 - The catalog is built by the mount walk, so a cook from the editor
   catalogues its own outputs: when a reimport succeeds, the editor reads
   the cook's stamp into the catalog (`content::register_cook_outputs`),
   as Unity's asset database refresh takes in one changed asset rather
   than the project. A source cooked for the first time can be placed and
-  referenced at once (#1600).
+  referenced at once (#1600). What another program changed is found by
+  walking the mount again, which keeps the record and id of a file that
+  moved.
+- A texture edited in another program keeps its old picture, and a model
+  cooked before the images it reads arrived keeps the look it was cooked
+  with, until each is imported again: the editor imports what never was,
+  not yet what changed since (#150).
 - The importers stay free to depend on what tools may, and the editor
   stays free of them.

@@ -87,16 +87,6 @@ void scan_value(const ScanState &state, const core::JsonValue &value,
   }
 }
 
-bool ref_less(const core::AssetRef &a, const core::AssetRef &b) noexcept {
-  if (a.guid.high != b.guid.high) {
-    return a.guid.high < b.guid.high;
-  }
-  if (a.guid.low != b.guid.low) {
-    return a.guid.low < b.guid.low;
-  }
-  return a.localId < b.localId;
-}
-
 /// A catalogued asset's identity, for a lookup by ref.
 struct RefEntry final {
   core::AssetRef ref{};
@@ -118,7 +108,7 @@ struct RefResolver final {
     const RefEntry *end = sorted + sortedCount;
     const RefEntry *found = std::lower_bound(
         sorted, end, ref, [](const RefEntry &entry, const core::AssetRef &key) {
-          return ref_less(entry.ref, key);
+          return core::asset_ref_precedes(entry.ref, key);
         });
     return ((found != end) && (found->ref == ref)) ? found->id
                                                    : kInvalidAssetId;
@@ -176,6 +166,12 @@ void index_one(AssetCatalog *catalog, const AssetMetadata &document,
                DocumentIndexReport *report) noexcept {
   const AssetId documentId = document.assetId;
   const char *path = document.filePath.data();
+  // The catalog keeps the record of a file that was deleted.
+  if (!core::vfs_file_exists(path)) {
+    static_cast<void>(
+        set_document_references(catalog, documentId, nullptr, 0U));
+    return;
+  }
   void *data = nullptr;
   std::size_t size = 0U;
   const core::Status read = core::vfs_read_binary_bounded(
@@ -462,7 +458,7 @@ DocumentIndexReport index_catalogued_documents(AssetCatalog *catalog) noexcept {
   RefEntry *const entries = sorted.get();
   std::sort(entries, entries + sortedCount,
             [](const RefEntry &a, const RefEntry &b) {
-              return ref_less(a.ref, b.ref);
+              return core::asset_ref_precedes(a.ref, b.ref);
             });
   RefResolver resolver{};
   resolver.catalog = catalog;

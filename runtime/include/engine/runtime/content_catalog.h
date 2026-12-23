@@ -25,10 +25,14 @@ std::unique_ptr<content::AssetCatalog> create_asset_catalog() noexcept;
 /// `config.assetRoot` is empty), each package after it, and the built-in
 /// meshes, which ship with the engine and are found on no disk; then
 /// records the references every catalogued document makes
-/// (content::index_catalogued_documents). False when any mount does not
-/// index cleanly; the walk has already logged every offending path, and a
-/// document whose references cannot be read is logged without failing it.
+/// (content::index_catalogued_documents). `identified` says that the
+/// project's files were given their identities just before, as the editor does
+/// (identify_project_assets, content::MountWalk::identified). False when any
+/// mount does not index cleanly; the walk has already logged every offending
+/// path, and a document whose references cannot be read is logged without
+/// failing it.
 bool catalogue_engine_content(content::AssetCatalog *catalog,
-                              const EngineConfig &config) noexcept;
+                              const EngineConfig &config,
+                              bool identified = false) noexcept;
 
 } // namespace engine::runtime

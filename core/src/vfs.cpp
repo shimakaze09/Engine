@@ -472,6 +472,27 @@ bool os_file_exists(const char *osPath) noexcept {
 #endif
 }
 
+bool os_file_is_being_written(const char *osPath) noexcept {
+#if defined(_WIN32)
+  if ((osPath == nullptr) || (osPath[0] == '\0')) {
+    return false;
+  }
+  // Asking for a handle that lets nobody write is refused while anybody has
+  // one to write with.
+  const HANDLE file =
+      CreateFileA(osPath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return GetLastError() == ERROR_SHARING_VIOLATION;
+  }
+  static_cast<void>(CloseHandle(file));
+  return false;
+#else
+  static_cast<void>(osPath);
+  return false;
+#endif
+}
+
 bool vfs_file_size(const char *virtualPath, std::uint64_t *outSize) noexcept {
   if (outSize == nullptr) {
     return false;

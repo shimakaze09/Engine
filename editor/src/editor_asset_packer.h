@@ -84,6 +84,15 @@ private:
 void keep_output_tail(const char *text, std::size_t length, char *out,
                       std::size_t size) noexcept;
 
+/// Writes to `out`, for a line that already names the source at `sourcePath`,
+/// what a run of the packer that failed printed, `output`: first the reason,
+/// which is the last line the packer marks as an error, without the mark and
+/// without the source's path at its end; then the other lines in their order,
+/// such as a shader compiler's. `output` as it is when no line is marked. What
+/// does not fit `size` is cut.
+void packer_failure_text(const char *output, const char *sourcePath, char *out,
+                         std::size_t size) noexcept;
+
 /// How many warnings of one packer run are logged each by itself, those
 /// about a file its author wrote aside.
 inline constexpr std::size_t kLoggedPackerWarnings = 16U;

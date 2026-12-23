@@ -12,7 +12,6 @@
 #include <unordered_set>
 #include <utility>
 
-#include "engine/content/asset_sidecar.h"
 #include "engine/math/mat4.h"
 #include "engine/math/transform.h"
 #include "engine/runtime/prefab_serializer.h"
@@ -149,7 +148,7 @@ bool primitive_mesh(const PrefabBuild &build, std::size_t m, std::size_t p,
     std::uint64_t localId = 0ULL;
     if ((cooked.mesh == m) &&
         ((p == kAnyPrimitive) || (cooked.primitive == p)) &&
-        cooked_output_local_id(build.cook.inputPath, cooked.path, &localId)) {
+        cooked_output_local_id(build.cook.outputsStem, cooked.path, &localId)) {
       out->meshRef = core::AssetRef{build.guid, localId};
       apply_material(build.data.meshes[m].primitives[cooked.primitive], out);
       return true;
@@ -173,7 +172,7 @@ core::AssetRef material_ref(const PrefabBuild &build,
     if (cooked.ownRef.has_value()) {
       return *cooked.ownRef;
     }
-    if (cooked_output_local_id(build.cook.inputPath, cooked.path, &localId)) {
+    if (cooked_output_local_id(build.cook.outputsStem, cooked.path, &localId)) {
       return core::AssetRef{build.guid, localId};
     }
   }
@@ -321,9 +320,8 @@ bool add_nodes(PrefabBuild &build, Entity root) {
 
 int cook_model_prefab(const cgltf_data &data, const ModelPrefabCook &cook,
                       DocumentWriter *documents) {
-  content::AssetSidecar sidecar{};
-  if (content::read_asset_sidecar(cook.inputPath, &sidecar) !=
-      content::SidecarReadResult::Ok) {
+  const core::AssetGuid &source = documents->source().guid;
+  if (!core::asset_guid_is_valid(source)) {
     std::fprintf(stderr,
                  "warning: no model prefab: %s has no .meta identity to "
                  "name its meshes by\n",
@@ -336,7 +334,7 @@ int cook_model_prefab(const cgltf_data &data, const ModelPrefabCook &cook,
     return kPrefabBuildFailed;
   }
   PrefabBuild build{data, cook, *world};
-  build.guid = sidecar.guid;
+  build.guid = source;
   build.axis = up_axis_rotation(cook.settings->upAxis);
   for (cgltf_size s = 0U; s < data.skins_count; ++s) {
     for (cgltf_size j = 0U; j < data.skins[s].joints_count; ++j) {

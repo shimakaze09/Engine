@@ -17,7 +17,9 @@
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_provenance.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/content/content_walk.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/source_contents.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
@@ -28,10 +30,6 @@ namespace engine::editor {
 namespace {
 
 constexpr const char *kLogChannel = "editor.asset_index";
-
-// Mirrors the old draw_asset_tree bound: keeps the walk loop-free even on
-// filesystems with linked or absurdly deep directory layouts.
-constexpr std::size_t kMaxAssetTreeDepth = 32U;
 
 std::vector<AssetIndexEntry> g_index{};
 // Every entry's parts, grouped by parent in index order; an entry's run
@@ -76,22 +74,6 @@ void lower_ascii(char *text) noexcept {
   }
 }
 
-/// True for the files the browser hides from authors: what the catalog
-/// hides (a dot-file), and the import metadata and cook bookkeeping
-/// beside the content, a mesh's cooked collision hull among it, as Unity
-/// hides .meta files and Godot hides .import files.
-bool is_hidden_from_index(const std::filesystem::path &path) noexcept {
-  const std::string filename = path.filename().string();
-  return content::is_hidden_content_path(filename.c_str()) ||
-         content::is_asset_sidecar_path(filename.c_str()) ||
-         has_suffix(filename.c_str(), ".cookmeta") ||
-         has_suffix(filename.c_str(), ".hull") ||
-         has_suffix(filename.c_str(), content::kCookStampSuffix) ||
-         has_suffix(filename.c_str(), content::kCookJournalSuffix) ||
-         has_suffix(filename.c_str(), ".checksum") ||
-         (filename == "generated.manifest");
-}
-
 /// Copies `text` into a fixed field; false (field cleared) when it does
 /// not fit whole.
 bool copy_whole(char *out, std::size_t capacity,
@@ -114,35 +96,28 @@ std::filesystem::path path_below(const std::filesystem::path &path,
   return inside ? relative : std::filesystem::path();
 }
 
-/// Builds the VFS virtual path ("<mount>/<relative>") for an indexed entry;
-/// leaves outPath empty when the entry falls outside the configured root.
-/// False only when the path does not fit the field whole.
-bool make_virtual_path(const std::filesystem::path &entryPath,
-                       const std::filesystem::path &root, char *outPath,
-                       std::size_t capacity) noexcept {
-  outPath[0] = '\0';
-  const std::filesystem::path relative = path_below(entryPath, root);
-  if (relative.empty()) {
-    return true;
-  }
-  const std::string generic = relative.generic_string();
-  const bool isRoot = generic == ".";
+/// Writes the VFS path "<mount>/<relative>" of what lies at `relative`, a
+/// '/'-separated path from the asset root; the mount alone for "." or "".
+/// False, with `out` empty, when it does not fit whole.
+bool mounted_path(const std::string &relative, char *out,
+                  std::size_t capacity) noexcept {
+  const bool isRoot = relative.empty() || (relative == ".");
   const int written =
-      std::snprintf(outPath, capacity, "%s%s%s", active_config().assetMount,
-                    isRoot ? "" : "/", isRoot ? "" : generic.c_str());
+      std::snprintf(out, capacity, "%s%s%s", active_config().assetMount,
+                    isRoot ? "" : "/", isRoot ? "" : relative.c_str());
   if ((written < 0) || (static_cast<std::size_t>(written) >= capacity)) {
-    outPath[0] = '\0';
+    out[0] = '\0';
     return false;
   }
   return true;
 }
 
-/// Fills `out` for the file at `path` under the browser's `root`: its
-/// paths, kind, thumbnail and labels. False, with a logged warning, when a
-/// path field does not fit whole.
-bool index_file(const std::filesystem::path &path,
-                const std::filesystem::path &root,
+/// Fills `out` for a file the walk met: its paths, kind, thumbnail and
+/// labels. False, with a logged warning, when a path field does not fit
+/// whole.
+bool index_file(const content::WalkedPath &file,
                 AssetIndexEntry *out) noexcept {
+  const std::filesystem::path &path = file.entry.path();
   // Every path field is an identity the browser resolves through (open,
   // spawn, metadata, thumbnail), so an entry that does not fit whole is
   // skipped with a diagnostic rather than indexed under a truncated
@@ -153,8 +128,8 @@ bool index_file(const std::filesystem::path &path,
   if (!copy_whole(out->osPath, sizeof(out->osPath), osPathStr) ||
       !copy_whole(out->folder, sizeof(out->folder), folderStr) ||
       !copy_whole(out->name, sizeof(out->name), nameStr) ||
-      !make_virtual_path(path, root, out->virtualPath,
-                         sizeof(out->virtualPath))) {
+      !mounted_path(file.relative, out->virtualPath,
+                    sizeof(out->virtualPath))) {
     char message[256] = {};
     std::snprintf(message, sizeof(message),
                   "asset skipped: path does not fit the index (%zu bytes, "
@@ -193,14 +168,29 @@ std::pair<std::uint64_t, std::uint64_t> guid_key(const core::AssetGuid &guid) {
   return {guid.high, guid.low};
 }
 
+/// Of `sources`, which share the identity `output` was cooked under, the one
+/// it is a part of: the one in its folder, since each copy of a folder holds
+/// its own, else the first.
+std::size_t source_of(const AssetIndexEntry &output,
+                      const std::vector<std::size_t> &sources) {
+  for (const std::size_t source : sources) {
+    if (std::strcmp(g_index[source].folder, output.folder) == 0) {
+      return source;
+    }
+  }
+  return sources.front();
+}
+
 /// Makes each output a source's cook recorded a part of that source, and
 /// returns which source read each file its cook recorded, by path key.
 std::map<std::uint64_t, std::size_t>
 link_cooked_outputs(const content::ProvenanceIndex &provenance) {
-  std::map<std::pair<std::uint64_t, std::uint64_t>, std::size_t> sources;
+  // Several share a GUID when one was copied together with its sidecar.
+  std::map<std::pair<std::uint64_t, std::uint64_t>, std::vector<std::size_t>>
+      sources;
   for (std::size_t i = 0U; i < g_index.size(); ++i) {
     if (core::asset_guid_is_valid(g_index[i].guid)) {
-      sources.emplace(guid_key(g_index[i].guid), i);
+      sources[guid_key(g_index[i].guid)].push_back(i);
     }
   }
   std::map<std::uint64_t, std::size_t> readBy;
@@ -212,19 +202,27 @@ link_cooked_outputs(const content::ProvenanceIndex &provenance) {
     }
     const content::ProvenanceIndex::Entry *record =
         content::find_provenance_entry(provenance, virtualPath + mountLength);
-    const auto source = (record != nullptr)
-                            ? sources.find(guid_key(record->ref.guid))
-                            : sources.end();
-    if ((source == sources.end()) || (source->second == i)) {
+    const auto sharing = (record != nullptr)
+                             ? sources.find(guid_key(record->ref.guid))
+                             : sources.end();
+    if (sharing == sources.end()) {
       continue;
     }
-    g_index[i].parent = source->second;
+    const std::size_t source = source_of(g_index[i], sharing->second);
+    if (source == i) {
+      continue;
+    }
+    g_index[i].parent = source;
+    g_index[source].cookRenamed |=
+        record->renamed &&
+        (record->ref.localId ==
+         content::primary_output_local_id(g_index[source].kind));
     for (std::uint32_t d = 0U; d < record->dependencyCount; ++d) {
       readBy.emplace(
           content::make_path_key(
               provenance.dependencies[record->firstDependency + d].c_str())
               .value,
-          source->second);
+          source);
     }
   }
   return readBy;
@@ -283,55 +281,35 @@ void group_parts() {
 /// source. Cold: once per rebuild.
 void link_parts(const std::filesystem::path &root) {
   content::ProvenanceIndex provenance{};
-  if (!content::build_provenance_index(
-          root.string().c_str(), active_config().assetMount, &provenance)) {
-    return;
-  }
+  // What it cannot read is not listed either.
+  static_cast<void>(content::build_provenance_index(
+      root.string().c_str(), active_config().assetMount, &provenance));
   link_read_files(link_cooked_outputs(provenance));
   group_parts();
 }
 
-/// Recursively appends indexable files under `dir` into g_index.
-void walk_directory(const std::filesystem::path &dir,
-                    const std::filesystem::path &root,
-                    std::size_t depth) noexcept {
-  if (depth >= kMaxAssetTreeDepth) {
-    return;
+/// Lists what the walk met: a folder in g_folders and its project path, a
+/// file the browser shows in g_index. Returns whether to look into a folder:
+/// one the catalog hides (the thumbnail cache, a '~' folder) is not content,
+/// so the browser neither lists nor enters it.
+bool list_walked(const content::WalkedPath &met) noexcept {
+  if (met.folder) {
+    if (content::is_hidden_content_path(met.relative.c_str())) {
+      return false;
+    }
+    g_folders.push_back(met.entry.path().generic_string());
+    char project[kMaxAssetIndexPath] = {};
+    if (mounted_path(met.relative, project, sizeof(project))) {
+      g_folderPaths.emplace_back(project);
+    }
+    return true;
   }
-  std::error_code ec{};
-  for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
-    if (ec) {
-      break;
-    }
-    std::error_code symlinkEc{};
-    const bool isSymlink = entry.is_symlink(symlinkEc) && !symlinkEc;
-    if (isSymlink) {
-      continue;
-    }
-    std::error_code kindEc{};
-    if (entry.is_directory(kindEc) && !kindEc) {
-      // A folder the catalog hides (the thumbnail cache, a '~' folder) is
-      // not content, so the browser neither lists nor enters it; its
-      // parents were checked on the way down.
-      if (!content::is_hidden_content_path(
-              entry.path().filename().generic_string().c_str())) {
-        g_folders.push_back(entry.path().generic_string());
-        walk_directory(entry.path(), root, depth + 1U);
-      }
-      continue;
-    }
-    if (!entry.is_regular_file(kindEc) || kindEc) {
-      continue;
-    }
-    if (is_hidden_from_index(entry.path())) {
-      continue;
-    }
-
-    AssetIndexEntry indexed{};
-    if (index_file(entry.path(), root, &indexed)) {
-      g_index.push_back(indexed);
-    }
+  const std::string name = met.entry.path().filename().string();
+  AssetIndexEntry indexed{};
+  if (!is_hidden_from_index(name.c_str()) && index_file(met, &indexed)) {
+    g_index.push_back(indexed);
   }
+  return true;
 }
 
 /// Case-insensitive substring search (ASCII).
@@ -403,21 +381,32 @@ ParsedQuery parse_query(const char *query) noexcept {
   return parsed;
 }
 
-/// Fills g_folderPaths from the folders walked under `root`.
-void list_folder_paths(const std::filesystem::path &root) noexcept {
-  g_folderPaths.emplace_back(active_config().assetMount);
-  for (const std::string &walked : g_folders) {
-    char path[kMaxAssetIndexPath] = {};
-    if (make_virtual_path(walked, root, path, sizeof(path)) &&
-        (path[0] != '\0')) {
-      g_folderPaths.emplace_back(path);
-    }
+/// `c` as is_listed_before compares it: a letter without its case, and a
+/// separator before anything a name can hold, or "props-old" would part
+/// "props" from what is in it.
+constexpr unsigned char listing_key(char c) noexcept {
+  return static_cast<unsigned char>((c == '/') ? '\1' : core::ascii_lower(c));
+}
+
+/// Whether what lies at `a` is listed before what lies at `b`, both paths with
+/// '/' between their names: by name, a folder before what is in it. A file
+/// system lists a folder in an order of its own, or in none.
+bool is_listed_before(const char *a, const char *b) noexcept {
+  std::size_t i = 0U;
+  while ((a[i] != '\0') && (listing_key(a[i]) == listing_key(b[i]))) {
+    ++i;
   }
-  // Compared name by name: by character, "props-old" would part "props"
-  // from what is in it.
-  std::sort(g_folderPaths.begin(), g_folderPaths.end(),
+  const unsigned char keyA = listing_key(a[i]);
+  const unsigned char keyB = listing_key(b[i]);
+  // Two names may differ in letter case alone.
+  return (keyA != keyB) ? (keyA < keyB) : (std::strcmp(a, b) < 0);
+}
+
+/// Sorts `paths` as is_listed_before says.
+void sort_listed(std::vector<std::string> *paths) noexcept {
+  std::sort(paths->begin(), paths->end(),
             [](const std::string &a, const std::string &b) {
-              return std::filesystem::path(a) < std::filesystem::path(b);
+              return is_listed_before(a.c_str(), b.c_str());
             });
 }
 
@@ -439,6 +428,16 @@ content::AssetTypeTag classify_asset_kind(const char *osPath,
   return bySuffix.tag;
 }
 
+bool is_hidden_from_index(const char *filename) noexcept {
+  return content::is_hidden_content_path(filename) ||
+         content::is_asset_sidecar_path(filename) ||
+         has_suffix(filename, ".cookmeta") || has_suffix(filename, ".hull") ||
+         has_suffix(filename, content::kCookStampSuffix) ||
+         has_suffix(filename, content::kCookJournalSuffix) ||
+         has_suffix(filename, ".checksum") ||
+         (std::strcmp(filename, "generated.manifest") == 0);
+}
+
 bool rebuild_asset_index() noexcept {
   g_index.clear();
   g_parts.clear();
@@ -456,9 +455,15 @@ bool rebuild_asset_index() noexcept {
     return false;
   }
 
-  walk_directory(root, root, 0U);
+  g_folderPaths.emplace_back(active_config().assetMount);
+  // The walk that catalogues the project names a folder that cannot be read.
+  static_cast<void>(content::walk_content(root, &list_walked));
+  std::sort(g_index.begin(), g_index.end(),
+            [](const AssetIndexEntry &a, const AssetIndexEntry &b) {
+              return is_listed_before(a.virtualPath, b.virtualPath);
+            });
   link_parts(root);
-  list_folder_paths(root);
+  sort_listed(&g_folderPaths);
 
   return true;
 }
@@ -472,11 +477,11 @@ bool asset_virtual_path(const char *osPath, char *out,
   if ((osPath == nullptr) || (osPath[0] == '\0')) {
     return false;
   }
-  return make_virtual_path(
-             std::filesystem::path(osPath),
-             std::filesystem::path(active_config().editorAssetRoot), out,
-             capacity) &&
-         (out[0] != '\0');
+  const std::filesystem::path relative =
+      path_below(std::filesystem::path(osPath),
+                 std::filesystem::path(active_config().editorAssetRoot));
+  return !relative.empty() &&
+         mounted_path(relative.generic_string(), out, capacity);
 }
 
 bool asset_listed_path(const char *path, char *out,
@@ -626,6 +631,17 @@ bool set_asset_index_labels(const char *osPath,
   return false;
 }
 
+bool set_asset_index_pictured(const char *osPath) noexcept {
+  for (AssetIndexEntry &entry : g_index) {
+    if (std::strcmp(entry.osPath, osPath) == 0) {
+      entry.hasThumbnail = true;
+      ++g_generation;
+      return true;
+    }
+  }
+  return false;
+}
+
 bool refresh_asset_filter_cache(const AssetFilterState &filter,
                                 AssetFilterCache *cache) noexcept {
   if (cache == nullptr) {
@@ -668,7 +684,7 @@ bool refresh_child_folder_cache(const char *folder,
     }
   }
 
-  std::sort(cache->children.begin(), cache->children.end());
+  sort_listed(&cache->children);
   cache->appliedGeneration = g_generation;
   std::snprintf(cache->appliedFolder, sizeof(cache->appliedFolder), "%s",
                requested);
