@@ -5,7 +5,9 @@ instruction to settle technical design from how established engines do
 it (recorded on #1094).
 
 **Status:** In force (#150). The contract is
-`engine_integration_editor_reimport`, for a surface
+`engine_integration_editor_reimport`, for a mesh, a texture and a sound from
+the copied file to the project's next opening
+`engine_integration_editor_import_restart`, for a surface
 `engine_integration_editor_surface_cook`, for what appears in the project
 by itself `engine_integration_editor_asset_import`,
 `engine_integration_editor_asset_settle` and
