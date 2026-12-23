@@ -1,10 +1,12 @@
 // Boundary tests for the Lua-facing fixed tables: coroutines (1,024),
-// global collision handlers (64) and entity pools (64). Each fills from
-// empty through capacity, refuses the next request with nil and a reason
-// a script can tell from a bad argument's, names the refusal in one
-// Warning however often a script retries, and takes requests again once
-// the table is cleared. The old sizes (32, 8 and 16) were met by normal
-// games, and their refusals were silent.
+// global handlers of collisions, triggers and animation events (64 each)
+// and entity pools (64). Each fills from empty through capacity, refuses
+// the next request with nil and a reason a script can tell from a bad
+// argument's, names the refusal in one Warning however often a script
+// retries, and takes requests again once the table is cleared. The old
+// sizes (32, 8 and 16) were met by normal games, and their refusals were
+// silent. A handler's id is free again once it is removed, and nothing but
+// an id removes one.
 
 #include <cstdio>
 #include <cstring>
@@ -98,6 +100,47 @@ constexpr const char *kDriver =
     "  local id, why = engine.on_collision_handler('not a function')\n"
     "  expect_refusal(id, why, 'on_collision_handler expects a function')\n"
     "end\n"
+    "local function handler_checks(register, kind)\n"
+    "  return function()\n"
+    "    for i = 1, count do\n"
+    "      local id = engine[register](function() end)\n"
+    "      if type(id) ~= 'number' then error(kind .. ' ' .. i) end\n"
+    "    end\n"
+    "  end, function()\n"
+    "    local id, why = engine[register](function() end)\n"
+    "    expect_refusal(id, why, kind .. ' handler table full (64 '\n"
+    "                              .. 'registered)')\n"
+    "  end, function()\n"
+    "    local id, why = engine[register]('not a function')\n"
+    "    expect_refusal(id, why, register .. ' expects a function')\n"
+    "  end\n"
+    "end\n"
+    "fill_triggers, trigger_refused, trigger_bad_argument =\n"
+    "    handler_checks('on_trigger_handler', 'trigger')\n"
+    "fill_anim_events, anim_event_refused, anim_event_bad_argument =\n"
+    "    handler_checks('on_anim_event_handler', 'animation event')\n"
+    "local function id_checks(register, remove)\n"
+    "  return function()\n"
+    "    local function add() return engine[register](function() end) end\n"
+    "    local first, second = add(), add()\n"
+    "    engine[remove](first)\n"
+    "    local again = add()\n"
+    "    if again ~= first or again == second then\n"
+    "      error('a removed id was not given again')\n"
+    "    end\n"
+    "    for _, wrong in ipairs({first + 0.5, -1, 64, 'first', {}}) do\n"
+    "      engine[remove](wrong)\n"
+    "    end\n"
+    "    if add() ~= second + 1 then\n"
+    "      error('something that is no id removed a handler')\n"
+    "    end\n"
+    "  end\n"
+    "end\n"
+    "collision_ids = id_checks('on_collision_handler',\n"
+    "                          'remove_collision_handler')\n"
+    "trigger_ids = id_checks('on_trigger_handler', 'remove_trigger_handler')\n"
+    "anim_event_ids = id_checks('on_anim_event_handler',\n"
+    "                           'remove_anim_event_handler')\n"
     "function fill_pools()\n"
     "  for i = 1, count do\n"
     "    local id = engine.pool_create(1)\n"
@@ -164,8 +207,19 @@ void check_table(engine::tests::TestContext &ctx, const char *name,
   clear();
 }
 
-/// Drops every collision handler through the run reset that owns them.
+/// Drops every event handler through the run reset that owns them.
 void clear_handlers() noexcept { sc::reset_run_state(); }
+
+/// Runs the script's checks of one kind's handler ids on an empty table.
+void check_ids(engine::tests::TestContext &ctx, const char *name,
+               const char *idsFn) noexcept {
+  clear_handlers();
+  char label[128] = {};
+  std::snprintf(label, sizeof(label), "%s: ids are reused and only ids remove",
+                name);
+  ctx.check(sc::call_script_function(idsFn), label);
+  clear_handlers();
+}
 
 } // namespace
 
@@ -198,6 +252,14 @@ int main() {
                 "coroutine_bad_argument", kCoroutines, &sc::clear_coroutines);
     check_table(ctx, "collision handlers", "fill_handlers", "handler_refused",
                 "handler_bad_argument", kHandlers, &clear_handlers);
+    check_table(ctx, "trigger handlers", "fill_triggers", "trigger_refused",
+                "trigger_bad_argument", kHandlers, &clear_handlers);
+    check_table(ctx, "animation event handlers", "fill_anim_events",
+                "anim_event_refused", "anim_event_bad_argument", kHandlers,
+                &clear_handlers);
+    check_ids(ctx, "collision handlers", "collision_ids");
+    check_ids(ctx, "trigger handlers", "trigger_ids");
+    check_ids(ctx, "animation event handlers", "anim_event_ids");
     check_table(ctx, "pools", "fill_pools", "pool_refused", "pool_bad_argument",
                 kPools, &sc::clear_entity_pools);
   }

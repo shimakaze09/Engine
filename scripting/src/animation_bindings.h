@@ -12,7 +12,8 @@ namespace engine::scripting {
 /// Lua binding: engine.set_anim_param(entity, name, value).
 int lua_engine_set_anim_param(lua_State *state) noexcept;
 
-/// Lua binding: engine.on_anim_event(callback) -> handler id.
+/// Lua binding: engine.on_anim_event_handler(callback). Returns the handler's
+/// id, or nil and a reason, as on_collision_handler does.
 int lua_engine_on_anim_event_register(lua_State *state) noexcept;
 
 /// Lua binding: engine.remove_anim_event_handler(id).

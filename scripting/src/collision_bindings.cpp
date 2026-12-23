@@ -4,6 +4,7 @@
 #include "collision_bindings.h"
 
 #include "binding_util.h"
+#include "callback_slots.h"
 #include "script_namespaces.h"
 
 extern "C" {
@@ -11,36 +12,11 @@ extern "C" {
 #include "lua.h"
 }
 
-#include <array>
-#include <cstdio>
-
-#include "engine/core/logging.h"
-
 namespace engine::scripting {
 namespace {
 
-// Global collision handlers a run may register. Entity scripts have no
-// collision hook of their own yet, so every behaviour that reacts to
-// contacts registers one here; 8 was met by a game with that many such
-// behaviours. Unity, Godot and Unreal bound listeners only by memory.
-constexpr std::size_t kMaxCollisionHandlers = 64U;
-
-/// A table of empty handler slots.
-std::array<int, kMaxCollisionHandlers> empty_handlers() noexcept {
-  std::array<int, kMaxCollisionHandlers> handlers =
-      std::array<int, kMaxCollisionHandlers>();
-  handlers.fill(LUA_NOREF);
-  return handlers;
-}
-
-std::array<int, kMaxCollisionHandlers> g_collisionHandlers = empty_handlers();
-/// Set by the first refusal of a full table and cleared once a register
-/// succeeds again, so a script retrying every frame logs one line.
-bool g_handlersFullReported = false;
-
-// Trigger handlers: a table of their own, the same size and policy.
-std::array<int, kMaxCollisionHandlers> g_triggerHandlers = empty_handlers();
-bool g_triggerHandlersFullReported = false;
+LuaCallbackSlots g_collisionHandlers{"on_collision_handler", "collision"};
+LuaCallbackSlots g_triggerHandlers{"on_trigger_handler", "trigger"};
 
 /// Carries one collision callback invocation into the protected trampoline.
 struct CollisionCallArgs final {
@@ -101,99 +77,32 @@ int trigger_call_trampoline(lua_State *state) noexcept {
   return 0;
 }
 
-/// Registers the function at stack index 1 in `handlers`, returning its id
-/// or nil and a reason; the first refusal of a full table logs a Warning.
-int register_handler(lua_State *state,
-                     std::array<int, kMaxCollisionHandlers> &handlers,
-                     bool *fullReported, const char *apiName,
-                     const char *tableName) noexcept {
-  if (!lua_isfunction(state, 1)) {
-    lua_pushnil(state);
-    lua_pushfstring(state, "%s expects a function", apiName);
-    return 2;
-  }
-
-  for (std::size_t i = 0U; i < kMaxCollisionHandlers; ++i) {
-    if (handlers[i] == LUA_NOREF) {
-      lua_pushvalue(state, 1);
-      handlers[i] = luaL_ref(state, LUA_REGISTRYINDEX);
-      *fullReported = false;
-      lua_pushinteger(state, static_cast<lua_Integer>(i));
-      return 1;
-    }
-  }
-
-  char message[96] = {};
-  std::snprintf(message, sizeof(message),
-                "%s handler table full (%zu registered)", tableName,
-                kMaxCollisionHandlers);
-  if (!*fullReported) {
-    *fullReported = true;
-    core::log_message(core::LogLevel::Warning, "scripting", message);
-  }
-  lua_pushnil(state);
-  lua_pushstring(state, message);
-  return 2;
-}
-
-/// Releases handler `id` (the integer at stack index 1) if it is live.
-void remove_handler(lua_State *state,
-                    std::array<int, kMaxCollisionHandlers> &handlers) noexcept {
-  if (!lua_isnumber(state, 1)) {
-    return;
-  }
-  const auto id = static_cast<std::size_t>(lua_tointeger(state, 1));
-  if ((id < kMaxCollisionHandlers) && (handlers[id] != LUA_NOREF)) {
-    luaL_unref(state, LUA_REGISTRYINDEX, handlers[id]);
-    handlers[id] = LUA_NOREF;
-  }
-}
-
-/// Releases every live handler in `handlers`.
-void clear_handlers(lua_State *state,
-                    std::array<int, kMaxCollisionHandlers> &handlers) noexcept {
-  if (state == nullptr) {
-    return;
-  }
-  for (std::size_t i = 0U; i < kMaxCollisionHandlers; ++i) {
-    if (handlers[i] != LUA_NOREF) {
-      luaL_unref(state, LUA_REGISTRYINDEX, handlers[i]);
-      handlers[i] = LUA_NOREF;
-    }
-  }
-}
-
 } // namespace
 
 int lua_engine_on_collision_register(lua_State *state) noexcept {
-  return register_handler(state, g_collisionHandlers, &g_handlersFullReported,
-                          "on_collision_handler", "collision");
+  return g_collisionHandlers.add(state);
 }
 
 int lua_engine_remove_collision_handler(lua_State *state) noexcept {
-  remove_handler(state, g_collisionHandlers);
+  g_collisionHandlers.remove(state);
   return 0;
 }
 
 void clear_collision_handlers(lua_State *state) noexcept {
-  g_handlersFullReported = false;
-  clear_handlers(state, g_collisionHandlers);
+  g_collisionHandlers.clear(state);
 }
 
 int lua_engine_on_trigger_register(lua_State *state) noexcept {
-  return register_handler(state, g_triggerHandlers,
-                          &g_triggerHandlersFullReported, "on_trigger_handler",
-                          "trigger");
+  return g_triggerHandlers.add(state);
 }
 
 int lua_engine_remove_trigger_handler(lua_State *state) noexcept {
-  remove_handler(state, g_triggerHandlers);
+  g_triggerHandlers.remove(state);
   return 0;
 }
 
 void clear_trigger_handlers(lua_State *state) noexcept {
-  g_triggerHandlersFullReported = false;
-  clear_handlers(state, g_triggerHandlers);
+  g_triggerHandlers.clear(state);
 }
 
 void dispatch_collision_handlers(lua_State *state,
@@ -211,16 +120,7 @@ void dispatch_collision_handlers(lua_State *state,
     args.entityA = pairData[i * 2U];
     args.entityB = pairData[i * 2U + 1U];
 
-    for (std::size_t h = 0U; h < kMaxCollisionHandlers; ++h) {
-      if (g_collisionHandlers[h] == LUA_NOREF) {
-        continue;
-      }
-      args.handlerRef = g_collisionHandlers[h];
-      static_cast<void>(protected_engine_dispatch(state,
-                                                  &collision_call_trampoline,
-                                                  &args, 0,
-                                                  "on_collision_handler"));
-    }
+    g_collisionHandlers.dispatch(state, &collision_call_trampoline, args);
 
     args.handlerRef = LUA_NOREF;
     static_cast<void>(protected_engine_dispatch(
@@ -243,15 +143,7 @@ void dispatch_trigger_handlers(lua_State *state, const core::Entity *pairData,
     args.trigger = pairData[i * 2U];
     args.other = pairData[(i * 2U) + 1U];
     args.entered = entered[i] != 0U;
-
-    for (std::size_t h = 0U; h < kMaxCollisionHandlers; ++h) {
-      if (g_triggerHandlers[h] == LUA_NOREF) {
-        continue;
-      }
-      args.handlerRef = g_triggerHandlers[h];
-      static_cast<void>(protected_engine_dispatch(
-          state, &trigger_call_trampoline, &args, 0, "on_trigger_handler"));
-    }
+    g_triggerHandlers.dispatch(state, &trigger_call_trampoline, args);
   }
 }
 

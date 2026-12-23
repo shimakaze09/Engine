@@ -204,7 +204,7 @@ constexpr ScriptFunction kEngineFunctions[] = {
     {"set_anim_param", &lua_engine_set_anim_param,
      "fun(entity: Entity, name: string, value: number): boolean"},
     {"on_anim_event_handler", &lua_engine_on_anim_event_register,
-     "fun(callback: function): integer?"},
+     "fun(callback: fun(entity: Entity?, event: string)): integer?, string?"},
     {"remove_anim_event_handler", &lua_engine_remove_anim_event_handler,
 
      "fun(handler: integer)"},
