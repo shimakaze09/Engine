@@ -51,7 +51,6 @@ bool resolve_program(GBufferProgram &program, const RenderDevice *dev,
   program.albedo = required_param(&ok, dev, p, "uAlbedo");
   program.renderLayers = required_param(&ok, dev, p, "uRenderLayers");
   program.surfaceFlags = required_param(&ok, dev, p, "uSurfaceFlags");
-  program.useInstancing = dev->shader_param(p, "uUseInstancing");
   program.time = dev->shader_param(p, "uTime");
   program.foliageWindStrength = dev->shader_param(p, "uFoliageWindStrength");
   program.foliageWindFrequency = dev->shader_param(p, "uFoliageWindFrequency");
@@ -70,13 +69,12 @@ bool resolve_program(GBufferProgram &program, const RenderDevice *dev,
   return ok;
 }
 
-/// Loads the static program's INSTANCED sibling, where the static program
-/// has no instancing toggle and the device instances. Its uniforms
-/// resolve through the device's global-by-name registry, so it caches
-/// none.
+/// Loads the static program's INSTANCED sibling, where the device
+/// instances. Its uniforms resolve through the device's global-by-name
+/// registry, so it caches none.
 void load_instanced(GBufferPassResources &pass,
                     const RenderDevice *dev) noexcept {
-  if (pass.base.useInstancing.valid() || !dev->caps.instancing) {
+  if (!dev->caps.instancing) {
     return;
   }
   const ShaderDefine instanced{"INSTANCED", "1"};

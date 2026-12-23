@@ -666,7 +666,6 @@ pbr_forward_draw_program(const ForwardPrograms &programs) noexcept {
   program.model = programs.modelLocation;
   program.mvp = programs.mvpLocation;
   program.normalMatrix = programs.normalMatrixLocation;
-  program.useInstancing = programs.useInstancingLocation;
   program.materialTextures =
       MaterialTextureUniformLocs{programs.hasMetallicRoughnessTextureLocation,
                                  programs.metallicRoughnessMapLocation,
@@ -853,11 +852,6 @@ void draw_forward_command(const ForwardDrawProgram &program,
   float normalMatrix[9] = {};
   extract_normal_matrix(model, normalMatrix);
 
-  // Cleared per draw: the batching path sets it to 1 for an instanced
-  // batch, and a draw inheriting that would read the instance buffer.
-  if (program.useInstancing.valid()) {
-    dev->set_param_i32(program.useInstancing, 0);
-  }
   if (program.model.valid()) {
     dev->set_param_mat4(program.model, &model.columns[0].x);
   }

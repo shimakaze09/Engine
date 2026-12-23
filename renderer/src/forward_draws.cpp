@@ -80,11 +80,9 @@ void bind_run_program(const FrameFlushContext &ctx, ForwardDraws &draws,
 }
 
 /// Draws `batch` in one instanced draw, which takes the lights that reach
-/// any of its instances; false, drawing nothing, where it cannot. Batching
-/// runs through the shader's runtime toggle or the INSTANCED sibling
-/// program (bgfx, whose ports carry no toggle), and the sibling is cooked
-/// from the physically-based fragment only, so a run of another model
-/// never binds it.
+/// any of its instances; false, drawing nothing, where it cannot. The
+/// INSTANCED sibling it draws with is cooked from the physically-based
+/// fragment only, so a run of another model never binds it.
 bool draw_instanced(FrameFlushContext &ctx, ForwardDraws &draws,
                     const StaticMeshBatch &batch, const GpuMesh &mesh,
                     std::uint8_t model,
@@ -92,12 +90,9 @@ bool draw_instanced(FrameFlushContext &ctx, ForwardDraws &draws,
   BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
   const ForwardPrograms &programs = *draws.programs;
-  const bool viaProgram =
-      !programs.useInstancingLocation.valid() &&
-      (model == static_cast<std::uint8_t>(ShadingModel::Pbr)) &&
-      (programs.instancedProgram != kInvalidDeviceProgram);
   if ((batch.count <= 1U) || mesh.hasSkin || (mesh.indexCount == 0U) ||
-      (!programs.useInstancingLocation.valid() && !viaProgram) ||
+      (model != static_cast<std::uint8_t>(ShadingModel::Pbr)) ||
+      (programs.instancedProgram == kInvalidDeviceProgram) ||
       !upload_instance_matrices(backend, dev, mesh, ctx.commandBufferView,
                                 batch)) {
     return false;
@@ -109,19 +104,11 @@ bool draw_instanced(FrameFlushContext &ctx, ForwardDraws &draws,
   batch_light_bounds(ctx.commandBufferView, batch, mesh, &reach.center,
                      &reach.radius);
   select_forward_draw_lights(draws.program, backend, dev, reach, &bindings);
-  if (viaProgram) {
-    dev->bind_program(programs.instancedProgram);
-  } else {
-    dev->set_param_i32(programs.useInstancingLocation, 1);
-  }
+  dev->bind_program(programs.instancedProgram);
   ++ctx.frameStats.drawCalls;
   ctx.frameStats.triangleCount += draw_mesh_section_instanced(
       dev, mesh, ctx.commandBufferView.data[batch.first].section, batch.count);
-  if (viaProgram) {
-    // Back to the run's program, not unconditionally the physically-based
-    // one.
-    dev->bind_program(draws.bound);
-  }
+  dev->bind_program(draws.bound);
   return true;
 }
 
@@ -230,9 +217,6 @@ ForwardDraws begin_forward_draws(const FrameFlushContext &ctx,
     dev->set_param_f32(programs.timeLocation, ctx.timeSeconds);
   }
   upload_camera(ctx, programs);
-  if (programs.useInstancingLocation.valid()) {
-    dev->set_param_i32(programs.useInstancingLocation, 0);
-  }
   upload_pbr_lighting_uniforms(programs, backend, dev, ctx.lights);
   apply_pbr_ibl_uniforms(programs, backend, dev, ctx.ibl);
   upload_pbr_distance_fog_uniforms(programs, dev, ctx.fogSettings);

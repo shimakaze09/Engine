@@ -14,9 +14,9 @@ namespace engine::renderer {
 
 struct FrameFlushContext;
 
-/// Loads the static program, its INSTANCED sibling where the static one
-/// has no instancing toggle and the device instances, and the skinned
-/// program where the device uploads mat4 arrays, and resolves them.
+/// Loads the static program, its INSTANCED sibling where the device
+/// instances, and the skinned program where the device uploads mat4
+/// arrays, and resolves them.
 /// Soft-fail: without the static program the pass is unavailable (and the
 /// view draws forward), which it logs and returns false for; a missing
 /// sibling or skinned program is logged and drawn around.

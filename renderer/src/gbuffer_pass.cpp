@@ -157,35 +157,26 @@ void upload_model(const RenderDevice *dev, const GBufferProgram &program,
   }
 }
 
-/// Draws all of `batch` in one instanced draw, through the shader's
-/// runtime toggle (GL) or the INSTANCED sibling program (bgfx, whose ports
-/// carry no toggle); false, drawing nothing, when neither is there or the
-/// batch cannot be instanced, so the caller draws it a command at a time.
+/// Draws all of `batch` in one instanced draw with the INSTANCED sibling;
+/// false, drawing nothing, when that is not there or the batch cannot be
+/// instanced, so the caller draws it a command at a time.
 bool draw_batch_instanced(GBufferDraw &draw, const StaticMeshBatch &batch,
                           const GpuMesh &mesh) noexcept {
   const GBufferPassResources &pass = draw.pass;
   const RenderDevice *dev = draw.ctx.dev;
-  const bool viaProgram = !pass.base.useInstancing.valid() &&
-                          (pass.instancedProgram != kInvalidDeviceProgram);
   if ((batch.count <= 1U) || mesh.hasSkin || (mesh.indexCount == 0U) ||
-      !(pass.base.useInstancing.valid() || viaProgram) ||
+      (pass.instancedProgram == kInvalidDeviceProgram) ||
       !upload_instance_matrices(draw.ctx.backend, dev, mesh,
                                 draw.ctx.commandBufferView, batch)) {
     return false;
   }
-  if (viaProgram) {
-    dev->bind_program(pass.instancedProgram);
-  } else {
-    dev->set_param_i32(pass.base.useInstancing, 1);
-  }
+  dev->bind_program(pass.instancedProgram);
   RendererFrameStats &stats = draw.ctx.frameStats;
   ++stats.drawCalls;
   stats.triangleCount += draw_mesh_section_instanced(
       dev, mesh, draw.ctx.commandBufferView.data[batch.first].section,
       batch.count);
-  if (viaProgram) {
-    dev->bind_program(pass.base.program);
-  }
+  dev->bind_program(pass.base.program);
   return true;
 }
 
@@ -211,9 +202,6 @@ bool draw_skinned(GBufferDraw &draw, const DrawCommand &command,
     return false;
   }
   upload_view(draw.ctx, skinned);
-  if (skinned.useInstancing.valid()) {
-    dev->set_param_i32(skinned.useInstancing, 0);
-  }
   upload_model(dev, skinned, model, normalMatrix);
   upload_material(draw, skinned, command);
   draw_mesh(dev, mesh, command, draw.ctx.frameStats);
@@ -261,9 +249,6 @@ void draw_gbuffer_batch(GBufferDraw &draw,
   upload_mesh_streams(ctx.dev, draw.pass.base.streams, *mesh);
   if (draw_batch_instanced(draw, batch, *mesh)) {
     return;
-  }
-  if (draw.pass.base.useInstancing.valid()) {
-    ctx.dev->set_param_i32(draw.pass.base.useInstancing, 0);
   }
   for (std::uint32_t local = 0U; local < batch.count; ++local) {
     draw_gbuffer_command(

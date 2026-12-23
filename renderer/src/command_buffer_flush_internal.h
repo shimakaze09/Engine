@@ -551,9 +551,6 @@ struct ForwardDrawProgram final {
   ShaderParam model{};
   ShaderParam mvp{};
   ShaderParam normalMatrix{};
-  /// Set to 0 per draw where the program carries the runtime instancing
-  /// toggle; invalid where the pass never instances.
-  ShaderParam useInstancing{};
   MaterialTextureUniformLocs materialTextures{};
   /// The forward programs the locations were read from, whose run
   /// programs, skinned siblings and palette a draw binds.

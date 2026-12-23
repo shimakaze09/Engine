@@ -26,9 +26,9 @@ struct ForwardPrograms final {
   /// draws forward.
   ShaderProgramHandle shader{};
   DeviceProgramHandle program{};
-  /// The INSTANCED vertex variant, loaded only where the program has no
-  /// runtime instancing toggle (bgfx); batches bind it instead of setting
-  /// uUseInstancing.
+  /// The INSTANCED sibling, which draws a static batch in one draw; invalid
+  /// where the device does not instance, and batches then draw a command at
+  /// a time.
   ShaderProgramHandle instancedShader{};
   DeviceProgramHandle instancedProgram{};
   /// The INSTANCE_LIST sibling, which draws a GPU instance set through a
@@ -107,7 +107,6 @@ struct ForwardPrograms final {
   ShaderParam textureUvSetsLocation{};
   ShaderParam viewLocation{};
   ShaderParam viewProjectionLocation{};
-  ShaderParam useInstancingLocation{};
   MeshStreamParams meshStreams{};
   ShaderParam foliageWindStrengthLocation{};
   ShaderParam foliageWindFrequencyLocation{};

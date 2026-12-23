@@ -64,14 +64,12 @@ bool resolve_surface_params(ForwardPrograms &programs, const RenderDevice *dev,
 }
 
 /// The view, time and environment parameters, all optional: the view
-/// matrix only the cascade selection reads, the instancing toggle (the
-/// bgfx port has none), the camera's forward direction, image-based
-/// lighting and the reflection probe, the mesh's optional streams, the
-/// foliage wind and both fogs.
+/// matrix only the cascade selection reads, the camera's forward
+/// direction, image-based lighting and the reflection probe, the mesh's
+/// optional streams, the foliage wind and both fogs.
 void resolve_scene_params(ForwardPrograms &programs, const RenderDevice *dev,
                           DeviceProgramHandle p) noexcept {
   programs.viewLocation = dev->shader_param(p, "u_viewMatrix");
-  programs.useInstancingLocation = dev->shader_param(p, "uUseInstancing");
   programs.timeLocation = dev->shader_param(p, "u_time");
   programs.cameraForwardOrthoLocation =
       dev->shader_param(p, "u_cameraForwardOrtho");
@@ -294,12 +292,11 @@ void load_model_programs(ForwardPrograms &programs, bool full) noexcept {
   }
 }
 
-/// Loads the INSTANCED sibling where the program has no runtime
-/// instancing toggle and the device instances. Its uniforms resolve
-/// through the device's global-by-name registry, so it caches none.
+/// Loads the INSTANCED sibling where the device instances. Its uniforms
+/// resolve through the device's global-by-name registry, so it caches none.
 void load_instanced(ForwardPrograms &programs, const RenderDevice *dev,
                     bool full) noexcept {
-  if (programs.useInstancingLocation.valid() || !dev->caps.instancing) {
+  if (!dev->caps.instancing) {
     return;
   }
   ShaderDefine defines[3] = {};

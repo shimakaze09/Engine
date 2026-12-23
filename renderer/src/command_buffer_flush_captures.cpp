@@ -99,9 +99,6 @@ void begin_offscreen_programs(const OffscreenSceneInputs &inputs,
     dev->set_param_mat4(programs.viewProjectionLocation,
                         &viewProjection.columns[0].x);
   }
-  if (programs.useInstancingLocation.valid()) {
-    dev->set_param_i32(programs.useInstancingLocation, 0);
-  }
   upload_pbr_lighting_uniforms(programs, backend, dev, *inputs.lights);
   upload_pbr_distance_fog_uniforms(programs, dev, inputs.fogSettings);
   upload_pbr_height_fog_uniforms(programs, dev, inputs.heightFogSettings);

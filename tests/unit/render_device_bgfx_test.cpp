@@ -1249,8 +1249,7 @@ void test_cooked_pbr_full_variant(TestContext &t) {
 
 /// INSTANCED variant: the instanced sibling programs must cook, load
 /// through the production variant loader, and resolve their shared
-/// uniforms — the flush binds them for batches on backends without a
-/// runtime instancing toggle.
+/// uniforms — the flush binds them for batches.
 void test_cooked_instanced_variant(TestContext &t) {
   namespace fs = std::filesystem;
   const fs::path tree =

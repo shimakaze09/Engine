@@ -5,10 +5,9 @@
 // added to one draw could be forgotten in the other two and the same
 // material would shade differently depending on which pass drew it. They
 // now share one helper, and this suite asserts what that helper writes:
-// every location the program declares, the albedo fallback rather than a
-// dangling render target, and the instancing toggle cleared per draw. A
-// skinned mesh with a palette is posed through its run's skinned sibling,
-// whichever forward path draws it.
+// every location the program declares, and the albedo fallback rather than
+// a dangling render target. A skinned mesh with a palette is posed through
+// its run's skinned sibling, whichever forward path draws it.
 //
 // The partition and the program resolution are here too because they are
 // the other half of one contract: a pass binds a program once per run, so
@@ -152,7 +151,6 @@ ForwardDrawProgram make_program() noexcept {
   program.model = take();
   program.mvp = take();
   program.normalMatrix = take();
-  program.useInstancing = take();
   program.materialTextures.hasMetallicRoughness = take();
   program.materialTextures.metallicRoughnessMap = take();
   program.materialTextures.hasEmissive = take();
@@ -334,12 +332,6 @@ int main() {
     check(!g_textureSlots.empty() && (g_textureSlots[0] == 0U),
           "a textureless material still binds slot 0");
 
-    // Cleared per draw, because the opaque batching path sets it to 1 to
-    // issue a batch and a later single draw would read its transform
-    // from the instance buffer.
-    check(wrote(program.useInstancing.value),
-          "the draw clears the instancing toggle");
-
     check(stats.drawCalls == 1U, "one draw counts one draw call");
     check(stats.triangleCount == 1U, "a three-index mesh counts one triangle");
     check(g_drawIndexed == 1, "an indexed mesh draws indexed");
@@ -361,12 +353,10 @@ int main() {
   }
 
   // A location the program does not declare is skipped rather than
-  // written to an invalid slot: a program without the instancing toggle
-  // is the bgfx case, and a draw must not write parameter -1.
+  // written to an invalid slot: a draw must not write parameter -1.
   {
     RendererFrameStats stats{};
     ForwardDrawProgram partial = program;
-    partial.useInstancing = kInvalidShaderParam;
     partial.model = kInvalidShaderParam;
     reset();
     ForwardDrawBindings bindings{};
