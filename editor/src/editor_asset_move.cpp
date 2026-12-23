@@ -104,6 +104,9 @@ std::expected<int, AssetMoveRefusal> run_packer(const PackerTools &tools,
       !tools.can_compile_shaders()) {
     std::snprintf(message, size, "%s", kNoShaderCompilerText);
   }
+  if ((*exit == 0) || (*exit == kPackerCleanupIncomplete)) {
+    log_packer_warnings(child.output(), child.output_size(), kLogChannel);
+  }
   return *exit;
 }
 

@@ -71,8 +71,9 @@ struct AssetMoveResult final {
   /// Documents whose paths to a moved asset were rewritten: scenes,
   /// prefabs, materials, controllers and the project file.
   std::size_t rewritten = 0U;
-  /// The files are at the destination, but the packer could not remove
-  /// every original; its message, logged, names what is left.
+  /// The files are at the destination, but some originals are still
+  /// there: the packer could not remove them, or they were saved during
+  /// the move. Its message, logged, names each.
   bool originsLeft = false;
 };
 

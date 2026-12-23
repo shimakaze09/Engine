@@ -10,6 +10,7 @@
 #include "engine/content/asset_type_table.h"
 #include "engine/core/app_content.h"
 #include "engine/core/assertion.h"
+#include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/core/vfs.h"
 #include "engine/engine_config.h"
@@ -79,6 +80,13 @@ bool find_toolchain(PackerTools *tools) noexcept {
          core::vfs_resolve_os_path(sources, tools->engineShaders,
                                    sizeof(tools->engineShaders)) &&
          core::os_directory_exists(tools->engineShaders);
+}
+
+/// Whether `line`, a warning of the packer's, says what became of a file
+/// its author wrote. A later run gives it no second time.
+bool is_said_once(std::string_view line) noexcept {
+  return line.starts_with("kept ") ||
+         (line.find(" is the source's again: ") != std::string_view::npos);
 }
 
 } // namespace
@@ -157,6 +165,46 @@ void keep_output_tail(const char *text, std::size_t length, char *out,
   }
   std::memcpy(out, text + start, end - start);
   out[end - start] = '\0';
+}
+
+void log_packer_warnings(const char *text, std::size_t length,
+                         const char *channel) noexcept {
+  constexpr std::string_view kMark = "warning: ";
+  std::string_view rest(text, length);
+  std::size_t warnings = 0U;
+  char message[kPackerPathBytes * 2U] = {};
+  while (!rest.empty()) {
+    const std::size_t end = rest.find('\n');
+    std::string_view line = rest.substr(0U, end);
+    rest.remove_prefix((end == std::string_view::npos) ? rest.size()
+                                                       : (end + 1U));
+    // The packer's standard output is buffered and its standard error is
+    // not, so the first part of some other line can stand before the mark.
+    const std::size_t mark = line.find(kMark);
+    if (mark == std::string_view::npos) {
+      continue;
+    }
+    line.remove_prefix(mark + kMark.size());
+    if (!is_said_once(line)) {
+      ++warnings;
+      if (warnings > kLoggedPackerWarnings) {
+        continue;
+      }
+    }
+    if (line.ends_with('\r')) {
+      line.remove_suffix(1U);
+    }
+    std::snprintf(message, sizeof(message), "%.*s",
+                  static_cast<int>(line.size()), line.data());
+    core::log_message(core::LogLevel::Warning, channel, message);
+  }
+  if (warnings > kLoggedPackerWarnings) {
+    const std::size_t more = warnings - kLoggedPackerWarnings;
+    std::snprintf(message, sizeof(message),
+                  "%zu more warning%s from the asset packer", more,
+                  (more == 1U) ? "" : "s");
+    core::log_message(core::LogLevel::Warning, channel, message);
+  }
 }
 
 } // namespace engine::editor

@@ -84,4 +84,18 @@ private:
 void keep_output_tail(const char *text, std::size_t length, char *out,
                       std::size_t size) noexcept;
 
+/// How many warnings of one packer run are logged each by itself, those
+/// about a file its author wrote aside.
+inline constexpr std::size_t kLoggedPackerWarnings = 16U;
+
+/// Logs, on `channel`, each line of the `length` bytes at `text`, what a
+/// run that did its work printed, that the packer marks as a warning: what
+/// it did other than the author may expect, such as keeping a material
+/// they changed or leaving out a mesh it could not read. Each about a file
+/// its author wrote is logged, however many there are, since the packer
+/// gives it only once; past kLoggedPackerWarnings of the others, the log
+/// says how many more there are.
+void log_packer_warnings(const char *text, std::size_t length,
+                         const char *channel) noexcept;
+
 } // namespace engine::editor

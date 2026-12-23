@@ -230,6 +230,7 @@ void ReimportQueue::finish_running(bool ended) noexcept {
                                                : ReimportState::Failed;
   log_finished(job);
   if (job.state == ReimportState::Succeeded) {
+    log_packer_warnings(child_.output(), child_.output_size(), kLogChannel);
     // A source cooked for the first time is referable at once. A refusal
     // or identity conflict is logged by path; the cook itself succeeded.
     static_cast<void>(runtime::editor_catalog_cook(job.output));
