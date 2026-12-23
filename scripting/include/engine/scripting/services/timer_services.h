@@ -29,16 +29,10 @@ struct TimerServices {
                            bool *outRepeat, bool *outActive) noexcept = nullptr;
   void (*timer_clear)(runtime::World *world) noexcept = nullptr;
 
-  // Coming due and firing are separate. The pipeline advances the
-  // World's timers once per fixed step and dispatches once per frame, so
-  // when a timer comes due is simulation time rather than frame rate;
-  // this advance entry exists for callers outside the fixed step that
-  // step a world by hand.
-  std::size_t (*timer_advance)(runtime::World *world,
-                               float deltaSeconds) noexcept = nullptr;
-
-  // Runs the callbacks of the timers an advance marked as due. No delta:
-  // coming due was already decided, and this only dispatches it.
+  // Runs the callbacks of the timers that came due. No delta: the
+  // pipeline advances the World's timers itself, once per fixed step, so
+  // that when one comes due is simulation time rather than frame rate,
+  // and this only dispatches it, once per frame.
   std::size_t (*timer_dispatch)(runtime::World *world) noexcept = nullptr;
 };
 

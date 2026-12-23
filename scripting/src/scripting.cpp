@@ -682,16 +682,6 @@ void dispatch_timers() noexcept {
   dispatch_lua_timers(lua_state());
 }
 
-void tick_timers() noexcept {
-  // Advance and dispatch in one call, for a caller outside the fixed
-  // step: the pipeline advances per step and dispatches per frame
-  // instead, so this is what a test or tool stepping a world by hand
-  // uses. The delta is the published clock's, which is the time the
-  // world actually advanced.
-  advance_lua_timers(lua_state(), static_cast<float>(g_clock.deltaSeconds));
-  dispatch_lua_timers(lua_state());
-}
-
 // Scene transitions reset the World's TimerManager (reset_world/load_scene)
 // but that layer cannot reach the scripting-side Lua registry refs, which
 // would otherwise stay pinned, retaining closures (and any old-world entity

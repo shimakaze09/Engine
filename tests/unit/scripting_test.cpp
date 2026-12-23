@@ -63,6 +63,13 @@ void remove_script_file() noexcept {
   static_cast<void>(std::remove(kTempScriptPath));
 }
 
+/// A frame of timers, in the pipeline's order: the world's advance by
+/// `deltaSeconds`, then the callbacks of those that came due run.
+void run_timers(engine::runtime::World &world, float deltaSeconds) noexcept {
+  static_cast<void>(world.timer_manager().advance(deltaSeconds));
+  engine::scripting::dispatch_timers();
+}
+
 /// Writes script file data.
 bool write_script_file(const char *contents) noexcept {
   if (contents == nullptr) {
@@ -785,7 +792,7 @@ int main() {
     }
     // Reset total time to 0 so the timer delay is relative.
     engine::tests::publish_frame_time(0.0F, 0.0F);
-    engine::scripting::tick_timers();
+    run_timers(*world, 0.0F);
     // Should NOT have fired yet (0s < 0.1s).
     bool timerFiredEarly = false;
     world->for_each_alive([&](engine::runtime::Entity ent) noexcept {
@@ -802,7 +809,7 @@ int main() {
     }
     // Advance by 0.15s — past the 0.1s threshold.
     engine::tests::publish_frame_time(0.15F, 0.15F);
-    engine::scripting::tick_timers();
+    run_timers(*world, 0.15F);
     bool timerFired = false;
     world->for_each_alive([&](engine::runtime::Entity ent) noexcept {
       engine::runtime::NameComponent nc{};
@@ -843,7 +850,7 @@ int main() {
       return 47;
     }
     engine::tests::publish_frame_time(0.5F, 0.5F);
-    engine::scripting::tick_timers();
+    run_timers(*world, 0.5F);
     bool cancelledFired = false;
     world->for_each_alive([&](engine::runtime::Entity ent) noexcept {
       engine::runtime::NameComponent nc{};
@@ -889,7 +896,7 @@ int main() {
       return 202;
     }
     engine::tests::publish_frame_time(0.2F, 0.2F);
-    engine::scripting::tick_timers();
+    run_timers(*world, 0.2F);
     bool oldTimerFired = false;
     bool newTimerFired = false;
     world->for_each_alive([&](engine::runtime::Entity ent) noexcept {
@@ -938,9 +945,9 @@ int main() {
     }
 
     engine::tests::publish_frame_time(0.2F, 0.2F);
-    engine::scripting::tick_timers();
+    run_timers(*world, 0.2F);
     engine::tests::publish_frame_time(0.2F, 0.4F);
-    engine::scripting::tick_timers();
+    run_timers(*world, 0.2F);
 
     bool replacementTimerFired = false;
     world->for_each_alive([&](engine::runtime::Entity ent) noexcept {

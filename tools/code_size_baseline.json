@@ -8,7 +8,7 @@
   "physics/src/physics_query.cpp": 1260,
   "runtime/include/engine/runtime/world.h": 1291,
   "runtime/src/engine_pipeline.cpp": 2014,
-  "runtime/src/scripting_bridge.cpp": 1177,
+  "runtime/src/scripting_bridge.cpp": 1171,
   "runtime/src/world_components.cpp": 1548,
   "scripting/src/dap_server.cpp": 1009,
   "scripting/src/entity_script_bindings.cpp": 1430
@@ -887,7 +887,7 @@
   },
   "runtime/src/scripting_bridge.cpp": {
    "make_scripting_runtime_services": {
-    "lines": [74]
+    "lines": [73]
    },
    "scripting_get_active_camera": {
     "parameters": [8]
