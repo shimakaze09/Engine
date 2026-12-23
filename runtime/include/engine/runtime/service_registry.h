@@ -129,13 +129,6 @@ bool register_engine_subsystem_services(
     EngineRendererService *rendererService,
     EngineRegisteredServices *outRegistered = nullptr) noexcept;
 
-/// Removes engine subsystem services from an explicit service locator
-/// unconditionally, whoever registered the current entries. Only for a
-/// caller that owns the whole locator lifetime; a scoped owner sharing the
-/// locator uses the overload below (or EngineServiceRegistry), which honors
-/// the locator's remove-only-your-own-pointer rule.
-void unregister_engine_subsystem_services(core::ServiceLocator &locator) noexcept;
-
 /// Removes only the entries that still hold the exact pointers a
 /// register_engine_subsystem_services call installed; entries replaced by a
 /// newer provider survive.
