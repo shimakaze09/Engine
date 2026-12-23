@@ -570,6 +570,13 @@ engine_add_test_executable(engine_unit_asset_identification_copies
     engine_content
 )
 
+engine_add_test_executable(engine_unit_line_record
+    SOURCES
+    line_record_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_known_identities
     SOURCES
     known_identities_test.cpp

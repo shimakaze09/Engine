@@ -7,6 +7,8 @@
 // - a malformed sidecar on the way fails the resolution at the defaults;
 // - the write time watched for reloads follows every sidecar consulted,
 //   and import_settings_write_time every one that could matter;
+// - import_settings_signature changes with each of those, one that goes and
+//   one that an older takes the place of included (#150);
 // - a folder that gains or loses a project document is re-examined, though
 //   the answer for an unchanged folder is remembered.
 
@@ -227,6 +229,61 @@ void check_watched_write_time() {
                 "nothing below the project root to watch reads 0");
 }
 
+/// Writes "{}" to the sidecar at `path`, as last written `hours` from now.
+bool write_dated(const std::string &path, int hours) {
+  if (!write_text(path, "{}")) {
+    return false;
+  }
+  std::error_code ec{};
+  std::filesystem::last_write_time(
+      path,
+      std::filesystem::file_time_type::clock::now() + std::chrono::hours(hours),
+      ec);
+  return !ec;
+}
+
+void check_signature() {
+  const std::string play = base_path("project/assets/art/ui/icons/play.png");
+  const std::string icons = base_path("project/assets/art/ui/icons");
+  const auto of_play = [&play] {
+    return ct::import_settings_signature(play.c_str());
+  };
+  const auto of_icons = [&icons] {
+    return ct::import_settings_signature(icons.c_str());
+  };
+  const std::uint64_t first = of_play();
+  const std::uint64_t folder = of_icons();
+  g_tests.check((first != 0U) && (of_play() == first) && (folder != first),
+                "an asset's settings have a number that stays the same, and "
+                "its folder's have another");
+  g_tests.check(write_dated(play + ".meta", 3) && (of_play() != first) &&
+                    (of_icons() == folder),
+                "an edit to the asset's own shows for it alone");
+
+  const std::string art = base_path("project/assets/art.meta");
+  const std::uint64_t before = of_play();
+  g_tests.check(write_dated(art, 5) && (of_play() != before) &&
+                    (of_icons() != folder),
+                "one to a folder further up shows for all below");
+  const std::uint64_t newer = of_play();
+  g_tests.check(write_dated(art, -5) && (of_play() != newer),
+                "so does an older one in its place, which no newest time "
+                "tells");
+  const std::uint64_t older = of_play();
+  std::error_code ec{};
+  g_tests.check(std::filesystem::remove(art, ec) && (of_play() != older),
+                "and so does one that goes");
+
+  // What lies beside the project root applies to nothing in it.
+  const std::uint64_t inside = of_play();
+  g_tests.check(write_dated(base_path("project.meta"), 7) &&
+                    (of_play() == inside),
+                "one beside the project does not");
+  g_tests.check((ct::import_settings_signature("") == 0U) &&
+                    (ct::import_settings_signature(nullptr) == 0U),
+                "without a path there is none");
+}
+
 /// Moves `directory`'s write time to `hours` from now: creating or deleting
 /// a file moves it too, but the filesystem clock may be too coarse for two
 /// steps of one test to land on different ticks.
@@ -291,6 +348,7 @@ int main() {
     check_inheritance();
     check_failures_and_write_time();
     check_watched_write_time();
+    check_signature();
     check_project_root_change();
   }
   std::filesystem::remove_all(kBase, ec);

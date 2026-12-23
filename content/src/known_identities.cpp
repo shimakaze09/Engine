@@ -1,6 +1,5 @@
 // Implements the record of a project's identities, declared in
-// known_identities.h: a line of text for each path, below one that says which
-// version of the record it is and how many lines follow.
+// known_identities.h, as a record of lines (line_record.h), one for each path.
 
 #include "engine/content/known_identities.h"
 
@@ -10,30 +9,15 @@
 #include <string_view>
 #include <utility>
 
-#include "engine/core/atomic_file.h"
-#include "engine/core/file_read.h"
+#include "engine/content/line_record.h"
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
-#include "engine/core/nothrow_buffer.h"
-#include "engine/core/text_parse.h"
 
 namespace engine::content {
 namespace {
 
-/// What the first line starts with, the version included; the count follows.
-constexpr std::string_view kHeader = "engine.identities 1 ";
-
-/// Takes the next line off `rest`, without its end; nothing when no whole line
-/// is left.
-std::optional<std::string_view> take_line(std::string_view *rest) noexcept {
-  const std::size_t end = rest->find('\n');
-  if (end == std::string_view::npos) {
-    return std::nullopt;
-  }
-  const std::string_view line = rest->substr(0U, end);
-  rest->remove_prefix(end + 1U);
-  return line;
-}
+/// The record's title, its version included.
+constexpr std::string_view kTitle = "engine.identities 1";
 
 /// Reads "<GUID> <signature, 16 hex digits> <path>".
 bool parse_identity(std::string_view line, KnownIdentity *out) {
@@ -51,28 +35,20 @@ bool parse_identity(std::string_view line, KnownIdentity *out) {
                              &out->signature);
 }
 
-/// The identities `text` holds; nothing unless it is one whole record.
-std::optional<KnownIdentities> parse_record(std::string_view text) {
-  const std::optional<std::string_view> header = take_line(&text);
-  std::int64_t count = 0;
-  if (!header.has_value() || !header->starts_with(kHeader) ||
-      !core::parse_int64_token(
-          std::string(header->substr(kHeader.size())).c_str(), &count)) {
-    return std::nullopt;
-  }
+/// The identities that `lines` name; nothing unless each names one, in the
+/// order of KnownIdentities.
+std::optional<KnownIdentities>
+parse_identities(const std::vector<std::string> &lines) {
   KnownIdentities known{};
-  while (!text.empty()) {
-    const std::optional<std::string_view> line = take_line(&text);
+  for (const std::string &line : lines) {
     KnownIdentity identity{};
-    if (!line.has_value() || !parse_identity(*line, &identity) ||
+    if (!parse_identity(line, &identity) ||
         (!known.empty() && !(known.back().path < identity.path))) {
       return std::nullopt;
     }
     known.push_back(std::move(identity));
   }
-  return (static_cast<std::uint64_t>(count) == known.size())
-             ? std::optional(std::move(known))
-             : std::nullopt;
+  return known;
 }
 
 } // namespace
@@ -95,16 +71,10 @@ void sort_known_identities(KnownIdentities *known) {
 }
 
 KnownIdentities read_known_identities(const char *osPath) {
-  core::NothrowBuffer<char> text{};
-  std::size_t size = 0U;
-  const core::FileReadResult read = core::read_whole_file(osPath, &text, &size);
-  if (read == core::FileReadResult::Absent) {
-    return {};
-  }
-  std::optional<KnownIdentities> known{};
-  if (read == core::FileReadResult::Ok) {
-    known = parse_record(std::string_view(text.data(), size));
-  }
+  const std::optional<std::vector<std::string>> lines =
+      read_line_record(osPath, kTitle);
+  std::optional<KnownIdentities> known =
+      lines.has_value() ? parse_identities(*lines) : std::nullopt;
   if (!known.has_value()) {
     core::log_path_diagnostic(
         core::LogLevel::Warning, "assets", osPath,
@@ -116,8 +86,8 @@ KnownIdentities read_known_identities(const char *osPath) {
 }
 
 bool write_known_identities(const char *osPath, const KnownIdentities &known) {
-  std::string lines{};
-  std::size_t count = 0U;
+  std::vector<std::string> lines{};
+  lines.reserve(known.size());
   for (const KnownIdentity &identity : known) {
     char guid[kAssetGuidTextLength + 1U] = {};
     if (identity.path.empty() ||
@@ -126,14 +96,11 @@ bool write_known_identities(const char *osPath, const KnownIdentities &known) {
         !format_asset_guid(identity.guid, guid, sizeof(guid))) {
       continue;
     }
-    lines.append(guid).append(" ");
-    lines.append(core::hex_u64(identity.signature).text).append(" ");
-    lines.append(identity.path).append("\n");
-    ++count;
+    lines.push_back(std::string(guid) + " " +
+                    core::hex_u64(identity.signature).text + " " +
+                    identity.path);
   }
-  const std::string text =
-      std::string(kHeader) + std::to_string(count) + "\n" + lines;
-  return core::atomic_write_file(osPath, text.data(), text.size());
+  return write_line_record(osPath, kTitle, lines);
 }
 
 } // namespace engine::content

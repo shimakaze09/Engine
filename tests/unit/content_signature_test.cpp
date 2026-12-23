@@ -5,7 +5,9 @@
 // nothing for a folder that is not there, and one for a folder with another
 // in it that cannot be read; whoever writes a file knows what it adds. A
 // file's, and that of one folder's files of one kind, change with those files
-// and nothing else.
+// and nothing else. Those of a cook tell what it read from what it made, and
+// change with every file that its stamp says it had to do with, one that was
+// not there included (#150).
 
 #include <chrono>
 #include <cstdint>
@@ -214,6 +216,120 @@ void test_the_files_of_one_folder() {
                 "without a folder or a kind there is none");
 }
 
+constexpr const char *kMesh = "content_signature_root/kit/crate.mesh";
+
+/// Writes what the cook of kit/crate.gltf left: it read a buffer, an image of
+/// another folder and one that was missing, made a mesh, its hull and its
+/// picture, and kept from making a material where another asset is.
+bool write_cook() {
+  const fs::path kit = fs::path(kRoot) / "kit";
+  return write_file(kit / "crate.mesh.cookstamp",
+                    "SCHEMA 5\n"
+                    "DEP_HASH 0123456789abcdef crate.bin\n"
+                    "DEP_HASH 0123456789abcdef ../art/wood.png\r\n"
+                    "DEP_HASH 0000000000000000 later.png\n"
+                    "OUTPUT 0123456789abcdef crate.mesh\n"
+                    "OUTPUT 0123456789abcdef crate.mesh.hull\n"
+                    "OUTPUT 0123456789abcdef .thumbnails/crate.mesh.png\n"
+                    "ASSET 0123456789abcdef crate.mesh\n"
+                    "BLOCKED 11111111-2222-33ff-4444-555566667777 "
+                    "crate.Oak.mat\n"
+                    "LATER 0123456789abcdef other.txt\n") &&
+         write_file(kit / "crate.gltf", "{}") &&
+         write_file(kit / "crate.bin", "bin") &&
+         write_file(fs::path(kRoot) / "art" / "wood.png", "png") &&
+         write_file(kit / "crate.mesh", "mesh") &&
+         write_file(kit / "crate.mesh.hull", "hull") &&
+         write_file(kit / ".thumbnails" / "crate.mesh.png", "png") &&
+         write_file(kit / "crate.Oak.mat", "{}") &&
+         write_file(kit / "crate.Oak.mat.meta", "{}") &&
+         write_file(kit / "other.txt", "other");
+}
+
+enum class Shows { Nowhere, Read, Made };
+
+/// Checks which of the cook's numbers a change of the file at `relative` in the
+/// project shows in, and that both are back once it was taken back.
+void check_shows(const char *relative, Shows expected, const char *name) {
+  const fs::path file = fs::path(kRoot) / relative;
+  std::error_code ec{};
+  const bool there = fs::exists(file, ec);
+  const ct::CookedFiles before = ct::cooked_files_signature(kMesh);
+  const fs::path aside = fs::path(kRoot) / "aside";
+  g_tests.check((!there || rename_file(file, aside)) &&
+                    write_file(file, "another size"),
+                "the file could be written");
+  const ct::CookedFiles after = ct::cooked_files_signature(kMesh);
+  g_tests.check(((after.read != before.read) == (expected == Shows::Read)) &&
+                    ((after.made != before.made) == (expected == Shows::Made)),
+                name);
+  g_tests.check(remove_file(file) && (!there || rename_file(aside, file)),
+                "it could be put back");
+  const ct::CookedFiles back = ct::cooked_files_signature(kMesh);
+  g_tests.check((back.read == before.read) && (back.made == before.made),
+                "and then both numbers are what they were");
+}
+
+void test_the_files_of_a_cook() {
+  g_tests.check(write_cook(), "a cook could be written");
+  check_shows("kit/crate.bin", Shows::Read, "a file it read shows");
+  check_shows("art/wood.png", Shows::Read, "one of another folder does");
+  check_shows("kit/later.png", Shows::Read, "one that was missing does");
+  check_shows("kit/crate.mesh", Shows::Made, "what it made shows apart");
+  check_shows("kit/crate.mesh.hull", Shows::Made, "every file of it");
+  check_shows("kit/.thumbnails/crate.mesh.png", Shows::Made, "the picture too");
+  check_shows("kit/crate.mesh.cookjournal", Shows::Made,
+              "a cook that was cut short does");
+  check_shows("kit/crate.Oak.mat", Shows::Made,
+              "so does what kept it from making a file");
+  check_shows("kit/crate.Oak.mat.meta", Shows::Made,
+              "and the identity of that");
+  check_shows("kit/crate.gltf", Shows::Nowhere,
+              "the source itself is not among them");
+  check_shows("kit/other.txt", Shows::Nowhere,
+              "nor is what a line of no known kind names");
+}
+
+void test_a_cook_by_its_path() {
+  const ct::CookedFiles cook = ct::cooked_files_signature(kMesh);
+  const ct::CookedFiles spelled =
+      ct::cooked_files_signature("./content_signature_root/art/../kit/"
+                                 "crate.mesh");
+  g_tests.check((spelled.read == cook.read) && (spelled.made == cook.made),
+                "a cook's numbers do not go by how its folder is spelled");
+  const fs::path wood = fs::path(kRoot) / "art" / "wood.png";
+  const fs::path bin = fs::path(kRoot) / "kit" / "crate.bin";
+  const fs::path aside = fs::path(kRoot) / "aside";
+  g_tests.check(write_file(wood, "wood", Later(4)), "a file it read changes");
+  const std::uint64_t changed = ct::cooked_files_signature(kMesh).read;
+  g_tests.check(rename_file(wood, aside) && rename_file(bin, wood) &&
+                    rename_file(aside, bin) &&
+                    (ct::cooked_files_signature(kMesh).read != changed),
+                "two of them that change places show");
+  g_tests.check(write_file(wood, "png") && write_file(bin, "bin") &&
+                    (ct::cooked_files_signature(kMesh).read == cook.read),
+                "until they are as they were");
+}
+
+void test_without_a_cook() {
+  const ct::CookedFiles none = ct::cooked_files_signature(
+      (fs::path(kRoot) / "kit" / "none.mesh").string().c_str());
+  g_tests.check((none.read == 0U) && (none.made != 0U),
+                "a cook without a stamp read nothing that is known");
+  g_tests.check(
+      write_file(fs::path(kRoot) / "kit" / "none.mesh.cookstamp",
+                 "SCHEMA 5\n") &&
+          (ct::cooked_files_signature(
+               (fs::path(kRoot) / "kit" / "none.mesh").string().c_str())
+               .made != none.made),
+      "and shows once it has one");
+  const ct::CookedFiles nowhere = ct::cooked_files_signature("");
+  const ct::CookedFiles null = ct::cooked_files_signature(nullptr);
+  g_tests.check((nowhere.read == 0U) && (nowhere.made == 0U) &&
+                    (null.read == 0U) && (null.made == 0U),
+                "without a path there are none");
+}
+
 void test_an_unreadable_folder_is_left_out() {
   const engine::tests::UnreadableFolder deep(kRoot, "gem.png");
   if (!deep.made) {
@@ -252,6 +368,9 @@ int main() {
   test_what_is_hidden_does_not_show();
   test_one_file();
   test_the_files_of_one_folder();
+  test_the_files_of_a_cook();
+  test_a_cook_by_its_path();
+  test_without_a_cook();
   test_an_unreadable_folder_is_left_out();
   test_a_folder_that_is_not_there();
   clear();

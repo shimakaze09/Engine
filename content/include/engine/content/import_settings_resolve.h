@@ -71,4 +71,9 @@ bool resolve_import_settings(const char *assetOsPath,
 /// exists.
 std::int64_t import_settings_write_time(const char *assetOsPath) noexcept;
 
+/// One number for the same sidecars of the asset or folder at `osPath`, by the
+/// size and time of each (file_signature): unlike the newest time it is
+/// another one too when a sidecar goes, or comes back as an older one.
+std::uint64_t import_settings_signature(const char *osPath) noexcept;
+
 } // namespace engine::content

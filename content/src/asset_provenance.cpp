@@ -28,6 +28,8 @@
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 
+#include "cook_stamp_lines.h"
+
 namespace engine::content {
 namespace {
 
@@ -74,26 +76,15 @@ void record(ProvenanceIndex *index, ProvenanceIndex::Entry entry) noexcept {
   index->entries.push_back(std::move(entry));
 }
 
-/// The next line of the stamp text, advancing `cursor`.
-std::string next_line(const char *&cursor, const char *end) {
-  const char *lineEnd = static_cast<const char *>(
-      std::memchr(cursor, '\n', static_cast<std::size_t>(end - cursor)));
-  const char *const stop = (lineEnd != nullptr) ? lineEnd : end;
-  std::string line(cursor, static_cast<std::size_t>(stop - cursor));
-  cursor = (lineEnd != nullptr) ? (lineEnd + 1) : end;
-  if (!line.empty() && (line.back() == '\r')) {
-    line.pop_back();
-  }
-  return line;
-}
-
 /// Takes the identity of the cook's source from `line`, a stamp's, nil when it
 /// does not parse; false, with `guid` as it was, for any other line.
-bool take_source_guid(const std::string &line, AssetGuid *guid) noexcept {
-  if (line.compare(0U, 12U, "SOURCE_GUID ") != 0) {
+bool take_source_guid(std::string_view line, AssetGuid *guid) {
+  constexpr std::string_view kKey = "SOURCE_GUID ";
+  if (!line.starts_with(kKey)) {
     return false;
   }
-  static_cast<void>(parse_asset_guid(line.c_str() + 12U, guid));
+  static_cast<void>(
+      parse_asset_guid(std::string(line.substr(kKey.size())).c_str(), guid));
   return true;
 }
 
@@ -124,26 +115,19 @@ std::string rebase_onto_root(const StampPlace &stamp, const std::string &path,
   return generic;
 }
 
-/// Appends the files the stamp's DEP_HASH lines name, as the catalog names
-/// them under the root's mount prefix; none without one.
-DependencyRun read_dependencies(const char *text, std::size_t size,
-                                const StampPlace &stamp, const IndexRoot &root,
-                                ProvenanceIndex *index) {
+/// Appends the files that the DEP_HASH lines of the stamp `text` name, as the
+/// catalog names them under the root's mount prefix; none without one.
+DependencyRun read_dependencies(std::string_view text, const StampPlace &stamp,
+                                const IndexRoot &root, ProvenanceIndex *index) {
   DependencyRun run{static_cast<std::uint32_t>(index->dependencies.size()), 0U};
   if ((root.mountPrefix == nullptr) || (root.mountPrefix[0] == '\0')) {
     return run;
   }
-  const char *cursor = text;
-  const char *const end = text + size;
-  while (cursor < end) {
-    // "DEP_HASH <16 hex content hash> <path relative to the stamp>".
-    const std::string line = next_line(cursor, end);
-    if ((line.compare(0U, 9U, "DEP_HASH ") != 0) || (line.size() < 27U) ||
-        (line[25U] != ' ')) {
-      continue;
-    }
+  while (!text.empty()) {
+    const std::string_view path =
+        stamped_file(take_stamp_line(&text), "DEP_HASH").path;
     const std::string relative =
-        rebase_onto_root(stamp, line.substr(26U), root);
+        rebase_onto_root(stamp, std::string(path), root);
     if (relative.empty()) {
       continue;
     }
@@ -166,21 +150,21 @@ struct StampedAsset final {
 
 /// The outputs the ASSET lines of the stamp `text` give an identity. One
 /// before a readable SOURCE_GUID names no producer, so it gives none.
-std::vector<StampedAsset> read_assets(const char *text, std::size_t size) {
+std::vector<StampedAsset> read_assets(std::string_view text) {
   std::vector<StampedAsset> assets{};
   AssetGuid source{};
-  const char *cursor = text;
-  const char *const end = text + size;
-  while (cursor < end) {
-    // "ASSET <16 hex local id> <path relative to the stamp>".
-    const std::string line = next_line(cursor, end);
+  while (!text.empty()) {
+    const std::string_view line = take_stamp_line(&text);
+    if (take_source_guid(line, &source) || !asset_guid_is_valid(source)) {
+      continue;
+    }
+    const StampedFile asset = stamped_file(line, "ASSET");
     std::uint64_t localId = 0U;
-    if (!take_source_guid(line, &source) && asset_guid_is_valid(source) &&
-        (line.compare(0U, 6U, "ASSET ") == 0) && (line.size() >= 24U) &&
-        parse_asset_local_id(line.c_str() + 6U, 16U, &localId) &&
-        (line[22U] == ' ')) {
+    if (!asset.path.empty() &&
+        parse_asset_local_id(asset.value.data(), asset.value.size(),
+                             &localId)) {
       assets.push_back(
-          StampedAsset{AssetRef{source, localId}, line.substr(23U)});
+          StampedAsset{AssetRef{source, localId}, std::string(asset.path)});
     }
   }
   return assets;
@@ -192,28 +176,27 @@ std::vector<StampedAsset> read_assets(const char *text, std::size_t size) {
 bool read_stamp(const std::filesystem::path &stampPath,
                 const std::filesystem::path &folder, const IndexRoot &root,
                 ProvenanceIndex *index, StampedSet *out) noexcept {
-  core::NothrowBuffer<char> text{};
+  core::NothrowBuffer<char> bytes{};
   std::size_t size = 0U;
-  if (core::read_whole_file(stampPath.string().c_str(), &text, &size) !=
+  if (core::read_whole_file(stampPath.string().c_str(), &bytes, &size) !=
       core::FileReadResult::Ok) {
     return false;
   }
+  const std::string_view text(bytes.data(), size);
 
   // Paths are recorded relative to the stamp's own directory, so they
   // are rebased onto the index's root here.
   const StampPlace stamp{stampPath.parent_path(), folder};
   // Every output of the cook shares the files it read; read them first,
   // since the stamp lists them before or after its outputs as it likes.
-  const DependencyRun run =
-      read_dependencies(text.data(), size, stamp, root, index);
+  const DependencyRun run = read_dependencies(text, stamp, root, index);
 
   const std::string output = stampPath.stem().string();
-  const StampedNames names(stampPath.parent_path() / output,
-                           std::string_view(text.data(), size));
+  const StampedNames names(stampPath.parent_path() / output, text);
   out->folder = folder.generic_string();
   out->first = index->entries.size();
   out->renamed = names.renamed();
-  for (const StampedAsset &asset : read_assets(text.data(), size)) {
+  for (const StampedAsset &asset : read_assets(text)) {
     if (core::equals_ignoring_case(names.now(asset.path).c_str(),
                                    output.c_str())) {
       out->primary = asset.ref;
@@ -555,16 +538,15 @@ AssetRef provenance_for_output(const ProvenanceIndex &index,
 }
 
 AssetGuid cook_stamp_source(const char *stampOsPath) noexcept {
-  core::NothrowBuffer<char> text{};
+  core::NothrowBuffer<char> bytes{};
   std::size_t size = 0U;
   AssetGuid guid{};
-  if (core::read_whole_file(stampOsPath, &text, &size) !=
+  if (core::read_whole_file(stampOsPath, &bytes, &size) !=
       core::FileReadResult::Ok) {
     return guid;
   }
-  const char *cursor = text.data();
-  const char *const end = cursor + size;
-  while ((cursor < end) && !take_source_guid(next_line(cursor, end), &guid)) {
+  std::string_view text(bytes.data(), size);
+  while (!text.empty() && !take_source_guid(take_stamp_line(&text), &guid)) {
   }
   return guid;
 }

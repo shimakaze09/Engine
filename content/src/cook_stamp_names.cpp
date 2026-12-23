@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
-#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -17,36 +16,19 @@
 #include "engine/content/asset_type_table.h"
 #include "engine/content/cook_contract.h"
 #include "engine/core/file_read.h"
-#include "engine/core/hash.h"
 #include "engine/core/nothrow_buffer.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 
+#include "cook_stamp_lines.h"
+
 namespace engine::content {
 namespace {
 
-/// Cuts the next line off the front of `text`, its line end left out.
-std::string_view take_line(std::string_view *text) noexcept {
-  const std::size_t end = std::min(text->find('\n'), text->size());
-  std::string_view line = text->substr(0U, end);
-  text->remove_prefix(std::min(end + 1U, text->size()));
-  if (line.ends_with('\r')) {
-    line.remove_suffix(1U);
-  }
-  return line;
-}
-
-/// The path of the output `line` lists, "OUTPUT <16 hex digits> <path>" or
-/// "ASSET <16 hex digits> <path>"; empty for any other line.
+/// The path of the output `line` lists; empty for any other line.
 std::string_view listed_output(std::string_view line) noexcept {
-  for (const std::string_view key : {"OUTPUT ", "ASSET "}) {
-    const std::size_t pathAt = key.size() + core::kHexU64Digits + 1U;
-    if (line.starts_with(key) && (line.size() > pathAt) &&
-        (line[pathAt - 1U] == ' ')) {
-      return line.substr(pathAt);
-    }
-  }
-  return {};
+  const std::string_view output = stamped_file(line, "OUTPUT").path;
+  return output.empty() ? stamped_file(line, "ASSET").path : output;
 }
 
 /// Where the file name of `path`, whose separators are '/', begins.
@@ -69,7 +51,7 @@ std::string_view primary_output(std::string_view stampText,
                                 std::string_view suffix) noexcept {
   std::string_view primary{};
   while (!stampText.empty()) {
-    const std::string_view path = listed_output(take_line(&stampText));
+    const std::string_view path = listed_output(take_stamp_line(&stampText));
     if (path.ends_with(suffix) && (file_name_at(path) == 0U) &&
         (primary.empty() || (path.size() < primary.size()))) {
       primary = path;
@@ -83,7 +65,7 @@ std::string_view primary_output(std::string_view stampText,
 bool all_named_after(std::string_view stem,
                      std::string_view stampText) noexcept {
   while (!stampText.empty()) {
-    const std::string_view path = listed_output(take_line(&stampText));
+    const std::string_view path = listed_output(take_stamp_line(&stampText));
     if (!path.empty() &&
         cooked_sub_name(stem, path.substr(file_name_at(path))).empty()) {
       return false;
