@@ -237,11 +237,14 @@ bool resolve_listed(ListedShadowProgram &listed, const RenderDevice *dev,
   return ok;
 }
 
-/// An INSTANCE_LIST variant, loaded where its family came up; without it
-/// a GPU instance set's casters draw as draw commands into that family's
-/// maps.
+/// An INSTANCE_LIST variant, loaded where its family came up and the device
+/// draws from the lists its culls write; without it a GPU instance set's
+/// casters draw as draw commands into that family's maps.
 void load_listed(ListedShadowProgram &listed, const RenderDevice *dev,
                  const ListedVariant &variant) noexcept {
+  if (!dev->caps.drawIndirect) {
+    return;
+  }
   const ShaderDefine listDefine{"INSTANCE_LIST", "1"};
   listed.shader = load_configured_shader_variant(
       variant.vertex, variant.fragment, &listDefine, 1U);
