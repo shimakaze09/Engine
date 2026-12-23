@@ -14,16 +14,17 @@
 #include "engine/renderer/camera.h"
 #include "engine/renderer/command_buffer_builder.h"
 #include "engine/renderer/device_conventions.h"
-#include "engine/renderer/environment_lighting.h"
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/program_parameters.h"
 #include "engine/renderer/reflection_probes.h"
 #include "engine/renderer/render_settings.h"
+#include "engine/renderer/render_view.h"
 #include "engine/renderer/renderer_frame_stats.h"
 #include "engine/renderer/scene_capture.h"
 #include "engine/renderer/scene_lights.h"
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
+#include "engine/renderer/texture_loader.h"
 #include "frame_pass.h"
 
 namespace engine::renderer {

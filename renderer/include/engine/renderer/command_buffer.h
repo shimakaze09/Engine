@@ -16,7 +16,6 @@
 #include "engine/renderer/command_buffer_builder.h"
 #include "engine/renderer/decal_draw.h"
 #include "engine/renderer/device_conventions.h"
-#include "engine/renderer/environment_lighting.h"
 #include "engine/renderer/instance_set.h"
 #include "engine/renderer/material.h"
 #include "engine/renderer/particle_draw.h"

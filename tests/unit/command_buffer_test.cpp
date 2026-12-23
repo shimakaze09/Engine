@@ -464,74 +464,6 @@ int check_shutdown_resets_public_renderer_state() {
   return 0;
 }
 
-int check_environment_texture_getters() {
-  engine::core::shutdown_cvars();
-  if (!engine::core::initialize_cvars()) {
-    return 41;
-  }
-  if (!engine::core::cvar_register_string("r_sky_model", "cubemap", "sky")) {
-    engine::core::shutdown_cvars();
-    return 42;
-  }
-  if (!engine::core::cvar_register_bool("r_env_prefilter", true, "prefilter")) {
-    engine::core::shutdown_cvars();
-    return 43;
-  }
-  if (!engine::core::cvar_register_bool("r_env_irradiance", true,
-                                        "irradiance")) {
-    engine::core::shutdown_cvars();
-    return 44;
-  }
-  if (!engine::core::cvar_register_bool("r_env_brdf_lut", true, "brdf")) {
-    engine::core::shutdown_cvars();
-    return 45;
-  }
-
-  if (engine::renderer::get_prefiltered_environment_texture() !=
-      engine::renderer::kInvalidDeviceTexture) {
-    engine::core::shutdown_cvars();
-    return 46;
-  }
-  if (engine::renderer::get_irradiance_environment_texture() !=
-      engine::renderer::kInvalidDeviceTexture) {
-    engine::core::shutdown_cvars();
-    return 47;
-  }
-  if (engine::renderer::get_brdf_lut_texture() !=
-      engine::renderer::kInvalidDeviceTexture) {
-    engine::core::shutdown_cvars();
-    return 48;
-  }
-
-  if (!engine::core::cvar_set_string("r_sky_model", "none")) {
-    engine::core::shutdown_cvars();
-    return 49;
-  }
-  if (engine::renderer::get_prefiltered_environment_texture() !=
-      engine::renderer::kInvalidDeviceTexture) {
-    engine::core::shutdown_cvars();
-    return 50;
-  }
-  if (engine::renderer::get_irradiance_environment_texture() !=
-      engine::renderer::kInvalidDeviceTexture) {
-    engine::core::shutdown_cvars();
-    return 51;
-  }
-
-  if (!engine::core::cvar_set_bool("r_env_brdf_lut", false)) {
-    engine::core::shutdown_cvars();
-    return 52;
-  }
-  if (engine::renderer::get_brdf_lut_texture() !=
-      engine::renderer::kInvalidDeviceTexture) {
-    engine::core::shutdown_cvars();
-    return 53;
-  }
-
-  engine::core::shutdown_cvars();
-  return 0;
-}
-
 /// The flush's IBL reads (the bake sizes and the three enable gates) go
 /// through the backend's handle references: once resolved, repeated
 /// steady-state reads scan no name, a set by name is seen by the next read,
@@ -558,8 +490,7 @@ int check_environment_cvars_handle_gated() {
   engine::renderer::BackendState &backend = engine::renderer::backend_state();
   backend = engine::renderer::BackendState{};
 
-  // First reads resolve the references; the getters' textures stay
-  // invalid because nothing was baked.
+  // First reads resolve the references.
   ReflectionProbeBakeSettings settings =
       engine::renderer::cvar_reflection_probe_bake_settings(backend.cvars);
   if ((settings.prefilteredFaceSize != 128U) ||
@@ -568,15 +499,13 @@ int check_environment_cvars_handle_gated() {
     engine::core::shutdown_cvars();
     return 162;
   }
-  static constexpr engine::renderer::DeviceTextureHandle kNoTexture{};
-  auto getters_invalid = []() {
-    return (engine::renderer::get_prefiltered_environment_texture() ==
-            kNoTexture) &&
-           (engine::renderer::get_irradiance_environment_texture() ==
-            kNoTexture) &&
-           (engine::renderer::get_brdf_lut_texture() == kNoTexture);
+  // The gates as each bake asks for them (command_buffer_ibl.cpp).
+  const auto gates_open = [&backend]() {
+    return backend.cvars.envPrefilter.get_bool(true) &&
+           backend.cvars.envIrradiance.get_bool(true) &&
+           backend.cvars.envBrdfLut.get_bool(true);
   };
-  if (!getters_invalid()) {
+  if (!gates_open()) {
     engine::core::shutdown_cvars();
     return 163;
   }
@@ -586,7 +515,7 @@ int check_environment_cvars_handle_gated() {
   for (int i = 0; i < 100; ++i) {
     settings =
         engine::renderer::cvar_reflection_probe_bake_settings(backend.cvars);
-    if ((settings.prefilteredFaceSize != 128U) || !getters_invalid()) {
+    if ((settings.prefilteredFaceSize != 128U) || !gates_open()) {
       engine::core::shutdown_cvars();
       return 164;
     }
@@ -596,9 +525,8 @@ int check_environment_cvars_handle_gated() {
     return 165;
   }
 
-  // Live tuning: a set by name is seen by the next read (the size through
-  // the settings, the gate through the getter, which now refuses even
-  // though the sky model still selects the cubemap path).
+  // Live tuning: a set by name is seen by the next read, a size's and a
+  // gate's alike.
   if (!engine::core::cvar_set_int("r_env_prefilter_size", 64) ||
       !engine::core::cvar_set_int("r_env_irradiance_size", 16) ||
       !engine::core::cvar_set_bool("r_env_brdf_lut", false)) {
@@ -609,7 +537,7 @@ int check_environment_cvars_handle_gated() {
       engine::renderer::cvar_reflection_probe_bake_settings(backend.cvars);
   if ((settings.prefilteredFaceSize != 64U) ||
       (settings.irradianceFaceSize != 16U) ||
-      (engine::renderer::get_brdf_lut_texture() != kNoTexture)) {
+      backend.cvars.envBrdfLut.get_bool(true)) {
     engine::core::shutdown_cvars();
     return 167;
   }
@@ -622,7 +550,7 @@ int check_environment_cvars_handle_gated() {
   if ((settings.prefilteredFaceSize != 128U) ||
       (settings.prefilteredMipLevels != 5U) ||
       (settings.irradianceFaceSize != 32U) || (settings.brdfLutSize != 512U) ||
-      !getters_invalid()) {
+      !gates_open()) {
     backend = engine::renderer::BackendState{};
     return 168;
   }
@@ -650,17 +578,6 @@ int check_reflection_probe_bake_settings() {
   }
   if (normalized.brdfLutSize != 512U) {
     return 64;
-  }
-
-  const engine::renderer::ReflectionProbeBakeResult inactive =
-      engine::renderer::bake_reflection_probe(
-          engine::renderer::ReflectionProbeBakeRequest{});
-  constexpr engine::renderer::DeviceTextureHandle kNoTexture{};
-  if (inactive.baked || (inactive.sourceCubemapTexture != kNoTexture) ||
-      (inactive.prefilteredEnvironmentTexture != kNoTexture) ||
-      (inactive.irradianceEnvironmentTexture != kNoTexture) ||
-      (inactive.brdfLutTexture != kNoTexture)) {
-    return 65;
   }
 
   return 0;
@@ -1177,10 +1094,6 @@ int main() {
     return result;
   }
   result = check_shutdown_resets_public_renderer_state();
-  if (result != 0) {
-    return result;
-  }
-  result = check_environment_texture_getters();
   if (result != 0) {
     return result;
   }

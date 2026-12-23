@@ -1,7 +1,7 @@
 // Implements the IBL bake path for the renderer backend: prefiltered
 // specular environment, diffuse irradiance convolution, and the split-sum
-// BRDF LUT, plus the public reflection-probe bake entry points.
-// Split out of command_buffer.cpp (REVIEW_FINDINGS A1).
+// BRDF LUT, which the sky's environment and every reflection probe bake
+// through.
 
 #include "command_buffer_ibl.h"
 #include "pass_target.h"
@@ -26,7 +26,6 @@
 #include "engine/math/transform.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/device_conventions.h"
-#include "engine/renderer/environment_lighting.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
@@ -452,80 +451,6 @@ ensure_brdf_lut(BackendState &backend, const RenderDevice *dev,
   backend.brdfLutTexture = lutTexture;
   backend.brdfLutSize = lutSize;
   return lutTexture;
-}
-
-DeviceTextureHandle get_prefiltered_environment_texture() noexcept {
-  const BackendState &backend = backend_state();
-  if ((selected_sky_model() != SkyModel::Cubemap) ||
-      !backend.cvars.envPrefilter.get_bool(true)) {
-    return kInvalidDeviceTexture;
-  }
-  return backend.skyEnvironment.prefilteredTexture;
-}
-
-DeviceTextureHandle get_irradiance_environment_texture() noexcept {
-  const BackendState &backend = backend_state();
-  if ((selected_sky_model() != SkyModel::Cubemap) ||
-      !backend.cvars.envIrradiance.get_bool(true)) {
-    return kInvalidDeviceTexture;
-  }
-  return backend.skyEnvironment.irradianceTexture;
-}
-
-DeviceTextureHandle get_brdf_lut_texture() noexcept {
-  const BackendState &backend = backend_state();
-  if (!backend.cvars.envBrdfLut.get_bool(true)) {
-    return kInvalidDeviceTexture;
-  }
-  return backend.brdfLutTexture;
-}
-
-ReflectionProbeBakeResult
-bake_reflection_probe(const ReflectionProbeBakeRequest &request) noexcept {
-  ReflectionProbeBakeResult result{};
-  result.settings = normalize_reflection_probe_bake_settings(request.settings);
-
-  if ((request.sourceCubemap == kInvalidTextureHandle) &&
-      (renderer_context().activeSkyboxTexture == kInvalidTextureHandle)) {
-    return result;
-  }
-
-  if (!initialize_backend()) {
-    return result;
-  }
-
-  BackendState &backend = backend_state();
-  const RenderDevice *dev = render_device();
-  if (dev == nullptr) {
-    return result;
-  }
-
-  const TextureHandle sourceTexture =
-      (request.sourceCubemap == kInvalidTextureHandle)
-          ? renderer_context().activeSkyboxTexture
-          : request.sourceCubemap;
-  const DeviceTextureHandle sourceCubemap =
-      (request.sourceCubemap == kInvalidTextureHandle)
-          ? active_skybox_device_texture(backend)
-          : texture_device_handle(request.sourceCubemap);
-  result.sourceCubemapTexture = sourceCubemap;
-  if (sourceCubemap == kInvalidDeviceTexture) {
-    return result;
-  }
-
-  IblBakeSource source{};
-  source.cubemap = sourceCubemap;
-  source.texture = sourceTexture;
-  result.prefilteredEnvironmentTexture = ensure_prefiltered_environment(
-      backend, dev, backend.skyEnvironment, source, result.settings);
-  result.irradianceEnvironmentTexture = ensure_irradiance_environment(
-      backend, dev, backend.skyEnvironment, source, result.settings);
-  result.brdfLutTexture = ensure_brdf_lut(backend, dev, result.settings);
-  result.baked =
-      (result.prefilteredEnvironmentTexture != kInvalidDeviceTexture) &&
-      (result.irradianceEnvironmentTexture != kInvalidDeviceTexture) &&
-      (result.brdfLutTexture != kInvalidDeviceTexture);
-  return result;
 }
 
 } // namespace engine::renderer

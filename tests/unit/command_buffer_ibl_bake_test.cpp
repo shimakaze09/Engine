@@ -10,7 +10,6 @@
 
 #include "command_buffer_context.h"
 #include "command_buffer_ibl.h"
-#include "command_buffer_sky.h"
 #include "engine/core/cvar.h"
 #include "engine/renderer/command_buffer.h"
 #include "engine/renderer/render_device.h"
@@ -23,18 +22,9 @@
 
 namespace engine::renderer {
 
-// Link stubs for the sibling symbols the IBL TU references; the bake
-// helpers under test never reach them.
+// Link stub for the one sibling symbol the IBL TU references; the bake
+// helpers under test never reach it.
 void destroy_shader_program(ShaderProgramHandle) noexcept {}
-SkyModel selected_sky_model() noexcept { return SkyModel::Cubemap; }
-bool initialize_backend() noexcept { return true; }
-DeviceTextureHandle
-active_skybox_device_texture(const BackendState &) noexcept {
-  return kInvalidDeviceTexture;
-}
-DeviceTextureHandle texture_device_handle(TextureHandle) noexcept {
-  return kInvalidDeviceTexture;
-}
 
 namespace {
 
@@ -309,6 +299,52 @@ void test_bakes_release_faces_together() noexcept {
   check_state_restored("the counted irradiance leaves the back buffer bound");
 }
 
+/// Runs the three bakes over one source, as the sky does each frame; true
+/// when every one gave a texture, false when none did, and a failure when
+/// they disagree.
+bool bake_all_three(BackendState &backend) noexcept {
+  const ReflectionProbeBakeSettings settings{};
+  const bool prefiltered =
+      ensure_prefiltered_environment(backend, render_device(),
+                                     backend.skyEnvironment, bake_source(3U),
+                                     settings) != kInvalidDeviceTexture;
+  const bool irradiance =
+      ensure_irradiance_environment(backend, render_device(),
+                                    backend.skyEnvironment, bake_source(3U),
+                                    settings) != kInvalidDeviceTexture;
+  const bool lut = ensure_brdf_lut(backend, render_device(), settings) !=
+                   kInvalidDeviceTexture;
+  CHECK((prefiltered == irradiance) && (irradiance == lut),
+        "the three bakes agree");
+  return prefiltered;
+}
+
+/// Each bake asks its own r_env_* switch: with all three off nothing is
+/// drawn or given out, not even a texture baked before, and turning them
+/// on by name serves the next frame.
+void test_switches_stop_the_bakes() noexcept {
+  BackendState backend = make_bake_backend();
+  constexpr const char *kSwitches[] = {"r_env_prefilter", "r_env_irradiance",
+                                       "r_env_brdf_lut"};
+  for (const char *name : kSwitches) {
+    CHECK(engine::core::cvar_register_bool(name, false, "test"),
+          "the switch is registered");
+  }
+  CHECK(!bake_all_three(backend), "nothing is given out while switched off");
+  CHECK(engine::tests::fake_log().draws == 0, "and nothing was drawn");
+  for (const char *name : kSwitches) {
+    CHECK(engine::core::cvar_set_bool(name, true), "the switch is set");
+  }
+  CHECK(bake_all_three(backend), "switched on, all three bake");
+  const int drawsOnce = engine::tests::fake_log().draws;
+  CHECK(drawsOnce > 0, "and drew");
+  for (const char *name : kSwitches) {
+    CHECK(engine::core::cvar_set_bool(name, false), "the switch is cleared");
+  }
+  CHECK(!bake_all_three(backend), "a kept bake is not given out either");
+  CHECK(engine::tests::fake_log().draws == drawsOnce, "nor drawn again");
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -323,6 +359,8 @@ int main() {
   test_bake_cache_follows_the_environment();
   test_no_bake_on_a_reset_frame();
   test_bakes_release_faces_together();
+  // Last: it registers the switches the bakes above leave at their default.
+  test_switches_stop_the_bakes();
   engine::core::shutdown_cvars();
 
   std::printf("\n%s (%d failure(s))\n",
