@@ -198,7 +198,6 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   std::snprintf(device->name, sizeof(device->name), "null");
   device->caps.draws = false;
   device->caps.instancing = true;
-  device->caps.timestampQueries = true;
   device->caps.cookedPrograms = true;
   device->caps.textureArrays = true;
   // Generous so headless tests exercise the full pass list.
@@ -210,6 +209,9 @@ void fill_null_render_device(RenderDevice *device) noexcept {
   // nothing, so the device reports none: a caller with a CPU path takes
   // it headless rather than reading results no dispatch wrote.
   device->caps.compute = false;
+  // Nor does it time anything, as the bgfx backend does not: headless
+  // stats then read "no GPU timings", not timings of zero.
+  device->caps.timestampQueries = false;
 
   device->create_buffer = &null_create_buffer;
   device->update_buffer = &null_update_buffer;
