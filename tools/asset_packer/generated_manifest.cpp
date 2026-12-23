@@ -116,8 +116,10 @@ bool generated_source_certified(const char *path, std::uint64_t contentHash,
   if (sizeError || (actualBytes != listedBytes) ||
       (contentHash != listedHash)) {
     const std::string what =
-        name + " is not as generated.manifest beside it lists it; run its "
-               "generator again, or, if you edited it, delete its entry there";
+        name + " is not as generated.manifest beside it lists it: a mixed "
+               "generation from an interrupted publish, or an edit since; run "
+               "its generator again, or, if you edited it, delete its entry "
+               "there";
     format_message(message, messageCapacity, what.c_str(), path);
     return false;
   }

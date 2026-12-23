@@ -3,7 +3,8 @@
 // manifest lists with other bytes (an interrupted generator publish) is
 // refused, an unlisted neighbour and a directory without a manifest are
 // cooked, and a torn or foreign manifest refuses everything it covers. The
-// refusal of other bytes names the file and both ways out of it.
+// refusal of other bytes names the file, both ways it can have come to them
+// and both ways out.
 
 #include "generated_manifest.h"
 
@@ -107,9 +108,11 @@ int main() {
     std::fprintf(stderr, "FAIL: a mixed generation was accepted\n");
     return 5;
   }
-  for (const std::string &part : {source, std::string("generated.manifest"),
-                                  std::string("run its generator again"),
-                                  std::string("delete its entry")}) {
+  for (const std::string &part :
+       {source, std::string("generated.manifest"),
+        std::string("interrupted publish"), std::string("or an edit since"),
+        std::string("run its generator again"),
+        std::string("delete its entry")}) {
     if (g_refusal.find(part) == std::string::npos) {
       std::fprintf(stderr, "FAIL: the refusal does not say '%s'\n",
                    part.c_str());
