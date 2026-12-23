@@ -12,6 +12,12 @@
 #endif
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
+// The same decoders as in the renderer's texture_loader.cpp: a picture that the
+// packer can shrink is one that the engine can draw.
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
+#define STBI_ONLY_TGA
+#define STBI_ONLY_HDR
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 #if defined(__clang__) || defined(__GNUC__)

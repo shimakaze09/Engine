@@ -55,8 +55,6 @@
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/world.h"
 
-#include <stb_image.h>
-
 namespace engine::editor {
 
 namespace {

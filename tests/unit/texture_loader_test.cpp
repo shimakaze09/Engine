@@ -237,31 +237,21 @@ bool write_hdr_header(const char *path, int width, int height) noexcept {
          write_test_file(path, text, static_cast<std::size_t>(written));
 }
 
-void put_u32le(unsigned char *out, std::uint32_t value) noexcept {
-  out[0] = static_cast<unsigned char>(value & 0xFFU);
-  out[1] = static_cast<unsigned char>((value >> 8U) & 0xFFU);
-  out[2] = static_cast<unsigned char>((value >> 16U) & 0xFFU);
-  out[3] = static_cast<unsigned char>((value >> 24U) & 0xFFU);
-}
-
-/// Builds a 24-bit BMP header claiming the given dimensions, plus
-/// `payloadBytes` of zero pixel data (0 = header-only hostile file).
-std::size_t build_bmp(unsigned char *out, std::size_t capacity, int width,
+/// Builds an uncompressed 24-bit TGA header claiming the given dimensions,
+/// plus `payloadBytes` of zero pixel data (0 = header-only hostile file).
+std::size_t build_tga(unsigned char *out, std::size_t capacity, int width,
                       int height, std::size_t payloadBytes) noexcept {
-  const std::size_t total = 54U + payloadBytes;
+  const std::size_t total = 18U + payloadBytes;
   if (capacity < total) {
     return 0U;
   }
   std::memset(out, 0, total);
-  out[0] = 'B';
-  out[1] = 'M';
-  put_u32le(out + 2, static_cast<std::uint32_t>(total));
-  put_u32le(out + 10, 54U); // pixel data offset
-  put_u32le(out + 14, 40U); // BITMAPINFOHEADER size
-  put_u32le(out + 18, static_cast<std::uint32_t>(width));
-  put_u32le(out + 22, static_cast<std::uint32_t>(height));
-  out[26] = 1U; // planes
-  out[28] = 24U; // bits per pixel
+  out[2] = 2U; // uncompressed true colour
+  out[12] = static_cast<unsigned char>(width & 0xFF);
+  out[13] = static_cast<unsigned char>((width >> 8) & 0xFF);
+  out[14] = static_cast<unsigned char>(height & 0xFF);
+  out[15] = static_cast<unsigned char>((height >> 8) & 0xFF);
+  out[16] = 24U; // bits per pixel
   return total;
 }
 
@@ -270,15 +260,15 @@ std::size_t build_bmp(unsigned char *out, std::size_t capacity, int width,
 /// decoded-byte totals from the header alone — reported through the
 /// decode-budget diagnostic, not a generic decode failure.
 int check_decode_budget() {
-  // Direct preflight: a real 2x2 BMP passes and reports its decoded size.
-  unsigned char bmp[128] = {};
-  const std::size_t tinySize = build_bmp(bmp, sizeof(bmp), 2, 2, 16U);
+  // Direct preflight: a real 2x2 TGA passes and reports its decoded size.
+  unsigned char tga[128] = {};
+  const std::size_t tinySize = build_tga(tga, sizeof(tga), 2, 2, 12U);
   if (tinySize == 0U) {
     return 61;
   }
   std::uint64_t decodedBytes = 0ULL;
   if (!engine::renderer::texture_decode_within_budget(
-          bmp, static_cast<int>(tinySize), false, 0, "tiny.bmp",
+          tga, static_cast<int>(tinySize), false, 0, "tiny.tga",
           &decodedBytes)) {
     return 62;
   }
@@ -309,8 +299,8 @@ int check_decode_budget() {
 
   int result = 0;
   unsigned char hostile[128] = {};
-  const std::size_t hugeBmpSize =
-      build_bmp(hostile, sizeof(hostile), 30000, 30000, 0U);
+  const std::size_t hugeTgaSize =
+      build_tga(hostile, sizeof(hostile), 30000, 30000, 0U);
 
   // Dimension cap: 20000-wide HDR header.
   if (!write_hdr_header("texture_budget_work/wide.hdr", 20000, 100)) {
@@ -336,14 +326,13 @@ int check_decode_budget() {
     }
   }
 
-  // LDR dimension cap through a hostile BMP header.
+  // LDR dimension cap through a hostile TGA header.
   g_capturedLog[0] = '\0';
   if (result == 0) {
-    if ((hugeBmpSize == 0U) ||
-        !write_test_file("texture_budget_work/huge.bmp", hostile,
-                         hugeBmpSize)) {
+    if ((hugeTgaSize == 0U) || !write_test_file("texture_budget_work/huge.tga",
+                                                hostile, hugeTgaSize)) {
       result = 74;
-    } else if (engine::renderer::load_texture("texbudget/huge.bmp") !=
+    } else if (engine::renderer::load_texture("texbudget/huge.tga") !=
                engine::renderer::kInvalidTextureHandle) {
       result = 75;
     } else if (!captured_log_contains("decode budget (dimension")) {
@@ -367,9 +356,9 @@ int check_decode_budget() {
   // then fails only at GPU-texture creation — never with a budget error).
   g_capturedLog[0] = '\0';
   if (result == 0) {
-    if (!write_test_file("texture_budget_work/tiny.bmp", bmp, tinySize)) {
+    if (!write_test_file("texture_budget_work/tiny.tga", tga, tinySize)) {
       result = 79;
-    } else if (engine::renderer::load_texture("texbudget/tiny.bmp") !=
+    } else if (engine::renderer::load_texture("texbudget/tiny.tga") !=
                engine::renderer::kInvalidTextureHandle) {
       // Headless: no device, so the load cannot fully succeed.
       result = 80;

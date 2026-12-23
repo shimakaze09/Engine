@@ -3425,6 +3425,7 @@ if(ENGINE_BUILD_TOOLS)
     engine_add_test_executable(engine_unit_thumbnail_paths
         SOURCES
         thumbnail_paths_test.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/stb_impl.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/thumbnail_generate.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/thumbnail_resample.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/mesh_cook.cpp
