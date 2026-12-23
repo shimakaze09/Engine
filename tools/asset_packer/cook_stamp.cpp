@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "engine/content/asset_type_table.h"
@@ -563,6 +564,30 @@ bool relocate_cook_stamp(
   return in.eof();
 }
 
+namespace {
+
+/// Adds to `outputs` the one the stamp of `outputPath` lists as `listed`, a
+/// path relative to the stamp, unless an asset of its own has its place.
+void add_listed_output(const char *outputPath,
+                       const engine::content::StampedNames &names,
+                       const char *listed, std::uint64_t hash,
+                       std::vector<OutputRecord> *outputs) {
+  const std::string found = names.find(listed);
+  if (found.empty()) {
+    return;
+  }
+  OutputRecord record{};
+  record.path = stamp_joined_path(outputPath, found);
+  if (names.renamed() && (found == listed)) {
+    record.renamedPath = stamp_joined_path(outputPath, names.now(listed));
+  }
+  record.hash = hash;
+  record.document = engine::content::cook_output_is_document(listed);
+  outputs->push_back(std::move(record));
+}
+
+} // namespace
+
 bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
                      std::vector<DependencyDigest> *outDependencies,
                      std::uint64_t *outImportSettingsHash,
@@ -691,11 +716,12 @@ bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
         std::fclose(file);
         return false;
       }
-      if (outOutputs != nullptr) {
+      if ((outOutputs != nullptr) && (schema >= 4U)) {
+        add_listed_output(outputPath, names, depPath,
+                          static_cast<std::uint64_t>(hash), outOutputs);
+      } else if (outOutputs != nullptr) {
         OutputRecord record{};
-        record.path = (schema >= 4U)
-                          ? stamp_joined_path(outputPath, names.now(depPath))
-                          : std::string(depPath);
+        record.path = depPath;
         record.hash = static_cast<std::uint64_t>(hash);
         record.document = engine::content::cook_output_is_document(depPath);
         outOutputs->push_back(record);
@@ -723,10 +749,6 @@ bool dependency_digests_equal(const std::vector<DependencyDigest> &a,
   return true;
 }
 
-namespace {
-
-/// Reads from the stamp of `outputPath` the local id that names that output
-/// among its source's assets; false when the stamp records it as none.
 bool recorded_local_id(const char *outputPath, std::uint64_t *localId) {
   char stampPath[512] = {};
   if (!make_cookstamp_path(outputPath, stampPath, sizeof(stampPath))) {
@@ -756,8 +778,6 @@ bool recorded_local_id(const char *outputPath, std::uint64_t *localId) {
   }
   return false;
 }
-
-} // namespace
 
 bool output_is_current(const OutputRecord &record, bool verifyHash) {
   if (!file_exists(record.path.c_str())) {

@@ -22,6 +22,12 @@
 //   before the editor has looked at the folder again, that is written under its
 //   new name and stays its author's, and another model copied in at the old
 //   name takes nothing of the first one's;
+// - one renamed there with all but a material that its author changed gets that
+//   as it is, an asset of the author's own that has the name of another stays
+//   theirs, and a second cook of the model, made by hand, does not have the
+//   editor cook it over and over;
+// - one copied beside itself, .meta and all, under another name is not cooked,
+//   and leaves the original the assets it has, until its .meta is deleted;
 // - a model copied in under the name of one that was deleted is not placed as
 //   that one, whose cooked files are still there, but imported;
 // - a model's folder copied whole, sidecars and cooked files included, leaves
@@ -37,6 +43,7 @@
 //   asks for then waits for Stop to be cooked;
 // - asset_refresh and asset_import_status say all of it to an agent.
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <initializer_list>
@@ -50,6 +57,7 @@
 #include "editor_reimport.h"
 #include "engine/runtime/world.h"
 
+#include "../cook_fixture.h"
 #include "../environment.h"
 #include "../model_files.h"
 #include "editor_import_project.h"
@@ -440,6 +448,126 @@ void check_name_of_renamed_model(engine::EnginePipeline &pipeline) {
       "and the other has files of its own");
 }
 
+/// Where the catalog has the asset `part` of the project's model at `model`;
+/// empty when it has none.
+std::string path_of(const char *model, const char *part) {
+  char path[512] = {};
+  return engine::runtime::editor_asset_display_path(
+             engine::runtime::editor_asset_id(
+                 {guid_of(model), engine::content::asset_local_id(part)}),
+             path, sizeof(path))
+             ? std::string(path)
+             : std::string{};
+}
+
+/// rename_all, but for the files `from` with one of `left` after it.
+bool rename_but_for(const std::string &folder, const std::string &from,
+                    const std::string &to,
+                    std::initializer_list<const char *> left) {
+  bool renamed = true;
+  for (const std::string &name :
+       engine::tests::files_named_after(in_project(folder.c_str()), from)) {
+    const std::string part = name.substr(from.size());
+    if (std::find(left.begin(), left.end(), part) == left.end()) {
+      renamed = move_file((folder + "/" + name).c_str(),
+                          (folder + "/" + to + part).c_str()) &&
+                renamed;
+    }
+  }
+  return renamed;
+}
+
+/// A model whose material Wood its author changed, renamed without it and
+/// without its Metal, for which a material of the author's own has the name.
+void check_renamed_in_part(engine::EnginePipeline &pipeline) {
+  using namespace engine::editor;
+  g_tests.check(copy_model_with_materials(
+                    "forge/saw", "72e4b9d0-5a1c-4f83-8d6e-3b90f7a2c145") &&
+                    write_bytes("forge/drill.Metal.mat",
+                                "{\n  \"version\": 4,\n  \"roughness\": 0.625\n"
+                                "}\n") &&
+                    come_back(pipeline),
+                "a model with materials is imported, and a material");
+  edit_roughness("forge/saw.Wood.mat", 0.375F);
+  g_tests.check(
+      save_editor_document(material_editor_document(), false) &&
+          write_bytes("forge/saw.low.mesh",
+                      read_bytes(in_project("forge/saw.mesh"))) &&
+          write_bytes("forge/saw.low.mesh.cookstamp",
+                      engine::tests::asset_stamp_text(guid_of("forge/saw.gltf"),
+                                                      {"saw.low.mesh"})) &&
+          come_back(pipeline),
+      "one of the model's is changed, and it is cooked by hand to a "
+      "second name");
+  reset_material_editor();
+  const engine::core::AssetGuid own = guid_of("forge/drill.Metal.mat");
+  g_tests.check(engine::core::asset_guid_is_valid(own),
+                "the material copied in is an asset of its own");
+
+  LogWatch errors(engine::core::LogLevel::Error, "");
+  LogWatch imported(engine::core::LogLevel::Info,
+                    "imported assets/forge/drill.gltf");
+  g_tests.check(
+      rename_but_for("forge", "saw", "drill", {".Wood.mat", ".Metal.mat"}) &&
+          come_back(pipeline),
+      "all but two of its materials is renamed");
+  g_tests.check(roughness_is("forge/drill.Wood.mat", "0.375") &&
+                    !exists("forge/saw.Wood.mat") &&
+                    (path_of("forge/drill.gltf", "Wood.mat") ==
+                     "assets/forge/drill.Wood.mat"),
+                "the changed one follows, as its author left it");
+  g_tests.check((guid_of("forge/drill.Metal.mat") == own) &&
+                    roughness_is("forge/drill.Metal.mat", "0.625") &&
+                    referable("forge/drill.Metal.mat") &&
+                    (path_of("forge/drill.gltf", "Metal.mat") !=
+                     "assets/forge/drill.Metal.mat"),
+                "the author's own is not the model's");
+  // A file a cook could read has the editor try again what it could not import.
+  g_tests.check(copy_picture("forge/tin.png") && come_back(pipeline) &&
+                    (imported.count() == 1U) && (errors.count() == 0U),
+                "it is cooked once, whatever comes beside it after, and "
+                "nothing is reported");
+}
+
+/// A model copied beside itself with its sidecar and all it was cooked to.
+void check_copied_beside(engine::EnginePipeline &pipeline) {
+  const auto original = []() {
+    return read_bytes(in_project("cast/page.mesh")) +
+           read_bytes(in_project("cast/page.prefab")) +
+           read_bytes(in_project("cast/page.Skin.mat")) +
+           read_bytes(in_project("cast/page.mesh.cookstamp"));
+  };
+  const std::string cooked = original();
+  const engine::content::AssetId id = mesh_id("cast/page.gltf");
+  LogWatch refused(engine::core::LogLevel::Error, "could not import");
+  g_tests.check(engine::tests::copy_files_named_after(in_project("cast"),
+                                                      "page", "squire") &&
+                    come_back(pipeline),
+                "a model is copied beside itself");
+  g_tests.check((refused.count() == 1U) &&
+                    refused.says("assets/cast/squire.gltf: its .meta gives it "
+                                 "the identity of assets/cast/page.gltf"),
+                "it is not imported, and the reason names both");
+  LogWatch unplaced(engine::core::LogLevel::Warning, "cannot place");
+  g_tests.check((place("cast/squire.gltf") == 0U) &&
+                    unplaced.says("the identity of assets/cast/page.gltf"),
+                "the copy is not placed as the original");
+  g_tests.check(
+      (id != 0U) && (mesh_id("cast/page.gltf") == id) &&
+          (path_of("cast/page.gltf", "mesh") == "assets/cast/page.mesh") &&
+          (path_of("cast/page.gltf", "Skin.mat") ==
+           "assets/cast/page.Skin.mat") &&
+          (original() == cooked),
+      "which has the assets and the files it had");
+  g_tests.check(remove_from_project("cast/squire.gltf.meta") &&
+                    come_back(pipeline) &&
+                    mesh_is_referable("cast/squire.gltf") &&
+                    (mesh_id("cast/squire.gltf") != id) &&
+                    (mesh_id("cast/page.gltf") == id) &&
+                    (original() == cooked) && (refused.count() == 1U),
+                "without the copied sidecar the copy is a model of its own");
+}
+
 /// Another model copied in under the name of one that was deleted, when what
 /// that one was cooked to is still there.
 void check_name_of_deleted_model(engine::EnginePipeline &pipeline) {
@@ -599,6 +727,8 @@ void check_first_run(engine::EnginePipeline &pipeline) {
   check_renamed_model(pipeline);
   check_renamed_with_its_cook(pipeline);
   check_name_of_renamed_model(pipeline);
+  check_renamed_in_part(pipeline);
+  check_copied_beside(pipeline);
   check_name_of_deleted_model(pipeline);
   check_copied_folder(pipeline);
   check_copied_sources(pipeline);

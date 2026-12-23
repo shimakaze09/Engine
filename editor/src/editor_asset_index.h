@@ -74,7 +74,9 @@ struct AssetIndexEntry final {
   /// stands for it (the model's cooked mesh); kNoAssetEntry otherwise.
   std::size_t thumbnailPart = kNoAssetEntry;
   /// For a source, whether what it was cooked to was renamed outside the
-  /// editor since (content::ProvenanceIndex::Entry::renamed).
+  /// editor since (content::ProvenanceIndex::Entry::renamed), by its primary
+  /// output: that is what the editor cooks a source to, whatever else was
+  /// cooked from it by hand.
   bool cookRenamed = false;
 };
 

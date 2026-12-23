@@ -155,6 +155,15 @@ void test_guid_hash_and_order(engine::tests::TestContext &ctx) noexcept {
             "the high half orders first");
   ctx.check(!ct::asset_guid_precedes(a, a),
             "the order is strict: nothing precedes itself");
+
+  ctx.check(ct::asset_ref_precedes({a, 9ULL}, {b, 1ULL}) &&
+                !ct::asset_ref_precedes({b, 1ULL}, {a, 9ULL}),
+            "references are ordered by their source's GUID first");
+  ctx.check(ct::asset_ref_precedes({a, 1ULL}, {a, 9ULL}) &&
+                !ct::asset_ref_precedes({a, 9ULL}, {a, 1ULL}),
+            "and those of one source by their local id");
+  ctx.check(!ct::asset_ref_precedes({a, 1ULL}, {a, 1ULL}),
+            "nor does a reference precede itself");
 }
 
 void test_path_key(engine::tests::TestContext &ctx) noexcept {

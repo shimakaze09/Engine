@@ -785,9 +785,10 @@ for one still being written or made by a cook:
 author's, or that of a cook which has not finished or whose stamp is gone, is
 one rule, `document_maker` in `asset_provenance.h`:
 `engine_unit_asset_provenance`; a cook renamed by hand with its model still
-lists the names it had, and `cook_stamp_names.h` is the one rule that tells the
-names its files and its model have now, for the catalog, the checks before a
-load and the packer alike:
+lists the names it had, and `cook_stamp_names.h` is the one rule that tells
+where its files and its model are now, a file the rename left out or whose new
+name an asset of the author's own has among them, for the catalog, the checks
+before a load and the packer alike:
 `engine_unit_cook_stamp_names`; walking a mount again adds what is new to
 the catalog, and a file that moved with its `.meta`, to another's name even,
 keeps its record and id, as does what a model was cooked to and renamed with,

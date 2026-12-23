@@ -130,44 +130,48 @@ bool is_named_after(const fs::path &output, const std::string &name) {
                                     start.c_str());
 }
 
-/// The normalized path of the document a record lists as `listed`, by the name
-/// it has now. Empty for an output that is no document, for a path outside the
-/// record's directory, and for a file not named after the output, which after
-/// a rename outside the engine is another cook's.
-std::string document_path(const RecordNames &names, const std::string &listed) {
-  if (!content::cook_stamp_path_is_contained(listed.c_str()) ||
-      !content::cook_output_is_document(listed.c_str())) {
-    return {};
-  }
-  std::string now = names.stamped.now(listed);
-  if (now.empty()) {
-    // The journal of a cook begun since the rename has the new names.
-    now = listed;
-  }
-  return is_named_after(names.output, fs::path(now).filename().string())
-             ? normalized_os_path(stamp_joined_path(names.output, now))
-             : std::string{};
-}
-
 /// Splits `text`, what follows a key in a record, into a value of `length`
-/// characters and the document_path of the document it is about; false for a
-/// malformed line, and for one about no document of the output's.
-bool split_line(const RecordNames &names, const std::string &text,
-                std::size_t length, std::string *value, std::string *path) {
+/// characters and the path it is about, as it is listed; false for a malformed
+/// line, and for a path outside the record's directory.
+bool split_line(const std::string &text, std::size_t length, std::string *value,
+                std::string *listed) {
   if ((text.size() <= (length + 1U)) || (text[length] != ' ')) {
     return false;
   }
   *value = text.substr(0U, length);
-  *path = document_path(names, text.substr(length + 1U));
-  return !path->empty();
+  *listed = text.substr(length + 1U);
+  return content::cook_stamp_path_is_contained(listed->c_str());
 }
 
 /// split_line for a hash.
-bool split_hash_line(const RecordNames &names, const std::string &text,
-                     std::uint64_t *hash, std::string *path) {
+bool split_hash_line(const std::string &text, std::uint64_t *hash,
+                     std::string *listed) {
   std::string digits{};
-  return split_line(names, text, core::kHexU64Digits, &digits, path) &&
+  return split_line(text, core::kHexU64Digits, &digits, listed) &&
          core::parse_hex_u64(digits.data(), digits.size(), hash);
+}
+
+/// Writes into `path` the normalized path of the document that is `current`
+/// now, relative to the records of `output`. False for an output that is no
+/// document, and for a file not named after `output`: after a rename outside
+/// the engine that is another cook's, or was left behind and could not be
+/// brought along (bring_left_behind).
+bool document_path(const char *output, const std::string &current,
+                   std::string *path) {
+  if (!content::cook_output_is_document(current.c_str()) ||
+      !is_named_after(output, fs::path(current).filename().string())) {
+    return false;
+  }
+  *path = normalized_os_path(stamp_joined_path(output, current));
+  return true;
+}
+
+/// What the file that a record names as `listed`, where a cook was to write
+/// it, is called now.
+std::string name_now(const RecordNames &names, const std::string &listed) {
+  const std::string now = names.stamped.now(listed);
+  // The journal of a cook begun since the rename has the new names.
+  return now.empty() ? listed : now;
 }
 
 /// What `recorded` holds of the file `path` names; null when nothing.
@@ -239,17 +243,19 @@ std::optional<core::AssetGuid> own_identity(const std::string &path) {
 void take_stamp_line(const RecordNames &names, const std::string &line,
                      RecordedDocuments *out) {
   std::string rest{};
+  std::string listed{};
   std::string path{};
   std::uint64_t hash = 0ULL;
   if (take_key(line, "OUTPUT", &rest)) {
-    if (split_hash_line(names, rest, &hash, &path)) {
+    if (split_hash_line(rest, &hash, &listed) &&
+        document_path(names.output, names.stamped.find(listed), &path)) {
       take_record(out, path)->made = hash;
     }
   } else if (take_key(line, "BLOCKED", &rest)) {
     std::string guid{};
     BlockedDocument document{};
-    if (split_line(names, rest, content::kAssetGuidTextLength, &guid,
-                   &document.path) &&
+    if (split_line(rest, content::kAssetGuidTextLength, &guid, &listed) &&
+        document_path(names.output, name_now(names, listed), &document.path) &&
         content::parse_asset_guid(guid.c_str(), &document.guid)) {
       out->blocked.push_back(document);
     }
@@ -262,10 +268,11 @@ void take_stamp_line(const RecordNames &names, const std::string &line,
 void take_journal_line(const RecordNames &names, const std::string &line,
                        RecordedDocuments *out) {
   std::string rest{};
+  std::string listed{};
   std::string path{};
   std::uint64_t hash = 0ULL;
-  if (take_key(line, "WROTE", &rest) &&
-      split_hash_line(names, rest, &hash, &path) &&
+  if (take_key(line, "WROTE", &rest) && split_hash_line(rest, &hash, &listed) &&
+      document_path(names.output, name_now(names, listed), &path) &&
       ((find_recorded(*out, path) != nullptr) ||
        !own_identity(path).has_value())) {
     record_journaled(out, path, hash);

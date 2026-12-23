@@ -24,6 +24,7 @@
 #include "engine/core/file_read.h"
 #include "engine/core/logging.h"
 #include "engine/core/nothrow_buffer.h"
+#include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 
 namespace engine::content {
@@ -48,6 +49,16 @@ struct IndexRoot final {
 struct StampPlace final {
   std::filesystem::path directory{};
   std::filesystem::path folder{};
+};
+
+/// The outputs one stamp lists, among an index's entries.
+struct StampedSet final {
+  /// The asset the output is that the stamp is beside; nil for none.
+  AssetRef primary{};
+  std::size_t first = 0U;
+  std::size_t count = 0U;
+  /// As ProvenanceIndex::Entry's.
+  bool renamed = false;
 };
 
 /// Records one output; counts one whose path is too long rather than
@@ -172,12 +183,12 @@ std::vector<StampedAsset> read_assets(const char *text, std::size_t size) {
   return assets;
 }
 
-/// Reads one stamp's provenance lines into the index; false, adding
-/// nothing, when the stamp cannot be read. `folder` is its folder's path
-/// from the root when a walk met it.
+/// Reads one stamp's provenance lines into the index, and what they are of
+/// into `out`; false, adding nothing, when the stamp cannot be read. `folder`
+/// is its folder's path from the root when a walk met it.
 bool read_stamp(const std::filesystem::path &stampPath,
                 const std::filesystem::path &folder, const IndexRoot &root,
-                ProvenanceIndex *index) noexcept {
+                ProvenanceIndex *index, StampedSet *out) noexcept {
   core::NothrowBuffer<char> text{};
   std::size_t size = 0U;
   if (core::read_whole_file(stampPath.string().c_str(), &text, &size) !=
@@ -193,16 +204,25 @@ bool read_stamp(const std::filesystem::path &stampPath,
   const DependencyRun run =
       read_dependencies(text.data(), size, stamp, root, index);
 
-  const StampedNames names(stampPath.parent_path() / stampPath.stem(),
+  const std::string output = stampPath.stem().string();
+  const StampedNames names(stampPath.parent_path() / output,
                            std::string_view(text.data(), size));
+  out->first = index->entries.size();
+  out->renamed = names.renamed();
   for (const StampedAsset &asset : read_assets(text.data(), size)) {
-    std::string relative = rebase_onto_root(stamp, names.now(asset.path), root);
+    if (core::equals_ignoring_case(names.now(asset.path).c_str(),
+                                   output.c_str())) {
+      out->primary = asset.ref;
+    }
+    std::string relative =
+        rebase_onto_root(stamp, names.find(asset.path), root);
     if (!relative.empty()) {
       record(index,
              ProvenanceIndex::Entry{std::move(relative), asset.ref, run.first,
                                     run.count, names.renamed()});
     }
   }
+  out->count = index->entries.size() - out->first;
   return true;
 }
 
@@ -227,31 +247,36 @@ void reset_index(ProvenanceIndex *index) noexcept {
   index->unread.clear();
 }
 
-/// Drops the outputs of every renamed set whose source has one under the
-/// names its cook gave it: that one is the source's, and the other a copy.
-void drop_copies(ProvenanceIndex *index) {
-  std::vector<AssetGuid> cooked{};
-  for (const ProvenanceIndex::Entry &entry : index->entries) {
-    if (!entry.renamed) {
-      cooked.push_back(entry.ref.guid);
+/// Drops the outputs of every renamed set, of `sets` in the order they were
+/// read, whose asset has a set under the names its cook gave it: that one is
+/// the asset's, and the other a copy. A source cooked a second time by hand
+/// has two sets, each of assets of its own.
+void drop_copies(ProvenanceIndex *index, const std::vector<StampedSet> &sets) {
+  std::vector<AssetRef> cooked{};
+  for (const StampedSet &set : sets) {
+    if (!set.renamed) {
+      cooked.push_back(set.primary);
     }
   }
-  if (cooked.size() == index->entries.size()) {
+  if (cooked.size() == sets.size()) {
     return;
   }
-  std::sort(cooked.begin(), cooked.end(), core::asset_guid_precedes);
-  std::erase_if(index->entries, [&cooked](const ProvenanceIndex::Entry &entry) {
-    return entry.renamed &&
-           std::binary_search(cooked.begin(), cooked.end(), entry.ref.guid,
-                              core::asset_guid_precedes);
-  });
+  std::sort(cooked.begin(), cooked.end(), asset_ref_precedes);
+  for (auto set = sets.rbegin(); set != sets.rend(); ++set) {
+    if (set->renamed && std::binary_search(cooked.begin(), cooked.end(),
+                                           set->primary, asset_ref_precedes)) {
+      const auto first =
+          index->entries.begin() + static_cast<std::ptrdiff_t>(set->first);
+      index->entries.erase(first,
+                           first + static_cast<std::ptrdiff_t>(set->count));
+    }
+  }
 }
 
 /// Sorts the index's outputs by path, so a lookup bisects rather than
 /// scanning every output the stamps named, and says how many paths were
 /// too long to record.
 void finish_index(ProvenanceIndex *index) noexcept {
-  drop_copies(index);
   std::sort(
       index->entries.begin(), index->entries.end(),
       [](const ProvenanceIndex::Entry &lhs, const ProvenanceIndex::Entry &rhs) {
@@ -391,13 +416,19 @@ bool build_provenance_index(const char *osRoot, const char *mountPrefix,
     return true;
   });
   std::sort(root.files.begin(), root.files.end());
+  std::vector<StampedSet> sets{};
+  sets.reserve(stamps.size());
   for (const std::string &stamp : stamps) {
     // A stamp that cannot be read is skipped: its outputs report as
     // unidentified in the walk rather than being guessed at.
-    static_cast<void>(read_stamp(root.path / stamp,
-                                 std::filesystem::path(stamp).parent_path(),
-                                 root, out));
+    StampedSet set{};
+    if (read_stamp(root.path / stamp,
+                   std::filesystem::path(stamp).parent_path(), root, out,
+                   &set)) {
+      sets.push_back(set);
+    }
   }
+  drop_copies(out, sets);
   finish_index(out);
   return !read_no_root(out->unread);
 }
@@ -409,7 +440,9 @@ bool index_cook_stamp(const char *stampOsPath, const char *osRoot,
     return false;
   }
   reset_index(out);
-  if (!read_stamp(stampOsPath, {}, IndexRoot{osRoot, mountPrefix, {}}, out)) {
+  StampedSet set{};
+  if (!read_stamp(stampOsPath, {}, IndexRoot{osRoot, mountPrefix, {}}, out,
+                  &set)) {
     return false;
   }
   finish_index(out);

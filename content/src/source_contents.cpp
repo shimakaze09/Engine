@@ -165,6 +165,14 @@ bool read_source_contents(const char *cookmetaPath,
   return state == SourceContents::State::Valid;
 }
 
+std::uint64_t primary_output_local_id(AssetTypeTag tag) noexcept {
+  const AssetTypeDescriptor &type = asset_type_descriptor(tag);
+  // The suffix without its dot is the sub-name the cook gives the output.
+  return (type.cookedSuffixCount > 0U)
+             ? asset_local_id(type.cookedSuffixes[0] + 1)
+             : 0U;
+}
+
 bool find_primary_output_os_path(const AssetCatalog *catalog,
                                  const char *sourceOsPath, char *out,
                                  std::size_t size) noexcept {
@@ -176,14 +184,12 @@ bool find_primary_output_os_path(const AssetCatalog *catalog,
     return false;
   }
   const AssetClassification classification = classify_asset_path(sourceOsPath);
-  const AssetTypeDescriptor &type = asset_type_descriptor(classification.tag);
+  const std::uint64_t localId = primary_output_local_id(classification.tag);
   AssetSidecar sidecar{};
-  if (!classification.source || (type.cookedSuffixCount == 0U) ||
+  if (!classification.source || (localId == 0U) ||
       (read_asset_sidecar(sourceOsPath, &sidecar) != SidecarReadResult::Ok)) {
     return false;
   }
-  // The suffix without its dot is the sub-name the cook gives the output.
-  const std::uint64_t localId = asset_local_id(type.cookedSuffixes[0] + 1);
   const AssetMetadata *primary =
       find_asset_metadata_by_ref(catalog, AssetRef{sidecar.guid, localId});
   if ((primary == nullptr) ||

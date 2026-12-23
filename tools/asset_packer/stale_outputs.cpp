@@ -1,6 +1,7 @@
-// Retires what an earlier cook left that the last one no longer accounts
-// for: the outputs of the previous manifest, a thumbnail that could not be
-// made again, and the same-named strays no manifest lists.
+// Settles what an earlier cook left: brings what a rename outside the engine
+// left under its old name to the new one, and retires what the last cook no
+// longer accounts for, the outputs of the previous manifest, a thumbnail that
+// could not be made again, and the same-named strays no manifest lists.
 
 #include "packer_shared.h"
 
@@ -41,22 +42,57 @@ const std::string *find_output(const std::vector<std::string> &outputs,
   return (it != outputs.end()) ? &*it : nullptr;
 }
 
-} // namespace
-
-bool respell_output(const std::string &from, const std::string &to) {
-  const std::string was = normalized_os_path(from);
-  const std::string now = normalized_os_path(to);
-  if (was == now) {
-    return true;
-  }
+/// Whether nothing is at `path`, and no .meta that would give what is put
+/// there the identity of another asset.
+bool is_free(const std::string &path) {
   std::error_code ec{};
-  std::filesystem::rename(std::filesystem::path(was),
-                          std::filesystem::path(now), ec);
+  const std::filesystem::path file(path);
+  const std::filesystem::path sidecar(path + ".meta");
+  return !std::filesystem::exists(file, ec) && !ec &&
+         !std::filesystem::exists(sidecar, ec) && !ec;
+}
+
+/// Renames the file at `from` to `to`; false, with the reason on stderr, when
+/// it cannot be.
+bool rename_file(const std::string &from, const std::string &to) {
+  std::error_code ec{};
+  std::filesystem::rename(std::filesystem::path(from),
+                          std::filesystem::path(to), ec);
   if (ec) {
     std::fprintf(stderr, "error: failed to rename %s to %s: %s\n", from.c_str(),
                  to.c_str(), ec.message().c_str());
   }
   return !ec;
+}
+
+} // namespace
+
+bool respell_output(const std::string &from, const std::string &to) {
+  const std::string was = normalized_os_path(from);
+  const std::string now = normalized_os_path(to);
+  return (was == now) || rename_file(was, now);
+}
+
+bool bring_left_behind(const char *outputPath) {
+  std::uint64_t sourceHash = 0ULL;
+  std::vector<DependencyDigest> dependencies{};
+  std::vector<OutputRecord> outputs{};
+  if (!read_cook_stamp(outputPath, &sourceHash, &dependencies, nullptr, nullptr,
+                       &outputs, nullptr, nullptr)) {
+    return true;
+  }
+  for (const OutputRecord &output : outputs) {
+    if (output.renamedPath.empty() || !is_free(output.renamedPath) ||
+        !output_is_current(output, true)) {
+      continue;
+    }
+    if (!rename_file(output.path, output.renamedPath)) {
+      return false;
+    }
+    std::printf("renamed %s to %s, as the rest of what was cooked with it\n",
+                output.path.c_str(), output.renamedPath.c_str());
+  }
+  return true;
 }
 
 bool remove_stale_output(const std::string &path) {

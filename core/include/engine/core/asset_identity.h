@@ -62,6 +62,10 @@ struct AssetRef final {
   friend constexpr bool operator==(const AssetRef &, const AssetRef &) = default;
 };
 
+/// asset_guid_precedes for references, those of one GUID by local id: to
+/// sort them, and to look one up among sorted ones.
+bool asset_ref_precedes(const AssetRef &a, const AssetRef &b) noexcept;
+
 /// The primary asset of `guid`.
 constexpr AssetRef asset_ref_primary(const AssetGuid &guid) noexcept {
   return AssetRef{guid, 0U};

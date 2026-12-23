@@ -19,6 +19,7 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/content_walk.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/source_contents.h"
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
@@ -212,7 +213,10 @@ link_cooked_outputs(const content::ProvenanceIndex &provenance) {
       continue;
     }
     g_index[i].parent = source;
-    g_index[source].cookRenamed |= record->renamed;
+    g_index[source].cookRenamed |=
+        record->renamed &&
+        (record->ref.localId ==
+         content::primary_output_local_id(g_index[source].kind));
     for (std::uint32_t d = 0U; d < record->dependencyCount; ++d) {
       readBy.emplace(
           content::make_path_key(

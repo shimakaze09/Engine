@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -208,12 +207,6 @@ std::vector<std::size_t> sorted_indices(std::size_t count, Less less) {
   return order;
 }
 
-/// Orders refs by GUID then local id, for sorting and binary search.
-bool ref_less(const AssetRef &a, const AssetRef &b) noexcept {
-  const int guid = std::memcmp(&a.guid, &b.guid, sizeof(a.guid));
-  return (guid != 0) ? (guid < 0) : (a.localId < b.localId);
-}
-
 /// Names every path in every set of entries that share an AssetRef, and
 /// returns how many entries were involved. Never picks a winner: a
 /// duplicate identity is an error to repair, and choosing between them
@@ -221,7 +214,7 @@ bool ref_less(const AssetRef &a, const AssetRef &b) noexcept {
 /// it linear-logarithmic in the size of the mount.
 std::size_t report_duplicate_refs(const std::vector<RegisteredEntry> &entries) {
   const auto refLess = [&entries](std::size_t lhs, std::size_t rhs) {
-    return ref_less(entries[lhs].ref, entries[rhs].ref);
+    return asset_ref_precedes(entries[lhs].ref, entries[rhs].ref);
   };
   const std::vector<std::size_t> order =
       sorted_indices(entries.size(), refLess);
@@ -274,7 +267,7 @@ std::vector<RegisteredEntry> snapshot_prior_refs(const AssetCatalog *catalog) {
   }
   std::stable_sort(prior.begin(), prior.end(),
                    [](const RegisteredEntry &a, const RegisteredEntry &b) {
-                     return ref_less(a.ref, b.ref);
+                     return asset_ref_precedes(a.ref, b.ref);
                    });
   return prior;
 }
@@ -288,7 +281,7 @@ auto find_held(Entries &held, const AssetRef &ref) noexcept
   const auto found = std::lower_bound(
       held.begin(), held.end(), ref,
       [](const RegisteredEntry &entry, const AssetRef &wanted) {
-        return ref_less(entry.ref, wanted);
+        return asset_ref_precedes(entry.ref, wanted);
       });
   return (asset_ref_is_valid(ref) && (found != held.end()) &&
           (found->ref == ref))
@@ -488,7 +481,7 @@ std::vector<Follower> find_followers(const CatalogueTarget &target,
   std::sort(files.begin(), files.end(),
             [](const FoundFile *a, const FoundFile *b) {
               return (a->ref == b->ref) ? (a->virtualPath < b->virtualPath)
-                                        : ref_less(a->ref, b->ref);
+                                        : asset_ref_precedes(a->ref, b->ref);
             });
   std::vector<Follower> followers{};
   for (std::size_t start = 0U; start < files.size();) {
@@ -545,13 +538,19 @@ std::vector<AssetGuid> cooked_sources(const char *osRoot) {
 /// The record at `file`'s path when it is not `file`'s to take, else null: that
 /// of what another model was cooked to. While that model is in the mount the
 /// asset is not gone, whatever took its file's place: the model's next cook
-/// makes it again, under the name it has then.
+/// makes it again, under the name it has then. One that no reference to the
+/// asset resolves to is a copy's, and stays with its file when that gets the
+/// identity of its own.
 const AssetMetadata *find_displaced(const CatalogueTarget &target,
                                     const FoundFile &file, Registration *work) {
   const AssetMetadata *there =
       find_asset_metadata_by_path(target.catalog, file.virtualPath.c_str());
   if ((there == nullptr) || file.followed || !asset_ref_is_valid(file.ref) ||
       !asset_ref_is_valid(there->ref) || (there->ref.guid == file.ref.guid)) {
+    return nullptr;
+  }
+  const RegisteredEntry *holder = find_held(work->prior, there->ref);
+  if ((holder != nullptr) && (holder->id != there->assetId)) {
     return nullptr;
   }
   if (!work->sources.has_value()) {

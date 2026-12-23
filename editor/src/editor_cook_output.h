@@ -26,8 +26,8 @@ const char *cooked_output_suffix(const char *sourcePath) noexcept;
 /// suffix. False, with why in `why`:
 /// - when no such path fits `size`;
 /// - when another source in the project has the same identity, unless what
-///   this one was cooked to lies beside it and is not the other's too: one of
-///   the two needs an identity of its own;
+///   this one was cooked to lies beside it as the cook left it, and is not the
+///   other's too: one of the two needs an identity of its own;
 /// - when what is there is the output of another source in the project: one of
 ///   the two needs another name.
 /// An output whose source is gone, or has another of its own, is there for the

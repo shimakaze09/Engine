@@ -8,7 +8,8 @@
 // read stops the rest;
 // what it wrote is all that changed the folder, by the signature it reports;
 // and a mesh cooked before it had a sidecar keeps its settings, which are
-// nothing to the texture beside it or to another source of its name.
+// nothing to the texture beside it or to another source of its name, renamed
+// with its record or not.
 
 #include <cstdint>
 #include <cstdio>
@@ -417,6 +418,36 @@ void test_a_cooked_meshes_settings_are_kept() {
                 "a model cooked whole, its primitives as sections, stays so");
 }
 
+/// The two were renamed together, without the sidecar, and the record still has
+/// the names they had, which another model has by now.
+void test_a_renamed_meshes_settings_are_kept() {
+  const ContentFolder folder{};
+  const std::string record =
+      "{\"source\":\"hero.gltf\",\"output\":\"hero.mesh\","
+      "\"importSettings\":{\"meshIndex\":0,\"primitiveIndex\":0,"
+      "\"scaleFactor\":0.25,\"upAxis\":1,\"generateNormals\":false}}";
+  if (!write_file(folder.root / "tank.gltf", "{}") ||
+      !write_file(folder.root / "tank.glb", "glb") ||
+      !write_file(folder.root / "tank.mesh.cookmeta", record) ||
+      !write_file(folder.root / "hero.gltf", "{}")) {
+    g_tests.fail("a renamed model could be copied into a folder");
+    return;
+  }
+  const ct::Identification result =
+      ct::identify_assets(kRoot, ct::ExistingSidecars::Check);
+  const ct::AssetSidecar tank = folder.sidecar("tank.gltf");
+  g_tests.check(result.walked && result.failures.empty() &&
+                    (result.created == 3U) && tank.hasMeshImport &&
+                    (tank.meshImport.scaleFactor == 0.25F),
+                "a model renamed with its record keeps its settings");
+  g_tests.check(folder.identified("tank.glb") &&
+                    !folder.sidecar("tank.glb").hasMeshImport &&
+                    folder.identified("hero.gltf") &&
+                    !folder.sidecar("hero.gltf").hasMeshImport,
+                "and neither another of its name nor one of its old name gets "
+                "them");
+}
+
 /// A program that copies files in has the one it is at open to write, and may
 /// bring that file's sidecar, and its folder's, after it.
 void test_a_file_being_written_waits() {
@@ -515,6 +546,7 @@ int main() {
   test_a_sidecar_that_will_not_read_is_left();
   test_a_sidecar_that_cannot_be_written_is_listed();
   test_a_cooked_meshes_settings_are_kept();
+  test_a_renamed_meshes_settings_are_kept();
   test_a_file_being_written_waits();
   test_an_unreadable_folder_leaves_out_itself();
   test_a_folder_that_cannot_be_walked();

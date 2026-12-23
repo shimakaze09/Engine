@@ -34,7 +34,6 @@ file(MAKE_DIRECTORY "${dir}" "${WORKDIR}/fresh")
 include("${CMAKE_CURRENT_LIST_DIR}/asset_packer_rename_functions.cmake")
 
 set(one_mesh "\"importAllPrimitives\":false")
-set(whole "\"primitivesAsSections\":true")
 
 # The first cook, then the rename and more to import.
 write_model("${dir}" figure "${one_mesh}")

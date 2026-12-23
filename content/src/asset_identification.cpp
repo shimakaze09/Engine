@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <memory>
 #include <new>
+#include <string>
 
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_identity.h"
@@ -18,6 +19,7 @@
 #include "engine/content/asset_type_table.h"
 #include "engine/content/content_signature.h"
 #include "engine/content/content_walk.h"
+#include "engine/content/cook_stamp_names.h"
 #include "engine/core/file_read.h"
 #include "engine/core/json.h"
 #include "engine/core/vfs.h"
@@ -61,17 +63,26 @@ void read_member(const core::JsonParser &parser,
   }
 }
 
-/// Whether the cooked record `parser` holds is of a cook of `source`, by the
-/// file name it gives its source.
-bool record_names_source(const core::JsonParser &parser,
-                         const std::filesystem::path &source) {
+/// The string member `name` of the cooked record `parser` holds; empty without
+/// one, and for one longer than any path a record names.
+std::string read_name(const core::JsonParser &parser, const char *name) {
   core::JsonValue field{};
-  const char *text = nullptr;
-  std::size_t length = 0U;
-  return parser.get_object_field(*parser.root(), "source", &field) &&
-         parser.as_string(field, &text, &length) &&
-         (std::filesystem::path(std::string(text, length)).filename() ==
-          source.filename());
+  char text[512] = {};
+  return (parser.get_object_field(*parser.root(), name, &field) &&
+          parser.copy_string_strict(field, text, sizeof(text)))
+             ? std::string(text)
+             : std::string{};
+}
+
+/// Whether the record that `parser` holds, the one beside `output`, is of a
+/// cook of `source`, by the file name its source has now (source_now).
+bool record_names_source(const core::JsonParser &parser,
+                         const std::filesystem::path &output,
+                         const std::filesystem::path &source) {
+  const std::string made = read_name(parser, "output");
+  const std::string from = read_name(parser, "source");
+  return std::filesystem::path(source_now(RecordedNames{made, from}, output))
+             .filename() == source.filename();
 }
 
 /// Reads the settings the mesh `source` was cooked with from the record of
@@ -80,21 +91,21 @@ bool record_names_source(const core::JsonParser &parser,
 /// that of another source which cooks to the same name.
 bool recover_settings_from_cooked(const std::filesystem::path &source,
                                   MeshImportSettings *out) noexcept {
-  std::filesystem::path record = source;
-  record.replace_extension(".mesh.cookmeta");
+  std::filesystem::path output = source;
+  output.replace_extension(".mesh");
   const std::unique_ptr<char[]> text(
       new (std::nothrow) char[kMaxCookedRecordBytes]);
   std::size_t size = 0U;
   if ((text == nullptr) ||
-      (core::read_whole_file(record.string().c_str(), text.get(),
-                             kMaxCookedRecordBytes,
+      (core::read_whole_file((output.string() + ".cookmeta").c_str(),
+                             text.get(), kMaxCookedRecordBytes,
                              &size) != core::FileReadResult::Ok)) {
     return false;
   }
   core::JsonParser parser{};
   core::JsonValue settings{};
   if (!parser.parse(text.get(), size) || (parser.root() == nullptr) ||
-      !record_names_source(parser, source) ||
+      !record_names_source(parser, output, source) ||
       !parser.get_object_field(*parser.root(), "importSettings", &settings)) {
     return false;
   }

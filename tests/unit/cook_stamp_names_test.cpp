@@ -4,10 +4,13 @@
 // whole, to and from a name that holds a dot or that one of its own parts had,
 // each file in the folder the stamp gives it; as listed again for a stamp that
 // lists no such output or files of two names; and letter case, which makes two
-// names of one only where the file system tells them apart. Pins too what the
-// source is called now that the record beside a cooked output names: as there,
-// or renamed as the output was when that was named after it, and nothing when
-// the output's name does not tell.
+// names of one only where the file system tells them apart. Pins where each
+// output is then: under its new name, or, for one the rename left out, under
+// the listed one while no other cook has that; and nowhere when an asset of its
+// own has the new name, as a material or a prefab with a .meta is. Pins too
+// what the source is called now that the record beside a cooked output names:
+// as there, or renamed as the output was when that was named after it, and
+// nothing when the output's name does not tell.
 
 #include <cstdio>
 #include <filesystem>
@@ -218,6 +221,102 @@ void test_the_stamp_on_the_disk() {
                 "the stamp beside an output is read");
 }
 
+/// Whether what the stamp of tank.mesh lists as each first name of `pairs` is
+/// found at the second.
+bool are_at(
+    const DiskFolder &folder,
+    std::initializer_list<std::pair<const char *, const char *>> pairs) {
+  const StampedNames names(
+      folder.root / "tank.mesh",
+      listing("OUTPUT", {"hero.mesh", "hero.Body.mesh", "hero.Red.mat",
+                         "hero.prefab", "sub/hero.png"}));
+  for (const auto &[listed, path] : pairs) {
+    const std::string found = names.find(listed);
+    if (found != path) {
+      std::printf("%s is at '%s'\n", listed, found.c_str());
+      return false;
+    }
+  }
+  return true;
+}
+
+void test_where_the_files_of_a_renamed_set_are() {
+  const DiskFolder folder{};
+  std::error_code ec{};
+  fs::create_directories(folder.root / "sub", ec);
+  g_tests.check(are_at(folder, {{"hero.mesh", "tank.mesh"},
+                                {"hero.Red.mat", "tank.Red.mat"},
+                                {"boss.mesh", ""}}),
+                "a file that is nowhere is expected under its new name, and "
+                "one of another name is none of them");
+  for (const char *name : {"tank.mesh", "hero.Body.mesh", "hero.Red.mat",
+                           "hero.prefab", "sub/hero.png"}) {
+    g_tests.check(write_file(folder.root / name, name),
+                  "a file could be written");
+  }
+  g_tests.check(are_at(folder, {{"hero.mesh", "tank.mesh"},
+                                {"hero.Body.mesh", "hero.Body.mesh"},
+                                {"hero.Red.mat", "hero.Red.mat"},
+                                {"hero.prefab", "hero.prefab"},
+                                {"sub/hero.png", "sub/hero.png"}}),
+                "what the rename left out is under the name it had");
+  g_tests.check(write_file(folder.root / "tank.Body.mesh", "renamed") &&
+                    are_at(folder, {{"hero.Body.mesh", "tank.Body.mesh"}}),
+                "and not once a file has the new one");
+  g_tests.check(write_file(folder.root / "hero.Red.mat.meta", "{}") &&
+                    are_at(folder, {{"hero.Red.mat", "tank.Red.mat"},
+                                    {"hero.prefab", "hero.prefab"}}),
+                "nor is it that when it has an identity of its own");
+  for (const char *record : {"hero.mesh.cookstamp", "hero.mesh.cookjournal"}) {
+    g_tests.check(write_file(folder.root / record, "") &&
+                      are_at(folder, {{"hero.prefab", "tank.prefab"}}) &&
+                      fs::remove(folder.root / record, ec) &&
+                      are_at(folder, {{"hero.prefab", "hero.prefab"}}),
+                  "nor while another cook has the names listed");
+  }
+}
+
+void test_a_new_name_that_was_taken() {
+  const DiskFolder folder{};
+  for (const char *name :
+       {"tank.prefab", "tank.prefab.meta", "tank.mesh", "tank.mesh.meta"}) {
+    g_tests.check(write_file(folder.root / name, name),
+                  "a file could be written");
+  }
+  g_tests.check(
+      are_at(folder, {{"hero.prefab", ""}, {"hero.mesh", "tank.mesh"}}),
+      "an asset with a .meta is not what was cooked, of a type that "
+      "gets one");
+  g_tests.check(write_file(folder.root / "hero.prefab", "left") &&
+                    are_at(folder, {{"hero.prefab", "hero.prefab"}}),
+                "and what was cooked is where it kept away from it");
+  std::error_code ec{};
+  g_tests.check(fs::remove(folder.root / "tank.prefab", ec) &&
+                    fs::remove(folder.root / "hero.prefab", ec) &&
+                    are_at(folder, {{"hero.prefab", "tank.prefab"}}),
+                "a .meta whose asset is gone takes nothing");
+}
+
+void test_finding_what_was_not_renamed() {
+  const DiskFolder folder{};
+  const std::string text = listing("OUTPUT", {"hero.mesh", "hero.prefab"});
+  g_tests.check(write_file(folder.root / "hero.prefab", "own") &&
+                    write_file(folder.root / "hero.prefab.meta", "{}"),
+                "a file could be written");
+  const StampedNames names(folder.root / "hero.mesh", text);
+  g_tests.check((names.find("hero.prefab") == "hero.prefab") &&
+                    (names.find("hero.gone.mat") == "hero.gone.mat"),
+                "a stamp that has its cook's name still is taken at its word");
+  // The name became longer: what is hero.old.mesh now was hero.mesh, and the
+  // part that was hero.old.mesh is not there.
+  const StampedNames longer(folder.root / "hero.old.mesh",
+                            listing("OUTPUT", {"hero.mesh", "hero.old.mesh"}));
+  g_tests.check(write_file(folder.root / "hero.old.mesh", "mesh") &&
+                    (longer.find("hero.mesh") == "hero.old.mesh") &&
+                    (longer.find("hero.old.mesh") == "hero.old.old.mesh"),
+                "and a file that another of them is now is not one left out");
+}
+
 void test_the_source_a_record_names() {
   struct Case final {
     RecordedNames recorded{};
@@ -267,6 +366,9 @@ int main() {
   test_a_stamp_whose_names_stand();
   test_names_that_differ_in_letter_case();
   test_the_stamp_on_the_disk();
+  test_where_the_files_of_a_renamed_set_are();
+  test_a_new_name_that_was_taken();
+  test_finding_what_was_not_renamed();
   test_the_source_a_record_names();
   return g_tests.finish("cook_stamp_names_test");
 }

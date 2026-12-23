@@ -403,8 +403,8 @@ std::size_t folder_length(const char *path) noexcept {
 
 /// Writes into `out` where the output is that the stamp of `cookedPath` lists
 /// as `recordedPath`, a path relative to the stamp's directory and never
-/// outside it, by the name it has now. False, after logging why, for one that
-/// is outside it or does not fit.
+/// outside it. False, after logging why, for one that is outside it or does not
+/// fit.
 bool locate_stamped_output(const char *cookedPath, const StampedNames &names,
                            const char *recordedPath,
                            char (&out)[512]) noexcept {
@@ -419,9 +419,15 @@ bool locate_stamped_output(const char *cookedPath, const StampedNames &names,
     return false;
   }
   const std::size_t folder = folder_length(cookedPath);
-  const int written = std::snprintf(
-      out, sizeof(out), "%.*s%s%s", static_cast<int>(folder), cookedPath,
-      (folder > 0U) ? "/" : "", names.now(recordedPath).c_str());
+  std::string output = names.find(recordedPath);
+  if (output.empty()) {
+    // A document whose name an asset of its own has: that the file there is
+    // not the cook's is no fault of the cooked set.
+    output = names.now(recordedPath);
+  }
+  const int written =
+      std::snprintf(out, sizeof(out), "%.*s%s%s", static_cast<int>(folder),
+                    cookedPath, (folder > 0U) ? "/" : "", output.c_str());
   if ((written <= 0) || (written >= static_cast<int>(sizeof(out)))) {
     std::snprintf(message, sizeof(message),
                   "rejecting cooked asset %s: stamped output path does not "

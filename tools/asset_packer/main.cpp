@@ -256,9 +256,14 @@ int run_cook(int argc, char **argv,
     recorded.onlyRenamed =
         !should_repack(recorded.renamedFrom.c_str(), sourceHash,
                        dependencyDigests, settingsKey, platformTag);
-  } else if (!engine::tools::read_recorded_documents(inputPath, outputPath,
-                                                     &recorded)) {
-    return 10;
+  } else {
+    if (importer->stamped && !bring_left_behind(outputPath)) {
+      return 18;
+    }
+    if (!engine::tools::read_recorded_documents(inputPath, outputPath,
+                                                &recorded)) {
+      return 10;
+    }
   }
   if (!forceRepack && importer->stamped &&
       !engine::tools::documents_need_cook(recorded) &&

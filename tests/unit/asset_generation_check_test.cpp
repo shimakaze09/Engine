@@ -9,10 +9,10 @@
 // relative to its stamp from any working directory and never outside it, a
 // non-regular file is refused without being opened (#527), a stamp whose
 // lines end in CR LF certifies exactly what its LF form does, a stamp of any
-// length is read to its end, a set renamed whole outside the engine is checked
-// by the names its files have now, its meshes against their own source (#1637),
-// and a document a cook made beside its mesh, which its author may change or
-// delete, never makes the mesh refuse to load (#1644).
+// length is read to its end, a set renamed outside the engine, whole or but for
+// one file, is checked where its files are now, its meshes against their own
+// source (#1637), and a document a cook made beside its mesh, which its author
+// may change or delete, never makes the mesh refuse to load (#1644).
 
 #include <array>
 #include <chrono>
@@ -750,6 +750,52 @@ int check_a_set_renamed_whole_loads() {
   return 0;
 }
 
+/// EXPECTATION (#1637): a set of which the rename left one file under its old
+/// name loads as before, until a cook since has that name; a material of the
+/// author's own at the name another would have now does not make it refuse. On
+/// base the file left behind was missed.
+int check_a_set_renamed_in_part_loads() {
+  constexpr const char *kMesh = "gen_check_after.mesh";
+  constexpr const char *kLeft = "gen_check_before.skel";
+  constexpr const char *kOwn = "gen_check_after.Skin.mat";
+  constexpr const char *kOwnMeta = "gen_check_after.Skin.mat.meta";
+  constexpr const char *kOther = "gen_check_before.mesh";
+  remove_with_stamp(kMesh);
+  remove_with_stamp(kOther);
+  const char skeleton[] = "a skeleton";
+  const char own[] = "{}";
+  std::uint64_t meshHash = 0ULL;
+  std::uint64_t skeletonHash = 0ULL;
+  if (!write_valid_mesh(kMesh) || !hash_file(kMesh, &meshHash) ||
+      !write_bytes(kLeft, skeleton, sizeof(skeleton) - 1U) ||
+      !hash_file(kLeft, &skeletonHash) ||
+      !write_bytes(kOwn, own, sizeof(own) - 1U) ||
+      !write_bytes(kOwnMeta, own, sizeof(own) - 1U)) {
+    return 630;
+  }
+  char outputs[512] = {};
+  std::snprintf(outputs, sizeof(outputs),
+                "OUTPUT %016llx %s\nOUTPUT %016llx %s\n"
+                "OUTPUT %016llx gen_check_before.Skin.mat\n",
+                static_cast<unsigned long long>(skeletonHash), kLeft,
+                static_cast<unsigned long long>(meshHash), kOther, 1ULL);
+  int result = 0;
+  engine::content::reset_cooked_asset_stale_warnings();
+  if (!write_stamp(kMesh, outputs) || !load_mesh(kMesh)) {
+    result = 631;
+  }
+  engine::content::reset_cooked_asset_stale_warnings();
+  if ((result == 0) && (!write_stamp(kOther, "") || load_mesh(kMesh))) {
+    result = 632;
+  }
+  remove_with_stamp(kMesh);
+  remove_with_stamp(kOther);
+  for (const char *file : {kLeft, kOwn, kOwnMeta}) {
+    static_cast<void>(std::remove(file));
+  }
+  return result;
+}
+
 /// Writes the record a cook left beside `mesh`: that it was `output`, cooked
 /// from `source` when that held what hashes to `sourceHash`.
 bool write_record(const std::string &mesh, const char *output,
@@ -889,6 +935,10 @@ int main() {
   }
   engine::content::reset_cooked_asset_stale_warnings();
   result = check_a_set_renamed_whole_loads();
+  if (result != 0) {
+    return result;
+  }
+  result = check_a_set_renamed_in_part_loads();
   if (result != 0) {
     return result;
   }

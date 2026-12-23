@@ -64,15 +64,15 @@ struct RecordedDocuments final {
 
 /// Reads what the stamp and the journal of `outputPath`, which
 /// `sourcePath` cooks to, record of its documents, nothing when there is
-/// neither. Each has the name it has now, after a rename of the whole set
-/// outside the engine (content::StampedNames). A stamp of any schema that
-/// records its paths relative to itself is read, one this build's
-/// read_cook_stamp refuses included. Skipped are a malformed line, one
-/// about a file outside the stamp's directory or not named after the
-/// output, which is no document of its cook, and one of the journal's for a
-/// file with a .meta, which is an asset of its own and no cook's. False,
-/// said on stderr, when the stamp or the journal is there and cannot be
-/// read.
+/// neither. Each has the name it has now, after a rename outside the engine
+/// (content::StampedNames). A stamp of any schema that records its paths
+/// relative to itself is read, one this build's read_cook_stamp refuses
+/// included. Skipped are a malformed line, one about a file outside the
+/// stamp's directory or not named after the output, which is no document of
+/// its cook, and one for a file with a .meta, an asset of its own and no
+/// cook's: any of the journal's, and one of the stamp's that had its name
+/// before the rest of the set was given it. False, said on stderr, when the
+/// stamp or the journal is there and cannot be read.
 bool read_recorded_documents(const char *sourcePath, const char *outputPath,
                              RecordedDocuments *out);
 

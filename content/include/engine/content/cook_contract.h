@@ -31,7 +31,7 @@ namespace engine::content {
 /// of it, whatever the file holds, without the mark a cook signs it with
 /// (kCookedDocumentMarkKey). An OUTPUT or ASSET path ends in the name the
 /// cook gave the file; every reader asks StampedNames (cook_stamp_names.h)
-/// for the one it has now, since the files and their stamp may have been
+/// where that is now, since the files and their stamp may have been
 /// renamed together outside the engine. One more line is the packer's alone,
 /// and a reader skips a line it does not know: BLOCKED, the identity of the
 /// asset of its own that holds a document's path. A stamp declaring a

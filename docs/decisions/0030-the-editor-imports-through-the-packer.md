@@ -168,11 +168,18 @@ processes. Both keep the editor responsive and survive a worker's crash.
   - A model may be renamed together with everything it was cooked to. The
     stamp lists the names the cook gave, which by then may be those of
     another model's files, but it was renamed with the others, so its own
-    name says what theirs are now. Every reader of a stamp goes by that one
-    rule, and so does the check that says a loaded mesh is older than its
-    model. The files stay the assets they were, and what was loaded from them
-    and what the editor has open follows at once. The editor then cooks the
-    model again, which lists the names they have.
+    name says what theirs are now. A file the rename left out is still under
+    the name the stamp lists, and counts while no other cook has that name.
+    A material or prefab that had the new name before, and so has a `.meta`,
+    is an asset of its own and stays one. The engine, the editor and the
+    packer read every stamp by that one rule, and so does the check that says
+    a loaded mesh is older than its model; only the check on committed
+    content, `tools/check_asset_identity.py`, takes the names as listed, so
+    that such a model is cooked again before it is committed. The files stay
+    the assets they were, and what was loaded from them and what the editor
+    has open follows at once. The editor then cooks the model again, which
+    gives what was left out the new name too, so that a material its author
+    changed is still the model's, and lists the names they all have.
   - A new model given the old name of one that was renamed is an asset of
     its own, and so is what it is cooked to. A record the renamed one still
     has there makes way for it, so what is placed of the one does not turn
@@ -180,7 +187,9 @@ processes. Both keep the editor responsive and survive a worker's crash.
   - A copy that brought the `.meta` along has the original's identity, and
     nothing says which of the two a reference means, so the editor does not
     choose: the Log names both and how to part them, and each keeps its own
-    cooked files, since neither's cook writes to the other's.
+    cooked files, since neither's cook writes to the other's. A copy beside
+    its original, under another name, waits for an identity of its own: its
+    cook would make every one of the original's assets a second time.
   - A folder that cannot be read, as one whose path is too long for Windows,
     is named in the Log and leaves out only what is in it.
   - Then each source never cooked, and each texture without a picture, goes

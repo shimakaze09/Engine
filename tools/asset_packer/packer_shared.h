@@ -73,7 +73,12 @@ struct DependencyDigest final {
 /// One manifest-listed cooked output with the content hash recorded when
 /// the stamp committed the cook.
 struct OutputRecord final {
+  /// Where it is now (content::StampedNames::find).
   std::string path{};
+  /// For one that was left behind when the rest of its set was renamed
+  /// outside the engine, where that rename would have put it; empty for any
+  /// other.
+  std::string renamedPath{};
   std::uint64_t hash = 0ULL;
   /// Whether it is a document its author may change
   /// (content::cook_output_is_document), so its hash is that of what the
@@ -294,9 +299,10 @@ bool write_cook_stamp(const char *outputPath, const CookSource *source,
 /// outputs as paths joined under the stamp's directory, and, for each
 /// non-null pointer, its settings key, tool version, platform tag and
 /// schema, each 0 or empty when the stamp has no such line. An output's path
-/// is the one it has now, after a rename of the whole set outside the engine
-/// (content::StampedNames). False for a stamp that is absent, of another
-/// schema, or corrupt.
+/// is where it is now, after a rename of the set outside the engine
+/// (content::StampedNames::find); one whose place an asset of its own has by
+/// now is left out. False for a stamp that is absent, of another schema, or
+/// corrupt.
 bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
                      std::vector<DependencyDigest> *outDependencies,
                      std::uint64_t *outImportSettingsHash,
@@ -323,6 +329,9 @@ bool should_repack(const char *outputPath, std::uint64_t sourceHash,
                    const std::vector<DependencyDigest> &dependencies,
                    std::uint64_t importSettingsHash, const char *platformTag,
                    bool verifyOutputHashes = false);
+/// Reads from the stamp of `outputPath` the local id that names that output
+/// among its source's assets; false when the stamp records it as none.
+bool recorded_local_id(const char *outputPath, std::uint64_t *localId);
 /// Whether the stamp of `outputPath` records `source`, the identity its
 /// source has now. It does not for a source that was cooked before it had
 /// one, or that has another since, as a copy whose sidecar was made anew: the
@@ -362,6 +371,14 @@ bool remove_stale_output(const std::string &path);
 /// stamp records is then the one a file system that tells letter cases
 /// apart finds. False, with the reason on stderr, when it cannot be renamed.
 bool respell_output(const std::string &from, const std::string &to);
+/// Ends a rename that was made outside the engine, before the cook of
+/// `outputPath`: gives each output that was left behind
+/// (OutputRecord::renamedPath) the name the rest of its set has, saying so on
+/// stdout, so that the cook finds a material its author changed, and leaves
+/// none under the old name. One whose new name is taken stays, as does a file
+/// that is no document and has not the bytes the stamp records, so is not the
+/// set's. False, with the reason on stderr, when one cannot be renamed.
+bool bring_left_behind(const char *outputPath);
 /// Deletes same-base cooked sidecars that no cook stamp's manifest and no
 /// sibling .mesh accounts for.
 bool sweep_orphan_outputs(const char *outputPath);

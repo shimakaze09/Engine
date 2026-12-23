@@ -13,6 +13,7 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_type_table.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/cook_stamp_names.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
 #include "engine/engine.h"
@@ -162,8 +163,10 @@ bool cook_output_path(const char *sourcePath, char *out, std::size_t size,
   content::AssetSidecar own{};
   static_cast<void>(content::read_asset_sidecar(sourcePath, &own));
   // With the identity claimed twice, only what lies beside this source and
-  // was made under it is surely this one's.
-  const bool ownBeside = fits && (cooked_from(out) == own.guid);
+  // was made under it is surely this one's. A set renamed since its cook is
+  // not: it may have been copied, with this source, from the other's.
+  const bool ownBeside = fits && (cooked_from(out) == own.guid) &&
+                         !content::read_stamped_names(out).renamed();
   const AssetIndexEntry *twin = other_source(
       sourcePath, own.guid, [ownBeside, out](const AssetIndexEntry &other) {
         return !ownBeside || cooks_first_to(other.osPath, out);

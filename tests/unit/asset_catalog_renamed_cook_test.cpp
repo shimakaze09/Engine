@@ -2,9 +2,12 @@
 // cooked to, when the model has another name (#1637). Renamed whole outside the
 // editor, its stamp having the names of before, each file keeps its record and
 // id, also when two models swapped names or another has the first one's by now;
-// its next cook moves none of them. Renamed alone, its files being another
+// its next cook moves none of them but one the rename left out, which was
+// where it had been until then; and an asset of its own that had one of the new
+// names keeps its record and identity. Renamed alone, its files being another
 // model's by now, its records make way until it is cooked again, and then have
-// their files; those of a model that is gone go to the one in its place.
+// their files; those of a model that is gone go to the one in its place, and
+// those of a copy stay with it when it gets an identity of its own.
 
 #include <cstring>
 #include <filesystem>
@@ -113,6 +116,78 @@ void test_outputs_renamed_with_their_source() {
       hero.mount.store.get(), kPrefix, g_root, stamp.c_str(), &moved);
   g_tests.check(cook.ok && (cook.alreadyKnown == 2U) && moved.empty(),
                 "its next cook, which lists the names they have, moves none");
+}
+
+/// One of the files keeps the name it had, until the model's next cook gives
+/// it the others'.
+void test_an_output_the_rename_left_out() {
+  const MountedHero hero{};
+  const fs::path clip = hero.mount.root / "hero.walk.anim";
+  const fs::path renamed = hero.mount.root / "knight.walk.anim";
+  std::error_code ec{};
+  if (!hero.ready || !hero.rename("hero", "knight")) {
+    g_tests.fail("a cooked model could be renamed");
+    return;
+  }
+  fs::rename(renamed, clip, ec);
+  const ErrorCount log{};
+  const ct::MountRegistration again = hero.mount.walk();
+  g_tests.check(!ec && again.ok && (again.relocated == 1U) &&
+                    (log.errors == 0) &&
+                    is_at(cooked_record(hero.mount, hero.guid, "walk.anim"),
+                          hero.walk, "kit/hero.walk.anim"),
+                "a clip left under its old name is still the model's");
+  fs::rename(clip, renamed, ec);
+  std::vector<ct::RelocatedAsset> moved{};
+  const std::string stamp = stamp_model(hero.mount, hero.guid, "knight");
+  const ct::MountRegistration cook = ct::register_cook_outputs(
+      hero.mount.store.get(), kPrefix, g_root, stamp.c_str(), &moved);
+  g_tests.check(!ec && cook.ok && (cook.relocated == 1U) &&
+                    says(move_of(moved, hero.walk), "kit/hero.walk.anim",
+                         "kit/knight.walk.anim", false),
+                "and its record goes with it to the new one");
+}
+
+/// The author has a prefab of their own under the name the model's would have
+/// got.
+void test_an_own_asset_at_a_new_name() {
+  const MountedHero hero{};
+  const fs::path &root = hero.mount.root;
+  const bool made =
+      hero.ready && write_file(root / "tank.prefab", "{}") &&
+      write_file(root / "hero.prefab", "{}") &&
+      write_file(root / "hero.mesh.cookstamp",
+                 engine::tests::asset_stamp_text(
+                     hero.guid, {"hero.mesh", "hero.walk.anim", "hero.prefab"})
+                     .c_str());
+  const ct::AssetGuid own = identify(root / "tank.prefab");
+  const bool walked = made && hero.mount.walk().ok;
+  const ct::AssetId prefab =
+      ct::asset_id_for_path(hero.mount.store.get(), "kit/tank.prefab");
+  std::error_code ec{};
+  for (const char *name :
+       {".gltf", ".gltf.meta", ".mesh", ".walk.anim", ".mesh.cookstamp"}) {
+    fs::rename(root / (std::string("hero") + name),
+               root / (std::string("tank") + name), ec);
+    if (ec) {
+      break;
+    }
+  }
+  const ErrorCount log{};
+  const ct::MountRegistration again = hero.mount.walk();
+  g_tests.check(walked && !ec && again.ok && (again.reidentified == 0U) &&
+                    (log.errors == 0) &&
+                    is_at(hero.mount.find(own), prefab, "kit/tank.prefab"),
+                "it is what it was, with the record it had");
+  const ct::AssetMetadata *cooked =
+      cooked_record(hero.mount, hero.guid, "prefab");
+  g_tests.check(
+      (cooked != nullptr) &&
+          (std::strcmp(cooked->filePath.data(), "kit/hero.prefab") == 0) &&
+          is_at(cooked_record(hero.mount, hero.guid, "mesh"), hero.mesh,
+                "kit/tank.mesh"),
+      "and the model's, which kept its name for that, is the "
+      "model's");
 }
 
 /// Two models take each other's names, each with all it was cooked to.
@@ -226,6 +301,45 @@ void test_a_cook_over_a_gone_models_files() {
   }
 }
 
+/// A folder copied with its sidecars has the original's identities until its
+/// models get their own, and what was placed from it meanwhile stays theirs.
+void test_a_copys_records_once_it_is_its_own() {
+  const MountedHero hero{};
+  const fs::path &root = hero.mount.root;
+  const fs::path copies = root / "copies";
+  std::error_code ec{};
+  fs::create_directories(copies, ec);
+  for (const std::string &name :
+       engine::tests::files_named_after(root, "hero")) {
+    fs::copy_file(root / name, copies / name, ec);
+    if (ec) {
+      break;
+    }
+  }
+  const bool twice = hero.ready && !ec && !hero.mount.walk().ok;
+  const ct::AssetId mesh =
+      ct::asset_id_for_path(hero.mount.store.get(), "kit/copies/hero.mesh");
+  const ct::AssetGuid own = identify(copies / "hero.gltf");
+  const bool stamped = write_file(
+      copies / "hero.mesh.cookstamp",
+      engine::tests::asset_stamp_text(own, {"hero.mesh", "hero.walk.anim"})
+          .c_str());
+  if (!twice || !stamped || !ct::asset_guid_is_valid(own)) {
+    g_tests.fail("a copy could be walked, then cooked under its own identity");
+    return;
+  }
+  std::vector<ct::RelocatedAsset> moved{};
+  const ct::MountRegistration again = hero.mount.walk(&moved);
+  g_tests.check(again.ok && (again.reidentified == 2U) &&
+                    (again.registered == 0U) && moved.empty() &&
+                    is_at(cooked_record(hero.mount, own, "mesh"), mesh,
+                          "kit/copies/hero.mesh"),
+                "the copy's mesh keeps its record under the new identity");
+  g_tests.check(is_at(cooked_record(hero.mount, hero.guid, "mesh"), hero.mesh,
+                      "kit/hero.mesh"),
+                "and the original's has the one that references find");
+}
+
 } // namespace
 
 int main() {
@@ -235,10 +349,13 @@ int main() {
     return g_tests.finish("asset_catalog_renamed_cook_test");
   }
   test_outputs_renamed_with_their_source();
+  test_an_output_the_rename_left_out();
+  test_an_own_asset_at_a_new_name();
   test_cooked_models_that_swapped_names();
   test_a_cooked_model_at_a_renamed_ones_old_name();
   test_a_cook_over_a_renamed_models_files();
   test_a_cook_over_a_gone_models_files();
+  test_a_copys_records_once_it_is_its_own();
   engine::core::shutdown_logging();
   return g_tests.finish("asset_catalog_renamed_cook_test");
 }

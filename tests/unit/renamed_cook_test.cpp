@@ -4,12 +4,16 @@
 // finish wrote of them are read by the names they have now; it is cooked
 // again, as current as it is, and is then up to date; what its next cook no
 // longer makes is deleted only where the file still holds what was cooked;
-// and the files that have its old names, another model's by now, are neither
-// read nor deleted for it.
+// an asset of the author's own at one of the new names is none of its
+// outputs, and one of its files the rename left under its old name is, which
+// that cook brings along, or else is refused; and the files that have its old
+// names, another model's by now, are neither read, renamed nor deleted for it.
 
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -23,6 +27,10 @@
 
 #include "../model_files.h"
 #include "../test_harness.h"
+
+#ifdef _WIN32
+#include <share.h>
+#endif
 
 namespace {
 
@@ -131,6 +139,32 @@ RecordedDocuments recorded_documents(const std::string &stem) {
   return recorded;
 }
 
+/// start_renamed("tank"), but for its file cart.`left`, which kept its name.
+bool start_with_one_left(const std::string &left) {
+  if (!start_renamed("tank")) {
+    return false;
+  }
+  std::error_code ec{};
+  fs::rename(in_dir("tank." + left), in_dir("cart." + left), ec);
+  g_tests.check(!ec, "all but one of its files");
+  return !ec;
+}
+
+/// What the file `name` holds; empty when it is not there.
+std::string held(const std::string &name) {
+  std::ifstream in(in_dir(name), std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(in),
+                     std::istreambuf_iterator<char>());
+}
+
+/// A sidecar that makes the file beside it an asset of its author's own.
+const std::string kOwnMeta =
+    "{\"schemaVersion\":1,\"guid\":\"" + kOwnGuid + "\"}\n";
+
+bool brings_left_behind() {
+  return bring_left_behind(in_dir("tank.mesh").c_str());
+}
+
 /// Whether a path the packer reads is that of the file `name` in the folder.
 bool is_file(const std::string &path, const std::string &name) {
   return normalized_os_path(path) == normalized_os_path(in_dir(name));
@@ -212,6 +246,110 @@ void check_documents() {
                 "until its author changes it");
 }
 
+/// Its author has a material called as the renamed set's Red is now: whoever
+/// renames the files leaves it, and Red is deleted or keeps its old name.
+void check_an_own_asset_at_a_new_name() {
+  if (!start_renamed("tank") || !put("tank.Red.mat", kAuthored) ||
+      !put("tank.Red.mat.meta", kOwnMeta)) {
+    g_tests.fail("an asset of the author's own could be written");
+    return;
+  }
+  const std::vector<OutputRecord> outputs = stamped_outputs("tank");
+  g_tests.check((outputs.size() == 2U) &&
+                    is_file(outputs[0].path, "tank.skel") &&
+                    is_file(outputs[1].path, "tank.mesh"),
+                "an asset of its own at a new name is none of the outputs");
+  g_tests.check(recorded_documents("tank").documents.empty(),
+                "nor a document the cook made");
+  g_tests.check(put("cart.Red.mat", kAuthored) && brings_left_behind() &&
+                    (held("cart.Red.mat") == kAuthored) &&
+                    is_there("tank.Red.mat.meta"),
+                "and the set's own, left behind, does not take its place");
+  g_tests.check(recorded_documents("tank").documents.empty(),
+                "nor is it read under the name it has");
+}
+
+/// The rename left one of the files out.
+void check_what_was_left_behind() {
+  if (!start_with_one_left("Red.mat") || !put("cart.Red.mat", kAuthored)) {
+    g_tests.fail("the author could change a material");
+    return;
+  }
+  const std::vector<OutputRecord> outputs = stamped_outputs("tank");
+  g_tests.check(
+      (outputs.size() == 3U) && is_file(outputs[2].path, "cart.Red.mat") &&
+          is_file(outputs[2].renamedPath, "tank.Red.mat") &&
+          outputs[0].renamedPath.empty() && outputs[1].renamedPath.empty(),
+      "an output left behind is read where it is");
+  g_tests.check(brings_left_behind() && !is_there("cart.Red.mat") &&
+                    (held("tank.Red.mat") == kAuthored),
+                "and brought along, though its author changed it");
+  const RecordedDocuments recorded = recorded_documents("tank");
+  g_tests.check((recorded.documents.size() == 1U) &&
+                    is_file(recorded.documents[0].path, "tank.Red.mat") &&
+                    document_was_changed(recorded.documents[0]),
+                "to be known for a document its author changed");
+
+  g_tests.check(start_with_one_left("skel") && brings_left_behind() &&
+                    !is_there("cart.skel") && (held("tank.skel") == "skeleton"),
+                "so is an output that is no document");
+  g_tests.check(start_with_one_left("skel") &&
+                    put("cart.skel", "from elsewhere") &&
+                    brings_left_behind() && !is_there("tank.skel") &&
+                    (held("cart.skel") == "from elsewhere"),
+                "but no file that its cook did not write");
+}
+
+/// What keeps a file that has an old name where it is.
+void check_what_is_not_brought_along() {
+  g_tests.check(start_with_one_left("Red.mat") &&
+                    put("tank.Red.mat.meta", kOwnMeta) &&
+                    brings_left_behind() && is_there("cart.Red.mat") &&
+                    !is_there("tank.Red.mat"),
+                "a sidecar at the new name, which would make it another asset");
+  g_tests.check(start_with_one_left("Red.mat") &&
+                    put("cart.Red.mat.meta", kOwnMeta) &&
+                    brings_left_behind() && is_there("cart.Red.mat") &&
+                    !is_there("tank.Red.mat"),
+                "one beside it, which says that it is one");
+  for (const char *record : {".cookstamp", ".cookjournal"}) {
+    g_tests.check(start_with_one_left("skel") &&
+                      put("cart.mesh" + std::string(record), "") &&
+                      brings_left_behind() && is_there("cart.skel") &&
+                      !is_there("tank.skel"),
+                  "another cook that has the old names");
+  }
+  g_tests.check(start_over() &&
+                    bring_left_behind(in_dir("cart.mesh").c_str()) &&
+                    is_there("cart.Red.mat") &&
+                    bring_left_behind(in_dir("none.mesh").c_str()),
+                "and nothing is renamed of a set that was not, or of none");
+}
+
+/// Windows renames no file that another program has open.
+void check_what_cannot_be_brought_along() {
+#ifdef _WIN32
+  if (!start_with_one_left("Red.mat") || !put("cart.Red.mat", kAuthored)) {
+    g_tests.fail("the author could change a material");
+    return;
+  }
+  std::FILE *open = _fsopen(in_dir("cart.Red.mat").c_str(), "rb", _SH_DENYNO);
+  if (open == nullptr) {
+    g_tests.fail("another program could open it");
+    return;
+  }
+  g_tests.check(!brings_left_behind(),
+                "a file that cannot get its new name is a failure");
+  std::fclose(open);
+  g_tests.check((held("cart.Red.mat") == kAuthored) &&
+                    !is_there("tank.Red.mat"),
+                "which leaves it as it was");
+  g_tests.check(brings_left_behind() && !is_there("cart.Red.mat") &&
+                    (held("tank.Red.mat") == kAuthored),
+                "for the next cook to bring along");
+#endif
+}
+
 std::string wrote(const std::string &text, const std::string &name) {
   return std::string("WROTE ") +
          engine::core::hex_u64(document_content_hash(text)).text + " " + name +
@@ -255,6 +393,10 @@ int main() {
   check_cooking_again();
   check_stale_outputs();
   check_documents();
+  check_an_own_asset_at_a_new_name();
+  check_what_was_left_behind();
+  check_what_is_not_brought_along();
+  check_what_cannot_be_brought_along();
   check_the_journal();
   std::error_code ec{};
   fs::remove_all(kDir, ec);

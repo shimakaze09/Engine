@@ -1,5 +1,6 @@
 // Implements the reading of a renamed cook's stamp and records, declared in
-// cook_stamp_names.h, by what the names they give have in common.
+// cook_stamp_names.h, by what the names they give have in common and which of
+// them have a file.
 
 #include "engine/content/cook_stamp_names.h"
 
@@ -12,11 +13,14 @@
 #include <system_error>
 
 #include "engine/content/asset_identity.h"
+#include "engine/content/asset_sidecar.h"
+#include "engine/content/asset_type_table.h"
 #include "engine/content/cook_contract.h"
 #include "engine/core/file_read.h"
 #include "engine/core/hash.h"
 #include "engine/core/nothrow_buffer.h"
 #include "engine/core/string_util.h"
+#include "engine/core/vfs.h"
 
 namespace engine::content {
 namespace {
@@ -99,6 +103,30 @@ bool is_respelled(const std::filesystem::path &output, const std::string &name,
          std::filesystem::equivalent(output, output.parent_path() / other, ec);
 }
 
+/// Whether a cook wrote its stamp or its journal beside the output at `path`.
+bool is_cooked(const std::filesystem::path &path) {
+  const std::string output = path.string();
+  return core::os_file_exists((output + kCookStampSuffix).c_str()) ||
+         core::os_file_exists((output + kCookJournalSuffix).c_str());
+}
+
+/// What is at the path of an output.
+enum class AtPath { Nothing, Output, OwnAsset };
+
+/// What is at `path`: a file, which is an asset of its own when it is of a
+/// type that gets a .meta and has one.
+AtPath look_at(const std::filesystem::path &path) {
+  const std::string file = path.string();
+  if (!core::os_file_exists(file.c_str())) {
+    return AtPath::Nothing;
+  }
+  char sidecar[1024] = {};
+  const bool own = classify_asset_path(file.c_str()).source &&
+                   asset_sidecar_path(file.c_str(), sidecar, sizeof(sidecar)) &&
+                   core::os_file_exists(sidecar);
+  return own ? AtPath::OwnAsset : AtPath::Output;
+}
+
 } // namespace
 
 StampedNames::StampedNames(const std::filesystem::path &output,
@@ -117,6 +145,8 @@ StampedNames::StampedNames(const std::filesystem::path &output,
       !is_respelled(output, name, primary)) {
     m_listed = listed;
     m_now = stem;
+    m_folder = output.parent_path();
+    m_listedTaken = is_cooked(m_folder / std::string(primary));
   }
 }
 
@@ -133,6 +163,26 @@ std::string StampedNames::now(std::string_view listed) const {
   std::string path(listed.substr(0U, name));
   path.append(m_now).append(1U, '.').append(subName);
   return path;
+}
+
+std::string StampedNames::find(std::string_view listed) const {
+  std::string current = now(listed);
+  if (!renamed() || current.empty()) {
+    return current;
+  }
+  const AtPath there = look_at(m_folder / current);
+  if ((there != AtPath::Output) && left_behind(listed)) {
+    return std::string(listed);
+  }
+  return (there == AtPath::OwnAsset) ? std::string{} : current;
+}
+
+bool StampedNames::left_behind(std::string_view listed) const {
+  // Where the new name starts with the old one, or the other way round, a
+  // listed name may be what another of the outputs is called now.
+  return !m_listedTaken &&
+         cooked_sub_name(m_now, listed.substr(file_name_at(listed))).empty() &&
+         (look_at(m_folder / std::string(listed)) == AtPath::Output);
 }
 
 StampedNames read_stamped_names(const std::filesystem::path &output) {

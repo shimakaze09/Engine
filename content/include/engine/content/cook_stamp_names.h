@@ -6,9 +6,10 @@
 // "hero.mesh", and so the stamp that lists them, "hero.mesh.cookstamp". Files
 // renamed outside the engine take their stamp along, and it still lists the
 // names the cook gave them: what the stamp itself is called then says what
-// theirs have become. Whatever has the listed names by now is another cook's.
-// So it is with the record beside a cooked mesh, "hero.mesh.cookmeta", which
-// names that mesh and its source, "hero.gltf".
+// theirs have become. A file among them may have been left out, or its new name
+// taken by an asset of the author's own (StampedNames::find). So it is with the
+// record beside a cooked mesh, "hero.mesh.cookmeta", which names that mesh and
+// its source, "hero.gltf".
 
 #pragma once
 
@@ -23,8 +24,8 @@ class StampedNames final {
 public:
   /// `output` is the path of the file the stamp is beside, which is the
   /// stamp's own without kCookStampSuffix; `stampText` is what the stamp holds.
-  /// Reads the disk only when the two disagree in letter case alone, to learn
-  /// whether that makes two names of it.
+  /// Reads the disk only when the two disagree: whether other letter case
+  /// makes two names of it, and whether a cook since has the listed names.
   StampedNames(const std::filesystem::path &output, std::string_view stampText);
 
   /// Whether the outputs, or copies of them, have other names than the stamp
@@ -33,16 +34,35 @@ public:
   /// shader manifest's: that one's names stand.
   bool renamed() const noexcept { return !m_now.empty(); }
 
-  /// Where the output listed as `listed` is now, relative to the stamp's
-  /// folder as `listed` is. It need not be there. Empty when the outputs were
-  /// renamed and `listed` is not named as they were.
+  /// What the output listed as `listed` is called now, by its set's names
+  /// alone, relative to the stamp's folder as `listed` is. It need not be
+  /// there. Empty when the outputs were renamed and `listed` is not named as
+  /// they were.
   std::string now(std::string_view listed) const;
 
+  /// Where the output listed as `listed` is, relative to the stamp's folder:
+  /// at `now`, except for one of a renamed set that has nothing of the set's
+  /// there. It was left out of the rename when its file still has the listed
+  /// name, which no cook since has: then it is there. A material or a prefab
+  /// with a .meta beside it is an asset of its own, not the set's, in either
+  /// place; empty when one has the name and the set's own was not left behind.
+  /// Reads the disk for a renamed set alone; allocates.
+  std::string find(std::string_view listed) const;
+
 private:
+  /// Whether the file listed as `listed` is there under that name still, and
+  /// is the set's.
+  bool left_behind(std::string_view listed) const;
+
   /// What the listed names start with, and what the outputs' do now; both
   /// empty unless the two differ.
   std::string m_listed;
   std::string m_now;
+  /// The stamp's folder, for a renamed set.
+  std::filesystem::path m_folder;
+  /// Whether a cook since has the listed names: its stamp or its journal is
+  /// beside the output the others were named after.
+  bool m_listedTaken = false;
 };
 
 /// The names the outputs of the cook that wrote `output` have now, from the

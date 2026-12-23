@@ -42,6 +42,7 @@ using core::asset_guid_hash;
 using core::asset_guid_is_valid;
 using core::asset_guid_precedes;
 using core::asset_ref_is_valid;
+using core::asset_ref_precedes;
 using core::asset_ref_primary;
 using core::kNilAssetGuid;
 

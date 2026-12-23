@@ -47,9 +47,9 @@ struct ProvenanceIndex final {
     /// The run of `dependencies` the output's stamp recorded.
     std::uint32_t firstDependency = 0U;
     std::uint32_t dependencyCount = 0U;
-    /// Whether what the source was cooked to was renamed since, all of it with
-    /// its stamp, as outside the engine: the stamp lists the names it had
-    /// (StampedNames), and `relativePath` is the one this output has now. The
+    /// Whether what the source was cooked to was renamed since, with its
+    /// stamp, as outside the engine: the stamp lists the names it had
+    /// (StampedNames), and `relativePath` is where this output is now. The
     /// records the cook keeps beside it name the source as it was then, until
     /// it is cooked again.
     bool renamed = false;
@@ -71,16 +71,15 @@ struct ProvenanceIndex final {
 };
 
 /// Reads the stamp of every cooked asset under `osRoot` and records what each
-/// one says produced its outputs, under the names they have now. A set of
-/// outputs that was copied to other names, the source's own being there still,
-/// is left out: a copy is no second home of an asset, and which source it
-/// should have is for the cook that makes it anew to say. Paths are stored
-/// relative to `osRoot` with
-/// '/' separators, spelled as the disk spells them, as the catalog walk's
-/// are. Each dependency is recorded as its virtual path,
-/// `mountPrefix/<path under osRoot>`; one outside `osRoot` has no such path
-/// and is left out, and without a prefix none is recorded. Returns false
-/// when the root itself cannot be read to its end. A folder below it that
+/// one says produced its outputs, by where they are now. A set of outputs that
+/// was copied to other names, the one the stamp is beside being there still as
+/// its cook left it, is left out: a copy is no second home of an asset, and
+/// which source it should have is for the cook that makes it anew to say. Paths
+/// are stored relative to `osRoot` with '/' separators, spelled as the disk
+/// spells them, as the catalog walk's are. Each dependency is recorded as its
+/// virtual path, `mountPrefix/<path under osRoot>`; one outside `osRoot` has no
+/// such path and is left out, and without a prefix none is recorded. Returns
+/// false when the root itself cannot be read to its end. A folder below it that
 /// cannot be is listed in the index, and a stamp that cannot be is skipped,
 /// because a cooked output with no readable provenance is reported as
 /// unidentified by the caller rather than guessed at here.

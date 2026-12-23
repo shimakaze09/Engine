@@ -87,16 +87,6 @@ void scan_value(const ScanState &state, const core::JsonValue &value,
   }
 }
 
-bool ref_less(const core::AssetRef &a, const core::AssetRef &b) noexcept {
-  if (a.guid.high != b.guid.high) {
-    return a.guid.high < b.guid.high;
-  }
-  if (a.guid.low != b.guid.low) {
-    return a.guid.low < b.guid.low;
-  }
-  return a.localId < b.localId;
-}
-
 /// A catalogued asset's identity, for a lookup by ref.
 struct RefEntry final {
   core::AssetRef ref{};
@@ -118,7 +108,7 @@ struct RefResolver final {
     const RefEntry *end = sorted + sortedCount;
     const RefEntry *found = std::lower_bound(
         sorted, end, ref, [](const RefEntry &entry, const core::AssetRef &key) {
-          return ref_less(entry.ref, key);
+          return core::asset_ref_precedes(entry.ref, key);
         });
     return ((found != end) && (found->ref == ref)) ? found->id
                                                    : kInvalidAssetId;
@@ -468,7 +458,7 @@ DocumentIndexReport index_catalogued_documents(AssetCatalog *catalog) noexcept {
   RefEntry *const entries = sorted.get();
   std::sort(entries, entries + sortedCount,
             [](const RefEntry &a, const RefEntry &b) {
-              return ref_less(a.ref, b.ref);
+              return core::asset_ref_precedes(a.ref, b.ref);
             });
   RefResolver resolver{};
   resolver.catalog = catalog;

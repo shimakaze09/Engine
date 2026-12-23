@@ -95,9 +95,9 @@ void note_outside_move(const runtime::AssetMove &move,
                                              move.toVirtualPath);
 }
 
-/// Catalogues what the cook that wrote `output` made. That moves the assets of
-/// a source that was renamed outside with all it was cooked to, so what the
-/// editor keeps by path follows.
+/// Catalogues what the cook that wrote `output` made. A file may have another
+/// name since, as one has that was left out when the rest of its source's were
+/// renamed outside, so what the editor keeps by path follows.
 void take_in_cook(const char *output) noexcept {
   OutsideMoves moves{};
   // A refusal or an identity conflict is logged by path; the cook itself

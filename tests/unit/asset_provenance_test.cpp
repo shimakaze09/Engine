@@ -1,12 +1,13 @@
 // Pins what the cook stamps of a project say of the files in it (#1637): the
 // identity the source had whose cook wrote a stamp, and none for one that is
 // not there or records none; every output of a stamp, however long that is, by
-// the name it has now when the whole set was renamed, two that swapped names
-// included, but not of a copy of one; who made a material or prefab without a
-// sidecar that no stamp lists: a cook that has not finished, one that has, by
-// the mark it left, or its author, whichever names the model and its outputs
-// have been given since; and whether any other cooked file no stamp lists may
-// be of a cook that has not finished.
+// where it is now when the set was renamed, two that swapped names included,
+// and one of which a file was left out or an asset of its own had a name, but
+// not of a copy of one; who made a material or prefab without a sidecar that no
+// stamp lists: a cook that has not finished, one that has, by the mark it left,
+// or its author, whichever names the model and its outputs have been given
+// since; and whether any other cooked file no stamp lists may be of a cook that
+// has not finished.
 
 #include <algorithm>
 #include <cstdint>
@@ -244,6 +245,53 @@ void test_a_copy_of_a_set() {
                 "and the copy once that one is gone");
 }
 
+/// The names a rename needs may be taken, and it may leave something out.
+void test_a_set_renamed_in_part() {
+  const ContentFolder folder{};
+  const ct::AssetGuid hero = put_cooked_hero(folder);
+  std::error_code ec{};
+  fs::remove(folder.root / "hero.prefab", ec);
+  g_tests.check(
+      !ec && folder.rename_all("hero", "knight") &&
+          folder.put("knight.prefab", kDocument) &&
+          folder.put("knight.prefab.meta", "{}") &&
+          holds(folder.index(), "knight", hero, true, {"mesh", "Red.mat"}),
+      "an asset of its own is not one of the set for having a name "
+      "the set would have given its own");
+  fs::rename(folder.root / "knight.Red.mat", folder.root / "hero.Red.mat", ec);
+  g_tests.check(!ec && holds(folder.index(), "knight", hero, true, {"mesh"}) &&
+                    holds(folder.index(), "hero", hero, true, {"Red.mat"}),
+                "and a file under its former name still is");
+}
+
+/// Cooked by hand to a second name, a source has two sets, each with assets of
+/// its own.
+void test_a_second_set() {
+  const ContentFolder folder{};
+  const ct::AssetGuid hero = put_cooked_hero(folder);
+  g_tests.check(folder.put("hero.low.mesh", "coarse mesh") &&
+                    folder.put("hero.low.mesh.cookstamp",
+                               asset_stamp_text(hero, {"hero.low.mesh"})) &&
+                    folder.rename_all("hero", "knight"),
+                "both sets of a source could be renamed");
+  g_tests.check(holds(folder.index(), "knight", hero, true,
+                      {"mesh", "prefab", "Red.mat", "low.mesh"}),
+                "each file of either is what it was");
+  g_tests.check(
+      folder.put("knight.mesh.cookstamp",
+                 asset_stamp_text(
+                     hero, {"knight.mesh", "knight.prefab", "knight.Red.mat"})),
+      "the source could be cooked again");
+  const ct::ProvenanceIndex index = folder.index();
+  const ct::ProvenanceIndex::Entry *low =
+      ct::find_provenance_entry(index, "knight.low.mesh");
+  g_tests.check(
+      (low != nullptr) && low->renamed &&
+          (low->ref == ct::AssetRef{hero, ct::asset_local_id("low.mesh")}) &&
+          (index.entries.size() == 4U),
+      "and the one that was not is no copy of the one that was");
+}
+
 void test_the_source_of_a_stamp() {
   const ContentFolder folder{};
   const ct::AssetGuid guid = ct::generate_asset_guid();
@@ -436,6 +484,8 @@ int main() {
   test_a_set_renamed_whole();
   test_two_sets_that_swapped_names();
   test_a_copy_of_a_set();
+  test_a_set_renamed_in_part();
+  test_a_second_set();
   test_a_first_cook_has_yet_to_finish();
   test_a_finished_cook_leaves_a_mark();
   test_a_renamed_models_documents();
