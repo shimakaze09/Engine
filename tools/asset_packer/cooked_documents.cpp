@@ -18,10 +18,12 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_staleness.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/cook_stamp_names.h"
 #include "engine/core/atomic_file.h"
 #include "engine/core/file_read.h"
 #include "engine/core/hash.h"
 #include "engine/core/nothrow_buffer.h"
+#include "engine/core/string_util.h"
 
 namespace engine::tools {
 namespace {
@@ -111,30 +113,60 @@ bool take_key(const std::string &line, const char *key, std::string *rest) {
   return true;
 }
 
-/// Splits `text`, what follows a key in a record beside `outputPath`, into
-/// a value of `length` characters and the normalized path of the document
-/// it is about; false for a malformed line, for an output that is no
-/// document, and for a path outside the record's directory.
-bool split_line(const char *outputPath, const std::string &text,
+/// The names the records beside one output, its stamp and its journal, give
+/// the documents cooked with it.
+struct RecordNames final {
+  /// Borrowed.
+  const char *output = nullptr;
+  content::StampedNames stamped;
+};
+
+/// Whether `name` is that of a file cooked with `output`: it starts with the
+/// stem of `output` and a dot, in letters of either case.
+bool is_named_after(const fs::path &output, const std::string &name) {
+  const std::string start = output.stem().string() + ".";
+  return (name.size() > start.size()) &&
+         core::equals_ignoring_case(name.substr(0U, start.size()).c_str(),
+                                    start.c_str());
+}
+
+/// The normalized path of the document a record lists as `listed`, by the name
+/// it has now. Empty for an output that is no document, for a path outside the
+/// record's directory, and for a file not named after the output, which after
+/// a rename outside the engine is another cook's.
+std::string document_path(const RecordNames &names, const std::string &listed) {
+  if (!content::cook_stamp_path_is_contained(listed.c_str()) ||
+      !content::cook_output_is_document(listed.c_str())) {
+    return {};
+  }
+  std::string now = names.stamped.now(listed);
+  if (now.empty()) {
+    // The journal of a cook begun since the rename has the new names.
+    now = listed;
+  }
+  return is_named_after(names.output, fs::path(now).filename().string())
+             ? normalized_os_path(stamp_joined_path(names.output, now))
+             : std::string{};
+}
+
+/// Splits `text`, what follows a key in a record, into a value of `length`
+/// characters and the document_path of the document it is about; false for a
+/// malformed line, and for one about no document of the output's.
+bool split_line(const RecordNames &names, const std::string &text,
                 std::size_t length, std::string *value, std::string *path) {
   if ((text.size() <= (length + 1U)) || (text[length] != ' ')) {
     return false;
   }
-  const std::string recorded = text.substr(length + 1U);
-  if (!content::cook_stamp_path_is_contained(recorded.c_str()) ||
-      !content::cook_output_is_document(recorded.c_str())) {
-    return false;
-  }
   *value = text.substr(0U, length);
-  *path = normalized_os_path(stamp_joined_path(outputPath, recorded));
-  return true;
+  *path = document_path(names, text.substr(length + 1U));
+  return !path->empty();
 }
 
 /// split_line for a hash.
-bool split_hash_line(const char *outputPath, const std::string &text,
+bool split_hash_line(const RecordNames &names, const std::string &text,
                      std::uint64_t *hash, std::string *path) {
   std::string digits{};
-  return split_line(outputPath, text, core::kHexU64Digits, &digits, path) &&
+  return split_line(names, text, core::kHexU64Digits, &digits, path) &&
          core::parse_hex_u64(digits.data(), digits.size(), hash);
 }
 
@@ -203,20 +235,20 @@ std::optional<core::AssetGuid> own_identity(const std::string &path) {
                                                   : core::kNilAssetGuid;
 }
 
-/// Takes what a line of the stamp of `outputPath` says of a document.
-void take_stamp_line(const char *outputPath, const std::string &line,
+/// Takes what a line of the stamp says of a document.
+void take_stamp_line(const RecordNames &names, const std::string &line,
                      RecordedDocuments *out) {
   std::string rest{};
   std::string path{};
   std::uint64_t hash = 0ULL;
   if (take_key(line, "OUTPUT", &rest)) {
-    if (split_hash_line(outputPath, rest, &hash, &path)) {
+    if (split_hash_line(names, rest, &hash, &path)) {
       take_record(out, path)->made = hash;
     }
   } else if (take_key(line, "BLOCKED", &rest)) {
     std::string guid{};
     BlockedDocument document{};
-    if (split_line(outputPath, rest, content::kAssetGuidTextLength, &guid,
+    if (split_line(names, rest, content::kAssetGuidTextLength, &guid,
                    &document.path) &&
         content::parse_asset_guid(guid.c_str(), &document.guid)) {
       out->blocked.push_back(document);
@@ -224,16 +256,16 @@ void take_stamp_line(const char *outputPath, const std::string &line,
   }
 }
 
-/// Takes what a line of the journal of `outputPath` says of a document. A
-/// file with a .meta that no stamp lists is an asset its author put where
-/// a cook that stopped was about to write.
-void take_journal_line(const char *outputPath, const std::string &line,
+/// Takes what a line of the journal says of a document. A file with a .meta
+/// that no stamp lists is an asset its author put where a cook that stopped
+/// was about to write.
+void take_journal_line(const RecordNames &names, const std::string &line,
                        RecordedDocuments *out) {
   std::string rest{};
   std::string path{};
   std::uint64_t hash = 0ULL;
   if (take_key(line, "WROTE", &rest) &&
-      split_hash_line(outputPath, rest, &hash, &path) &&
+      split_hash_line(names, rest, &hash, &path) &&
       ((find_recorded(*out, path) != nullptr) ||
        !own_identity(path).has_value())) {
     record_journaled(out, path, hash);
@@ -344,6 +376,7 @@ bool read_recorded_documents(const char *sourcePath, const char *outputPath,
   }
   out->stamped = stampRead == core::FileReadResult::Ok;
   out->unfinished = journalRead == core::FileReadResult::Ok;
+  const RecordNames names{outputPath, content::read_stamped_names(outputPath)};
   bool relative = false;
   std::string rest{};
   for (const std::string &line : stamp) {
@@ -351,11 +384,11 @@ bool read_recorded_documents(const char *sourcePath, const char *outputPath,
       relative =
           std::strtoul(rest.c_str(), nullptr, 10) >= kFirstRelativeSchema;
     } else if (relative) {
-      take_stamp_line(outputPath, line, out);
+      take_stamp_line(names, line, out);
     }
   }
   for (const std::string &line : journal) {
-    take_journal_line(outputPath, line, out);
+    take_journal_line(names, line, out);
   }
   return true;
 }

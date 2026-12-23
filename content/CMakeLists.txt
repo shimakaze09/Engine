@@ -12,6 +12,7 @@ engine_add_module_library(engine_content
     src/asset_reference_rewrite.cpp
     src/asset_sidecar.cpp
     src/content_signature.cpp
+    src/cook_stamp_names.cpp
     src/document_mark.cpp
     src/import_settings_resolve.cpp
     src/project_document.cpp

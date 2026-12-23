@@ -4,6 +4,7 @@
 
 #include "engine/content/asset_provenance.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/cook_stamp_names.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -49,19 +50,13 @@ struct StampPlace final {
   std::filesystem::path folder{};
 };
 
-/// Records one output's reference; counts an overflow rather than
+/// Records one output; counts one whose path is too long rather than
 /// silently dropping it, so a walk that outgrew the index says so.
-void record(ProvenanceIndex *index, const std::string &relativePath,
-            const AssetRef &ref, const DependencyRun &run) noexcept {
-  if (relativePath.size() >= ProvenanceIndex::kMaxPathLength) {
+void record(ProvenanceIndex *index, ProvenanceIndex::Entry entry) noexcept {
+  if (entry.relativePath.size() >= ProvenanceIndex::kMaxPathLength) {
     ++index->overflowed;
     return;
   }
-  ProvenanceIndex::Entry entry{};
-  entry.relativePath = relativePath;
-  entry.ref = ref;
-  entry.firstDependency = run.first;
-  entry.dependencyCount = run.count;
   index->entries.push_back(std::move(entry));
 }
 
@@ -89,12 +84,15 @@ bool take_source_guid(const std::string &line, AssetGuid *guid) noexcept {
 }
 
 /// `path`, relative to the stamp, as a path under `root`, spelled as the
-/// disk spells it; empty when it resolves outside it. A file the walk met
-/// under the stamp's own spelling is one already. Any other, such as an
-/// image a glTF names in other letters than its file has, is looked up on
+/// disk spells it; empty for none, or one that resolves outside it. A file the
+/// walk met under the stamp's own spelling is one already. Any other, such as
+/// an image a glTF names in other letters than its file has, is looked up on
 /// the disk, which takes far longer than all the rest.
 std::string rebase_onto_root(const StampPlace &stamp, const std::string &path,
                              const IndexRoot &root) {
+  if (path.empty()) {
+    return path;
+  }
   const std::string met =
       (stamp.folder / path).lexically_normal().generic_string();
   if (std::binary_search(root.files.begin(), root.files.end(), met)) {
@@ -145,6 +143,35 @@ DependencyRun read_dependencies(const char *text, std::size_t size,
   return run;
 }
 
+/// An output its cook gave an identity, as the stamp lists it.
+struct StampedAsset final {
+  AssetRef ref{};
+  /// Relative to the stamp.
+  std::string path{};
+};
+
+/// The outputs the ASSET lines of the stamp `text` give an identity. One
+/// before a readable SOURCE_GUID names no producer, so it gives none.
+std::vector<StampedAsset> read_assets(const char *text, std::size_t size) {
+  std::vector<StampedAsset> assets{};
+  AssetGuid source{};
+  const char *cursor = text;
+  const char *const end = text + size;
+  while (cursor < end) {
+    // "ASSET <16 hex local id> <path relative to the stamp>".
+    const std::string line = next_line(cursor, end);
+    std::uint64_t localId = 0U;
+    if (!take_source_guid(line, &source) && asset_guid_is_valid(source) &&
+        (line.compare(0U, 6U, "ASSET ") == 0) && (line.size() >= 24U) &&
+        parse_asset_local_id(line.c_str() + 6U, 16U, &localId) &&
+        (line[22U] == ' ')) {
+      assets.push_back(
+          StampedAsset{AssetRef{source, localId}, line.substr(23U)});
+    }
+  }
+  return assets;
+}
+
 /// Reads one stamp's provenance lines into the index; false, adding
 /// nothing, when the stamp cannot be read. `folder` is its folder's path
 /// from the root when a walk met it.
@@ -166,36 +193,30 @@ bool read_stamp(const std::filesystem::path &stampPath,
   const DependencyRun run =
       read_dependencies(text.data(), size, stamp, root, index);
 
-  AssetGuid sourceGuid{};
-  const char *cursor = text.data();
-  const char *const end = cursor + size;
-  while (cursor < end) {
-    const std::string line = next_line(cursor, end);
-    if (take_source_guid(line, &sourceGuid) ||
-        (line.compare(0U, 6U, "ASSET ") != 0)) {
-      continue;
+  const StampedNames names(stampPath.parent_path() / stampPath.stem(),
+                           std::string_view(text.data(), size));
+  for (const StampedAsset &asset : read_assets(text.data(), size)) {
+    std::string relative = rebase_onto_root(stamp, names.now(asset.path), root);
+    if (!relative.empty()) {
+      record(index,
+             ProvenanceIndex::Entry{std::move(relative), asset.ref, run.first,
+                                    run.count, names.renamed()});
     }
-    // "ASSET <16 hex local id> <path relative to the stamp>".
-    if (line.size() < 24U) {
-      continue;
-    }
-    std::uint64_t localId = 0U;
-    if (!parse_asset_local_id(line.c_str() + 6U, 16U, &localId) ||
-        (line[22U] != ' ')) {
-      continue;
-    }
-    if (!asset_guid_is_valid(sourceGuid)) {
-      // An ASSET line before a readable SOURCE_GUID names no producer.
-      continue;
-    }
-    const std::string relative =
-        rebase_onto_root(stamp, line.substr(23U), root);
-    if (relative.empty()) {
-      continue;
-    }
-    record(index, relative, AssetRef{sourceGuid, localId}, run);
   }
   return true;
+}
+
+/// Whether a cook leaves a stamp at `relative` that gives what it lists an
+/// identity: beside a file the runtime loads. "hero.mesh - Copy.cookstamp",
+/// as a file manager calls a copy, is none.
+bool is_asset_stamp(std::string_view relative) {
+  const std::string_view suffix(kCookStampSuffix);
+  if (!relative.ends_with(suffix)) {
+    return false;
+  }
+  relative.remove_suffix(suffix.size());
+  return asset_is_runtime_form(
+      classify_asset_path(std::string(relative).c_str()));
 }
 
 /// Empties the index for a fresh build.
@@ -206,10 +227,31 @@ void reset_index(ProvenanceIndex *index) noexcept {
   index->unread.clear();
 }
 
+/// Drops the outputs of every renamed set whose source has one under the
+/// names its cook gave it: that one is the source's, and the other a copy.
+void drop_copies(ProvenanceIndex *index) {
+  std::vector<AssetGuid> cooked{};
+  for (const ProvenanceIndex::Entry &entry : index->entries) {
+    if (!entry.renamed) {
+      cooked.push_back(entry.ref.guid);
+    }
+  }
+  if (cooked.size() == index->entries.size()) {
+    return;
+  }
+  std::sort(cooked.begin(), cooked.end(), core::asset_guid_precedes);
+  std::erase_if(index->entries, [&cooked](const ProvenanceIndex::Entry &entry) {
+    return entry.renamed &&
+           std::binary_search(cooked.begin(), cooked.end(), entry.ref.guid,
+                              core::asset_guid_precedes);
+  });
+}
+
 /// Sorts the index's outputs by path, so a lookup bisects rather than
 /// scanning every output the stamps named, and says how many paths were
 /// too long to record.
 void finish_index(ProvenanceIndex *index) noexcept {
+  drop_copies(index);
   std::sort(
       index->entries.begin(), index->entries.end(),
       [](const ProvenanceIndex::Entry &lhs, const ProvenanceIndex::Entry &rhs) {
@@ -342,7 +384,7 @@ bool build_provenance_index(const char *osRoot, const char *mountPrefix,
   out->unread = walk_content(root.path, [&](const WalkedPath &path) {
     if (!path.folder) {
       root.files.push_back(path.relative);
-      if (std::string_view(path.relative).ends_with(kCookStampSuffix)) {
+      if (is_asset_stamp(path.relative)) {
         stamps.push_back(path.relative);
       }
     }

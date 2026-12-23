@@ -11,6 +11,7 @@
 #include "engine/content/asset_provenance.h"
 #include "engine/content/asset_staleness.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/cook_stamp_names.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -20,6 +21,7 @@
 #include <fstream>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -606,6 +608,8 @@ bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
   // Schema 4 paths are stamp-relative and OUTPUT paths contained; a
   // legacy stamp's paths are its invocation paths, kept verbatim only so
   // the tool-version gate can recook it — they are never retired.
+  const engine::content::StampedNames names =
+      engine::content::read_stamped_names(outputPath);
   std::uint32_t schema = 0U;
   if (outSchema != nullptr) {
     *outSchema = 0U;
@@ -689,8 +693,9 @@ bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
       }
       if (outOutputs != nullptr) {
         OutputRecord record{};
-        record.path = (schema >= 4U) ? stamp_joined_path(outputPath, depPath)
-                                     : std::string(depPath);
+        record.path = (schema >= 4U)
+                          ? stamp_joined_path(outputPath, names.now(depPath))
+                          : std::string(depPath);
         record.hash = static_cast<std::uint64_t>(hash);
         record.document = engine::content::cook_output_is_document(depPath);
         outOutputs->push_back(record);
@@ -732,6 +737,8 @@ bool recorded_local_id(const char *outputPath, std::uint64_t *localId) {
   constexpr std::size_t kIdDigits = engine::core::kHexU64Digits;
   const std::size_t pathAt = key.size() + kIdDigits + 1U;
   const std::string output = normalized_os_path(outputPath);
+  const engine::content::StampedNames names =
+      engine::content::read_stamped_names(outputPath);
   std::ifstream stamp(std::filesystem::path(stampPath), std::ios::binary);
   std::string line{};
   while (std::getline(stamp, line)) {
@@ -739,9 +746,10 @@ bool recorded_local_id(const char *outputPath, std::uint64_t *localId) {
       line.pop_back();
     }
     if ((line.size() > pathAt) && (line.compare(0U, key.size(), key) == 0) &&
-        names_same_file(normalized_os_path(
-                            stamp_joined_path(outputPath, line.substr(pathAt))),
-                        output)) {
+        names_same_file(
+            normalized_os_path(stamp_joined_path(
+                outputPath, names.now(std::string_view(line).substr(pathAt)))),
+            output)) {
       return engine::core::parse_hex_u64(line.data() + key.size(), kIdDigits,
                                          localId);
     }
@@ -749,8 +757,8 @@ bool recorded_local_id(const char *outputPath, std::uint64_t *localId) {
   return false;
 }
 
-/// Whether the output `record` lists is there and, with `verifyHash`, holds
-/// the bytes the stamp records, which a document need not.
+} // namespace
+
 bool output_is_current(const OutputRecord &record, bool verifyHash) {
   if (!file_exists(record.path.c_str())) {
     return false;
@@ -763,8 +771,6 @@ bool output_is_current(const OutputRecord &record, bool verifyHash) {
       hash_file_contents(record.path.c_str(), &hashOk);
   return hashOk && (currentHash == record.hash);
 }
-
-} // namespace
 
 bool stamp_names_source(const char *outputPath,
                         const engine::core::AssetGuid &source) {
@@ -829,6 +835,12 @@ bool should_repack(const char *outputPath, std::uint64_t sourceHash,
   }
 
   if (previousToolVersion != kCookToolVersion) {
+    return true;
+  }
+
+  // The outputs of a set renamed outside the engine, and its stamp, name the
+  // source and one another as they were called when they were cooked.
+  if (engine::content::read_stamped_names(outputPath).renamed()) {
     return true;
   }
 

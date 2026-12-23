@@ -14,6 +14,7 @@
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_type_table.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/cook_stamp_names.h"
 
 #include <atomic>
 #include <cerrno>
@@ -24,6 +25,7 @@
 #include <filesystem>
 #include <memory>
 #include <new>
+#include <string>
 
 #include "engine/core/file_read.h"
 #include "engine/core/hash.h"
@@ -239,9 +241,9 @@ bool join_record_path(const char *cookedPath, const char *recorded,
 }
 
 /// Reads a version-3 record's source, joined under the directory of
-/// `cookedPath`, and its source content hash out of the parsed `root`. A
-/// record of another layout version names its source in a form this
-/// reader does not join, so it is not read.
+/// `cookedPath` by the name it has now, and its source content hash out of
+/// the parsed `root`. A record of another layout version names its source in
+/// a form this reader does not join, so it is not read.
 bool read_record_source(const core::JsonParser &parser,
                         const core::JsonValue &root, const char *cookedPath,
                         char (&outSourcePath)[512],
@@ -254,10 +256,21 @@ bool read_record_source(const core::JsonParser &parser,
     return false;
   }
   const core::JsonValue *sourceValue = parser.get_object_field(root, "source");
-  char recorded[512] = {};
+  char source[512] = {};
   if ((sourceValue == nullptr) ||
-      !parser.copy_string(*sourceValue, recorded, sizeof(recorded)) ||
-      !join_record_path(cookedPath, recorded, outSourcePath)) {
+      !parser.copy_string(*sourceValue, source, sizeof(source))) {
+    return false;
+  }
+  // A record without the output's name says nothing of a rename.
+  const core::JsonValue *outputValue = parser.get_object_field(root, "output");
+  char output[512] = {};
+  if ((outputValue != nullptr) &&
+      !parser.copy_string(*outputValue, output, sizeof(output))) {
+    return false;
+  }
+  const std::string now = source_now(RecordedNames{output, source}, cookedPath);
+  if (now.empty() ||
+      !join_record_path(cookedPath, now.c_str(), outSourcePath)) {
     return false;
   }
   const core::JsonValue *hashValue =
@@ -378,6 +391,48 @@ bool parse_prefixed_uint(const char *line, const char *prefix,
   return true;
 }
 
+/// The length of `path`'s folder, the separator after it left out.
+std::size_t folder_length(const char *path) noexcept {
+  const char *end = std::strrchr(path, '/');
+  const char *backslash = std::strrchr(path, '\\');
+  if ((backslash != nullptr) && ((end == nullptr) || (backslash > end))) {
+    end = backslash;
+  }
+  return (end != nullptr) ? static_cast<std::size_t>(end - path) : 0U;
+}
+
+/// Writes into `out` where the output is that the stamp of `cookedPath` lists
+/// as `recordedPath`, a path relative to the stamp's directory and never
+/// outside it, by the name it has now. False, after logging why, for one that
+/// is outside it or does not fit.
+bool locate_stamped_output(const char *cookedPath, const StampedNames &names,
+                           const char *recordedPath,
+                           char (&out)[512]) noexcept {
+  char message[640] = {};
+  if (!cook_stamp_path_is_contained(recordedPath)) {
+    std::snprintf(message, sizeof(message),
+                  "rejecting cooked asset %s: stamped output path leaves the "
+                  "stamp directory (corrupt cook stamp; re-run the asset "
+                  "packer): %s",
+                  cookedPath, recordedPath);
+    core::log_message(core::LogLevel::Error, "assets", message);
+    return false;
+  }
+  const std::size_t folder = folder_length(cookedPath);
+  const int written = std::snprintf(
+      out, sizeof(out), "%.*s%s%s", static_cast<int>(folder), cookedPath,
+      (folder > 0U) ? "/" : "", names.now(recordedPath).c_str());
+  if ((written <= 0) || (written >= static_cast<int>(sizeof(out)))) {
+    std::snprintf(message, sizeof(message),
+                  "rejecting cooked asset %s: stamped output path does not "
+                  "fit (re-run the asset packer)",
+                  cookedPath);
+    core::log_message(core::LogLevel::Error, "assets", message);
+    return false;
+  }
+  return true;
+}
+
 /// Validates the stamp's contract lines and every OUTPUT line against
 /// the files on disk. A stamp declaring a newer schema than this build
 /// reads, or a tool version other than the one this build was cooked
@@ -391,17 +446,7 @@ std::uint32_t validate_stamp_outputs(const char *cookedPath,
   bool sawOutputLine = false;
   bool sawToolVersion = false;
   std::uint32_t schema = 0U;
-  // Schema-4 paths join under the stamp's directory.
-  const char *stampDirEnd = std::strrchr(cookedPath, '/');
-  const char *stampDirEndBackslash = std::strrchr(cookedPath, '\\');
-  if ((stampDirEndBackslash != nullptr) &&
-      ((stampDirEnd == nullptr) || (stampDirEndBackslash > stampDirEnd))) {
-    stampDirEnd = stampDirEndBackslash;
-  }
-  const std::size_t stampDirLength =
-      (stampDirEnd != nullptr)
-          ? static_cast<std::size_t>(stampDirEnd - cookedPath)
-          : 0U;
+  const StampedNames names(cookedPath, text);
   char *cursor = text;
   while ((cursor != nullptr) && (*cursor != '\0')) {
     char *lineEnd = std::strchr(cursor, '\n');
@@ -493,30 +538,7 @@ std::uint32_t validate_stamp_outputs(const char *cookedPath,
     char joinedPath[512] = {};
     const char *outputPath = recordedPath;
     if (schema >= 4U) {
-      if (!cook_stamp_path_is_contained(recordedPath)) {
-        char message[640] = {};
-        std::snprintf(message, sizeof(message),
-                      "rejecting cooked asset %s: stamped output path "
-                      "leaves the stamp directory (corrupt cook stamp; "
-                      "re-run the asset packer): %s",
-                      cookedPath, recordedPath);
-        core::log_message(core::LogLevel::Error, "assets", message);
-        return kVerdictRejected;
-      }
-      const int written =
-          (stampDirLength > 0U)
-              ? std::snprintf(joinedPath, sizeof(joinedPath), "%.*s/%s",
-                              static_cast<int>(stampDirLength), cookedPath,
-                              recordedPath)
-              : std::snprintf(joinedPath, sizeof(joinedPath), "%s",
-                              recordedPath);
-      if ((written <= 0) || (written >= static_cast<int>(sizeof(joinedPath)))) {
-        char message[640] = {};
-        std::snprintf(message, sizeof(message),
-                      "rejecting cooked asset %s: stamped output path does "
-                      "not fit (re-run the asset packer)",
-                      cookedPath);
-        core::log_message(core::LogLevel::Error, "assets", message);
+      if (!locate_stamped_output(cookedPath, names, recordedPath, joinedPath)) {
         return kVerdictRejected;
       }
       outputPath = joinedPath;
@@ -674,13 +696,7 @@ bool find_changed_dependency(const char *cookedPath,
        core::FileReadResult::Ok)) {
     return false;
   }
-  const char *slash = std::strrchr(cookedPath, '/');
-  const char *backslash = std::strrchr(cookedPath, '\\');
-  if ((backslash != nullptr) && ((slash == nullptr) || (backslash > slash))) {
-    slash = backslash;
-  }
-  const int stampDirLength =
-      (slash != nullptr) ? static_cast<int>(slash - cookedPath) : 0;
+  const int stampDirLength = static_cast<int>(folder_length(cookedPath));
 
   char *cursor = text.data();
   while ((cursor != nullptr) && (*cursor != '\0')) {

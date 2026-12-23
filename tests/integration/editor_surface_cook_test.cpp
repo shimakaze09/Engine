@@ -18,7 +18,9 @@
 // - A move waits for the reimport that is running, whose files it moves,
 //   and the ones still waiting cook their sources where they went.
 // - A surface copied in under the name of a deleted one, whose cook is still
-//   there, is imported by the editor itself, and the cook is then its own.
+//   there, is imported by the editor itself, and the cook is then its own; so
+//   is one renamed outside the editor with its cook, whose index has the names
+//   its binaries had.
 //
 // With --shipped-tools the suite runs one rename through the packer, the
 // compiler and the bgfx headers as this build shipped them, so the layout
@@ -54,6 +56,7 @@
 
 #include "../asset_root.h"
 #include "../environment.h"
+#include "../model_files.h"
 #include "../test_harness.h"
 #include "../tool_run.h"
 #include "cooked_mesh_project.h"
@@ -334,10 +337,29 @@ void check_moves_and_jobs(engine::EnginePipeline &pipeline,
                 "its job is the source's at its new path");
 }
 
+/// Has the editor look at the project, and runs frames with its own work of
+/// one, on the queue of its session, until that is done. False on the harness
+/// timeout.
+bool let_editor_work(engine::EnginePipeline &pipeline) {
+  using engine::editor::editor_session;
+  static std::uint64_t nowNs = 1U;
+  engine::editor::look_for_asset_changes();
+  return engine::tests::run_frames_until(
+      pipeline,
+      []() {
+        nowNs += 250ULL * 1000000ULL;
+        engine::editor::update_project_assets(nowNs);
+      },
+      []() {
+        return editor_session().imports.idle() &&
+               editor_session().reimport.idle() &&
+               (editor_session().assetRefresh.lookAtNs == 0U);
+      });
+}
+
 /// Another surface under the name of one that was deleted with its .meta but
 /// not its cook: its text is even the same, so nothing but its identity tells
-/// that the cook is not its own. The editor's own work of a frame is run, on
-/// the queue of its session.
+/// that the cook is not its own.
 void check_name_taken_over(engine::EnginePipeline &pipeline) {
   using engine::editor::editor_session;
   constexpr const char *kSurface = "looks/lamp.surface";
@@ -348,19 +370,7 @@ void check_name_taken_over(engine::EnginePipeline &pipeline) {
       fs::remove(in_project("looks/lamp.surface.meta"), ec) &&
           (engine::content::cook_stamp_source(stamp.c_str()) == deleted),
       "a deleted surface's cook is left under the name of another");
-  std::uint64_t nowNs = 1U;
-  engine::editor::look_for_asset_changes();
-  const bool done = engine::tests::run_frames_until(
-      pipeline,
-      [&nowNs]() {
-        nowNs += 250ULL * 1000000ULL;
-        engine::editor::update_project_assets(nowNs);
-      },
-      []() {
-        return editor_session().imports.idle() &&
-               editor_session().reimport.idle() &&
-               (editor_session().assetRefresh.lookAtNs == 0U);
-      });
+  const bool done = let_editor_work(pipeline);
   const engine::core::AssetGuid own = surface_guid(kSurface);
   g_tests.check(done && engine::core::asset_guid_is_valid(own) &&
                     !(own == deleted) &&
@@ -369,6 +379,34 @@ void check_name_taken_over(engine::EnginePipeline &pipeline) {
   g_tests.check((editor_session().imports.status().imported == 1U) &&
                     (editor_session().imports.status().failed == 0U),
                 "it alone, and once");
+}
+
+/// That surface renamed with all its cook made, by which its index names them.
+void check_renamed_with_its_cook(engine::EnginePipeline &pipeline) {
+  using engine::editor::editor_session;
+  const fs::path folder = g_project / "looks";
+  const std::string index = cooked("looks/torch.surface", ".index");
+  const engine::core::AssetGuid guid = surface_guid("looks/lamp.surface");
+  g_tests.check(
+      engine::tests::rename_files_named_after(folder, "lamp", "torch") &&
+          engine::tests::rename_files_named_after(folder / "bgfx" / "cooked",
+                                                  "lamp", "torch") &&
+          file_holds(index, "lamp.surface."),
+      "a surface and its cook are renamed outside the editor");
+  g_tests.check(let_editor_work(pipeline) &&
+                    (surface_guid("looks/torch.surface") == guid) &&
+                    file_holds(index, "torch.surface.") &&
+                    !file_holds(index, "lamp.surface.") &&
+                    fs::exists(cooked("looks/torch.surface", kBinary)),
+                "the editor cooks it by the name it has");
+  g_tests.check((editor_session().imports.status().imported == 2U) &&
+                    (editor_session().imports.status().failed == 0U),
+                "once too");
+}
+
+/// Ends the editor's own work, as closing the project does.
+void stop_editor_work() {
+  using engine::editor::editor_session;
   editor_session().reimport.finish(engine::editor::kReimportShutdownWaitNs);
   editor_session().imports.reset();
   editor_session().assetRefresh = engine::editor::AssetRefreshState{};
@@ -406,6 +444,8 @@ void run_fake_checks(engine::EnginePipeline &pipeline, ReimportQueue &queue) {
   check_rename();
   check_moves_and_jobs(pipeline, queue);
   check_name_taken_over(pipeline);
+  check_renamed_with_its_cook(pipeline);
+  stop_editor_work();
 }
 
 /// A rename through the tools this build shipped: the surface, cooked for

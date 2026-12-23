@@ -3,8 +3,8 @@
 // changed in the folder's signature, and changes nothing when there is nothing
 // to do; a file another program moved keeps its record and what was loaded
 // from it, and the caller is told where it went, also for files that took one
-// another's names; so do the outputs of a model that was renamed with them,
-// once it is cooked again; a document read before the asset it names arrived
+// another's names; so do the outputs of a model that were renamed with it, or
+// after it by its next cook; a document read before the asset it names arrived
 // references it afterwards, and a deleted one nothing; files that cannot be
 // given an identity are named, up to a limit; a folder that cannot be read is
 // named once and leaves out itself; and without a project, or a folder to
@@ -23,6 +23,7 @@
 #include <system_error>
 
 #include "../cook_fixture.h"
+#include "../model_files.h"
 #include "../test_harness.h"
 #include "../unreadable_folder.h"
 #include "engine/content/asset_catalog.h"
@@ -278,62 +279,104 @@ void test_files_that_take_anothers_name() {
                 "file that took its name");
 }
 
-/// A model renamed together with everything it was cooked to, whose stamp names
-/// the files as they were.
-void test_a_cook_takes_what_was_loaded_along() {
-  const Project project{};
-  const std::unique_ptr<er::AssetDatabase> database(new (std::nothrow)
-                                                        er::AssetDatabase());
-  ct::AssetSidecar model{};
-  model.guid = ct::generate_asset_guid();
+/// Puts a model hero.gltf in the project with the mesh and the material Skin
+/// its cook made, takes them in and loads the material. Returns its id, or
+/// kInvalidAssetId when that failed; `model` is set to the model's identity.
+ct::AssetId load_cooked_material(const Project &project,
+                                 er::AssetDatabase *database,
+                                 ct::AssetGuid *model) {
+  ct::AssetSidecar sidecar{};
+  sidecar.guid = ct::generate_asset_guid();
+  *model = sidecar.guid;
   if ((project.catalog == nullptr) || (database == nullptr) ||
       !project.write("hero.gltf", "{}") ||
       !ct::write_asset_sidecar((project.root / "hero.gltf").string().c_str(),
-                               model) ||
+                               sidecar) ||
       !project.write("hero.mesh", "mesh") ||
       !project.write("hero.Skin.mat", "{\"version\": 4}") ||
       !project.write("hero.mesh.cookstamp",
                      engine::tests::asset_stamp_text(
-                         model.guid, {"hero.mesh", "hero.Skin.mat"})) ||
-      !project.refresh(database.get()).ok) {
-    g_tests.fail("a cooked model could be taken into a project");
-    return;
+                         *model, {"hero.mesh", "hero.Skin.mat"})) ||
+      !project.refresh(database).ok) {
+    return ct::kInvalidAssetId;
   }
-  const auto loaded = er::load_material_asset(
-      database.get(), project.catalog.get(), "assets/hero.Skin.mat");
-  bool renamed = loaded.has_value();
-  std::error_code ec{};
-  for (const char *suffix :
-       {".gltf", ".gltf.meta", ".mesh", ".Skin.mat", ".mesh.cookstamp"}) {
-    fs::rename(project.root / (std::string("hero") + suffix),
-               project.root / (std::string("knight") + suffix), ec);
-    renamed = renamed && !ec;
-  }
-  if (!renamed) {
-    g_tests.fail("its material could be loaded, then all of it renamed");
+  const auto loaded = er::load_material_asset(database, project.catalog.get(),
+                                              "assets/hero.Skin.mat");
+  return loaded.has_value() ? *loaded : ct::kInvalidAssetId;
+}
+
+/// Whether the project's record at `virtualPath` is that of the material
+/// `loaded`, which is kept under that path too.
+bool is_loaded_at(const Project &project, const er::AssetDatabase &database,
+                  ct::AssetId loaded, const char *virtualPath) {
+  const ct::AssetMetadata *record = project.record(virtualPath);
+  return (record != nullptr) && (record->assetId == loaded) &&
+         (loaded_path(database, loaded) == virtualPath);
+}
+
+/// A model renamed together with everything it was cooked to, whose stamp has
+/// the names the files had.
+void test_a_model_renamed_with_its_cook() {
+  const Project project{};
+  const std::unique_ptr<er::AssetDatabase> database(new (std::nothrow)
+                                                        er::AssetDatabase());
+  ct::AssetGuid model{};
+  const ct::AssetId loaded =
+      load_cooked_material(project, database.get(), &model);
+  if ((loaded == ct::kInvalidAssetId) ||
+      !engine::tests::rename_files_named_after(project.root, "hero",
+                                               "knight")) {
+    g_tests.fail("a cooked model's material could be loaded, then all of it "
+                 "renamed");
     return;
   }
   MovesTold told{};
   const rt::AssetRefreshReport report =
       project.refresh(database.get(), &note_move, &told);
-  g_tests.check(report.ok && (report.awaitingCook == 1U) && (told.count == 0U),
-                "nothing says yet which of the files is which asset");
+  g_tests.check(report.ok && (report.moved == 2U) &&
+                    (report.awaitingCook == 0U) && (told.count == 2U),
+                "each of its files is told of once");
+  g_tests.check(
+      is_loaded_at(project, *database, loaded, "assets/knight.Skin.mat"),
+      "a loaded one has its new name too");
+}
+
+/// A model renamed alone: its next cook gives its name to what it was cooked
+/// to.
+void test_a_cook_takes_what_was_loaded_along() {
+  const Project project{};
+  const std::unique_ptr<er::AssetDatabase> database(new (std::nothrow)
+                                                        er::AssetDatabase());
+  ct::AssetGuid model{};
+  const ct::AssetId loaded =
+      load_cooked_material(project, database.get(), &model);
+  if ((loaded == ct::kInvalidAssetId) ||
+      !project.move("hero.gltf", "knight.gltf")) {
+    g_tests.fail("a cooked model's material could be loaded, then the model "
+                 "renamed");
+    return;
+  }
+  MovesTold told{};
+  g_tests.check(
+      project.refresh(database.get(), &note_move, &told).ok &&
+          (told.count == 0U) &&
+          is_loaded_at(project, *database, loaded, "assets/hero.Skin.mat"),
+      "what it was cooked to is where it was");
 
   const std::string stamp = (project.root / "knight.mesh.cookstamp").string();
   const bool cooked =
+      engine::tests::rename_files_named_after(project.root, "hero", "knight") &&
       project.write("knight.mesh.cookstamp",
                     engine::tests::asset_stamp_text(
-                        model.guid, {"knight.mesh", "knight.Skin.mat"}));
+                        model, {"knight.mesh", "knight.Skin.mat"}));
   g_tests.check(cooked &&
                     rt::take_in_cook(project.catalog.get(), database.get(),
                                      project.config, stamp.c_str(), &note_move,
                                      &told) &&
                     (told.count == 2U),
-                "its next cook does, and each is told of once");
-  const ct::AssetMetadata *record = project.record("assets/knight.Skin.mat");
+                "once its cook renames that, each file is told of once");
   g_tests.check(
-      (record != nullptr) && (record->assetId == *loaded) &&
-          (loaded_path(*database, *loaded) == "assets/knight.Skin.mat"),
+      is_loaded_at(project, *database, loaded, "assets/knight.Skin.mat"),
       "a loaded one has its new name too");
 }
 
@@ -497,6 +540,7 @@ int main() {
   test_new_files_are_taken_in();
   test_a_moved_file_takes_what_was_loaded_along();
   test_files_that_take_anothers_name();
+  test_a_model_renamed_with_its_cook();
   test_a_cook_takes_what_was_loaded_along();
   test_an_unreadable_folder_is_named_once();
   test_a_document_names_what_arrives_later();

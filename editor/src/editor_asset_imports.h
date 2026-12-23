@@ -1,6 +1,8 @@
 // Declares the imports the editor starts by itself, as Unity and Godot do for
 // what appears in a project's folder: the first cook of each model and
-// surface never cooked, and the picture of each texture whose tile has none.
+// surface never cooked; one more of each that was renamed outside the editor
+// together with all it was cooked to, so that its stamp lists the names those
+// files have; and the picture of each texture whose tile has none.
 // What is missing is read from the asset index whenever that changed, so a
 // file copied in, one that moved and a project cloned without its cooked
 // files are all taken up the same way. The imports go to the reimport queue

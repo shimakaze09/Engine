@@ -293,8 +293,10 @@ bool write_cook_stamp(const char *outputPath, const CookSource *source,
 /// Reads the stamp of `outputPath`: its source hash, its dependencies and
 /// outputs as paths joined under the stamp's directory, and, for each
 /// non-null pointer, its settings key, tool version, platform tag and
-/// schema, each 0 or empty when the stamp has no such line. False for a
-/// stamp that is absent, of another schema, or corrupt.
+/// schema, each 0 or empty when the stamp has no such line. An output's path
+/// is the one it has now, after a rename of the whole set outside the engine
+/// (content::StampedNames). False for a stamp that is absent, of another
+/// schema, or corrupt.
 bool read_cook_stamp(const char *outputPath, std::uint64_t *outSourceHash,
                      std::vector<DependencyDigest> *outDependencies,
                      std::uint64_t *outImportSettingsHash,
@@ -313,10 +315,10 @@ bool relocate_cook_stamp(
     const std::function<std::string(const std::string &)> &relocate,
     std::string *outText);
 /// True when the output must be recooked: stamp missing, legacy, without
-/// an output manifest, or stale hashes, a platform-tag mismatch, a
-/// manifest-listed output missing, or (with verifyOutputHashes) one whose
-/// bytes changed, unless it is a document, which is its author's to
-/// change.
+/// an output manifest, or stale hashes, a platform-tag mismatch, outputs
+/// renamed since (content::StampedNames), a manifest-listed output
+/// missing, or (with verifyOutputHashes) one whose bytes changed, unless it
+/// is a document, which is its author's to change.
 bool should_repack(const char *outputPath, std::uint64_t sourceHash,
                    const std::vector<DependencyDigest> &dependencies,
                    std::uint64_t importSettingsHash, const char *platformTag,
@@ -329,6 +331,9 @@ bool should_repack(const char *outputPath, std::uint64_t sourceHash,
 /// without an identity: the one recorded is the best there is.
 bool stamp_names_source(const char *outputPath,
                         const engine::core::AssetGuid &source);
+/// Whether the output `record` lists is there and, with `verifyHash`, holds
+/// the bytes the stamp records, which a document need not.
+bool output_is_current(const OutputRecord &record, bool verifyHash);
 /// Whether every output the stamp of `outputPath` lists, documents aside,
 /// is there and holds the bytes the stamp records; false when the stamp
 /// cannot be read. Reads each of them whole.
@@ -339,8 +344,10 @@ bool is_valid_platform_tag(const char *platformTag);
 /// produces (renamed/removed clips, hull-less recooks); a failed
 /// deletion returns false and must block the new stamp. One whose name
 /// changed in letter case alone, where that names the same file, takes the
-/// new spelling instead. A document is left alone: it may be its author's
-/// by now (retire_documents in cooked_documents.h).
+/// new spelling instead. Of a set renamed outside the engine
+/// (content::StampedNames) those go that still hold what the stamp records.
+/// A document is left alone: it may be its author's by now
+/// (retire_documents in cooked_documents.h).
 /// Only schema-4 manifests are retired, only inside the stamp's
 /// directory and only regular files; a legacy manifest is left alone and
 /// an escaping or non-file entry blocks.

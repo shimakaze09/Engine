@@ -38,15 +38,12 @@
    }
   },
   "content/src/asset_stale_check.cpp": {
-   "find_changed_dependency": {
-    "cognitive": [29]
-   },
    "find_or_insert": {
     "nesting": [5]
    },
    "validate_stamp_outputs": {
-    "cognitive": [51],
-    "lines": [175]
+    "cognitive": [40],
+    "lines": [142]
    }
   },
   "content/src/asset_streaming.cpp": {

@@ -542,6 +542,13 @@ engine_add_test_executable(engine_unit_asset_catalog_rewalk
     engine_content
 )
 
+engine_add_test_executable(engine_unit_asset_catalog_renamed_cook
+    SOURCES
+    asset_catalog_renamed_cook_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_asset_provenance
     SOURCES
     asset_provenance_test.cpp
@@ -566,6 +573,13 @@ engine_add_test_executable(engine_unit_content_signature
 engine_add_test_executable(engine_unit_document_mark
     SOURCES
     document_mark_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_cook_stamp_names
+    SOURCES
+    cook_stamp_names_test.cpp
     PRIVATE_DEPS
     engine_content
 )
@@ -3331,6 +3345,22 @@ if(ENGINE_BUILD_TOOLS)
     engine_add_test_executable(engine_unit_cooked_documents
         SOURCES
         cooked_documents_test.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cooked_documents.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer/stale_outputs.cpp
+        PRIVATE_INCLUDE_DIRS
+        ${CMAKE_SOURCE_DIR}/tools/asset_packer
+        ${ENGINE_CGLTF_INCLUDE_DIR}
+        PRIVATE_DEPS
+        engine_content
+        engine_core
+        COMPILE_DEFINITIONS
+        _CRT_SECURE_NO_WARNINGS
+    )
+
+    engine_add_test_executable(engine_unit_renamed_cook
+        SOURCES
+        renamed_cook_test.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cooked_documents.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/cook_stamp.cpp
         ${CMAKE_SOURCE_DIR}/tools/asset_packer/stale_outputs.cpp

@@ -5,7 +5,8 @@
 # changed (#681), naming it, a stamped-but-missing sidecar rejects
 # the load, and a fresh cook or never-certified mesh stays silent. A
 # cooked set moved with its source keeps the check, whatever directory
-# the cook and the load each ran in.
+# the cook and the load each ran in, and so does one renamed with it
+# outside the engine, whatever model has the old name (#1637).
 
 if(NOT DEFINED ASSET_PACKER OR NOT DEFINED STALE_HOST OR NOT DEFINED SRC_GLTF
    OR NOT DEFINED SRC_BIN OR NOT DEFINED WORKDIR)
@@ -175,5 +176,50 @@ if(NOT moved_output MATCHES "stale cooked asset \\(source changed")
     message(FATAL_ERROR
         "a moved cooked set lost its staleness check: ${moved_output}")
 endif()
+
+# Renamed by hand with all it was cooked to, a model leaves a record that
+# names both as they were, and its old name to whatever comes next. The load
+# looks at the model's own file: nothing is stale until that one changes.
+set(kit "${WORKDIR}/renamed")
+file(MAKE_DIRECTORY "${kit}")
+file(COPY "${SRC_BIN}" DESTINATION "${kit}")
+configure_file("${SRC_GLTF}" "${kit}/hero.gltf" COPYONLY)
+execute_process(
+    COMMAND "${ASSET_PACKER}" "${kit}/hero.gltf" "${kit}/hero.mesh"
+    RESULT_VARIABLE result
+    ERROR_VARIABLE renamed_error
+)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "cooking the model to rename failed: ${renamed_error}")
+endif()
+file(GLOB set_files RELATIVE "${kit}" "${kit}/hero.*")
+foreach(file IN LISTS set_files)
+    string(REGEX REPLACE "^hero\\." "tank." renamed "${file}")
+    file(RENAME "${kit}/${file}" "${kit}/${renamed}")
+endforeach()
+file(WRITE "${kit}/hero.gltf" "another model")
+foreach(own_file IN ITEMS unchanged changed)
+    if(own_file STREQUAL "changed")
+        file(APPEND "${kit}/tank.gltf" "\n")
+    endif()
+    execute_process(
+        COMMAND "${STALE_HOST}" "${kit}/tank.mesh"
+        RESULT_VARIABLE result
+        OUTPUT_VARIABLE renamed_output
+        ERROR_VARIABLE renamed_error
+    )
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "renamed-set load failed: ${renamed_error}")
+    endif()
+    set(stale FALSE)
+    if(renamed_output MATCHES "stale cooked asset \\(source changed")
+        set(stale TRUE)
+    endif()
+    if((stale AND own_file STREQUAL "unchanged") OR
+       (NOT stale AND own_file STREQUAL "changed"))
+        message(FATAL_ERROR "a renamed set whose model is ${own_file} "
+            "(stale: ${stale}): ${renamed_output}")
+    endif()
+endforeach()
 
 file(REMOVE_RECURSE "${WORKDIR}")

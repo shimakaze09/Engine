@@ -6,6 +6,7 @@
 
 #include "engine/content/asset_type_table.h"
 #include "engine/content/cook_contract.h"
+#include "engine/content/cook_stamp_names.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -111,6 +112,8 @@ bool remove_stale_outputs(const char *outputPath,
   }
 
   const std::string folder = stamp_folder(outputPath);
+  const bool renamed =
+      engine::content::read_stamped_names(outputPath).renamed();
   for (const OutputRecord &record : previousOutputs) {
     if (record.document) {
       continue;
@@ -131,6 +134,11 @@ bool remove_stale_outputs(const char *outputPath,
                    "directory; not removed: %s\n",
                    record.path.c_str());
       return false;
+    }
+    // The stamp of a renamed set lists none of these names, so it takes the
+    // bytes to show that the file is the set's own.
+    if (renamed && !output_is_current(record, true)) {
+      continue;
     }
     if (!remove_stale_output(record.path)) {
       return false;

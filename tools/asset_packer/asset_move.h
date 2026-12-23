@@ -48,13 +48,13 @@ inline constexpr int kMoveCookFailed = 33;
 /// and warns that the model uses that again. Each output keeps the local
 /// id its sub-name gives it, so every reference by GUID still resolves. A
 /// cook that fails is undone (kMoveCookFailed). A set that kept its name when
-/// its source was renamed outside the engine takes the new one like any other
-/// (cooked_outputs_stem), and stays as it is when that is the name it has. Two
-/// sets that would have the same name refuse the rename, and so does a stamp
-/// listing an output not named as the rest of its set. Left where they are: a
-/// stamp that does not list the output it is named after itself, a copy some
-/// other program made, and a second cook of the source under another name,
-/// which is no asset of it.
+/// its source was renamed outside the engine, or was renamed there with it,
+/// takes the new one like any other (cooked_outputs_stem), and stays as it is
+/// when that is the name it has. Two sets that would have the same name refuse
+/// the rename, and so does a stamp listing an output not named as the rest of
+/// its set. Left where they are: a copy some other program made of a set, or
+/// of its stamp alone, beside that set, and a second cook of the source under
+/// another name, which is no asset of it.
 ///
 /// A file moves with its `.meta`
 /// sidecar, its thumbnails, every output and cook stamp its GUID produced

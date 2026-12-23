@@ -212,6 +212,7 @@ link_cooked_outputs(const content::ProvenanceIndex &provenance) {
       continue;
     }
     g_index[i].parent = source;
+    g_index[source].cookRenamed |= record->renamed;
     for (std::uint32_t d = 0U; d < record->dependencyCount; ++d) {
       readBy.emplace(
           content::make_path_key(

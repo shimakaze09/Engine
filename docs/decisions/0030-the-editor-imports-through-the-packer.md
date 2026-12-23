@@ -9,7 +9,10 @@ it (recorded on #1094).
 `engine_integration_editor_surface_cook`, for what appears in the project
 by itself `engine_integration_editor_asset_import`,
 `engine_integration_editor_asset_settle` and
-`engine_integration_editor_outside_move` and, for the files an author
+`engine_integration_editor_outside_move`, for a model renamed together with
+its cook `engine_unit_cook_stamp_names`,
+`engine_unit_asset_catalog_renamed_cook` and
+`engine_integration_asset_packer_renamed_set` and, for the files an author
 edits too, `engine_integration_asset_packer_authored_documents`,
 `engine_unit_cooked_documents`, `engine_unit_document_mark` and
 `engine_unit_asset_provenance`.
@@ -161,10 +164,19 @@ processes. Both keep the editor responsive and survive a worker's crash.
     of the author's and leave its own out. One whose mark says that a
     finished cook wrote it gets no `.meta` either: its stamp was replaced,
     as when a checkout puts an older one back, so the Log names it, and the
-    model's next cook lists it again. The files of a model that was renamed
-    together with all of them wait in the same way for its next cook, which
-    says which of them is which asset; what was loaded from them, and what
-    the editor has open, follows them then.
+    model's next cook lists it again.
+  - A model may be renamed together with everything it was cooked to. The
+    stamp lists the names the cook gave, which by then may be those of
+    another model's files, but it was renamed with the others, so its own
+    name says what theirs are now. Every reader of a stamp goes by that one
+    rule, and so does the check that says a loaded mesh is older than its
+    model. The files stay the assets they were, and what was loaded from them
+    and what the editor has open follows at once. The editor then cooks the
+    model again, which lists the names they have.
+  - A new model given the old name of one that was renamed is an asset of
+    its own, and so is what it is cooked to. A record the renamed one still
+    has there makes way for it, so what is placed of the one does not turn
+    into the other.
   - A copy that brought the `.meta` along has the original's identity, and
     nothing says which of the two a reference means, so the editor does not
     choose: the Log names both and how to part them, and each keeps its own

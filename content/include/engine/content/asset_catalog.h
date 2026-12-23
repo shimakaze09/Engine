@@ -420,8 +420,10 @@ bool is_in_hidden_content_folder(const char *relative) noexcept;
 /// record that moved is listed in `how.relocated` when given, so what was
 /// loaded from it can follow too. A record at a file's path is kept
 /// otherwise, and takes the identity the file carries, unless another asset
-/// has that one. The record of a file that is gone stays; one whose path
-/// another asset's file has now goes to a path no file is found at.
+/// has that one. The record of a file that is gone stays, but goes to a path
+/// no file is found at when its own is taken: by a file that moved there, or
+/// by what another model was cooked to while the one it is of is still in the
+/// mount, whose next cook makes it again.
 ///
 /// A folder that cannot be read is named in a Warning and leaves out only
 /// what is in it. Returns zero counts with `ok` false when either argument is
@@ -438,12 +440,13 @@ MountRegistration register_mounted_assets(AssetCatalog *catalog,
 /// for the first time is referable at once rather than at the next
 /// project open, without walking the mount again. A record already held
 /// is kept, takes the identity the stamp gives it, and is counted as
-/// already known; an output the stamp names that is not on disk is
-/// skipped. A source with a new name may cook to outputs of that name: the
-/// record of one whose former file is gone follows it, as in a walk, and is
-/// listed in `relocated` when given. Identity is validated as the walk
-/// does, against what the catalog held before: an output claiming an
-/// identity another record holds is reported by path and clears `ok`.
+/// already known, unless it makes way for the output as in a walk; an output
+/// the stamp names that is not on disk is skipped. A source with a new name may
+/// cook to outputs of that name: the record of one whose former file is gone
+/// follows it, as in a walk, and is listed in `relocated` when given. Identity
+/// is validated as the walk does, against what the catalog held before: an
+/// output claiming an identity another record holds is reported by path and
+/// clears `ok`.
 ///
 /// Returns zero counts with `ok` false when an argument that may not be is
 /// null or empty or the stamp cannot be read.

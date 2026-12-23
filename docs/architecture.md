@@ -784,14 +784,21 @@ for one still being written or made by a cook:
 `engine_unit_asset_identification`; whether a file no cook stamp lists is its
 author's, or that of a cook which has not finished or whose stamp is gone, is
 one rule, `document_maker` in `asset_provenance.h`:
-`engine_unit_asset_provenance`; walking a mount again adds what is new to
+`engine_unit_asset_provenance`; a cook renamed by hand with its model still
+lists the names it had, and `cook_stamp_names.h` is the one rule that tells the
+names its files and its model have now, for the catalog, the checks before a
+load and the packer alike:
+`engine_unit_cook_stamp_names`; walking a mount again adds what is new to
 the catalog, and a file that moved with its `.meta`, to another's name even,
-keeps its record and id: `engine_unit_asset_catalog_rewalk`;
+keeps its record and id, as does what a model was cooked to and renamed with,
+while a new file at an old name takes over no record of a model that is still
+there: `engine_unit_asset_catalog_rewalk`,
+`engine_unit_asset_catalog_renamed_cook`;
 `content_signature.h` tells that a folder changed without opening a file in it:
 `engine_unit_content_signature`), runtime staleness warnings for a cooked asset
 whose source or cook dependency changed (the cook's records name those files
 relative to themselves, so the check holds from any working directory and after
-the set moves with its source;
+the set moves, or is renamed, with its source;
 `engine_integration_asset_runtime_stale_warning`), the reload contract every
 hot-reload executor follows (prepare, validate, commit or roll back, record the
 asset's reload generation, notify dependents), transition queue, async streaming

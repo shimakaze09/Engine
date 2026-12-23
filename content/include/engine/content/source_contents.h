@@ -48,7 +48,8 @@ struct SourceContentsEntry final {
   std::uint32_t primitive = 0U;
   char meshName[kSourceContentsNameBytes] = {};
   char material[kSourceContentsNameBytes] = {};
-  /// The cooked .mesh, relative to the .cookmeta; empty when not imported.
+  /// The cooked .mesh, relative to the .cookmeta, by the name its cook gave
+  /// it; empty when not imported.
   char output[kSourceContentsPathBytes] = {};
   /// Why the cook made nothing of it; empty when `output` is set.
   char notImported[kSourceContentsPathBytes] = {};

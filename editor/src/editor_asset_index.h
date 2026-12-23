@@ -73,6 +73,9 @@ struct AssetIndexEntry final {
   /// For a source with no thumbnail of its own, the part whose thumbnail
   /// stands for it (the model's cooked mesh); kNoAssetEntry otherwise.
   std::size_t thumbnailPart = kNoAssetEntry;
+  /// For a source, whether what it was cooked to was renamed outside the
+  /// editor since (content::ProvenanceIndex::Entry::renamed).
+  bool cookRenamed = false;
 };
 
 /// Rebuilds the process-wide asset index, and the folders it lists, by

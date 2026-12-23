@@ -7,11 +7,11 @@
 // there; a record takes the identity its file was given since, unless
 // another asset has it; the record of a file that is gone stays, and so does
 // another mount's; a folder that cannot be read hides no other; and an
-// unchanged mount leaves the catalog as it was. A cook's outputs are
-// identified the same way, and keep their records when they were renamed with
-// their source before it. What waits for its model's cook is no error, nor is
-// a file that came once the others had their identities; what a cook made that
-// no stamp lists any more is.
+// unchanged mount leaves the catalog as it was. What a cook makes is identified
+// the same way. What waits for its model's cook is no error, nor is a file that
+// came once the others had their identities; what a cook made that no stamp
+// lists any more is. Models renamed with what they were cooked to are
+// asset_catalog_renamed_cook_test.cpp's.
 
 #include <algorithm>
 #include <cstdio>
@@ -34,45 +34,11 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/document_mark.h"
 #include "engine/core/logging.h"
+#include "walked_mount_fixture.h"
 
 namespace {
 
-namespace ct = engine::content;
-namespace fs = std::filesystem;
-
-engine::tests::TestContext g_tests;
-
-constexpr const char *kRoot = "asset_catalog_rewalk_root";
-constexpr const char *kPrefix = "kit";
-
-bool write_file(const fs::path &path, const char *text) {
-  std::error_code ec{};
-  fs::create_directories(path.parent_path(), ec);
-  std::ofstream out(path, std::ios::binary);
-  out << text;
-  return out.good();
-}
-
-/// Gives the file at `path` a sidecar with a new identity and returns it.
-ct::AssetGuid identify(const fs::path &path) {
-  ct::AssetSidecar sidecar{};
-  sidecar.guid = ct::generate_asset_guid();
-  return ct::write_asset_sidecar(path.string().c_str(), sidecar)
-             ? sidecar.guid
-             : ct::kNilAssetGuid;
-}
-
-/// Moves a file and its sidecar on disk, as a file manager would.
-bool move_with_sidecar(const fs::path &from, const fs::path &to) {
-  std::error_code ec{};
-  fs::create_directories(to.parent_path(), ec);
-  fs::rename(from, to, ec);
-  if (ec) {
-    return false;
-  }
-  fs::rename(from.string() + ".meta", to.string() + ".meta", ec);
-  return !ec;
-}
+using namespace engine::tests::walked_mount;
 
 /// Moves two files and their sidecars into each other's places.
 bool swap_with_sidecars(const fs::path &a, const fs::path &b) {
@@ -81,36 +47,11 @@ bool swap_with_sidecars(const fs::path &a, const fs::path &b) {
          move_with_sidecar(aside, b);
 }
 
-bool remove_with_sidecar(const fs::path &path) {
-  std::error_code ec{};
-  return fs::remove(path, ec) && fs::remove(path.string() + ".meta", ec);
-}
-
 bool copy_with_sidecar(const fs::path &from, const fs::path &to) {
   std::error_code ec{};
   return fs::copy_file(from, to, ec) &&
          fs::copy_file(from.string() + ".meta", to.string() + ".meta", ec);
 }
-
-/// Counts the log's errors while it lives.
-struct ErrorCount final {
-  int errors = 0;
-
-  ErrorCount() {
-    static_cast<void>(engine::core::log_register_sink(&count, this));
-  }
-  ErrorCount(const ErrorCount &) = delete;
-  ErrorCount &operator=(const ErrorCount &) = delete;
-  ~ErrorCount() { engine::core::log_unregister_sink(&count, this); }
-
-private:
-  static void count(engine::core::LogLevel level, const char *, const char *,
-                    void *userData) noexcept {
-    if (level == engine::core::LogLevel::Error) {
-      ++static_cast<ErrorCount *>(userData)->errors;
-    }
-  }
-};
 
 /// Writes the stamp of a cook of `source` whose one output is `output`, beside
 /// it.
@@ -119,79 +60,6 @@ bool write_stamp(const fs::path &output, const ct::AssetGuid &source) {
   return write_file(
       output.string() + ".cookstamp",
       engine::tests::asset_stamp_text(source, {name.c_str()}).c_str());
-}
-
-/// A mount of its own folder, walked once: textures/coin.png and
-/// textures/gem.png, both identified.
-struct WalkedMount final {
-  fs::path root{kRoot};
-  std::unique_ptr<ct::AssetCatalog> store{new (std::nothrow)
-                                              ct::AssetCatalog()};
-  ct::AssetGuid coinGuid{};
-  ct::AssetGuid gemGuid{};
-  ct::AssetId coin = ct::kInvalidAssetId;
-  ct::AssetId gem = ct::kInvalidAssetId;
-  bool ready = false;
-
-  WalkedMount() {
-    std::error_code ec{};
-    fs::remove_all(root, ec);
-    if ((store == nullptr) || !write_file(coin_path(), "coin") ||
-        !write_file(gem_path(), "gem")) {
-      return;
-    }
-    coinGuid = identify(coin_path());
-    gemGuid = identify(gem_path());
-    const ct::MountRegistration first = walk();
-    coin = ct::asset_id_for_path(store.get(), "kit/textures/coin.png");
-    gem = ct::asset_id_for_path(store.get(), "kit/textures/gem.png");
-    ready = first.ok && (first.registered == 2U);
-  }
-  WalkedMount(const WalkedMount &) = delete;
-  WalkedMount &operator=(const WalkedMount &) = delete;
-  ~WalkedMount() {
-    std::error_code ec{};
-    fs::remove_all(root, ec);
-  }
-
-  fs::path coin_path() const { return root / "textures" / "coin.png"; }
-  fs::path gem_path() const { return root / "textures" / "gem.png"; }
-
-  ct::MountRegistration
-  walk(std::vector<ct::RelocatedAsset> *relocated = nullptr,
-       bool identified = false) const {
-    return ct::register_mounted_assets(
-        store.get(), kPrefix, kRoot,
-        ct::MountWalk{.identified = identified, .relocated = relocated});
-  }
-
-  /// The record `guid` finds, as a saved reference would find it.
-  const ct::AssetMetadata *find(const ct::AssetGuid &guid) const {
-    return ct::find_asset_metadata_by_ref(store.get(),
-                                          ct::asset_ref_primary(guid));
-  }
-};
-
-bool is_at(const ct::AssetMetadata *record, ct::AssetId id, const char *path) {
-  return (record != nullptr) && (record->assetId == id) &&
-         (std::strcmp(record->filePath.data(), path) == 0);
-}
-
-/// The move `relocated` lists of the record `id`; one from nowhere when it
-/// lists none, or more than one.
-ct::RelocatedAsset move_of(const std::vector<ct::RelocatedAsset> &relocated,
-                           ct::AssetId id) {
-  const auto of_id = [id](const ct::RelocatedAsset &move) {
-    return move.id == id;
-  };
-  return (std::count_if(relocated.begin(), relocated.end(), of_id) == 1)
-             ? *std::find_if(relocated.begin(), relocated.end(), of_id)
-             : ct::RelocatedAsset{};
-}
-
-bool says(const ct::RelocatedAsset &move, const char *from, const char *to,
-          bool replaced) {
-  return (move.from == from) && (move.to == to) && (move.replaced == replaced);
 }
 
 void test_an_unchanged_mount_leaves_the_catalog_alone() {
@@ -348,70 +216,6 @@ void test_cooked_outputs_follow_their_stamp() {
       is_at(ct::find_asset_metadata_by_ref(mount.store.get(), meshRef), id,
             "kit/boxes/crate.mesh"),
       "the mesh keeps its record and id");
-}
-
-/// A file manager gives a model and all it was cooked to another name, which
-/// the stamp among them does not know.
-void test_outputs_renamed_with_their_source() {
-  const WalkedMount mount{};
-  const fs::path hero = mount.root / "hero.gltf";
-  if (!mount.ready || !write_file(hero, "{}") ||
-      !write_file(mount.root / "hero.mesh", "mesh") ||
-      !write_file(mount.root / "hero.walk.anim", "anim")) {
-    g_tests.fail("a cooked model could be added to a walked mount");
-    return;
-  }
-  const ct::AssetGuid guid = identify(hero);
-  const ct::AssetRef meshRef{guid, ct::asset_local_id("mesh")};
-  const ct::AssetRef walkRef{guid, ct::asset_local_id("walk.anim")};
-  bool renamed = write_file(mount.root / "hero.mesh.cookstamp",
-                            engine::tests::asset_stamp_text(
-                                guid, {"hero.mesh", "hero.walk.anim"})
-                                .c_str()) &&
-                 mount.walk().ok;
-  const ct::AssetId mesh =
-      ct::asset_id_for_path(mount.store.get(), "kit/hero.mesh");
-  const ct::AssetId walk =
-      ct::asset_id_for_path(mount.store.get(), "kit/hero.walk.anim");
-  std::error_code ec{};
-  for (const char *suffix :
-       {".gltf", ".gltf.meta", ".mesh", ".walk.anim", ".mesh.cookstamp"}) {
-    fs::rename(mount.root / (std::string("hero") + suffix),
-               mount.root / (std::string("knight") + suffix), ec);
-    renamed = renamed && !ec;
-  }
-  if (!renamed) {
-    g_tests.fail("the model could be walked, then renamed with all of it");
-    return;
-  }
-  const ErrorCount log{};
-  std::vector<ct::RelocatedAsset> moved{};
-  const ct::MountRegistration waiting = mount.walk(&moved);
-  g_tests.check((waiting.awaitingIdentity == 2U) &&
-                    (waiting.unidentified == 0U) && (log.errors == 0) &&
-                    moved.empty(),
-                "what was renamed with a model waits for its next cook, and "
-                "is no error");
-
-  const fs::path stamp = mount.root / "knight.mesh.cookstamp";
-  const bool cooked = write_file(
-      stamp,
-      engine::tests::asset_stamp_text(guid, {"knight.mesh", "knight.walk.anim"})
-          .c_str());
-  const ct::MountRegistration cook = ct::register_cook_outputs(
-      mount.store.get(), kPrefix, kRoot, stamp.string().c_str(), &moved);
-  g_tests.check(
-      cooked && cook.ok && (cook.relocated == 2U) &&
-          is_at(ct::find_asset_metadata_by_ref(mount.store.get(), meshRef),
-                mesh, "kit/knight.mesh") &&
-          is_at(ct::find_asset_metadata_by_ref(mount.store.get(), walkRef),
-                walk, "kit/knight.walk.anim"),
-      "which gives each file the record it had");
-  g_tests.check(
-      says(move_of(moved, mesh), "kit/hero.mesh", "kit/knight.mesh", false) &&
-          says(move_of(moved, walk), "kit/hero.walk.anim",
-               "kit/knight.walk.anim", false),
-      "and lists where each went");
 }
 
 void test_a_copy_does_not_take_the_record() {
@@ -775,7 +579,7 @@ void test_a_cook_identifies_the_record_of_its_output() {
                     (unstamped.unidentified == 0U) && write_stamp(mesh, crate),
                 "a mesh no stamp names waits for the cook of its model");
   const ct::MountRegistration cook =
-      ct::register_cook_outputs(mount.store.get(), kPrefix, kRoot,
+      ct::register_cook_outputs(mount.store.get(), kPrefix, g_root,
                                 (mesh.string() + ".cookstamp").c_str());
   g_tests.check(cook.ok && (cook.alreadyKnown == 1U) &&
                     (cook.reidentified == 1U) &&
@@ -795,6 +599,7 @@ void test_a_cook_identifies_the_record_of_its_output() {
 } // namespace
 
 int main() {
+  g_root = "asset_catalog_rewalk_root";
   if (!engine::core::initialize_logging()) {
     g_tests.fail("start logging");
     return g_tests.finish("asset_catalog_rewalk_test");
@@ -806,7 +611,6 @@ int main() {
   test_a_chain_of_renames_keeps_every_record();
   test_a_respelled_files_record_follows_it();
   test_cooked_outputs_follow_their_stamp();
-  test_outputs_renamed_with_their_source();
   test_a_copy_does_not_take_the_record();
   test_a_record_takes_the_identity_given_since();
   test_a_held_identity_is_not_taken();

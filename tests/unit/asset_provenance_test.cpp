@@ -1,11 +1,14 @@
 // Pins what the cook stamps of a project say of the files in it (#1637): the
 // identity the source had whose cook wrote a stamp, and none for one that is
-// not there or records none; every output of a stamp, however long that is;
-// who made a material or prefab without a sidecar that no stamp lists: a cook
-// that has not finished, one that has, by the mark it left, or its author,
-// whichever names the model and its outputs have been given since; and whether
-// any other cooked file no stamp lists may be of a cook that has not finished.
+// not there or records none; every output of a stamp, however long that is, by
+// the name it has now when the whole set was renamed, two that swapped names
+// included, but not of a copy of one; who made a material or prefab without a
+// sidecar that no stamp lists: a cook that has not finished, one that has, by
+// the mark it left, or its author, whichever names the model and its outputs
+// have been given since; and whether any other cooked file no stamp lists may
+// be of a cook that has not finished.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -17,6 +20,7 @@
 #include <vector>
 
 #include "../cook_fixture.h"
+#include "../model_files.h"
 #include "../test_harness.h"
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_provenance.h"
@@ -94,23 +98,17 @@ struct ContentFolder final {
                : ct::kNilAssetGuid;
   }
 
-  /// Gives every file that starts with `from` and a dot the name `to` there.
-  bool rename_all(const std::string &from, const std::string &to) const {
-    std::error_code ec{};
-    std::vector<std::string> names{};
-    for (const fs::directory_entry &file : fs::directory_iterator(root, ec)) {
-      const std::string name = file.path().filename().string();
-      if (name.starts_with(from + ".")) {
-        names.push_back(name);
-      }
-    }
-    for (const std::string &name : names) {
-      fs::rename(root / name, root / (to + name.substr(from.size())), ec);
-      if (ec) {
-        return false;
-      }
-    }
-    return !names.empty();
+  /// Gives every file named after `from` the name `to` there.
+  bool rename_all(const char *from, const char *to) const {
+    return engine::tests::rename_files_named_after(root, from, to);
+  }
+
+  /// The folder's stamps, read.
+  ct::ProvenanceIndex index() const {
+    ct::ProvenanceIndex index{};
+    g_tests.check(ct::build_provenance_index(kRoot, "assets", &index),
+                  "the folder's stamps can be read");
+    return index;
   }
 
   ct::DocumentMaker maker(const char *name) const {
@@ -154,6 +152,96 @@ ct::AssetGuid put_cooked_hero(const ContentFolder &folder) {
     g_tests.fail("a cooked model could be put in the folder");
   }
   return hero;
+}
+
+/// Whether `index` holds, of the files named after `stem`, those with the
+/// sub-names `subNames` as what `source` was cooked to, and `renamed` as told.
+bool holds(const ct::ProvenanceIndex &index, const std::string &stem,
+           const ct::AssetGuid &source, bool renamed,
+           std::initializer_list<const char *> subNames) {
+  const std::string start = stem + ".";
+  const auto count =
+      std::count_if(index.entries.begin(), index.entries.end(),
+                    [&start](const ct::ProvenanceIndex::Entry &entry) {
+                      return entry.relativePath.starts_with(start);
+                    });
+  for (const char *subName : subNames) {
+    const ct::ProvenanceIndex::Entry *entry =
+        ct::find_provenance_entry(index, (start + subName).c_str());
+    if ((entry == nullptr) || (entry->renamed != renamed) ||
+        !(entry->ref == ct::AssetRef{source, ct::asset_local_id(subName)})) {
+      std::printf("not so: %s%s\n", start.c_str(), subName);
+      return false;
+    }
+  }
+  return static_cast<std::size_t>(count) == subNames.size();
+}
+
+/// A file manager or a script renames a model with all that lies beside it,
+/// whose stamp goes on listing the former names.
+void test_a_set_renamed_whole() {
+  const ContentFolder folder{};
+  const ct::AssetGuid hero = put_cooked_hero(folder);
+  g_tests.check(
+      holds(folder.index(), "hero", hero, false, {"mesh", "prefab", "Red.mat"}),
+      "a set is what its stamp lists");
+  g_tests.check(folder.rename_all("hero", "knight"),
+                "every file could be renamed");
+  g_tests.check(holds(folder.index(), "knight", hero, true,
+                      {"mesh", "prefab", "Red.mat"}) &&
+                    holds(folder.index(), "hero", hero, false, {}),
+                "renamed, each of its files is what it was, and known to have "
+                "another name");
+  ct::ProvenanceIndex one{};
+  g_tests.check(
+      ct::index_cook_stamp(
+          (folder.root / "knight.mesh.cookstamp").string().c_str(), kRoot, "",
+          &one) &&
+          holds(one, "knight", hero, true, {"mesh", "prefab", "Red.mat"}),
+      "for a look at that stamp alone too");
+  g_tests.check(folder.put_cooked("hero.prefab", hero, "hero") &&
+                    holds(folder.index(), "hero", hero, false, {}),
+                "and a file with the former name is none of them");
+}
+
+/// Both sets are where the other's stamp says its own is.
+void test_two_sets_that_swapped_names() {
+  const ContentFolder folder{};
+  const ct::AssetGuid hero = put_cooked_hero(folder);
+  const ct::AssetGuid boss = folder.put_model("boss.gltf");
+  g_tests.check(folder.put("boss.mesh", "another mesh") &&
+                    folder.put("boss.mesh.cookstamp",
+                               asset_stamp_text(boss, {"boss.mesh"})) &&
+                    folder.rename_all("hero", "between") &&
+                    folder.rename_all("boss", "hero") &&
+                    folder.rename_all("between", "boss"),
+                "two sets could swap names");
+  const ct::ProvenanceIndex index = folder.index();
+  g_tests.check(
+      holds(index, "boss", hero, true, {"mesh", "prefab", "Red.mat"}) &&
+          holds(index, "hero", boss, true, {"mesh"}),
+      "each file is still its own source's");
+}
+
+/// An identity has one home, so a copy of a set is not the source's while the
+/// set itself is there.
+void test_a_copy_of_a_set() {
+  const ContentFolder folder{};
+  const ct::AssetGuid hero = put_cooked_hero(folder);
+  g_tests.check(
+      engine::tests::copy_files_named_after(folder.root, "hero", "twin") &&
+          folder.put("hero.mesh - Copy.cookstamp",
+                     asset_stamp_text(hero, {"hero.mesh"})),
+      "a set could be copied");
+  g_tests.check(holds(folder.index(), "hero", hero, false,
+                      {"mesh", "prefab", "Red.mat"}) &&
+                    holds(folder.index(), "twin", hero, true, {}),
+                "the source has the one its cook wrote, and once");
+  std::error_code ec{};
+  fs::remove(folder.root / "hero.mesh.cookstamp", ec);
+  g_tests.check(!ec && holds(folder.index(), "twin", hero, true,
+                             {"mesh", "prefab", "Red.mat"}),
+                "and the copy once that one is gone");
 }
 
 void test_the_source_of_a_stamp() {
@@ -271,13 +359,16 @@ void test_a_finished_cook_leaves_a_mark() {
 void test_a_renamed_models_documents() {
   {
     const ContentFolder folder{};
-    static_cast<void>(put_cooked_hero(folder));
+    const ct::AssetGuid hero = put_cooked_hero(folder);
     g_tests.check(folder.rename_all("hero", "knight") &&
-                      folder.all_made_by(kUnfinishedCook,
-                                         {"knight.prefab", "knight.Red.mat"}),
-                  "of a set renamed whole, whose stamp lists the former names, "
-                  "the next cook says what it still makes");
-    g_tests.check(folder.awaits_cook("knight.mesh"), "its mesh among them");
+                      folder.put_cooked("knight.Blue.mat", hero, "knight") &&
+                      folder.put("knight.Own.mat", kDocument) &&
+                      folder.all_made_by(kFormerCook, {"knight.Blue.mat"}) &&
+                      folder.all_made_by(kAuthor, {"knight.Own.mat"}),
+                  "renamed with its set, a model has made what carries its "
+                  "mark");
+    g_tests.check(!folder.awaits_cook("knight.walk.anim"),
+                  "and its cook is none that has yet to finish");
   }
   const ContentFolder folder{};
   const ct::AssetGuid hero = put_cooked_hero(folder);
@@ -342,6 +433,9 @@ void test_what_has_no_maker_to_name() {
 int main() {
   test_the_source_of_a_stamp();
   test_a_stamp_of_any_length_is_read();
+  test_a_set_renamed_whole();
+  test_two_sets_that_swapped_names();
+  test_a_copy_of_a_set();
   test_a_first_cook_has_yet_to_finish();
   test_a_finished_cook_leaves_a_mark();
   test_a_renamed_models_documents();

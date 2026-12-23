@@ -16,9 +16,12 @@
 // - one renamed there keeps its mesh's identity through a Reimport, and
 //   through the editor's own Rename after it, which gives both one name, or
 //   back to the name its mesh still has;
-// - one renamed there with all it was cooked to is cooked under its new name
-//   without an error in the Log, keeps the identity of each file, and has a
-//   material of it that is open with an unsaved edit stay open;
+// - one renamed there with all it was cooked to is cooked under its new name,
+//   once and without an error in the Log, keeps the identity of each file, and
+//   has a material of it that is open with an unsaved edit stay open; saved
+//   before the editor has looked at the folder again, that is written under its
+//   new name and stays its author's, and another model copied in at the old
+//   name takes nothing of the first one's;
 // - a model copied in under the name of one that was deleted is not placed as
 //   that one, whose cooked files are still there, but imported;
 // - a model's folder copied whole, sidecars and cooked files included, leaves
@@ -39,7 +42,6 @@
 #include <initializer_list>
 #include <string>
 #include <system_error>
-#include <vector>
 
 #include "editor_asset_documents.h"
 #include "editor_asset_move.h"
@@ -49,6 +51,7 @@
 #include "engine/runtime/world.h"
 
 #include "../environment.h"
+#include "../model_files.h"
 #include "editor_import_project.h"
 
 #ifndef ENGINE_TEST_ASSET_PACKER
@@ -331,57 +334,63 @@ void check_renamed_model(engine::EnginePipeline &pipeline) {
                 "nothing of it is reported");
 }
 
-/// Copies a model of four materials into the project as `base`.gltf, with
-/// import settings that cook each of them to a file of its own.
-bool copy_model_with_materials(const std::string &base) {
+/// Copies a model of four materials into the project as `base`.gltf, with the
+/// identity `guid` and import settings that cook each material to a file of
+/// its own.
+bool copy_model_with_materials(const std::string &base,
+                               const std::string &guid) {
   return write_bytes((base + ".gltf").c_str(),
                      read_bytes(ENGINE_TEST_MATERIALS_GLTF)) &&
          write_bytes((base + ".gltf.meta").c_str(),
-                     "{\"schemaVersion\": 1, \"guid\": "
-                     "\"5b0e6a17-3c92-4d48-a1f5-90c7e2d8b364\", "
-                     "\"importSettings\": {\"primitivesAsSections\": "
-                     "true}}\n");
+                     "{\"schemaVersion\": 1, \"guid\": \"" + guid +
+                         "\", \"importSettings\": "
+                         "{\"primitivesAsSections\": true}}\n");
 }
 
-/// Gives every file of the project's folder `folder` whose name starts with
-/// `from` and a dot the name `to` instead, as renaming a selection does.
-bool rename_all(const char *folder, const std::string &from,
-                const std::string &to) {
-  std::error_code ec{};
-  std::vector<std::string> names{};
-  for (const fs::directory_entry &file :
-       fs::directory_iterator(in_project(folder), ec)) {
-    const std::string name = file.path().filename().string();
-    if (name.starts_with(from + ".")) {
-      names.push_back(name);
-    }
-  }
-  bool renamed = !ec && !names.empty();
-  for (const std::string &name : names) {
-    fs::rename(in_project(folder) / name,
-               in_project(folder) / (to + name.substr(from.size())), ec);
-    renamed = renamed && !ec;
-  }
-  return renamed;
-}
-
-/// A model renamed together with everything beside it: until it is cooked
-/// again nothing says which of the files is which asset.
-void check_renamed_with_its_cook(engine::EnginePipeline &pipeline) {
+/// Opens the project's material at `relative` and gives it that roughness,
+/// unsaved, as its panel does.
+void edit_roughness(const char *relative, float roughness) {
   using namespace engine::editor;
-  g_tests.check(copy_model_with_materials("cast/hero") && come_back(pipeline),
-                "a model with materials is imported");
-  const engine::content::AssetId id = mesh_id("cast/hero.gltf");
-  open_material_editor("assets/cast/hero.Skin.mat");
+  open_material_editor((std::string("assets/") + relative).c_str());
   MaterialEditorState &material = material_editor_state();
   const engine::renderer::Material before = material.buffer;
-  material.buffer.roughness = 0.125F;
+  material.buffer.roughness = roughness;
   material_editor_apply_frame(before, material.textureSlots, true, false);
+}
+
+/// Whether the project's material at `relative` is saved with that roughness.
+bool roughness_is(const char *relative, const char *roughness) {
+  return read_bytes(in_project(relative))
+             .find(std::string("\"roughness\": ") + roughness) !=
+         std::string::npos;
+}
+
+/// Gives every file in the project's folder `folder` that is named after
+/// `from` the name `to` instead.
+bool rename_all(const char *folder, const char *from, const char *to) {
+  return engine::tests::rename_files_named_after(in_project(folder), from, to);
+}
+
+/// A model renamed together with everything beside it, whose stamp has the
+/// names the files had.
+void check_renamed_with_its_cook(engine::EnginePipeline &pipeline) {
+  using namespace engine::editor;
+  g_tests.check(copy_model_with_materials(
+                    "cast/hero", "5b0e6a17-3c92-4d48-a1f5-90c7e2d8b364") &&
+                    come_back(pipeline),
+                "a model with materials is imported");
+  const engine::content::AssetId id = mesh_id("cast/hero.gltf");
+  const std::size_t imported = editor_session().imports.status().imported;
+  edit_roughness("cast/hero.Skin.mat", 0.125F);
+  const MaterialEditorState &material = material_editor_state();
   g_tests.check((id != 0U) && material_editor_is_dirty(),
                 "one of its materials is open with an unsaved edit");
   LogWatch errors(engine::core::LogLevel::Error, "");
-  g_tests.check(rename_all("cast", "hero", "knight") && come_back(pipeline),
+  g_tests.check(rename_all("cast", "hero", "knight") && come_back(pipeline) &&
+                    come_back(pipeline),
                 "all of it is renamed at once");
+  g_tests.check(editor_session().imports.status().imported == imported + 1U,
+                "it is cooked again, and once");
   g_tests.check((errors.count() == 0U) && exists("cast/knight.mesh") &&
                     exists("cast/knight.mesh.cookstamp") &&
                     !exists("cast/hero.mesh") &&
@@ -394,11 +403,41 @@ void check_renamed_with_its_cook(engine::EnginePipeline &pipeline) {
           material_editor_is_dirty() && (material.buffer.roughness == 0.125F),
       "the open material is the renamed one, its edit unsaved");
   g_tests.check(save_editor_document(material_editor_document(), false) &&
-                    (read_bytes(in_project("cast/knight.Skin.mat"))
-                         .find("\"roughness\": 0.125") != std::string::npos) &&
+                    roughness_is("cast/knight.Skin.mat", "0.125") &&
                     !exists("cast/hero.Skin.mat"),
                 "and is saved there");
   reset_material_editor();
+}
+
+/// All of it renamed once more, a material saved before the editor has looked,
+/// and another model copied in at the name that left free.
+void check_name_of_renamed_model(engine::EnginePipeline &pipeline) {
+  using namespace engine::editor;
+  const engine::content::AssetId id = mesh_id("cast/knight.gltf");
+  LogWatch errors(engine::core::LogLevel::Error, "");
+  edit_roughness("cast/knight.Skin.mat", 0.25F);
+  g_tests.check(rename_all("cast", "knight", "page") &&
+                    save_editor_document(material_editor_document(), false) &&
+                    roughness_is("cast/page.Skin.mat", "0.25") &&
+                    !exists("cast/knight.Skin.mat"),
+                "a material saved right after a rename has its new name");
+  reset_material_editor();
+  g_tests.check(copy_model_with_materials(
+                    "cast/knight", "c4d1f0a8-7e36-4b95-9d20-6a8b3e5f1c72") &&
+                    come_back(pipeline) && (errors.count() == 0U),
+                "another model is copied in at the old one");
+  g_tests.check((id != 0U) && (place("cast/page.gltf") == id) &&
+                    exists("cast/page.prefab") &&
+                    roughness_is("cast/page.Skin.mat", "0.25"),
+                "the first is placed with the mesh it had, and has all of its "
+                "files, the saved one as it is");
+  g_tests.check(
+      (mesh_id("cast/knight.gltf") != 0U) &&
+          (mesh_id("cast/knight.gltf") != id) &&
+          (place("cast/knight.gltf") == mesh_id("cast/knight.gltf")) &&
+          exists("cast/knight.prefab") && exists("cast/knight.Skin.mat") &&
+          !roughness_is("cast/knight.Skin.mat", "0.25"),
+      "and the other has files of its own");
 }
 
 /// Another model copied in under the name of one that was deleted, when what
@@ -559,6 +598,7 @@ void check_first_run(engine::EnginePipeline &pipeline) {
   check_moved_model(pipeline);
   check_renamed_model(pipeline);
   check_renamed_with_its_cook(pipeline);
+  check_name_of_renamed_model(pipeline);
   check_name_of_deleted_model(pipeline);
   check_copied_folder(pipeline);
   check_copied_sources(pipeline);

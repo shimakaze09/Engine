@@ -1,8 +1,9 @@
 // Implements the mount walk behind register_mounted_assets in three steps:
 // it finds the files below one mount's OS root that the runtime loads, by the
 // asset type table, each with the identity it carries; it moves every record
-// whose identity is now at another path there; and then it registers each file
-// under its virtual path, or matches it with the record it has.
+// whose identity is now at another path there, and out of the way those whose
+// path is no longer theirs; and then it registers each file under its virtual
+// path, or matches it with the record it has.
 // register_cook_outputs takes the last two over the outputs one cook stamp
 // lists. Cold path: walking a folder and allocating are acceptable here and
 // nowhere on a frame.
@@ -15,6 +16,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -398,6 +400,8 @@ struct Registration final {
   /// the validation that runs once every file has been seen.
   std::vector<RegisteredEntry> claims{};
   std::vector<RelocatedAsset> relocated{};
+  /// The mount's cooked_sources, once they were asked for.
+  std::optional<std::vector<AssetGuid>> sources{};
 };
 
 /// Adds the file at `osPath`, `generic` below the mount's root with '/'
@@ -514,15 +518,62 @@ bool put_aside(AssetCatalog *catalog, AssetId id, std::string path) {
          AssetRelocation::Relocated;
 }
 
+/// The identities of the mount's sources of which the catalog holds what they
+/// were cooked to and not themselves, the models, in the order
+/// core::asset_guid_precedes gives. One that is hidden or whose sidecar does
+/// not read is left out.
+std::vector<AssetGuid> cooked_sources(const char *osRoot) {
+  std::vector<AssetGuid> sources{};
+  static_cast<void>(walk_content(osRoot, [&sources](const WalkedPath &path) {
+    if (is_hidden_content_path(path.relative.c_str())) {
+      return false;
+    }
+    const AssetClassification type = classify_asset_path(path.relative.c_str());
+    AssetSidecar sidecar{};
+    if (!path.folder && type.source &&
+        (asset_type_descriptor(type.tag).policy == AssetSourcePolicy::Cooked) &&
+        (read_asset_sidecar(path.entry.path().string().c_str(), &sidecar) ==
+         SidecarReadResult::Ok)) {
+      sources.push_back(sidecar.guid);
+    }
+    return true;
+  }));
+  std::sort(sources.begin(), sources.end(), core::asset_guid_precedes);
+  return sources;
+}
+
+/// The record at `file`'s path when it is not `file`'s to take, else null: that
+/// of what another model was cooked to. While that model is in the mount the
+/// asset is not gone, whatever took its file's place: the model's next cook
+/// makes it again, under the name it has then.
+const AssetMetadata *find_displaced(const CatalogueTarget &target,
+                                    const FoundFile &file, Registration *work) {
+  const AssetMetadata *there =
+      find_asset_metadata_by_path(target.catalog, file.virtualPath.c_str());
+  if ((there == nullptr) || file.followed || !asset_ref_is_valid(file.ref) ||
+      !asset_ref_is_valid(there->ref) || (there->ref.guid == file.ref.guid)) {
+    return nullptr;
+  }
+  if (!work->sources.has_value()) {
+    work->sources = cooked_sources(target.osRoot);
+  }
+  return std::binary_search(work->sources->begin(), work->sources->end(),
+                            there->ref.guid, core::asset_guid_precedes)
+             ? there
+             : nullptr;
+}
+
+/// Where a record this registration moves was, and whether it followed its
+/// file.
+struct Before final {
+  std::string path{};
+  bool followed = false;
+};
+
 /// Moves the record of every file `work` found at another path there, before
 /// any file is catalogued by its path: files that took one another's place
 /// each keep their own record and id.
 void follow_moved_files(const CatalogueTarget &target, Registration *work) {
-  /// Where each record this moves was, and whether it followed its file.
-  struct Before final {
-    std::string path{};
-    bool followed = false;
-  };
   const std::vector<Follower> followers = find_followers(target, work);
   std::map<AssetId, Before> moved{};
   // First every record at a path another one goes to makes way, since each may
@@ -548,6 +599,16 @@ void follow_moved_files(const CatalogueTarget &target, Registration *work) {
           .first->second.followed = true;
       follower.file->followed = true;
       ++work->result.relocated;
+    }
+  }
+  // The new file at such a path gets a record of its own.
+  for (const FoundFile &file : work->found) {
+    const AssetMetadata *displaced = find_displaced(target, file, work);
+    if (displaced != nullptr) {
+      const AssetId id = displaced->assetId;
+      if (put_aside(target.catalog, id, file.virtualPath)) {
+        moved.try_emplace(id, Before{file.virtualPath, false});
+      }
     }
   }
   for (const auto &[id, before] : moved) {

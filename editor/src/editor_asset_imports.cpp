@@ -16,6 +16,7 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_type_table.h"
 #include "engine/content/content_signature.h"
+#include "engine/content/cook_stamp_names.h"
 #include "engine/content/import_settings_resolve.h"
 #include "engine/core/hash.h"
 #include "engine/core/logging.h"
@@ -46,9 +47,10 @@ bool cook_could_read(const char *filename) noexcept {
          is_reimportable(filename);
 }
 
-/// What `entry` has never had and could: the cook of a model or a surface, or
-/// the picture of a texture. Nothing for any other, and for a source without
-/// an identity, which the packer does not cook.
+/// What `entry` could have and has not: the cook of a model or a surface under
+/// the name it was cooked to, or the picture of a texture. Nothing for any
+/// other, and for a source without an identity, which the packer does not
+/// cook.
 std::optional<ReimportPurpose>
 missing_import(const AssetIndexEntry &entry) noexcept {
   if (!entry.hasSidecar) {
@@ -63,15 +65,17 @@ missing_import(const AssetIndexEntry &entry) noexcept {
     return std::nullopt;
   }
   if (!cook_compiles_shaders(entry.osPath)) {
-    return (entry.partCount == 0U) ? std::optional(ReimportPurpose::Import)
-                                   : std::nullopt;
+    return ((entry.partCount == 0U) || entry.cookRenamed)
+               ? std::optional(ReimportPurpose::Import)
+               : std::nullopt;
   }
   // A surface's cook writes its index last, for any surface of that name.
   char index[kMaxAssetIndexPath + 32U] = {};
   const bool cooked =
       !renderer::cooked_surface_index_path(entry.osPath, index,
                                            sizeof(index)) ||
-      (core::os_file_exists(index) && !cooked_from_another(index, entry.guid));
+      (core::os_file_exists(index) && !cooked_from_another(index, entry.guid) &&
+       !content::read_stamped_names(index).renamed());
   return cooked ? std::nullopt : std::optional(ReimportPurpose::Import);
 }
 
