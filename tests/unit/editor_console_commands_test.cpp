@@ -41,14 +41,23 @@ bool same(const char *a, const char *b) noexcept {
   return (a != nullptr) && (b != nullptr) && (std::strcmp(a, b) == 0);
 }
 
+/// How many commands `history` holds.
+std::size_t held(const ConsoleHistory &history) noexcept {
+  std::size_t count = 0U;
+  while (history.at(count) != nullptr) {
+    ++count;
+  }
+  return count;
+}
+
 void check_history() noexcept {
   ConsoleHistory history{};
-  g_tests.check((history.size() == 0U) && (history.older() == nullptr) &&
+  g_tests.check((held(history) == 0U) && (history.older() == nullptr) &&
                     (history.newer() == nullptr),
                 "an empty history recalls nothing");
 
   history.push("help");
-  g_tests.check((history.size() == 1U) && same(history.older(), "help"),
+  g_tests.check((held(history) == 1U) && same(history.older(), "help"),
                 "one command is recalled");
   g_tests.check(same(history.older(), "help"),
                 "Up stays on the oldest command");
@@ -58,7 +67,7 @@ void check_history() noexcept {
 
   history.push("");
   history.push("help");
-  g_tests.check(history.size() == 1U,
+  g_tests.check(held(history) == 1U,
                 "an empty line and an immediate repeat are not recorded");
 
   history.push("get r_bloom");
@@ -71,7 +80,7 @@ void check_history() noexcept {
 
   const std::string overlong(kConsoleCommandCapacity, 'x');
   history.push(overlong.c_str());
-  g_tests.check(history.size() == 3U,
+  g_tests.check(held(history) == 3U,
                 "a line longer than the command line holds is not recorded");
 
   ConsoleHistory full{};
@@ -80,7 +89,7 @@ void check_history() noexcept {
     std::snprintf(line, sizeof(line), "cmd%zu", i);
     full.push(line);
   }
-  g_tests.check(full.size() == kConsoleHistoryCapacity,
+  g_tests.check(held(full) == kConsoleHistoryCapacity,
                 "the history holds its capacity");
   g_tests.check(same(full.at(0U), "cmd1") &&
                     same(full.at(kConsoleHistoryCapacity - 1U), "cmd32"),

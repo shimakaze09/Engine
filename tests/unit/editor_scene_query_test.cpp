@@ -227,9 +227,6 @@ void check_icons(engine::tests::TestContext &t, World &world) noexcept {
               world.add_point_light_component(deeper, pointLight) &&
               add_mesh(world, meshOnly, kUnitMesh),
           "build the icon scene");
-  t.check(engine::editor::entity_has_icon(world, camera) &&
-              !engine::editor::entity_has_icon(world, meshOnly),
-          "lights and cameras have icons, meshes do not");
 
   // 90 degrees down -z: x = 5 at depth 10 projects to x = 0.5.
   const engine::math::Mat4 viewProjection =
@@ -238,6 +235,17 @@ void check_icons(engine::tests::TestContext &t, World &world) noexcept {
   const std::size_t count = engine::editor::scene_icons(
       world, viewProjection, icons.data(), icons.size());
   t.check(count == 4U, "four icons are in view");
+  const auto is_shown = [&icons, count](Entity entity) noexcept {
+    for (std::size_t i = 0U; i < count; ++i) {
+      if (icons[i].entity == entity) {
+        return true;
+      }
+    }
+    return false;
+  };
+  t.check(is_shown(point) && is_shown(spot) && is_shown(camera) &&
+              !is_shown(meshOnly),
+          "lights and cameras have icons, meshes do not");
   bool placed = true;
   for (std::size_t i = 0U; i < count; ++i) {
     const engine::editor::SceneIcon &icon = icons[i];

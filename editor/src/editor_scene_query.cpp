@@ -201,13 +201,6 @@ bool icon_position(const runtime::World &world, runtime::Entity entity,
 
 } // namespace
 
-bool entity_has_icon(const runtime::World &world,
-                     runtime::Entity entity) noexcept {
-  SceneIconKind kind = SceneIconKind::Light;
-  math::Vec3 position{};
-  return icon_position(world, entity, &kind, &position);
-}
-
 bool game_camera_notice(const runtime::World &world, char *out,
                         std::size_t capacity) noexcept {
   if ((out == nullptr) || (capacity == 0U)) {

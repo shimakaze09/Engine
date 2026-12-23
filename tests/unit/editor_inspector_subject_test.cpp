@@ -7,7 +7,8 @@
 // the value lands on the entity, the entities or the asset it was typed
 // for, as one undo step, and what is selected next keeps its own; a value
 // typed for an entity deleted meanwhile goes nowhere; a list the Inspector
-// had open closes; and the Inspector then shows the new selection.
+// had open closes; and the Inspector then shows the new selection, of which
+// a component that every entity in it has is one section.
 
 #include "editor_project_fixture.h"
 #include "editor_ui_fixture.h"
@@ -309,6 +310,22 @@ void check_open_list(EditorUi &ui, World &world) {
   check(!editor_session().commandHistory.can_undo(), "with no edit made");
 }
 
+/// Two cameras are edited together; a Camera once had no section for that
+/// (#225). What only one of the two has is not shown.
+void check_shared_component(EditorUi &ui, World &world) {
+  const Stage stage(world);
+  const engine::runtime::CameraComponent camera{};
+  check(world.add_camera_component(stage.first, camera) &&
+            world.add_camera_component(stage.second, camera),
+        "both entities are cameras");
+  select_entity(stage.second, true);
+  const std::string text = settle(ui);
+  check(holds(text, "2 entities selected") && holds(text, "Field of View"),
+        "two cameras share a section of the Camera's fields");
+  check(!holds(text, "Half Extents"),
+        "the collider that one of them has is not among the sections");
+}
+
 /// A field of another panel is none of the Inspector's: it keeps the
 /// keyboard while the selection changes.
 void check_other_panels_field(EditorUi &ui, World &world) {
@@ -375,6 +392,7 @@ int main() {
     check_several(ui, project.world());
     check_deleted(ui, project.world());
     check_open_list(ui, project.world());
+    check_shared_component(ui, project.world());
     check_other_panels_field(ui, project.world());
     check_asset(ui);
   }

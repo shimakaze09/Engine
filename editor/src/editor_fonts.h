@@ -12,8 +12,6 @@
 
 #pragma once
 
-#include <cstddef>
-
 struct ImFont;
 struct ImFontAtlas;
 
@@ -23,9 +21,6 @@ namespace engine::editor {
 /// a virtual path under the engine mount, resolved through the VFS.
 inline constexpr const char *kBundledCjkFontPath =
     "engine/fonts/NotoSansSC-Medium.ttf";
-
-/// The system font files tried for CJK glyphs, in order, for this platform.
-const char *const *editor_cjk_font_candidates(std::size_t *outCount) noexcept;
 
 /// What load_editor_fonts managed to load.
 struct EditorFontResult final {
