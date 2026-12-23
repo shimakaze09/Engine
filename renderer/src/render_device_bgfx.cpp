@@ -585,11 +585,10 @@ std::uint64_t bgfx_native_texture_id(DeviceTextureHandle texture) noexcept {
 }
 
 /// Reads the live bgfx backend's honest capability set: instancing and
-/// cooked programs work; uniform blocks and timestamp queries do not exist
-/// in bgfx's model. Valid only after bgfx::init.
+/// cooked programs work; timestamp queries do not exist in bgfx's model.
+/// Valid only after bgfx::init.
 void fill_bgfx_caps(DeviceCaps *caps) noexcept {
   caps->instancing = true;
-  caps->uniformBlocks = false;
   caps->timestampQueries = false;
   caps->cookedPrograms = true;
   caps->textureArrays =

@@ -116,7 +116,6 @@ inline constexpr ShaderParam kInvalidShaderParam{};
 enum class BufferUsage : std::uint8_t {
   Vertex = 0,
   Index = 1,
-  Uniform = 2,
 };
 
 /// Update frequency intent for a buffer's storage.
@@ -452,7 +451,6 @@ struct DeviceCaps final {
   // miss, such as shaders that were never cooked, is no error there.
   bool draws = true;
   bool instancing = false;      // draw_indexed_instanced + instance streams
-  bool uniformBlocks = false;   // uniform buffers + program block binding
   bool timestampQueries = false;
   bool cookedPrograms = false;  // create_program_binary from cooked shaders
   // Fragment sampler units the device actually supports; passes whose
@@ -629,10 +627,6 @@ struct RenderDevice final {
   void (*update_buffer_range)(DeviceBufferHandle buffer, const void *data,
                               std::ptrdiff_t sizeBytes) noexcept = nullptr;
   void (*destroy_buffer)(DeviceBufferHandle buffer) noexcept = nullptr;
-  // Attaches a uniform buffer to a program-visible binding slot.
-  void (*bind_uniform_buffer_slot)(std::uint32_t slot,
-                                   DeviceBufferHandle buffer) noexcept =
-      nullptr;
 
   // Textures.
   DeviceTextureHandle (*create_texture)(const TextureDesc &desc) noexcept =
@@ -702,12 +696,6 @@ struct RenderDevice final {
                                std::int32_t count) noexcept = nullptr;
   void (*set_param_mat4_array)(ShaderParam param, const float *values,
                                std::int32_t count) noexcept = nullptr;
-  // Binds the program's named uniform block to a buffer binding slot;
-  // false when the link does not expose the block (callers treat a
-  // required block like a missing required parameter).
-  bool (*bind_program_uniform_block)(DeviceProgramHandle program,
-                                     const char *blockName,
-                                     std::uint32_t slot) noexcept = nullptr;
 
   // Geometry.
   DeviceGeometryHandle (*create_geometry)(const GeometryDesc &desc) noexcept =

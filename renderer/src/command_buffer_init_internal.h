@@ -81,14 +81,13 @@ void release_post_passes(BackendState &backend,
                          const RenderDevice *dev) noexcept;
 
 // Per-program resolvers shared by initialization and hot-reload refresh:
-// each re-reads the device program from its stored handle
-// and re-queries every cached shader param (and uniform-block binding
-// where the program uses one). Every queried name is classified REQUIRED
+// each re-reads the device program from its stored handle and re-queries
+// every cached shader param. Every queried name is classified REQUIRED
 // (looked up through required_param; the pass cannot render meaningfully
 // without it) or OPTIONAL (safe shader default or conditionally used;
 // plain shader_param). A resolver returns false when any REQUIRED param
-// is invalid or a required block is absent, so init leaves the family
-// unavailable and refresh downgrades it.
+// is invalid, so init leaves the family unavailable and refresh downgrades
+// it.
 
 /// Looks up a REQUIRED shader parameter: returns the param and clears *ok
 /// when the current link no longer exposes it, so resolvers accumulate one
@@ -157,9 +156,9 @@ bool resolve_environment_irradiance_program_state(
 bool resolve_environment_brdf_lut_program_state(
     BackendState &backend, const RenderDevice *dev) noexcept;
 
-/// Re-resolves every cached device program, shader param, and uniform-
-/// block binding from the shader-system handles after a hot reload, and
-/// downgrades availability flags whose program lost a required param.
+/// Re-resolves every cached device program and shader param from the
+/// shader-system handles after a hot reload, and downgrades availability
+/// flags whose program lost a required param.
 /// Called by flush_renderer when shader_reload_epoch() moves past
 /// BackendState::programCacheEpoch.
 void refresh_backend_program_state(BackendState &backend,

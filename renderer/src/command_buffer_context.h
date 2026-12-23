@@ -31,9 +31,6 @@ namespace engine::renderer {
 inline constexpr std::size_t kForwardMaxPointLights = 8U;
 inline constexpr std::size_t kForwardMaxSpotLights = 8U;
 
-/// Uniform-buffer binding index shared by every skinned shader variant's
-/// BonePalette block.
-
 /// Stores per-instance attributes uploaded for static mesh instancing.
 struct InstanceAttributes final {
   math::Mat4 model = math::Mat4();

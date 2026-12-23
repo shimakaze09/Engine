@@ -171,9 +171,7 @@ fake_shader_param(engine::renderer::DeviceProgramHandle program,
 
 /// Installs the fake function table: the program/parameter seam plus the
 /// resource creators the init paths need (skybox geometry, debug line
-/// buffers, SSAO noise, shadow targets). Uniform-block entries stay null
-/// (and caps.uniformBlocks false) so the skinning family is skipped,
-/// keeping the harness scoped to issue #56.
+/// buffers, SSAO noise, shadow targets).
 void configure_fake_device() noexcept {
   engine::tests::reset_fake_device();
   engine::renderer::RenderDevice &device = engine::tests::fake_device();

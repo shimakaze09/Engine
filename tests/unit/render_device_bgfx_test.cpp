@@ -51,7 +51,6 @@ void test_lifecycle(TestContext &t) {
   const RenderDevice *dev = render_device();
   t.check(dev != nullptr, "device table published");
   t.check(dev->caps.instancing, "caps: instancing available");
-  t.check(!dev->caps.uniformBlocks, "caps: uniform blocks unavailable");
   t.check(!dev->caps.timestampQueries, "caps: timestamp queries unavailable");
 
   shutdown_render_device();
@@ -121,7 +120,7 @@ void test_partial_updates_before_realization(TestContext &t) {
 }
 
 /// Buffers: create/update/destroy, range overflow, stale handles,
-/// uniform-buffer refusal, idempotent destroy.
+/// idempotent destroy.
 void test_buffers(TestContext &t) {
   const RenderDevice *dev = render_device();
   const float vertices[12] = {};
@@ -139,12 +138,6 @@ void test_buffers(TestContext &t) {
   indexDesc.data = indices;
   const DeviceBufferHandle index = dev->create_buffer(indexDesc);
   t.check(index.value != 0U, "index buffer created");
-
-  BufferDesc uniformDesc{};
-  uniformDesc.usage = BufferUsage::Uniform;
-  uniformDesc.sizeBytes = 64;
-  t.check(dev->create_buffer(uniformDesc).value == 0U,
-          "uniform buffer creation reports failure (caps false)");
 
   const std::uint64_t before = dropped(dev);
   dev->update_buffer(vertex, vertices, sizeof(vertices));
@@ -770,8 +763,6 @@ void test_programs_and_draws(TestContext &t) {
   const ShaderParam param = dev->shader_param(kInvalidDeviceProgram, "u_x");
   t.check(!param.valid(), "shader params resolve invalid");
   dev->set_param_f32(param, 1.0f); // defined no-op
-  t.check(!dev->bind_program_uniform_block(kInvalidDeviceProgram, "B", 0U),
-          "uniform block binding reports failure");
   t.check(dev->create_timestamp_query().value == 0U,
           "timestamp queries unavailable");
 

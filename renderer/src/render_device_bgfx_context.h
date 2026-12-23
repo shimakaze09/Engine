@@ -257,8 +257,6 @@ struct BgfxDeviceContext final {
   std::uint32_t frameDraws = 0U;
   // Vertex staging blocks live records hold (render_device_bgfx_buffers.cpp).
   std::size_t liveStagingBlocks = 0U;
-  // Whether create_buffer has logged that uniform buffers are unavailable.
-  bool uniformBuffersLogged = false;
   RenderState currentState{};
   std::uint32_t currentProgram = 0U;
   std::uint16_t currentView = 0U;
@@ -473,8 +471,5 @@ void bgfx_set_param_vec4_array(ShaderParam param, const float *values,
                                std::int32_t count) noexcept;
 void bgfx_set_param_mat4_array(ShaderParam param, const float *values,
                                std::int32_t count) noexcept;
-bool bgfx_bind_program_uniform_block(DeviceProgramHandle program,
-                                     const char *blockName,
-                                     std::uint32_t slot) noexcept;
 
 } // namespace engine::renderer::bgfx_backend

@@ -205,9 +205,9 @@ void refresh_backend_program_state(BackendState &backend,
   }
 
   // Every family recomputes availability from scratch: reflection is
-  // re-evaluated on each reload while resource readiness (geometry,
-  // FBOs, UBOs) is reload-invariant, so a corrected shader re-enables
-  // its feature instead of latching it off.
+  // re-evaluated on each reload while resource readiness (geometry and
+  // targets) is reload-invariant, so a corrected shader re-enables its
+  // feature instead of latching it off.
   refresh_sky_program_state(backend, dev);
 
   // The frame passes re-read the programs they own, each recomputing its
