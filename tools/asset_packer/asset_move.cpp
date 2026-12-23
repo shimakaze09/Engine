@@ -424,6 +424,8 @@ bool plan_renamed_cooks(MovePlan *plan, const fs::path &from,
     return plan->refusal.empty();
   }
   const std::string toStem = to.stem().string();
+  const std::string sourcePath = from.string();
+  const CookSource source{sourcePath.c_str(), guid};
   RenamedSets sets{};
   for (const fs::path &stamp : source_stamps(from, guid)) {
     StampFiles named{};
@@ -431,8 +433,7 @@ bool plan_renamed_cooks(MovePlan *plan, const fs::path &from,
       return false;
     }
     const std::string output = stamped_output(stamp);
-    const std::string stem =
-        cooked_outputs_stem(from.string().c_str(), output.c_str());
+    const std::string stem = cooked_outputs_stem(source, output.c_str());
     if (stem.empty() || !is_a_cooks_stamp(stamp, named)) {
       continue;
     }

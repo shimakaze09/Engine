@@ -262,7 +262,7 @@ int run_cook(int argc, char **argv,
   }
   if (!forceRepack && importer->stamped &&
       !engine::tools::documents_need_cook(recorded) &&
-      stamp_names_source(outputPath, inputPath) &&
+      stamp_names_source(outputPath, recorded.source.guid) &&
       !should_repack(outputPath, sourceHash, dependencyDigests, settingsKey,
                      platformTag, verifyOutputs)) {
     std::printf("asset up-to-date; skipped recook: %s\n", outputPath);
@@ -309,7 +309,8 @@ int run_cook(int argc, char **argv,
   // output above landed (and stale outputs of the previous manifest were
   // retired), so any interruption leaves no fresh stamp but the journal,
   // and the next run recooks the full output set.
-  if (!write_cook_stamp(outputPath, inputPath, sourceHash, dependencyDigests,
+  const CookSource source{inputPath, recorded.source.guid};
+  if (!write_cook_stamp(outputPath, &source, sourceHash, dependencyDigests,
                         settingsKey, platformTag, cooked.outputs)) {
     std::fprintf(stderr, "error: failed to write cook stamp\n");
     return 13;

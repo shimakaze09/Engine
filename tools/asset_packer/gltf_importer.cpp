@@ -690,7 +690,9 @@ int write_model_prefab(const ModelCook &model) {
   prefab.prefabPath = cooked_output_base(primary) + ".prefab";
   prefab.rootName =
       std::filesystem::path(model.cook->inputPath).stem().string();
-  prefab.outputsStem = cooked_outputs_stem(model.cook->inputPath, primary);
+  prefab.outputsStem = cooked_outputs_stem(
+      CookSource{model.cook->inputPath, model.documents->source().guid},
+      primary);
   prefab.settings = model.cook->settings;
   prefab.primitives = model.cooked;
   prefab.materials = model.materials;

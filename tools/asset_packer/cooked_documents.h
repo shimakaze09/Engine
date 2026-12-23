@@ -42,6 +42,8 @@ struct RecordedDocument final {
 
 /// What the cooks before this one recorded of an output's documents.
 struct RecordedDocuments final {
+  /// The source that is cooked, with the identity its .meta gave it when this
+  /// was read.
   content::DocumentSource source{};
   /// One for each file.
   std::vector<RecordedDocument> documents{};
@@ -115,6 +117,12 @@ public:
   /// fail to write it.
   DocumentOutcome add(const std::string &path, const char *text,
                       std::size_t size, int writeFailed);
+
+  /// The source whose documents these are, with the identity it had when the
+  /// cook began. Borrowed from `recorded`.
+  [[nodiscard]] const content::DocumentSource &source() const noexcept {
+    return m_recorded->source;
+  }
 
 private:
   bool block(const std::string &path);

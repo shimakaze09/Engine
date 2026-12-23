@@ -117,6 +117,16 @@ struct CookOutputs final {
   std::vector<BlockedDocument> blocked{};
 };
 
+/// The source of one cook as it was when the cook began. A cook can take a
+/// minute, and whoever renames the source meanwhile takes its .meta along;
+/// what the cook writes is that source's all the same.
+struct CookSource final {
+  /// Borrowed.
+  const char *path = nullptr;
+  /// The identity its .meta gave it, nil without one.
+  engine::core::AssetGuid guid{};
+};
+
 /// The stamp schema and importer tool version are the content module's
 /// cook contract, shared with the runtime validator; the packer only
 /// consumes them.
@@ -239,7 +249,7 @@ bool append_record_line(std::string *record, const char *outputPath,
                         const std::string &path);
 /// Sorts digests by path for deterministic stamp layout.
 void sort_dependency_digests(std::vector<DependencyDigest> &digests);
-/// The stem the names of what `sourcePath` cooks to start with. It is that of
+/// The stem the names of what `source` cooks to start with. It is that of
 /// the primary output `outputPath` while the stamp beside it records it under
 /// its own stem as an asset of the source, whatever the source is called by
 /// now: after a rename outside the engine the output and what lies beside it
@@ -247,7 +257,8 @@ void sort_dependency_digests(std::vector<DependencyDigest> &digests);
 /// output is named after that. "" for any other, a second cook of the source
 /// under another name: its assets are the ones named after it, and no two
 /// files can have the same identity.
-std::string cooked_outputs_stem(const char *sourcePath, const char *outputPath);
+std::string cooked_outputs_stem(const CookSource &source,
+                                const char *outputPath);
 /// The sub-asset local id of `outputPath`, an output of a cook whose outputs
 /// are named after `stem` (cooked_outputs_stem): content::asset_local_id of
 /// the rest of its name (content::cooked_sub_name). False, with nothing
@@ -265,15 +276,16 @@ bool cooked_output_local_id(const std::string &stem,
 /// Schema 4 records every dependency and output path relative to the
 /// stamp's directory; an output outside it, or a line that would not fit
 /// kMaxCookStampLineBytes, refuses the stamp instead of truncating.
-/// Writes the cook's commit marker. `sourcePath` is the asset that was
-/// cooked: the stamp records its GUID and, for each output that is a
-/// runtime asset form, the local id naming that output among the
-/// source's several. That is the provenance the catalog reads, so a
-/// cooked file's producer is a fact the cook recorded rather than a
-/// guess from its filename — which is ambiguous the moment a tree holds
-/// both "hero.gltf" and "hero.glb", or both "hero.gltf" and
-/// "hero.walk.gltf".
-bool write_cook_stamp(const char *outputPath, const char *sourcePath,
+/// Writes the cook's commit marker. `source` is the asset that was
+/// cooked, null for a cook of none (a shader manifest): the stamp records
+/// its GUID and, for each output that is a runtime asset form, the local
+/// id naming that output among the source's several. That is the
+/// provenance the catalog reads, so a cooked file's producer is a fact the
+/// cook recorded rather than a guess from its filename — which is
+/// ambiguous the moment a tree holds both "hero.gltf" and "hero.glb", or
+/// both "hero.gltf" and "hero.walk.gltf". The source is not looked at
+/// again, so it may be gone by now.
+bool write_cook_stamp(const char *outputPath, const CookSource *source,
                       std::uint64_t sourceHash,
                       const std::vector<DependencyDigest> &dependencies,
                       std::uint64_t importSettingsHash, const char *platformTag,
@@ -309,13 +321,14 @@ bool should_repack(const char *outputPath, std::uint64_t sourceHash,
                    const std::vector<DependencyDigest> &dependencies,
                    std::uint64_t importSettingsHash, const char *platformTag,
                    bool verifyOutputHashes = false);
-/// Whether the stamp of `outputPath` records the identity the source at
-/// `sourcePath` has now. It does not for a source that was cooked before it
-/// had one, or that has another since, as a copy whose sidecar was made anew:
-/// the catalog knows what is cooked by the identity in its stamp, so that
-/// source is cooked again whatever else is as it was. True for a source
+/// Whether the stamp of `outputPath` records `source`, the identity its
+/// source has now. It does not for a source that was cooked before it had
+/// one, or that has another since, as a copy whose sidecar was made anew: the
+/// catalog knows what is cooked by the identity in its stamp, so that source
+/// is cooked again whatever else is as it was. True for a nil `source`, one
 /// without an identity: the one recorded is the best there is.
-bool stamp_names_source(const char *outputPath, const char *sourcePath);
+bool stamp_names_source(const char *outputPath,
+                        const engine::core::AssetGuid &source);
 /// Whether every output the stamp of `outputPath` lists, documents aside,
 /// is there and holds the bytes the stamp records; false when the stamp
 /// cannot be read. Reads each of them whole.

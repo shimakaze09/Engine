@@ -9,7 +9,6 @@
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_metadata.h"
 #include "engine/content/asset_provenance.h"
-#include "engine/content/asset_sidecar.h"
 #include "engine/content/asset_staleness.h"
 #include "engine/content/cook_contract.h"
 
@@ -396,7 +395,7 @@ bool is_valid_platform_tag(const char *platformTag) {
   return std::strlen(platformTag) < 64U;
 }
 
-bool write_cook_stamp(const char *outputPath, const char *sourcePath,
+bool write_cook_stamp(const char *outputPath, const CookSource *source,
                       std::uint64_t sourceHash,
                       const std::vector<DependencyDigest> &dependencies,
                       std::uint64_t importSettingsHash, const char *platformTag,
@@ -434,14 +433,11 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
   // output's provenance instead of inferring it from the filename.
   // A source with no sidecar has no identity to record; the cook still
   // runs, and the catalog reports the output as unidentified.
-  engine::content::AssetSidecar sidecar{};
   const bool haveSourceGuid =
-      (sourcePath != nullptr) &&
-      (engine::content::read_asset_sidecar(sourcePath, &sidecar) ==
-       engine::content::SidecarReadResult::Ok);
+      (source != nullptr) && engine::core::asset_guid_is_valid(source->guid);
   if (haveSourceGuid) {
     char guidText[engine::content::kAssetGuidTextLength + 1U] = {};
-    if (!engine::content::format_asset_guid(sidecar.guid, guidText,
+    if (!engine::content::format_asset_guid(source->guid, guidText,
                                             sizeof(guidText))) {
       return false;
     }
@@ -450,7 +446,7 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     }
   }
   const std::string stem =
-      haveSourceGuid ? cooked_outputs_stem(sourcePath, outputPath) : "";
+      haveSourceGuid ? cooked_outputs_stem(*source, outputPath) : "";
   for (const DependencyDigest &dependency : dependencies) {
     // A dependency on another volume has no path relative to the stamp:
     // Windows drives share no root, so a project on one drive cooking
@@ -770,18 +766,15 @@ bool output_is_current(const OutputRecord &record, bool verifyHash) {
 
 } // namespace
 
-bool stamp_names_source(const char *outputPath, const char *sourcePath) {
-  engine::content::AssetSidecar sidecar{};
-  if (engine::content::read_asset_sidecar(sourcePath, &sidecar) !=
-      engine::content::SidecarReadResult::Ok) {
-    return true;
-  }
+bool stamp_names_source(const char *outputPath,
+                        const engine::core::AssetGuid &source) {
   char stampPath[512] = {};
-  return make_cookstamp_path(outputPath, stampPath, sizeof(stampPath)) &&
-         (engine::content::cook_stamp_source(stampPath) == sidecar.guid);
+  return !engine::core::asset_guid_is_valid(source) ||
+         (make_cookstamp_path(outputPath, stampPath, sizeof(stampPath)) &&
+          (engine::content::cook_stamp_source(stampPath) == source));
 }
 
-std::string cooked_outputs_stem(const char *sourcePath,
+std::string cooked_outputs_stem(const CookSource &source,
                                 const char *outputPath) {
   const std::filesystem::path output(outputPath);
   // "knight.old.mesh" is named after knight.old or after knight, and only the
@@ -789,14 +782,14 @@ std::string cooked_outputs_stem(const char *sourcePath,
   const std::string outputStem = output.stem().string();
   std::uint64_t recorded = 0ULL;
   std::uint64_t named = 0ULL;
-  if (stamp_names_source(outputPath, sourcePath) &&
+  if (stamp_names_source(outputPath, source.guid) &&
       recorded_local_id(outputPath, &recorded) &&
       cooked_output_local_id(outputStem, outputPath, &named) &&
       (named == recorded)) {
     return outputStem;
   }
   const std::string sourceStem =
-      std::filesystem::path(sourcePath).stem().string();
+      std::filesystem::path(source.path).stem().string();
   const std::string name = output.filename().string();
   return engine::content::cooked_sub_name(sourceStem, name).empty()
              ? std::string{}
