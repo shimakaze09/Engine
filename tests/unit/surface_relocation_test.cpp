@@ -5,11 +5,13 @@
 // at the next poll, a recook there reloads it, and a load of the new path
 // is that program rather than a second one. A program whose files are not
 // at the new path keeps the one it draws with and waits on them there. A
-// path longer than the shader system holds is refused and logged. Moving
-// a catalogued surface, alone or with its folder, does the same through
-// runtime::relocate_moved_assets. The fake device links the cooked
-// binaries the shader system reads, so which file a program came from is
-// what each check reads.
+// path longer than the shader system holds is refused and logged. The
+// programs of two surfaces that took each other's names each follow their
+// own (#1637), and a program follows its vertex source too. Moving a
+// catalogued surface, alone or with its folder, does the same through
+// runtime::relocate_moved_assets. The fake device links the cooked binaries
+// the shader system reads, so which file a program came from is what each
+// check reads.
 
 #include "engine/content/asset_catalog.h"
 #include "engine/core/logging.h"
@@ -234,6 +236,48 @@ void check_refused_path() {
                 "a missing path is refused");
 }
 
+void check_swapped_sources() {
+  g_tests.check(start_clean() && cook(kNew, "default", "shine plain"),
+                "write a project of two surfaces");
+  const er::ShaderProgramHandle glow = load(kOld);
+  const er::ShaderProgramHandle shine = load(kNew);
+  const er::DeviceProgramHandle first = er::shader_device_program(glow);
+  constexpr const char *kAside = "assets/fx/aside.surface";
+  const auto move_default = [](const char *from, const char *to) {
+    std::error_code ec{};
+    fs::rename(cooked_file(from, "default"), cooked_file(to, "default"), ec);
+    return !ec;
+  };
+  const er::ShaderSourceMove swap[] = {{kOld, kNew}, {kNew, kOld}};
+  g_tests.check(move_default(kOld, kAside) && move_default(kNew, kOld) &&
+                    move_default(kAside, kNew) &&
+                    er::relocate_shader_sources(swap, 2U) && (poll() == 0U) &&
+                    (er::shader_device_program(glow) == first),
+                "two surfaces that took each other's names link nothing");
+  g_tests.check((load(kNew) == glow) && (load(kOld) == shine),
+                "and each program is the one of its own surface's new name");
+  g_tests.check(cook(kNew, "default", "glow edited") && (poll() == 1U) &&
+                    (g_linkedFragment == "glow edited") &&
+                    (er::shader_device_program(glow) != first) &&
+                    (g_errors == 0U),
+                "which a recook there reloads");
+}
+
+void check_vertex_source_moves() {
+  g_tests.check(start_clean(), "write the project");
+  const er::ShaderProgramHandle program = load(kOld);
+  const er::DeviceProgramHandle first = er::shader_device_program(program);
+  constexpr const char *kThere = "assets/passes/pass.vert";
+  const er::ShaderSourceMove moves[] = {{"assets/none.surface", kNew},
+                                        {kVertex, kThere}};
+  g_tests.check(cook(kThere, "default", "vertex edited") &&
+                    er::relocate_shader_sources(moves, 2U) && (poll() == 1U) &&
+                    (g_linkedFragment == "glow plain") &&
+                    (er::shader_device_program(program) != first) &&
+                    (g_errors == 0U),
+                "a program links from where its vertex source moved");
+}
+
 /// A catalog holding the surface at `path`.
 std::unique_ptr<ct::AssetCatalog> make_catalog(const char *path) {
   std::unique_ptr<ct::AssetCatalog> catalog(new (std::nothrow)
@@ -306,6 +350,8 @@ int main() {
   check_program_follows();
   check_failed_link_waits_there();
   check_refused_path();
+  check_swapped_sources();
+  check_vertex_source_moves();
   check_catalogued_surface_moves();
   er::shutdown_shader_system();
   engine::core::log_unregister_sink(&count_errors, nullptr);

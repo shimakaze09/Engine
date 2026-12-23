@@ -111,6 +111,18 @@ void check_shader_reload() noexcept;
 /// as it did and follows no recook. Main thread; allocates nothing.
 bool relocate_shader_source(const char *from, const char *to) noexcept;
 
+/// Where one shader source moved, by VFS path. Neither may be null.
+struct ShaderSourceMove final {
+  const char *from = nullptr;
+  const char *to = nullptr;
+};
+
+/// relocate_shader_source for `count` sources that all moved at once: each
+/// program's sources are looked up once, so the programs of two that took one
+/// another's names each follow their own. False when any was refused.
+bool relocate_shader_sources(const ShaderSourceMove *moves,
+                             std::size_t count) noexcept;
+
 /// The folder beside a shader source that holds its cooked files.
 inline constexpr const char *kCookedShaderFolder = "bgfx/cooked";
 /// What follows a cooked surface's stem in the name of its index.
