@@ -13,7 +13,6 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <memory>
 #include <new>
 
@@ -199,8 +198,7 @@ bool input_bindings_default_path(char *outBuffer,
 
 namespace {
 
-/// Writes the whole bindings document. The one writer both savers share,
-/// so the file and the buffer form cannot drift apart.
+/// Writes the whole bindings document.
 void write_bindings_document(JsonWriter &writer) noexcept {
   const auto &actions = mapped_actions();
   const auto &axes = mapped_axes();
@@ -290,31 +288,6 @@ bool load_input_bindings(const char *path) noexcept {
     return false;
   }
   return load_input_bindings_from_buffer(fileBuffer.get(), fileSize);
-}
-
-/// Saves the requested resource for input bindings to buffer.
-bool save_input_bindings_to_buffer(char *buffer, std::size_t capacity,
-                                   std::size_t *outSize) noexcept {
-  if ((buffer == nullptr) || (outSize == nullptr) || (capacity < 2U)) {
-    return false;
-  }
-
-  JsonWriter writer{};
-  write_bindings_document(writer);
-
-  if (writer.failed()) {
-    return false;
-  }
-
-  const std::size_t resultSize = writer.result_size();
-  if ((resultSize + 1U) > capacity) {
-    return false;
-  }
-
-  std::memcpy(buffer, writer.result(), resultSize);
-  buffer[resultSize] = '\0';
-  *outSize = resultSize;
-  return true;
 }
 
 namespace {

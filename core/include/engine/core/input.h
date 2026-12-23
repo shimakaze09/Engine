@@ -128,8 +128,8 @@ bool register_axis(const char *name, KeyScancode negativeKey,
 float axis_value(const char *name) noexcept;
 
 // Clears run-scoped gameplay registrations — script-registered actions and
-// axes plus the action/touch callback tables that carry script-owned
-// userData — while keeping device state and the persisted bindings.
+// axes plus the touch callback tables that carry script-owned userData —
+// while keeping device state and the persisted bindings.
 // EnginePipeline::teardown calls it so no binding outlives its run.
 void clear_gameplay_bindings() noexcept;
 

@@ -37,16 +37,11 @@ inline constexpr std::size_t kMaxInputActions = 64U;
 inline constexpr std::size_t kMaxBindingsPerAction = 8U;
 inline constexpr std::size_t kMaxInputNameLen = 63U;
 
-using ActionCallback = void (*)(const char *actionName, bool pressed,
-                                void *userData) noexcept;
-
-/// Named action: up to 8 bindings and an optional callback.
+/// Named action: up to 8 bindings.
 struct InputAction final {
   char name[kMaxInputNameLen + 1U] = {};
   InputBinding bindings[kMaxBindingsPerAction] = {};
   std::uint32_t bindingCount = 0U;
-  ActionCallback callback = nullptr;
-  void *userData = nullptr;
   bool occupied = false;
   /// True once the user rebound the action or a loaded bindings document
   /// restored it: a script registering the same name afterwards supplies
@@ -82,16 +77,11 @@ struct InputAxisSource final {
 inline constexpr std::size_t kMaxInputAxes = 64U;
 inline constexpr std::size_t kMaxSourcesPerAxis = 8U;
 
-using AxisCallback = void (*)(const char *axisName, float value,
-                              void *userData) noexcept;
-
-/// Named axis: up to 8 sources and an optional callback.
+/// Named axis: up to 8 sources.
 struct InputAxisMapping final {
   char name[kMaxInputNameLen + 1U] = {};
   InputAxisSource sources[kMaxSourcesPerAxis] = {};
   std::uint32_t sourceCount = 0U;
-  AxisCallback callback = nullptr;
-  void *userData = nullptr;
   bool occupied = false;
   /// As InputAction::persisted: a restored or user-edited axis keeps its
   /// sources when a script registers the name again.

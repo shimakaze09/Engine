@@ -1,7 +1,7 @@
 // The input mapper at run time: the registry of named actions and axes,
 // their bindings evaluated against the devices each frame or fixed step,
-// the press and release edges and callbacks, and runtime rebinding. What
-// a bindings document reads and writes lives in input_map_document.cpp.
+// the press and release edges, and runtime rebinding. What a bindings
+// document reads and writes lives in input_map_document.cpp.
 
 #include "engine/core/input_map.h"
 #include "engine/core/input_state.h"
@@ -171,8 +171,6 @@ bool add_input_action(const char *name, const InputBinding *bindings,
       for (std::uint32_t i = 0; i < count; ++i) {
         a.bindings[i] = bindings[i];
       }
-      a.callback = nullptr;
-      a.userData = nullptr;
       a.occupied = true;
       return true;
     }
@@ -218,8 +216,6 @@ bool add_input_axis(const char *name, const InputAxisSource *sources,
       for (std::uint32_t i = 0; i < count; ++i) {
         a.sources[i] = sources[i];
       }
-      a.callback = nullptr;
-      a.userData = nullptr;
       a.occupied = true;
       return true;
     }
@@ -228,24 +224,6 @@ bool add_input_axis(const char *name, const InputAxisSource *sources,
   log_message(LogLevel::Warning, kLogChannel,
               "add_input_axis: no free axis slots");
   return false;
-}
-
-bool remove_input_action(const char *name) noexcept {
-  InputAction *a = find_mapped_action(name);
-  if (a == nullptr) {
-    return false;
-  }
-  *a = InputAction{};
-  return true;
-}
-
-bool remove_input_axis(const char *name) noexcept {
-  InputAxisMapping *a = find_mapped_axis(name);
-  if (a == nullptr) {
-    return false;
-  }
-  *a = InputAxisMapping{};
-  return true;
 }
 
 void clear_unpersisted_input_mappings() noexcept {
@@ -275,45 +253,6 @@ std::size_t unpersisted_input_axis_count() noexcept {
     count += (axis.occupied && !axis.persisted) ? 1U : 0U;
   }
   return count;
-}
-
-// ---------------------------------------------------------------------------
-// Callback registration
-// ---------------------------------------------------------------------------
-
-/// Drops every callback registration while keeping the key mappings.
-void clear_action_callbacks() noexcept {
-  for (auto &action : g_mappedActions) {
-    action.callback = nullptr;
-    action.userData = nullptr;
-  }
-  for (auto &axis : g_mappedAxes) {
-    axis.callback = nullptr;
-    axis.userData = nullptr;
-  }
-}
-
-bool set_action_callback(const char *name, ActionCallback cb,
-                         void *userData) noexcept {
-  InputAction *a = find_mapped_action(name);
-  if (a == nullptr) {
-    return false;
-  }
-  a->callback = cb;
-  a->userData = userData;
-  return true;
-}
-
-/// Sets the requested value for axis callback.
-bool set_axis_callback(const char *name, AxisCallback cb,
-                       void *userData) noexcept {
-  InputAxisMapping *a = find_mapped_axis(name);
-  if (a == nullptr) {
-    return false;
-  }
-  a->callback = cb;
-  a->userData = userData;
-  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -435,31 +374,6 @@ void input_mapper_end_frame() noexcept {
       }
     }
     g_actionDown[i] = down;
-
-      if (g_mappedActions[i].callback != nullptr) {
-      if (down && !g_prevActionDown[i]) {
-        g_mappedActions[i].callback(g_mappedActions[i].name, true,
-                                    g_mappedActions[i].userData);
-      } else if (!down && g_prevActionDown[i]) {
-        g_mappedActions[i].callback(g_mappedActions[i].name, false,
-                                    g_mappedActions[i].userData);
-      }
-    }
-  }
-
-  for (std::size_t i = 0; i < kMaxInputAxes; ++i) {
-    if (!g_mappedAxes[i].occupied || (g_mappedAxes[i].callback == nullptr)) {
-      continue;
-    }
-    float result = 0.0F;
-    for (std::uint32_t s = 0; s < g_mappedAxes[i].sourceCount; ++s) {
-      const float val = evaluate_axis_source(g_mappedAxes[i].sources[s]);
-      if ((val > 0.0F ? val : -val) > (result > 0.0F ? result : -result)) {
-        result = val;
-      }
-    }
-    g_mappedAxes[i].callback(g_mappedAxes[i].name, result,
-                             g_mappedAxes[i].userData);
   }
 }
 

@@ -18,10 +18,6 @@ struct PlatformEvent;
 bool initialize_input_mapper() noexcept;
 /// Shuts down the owning system for input mapper.
 void shutdown_input_mapper() noexcept;
-// Drops every action/axis callback registration (script-owned userData)
-// while keeping the persisted key mappings; part of the run-scoped input
-// reset.
-void clear_action_callbacks() noexcept;
 
 /// Removes every action and axis that neither a bindings document nor a
 /// rebinding made persistent -- the ones scripts registered -- so none
@@ -41,23 +37,9 @@ bool add_input_action(const char *name, const InputBinding *bindings,
 /// Registers a named axis with its sources; false on duplicate/full.
 bool add_input_axis(const char *name, const InputAxisSource *sources,
                     std::uint32_t count) noexcept;
-/// Unregisters the named action; false when unknown.
-bool remove_input_action(const char *name) noexcept;
-/// Unregisters the named axis; false when unknown.
-bool remove_input_axis(const char *name) noexcept;
 
 // ---------------------------------------------------------------------------
-// Callback registration
-// ---------------------------------------------------------------------------
-
-bool set_action_callback(const char *name, ActionCallback cb,
-                         void *userData = nullptr) noexcept;
-/// Sets the requested value for axis callback.
-bool set_axis_callback(const char *name, AxisCallback cb,
-                       void *userData = nullptr) noexcept;
-
-// ---------------------------------------------------------------------------
-// Polling (alternative to callbacks)
+// Polling
 // ---------------------------------------------------------------------------
 
 bool is_mapped_action_down(const char *name) noexcept;
@@ -106,9 +88,6 @@ bool save_input_bindings(const char *path) noexcept;
 /// follow load_input_bindings_from_buffer.
 bool load_input_bindings(const char *path) noexcept;
 
-// Save/load from in-memory buffers (for tests without file I/O).
-bool save_input_bindings_to_buffer(char *buffer, std::size_t capacity,
-                                   std::size_t *outSize) noexcept;
 /// Loads bindings from a JSON buffer. The document is staged and validated
 /// before commit: an unsupported "version" (absent reads as the current
 /// one, which is the unversioned form earlier builds wrote), malformed

@@ -106,11 +106,6 @@
     "lines": [67]
    }
   },
-  "core/src/input_map.cpp": {
-   "input_mapper_end_frame": {
-    "cognitive": [31]
-   }
-  },
   "core/src/job_system.cpp": {
    "validate_graph_acyclic": {
     "nesting": [5]

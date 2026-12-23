@@ -2439,6 +2439,8 @@ engine_add_test_executable(engine_unit_runtime_service_registry
 engine_add_test_executable(engine_unit_input_map
     SOURCES
     input_map_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/core/src
     PRIVATE_DEPS
     # Builds native SDL events to drive input the way the platform does.
     ${ENGINE_SDL_TARGET}

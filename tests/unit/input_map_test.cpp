@@ -12,6 +12,7 @@
 #include "engine/core/input_map.h"
 #include "engine/core/logging.h"
 #include "engine/core/project_data.h"
+#include "input_map_registry.h"
 
 #include "../platform_event_from_sdl.h"
 
@@ -25,41 +26,6 @@
 using namespace engine::core;
 
 namespace {
-
-// Callback test state.
-struct CallbackState {
-  int pressedCount = 0;
-  int releasedCount = 0;
-  char lastName[64] = {};
-};
-
-void action_cb(const char *name, bool pressed, void *userData) noexcept {
-  auto *state = static_cast<CallbackState *>(userData);
-  if (pressed) {
-    ++state->pressedCount;
-  } else {
-    ++state->releasedCount;
-  }
-  if (name != nullptr) {
-    const std::size_t len = std::strlen(name);
-    const std::size_t copyLen = (len < sizeof(state->lastName) - 1U)
-                                    ? len
-                                    : sizeof(state->lastName) - 1U;
-    std::memcpy(state->lastName, name, copyLen);
-    state->lastName[copyLen] = '\0';
-  }
-}
-
-struct AxisState {
-  float lastValue = 0.0F;
-  int callCount = 0;
-};
-
-void axis_cb(const char * /*name*/, float value, void *userData) noexcept {
-  auto *state = static_cast<AxisState *>(userData);
-  state->lastValue = value;
-  ++state->callCount;
-}
 
 // Helper to init both systems.
 bool init_all() noexcept {
@@ -125,10 +91,31 @@ std::string read_raw_file(const char *path) {
   if (file == nullptr) {
     return {};
   }
-  char buffer[512] = {};
-  const std::size_t read = std::fread(buffer, 1U, sizeof(buffer) - 1U, file);
+  std::string content;
+  char buffer[4096] = {};
+  std::size_t read = 0U;
+  while ((read = std::fread(buffer, 1U, sizeof(buffer), file)) > 0U) {
+    content.append(buffer, read);
+  }
   std::fclose(file);
-  return std::string(buffer, read);
+  return content;
+}
+
+/// The document saving the live bindings writes, read back from its file;
+/// empty when the save fails.
+std::string saved_document() {
+  const char *path = "input_map_test_saved.json";
+  std::string content;
+  if (save_input_bindings(path)) {
+    content = read_raw_file(path);
+  }
+  static_cast<void>(std::remove(path));
+  return content;
+}
+
+/// Loads `document` over the live bindings.
+bool load_document(const std::string &document) noexcept {
+  return load_input_bindings_from_buffer(document.data(), document.size());
 }
 
 // ---------------------------------------------------------------------------
@@ -265,7 +252,9 @@ bool test_action_pressed_detection() noexcept {
   return true;
 }
 
-bool test_action_callback() noexcept {
+/// A press and its release are one frame's edge each, and no frame between
+/// or after them has one.
+bool test_action_released_detection() noexcept {
   if (!init_all()) {
     return false;
   }
@@ -275,35 +264,30 @@ bool test_action_callback() noexcept {
   binding.code = kKey_A;
   add_input_action("fire", &binding, 1U);
 
-  CallbackState cbState{};
-  set_action_callback("fire", &action_cb, &cbState);
-
-  // Frame 1: press A → callback fires "pressed".
   begin_input_frame();
   sim_key_down(kKey_A);
   end_input_frame();
+  const bool pressedOnce =
+      is_mapped_action_pressed("fire") && !is_mapped_action_released("fire");
 
-  if (cbState.pressedCount != 1) {
-    shutdown_all();
-    return false;
-  }
-  if (std::strcmp(cbState.lastName, "fire") != 0) {
-    shutdown_all();
-    return false;
-  }
+  begin_input_frame();
+  end_input_frame();
+  const bool heldQuietly =
+      !is_mapped_action_pressed("fire") && !is_mapped_action_released("fire");
 
-  // Frame 2: release A → callback fires "released".
   begin_input_frame();
   sim_key_up(kKey_A);
   end_input_frame();
+  const bool releasedOnce =
+      is_mapped_action_released("fire") && !is_mapped_action_pressed("fire");
 
-  if (cbState.releasedCount != 1) {
-    shutdown_all();
-    return false;
-  }
+  begin_input_frame();
+  end_input_frame();
+  const bool restsQuietly =
+      !is_mapped_action_pressed("fire") && !is_mapped_action_released("fire");
 
   shutdown_all();
-  return true;
+  return pressedOnce && heldQuietly && releasedOnce && restsQuietly;
 }
 
 bool test_multi_binding_action() noexcept {
@@ -389,40 +373,9 @@ bool test_axis_key_pair() noexcept {
   return true;
 }
 
-bool test_axis_callback() noexcept {
-  if (!init_all()) {
-    return false;
-  }
-
-  InputAxisSource src{};
-  src.type = AxisSourceType::KeyPair;
-  src.negativeKey = kKey_A;
-  src.positiveKey = kKey_D;
-  src.scale = 1.0F;
-
-  add_input_axis("move_x", &src, 1U);
-
-  AxisState axState{};
-  set_axis_callback("move_x", &axis_cb, &axState);
-
-  begin_input_frame();
-  sim_key_down(kKey_D);
-  end_input_frame();
-
-  if (axState.callCount < 1) {
-    shutdown_all();
-    return false;
-  }
-  if (axState.lastValue != 1.0F) {
-    shutdown_all();
-    return false;
-  }
-
-  shutdown_all();
-  return true;
-}
-
-bool test_remove_action() noexcept {
+/// What a script registered is gone after the run's reset, and what the
+/// user rebound stays; a second reset changes nothing.
+bool test_run_reset_removes_script_mappings() noexcept {
   if (!init_all()) {
     return false;
   }
@@ -431,26 +384,31 @@ bool test_remove_action() noexcept {
   binding.type = InputBindingType::Key;
   binding.code = kKey_Space;
   add_input_action("jump", &binding, 1U);
-
-  if (!remove_input_action("jump")) {
+  add_input_action("fire", &binding, 1U);
+  InputAxisSource src{};
+  src.type = AxisSourceType::KeyPair;
+  src.negativeKey = kKey_A;
+  src.positiveKey = kKey_D;
+  add_input_axis("move_x", &src, 1U);
+  if (!rebind_action("fire", 0U, binding)) {
     shutdown_all();
     return false;
   }
 
-  // Should no longer be found.
-  if (is_mapped_action_down("jump")) {
-    shutdown_all();
-    return false;
-  }
-
-  // Removing again should fail.
-  if (remove_input_action("jump")) {
-    shutdown_all();
-    return false;
+  begin_input_frame();
+  sim_key_down(kKey_Space);
+  sim_key_down(kKey_D);
+  end_input_frame();
+  bool ok = is_mapped_action_down("jump") && is_mapped_action_down("fire") &&
+            (mapped_axis_value("move_x") == 1.0F);
+  for (int reset = 0; reset < 2; ++reset) {
+    clear_unpersisted_input_mappings();
+    ok = ok && !is_mapped_action_down("jump") &&
+         is_mapped_action_down("fire") && (mapped_axis_value("move_x") == 0.0F);
   }
 
   shutdown_all();
-  return true;
+  return ok;
 }
 
 bool test_rebind_action() noexcept {
@@ -541,14 +499,9 @@ bool test_persisted_bindings_outrank_script_defaults() noexcept {
   end_input_frame();
 
   // Restored from a document: the same precedence.
-  static char buffer[8192] = {};
-  std::size_t size = 0U;
-  if (!save_input_bindings_to_buffer(buffer, sizeof(buffer), &size)) {
-    shutdown_all();
-    return false;
-  }
+  const std::string saved = saved_document();
   shutdown_all();
-  if (!init_all() || !load_input_bindings_from_buffer(buffer, size)) {
+  if (!init_all() || !load_document(saved)) {
     shutdown_all();
     return false;
   }
@@ -745,14 +698,8 @@ bool test_save_load_roundtrip() noexcept {
   src.scale = 1.0F;
   add_input_axis("move_x", &src, 1U);
 
-  char buffer[4096] = {};
-  std::size_t size = 0U;
-  if (!save_input_bindings_to_buffer(buffer, sizeof(buffer), &size)) {
-    shutdown_all();
-    return false;
-  }
-
-  if (size == 0U) {
+  const std::string saved = saved_document();
+  if (saved.empty()) {
     shutdown_all();
     return false;
   }
@@ -765,7 +712,7 @@ bool test_save_load_roundtrip() noexcept {
     return false;
   }
 
-  if (!load_input_bindings_from_buffer(buffer, size)) {
+  if (!load_document(saved)) {
     shutdown_all();
     return false;
   }
@@ -1039,13 +986,7 @@ bool test_document_version() noexcept {
   binding.code = kKey_Space;
   add_input_action("jump", &binding, 1U);
 
-  char buffer[4096] = {};
-  std::size_t size = 0U;
-  if (!save_input_bindings_to_buffer(buffer, sizeof(buffer), &size)) {
-    shutdown_all();
-    return false;
-  }
-  const std::string saved(buffer, size);
+  const std::string saved = saved_document();
   const std::size_t key = saved.find("\"version\"");
   const std::size_t value = saved.find_first_not_of(" :", key + 9U);
   const bool written = (key != std::string::npos) &&
@@ -1305,50 +1246,37 @@ bool test_over_capacity_load_rejected_whole() noexcept {
     }
   }
 
-  static char firstSave[128U * 1024U] = {};
-  static char secondSave[128U * 1024U] = {};
-  std::size_t firstSize = 0U;
-  std::size_t secondSize = 0U;
-  if (!save_input_bindings_to_buffer(firstSave, sizeof(firstSave),
-                                     &firstSize)) {
-    shutdown_all();
-    return false;
-  }
-
+  const std::string firstSave = saved_document();
   shutdown_input_mapper();
   initialize_input_mapper();
-  if (!load_input_bindings_from_buffer(firstSave, firstSize)) {
+  if (firstSave.empty() || !load_document(firstSave)) {
     shutdown_all();
     return false;
   }
-  if (!save_input_bindings_to_buffer(secondSave, sizeof(secondSave),
-                                     &secondSize)) {
-    shutdown_all();
-    return false;
-  }
-
-  const bool roundTripped = (firstSize == secondSize) &&
-                            (std::memcmp(firstSave, secondSave, firstSize) == 0);
+  const bool roundTripped = (saved_document() == firstSave);
   shutdown_all();
   return roundTripped;
 }
 
-/// Inert probe callbacks: registration succeeds only for an existing entry,
-/// and neither reads the (null) user data if the mapper later fires it.
-void probe_action_cb(const char * /*name*/, bool /*pressed*/,
-                     void * /*userData*/) noexcept {}
-void probe_axis_cb(const char * /*name*/, float /*value*/,
-                   void * /*userData*/) noexcept {}
-
-/// Returns whether the mapper holds an action under exactly `name`, using
-/// callback registration as the lookup probe.
-bool has_action_named(const char *name) noexcept {
-  return set_action_callback(name, &probe_action_cb, nullptr);
+/// Whether one of `slots` holds an entry under exactly `name`.
+template <typename Slots>
+bool has_entry_named(const Slots &slots, const char *name) noexcept {
+  for (const auto &slot : slots) {
+    if (slot.occupied && (std::strcmp(slot.name, name) == 0)) {
+      return true;
+    }
+  }
+  return false;
 }
 
-/// Returns whether the mapper holds an axis under exactly `name`.
+/// Whether the mapper holds an action under exactly `name`.
+bool has_action_named(const char *name) noexcept {
+  return has_entry_named(mapped_actions(), name);
+}
+
+/// Whether the mapper holds an axis under exactly `name`.
 bool has_axis_named(const char *name) noexcept {
-  return set_axis_callback(name, &probe_axis_cb, nullptr);
+  return has_entry_named(mapped_axes(), name);
 }
 
 /// Loads `doc` into a fresh mapper (init_all already ran).
@@ -1395,38 +1323,29 @@ bool test_escaped_names_decode_and_round_trip() noexcept {
     return false;
   }
 
-  // The decoded name reaches callbacks and polling by its logical text.
-  CallbackState cbState{};
-  set_action_callback("say \"hi\"", &action_cb, &cbState);
+  // Every query takes the decoded name's logical text.
   begin_input_frame();
   sim_key_down(kKey_Space);
   end_input_frame();
-  const bool polled = is_mapped_action_down("say \"hi\"");
+  const bool polled = is_mapped_action_down("say \"hi\"") &&
+                      is_mapped_action_pressed("say \"hi\"");
   begin_input_frame();
   sim_key_up(kKey_Space);
   end_input_frame();
-  if (!polled || (cbState.pressedCount != 1) ||
-      (std::strcmp(cbState.lastName, "say \"hi\"") != 0)) {
+  if (!polled || !is_mapped_action_released("say \"hi\"")) {
     shutdown_all();
     return false;
   }
 
   // Save escapes each name exactly once: the quote appears as \" (not
   // \\\"), the backslash as \\ (not \\\\), and the UTF-8 bytes verbatim.
-  char firstSave[4096] = {};
-  std::size_t firstSize = 0U;
-  if (!save_input_bindings_to_buffer(firstSave, sizeof(firstSave),
-                                     &firstSize)) {
-    shutdown_all();
-    return false;
-  }
-  const bool escapedOnce =
-      (std::strstr(firstSave, "\"say \\\"hi\\\"\"") != nullptr) &&
-      (std::strstr(firstSave, "\\\\\\\"") == nullptr) &&
-      (std::strstr(firstSave, "\"back\\\\slash\"") != nullptr) &&
-      (std::strstr(firstSave, "\\\\\\\\") == nullptr) &&
-      (std::strstr(firstSave, "jump\xC3\xA9") != nullptr) &&
-      (std::strstr(firstSave, "\\u00e9") == nullptr);
+  const std::string firstSave = saved_document();
+  const auto holds = [&firstSave](const char *text) noexcept {
+    return firstSave.find(text) != std::string::npos;
+  };
+  const bool escapedOnce = holds("\"say \\\"hi\\\"\"") && !holds("\\\\\\\"") &&
+                           holds("\"back\\\\slash\"") && !holds("\\\\\\\\") &&
+                           holds("jump\xC3\xA9") && !holds("\\u00e9");
   if (!escapedOnce) {
     shutdown_all();
     return false;
@@ -1435,21 +1354,14 @@ bool test_escaped_names_decode_and_round_trip() noexcept {
   // Load/save/load: byte-identical document and identical runtime names.
   shutdown_input_mapper();
   initialize_input_mapper();
-  char secondSave[4096] = {};
-  std::size_t secondSize = 0U;
-  if (!load_input_bindings_from_buffer(firstSave, firstSize) ||
-      !save_input_bindings_to_buffer(secondSave, sizeof(secondSave),
-                                     &secondSize)) {
+  if (!load_document(firstSave)) {
     shutdown_all();
     return false;
   }
-  const bool stable = (firstSize == secondSize) &&
-                      (std::memcmp(firstSave, secondSave, firstSize) == 0) &&
-                      has_action_named("say \"hi\"") &&
-                      has_action_named("back\\slash") &&
-                      has_action_named("jump\xC3\xA9") &&
-                      has_axis_named("move\tx") &&
-                      has_axis_named("axis\xC3\xA9");
+  const bool stable =
+      (saved_document() == firstSave) && has_action_named("say \"hi\"") &&
+      has_action_named("back\\slash") && has_action_named("jump\xC3\xA9") &&
+      has_axis_named("move\tx") && has_axis_named("axis\xC3\xA9");
   shutdown_all();
   return stable;
 }
@@ -1685,11 +1597,11 @@ int main() {
   run("second_controller_drives_actions",
       &test_second_controller_drives_actions);
   run("action_pressed_detection", &test_action_pressed_detection);
-  run("action_callback", &test_action_callback);
+  run("action_released_detection", &test_action_released_detection);
   run("multi_binding_action", &test_multi_binding_action);
   run("axis_key_pair", &test_axis_key_pair);
-  run("axis_callback", &test_axis_callback);
-  run("remove_action", &test_remove_action);
+  run("run_reset_removes_script_mappings",
+      &test_run_reset_removes_script_mappings);
   run("rebind_action", &test_rebind_action);
   run("persisted_bindings_outrank_script_defaults",
       &test_persisted_bindings_outrank_script_defaults);
