@@ -1,10 +1,13 @@
-// Declares the shared fixed-capacity file readers for the Engine core: whole
-// files, file prefixes and content fingerprints.
+// Declares the shared file readers for the Engine core: whole files into a
+// fixed buffer or into one made for them, file prefixes and content
+// fingerprints.
 
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+
+#include "engine/core/nothrow_buffer.h"
 
 namespace engine::core {
 
@@ -25,7 +28,8 @@ enum class FileReadResult : std::uint8_t {
   /// decides whether writing over them is safe.
   Unreadable,
   /// The file holds more than capacity - 1 bytes, so it cannot round-trip
-  /// through the caller's fixed buffer; the stored bytes are left untouched.
+  /// through the caller's fixed buffer, or more than there is memory for;
+  /// the stored bytes are left untouched.
   TooLarge,
 };
 
@@ -38,6 +42,16 @@ enum class FileReadResult : std::uint8_t {
 /// because a failing stream's extra-byte probe is itself unreliable.
 FileReadResult read_whole_file(const char *path, char *out,
                                std::size_t capacity,
+                               std::size_t *outSize) noexcept;
+
+/// Reads the whole file at `path`, whatever its size, into `out`: its bytes
+/// and a terminator after them, reporting how many bytes there are in
+/// *outSize when non-null. It allocates what the file needs, so it is for a
+/// cold path whose file has no limit to refuse it by. Only a regular file is
+/// read: anything else is Unreadable, since a device or a FIFO may never end,
+/// and so is a file whose size changes meanwhile. `out` is empty and *outSize
+/// is left alone unless the result is Ok.
+FileReadResult read_whole_file(const char *path, NothrowBuffer<char> *out,
                                std::size_t *outSize) noexcept;
 
 /// Reads the first bytes of the file at `path` into `out` (NUL-terminated,

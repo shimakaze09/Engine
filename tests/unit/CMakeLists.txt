@@ -1350,6 +1350,13 @@ engine_add_test_executable(engine_unit_file_read
     engine_core
 )
 
+engine_add_test_executable(engine_unit_hash_text
+    SOURCES
+    hash_text_test.cpp
+    PRIVATE_DEPS
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_editor_content_browser_state
     SOURCES
     editor_content_browser_state_test.cpp

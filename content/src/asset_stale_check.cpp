@@ -29,6 +29,7 @@
 #include "engine/core/hash.h"
 #include "engine/core/json.h"
 #include "engine/core/logging.h"
+#include "engine/core/nothrow_buffer.h"
 #include "engine/core/vfs.h"
 
 namespace engine::content {
@@ -218,20 +219,6 @@ bool hash_file_bytes(const char *path, std::uint64_t *outHash) noexcept {
   return true;
 }
 
-bool parse_hex_u64(const char *text, std::uint64_t *outValue) noexcept {
-  if ((text == nullptr) || (outValue == nullptr)) {
-    return false;
-  }
-  errno = 0;
-  char *end = nullptr;
-  const unsigned long long value = std::strtoull(text, &end, 16);
-  if ((end == text) || (*end != '\0') || (errno == ERANGE)) {
-    return false;
-  }
-  *outValue = static_cast<std::uint64_t>(value);
-  return true;
-}
-
 /// Joins `recorded`, a version-3 record's path, under the directory of
 /// `cookedPath`, where the record sits; an absolute one (a file on another
 /// volume) stands as it is. False when the result does not fit.
@@ -278,7 +265,7 @@ bool read_record_source(const core::JsonParser &parser,
   char hashText[17] = {};
   return (hashValue != nullptr) &&
          parser.copy_string(*hashValue, hashText, sizeof(hashText)) &&
-         parse_hex_u64(hashText, outSourceHash);
+         core::parse_hex_u64(hashText, std::strlen(hashText), outSourceHash);
 }
 
 /// Reads the source path and source content hash the `.cookmeta` beside
@@ -311,7 +298,6 @@ bool read_meta_source_record(const char *cookedPath, char (&outSourcePath)[512],
 
 // ---- Cook-generation validation ------------------------------
 
-constexpr std::size_t kMaxStampFileBytes = 1024U * 1024U;
 constexpr std::uint32_t kVerdictPending = 0U;
 constexpr std::uint32_t kVerdictOk = 1U;
 constexpr std::uint32_t kVerdictRejected = 2U;
@@ -339,49 +325,6 @@ bool build_stamp_path(const char *cookedPath, char (&out)[512]) noexcept {
   const int written =
       std::snprintf(out, sizeof(out), "%s%s", cookedPath, kCookStampSuffix);
   return (written > 0) && (written < static_cast<int>(sizeof(out)));
-}
-
-/// Reads the whole stamp file; false when absent or oversized.
-bool read_stamp_file(const char *stampPath, std::unique_ptr<char[]> *outText,
-                     std::size_t *outSize) noexcept {
-
-  FILE *file = nullptr;
-#ifdef _WIN32
-  if (fopen_s(&file, stampPath, "rb") != 0) {
-    file = nullptr;
-  }
-#else
-  file = std::fopen(stampPath, "rb");
-#endif
-  if (file == nullptr) {
-    return false;
-  }
-
-  std::fseek(file, 0, SEEK_END);
-  const long fileSize = std::ftell(file);
-  if ((fileSize <= 0) ||
-      (static_cast<std::size_t>(fileSize) > kMaxStampFileBytes) ||
-      (std::fseek(file, 0, SEEK_SET) != 0)) {
-    std::fclose(file);
-    return false;
-  }
-
-  std::unique_ptr<char[]> buffer(
-      new (std::nothrow) char[static_cast<std::size_t>(fileSize) + 1U]);
-  if (buffer == nullptr) {
-    std::fclose(file);
-    return false;
-  }
-  const std::size_t readBytes =
-      std::fread(buffer.get(), 1U, static_cast<std::size_t>(fileSize), file);
-  std::fclose(file);
-  if (readBytes != static_cast<std::size_t>(fileSize)) {
-    return false;
-  }
-  buffer[readBytes] = '\0';
-  *outText = std::move(buffer);
-  *outSize = readBytes;
-  return true;
 }
 
 /// True for outputs that only affect presentation (browser thumbnails and
@@ -528,14 +471,10 @@ std::uint32_t validate_stamp_outputs(const char *cookedPath,
     // `OUTPUT <16-hex-hash> <path>`; a stamp that certifies outputs it
     // cannot even describe is a torn commit marker.
     const char *hashStart = line + 7;
-    char hashText[17] = {};
     std::uint64_t recordedHash = 0ULL;
-    bool lineOk = std::strlen(hashStart) >= 18U;
-    if (lineOk) {
-      std::memcpy(hashText, hashStart, 16U);
-      lineOk = (hashStart[16] == ' ') && (hashStart[17] != '\0') &&
-               parse_hex_u64(hashText, &recordedHash);
-    }
+    const bool lineOk =
+        (std::strlen(hashStart) >= 18U) && (hashStart[16] == ' ') &&
+        core::parse_hex_u64(hashStart, core::kHexU64Digits, &recordedHash);
     if (!lineOk) {
       char message[640] = {};
       std::snprintf(message, sizeof(message),
@@ -661,10 +600,13 @@ bool cooked_asset_generation_ok(const char *cookedPath) noexcept {
   // when it was written: a clean recook of a torn asset writes the same
   // text the rejected cook did, and only the write tells them apart.
   char stampPath[512] = {};
-  std::unique_ptr<char[]> stampText{};
+  core::NothrowBuffer<char> stampText{};
   std::size_t stampSize = 0U;
-  const bool hasStamp = build_stamp_path(cookedPath, stampPath) &&
-                        read_stamp_file(stampPath, &stampText, &stampSize);
+  const bool hasStamp =
+      build_stamp_path(cookedPath, stampPath) &&
+      (core::read_whole_file(stampPath, &stampText, &stampSize) ==
+       core::FileReadResult::Ok) &&
+      (stampSize > 0U);
   std::uint64_t stampKey = kNoStampKey;
   if (hasStamp) {
     std::uint64_t hash = core::kFnv1a64Offset;
@@ -698,7 +640,7 @@ bool cooked_asset_generation_ok(const char *cookedPath) noexcept {
   }
 
   const std::uint32_t verdict = compute_generation_verdict(
-      cookedPath, hasStamp ? stampText.get() : nullptr);
+      cookedPath, hasStamp ? stampText.data() : nullptr);
   if (slot != nullptr) {
     slot->store(pack_verdict(stampKey, verdict), std::memory_order_release);
   }
@@ -726,10 +668,10 @@ bool is_absolute_stamp_path(const char *path) noexcept {
 bool find_changed_dependency(const char *cookedPath,
                              char (&outDependency)[512]) noexcept {
   char stampPath[512] = {};
-  std::unique_ptr<char[]> text{};
-  std::size_t size = 0U;
+  core::NothrowBuffer<char> text{};
   if (!build_stamp_path(cookedPath, stampPath) ||
-      !read_stamp_file(stampPath, &text, &size)) {
+      (core::read_whole_file(stampPath, &text, nullptr) !=
+       core::FileReadResult::Ok)) {
     return false;
   }
   const char *slash = std::strrchr(cookedPath, '/');
@@ -740,7 +682,7 @@ bool find_changed_dependency(const char *cookedPath,
   const int stampDirLength =
       (slash != nullptr) ? static_cast<int>(slash - cookedPath) : 0;
 
-  char *cursor = text.get();
+  char *cursor = text.data();
   while ((cursor != nullptr) && (*cursor != '\0')) {
     char *lineEnd = std::strchr(cursor, '\n');
     if (lineEnd != nullptr) {
@@ -758,10 +700,8 @@ bool find_changed_dependency(const char *cookedPath,
         (std::strlen(line) < 27U) || (line[25] != ' ')) {
       continue;
     }
-    char hashText[17] = {};
-    std::memcpy(hashText, line + 9, 16U);
     std::uint64_t recordedHash = 0ULL;
-    if (!parse_hex_u64(hashText, &recordedHash)) {
+    if (!core::parse_hex_u64(line + 9, core::kHexU64Digits, &recordedHash)) {
       continue;
     }
     const char *recordedPath = line + 26;

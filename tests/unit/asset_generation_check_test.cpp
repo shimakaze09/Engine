@@ -8,9 +8,10 @@
 // schema rejects even with intact outputs (#424), a schema-4 manifest resolves
 // relative to its stamp from any working directory and never outside it, a
 // non-regular file is refused without being opened (#527), a stamp whose
-// lines end in CR LF certifies exactly what its LF form does, and a document
-// a cook made beside its mesh, which its author may change or delete, never
-// makes the mesh refuse to load (#1644).
+// lines end in CR LF certifies exactly what its LF form does, a stamp of any
+// length is read to its end (#1637), and a document a cook made beside its
+// mesh, which its author may change or delete, never makes the mesh refuse to
+// load (#1644).
 
 #include <array>
 #include <chrono>
@@ -284,6 +285,47 @@ int check_stamp_without_tool_version_rejects() {
       (engine::content::cooked_asset_generation_ok(kMesh) || load_mesh(kMesh))
           ? 583
           : 0;
+  remove_with_stamp(kMesh);
+  engine::content::reset_cooked_asset_stale_warnings();
+  return result;
+}
+
+/// A model of thousands of parts has a stamp of over a megabyte: what its
+/// last line certifies counts as what its first does.
+int check_long_manifest_is_read_whole() {
+  constexpr const char *kMesh = "gen_check_long.mesh";
+  remove_with_stamp(kMesh);
+  if (!write_valid_mesh(kMesh)) {
+    return 590;
+  }
+  std::uint64_t meshHash = 0ULL;
+  if (!hash_file(kMesh, &meshHash)) {
+    return 591;
+  }
+  char line[96] = {};
+  std::snprintf(line, sizeof(line), "SCHEMA %u\nTOOL_VERSION %u\n",
+                static_cast<unsigned int>(engine::content::kCookStampSchema),
+                static_cast<unsigned int>(engine::content::kCookToolVersion));
+  std::string text = line;
+  const std::string asset =
+      "ASSET 0000000000000001 " + std::string(200U, 'p') + ".mesh\n";
+  while (text.size() < (3U * 1024U * 1024U)) {
+    text += asset;
+  }
+  int result = 0;
+  for (const std::uint64_t hash : {meshHash, meshHash + 1U}) {
+    std::snprintf(line, sizeof(line), "OUTPUT %016llx %s\n",
+                  static_cast<unsigned long long>(hash), kMesh);
+    if (!write_stamp_text(kMesh, (text + line).c_str())) {
+      result = 592;
+      break;
+    }
+    engine::content::reset_cooked_asset_stale_warnings();
+    if (load_mesh(kMesh) != (hash == meshHash)) {
+      result = (hash == meshHash) ? 593 : 594;
+      break;
+    }
+  }
   remove_with_stamp(kMesh);
   engine::content::reset_cooked_asset_stale_warnings();
   return result;
@@ -696,6 +738,10 @@ int main() {
     return result;
   }
   engine::content::reset_cooked_asset_stale_warnings();
+  result = check_long_manifest_is_read_whole();
+  if (result != 0) {
+    return result;
+  }
   result = check_stamp_without_tool_version_rejects();
   if (result != 0) {
     return result;
