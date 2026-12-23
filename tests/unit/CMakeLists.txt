@@ -3212,6 +3212,21 @@ engine_add_test_executable(engine_unit_shader_load_report
     engine_core
 )
 
+# What every pass asks the shader system for, against the engine's own cook
+# manifest; bgfx for the device context whose table the suite adjusts.
+engine_add_test_executable(engine_unit_shader_requests
+    SOURCES
+    shader_requests_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/renderer/src
+    PRIVATE_DEPS
+    engine_renderer
+    engine_core
+    bgfx
+    COMPILE_DEFINITIONS
+    ENGINE_TEST_SHADER_MANIFEST="${ENGINE_ENGINE_ASSET_SOURCE_DIR}/shaders/bgfx/shaders.manifest"
+)
+
 engine_add_test_executable(engine_unit_project_assets
     SOURCES
     project_assets_test.cpp

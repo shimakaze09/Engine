@@ -518,7 +518,10 @@ See the `serialization` skill for the procedure.
   (`engine_unit_shader_load_report`). `tools/check_shader_variants.py`
   holds the presets to the manifest and an authored surface's program to
   the surface cook's list, and refuses a variant with a define that does
-  not change its stage.
+  not change its stage. `engine_unit_shader_requests` holds every pass to
+  the manifest both ways: as a desktop device, as one with few samplers and
+  as a web page, each stage asked for is cooked, and each stage cooked is
+  linked by one of them.
   The G-buffer carries no shading-model channel, so a model
   the deferred path cannot express draws forward over the deferred
   depth, and instanced batching belongs to the model whose instanced
