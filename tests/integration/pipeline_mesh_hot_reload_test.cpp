@@ -1,7 +1,8 @@
 // Verifies mesh hot reload through the production pipeline (#953's mesh
 // part, the reload #150's Reimport relies on): a glTF cooked by the real
 // asset packer loads; recooking it with a new scale factor reaches the
-// loaded mesh without a restart, its bounds exactly doubled; a mesh whose
+// loaded mesh without a restart, its bounds exactly doubled, and so does a
+// recook that lands before the poll has looked at the mesh; a mesh whose
 // files were moved away and back stays in use without an error (#1652);
 // and a cooked mesh replaced by bytes its stamp does not certify keeps the
 // previous mesh serving. Headless, on the null render device, with an editor
@@ -124,12 +125,29 @@ void check_moved_away(engine::EnginePipeline &pipeline) {
   engine::core::log_unregister_sink(&count_error, &errors);
 }
 
+/// EXPECTATION: a cook that lands right after the mesh was loaded is shown.
+/// On base the poll, a quarter of a second apart, took whatever cook it
+/// first found for the one in use, and the mesh stayed as it was.
+void check_recooked_at_once(engine::EnginePipeline &pipeline,
+                            const engine::math::Vec3 &first) {
+  g_tests.check(author_scale(4.0F) && cook() && bump("prop.mesh.cookstamp"),
+                "recook the mesh at scale 4 right after its load");
+  engine::math::Vec3 shown{};
+  g_tests.check(run_until(pipeline,
+                          [&]() {
+                            return half_extents(&shown) &&
+                                   (shown.x == 4.0F * first.x);
+                          }),
+                "a cook that lands right after the load is shown");
+}
+
 void run_checks(engine::EnginePipeline &pipeline) {
   g_tests.check(engine::runtime::editor_request_mesh_asset(kMeshPath) != 0U,
                 "the cooked mesh is requested");
   engine::math::Vec3 first{};
   g_tests.check(run_until(pipeline, [&first]() { return half_extents(&first); }),
                 "the cooked mesh loads");
+  check_recooked_at_once(pipeline, first);
   g_tests.check(run_sweeps(pipeline), "the poll sweeps the loaded mesh");
 
   // Acceptance: a recook reaches the loaded mesh without a restart.

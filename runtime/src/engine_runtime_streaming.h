@@ -52,13 +52,15 @@ bool runtime_streaming_upload_mesh(content::AssetId assetId,
 void clear_streamed_mesh_data(RuntimeAssetStreamingState *state) noexcept;
 
 /// Retires terminal script streaming handles: releases every Ready or
-/// Failed request a script handle holds and clears the reference, and
-/// mirrors a failure onto a mesh still Loading.
+/// Failed request a script handle holds and clears the reference, after
+/// putting on the mesh's record which cook the request loaded and
+/// mirroring a failure onto a mesh still Loading.
 void retire_terminal_script_loads(
     runtime::EngineAssetDatabaseService *service) noexcept;
 
-/// Mirrors terminal streaming results into the asset database and releases
-/// the terminal queue slots so the fixed request table cannot exhaust.
+/// Mirrors terminal streaming results, a failure and the cook each request
+/// loaded, into the asset database and releases the terminal queue slots so
+/// the fixed request table cannot exhaust.
 void sync_streaming_failures(
     runtime::EngineAssetDatabaseService *service) noexcept;
 

@@ -861,8 +861,11 @@ Asset database of GPU-side resource records and asset manager (residency, LRU
 eviction over the `asset.cache_size_mb` budget; what an asset is and where it
 lives is the content catalog's, which the renderer reads and never owns),
 mesh/texture loading, texture hot reload (which also recovers a texture that
-failed to load), mesh hot reload (a used mesh whose `.cookstamp` changed
-reloads staged, keeping the previous mesh when the new one does not load;
+failed to load), mesh hot reload (a used mesh whose `.cookstamp` is not the
+one it was loaded from, or failed to load from, reloads staged, keeping the
+previous mesh when the new one does not load; a streamed load carries the time
+of the cook it read, so one that lands right after it is seen
+(`engine_unit_streamed_mesh_reload`);
 `engine_integration_pipeline_mesh_hot_reload`), neither of which takes a file
 that is gone for an edited one, so what was loaded from it stays
 (`engine_unit_texture_hot_reload`), materials (loader, writer, parent inheritance with per-field

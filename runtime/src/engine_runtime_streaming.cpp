@@ -168,6 +168,27 @@ bool runtime_streaming_upload_mesh(content::AssetId assetId,
   return true;
 }
 
+namespace {
+
+/// Puts what a finished request says on its mesh's record: the cook it ran
+/// on, which the hot-reload poll compares with the one on disk, and a
+/// failure, though only onto a mesh still waiting on this load; one the
+/// upload settled keeps the state it was given.
+void settle_streamed_mesh(renderer::AssetDatabase *database,
+                          const content::TerminalLoad &load) noexcept {
+  static_cast<void>(renderer::set_mesh_asset_generation(database, load.assetId,
+                                                        load.cookWriteTime));
+  if ((load.state == content::LoadingState::Failed) &&
+      (renderer::mesh_asset_state(database, load.assetId) ==
+       content::AssetState::Loading)) {
+    static_cast<void>(renderer::set_mesh_asset_state(
+        database, load.assetId, content::AssetState::Failed,
+        renderer::kInvalidMeshHandle));
+  }
+}
+
+} // namespace
+
 /// Retires script handles whose streaming request reached a terminal state.
 void retire_terminal_script_loads(
     runtime::EngineAssetDatabaseService *service) noexcept {
@@ -191,15 +212,12 @@ void retire_terminal_script_loads(
     // Every terminal request is let go here, whatever the mesh ended as: a
     // Ready request whose upload was skipped leaves the mesh Unloaded, and
     // keeping that handle past the pass below, which releases the queue
-    // slot, would leave it stale -- and a stale handle reads as Failed.
-    // So a failure is mirrored only onto a mesh still waiting on this
-    // load; one the upload settled keeps the state it was given.
-    if ((state == content::LoadingState::Failed) &&
-        (renderer::mesh_asset_state(service->database, handle.assetId) ==
-         content::AssetState::Loading)) {
-      static_cast<void>(renderer::set_mesh_asset_state(
-          service->database, handle.assetId, content::AssetState::Failed,
-          renderer::kInvalidMeshHandle));
+    // slot, would leave it stale -- and a stale handle reads as Failed. One
+    // that is stale names no request any more, so it settles nothing.
+    content::TerminalLoad load{};
+    if (content::get_terminal_load(service->streamingQueue,
+                                   handle.streamingHandle, &load)) {
+      settle_streamed_mesh(service->database, load);
     }
     static_cast<void>(
         content::release_load(service->streamingQueue, handle.streamingHandle));
@@ -226,13 +244,7 @@ void sync_streaming_failures(
       queue, terminals.data(), terminals.size());
 
   for (std::size_t i = 0U; i < terminalCount; ++i) {
-    if ((terminals[i].state == content::LoadingState::Failed) &&
-        (renderer::mesh_asset_state(service->database, terminals[i].assetId) ==
-         content::AssetState::Loading)) {
-      static_cast<void>(renderer::set_mesh_asset_state(
-          service->database, terminals[i].assetId, content::AssetState::Failed,
-          renderer::kInvalidMeshHandle));
-    }
+    settle_streamed_mesh(service->database, terminals[i]);
     static_cast<void>(
         content::release_load(queue, terminals[i].handle));
   }

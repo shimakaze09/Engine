@@ -652,6 +652,14 @@ static void test_collect_terminal_loads() noexcept {
   const LoadHandle waiting = load_asset_async(
       queue.get(), make_id(42), "waiting.mesh", LoadPriority::Normal);
 
+  // Asked for by its handle, one request is reported the same way.
+  TerminalLoad one{};
+  CHECK(get_terminal_load(queue.get(), bad, &one) && (one.handle == bad) &&
+            (one.assetId == make_id(41)) && (one.state == LoadingState::Failed),
+        "a finished request is reported by its handle");
+  CHECK(!get_terminal_load(queue.get(), waiting, &one) && (one.handle == bad),
+        "one that still runs is not, and nothing is written");
+
   TerminalLoad terminals[4] = {};
   const std::size_t count = collect_terminal_loads(queue.get(), terminals, 4U);
   bool sawGood = false;
@@ -674,6 +682,9 @@ static void test_collect_terminal_loads() noexcept {
   }
   CHECK(collect_terminal_loads(queue.get(), terminals, 4U) == 0U,
         "nothing terminal is left once released");
+  CHECK(!get_terminal_load(queue.get(), bad, &one) &&
+            !get_terminal_load(queue.get(), kInvalidLoadHandle, &one),
+        "nor does a handle report a request it no longer names");
   CHECK(get_load_state(queue.get(), waiting) == LoadingState::Queued ||
             get_load_state(queue.get(), waiting) == LoadingState::Loading,
         "the queued request is untouched");

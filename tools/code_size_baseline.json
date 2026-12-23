@@ -50,9 +50,6 @@
    "load_asset_async": {
     "lines": [61]
    },
-   "streaming_worker_main": {
-    "nesting": [5]
-   },
    "update_asset_streaming": {
     "lines": [95]
    }

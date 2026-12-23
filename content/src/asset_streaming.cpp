@@ -2,6 +2,8 @@
 
 #include "engine/content/asset_streaming.h"
 
+#include "engine/content/asset_staleness.h"
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -174,6 +176,56 @@ std::uint32_t find_worker_job_unlocked(const AssetStreamingQueue *queue)
   return LoadHandle::kInvalid;
 }
 
+/// What a worker's load left: whether it worked, how large the asset is,
+/// and which cook it ran on.
+struct WorkerResult final {
+  bool loaded = false;
+  std::uint64_t sizeBytes = 0ULL;
+  std::int64_t cookWriteTime = 0;
+};
+
+/// Moves the request a worker loaded for on to its next state while the
+/// queue mutex is already held; one that no longer is that load stays as
+/// it is.
+void finish_worker_job_unlocked(AssetStreamingQueue *queue, std::uint32_t index,
+                                AssetId assetId,
+                                const WorkerResult &result) noexcept {
+  if (index >= AssetStreamingQueue::kMaxRequests) {
+    return;
+  }
+  LoadRequest &request = queue->requests[index];
+  if (!request.occupied || !request.loadInProgress ||
+      (request.assetId != assetId) ||
+      (request.state != LoadingState::Loading)) {
+    return;
+  }
+  request.loadInProgress = false;
+  request.loadedSizeBytes = result.sizeBytes;
+  request.cookWriteTime = result.cookWriteTime;
+  request.state =
+      result.loaded ? LoadingState::Uploading : LoadingState::Failed;
+  if (!result.loaded) {
+    core::log_message(core::LogLevel::Error, "streaming",
+                      "load callback failed for asset");
+  }
+}
+
+/// Reports the request in slot `index` when it is Ready or Failed, while
+/// the queue mutex is already held.
+bool report_terminal_unlocked(const AssetStreamingQueue *queue,
+                              std::uint32_t index, TerminalLoad *out) noexcept {
+  const LoadRequest &request = queue->requests[index];
+  if (!request.occupied || ((request.state != LoadingState::Ready) &&
+                            (request.state != LoadingState::Failed))) {
+    return false;
+  }
+  out->handle = LoadHandle{index, request.generation};
+  out->assetId = request.assetId;
+  out->state = request.state;
+  out->cookWriteTime = request.cookWriteTime;
+  return true;
+}
+
 /// NativeThread entry adapter for streaming_worker_main.
 void streaming_worker_entry(void *userData) noexcept;
 
@@ -212,29 +264,18 @@ void streaming_worker_main(AssetStreamingQueue *queue) noexcept {
       userData = queue->callbackUserData;
     }
 
-    std::uint64_t sizeBytes = 0ULL;
-    const bool loaded =
+    WorkerResult result{};
+    // Read before the load: a cook that lands while the file is read must
+    // not pass for the one that was loaded.
+    result.cookWriteTime = cooked_generation_write_time(sourcePath);
+    result.loaded =
         (loadCallback != nullptr)
-            ? loadCallback(assetId, sourcePath, &sizeBytes, userData)
+            ? loadCallback(assetId, sourcePath, &result.sizeBytes, userData)
             : true;
 
     {
       std::lock_guard<std::mutex> lock(queue->mutex);
-      if (index < AssetStreamingQueue::kMaxRequests) {
-        LoadRequest &request = queue->requests[index];
-        if (request.occupied && request.loadInProgress &&
-            (request.assetId == assetId) &&
-            (request.state == LoadingState::Loading)) {
-          request.loadInProgress = false;
-          request.loadedSizeBytes = sizeBytes;
-          request.state = loaded ? LoadingState::Uploading
-                                 : LoadingState::Failed;
-          if (!loaded) {
-            core::log_message(core::LogLevel::Error, "streaming",
-                              "load callback failed for asset");
-          }
-        }
-      }
+      finish_worker_job_unlocked(queue, index, assetId, result);
     }
     queue->stateChanged.notify_all();
   }
@@ -677,6 +718,16 @@ std::size_t pending_load_count(const AssetStreamingQueue *queue) noexcept {
   return pending;
 }
 
+bool get_terminal_load(const AssetStreamingQueue *queue, LoadHandle handle,
+                       TerminalLoad *out) noexcept {
+  if ((queue == nullptr) || (out == nullptr) || !handle.valid()) {
+    return false;
+  }
+  std::lock_guard<std::mutex> lock(queue->mutex);
+  return is_current_handle_unlocked(queue, handle) &&
+         report_terminal_unlocked(queue, handle.index, out);
+}
+
 std::size_t collect_terminal_loads(const AssetStreamingQueue *queue,
                                    TerminalLoad *out,
                                    std::size_t capacity) noexcept {
@@ -687,15 +738,9 @@ std::size_t collect_terminal_loads(const AssetStreamingQueue *queue,
   std::size_t written = 0U;
   for (std::uint32_t i = 0U;
        (i < AssetStreamingQueue::kMaxRequests) && (written < capacity); ++i) {
-    const LoadRequest &request = queue->requests[i];
-    if (!request.occupied || ((request.state != LoadingState::Ready) &&
-                              (request.state != LoadingState::Failed))) {
-      continue;
+    if (report_terminal_unlocked(queue, i, &out[written])) {
+      ++written;
     }
-    out[written].handle = LoadHandle{i, request.generation};
-    out[written].assetId = request.assetId;
-    out[written].state = request.state;
-    ++written;
   }
   return written;
 }

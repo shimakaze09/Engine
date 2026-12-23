@@ -22,9 +22,9 @@ inline constexpr std::size_t kMeshReloadPollSlots = 64U;
 /// before its last load. The next update_asset_manager runs it: a mesh
 /// that loads replaces the old one, which a failure leaves serving. A mesh
 /// whose file is gone keeps serving, until one of another generation is
-/// there. A record whose generation was never read -- a mesh the streaming
-/// path loaded -- takes the current one without reloading. One stat per
-/// record checked, so every mesh in use is checked within
+/// there. A record no load read a generation for -- one registered with its
+/// mesh already made -- takes the current one without reloading. One stat
+/// per record checked, so every mesh in use is checked within
 /// ceil(in use / kMeshReloadPollSlots) calls. Editor only: a player's
 /// content does not change under it. Returns how many reloads it queued.
 std::size_t poll_mesh_changes(AssetManager *manager,
