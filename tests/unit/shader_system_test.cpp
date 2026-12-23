@@ -4,7 +4,6 @@
 
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
-#include "engine/renderer/material.h"
 #include "engine/renderer/render_device.h"
 
 #include "../fake_render_device.h"
@@ -59,18 +58,6 @@ void configure_fake_render_device() noexcept {
 // --------------------------------------------------------------------------
 // Tests — no GL context available, so we test the registry bookkeeping only.
 // --------------------------------------------------------------------------
-
-/// Returns whether the selected material shader defines contain a name.
-static bool has_selected_define(
-    const engine::renderer::MaterialShaderVariantSelection &selection,
-    const char *name) {
-  for (std::size_t i = 0U; i < selection.defineCount; ++i) {
-    if (std::strcmp(selection.defines[i].name, name) == 0) {
-      return true;
-    }
-  }
-  return false;
-}
 
 static bool write_shader_test_file(const char *path) noexcept {
   // Cooked-binary layout (#296): the loader reads
@@ -181,44 +168,6 @@ static void test_variant_key_distinguishes_values() {
   TEST_ASSERT(enabledKey.value != 0U);
   TEST_ASSERT(disabledKey.value != 0U);
   TEST_ASSERT(!(enabledKey == disabledKey));
-  ++g_passed;
-}
-
-static void test_material_shader_define_selection_default_material() {
-  using namespace engine::renderer;
-
-  const Material material{};
-  const MaterialShaderVariantSelection selection =
-      select_material_shader_defines(material, false);
-
-  TEST_ASSERT(selection.defineCount == 0U);
-  ++g_passed;
-}
-
-static void test_material_shader_define_selection_feature_flags() {
-  using namespace engine::renderer;
-
-  Material material{};
-  material.albedoTexture = TextureHandle{1U};
-  material.normalTexture = TextureHandle{2U};
-  material.emissive = engine::math::Vec3(0.2F, 0.0F, 0.0F);
-  material.opacity = 0.5F;
-
-  const MaterialShaderVariantSelection selection =
-      select_material_shader_defines(material, true);
-
-  TEST_ASSERT(selection.defineCount == 5U);
-  TEST_ASSERT(has_selected_define(selection, "HAS_ALBEDO_TEXTURE"));
-  TEST_ASSERT(has_selected_define(selection, "HAS_NORMAL_MAP"));
-  TEST_ASSERT(has_selected_define(selection, "HAS_EMISSIVE"));
-  TEST_ASSERT(has_selected_define(selection, "MATERIAL_TRANSLUCENT"));
-  TEST_ASSERT(has_selected_define(selection, "SKINNED"));
-
-  const ShaderVariantDesc desc{"assets/shaders/pbr.vert",
-                               "assets/shaders/pbr.frag",
-                               selection.defines,
-                               selection.defineCount};
-  TEST_ASSERT(shader_variant_key(desc).value != 0U);
   ++g_passed;
 }
 
@@ -395,10 +344,6 @@ int main() {
   RUN_TEST(test_variant_key_order_independent);
   int before_test_variant_key_distinguishes_values = g_failed;
   RUN_TEST(test_variant_key_distinguishes_values);
-  int before_test_material_shader_define_selection_default_material = g_failed;
-  RUN_TEST(test_material_shader_define_selection_default_material);
-  int before_test_material_shader_define_selection_feature_flags = g_failed;
-  RUN_TEST(test_material_shader_define_selection_feature_flags);
   int before_test_variant_invalid_descriptors = g_failed;
   RUN_TEST(test_variant_invalid_descriptors);
   int before_test_load_without_init_returns_invalid = g_failed;

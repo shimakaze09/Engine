@@ -16,7 +16,6 @@
 #include "engine/core/logging.h"
 #include "engine/core/string_util.h"
 #include "engine/core/vfs.h"
-#include "engine/renderer/material.h"
 #include "engine/renderer/render_device.h"
 #include "program_capacity.h"
 
@@ -100,24 +99,6 @@ bool is_current_handle(ShaderProgramHandle handle) noexcept {
 
   const ShaderEntry &entry = g_entries[handle.id - 1U];
   return entry.active && (entry.generation == handle.generation);
-}
-
-/// Adds one enabled material shader define to the selection.
-void append_material_shader_define(MaterialShaderVariantSelection &selection,
-                                   const char *name) noexcept {
-  if (selection.defineCount >= kMaxMaterialShaderDefines) {
-    return;
-  }
-
-  selection.defines[selection.defineCount] = ShaderDefine{name,
-                                                          kEnabledDefineValue};
-  ++selection.defineCount;
-}
-
-/// Returns whether any emissive channel contributes light.
-bool has_emissive_value(const math::Vec3 &emissive) noexcept {
-  return (emissive.x != 0.0F) || (emissive.y != 0.0F) ||
-         (emissive.z != 0.0F);
 }
 
 /// Returns the effective value used for valueless shader defines.
@@ -777,30 +758,6 @@ ShaderProgramHandle load_shader_variant(const ShaderVariantDesc &desc) noexcept 
   g_variants[variantSlot].key = key;
   g_variants[variantSlot].handle = handle;
   return handle;
-}
-
-/// Selects shader defines required by a material and mesh skinning state.
-MaterialShaderVariantSelection select_material_shader_defines(
-    const Material &material, bool skinned) noexcept {
-  MaterialShaderVariantSelection selection{};
-
-  if (material.albedoTexture != kInvalidTextureHandle) {
-    append_material_shader_define(selection, "HAS_ALBEDO_TEXTURE");
-  }
-  if (material.normalTexture != kInvalidTextureHandle) {
-    append_material_shader_define(selection, "HAS_NORMAL_MAP");
-  }
-  if (has_emissive_value(material.emissive)) {
-    append_material_shader_define(selection, "HAS_EMISSIVE");
-  }
-  if (material_is_transparent(material)) {
-    append_material_shader_define(selection, "MATERIAL_TRANSLUCENT");
-  }
-  if (skinned) {
-    append_material_shader_define(selection, "SKINNED");
-  }
-
-  return selection;
 }
 
 /// Destroys or releases the requested object, handle, or resource for shader program.
