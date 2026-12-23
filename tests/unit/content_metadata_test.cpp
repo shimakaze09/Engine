@@ -1,12 +1,12 @@
 // Proves the #171 closure criterion that generic asset metadata works with
 // no renderer dependency: this target links engine_content only. Covers the
-// moved AssetCatalog contract — registration/lookup round trip, tags, a
+// moved AssetCatalog contract — registration/lookup round trip, a
 // cross-type dependency edge (Script -> Mesh, the renderer/non-render
 // crossing #171 requires), and the shared path-hash identity constructor.
-// Also covers what the
-// catalog adds as the engine's one asset record (#680): the change
-// generation, the keep-first write rule, the capacity probe and the
-// lookup by path, and change notification through the recorded edges.
+// Also covers what the catalog adds as the engine's one asset record
+// (#680): the change generation, the keep-first write rule, the capacity
+// probe and the lookup by path, and change notification through the
+// recorded edges.
 
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_metadata.h"
@@ -71,14 +71,6 @@ int main() {
   CHECK((found != nullptr) && (found->typeTag == AssetTypeTag::Script),
         "script metadata round trips");
 
-  // Tags.
-  CHECK(add_asset_tag(store.get(), scriptId, "gameplay"), "tag add");
-  CHECK(asset_has_tag(store.get(), scriptId, "gameplay"), "tag query");
-  AssetId tagged[4] = {};
-  CHECK(query_assets_by_tag(store.get(), "gameplay", tagged, 4U) == 1U &&
-            tagged[0] == scriptId,
-        "tag scan finds exactly the script");
-
   // Type query.
   AssetId meshes[4] = {};
   CHECK(query_assets_by_type(store.get(), AssetTypeTag::Mesh, meshes, 4U) ==
@@ -103,15 +95,9 @@ int main() {
   CHECK(find_asset_metadata(store.get(), scriptId) == nullptr,
         "clear empties the table");
 
-  // #570: the fixed-width tag and path fields are compared with strcmp, so
-  // a caller-filled array without a terminator must be refused at
-  // registration, leaving the store unchanged.
-  AssetMetadata unterminatedTag =
-      make_meta(meshId, AssetTypeTag::Mesh, "assets/props/rock.mesh");
-  unterminatedTag.tagCount = 1U;
-  unterminatedTag.tags[0].fill('a');
-  CHECK(!register_asset_metadata(store.get(), unterminatedTag),
-        "a tag without a terminator is refused");
+  // #570: the fixed-width path is compared with strcmp, so a caller-filled
+  // array without a terminator must be refused at registration, leaving the
+  // store unchanged.
   AssetMetadata unterminatedPath =
       make_meta(meshId, AssetTypeTag::Mesh, "assets/props/rock.mesh");
   unterminatedPath.filePath.fill('p');
@@ -134,15 +120,6 @@ int main() {
         "a malformed record is still refused");
   CHECK(store->generation == generation,
         "a refused register leaves the generation");
-  CHECK(add_asset_tag(store.get(), meshId, "prop"), "tag the mesh");
-  CHECK(store->generation == generation + 1U, "a new tag moves it once");
-  generation = store->generation;
-  CHECK(add_asset_tag(store.get(), meshId, "prop"), "the same tag again");
-  CHECK(store->generation == generation,
-        "a tag the record already carries is no write");
-  CHECK(!add_asset_tag(store.get(), scriptId, "absent"),
-        "tagging an uncatalogued id is refused");
-  CHECK(store->generation == generation, "a refused tag leaves the generation");
 
   // --- Keep-first versus replace. ---
   AssetMetadata richer =

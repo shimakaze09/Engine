@@ -1,9 +1,8 @@
 // Implements the asset catalog's table and the asset-id constructors: the
 // record store, which grows in pages up to a configured limit, its lookups
 // by id and identity, the write rules and the change generation, and the
-// tag, dependency and query logic. The path index is
-// asset_catalog_paths.cpp's; the mount walk that fills the catalog lives
-// in asset_catalog.cpp.
+// dependency and query logic. The path index is asset_catalog_paths.cpp's;
+// the mount walk that fills the catalog lives in asset_catalog.cpp.
 
 #include "engine/content/asset_catalog.h"
 
@@ -180,26 +179,15 @@ bool reserve_record(AssetCatalog *catalog) noexcept {
          grow_indexes(catalog);
 }
 
-/// True when `metadata` can be stored: a valid id, counts within their
-/// arrays, and every fixed-width string terminated. The strings are
-/// compared with strcmp downstream (asset_metadata_has_tag), so a
-/// caller-filled array without a terminator is refused here rather than
-/// read past its end there.
+/// True when `metadata` can be stored: a valid id, no more dependencies than
+/// its array holds, and a terminated path. The path is compared with strcmp
+/// downstream (find_assets_of_type), so a caller-filled array without a
+/// terminator is refused here rather than read past its end there.
 bool is_well_formed(const AssetMetadata &metadata) noexcept {
-  if ((metadata.assetId == kInvalidAssetId) ||
-      (metadata.tagCount > AssetMetadata::kMaxTags) ||
-      (metadata.dependencyCount > AssetMetadata::kMaxDependencies) ||
-      (std::memchr(metadata.filePath.data(), '\0',
-                   metadata.filePath.size()) == nullptr)) {
-    return false;
-  }
-  for (std::size_t i = 0U; i < metadata.tagCount; ++i) {
-    if (std::memchr(metadata.tags[i].data(), '\0',
-                    AssetMetadata::kMaxTagLength) == nullptr) {
-      return false;
-    }
-  }
-  return true;
+  return (metadata.assetId != kInvalidAssetId) &&
+         (metadata.dependencyCount <= AssetMetadata::kMaxDependencies) &&
+         (std::memchr(metadata.filePath.data(), '\0',
+                      metadata.filePath.size()) != nullptr);
 }
 
 /// True when a record other than `self` (kNoRecord for a new one) is at
@@ -386,73 +374,6 @@ std::size_t find_duplicate_guid_records(const AssetCatalog *catalog,
     ++found;
   }
   return found;
-}
-
-bool add_asset_tag(AssetCatalog *catalog, AssetId id,
-                   const char *tag) noexcept {
-  if ((catalog == nullptr) || (id == kInvalidAssetId) || (tag == nullptr)) {
-    return false;
-  }
-  const std::size_t found = find_record(catalog, id);
-  if (found == kNoRecord) {
-    return false;
-  }
-
-  ENGINE_ASSERT_MAIN_THREAD();
-  AssetMetadata &record = record_at(*catalog, found);
-  const std::size_t before = record.tagCount;
-  if (!asset_metadata_add_tag(&record, tag)) {
-    return false;
-  }
-  if (record.tagCount != before) {
-    ++catalog->generation;
-  }
-  return true;
-}
-
-bool remove_asset_tag(AssetCatalog *catalog, AssetId id,
-                      const char *tag) noexcept {
-  if ((catalog == nullptr) || (id == kInvalidAssetId) || (tag == nullptr)) {
-    return false;
-  }
-  const std::size_t found = find_record(catalog, id);
-  if (found == kNoRecord) {
-    return false;
-  }
-
-  ENGINE_ASSERT_MAIN_THREAD();
-  if (!asset_metadata_remove_tag(&record_at(*catalog, found), tag)) {
-    return false;
-  }
-  ++catalog->generation;
-  return true;
-}
-
-bool asset_has_tag(const AssetCatalog *catalog, AssetId id,
-                   const char *tag) noexcept {
-  if ((catalog == nullptr) || (id == kInvalidAssetId) || (tag == nullptr)) {
-    return false;
-  }
-  const AssetMetadata *record = find_asset_metadata(catalog, id);
-  return (record != nullptr) && asset_metadata_has_tag(record, tag);
-}
-
-std::size_t query_assets_by_tag(const AssetCatalog *catalog, const char *tag,
-                                AssetId *outIds, std::size_t maxIds) noexcept {
-  if ((catalog == nullptr) || (tag == nullptr) || (outIds == nullptr) ||
-      (maxIds == 0U)) {
-    return 0U;
-  }
-
-  std::size_t count = 0U;
-  for (std::size_t i = 0U; (i < catalog->recordCount) && (count < maxIds);
-       ++i) {
-    const AssetMetadata &record = record_at(*catalog, i);
-    if (asset_metadata_has_tag(&record, tag)) {
-      outIds[count++] = record.assetId;
-    }
-  }
-  return count;
 }
 
 std::size_t query_assets_by_type(const AssetCatalog *catalog,

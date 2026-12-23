@@ -128,8 +128,6 @@ inline constexpr std::uint32_t kMaxAudioImportSampleRate = 192000U;
 
 /// Stores asset metadata used by the engine.
 struct AssetMetadata final {
-  static constexpr std::size_t kMaxTags = 16U;
-  static constexpr std::size_t kMaxTagLength = 32U;
   static constexpr std::size_t kMaxDependencies = 32U;
 
   AssetId assetId = kInvalidAssetId;
@@ -146,85 +144,20 @@ struct AssetMetadata final {
   std::int64_t lastModified = 0;
   std::uint64_t checksum = 0ULL;
 
-  std::array<std::array<char, kMaxTagLength>, kMaxTags> tags{};
-  std::size_t tagCount = 0U;
-
   std::array<AssetId, kMaxDependencies> dependencies{};
   std::size_t dependencyCount = 0U;
 };
 
-/// True when the metadata carries the tag.
-inline bool asset_metadata_has_tag(const AssetMetadata *metadata,
-                                   const char *tag) noexcept {
-  if ((metadata == nullptr) || (tag == nullptr)) {
-    return false;
-  }
-  for (std::size_t i = 0U; i < metadata->tagCount; ++i) {
-    if (std::strcmp(metadata->tags[i].data(), tag) == 0) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/// Adds a tag; false when full, args are invalid, or the tag text exceeds
-/// kMaxTagLength-1 characters (a truncated tag would silently alias
-/// queries).
-inline bool asset_metadata_add_tag(AssetMetadata *metadata,
-                                   const char *tag) noexcept {
-  if ((metadata == nullptr) || (tag == nullptr) ||
-      (metadata->tagCount >= AssetMetadata::kMaxTags)) {
-    return false;
-  }
-  const std::size_t len = std::strlen(tag);
-  if (len >= AssetMetadata::kMaxTagLength) {
-    return false;
-  }
-  if (asset_metadata_has_tag(metadata, tag)) {
-    return true;
-  }
-  auto &dest = metadata->tags[metadata->tagCount];
-  dest.fill('\0');
-  std::memcpy(dest.data(), tag, len);
-  dest[len] = '\0';
-  ++metadata->tagCount;
-  return true;
-}
-
-/// Removes a tag; false when absent or args are invalid. Keeps the order
-/// of the rest.
-inline bool asset_metadata_remove_tag(AssetMetadata *metadata,
-                                      const char *tag) noexcept {
-  if ((metadata == nullptr) || (tag == nullptr)) {
-    return false;
-  }
-  for (std::size_t i = 0U; i < metadata->tagCount; ++i) {
-    if (std::strcmp(metadata->tags[i].data(), tag) == 0) {
-      for (std::size_t j = i + 1U; j < metadata->tagCount; ++j) {
-        metadata->tags[j - 1U] = metadata->tags[j];
-      }
-      --metadata->tagCount;
-      metadata->tags[metadata->tagCount].fill('\0');
-      return true;
-    }
-  }
-  return false;
-}
-
-/// True when `text` can be an asset label (a tag an author gives an asset,
-/// as Unity's Asset Labels are): a core name token of at most
-/// kMaxTagLength - 1 characters. Labels compare ignoring ASCII case
-/// (core::equals_ignoring_case), so "Hero" and "hero" cannot both be given.
-inline bool asset_label_is_valid(const char *text) noexcept {
-  return core::name_token_is_valid(text, AssetMetadata::kMaxTagLength - 1U);
-}
-
-/// An asset's labels, as its sidecar stores them: at most kMaxTags, each
+/// An asset's labels, as its sidecar stores them: at most kMaxCount, each
 /// valid by asset_label_is_valid and distinct by core::equals_ignoring_case.
+/// Only the editor reads them, to find assets by, as Unity's Asset Labels
+/// are; a game finds entities by their tags.
 struct AssetLabels final {
-  std::array<std::array<char, AssetMetadata::kMaxTagLength>,
-             AssetMetadata::kMaxTags>
-      names{};
+  static constexpr std::size_t kMaxCount = 16U;
+  /// Characters in the longest label, terminator excluded.
+  static constexpr std::size_t kMaxLength = 31U;
+
+  std::array<std::array<char, kMaxLength + 1U>, kMaxCount> names{};
   std::size_t count = 0U;
 
   friend bool operator==(const AssetLabels &a, const AssetLabels &b) noexcept {
@@ -239,6 +172,13 @@ struct AssetLabels final {
     return true;
   }
 };
+
+/// True when `text` can be an asset label: a core name token of at most
+/// AssetLabels::kMaxLength characters. Labels compare ignoring ASCII case
+/// (core::equals_ignoring_case), so "Hero" and "hero" cannot both be given.
+inline bool asset_label_is_valid(const char *text) noexcept {
+  return core::name_token_is_valid(text, AssetLabels::kMaxLength);
+}
 
 /// True when `labels` holds `label`, compared ignoring ASCII case.
 inline bool asset_labels_has(const AssetLabels &labels,
@@ -261,7 +201,7 @@ inline bool asset_labels_add(AssetLabels *labels, const char *label) noexcept {
   if (asset_labels_has(*labels, label)) {
     return true;
   }
-  if (labels->count >= AssetMetadata::kMaxTags) {
+  if (labels->count >= AssetLabels::kMaxCount) {
     return false;
   }
   auto &dest = labels->names[labels->count];

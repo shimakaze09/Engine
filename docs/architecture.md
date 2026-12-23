@@ -741,8 +741,8 @@ sidecar holds one block per type, and `import_settings_resolve.h` gives an
 asset its own block, else the nearest enclosing folder's below the project
 root, else the defaults (`engine_unit_import_settings_resolve`); and a block on
 a type with none, or a block version newer than the build's, is malformed
-(`engine_unit_asset_sidecar`); labels become the catalog record's tags at
-mount), the `.project` document (a project's identity, roots, scene list,
+(`engine_unit_asset_sidecar`); labels, which only the editor's asset search
+reads), the `.project` document (a project's identity, roots, scene list,
 startup scene, optional Lua sandbox limits, optional collision
 layer names and layer collision matrix, an optional largest save slot, and the
 packages it depends on; refused whole on any unknown, repeated, missing or

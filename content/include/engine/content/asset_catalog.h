@@ -35,10 +35,9 @@ struct AssetReferenceEdge final {
 /// boundaries where assets are catalogued, a mount walk or a load, and
 /// refuses a record, which the caller reports, only one past
 /// `recordLimit` or when memory runs out. `generation` moves once per
-/// write that lands — a register or replace, a tag or dependency the
-/// record did not already carry, a recorded reload, a relocation, a
-/// clear — and never on a refused one, so a consumer that noted it can
-/// tell the catalog changed since.
+/// write that lands — a register or replace, a recorded reload, a
+/// relocation, a clear — and never on a refused one, so a consumer that
+/// noted it can tell the catalog changed since.
 ///
 /// An id is a session handle the catalog gives a record when it first
 /// registers it: the hash of the path it was found at
@@ -97,10 +96,10 @@ const AssetMetadata *asset_catalog_record(const AssetCatalog *catalog,
 void clear_asset_catalog(AssetCatalog *catalog) noexcept;
 
 /// Inserts the record keyed by its assetId, or replaces the whole record
-/// already there; false when the id is invalid, a string is unterminated,
-/// a count exceeds its array, another record is at its path (one file is
-/// one asset), the catalog is at its record limit, or the memory for one
-/// more record cannot be allocated.
+/// already there; false when the id is invalid, the path is unterminated,
+/// the dependency count exceeds its array, another record is at its path
+/// (one file is one asset), the catalog is at its record limit, or the
+/// memory for one more record cannot be allocated.
 bool register_asset_metadata(AssetCatalog *catalog,
                              const AssetMetadata &metadata) noexcept;
 
@@ -165,9 +164,9 @@ enum class AssetRelocation : std::uint8_t {
 };
 
 /// Moves the record for `id` to `newVirtualPath` in place: the path and
-/// the path index change, while the id, the identity, tags, dependency
-/// and reference edges and the reload generation stay, so nothing holding
-/// the id has to follow. The files are moved first (asset_packer --move);
+/// the path index change, while the id, the identity, dependency and
+/// reference edges and the reload generation stay, so nothing holding the
+/// id has to follow. The files are moved first (asset_packer --move);
 /// this is the catalog's half. A record already at `newVirtualPath` is
 /// left as it is and reported Relocated. Anything other than Relocated
 /// leaves the catalog unchanged; the catalog's generation moves when the
@@ -193,22 +192,6 @@ const AssetMetadata *find_asset_metadata_by_ref(const AssetCatalog *catalog,
 std::size_t find_duplicate_guid_records(const AssetCatalog *catalog,
                                         const AssetMetadata **outRecords,
                                         std::size_t capacity) noexcept;
-
-/// Adds a tag to the id's metadata; false when unknown or tags full.
-bool add_asset_tag(AssetCatalog *catalog, AssetId id, const char *tag) noexcept;
-
-/// Removes a tag from the id's metadata; false when the id is unknown or
-/// does not carry it.
-bool remove_asset_tag(AssetCatalog *catalog, AssetId id,
-                      const char *tag) noexcept;
-
-/// True when the id's metadata carries the tag.
-bool asset_has_tag(const AssetCatalog *catalog, AssetId id,
-                   const char *tag) noexcept;
-
-/// Collects up to maxIds ids carrying the tag; returns the count.
-std::size_t query_assets_by_tag(const AssetCatalog *catalog, const char *tag,
-                                AssetId *outIds, std::size_t maxIds) noexcept;
 
 /// Collects up to maxIds ids of the given type; returns the count.
 std::size_t query_assets_by_type(const AssetCatalog *catalog,

@@ -79,11 +79,11 @@ void test_a_relocated_record_keeps_its_id_and_state() {
       register_at(store.get(), "kit/a/coin.mat", ct::AssetTypeTag::Material);
   ct::AssetMetadata withRef = *ct::find_asset_metadata(store.get(), texture);
   withRef.ref = ct::asset_ref_primary(ct::generate_asset_guid());
+  withRef.fileSize = 77U;
   ct::AssetMetadata withEdge = *ct::find_asset_metadata(store.get(), material);
   const bool setUp = (texture != ct::kInvalidAssetId) &&
                      (material != ct::kInvalidAssetId) &&
                      ct::register_asset_metadata(store.get(), withRef) &&
-                     ct::add_asset_tag(store.get(), texture, "prop") &&
                      ct::asset_metadata_add_dependency(&withEdge, texture) &&
                      ct::register_asset_metadata(store.get(), withEdge) &&
                      ct::note_asset_reloaded(store.get(), texture);
@@ -110,9 +110,9 @@ void test_a_relocated_record_keeps_its_id_and_state() {
       "nothing answers for the old path");
   g_tests.check(
       (ct::find_asset_metadata_by_ref(store.get(), withRef.ref) == after) &&
-          ct::asset_has_tag(store.get(), texture, "prop") &&
+          (after->fileSize == 77U) &&
           (ct::asset_reload_generation(store.get(), texture) == 1U),
-      "its identity, tags and reload generation stay");
+      "its identity, what else it holds and its reload generation stay");
   ct::AssetId dependents[2] = {};
   g_tests.check(
       (ct::find_asset_dependents(store.get(), texture, dependents, 2U) == 1U) &&
