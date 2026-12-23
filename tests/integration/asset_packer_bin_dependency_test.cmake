@@ -1,6 +1,7 @@
 # Verifies external glTF .bin edits force a recook (PR #51 review):
 # dependency correctness is a cooker invariant, found from the glTF itself
-# with no flag asking for it.
+# with no flag asking for it. A .bin that is not there fails the cook by
+# name, percent-decoded as the file on disk is, and keeps the last output.
 
 if(NOT DEFINED ASSET_PACKER OR NOT DEFINED SRC_GLTF OR NOT DEFINED SRC_BIN
    OR NOT DEFINED WORKDIR)
@@ -60,6 +61,27 @@ endif()
 if(third_output MATCHES "asset up-to-date; skipped recook")
     message(FATAL_ERROR
         "edited .bin did not force a recook: ${third_output}")
+endif()
+
+file(SHA256 "${output}" cooked)
+file(READ "${input}" document)
+string(REPLACE "${bin_name}" "not%20copied.bin" document "${document}")
+file(WRITE "${input}" "${document}")
+execute_process(
+    COMMAND "${ASSET_PACKER}" "${input}" "${output}"
+    RESULT_VARIABLE result
+    OUTPUT_QUIET
+    ERROR_VARIABLE missing_error
+)
+if(result EQUAL 0)
+    message(FATAL_ERROR "a model without its buffer cooked")
+endif()
+if(NOT missing_error MATCHES "cannot load not copied\\.bin \\(file not found\\)")
+    message(FATAL_ERROR "the missing buffer is not named: ${missing_error}")
+endif()
+file(SHA256 "${output}" kept)
+if(NOT kept STREQUAL cooked)
+    message(FATAL_ERROR "the failed cook changed the previous output")
 endif()
 
 file(REMOVE_RECURSE "${WORKDIR}")

@@ -120,8 +120,8 @@ bool compile_surface(const CookRequest &request,
   std::filesystem::remove_all(scratch, ec);
   if (!compiled) {
     std::fprintf(stderr,
-                 "error: the surface %s did not compile (the compiler's "
-                 "message is above); its previous cook is kept\n",
+                 "error: the surface %s did not compile (see the "
+                 "compiler's message); its previous cook is kept\n",
                  request.inputPath);
   }
   return compiled;
