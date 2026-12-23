@@ -19,6 +19,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_type_table.h"
@@ -105,6 +107,27 @@ std::size_t get_document_references(const AssetCatalog *catalog,
 std::size_t find_asset_referrers(const AssetCatalog *catalog, AssetId target,
                                  AssetId *outIds, std::size_t maxIds) noexcept;
 
+/// An asset that documents reference and whose file is gone.
+struct MissingAsset final {
+  AssetId id = kInvalidAssetId;
+  /// The virtual path its file was last found at.
+  std::string path{};
+  /// The virtual path of the first document, in byte order, that references
+  /// it, and how many do.
+  std::string document{};
+  std::size_t documents = 0U;
+};
+
+/// The assets of the mount at `mountPrefix` that a document references and
+/// whose file the VFS does not find, by path; with `source`, only what the
+/// source of that identity was cooked to. A record outlives its file, so a
+/// reference to a deleted asset still resolves, to nothing that can be loaded.
+/// Asks the file system about each such asset once and allocates: cold path,
+/// main thread.
+std::vector<MissingAsset>
+find_missing_assets(const AssetCatalog &catalog, const char *mountPrefix,
+                    const AssetGuid *source = nullptr);
+
 /// Collects every asset `root` needs, directly or through other assets:
 /// the dependencies records list (a material's parent and textures, a
 /// cooked output's cook inputs) and the references documents make, breadth
@@ -134,6 +157,14 @@ struct DocumentIndexReport final {
 /// catalogued asset, and each string that is a catalogued asset's path.
 DocumentIndexReport index_document_references(AssetCatalog *catalog,
                                               AssetId document) noexcept;
+
+/// Indexes every catalogued document that the source of identity `source` was
+/// cooked to, as a model's prefab and materials, after another cook of it
+/// wrote them. One it is no longer cooked to is left with no references, and so
+/// is one that cannot be read: that one is as its author left it, and
+/// index_catalogued_documents names it, not this.
+void index_cooked_documents(AssetCatalog *catalog,
+                            const AssetGuid &source) noexcept;
 
 /// Indexes every catalogued document (asset_kind_references_assets), after
 /// every mount is catalogued. One whose file was deleted since is left with

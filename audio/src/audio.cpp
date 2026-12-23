@@ -748,8 +748,8 @@ std::size_t poll_sound_changes(const SoundReloadHooks &hooks) noexcept {
       continue;
     }
     ++checked;
-    if ((core::vfs_file_mtime(entry.path) != entry.fileTime) &&
-        reload_slot(slot, hooks)) {
+    const std::int64_t now = core::vfs_file_mtime(entry.path);
+    if ((now != 0) && (now != entry.fileTime) && reload_slot(slot, hooks)) {
       ++reloaded;
     }
   }

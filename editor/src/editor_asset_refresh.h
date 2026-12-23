@@ -37,17 +37,19 @@ void request_asset_refresh() noexcept;
 
 /// Runs the project's asset work for one frame: advances the reimport queue,
 /// takes in a change of the asset folder that is due, keeps the asset index
-/// up with what was cooked, and starts the next import, none while the scene
-/// plays. The first call with a project looks for what changed since it was
-/// opened, and lists its folder. `nowNs` is core::platform_ticks_ns. Main
+/// up with what was cooked, starts the next import, none while the scene
+/// plays, and once none is left logs which assets documents use though their
+/// file is gone. The first call with a project looks for what changed since it
+/// was opened, and lists its folder. `nowNs` is core::platform_ticks_ns. Main
 /// thread, once a frame, between frames of the interface.
 void update_project_assets(std::uint64_t nowNs) noexcept;
 
 /// Registers asset_refresh, which takes the asset folder in at once, prints
-/// what it found and what it had to leave, and returns how many sources wait
-/// to be imported; and asset_import_status, which returns "importing",
-/// "paused", "no_packer" or "idle" and prints the counts and the failed
-/// sources. False when the console refuses either.
+/// what it found, what it had to leave and which assets are used though their
+/// file is gone, and returns how many sources wait to be imported; and
+/// asset_import_status, which returns "importing", "paused", "no_packer" or
+/// "idle" and prints the counts and the failed sources. False when the console
+/// refuses either.
 bool register_asset_refresh_commands() noexcept;
 
 } // namespace engine::editor

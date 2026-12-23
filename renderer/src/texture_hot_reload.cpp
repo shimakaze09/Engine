@@ -2,6 +2,7 @@
 
 #include "engine/renderer/texture_hot_reload.h"
 
+#include <cstdint>
 #include <cstdio>
 
 #include "engine/core/logging.h"
@@ -112,8 +113,11 @@ std::size_t poll_texture_changes(AssetDatabase *database,
       continue;
     }
     const char *path = texture_source_path(catalog, record);
-    if ((path == nullptr) ||
-        (texture_input_write_time(path) == record.sourceWriteTime)) {
+    const std::int64_t now =
+        (path != nullptr) ? texture_input_write_time(path) : 0;
+    // What has no file now was moved, deleted or is being replaced, not
+    // edited.
+    if ((now == 0) || (now == record.sourceWriteTime)) {
       continue;
     }
     if (reload_texture_asset(database, catalog, record.id, loadFn, releaseFn,

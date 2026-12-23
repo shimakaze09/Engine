@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "engine/content/asset_catalog.h"
+#include "engine/content/asset_provenance.h"
 #include "engine/content/asset_references.h"
 #include "engine/core/logging.h"
 #include "engine/engine_config.h"
@@ -146,6 +147,8 @@ bool take_in_cook(content::AssetCatalog *catalog,
   const content::MountRegistration cook = content::register_cook_outputs(
       catalog, config.assetMount, config.assetRoot, stampOsPath, &relocated);
   follow_relocated(*catalog, database, relocated, moved, userData);
+  content::index_cooked_documents(catalog,
+                                  content::cook_stamp_source(stampOsPath));
   return cook.ok;
 }
 

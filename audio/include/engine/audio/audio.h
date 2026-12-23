@@ -143,8 +143,9 @@ inline constexpr std::size_t kSoundReloadPollSlots = 16U;
 /// checked, and only loaded sounds count, so every loaded sound is
 /// checked within ceil(loaded / kSoundReloadPollSlots) calls. A file that
 /// fails to decode keeps the old sound and is tried again at its next
-/// change. Returns how many reloaded. Main thread; for the editor, whose
-/// content changes under it.
+/// change; one that is gone keeps it until one with another time is there.
+/// Returns how many reloaded. Main thread; for the editor, whose content
+/// changes under it.
 std::size_t poll_sound_changes(const SoundReloadHooks &hooks) noexcept;
 
 /// Plays the sound on the SFX bus, so the bus's volume applies, as a new

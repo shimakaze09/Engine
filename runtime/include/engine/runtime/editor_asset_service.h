@@ -8,8 +8,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "engine/content/asset_metadata.h"
+#include "engine/content/asset_references.h"
 #include "engine/content/source_contents.h"
 #include "engine/renderer/asset_database.h"
 #include "engine/renderer/command_buffer.h"
@@ -177,6 +179,14 @@ bool editor_catalog_cook(const char *outputOsPath, AssetMovedCallback moved,
 /// published or no project is open.
 AssetRefreshReport editor_refresh_assets(AssetMovedCallback moved,
                                          void *userData) noexcept;
+
+/// The assets of the open project that its documents use and whose file is
+/// gone, as the files are now, or with `source` only what that source was
+/// cooked to (content::find_missing_assets); none when no runtime asset
+/// service is published. For an author's action or once after the project's
+/// files changed, never a frame.
+std::vector<content::MissingAsset>
+editor_missing_assets(const core::AssetGuid *source = nullptr);
 
 // --- Material editor bridge ---
 //

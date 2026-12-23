@@ -204,6 +204,14 @@ int check_import_settings_reach_the_device() {
                                    "tex/texture_import_folder.meta")))) {
     result = 86;
   }
+  // Without the image there is nothing to load, whatever its folder's
+  // settings are: a poll then finds it however old it is (#1652).
+  if ((result == 0) &&
+      (!std::filesystem::remove("texture_import_folder/grey.png", ec) ||
+       (engine::renderer::texture_input_write_time(
+            "tex/texture_import_folder/grey.png") != 0))) {
+    result = 87;
+  }
 
   engine::renderer::unload_texture(authored);
   engine::renderer::unload_texture(defaults);

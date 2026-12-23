@@ -192,6 +192,15 @@ processes. Both keep the editor responsive and survive a worker's crash.
     cook would make every one of the original's assets a second time.
   - A folder that cannot be read, as one whose path is too long for Windows,
     is named in the Log and leaves out only what is in it.
+  - An asset that is gone while documents use it is named once, with one of
+    them and how many more there are (#1652). Godot lists as much when its
+    author deletes a file in the editor, and when a scene it opens names one
+    that is missing. What was loaded from the file stays in use, because the
+    polls that reload an edited file take one that is gone for no edit, so
+    nothing else would show it before the project is next opened. A file that
+    is not where it was may have moved, so this is told of the folder as it
+    was just taken in, once nothing is left to import that could make it
+    again; of what a model was cooked to, right after its next cook.
   - Then each source never cooked, and each texture without a picture, goes
     to the packer through the same queue, one at a time and only while an
     author's own cook is not waiting. What each made shows in the Assets
