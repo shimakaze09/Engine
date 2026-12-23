@@ -6,7 +6,10 @@
 // another's names; so do the outputs of a model that were renamed with it, or
 // after it by its next cook; a document read before the asset it names arrived
 // references it afterwards, and a deleted one nothing; what a cook wrote
-// references what it names now; files that cannot be
+// references what it names now; files that were copied in with the identity of
+// others get their own, told by what was kept the last time, by an earlier
+// session too, and said once, while without a name for the project, or a record
+// that can be kept, they are only reported (#1649); files that cannot be
 // given an identity are named, up to a limit; a folder that cannot be read is
 // named once and leaves out itself; and without a project, or a folder to
 // walk, nothing is touched.
@@ -33,6 +36,7 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/content/content_signature.h"
 #include "engine/core/logging.h"
+#include "engine/core/project_data.h"
 #include "engine/core/vfs.h"
 #include "engine/engine_config.h"
 #include "engine/renderer/asset_database.h"
@@ -524,6 +528,150 @@ void test_a_cook_says_what_its_documents_name() {
                 "and what it no longer makes, nothing");
 }
 
+/// Gives the project a name while it lives, and so a place for what is kept
+/// of its files. Nothing is kept there when it starts, nor when it ends.
+struct NamedProject final {
+  std::string record{};
+
+  NamedProject() {
+    char folder[1024] = {};
+    if (engine::core::set_project_data_root(kProject) &&
+        engine::core::project_data_dir(folder, sizeof(folder))) {
+      record = std::string(folder) + "/asset_identities.txt";
+    }
+    forget();
+  }
+  NamedProject(const NamedProject &) = delete;
+  NamedProject &operator=(const NamedProject &) = delete;
+  ~NamedProject() {
+    forget();
+    engine::core::clear_project_data_root();
+  }
+
+  void forget() const {
+    std::error_code ec{};
+    fs::remove_all(record, ec);
+  }
+};
+
+/// Copies the project's folder "kit", sidecars and all, to "pack".
+bool copy_kit(const Project &project) {
+  std::error_code ec{};
+  fs::copy(project.root / "kit", project.root / "pack",
+           fs::copy_options::recursive, ec);
+  return !ec;
+}
+
+void test_copies_get_their_own_identities() {
+  const Project project{};
+  const NamedProject named{};
+  if ((project.catalog == nullptr) || named.record.empty() ||
+      !project.write("kit/coin.png", "coin") ||
+      !project.write("kit/gem.png", "gem") || !project.refresh().ok ||
+      !copy_kit(project)) {
+    g_tests.fail("a folder of a named project could be taken in and copied");
+    return;
+  }
+  const ct::AssetMetadata *coin = project.record("assets/kit/coin.png");
+  const ct::AssetRef before = (coin != nullptr) ? coin->ref : ct::AssetRef{};
+  const CountedLog said(
+      "assets/pack/coin.png: this copy of assets/kit/coin.png "
+      "has an identity of its own now (2 copies in all); "
+      "what uses the original still does");
+  const CountedLog clashes("claims the identity");
+  const std::optional<std::uint64_t> copied = ct::content_signature(kProject);
+  const rt::AssetRefreshReport report = project.refresh();
+  g_tests.check(report.ok && (report.copies.size() == 2U) &&
+                    (report.copies[0].path == "assets/pack/coin.png") &&
+                    (report.copies[0].original == "assets/kit/coin.png") &&
+                    (report.copies[1].path == "assets/pack/gem.png") &&
+                    (report.copies[1].original == "assets/kit/gem.png"),
+                "each copy is reported, and what it was copied of");
+  coin = project.record("assets/kit/coin.png");
+  const ct::AssetMetadata *copy = project.record("assets/pack/coin.png");
+  g_tests.check(ct::asset_ref_is_valid(before) && (coin != nullptr) &&
+                    (coin->ref == before) && (copy != nullptr) &&
+                    ct::asset_ref_is_valid(copy->ref) &&
+                    !(copy->ref == before) && (report.failed == 0U) &&
+                    (clashes.count.lines == 0),
+                "both are assets, the original the one it was");
+  g_tests.check(said.count.lines == 1, "the Log says it in one line");
+  g_tests.check(copied.has_value() && (ct::content_signature(kProject) ==
+                                       *copied + report.signature),
+                "and the caller knows the folder's signature after it");
+}
+
+/// The next session has a catalog of its own, and what the one before kept.
+void test_the_next_session_tells_copies() {
+  const Project project{};
+  const NamedProject named{};
+  const std::unique_ptr<ct::AssetCatalog> next(new (std::nothrow)
+                                                   ct::AssetCatalog());
+  if ((project.catalog == nullptr) || (next == nullptr) ||
+      named.record.empty() || !project.write("kit/coin.png", "coin") ||
+      !project.refresh().ok || !copy_kit(project)) {
+    g_tests.fail("a folder could be copied after a session");
+    return;
+  }
+  const CountedLog said(
+      "assets/pack/coin.png: this copy of assets/kit/coin.png "
+      "has an identity of its own now; what uses the "
+      "original still does");
+  const ct::Identification opened = rt::identify_project_assets(project.config);
+  g_tests.check(opened.walked && (opened.copies.size() == 1U) &&
+                    (opened.copies[0].path == "pack/coin.png") &&
+                    (opened.copies[0].original == "kit/coin.png") &&
+                    (said.count.lines == 1),
+                "what was copied between two sessions is told as the second "
+                "opens");
+  const CountedLog clashes("claims the identity");
+  const rt::AssetRefreshReport report = rt::refresh_project_assets(
+      next.get(), nullptr, project.config, nullptr, nullptr);
+  g_tests.check(report.ok && report.copies.empty() && (report.added == 2U) &&
+                    (clashes.count.lines == 0),
+                "and its catalog has two assets");
+}
+
+void test_copies_nobody_can_tell() {
+  const Project project{};
+  if ((project.catalog == nullptr) || !project.write("kit/coin.png", "coin") ||
+      !project.refresh().ok || !copy_kit(project)) {
+    g_tests.fail("a folder could be copied in a project without a name");
+    return;
+  }
+  const CountedLog refused("no project is named");
+  const CountedLog clashes("claims the identity");
+  const rt::AssetRefreshReport report = project.refresh();
+  g_tests.check(report.ok && report.copies.empty() &&
+                    (refused.count.lines == 0) && (clashes.count.lines == 1),
+                "without a place to keep what was there, two files with one "
+                "identity are reported");
+}
+
+/// A folder has the name of the record.
+void test_a_record_that_cannot_be_kept() {
+  const Project project{};
+  const NamedProject named{};
+  std::error_code ec{};
+  if ((project.catalog == nullptr) || named.record.empty() ||
+      !fs::create_directories(named.record, ec) ||
+      !project.write("kit/coin.png", "coin")) {
+    g_tests.fail("the record's name could be taken");
+    return;
+  }
+  const CountedLog unread("so copies made since this project was last open");
+  const CountedLog unwritten("so copies made in this project from now on");
+  g_tests.check(project.refresh().ok &&
+                    (project.record("assets/kit/coin.png") != nullptr) &&
+                    (unread.count.lines == 1) && (unwritten.count.lines == 1),
+                "a project whose record can neither be read nor written is "
+                "taken in, with a word on each");
+  named.forget();
+  g_tests.check(project.refresh().ok && fs::is_regular_file(named.record, ec) &&
+                    (unread.count.lines == 1) && (unwritten.count.lines == 1),
+                "and what is known is kept as soon as it can be");
+}
+
 void test_failures_are_named_up_to_a_limit() {
   const Project project{};
   bool written = project.catalog != nullptr;
@@ -600,6 +748,10 @@ int main() {
   test_a_document_names_what_arrives_later();
   test_a_deleted_document_names_nothing();
   test_a_cook_says_what_its_documents_name();
+  test_copies_get_their_own_identities();
+  test_the_next_session_tells_copies();
+  test_copies_nobody_can_tell();
+  test_a_record_that_cannot_be_kept();
   test_failures_are_named_up_to_a_limit();
   test_nothing_without_a_project();
   engine::core::shutdown_vfs();

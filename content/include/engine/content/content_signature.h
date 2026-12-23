@@ -10,6 +10,8 @@
 
 namespace engine::content {
 
+struct WalkedPath;
+
 /// A number for every file and folder below `osRoot` by its path, and a
 /// file's by its size and the time it was last written too. It is the same
 /// number while none of that changes, in whatever order the file system
@@ -25,6 +27,10 @@ std::optional<std::uint64_t> content_signature(const char *osRoot) noexcept;
 /// after that without another walk.
 std::uint64_t content_signature_part(const char *osRoot,
                                      const char *relative) noexcept;
+
+/// What the file or folder that a walk of a root is at adds to
+/// content_signature of it.
+std::uint64_t content_signature_part(const WalkedPath &path) noexcept;
 
 /// The number of the file at `osPath` alone, by its name, its size and the
 /// time it was last written. A path where no file is has one too, the same

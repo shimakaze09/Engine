@@ -42,9 +42,7 @@ std::optional<std::uint64_t> content_signature(const char *osRoot) noexcept {
         if (is_hidden_content_path(path.relative.c_str())) {
           return false;
         }
-        const char *name = path.relative.c_str();
-        sum +=
-            path.folder ? core::fnv1a_64(name) : signature_of(name, path.entry);
+        sum += content_signature_part(path);
         return true;
       });
   return read_no_root(unread) ? std::nullopt
@@ -60,6 +58,12 @@ std::uint64_t content_signature_part(const char *osRoot,
   return signature_of(relative,
                       std::filesystem::directory_entry(
                           std::filesystem::path(osRoot) / relative, ec));
+}
+
+std::uint64_t content_signature_part(const WalkedPath &path) noexcept {
+  const char *relative = path.relative.c_str();
+  return path.folder ? core::fnv1a_64(relative)
+                     : signature_of(relative, path.entry);
 }
 
 std::uint64_t file_signature(const char *osPath) noexcept {

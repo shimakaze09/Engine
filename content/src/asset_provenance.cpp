@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -53,6 +54,8 @@ struct StampPlace final {
 
 /// The outputs one stamp lists, among an index's entries.
 struct StampedSet final {
+  /// The folder the stamp is in, by its path from the root; "" for the root.
+  std::string folder{};
   /// The asset the output is that the stamp is beside; nil for none.
   AssetRef primary{};
   std::size_t first = 0U;
@@ -207,6 +210,7 @@ bool read_stamp(const std::filesystem::path &stampPath,
   const std::string output = stampPath.stem().string();
   const StampedNames names(stampPath.parent_path() / output,
                            std::string_view(text.data(), size));
+  out->folder = folder.generic_string();
   out->first = index->entries.size();
   out->renamed = names.renamed();
   for (const StampedAsset &asset : read_assets(text.data(), size)) {
@@ -247,29 +251,105 @@ void reset_index(ProvenanceIndex *index) noexcept {
   index->unread.clear();
 }
 
-/// Drops the outputs of every renamed set, of `sets` in the order they were
-/// read, whose asset has a set under the names its cook gave it: that one is
-/// the asset's, and the other a copy. A source cooked a second time by hand
-/// has two sets, each of assets of its own.
-void drop_copies(ProvenanceIndex *index, const std::vector<StampedSet> &sets) {
-  std::vector<AssetRef> cooked{};
+/// The identities of the models in the folders of a root, by their sidecars.
+/// Each folder is looked at once.
+class FolderModels final {
+public:
+  explicit FolderModels(const IndexRoot &root) noexcept : m_root(root) {}
+
+  /// Whether the source of the identity `guid` lies in `folder` itself.
+  bool holds(const std::string &folder, const AssetGuid &guid) {
+    const auto [at, added] = m_models.try_emplace(folder);
+    if (added) {
+      at->second = models_in(folder);
+    }
+    return std::any_of(
+        at->second.begin(), at->second.end(),
+        [&guid](const AssetGuid &model) { return model == guid; });
+  }
+
+private:
+  std::vector<AssetGuid> models_in(const std::string &folder) const {
+    const std::string prefix = folder.empty() ? folder : (folder + "/");
+    std::vector<AssetGuid> models{};
+    for (auto file =
+             std::lower_bound(m_root.files.begin(), m_root.files.end(), prefix);
+         (file != m_root.files.end()) && file->starts_with(prefix); ++file) {
+      const AssetClassification type = classify_asset_path(file->c_str());
+      if (type.source && (type.tag == AssetTypeTag::Mesh) &&
+          (file->find('/', prefix.size()) == std::string::npos)) {
+        models.push_back(
+            asset_sidecar_guid((m_root.path / *file).string().c_str()));
+      }
+    }
+    return models;
+  }
+
+  const IndexRoot &m_root;
+  std::map<std::string, std::vector<AssetGuid>> m_models{};
+};
+
+/// Moves the sets of `same` that `owns` accepts to its front and takes the
+/// others off, onto `copies`; leaves it as it is when there are none it does.
+template <typename Owns>
+void split_off_copies(std::vector<const StampedSet *> *same,
+                      std::vector<const StampedSet *> *copies,
+                      const Owns &owns) {
+  const auto rest = std::stable_partition(same->begin(), same->end(), owns);
+  if (rest != same->begin()) {
+    copies->insert(copies->end(), rest, same->end());
+    same->erase(rest, same->end());
+  }
+}
+
+/// Those of `sets` that are copies of another (build_provenance_index). A
+/// source cooked a second time by hand has two sets, each of assets of its own.
+std::vector<const StampedSet *>
+find_copies(const IndexRoot &root, const std::vector<StampedSet> &sets) {
+  std::vector<const StampedSet *> ordered{};
   for (const StampedSet &set : sets) {
-    if (!set.renamed) {
-      cooked.push_back(set.primary);
+    if (asset_ref_is_valid(set.primary)) {
+      ordered.push_back(&set);
     }
   }
-  if (cooked.size() == sets.size()) {
-    return;
-  }
-  std::sort(cooked.begin(), cooked.end(), asset_ref_precedes);
-  for (auto set = sets.rbegin(); set != sets.rend(); ++set) {
-    if (set->renamed && std::binary_search(cooked.begin(), cooked.end(),
-                                           set->primary, asset_ref_precedes)) {
-      const auto first =
-          index->entries.begin() + static_cast<std::ptrdiff_t>(set->first);
-      index->entries.erase(first,
-                           first + static_cast<std::ptrdiff_t>(set->count));
+  std::stable_sort(ordered.begin(), ordered.end(),
+                   [](const StampedSet *a, const StampedSet *b) {
+                     return asset_ref_precedes(a->primary, b->primary);
+                   });
+  FolderModels models(root);
+  std::vector<const StampedSet *> copies{};
+  for (auto first = ordered.begin(); first != ordered.end();) {
+    const auto last =
+        std::find_if(first, ordered.end(), [first](const StampedSet *set) {
+          return !(set->primary == (*first)->primary);
+        });
+    std::vector<const StampedSet *> same(first, last);
+    first = last;
+    if (same.size() > 1U) {
+      split_off_copies(&same, &copies, [&models](const StampedSet *set) {
+        return models.holds(set->folder, set->primary.guid);
+      });
+      split_off_copies(&same, &copies,
+                       [](const StampedSet *set) { return !set->renamed; });
     }
+  }
+  return copies;
+}
+
+/// Drops the outputs of the copies among `sets`, read from `root`.
+void drop_copies(ProvenanceIndex *index, const IndexRoot &root,
+                 const std::vector<StampedSet> &sets) {
+  std::vector<const StampedSet *> copies = find_copies(root, sets);
+  // The last first, so the places of the others still hold.
+  std::sort(copies.begin(), copies.end(),
+            [](const StampedSet *a, const StampedSet *b) {
+              return a->first > b->first;
+            });
+  for (const StampedSet *copy : copies) {
+    const auto first =
+        index->entries.begin() + static_cast<std::ptrdiff_t>(copy->first);
+    index->entries.erase(first,
+                         first + static_cast<std::ptrdiff_t>(copy->count));
   }
 }
 
@@ -425,10 +505,10 @@ bool build_provenance_index(const char *osRoot, const char *mountPrefix,
     if (read_stamp(root.path / stamp,
                    std::filesystem::path(stamp).parent_path(), root, out,
                    &set)) {
-      sets.push_back(set);
+      sets.push_back(std::move(set));
     }
   }
-  drop_copies(out, sets);
+  drop_copies(out, root, sets);
   finish_index(out);
   return !read_no_root(out->unread);
 }

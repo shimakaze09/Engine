@@ -1,15 +1,20 @@
 // Implements identification, declared in asset_identification.h: one walk
 // that sorts what it meets into folders, authored files and the sidecars
-// beside them, then a sidecar for each that has none and need not wait.
+// beside them, then an identity of its own for each copy, and a sidecar for
+// each that has none and need not wait.
 
 #include "engine/content/asset_identification.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <new>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_identity.h"
@@ -20,15 +25,21 @@
 #include "engine/content/content_signature.h"
 #include "engine/content/content_walk.h"
 #include "engine/content/cook_stamp_names.h"
+#include "engine/content/known_identities.h"
 #include "engine/core/file_read.h"
 #include "engine/core/json.h"
 #include "engine/core/vfs.h"
+
+#include "copied_identities.h"
 
 namespace engine::content {
 namespace {
 
 /// The largest cooked record the settings are read from.
 constexpr std::size_t kMaxCookedRecordBytes = 512U * 1024U;
+
+constexpr const char *kNoRandomNumbers =
+    "was given no identity: this machine has no source of random numbers";
 
 /// True for a path the sidecar scheme gives an identity to: the authored
 /// form of a type. A cooked or derived output is made again from its
@@ -128,13 +139,19 @@ bool recover_settings_from_cooked(const std::filesystem::path &source,
   return true;
 }
 
-/// What a walk met, each by its path from the root and each list in path
-/// order.
+/// A file or folder by its path from the root, and what it adds to the root's
+/// signature.
+struct FoundPath final {
+  std::string path{};
+  std::uint64_t signature = 0U;
+};
+
+/// What a walk met, each list in path order.
 struct Found final {
   /// What may need an identity.
-  std::vector<std::string> folders{};
-  std::vector<std::string> files{};
-  std::vector<std::string> sidecars{};
+  std::vector<FoundPath> folders{};
+  std::vector<FoundPath> files{};
+  std::vector<FoundPath> sidecars{};
   std::size_t skipped = 0U;
   UnreadFolders unread{};
 };
@@ -150,31 +167,52 @@ Found find_candidates(const std::filesystem::path &root) {
     if (is_hidden_content_path(path.relative.c_str())) {
       return false;
     }
+    const auto keep_in = [&path](std::vector<FoundPath> *list) {
+      list->push_back(FoundPath{path.relative, content_signature_part(path)});
+    };
     if (path.folder) {
-      found.folders.push_back(path.relative);
+      keep_in(&found.folders);
       return true;
     }
     if (is_asset_sidecar_path(path.relative.c_str())) {
-      found.sidecars.push_back(path.relative);
+      keep_in(&found.sidecars);
     }
     if (needs_identity(path.relative.c_str())) {
-      found.files.push_back(path.relative);
+      keep_in(&found.files);
     } else {
       ++found.skipped;
     }
     return true;
   });
-  std::sort(found.folders.begin(), found.folders.end());
-  std::sort(found.files.begin(), found.files.end());
-  std::sort(found.sidecars.begin(), found.sidecars.end());
+  for (std::vector<FoundPath> *list :
+       {&found.folders, &found.files, &found.sidecars}) {
+    std::sort(
+        list->begin(), list->end(),
+        [](const FoundPath &a, const FoundPath &b) { return a.path < b.path; });
+  }
   return found;
 }
 
-/// True when the walk found a sidecar beside the path `relative`.
+/// The path of the sidecar beside `relative`; "" when it is too long for one.
+std::string sidecar_path(const std::string &relative) {
+  char path[1024] = {};
+  static_cast<void>(asset_sidecar_path(relative.c_str(), path, sizeof(path)));
+  return path;
+}
+
+/// The sidecar the walk found beside the path `relative`; nullptr for none.
+const FoundPath *sidecar_of(const Found &found, const std::string &relative) {
+  const std::string path = sidecar_path(relative);
+  const auto at =
+      std::lower_bound(found.sidecars.begin(), found.sidecars.end(), path,
+                       [](const FoundPath &sidecar, const std::string &wanted) {
+                         return sidecar.path < wanted;
+                       });
+  return ((at != found.sidecars.end()) && (at->path == path)) ? &*at : nullptr;
+}
+
 bool has_sidecar(const Found &found, const std::string &relative) {
-  char sidecar[1024] = {};
-  return asset_sidecar_path(relative.c_str(), sidecar, sizeof(sidecar)) &&
-         holds(found.sidecars, sidecar);
+  return sidecar_of(found, relative) != nullptr;
 }
 
 /// The folder of `relative`; "" for one in the root.
@@ -191,18 +229,19 @@ std::vector<std::string> find_being_written(const std::filesystem::path &root,
                                             const Found &found) {
   std::vector<std::string> written{};
   std::vector<std::string> newFolders{};
-  for (const std::string &folder : found.folders) {
-    if (holds(newFolders, folder_of(folder)) || !has_sidecar(found, folder)) {
-      newFolders.push_back(folder);
+  for (const FoundPath &folder : found.folders) {
+    if (holds(newFolders, folder_of(folder.path)) ||
+        !has_sidecar(found, folder.path)) {
+      newFolders.push_back(folder.path);
     }
   }
-  for (const std::string &file : found.files) {
-    const std::string folder = folder_of(file);
-    if ((has_sidecar(found, file) && !holds(newFolders, folder)) ||
-        !core::os_file_is_being_written((root / file).string().c_str())) {
+  for (const FoundPath &file : found.files) {
+    const std::string folder = folder_of(file.path);
+    if ((has_sidecar(found, file.path) && !holds(newFolders, folder)) ||
+        !core::os_file_is_being_written((root / file.path).string().c_str())) {
       continue;
     }
-    written.push_back(file);
+    written.push_back(file.path);
     for (std::string in = folder; !in.empty(); in = folder_of(in)) {
       written.push_back(in);
     }
@@ -211,8 +250,9 @@ std::vector<std::string> find_being_written(const std::filesystem::path &root,
   return written;
 }
 
-/// Why no sidecar was written for a path; nullptr when one is there now.
-const char *identify(const std::string &osPath, bool folder,
+/// Why no sidecar was written for a path; nullptr when one is there now, whose
+/// identity goes into `given` when it is new.
+const char *identify(const std::string &osPath, bool folder, AssetGuid *given,
                      Identification *result) noexcept {
   AssetSidecar existing{};
   switch (read_asset_sidecar(osPath.c_str(), &existing)) {
@@ -229,8 +269,7 @@ const char *identify(const std::string &osPath, bool folder,
   AssetSidecar sidecar{};
   sidecar.guid = generate_asset_guid();
   if (!asset_guid_is_valid(sidecar.guid)) {
-    return "was given no identity: this machine has no source of random "
-           "numbers";
+    return kNoRandomNumbers;
   }
   sidecar.folder = folder;
   sidecar.hasMeshImport =
@@ -240,6 +279,7 @@ const char *identify(const std::string &osPath, bool folder,
   switch (create_asset_sidecar(osPath.c_str(), sidecar)) {
   case SidecarCreateResult::Created:
     ++result->created;
+    *given = sidecar.guid;
     return nullptr;
   case SidecarCreateResult::AlreadyThere:
     ++result->alreadyIdentified;
@@ -248,24 +288,6 @@ const char *identify(const std::string &osPath, bool folder,
     break;
   }
   return "was given no identity: its sidecar could not be written";
-}
-
-/// identify() for the path `relative` below `root`, counting what a sidecar
-/// it wrote adds to the root's signature, and listing a failure.
-void identify_below(const std::filesystem::path &root,
-                    const std::string &relative, bool folder,
-                    Identification *result) {
-  std::string osPath = (root / relative).string();
-  const std::size_t createdBefore = result->created;
-  const char *why = identify(osPath, folder, result);
-  char sidecar[1024] = {};
-  if ((result->created != createdBefore) &&
-      asset_sidecar_path(relative.c_str(), sidecar, sizeof(sidecar))) {
-    result->signature += content_signature_part(root.string().c_str(), sidecar);
-  }
-  if (why != nullptr) {
-    result->failures.push_back(IdentificationFailure{std::move(osPath), why});
-  }
 }
 
 /// The folders either walk could not read, by OS path, each once.
@@ -283,63 +305,219 @@ std::vector<std::string> unread_folders(const std::filesystem::path &root,
   return paths;
 }
 
-} // namespace
-
-Identification identify_assets(const char *osRoot,
-                               ExistingSidecars existing) noexcept {
+/// One identify_assets.
+struct Run final {
+  std::filesystem::path root{};
+  ExistingSidecars existing = ExistingSidecars::Trust;
+  Found found{};
+  /// What find_being_written found.
+  std::vector<std::string> beingWritten{};
+  ProvenanceIndex cooked{};
+  /// What the sidecars hold, for a caller that keeps it.
+  KnownIdentities now{};
   Identification result{};
-  if ((osRoot == nullptr) || (osRoot[0] == '\0')) {
-    return result;
+};
+
+/// What the sidecar beside `relative` adds to the root's signature as it is
+/// now.
+std::uint64_t signature_beside(const Run &run, const std::string &relative) {
+  return content_signature_part(run.root.string().c_str(),
+                                sidecar_path(relative).c_str());
+}
+
+/// identify() for what was found, keeping what a sidecar it wrote holds and
+/// adds to the root's signature, and listing a failure.
+void identify_below(Run *run, const FoundPath &found, bool folder) {
+  std::string osPath = (run->root / found.path).string();
+  AssetGuid given{};
+  const char *why = identify(osPath, folder, &given, &run->result);
+  if (asset_guid_is_valid(given)) {
+    const std::uint64_t sidecar = signature_beside(*run, found.path);
+    run->result.signature += sidecar;
+    run->now.push_back(
+        KnownIdentity{found.path, given, found.signature + sidecar});
   }
-  const std::filesystem::path root(osRoot);
-  const Found found = find_candidates(root);
-  const std::vector<std::string> beingWritten = find_being_written(root, found);
+  if (why != nullptr) {
+    run->result.failures.push_back(
+        IdentificationFailure{std::move(osPath), why});
+  }
+}
+
+/// What the sidecars below a root hold, and what they held the last time where
+/// they cannot be looked at now; each in the order of its paths.
+struct HeldIdentities final {
+  KnownIdentities present{};
+  KnownIdentities unread{};
+};
+
+/// Reads the identities of what the walk met, from `known` where neither it
+/// nor its sidecar has changed since.
+HeldIdentities read_identities(const Run &run, const KnownIdentities &known) {
+  HeldIdentities held{};
+  const auto read = [&run, &known, &held](const FoundPath &found) {
+    const FoundPath *sidecar = sidecar_of(run.found, found.path);
+    if ((sidecar == nullptr) ||
+        is_in_unread_folder(run.found.unread, found.path)) {
+      return;
+    }
+    const std::uint64_t signature = found.signature + sidecar->signature;
+    const KnownIdentity *was = find_known_identity(known, found.path);
+    if ((was != nullptr) && (was->signature == signature)) {
+      held.present.push_back(*was);
+      return;
+    }
+    const AssetGuid guid =
+        asset_sidecar_guid((run.root / found.path).string().c_str());
+    if (asset_guid_is_valid(guid)) {
+      held.present.push_back(KnownIdentity{found.path, guid, signature});
+    } else if (was != nullptr) {
+      held.unread.push_back(*was);
+    }
+  };
+  std::for_each(run.found.folders.begin(), run.found.folders.end(), read);
+  std::for_each(run.found.files.begin(), run.found.files.end(), read);
+  std::copy_if(known.begin(), known.end(), std::back_inserter(held.unread),
+               [&run](const KnownIdentity &was) {
+                 return is_in_unread_folder(run.found.unread, was.path);
+               });
+  sort_known_identities(&held.present);
+  sort_known_identities(&held.unread);
+  return held;
+}
+
+/// Gives `copy` an identity of its own in the place of `held`, the one its
+/// sidecar came with. False, listing why, when that could not be written.
+bool give_own_identity(Run *run, const CopiedIdentity &copy,
+                       KnownIdentity *held) {
+  std::string osPath = (run->root / copy.path).string();
+  const std::uint64_t before = signature_beside(*run, copy.path);
+  const AssetGuid own =
+      asset_guid_is_valid(copy.former) ? copy.former : generate_asset_guid();
+  if (!asset_guid_is_valid(own) ||
+      !replace_asset_sidecar_guid(osPath.c_str(), own)) {
+    run->result.failures.push_back(IdentificationFailure{
+        std::move(osPath),
+        asset_guid_is_valid(own)
+            ? "has the identity of what it was copied of: its sidecar could "
+              "not be written"
+            : kNoRandomNumbers});
+    return false;
+  }
+  const std::uint64_t change = signature_beside(*run, copy.path) - before;
+  run->result.signature += change;
+  held->guid = own;
+  held->signature += change;
+  run->result.copies.push_back(IdentifiedCopy{copy.path, copy.original});
+  return true;
+}
+
+/// Gives each copy an identity of its own, and keeps what the sidecars hold
+/// then. Of one that still has another's, what its path had before is kept, so
+/// the next time finds it a copy again.
+void part_copies(Run *run, const KnownIdentities &known) {
+  HeldIdentities held = read_identities(*run, known);
+  CopiedIdentities told =
+      find_copied_identities(known, held.present, held.unread);
+  std::vector<std::string> left = std::move(told.untold);
+  for (const CopiedIdentity &copy : told.copies) {
+    const std::ptrdiff_t at =
+        find_known_identity(held.present, copy.path) - held.present.data();
+    const bool waits = holds(run->beingWritten, copy.path);
+    run->result.beingWritten += waits ? 1U : 0U;
+    if (waits || !give_own_identity(run, copy, held.present.data() + at)) {
+      left.push_back(copy.path);
+    }
+  }
+  std::sort(left.begin(), left.end());
+  for (const KnownIdentity &identity : held.present) {
+    const KnownIdentity *kept = holds(left, identity.path)
+                                    ? find_known_identity(known, identity.path)
+                                    : &identity;
+    if (kept != nullptr) {
+      run->now.push_back(*kept);
+    }
+  }
+  run->now.insert(run->now.end(), held.unread.begin(), held.unread.end());
+}
+
+/// Gives what was found an identity unless it has one, waits, or is where not
+/// everything could be read.
+void give(Run *run, const FoundPath &found, bool folder) {
+  if (is_in_unread_folder(run->found.unread, found.path) ||
+      is_in_unread_folder(run->cooked.unread, found.path)) {
+    return;
+  }
+  const bool identified = has_sidecar(run->found, found.path);
+  if (identified && (run->existing == ExistingSidecars::Trust)) {
+    ++run->result.alreadyIdentified;
+  } else if (!identified && holds(run->beingWritten, found.path)) {
+    ++run->result.beingWritten;
+  } else {
+    identify_below(run, found, folder);
+  }
+}
+
+/// give() for a file, unless a cook made it or may have.
+void give_file(Run *run, const FoundPath &file) {
   // A file a cook stamp names, such as a model prefab, is that cook's
   // output: its identity is the stamp's, and a sidecar would give it a
   // second one. The stamp lies in the output's own folder or above it.
-  ProvenanceIndex cooked{};
-  result.walked = build_provenance_index(osRoot, "", &cooked) &&
-                  !read_no_root(found.unread);
-  result.unread = unread_folders(root, found.unread, cooked.unread);
-  result.skipped = found.skipped;
-  const auto give = [&](const std::string &relative, bool folder) {
-    if (is_in_unread_folder(found.unread, relative) ||
-        is_in_unread_folder(cooked.unread, relative)) {
-      return;
-    }
-    const bool identified = has_sidecar(found, relative);
-    if (identified && (existing == ExistingSidecars::Trust)) {
-      ++result.alreadyIdentified;
-    } else if (!identified && holds(beingWritten, relative)) {
-      ++result.beingWritten;
-    } else {
-      identify_below(root, relative, folder, &result);
-    }
-  };
-  for (const std::string &folder : found.folders) {
-    give(folder, true);
+  if (find_provenance_entry(run->cooked, file.path.c_str()) != nullptr) {
+    ++run->result.skipped;
+    return;
   }
-  for (const std::string &file : found.files) {
-    if (find_provenance_entry(cooked, file.c_str()) != nullptr) {
-      ++result.skipped;
-      continue;
-    }
-    const DocumentMaker maker =
-        has_sidecar(found, file) ? DocumentMaker::Author
-                                 : document_maker(cooked, osRoot, file.c_str());
-    switch (maker) {
-    case DocumentMaker::Author:
-      give(file, false);
-      break;
-    case DocumentMaker::UnfinishedCook:
-      ++result.awaitingCook;
-      break;
-    case DocumentMaker::FormerCook:
-      ++result.formerCook;
-      break;
-    }
+  const DocumentMaker maker =
+      has_sidecar(run->found, file.path)
+          ? DocumentMaker::Author
+          : document_maker(run->cooked, run->root.string().c_str(),
+                           file.path.c_str());
+  switch (maker) {
+  case DocumentMaker::Author:
+    give(run, file, false);
+    break;
+  case DocumentMaker::UnfinishedCook:
+    ++run->result.awaitingCook;
+    break;
+  case DocumentMaker::FormerCook:
+    ++run->result.formerCook;
+    break;
   }
-  return result;
+}
+
+} // namespace
+
+Identification identify_assets(const char *osRoot, ExistingSidecars existing,
+                               KnownIdentities *known) noexcept {
+  if ((osRoot == nullptr) || (osRoot[0] == '\0')) {
+    return {};
+  }
+  Run run{};
+  run.root = osRoot;
+  run.existing = existing;
+  run.found = find_candidates(run.root);
+  run.beingWritten = find_being_written(run.root, run.found);
+  const bool rootRead = !read_no_root(run.found.unread);
+  // The copies first: a stamp copied with a model is told from the model's own
+  // by the identity of the model beside it.
+  if ((known != nullptr) && rootRead) {
+    part_copies(&run, *known);
+  }
+  run.result.walked =
+      build_provenance_index(osRoot, "", &run.cooked) && rootRead;
+  run.result.unread =
+      unread_folders(run.root, run.found.unread, run.cooked.unread);
+  run.result.skipped = run.found.skipped;
+  for (const FoundPath &folder : run.found.folders) {
+    give(&run, folder, true);
+  }
+  for (const FoundPath &file : run.found.files) {
+    give_file(&run, file);
+  }
+  if ((known != nullptr) && run.result.walked) {
+    sort_known_identities(&run.now);
+    *known = std::move(run.now);
+  }
+  return std::move(run.result);
 }
 
 } // namespace engine::content

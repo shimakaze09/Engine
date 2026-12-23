@@ -1,7 +1,7 @@
 // Declares how the open project's asset folder is taken in while its author
 // works: the import of files copied, moved or renamed there with another
-// program. Opening the project gives every file and folder without an
-// identity one before the folder is catalogued; a refresh does so again, and
+// program. Opening the project gives every file and folder without an identity
+// of its own one before the folder is catalogued; a refresh does so again, and
 // brings the catalog, what was loaded and the index of references up to date
 // with the files; taking in a cook does it for the files that made. Only the
 // editor does any of this: the player, a build and engine_validate take a
@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 #include "engine/content/asset_identification.h"
 #include "engine/runtime/asset_relocation.h"
@@ -33,7 +34,11 @@ namespace engine::runtime {
 struct AssetRefreshReport final {
   /// Files and folders given an identity.
   std::size_t identified = 0U;
-  /// Those that should have one and were given none, as the log says.
+  /// Copies that came with the identity of what they were copied of and were
+  /// given one of their own, by virtual path.
+  std::vector<content::IdentifiedCopy> copies{};
+  /// Those that should have one of their own and were given none, as the log
+  /// says.
   std::size_t failed = 0U;
   /// Materials and prefabs that wait for the first cook of the model they
   /// are named after (content::Identification::awaitingCook).
@@ -50,8 +55,8 @@ struct AssetRefreshReport final {
   std::size_t moved = 0U;
   /// Known assets whose record took the identity their file has now.
   std::size_t reidentified = 0U;
-  /// What the sidecars it wrote add to the asset folder's signature
-  /// (content::content_signature).
+  /// What the sidecars it wrote and changed add to the asset folder's
+  /// signature (content::content_signature).
   std::uint64_t signature = 0U;
   /// False without a project, and when its asset folder itself could not be
   /// read.
@@ -64,13 +69,17 @@ struct AssetRefreshReport final {
 /// it returns.
 using AssetMovedCallback = void (*)(const AssetMove &move, void *userData);
 
-/// Gives every file and folder below `assetRoot`, the project's asset
-/// folder, an identity when it should have one and has none
-/// (content::identify_assets). Logs how many it gave when it gave any, and
-/// what it could not give one, by path. A sidecar that will not read, and a
-/// folder that will not, is left to the walk that catalogues the folder next,
-/// which names either. Reads and writes files; main thread.
-content::Identification identify_project_assets(const char *assetRoot) noexcept;
+/// Gives every file and folder of the project's asset folder, `config`'s, an
+/// identity of its own when it should have one and has none, or has that of
+/// what it was copied of (content::identify_assets). Which identity each has is
+/// kept from one time to the next, and from one session to the next, in the
+/// project's per-user folder (core::project_data_dir); while no project is
+/// named, no copy is told from its original. Logs how many it gave when it gave
+/// any, and what it could not give one, by path. A sidecar that will not read,
+/// and a folder that will not, is left to the walk that catalogues the folder
+/// next, which names either. Reads and writes files; main thread.
+content::Identification
+identify_project_assets(const EngineConfig &config) noexcept;
 
 /// Takes in what changed in the asset folder `config` names since it was
 /// last catalogued into `catalog`: identities for what has none

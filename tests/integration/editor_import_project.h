@@ -24,6 +24,7 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
+#include "engine/core/project_data.h"
 #include "engine/editor/editor.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_asset_service.h"
@@ -148,6 +149,26 @@ inline engine::content::AssetId mesh_id(const char *relative) {
 
 inline bool mesh_is_referable(const char *relative) {
   return mesh_id(relative) != 0U;
+}
+
+/// Removes what the editor keeps of which identity each of the project's files
+/// had, so a copy made since it last looked is told from its original by
+/// nothing, as one made on another machine. False when it is still there. The
+/// project need not be open.
+inline bool forget_identities() {
+  const bool open = engine::core::project_data_named();
+  char folder[1024] = {};
+  std::error_code ec{};
+  const bool found = (open || engine::core::set_project_data_root(g_project)) &&
+                     engine::core::project_data_dir(folder, sizeof(folder));
+  const fs::path record = fs::path(folder) / "asset_identities.txt";
+  if (found) {
+    fs::remove(record, ec);
+  }
+  if (!open) {
+    engine::core::clear_project_data_root();
+  }
+  return found && !fs::exists(record, ec);
 }
 
 /// The Assets panel's row for the file at `relative`, or nullptr.

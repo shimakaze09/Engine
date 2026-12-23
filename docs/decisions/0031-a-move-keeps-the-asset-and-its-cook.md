@@ -140,10 +140,12 @@ from its source's.
   file had already changed outside the editor.
 - **Copy, then remove.** Every file is written at the destination through
   an atomic write before any origin is removed, stamps first and sidecars
-  last, so a failure or an interruption leaves at worst two copies, which
-  the catalog reports as a duplicate identity, and never loses one. An
-  origin saved after it was copied stays too, since only it holds what
-  was saved, and the move names it.
+  last, so a failure or an interruption leaves at worst two copies, and
+  never loses one. The editor gives the one at the new place an identity of
+  its own when it next takes the folder in, and where it knows neither, the
+  catalog reports that they share one (decision 0030). An origin saved
+  after it was copied stays too, since only it holds what was saved, and
+  the move names it.
 
 ## Consequences
 

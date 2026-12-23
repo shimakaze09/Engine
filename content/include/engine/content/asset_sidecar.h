@@ -100,6 +100,10 @@ bool is_asset_sidecar_path(const char *path) noexcept;
 SidecarReadResult read_asset_sidecar(const char *assetOsPath,
                                      AssetSidecar *out) noexcept;
 
+/// The identity in the sidecar beside `assetOsPath`; nil when there is none,
+/// and when it does not read, of which only read_asset_sidecar says why.
+AssetGuid asset_sidecar_guid(const char *assetOsPath) noexcept;
+
 /// Writes the sidecar beside `assetOsPath` through a staged atomic
 /// replacement, so an interrupted write leaves the previous identity
 /// intact rather than a truncated file. Refuses a nil guid: a sidecar
@@ -128,5 +132,16 @@ enum class SidecarCreateResult : std::uint8_t {
 /// only from an import.
 SidecarCreateResult create_asset_sidecar(const char *assetOsPath,
                                          const AssetSidecar &sidecar) noexcept;
+
+/// Puts the identity `guid` in the place of the one in the sidecar beside
+/// `assetOsPath`, through a staged atomic replacement, and keeps every other
+/// byte of it. False, with the sidecar as it was, for a nil guid, a sidecar
+/// that does not read, and one that cannot be written, which is logged.
+///
+/// Call it only from an import, for a copy that came with the sidecar of what
+/// it was copied of: whatever refers to the identity it had no longer finds it
+/// here.
+bool replace_asset_sidecar_guid(const char *assetOsPath,
+                                const AssetGuid &guid) noexcept;
 
 } // namespace engine::content
