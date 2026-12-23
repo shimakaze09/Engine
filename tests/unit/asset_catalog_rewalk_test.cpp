@@ -8,10 +8,10 @@
 // another asset has it; the record of a file that is gone stays, and so does
 // another mount's; a folder that cannot be read hides no other; and an
 // unchanged mount leaves the catalog as it was. What a cook makes is identified
-// the same way. What waits for its model's cook is no error, nor is a file that
-// came once the others had their identities; what a cook made that no stamp
-// lists any more is. Models renamed with what they were cooked to are
-// asset_catalog_renamed_cook_test.cpp's.
+// the same way. What waits for its model's cook is no error and no news, nor is
+// a file that came once the others had their identities an error; what a cook
+// made that no stamp lists any more is. Models renamed with what they were
+// cooked to are asset_catalog_renamed_cook_test.cpp's.
 
 #include <algorithm>
 #include <cstdio>
@@ -439,6 +439,7 @@ void test_a_document_awaiting_its_cook_is_no_error() {
                     (log.errors == 0),
                 "documents an unfinished cook may have made wait for it, and "
                 "are no error");
+  g_tests.check(log.told == 0, "nor news, since the cook will tell");
   const ct::AssetId prefab =
       ct::asset_id_for_path(mount.store.get(), "kit/hero.prefab");
   if (!write_stamp(mount.root / "hero.prefab", hero)) {
@@ -572,12 +573,14 @@ void test_a_cook_identifies_the_record_of_its_output() {
     return;
   }
   const ct::AssetGuid crate = identify(source);
+  const ErrorCount said{};
   const ct::MountRegistration unstamped = mount.walk();
   const ct::AssetId id =
       ct::asset_id_for_path(mount.store.get(), "kit/crate.mesh");
   g_tests.check((unstamped.awaitingIdentity == 1U) &&
                     (unstamped.unidentified == 0U) && write_stamp(mesh, crate),
                 "a mesh no stamp names waits for the cook of its model");
+  g_tests.check(said.told == 0, "without a word to the author");
   const ct::MountRegistration cook =
       ct::register_cook_outputs(mount.store.get(), kPrefix, g_root,
                                 (mesh.string() + ".cookstamp").c_str());

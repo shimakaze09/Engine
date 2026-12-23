@@ -13,8 +13,10 @@ engine_add_module_library(engine_content
     src/asset_sidecar.cpp
     src/content_signature.cpp
     src/cook_stamp_names.cpp
+    src/copied_identities.cpp
     src/document_mark.cpp
     src/import_settings_resolve.cpp
+    src/known_identities.cpp
     src/project_document.cpp
     src/project_layers.cpp
     src/asset_request_queue.cpp

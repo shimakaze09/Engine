@@ -781,7 +781,11 @@ content folder, which passes over a folder in it that cannot be read and says
 which: `engine_unit_content_walk`; `asset_identification.h` gives each new file
 and folder its `.meta`, for the editor and `asset_packer --init-meta` alike, but
 for one still being written or made by a cook:
-`engine_unit_asset_identification`; whether a file no cook stamp lists is its
+`engine_unit_asset_identification`; and, for the editor, another identity to
+each copy that came with the `.meta` of its original, told from that by the
+record of what each path held the last time, `known_identities.h`:
+`engine_unit_asset_identification_copies`, `engine_unit_copied_identities`,
+`engine_unit_known_identities`; whether a file no cook stamp lists is its
 author's, or that of a cook which has not finished or whose stamp is gone, is
 one rule, `document_maker` in `asset_provenance.h`:
 `engine_unit_asset_provenance`; a cook renamed by hand with its model still
@@ -1407,7 +1411,9 @@ gone while documents use it is named once, when no import is left that could
 make it again;
 `editor_cook_output.h`: a cook writes to what its source was cooked to before,
 and never over another source's; `asset_refresh` and `asset_import_status` for
-an agent: `engine_integration_editor_asset_import`; what is open, selected or
+an agent: `engine_integration_editor_asset_import`; what is copied together with
+its `.meta` becomes an asset of its own, with a cook of its own:
+`engine_integration_editor_asset_copies`; what is open, selected or
 listed follows a file that moved, and a Save finds it even before the editor has
 looked: `engine_integration_editor_outside_move`), the
 Inspector's face for a selected asset or folder

@@ -6,12 +6,16 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "engine/content/asset_catalog.h"
 #include "engine/content/asset_provenance.h"
 #include "engine/content/asset_references.h"
+#include "engine/content/known_identities.h"
+#include "engine/core/atomic_file.h"
 #include "engine/core/logging.h"
+#include "engine/core/project_data.h"
 #include "engine/engine_config.h"
 #include "engine/renderer/shader_system.h"
 
@@ -25,9 +29,55 @@ constexpr const char *kChannel = "assets";
 /// cannot be written to fails for every file in it.
 constexpr std::size_t kMaxNamedFailures = 16U;
 
+/// Where the project keeps which identity each of its files and folders had
+/// when it was last taken in, below its per-user folder.
+constexpr const char *kIdentitiesFile = "asset_identities.txt";
+
+/// Identification with what is known of the project's identities, which it
+/// keeps for the next time when they changed.
+content::Identification identify_with_record(const char *assetRoot,
+                                             const std::string &folder) {
+  const std::string path = folder + "/" + kIdentitiesFile;
+  const content::KnownIdentities before =
+      content::read_known_identities(path.c_str());
+  content::KnownIdentities known = before;
+  content::Identification result = content::identify_assets(
+      assetRoot, content::ExistingSidecars::Trust, &known);
+  if ((known != before) &&
+      (!core::create_directories_durably(folder.c_str()) ||
+       !content::write_known_identities(path.c_str(), known))) {
+    core::log_path_diagnostic(
+        core::LogLevel::Warning, kChannel, path.c_str(),
+        "could not be written, so copies made in this project from now on may "
+        "not be told from their originals");
+  }
+  return result;
+}
+
+/// `copy` by its virtual paths in the project that `config` mounts.
+content::IdentifiedCopy mounted(const content::IdentifiedCopy &copy,
+                                const EngineConfig &config) {
+  const std::string mount = std::string(config.assetMount) + "/";
+  return content::IdentifiedCopy{mount + copy.path, mount + copy.original};
+}
+
+/// Says that copies were given identities of their own, naming the first.
+void log_copies(const std::vector<content::IdentifiedCopy> &copies,
+                const EngineConfig &config) {
+  const content::IdentifiedCopy first = mounted(copies.front(), config);
+  std::string message =
+      "this copy of " + first.original + " has an identity of its own now";
+  if (copies.size() > 1U) {
+    message += " (" + std::to_string(copies.size()) + " copies in all)";
+  }
+  message += "; what uses the original still does";
+  core::log_path_diagnostic(core::LogLevel::Info, kChannel, first.path.c_str(),
+                            message.c_str());
+}
+
 /// Logs what identification did, silent when it had nothing to do.
 void log_identification(const content::Identification &result,
-                        const char *assetRoot) noexcept {
+                        const EngineConfig &config) {
   const std::size_t failed = result.failures.size();
   const std::size_t named = std::min(failed, kMaxNamedFailures);
   for (std::size_t i = 0U; i < named; ++i) {
@@ -40,8 +90,11 @@ void log_identification(const content::Identification &result,
     std::snprintf(message, sizeof(message),
                   "%zu more files or folders were given no identity",
                   failed - named);
-    core::log_path_diagnostic(core::LogLevel::Error, kChannel, assetRoot,
+    core::log_path_diagnostic(core::LogLevel::Error, kChannel, config.assetRoot,
                               message);
+  }
+  if (!result.copies.empty()) {
+    log_copies(result.copies, config);
   }
   if (result.created > 0U) {
     std::snprintf(message, sizeof(message),
@@ -96,10 +149,15 @@ void follow_relocated(const content::AssetCatalog &catalog,
 } // namespace
 
 content::Identification
-identify_project_assets(const char *assetRoot) noexcept {
-  const content::Identification result =
-      content::identify_assets(assetRoot, content::ExistingSidecars::Trust);
-  log_identification(result, assetRoot);
+identify_project_assets(const EngineConfig &config) noexcept {
+  char folder[1024] = {};
+  content::Identification result =
+      (core::project_data_named() &&
+       core::project_data_dir(folder, sizeof(folder)))
+          ? identify_with_record(config.assetRoot, folder)
+          : content::identify_assets(config.assetRoot,
+                                     content::ExistingSidecars::Trust);
+  log_identification(result, config);
   return result;
 }
 
@@ -113,9 +171,11 @@ AssetRefreshReport refresh_project_assets(content::AssetCatalog *catalog,
       (config.assetRoot[0] == '\0')) {
     return report;
   }
-  const content::Identification identified =
-      identify_project_assets(config.assetRoot);
+  const content::Identification identified = identify_project_assets(config);
   report.identified = identified.created;
+  for (const content::IdentifiedCopy &copy : identified.copies) {
+    report.copies.push_back(mounted(copy, config));
+  }
   report.failed = identified.failures.size();
   report.awaitingCook = identified.awaitingCook;
   report.beingWritten = identified.beingWritten;

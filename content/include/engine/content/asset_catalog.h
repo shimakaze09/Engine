@@ -333,8 +333,8 @@ struct MountRegistration final {
   std::size_t unidentified = 0U;
   /// Registered files that have none yet and are about to get one: those a
   /// cook that has not finished may have made (DocumentMaker::UnfinishedCook
-  /// in asset_provenance.h), each named as news rather than as an error, and
-  /// those with no sidecar in a mount whose files were just given theirs
+  /// in asset_provenance.h), each named in a Trace line, and those with no
+  /// sidecar in a mount whose files were just given theirs
   /// (MountWalk::identified).
   std::size_t awaitingIdentity = 0U;
   /// Registered files sharing a full AssetRef with another. Every path

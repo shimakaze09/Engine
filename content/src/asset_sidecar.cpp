@@ -103,10 +103,7 @@ void log_sidecar_problem(const char *path, const char *problem) noexcept {
   if (path == nullptr) {
     return; // the writer reading back what it replaces stays quiet
   }
-  char message[512] = {};
-  std::snprintf(message, sizeof(message), "asset sidecar: %s: %s", path,
-                problem);
-  core::log_message(core::LogLevel::Error, kLogChannel, message);
+  core::log_path_diagnostic(core::LogLevel::Error, kLogChannel, path, problem);
 }
 
 /// The import settings blocks a sidecar carries: an asset's one, of its
@@ -473,6 +470,49 @@ SidecarReadResult parse_sidecar(const char *path, ImportSettingsKind kind,
   return SidecarReadResult::Ok;
 }
 
+/// A sidecar read from disk. Its text is in a buffer that the next one loaded
+/// takes, static-sized rather than allocated: one is read for every asset in
+/// the project on the editor's cold scan.
+struct LoadedSidecar final {
+  char path[1024] = {};
+  const char *text = nullptr;
+  std::size_t size = 0U;
+  core::JsonParser parser{};
+  core::JsonReadTracker tracker{};
+};
+
+/// Reads the sidecar beside `assetOsPath` into `loaded` and what it says into
+/// `*out`. Only when `told` is what is wrong with it logged, and what this
+/// build does not read tracked.
+SidecarReadResult load_sidecar(const char *assetOsPath, bool told,
+                               LoadedSidecar *loaded,
+                               AssetSidecar *out) noexcept {
+  if (!asset_sidecar_path(assetOsPath, loaded->path, sizeof(loaded->path))) {
+    return SidecarReadResult::Malformed;
+  }
+  const char *const teller = told ? loaded->path : nullptr;
+  static char buffer[kMaxAssetSidecarBytes] = {};
+  switch (core::read_whole_file(loaded->path, buffer, sizeof(buffer),
+                                &loaded->size)) {
+  case core::FileReadResult::Ok:
+    break;
+  case core::FileReadResult::Absent:
+    return SidecarReadResult::Absent;
+  case core::FileReadResult::Unreadable:
+    log_sidecar_problem(teller, "exists but could not be read; the identity on "
+                                "disk is left untouched");
+    return SidecarReadResult::Unreadable;
+  case core::FileReadResult::TooLarge:
+    log_sidecar_problem(teller, "is larger than a sidecar can be; the identity "
+                                "on disk is left untouched");
+    return SidecarReadResult::Unreadable;
+  }
+  loaded->text = buffer;
+  return parse_sidecar(teller, settings_kind_of(assetOsPath), buffer,
+                       loaded->size, loaded->parser,
+                       told ? &loaded->tracker : nullptr, out);
+}
+
 } // namespace
 
 SidecarReadResult read_asset_sidecar(const char *assetOsPath,
@@ -480,38 +520,21 @@ SidecarReadResult read_asset_sidecar(const char *assetOsPath,
   if (out == nullptr) {
     return SidecarReadResult::Malformed;
   }
-  char path[1024] = {};
-  if (!asset_sidecar_path(assetOsPath, path, sizeof(path))) {
-    return SidecarReadResult::Malformed;
-  }
-
-  // The buffer is static-sized rather than allocated: this runs on the
-  // editor's cold scan over every asset in the project.
-  static char buffer[kMaxAssetSidecarBytes] = {};
-  std::size_t size = 0U;
-  switch (core::read_whole_file(path, buffer, sizeof(buffer), &size)) {
-  case core::FileReadResult::Ok:
-    break;
-  case core::FileReadResult::Absent:
-    return SidecarReadResult::Absent;
-  case core::FileReadResult::Unreadable:
-    log_sidecar_problem(path, "exists but could not be read; the identity on "
-                              "disk is left untouched");
-    return SidecarReadResult::Unreadable;
-  case core::FileReadResult::TooLarge:
-    log_sidecar_problem(path, "is larger than a sidecar can be; the identity "
-                              "on disk is left untouched");
-    return SidecarReadResult::Unreadable;
-  }
-
-  core::JsonParser parser{};
-  core::JsonReadTracker tracker{};
-  const SidecarReadResult result = parse_sidecar(
-      path, settings_kind_of(assetOsPath), buffer, size, parser, &tracker, out);
+  LoadedSidecar loaded{};
+  const SidecarReadResult result =
+      load_sidecar(assetOsPath, true, &loaded, out);
   if (result == SidecarReadResult::Ok) {
-    report_unknown_sidecar_keys(path, *parser.root(), tracker);
+    report_unknown_sidecar_keys(loaded.path, *loaded.parser.root(),
+                                loaded.tracker);
   }
   return result;
+}
+
+AssetGuid asset_sidecar_guid(const char *assetOsPath) noexcept {
+  LoadedSidecar loaded{};
+  AssetSidecar sidecar{};
+  static_cast<void>(load_sidecar(assetOsPath, false, &loaded, &sidecar));
+  return sidecar.guid;
 }
 
 namespace {
@@ -765,6 +788,36 @@ SidecarCreateResult create_asset_sidecar(const char *assetOsPath,
     return SidecarCreateResult::Failed;
   }
   return SidecarCreateResult::Created;
+}
+
+bool replace_asset_sidecar_guid(const char *assetOsPath,
+                                const AssetGuid &guid) noexcept {
+  LoadedSidecar loaded{};
+  AssetSidecar had{};
+  core::JsonValue field{};
+  const char *old = nullptr;
+  std::size_t oldLength = 0U;
+  char text[kAssetGuidTextLength + 1U] = {};
+  if (!asset_guid_is_valid(guid) ||
+      !format_asset_guid(guid, text, sizeof(text)) ||
+      (load_sidecar(assetOsPath, false, &loaded, &had) !=
+       SidecarReadResult::Ok) ||
+      !loaded.parser.get_object_field(*loaded.parser.root(), "guid", &field) ||
+      !loaded.parser.as_string(field, &old, &oldLength)) {
+    return false;
+  }
+  const std::size_t before = static_cast<std::size_t>(old - loaded.text);
+  const char *const rest = old + oldLength;
+  core::AtomicFileWriter writer{};
+  if (!writer.begin(loaded.path) || !writer.write(loaded.text, before) ||
+      !writer.write(text, kAssetGuidTextLength) ||
+      !writer.write(rest, loaded.size - before - oldLength) ||
+      !writer.commit()) {
+    log_sidecar_problem(loaded.path, "could not be written; the previous "
+                                     "identity is left as it was");
+    return false;
+  }
+  return true;
 }
 
 } // namespace engine::content

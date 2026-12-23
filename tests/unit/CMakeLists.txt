@@ -563,6 +563,29 @@ engine_add_test_executable(engine_unit_asset_identification
     engine_content
 )
 
+engine_add_test_executable(engine_unit_asset_identification_copies
+    SOURCES
+    asset_identification_copies_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_known_identities
+    SOURCES
+    known_identities_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_copied_identities
+    SOURCES
+    copied_identities_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/content/src
+    PRIVATE_DEPS
+    engine_content
+)
+
 engine_add_test_executable(engine_unit_content_signature
     SOURCES
     content_signature_test.cpp
@@ -608,6 +631,13 @@ engine_add_test_executable(engine_unit_asset_identity
 engine_add_test_executable(engine_unit_asset_sidecar
     SOURCES
     asset_sidecar_test.cpp
+    PRIVATE_DEPS
+    engine_content
+)
+
+engine_add_test_executable(engine_unit_asset_sidecar_guid
+    SOURCES
+    asset_sidecar_guid_test.cpp
     PRIVATE_DEPS
     engine_content
 )

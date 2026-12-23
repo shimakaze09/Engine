@@ -56,6 +56,8 @@ constexpr std::uint64_t kIndexShare = 20ULL;
 /// How many assets whose file is gone are named one by one; the rest are only
 /// counted, as when a folder that half the project uses was deleted.
 constexpr std::size_t kNamedMissing = 16U;
+/// How many copies given an identity of their own asset_refresh names.
+constexpr std::size_t kNamedCopies = 16U;
 
 bool scene_is_playing() noexcept {
   return editor_session().playState != PlayState::Stopped;
@@ -357,8 +359,9 @@ namespace {
 constexpr core::ConsoleCommandSpec kRefreshSpec{
     "asset_refresh",
     "Take in what was copied, moved, renamed or deleted in the project's asset "
-    "folder outside the editor, now, and name the assets that are gone and "
-    "still used; new sources are imported in the background",
+    "folder outside the editor, now, and name the copies that were given an "
+    "identity of their own and the assets that are gone and still used; new "
+    "sources are imported in the background",
     nullptr,
     0U,
     core::ConsoleValueType::Integer,
@@ -393,6 +396,15 @@ void print_failure(const char *why) noexcept {
   core::console_print(line);
 }
 
+/// Prints how many copies were given an identity of their own, and which.
+void print_copies(const std::vector<content::IdentifiedCopy> &copies) {
+  print_count("copies", copies.size());
+  for (std::size_t i = 0U; i < std::min(copies.size(), kNamedCopies); ++i) {
+    core::console_print(("copy: " + copies[i].path).c_str());
+    core::console_print(("copy_of: " + copies[i].original).c_str());
+  }
+}
+
 /// Prints how many assets documents use though their file is gone, and which.
 void print_missing() {
   const std::vector<content::MissingAsset> missing =
@@ -418,6 +430,7 @@ void refresh_command(const char *const *, int, void *) noexcept {
     return;
   }
   print_count("identified", report.identified);
+  print_copies(report.copies);
   print_count("without_identity", report.failed);
   print_count("being_written", report.beingWritten);
   print_count("awaiting_cook", report.awaitingCook);

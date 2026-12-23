@@ -1,13 +1,15 @@
 // Declares identification, the step of an import that gives every authored
-// file and folder without a sidecar one with a new identity. The editor
-// takes it for the open project whenever it takes in what changed there,
-// and asset_packer --init-meta for any folder.
+// file and folder an identity of its own: a sidecar to each without one, and
+// another identity to each copy that came with the sidecar of what it was
+// copied of. The editor takes it for the open project whenever it takes in
+// what changed there, and asset_packer --init-meta for any folder.
 //
-// It only creates a sidecar that is absent. One that is there is never
-// replaced, not even one that will not read: its bytes may still be good,
-// and a second identity would break every reference to the first. For the
-// same reason it leaves alone what is still being copied there, whose own
-// sidecar may come after it.
+// No identity something may refer to is taken away. A sidecar that is there is
+// never replaced, not even one that will not read: its bytes may still be
+// good, and a second identity would break every reference to the first. Only a
+// copy's is changed, and only when the identity it came with stays where it was
+// before. For the same reason what is still being copied there is left alone,
+// whose own sidecar may come after it.
 
 #pragma once
 
@@ -15,6 +17,8 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "engine/content/known_identities.h"
 
 namespace engine::content {
 
@@ -27,11 +31,19 @@ enum class ExistingSidecars : std::uint8_t {
   Check,
 };
 
-/// A file or folder left without an identity it should have.
+/// A file or folder left without an identity of its own.
 struct IdentificationFailure final {
   std::string osPath{};
   /// What is wrong with it, to read after its path; static storage.
   const char *why = "";
+};
+
+/// A copy that was given an identity of its own.
+struct IdentifiedCopy final {
+  /// Its path from the root, and that of what it was copied of, which keeps
+  /// the identity both had.
+  std::string path{};
+  std::string original{};
 };
 
 /// What identify_assets did.
@@ -51,15 +63,17 @@ struct Identification final {
   /// again gives them its identity, if it still makes them.
   std::size_t formerCook = 0U;
   /// Files another program is still writing, and folders with such a file
-  /// in them, left without one until it is done.
+  /// in them, left without one of their own until it is done.
   std::size_t beingWritten = 0U;
+  /// The copies whose sidecar was changed, in the order of their paths.
+  std::vector<IdentifiedCopy> copies{};
   /// What could not be given one, for the caller to report.
   std::vector<IdentificationFailure> failures{};
   /// The OS paths of the folders that could not be read to their end. What
   /// is in one was left as it is, since the stamp that names a file as an
   /// output may be too.
   std::vector<std::string> unread{};
-  /// What the sidecars written add to content_signature(osRoot).
+  /// What the sidecars written and changed add to content_signature(osRoot).
   std::uint64_t signature = 0U;
   /// False when `osRoot` itself is one of them, so nothing was given an
   /// identity.
@@ -76,8 +90,17 @@ struct Identification final {
 /// met in the order of their paths, so what two machines write differs only
 /// in the identities.
 ///
+/// `known`, when given, is what the root's sidecars held at the end of the
+/// last identification, empty when that is not known, and what they hold at the
+/// end of this one afterwards; it stays as it was when the root is not walked.
+/// By it a copy that has its original's identity is told from the original and
+/// given one of its own: the one its path had before, if it was put over
+/// something else, or a new one, with everything else in its sidecar kept. An
+/// identity that several paths hold and none had then is left with all of
+/// them, since nothing says whose it is. Without `known` no copy is told.
+///
 /// Reads and writes files: for an import, never a frame.
-Identification identify_assets(const char *osRoot,
-                               ExistingSidecars existing) noexcept;
+Identification identify_assets(const char *osRoot, ExistingSidecars existing,
+                               KnownIdentities *known = nullptr) noexcept;
 
 } // namespace engine::content

@@ -9,7 +9,10 @@ it (recorded on #1094).
 `engine_integration_editor_surface_cook`, for what appears in the project
 by itself `engine_integration_editor_asset_import`,
 `engine_integration_editor_asset_settle` and
-`engine_integration_editor_outside_move`, for a model renamed together with
+`engine_integration_editor_outside_move`, for what is copied together with its
+`.meta` `engine_integration_editor_asset_copies`,
+`engine_unit_asset_identification_copies`, `engine_unit_copied_identities` and
+`engine_unit_known_identities`, for a model renamed together with
 its cook `engine_unit_cook_stamp_names`,
 `engine_unit_asset_catalog_renamed_cook` and
 `engine_integration_asset_packer_renamed_set` and, for the files an author
@@ -184,12 +187,29 @@ processes. Both keep the editor responsive and survive a worker's crash.
     its own, and so is what it is cooked to. A record the renamed one still
     has there makes way for it, so what is placed of the one does not turn
     into the other.
-  - A copy that brought the `.meta` along has the original's identity, and
-    nothing says which of the two a reference means, so the editor does not
-    choose: the Log names both and how to part them, and each keeps its own
-    cooked files, since neither's cook writes to the other's. A copy beside
-    its original, under another name, waits for an identity of its own: its
-    cook would make every one of the original's assets a second time.
+  - A copy that brought the `.meta` along has the original's identity, and is
+    given one of its own, everything else in its `.meta` kept (#1649). What was
+    there before is the original: the project's per-user folder keeps which
+    identity each file and folder had when the editor last took them in. A path
+    that had the identity then keeps it, and any other that holds it is a copy.
+    When none that had it does any more, the asset moved, and of several places
+    it may have moved to it is the one with the shortest name, since a file
+    manager lengthens a copy's. Godot goes by the same rule: it keeps the UID
+    of each file between sessions, and gives a new file whose UID is that of a
+    path which still exists another one. A copy put over another asset gets
+    back the identity that one had, so what used it finds the copy. The copy
+    of a model is then cooked as any new one is. The stamp that came with it
+    is told from the original's, which holds the same identity, by the model
+    that lies beside each, so nothing of the original is taken for the copy's.
+    What is in a copied document stays as it is: a material or scene names
+    what the original does.
+  - Two files that already shared an identity when the editor first saw them,
+    as after a merge, both keep it. Nothing says which of the two a reference
+    means, so the editor does not choose: the Log names both and how to part
+    them, and each keeps its own cooked files, since neither's cook writes to
+    the other's. One of two that lie side by side, under names of their own,
+    waits for an identity of its own: its cook would make every one of the
+    other's assets a second time.
   - A folder that cannot be read, as one whose path is too long for Windows,
     is named in the Log and leaves out only what is in it.
   - An asset that is gone while documents use it is named once, with one of

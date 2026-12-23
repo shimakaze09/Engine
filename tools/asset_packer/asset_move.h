@@ -89,7 +89,9 @@ inline constexpr int kMoveCookFailed = 33;
 /// origin is removed only once the whole destination is written, its
 /// cook stamps before what they certify and its sidecars last. A failure
 /// or an interruption therefore never loses a file: at worst both copies
-/// exist, and the catalog reports the duplicate identity by path.
+/// exist. The editor then gives the one at the new path an identity of its
+/// own (content::identify_assets), and where it knows neither, the catalog
+/// reports the identity they share by path.
 int run_asset_move(int argc, char **argv);
 
 } // namespace engine::tools

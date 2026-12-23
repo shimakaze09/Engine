@@ -66,9 +66,11 @@ inline bool remove_with_sidecar(const fs::path &path) {
   return fs::remove(path, ec) && fs::remove(path.string() + ".meta", ec);
 }
 
-/// Counts the log's errors while it lives.
+/// Counts the log's errors while it lives, and all it tells an author, which
+/// is every line but the engine's own bookkeeping.
 struct ErrorCount final {
   int errors = 0;
+  int told = 0;
 
   ErrorCount() {
     static_cast<void>(engine::core::log_register_sink(&count, this));
@@ -80,9 +82,9 @@ struct ErrorCount final {
 private:
   static void count(engine::core::LogLevel level, const char *, const char *,
                     void *userData) noexcept {
-    if (level == engine::core::LogLevel::Error) {
-      ++static_cast<ErrorCount *>(userData)->errors;
-    }
+    auto *self = static_cast<ErrorCount *>(userData);
+    self->errors += (level == engine::core::LogLevel::Error) ? 1 : 0;
+    self->told += (level != engine::core::LogLevel::Trace) ? 1 : 0;
   }
 };
 

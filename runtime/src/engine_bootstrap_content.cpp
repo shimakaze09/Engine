@@ -58,8 +58,7 @@ void load_content(renderer::AssetDatabase *assetDatabase,
   runtime::present_loading_stage(bridge, runtime::LoadingStage::Assets);
   const bool editing = (bridge != nullptr) && has_open_project();
   if (editing) {
-    static_cast<void>(
-        runtime::identify_project_assets(active_config().assetRoot));
+    static_cast<void>(runtime::identify_project_assets(active_config()));
   }
   static_cast<void>(
       runtime::catalogue_engine_content(catalog, active_config(), editing));

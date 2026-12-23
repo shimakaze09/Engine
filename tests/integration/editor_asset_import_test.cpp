@@ -26,18 +26,21 @@
 //   as it is, an asset of the author's own that has the name of another stays
 //   theirs, and a second cook of the model, made by hand, does not have the
 //   editor cook it over and over;
-// - one copied beside itself, .meta and all, under another name is not cooked,
-//   and leaves the original the assets it has, until its .meta is deleted;
+// - one copied beside itself, .meta and all, under another name while nothing
+//   is known of which of the two was there before (editor_asset_copies_test.cpp
+//   has the rest) is not cooked, and leaves the original the assets it has,
+//   until its .meta is deleted;
 // - what a model was cooked to, deleted while the model is there, is made
 //   again and not said to be gone; a material its next Reimport no longer makes
 //   is, at once, when a scene uses it (#1652);
 // - a model copied in under the name of one that was deleted is not placed as
 //   that one, whose cooked files are still there, but imported;
-// - a model's folder copied whole, sidecars and cooked files included, leaves
-//   the original's files as they are, whatever is done with the copy, which
-//   has an identity of its own once its copied sidecar is deleted;
-// - one copied without its cooked files is not cooked while the original is
-//   there, and is once it is gone;
+// - a model's folder copied whole like that, sidecars and cooked files
+//   included, leaves the original's files as they are, whatever is done with
+//   the copy, which has an identity of its own once its copied sidecar is
+//   deleted;
+// - one copied like that without its cooked files is not cooked while the
+//   original is there, and is once it is gone;
 // - of two sources that cook to one name the first keeps it, and the second
 //   takes it over when the first is gone;
 // - a model with no mesh of its own is not placed, and the Log says whether
@@ -56,21 +59,15 @@
 
 #include "editor_asset_documents.h"
 #include "editor_asset_move.h"
-#include "editor_asset_place.h"
 #include "editor_material_edit.h"
-#include "editor_reimport.h"
-#include "engine/runtime/world.h"
 
 #include "../cook_fixture.h"
 #include "../environment.h"
 #include "../model_files.h"
-#include "editor_import_project.h"
+#include "editor_import_models.h"
 
 #ifndef ENGINE_TEST_ASSET_PACKER
 #error "ENGINE_TEST_ASSET_PACKER names the asset packer"
-#endif
-#ifndef ENGINE_TEST_MATERIALS_GLTF
-#error "ENGINE_TEST_MATERIALS_GLTF names a model of four named materials"
 #endif
 #ifndef ENGINE_TEST_SOURCE_GLB
 #error "ENGINE_TEST_SOURCE_GLB names a second source called as the model is"
@@ -86,52 +83,6 @@ bool move_file(const char *from, const char *to) {
   fs::create_directories(in_project(to).parent_path(), ec);
   fs::rename(in_project(from), in_project(to), ec);
   return !ec;
-}
-
-/// The files of a model an author knows of, and those its cook makes beside
-/// them.
-constexpr std::initializer_list<const char *> kSourceFiles = {
-    ".gltf", ".gltf.meta", ".bin"};
-constexpr std::initializer_list<const char *> kCookedFiles = {
-    ".mesh", ".mesh.cookmeta", ".mesh.cookstamp", ".mesh.hull", ".prefab"};
-
-/// Copies `files` of the project's model `from` to the model `to`, as copying
-/// its folder with a file manager does.
-bool copy_files(const std::string &from, const std::string &to,
-                std::initializer_list<const char *> files) {
-  bool copied = true;
-  for (const char *file : files) {
-    copied = write_bytes((to + file).c_str(),
-                         read_bytes(in_project((from + file).c_str()))) &&
-             copied;
-  }
-  return copied;
-}
-
-/// The bytes of all that the cook of the model `base` made.
-std::string cooked_bytes(const std::string &base) {
-  std::string bytes{};
-  for (const char *file : kCookedFiles) {
-    bytes += read_bytes(in_project((base + file).c_str()));
-  }
-  return bytes;
-}
-
-bool remove_from_project(const char *relative) {
-  std::error_code ec{};
-  return (fs::remove_all(in_project(relative), ec) > 0U) && !ec;
-}
-
-/// Puts the project's asset at `relative` in the scene, as the Inspector's
-/// Place in Scene does, and returns the id of the mesh it shows; 0 when it
-/// was not placed.
-engine::content::AssetId place(const char *relative) {
-  const engine::editor::AssetIndexEntry *entry = listed(relative);
-  engine::runtime::MeshComponent mesh{};
-  const bool placed = (entry != nullptr) &&
-                      editor_session().world->get_mesh_component(
-                          engine::editor::execute_asset_place(*entry), &mesh);
-  return placed ? mesh.meshAssetId : 0U;
 }
 
 /// The project holds a model that was never cooked, as one cloned without its
@@ -152,8 +103,9 @@ void check_reopening(engine::EnginePipeline &pipeline) {
                 "a project opened with nothing changed is only listed");
 }
 
-/// The project once more, a folder of it copied whole since: nothing tells
-/// which of the two models is the original.
+/// The project once more, a folder of it copied whole since, and what was
+/// known of its files lost: nothing tells which of the two models is the
+/// original.
 void check_copied_while_closed(engine::EnginePipeline &pipeline) {
   const std::string cooked = cooked_bytes("pack/coin");
   g_tests.check(settle(pipeline) && (parts_of("a_copy/coin.gltf") > 0U) &&
@@ -277,29 +229,6 @@ void check_moved_model(engine::EnginePipeline &pipeline) {
                 "and nothing is reported");
 }
 
-/// Cooks the model at `relative` at twice its size, as an author does with
-/// its import settings and Reimport.
-bool reimport_doubled(engine::EnginePipeline &pipeline, const char *relative) {
-  const std::string path = in_project(relative).string();
-  engine::content::AssetSidecar sidecar{};
-  if (engine::content::read_asset_sidecar(path.c_str(), &sidecar) !=
-      engine::content::SidecarReadResult::Ok) {
-    return false;
-  }
-  sidecar.hasMeshImport = true;
-  sidecar.meshImport.scaleFactor = 2.0F;
-  if (!engine::content::write_asset_sidecar(path.c_str(), sidecar)) {
-    return false;
-  }
-  const auto id = editor_session().reimport.request(path.c_str());
-  if (!id.has_value() || !settle(pipeline)) {
-    return false;
-  }
-  const engine::editor::ReimportJob *job = editor_session().reimport.find(*id);
-  return (job != nullptr) &&
-         (job->state == engine::editor::ReimportState::Succeeded);
-}
-
 /// A model given another name, with its sidecar, in the folder it was cooked
 /// in.
 void check_renamed_model(engine::EnginePipeline &pipeline) {
@@ -344,19 +273,6 @@ void check_renamed_model(engine::EnginePipeline &pipeline) {
       "asset_move", &editor_session().reimport));
   g_tests.check((errors.count() == 0U) && settle(pipeline),
                 "nothing of it is reported");
-}
-
-/// Copies a model of four materials into the project as `base`.gltf, with the
-/// identity `guid` and import settings that cook each material to a file of
-/// its own.
-bool copy_model_with_materials(const std::string &base,
-                               const std::string &guid) {
-  return write_bytes((base + ".gltf").c_str(),
-                     read_bytes(ENGINE_TEST_MATERIALS_GLTF)) &&
-         write_bytes((base + ".gltf.meta").c_str(),
-                     "{\"schemaVersion\": 1, \"guid\": \"" + guid +
-                         "\", \"importSettings\": "
-                         "{\"primitivesAsSections\": true}}\n");
 }
 
 /// Opens the project's material at `relative` and gives it that roughness,
@@ -452,18 +368,6 @@ void check_name_of_renamed_model(engine::EnginePipeline &pipeline) {
       "and the other has files of its own");
 }
 
-/// Where the catalog has the asset `part` of the project's model at `model`;
-/// empty when it has none.
-std::string path_of(const char *model, const char *part) {
-  char path[512] = {};
-  return engine::runtime::editor_asset_display_path(
-             engine::runtime::editor_asset_id(
-                 {guid_of(model), engine::content::asset_local_id(part)}),
-             path, sizeof(path))
-             ? std::string(path)
-             : std::string{};
-}
-
 /// rename_all, but for the files `from` with one of `left` after it.
 bool rename_but_for(const std::string &folder, const std::string &from,
                     const std::string &to,
@@ -533,7 +437,8 @@ void check_renamed_in_part(engine::EnginePipeline &pipeline) {
                 "nothing is reported");
 }
 
-/// A model copied beside itself with its sidecar and all it was cooked to.
+/// A model copied beside itself with its sidecar and all it was cooked to,
+/// while nothing is known of either.
 void check_copied_beside(engine::EnginePipeline &pipeline) {
   const auto original = []() {
     return read_bytes(in_project("cast/page.mesh")) +
@@ -546,7 +451,7 @@ void check_copied_beside(engine::EnginePipeline &pipeline) {
   LogWatch refused(engine::core::LogLevel::Error, "could not import");
   g_tests.check(engine::tests::copy_files_named_after(in_project("cast"),
                                                       "page", "squire") &&
-                    come_back(pipeline),
+                    forget_identities() && come_back(pipeline),
                 "a model is copied beside itself");
   g_tests.check((refused.count() == 1U) &&
                     refused.says("assets/cast/squire.gltf: its .meta gives it "
@@ -667,8 +572,9 @@ void check_cooked_files_in_use(engine::EnginePipeline &pipeline) {
       "asset_refresh says so too, and the Log not again");
 }
 
-/// A folder duplicated with all that is in it: the copy of the model has the
-/// original's identity, and so does the copy of its mesh.
+/// A folder duplicated with all that is in it, while nothing is known of
+/// either: the copy of the model has the original's identity, and so does the
+/// copy of its mesh.
 void check_copied_folder(engine::EnginePipeline &pipeline) {
   const std::string original = cooked_bytes("props/coin");
   const std::size_t before = editor_session().imports.status().imported;
@@ -676,7 +582,7 @@ void check_copied_folder(engine::EnginePipeline &pipeline) {
   LogWatch claims(engine::core::LogLevel::Error, "claims the identity");
   g_tests.check(copy_files("props/coin", "kit/coin", kSourceFiles) &&
                     copy_files("props/coin", "kit/coin", kCookedFiles) &&
-                    come_back(pipeline),
+                    forget_identities() && come_back(pipeline),
                 "a model's folder is copied whole");
   g_tests.check((claims.count() == 2U) && claims.says("assets/kit/coin.") &&
                     claims.says("assets/props/coin."),
@@ -712,7 +618,8 @@ void check_copied_sources(engine::EnginePipeline &pipeline) {
   const engine::content::AssetId id = mesh_id("kit/coin.gltf");
   LogWatch failures(engine::core::LogLevel::Error, "could not import");
   g_tests.check(copy_files("kit/coin", "pack/coin", kSourceFiles) &&
-                    come_back(pipeline) && !exists("pack/coin.mesh") &&
+                    forget_identities() && come_back(pipeline) &&
+                    !exists("pack/coin.mesh") &&
                     (cooked_bytes("kit/coin") == original),
                 "a model copied with its sidecar alone is not cooked");
   g_tests.check((failures.count() == 1U) &&
@@ -825,7 +732,8 @@ int main() {
   run_engine(&check_first_run);
   run_engine(&check_reopening);
   g_tests.check(copy_files("pack/coin", "a_copy/coin", kSourceFiles) &&
-                    copy_files("pack/coin", "a_copy/coin", kCookedFiles),
+                    copy_files("pack/coin", "a_copy/coin", kCookedFiles) &&
+                    forget_identities(),
                 "copy a model's folder whole while no editor is open");
   run_engine(&check_copied_while_closed);
   run_engine(&check_copied_while_opening);

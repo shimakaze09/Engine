@@ -3,11 +3,12 @@
 // not there or records none; every output of a stamp, however long that is, by
 // where it is now when the set was renamed, two that swapped names included,
 // and one of which a file was left out or an asset of its own had a name, but
-// not of a copy of one; who made a material or prefab without a sidecar that no
-// stamp lists: a cook that has not finished, one that has, by the mark it left,
-// or its author, whichever names the model and its outputs have been given
-// since; and whether any other cooked file no stamp lists may be of a cook that
-// has not finished.
+// not of a copy of one, which one in another folder is when the model of that
+// identity lies beside the other (#1649); who made a material or prefab
+// without a sidecar that no stamp lists: a cook that has not finished, one that
+// has, by the mark it left, or its author, whichever names the model and its
+// outputs have been given since; and whether any other cooked file no stamp
+// lists may be of a cook that has not finished.
 
 #include <algorithm>
 #include <cstdint>
@@ -243,6 +244,59 @@ void test_a_copy_of_a_set() {
   g_tests.check(!ec && holds(folder.index(), "twin", hero, true,
                              {"mesh", "prefab", "Red.mat"}),
                 "and the copy once that one is gone");
+}
+
+/// Moves all that `root` holds into its folder `into`, and copies that to its
+/// folder `to`.
+bool move_and_copy(const fs::path &root, const char *into, const char *to) {
+  std::error_code ec{};
+  const fs::path outside(std::string(kRoot) + "_outside");
+  fs::remove_all(outside, ec);
+  fs::rename(root, outside, ec);
+  fs::create_directories(root, ec);
+  fs::rename(outside, root / into, ec);
+  if (ec) {
+    return false;
+  }
+  fs::copy(root / into, root / to, fs::copy_options::recursive, ec);
+  return !ec;
+}
+
+/// A folder copied with all that is in it. Until the copied model has an
+/// identity of its own, nothing tells the two sets apart.
+void test_a_set_copied_with_its_folder() {
+  const ContentFolder folder{};
+  const ct::AssetGuid hero = put_cooked_hero(folder);
+  const auto whole = [&hero](const ct::ProvenanceIndex &index, const char *stem,
+                             bool renamed) {
+    return holds(index, stem, hero, renamed, {"mesh", "prefab", "Red.mat"});
+  };
+  g_tests.check(move_and_copy(folder.root, "kit", "a kit") &&
+                    whole(folder.index(), "kit/hero", false) &&
+                    whole(folder.index(), "a kit/hero", false),
+                "two sets beside a model of their identity each are both");
+  const ct::AssetGuid own = ct::generate_asset_guid();
+  g_tests.check(
+      ct::replace_asset_sidecar_guid(
+          (folder.root / "a kit" / "hero.gltf").string().c_str(), own) &&
+          whole(folder.index(), "kit/hero", false) &&
+          holds(folder.index(), "a kit/hero", hero, false, {}),
+      "once the copy's model has its own, the set beside it is a copy");
+  g_tests.check(
+      engine::tests::rename_files_named_after(folder.root / "kit", "hero",
+                                              "knight") &&
+          whole(folder.index(), "kit/knight", true) &&
+          holds(folder.index(), "a kit/hero", hero, false, {}),
+      "also when the source's was renamed since and the copy was not");
+  // The model went elsewhere without what it was cooked to.
+  std::error_code ec{};
+  fs::create_directory(folder.root / "art", ec);
+  for (const char *file : {"knight.gltf", "knight.gltf.meta"}) {
+    fs::rename(folder.root / "kit" / file, folder.root / "art" / file, ec);
+  }
+  g_tests.check(!ec && whole(folder.index(), "a kit/hero", false) &&
+                    holds(folder.index(), "kit/knight", hero, true, {}),
+                "and with the model beside neither, their names tell again");
 }
 
 /// The names a rename needs may be taken, and it may leave something out.
@@ -484,6 +538,7 @@ int main() {
   test_a_set_renamed_whole();
   test_two_sets_that_swapped_names();
   test_a_copy_of_a_set();
+  test_a_set_copied_with_its_folder();
   test_a_set_renamed_in_part();
   test_a_second_set();
   test_a_first_cook_has_yet_to_finish();

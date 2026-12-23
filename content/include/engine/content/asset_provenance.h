@@ -71,17 +71,21 @@ struct ProvenanceIndex final {
 };
 
 /// Reads the stamp of every cooked asset under `osRoot` and records what each
-/// one says produced its outputs, by where they are now. A set of outputs that
-/// was copied to other names, the one the stamp is beside being there still as
-/// its cook left it, is left out: a copy is no second home of an asset, and
-/// which source it should have is for the cook that makes it anew to say. Paths
-/// are stored relative to `osRoot` with '/' separators, spelled as the disk
-/// spells them, as the catalog walk's are. Each dependency is recorded as its
-/// virtual path, `mountPrefix/<path under osRoot>`; one outside `osRoot` has no
-/// such path and is left out, and without a prefix none is recorded. Returns
-/// false when the root itself cannot be read to its end. A folder below it that
-/// cannot be is listed in the index, and a stamp that cannot be is skipped,
-/// because a cooked output with no readable provenance is reported as
+/// one says produced its outputs, by where they are now. Of several sets of
+/// outputs that hold the same assets, those that are copies are left out: a
+/// copy is no second home of an asset, and which source it should have is for
+/// the cook that makes it anew to say. One is a copy when the model that has
+/// the assets' identity lies beside another of them and not beside it, as after
+/// a folder was copied whole and its model given an identity of its own, or
+/// when it was given other names while another still has those its cook gave.
+///
+/// Paths are stored relative to `osRoot` with '/' separators, spelled as the
+/// disk spells them, as the catalog walk's are. Each dependency is recorded as
+/// its virtual path, `mountPrefix/<path under osRoot>`; one outside `osRoot`
+/// has no such path and is left out, and without a prefix none is recorded.
+/// Returns false when the root itself cannot be read to its end. A folder below
+/// it that cannot be is listed in the index, and a stamp that cannot be is
+/// skipped, because a cooked output with no readable provenance is reported as
 /// unidentified by the caller rather than guessed at here.
 bool build_provenance_index(const char *osRoot, const char *mountPrefix,
                             ProvenanceIndex *out) noexcept;

@@ -24,6 +24,7 @@
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/console.h"
 #include "engine/core/logging.h"
+#include "engine/core/project_data.h"
 #include "engine/editor/editor.h"
 #include "engine/engine.h"
 #include "engine/runtime/editor_asset_service.h"
@@ -150,6 +151,26 @@ inline bool mesh_is_referable(const char *relative) {
   return mesh_id(relative) != 0U;
 }
 
+/// Removes what the editor keeps of which identity each of the project's files
+/// had, so a copy made since it last looked is told from its original by
+/// nothing, as one made on another machine. False when it is still there. The
+/// project need not be open.
+inline bool forget_identities() {
+  const bool open = engine::core::project_data_named();
+  char folder[1024] = {};
+  std::error_code ec{};
+  const bool found = (open || engine::core::set_project_data_root(g_project)) &&
+                     engine::core::project_data_dir(folder, sizeof(folder));
+  const fs::path record = fs::path(folder) / "asset_identities.txt";
+  if (found) {
+    fs::remove(record, ec);
+  }
+  if (!open) {
+    engine::core::clear_project_data_root();
+  }
+  return found && !fs::exists(record, ec);
+}
+
 /// The Assets panel's row for the file at `relative`, or nullptr.
 inline const engine::editor::AssetIndexEntry *listed(const char *relative) {
   return engine::editor::asset_index_find(
@@ -163,6 +184,8 @@ inline std::size_t parts_of(const char *relative) {
 }
 
 /// The lines logged at `level` that hold `text` while one of these is alive.
+/// What an engine's first frame says of the shaders in a build that cooks
+/// none is left out: it is no news of the project's assets.
 class LogWatch final {
 public:
   LogWatch(engine::core::LogLevel level, const char *text)
@@ -185,10 +208,12 @@ public:
   }
 
 private:
-  static void keep(engine::core::LogLevel level, const char * /*channel*/,
+  static void keep(engine::core::LogLevel level, const char *channel,
                    const char *message, void *userData) noexcept {
     auto *self = static_cast<LogWatch *>(userData);
-    if ((level == self->m_level) &&
+    const bool ofShaders = (std::strcmp(channel, "shader") == 0) ||
+                           (std::strstr(message, "shader program") != nullptr);
+    if ((level == self->m_level) && !ofShaders &&
         (std::strstr(message, self->m_text) != nullptr)) {
       self->m_lines.emplace_back(message);
     }
