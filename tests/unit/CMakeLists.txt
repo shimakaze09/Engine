@@ -3157,6 +3157,15 @@ engine_add_test_executable(engine_unit_shader_load_report
     engine_core
 )
 
+engine_add_test_executable(engine_unit_asset_relocation
+    SOURCES
+    asset_relocation_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_content
+    engine_core
+)
+
 # The whole library with the fake device in place of the real one, since
 # the session's move reaches the shader system through the runtime.
 engine_add_test_executable(engine_unit_surface_relocation

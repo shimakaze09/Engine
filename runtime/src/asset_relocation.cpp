@@ -11,6 +11,7 @@
 #include <new>
 
 #include "engine/content/asset_catalog.h"
+#include "engine/content/asset_identity.h"
 #include "engine/content/asset_references.h"
 #include "engine/core/logging.h"
 #include "engine/core/vfs.h"
@@ -83,14 +84,27 @@ bool carries(const CanonicalMove &canonical, const AssetMove &move,
          (std::strncmp(path, canonical.from, folder) == 0);
 }
 
-/// Writes where the move puts the cooked output at canonical `path`: where
-/// its source went, named after the source's new name. A moved source
-/// keeps its name, so its outputs keep theirs; a renamed one's outputs
-/// swap the old stem their names start with for the new one, as the
-/// packer's cook under the new name names them. False when an output of a
-/// renamed source is not named after it.
+/// The part of the cooked output's name `name` that tells it from its
+/// source's others, with the dot before it: ".walk.anim" for
+/// "hero.walk.anim". It is the part `localId` is made of, so it is found
+/// whatever comes before it, which is no more the source's stem after a
+/// rename outside the engine. nullptr when there is none.
+const char *output_suffix(const char *name, std::uint64_t localId) noexcept {
+  const char *dot = std::strchr(name, '.');
+  while ((dot != nullptr) && (content::asset_local_id(dot + 1) != localId)) {
+    dot = std::strchr(dot + 1, '.');
+  }
+  return dot;
+}
+
+/// Writes where the move puts the cooked output `ref` at canonical `path`:
+/// where its source went, named after the source's new name. A moved source
+/// keeps its name, so its outputs keep theirs; a renamed one's outputs take
+/// the new stem before what tells them apart, as the packer's cook under the
+/// new name names them. 0 when nothing in the name of an output of a renamed
+/// source does.
 int output_destination(const CanonicalMove &canonical, const char *path,
-                       RecordPath &out) noexcept {
+                       const core::AssetRef &ref, RecordPath &out) noexcept {
   const int folder = static_cast<int>(folder_length(canonical.to));
   const char *name = file_name(path);
   const char *fromName = file_name(canonical.from);
@@ -99,20 +113,19 @@ int output_destination(const CanonicalMove &canonical, const char *path,
     return std::snprintf(out, sizeof(out), "%.*s/%s", folder, canonical.to,
                          name);
   }
-  const std::size_t fromStem = stem_length(fromName);
-  if ((std::strncmp(name, fromName, fromStem) != 0) ||
-      (name[fromStem] != '.')) {
+  const char *suffix = output_suffix(name, ref.localId);
+  if (suffix == nullptr) {
     return 0;
   }
   return std::snprintf(out, sizeof(out), "%.*s/%.*s%s", folder, canonical.to,
-                       static_cast<int>(stem_length(toName)), toName,
-                       name + fromStem);
+                       static_cast<int>(stem_length(toName)), toName, suffix);
 }
 
-/// Writes where the move puts the record at canonical `path`; false when
-/// that does not fit a record.
+/// Writes where the move puts the record of `ref` at canonical `path`; false
+/// when that does not fit a record.
 bool destination(const CanonicalMove &canonical, const AssetMove &move,
-                 const char *path, RecordPath &out) noexcept {
+                 const char *path, const core::AssetRef &ref,
+                 RecordPath &out) noexcept {
   int written = 0;
   if (move.folder) {
     written = std::snprintf(out, sizeof(out), "%s%s", canonical.to,
@@ -120,7 +133,7 @@ bool destination(const CanonicalMove &canonical, const AssetMove &move,
   } else if (std::strcmp(path, canonical.from) == 0) {
     written = std::snprintf(out, sizeof(out), "%s", canonical.to);
   } else {
-    written = output_destination(canonical, path, out);
+    written = output_destination(canonical, path, ref, out);
   }
   return (written > 0) && (static_cast<std::size_t>(written) < sizeof(out));
 }
@@ -144,7 +157,7 @@ void add_unique(content::AssetId id, content::AssetId *ids,
 /// Logs that the record `id` could not follow its file to `to`.
 void log_refused(content::AssetId id, const char *to,
                  const char *why) noexcept {
-  char message[192] = {};
+  char message[256] = {};
   std::snprintf(message, sizeof(message),
                 "asset move: the record of asset 0x%016llX could not follow "
                 "its file (%s); it is found again when the project is next "
@@ -199,7 +212,7 @@ bool moved_asset_path(const content::AssetCatalog &catalog,
       (record != nullptr) ? record->ref : core::AssetRef{};
   RecordPath to = {};
   if (!carries(canonical, move, path, ref) ||
-      !destination(canonical, move, path, to)) {
+      !destination(canonical, move, path, ref, to)) {
     return false;
   }
   const int written = std::snprintf(out, outSize, "%s", to);
@@ -261,10 +274,10 @@ AssetRelocationReport relocate_moved_assets(content::AssetCatalog *catalog,
       continue;
     }
     RecordPath to = {};
-    if (!destination(canonical, move, path, to)) {
+    if (!destination(canonical, move, path, record.ref, to)) {
       log_refused(record.assetId, canonical.to,
-                  "its new path is too long, or it is not named after its "
-                  "source");
+                  "its new path is too long, or its name does not tell which "
+                  "of its source's outputs it is");
       ++report.refused;
       continue;
     }

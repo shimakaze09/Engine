@@ -306,13 +306,12 @@ bool build_dependency_digests(const std::vector<std::string> &dependencyPaths,
   return true;
 }
 
-bool cooked_output_local_id(const char *sourcePath,
+bool cooked_output_local_id(const std::string &stem,
                             const std::string &outputPath,
                             std::uint64_t *outLocalId) {
-  if ((sourcePath == nullptr) || (outLocalId == nullptr)) {
+  if (outLocalId == nullptr) {
     return false;
   }
-  const std::string stem = std::filesystem::path(sourcePath).stem().string();
   const std::string name =
       std::filesystem::path(outputPath).filename().string();
   const std::string subName(engine::content::cooked_sub_name(stem, name));
@@ -450,6 +449,8 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
       return false;
     }
   }
+  const std::string stem =
+      haveSourceGuid ? cooked_outputs_stem(sourcePath, outputPath) : "";
   for (const DependencyDigest &dependency : dependencies) {
     // A dependency on another volume has no path relative to the stamp:
     // Windows drives share no root, so a project on one drive cooking
@@ -493,14 +494,13 @@ bool write_cook_stamp(const char *outputPath, const char *sourcePath,
     // the source is known for certain; the catalog never re-derives it.
     // A path the catalog hides (the thumbnail cache, a '~' folder) is
     // never catalogued, so what lives there gets none.
-    if (!haveSourceGuid ||
-        engine::content::is_hidden_content_path(relative.c_str()) ||
+    if (engine::content::is_hidden_content_path(relative.c_str()) ||
         !engine::content::asset_is_runtime_form(
             engine::content::classify_asset_path(relative.c_str()))) {
       continue;
     }
     std::uint64_t localId = 0ULL;
-    if (!cooked_output_local_id(sourcePath, relative, &localId)) {
+    if (!cooked_output_local_id(stem, relative, &localId)) {
       continue;
     }
     if (!append_record_line(&stamp, outputPath, "ASSET",
@@ -724,6 +724,35 @@ bool dependency_digests_equal(const std::vector<DependencyDigest> &a,
 
 namespace {
 
+/// Reads from the stamp of `outputPath` the local id that names that output
+/// among its source's assets; false when the stamp records it as none.
+bool recorded_local_id(const char *outputPath, std::uint64_t *localId) {
+  char stampPath[512] = {};
+  if (!make_cookstamp_path(outputPath, stampPath, sizeof(stampPath))) {
+    return false;
+  }
+  // "ASSET <16 hex local id> <path relative to the stamp>".
+  const std::string key = "ASSET ";
+  constexpr std::size_t kIdDigits = engine::core::kHexU64Digits;
+  const std::size_t pathAt = key.size() + kIdDigits + 1U;
+  const std::string output = normalized_os_path(outputPath);
+  std::ifstream stamp(std::filesystem::path(stampPath), std::ios::binary);
+  std::string line{};
+  while (std::getline(stamp, line)) {
+    if (!line.empty() && (line.back() == '\r')) {
+      line.pop_back();
+    }
+    if ((line.size() > pathAt) && (line.compare(0U, key.size(), key) == 0) &&
+        names_same_file(normalized_os_path(
+                            stamp_joined_path(outputPath, line.substr(pathAt))),
+                        output)) {
+      return engine::core::parse_hex_u64(line.data() + key.size(), kIdDigits,
+                                         localId);
+    }
+  }
+  return false;
+}
+
 /// Whether the output `record` lists is there and, with `verifyHash`, holds
 /// the bytes the stamp records, which a document need not.
 bool output_is_current(const OutputRecord &record, bool verifyHash) {
@@ -750,6 +779,28 @@ bool stamp_names_source(const char *outputPath, const char *sourcePath) {
   char stampPath[512] = {};
   return make_cookstamp_path(outputPath, stampPath, sizeof(stampPath)) &&
          (engine::content::cook_stamp_source(stampPath) == sidecar.guid);
+}
+
+std::string cooked_outputs_stem(const char *sourcePath,
+                                const char *outputPath) {
+  const std::filesystem::path output(outputPath);
+  // "knight.old.mesh" is named after knight.old or after knight, and only the
+  // id recorded for it says which.
+  const std::string outputStem = output.stem().string();
+  std::uint64_t recorded = 0ULL;
+  std::uint64_t named = 0ULL;
+  if (stamp_names_source(outputPath, sourcePath) &&
+      recorded_local_id(outputPath, &recorded) &&
+      cooked_output_local_id(outputStem, outputPath, &named) &&
+      (named == recorded)) {
+    return outputStem;
+  }
+  const std::string sourceStem =
+      std::filesystem::path(sourcePath).stem().string();
+  const std::string name = output.filename().string();
+  return engine::content::cooked_sub_name(sourceStem, name).empty()
+             ? std::string{}
+             : sourceStem;
 }
 
 bool stamped_outputs_hold(const char *outputPath) {

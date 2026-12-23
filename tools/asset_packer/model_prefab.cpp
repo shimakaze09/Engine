@@ -149,7 +149,7 @@ bool primitive_mesh(const PrefabBuild &build, std::size_t m, std::size_t p,
     std::uint64_t localId = 0ULL;
     if ((cooked.mesh == m) &&
         ((p == kAnyPrimitive) || (cooked.primitive == p)) &&
-        cooked_output_local_id(build.cook.inputPath, cooked.path, &localId)) {
+        cooked_output_local_id(build.cook.outputsStem, cooked.path, &localId)) {
       out->meshRef = core::AssetRef{build.guid, localId};
       apply_material(build.data.meshes[m].primitives[cooked.primitive], out);
       return true;
@@ -173,7 +173,7 @@ core::AssetRef material_ref(const PrefabBuild &build,
     if (cooked.ownRef.has_value()) {
       return *cooked.ownRef;
     }
-    if (cooked_output_local_id(build.cook.inputPath, cooked.path, &localId)) {
+    if (cooked_output_local_id(build.cook.outputsStem, cooked.path, &localId)) {
       return core::AssetRef{build.guid, localId};
     }
   }

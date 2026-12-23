@@ -46,6 +46,10 @@ struct ModelPrefabCook final {
   std::string prefabPath{};
   /// The root's name: the source's stem.
   std::string rootName{};
+  /// What the names of the cooked files start with (cooked_outputs_stem),
+  /// which the local ids the prefab names them by leave out; "" when they
+  /// have none, so it names no mesh.
+  std::string outputsStem{};
   /// The up-axis conversion and scale the meshes were cooked with, which
   /// every node transform takes too.
   const ImportSettings *settings = nullptr;

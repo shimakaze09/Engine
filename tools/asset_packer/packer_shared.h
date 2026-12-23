@@ -239,12 +239,22 @@ bool append_record_line(std::string *record, const char *outputPath,
                         const std::string &path);
 /// Sorts digests by path for deterministic stamp layout.
 void sort_dependency_digests(std::vector<DependencyDigest> &digests);
-/// The sub-asset local id of `outputPath` among what `sourcePath` cooks
-/// to: content::asset_local_id of the output's sub-name after the source's
-/// stem (content::cooked_sub_name). False, with nothing written, for an
-/// output not named that way, which has no local id. The cook stamp records
-/// exactly this id, and the catalog reads it from there.
-bool cooked_output_local_id(const char *sourcePath,
+/// The stem the names of what `sourcePath` cooks to start with. It is that of
+/// the primary output `outputPath` while the stamp beside it records it under
+/// its own stem as an asset of the source, whatever the source is called by
+/// now: after a rename outside the engine the output and what lies beside it
+/// stay what references know them as. Else it is the source's stem, when the
+/// output is named after that. "" for any other, a second cook of the source
+/// under another name: its assets are the ones named after it, and no two
+/// files can have the same identity.
+std::string cooked_outputs_stem(const char *sourcePath, const char *outputPath);
+/// The sub-asset local id of `outputPath`, an output of a cook whose outputs
+/// are named after `stem` (cooked_outputs_stem): content::asset_local_id of
+/// the rest of its name (content::cooked_sub_name). False, with nothing
+/// written, for one not named that way, which has no local id, as none has
+/// under an empty stem. The cook stamp records exactly this id, and the
+/// catalog reads it from there.
+bool cooked_output_local_id(const std::string &stem,
                             const std::string &outputPath,
                             std::uint64_t *outLocalId);
 /// Writes the cook stamp recording source/settings hashes, dependency

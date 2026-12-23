@@ -2687,6 +2687,19 @@ if(ENGINE_BUILD_TOOLS)
     )
 
     add_test(
+        NAME engine_integration_asset_packer_renamed_source
+        COMMAND ${CMAKE_COMMAND}
+            "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"
+            "-DMULTI_GLTF=${CMAKE_SOURCE_DIR}/tests/data/multi_primitive.gltf"
+            "-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/renamed_source_work"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/asset_packer_renamed_source_test.cmake
+    )
+    set_tests_properties(
+        engine_integration_asset_packer_renamed_source
+        PROPERTIES LABELS integration
+    )
+
+    add_test(
         NAME engine_integration_asset_packer_legacy_stamp_recook
         COMMAND ${CMAKE_COMMAND}
             "-DASSET_PACKER=$<TARGET_FILE:asset_packer>"

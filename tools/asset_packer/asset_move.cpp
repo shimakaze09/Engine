@@ -37,6 +37,9 @@ namespace {
 
 namespace fs = std::filesystem;
 
+/// The folder the Assets panel's thumbnails are in, beside what they show.
+constexpr const char *kThumbnailFolder = ".thumbnails";
+
 /// One absolute, normalized, `/`-separated spelling, so two names for one
 /// file compare equal.
 std::string normal(const fs::path &path) {
@@ -50,9 +53,9 @@ std::string normal(const fs::path &path) {
 struct RenamedCook final {
   fs::path output{};
   /// What the cook is expected to write, each old output's path under the
-  /// new name, its stamp and its journal: none exists before. The
-  /// documents are apart, since one of them might be an author's by the
-  /// time the cook is undone.
+  /// new name, its stamp and its journal: none is any asset's before
+  /// (check_destinations). The documents are apart, since one of them might
+  /// be an author's by the time the cook is undone.
   std::vector<fs::path> expected{};
   std::vector<fs::path> expectedDocuments{};
   /// What the old cooked set records of the documents its author changed,
@@ -133,7 +136,7 @@ std::vector<fs::path> stamps_in(const fs::path &directory) {
 void plan_thumbnails(MovePlan *plan, const fs::path &fromDir,
                      const fs::path &toDir, const std::string &name,
                      const std::string &toName) {
-  const fs::path thumbs(".thumbnails");
+  const fs::path thumbs(kThumbnailFolder);
   for (const char *suffix : {".png", ".checksum"}) {
     plan_file(plan, fromDir / thumbs / (name + suffix),
               toDir / thumbs / (toName + suffix));
@@ -317,15 +320,33 @@ fs::path renamed_output(const fs::path &path, const std::string &fromStem,
                          : path.parent_path() / (toStem + "." + subName);
 }
 
-/// Plans one cooked set of a renamed source: its cook under the new name,
-/// and the old outputs, stamp and journal retired once that succeeds. A
-/// document its author changed is no cook's to make again, so it is
-/// carried to its new name with what the old set records of it, by which
-/// the cook knows it and keeps it.
+/// The cooked sets a source has once it is renamed: the path of each one's
+/// primary output then, and the one it has now.
+using RenamedSets = std::map<std::string, std::string>;
+
+/// Adds the set whose primary output is at `output`, and at `renamed` once the
+/// source is renamed. Refused when another has that path then: a source
+/// renamed outside the engine and cooked to its new name by hand has two.
+bool add_only_set(MovePlan *plan, RenamedSets *sets, const std::string &output,
+                  const fs::path &renamed) {
+  const std::string current = fs::path(output).generic_string();
+  const auto [other, added] = sets->emplace(normal(renamed), current);
+  if (!added) {
+    plan->refusal = other->second + " and " + current +
+                    " are both cooked from it; delete the one you do not use "
+                    "before renaming it";
+  }
+  return added;
+}
+
+/// Plans one cooked set of a renamed source, whose outputs are named after
+/// `fromStem`: its cook under the new name, and the old outputs, stamp and
+/// journal retired once that succeeds. A document its author changed is no
+/// cook's to make again, so it is carried to its new name with what the old
+/// set records of it, by which the cook knows it and keeps it.
 bool plan_renamed_cook(MovePlan *plan, const fs::path &stamp,
-                       const StampFiles &named, const fs::path &from,
-                       const fs::path &to) {
-  const std::string fromStem = from.stem().string();
+                       const StampFiles &named, const std::string &fromStem,
+                       const fs::path &from, const fs::path &to) {
   const std::string toStem = to.stem().string();
   const std::string output = stamped_output(stamp);
   RecordedDocuments recorded{};
@@ -367,10 +388,9 @@ bool plan_renamed_cook(MovePlan *plan, const fs::path &stamp,
   }
   if (!named_after) {
     plan->refusal = stamp.generic_string() +
-                    " lists an output not named "
-                    "after " +
-                    from.filename().generic_string() +
-                    "; reimport it before renaming it";
+                    " lists an output not named after " + fromStem +
+                    "; reimport " + from.filename().generic_string() +
+                    " before renaming it";
     return false;
   }
   plan->retired.push_back(stamp);
@@ -392,7 +412,10 @@ bool is_a_cooks_stamp(const fs::path &stamp, const StampFiles &named) {
 }
 
 /// Plans the cooks a rename makes: one per cook that wrote a stamp for
-/// `from`'s GUID.
+/// `from`'s GUID, but for two that stay as they are: a set that has the new
+/// name already, which a source renamed outside the engine left it and gets
+/// back, and one whose outputs are no assets of the source
+/// (cooked_outputs_stem), which nothing references.
 bool plan_renamed_cooks(MovePlan *plan, const fs::path &from,
                         const fs::path &to) {
   core::AssetGuid guid{};
@@ -400,11 +423,23 @@ bool plan_renamed_cooks(MovePlan *plan, const fs::path &from,
       !content::asset_guid_is_valid(guid)) {
     return plan->refusal.empty();
   }
+  const std::string toStem = to.stem().string();
+  RenamedSets sets{};
   for (const fs::path &stamp : source_stamps(from, guid)) {
     StampFiles named{};
-    if (!read_source_stamp(plan, stamp, from, &named) ||
-        (is_a_cooks_stamp(stamp, named) &&
-         !plan_renamed_cook(plan, stamp, named, from, to))) {
+    if (!read_source_stamp(plan, stamp, from, &named)) {
+      return false;
+    }
+    const std::string output = stamped_output(stamp);
+    const std::string stem =
+        cooked_outputs_stem(from.string().c_str(), output.c_str());
+    if (stem.empty() || !is_a_cooks_stamp(stamp, named)) {
+      continue;
+    }
+    if (!add_only_set(plan, &sets, output,
+                      renamed_output(output, stem, toStem)) ||
+        ((stem != toStem) &&
+         !plan_renamed_cook(plan, stamp, named, stem, from, to))) {
       return false;
     }
   }
@@ -549,7 +584,14 @@ bool check_dependencies(MovePlan *plan, const fs::path &root) {
   return true;
 }
 
-/// Refuses a destination that exists, or whose folder does not.
+/// Whether `file` is one of the Assets panel's thumbnails.
+bool is_thumbnail(const fs::path &file) {
+  return file.parent_path().filename() == kThumbnailFolder;
+}
+
+/// Refuses a destination that exists, or whose folder does not. A thumbnail
+/// there refuses nothing: the asset it shows would be a destination too, so it
+/// is of one that is gone, and is written over.
 bool check_destinations(MovePlan *plan, const fs::path &to) {
   std::error_code ec{};
   if (fs::exists(to, ec) ||
@@ -562,6 +604,7 @@ bool check_destinations(MovePlan *plan, const fs::path &to) {
     return false;
   }
   std::vector<fs::path> written{};
+  written.reserve(plan->files.size());
   for (const auto &[from, destination] : plan->files) {
     written.push_back(destination);
   }
@@ -571,7 +614,7 @@ bool check_destinations(MovePlan *plan, const fs::path &to) {
                    cook.expectedDocuments.end());
   }
   for (const fs::path &destination : written) {
-    if (fs::exists(destination, ec)) {
+    if (!is_thumbnail(destination) && fs::exists(destination, ec)) {
       plan->refusal = destination.generic_string() + " already exists";
       return false;
     }
@@ -714,8 +757,8 @@ bool copy_all(const MovePlan &plan, Written *written) {
 
 /// Removes what the cooks of the renamed source `source` wrote: every
 /// document their records name that is still as a cook wrote it, and every
-/// other file they were expected to write, none of which was there before
-/// (check_destinations).
+/// other file they were expected to write, none of which was any asset's
+/// before (check_destinations).
 void remove_recooked(const MovePlan &plan, const std::string &source) {
   std::error_code ec{};
   for (const RenamedCook &cook : plan.recooks) {

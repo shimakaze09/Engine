@@ -49,10 +49,10 @@ struct AssetRelocationReport final {
 /// Writes to `out` where the move puts the asset a document names as
 /// `virtualPath`, in canonical spelling: anything under a moved folder,
 /// or a moved file, catalogued or not, and the cooked outputs beside it
-/// that carry its identity, each renamed with a renamed source (the old
-/// stem its name starts with becomes the new one). False when the move
-/// does not carry it, or the new path does not fit. Ask it before the
-/// move: it reads the record at the old path.
+/// that carry its identity, each renamed with a renamed source (what comes
+/// before the part its local id is made of becomes the new stem). False when
+/// the move does not carry it, or the new path does not fit. Ask it before
+/// the move: it reads the record at the old path.
 bool moved_asset_path(const content::AssetCatalog &catalog,
                       const AssetMove &move, const char *virtualPath,
                       char *out, std::size_t outSize) noexcept;

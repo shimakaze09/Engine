@@ -685,11 +685,12 @@ int cook_other_primitives(const PrimitiveCook &cook, const cgltf_data &data,
 /// the prefab's place.
 int write_model_prefab(const ModelCook &model) {
   ModelPrefabCook prefab{};
+  const char *primary = (*model.cooked)[0].path.c_str();
   prefab.inputPath = model.cook->inputPath;
-  prefab.prefabPath =
-      cooked_output_base((*model.cooked)[0].path.c_str()) + ".prefab";
+  prefab.prefabPath = cooked_output_base(primary) + ".prefab";
   prefab.rootName =
       std::filesystem::path(model.cook->inputPath).stem().string();
+  prefab.outputsStem = cooked_outputs_stem(model.cook->inputPath, primary);
   prefab.settings = model.cook->settings;
   prefab.primitives = model.cooked;
   prefab.materials = model.materials;
