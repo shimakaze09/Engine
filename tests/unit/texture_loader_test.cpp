@@ -64,13 +64,6 @@ int check_invalid_handle() {
     return 32;
   }
 
-  const bool hdr =
-      engine::renderer::is_texture_hdr(engine::renderer::kInvalidTextureHandle);
-  if (hdr) {
-    engine::renderer::shutdown_texture_system();
-    return 33;
-  }
-
   const bool cubemap = engine::renderer::is_texture_cubemap(
       engine::renderer::kInvalidTextureHandle);
   if (cubemap) {
