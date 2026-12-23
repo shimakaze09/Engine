@@ -250,6 +250,36 @@ int check_sphere_box() noexcept {
   return 0;
 }
 
+/// What bounces off a surface keeps what it has along the surface, and what
+/// it has along the normal turns round, whichever side the normal points
+/// to. Returns 0, or the failing row's code.
+int check_reflect() noexcept {
+  using namespace engine::math;
+  // Whole numbers along an axis: exact.
+  const Vec3 falling(3.0F, -4.0F, 5.0F);
+  const Vec3 bounced(3.0F, 4.0F, 5.0F);
+  if (!nearly_equal_vec3(reflect(falling, Vec3(0.0F, 1.0F, 0.0F)), bounced,
+                         0.0F) ||
+      !nearly_equal_vec3(reflect(falling, Vec3(0.0F, -1.0F, 0.0F)), bounced,
+                         0.0F)) {
+    return 970;
+  }
+  if (!nearly_equal_vec3(
+          reflect(Vec3(3.0F, 0.0F, 5.0F), Vec3(0.0F, 1.0F, 0.0F)),
+          Vec3(3.0F, 0.0F, 5.0F), 0.0F)) {
+    return 971;
+  }
+  // Straight down on a slope with the normal (3/5, 4/5). Neither is a whole
+  // float: each is off by less than 3e-8, which the two products and the
+  // difference after them grow to less than 5e-7.
+  if (!nearly_equal_vec3(
+          reflect(Vec3(0.0F, -1.0F, 0.0F), Vec3(0.6F, 0.8F, 0.0F)),
+          Vec3(0.96F, 0.28F, 0.0F), 5.0e-7F)) {
+    return 972;
+  }
+  return 0;
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -318,6 +348,9 @@ int main() {
   }
   if (const int sphereBox = check_sphere_box(); sphereBox != 0) {
     return sphereBox;
+  }
+  if (const int mirrored = check_reflect(); mirrored != 0) {
+    return mirrored;
   }
 
   const engine::math::Vec2 v2a(1.0F, 2.0F);

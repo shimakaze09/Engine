@@ -945,7 +945,8 @@ and `Quaternion` and Godot's `Vector3` and `Quaternion` are:
 `*` by a number, `/`, unary `-`, `==` and fields `.x`, `.y`, `.z`,
 `.w`. A value never changes; arithmetic makes a new one. `vec3` has
 `length`, `length_sq`, `normalized`, `dot`, `cross`, `distance`, `lerp`,
-`move_towards`, `exp_decay` and `smooth_damp`, and the constants
+`move_towards`, `exp_decay`, `smooth_damp` and `reflect(normal)`, which
+bounces a direction off a surface with that unit normal, and the constants
 `vec3.zero`, `one`, `up`, `down`, `left`, `right`, `forward` (-Z, the way
 a camera looks) and `back`. `quat` has `quat.euler(pitch, yaw, roll
 [, order])` in radians (the default order is YXZ, the Inspector's;

@@ -289,6 +289,31 @@ void test_culling_masks_select_per_layers() noexcept {
         "the pass-wide upload has every sun reaching");
 }
 
+/// EXPECTATION: past the program's capacity a light counts for a draw when
+/// its range meets the draw's bounding sphere, touching it included; one
+/// that falls short does not, nor one without a range inside the bounds.
+void test_range_must_meet_the_bounds() noexcept {
+  SceneLightData lights{};
+  lights.pointLightCount = 10U;
+  for (std::size_t i = 0U; i < 10U; ++i) {
+    // The bounds end 3 m from every light, where the range of an even one
+    // does too.
+    lights.pointLights[i].position = engine::math::Vec3(0.0F, 4.0F, 0.0F);
+    lights.pointLights[i].radius = ((i % 2U) == 0U) ? 3.0F : 2.75F;
+  }
+  lights.pointLights[9].position = engine::math::Vec3(0.0F, 0.0F, 0.0F);
+  lights.pointLights[9].radius = 0.0F;
+  ForwardDrawReach reach{};
+  reach.radius = 1.0F;
+  const ForwardLightSelection selection =
+      select_forward_lights_for_bounds(lights, reach);
+  bool evensInOrder = selection.pointCount == 5U;
+  for (std::size_t i = 0U; evensInOrder && (i < 5U); ++i) {
+    evensInOrder = selection.point[i] == (i * 2U);
+  }
+  CHECK(evensInOrder, "only the lights whose range meets the bounds");
+}
+
 } // namespace
 
 /// Runs this executable or test program.
@@ -297,6 +322,7 @@ int main() {
   test_shadow_slots_remap_to_upload_positions();
   test_ties_break_by_index();
   test_culling_masks_select_per_layers();
+  test_range_must_meet_the_bounds();
   if (g_failures != 0) {
     std::fprintf(stderr, "forward_light_selection_test: %d failure(s)\n",
                  g_failures);

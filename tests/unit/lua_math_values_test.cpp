@@ -168,6 +168,7 @@ report('v_add', a + b) report('v_sub', a - b) report('v_mul', a * 1.5)
 report('v_rmul', 1.5 * a) report('v_div', a / 3.0) report('v_unm', -a)
 report('v_normalized', a:normalized()) report('v_cross', a:cross(b))
 report('v_dot', a:dot(b)) report('v_length', a:length())
+report('v_reflect', a:reflect(vec3(0.6, 0.8, 0.0)))
 report('v_distance', vec3.distance(a, b)) report('v_lerp', a:lerp(b, 0.3))
 report('v_move_towards', a:move_towards(b, 0.75))
 report('v_exp_decay', vec3.exp_decay(a, b, 2.0, 0.2))
@@ -368,15 +369,18 @@ int main() {
                 reported_as("v_div", math::div(a, 3.0F)) &&
                 reported_as("v_unm", math::negate(a)),
             "vec3 arithmetic is the engine's, bit for bit");
-  ctx.check(reported_as("v_normalized", math::normalize(a)) &&
-                reported_as("v_cross", math::cross(a, b)) &&
-                reported_as("v_dot", math::dot(a, b)) &&
-                reported_as("v_length", math::length(a)) &&
-                reported_as("v_distance", math::distance(a, b)) &&
-                reported_as("v_lerp", math::lerp(a, b, 0.3F)) &&
-                reported_as("v_move_towards", math::move_towards(a, b, 0.75F)) &&
-                reported_as("v_exp_decay", math::exp_decay(a, b, 2.0F, 0.2F)),
-            "vec3 methods are the engine's, bit for bit");
+  ctx.check(
+      reported_as("v_normalized", math::normalize(a)) &&
+          reported_as("v_cross", math::cross(a, b)) &&
+          reported_as("v_dot", math::dot(a, b)) &&
+          reported_as("v_length", math::length(a)) &&
+          reported_as("v_reflect",
+                      math::reflect(a, math::Vec3(0.6F, 0.8F, 0.0F))) &&
+          reported_as("v_distance", math::distance(a, b)) &&
+          reported_as("v_lerp", math::lerp(a, b, 0.3F)) &&
+          reported_as("v_move_towards", math::move_towards(a, b, 0.75F)) &&
+          reported_as("v_exp_decay", math::exp_decay(a, b, 2.0F, 0.2F)),
+      "vec3 methods are the engine's, bit for bit");
   math::Vec3 pointVelocity(0.0F, 0.0F, 0.0F);
   const math::Vec3 point = math::smooth_damp(
       a, b, &pointVelocity, 0.3F, inf, static_cast<float>(1.0 / 60.0));

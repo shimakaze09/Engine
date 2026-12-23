@@ -28,6 +28,9 @@ static_assert(alignof(Vec4) == 16U, "Vec4 must stay 16-byte aligned.");
 static_assert(sizeof(Vec4) == 16U,
               "Vec4 must stay tightly packed for SIMD handoff.");
 
+// TODO(#1126): div, dot, length_sq, length and normalize have no caller
+// outside the tests until the colour type calls them.
+
 /// Component-wise sum.
 inline Vec4 add(const Vec4 &lhs, const Vec4 &rhs) noexcept {
 #if ENGINE_MATH_SSE2
