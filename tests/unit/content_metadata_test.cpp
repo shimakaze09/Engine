@@ -73,7 +73,7 @@ int main() {
 
   // Type query.
   AssetId meshes[4] = {};
-  CHECK(query_assets_by_type(store.get(), AssetTypeTag::Mesh, meshes, 4U) ==
+  CHECK(find_assets_of_type(store.get(), AssetTypeTag::Mesh, "", meshes, 4U) ==
                 1U &&
             meshes[0] == meshId,
         "type scan finds exactly the mesh");

@@ -344,56 +344,6 @@ const AssetMetadata *find_asset_metadata_by_ref(const AssetCatalog *catalog,
   return nullptr;
 }
 
-std::size_t find_duplicate_guid_records(const AssetCatalog *catalog,
-                                        const AssetMetadata **outRecords,
-                                        std::size_t capacity) noexcept {
-  if (catalog == nullptr) {
-    return 0U;
-  }
-  std::size_t found = 0U;
-  for (std::size_t i = 0U; i < catalog->recordCount; ++i) {
-    const AssetMetadata &record = record_at(*catalog, i);
-    if (!asset_ref_is_valid(record.ref)) {
-      continue;
-    }
-    // Only a full ref collision is a duplicate: two outputs of one
-    // source share its GUID by design and are told apart by local id.
-    bool collides = false;
-    for (std::size_t other = 0U; other < catalog->recordCount; ++other) {
-      if ((other != i) && (record_at(*catalog, other).ref == record.ref)) {
-        collides = true;
-        break;
-      }
-    }
-    if (!collides) {
-      continue;
-    }
-    if ((outRecords != nullptr) && (found < capacity)) {
-      outRecords[found] = &record;
-    }
-    ++found;
-  }
-  return found;
-}
-
-std::size_t query_assets_by_type(const AssetCatalog *catalog,
-                                 AssetTypeTag typeTag, AssetId *outIds,
-                                 std::size_t maxIds) noexcept {
-  if ((catalog == nullptr) || (outIds == nullptr) || (maxIds == 0U)) {
-    return 0U;
-  }
-
-  std::size_t count = 0U;
-  for (std::size_t i = 0U; (i < catalog->recordCount) && (count < maxIds);
-       ++i) {
-    const AssetMetadata &record = record_at(*catalog, i);
-    if (record.typeTag == typeTag) {
-      outIds[count++] = record.assetId;
-    }
-  }
-  return count;
-}
-
 std::size_t find_assets_of_type(const AssetCatalog *catalog,
                                 AssetTypeTag typeTag, const char *query,
                                 AssetId *outIds, std::size_t maxIds) noexcept {

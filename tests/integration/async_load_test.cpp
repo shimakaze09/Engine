@@ -172,38 +172,6 @@ static void test_priority_ordering() noexcept {
   engine::core::shutdown_cvars();
 }
 
-// --- Update priority while queued ---
-static void test_update_priority() noexcept {
-  engine::core::initialize_cvars();
-
-  auto queue = std::make_unique<AssetStreamingQueue>();
-  initialize_asset_streaming(queue.get());
-
-  engine::core::cvar_set_int("asset.streaming_budget_mb", 1);
-  engine::core::cvar_set_int("asset.max_uploads_per_frame", 1024);
-
-  LoadHandle hA =
-      load_asset_async(queue.get(), make_id(0), "a.mesh", LoadPriority::Low);
-  // hB intentionally unused — we only check A gets promoted.
-  static_cast<void>(load_asset_async(queue.get(), make_id(1), "b.mesh",
-                                     LoadPriority::Normal));
-
-  // Promote A to Immediate.
-  CHECK(update_load_priority(queue.get(), hA, LoadPriority::Immediate),
-        "priority update");
-
-  LoadHandle handles[] = {hA};
-  LoadOrder order{};
-  pump_until_all_ready(queue.get(), handles, 1U, &recording_load,
-                       &dummy_upload, &order);
-  CHECK(is_load_ready(queue.get(), hA), "promoted asset loaded first");
-  CHECK((order.count > 0U) && (order.ids[0] == make_id(0)),
-        "promoted asset was first worker load");
-
-  shutdown_asset_streaming(queue.get());
-  engine::core::shutdown_cvars();
-}
-
 // --- Cancel load ---
 static void test_cancel_load() noexcept {
   engine::core::initialize_cvars();
@@ -227,8 +195,6 @@ static void test_null_safety() noexcept {
   CHECK(!is_load_ready(nullptr, kInvalidLoadHandle), "null queue ready");
   CHECK(get_load_state(nullptr, kInvalidLoadHandle) == LoadingState::Failed,
         "null queue state");
-  CHECK(!update_load_priority(nullptr, kInvalidLoadHandle, LoadPriority::High),
-        "null queue update");
   CHECK(!cancel_load(nullptr, kInvalidLoadHandle), "null queue cancel");
   CHECK(pending_load_count(nullptr) == 0U, "null queue pending count");
 }
@@ -239,7 +205,6 @@ int main() {
 
   test_50_mesh_loads();
   test_priority_ordering();
-  test_update_priority();
   test_cancel_load();
   test_null_safety();
 

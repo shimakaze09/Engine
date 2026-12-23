@@ -256,8 +256,6 @@ static void test_stale_handles_do_not_alias_reused_slots() noexcept {
   CHECK(!is_load_ready(queue.get(), original), "stale handle not ready");
   CHECK(get_load_state(queue.get(), original) == LoadingState::Failed,
         "stale handle reports failed state");
-  CHECK(!update_load_priority(queue.get(), original, LoadPriority::Immediate),
-        "stale handle cannot update priority");
   CHECK(!cancel_load(queue.get(), original), "stale handle cannot cancel");
   CHECK(!release_load(queue.get(), original), "stale handle cannot release");
   CHECK(wait_for_load(queue.get(), original) == LoadingState::Failed,

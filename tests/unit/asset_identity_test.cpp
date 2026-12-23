@@ -1,11 +1,10 @@
-// Pins the three asset identities' contracts: v4 GUID generation and its
+// Pins the two asset identities' contracts: v4 GUID generation and its
 // canonical text round trip with strict parsing, the built-in GUID's
 // derivation from the canonical path, the reference's two text shapes and
 // their strict parse, the canonical-path key's spelling independence and
-// case sensitivity, the case-only portability conflict check, the content
-// hash, and the sub-name a cooked file's own adds to what its cook is named
-// after. Also pins that the three are distinct types the compiler will not
-// let a caller interchange.
+// case sensitivity, and the sub-name a cooked file's own adds to what its
+// cook is named after. Also pins that the two are distinct types the
+// compiler will not let a caller interchange.
 
 #include <cstdio>
 #include <cstring>
@@ -21,16 +20,14 @@ namespace {
 
 namespace ct = engine::content;
 
-// The three identities answer different questions, so none of them may be
-// assignable from or convertible to another. If any of these ever becomes
-// false, a call site can silently store a content hash where a persistent
+// The two identities answer different questions, so neither may be
+// assignable from or convertible to the other. If any of these ever becomes
+// false, a call site can silently store a location where a persistent
 // identity belongs.
 static_assert(!std::is_convertible_v<ct::AssetGuid, ct::PathKey>,
               "a GUID must not convert to a path key");
-static_assert(!std::is_convertible_v<ct::PathKey, ct::ContentHash>,
-              "a path key must not convert to a content hash");
-static_assert(!std::is_convertible_v<ct::ContentHash, ct::PathKey>,
-              "a content hash must not convert to a path key");
+static_assert(!std::is_convertible_v<ct::PathKey, ct::AssetGuid>,
+              "a path key must not convert to a GUID");
 static_assert(!std::is_convertible_v<ct::PathKey, std::uint64_t>,
               "a path key must not decay to its underlying integer");
 static_assert(!std::is_convertible_v<std::uint64_t, ct::PathKey>,
@@ -174,26 +171,11 @@ void test_path_key(engine::tests::TestContext &ctx) noexcept {
               "every spelling of one location gives one key");
   }
 
-  // Case is preserved on every platform: these are different keys, and
-  // the conflict is reported rather than merged.
+  // Case is preserved on every platform: these are different keys. The
+  // mount walk names the paths that differ by nothing else.
   ctx.check(!(ct::make_path_key("assets/Foo.png") ==
               ct::make_path_key("assets/foo.png")),
             "paths differing only by case are different keys");
-  ctx.check(ct::path_keys_collide_by_case("assets/Foo.png", "assets/foo.png"),
-            "a case-only difference is reported as a portability conflict");
-  ctx.check(ct::path_keys_collide_by_case("assets//FOO.png", "./assets/foo.png"),
-            "the conflict check compares canonical forms");
-  ctx.check(!ct::path_keys_collide_by_case("assets/foo.png",
-                                           "assets/foo.png"),
-            "one path does not conflict with itself");
-  ctx.check(!ct::path_keys_collide_by_case("assets/foo.png",
-                                           "assets/bar.png"),
-            "genuinely different paths are not a case conflict");
-  ctx.check(!ct::path_keys_collide_by_case("assets/foo.png",
-                                           "assets/foo.pngx"),
-            "a prefix is not a case conflict");
-  ctx.check(!ct::path_keys_collide_by_case(nullptr, "assets/foo.png"),
-            "a path with no canonical form is not a conflict");
 
   // Paths that name no asset have no key.
   const char *noKey[] = {nullptr, "",  "/",          "//",
@@ -210,36 +192,6 @@ void test_path_key(engine::tests::TestContext &ctx) noexcept {
 
   ctx.check(!(ct::make_path_key("assets/props/gem.mesh") == canonical),
             "two locations have two keys");
-}
-
-void test_content_hash(engine::tests::TestContext &ctx) noexcept {
-  const char bytes[] = "the asset's contents";
-  const ct::ContentHash hash = ct::make_content_hash(bytes, sizeof(bytes));
-  ctx.check(ct::content_hash_is_valid(hash), "real content has a hash");
-  ctx.check(ct::make_content_hash(bytes, sizeof(bytes)) == hash,
-            "the same bytes hash the same");
-
-  const char edited[] = "the asset's contentt";
-  ctx.check(!(ct::make_content_hash(edited, sizeof(edited)) == hash),
-            "a one-byte edit changes the hash");
-  ctx.check(!(ct::make_content_hash(bytes, sizeof(bytes) - 1U) == hash),
-            "a shorter read of the same bytes hashes differently");
-
-  ctx.check(!ct::content_hash_is_valid(ct::make_content_hash(nullptr, 8U)),
-            "null content has no hash");
-  ctx.check(ct::content_hash_is_valid(ct::make_content_hash("", 0U)),
-            "empty content still has a hash a cook can compare");
-
-  // Both are 64-bit FNV-1a, so feeding one the other's bytes produces the
-  // same number. That is precisely why the two are kept apart by type and
-  // not by value: nothing about the number says which question it
-  // answers, and the static_asserts above are what stop a caller storing
-  // one where the other belongs.
-  const ct::PathKey key = ct::make_path_key("assets/props/coin.mesh");
-  const ct::ContentHash ofThePathText =
-      ct::make_content_hash("assets/props/coin.mesh", 22U);
-  ctx.check(key.value == ofThePathText.value,
-            "the numbers can coincide, so only the types keep them apart");
 }
 
 void test_builtin_guid(engine::tests::TestContext &ctx) noexcept {
@@ -385,7 +337,6 @@ int main() {
   test_guid_parse_is_strict(ctx);
   test_guid_order(ctx);
   test_path_key(ctx);
-  test_content_hash(ctx);
   test_builtin_guid(ctx);
   test_local_id_parse(ctx);
   test_ref_text_round_trip(ctx);

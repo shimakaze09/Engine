@@ -185,19 +185,6 @@ AssetRelocation relocate_asset(AssetCatalog *catalog, AssetId id,
 const AssetMetadata *find_asset_metadata_by_ref(const AssetCatalog *catalog,
                                                 const AssetRef &ref) noexcept;
 
-/// Reports every pair of catalogued assets that claim one GUID, writing
-/// up to `capacity` offending records into `outRecords` and returning how
-/// many exist. A duplicate is an error to report, never to resolve:
-/// picking a winner would silently rebind references somebody wrote.
-std::size_t find_duplicate_guid_records(const AssetCatalog *catalog,
-                                        const AssetMetadata **outRecords,
-                                        std::size_t capacity) noexcept;
-
-/// Collects up to maxIds ids of the given type; returns the count.
-std::size_t query_assets_by_type(const AssetCatalog *catalog,
-                                 AssetTypeTag typeTag, AssetId *outIds,
-                                 std::size_t maxIds) noexcept;
-
 /// Searches every catalogued asset of `typeTag` for a file path containing
 /// `query`, ignoring ASCII case ("" or null matches each one), and returns
 /// how many match in all, which may exceed maxIds. Writes the maxIds

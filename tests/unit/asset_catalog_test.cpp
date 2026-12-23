@@ -146,8 +146,7 @@ bool has_path_and_type(const engine::content::AssetCatalog &store,
 
 std::size_t count_of_type(const engine::content::AssetCatalog &store,
                           engine::content::AssetTypeTag tag) noexcept {
-  engine::content::AssetId ids[64] = {};
-  return engine::content::query_assets_by_type(&store, tag, ids, 64U);
+  return engine::content::find_assets_of_type(&store, tag, "", nullptr, 0U);
 }
 
 /// Every built-in mesh is catalogued as a Mesh at its "builtin://" path,
@@ -236,10 +235,10 @@ void test_walk(engine::content::AssetCatalog *store) noexcept {
 
   check(has_path_and_type(*store, "kit/props/coin.mesh", AssetTypeTag::Mesh),
         "coin.mesh is a Mesh under the mount prefix");
-  check(
-      engine::content::find_asset_metadata(store, authored.assetId)->fileSize ==
-          77U,
-      "the pre-registered record keeps what the loader put in it");
+  const engine::content::AssetMetadata *kept =
+      engine::content::find_asset_metadata(store, authored.assetId);
+  check((kept != nullptr) && (kept->fileSize == 77U),
+        "the pre-registered record keeps what the loader put in it");
   check(has_path_and_type(*store, "kit/sub/deep/log.mesh", AssetTypeTag::Mesh),
         "a nested mesh keeps its full relative path");
   check(has_path_and_type(*store, "kit/textures/Grass.PNG",
@@ -397,7 +396,7 @@ void test_identity_survives_relocation() noexcept {
     g_tests.fail("the identity store could be allocated");
     return;
   }
-  static_cast<void>(walk(store.get()));
+  const engine::content::MountRegistration first = walk(store.get());
 
   // A source-policy asset is the primary asset of its own GUID.
   const engine::content::AssetMetadata *scriptRecord =
@@ -445,8 +444,7 @@ void test_identity_survives_relocation() noexcept {
             (clipRecord != meshRecord),
         "three outputs of one source are three distinct references");
 
-  check(engine::content::find_duplicate_guid_records(store.get(), nullptr,
-                                                     0U) == 0U,
+  check(first.duplicateRefs == 0U,
         "a tree with one sidecar per source has no duplicate identity");
 
   // Rename: the file and its sidecar move together, so the GUID does not.
@@ -501,12 +499,11 @@ void test_identity_survives_relocation() noexcept {
           "a case-only rename is a real rename where case is significant");
   }
 
-  // Editing the bytes changes the content hash and nothing else.
-  const engine::content::ContentHash before =
-      engine::content::make_content_hash("x", 1U);
-  const engine::content::ContentHash after =
-      engine::content::make_content_hash("edited", 6U);
-  check(!(before == after), "an edit changes the content hash");
+  {
+    std::ofstream edited(root / "gameplay" / scriptSpelling, std::ios::binary);
+    edited << "edited";
+    check(edited.good(), "the script is edited");
+  }
   static_cast<void>(walk(store.get()));
   check(find_asset_metadata_by_ref(
             store.get(), engine::content::asset_ref_primary(script)) != nullptr,
@@ -523,11 +520,8 @@ void test_identity_survives_relocation() noexcept {
   std::filesystem::copy_file(recasedSidecar, root / "scripts/dash.lua.meta",
                              std::filesystem::copy_options::overwrite_existing,
                              ec);
-  static_cast<void>(walk(store.get()));
-  const engine::content::AssetMetadata *records[8] = {};
-  const std::size_t duplicates =
-      engine::content::find_duplicate_guid_records(store.get(), records, 8U);
-  check(!ec && (duplicates >= 2U),
+  const engine::content::MountRegistration copied = walk(store.get());
+  check(!ec && !copied.ok && (copied.duplicateRefs == 2U),
         "a copied sidecar is reported as a duplicate identity");
 
   std::filesystem::remove_all(kIdentityRoot, ec);
