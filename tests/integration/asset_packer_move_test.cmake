@@ -7,7 +7,8 @@
 # relatively (an asset of its own the cook read, or a part without its
 # source), move a cooked file without its source, rename and move at once,
 # or overwrite is refused with nothing changed, and a copy that fails part
-# way removes what it wrote and leaves the origin whole. A rename in place
+# way removes what it wrote and leaves the origin whole. An empty file
+# moves as any other does. A rename in place
 # recooks the source under its new name, keeping its GUID and every
 # output's local id and removing the old cooked set; a rename whose cook
 # fails leaves the tree as it was.
@@ -259,6 +260,14 @@ if(EXISTS "${assets}/props" OR EXISTS "${assets}/props.meta"
 endif()
 expect_no_recook("${assets}/other/art/props/crate.gltf"
     "${assets}/other/art/props/crate.mesh")
+
+# A folder kept in version control by an empty file.
+file(MAKE_DIRECTORY "${assets}/sounds")
+file(WRITE "${assets}/sounds/.gitkeep" "")
+run_move(0 "${assets}/sounds" "${assets}/other/sounds")
+if(EXISTS "${assets}/sounds" OR NOT EXISTS "${assets}/other/sounds/.gitkeep")
+    message(FATAL_ERROR "the folder with an empty file did not move")
+endif()
 
 file(REMOVE_RECURSE "${WORKDIR}")
 message(STATUS "asset_packer --move: ok")

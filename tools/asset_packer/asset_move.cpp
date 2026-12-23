@@ -562,13 +562,10 @@ bool moved_bytes(const MovePlan &plan, const fs::path &from, const fs::path &to,
 bool copy_file_atomically(const MovePlan &plan, const fs::path &from,
                           const fs::path &to) {
   std::string bytes{};
-  if (!moved_bytes(plan, from, to, &bytes)) {
-    return false;
-  }
-  static const char kEmpty = '\0';
-  if (!core::atomic_write_file(to.generic_string().c_str(),
-                               bytes.empty() ? &kEmpty : bytes.data(),
-                               bytes.size())) {
+  core::AtomicFileWriter writer{};
+  if (!moved_bytes(plan, from, to, &bytes) ||
+      !writer.begin(to.generic_string().c_str()) ||
+      !writer.write(bytes.data(), bytes.size()) || !writer.commit()) {
     return false;
   }
   // The copy keeps the file's modification time, as mv does, so a running
