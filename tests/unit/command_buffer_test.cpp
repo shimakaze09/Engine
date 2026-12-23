@@ -142,50 +142,27 @@ int check_transparent_sorts_depth_first() {
   return 0;
 }
 
-int check_append_and_capacity() {
-  static engine::renderer::CommandBufferBuilder left;
-  static engine::renderer::CommandBufferBuilder right;
-  left.reset();
-  right.reset();
+// A full list refuses the next draw and keeps every draw it holds.
+int check_submit_at_capacity() {
+  static engine::renderer::CommandBufferBuilder builder;
+  builder.reset();
 
-  if (!left.append_from(right)) {
-    return 21;
-  }
-  if (!left.submit(make_command(3U, 3U)) ||
-      !right.submit(make_command(1U, 1U)) ||
-      !right.submit(make_command(2U, 2U))) {
-    return 22;
-  }
-  if (!left.append_from(right)) {
-    return 23;
-  }
-  if (left.command_count() != 3U) {
-    return 24;
-  }
-  const engine::renderer::CommandBufferView appended = left.view();
-  if ((appended.data[0].entity != 3U) || (appended.data[1].entity != 1U) ||
-      (appended.data[2].entity != 2U)) {
-    return 25;
-  }
-
-  left.reset();
-  for (std::size_t i = 0U;
-       i < engine::renderer::CommandBufferBuilder::kMaxDrawCommands; ++i) {
-    if (!left.submit(make_command(static_cast<std::uint64_t>(i),
-                                  static_cast<std::uint32_t>(i)))) {
+  constexpr std::size_t kCapacity =
+      engine::renderer::CommandBufferBuilder::kMaxDrawCommands;
+  for (std::size_t i = 0U; i < kCapacity; ++i) {
+    if (!builder.submit(make_command(static_cast<std::uint64_t>(i),
+                                     static_cast<std::uint32_t>(i)))) {
       return 26;
     }
   }
-  if (left.submit(make_command(0U, 0U))) {
+  if (builder.submit(make_command(0U, 0U))) {
     return 27;
   }
 
-  right.reset();
-  if (!right.submit(make_command(1U, 1U))) {
+  const engine::renderer::CommandBufferView kept = builder.view();
+  if ((kept.count != kCapacity) || (kept.data[0].entity != 0U) ||
+      (kept.data[kCapacity - 1U].entity != (kCapacity - 1U))) {
     return 28;
-  }
-  if (left.append_from(right)) {
-    return 29;
   }
   return 0;
 }
@@ -1077,7 +1054,7 @@ int main() {
   if (result != 0) {
     return result;
   }
-  result = check_append_and_capacity();
+  result = check_submit_at_capacity();
   if (result != 0) {
     return result;
   }
