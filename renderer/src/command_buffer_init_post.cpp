@@ -25,7 +25,6 @@
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
-#include "engine/renderer/post_process_stack.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/shader_system.h"
 #include "engine/renderer/shadow_map.h"
@@ -82,7 +81,6 @@ void register_post_cvars() noexcept {
   register_auto_exposure_cvars();
 
   register_taa_cvar();
-  initialize_post_process_stack();
 
   static_cast<void>(initialize_gpu_profiler());
 }

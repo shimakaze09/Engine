@@ -25,7 +25,6 @@
 #include "engine/renderer/light_culling.h"
 #include "engine/renderer/mesh_loader.h"
 #include "engine/renderer/pass_resources.h"
-#include "engine/renderer/post_process_stack.h"
 #include "engine/renderer/render_device.h"
 #include "engine/renderer/renderer_frame_stats.h"
 #include "engine/renderer/scene_lights.h"

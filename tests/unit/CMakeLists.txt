@@ -3061,7 +3061,6 @@ engine_add_test_executable(engine_unit_command_buffer_reload_contract
     ${CMAKE_SOURCE_DIR}/renderer/src/view_textures.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shader_system.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/shadow_map.cpp
-    ${CMAKE_SOURCE_DIR}/renderer/src/post_process_stack.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/render_settings_table.cpp
     ${CMAKE_SOURCE_DIR}/renderer/src/texture_loader.cpp
@@ -3278,15 +3277,6 @@ engine_add_test_executable(engine_unit_point_shadow
     PRIVATE_DEPS
     engine_renderer
     engine_math
-)
-
-# ---- P1-M5-D: Post-Processing ----
-
-engine_add_test_executable(engine_unit_post_process_stack
-    SOURCES
-    post_process_stack_test.cpp
-    PRIVATE_DEPS
-    engine_renderer
 )
 
 engine_add_test_executable(engine_unit_shadow_cascade_constants
