@@ -67,13 +67,23 @@ std::size_t find_moved_asset_referrers(const content::AssetCatalog &catalog,
                                        content::AssetId *outIds,
                                        std::size_t maxIds) noexcept;
 
+/// Points what the session loaded from the catalogued asset `id`, whose
+/// record already names its new path, at that path: its mesh, texture or
+/// material entry (renderer::relocate_asset_sources), resolving a mesh's new
+/// OS path through the mount, or the programs a surface was loaded into
+/// (renderer::relocate_shader_source). `from` is the path the record had.
+/// What cannot follow is logged, and loads from the new path when next
+/// requested. `database` may be null for a session with no renderer. Main
+/// thread.
+void relocate_loaded_asset(const content::AssetCatalog &catalog,
+                           renderer::AssetDatabase *database,
+                           content::AssetId id, const char *from) noexcept;
+
 /// After the files moved, points the catalog record of every asset the
 /// move carries at its new path (content::relocate_asset), and what was
-/// loaded from that asset with it: its mesh, texture or material entry
-/// (renderer::relocate_asset_sources), resolving a mesh's new OS path
-/// through the mount, or the programs a surface was loaded into
-/// (renderer::relocate_shader_source). `database` may be null for a
-/// session with no renderer. Cold: one per editor move. Main thread.
+/// loaded from that asset with it (relocate_loaded_asset). `database` may be
+/// null for a session with no renderer. Cold: one per editor move. Main
+/// thread.
 AssetRelocationReport relocate_moved_assets(content::AssetCatalog *catalog,
                                             renderer::AssetDatabase *database,
                                             const AssetMove &move) noexcept;

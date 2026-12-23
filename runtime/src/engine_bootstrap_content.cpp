@@ -21,6 +21,7 @@
 #include "engine/runtime/content_catalog.h"
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/loading_progress.h"
+#include "engine/runtime/project_assets.h"
 #include "engine/runtime/world.h"
 
 namespace engine {
@@ -41,7 +42,9 @@ std::size_t load_materials_of(renderer::AssetDatabase *assetDatabase,
 }
 
 /// Catalogues the mounts, then loads the project's and its packages'
-/// materials, naming each stage on `bridge`'s loading screen.
+/// materials, naming each stage on `bridge`'s loading screen. With the
+/// editor, which `bridge` is there for, the project's new files get their
+/// identities first.
 void load_content(renderer::AssetDatabase *assetDatabase,
                   content::AssetCatalog *catalog,
                   const runtime::EditorBridge *bridge) noexcept {
@@ -53,8 +56,13 @@ void load_content(renderer::AssetDatabase *assetDatabase,
   // mount does not index cleanly, so nothing here repeats it. With no
   // project open the engine's own content is all there is.
   runtime::present_loading_stage(bridge, runtime::LoadingStage::Assets);
+  const bool editing = (bridge != nullptr) && has_open_project();
+  if (editing) {
+    static_cast<void>(
+        runtime::identify_project_assets(active_config().assetRoot));
+  }
   static_cast<void>(
-      runtime::catalogue_engine_content(catalog, active_config()));
+      runtime::catalogue_engine_content(catalog, active_config(), editing));
   if (!has_open_project()) {
     return;
   }
@@ -245,7 +253,8 @@ void create_bootstrap_scene(runtime::World *world) noexcept {
 // ---------------------------------------------------------------------------
 
 bool runtime::catalogue_engine_content(content::AssetCatalog *catalog,
-                                       const EngineConfig &config) noexcept {
+                                       const EngineConfig &config,
+                                       bool identified) noexcept {
   if (catalog == nullptr) {
     return false;
   }
@@ -259,8 +268,9 @@ bool runtime::catalogue_engine_content(content::AssetCatalog *catalog,
          ok;
   }
   if ((config.assetRoot != nullptr) && (config.assetRoot[0] != '\0')) {
-    ok = content::register_mounted_assets(catalog, config.assetMount,
-                                          config.assetRoot)
+    ok = content::register_mounted_assets(
+             catalog, config.assetMount, config.assetRoot,
+             content::MountWalk{.identified = identified})
              .ok &&
          ok;
     // Each package after the project, so an asset of a package that claims

@@ -176,6 +176,12 @@ void index_one(AssetCatalog *catalog, const AssetMetadata &document,
                DocumentIndexReport *report) noexcept {
   const AssetId documentId = document.assetId;
   const char *path = document.filePath.data();
+  // The catalog keeps the record of a file that was deleted.
+  if (!core::vfs_file_exists(path)) {
+    static_cast<void>(
+        set_document_references(catalog, documentId, nullptr, 0U));
+    return;
+  }
   void *data = nullptr;
   std::size_t size = 0U;
   const core::Status read = core::vfs_read_binary_bounded(

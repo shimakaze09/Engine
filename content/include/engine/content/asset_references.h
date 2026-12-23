@@ -136,7 +136,8 @@ DocumentIndexReport index_document_references(AssetCatalog *catalog,
                                               AssetId document) noexcept;
 
 /// Indexes every catalogued document (asset_kind_references_assets), after
-/// every mount is catalogued. Cold path: it reads every document once.
+/// every mount is catalogued. One whose file was deleted since is left with
+/// no references, and is no failure. Cold path: it reads every document once.
 DocumentIndexReport index_catalogued_documents(AssetCatalog *catalog) noexcept;
 
 } // namespace engine::content

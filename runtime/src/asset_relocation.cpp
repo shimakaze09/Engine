@@ -166,14 +166,18 @@ void log_refused(content::AssetId id, const char *to,
   core::log_path_diagnostic(core::LogLevel::Warning, kChannel, to, message);
 }
 
-/// Moves what the session loaded from `record`, whose catalog record is
-/// already at `virtualPath`, to that path: the programs a surface was
-/// loaded into, or the database's entries, resolving the OS path a mesh's
-/// loads read through the mount. `from` is the path the record had.
-void relocate_loaded(renderer::AssetDatabase *database,
-                     const content::AssetMetadata &record, const char *from,
-                     const char *virtualPath) noexcept {
-  if (record.typeTag == content::AssetTypeTag::Surface) {
+} // namespace
+
+void relocate_loaded_asset(const content::AssetCatalog &catalog,
+                           renderer::AssetDatabase *database,
+                           content::AssetId id, const char *from) noexcept {
+  const content::AssetMetadata *record =
+      content::find_asset_metadata(&catalog, id);
+  if (record == nullptr) {
+    return;
+  }
+  const char *virtualPath = record->filePath.data();
+  if (record->typeTag == content::AssetTypeTag::Surface) {
     // A path the shader system cannot hold is logged there.
     static_cast<void>(renderer::relocate_shader_source(from, virtualPath));
     return;
@@ -181,7 +185,6 @@ void relocate_loaded(renderer::AssetDatabase *database,
   if (database == nullptr) {
     return;
   }
-  const content::AssetId id = record.assetId;
   char osPath[sizeof(RecordPath)] = {};
   if (!core::vfs_resolve_os_path(virtualPath, osPath, sizeof(osPath)) ||
       !renderer::relocate_asset_sources(database, id, virtualPath, osPath)) {
@@ -191,8 +194,6 @@ void relocate_loaded(renderer::AssetDatabase *database,
                               "requested");
   }
 }
-
-} // namespace
 
 bool moved_asset_path(const content::AssetCatalog &catalog,
                       const AssetMove &move, const char *virtualPath,
@@ -296,7 +297,7 @@ AssetRelocationReport relocate_moved_assets(content::AssetCatalog *catalog,
       ++report.refused;
       continue;
     }
-    relocate_loaded(database, record, from, to);
+    relocate_loaded_asset(*catalog, database, id, from);
     ++report.relocated;
   }
   return report;

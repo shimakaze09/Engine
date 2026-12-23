@@ -3164,6 +3164,16 @@ engine_add_test_executable(engine_unit_shader_load_report
     engine_core
 )
 
+engine_add_test_executable(engine_unit_project_assets
+    SOURCES
+    project_assets_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    engine_core
+)
+
 engine_add_test_executable(engine_unit_asset_relocation
     SOURCES
     asset_relocation_test.cpp

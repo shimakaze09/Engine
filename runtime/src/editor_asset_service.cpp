@@ -605,7 +605,8 @@ void editor_index_document_references(const char *osPath) noexcept {
       content::asset_id_for_path(g_editorAssetService->catalog, virtualPath)));
 }
 
-bool editor_catalog_cook(const char *outputOsPath) noexcept {
+bool editor_catalog_cook(const char *outputOsPath, AssetMovedCallback moved,
+                         void *userData) noexcept {
   if ((outputOsPath == nullptr) || (outputOsPath[0] == '\0') ||
       (g_editorAssetService == nullptr) ||
       (g_editorAssetService->catalog == nullptr)) {
@@ -622,11 +623,19 @@ bool editor_catalog_cook(const char *outputOsPath) noexcept {
                               "the project is next opened");
     return false;
   }
-  const EngineConfig &config = active_config();
-  return content::register_cook_outputs(g_editorAssetService->catalog,
-                                        config.assetMount, config.assetRoot,
-                                        stamp)
-      .ok;
+  return take_in_cook(g_editorAssetService->catalog,
+                      g_editorAssetService->database, active_config(), stamp,
+                      moved, userData);
+}
+
+AssetRefreshReport editor_refresh_assets(AssetMovedCallback moved,
+                                         void *userData) noexcept {
+  if (g_editorAssetService == nullptr) {
+    return AssetRefreshReport{};
+  }
+  return refresh_project_assets(g_editorAssetService->catalog,
+                                g_editorAssetService->database, active_config(),
+                                moved, userData);
 }
 
 } // namespace engine::runtime
