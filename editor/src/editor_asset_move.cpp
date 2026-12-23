@@ -313,8 +313,8 @@ bool move_from_prompt(AssetMovePrompt *prompt, ReimportQueue &queue) noexcept {
   const std::expected<AssetMoveResult, AssetMoveFailure> moved =
       move_project_asset(queue, prompt->from, to);
   if (!moved.has_value()) {
-    std::snprintf(prompt->error, sizeof(prompt->error), "%s",
-                  moved.error().message);
+    packer_failure_text(moved.error().message, prompt->from, prompt->error,
+                        sizeof(prompt->error));
     return false;
   }
   return true;

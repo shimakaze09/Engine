@@ -3,6 +3,7 @@
 
 #include "editor_asset_packer.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string_view>
@@ -165,6 +166,39 @@ void keep_output_tail(const char *text, std::size_t length, char *out,
   }
   std::memcpy(out, text + start, end - start);
   out[end - start] = '\0';
+}
+
+void packer_failure_text(const char *output, const char *sourcePath, char *out,
+                         std::size_t size) noexcept {
+  constexpr std::string_view kMark = "error: ";
+  constexpr std::string_view kBeforePath = ": ";
+  const std::string_view text(output);
+  // A compiler marks lines of its own the same way; the packer's comes last.
+  const std::size_t mark = text.rfind(kMark);
+  if (mark == std::string_view::npos) {
+    std::snprintf(out, size, "%s", output);
+    return;
+  }
+  const std::size_t start = mark + kMark.size();
+  const std::size_t end = std::min(text.find('\n', mark), text.size());
+  std::string_view reason = text.substr(start, end - start);
+  if (reason.ends_with('\r')) {
+    reason.remove_suffix(1U);
+  }
+  const std::string_view source(sourcePath);
+  if (!source.empty() && reason.ends_with(source) &&
+      reason.substr(0U, reason.size() - source.size()).ends_with(kBeforePath)) {
+    reason.remove_suffix(source.size() + kBeforePath.size());
+  }
+  std::string_view before = text.substr(0U, mark);
+  while (before.ends_with('\n') || before.ends_with('\r')) {
+    before.remove_suffix(1U);
+  }
+  const std::string_view after = text.substr(end);
+  std::snprintf(out, size, "%.*s%s%.*s%.*s", static_cast<int>(reason.size()),
+                reason.data(), before.empty() ? "" : "\n",
+                static_cast<int>(before.size()), before.data(),
+                static_cast<int>(after.size()), after.data());
 }
 
 void log_packer_warnings(const char *text, std::size_t length,

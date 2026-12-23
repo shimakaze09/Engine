@@ -91,19 +91,35 @@ void write_job_asset(const char *sourcePath, char *out,
   }
 }
 
+/// Puts in the message of `job` why the packer failed, from the `length`
+/// bytes at `output` that it printed.
+void tell_failure(ReimportJob &job, const char *output,
+                  std::size_t length) noexcept {
+  char printed[kReimportMessageBytes] = {};
+  keep_output_tail(output, length, printed, sizeof(printed));
+  // One that crashed says nothing.
+  packer_failure_text((printed[0] != '\0')
+                          ? printed
+                          : "the asset packer stopped without saying why",
+                      job.source, job.message, sizeof(job.message));
+}
+
 /// Logs how `job` finished.
 void log_finished(const ReimportJob &job) noexcept {
-  char line[kReimportPathBytes * 2U + kReimportMessageBytes] = {};
+  char line[kReimportPathBytes * 2U + kReimportMessageBytes + 64U] = {};
   if (job.state == ReimportState::Succeeded) {
     std::snprintf(line, sizeof(line), "reimported %s -> %s", job.source,
                   job.output);
     core::log_message(core::LogLevel::Info, kLogChannel, line);
     return;
   }
+  char exit[32] = {};
+  if (job.exitCode != -1) {
+    std::snprintf(exit, sizeof(exit), " (exit %d)", job.exitCode);
+  }
   std::snprintf(line, sizeof(line),
-                "reimport of %s failed (exit %d); the previous output is "
-                "kept: %s",
-                job.source, job.exitCode, job.message);
+                "reimport of %s failed%s; the previous output is kept: %s",
+                job.source, exit, job.message);
   core::log_message(core::LogLevel::Error, kLogChannel, line);
 }
 
@@ -217,17 +233,19 @@ void ReimportQueue::finish_running(bool ended) noexcept {
   ReimportJob &job = jobs_[running_];
   running_ = kReimportJobCapacity;
   job.exitCode = child_.exit_code();
+  job.state = (!ended && (job.exitCode == 0)) ? ReimportState::Succeeded
+                                              : ReimportState::Failed;
   if (ended) {
     std::snprintf(job.message, sizeof(job.message),
                   "the cook ran past %llu seconds and was ended",
                   static_cast<unsigned long long>(kReimportTimeoutNs /
                                                   1000000000ULL));
+  } else if (job.state == ReimportState::Failed) {
+    tell_failure(job, child_.output(), child_.output_size());
   } else {
     keep_output_tail(child_.output(), child_.output_size(), job.message,
                      sizeof(job.message));
   }
-  job.state = (!ended && (job.exitCode == 0)) ? ReimportState::Succeeded
-                                               : ReimportState::Failed;
   log_finished(job);
   if (job.state == ReimportState::Succeeded) {
     log_packer_warnings(child_.output(), child_.output_size(), kLogChannel);

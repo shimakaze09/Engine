@@ -28,7 +28,7 @@ inline constexpr std::size_t kReimportJobCapacity = 16U;
 /// Longest source or output path a job holds, terminator included.
 inline constexpr std::size_t kReimportPathBytes = 512U;
 /// How much of a cook's output a finished job keeps: its last bytes,
-/// where the packer says why it failed.
+/// among which the packer says why it failed.
 inline constexpr std::size_t kReimportMessageBytes = 1024U;
 /// How long one cook may run before it is ended and reported as failed.
 inline constexpr std::uint64_t kReimportTimeoutNs = 600ULL * 1000000000ULL;
@@ -79,8 +79,9 @@ struct ReimportJob final {
   char output[kReimportPathBytes] = {};
   /// The packer's exit status once finished; -1 when it never ran.
   int exitCode = -1;
-  /// When finished: the tail of the packer's output, or why it did not
-  /// run or was ended.
+  /// When finished: the end of what the packer printed, led by why it
+  /// failed when it did (packer_failure_text), or why it did not run or
+  /// was ended.
   char message[kReimportMessageBytes] = {};
 };
 
