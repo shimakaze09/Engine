@@ -421,8 +421,7 @@ int write_primitive_outputs(const PrimitiveCook &cook, const char *outputPath,
       build_thumbnail_checksum_path(thumbPath, thumbChecksumPath,
                                     sizeof(thumbChecksumPath));
   if (!thumbPathsOk ||
-      !generate_mesh_thumbnail(cook.inputPath, outputPath, primitiveData,
-                               cook.settingsKey)) {
+      !generate_mesh_thumbnail(outputPath, primitiveData, cook.settingsKey)) {
     std::fprintf(stderr, "warning: mesh thumbnail generation failed: %s\n",
                  outputPath);
     // A failed regeneration must not leave the previous generation's

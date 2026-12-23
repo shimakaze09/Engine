@@ -1708,7 +1708,10 @@ Tool behavior:
   committed on one OS is up to date on every other, and
   `tools/check_asset_identity.py` fails a committed stamp keyed to a
   platform. `--platform <tag>` keys a target-specific cook
-- Generates asset thumbnails
+- Generates asset thumbnails: a mesh's again when the mesh or its import
+  settings changed, whichever of the source's files that came from, and any
+  again once it was deleted (`engine_unit_thumbnail_paths`,
+  `engine_integration_asset_packer_thumbnail_settings`)
 - Records in the cook stamp every file the cook read beside the source, so
   an edit to one forces a recook, and every image a glTF names that was not
   there, so the image forces one when it comes

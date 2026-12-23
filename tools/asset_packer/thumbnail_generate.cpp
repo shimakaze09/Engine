@@ -81,6 +81,16 @@ static void append_png_bytes(void *context, void *data, int size) {
   bytes->insert(bytes->end(), src, src + size);
 }
 
+// Whether the picture at `thumbPath` is there and was made of what `key`
+// stands for, so there is none to make.
+static bool is_current_picture(const char *thumbPath, const char *checksumPath,
+                               std::uint64_t key) noexcept {
+  std::uint64_t storedKey = 0U;
+  return file_exists(thumbPath) &&
+         read_thumbnail_checksum(checksumPath, &storedKey) &&
+         (storedKey == key);
+}
+
 // Encodes the pixels in memory and lands the PNG with staged atomic
 // replacement so an interrupted write can never publish a torn image.
 static bool write_thumbnail_png(const char *thumbPath,
@@ -120,13 +130,9 @@ bool generate_texture_thumbnail(const char *inputPath,
 
   bool hashOk = false;
   const std::uint64_t srcHash = hash_file_contents(inputPath, &hashOk);
-  if (hashOk) {
-    std::uint64_t storedHash = 0U;
-    if (read_thumbnail_checksum(checksumPath, &storedHash) &&
-        storedHash == srcHash) {
-      std::printf("thumbnail up-to-date; skipped: %s\n", thumbPath);
-      return true;
-    }
+  if (hashOk && is_current_picture(thumbPath, checksumPath, srcHash)) {
+    std::printf("thumbnail up-to-date; skipped: %s\n", thumbPath);
+    return true;
   }
 
   // Budget the decode from the header before stb allocates the full
@@ -286,25 +292,29 @@ bool build_thumbnail_path(const char *outputPath, char *thumbPath,
   return true;
 }
 
-// Folds the import-settings hash into the source-content hash so the
-// skip-gate sidecar reflects every semantic thumbnail input.
-static std::uint64_t combine_thumbnail_hash(std::uint64_t srcHash,
-                                            std::uint64_t settingsHash)
-    noexcept {
+// What the picture of a mesh is made of, as one number: the mesh itself, so it
+// does not matter which of the model's files a change came from, and `cookKey`,
+// which holds the revision of what draws it.
+static std::uint64_t mesh_picture_key(const PrimitiveData &data,
+                                      std::uint64_t cookKey) noexcept {
   std::uint64_t hash = engine::core::kFnv1a64Offset;
-  const std::uint64_t inputs[2] = {srcHash, settingsHash};
-  for (std::uint64_t input : inputs) {
-    for (std::size_t byteIndex = 0U; byteIndex < 8U; ++byteIndex) {
-      hash = engine::core::fnv1a_64_append(
-          hash, static_cast<std::uint8_t>((input >> (byteIndex * 8U)) & 0xFFU));
+  const auto feed = [&hash](const void *values, std::size_t size) {
+    const auto *bytes = static_cast<const std::uint8_t *>(values);
+    for (std::size_t i = 0U; i < size; ++i) {
+      hash = engine::core::fnv1a_64_append(hash, bytes[i]);
     }
-  }
+  };
+  const std::uint64_t stride = primitive_stride_floats(data);
+  feed(&cookKey, sizeof(cookKey));
+  feed(&stride, sizeof(stride));
+  feed(data.interleavedVertices.data(),
+       data.interleavedVertices.size() * sizeof(float));
+  feed(data.indices.data(), data.indices.size() * sizeof(std::uint32_t));
   return hash;
 }
 
-bool generate_mesh_thumbnail(const char *inputPath, const char *outputPath,
-                             const PrimitiveData &data,
-                             std::uint64_t importSettingsHash) {
+bool generate_mesh_thumbnail(const char *outputPath, const PrimitiveData &data,
+                             std::uint64_t cookKey) {
   if (outputPath == nullptr) {
     return false;
   }
@@ -317,17 +327,10 @@ bool generate_mesh_thumbnail(const char *inputPath, const char *outputPath,
     return false;
   }
 
-  if (inputPath != nullptr) {
-    bool hashOk = false;
-    const std::uint64_t srcHash = hash_file_contents(inputPath, &hashOk);
-    if (hashOk) {
-      std::uint64_t storedHash = 0U;
-      if (read_thumbnail_checksum(checksumPath, &storedHash) &&
-          storedHash == combine_thumbnail_hash(srcHash, importSettingsHash)) {
-        std::printf("thumbnail up-to-date; skipped: %s\n", thumbPath);
-        return true;
-      }
-    }
+  const std::uint64_t key = mesh_picture_key(data, cookKey);
+  if (is_current_picture(thumbPath, checksumPath, key)) {
+    std::printf("thumbnail up-to-date; skipped: %s\n", thumbPath);
+    return true;
   }
 
   constexpr int kThumbSize = 64;
@@ -553,17 +556,10 @@ bool generate_mesh_thumbnail(const char *inputPath, const char *outputPath,
   // The PNG/checksum pair publishes as a unit: a failed checksum write
   // fails the publication so the cook driver retires the pair instead of
   // certifying it.
-  if (inputPath != nullptr) {
-    bool hashOk = false;
-    const std::uint64_t srcHash = hash_file_contents(inputPath, &hashOk);
-    if (hashOk &&
-        !write_thumbnail_checksum(
-            checksumPath,
-            combine_thumbnail_hash(srcHash, importSettingsHash))) {
-      std::fprintf(stderr, "thumbnail: failed to write checksum for %s\n",
-                   thumbPath);
-      return false;
-    }
+  if (!write_thumbnail_checksum(checksumPath, key)) {
+    std::fprintf(stderr, "thumbnail: failed to write checksum for %s\n",
+                 thumbPath);
+    return false;
   }
 
   std::printf("generated thumbnail: %s\n", thumbPath);

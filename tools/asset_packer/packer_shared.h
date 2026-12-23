@@ -436,8 +436,8 @@ bool extract_gltf_dependencies(const cgltf_data *data, const char *inputPath,
 bool build_thumbnail_path(const char *outputPath, char *thumbPath,
                           std::size_t thumbPathSize) noexcept;
 /// Checksum sidecar path for a thumbnail (".../foo.png" ->
-/// false on truncation with the buffer cleared.
-/// ".../foo.checksum"), shared so the cook manifest can list it.
+/// ".../foo.checksum"), shared so the cook manifest can list it. False on
+/// truncation, with the buffer cleared.
 bool build_thumbnail_checksum_path(const char *thumbPath, char *checksumPath,
                                    std::size_t size) noexcept;
 /// Deletes a cooked asset's thumbnail and checksum sidecar (paths built by
@@ -449,9 +449,9 @@ bool retire_stale_thumbnail(const char *thumbPath, const char *checksumPath);
 /// Renders/copies a texture asset thumbnail; skipped when up to date.
 bool generate_texture_thumbnail(const char *inputPath,
                                 const char *outputPath) noexcept;
-/// Rasterizes a mesh thumbnail; skipped only when both the source bytes
-/// and the import-settings hash match the stored sidecar, so a settings
-/// change (scale, mesh/primitive index) regenerates it.
-bool generate_mesh_thumbnail(const char *inputPath, const char *outputPath,
-                             const PrimitiveData &data,
-                             std::uint64_t importSettingsHash);
+/// Rasterizes the thumbnail of `data`, the mesh cooked to `outputPath`, unless
+/// the one there shows that mesh already and was drawn by a cook of the same
+/// `cookKey` (CookRequest::settingsKey), which holds the revision of what draws
+/// it.
+bool generate_mesh_thumbnail(const char *outputPath, const PrimitiveData &data,
+                             std::uint64_t cookKey);

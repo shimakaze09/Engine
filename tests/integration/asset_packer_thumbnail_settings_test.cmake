@@ -3,7 +3,8 @@
 # thumbnail (audit M-28): the thumbnail skip-gate used to hash only the
 # source bytes, so a settings-driven recook re-listed a stale PNG in the
 # cook manifest. The settings are read from the source's sidecar, never
-# from the cooked record, which is derived and regenerable.
+# from the cooked record, which is derived and regenerable. A thumbnail that
+# was deleted without its checksum, a mesh's or a texture's, is made again too.
 
 if(NOT DEFINED ASSET_PACKER OR NOT DEFINED SRC_GLTF OR NOT DEFINED SRC_BIN
    OR NOT DEFINED WORKDIR)
@@ -55,5 +56,33 @@ if(NOT recook_output MATCHES "generated thumbnail")
     message(FATAL_ERROR "settings-change recook did not regenerate the "
         "thumbnail")
 endif()
+
+# Cooks `source` to `made` until its thumbnail `picture` is there, deletes that
+# and requires that the next cook makes it again.
+function(delete_thumbnail source made picture)
+    foreach(deleted no yes)
+        execute_process(
+            COMMAND "${ASSET_PACKER}" "${source}" "${made}"
+            RESULT_VARIABLE code
+            OUTPUT_VARIABLE out
+            ERROR_VARIABLE err
+        )
+        if(NOT code EQUAL 0 OR NOT EXISTS "${picture}")
+            message(FATAL_ERROR "no thumbnail (deleted before: ${deleted}, "
+                "exit ${code}): ${out}${err}")
+        endif()
+        if(NOT deleted)
+            file(REMOVE "${picture}")
+        endif()
+    endforeach()
+endfunction()
+
+set(texture "${WORKDIR}/gold.png")
+configure_file("${WORKDIR}/.thumbnails/thumb_settings.mesh.png" "${texture}"
+    COPYONLY)
+delete_thumbnail("${WORKDIR}/${gltf_name}" "${output}"
+    "${WORKDIR}/.thumbnails/thumb_settings.mesh.png")
+delete_thumbnail("${texture}" "${texture}"
+    "${WORKDIR}/.thumbnails/gold.png.png")
 
 file(REMOVE_RECURSE "${WORKDIR}")
