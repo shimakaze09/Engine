@@ -61,7 +61,4 @@ void request_find_usages(const AssetIndexEntry &target,
 /// frame from one fixed place in the Assets panel.
 void draw_find_usages_popup() noexcept;
 
-/// The last requested search's result.
-const AssetUsages &last_find_usages() noexcept;
-
 } // namespace engine::editor

@@ -418,20 +418,4 @@ void apply_stored_window_geometry() noexcept {
   static_cast<void>(core::platform_apply_window_geometry(g_storedGeometry));
 }
 
-std::size_t editor_preferences_section(char *out,
-                                       std::size_t capacity) noexcept {
-  ImGuiSettingsHandler *handler = ImGui::FindSettingsHandler(kSectionType);
-  if ((handler == nullptr) || (out == nullptr) || (capacity == 0U)) {
-    return 0U;
-  }
-  ImGuiTextBuffer buffer;
-  handler->WriteAllFn(ImGui::GetCurrentContext(), handler, &buffer);
-  const std::size_t size = static_cast<std::size_t>(buffer.size());
-  if (size + 1U > capacity) {
-    return 0U;
-  }
-  std::memcpy(out, buffer.c_str(), size + 1U);
-  return size;
-}
-
 } // namespace engine::editor

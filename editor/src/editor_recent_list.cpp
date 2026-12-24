@@ -23,22 +23,15 @@ namespace {
 
 constexpr const char *kLogChannel = "editor";
 
-/// Test-only override directory; empty means the per-user save directory.
-char g_directoryOverride[900] = {};
-
 std::size_t capacity_of(const RecentList &list) noexcept {
   return (list.capacity < kMaxRecentEntries) ? list.capacity
                                              : kMaxRecentEntries;
 }
 
-/// The directory `list` lives in: the test override when set, otherwise
-/// the list's own directory, by default the per-user save directory.
+/// The directory `list` lives in: its own, by default the per-user save
+/// directory.
 bool resolve_directory(const RecentList &list, char *out,
                        std::size_t capacity) noexcept {
-  if (g_directoryOverride[0] != '\0') {
-    const int written = std::snprintf(out, capacity, "%s", g_directoryOverride);
-    return (written > 0) && (static_cast<std::size_t>(written) < capacity);
-  }
   if (list.directory != nullptr) {
     return list.directory(out, capacity);
   }
@@ -350,12 +343,6 @@ void recent_list_forget(RecentList *list) noexcept {
   list->loaded = false;
   list->count = 0U;
   list->loadFailed = false;
-}
-
-void recent_lists_set_directory_override_for_tests(
-    const char *directory) noexcept {
-  std::snprintf(g_directoryOverride, sizeof(g_directoryOverride), "%s",
-                (directory != nullptr) ? directory : "");
 }
 
 } // namespace engine::editor

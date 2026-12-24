@@ -14,7 +14,7 @@
 // layout's panels have their share of it. A project opened after the hub,
 // whose run stores a window size and no panels, opens at that size with its
 // panels' share of that. A run that ends on the splash stores no layout.
-// Every run here keeps its layout in a folder of the suite's own.
+// Every run here keeps its per-user data in a folder of the suite's own.
 
 #if defined(__clang__) && (defined(__x86_64__) || defined(__i386__)) &&        \
     !defined(__PRFCHWINTRIN_H)
@@ -25,6 +25,7 @@
 #include "imgui_internal.h"
 
 #include "../asset_root.h"
+#include "../user_data_folder.h"
 #include "editor_layout.h"
 #include "editor_session.h"
 #include "engine/core/platform.h"
@@ -90,24 +91,18 @@ void check(bool ok, const char *what) noexcept {
   }
 }
 
-fs::path layout_folder() {
-  std::error_code error{};
-  return fs::temp_directory_path(error) / "engine_project_loading_screen_test";
-}
-
-/// Empties the layout folder, so the next run is a first launch.
-bool forget_layout() {
-  std::error_code error{};
-  fs::remove_all(layout_folder(), error);
-  fs::create_directories(layout_folder(), error);
-  return fs::is_empty(layout_folder(), error) && !error;
-}
-
 bool layout_stored() {
   char path[1024] = {};
   std::error_code error{};
   return engine::editor::editor_layout_path(path, sizeof(path)) &&
          fs::exists(path, error);
+}
+
+/// Deletes the per-user data, so the next run is a first launch.
+bool forget_layout() {
+  std::error_code error{};
+  fs::remove_all(engine::tests::user_data_dir(), error);
+  return !error && !layout_stored();
 }
 
 /// Boots the editor on `config`, runs `frames` frames and shuts down,
@@ -241,15 +236,21 @@ int main() {
   g_recording = *g_editor;
   g_recording.present_loading = &record;
   engine::runtime::set_editor_bridge(&g_recording);
-  engine::editor::editor_layout_set_directory_override_for_tests(
-      layout_folder().string().c_str());
+  std::error_code error{};
+  const fs::path folder =
+      fs::temp_directory_path(error) / "engine_project_loading_screen_test";
+  engine::tests::UserDataFolder user;
+  if (error || !user.use_empty(folder)) {
+    std::fprintf(stderr, "FAIL: no folder for the per-user data\n");
+    return 3;
+  }
 
   check_project();
   check_hub();
   check_project_after_hub();
 
-  engine::editor::editor_layout_set_directory_override_for_tests("");
   engine::runtime::set_editor_bridge(g_editor);
+  fs::remove_all(folder, error);
   if (g_failures != 0) {
     std::fprintf(stderr, "project_loading_screen_test: %d failure(s)\n",
                  g_failures);

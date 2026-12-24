@@ -98,6 +98,27 @@ bool push_transform_edit(World &world, Entity entity) noexcept {
   return editor_session().commandHistory.execute(command);
 }
 
+/// The dialog that `ask`, a call the editor's menus or its prompt make,
+/// leaves the document waiting for, to be answered here and not by a user;
+/// kNoFileDialog when it asked for none.
+engine::core::FileDialogTicket dialog_of(void (*ask)()) noexcept {
+  const engine::core::FileDialogTicket before =
+      editor_session().document.activeDialog;
+  engine::core::platform_set_scripted_file_dialogs(true);
+  ask();
+  engine::core::platform_set_scripted_file_dialogs(false);
+  const engine::core::FileDialogTicket after =
+      editor_session().document.activeDialog;
+  return (after == before) ? engine::core::kNoFileDialog : after;
+}
+
+/// Gives a dialog's answer as the system does: the path the user chose, or
+/// null for Cancel. The document hears of it when it next polls.
+void answer(engine::core::FileDialogTicket dialog, const char *path) noexcept {
+  static_cast<void>(
+      engine::core::platform_answer_scripted_file_dialog(dialog, path));
+}
+
 /// EXPECTATION: New/Open run immediately (no prompt) when the document is
 /// already clean.
 int check_clean_document_actions_run_immediately() {
@@ -317,22 +338,15 @@ int check_dirty_new_save_as_continuation_via_simulated_dialog() {
     return 6;
   }
 
-  // An untitled document's Save opens a Save As dialog. Arm it through
-  // the production request with the platform's scripted dialogs, answer
-  // it through the platform's delivery, and let
-  // scene_document_poll_dialog_result() take the continuation branch
-  // exactly as a native answer would drive it.
-  SceneDocumentState &doc = editor_session().document;
-  doc.pendingAction = PendingSceneAction::New;
-  doc.unsavedPromptOpen = true;
-  engine::core::FileDialogTicket request =
-      scene_dialog_arm_for_tests(SceneDialogKind::SaveAs, true);
+  // An untitled document's Save opens a Save As dialog, whose answer
+  // scene_document_poll_dialog_result() takes on to the action that waits.
+  const engine::core::FileDialogTicket request =
+      dialog_of(&scene_document_prompt_choose_save);
   if (request == engine::core::kNoFileDialog) {
     editor_set_world(nullptr);
     return 9;
   }
-  scene_dialog_deliver_for_tests(request, untitledSavePath);
-
+  answer(request, untitledSavePath);
   scene_document_poll_dialog_result();
 
   const bool ok =
@@ -517,8 +531,8 @@ int check_retired_dialog_result_is_discarded() {
     return 3;
   }
   editor_set_world(first.get());
-  engine::core::FileDialogTicket staleOpenRequest =
-      scene_dialog_arm_for_tests(SceneDialogKind::Open, false);
+  const engine::core::FileDialogTicket staleOpenRequest =
+      dialog_of(&request_open_scene_dialog);
   if (staleOpenRequest == engine::core::kNoFileDialog) {
     editor_set_world(nullptr);
     return 4;
@@ -532,7 +546,7 @@ int check_retired_dialog_result_is_discarded() {
     return 5;
   }
   editor_set_world(later.get());
-  scene_dialog_deliver_for_tests(staleOpenRequest, staleOpen);
+  answer(staleOpenRequest, staleOpen);
   scene_document_poll_dialog_result();
   if ((later->find_entity_by_name("FromRetiredSession") != kInvalidEntity) ||
       scene_document_has_path() ||
@@ -547,8 +561,8 @@ int check_retired_dialog_result_is_discarded() {
     editor_set_world(nullptr);
     return 7;
   }
-  engine::core::FileDialogTicket staleSaveRequest =
-      scene_dialog_arm_for_tests(SceneDialogKind::SaveAs, false);
+  const engine::core::FileDialogTicket staleSaveRequest =
+      dialog_of(&request_save_scene_as);
   if (staleSaveRequest == engine::core::kNoFileDialog) {
     editor_set_world(nullptr);
     return 8;
@@ -562,7 +576,7 @@ int check_retired_dialog_result_is_discarded() {
     return 9;
   }
   editor_set_world(third.get());
-  scene_dialog_deliver_for_tests(staleSaveRequest, staleSave);
+  answer(staleSaveRequest, staleSave);
   scene_document_poll_dialog_result();
   std::error_code ec{};
   const bool ok =
@@ -594,29 +608,29 @@ int check_fresh_dialog_after_retire_completes() {
     return 3;
   }
   editor_set_world(world.get());
-  engine::core::FileDialogTicket stale =
-      scene_dialog_arm_for_tests(SceneDialogKind::Open, false);
+  const engine::core::FileDialogTicket stale =
+      dialog_of(&request_open_scene_dialog);
   if (stale == engine::core::kNoFileDialog) {
     editor_set_world(nullptr);
     return 4;
   }
   scene_document_retire_dialogs();
 
-  engine::core::FileDialogTicket fresh =
-      scene_dialog_arm_for_tests(SceneDialogKind::Open, false);
+  const engine::core::FileDialogTicket fresh =
+      dialog_of(&request_open_scene_dialog);
   if ((fresh == engine::core::kNoFileDialog) || (fresh == stale)) {
     editor_set_world(nullptr);
     return 5;
   }
   // The retired dialog reports late, while the fresh one is outstanding.
-  scene_dialog_deliver_for_tests(stale, stalePath);
+  answer(stale, stalePath);
   scene_document_poll_dialog_result();
   if ((world->find_entity_by_name("StaleLate") != kInvalidEntity) ||
       (editor_session().document.dialogPendingKind != SceneDialogKind::Open)) {
     editor_set_world(nullptr);
     return 6;
   }
-  scene_dialog_deliver_for_tests(fresh, freshPath);
+  answer(fresh, freshPath);
   scene_document_poll_dialog_result();
   if ((world->find_entity_by_name("FreshOpen") == kInvalidEntity) ||
       (std::strcmp(scene_document_path(), freshPath) != 0)) {
@@ -627,8 +641,14 @@ int check_fresh_dialog_after_retire_completes() {
   // Cancelled results: a retired cancel must not cancel the later
   // session's pending action, while the current session's cancel does.
   request_scene_new();
-  engine::core::FileDialogTicket staleCancel =
-      scene_dialog_arm_for_tests(SceneDialogKind::SaveAs, true);
+  const Entity unsaved = add_named_entity(*world, "Unsaved");
+  if ((unsaved == kInvalidEntity) || !push_transform_edit(*world, unsaved)) {
+    editor_set_world(nullptr);
+    return 15;
+  }
+  request_scene_new();
+  const engine::core::FileDialogTicket staleCancel =
+      dialog_of(&scene_document_prompt_choose_save);
   if (staleCancel == engine::core::kNoFileDialog) {
     editor_set_world(nullptr);
     return 8;
@@ -641,6 +661,10 @@ int check_fresh_dialog_after_retire_completes() {
     return 9;
   }
   editor_set_world(later.get());
+  if (scene_document_prompt_open()) {
+    editor_set_world(nullptr);
+    return 16; // the first session's prompt outlived it
+  }
   const Entity entity = add_named_entity(*later, "Dirty");
   if ((entity == kInvalidEntity) || !push_transform_edit(*later, entity)) {
     editor_set_world(nullptr);
@@ -651,19 +675,19 @@ int check_fresh_dialog_after_retire_completes() {
     editor_set_world(nullptr);
     return 11;
   }
-  scene_dialog_deliver_for_tests(staleCancel, nullptr);
+  answer(staleCancel, nullptr);
   scene_document_poll_dialog_result();
   if (!scene_document_prompt_open()) {
     editor_set_world(nullptr);
     return 12;
   }
-  engine::core::FileDialogTicket currentCancel =
-      scene_dialog_arm_for_tests(SceneDialogKind::SaveAs, true);
+  const engine::core::FileDialogTicket currentCancel =
+      dialog_of(&scene_document_prompt_choose_save);
   if (currentCancel == engine::core::kNoFileDialog) {
     editor_set_world(nullptr);
     return 13;
   }
-  scene_dialog_deliver_for_tests(currentCancel, nullptr);
+  answer(currentCancel, nullptr);
   scene_document_poll_dialog_result();
   const bool ok =
       !scene_document_prompt_open() && (later->alive_entity_count() != 0U);
@@ -686,7 +710,7 @@ int check_request_pool_reclaims_delivered_retired_records() {
   engine::core::FileDialogTicket held[engine::core::kMaxPendingFileDialogs] =
       {};
   for (int i = 0; i < engine::core::kMaxPendingFileDialogs; ++i) {
-    held[i] = scene_dialog_arm_for_tests(SceneDialogKind::Open, false);
+    held[i] = dialog_of(&request_open_scene_dialog);
     if (held[i] == engine::core::kNoFileDialog) {
       editor_set_world(nullptr);
       return 2;
@@ -700,17 +724,16 @@ int check_request_pool_reclaims_delivered_retired_records() {
     scene_document_retire_dialogs();
   }
 
-  if (scene_dialog_arm_for_tests(SceneDialogKind::Open, false) !=
-      engine::core::kNoFileDialog) {
+  if (dialog_of(&request_open_scene_dialog) != engine::core::kNoFileDialog) {
     editor_set_world(nullptr);
     return 4; // every slot is still owned by an unreported dialog
   }
 
-  scene_dialog_deliver_for_tests(held[1], nullptr);
+  answer(held[1], nullptr);
   // The answered dialog's slot is free again, under a new ticket: the
   // spent one never names a live request.
   const engine::core::FileDialogTicket reclaimed =
-      scene_dialog_arm_for_tests(SceneDialogKind::Open, false);
+      dialog_of(&request_open_scene_dialog);
   bool reclaimedIsNew = reclaimed != engine::core::kNoFileDialog;
   for (const engine::core::FileDialogTicket ticket : held) {
     reclaimedIsNew = reclaimedIsNew && (reclaimed != ticket);
@@ -721,21 +744,20 @@ int check_request_pool_reclaims_delivered_retired_records() {
   }
   scene_document_retire_dialogs();
   scene_document_retire_dialogs();
-  if (scene_dialog_arm_for_tests(SceneDialogKind::Open, false) !=
-      engine::core::kNoFileDialog) {
+  if (dialog_of(&request_open_scene_dialog) != engine::core::kNoFileDialog) {
     editor_set_world(nullptr);
     return 6;
   }
   for (int i = 0; i < engine::core::kMaxPendingFileDialogs; ++i) {
-    scene_dialog_deliver_for_tests(held[i], nullptr);
+    answer(held[i], nullptr);
   }
-  engine::core::FileDialogTicket fresh =
-      scene_dialog_arm_for_tests(SceneDialogKind::Open, false);
+  const engine::core::FileDialogTicket fresh =
+      dialog_of(&request_open_scene_dialog);
   if (fresh == engine::core::kNoFileDialog) {
     editor_set_world(nullptr);
     return 7;
   }
-  scene_dialog_deliver_for_tests(fresh, nullptr);
+  answer(fresh, nullptr);
   scene_document_poll_dialog_result();
   const bool ok =
       editor_session().document.dialogPendingKind == SceneDialogKind::None;
@@ -756,7 +778,7 @@ int check_overlong_dialog_path_is_refused_not_truncated() {
   editor_set_world(world.get());
 
   const engine::core::FileDialogTicket armed =
-      scene_dialog_arm_for_tests(SceneDialogKind::SaveAs, false);
+      dialog_of(&request_save_scene_as);
   if (armed == engine::core::kNoFileDialog) {
     editor_set_world(nullptr);
     return 2;
@@ -767,7 +789,7 @@ int check_overlong_dialog_path_is_refused_not_truncated() {
   std::memset(longPath, 'a', kMaxDocumentPathLength);
   longPath[0] = '/';
   longPath[kMaxDocumentPathLength] = '\0';
-  scene_dialog_deliver_for_tests(armed, longPath);
+  answer(armed, longPath);
 
   scene_document_poll_dialog_result();
   const SceneDocumentState &doc = editor_session().document;
@@ -818,11 +840,8 @@ int main() {
   // Saves and opens below add to the recent-scenes list; the guard keeps
   // that out of the developer's real save directory.
   engine::tests::RecentScenesGuard recentGuard;
-  char recentScratch[1000] = {};
   if (!ensure_scratch_root() ||
-      !make_scratch_path("recent_scenes_fixture", recentScratch,
-                         sizeof(recentScratch)) ||
-      !recentGuard.arm(recentScratch)) {
+      !recentGuard.arm("editor_scene_document_prompt_user")) {
     std::fprintf(stderr, "editor_scene_document_prompt_test: the "
                          "recent-scenes guard could not be armed\n");
     return 98;

@@ -9,7 +9,6 @@
 #include "editor_ui_fixture.h"
 
 #include <cstdio>
-#include <cstring>
 #include <string>
 
 #include "../test_harness.h"
@@ -18,24 +17,19 @@
 #include "editor_panels_diagnostics.h"
 #include "editor_preference_store.h"
 #include "editor_session.h"
+#include "editor_stored_preferences.h"
 
 namespace {
 
 using namespace engine::editor;
 using engine::tests::EditorUi;
 using engine::tests::holds;
+using engine::tests::stored_preferences;
 
 engine::tests::TestContext g_tests;
 
 void check(bool condition, const char *name) noexcept {
   g_tests.check(condition, name);
-}
-
-/// The preferences as a session's end writes them.
-std::string written() {
-  char section[1024] = {};
-  const std::size_t size = editor_preferences_section(section, sizeof(section));
-  return std::string(section, size);
 }
 
 /// Reads `lines` of the section as a session's start reads them.
@@ -59,7 +53,7 @@ void restore_defaults() noexcept {
 
 void check_untouched() {
   restore_defaults();
-  const std::string section = written();
+  const std::string section = stored_preferences();
   check(!section.empty() && !holds(section, "Panel.") &&
             !holds(section, "InterfaceScale") && !holds(section, "LayoutScale"),
         "panels and a scale left as they came are not written");
@@ -73,7 +67,7 @@ void check_round_trip() {
   editor_session().gizmoWorldSpace = true;
   static_cast<void>(engine::core::cvar_set_bool("editor.show_profiler", true));
   static_cast<void>(engine::core::cvar_set_bool("editor.show_log", false));
-  const std::string section = written();
+  const std::string section = stored_preferences();
   check(holds(section, "InterfaceScale=1.25\n") &&
             holds(section, "LayoutScale=1.5\n") &&
             holds(section, "Panel.Profiler=1\n") &&
@@ -87,7 +81,7 @@ void check_round_trip() {
             panel_shown(EditorPanel::Profiler) &&
             !panel_shown(EditorPanel::Log) && panel_shown(EditorPanel::Assets),
         "the next session has it as it was left");
-  check(written() == section, "and writes the same again");
+  check(stored_preferences() == section, "and writes the same again");
 }
 
 void check_refused() {
@@ -96,12 +90,13 @@ void check_refused() {
         "Panel.Log=2\n", "Panel.Log=\n", "Panel.Teapot=0\n", "ShowGrid=no\n",
         "GizmoSpace=Sideways\n", "NotAPreference=1\n", "no value at all\n"}) {
     restore_defaults();
-    const std::string before = written();
+    const std::string before = stored_preferences();
     read(line);
-    if (written() != before) {
+    if (stored_preferences() != before) {
       std::fprintf(stderr, "  taken: %s", line);
     }
-    check(written() == before, "a line that cannot be read changes nothing");
+    check(stored_preferences() == before,
+          "a line that cannot be read changes nothing");
   }
 }
 

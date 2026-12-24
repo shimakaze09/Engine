@@ -14,7 +14,6 @@
 // production services and engine.list_saves lists both slots.
 
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -23,6 +22,7 @@
 #include <system_error>
 
 #include "../test_harness.h"
+#include "../user_data_folder.h"
 #include "engine/core/logging.h"
 #include "engine/core/project_data.h"
 #include "engine/core/service_locator.h"
@@ -71,29 +71,6 @@ constexpr const char *kScript =
     "  end\n"
     "end\n";
 
-/// Points the per-user save directory at a fresh directory of the run's
-/// own, as engine_integration_project_save_scope does.
-bool redirect_user_profile() {
-  std::error_code ec{};
-  const fs::path root = fs::absolute(fs::path(kProfileRoot), ec);
-  if (ec) {
-    return false;
-  }
-  fs::remove_all(root, ec);
-  fs::create_directories(root, ec);
-  if (ec) {
-    return false;
-  }
-  const std::string text = root.string();
-#if defined(_WIN32)
-  return _putenv_s("APPDATA", text.c_str()) == 0;
-#elif defined(__APPLE__)
-  return setenv("HOME", text.c_str(), 1) == 0;
-#else
-  return setenv("XDG_DATA_HOME", text.c_str(), 1) == 0;
-#endif
-}
-
 std::string read_file(const fs::path &path) {
   std::ifstream stream(path, std::ios::binary);
   return std::string((std::istreambuf_iterator<char>(stream)),
@@ -114,7 +91,8 @@ int main() {
   std::error_code ec{};
   fs::create_directories(fs::path(kProjectRoot), ec);
   char directory[1024] = {};
-  ctx.check(redirect_user_profile() &&
+  engine::tests::UserDataFolder profile;
+  ctx.check(profile.use_empty(kProfileRoot) &&
                 engine::core::set_project_data_root(kProjectRoot) &&
                 engine::core::project_data_dir(directory, sizeof(directory)),
             "a project data directory of the run's own");

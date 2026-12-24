@@ -11,6 +11,7 @@
 #include "editor_fonts.h"
 #include "editor_preference_store.h"
 #include "editor_preferences.h"
+#include "editor_stored_preferences.h"
 
 #include "../test_harness.h"
 
@@ -257,17 +258,12 @@ int main() {
     t.check(
         engine::core::cvar_set_string("editor.cjk_font", "fonts/custom.ttf"),
         "choose a font");
-    char section[256] = {};
-    const std::size_t written =
-        engine::editor::editor_preferences_section(section, sizeof(section));
-    t.check(
-        (written > 0U) &&
-            (std::strstr(section, "[EnginePreferences][Editor]") != nullptr) &&
-            (std::strstr(section, "CjkFont=fonts/custom.ttf") != nullptr),
-        "the layout file carries the chosen font");
+    const std::string section = engine::tests::stored_preferences();
+    t.check(section.find("CjkFont=fonts/custom.ttf\n") != std::string::npos,
+            "the layout file carries the chosen font");
     t.check(engine::core::cvar_set_string("editor.cjk_font", ""),
             "forget the choice");
-    ImGui::LoadIniSettingsFromMemory(section, written);
+    ImGui::LoadIniSettingsFromMemory(section.c_str(), section.size());
     t.check(std::strcmp(engine::core::cvar_get_string("editor.cjk_font", ""),
                         "fonts/custom.ttf") == 0,
             "loading the layout restores it");

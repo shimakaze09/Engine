@@ -376,19 +376,18 @@ void gizmo_commit_gesture() noexcept;
 /// Drops the gizmo gesture without recording it: the world's contents are
 /// being replaced (scene switch, Play, Stop, world rebind).
 void gizmo_abandon_gesture() noexcept;
-/// True while a gizmo gesture is open.
-bool gizmo_has_gesture() noexcept;
 
-/// Test hook: the next `count` command allocations fail as if out of
-/// memory, so the refuse and unrecorded-edit paths are exercisable.
-void editor_commands_inject_allocation_failures(std::size_t count) noexcept;
-/// Consumes one injected allocation failure when any is outstanding.
-/// False means the caller must behave as if the allocation failed.
+#if defined(ENGINE_TEST_HOOKS)
+/// False, using one up, while a suite has asked for allocations to fail
+/// (editor_commands_test_hooks.h); the caller then acts as out of memory.
 bool editor_command_allocation_allowed() noexcept;
+#else
+constexpr bool editor_command_allocation_allowed() noexcept { return true; }
+#endif
 
-/// Every command allocation funnels through here so the out-of-memory
-/// paths are reachable from a test; a failed allocation is never a
-/// license to mutate the world outside the history.
+/// Every command allocation funnels through here, so one switch reaches
+/// all the out-of-memory paths; a failed allocation is never a license to
+/// mutate the world outside the history.
 template <typename Command> Command *allocate_command() noexcept {
   if (!editor_command_allocation_allowed()) {
     return nullptr;

@@ -25,32 +25,35 @@ int main() {
   engine::tests::TestContext t;
   using namespace engine::editor;
 
-  frame_history_clear();
   const FrameSeriesSummary empty = frame_history_summary(FrameSeries::FrameMs);
   t.check((frame_history_count() == 0U) && (empty.current == 0.0F) &&
               (empty.average == 0.0F) && (empty.maximum == 0.0F) &&
               (frame_history_value(FrameSeries::FrameMs, 0U) == 0.0F),
           "an empty history reads zeros");
 
-  frame_history_push(frame(16.0F));
+  // The slowest of the frames that fill the history, so the maximum is not
+  // merely the newest.
+  const float slowest = static_cast<float>(kFrameHistoryCapacity);
+  frame_history_push(frame(slowest));
   const FrameSeriesSummary one = frame_history_summary(FrameSeries::FrameMs);
-  t.check((frame_history_count() == 1U) && (one.current == 16.0F) &&
-              (one.average == 16.0F) && (one.maximum == 16.0F),
+  t.check((frame_history_count() == 1U) && (one.current == slowest) &&
+              (one.average == slowest) && (one.maximum == slowest),
           "one frame is its own current, average and maximum");
 
-  frame_history_clear();
-  for (std::size_t i = 0U; i < kFrameHistoryCapacity; ++i) {
+  for (std::size_t i = 1U; i < kFrameHistoryCapacity; ++i) {
     frame_history_push(frame(static_cast<float>(i)));
   }
   const FrameSeriesSummary full = frame_history_summary(FrameSeries::FrameMs);
   const float last = static_cast<float>(kFrameHistoryCapacity - 1U);
   t.check(frame_history_count() == kFrameHistoryCapacity,
           "a full history holds exactly its capacity");
-  t.check((frame_history_value(FrameSeries::FrameMs, 0U) == 0.0F) &&
-              (full.current == last) && (full.maximum == last),
+  t.check((frame_history_value(FrameSeries::FrameMs, 0U) == slowest) &&
+              (frame_history_value(FrameSeries::FrameMs, 1U) == 1.0F) &&
+              (full.current == last) && (full.maximum == slowest),
           "frames are kept oldest first");
-  // 0..299 sums to 44850, exactly representable, so the mean is exact.
-  t.check(full.average == (last / 2.0F), "the average spans every frame");
+  // 1..300 sums to 45150, exactly representable, so the mean is exact.
+  t.check(full.average == ((slowest + 1.0F) / 2.0F),
+          "the average spans every frame");
   t.check(frame_history_value(FrameSeries::DrawCalls, 5U) == 5.0F,
           "each series reads its own field");
 

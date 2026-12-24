@@ -274,20 +274,13 @@ namespace {
 constexpr const char *kContentBrowserLogChannel = "editor.content_browser";
 constexpr const char *kContentBrowserStateFileName =
     "editor_content_browser_state.json";
-char g_contentBrowserDirectoryOverride[512] = {};
 
-/// Resolves the content-browser state directory: the test override when
-/// set, otherwise the open project's per-user data directory, so each
-/// project keeps its own browser state, as Unity keeps the Project
-/// window's in the project's UserSettings. False with no project open:
-/// the hub has no browser state to keep.
+/// The content-browser state directory: the open project's per-user data
+/// directory, so each project keeps its own browser state, as Unity keeps
+/// the Project window's in the project's UserSettings. False with no
+/// project open: the hub has no browser state to keep.
 bool resolve_content_browser_directory(char *out,
                                        std::size_t capacity) noexcept {
-  if (g_contentBrowserDirectoryOverride[0] != '\0') {
-    const int written =
-        std::snprintf(out, capacity, "%s", g_contentBrowserDirectoryOverride);
-    return (written > 0) && (static_cast<std::size_t>(written) < capacity);
-  }
   return core::project_data_named() && core::project_data_dir(out, capacity);
 }
 
@@ -363,18 +356,6 @@ bool g_contentBrowserLoadFailed = false;
 bool g_contentBrowserRefusalLogged = false;
 
 } // namespace
-
-void content_browser_state_set_directory_override_for_tests(
-    const char *directory) noexcept {
-  std::snprintf(g_contentBrowserDirectoryOverride,
-               sizeof(g_contentBrowserDirectoryOverride), "%s",
-               (directory != nullptr) ? directory : "");
-  // A new override points at a different stored state, so any latch from
-  // the previous location is stale; the next load re-arms it if that
-  // state is also unreadable.
-  g_contentBrowserLoadFailed = false;
-  g_contentBrowserRefusalLogged = false;
-}
 
 void content_browser_state_reset() noexcept {
   editor_session().contentBrowser = ContentBrowserState{};

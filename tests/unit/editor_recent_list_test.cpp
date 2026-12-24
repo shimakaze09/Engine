@@ -14,6 +14,7 @@
 #include "../test_harness.h"
 #include "editor_recent_list.h"
 #include "engine/core/logging.h"
+#include "engine/core/string_util.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -33,11 +34,20 @@ using engine::editor::RecentList;
 constexpr const char *kFile = "editor_recent_test.json";
 constexpr const char *kKey = "items";
 
-/// A list of the given capacity that offers only entries that exist.
+/// The folder every list here is stored in.
+std::string g_store;
+
+bool store_directory(char *out, std::size_t capacity) noexcept {
+  return engine::core::copy_string_strict(out, capacity, g_store.c_str());
+}
+
+/// A list of the given capacity, which with `prune` offers only entries
+/// that exist.
 RecentList make_list(std::size_t capacity, bool prune) {
   RecentList list{};
   list.fileName = kFile;
   list.arrayKey = kKey;
+  list.directory = &store_directory;
   list.capacity = capacity;
   list.stillExists = prune ? &engine::editor::recent_entry_exists : nullptr;
   return list;
@@ -147,9 +157,8 @@ int main() {
   if (ec) {
     return 2;
   }
-  const std::string dir = (scratch / "store").string();
-  engine::editor::recent_lists_set_directory_override_for_tests(dir.c_str());
-  const fs::path stored = fs::path(dir) / kFile;
+  g_store = (scratch / "store").string();
+  const fs::path stored = fs::path(g_store) / kFile;
 
   // Fresh profile: empty, and the first add creates the file.
   RecentList list = make_list(3U, false);
@@ -192,7 +201,6 @@ int main() {
   t.check(engine::editor::recent_list_count(&one) == 1U && is(&one, 0U, "q"),
           "a list of capacity one keeps the latest");
   engine::editor::recent_list_forget(&one);
-  fs::remove(fs::path(dir) / kFile, ec);
   fs::remove(stored, ec);
 
   // Rename.
@@ -301,7 +309,6 @@ int main() {
               is(&recovered, 0U, "m"),
           "once the file is readable the list persists again");
 
-  engine::editor::recent_lists_set_directory_override_for_tests("");
   fs::remove_all(scratch, ec);
   return t.finish("editor_recent_list");
 }

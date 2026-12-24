@@ -10,8 +10,8 @@
 namespace engine::editor {
 
 /// Resolves the layout file's absolute path under the per-user save
-/// directory (or the test override); false when that directory is
-/// unavailable or the path would truncate.
+/// directory; false when that directory is unavailable or the path would
+/// truncate.
 bool editor_layout_path(char *out, std::size_t capacity) noexcept;
 
 /// Disables ImGui's own ini writer on the current context and loads any
@@ -44,13 +44,7 @@ void editor_layout_save_if_dirty() noexcept;
 
 /// Clears the session's refusal latches (a stored layout that could not
 /// be read, and the log-once flags) so the next editor session judges
-/// its own load. The test directory override is not a latch and stays.
+/// its own load.
 void editor_layout_reset() noexcept;
-
-/// Test-only override for the layout directory; an empty string restores
-/// the real per-user save directory. Exists so tests never read or write
-/// the real user's save directory.
-void editor_layout_set_directory_override_for_tests(
-    const char *directory) noexcept;
 
 } // namespace engine::editor

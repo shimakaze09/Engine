@@ -108,13 +108,21 @@ void check_primary_output() {
                 "the cook is put back");
 }
 
+/// The number of the index a list of it is made from (AssetFilterCache).
+std::uint64_t listed_generation() {
+  ed::AssetFilterCache cache{};
+  static_cast<void>(
+      ed::refresh_asset_filter_cache(ed::AssetFilterState{}, &cache));
+  return cache.appliedGeneration;
+}
+
 void check_walks() {
   const std::uint64_t walk = ed::asset_index_walk();
-  const std::uint64_t generation = ed::asset_index_generation();
+  const std::uint64_t generation = listed_generation();
   engine::content::AssetLabels labels{};
   static_cast<void>(engine::content::asset_labels_add(&labels, "old"));
   g_tests.check(ed::set_asset_index_labels(entry(kStone).osPath, labels) &&
-                    (ed::asset_index_generation() != generation) &&
+                    (listed_generation() != generation) &&
                     (ed::asset_index_walk() == walk),
                 "new labels are a change of the index, and no new walk");
   g_tests.check(ed::rebuild_asset_index() && (ed::asset_index_walk() != walk),
@@ -128,7 +136,7 @@ void check_picture_state() {
                     (entry(kStone).pictureState == 0U),
                 "a texture without a picture has no state of one");
   const std::uint64_t walk = ed::asset_index_walk();
-  const std::uint64_t generation = ed::asset_index_generation();
+  const std::uint64_t generation = listed_generation();
   const std::string osPath = entry(kStone).osPath;
   g_tests.check(write_file(picture, "picture") &&
                     ed::renew_asset_index_picture(osPath.c_str()) &&
@@ -141,7 +149,7 @@ void check_picture_state() {
                     ed::renew_asset_index_picture(osPath.c_str()) &&
                     (entry(kStone).pictureState != first) &&
                     (ed::asset_index_walk() == walk) &&
-                    (ed::asset_index_generation() == generation),
+                    (listed_generation() == generation),
                 "and another for another picture, which is no change of the "
                 "index");
   g_tests.check(!ed::renew_asset_index_picture("assets/none.png"),

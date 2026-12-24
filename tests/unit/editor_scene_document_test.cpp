@@ -12,9 +12,11 @@
 #include "editor_scene_document_fixture.h"
 #include "editor_scene_templates.h"
 #include "editor_session.h"
+
 #include "engine/content/asset_sidecar.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
+#include "engine/core/project_data.h"
 #include "engine/editor/editor.h"
 #include "engine/runtime/scene_serializer.h"
 #include "engine/runtime/world.h"
@@ -35,8 +37,8 @@ namespace {
 using namespace engine::editor;
 using namespace engine::runtime;
 
-/// Routes every case's recent-scenes persistence to scratch; armed in
-/// main before the first document operation.
+/// Keeps every case's per-user data in a scratch folder; armed in main
+/// before the first document operation.
 engine::tests::RecentScenesGuard g_recentGuard;
 
 /// Absolute path to the scratch root, nested under the real editor asset
@@ -710,6 +712,36 @@ bool is_entry_for(const char *entry, const char *path) noexcept {
          (std::strcmp(entry, expected) == 0);
 }
 
+/// Opens the folder `root` as a case's project, whose Recent Scenes are
+/// stored among that project's per-user data, and closes it at the end.
+class RecentScenesProject final {
+public:
+  explicit RecentScenesProject(const char *root) noexcept {
+    char data[1024] = {};
+    std::error_code ec{};
+    m_open = engine::core::set_project_data_root(root) &&
+             engine::core::project_data_dir(data, sizeof(data));
+    std::filesystem::create_directories(std::filesystem::path(data), ec);
+    m_open = m_open && !ec;
+    m_file = std::string(data) + "/editor_recent_scenes.json";
+    recent_scenes_forget();
+  }
+  ~RecentScenesProject() noexcept {
+    recent_scenes_forget();
+    engine::core::clear_project_data_root();
+  }
+  RecentScenesProject(const RecentScenesProject &) = delete;
+  RecentScenesProject &operator=(const RecentScenesProject &) = delete;
+
+  bool open() const noexcept { return m_open; }
+  /// Where the project's list is stored.
+  const char *file() const noexcept { return m_file.c_str(); }
+
+private:
+  std::string m_file{};
+  bool m_open = false;
+};
+
 /// EXPECTATION: recent scenes are MRU-ordered, de-duplicated on re-add,
 /// survive a simulated restart (reload from the persisted file), and
 /// silently drop an entry pointing at a deleted file.
@@ -724,10 +756,10 @@ int check_recent_scenes_persist_and_prune() {
   std::error_code ec{};
   std::filesystem::remove_all(std::filesystem::path(recentDir), ec);
   std::filesystem::create_directories(std::filesystem::path(recentDir), ec);
-  if (ec) {
+  const RecentScenesProject project(recentDir);
+  if (ec || !project.open()) {
     return 3;
   }
-  recent_scenes_set_directory_override_for_tests(recentDir);
 
   char pathA[1000] = {};
   char pathB[1000] = {};
@@ -745,7 +777,6 @@ int check_recent_scenes_persist_and_prune() {
     file = std::fopen(path, "wb");
 #endif
     if (file == nullptr) {
-      g_recentGuard.rearm();
       return 4;
     }
     std::fputs("{}", file);
@@ -766,7 +797,7 @@ int check_recent_scenes_persist_and_prune() {
   // Simulate a restart: drop the in-memory cache and delete one file
   // before the next load.
   static_cast<void>(std::remove(pathB));
-  recent_scenes_set_directory_override_for_tests(recentDir);
+  recent_scenes_forget();
   ok = ok && (recent_scene_count() == 2U);
   bool foundA = false;
   bool foundB = false;
@@ -779,8 +810,6 @@ int check_recent_scenes_persist_and_prune() {
     }
   }
   ok = ok && foundA && !foundB;
-
-  g_recentGuard.rearm();
   return ok ? 0 : 5;
 }
 
@@ -848,12 +877,11 @@ int check_recent_scenes_unreadable_file_never_overwritten() {
   std::error_code ec{};
   std::filesystem::remove_all(std::filesystem::path(recentDir), ec);
   std::filesystem::create_directories(std::filesystem::path(recentDir), ec);
-  if (ec) {
+  const RecentScenesProject project(recentDir);
+  if (ec || !project.open()) {
     return 3;
   }
-  char recentFile[1000] = {};
-  std::snprintf(recentFile, sizeof(recentFile), "%s/editor_recent_scenes.json",
-                recentDir);
+  const char *const recentFile = project.file();
   char scenePath[1000] = {};
   std::snprintf(scenePath, sizeof(scenePath), "%s/opened.json", recentDir);
   if (!write_file_bytes(scenePath, "{}")) {
@@ -878,7 +906,6 @@ int check_recent_scenes_unreadable_file_never_overwritten() {
     return 5;
   }
 
-  recent_scenes_set_directory_override_for_tests(recentDir);
   bool ok = (recent_scene_count() == 0U);
   recent_scenes_add(scenePath);
   ok = ok && (recent_scene_count() == 1U) &&
@@ -886,7 +913,6 @@ int check_recent_scenes_unreadable_file_never_overwritten() {
   // The stored bytes are untouched by the add's persistence attempt.
   ok = ok && (read_file_bytes(recentFile) == oversized);
   if (!ok) {
-    g_recentGuard.rearm();
     return 6;
   }
 
@@ -895,17 +921,15 @@ int check_recent_scenes_unreadable_file_never_overwritten() {
   static_cast<void>(std::remove(recentFile));
   std::filesystem::create_directories(std::filesystem::path(recentFile), ec);
   if (ec) {
-    g_recentGuard.rearm();
     return 7;
   }
-  recent_scenes_set_directory_override_for_tests(recentDir);
+  recent_scenes_forget();
   ok = (recent_scene_count() == 0U);
   recent_scenes_add(scenePath);
   ok = ok && (recent_scene_count() == 1U) &&
        std::filesystem::is_directory(std::filesystem::path(recentFile), ec);
   std::filesystem::remove_all(std::filesystem::path(recentFile), ec);
   if (!ok) {
-    g_recentGuard.rearm();
     return 8;
   }
 
@@ -914,15 +938,14 @@ int check_recent_scenes_unreadable_file_never_overwritten() {
   //    session reads the document back), not a byte search: the writer
   //    escapes path separators, so the raw path is not a substring of the
   //    stored bytes on every platform.
-  recent_scenes_set_directory_override_for_tests(recentDir);
+  recent_scenes_forget();
   ok = (recent_scene_count() == 0U);
   recent_scenes_add(scenePath);
   ok = ok && !read_file_bytes(recentFile).empty();
-  recent_scenes_set_directory_override_for_tests(recentDir);
+  recent_scenes_forget();
   ok = ok && (recent_scene_count() == 1U) &&
        is_entry_for(recent_scene_at(0U), scenePath);
   if (!ok) {
-    g_recentGuard.rearm();
     return 9;
   }
 
@@ -934,12 +957,10 @@ int check_recent_scenes_unreadable_file_never_overwritten() {
   ok = write_file_bytes(secondScene, "{}");
   recent_scenes_add(secondScene);
   ok = ok && (recent_scene_count() == 2U);
-  recent_scenes_set_directory_override_for_tests(recentDir);
+  recent_scenes_forget();
   ok = ok && (recent_scene_count() == 2U) &&
        is_entry_for(recent_scene_at(0U), secondScene) &&
        is_entry_for(recent_scene_at(1U), scenePath);
-
-  g_recentGuard.rearm();
   return ok ? 0 : 10;
 }
 
@@ -1201,11 +1222,8 @@ int main() {
       {"check_scene_template_list", &check_scene_template_list},
   };
 
-  char recentScratch[1000] = {};
   if (!ensure_scratch_root() ||
-      !make_scratch_path("recent_scenes_fixture", recentScratch,
-                         sizeof(recentScratch)) ||
-      !g_recentGuard.arm(recentScratch)) {
+      !g_recentGuard.arm("editor_scene_document_user")) {
     std::fprintf(stderr, "editor_scene_document_test: the recent-scenes "
                          "guard could not be armed\n");
     return 98;

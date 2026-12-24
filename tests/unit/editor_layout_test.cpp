@@ -8,6 +8,7 @@
 // replacing it.
 
 #include "../test_harness.h"
+#include "../user_data_folder.h"
 #include "editor_layout.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
@@ -32,24 +33,28 @@ constexpr const char *kProbeLayout = "[Window][EngineLayoutProbe]\n"
                                      "Size=678,90\n"
                                      "Collapsed=0\n\n";
 
-/// Absolute scratch directory for one named case, recreated empty so a
-/// previous run cannot mask a missing write.
-bool make_scratch_dir(const char *leaf, std::string *out) noexcept {
-  std::error_code ec{};
-  const std::filesystem::path base =
-      std::filesystem::temp_directory_path(ec) / "engine_editor_layout_test";
-  if (ec) {
-    return false;
+/// Somebody who never ran the editor, for one named case: a per-user folder
+/// of their own, emptied so a previous run cannot mask a missing write, and
+/// a session of theirs, which knows nothing of the one before it.
+class Profile final {
+public:
+  explicit Profile(const char *leaf) noexcept {
+    std::error_code ec{};
+    const std::filesystem::path base =
+        std::filesystem::temp_directory_path(ec) / "engine_editor_layout_test";
+    m_ready = !ec && m_folder.use_empty(base / leaf);
+    editor_layout_reset();
   }
-  const std::filesystem::path dir = base / leaf;
-  std::filesystem::remove_all(dir, ec);
-  std::filesystem::create_directories(dir, ec);
-  if (ec) {
-    return false;
-  }
-  *out = dir.string();
-  return true;
-}
+  ~Profile() noexcept { editor_layout_reset(); }
+  Profile(const Profile &) = delete;
+  Profile &operator=(const Profile &) = delete;
+
+  bool ready() const noexcept { return m_ready; }
+
+private:
+  engine::tests::UserDataFolder m_folder{};
+  bool m_ready = false;
+};
 
 /// Reads a whole file; false when it is absent or unreadable. Opens
 /// portably across CRTs — MSVC's UCRT deprecates fopen, and the lane
@@ -88,10 +93,12 @@ bool read_file(const std::filesystem::path &path, std::string *out) noexcept {
   return true;
 }
 
-/// Writes `bytes` to `path`, creating or truncating it. Opens portably
-/// for the same reason read_file does.
+/// Writes `bytes` to `path`, creating it and its folder or truncating it.
+/// Opens portably for the same reason read_file does.
 bool write_file(const std::filesystem::path &path,
                 const std::string &bytes) noexcept {
+  std::error_code ec{};
+  std::filesystem::create_directories(path.parent_path(), ec);
   const std::string asString = path.string();
   std::FILE *file = nullptr;
 #ifdef _WIN32
@@ -133,7 +140,7 @@ std::string current_settings() noexcept {
   return std::string(data, size);
 }
 
-/// The layout file path for the directory currently in force.
+/// The layout file path of whoever the case is.
 bool layout_path(std::string *out) noexcept {
   char path[1024] = {};
   if (!editor_layout_path(path, sizeof(path))) {
@@ -164,12 +171,13 @@ std::size_t count_staged_temporaries(const std::filesystem::path &dir,
 /// describing the same window.
 void check_layout_round_trips_through_the_save_directory(
     TestContext &ctx) noexcept {
-  std::string dir{};
-  if (!make_scratch_dir("round_trip", &dir)) {
+  const Profile profile("round_trip");
+  if (!profile.ready()) {
     ctx.fail("round trip: scratch directory");
     return;
   }
-  editor_layout_set_directory_override_for_tests(dir.c_str());
+  ctx.check(!std::filesystem::exists(engine::tests::user_data_dir()),
+            "round trip: nothing made the layout's folder before the save");
 
   begin_context(true);
   ImGui::LoadIniSettingsFromMemory(kProbeLayout, std::strlen(kProbeLayout));
@@ -201,20 +209,17 @@ void check_layout_round_trips_through_the_save_directory(
             "round trip: restored layout names the probe window");
   ctx.check(restored.find("Pos=123,45") != std::string::npos,
             "round trip: restored layout keeps the window position");
-
-  editor_layout_set_directory_override_for_tests("");
 }
 
 /// A fresh profile — no stored layout — is not an error, and leaves the
 /// context on ImGui's defaults for the dockspace builder to fill in.
 void check_fresh_profile_starts_on_the_default_layout(
     TestContext &ctx) noexcept {
-  std::string dir{};
-  if (!make_scratch_dir("fresh_profile", &dir)) {
+  const Profile profile("fresh_profile");
+  if (!profile.ready()) {
     ctx.fail("fresh profile: scratch directory");
     return;
   }
-  editor_layout_set_directory_override_for_tests(dir.c_str());
 
   std::string path{};
   ctx.check(layout_path(&path), "fresh profile: layout path resolves");
@@ -235,8 +240,6 @@ void check_fresh_profile_starts_on_the_default_layout(
             "fresh profile: no layout was invented");
   ctx.check(!std::filesystem::exists(std::filesystem::path(path)),
             "fresh profile: loading did not create a layout file");
-
-  editor_layout_set_directory_override_for_tests("");
 }
 
 /// A failed commit leaves the destination untouched and stages nothing
@@ -247,17 +250,15 @@ void check_fresh_profile_starts_on_the_default_layout(
 /// and one no privilege level can bypass.
 void check_failed_commit_leaves_the_destination_untouched(
     TestContext &ctx) noexcept {
-  std::string dir{};
-  if (!make_scratch_dir("failed_commit", &dir)) {
+  const Profile profile("failed_commit");
+  if (!profile.ready()) {
     ctx.fail("failed commit: scratch directory");
     return;
   }
-  editor_layout_set_directory_override_for_tests(dir.c_str());
 
   std::string path{};
   if (!layout_path(&path)) {
     ctx.fail("failed commit: layout path resolves");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
 
@@ -266,7 +267,6 @@ void check_failed_commit_leaves_the_destination_untouched(
   std::filesystem::create_directories(destination / "occupied", ec);
   if (ec) {
     ctx.fail("failed commit: destination could not be occupied");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
 
@@ -280,12 +280,10 @@ void check_failed_commit_leaves_the_destination_untouched(
             "failed commit: the previous destination is untouched");
   ctx.check(std::filesystem::exists(destination / "occupied"),
             "failed commit: the destination's contents are intact");
-  ctx.check(count_staged_temporaries(std::filesystem::path(dir),
+  ctx.check(count_staged_temporaries(destination.parent_path(),
                                      destination.filename().string().c_str()) ==
                 0U,
             "failed commit: no staged temporary is left behind");
-
-  editor_layout_set_directory_override_for_tests("");
 }
 
 /// A context holding no layout must never replace a stored one. This is
@@ -294,12 +292,11 @@ void check_failed_commit_leaves_the_destination_untouched(
 /// layout is populated empties the file.
 void check_empty_settings_never_replace_a_stored_layout(
     TestContext &ctx) noexcept {
-  std::string dir{};
-  if (!make_scratch_dir("empty_settings", &dir)) {
+  const Profile profile("empty_settings");
+  if (!profile.ready()) {
     ctx.fail("empty settings: scratch directory");
     return;
   }
-  editor_layout_set_directory_override_for_tests(dir.c_str());
 
   begin_context(true);
   ImGui::LoadIniSettingsFromMemory(kProbeLayout, std::strlen(kProbeLayout));
@@ -307,7 +304,6 @@ void check_empty_settings_never_replace_a_stored_layout(
   end_context();
   if (!stored) {
     ctx.fail("empty settings: the layout to protect was stored");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
 
@@ -316,7 +312,6 @@ void check_empty_settings_never_replace_a_stored_layout(
   if (!layout_path(&path) ||
       !read_file(std::filesystem::path(path), &before)) {
     ctx.fail("empty settings: the stored layout is readable");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
 
@@ -332,8 +327,6 @@ void check_empty_settings_never_replace_a_stored_layout(
             "empty settings: the stored layout is still readable");
   ctx.check(after == before,
             "empty settings: the stored layout is byte-for-byte intact");
-
-  editor_layout_set_directory_override_for_tests("");
 }
 
 /// The layout path is the per-user save directory's, not the launch
@@ -341,8 +334,6 @@ void check_empty_settings_never_replace_a_stored_layout(
 /// started from.
 void check_layout_path_is_independent_of_the_working_directory(
     TestContext &ctx) noexcept {
-  editor_layout_set_directory_override_for_tests("");
-
   char saveDir[900] = {};
   if (!engine::core::platform_get_save_dir(saveDir, sizeof(saveDir))) {
     ctx.fail("cwd independence: platform save directory is available");
@@ -407,17 +398,15 @@ void check_entry_points_decline_without_a_context(TestContext &ctx) noexcept {
 /// The substitute for ImGui's periodic writer: a raised dirty flag saves
 /// the layout and clears the flag; a clear flag writes nothing at all.
 void check_dirty_flag_service_saves_and_clears(TestContext &ctx) noexcept {
-  std::string dir{};
-  if (!make_scratch_dir("dirty_flag", &dir)) {
+  const Profile profile("dirty_flag");
+  if (!profile.ready()) {
     ctx.fail("dirty flag: scratch directory");
     return;
   }
-  editor_layout_set_directory_override_for_tests(dir.c_str());
 
   std::string path{};
   if (!layout_path(&path)) {
     ctx.fail("dirty flag: layout path resolves");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
   const std::filesystem::path destination(path);
@@ -427,7 +416,6 @@ void check_dirty_flag_service_saves_and_clears(TestContext &ctx) noexcept {
   const std::string sentinel = "sentinel-not-a-layout\n";
   if (!write_file(destination, sentinel)) {
     ctx.fail("dirty flag: sentinel could be planted");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
 
@@ -462,26 +450,22 @@ void check_dirty_flag_service_saves_and_clears(TestContext &ctx) noexcept {
             "dirty flag: a raised flag stores exactly the current layout");
   ctx.check(afterDirty != sentinel,
             "dirty flag: the sentinel was replaced by the real layout");
-
-  editor_layout_set_directory_override_for_tests("");
 }
 
 /// An empty stored layout is the fresh-profile path, not a fault: it
 /// loads as "nothing restored" and must leave saving enabled, so a first
 /// run still stores its layout.
 void check_empty_stored_file_still_permits_saving(TestContext &ctx) noexcept {
-  std::string dir{};
-  if (!make_scratch_dir("empty_file", &dir)) {
+  const Profile profile("empty_file");
+  if (!profile.ready()) {
     ctx.fail("empty file: scratch directory");
     return;
   }
-  editor_layout_set_directory_override_for_tests(dir.c_str());
 
   std::string path{};
   if (!layout_path(&path) ||
       !write_file(std::filesystem::path(path), std::string{})) {
     ctx.fail("empty file: an empty layout could be planted");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
 
@@ -498,8 +482,6 @@ void check_empty_stored_file_still_permits_saving(TestContext &ctx) noexcept {
             "empty file: the newly saved layout is readable");
   ctx.check(stored.find("EngineLayoutProbe") != std::string::npos,
             "empty file: the fresh layout was stored");
-
-  editor_layout_set_directory_override_for_tests("");
 }
 
 /// A stored layout too large for this build to read must not then be
@@ -510,17 +492,15 @@ void check_empty_stored_file_still_permits_saving(TestContext &ctx) noexcept {
 /// editor does — load, then the first settle.
 void check_oversized_stored_layout_is_never_overwritten(
     TestContext &ctx) noexcept {
-  std::string dir{};
-  if (!make_scratch_dir("oversized", &dir)) {
+  const Profile profile("oversized");
+  if (!profile.ready()) {
     ctx.fail("oversized: scratch directory");
     return;
   }
-  editor_layout_set_directory_override_for_tests(dir.c_str());
 
   std::string path{};
   if (!layout_path(&path)) {
     ctx.fail("oversized: layout path resolves");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
   const std::filesystem::path destination(path);
@@ -531,7 +511,6 @@ void check_oversized_stored_layout_is_never_overwritten(
   const std::string oversized(200U * 1024U, 'x');
   if (!write_file(destination, oversized)) {
     ctx.fail("oversized: the oversized layout could be planted");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
 
@@ -554,20 +533,18 @@ void check_oversized_stored_layout_is_never_overwritten(
   ctx.check(after == oversized,
             "oversized: the stored layout is byte-for-byte intact");
 
-  // The latch is per-profile, not permanent: a different profile saves.
-  editor_layout_set_directory_override_for_tests("");
-  std::string other{};
-  if (make_scratch_dir("oversized_other", &other)) {
-    editor_layout_set_directory_override_for_tests(other.c_str());
-    begin_context(true);
-    ImGui::LoadIniSettingsFromMemory(kProbeLayout, std::strlen(kProbeLayout));
-    ctx.check(editor_layout_save(),
-              "oversized: the refusal does not leak into another profile");
-    end_context();
-    editor_layout_set_directory_override_for_tests("");
-  } else {
+  // The latch ends with the session, not the program: the next one, of
+  // somebody with no such layout, saves.
+  const Profile other("oversized_other");
+  if (!other.ready()) {
     ctx.fail("oversized: second scratch directory");
+    return;
   }
+  begin_context(true);
+  ImGui::LoadIniSettingsFromMemory(kProbeLayout, std::strlen(kProbeLayout));
+  ctx.check(editor_layout_save(),
+            "oversized: the refusal does not leak into another profile");
+  end_context();
 }
 
 /// The Unreadable branch: a stored layout that exists but cannot be read
@@ -588,17 +565,15 @@ void check_oversized_stored_layout_is_never_overwritten(
 /// open. The planted directory needs no privilege to work.
 void check_unopenable_stored_layout_latches_and_survives(
     TestContext &ctx) noexcept {
-  std::string dir{};
-  if (!make_scratch_dir("read_fault", &dir)) {
+  const Profile profile("read_fault");
+  if (!profile.ready()) {
     ctx.fail("read fault: scratch directory");
     return;
   }
-  editor_layout_set_directory_override_for_tests(dir.c_str());
 
   std::string path{};
   if (!layout_path(&path)) {
     ctx.fail("read fault: layout path resolves");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
   const std::filesystem::path destination(path);
@@ -607,7 +582,6 @@ void check_unopenable_stored_layout_latches_and_survives(
   std::filesystem::create_directories(destination / "occupied", ec);
   if (ec) {
     ctx.fail("read fault: the destination could be occupied");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
 
@@ -617,19 +591,20 @@ void check_unopenable_stored_layout_latches_and_survives(
   ImGui::LoadIniSettingsFromMemory(kProbeLayout, std::strlen(kProbeLayout));
   ImGui::GetIO().WantSaveIniSettings = true;
   editor_layout_save_if_dirty();
-  // The latch, not the destination's happening to be unwritable, is what
-  // must stop this: assert the refusal itself, so the case cannot pass
-  // for the incidental reason that atomic_write_file fails on a directory.
   ctx.check(!editor_layout_save(),
             "read fault: saving is latched off for the session");
-  end_context();
-
   ctx.check(std::filesystem::is_directory(destination),
             "read fault: the destination is untouched");
   ctx.check(std::filesystem::exists(destination / "occupied"),
             "read fault: the destination's contents are intact");
 
-  editor_layout_set_directory_override_for_tests("");
+  // A directory refuses the write by itself. Only with the way clear does a
+  // save that fails show the latch.
+  std::filesystem::remove_all(destination, ec);
+  ctx.check(!ec && !editor_layout_save() &&
+                !std::filesystem::exists(destination, ec),
+            "read fault: saving stays off once the way is clear");
+  end_context();
 }
 
 /// The same Unreadable contract reached through a failing *open* rather
@@ -643,27 +618,28 @@ void check_unopenable_stored_layout_latches_and_survives(
 /// privilege), rather than silently asserting nothing.
 void check_unopenable_path_is_not_mistaken_for_absent(
     TestContext &ctx) noexcept {
-  std::string dir{};
-  if (!make_scratch_dir("open_fault", &dir)) {
+  const Profile profile("open_fault");
+  if (!profile.ready()) {
     ctx.fail("open fault: scratch directory");
     return;
   }
-  editor_layout_set_directory_override_for_tests(dir.c_str());
 
   std::string path{};
   if (!layout_path(&path)) {
     ctx.fail("open fault: layout path resolves");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
   const std::filesystem::path destination(path);
 
   std::error_code ec{};
+  if (!std::filesystem::create_directories(destination.parent_path(), ec)) {
+    ctx.fail("open fault: the layout's folder could be made");
+    return;
+  }
   std::filesystem::create_symlink(destination.filename(), destination, ec);
   if (ec) {
     std::fprintf(stdout,
                  "open fault: symlinks unavailable here; case skipped\n");
-    editor_layout_set_directory_override_for_tests("");
     return;
   }
 
@@ -678,11 +654,9 @@ void check_unopenable_path_is_not_mistaken_for_absent(
             "profile");
   end_context();
 
-  ctx.check(std::filesystem::is_symlink(std::filesystem::symlink_status(
-                destination, ec)),
+  ctx.check(std::filesystem::is_symlink(
+                std::filesystem::symlink_status(destination, ec)),
             "open fault: the unopenable path was not replaced");
-
-  editor_layout_set_directory_override_for_tests("");
 }
 
 } // namespace
@@ -708,7 +682,7 @@ void count_oversized_refusals(engine::core::LogLevel /*level*/,
 /// a layout that has outgrown the storable cap re-raises the save on every
 /// settle, so the refusal must log once per session — not once per settle —
 /// exactly like the failed-load refusal and the load-side TooLarge path.
-/// Switching to a different profile re-arms the latch for one more line.
+/// The next session, here of somebody else, says it once again.
 void check_oversized_save_refusal_logs_once(TestContext &ctx) noexcept {
   if (!engine::core::initialize_logging()) {
     ctx.fail("oversized log-once: logging initializes");
@@ -720,14 +694,13 @@ void check_oversized_save_refusal_logs_once(TestContext &ctx) noexcept {
     return;
   }
 
-  std::string dir{};
-  if (!make_scratch_dir("oversized_log_once", &dir)) {
+  const Profile profile("oversized_log_once");
+  if (!profile.ready()) {
     ctx.fail("oversized log-once: scratch directory");
     engine::core::log_unregister_sink(&count_oversized_refusals, nullptr);
     engine::core::shutdown_logging();
     return;
   }
-  editor_layout_set_directory_override_for_tests(dir.c_str());
 
   begin_context(true);
   // A settings document past the storable cap, built from window sections
@@ -758,11 +731,10 @@ void check_oversized_save_refusal_logs_once(TestContext &ctx) noexcept {
   ctx.check(g_oversizedRefusalLogCount == 1U,
             "oversized log-once: three refusals log exactly one line");
 
-  // A different directory is a different profile: the latch re-arms and
-  // the condition earns exactly one more line there.
-  std::string other{};
-  if (make_scratch_dir("oversized_log_once_other", &other)) {
-    editor_layout_set_directory_override_for_tests(other.c_str());
+  // The latch re-arms with the next session, and the condition earns
+  // exactly one more line there.
+  const Profile other("oversized_log_once_other");
+  if (other.ready()) {
     ctx.check(!editor_layout_save(),
               "oversized log-once: the other profile's save is refused");
     ctx.check(!editor_layout_save(),
@@ -774,7 +746,6 @@ void check_oversized_save_refusal_logs_once(TestContext &ctx) noexcept {
   }
 
   end_context();
-  editor_layout_set_directory_override_for_tests("");
   engine::core::log_unregister_sink(&count_oversized_refusals, nullptr);
   engine::core::shutdown_logging();
 }

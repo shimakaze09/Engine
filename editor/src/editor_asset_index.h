@@ -133,10 +133,6 @@ const AssetIndexEntry *asset_index_listed(const char *osPath) noexcept;
 /// The index of the `part`th part of the entry at `parent`, in index
 /// order, or kNoAssetEntry when either is out of range.
 std::size_t asset_index_part(std::size_t parent, std::size_t part) noexcept;
-/// Monotonic counter bumped by every change to the index, a rebuild or new
-/// labels, so dependent filter caches can detect staleness without a deep
-/// compare.
-std::uint64_t asset_index_generation() noexcept;
 /// Counts the rebuilds: the same number while the index lists the same files,
 /// whatever becomes of their labels and pictures.
 std::uint64_t asset_index_walk() noexcept;
@@ -187,6 +183,9 @@ struct AssetFilterState final {
 /// Cached filtered result: recomputed only when the requested filter or
 /// the index generation differs from what produced the cached matches.
 struct AssetFilterCache final {
+  /// The index the matches are of: a number every change to it raises, a
+  /// rebuild or new labels, so a stale result is seen without a deep
+  /// compare.
   std::uint64_t appliedGeneration = 0ULL;
   AssetFilterState appliedFilter{};
   bool valid = false;

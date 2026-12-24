@@ -9,13 +9,14 @@
 #include "editor_preference_store.h"
 #include "editor_preferences.h"
 
+#include "editor_stored_preferences.h"
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "imgui.h"
 
 #include "../test_harness.h"
 
-#include <cstring>
+#include <string>
 
 namespace {
 
@@ -84,12 +85,9 @@ int main() {
                         "WindowSize=1500x900\n"
                         "WindowMaximized=1\n\n";
   ImGui::LoadIniSettingsFromMemory(stored, sizeof(stored) - 1U);
-  char section[256] = {};
-  const std::size_t written =
-      engine::editor::editor_preferences_section(section, sizeof(section));
-  t.check((written > 0U) &&
-              (std::strstr(section, "WindowSize=1500x900") != nullptr) &&
-              (std::strstr(section, "WindowMaximized=1") != nullptr),
+  const std::string section = engine::tests::stored_preferences();
+  t.check((section.find("WindowSize=1500x900\n") != std::string::npos) &&
+              (section.find("WindowMaximized=1\n") != std::string::npos),
           "the layout file carries the window geometry it read");
   // With no window to reopen, applying the stored geometry does nothing
   // and does not fail.
@@ -98,10 +96,8 @@ int main() {
   const char malformed[] = "[EnginePreferences][Editor]\n"
                            "WindowSize=0x900\n\n";
   ImGui::LoadIniSettingsFromMemory(malformed, sizeof(malformed) - 1U);
-  const std::size_t rewritten =
-      engine::editor::editor_preferences_section(section, sizeof(section));
-  t.check((rewritten > 0U) &&
-              (std::strstr(section, "WindowSize=1500x900") != nullptr),
+  t.check(engine::tests::stored_preferences().find("WindowSize=1500x900\n") !=
+              std::string::npos,
           "a geometry with no size is ignored, keeping the last good one");
 
   engine::core::shutdown_cvars();

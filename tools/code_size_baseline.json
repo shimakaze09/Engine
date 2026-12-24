@@ -182,7 +182,7 @@
   },
   "editor/src/editor.cpp": {
    "initialize_editor": {
-    "lines": [70]
+    "lines": [69]
    }
   },
   "editor/src/editor_asset_create.cpp": {

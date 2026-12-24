@@ -31,8 +31,6 @@ bool component_clipboard_copy(runtime::Entity source,
                               ComponentEditType type) noexcept;
 /// True when the clipboard holds a component; its type goes to *outType.
 bool component_clipboard_type(ComponentEditType *outType) noexcept;
-/// Empties the clipboard.
-void component_clipboard_clear() noexcept;
 
 /// Writes the clipboard's values onto every target that carries a
 /// component of its type, as one undoable command. What only the source

@@ -54,6 +54,10 @@
 
 #include "engine/editor/command_history.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "editor_commands_test_hooks.h"
+#endif
+
 namespace engine::editor {
 
 runtime::Entity resolve_command_target(
@@ -83,6 +87,7 @@ struct PendingInspectorEdit final {
 /// Process-wide pending gesture behind the inspector_*_edit functions.
 static PendingInspectorEdit g_pendingInspectorEdit{};
 
+#if defined(ENGINE_TEST_HOOKS)
 /// Outstanding injected allocation failures.
 static std::size_t g_injectedAllocationFailures = 0U;
 
@@ -97,6 +102,7 @@ bool editor_command_allocation_allowed() noexcept {
 void editor_commands_inject_allocation_failures(std::size_t count) noexcept {
   g_injectedAllocationFailures = count;
 }
+#endif
 
 /// Open viewport gizmo drag: the target's identity and pre-drag transform.
 struct GizmoGesture final {
@@ -513,7 +519,9 @@ void gizmo_track_gesture(runtime::Entity target, bool manipulating,
 
 void gizmo_abandon_gesture() noexcept { g_gizmoGesture.active = false; }
 
+#if defined(ENGINE_TEST_HOOKS)
 bool gizmo_has_gesture() noexcept { return g_gizmoGesture.active; }
+#endif
 
 namespace {
 

@@ -16,8 +16,6 @@ namespace engine::editor {
 bool entity_clipboard_copy() noexcept;
 /// True when the clipboard holds entities.
 bool entity_clipboard_has() noexcept;
-/// Empties the clipboard.
-void entity_clipboard_clear() noexcept;
 
 /// Pastes fresh copies of the clipboard as one undoable command and
 /// selects the pasted roots.

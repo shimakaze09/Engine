@@ -13,6 +13,7 @@
 // ignore it.
 
 #include "editor_import_settings.h"
+#include "editor_import_settings_test_hooks.h"
 #include "editor_session.h"
 
 #include "engine/content/asset_sidecar.h"

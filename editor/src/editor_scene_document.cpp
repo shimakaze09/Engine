@@ -941,36 +941,4 @@ void scene_document_retire_dialogs() noexcept {
   doc.dialogContinuesPendingAction = false;
 }
 
-core::FileDialogTicket
-scene_dialog_arm_for_tests(SceneDialogKind kind,
-                           bool continuesPendingAction) noexcept {
-  SceneDocumentState &doc = editor_session().document;
-  if ((kind == SceneDialogKind::None) ||
-      (doc.dialogPendingKind != SceneDialogKind::None)) {
-    return core::kNoFileDialog;
-  }
-  core::platform_set_scripted_file_dialogs(true);
-  if (kind == SceneDialogKind::Open) {
-    request_open_scene_dialog();
-  } else {
-    doc.dialogContinuesPendingAction = continuesPendingAction;
-    begin_save_scene_as_dialog();
-  }
-  core::platform_set_scripted_file_dialogs(false);
-  return doc.activeDialog;
-}
-
-void scene_dialog_deliver_for_tests(core::FileDialogTicket ticket,
-                                    const char *path) noexcept {
-  static_cast<void>(core::platform_answer_scripted_file_dialog(ticket, path));
-}
-
-void recent_scenes_set_directory_override_for_tests(
-    const char *directory) noexcept {
-  recent_lists_set_directory_override_for_tests(directory);
-  // A new directory invalidates the cache, so the next access reads the
-  // (possibly empty) overridden location.
-  recent_list_forget(&editor_session().document.recentScenes);
-}
-
 } // namespace engine::editor

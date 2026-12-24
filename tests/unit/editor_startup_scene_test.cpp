@@ -14,6 +14,7 @@
 
 #include "../asset_root.h"
 #include "../test_harness.h"
+#include "../user_data_folder.h"
 #include "editor_scene_document.h"
 #include "editor_session.h"
 #include "editor_startup_scene.h"
@@ -73,8 +74,10 @@ int main() {
   std::error_code ec{};
   const fs::path scratch =
       fs::temp_directory_path(ec) / "engine_editor_startup_scene_test";
-  fs::create_directories(scratch, ec);
-  recent_scenes_set_directory_override_for_tests(scratch.string().c_str());
+  engine::tests::UserDataFolder user;
+  if (ec || !user.use_empty(scratch)) {
+    return 4;
+  }
 
   const std::string sample = engine::tests::sample_project_path();
   static engine::ProjectStorage storage{};
@@ -152,7 +155,6 @@ int main() {
     end_session();
   }
 
-  recent_scenes_set_directory_override_for_tests("");
   fs::remove_all(scratch, ec);
   return g_tests.finish("editor_startup_scene");
 }

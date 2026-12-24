@@ -9,6 +9,10 @@
 
 #include "engine/runtime/collision_layers.h"
 
+#if defined(ENGINE_TEST_HOOKS)
+#include "editor_inspector_metadata_test_hooks.h"
+#endif
+
 namespace engine::editor {
 
 namespace {
@@ -585,13 +589,6 @@ const FieldMetadata *find_field_metadata(const char *typeName,
   return nullptr;
 }
 
-const FieldMetadata *field_metadata_rows(std::size_t *outCount) noexcept {
-  if (outCount != nullptr) {
-    *outCount = sizeof(kFieldMetadataTable) / sizeof(kFieldMetadataTable[0]);
-  }
-  return kFieldMetadataTable;
-}
-
 const ComponentMetadata *find_component_metadata(const char *typeName) noexcept {
   if (typeName == nullptr) {
     return nullptr;
@@ -604,14 +601,15 @@ const ComponentMetadata *find_component_metadata(const char *typeName) noexcept 
   return nullptr;
 }
 
-const ComponentMetadata *
-component_metadata_rows(std::size_t *outCount) noexcept {
-  if (outCount != nullptr) {
-    *outCount =
-        sizeof(kComponentMetadataTable) / sizeof(kComponentMetadataTable[0]);
-  }
+#if defined(ENGINE_TEST_HOOKS)
+std::span<const FieldMetadata> field_metadata_rows() noexcept {
+  return kFieldMetadataTable;
+}
+
+std::span<const ComponentMetadata> component_metadata_rows() noexcept {
   return kComponentMetadataTable;
 }
+#endif
 
 math::Vec3 euler_degrees_from_quat(const math::Quat &rotation) noexcept {
   float pitch = 0.0F;

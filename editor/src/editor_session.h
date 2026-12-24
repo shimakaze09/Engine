@@ -525,22 +525,11 @@ std::uint64_t asset_picture(const AssetIndexEntry &entry) noexcept;
 /// the browser starts at the root, with an Info line.
 void content_browser_state_load_once() noexcept;
 /// Persists the current folder, relative to the asset root, and type mask
-/// to the open project's per-user data directory (or the test override
-/// directory, when set).
+/// to the open project's per-user data directory.
 void content_browser_state_persist() noexcept;
 /// Returns the browser to its defaults and re-arms the load, so the next
 /// project opened reads its own state; the editor's session reset runs it.
 void content_browser_state_reset() noexcept;
-/// Test-only override for the content-browser state persistence directory;
-/// an empty string restores the open project's data directory.
-void content_browser_state_set_directory_override_for_tests(
-    const char *directory) noexcept;
-
-/// Test-only switch: when set, the next initialize_editor call fails at
-/// the ImGui backend step — after console capture and the other early
-/// resources are acquired — so headless tests can drive the acquisition
-/// rollback a real windowed backend failure reaches.
-void editor_set_initialize_failure_for_tests(bool fail) noexcept;
 
 /// Navigates the content browser to `folder` ("" or the index root's own
 /// path is the root), recording history so back/forward can retrace it,

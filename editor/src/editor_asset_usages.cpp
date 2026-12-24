@@ -259,6 +259,4 @@ void draw_find_usages_popup() noexcept {
   end_dialog();
 }
 
-const AssetUsages &last_find_usages() noexcept { return g_findUsages.usages; }
-
 } // namespace engine::editor

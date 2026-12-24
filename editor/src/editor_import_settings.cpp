@@ -8,19 +8,24 @@
 
 #include "engine/content/asset_identity.h"
 #include "engine/content/asset_sidecar.h"
+#include "engine/core/test_counter.h"
 #include "engine/core/vfs.h"
+
+#if defined(ENGINE_TEST_HOOKS)
+#include "editor_import_settings_test_hooks.h"
+#endif
 
 namespace engine::editor {
 
 namespace {
 
-/// The last asset read, its document, and the read counter the tests
-/// use to pin one read per selection rather than one per frame.
+/// The last asset read, its document, and how often one was read: once a
+/// selection, never once a frame.
 struct ImportSettingsCache final {
   char assetPath[1024] = {};
   ImportSettingsDocument document{};
   bool valid = false;
-  std::uint64_t reads = 0ULL;
+  core::TestCounter reads{};
 };
 
 ImportSettingsCache g_cache{};
@@ -42,7 +47,7 @@ state_for(content::SidecarReadResult result) noexcept {
 }
 
 void read_into_cache(const char *assetPath) noexcept {
-  ++g_cache.reads;
+  g_cache.reads.count();
   g_cache.document = ImportSettingsDocument{};
 
   content::AssetSidecar sidecar{};
@@ -188,6 +193,10 @@ bool give_folder_import_settings(const char *folderPath) noexcept {
 
 void invalidate_import_settings_cache() noexcept { g_cache.valid = false; }
 
-std::uint64_t import_settings_read_count() noexcept { return g_cache.reads; }
+#if defined(ENGINE_TEST_HOOKS)
+std::uint64_t import_settings_read_count() noexcept {
+  return g_cache.reads.total();
+}
+#endif
 
 } // namespace engine::editor

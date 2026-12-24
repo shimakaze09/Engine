@@ -14,6 +14,7 @@
 
 #include "../asset_root.h"
 #include "../test_harness.h"
+#include "../user_data_folder.h"
 #include "editor_asset_index.h"
 #include "editor_layout.h"
 #include "editor_session.h"
@@ -57,7 +58,11 @@ int main() {
   ctx.check(rebuild_asset_index(), "the asset index walks the bundled root");
   ctx.check(asset_index_built() && (asset_index_count() > 0U),
             "the index holds the bundled assets");
-  const std::uint64_t generationBefore = asset_index_generation();
+  AssetFilterCache listed{};
+  static_cast<void>(refresh_asset_filter_cache(AssetFilterState{}, &listed));
+  ctx.check(!refresh_asset_filter_cache(AssetFilterState{}, &listed) &&
+                !listed.matches.empty(),
+            "a cache of what it lists stays current");
 
   // --- Panel view state ---
   std::snprintf(editor_session().pickers.assetQuery,
@@ -73,10 +78,12 @@ int main() {
   std::error_code ec{};
   const std::filesystem::path scratch =
       std::filesystem::temp_directory_path() / "engine_editor_residue_test";
-  std::filesystem::remove_all(scratch, ec);
-  ctx.check(std::filesystem::create_directories(scratch, ec) && !ec,
+  engine::tests::UserDataFolder user;
+  ctx.check(user.use_empty(scratch) &&
+                std::filesystem::create_directories(
+                    engine::tests::user_data_dir(), ec) &&
+                !ec,
             "scratch directory");
-  editor_layout_set_directory_override_for_tests(scratch.string().c_str());
   char layoutPath[1024] = {};
   ctx.check(editor_layout_path(layoutPath, sizeof(layoutPath)),
             "layout path resolves");
@@ -98,8 +105,9 @@ int main() {
 
   ctx.check(!asset_index_built() && (asset_index_count() == 0U),
             "the asset index is dropped");
-  ctx.check(asset_index_generation() != generationBefore,
-            "dependent caches see a new generation");
+  ctx.check(refresh_asset_filter_cache(AssetFilterState{}, &listed) &&
+                listed.matches.empty(),
+            "a cache of what it listed is made again, and holds nothing");
   ctx.check(editor_session().pickers.assetQuery[0] == '\0',
             "picker search text starts over");
   ctx.check(!editor_session().console.paused &&
@@ -114,7 +122,6 @@ int main() {
             "the fresh save reached the profile");
 
   ImGui::DestroyContext();
-  editor_layout_set_directory_override_for_tests("");
   std::filesystem::remove_all(scratch, ec);
   return ctx.finish("editor_residue");
 }

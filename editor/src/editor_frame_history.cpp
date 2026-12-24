@@ -67,6 +67,4 @@ FrameSeriesSummary frame_history_summary(FrameSeries series) noexcept {
   return summary;
 }
 
-void frame_history_clear() noexcept { g_history.clear(); }
-
 } // namespace engine::editor

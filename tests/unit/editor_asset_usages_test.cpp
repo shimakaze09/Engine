@@ -249,8 +249,11 @@ void check_window(engine::tests::TestContext &t) noexcept {
   io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
 
   bool open = false;
-  for (int frame = 0; frame < 3; ++frame) {
+  std::string drawn;
+  // The window measures its rows on its first frames and shows them after.
+  for (int frame = 0; frame < 5; ++frame) {
     ImGui::NewFrame();
+    ImGui::LogToBuffer(0);
     ImGui::Begin("Assets");
     if (frame == 0) {
       // The row's context menu: its own popup window, under the row's id.
@@ -263,11 +266,15 @@ void check_window(engine::tests::TestContext &t) noexcept {
     draw_find_usages_popup();
     open = ImGui::IsPopupOpen("Find Usages");
     ImGui::End();
+    drawn = GImGui->LogBuffer.c_str();
+    ImGui::LogFinish();
     ImGui::Render();
   }
   t.check(open, "a request from another scope opens the Find Usages window");
-  t.check(usages_hold(last_find_usages(), "level.scene"),
-          "and it holds the search's result");
+  t.check((drawn.find("level.scene") != std::string::npos) &&
+              (drawn.find("hero.prefab") != std::string::npos) &&
+              (drawn.find("other.scene") == std::string::npos),
+          "and it lists what the search found");
   ImGui::DestroyContext();
 }
 

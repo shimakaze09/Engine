@@ -622,8 +622,6 @@ void project_hub_close_project() noexcept {
   }
 }
 
-const char *project_hub_error() noexcept { return g_hub.error; }
-
 bool project_hub_open_error_pending() noexcept {
   return g_hub.openErrorPending;
 }
