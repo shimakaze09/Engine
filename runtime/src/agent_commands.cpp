@@ -20,6 +20,7 @@
 #include "engine/runtime/editor_bridge.h"
 #include "engine/runtime/sim_control.h"
 #include "engine/runtime/world.h"
+#include "startup_hold.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -171,11 +172,14 @@ void cmd_quit(const char *const *, int, void *) noexcept {
   core::console_return_boolean(true);
 }
 
-/// Holds the agent's next call while a step's frames remain, a capture
-/// waits for its frame, the window has pointer steps, keys or text to
-/// answer or an opened scene waits to replace the World.
-bool agent_work_running(void *) noexcept {
-  return (simulation_in_session() && (queued_simulation_steps() > 0U)) ||
+/// Holds the agent's next call while the first scene does not show yet, a
+/// step's frames remain, a capture waits for its frame, the window has
+/// pointer steps, keys or text to answer or an opened scene waits to
+/// replace the World.
+bool agent_work_running(void *startup) noexcept {
+  const auto *hold = static_cast<const StartupHold *>(startup);
+  return ((hold != nullptr) && hold->holds()) ||
+         (simulation_in_session() && (queued_simulation_steps() > 0U)) ||
          agent_capture_pending() || agent_pointer_pending() ||
          agent_keyboard_pending() || agent_scene_change_pending();
 }
@@ -256,7 +260,7 @@ Entity agent_entity_or_fail(const World &world, const char *command,
   return entity;
 }
 
-void register_agent_commands() noexcept {
+void register_agent_commands(StartupHold *startup) noexcept {
   // A new run's input starts with every key up.
   std::memset(g_heldKeys, 0, sizeof(g_heldKeys));
   static_cast<void>(core::console_register(kPauseSpec, &cmd_pause, nullptr));
@@ -271,7 +275,9 @@ void register_agent_commands() noexcept {
   register_agent_scene_commands();
   register_agent_audio_commands();
   register_agent_render_commands();
-  core::mcp_set_hold(&agent_work_running, nullptr);
+  core::mcp_set_hold(&agent_work_running, startup);
 }
+
+void unregister_agent_hold() noexcept { core::mcp_set_hold(nullptr, nullptr); }
 
 } // namespace engine::runtime

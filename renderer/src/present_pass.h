@@ -25,7 +25,7 @@ bool init_present_program(PresentProgram &present,
 bool resolve_present_program(PresentProgram &present,
                              const RenderDevice *dev) noexcept;
 
-/// Destroys the program.
+/// Destroys the program and its black texel.
 void release_present_program(PresentProgram &present,
                              const RenderDevice *dev) noexcept;
 

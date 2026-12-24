@@ -57,6 +57,9 @@ void set_reflection_probe_requests(const ReflectionProbeRequest *requests,
 /// geometry or lights changed after its probes were baked. Probes are
 /// baked one per frame.
 void request_reflection_probe_bake() noexcept;
+/// Whether a stored probe still waits for its capture, so that what it
+/// lights is not yet drawn as it will be. Main thread; cannot fail.
+bool reflection_probe_capture_pending() noexcept;
 
 /// The renderer's state for one probe request.
 struct ReflectionProbeStatus final {

@@ -46,13 +46,16 @@ namespace {
 
 /// Player mode: no editor overlay follows, so the final image is drawn
 /// onto the back buffer here (FXAA pings back into sceneColor; otherwise
-/// the tonemapped LDR target is current).
+/// the tonemapped LDR target is current), or black while the view holds
+/// its image back.
 void present_final_image(const FrameFlushContext &ctx,
                          const PresentProgram &present) noexcept {
   const BackendState &backend = ctx.backend;
   const RenderDevice *dev = ctx.dev;
+  const bool heldBack = (ctx.viewDesc != nullptr) && !ctx.viewDesc->presents;
   if (!backend.cvars.presentScene.get_bool(false) ||
-      (present.program == kInvalidDeviceProgram)) {
+      (present.program == kInvalidDeviceProgram) ||
+      (heldBack && (present.black == kInvalidDeviceTexture))) {
     return;
   }
   dev->apply_render_state(fullscreen_post_state());
@@ -61,7 +64,7 @@ void present_final_image(const FrameFlushContext &ctx,
       backend.view().fxaaApplied
           ? pass_resource_texture(ctx.passRes.sceneColor)
           : pass_resource_texture(ctx.passRes.finalColor);
-  dev->bind_texture_slot(0U, finalTexture);
+  dev->bind_texture_slot(0U, heldBack ? present.black : finalTexture);
   if (present.inputLoc.valid()) {
     dev->set_param_i32(present.inputLoc, 0);
   }

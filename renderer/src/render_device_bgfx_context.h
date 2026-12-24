@@ -36,6 +36,9 @@ static_assert(kMaxPrograms <= kMaxDevicePrograms,
               "the device must hold every program the shader system can");
 inline constexpr std::size_t kMaxDeviceGeometries = 4352U;
 inline constexpr std::size_t kMaxDeviceTargets = 256U;
+static_assert(kMaxDeviceTargets * 2U <= BGFX_CONFIG_MAX_FRAME_BUFFERS,
+              "a frame that makes every target anew needs two frame buffers "
+              "for each: bgfx frees a destroyed one when the frame ends");
 // Views one frame may claim: bgfx's 256 view ids less one, the last, so a
 // claim's count fits the 16-bit view id. View 0 holds the frame's state
 // calls before its first bind, which leaves passes the other 254.

@@ -11,6 +11,7 @@
 
 #include "render_device_bgfx_capture_test_hooks.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -90,6 +91,21 @@ inline bool capture_presented_frame(engine::EnginePipeline &pipeline,
     }
   }
   return false;
+}
+
+/// Counts the distinct BGR colours in a captured frame: one for a cleared
+/// or black back buffer, hundreds for a lit scene under a sky.
+inline std::size_t distinct_colours(const CapturedFrame &frame) {
+  std::vector<std::uint32_t> colours{};
+  colours.reserve(frame.bgra.size() / 4U);
+  for (std::size_t i = 0U; (i + 3U) < frame.bgra.size(); i += 4U) {
+    colours.push_back(static_cast<std::uint32_t>(frame.bgra[i]) |
+                      (static_cast<std::uint32_t>(frame.bgra[i + 1U]) << 8U) |
+                      (static_cast<std::uint32_t>(frame.bgra[i + 2U]) << 16U));
+  }
+  std::sort(colours.begin(), colours.end());
+  return static_cast<std::size_t>(std::unique(colours.begin(), colours.end()) -
+                                  colours.begin());
 }
 
 /// Mean absolute per-channel difference over a rectangle, in 8-bit

@@ -13,18 +13,31 @@
 // asks for, so a scene that silently drew less is not mistaken for a
 // frame that fits.
 //
+// The third view, which the pipeline warm-up draws into and nobody sees,
+// waits for a frame with passes to spare and must not open more than it
+// waits for. The device refuses nothing the scene asks of it either: every
+// view's render targets fit the device's, also in the frame that makes the
+// Scene view's anew because its panel changed size.
+//
 // A device that sets no budget, or no frame at all, is a stated skip.
 
 #include "../gpu_scene_fixture.h"
 
+#include "engine/core/engine_stats.h"
+#include "engine/core/logging.h"
 #include "engine/renderer/scene_capture.h"
 #include "engine/renderer/shadow_map.h"
+#include "pipeline_warmup.h"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <vector>
 
 namespace {
 
@@ -188,13 +201,100 @@ bool add_camera(World &world) noexcept {
          world.add_camera_component(owner, camera);
 }
 
+/// Frames in which the scene bakes its environment and draws every kind of
+/// draw ahead, and frames after the Scene view's panel changed size.
+constexpr std::size_t kFramesToSettle = 20U;
+constexpr std::size_t kFramesResized = 10U;
+
+int g_sceneViewWidth = 320;
+
 /// The editor's Scene view, from the other side of the scene.
 bool scene_view(engine::renderer::RenderViewDesc *outView) noexcept {
   outView->camera.position = Vec3(-12.0F, 8.0F, -10.0F);
   outView->camera.target = Vec3(0.0F, 0.0F, 0.0F);
-  outView->width = 320;
+  outView->width = g_sceneViewWidth;
   outView->height = 200;
   return true;
+}
+
+/// Counts the errors logged while the scene runs, and keeps the first.
+struct ErrorsLogged final {
+  int count = 0;
+  std::string first;
+};
+
+void keep_error(engine::core::LogLevel level, const char *channel,
+                const char *message, void *errors) noexcept {
+  if (level != engine::core::LogLevel::Error) {
+    return;
+  }
+  auto *kept = static_cast<ErrorsLogged *>(errors);
+  if (kept->count == 0) {
+    kept->first = std::string(channel) + ": " + message;
+  }
+  ++kept->count;
+}
+
+/// Runs `count` frames one at a time, since the device reports a frame's
+/// passes once it is submitted, and adds each frame's to `opened`.
+bool run_frames(engine::EnginePipeline &pipeline, std::size_t count,
+                std::vector<std::uint32_t> *opened) {
+  opened->reserve(opened->size() + count);
+  for (std::size_t frame = 0U; frame < count; ++frame) {
+    if (!pipeline.execute_frame()) {
+      return false;
+    }
+    const std::uint32_t passes =
+        engine::renderer::render_device()->debug_stats().framePasses;
+    std::printf("frame %zu: %u passes\n", opened->size(), passes);
+    opened->push_back(passes);
+  }
+  return true;
+}
+
+/// The passes the scene's shadow maps and captures open at the least: a
+/// cascade per view that shows it, a spot map, a point light's six faces, a
+/// capture.
+constexpr std::uint32_t kShownViews = 2U;
+constexpr std::uint32_t kPassesAsked = static_cast<std::uint32_t>(
+    (engine::renderer::kShadowCascadeCount * kShownViews) +
+    engine::renderer::kMaxSpotShadowLights +
+    (engine::renderer::kMaxPointShadowLights * 6U) +
+    engine::renderer::kMaxSceneCaptures);
+
+/// Holds what the frames opened against the budget; 0 when it all fits.
+int check_passes(const std::vector<std::uint32_t> &opened,
+                 std::uint32_t settled) {
+  using engine::runtime::PipelineWarmup;
+  const engine::renderer::RenderDevice *dev = engine::renderer::render_device();
+  const auto peak = std::max_element(opened.begin(), opened.end());
+  // A still scene's first frame makes and bakes what the others keep, so
+  // past it the frames that open more are those the hidden view draws in.
+  const std::uint32_t warmest =
+      *std::max_element(opened.begin() + 1, opened.begin() + kFramesToSettle);
+  const engine::renderer::DeviceDebugStats stats = dev->debug_stats();
+  std::printf("frame_pass_budget_gpu_test: %s opened %u passes at most, on "
+              "frame %td, of %u a frame may, and %u once settled; the scene's "
+              "shadows and captures alone ask %u; the hidden view took %u of "
+              "the %u it waits for\n",
+              dev->name, *peak, peak - opened.begin(), dev->caps.maxFramePasses,
+              settled, kPassesAsked, warmest - settled,
+              PipelineWarmup::kPassesPerFlush);
+  if (stats.peakFramePasses >= dev->caps.maxFramePasses) {
+    std::fprintf(stderr, "FAIL: a frame reached the device's pass budget\n");
+    return 12;
+  }
+  if (stats.peakFramePasses < kPassesAsked) {
+    std::fprintf(stderr, "FAIL: no frame opened the passes the scene asks "
+                         "for; it did not draw what this test describes\n");
+    return 13;
+  }
+  if (warmest - settled > PipelineWarmup::kPassesPerFlush) {
+    std::fprintf(stderr, "FAIL: the hidden view opens more passes than the "
+                         "warm-up waits for\n");
+    return 14;
+  }
+  return 0;
 }
 
 int run(engine::EnginePipeline &pipeline, World &world) noexcept {
@@ -209,55 +309,39 @@ int run(engine::EnginePipeline &pipeline, World &world) noexcept {
   checked(core::cvar_set_bool("r_ssao", true), "r_ssao");
   checked(core::cvar_set_bool("r_bloom", true), "r_bloom");
   checked(core::cvar_set_bool("r_auto_exposure", true), "r_auto_exposure");
-  engine::tests::detail::g_sceneView = &scene_view;
   if (!add_geometry(world) || !add_lights(world) ||
       !add_captures_probe_and_particles(world) || !add_camera(world)) {
-    engine::tests::detail::g_sceneView = nullptr;
     return 10;
   }
-  // The frames run one at a time so the one that opened the most passes
-  // can be named; the device reports a frame's count once it is submitted.
-  int peakFrame = -1;
-  std::uint32_t peakSeen = 0U;
-  bool ran = true;
-  for (int frame = 0; ran && (frame < 30); ++frame) {
-    ran = pipeline.execute_frame();
-    const std::uint32_t passes = dev->debug_stats().framePasses;
-    if (passes > peakSeen) {
-      peakSeen = passes;
-      peakFrame = frame;
-    }
-    std::printf("frame %d: %u passes\n", frame, passes);
-  }
+  ErrorsLogged errors{};
+  checked(core::log_register_sink(&keep_error, &errors), "log sink");
+  std::vector<std::uint32_t> opened;
+  engine::tests::detail::g_sceneView = &scene_view;
+  bool ran = run_frames(pipeline, kFramesToSettle, &opened);
+  const std::uint32_t settled = ran ? opened.back() : 0U;
+  const bool warm = core::get_engine_stats().drawKindsSettled;
+  // The Scene view's panel grows: its targets are made anew beside all the
+  // others, before the frame gives the old ones back.
+  g_sceneViewWidth *= 2;
+  ran = ran && run_frames(pipeline, kFramesResized, &opened);
   engine::tests::detail::g_sceneView = nullptr;
+  core::log_unregister_sink(&keep_error, &errors);
   if (!ran) {
     return 11;
   }
-  std::printf("frame_pass_budget_gpu_test: the most passes, %u, were on "
-              "frame %d of the scene\n",
-              peakSeen, peakFrame);
-  const engine::renderer::DeviceDebugStats stats = dev->debug_stats();
-  // Each of the scene's shadow maps and captures opens at least one pass:
-  // a cascade per view, a spot map, a point light's six faces, a capture.
-  const std::uint32_t asked = static_cast<std::uint32_t>(
-      (engine::renderer::kShadowCascadeCount *
-       engine::renderer::kMaxRenderViews) +
-      engine::renderer::kMaxSpotShadowLights +
-      (engine::renderer::kMaxPointShadowLights * 6U) +
-      engine::renderer::kMaxSceneCaptures);
-  std::printf("frame_pass_budget_gpu_test: %s opened %u passes on the last "
-              "frame, %u at most, of %u a frame may; the scene's shadows "
-              "and captures alone ask %u\n",
-              dev->name, stats.framePasses, stats.peakFramePasses,
-              dev->caps.maxFramePasses, asked);
-  if (stats.peakFramePasses >= dev->caps.maxFramePasses) {
-    std::fprintf(stderr, "FAIL: a frame reached the device's pass budget\n");
-    return 12;
+  if (const int failed = check_passes(opened, settled); failed != 0) {
+    return failed;
   }
-  if (stats.peakFramePasses < asked) {
-    std::fprintf(stderr, "FAIL: no frame opened the passes the scene asks "
-                         "for; it did not draw what this test describes\n");
-    return 13;
+  if (errors.count != 0) {
+    std::fprintf(stderr,
+                 "FAIL: %d errors, the first \"%s\": the device "
+                 "refused a part of the scene\n",
+                 errors.count, errors.first.c_str());
+    return 15;
+  }
+  if (!warm) {
+    std::fprintf(stderr, "FAIL: the hidden view never drew every kind\n");
+    return 16;
   }
   return 0;
 }

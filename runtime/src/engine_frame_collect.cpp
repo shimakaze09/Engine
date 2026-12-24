@@ -1,13 +1,16 @@
 // Implements per-frame scene data collection for the pipeline: light and
-// scene-capture gathering for the renderer plus the mesh readiness
-// counters.
+// scene-capture gathering for the renderer plus the mesh readiness and
+// draw counters.
 
 #include "engine_frame_collect.h"
 
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
 
+#include "engine/core/logging.h"
 #include "engine/math/quat.h"
 #include "engine/math/vec3.h"
 #include "engine/runtime/light_pose.h"
@@ -304,6 +307,42 @@ std::size_t collect_scene_captures(const runtime::World &world,
   }
 
   return requestCount;
+}
+
+bool assets_loading(const renderer::AssetDatabase *database,
+                    const renderer::AssetManager *manager,
+                    const content::AssetStreamingQueue *queue) noexcept {
+  return (count_mesh_asset_states(database).loading > 0U) ||
+         (renderer::pending_asset_request_count(manager) > 0U) ||
+         (content::pending_load_count(queue) > 0U);
+}
+
+void log_dropped_draws(std::uint32_t dropped) noexcept {
+  // Sized for the text plus a full ten-digit count.
+  char message[256] = {};
+  std::snprintf(message, sizeof(message),
+                "render prep dropped %u draws: more visible draws than a "
+                "command buffer holds, the frame is drawn incomplete "
+                "(reported once per run; EngineStats.droppedDrawCommands "
+                "carries the per-frame count)",
+                dropped);
+  core::log_message(core::LogLevel::Warning, "render_prep", message);
+}
+
+void count_auxiliary_draws(const renderer::CommandBufferView &auxiliary,
+                           core::EngineStats *stats) noexcept {
+  std::uint32_t casters = 0U;
+  std::uint32_t captureOnly = 0U;
+  std::uint32_t probeDraws = 0U;
+  for (std::uint32_t i = 0U; i < auxiliary.count; ++i) {
+    const std::uint32_t mask = auxiliary.data[i].passMask;
+    casters += ((mask & renderer::kPassShadowCaster) != 0U) ? 1U : 0U;
+    captureOnly += ((mask & renderer::kPassCaptureMask) != 0U) ? 1U : 0U;
+    probeDraws += ((mask & renderer::kPassReflectionProbe) != 0U) ? 1U : 0U;
+  }
+  stats->offscreenShadowCasters = casters;
+  stats->captureOnlyDraws = captureOnly;
+  stats->reflectionProbeDraws = probeDraws;
 }
 
 bool probe_bake_due(ProbeBakeWatch *watch, std::uint32_t contentEpoch,

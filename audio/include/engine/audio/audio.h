@@ -80,11 +80,21 @@ struct AudioConfig final {
 /// device or, as `config` asks, against none. False, logged, when the engine
 /// or its device cannot be started; true, changing nothing, while audio runs.
 bool initialize_audio(const AudioConfig &config) noexcept;
-/// Shuts down the owning system for audio.
+/// Stops every voice and the music, frees every sound and closes the mixer
+/// and its device; nothing while audio does not run.
 void shutdown_audio() noexcept;
 
-// Drive the audio engine pump.  Call once per frame.
+/// Gives the voices whose sounds have ended back to the pool, which would
+/// run dry otherwise. A device mixes on its own thread and needs nothing
+/// else pumped. Main thread, once a frame.
 void update_audio() noexcept;
+
+/// Stops the whole mix where it is (true) or lets it run on (false). A
+/// held mix is silent and no voice or music moves in it, so what starts
+/// meanwhile is heard from its beginning once it runs: for a game that does
+/// not show yet. Audio starts unheld; nothing while it does not run. Main
+/// thread; allocates nothing and waits for no mix in progress.
+void set_mix_held(bool held) noexcept;
 
 /// Loads a sound from a VFS path (one of kLoadableSoundExtensions) into
 /// memory.

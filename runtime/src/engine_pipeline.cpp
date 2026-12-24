@@ -72,13 +72,17 @@
 #include "engine_frame_collect.h"
 #include "engine_runtime_streaming.h"
 #include "frame_pacing.h"
+#include "frame_rate_window.h"
 #include "mesh_reference_resolution.h"
 #include "pipeline_production_loaders.h"
+#include "pipeline_warmup.h"
+#include "play_transitions.h"
 #include "scene_decals.h"
 #include "scene_environment.h"
 #include "scene_instance_sets.h"
 #include "simulation_step.h"
 #include "stage_failure_injector.h"
+#include "startup_hold.h"
 
 #if defined(ENGINE_TEST_HOOKS)
 #include "engine_pipeline_test_hooks.h"
@@ -89,6 +93,7 @@ namespace engine {
 // --- Production loaders and frame helpers ---------------------------------
 
 using runtime::load_scene_environment_production;
+using runtime::LoopPlayState;
 using runtime::release_material_texture_production;
 using runtime::resolve_materials_production;
 
@@ -155,6 +160,9 @@ static_assert((sizeof(kStageNames) / sizeof(kStageNames[0])) == kStageCount,
 // every frame: up to 128 shader entries plus every watched script is a
 // stat storm at frame rate, and only an attached editor can act on it.
 constexpr double kHotReloadPollIntervalSeconds = 0.25;
+// How long a player's window may stay black at its start, in seconds; read
+// once, when the first scene has loaded.
+constexpr const char *kStartupHoldCvar = "app.startup_hold";
 // Draws one render prep job covers.
 constexpr std::size_t kChunkSize = 256U;
 constexpr std::size_t kMaxUpdateStepsPerFrame = 8U;
@@ -222,32 +230,13 @@ core::JobHandle submit_world_phase_job(FrameContext *frameContext,
   return core::submit(job);
 }
 
-// --- Play state helpers ----------------------------------------------------
-
-enum class LoopPlayState : std::uint8_t { Stopped, Playing, Paused };
-
-LoopPlayState query_editor_play_state() noexcept {
-  const runtime::EditorBridge *bridge = runtime::editor_bridge();
-  if (bridge == nullptr) {
-    return LoopPlayState::Playing;
-  }
-
-  if ((bridge->is_playing != nullptr) && bridge->is_playing()) {
-    return LoopPlayState::Playing;
-  }
-
-  if ((bridge->is_paused != nullptr) && bridge->is_paused()) {
-    return LoopPlayState::Paused;
-  }
-
-  return LoopPlayState::Stopped;
-}
-
 /// Whether a pending scene change commits this frame. It waits out an
 /// editor pause, as the simulation does; an agent's hold lets it commit,
-/// so a scene opens unstepped.
-bool scene_commit_allowed(bool isPaused, bool singleStepping) noexcept {
-  return !isPaused || singleStepping || runtime::simulation_held();
+/// so a scene opens unstepped, and so does the hold of a run still
+/// `starting`, whose start hooks may open the scene the game begins with.
+bool scene_commit_allowed(bool isPaused, bool singleStepping,
+                          bool starting) noexcept {
+  return !isPaused || singleStepping || starting || runtime::simulation_held();
 }
 
 } // namespace
@@ -292,6 +281,11 @@ struct EnginePipeline::Impl final {
   std::unique_ptr<content::AssetStreamingQueue> assetStreamingQueue;
   std::unique_ptr<RuntimeAssetStreamingState> assetStreamingState;
   std::unique_ptr<FrameContext> frameContext;
+  /// Draws each kind of thing the World holds once before it shows, so no
+  /// frame waits for a pipeline to compile.
+  runtime::PipelineWarmup pipelineWarmup{};
+  /// Keeps a player's first scene back until it can show.
+  runtime::StartupHold startupHold{};
   // What the pools above hold, reported to the memory tracker for the
   // editor's Stats panel for as long as they live.
   core::MemReport ecsMemory{};
@@ -358,7 +352,6 @@ struct EnginePipeline::Impl final {
   // --- Timing state ---
   Clock::time_point previousTick{};
   Clock::time_point frameStart{};
-  // Last time the frame-metrics trace line was written (rate-limited).
   double accumulator = 0.0;
   // The clock every consumer of simulated time reads, published to
   // scripting at frame start (new frame index) and again once the frame's
@@ -390,6 +383,9 @@ struct EnginePipeline::Impl final {
       frameProbeRequests{};
   std::size_t frameProbeRequestCount = 0U;
   ProbeBakeWatch probeBakeWatch{};
+  /// Whether assets were still loading once this frame had taken in what
+  /// came; asked only while a probe or the start-up hold waits on it.
+  bool frameAssetsLoading = false;
   // Distinguishes fatal loop exits from graceful stops for engine::run.
   bool fatalError = false;
   // The player's startup scene failed to load at initialize, so no frame
@@ -417,16 +413,9 @@ struct EnginePipeline::Impl final {
   runtime::StageFailureInjector stageFailures{};
   Clock::time_point previousFrameStart{};
   double wallFrameMs = 0.0;
-  // Windowed FPS readout: instantaneous 1/dt swings +-4 FPS on 1 ms of
-  // present jitter, so the overlay publishes a half-second average.
   // Set by the quit event; stage_play_transitions turns it into a Stop.
   bool quitRequested = false;
-  double fpsWindowSeconds = 0.0;
-  std::uint32_t fpsWindowFrames = 0U;
-  float smoothedFps = 0.0F;
-  // Process memory is sampled on the FPS window, not per frame: reading it
-  // opens /proc on Linux.
-  float memoryUsedMbSample = -1.0F;
+  runtime::FrameRateWindow frameRate{};
   // Starts due so the first editor frame polls, then one poll per interval.
   double hotReloadDueSeconds = kHotReloadPollIntervalSeconds;
   std::uint32_t frameHotReloadPolls = 0U;
@@ -455,6 +444,12 @@ struct EnginePipeline::Impl final {
 
   // --- Stage methods ---
   bool initialize(std::uint32_t maxFrameCount) noexcept;
+  /// Loads the scene a player starts with and holds it back until it can
+  /// show. False when the load could not even be asked for.
+  bool enter_startup_scene() noexcept;
+  /// Tells the hold what this frame ended with, and starts play when the
+  /// hold ends with it.
+  void end_startup_frame() noexcept;
   /// Binds this run's World to everything that reads it: the editor
   /// bridge, the agent commands, scripting, navigation and the physics
   /// dispatches.
@@ -490,9 +485,13 @@ struct EnginePipeline::Impl final {
   /// but a frame's last, and from the camera stage for the last.
   void evaluate_cameras_for_step(float deltaSeconds) noexcept;
   bool stage_render_prep_graph() noexcept;
+  /// Takes the graph's count of draws that did not fit, reporting the first
+  /// frame of the run that has any.
+  void note_dropped_draws() noexcept;
   void stage_post_frame() noexcept;
   void stage_measure_frame() noexcept;
   void apply_render_scale() noexcept;
+  void place_audio_listener() noexcept;
   void stage_render() noexcept;
   void collect_frame_scene_data() noexcept;
   void attach_scene_lists(renderer::RenderViewDesc *view) const noexcept;
@@ -640,49 +639,59 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
                             "Simulation speed, 0 to 4 (1 = real time). It "
                             "scales the time fed to the fixed step, never "
                             "the step, so each step simulates the same");
+  core::cvar_register_float(kStartupHoldCvar,
+                            runtime::StartupHold::kDefaultMaxSeconds,
+                            "The longest a player's window stays black, in "
+                            "seconds, while its first scene loads and gets "
+                            "its pipelines (0 = show it at once)");
 
   previousTick = Clock::now();
   accumulator = 0.0;
   clock = core::SimulationClock{};
   running = true;
-  previousPlayState = query_editor_play_state();
+  previousPlayState = runtime::query_play_state(runtime::editor_bridge());
   core::reset_engine_stats();
 
-  // Player mode: load the configured startup scene now, through the
-  // transition engine.load_scene uses, so the first frame is the game's.
-  // Deferring it to the first frame's scene commit, as a script's load
-  // is, played that frame on the bootstrap World and ran the main
-  // script's on_begin_play there, then again in the scene: every side
-  // effect it had outside the World happened twice. Unity and Unreal
-  // likewise load the first scene before any gameplay code runs. A player
-  // has nothing to show without it, so a startup scene that cannot load
-  // stops the run at its first frame.
-  if (active_config().playerMode) {
-    const char *scenePath = active_config().editorScenePath;
-    if ((scenePath != nullptr) && (scenePath[0] != '\0')) {
-      if (!scripting::request_scene_load(scenePath)) {
-        char message[320] = {};
-        std::snprintf(message, sizeof(message),
-                      "the startup scene '%s' could not be requested; the "
-                      "player stops",
-                      scenePath);
-        core::log_message(core::LogLevel::Error, "engine", message);
-        return false;
-      }
-      if (!runtime::process_pending_scene_op(*world)) {
-        char message[320] = {};
-        std::snprintf(message, sizeof(message),
-                      "the startup scene '%s' could not load; the player "
-                      "stops",
-                      scenePath);
-        core::log_message(core::LogLevel::Error, "engine", message);
-        fatalError = true;
-        running = false;
-        startupSceneFailed = true;
-      }
-    }
-  }
+  return !active_config().playerMode || enter_startup_scene();
+}
 
+// The configured startup scene loads now, through the transition
+// engine.load_scene uses, so the first frame is the game's. Deferring it
+// to the first frame's scene commit, as a script's load is, played that
+// frame on the bootstrap World and ran the main script's on_begin_play
+// there, then again in the scene: every side effect it had outside the
+// World happened twice. Unity and Unreal likewise load the first scene
+// before any gameplay code runs. A player has nothing to show without it,
+// so a startup scene that cannot load stops the run at its first frame.
+bool EnginePipeline::Impl::enter_startup_scene() noexcept {
+  const char *scenePath = active_config().editorScenePath;
+  if ((scenePath == nullptr) || (scenePath[0] == '\0')) {
+    return true;
+  }
+  const bool requested = scripting::request_scene_load(scenePath);
+  if (!requested || !runtime::process_pending_scene_op(*world)) {
+    char message[320] = {};
+    std::snprintf(message, sizeof(message),
+                  "the startup scene '%s' could not %s; the player stops",
+                  scenePath, requested ? "load" : "be requested");
+    core::log_message(core::LogLevel::Error, "engine", message);
+    if (requested) {
+      fatalError = true;
+      running = false;
+      startupSceneFailed = true;
+    }
+    return requested;
+  }
+  // A device that draws nothing has nothing to wait for. The mix is held
+  // before a start hook can play into it, so music begins with the picture.
+  const renderer::RenderDevice *device = renderer::render_device();
+  const float maxSeconds = core::cvar_get_float(
+      kStartupHoldCvar, runtime::StartupHold::kDefaultMaxSeconds);
+  if ((device != nullptr) && device->caps.draws && (maxSeconds > 0.0F)) {
+    startupHold.begin(static_cast<double>(maxSeconds));
+    pipelineWarmup.hurry(true);
+    audio::set_mix_held(true);
+  }
   return true;
 }
 
@@ -691,7 +700,7 @@ bool EnginePipeline::Impl::initialize(std::uint32_t maxFrameCount) noexcept {
 void EnginePipeline::Impl::publish_world() noexcept {
   bridge = runtime::editor_bridge();
   runtime::publish_simulation(world.get(), 0U);
-  runtime::register_agent_commands();
+  runtime::register_agent_commands(&startupHold);
   static_cast<void>(
       runtime::register_agent_particle_commands(particleEmitters));
   runtime::set_editor_asset_service(&assetDatabaseService);
@@ -797,7 +806,7 @@ bool EnginePipeline::Impl::execute_frame() noexcept {
 
   RUN_STAGE(MeasureFrame, stage_measure_frame());
   RUN_STAGE(Render, stage_render());
-  if (scene_commit_allowed(isPaused, singleStepping)) {
+  if (scene_commit_allowed(isPaused, singleStepping, startupHold.holds())) {
     RUN_STAGE(SceneCommit, stage_scene_commit());
   }
   RUN_STAGE(Diagnostics, stage_diagnostics());
@@ -833,6 +842,7 @@ void end_input_log() noexcept {
 void EnginePipeline::Impl::release_published_state() noexcept {
   s_publishingRunId = 0U;
   runtime::publish_simulation(nullptr, 0U);
+  runtime::unregister_agent_hold(); // it reads this run's startupHold
 
   if ((bridge != nullptr) && (bridge->set_world != nullptr)) {
     bridge->set_world(nullptr);
@@ -849,6 +859,7 @@ void EnginePipeline::Impl::release_published_state() noexcept {
   core::release_game_cursor();
   end_input_log();
   audio::unload_all_sounds();
+  audio::set_mix_held(false);
   renderer::reset_renderer_public_state();
   content::reset_cooked_asset_stale_warnings();
 
@@ -909,25 +920,6 @@ void EnginePipeline::Impl::stage_input() noexcept {
 
 // --- Stage: play transitions -----------------------------------------------
 
-namespace {
-
-/// At most one transition can be inferred from two samples of the play
-/// state, which is what the pipeline did for everybody before the editor
-/// recorded them: the net change between the previous frame and this one.
-runtime::PlayTransition inferred_transition(LoopPlayState previous,
-                                            LoopPlayState current) noexcept {
-  if (current == LoopPlayState::Stopped) {
-    return runtime::PlayTransition::Stop;
-  }
-  if (current == LoopPlayState::Paused) {
-    return runtime::PlayTransition::Pause;
-  }
-  return (previous == LoopPlayState::Paused) ? runtime::PlayTransition::Resume
-                                             : runtime::PlayTransition::Start;
-}
-
-} // namespace
-
 void EnginePipeline::Impl::begin_play_session() noexcept {
   // Everything a session spawns takes the next sequential id, so a replay
   // and every worker count see the same ids whatever the author did.
@@ -976,29 +968,9 @@ void EnginePipeline::Impl::end_play_session() noexcept {
 }
 
 void EnginePipeline::Impl::stage_play_transitions() noexcept {
-  playState = query_editor_play_state();
-
-  // Every transition the editor recorded since the last frame, in the
-  // order the author caused them. A bridge that records none -- every
-  // test double, and any host with no editor -- contributes the single
-  // net change two samples of the play state can express, so a Play and
-  // a Stop in the same frame still collapse there, as they always did.
-  // The bound is the pipeline's own: a bridge cannot hold the frame open
-  // by never running dry.
-  static constexpr std::size_t kMaxTransitionsPerFrame = 32U;
-  std::array<runtime::PlayTransition, kMaxTransitionsPerFrame> transitions{};
-  std::size_t transitionCount = 0U;
-  if ((bridge != nullptr) && (bridge->consume_play_transition != nullptr)) {
-    runtime::PlayTransition drained{};
-    while ((transitionCount < transitions.size()) &&
-           bridge->consume_play_transition(&drained)) {
-      transitions[transitionCount] = drained;
-      ++transitionCount;
-    }
-  } else if (playState != previousPlayState) {
-    transitions[0] = inferred_transition(previousPlayState, playState);
-    transitionCount = 1U;
-  }
+  playState = runtime::query_play_state(runtime::editor_bridge());
+  const runtime::FrameTransitions transitions =
+      runtime::take_play_transitions(bridge, previousPlayState, playState);
 
   // True when a session started or resumed this frame, which is what the
   // transform history and the camera sample below are stale against.
@@ -1006,8 +978,8 @@ void EnginePipeline::Impl::stage_play_transitions() noexcept {
   // True once a drained Stop has already ended the live session, so the
   // quit below does not dispatch a second set of end hooks over it.
   bool sessionEnded = false;
-  for (std::size_t i = 0U; i < transitionCount; ++i) {
-    switch (transitions[i]) {
+  for (std::size_t i = 0U; i < transitions.count; ++i) {
+    switch (transitions.items[i]) {
     case runtime::PlayTransition::Start:
       begin_play_session();
       enteredPlay = true;
@@ -1046,7 +1018,7 @@ void EnginePipeline::Impl::stage_play_transitions() noexcept {
 
   // Fire BeginPlay for entities that haven't received it yet, in the Input
   // phase so on_begin_play can spawn and mutate like the Start dispatch
-  // above. Skipped on frames with no pending entities (the common case).
+  // above. A held start does too: what they spawn is part of the scene.
   if ((playState == LoopPlayState::Playing) &&
       (world->begin_play_pending_count() > 0U)) {
     scripting::dispatch_entity_scripts_begin_play(world.get());
@@ -1057,9 +1029,9 @@ void EnginePipeline::Impl::stage_play_transitions() noexcept {
 
   isPlaying = (playState == LoopPlayState::Playing);
   isPaused = (playState == LoopPlayState::Paused);
-  // A held simulation pauses play, and an editor or queued step makes a
-  // paused frame one fixed step in stage_timing (sim_control.h).
-  singleStepping = runtime::resolve_frame_hold(&isPlaying, &isPaused, bridge);
+  // Applies an agent's or the start's hold, and a requested step.
+  singleStepping = runtime::resolve_frame_hold(&isPlaying, &isPaused, bridge,
+                                               startupHold.holds());
   runPhysics = isPlaying;
 
   if (isPlaying && enteredPlay && !singleStepping) {
@@ -1073,27 +1045,16 @@ void EnginePipeline::Impl::stage_play_transitions() noexcept {
 void EnginePipeline::Impl::stage_timing() noexcept {
   if (isPlaying && !singleStepping) {
     const auto now = Clock::now();
-    // The time scale (slow motion, fast forward) scales how much time the
-    // frame feeds the accumulator, as Unity's timeScale does; the fixed
-    // step is untouched, so every step simulates exactly as at full speed
-    // and only how many steps a frame takes changes. A single step while
-    // paused is always one step.
-    const float timeScale = timeScaleCvar.get_float(1.0F);
-    if (frameDeltaOverrideSeconds >= 0.0) {
-      // An injected delta is exact by definition: it is the input a test
-      // or a replay chose, so it enters the accumulator unrounded.
-      accumulator +=
-          runtime::scaled_frame_delta(frameDeltaOverrideSeconds, timeScale);
-    } else {
-      // A measured delta is snapped so vsync-at-fixed-rate frames drain
-      // exactly one step instead of alternating 0/2 on measurement noise
-      // (frame_pacing); the scale applies to the snapped delta.
-      accumulator += runtime::scaled_frame_delta(
-          runtime::snap_delta_to_fixed_step(
-              std::chrono::duration<double>(now - previousTick).count(),
-              core::kFixedDeltaSeconds),
-          timeScale);
-    }
+    // The first frame after a held start has no play before it to measure
+    // and is given one step: without one its characters would stand in
+    // their bind pose.
+    const bool firstShown =
+        (clock.frameIndex > 0U) && (clock.frameIndex == startupHold.frames());
+    const std::chrono::duration<double> measured = now - previousTick;
+    accumulator += runtime::played_frame_delta(
+        firstShown ? core::kFixedDeltaSeconds : measured.count(),
+        frameDeltaOverrideSeconds, core::kFixedDeltaSeconds,
+        timeScaleCvar.get_float(1.0F));
     previousTick = now;
   } else {
     previousTick = frameStart;
@@ -1521,6 +1482,15 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
     }
   }
 
+  const runtime::DrawKindSources warmupSources{
+      world.get(), assetDatabase.get(), meshRegistry.get(),
+      renderer::get_active_camera().overlayMask};
+  if (!graphFailed &&
+      !pipelineWarmup.enqueue_scan(warmupSources, renderPrepPhaseHandle,
+                                   renderPhaseHandle)) {
+    graphFailed = true;
+  }
+
   core::JobHandle endFrameHandle = submit_world_phase_job(
       frameContext.get(), world.get(), &phaseJobCursor,
       &world_phase_job<&runtime::World::end_frame_phase>);
@@ -1544,20 +1514,7 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
 
   // end_frame_graph needs the whole graph drained, not one handle.
   core::wait_all();
-  lastDroppedDrawCommands =
-      frameContext->droppedDrawCommands.load(std::memory_order_acquire);
-  if ((lastDroppedDrawCommands > 0U) && !droppedDrawsLogged) {
-    droppedDrawsLogged = true;
-    // Sized for the text plus a full ten-digit count.
-    char dropMessage[256] = {};
-    std::snprintf(dropMessage, sizeof(dropMessage),
-                  "render prep dropped %u draws: more visible draws than a "
-                  "command buffer holds, the frame is drawn incomplete "
-                  "(reported once per run; EngineStats.droppedDrawCommands "
-                  "carries the per-frame count)",
-                  lastDroppedDrawCommands);
-    core::log_message(core::LogLevel::Warning, "render_prep", dropMessage);
-  }
+  note_dropped_draws();
   const bool frameJobsFailed =
       frameContext->frameGraphFailed.load(std::memory_order_acquire);
   if (!core::end_frame_graph()) {
@@ -1575,6 +1532,15 @@ bool EnginePipeline::Impl::stage_render_prep_graph() noexcept {
   }
 
   return true;
+}
+
+void EnginePipeline::Impl::note_dropped_draws() noexcept {
+  lastDroppedDrawCommands =
+      frameContext->droppedDrawCommands.load(std::memory_order_acquire);
+  if ((lastDroppedDrawCommands > 0U) && !droppedDrawsLogged) {
+    droppedDrawsLogged = true;
+    log_dropped_draws(lastDroppedDrawCommands);
+  }
 }
 
 bool EnginePipeline::Impl::editor_has_scene_view() const noexcept {
@@ -1642,14 +1608,12 @@ void EnginePipeline::Impl::collect_frame_scene_data() noexcept {
       frameSceneLights, frameProbeRequests.data(), frameProbeRequestCount,
       frameCaptureRequests.data(), frameCaptureRequestCount);
   frameAuxiliaryInputs.instanceSets = &frameInstanceSets;
-  if (frameProbeRequestCount == 0U) {
-    return;
-  }
-  const bool assetsLoading =
-      (count_mesh_asset_states(assetDatabase.get()).loading > 0U) ||
-      (renderer::pending_asset_request_count(assetManager.get()) > 0U) ||
-      (content::pending_load_count(assetStreamingQueue.get()) > 0U);
-  if (probe_bake_due(&probeBakeWatch, world->content_epoch(), assetsLoading)) {
+  const bool probes = frameProbeRequestCount > 0U;
+  frameAssetsLoading = (probes || startupHold.holds()) &&
+                       assets_loading(assetDatabase.get(), assetManager.get(),
+                                      assetStreamingQueue.get());
+  if (probes && probe_bake_due(&probeBakeWatch, world->content_epoch(),
+                               frameAssetsLoading)) {
     renderer::request_reflection_probe_bake();
   }
 }
@@ -1714,6 +1678,17 @@ void EnginePipeline::Impl::apply_render_scale() noexcept {
   renderer::set_render_scale(renderScaleCvar.get_float(1.0F) * dynamicFactor);
 }
 
+// The listener sits at the camera, so panning matches what is on
+// screen. A third-person camera is then metres from the character it
+// follows, which is why a positional sound keeps full volume out to
+// audio::kDefaultMinAudibleDistance instead of falling off from one
+// metre as the mixer's own default would.
+void EnginePipeline::Impl::place_audio_listener() noexcept {
+  const renderer::CameraState camera = renderer::get_active_camera();
+  audio::set_listener(camera.position,
+                      math::sub(camera.target, camera.position), camera.up);
+}
+
 void EnginePipeline::Impl::stage_render() noexcept {
   apply_render_scale();
   const bool interpolateCamera =
@@ -1724,17 +1699,7 @@ void EnginePipeline::Impl::stage_render() noexcept {
         static_cast<float>(clock.renderAlpha)));
   }
 
-  // The listener sits at the camera, so panning matches what is on
-  // screen. A third-person camera is then metres from the character it
-  // follows, which is why a positional sound keeps full volume out to
-  // audio::kDefaultMinAudibleDistance instead of falling off from one
-  // metre as the mixer's own default would.
-  const renderer::CameraState listenerCamera = renderer::get_active_camera();
-  audio::set_listener(
-      listenerCamera.position,
-      math::sub(listenerCamera.target, listenerCamera.position),
-      listenerCamera.up);
-
+  place_audio_listener();
   if ((bridge != nullptr) && (bridge->new_frame != nullptr)) {
     bridge->new_frame();
   }
@@ -1745,9 +1710,8 @@ void EnginePipeline::Impl::stage_render() noexcept {
                                           frameProbeRequestCount);
 
   // The Game view goes first: it owns the back buffer and the frame's
-  // once-only work. The Scene view, when the editor shows one, draws the
-  // debug overlays (gizmos, script lines) the way an authoring view does;
-  // without one the Game view draws them.
+  // once-only work. A Scene view, when the editor shows one, draws the
+  // debug overlays (gizmos, script lines); without one the Game view does.
   renderer::RenderViewDesc gameView{}; // RenderViewId::Game
   gameView.camera = renderer::get_active_camera();
   // Only a Camera renders the game (Unity's "No cameras rendering"). An
@@ -1757,6 +1721,7 @@ void EnginePipeline::Impl::stage_render() noexcept {
                          bridge->game_view_visible();
   gameView.drawScene = gameCameraPresent && gameShown;
   gameView.preparesFrame = gameShown || sceneViewThisFrame;
+  gameView.presents = !startupHold.holds();
   gameView.drawOverlays = !sceneViewThisFrame;
   gameView.particles = &particleEmitters.draw_list();
   attach_scene_lists(&gameView);
@@ -1771,6 +1736,10 @@ void EnginePipeline::Impl::stage_render() noexcept {
         sceneView, sceneCommandBuffer->view(), meshRegistry.get(),
         static_cast<float>(clock.simulationSeconds), frameSceneLights,
         sceneAuxiliaryCommandBuffer->view());
+  }
+  // A frame that prepares nothing leaves the backend unbuilt.
+  if (gameView.preparesFrame) {
+    pipelineWarmup.draw(*meshRegistry, gameView.post);
   }
 
   if ((bridge != nullptr) && (bridge->render != nullptr)) {
@@ -1817,31 +1786,13 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
   core::EngineStats frameStats{};
   frameStats.frameTimeMs = static_cast<float>(frameMs);
   // FPS reports the presented frame-to-frame rate (vsync and the r_max_fps
-  // wait included); frameTimeMs stays the frame's busy cost. It is a
-  // half-second average: 1/dt swings +-4 FPS at 60 Hz on 1 ms of present
-  // jitter, which reads as instability the pacing does not have.
-  const double presentedMs = (wallFrameMs > 0.0) ? wallFrameMs : frameMs;
-  fpsWindowSeconds += presentedMs / 1000.0;
-  ++fpsWindowFrames;
-  if ((fpsWindowSeconds >= 0.5) || (memoryUsedMbSample < 0.0F)) {
-    memoryUsedMbSample = static_cast<float>(
-        static_cast<double>(core::process_memory_bytes()) / (1024.0 * 1024.0));
-  }
-  if (fpsWindowSeconds >= 0.5) {
-    smoothedFps = static_cast<float>(static_cast<double>(fpsWindowFrames) /
-                                     fpsWindowSeconds);
-    fpsWindowSeconds = 0.0;
-    fpsWindowFrames = 0U;
-  }
-  frameStats.fps =
-      (smoothedFps > 0.0F)
-          ? smoothedFps
-          : ((presentedMs > 0.0) ? static_cast<float>(1000.0 / presentedMs)
-                                 : 0.0F);
+  // wait included); frameTimeMs stays the frame's busy cost.
+  frameRate.add((wallFrameMs > 0.0) ? wallFrameMs : frameMs);
+  frameStats.fps = frameRate.fps();
   frameStats.drawCalls = rendererStats.drawCalls;
   frameStats.triCount = rendererStats.triangleCount;
   frameStats.entityCount = aliveCount;
-  frameStats.memoryUsedMb = memoryUsedMbSample;
+  frameStats.memoryUsedMb = frameRate.memory_mb();
   frameStats.gpuSceneMs = rendererStats.gpuSceneMs;
   frameStats.gpuTonemapMs = rendererStats.gpuTonemapMs;
   frameStats.gpuTimingAvailable = rendererStats.gpuTimingAvailable;
@@ -1852,22 +1803,11 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
       frameSceneLights.pointLightCount + frameSceneLights.spotLightCount);
   frameStats.drawCommands =
       static_cast<std::uint32_t>(commandBuffer->command_count());
-  {
-    const renderer::CommandBufferView auxiliary = auxiliaryCommandBuffer->view();
-    std::uint32_t casters = 0U;
-    std::uint32_t captureOnly = 0U;
-    std::uint32_t probeDraws = 0U;
-    for (std::uint32_t i = 0U; i < auxiliary.count; ++i) {
-      const std::uint16_t mask = auxiliary.data[i].passMask;
-      casters += ((mask & renderer::kPassShadowCaster) != 0U) ? 1U : 0U;
-      captureOnly += ((mask & renderer::kPassCaptureMask) != 0U) ? 1U : 0U;
-      probeDraws += ((mask & renderer::kPassReflectionProbe) != 0U) ? 1U : 0U;
-    }
-    frameStats.offscreenShadowCasters = casters;
-    frameStats.captureOnlyDraws = captureOnly;
-    frameStats.reflectionProbeDraws = probeDraws;
-    frameStats.hotReloadPolls = frameHotReloadPolls;
-  }
+  count_auxiliary_draws(auxiliaryCommandBuffer->view(), &frameStats);
+  frameStats.hotReloadPolls = frameHotReloadPolls;
+  frameStats.drawKindsReady = pipelineWarmup.kinds_ready();
+  frameStats.drawKindsWaiting = pipelineWarmup.kinds_waiting();
+  frameStats.drawKindsSettled = pipelineWarmup.settled();
   frameStats.fixedSteps = clock.stepsThisFrame;
   frameStats.interpolationAlpha = static_cast<float>(clock.renderAlpha);
   core::set_engine_stats(frameStats);
@@ -1876,15 +1816,45 @@ void EnginePipeline::Impl::stage_diagnostics() noexcept {
 // --- Stage: frame cleanup --------------------------------------------------
 
 void EnginePipeline::Impl::stage_frame_cleanup() noexcept {
+  end_startup_frame();
   previousPlayState = playState;
   ++clock.frameIndex;
-  if ((maxFrames != 0U) && (clock.frameIndex >= maxFrames)) {
+  // A frame-limited run counts the frames it could show.
+  if ((maxFrames != 0U) &&
+      ((clock.frameIndex - startupHold.frames()) >= maxFrames)) {
     running = false;
   }
 
   if (!core::is_platform_running()) {
     running = false;
   }
+}
+
+void EnginePipeline::Impl::end_startup_frame() noexcept {
+  if (!startupHold.holds()) {
+    return;
+  }
+  runtime::StartupFrame frame{};
+  // Besides what loads: a scene that replaced this frame's after its draw,
+  // and the probes, which are captured one a frame once the loads are done.
+  // Entities still to begin play are no sign: one whose script does not
+  // load waits for good.
+  frame.loading = frameAssetsLoading ||
+                  (world->content_epoch() != cameraSampleEpoch) ||
+                  renderer::reflection_probe_capture_pending();
+  frame.drawsReady = pipelineWarmup.settled() || !pipelineWarmup.runs();
+  frame.kindsWaiting = pipelineWarmup.kinds_waiting();
+  frame.seconds = wallFrameMs / 1000.0;
+  if (!startupHold.end_frame(frame)) {
+    return;
+  }
+
+  pipelineWarmup.hurry(false);
+  audio::set_mix_held(false);
+  // Play starts with the next frame, which carries nothing over from here.
+  world->clear_world_transform_history();
+  cameraSampleValid = false;
+  dynamicResolution = renderer::DynamicResolutionState{};
 }
 
 // --- Stage: frame pacing (must stay last: waits out the r_max_fps budget) --

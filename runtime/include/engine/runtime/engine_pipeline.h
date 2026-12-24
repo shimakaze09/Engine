@@ -62,7 +62,9 @@ public:
   /// Allocate runtime resources (World, renderers, assets, bootstrap scene).
   /// Must be called after engine::bootstrap().  A pipeline holds one run at
   /// a time: a run this pipeline still holds is closed before the
-  /// replacement allocates, so the two never overlap.
+  /// replacement allocates, so the two never overlap. The run ends by itself
+  /// after `maxFrames` frames, not counting those a player's first scene is
+  /// held back for; 0 sets no limit.
   /// Returns false on allocation or subsystem failure.
   bool initialize(std::uint32_t maxFrames) noexcept;
 

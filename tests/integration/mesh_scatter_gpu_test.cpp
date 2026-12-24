@@ -18,13 +18,15 @@
 // more of the floor as a set than as commands, and a scene capture looking
 // into it draws the set too, through its own cull. Then, with the World's
 // scatters filled to kMaxInstanceSets, every one draws as a set: the device
-// holds the buffers of as many sets as render prep may hand it. A device
-// without sets is a stated skip of those checks.
+// holds the buffers of as many sets as render prep may hand it, and logs no
+// error over frames of more than a thousand draws. A device without sets is
+// a stated skip of those checks.
 
 #include "../gpu_scene_fixture.h"
 
 #include "engine/content/asset_identity.h"
 #include "engine/core/cvar.h"
+#include "engine/core/logging.h"
 #include "engine/renderer/instance_set.h"
 #include "engine/renderer/reflection_probes.h"
 #include "engine/renderer/renderer_frame_stats.h"
@@ -509,9 +511,17 @@ int check_probe_sets(engine::EnginePipeline &pipeline, World &world) {
   return removed ? 0 : 93;
 }
 
+void count_errors(engine::core::LogLevel level, const char *, const char *,
+                  void *count) noexcept {
+  if (level >= engine::core::LogLevel::Error) {
+    ++*static_cast<int *>(count);
+  }
+}
+
 /// Fills the World's scatters to kMaxInstanceSets, each a few instances,
 /// and requires every one drawn as a set: the device holds the buffers of
-/// as many sets as render prep may hand it.
+/// as many sets as render prep may hand it. Their shadows make each frame a
+/// long one, which must log no error.
 int check_set_capacity(engine::EnginePipeline &pipeline, World &world,
                        const engine::runtime::MeshScatterComponent &first) {
   engine::runtime::MeshScatterComponent small = first;
@@ -525,17 +535,27 @@ int check_set_capacity(engine::EnginePipeline &pipeline, World &world,
       return 80;
     }
   }
+  int errors = 0;
+  if (!engine::core::log_register_sink(&count_errors, &errors)) {
+    return 82;
+  }
   CapturedFrame frame{};
   std::uint32_t setDraws = 0U;
   std::uint32_t shadowDraws = 0U;
   const std::vector<bool> red = read_with_sets(
       pipeline, true, "scatter_capacity.tga", &frame, &setDraws, &shadowDraws);
+  engine::core::log_unregister_sink(&count_errors, &errors);
   std::printf("%zu scatters: %u set draws, %u cascade set draws\n",
               engine::renderer::kMaxInstanceSets, setDraws, shadowDraws);
   if (red.empty() || (setDraws != engine::renderer::kMaxInstanceSets)) {
     std::fprintf(stderr, "FAIL: the device drew %u of %zu sets\n", setDraws,
                  engine::renderer::kMaxInstanceSets);
     return 81;
+  }
+  if (errors != 0) {
+    std::fprintf(stderr, "FAIL: %d errors were logged over those frames\n",
+                 errors);
+    return 83;
   }
   return 0;
 }

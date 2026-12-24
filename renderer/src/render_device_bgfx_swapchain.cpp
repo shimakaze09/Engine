@@ -74,6 +74,10 @@ bool bgfx_frame_applies_reset() noexcept {
   return device_context().frameAppliesReset;
 }
 
+std::uint32_t bgfx_frame_passes_free() noexcept {
+  return kMaxFrameViews - device_context().viewsUsed;
+}
+
 void record_frame_stats() noexcept {
   BgfxDeviceContext &ctx = device_context();
   // View 0 is the frame's own, claimed by no pass.

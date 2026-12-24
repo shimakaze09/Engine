@@ -385,7 +385,6 @@ void reset_sound_entry(SoundEntry &entry) noexcept {
 
 } // namespace
 
-/// Initializes the owning system for audio.
 bool initialize_audio(const AudioConfig &audioConfig) noexcept {
   if (g_audio.initialized) {
     return true;
@@ -462,8 +461,6 @@ bool initialize_audio(const AudioConfig &audioConfig) noexcept {
   return true;
 }
 
-/// Shuts down the owning system for audio.
-/// Releases run-scoped sound content while the engine/buses stay live.
 void unload_all_sounds() noexcept {
   if (!g_audio.initialized) {
     return;
@@ -517,8 +514,15 @@ void shutdown_audio() noexcept {
   core::log_message(core::LogLevel::Trace, "audio", "audio shut down");
 }
 
-/// Per-frame audio hook: recycles finished one-shot instances so the
-/// pool never leaks slots (device-driven playback needs no other pump).
+void set_mix_held(bool held) noexcept {
+  if (g_audio.initialized) {
+    // The mix is read through its endpoint, which reads no voice, and so
+    // moves none, while it is stopped.
+    ma_node_set_state(ma_engine_get_endpoint(&g_audio.engine),
+                      held ? ma_node_state_stopped : ma_node_state_started);
+  }
+}
+
 void update_audio() noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
   if (!g_audio.initialized) {
@@ -532,7 +536,6 @@ void update_audio() noexcept {
   }
 }
 
-/// Loads the requested resource for sound.
 SoundHandle load_sound(const char *virtualPath) noexcept {
   ENGINE_ASSERT_MAIN_THREAD();
   if ((virtualPath == nullptr) || !g_audio.initialized) {
@@ -695,8 +698,6 @@ void stop_sound(SoundHandle handle) noexcept {
   }
 }
 
-/// Stops everything that can be audible: every pooled voice and the
-/// streamed music track.
 void stop_all() noexcept {
   if (!g_audio.initialized) {
     return;
@@ -708,8 +709,6 @@ void stop_all() noexcept {
   stop_music();
 }
 
-/// Master volume routes through the Master bus so clamping and validation
-/// stay consistent with set_bus_volume.
 void set_master_volume(float volume) noexcept {
   set_bus_volume(AudioBus::Master, volume);
 }

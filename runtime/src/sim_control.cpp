@@ -39,17 +39,17 @@ World *simulated_world() noexcept { return g_world; }
 std::uint64_t simulated_tick() noexcept { return g_tick; }
 
 bool resolve_frame_hold(bool *isPlaying, bool *isPaused,
-                        const EditorBridge *bridge) noexcept {
+                        const EditorBridge *bridge, bool starting) noexcept {
   g_inSession = *isPlaying || *isPaused;
   if (!g_inSession) {
     g_queued = 0U; // a step queued for a session that ended never runs
     return false;
   }
-  if (*isPlaying && g_held) {
+  if (*isPlaying && (g_held || starting)) {
     *isPlaying = false;
     *isPaused = true;
   }
-  if (!*isPaused) {
+  if (!*isPaused || starting) {
     return false;
   }
   // The editor's Step first, so a queued step never swallows the click.

@@ -12,14 +12,19 @@
 namespace engine::runtime {
 
 class ParticleEmitters;
+class StartupHold;
 class World;
 
 /// Registers pause, step and hash, and the log journal's log_mark and
-/// log_since, and makes the MCP server hold each
-/// call that follows a step until the step's frames have run. A command
-/// already registered keeps its registration. Main thread, after the
-/// console is initialized.
-void register_agent_commands() noexcept;
+/// log_since, and makes the MCP server hold each call that follows a step
+/// until the step's frames have run, and every call while `startup`, when
+/// given, holds the run's first scene back. A command already registered
+/// keeps its registration. Main thread, after the console is initialized.
+/// `startup`, which is only read, is the run's, and the run calls
+/// unregister_agent_hold before it goes.
+void register_agent_commands(StartupHold *startup = nullptr) noexcept;
+/// Has the MCP server hold calls for nothing any more. Main thread.
+void unregister_agent_hold() noexcept;
 
 /// Whether `path` stays under the working directory: relative, with no ".."
 /// component. Every agent command that writes or reads a file it names

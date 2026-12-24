@@ -4,8 +4,12 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
+#include "engine/content/asset_streaming.h"
+#include "engine/core/engine_stats.h"
 #include "engine/renderer/asset_database.h"
+#include "engine/renderer/asset_manager.h"
 #include "engine/renderer/command_buffer.h"
 
 namespace engine {
@@ -60,6 +64,20 @@ std::size_t collect_reflection_probes(const runtime::World &world,
                                       const math::Vec3 &cameraPosition,
                                       renderer::ReflectionProbeRequest *out,
                                       std::size_t capacity) noexcept;
+
+/// Whether a mesh, a request of `manager`'s or a file `queue` streams is
+/// still loading.
+bool assets_loading(const renderer::AssetDatabase *database,
+                    const renderer::AssetManager *manager,
+                    const content::AssetStreamingQueue *queue) noexcept;
+
+/// Logs that render prep had no room for `dropped` of a frame's draws.
+void log_dropped_draws(std::uint32_t dropped) noexcept;
+
+/// Counts the draws in `auxiliary`, which the camera culled, that a shadow
+/// pass, a scene capture and a reflection probe still take, into `stats`.
+void count_auxiliary_draws(const renderer::CommandBufferView &auxiliary,
+                           core::EngineStats *stats) noexcept;
 
 /// Gathers enabled scene-capture requests; returns the count written.
 std::size_t collect_scene_captures(const runtime::World &world,

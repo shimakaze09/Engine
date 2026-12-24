@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 
+#include "draw_materials.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/math/aabb.h"
@@ -194,65 +195,10 @@ bool submit_render_command(renderer::CommandBufferBuilder &localBuffer,
   return false;
 }
 
-content::AssetId
-fallback_foliage_mesh_asset(const FoliagePatchComponent &foliage,
-                            std::uint32_t lodIndex) noexcept {
-  if (lodIndex < static_cast<std::uint32_t>(FoliagePatchComponent::kMaxLods)) {
-    const content::AssetId selected = foliage.meshAssetIds[lodIndex];
-    if (selected != content::kInvalidAssetId) {
-      return selected;
-    }
-  }
-
-  for (std::size_t i = 0U; i < FoliagePatchComponent::kMaxLods; ++i) {
-    if (foliage.meshAssetIds[i] != content::kInvalidAssetId) {
-      return foliage.meshAssetIds[i];
-    }
-  }
-  return content::kInvalidAssetId;
-}
-
 void mark_graph_failed(std::atomic<bool> *frameGraphFailed) noexcept {
   if (frameGraphFailed != nullptr) {
     frameGraphFailed->store(true, std::memory_order_release);
   }
-}
-
-/// The material a mesh draws with: its referenced material asset when
-/// that resolves, else the component's inline fields, with a referenced
-/// scene capture standing in for the albedo texture.
-renderer::Material draw_material(const RenderPrepChunkJobData &jobData,
-                                 const MeshComponent &meshComponent) noexcept {
-  renderer::Material material{};
-  const renderer::Material *referenced =
-      (meshComponent.materialAssetId != 0ULL)
-          ? renderer::find_material_params(jobData.assetDatabase,
-                                           meshComponent.materialAssetId)
-          : nullptr;
-  if (referenced != nullptr) {
-    material = *referenced;
-  } else {
-    material.albedo = meshComponent.albedo;
-    material.roughness = meshComponent.roughness;
-    material.metallic = meshComponent.metallic;
-    material.opacity = meshComponent.opacity;
-  }
-  // The capture handle is a stable read-only registration, so this is safe
-  // from worker threads.
-  if (meshComponent.sceneCaptureSourceId != 0U) {
-    const Entity captureEntity = jobData.world->find_entity_by_persistent_id(
-        meshComponent.sceneCaptureSourceId);
-    const std::int32_t captureSlot =
-        jobData.world->scene_capture_slot_for_entity(captureEntity);
-    const renderer::TextureHandle captureTexture =
-        (captureSlot >= 0) ? renderer::scene_capture_texture_handle(
-                                 static_cast<std::size_t>(captureSlot))
-                           : renderer::kInvalidTextureHandle;
-    if (captureTexture != renderer::kInvalidTextureHandle) {
-      material.albedoTexture = captureTexture;
-    }
-  }
-  return material;
 }
 
 bool same_matrix(const math::Mat4 &a, const math::Mat4 &b) noexcept {
@@ -369,23 +315,6 @@ std::uint16_t draw_pass_mask(const DrawCulling &culling,
   return mask;
 }
 
-/// The material of material slot `slot`: the entity's resolved material
-/// for it in `slots`, else `base`, slot 0's.
-renderer::Material slot_material(const RenderPrepChunkJobData &jobData,
-                                 const MaterialSlotsComponent *slots,
-                                 std::uint32_t slot,
-                                 const renderer::Material &base) noexcept {
-  if ((slots == nullptr) || (slot == 0U) ||
-      (slot > MaterialSlotsComponent::kSlots)) {
-    return base;
-  }
-  const std::uint64_t id = slots->materialAssetIds[slot - 1U];
-  const renderer::Material *material =
-      (id != 0ULL) ? renderer::find_material_params(jobData.assetDatabase, id)
-                   : nullptr;
-  return (material != nullptr) ? *material : base;
-}
-
 /// Submits `command` once for each section of `mesh`, each covering its
 /// own run of indices with its slot's material from `slots`, or the
 /// command's own without them, and the sort key that material gives at
@@ -403,7 +332,8 @@ void submit_mesh_sections(
     if (slots != nullptr) {
       const std::uint32_t slot =
           renderer::mesh_section(mesh, section).materialSlot;
-      command.material = slot_material(jobData, slots, slot, base);
+      command.material =
+          slot_material(jobData.assetDatabase, slots, slot, base);
       command.sortKey.value = build_draw_sort_key(
           command.material, command.mesh, center, jobData.view);
     }
@@ -451,7 +381,8 @@ void emit_mesh_draw(const RenderPrepChunkJobData &jobData,
   renderer::DrawCommand command{};
   command.entity = entity.index;
   command.mesh = runtimeMesh;
-  command.material = draw_material(jobData, meshComponent);
+  command.material =
+      draw_material(*jobData.world, jobData.assetDatabase, meshComponent);
   command.modelMatrix = interpolated_world_matrix(
       *jobData.world, entity, transform, jobData.interpolationAlpha);
   static_assert(renderer::kInvalidSkinPalette == kInvalidAnimSlot,
@@ -478,8 +409,7 @@ const renderer::GpuMesh *
 foliage_lod_mesh(const RenderPrepChunkJobData &jobData,
                  const FoliagePatchComponent &foliage, std::uint32_t lodIndex,
                  renderer::MeshHandle *outHandle) noexcept {
-  const content::AssetId meshAsset =
-      fallback_foliage_mesh_asset(foliage, lodIndex);
+  const content::AssetId meshAsset = foliage_mesh_asset(foliage, lodIndex);
   if (meshAsset == content::kInvalidAssetId) {
     return nullptr;
   }
@@ -504,10 +434,7 @@ renderer::DrawCommand foliage_draw(const FoliagePatchComponent &foliage,
   command.passMask = passMask;
   // Foliage is on the default render layer.
   command.layers = math::kRenderLayerDefault;
-  command.material.albedo = foliage.albedo;
-  command.material.roughness = foliage.roughness;
-  command.material.metallic = foliage.metallic;
-  command.material.opacity = foliage.opacity;
+  command.material = foliage_material(foliage);
   command.modelMatrix = model;
   command.foliageWindStrength = foliage.windStrength;
   command.foliageWindFrequency = foliage.windFrequency;
@@ -618,19 +545,6 @@ bool scatter_in_set(const RenderPrepChunkJobData &jobData,
          jobData.auxiliary->instanceSets->draws(entity);
 }
 
-/// The material a scatter's instances draw with: the one it references,
-/// or the default material while it names none or that one is not loaded.
-renderer::Material
-scatter_material(const RenderPrepChunkJobData &jobData,
-                 const MeshScatterComponent &scatter) noexcept {
-  const renderer::Material *referenced =
-      (scatter.materialAssetId != 0ULL)
-          ? renderer::find_material_params(jobData.assetDatabase,
-                                           scatter.materialAssetId)
-          : nullptr;
-  return (referenced != nullptr) ? *referenced : renderer::Material{};
-}
-
 /// Submits each of the first kMeshScatterCpuInstances instances of
 /// `scatter` that a pass wants, one draw command each, culled by its own
 /// bounds; the passes batch them into instanced draws. A scatter its GPU
@@ -655,7 +569,7 @@ void emit_scatter_draws(const RenderPrepChunkJobData &jobData,
   renderer::DrawCommand command{};
   command.entity = entity.index;
   command.mesh = runtimeMesh;
-  command.material = scatter_material(jobData, scatter);
+  command.material = scatter_material(jobData.assetDatabase, scatter);
   command.layers = scatter.layers;
   command.receiveShadows = scatter.receiveShadows;
   const std::uint32_t count = std::min(scatter.count, kMeshScatterCpuInstances);

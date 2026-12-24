@@ -43,6 +43,13 @@ float clamp_time_scale(float timeScale) noexcept;
 /// schedule. At scale 1 the delta passes through exactly.
 double scaled_frame_delta(double deltaSeconds, float timeScale) noexcept;
 
+/// The time one playing frame feeds the fixed-step accumulator at
+/// `timeScale`: its `measuredSeconds`, snapped to the fixed step, unless
+/// `injectedSeconds` is not negative. An injected delta is the input a test
+/// or a replay chose, so it counts exactly as given.
+double played_frame_delta(double measuredSeconds, double injectedSeconds,
+                          double fixedDeltaSeconds, float timeScale) noexcept;
+
 /// Blocks for waitSeconds using a coarse sleep followed by a spin so the
 /// cap stays precise despite OS timer granularity. No-op for waits <= 0.
 void wait_for_frame_cap(double waitSeconds) noexcept;

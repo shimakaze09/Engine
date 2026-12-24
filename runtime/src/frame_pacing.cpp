@@ -82,6 +82,15 @@ double scaled_frame_delta(double deltaSeconds, float timeScale) noexcept {
   return deltaSeconds * static_cast<double>(clamp_time_scale(timeScale));
 }
 
+double played_frame_delta(double measuredSeconds, double injectedSeconds,
+                          double fixedDeltaSeconds, float timeScale) noexcept {
+  const double deltaSeconds =
+      (injectedSeconds >= 0.0)
+          ? injectedSeconds
+          : snap_delta_to_fixed_step(measuredSeconds, fixedDeltaSeconds);
+  return scaled_frame_delta(deltaSeconds, timeScale);
+}
+
 void wait_for_frame_cap(double waitSeconds) noexcept {
   if (waitSeconds <= 0.0) {
     return;

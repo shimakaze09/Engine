@@ -22,6 +22,7 @@
 #include "command_buffer_flush_internal.h"
 #include "engine/core/logging.h"
 #include "engine/renderer/pass_resources.h"
+#include "engine/renderer/render_view.h"
 #include "engine/renderer/scene_lights.h"
 
 #include "../test_harness.h"
@@ -362,7 +363,9 @@ void check_view_state_and_later_reads() {
                 "and not what a disabled one would");
 
   r::release_frame_pass_set(*set, nullptr);
-  g_tests.check((g_record.releases == 3) && (g_record.destroyed == 3),
+  constexpr int kStates = 1 + static_cast<int>(r::kMaxRenderViews);
+  g_tests.check((g_record.releases == kStates) &&
+                    (g_record.destroyed == kStates),
                 "release releases the state and every view's");
 }
 

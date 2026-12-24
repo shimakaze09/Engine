@@ -6,6 +6,9 @@
 // - the editor's Step goes first, without taking a queued step;
 // - a frame outside a play session drops the queue, so a step queued for
 //   an ended session never runs and never holds an agent's next call;
+// - while the run is starting every playing frame is paused and no step
+//   runs, though the session is open, and what was asked for then runs on
+//   the first frame after it;
 // - the queue refuses 0 and a count past its capacity, queuing nothing;
 // - publishing no World clears the hold and the queue;
 // - every named key has a scancode and the names are unique.
@@ -54,6 +57,13 @@ Frame frame(bool playing, bool paused,
   return out;
 }
 
+/// A playing frame of a run whose first scene does not show yet.
+Frame starting_frame(const EditorBridge *bridge = nullptr) noexcept {
+  Frame out{true, false, false};
+  out.step = resolve_frame_hold(&out.playing, &out.paused, bridge, true);
+  return out;
+}
+
 void check_hold_and_steps() noexcept {
   publish_simulation(nullptr, 0U);
   Frame f = frame(true, false);
@@ -91,6 +101,31 @@ void check_hold_and_steps() noexcept {
   expect(!f.step && !simulation_in_session() &&
              (queued_simulation_steps() == 0U),
          "a frame outside a session drops the queue");
+}
+
+void check_starting() noexcept {
+  publish_simulation(nullptr, 0U);
+  Frame f = starting_frame();
+  expect(!f.playing && f.paused && !f.step, "a starting run is paused");
+  expect(!simulation_held() && simulation_in_session(),
+         "without holding the simulation, inside its session");
+  f = frame(true, false);
+  expect(f.playing && !f.paused && !f.step, "it plays once it has started");
+
+  EditorBridge bridge{};
+  bridge.consume_step_request = &consume_editor_step;
+  g_editorSteps = 1;
+  expect(queue_simulation_steps(2U), "steps queue while it starts");
+  f = starting_frame(&bridge);
+  expect(!f.playing && f.paused && !f.step && (g_editorSteps == 1) &&
+             (queued_simulation_steps() == 2U),
+         "no step runs, and none is lost");
+  f = frame(true, false, &bridge);
+  expect(f.step && (g_editorSteps == 0), "the first frame after it steps");
+  f = frame(true, false, &bridge);
+  expect(f.step && (queued_simulation_steps() == 1U),
+         "and so does each frame after");
+  publish_simulation(nullptr, 0U);
 }
 
 void check_queue_bounds() noexcept {
@@ -133,6 +168,7 @@ void check_key_names() noexcept {
 
 int main() {
   check_hold_and_steps();
+  check_starting();
   check_queue_bounds();
   check_key_names();
   if (g_failures != 0) {

@@ -2,11 +2,12 @@
 // probe is captured into the six faces of its own cube at its position
 // and capture distance, then baked into its own environment; probes bake
 // one per call and again only when their request, the sky or the bake
-// generation changes; a view is lit by the baked probe whose box holds its
-// camera (the smaller box winning) and by the sky otherwise; a device that
-// cannot capture is not asked again every frame; a probe no longer
-// requested gives its textures back; no capture is taken on a frame a
-// swapchain reset applies to; and a bake lets go of each run of six faces
+// generation changes, and a capture is pending exactly until it is taken;
+// a view is lit by the baked probe whose box holds its camera (the smaller
+// box winning) and by the sky otherwise; a device that cannot capture is
+// not asked again every frame, nor is a capture pending then; a probe no
+// longer requested gives its textures back; no capture is taken on a frame
+// a swapchain reset applies to; and a bake lets go of each run of six faces
 // once, since every bind opens one of a frame's bounded device views.
 
 #include "command_buffer_context.h"
@@ -293,7 +294,7 @@ void test_no_capture_on_a_reset_frame() noexcept {
   g_resetFrame = true;
   bake_frame();
   CHECK((g_faceCount == 0) && get_reflection_probe_status(0U, &status) &&
-            !status.baked,
+            !status.baked && reflection_probe_capture_pending(),
         "a reset frame captures nothing and leaves the probe pending");
   g_resetFrame = false;
   bake_frame();
@@ -306,14 +307,18 @@ void test_no_capture_on_a_reset_frame() noexcept {
 /// captured for changes.
 void test_bakes_follow_what_changed() noexcept {
   reset_renderer();
+  CHECK(!reflection_probe_capture_pending(), "no probe, nothing pending");
   std::array<ReflectionProbeRequest, 2> probes = {
       make_probe(7U, math::Vec3(0.0F, 0.0F, 0.0F), 4.0F),
       make_probe(8U, math::Vec3(30.0F, 0.0F, 0.0F), 4.0F)};
   set_reflection_probe_requests(probes.data(), probes.size());
+  CHECK(reflection_probe_capture_pending(), "new probes wait to be captured");
   bake_frame();
-  CHECK(g_faceCount == 6, "one probe per frame");
+  CHECK((g_faceCount == 6) && reflection_probe_capture_pending(),
+        "one probe per frame, the other still pending");
   bake_frame();
-  CHECK(g_faceCount == 12, "the second probe the next frame");
+  CHECK((g_faceCount == 12) && !reflection_probe_capture_pending(),
+        "the second probe the next frame, and none after it");
   bake_frame();
   set_reflection_probe_requests(probes.data(), probes.size());
   bake_frame();
@@ -321,6 +326,7 @@ void test_bakes_follow_what_changed() noexcept {
 
   probes[1].position = math::Vec3(31.0F, 0.0F, 0.0F);
   set_reflection_probe_requests(probes.data(), probes.size());
+  CHECK(reflection_probe_capture_pending(), "a moved probe is out of date");
   bake_frame();
   CHECK(g_faceCount == 18, "a moved probe is captured again");
   ReflectionProbeStatus status{};
@@ -333,7 +339,9 @@ void test_bakes_follow_what_changed() noexcept {
   bake_frame();
   CHECK(g_faceCount == 30, "a new sky captures every probe again");
 
+  CHECK(!reflection_probe_capture_pending(), "which leaves none pending");
   request_reflection_probe_bake();
+  CHECK(reflection_probe_capture_pending(), "a requested bake is pending");
   bake_frame();
   bake_frame();
   bake_frame();
@@ -411,8 +419,9 @@ void test_failure_and_release() noexcept {
       engine::tests::fake_kind_bit(engine::tests::FakeKind::RenderTarget);
   bake_frame();
   ReflectionProbeStatus status{};
-  CHECK(get_reflection_probe_status(0U, &status) && !status.baked,
-        "a refused capture leaves the probe unbaked");
+  CHECK(get_reflection_probe_status(0U, &status) && !status.baked &&
+            !reflection_probe_capture_pending(),
+        "a refused capture leaves the probe unbaked and not pending");
   const int targetsAfterFailure = g_targetCount;
   bake_frame();
   CHECK(g_targetCount == targetsAfterFailure, "and is not retried every frame");

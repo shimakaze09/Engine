@@ -255,6 +255,10 @@ void register_render_device_cvars() noexcept {
       "r_pipeline_cache", true,
       "Keep compiled pipelines for the next run (vulkan and d3d12); read "
       "once at device initialization"));
+  static_cast<void>(core::cvar_register_bool(
+      "r_pipeline_warmup", true,
+      "Draw each kind of thing a scene holds once, off screen, so its "
+      "pipelines compile before it comes into view"));
 }
 
 /// Registers how much a device has to draw: the render scale, its dynamic

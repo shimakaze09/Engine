@@ -660,7 +660,8 @@ main window
 
 The player (`engine_player`): opens a project, boots the engine in player mode
 (no editor bridge, the startup scene loaded and required before the first
-frame, so no game code runs on the bootstrap World) and runs it, windowed or
+frame, so no game code runs on the bootstrap World, and kept back until it can
+show whole: the start-up hold under `runtime/`) and runs it, windowed or
 headless, for a frame budget or until quit; the web share page. Links
 `engine_runtime` only, which `tools/check_module_deps.py` holds for both its
 includes and its CMake links.
@@ -951,7 +952,11 @@ environment bakes and the reflection-probe captures wait for the next frame
 4,096 textures less the invalid slot, the engine's render targets included, and
 a texture the device has no room for is refused by the loader, with one error
 naming the capacity, before its file is read
-(`engine_unit_texture_loader_handles`)), command buffer frontend and backend,
+(`engine_unit_texture_loader_handles`); the target table holds 255 render
+targets, and bgfx is built with two frame buffers for each, since it keeps a
+destroyed one until the frame ends and a resize makes a view's targets anew
+within one: `engine_unit_render_device_bgfx`), command buffer frontend and
+backend,
 the one way a pass binds its render target (`pass_target.h`: the target with
 the rectangle the pass draws into, and its state when it has one, since every
 bind opens a fresh device view that would otherwise inherit an unrelated pass's
@@ -991,15 +996,20 @@ the passes after them read, the deferred and forward paths ending at their
 opaque surfaces, with the sky and the forward draws over them (the deferred
 path's leftover opaque runs and every path's transparent tail) rows of their
 own after either, sharing the forward draws (`forward_draws.h`), the Game
-view's present a row of its own after FXAA, and the frame setup reading the temporal AA row's state for its
-projection's jitter (`engine_view_jitter`); every enabled test is asked before
-the first pass runs, so each pass knows what the passes after it read, a test
-cannot depend on what an earlier pass of the frame did, and the velocity pass
-draws only
-while one reads it: `engine_unit_frame_pass_set`), render views (the Game
-view the pipeline always renders and the editor's Scene view, each with its own
-camera, size, pass resources, history and cascade atlas, sharing programs, the
-spot and point shadow maps and environment maps), pass resources (a view's
+view's present a row of its own after FXAA, which draws black in place of an
+image the view holds back, and the frame setup reading the temporal AA row's
+state for its projection's jitter (`engine_view_jitter`); every enabled test is
+asked before the first pass runs, so each pass knows what the passes after it
+read, a test cannot depend on what an earlier pass of the frame did, and the
+velocity pass draws only while one reads it: `engine_unit_frame_pass_set`),
+render views (the Game
+view the pipeline always renders, the editor's Scene view and the small Warmup
+view, which is shown nowhere and the runtime's pipeline warm-up draws into,
+each with its own camera, size, pass resources, history and cascade atlas,
+sharing programs, the spot and point shadow maps and environment maps; one the
+device has no room to make targets for draws nothing until it has:
+`engine_integration_render_views_isolation_gpu`), pass
+resources (a view's
 own targets and the view-sized resolves its passes make take their textures
 from the view (`view_textures.h`), which hands a target one it already holds
 of the same description when no holder's frame resource lives across the
@@ -1083,8 +1093,8 @@ render-target bind and compute pass takes one of the device's views, so a frame
 may open 254 passes and one past that draws nothing; the device counts each
 frame's passes and the peak, and the Profiler's Frame passes row and
 `frame_passes` show them against the budget, which the renderer's worst frame
--- both views, every post effect, eight shadowed lights, eight scene captures,
-a probe bake and particles -- stays inside:
+-- all three views, every post effect, eight shadowed lights, eight scene
+captures, a probe bake and particles -- stays inside:
 `engine_integration_frame_pass_budget_gpu`), device call accounting (every
 bind, parameter upload and draw is an indirect call through the device's
 table; the device counts each frame's, `device_calls` shows them, and what one
@@ -1119,7 +1129,8 @@ groups, a voice pool whose voices are made once and re-pointed per playback
 (playing allocates nothing; every playback, `play_sound` included, is a pooled
 voice on its bus, so plays layer and bus volumes apply; `play_voice` returns a
 generation-checked handle that moves, re-gains, pauses and stops one voice, as
-an emitter needs: `engine_unit_audio_voice`), 3D listener, streaming music,
+an emitter needs, and the whole mix can be held, silent and standing still:
+`engine_unit_audio_voice`), 3D listener, streaming music,
 decode budgets, hot reload (a loaded sound whose file time changed decodes
 again and swaps in under the same handle, its voices stopped, or keeps the old
 decode when the new file fails or there is none:
@@ -1229,6 +1240,26 @@ any: `engine_unit_world_script_properties`), scene and prefab serializers, the
 subsystem bridges, render prep (each view keeping where it last drew every
 mesh, so a mesh drawn last frame with another model matrix carries
 `kPassVelocity` and that matrix: `engine_integration_render_prep_motion`), the
+pipeline warm-up (`pipeline_warmup.h`: a device makes a pipeline on the first
+draw that asks for it, and that frame waits while the driver compiles it, so a
+render-prep job looks through the World, some entities a frame and round after
+round, for the kinds of draw it holds, by shading program, blending, cut-out,
+vertex streams, skinning and overlay, and one draw of each new kind goes, alone
+and batched, through every pass of the renderer's Warmup view, one kind a
+frame; the particles and the decal go first, and all of it again once a setting
+changes the passes. A frame whose pass budget the other views have nearly used
+up draws none. `pipeline_warmup` reports it and `r_pipeline_warmup` turns
+it off: `engine_unit_draw_kind_scan`, `engine_unit_warmup_draws`,
+`engine_unit_pipeline_warmup`, `engine_integration_pipeline_warmup_gpu`), the
+start-up hold (`startup_hold.h`: a player with a device that draws keeps its
+window black, its mix held and its simulation at the first tick while its start
+hooks run, the scene's meshes load, its reflection probes are captured and the
+warm-up, hurried, gives every kind of draw its pipelines. A scene change a
+start hook asks for is made behind it, an agent's messages wait, and the frames
+it takes count toward no frame limit. The first frame shown takes one step. A
+start that is not ready within `app.startup_hold` seconds shows as it is, with
+a warning: `engine_unit_startup_hold`,
+`engine_integration_player_first_frame_gpu`), the
 scene environment (the first sky light's environment map, loaded to the
 renderer's IBL cubemap when it changes), the reflection probes handed to the
 renderer each frame (the eight nearest the camera, captured again when a scene

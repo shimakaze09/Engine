@@ -175,6 +175,26 @@ bool capture_out_of_date(const ReflectionProbeSlot &slot,
          (slot.capturedGeneration != generation);
 }
 
+/// The slot of the first stored probe whose capture is out of date, with its
+/// request in `*request`; nullptr, `*request` untouched, when every probe
+/// that has a slot is captured as it now stands.
+ReflectionProbeSlot *
+find_pending_slot(RendererContext &context,
+                  const ReflectionProbeRequest **request) noexcept {
+  const SkyModel skyModel = selected_sky_model();
+  for (std::size_t i = 0U; i < context.reflectionProbeRequestCount; ++i) {
+    const ReflectionProbeRequest &stored = context.reflectionProbeRequests[i];
+    ReflectionProbeSlot *slot = find_slot(context.backend, stored.id);
+    if ((slot != nullptr) &&
+        capture_out_of_date(*slot, stored, context.activeSkyboxTexture,
+                            skyModel, context.reflectionProbeBakeGeneration)) {
+      *request = &stored;
+      return slot;
+    }
+  }
+  return nullptr;
+}
+
 /// Creates the slot's capture cube and depth buffer at `faceSize`, replacing
 /// ones of another size; false (logged) when the device refuses either.
 bool ensure_capture_targets(ReflectionProbeSlot &slot, const RenderDevice *dev,
@@ -435,6 +455,11 @@ void request_reflection_probe_bake() noexcept {
   ++renderer_context().reflectionProbeBakeGeneration;
 }
 
+bool reflection_probe_capture_pending() noexcept {
+  const ReflectionProbeRequest *request = nullptr;
+  return find_pending_slot(renderer_context(), &request) != nullptr;
+}
+
 bool get_reflection_probe_status(std::size_t index,
                                  ReflectionProbeStatus *out) noexcept {
   const RendererContext &context = renderer_context();
@@ -472,18 +497,11 @@ void bake_pending_reflection_probe(const OffscreenSceneInputs &inputs,
       device_frame_applies_reset(inputs.dev)) {
     return;
   }
-  const SkyModel skyModel = selected_sky_model();
-  for (std::size_t i = 0U; i < context.reflectionProbeRequestCount; ++i) {
-    const ReflectionProbeRequest &request = context.reflectionProbeRequests[i];
-    ReflectionProbeSlot *slot = find_slot(*inputs.backend, request.id);
-    if ((slot == nullptr) ||
-        !capture_out_of_date(*slot, request, context.activeSkyboxTexture,
-                             skyModel, context.reflectionProbeBakeGeneration)) {
-      continue;
-    }
-    bake_probe(inputs, *slot, request, skyCubemap, skyModel, skyIbl,
-               context.reflectionProbeBakeGeneration);
-    return;
+  const ReflectionProbeRequest *request = nullptr;
+  ReflectionProbeSlot *slot = find_pending_slot(context, &request);
+  if (slot != nullptr) {
+    bake_probe(inputs, *slot, *request, skyCubemap, selected_sky_model(),
+               skyIbl, context.reflectionProbeBakeGeneration);
   }
 }
 

@@ -1,6 +1,6 @@
-// Declares the present row's state: the program player mode draws the
-// view's final image onto the back buffer with, kept by the frame pass
-// set. The present itself is present_pass.h.
+// Declares the present row's state: what player mode draws the view's
+// final image onto the back buffer with, kept by the frame pass set. The
+// present itself is present_pass.h.
 
 #pragma once
 
@@ -16,6 +16,10 @@ struct PresentProgram final {
   ShaderProgramHandle shader{};
   DeviceProgramHandle program{};
   ShaderParam inputLoc{};
+  /// One black texel, blitted in place of an image that is held back
+  /// (RenderViewDesc::presents), so the device has made the blit's pipeline
+  /// by the time an image shows. Invalid when the device refused it.
+  DeviceTextureHandle black{};
 };
 
 } // namespace engine::renderer

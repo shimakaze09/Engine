@@ -462,6 +462,15 @@ void draw_local_map(FrameFlushContext &ctx, const LocalMapBatch &batch,
                 (dropped_device_operations(ctx.dev) == droppedBefore);
 }
 
+/// Whether the view being flushed draws spot shadow maps: as r_spot_shadows
+/// says, and for the Warmup view also while only the cascades are on, since
+/// it has none of its own and a spot map draws with their pipelines.
+bool wants_spot_shadows(const BackendState &backend) noexcept {
+  return backend.cvars.spotShadows.get_bool() ||
+         ((backend.currentView == render_view_index(RenderViewId::Warmup)) &&
+          backend.cvars.shadows.get_bool(true));
+}
+
 /// Draws the spot maps of the nearest shadow-casting spot lights into the
 /// spot atlas, each only when its cached tile would not redraw the same;
 /// returns whether the lighting passes sample them.
@@ -471,7 +480,7 @@ bool flush_spot_shadows(FrameFlushContext &ctx, ShadowPrograms &programs,
   BackendState &backend = ctx.backend;
   SpotShadowState &state = backend.spotShadowState;
   const SceneLightData &lights = ctx.lights;
-  const bool doSpotShadows = ready && backend.cvars.spotShadows.get_bool();
+  const bool doSpotShadows = ready && wants_spot_shadows(backend);
   std::array<ShadowCandidate, kMaxSpotLights> candidates{};
   const std::size_t active =
       doSpotShadows ? select_shadow_lights(

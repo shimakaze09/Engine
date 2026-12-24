@@ -163,10 +163,13 @@ engine_add_test_executable(engine_integration_render_views_isolation_gpu
 set_tests_properties(engine_integration_render_views_isolation_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
-# The renderer's worst frame against the device's pass budget.
+# The renderer's worst frame against the device's pass budget, which the
+# runtime's pipeline_warmup.h keeps the warm-up inside.
 engine_add_test_executable(engine_integration_frame_pass_budget_gpu
     SOURCES
     frame_pass_budget_gpu_test.cpp
+    PRIVATE_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}/runtime/src
     PRIVATE_DEPS
     engine_runtime
     engine_renderer
@@ -1047,6 +1050,37 @@ engine_add_test_executable(engine_integration_pipeline_cache_gpu
     gpu;integration
 )
 set_tests_properties(engine_integration_pipeline_cache_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+# #1563: nothing in a scene is the first of its kind to be drawn when the
+# camera turns to it.
+engine_add_test_executable(engine_integration_pipeline_warmup_gpu
+    SOURCES
+    pipeline_warmup_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_pipeline_warmup_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
+# A player's first scene stays behind a black window until it can show whole
+# (startup_hold.h), watched one presented frame at a time.
+engine_add_test_executable(engine_integration_player_first_frame_gpu
+    SOURCES
+    player_first_frame_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_audio
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_player_first_frame_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
 # #1455: FXAA runs on every frame temporal AA did not resolve.
