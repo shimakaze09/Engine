@@ -1216,6 +1216,19 @@ engine_add_test_executable(engine_integration_environment_faces_gpu
 set_tests_properties(engine_integration_environment_faces_gpu PROPERTIES
     SKIP_REGULAR_EXPRESSION "SKIPPED:")
 
+engine_add_test_executable(engine_integration_environment_sun_gpu
+    SOURCES
+    environment_sun_gpu_test.cpp
+    PRIVATE_DEPS
+    engine_runtime
+    engine_renderer
+    engine_content
+    LABELS
+    gpu;integration
+)
+set_tests_properties(engine_integration_environment_sun_gpu PROPERTIES
+    SKIP_REGULAR_EXPRESSION "SKIPPED:")
+
 # Drives the editor's ImGui bgfx renderer directly (editor/src is private),
 # so it links engine_editor normally: only the renderer's objects are
 # pulled in, and no editor bridge registers itself over the fixture's.

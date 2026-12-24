@@ -95,22 +95,27 @@ bool resolve_hosek_sky_program_state(BackendState &backend,
   return ok;
 }
 
-// REQUIRED: view/projection, the source environment sampler, and the level's
-// roughness where the levels stand for one — every uniform of both bakes. No
-// OPTIONAL uniforms.
-bool resolve_environment_bake_program_state(EnvironmentBakeProgram &bake,
+// REQUIRED: every uniform of both programs — the environment and the sizes
+// for the strips, and with them view/projection, the strips and the
+// roughness for the lobes. No OPTIONAL uniforms.
+bool resolve_environment_bake_program_state(EnvironmentBakePrograms &bake,
                                             const RenderDevice *dev) noexcept {
-  bake.program = shader_device_program(bake.shader);
-  if (bake.program == kInvalidDeviceProgram) {
+  bake.stripsProgram = shader_device_program(bake.stripsShader);
+  bake.lobeProgram = shader_device_program(bake.lobeShader);
+  const DeviceProgramHandle strips = bake.stripsProgram;
+  const DeviceProgramHandle lobe = bake.lobeProgram;
+  if ((strips == kInvalidDeviceProgram) || (lobe == kInvalidDeviceProgram)) {
     return false;
   }
   bool ok = true;
-  bake.view = required_param(&ok, dev, bake.program, "u_viewMat");
-  bake.projection = required_param(&ok, dev, bake.program, "u_projection");
-  bake.environment = required_param(&ok, dev, bake.program, "u_environmentMap");
-  if (bake.roughnessLevels) {
-    bake.roughness = required_param(&ok, dev, bake.program, "u_roughness");
-  }
+  bake.stripsEnvironment = required_param(&ok, dev, strips, "u_environmentMap");
+  bake.stripsSize = required_param(&ok, dev, strips, "u_environmentSize");
+  bake.lobeView = required_param(&ok, dev, lobe, "u_viewMat");
+  bake.lobeProjection = required_param(&ok, dev, lobe, "u_projection");
+  bake.lobeEnvironment = required_param(&ok, dev, lobe, "u_environmentMap");
+  bake.lobeStrips = required_param(&ok, dev, lobe, "u_environmentStrips");
+  bake.lobeSize = required_param(&ok, dev, lobe, "u_environmentSize");
+  bake.lobeRoughness = required_param(&ok, dev, lobe, "u_roughness");
   return ok;
 }
 
@@ -126,27 +131,30 @@ bool resolve_environment_brdf_lut_program_state(
 
 namespace {
 
-/// Loads `bake`'s program and the geometry it draws on. A bake that cannot
-/// be set up is left unavailable with a warning: surfaces are then lit
-/// without an environment.
-void load_environment_bake(BackendState &backend, const RenderDevice *dev,
-                           EnvironmentBakeProgram &bake) noexcept {
-  bake.shader =
-      load_configured_shader_program("skybox.vert", bake.fragmentShader);
-  const char *problem = "shader not available";
-  if (bake.shader != kInvalidShaderProgram) {
-    bake.available = resolve_environment_bake_program_state(bake, dev) &&
-                     create_skybox_geometry(backend, dev);
-    if (bake.available) {
-      return;
-    }
-    release_environment_bake_program(bake);
-    problem = "setup failed";
+/// Loads the environment bake's programs and the geometry the lobes draw
+/// on. A bake that cannot be set up is left unavailable with a warning:
+/// surfaces are then lit without an environment.
+void load_environment_bake(BackendState &backend,
+                           const RenderDevice *dev) noexcept {
+  EnvironmentBakePrograms &bake = backend.environmentBake;
+  bake.stripsShader = load_configured_shader_program("fullscreen.vert",
+                                                     "environment_strips.frag");
+  bake.lobeShader = load_configured_shader_program(
+      "skybox.vert", "prefilter_environment.frag");
+  const bool loaded = (bake.stripsShader != kInvalidShaderProgram) &&
+                      (bake.lobeShader != kInvalidShaderProgram);
+  bake.available = loaded &&
+                   resolve_environment_bake_program_state(bake, dev) &&
+                   create_skybox_geometry(backend, dev);
+  if (bake.available) {
+    return;
   }
-  char message[128] = {};
-  std::snprintf(message, sizeof(message), "%s %s; no image-based lighting",
-                bake.name, problem);
-  core::log_message(core::LogLevel::Warning, "renderer", message);
+  release_environment_bake_programs(bake);
+  core::log_message(core::LogLevel::Warning, "renderer",
+                    loaded ? "environment bake setup failed; no image-based "
+                             "lighting"
+                           : "environment bake shaders not available; no "
+                             "image-based lighting");
 }
 
 } // namespace
@@ -221,21 +229,18 @@ void init_backend_environment(BackendState &backend,
         "Hosek-Wilkie sky shader not available — falling back to Preetham");
   }
 
-  // Specular environment prefilter for cubemap IBL.
+  // The specular prefilter and the diffuse irradiance for cubemap IBL.
   core::cvar_register_bool("r_env_prefilter", true,
                            "Bake prefiltered specular cubemap radiance");
   core::cvar_register_int("r_env_prefilter_size", 128,
                           "Prefiltered environment cubemap face size");
   core::cvar_register_int("r_env_prefilter_mips", 5,
                           "Prefiltered environment cubemap mip levels");
-  load_environment_bake(backend, dev, backend.environmentPrefilter);
-
-  // Diffuse irradiance convolution for cubemap IBL.
   core::cvar_register_bool("r_env_irradiance", true,
                            "Bake diffuse irradiance cubemap");
   core::cvar_register_int("r_env_irradiance_size", 32,
                           "Diffuse irradiance cubemap face size");
-  load_environment_bake(backend, dev, backend.environmentIrradiance);
+  load_environment_bake(backend, dev);
 
   // Split-sum BRDF LUT for image-based lighting.
   core::cvar_register_bool("r_env_brdf_lut", true,

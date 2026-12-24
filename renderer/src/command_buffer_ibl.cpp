@@ -1,7 +1,6 @@
-// Implements the IBL bake path for the renderer backend: prefiltered
-// specular environment, diffuse irradiance convolution, and the split-sum
-// BRDF LUT, which the sky's environment and every reflection probe bake
-// through.
+// Implements the IBL bake path for the renderer backend: the prefiltered
+// specular environment and the diffuse irradiance, which the sky and every
+// reflection probe bake through one loop, and the split-sum BRDF LUT.
 
 #include "command_buffer_ibl.h"
 #include "pass_target.h"
@@ -18,12 +17,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <vector>
 
 #include "engine/core/cvar.h"
 #include "engine/core/logging.h"
 #include "engine/core/platform.h"
 #include "engine/math/mat4.h"
+#include "engine/math/scalar.h"
 #include "engine/renderer/camera.h"
 #include "engine/renderer/gpu_profiler.h"
 #include "engine/renderer/light_culling.h"
@@ -60,6 +61,10 @@ void bind_bake_face(const RenderDevice *dev, RenderTargetHandle face,
   bind_pass_target(dev, face, {0, 0, size, size},
                    with_formats(kOverwriteColor, kBakeFaceFormats));
 }
+
+/// How every bake draws: over all of its target, whatever was there.
+constexpr RenderState kBakeState{DepthTest::Disabled, true, BlendMode::Disabled,
+                                 CullMode::None};
 
 /// Returns the device to the engine's ambient scene state after an
 /// offscreen bake: back buffer bound, opaque-scene render state. The
@@ -102,6 +107,7 @@ DeviceTextureHandle create_bake_cubemap(const RenderDevice *dev, int faceSize,
 /// True when the device exposes every operation the bake path drives.
 bool bake_device_ready(const RenderDevice *dev) noexcept {
   return (dev != nullptr) && (dev->create_texture != nullptr) &&
+         (dev->destroy_texture != nullptr) &&
          (dev->create_render_target != nullptr) &&
          (dev->destroy_render_target != nullptr) &&
          (dev->bind_render_target != nullptr) &&
@@ -109,34 +115,150 @@ bool bake_device_ready(const RenderDevice *dev) noexcept {
          (dev->bind_texture_slot != nullptr);
 }
 
+/// Draws a new image of `width` by `height` texels with the bound program.
+/// The caller owns the image, and restores the scene's state when it is done
+/// drawing; the image is invalid, with nothing left behind, when the device
+/// refuses it or a target on it.
+DeviceTextureHandle draw_new_image(const BackendState &backend,
+                                   const RenderDevice *dev,
+                                   const TargetFormats &formats, int width,
+                                   int height) noexcept {
+  TextureDesc desc{};
+  desc.kind = TextureKind::Tex2D;
+  desc.format = formats.colors[0];
+  desc.width = width;
+  desc.height = height;
+  desc.filter = TextureFilter::Linear;
+  desc.wrap = TextureWrap::ClampEdge;
+  const DeviceTextureHandle image = dev->create_texture(desc);
+  if (image == kInvalidDeviceTexture) {
+    return kInvalidDeviceTexture;
+  }
+
+  RenderTargetDesc targetDesc{};
+  targetDesc.colorCount = 1U;
+  targetDesc.colors[0].texture = image;
+  targetDesc.firstPassWritesAll = true;
+  const RenderTargetHandle target = dev->create_render_target(targetDesc);
+  if (target.value == 0U) {
+    dev->destroy_texture(image);
+    return kInvalidDeviceTexture;
+  }
+
+  bind_pass_target(dev, target, {0, 0, width, height},
+                   with_formats(kOverwriteColor, formats), kBakeState);
+  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
+  // The target only exists for this one draw; the image keeps what it drew.
+  release_pass_targets(dev, {&target, 1U});
+  return image;
+}
+
 /// The planes a bake's face camera sees between: the skybox cube it draws
 /// is all that has to fit.
 constexpr float kBakeNearPlane = 0.1F;
 constexpr float kBakeFarPlane = 10.0F;
 
+/// Texels along a side of a face in the coarse strip. Every texel of a
+/// blurred level sums the whole of it, so a bake's cost goes with this
+/// number's square. At 16 a small sun lights matt surfaces within a few
+/// hundredths of what summing the environment itself would give.
+constexpr int kCoarseStripSize = 16;
+
+/// The most texels along a side of a face in the fine strip, which only the
+/// few levels past the default ones ask for: the part of it a bake sums
+/// grows with the square of its size as well.
+constexpr int kFinestStripSize = 128;
+
+/// Destroys `texture` unless it is invalid.
+void release_texture(const RenderDevice *dev,
+                     DeviceTextureHandle texture) noexcept {
+  if ((texture != kInvalidDeviceTexture) && (dev != nullptr) &&
+      (dev->destroy_texture != nullptr)) {
+    dev->destroy_texture(texture);
+  }
+}
+
 /// Destroys `cube`'s texture and forgets what it was baked from.
 void release_baked_cube(BakedCube &cube) noexcept {
-  const RenderDevice *dev = render_device();
-  if ((cube.texture != kInvalidDeviceTexture) && (dev != nullptr) &&
-      (dev->destroy_texture != nullptr)) {
-    dev->destroy_texture(cube.texture);
-  }
+  release_texture(render_device(), cube.texture);
   cube = BakedCube{};
 }
 
-/// Draws the six faces of level `mip` of `cube` with `bake`, the program
-/// bound. False when the device refuses one of them as a target.
-bool draw_baked_level(const BackendState &backend, const RenderDevice *dev,
-                      const EnvironmentBakeProgram &bake, const BakedCube &cube,
-                      int mip) noexcept {
-  const int size = cubemap_mip_size(cube.faceSize, mip);
-  if (bake.roughness.valid()) {
-    const float roughness =
-        (cube.mipLevels > 1)
-            ? static_cast<float>(mip) / static_cast<float>(cube.mipLevels - 1)
-            : 0.0F;
-    dev->set_param_f32(bake.roughness, roughness);
+/// The roughness of the surfaces level `mip` of `cube` is baked for.
+float level_roughness(const BakedCube &cube, int mip) noexcept {
+  if (cube.mipLevels <= 1) {
+    return cube.firstRoughness;
   }
+  const float along =
+      static_cast<float>(mip) / static_cast<float>(cube.mipLevels - 1);
+  return cube.firstRoughness + ((1.0F - cube.firstRoughness) * along);
+}
+
+/// Texels along a side of a face in the fine strip `cube` is baked from: a
+/// power of two that makes the narrowest of its lobes nearly three texels
+/// wide at least, at half the lobe's height, which is enough for a highlight
+/// not to show them. Lobes that wide in the coarse strip ask for no finer
+/// one.
+int fine_strip_size(const BakedCube &cube) noexcept {
+  // A level for mirrors reads the environment itself, not the strips.
+  const float roughness =
+      level_roughness(cube, (cube.firstRoughness > 0.0F) ? 0 : 1);
+  if (roughness <= 0.0F) {
+    return kCoarseStripSize;
+  }
+  constexpr float kTexelsAcross = 2.75F;
+  // GGX falls to half its height where the half vector's tangent is 0.6436
+  // times the roughness squared; the light turns by twice that angle, to
+  // either side.
+  const float lobeAngle = 4.0F * 0.6436F * roughness * roughness;
+  // A face is a quarter turn wide.
+  const float wanted = kTexelsAcross * math::kDetHalfPi / lobeAngle;
+  int size = kCoarseStripSize;
+  while ((static_cast<float>(size) < wanted) && (size < kFinestStripSize)) {
+    size *= 2;
+  }
+  return size;
+}
+
+/// Uploads environment_strips.sh's sizes for a bake of `cube`: the faces of
+/// the environment, of its two strips, and of the cube map being drawn,
+/// zero when none is.
+void set_environment_sizes(const RenderDevice *dev, ShaderParam param,
+                           const BakedCube &cube, int drawnFaceSize) noexcept {
+  const float sizes[4] = {static_cast<float>(cube.source.faceSize),
+                          static_cast<float>(fine_strip_size(cube)),
+                          static_cast<float>(kCoarseStripSize),
+                          static_cast<float>(drawnFaceSize)};
+  dev->set_param_vec4(param, sizes);
+}
+
+/// Draws the strips of `cube`'s source, which its bake sums and then lets go
+/// of. The caller owns the image; invalid when the device refuses it.
+DeviceTextureHandle draw_environment_strips(const BackendState &backend,
+                                            const RenderDevice *dev,
+                                            const BakedCube &cube) noexcept {
+  const EnvironmentBakePrograms &bake = backend.environmentBake;
+  dev->bind_program(bake.stripsProgram);
+  dev->bind_texture_slot(0U, cube.source.cubemap);
+  dev->set_param_i32(bake.stripsEnvironment, 0);
+  set_environment_sizes(dev, bake.stripsSize, cube, 0);
+  const int fineSize = fine_strip_size(cube);
+  const DeviceTextureHandle strips = draw_new_image(
+      backend, dev, kBakeFaceFormats,
+      fineSize * static_cast<int>(kCubeFaceCount), fineSize + kCoarseStripSize);
+  dev->bind_texture_slot(0U, kInvalidDeviceTexture);
+  dev->bind_program(kInvalidDeviceProgram);
+  return strips;
+}
+
+/// Draws the six faces of level `mip` of `cube`, the lobes' program bound.
+/// False when the device refuses one of them as a target.
+bool draw_baked_level(const BackendState &backend, const RenderDevice *dev,
+                      const BakedCube &cube, int mip) noexcept {
+  const EnvironmentBakePrograms &bake = backend.environmentBake;
+  const int size = cubemap_mip_size(cube.faceSize, mip);
+  set_environment_sizes(dev, bake.lobeSize, cube, size);
+  dev->set_param_f32(bake.lobeRoughness, level_roughness(cube, mip));
 
   bool drawn = true;
   std::array<RenderTargetHandle, kCubeFaceCount> faceTargets{};
@@ -148,10 +270,8 @@ bool draw_baked_level(const BackendState &backend, const RenderDevice *dev,
       break;
     }
     bind_bake_face(dev, faceTargets[face], size);
-    if (bake.view.valid()) {
-      const math::Mat4 view = cube_face_view(math::Vec3{}, face);
-      dev->set_param_mat4(bake.view, &view.columns[0].x);
-    }
+    const math::Mat4 view = cube_face_view(math::Vec3{}, face);
+    dev->set_param_mat4(bake.lobeView, &view.columns[0].x);
     dev->draw(backend.skyboxGeometry, PrimitiveTopology::Triangles, 0,
               kSkyboxVertexCount);
   }
@@ -159,44 +279,43 @@ bool draw_baked_level(const BackendState &backend, const RenderDevice *dev,
   return drawn;
 }
 
-/// Draws every level of `cube` from its source with `bake`, then hands the
-/// device back in the scene's state. False when a level could not be drawn.
+/// Draws every level of `cube` from its source and that source's `strips`.
+/// False when one could not be drawn.
 bool draw_baked_cube(const BackendState &backend, const RenderDevice *dev,
-                     const EnvironmentBakeProgram &bake,
+                     DeviceTextureHandle strips,
                      const BakedCube &cube) noexcept {
-  dev->apply_render_state(RenderState{DepthTest::Disabled, true,
-                                      BlendMode::Disabled, CullMode::None});
-  dev->bind_program(bake.program);
+  const EnvironmentBakePrograms &bake = backend.environmentBake;
+  dev->apply_render_state(kBakeState);
+  dev->bind_program(bake.lobeProgram);
   dev->bind_texture_slot(0U, cube.source.cubemap);
-  if (bake.environment.valid()) {
-    dev->set_param_i32(bake.environment, 0);
-  }
-  if (bake.projection.valid()) {
-    const math::Mat4 projection =
-        cube_face_projection(kBakeNearPlane, kBakeFarPlane);
-    dev->set_param_mat4(bake.projection, &projection.columns[0].x);
-  }
+  dev->set_param_i32(bake.lobeEnvironment, 0);
+  dev->bind_texture_slot(1U, strips);
+  dev->set_param_i32(bake.lobeStrips, 1);
+  const math::Mat4 projection =
+      cube_face_projection(kBakeNearPlane, kBakeFarPlane);
+  dev->set_param_mat4(bake.lobeProjection, &projection.columns[0].x);
 
   bool drawn = true;
   for (int mip = 0; drawn && (mip < cube.mipLevels); ++mip) {
-    drawn = draw_baked_level(backend, dev, bake, cube, mip);
+    drawn = draw_baked_level(backend, dev, cube, mip);
   }
 
+  dev->bind_texture_slot(1U, kInvalidDeviceTexture);
   dev->bind_texture_slot(0U, kInvalidDeviceTexture);
   dev->bind_program(kInvalidDeviceProgram);
-  restore_scene_state(dev);
   return drawn;
 }
 
 /// Makes `cube` the one `wanted` describes, without a texture, by baking it
-/// with `bake` unless it already is, and returns its texture. Invalid when
-/// the bake is unavailable or failed; a failed one leaves `cube` empty.
+/// unless it already is, and returns its texture. Invalid when the bake is
+/// unavailable or failed; a failed one leaves `cube` empty and a warning
+/// that calls it `name`.
 DeviceTextureHandle ensure_baked_cube(const BackendState &backend,
-                                      const RenderDevice *dev,
-                                      const EnvironmentBakeProgram &bake,
-                                      BakedCube &cube,
-                                      const BakedCube &wanted) noexcept {
-  if (!bake.available || (wanted.source.cubemap == kInvalidDeviceTexture) ||
+                                      const RenderDevice *dev, BakedCube &cube,
+                                      const BakedCube &wanted,
+                                      const char *name) noexcept {
+  if (!backend.environmentBake.available ||
+      (wanted.source.cubemap == kInvalidDeviceTexture) ||
       !bake_device_ready(dev)) {
     return kInvalidDeviceTexture;
   }
@@ -213,16 +332,23 @@ DeviceTextureHandle ensure_baked_cube(const BackendState &backend,
 
   release_baked_cube(cube);
   BakedCube baked = wanted;
-  baked.texture = create_bake_cubemap(dev, wanted.faceSize, wanted.mipLevels);
-  if (baked.texture == kInvalidDeviceTexture) {
-    return kInvalidDeviceTexture;
+  const DeviceTextureHandle strips =
+      draw_environment_strips(backend, dev, wanted);
+  if (strips != kInvalidDeviceTexture) {
+    baked.texture = create_bake_cubemap(dev, wanted.faceSize, wanted.mipLevels);
   }
-  if (!draw_baked_cube(backend, dev, bake, baked)) {
+  const bool drawn = (baked.texture != kInvalidDeviceTexture) &&
+                     draw_baked_cube(backend, dev, strips, baked);
+  restore_scene_state(dev);
+  release_texture(dev, strips);
+  if (!drawn) {
+    release_texture(dev, baked.texture);
     char message[128] = {};
     std::snprintf(message, sizeof(message),
-                  "%s render target unavailable; bake aborted", bake.name);
+                  "environment %s bake aborted: the device refused one of its "
+                  "textures or render targets",
+                  name);
     core::log_message(core::LogLevel::Warning, "renderer", message);
-    dev->destroy_texture(baked.texture);
     return kInvalidDeviceTexture;
   }
   cube = baked;
@@ -246,19 +372,19 @@ void release_baked_environment(IblEnvironmentSet &set) noexcept {
   release_baked_cube(set.irradiance);
 }
 
-void release_environment_bake_program(EnvironmentBakeProgram &bake) noexcept {
-  if (bake.shader != kInvalidShaderProgram) {
-    destroy_shader_program(bake.shader);
-    bake.shader = ShaderProgramHandle{};
+void release_environment_bake_programs(EnvironmentBakePrograms &bake) noexcept {
+  for (const ShaderProgramHandle shader :
+       {bake.stripsShader, bake.lobeShader}) {
+    if (shader != kInvalidShaderProgram) {
+      destroy_shader_program(shader);
+    }
   }
-  bake.program = kInvalidDeviceProgram;
-  bake.available = false;
+  bake = EnvironmentBakePrograms{};
 }
 
 void destroy_environment_bake_resources(BackendState &backend) noexcept {
   release_baked_environment(backend.skyEnvironment);
-  release_environment_bake_program(backend.environmentPrefilter);
-  release_environment_bake_program(backend.environmentIrradiance);
+  release_environment_bake_programs(backend.environmentBake);
 }
 
 DeviceTextureHandle
@@ -274,8 +400,7 @@ ensure_prefiltered_environment(BackendState &backend, const RenderDevice *dev,
   wanted.source = source;
   wanted.faceSize = static_cast<int>(settings.prefilteredFaceSize);
   wanted.mipLevels = static_cast<int>(settings.prefilteredMipLevels);
-  return ensure_baked_cube(backend, dev, backend.environmentPrefilter,
-                           set.prefiltered, wanted);
+  return ensure_baked_cube(backend, dev, set.prefiltered, wanted, "prefilter");
 }
 
 DeviceTextureHandle
@@ -291,17 +416,13 @@ ensure_irradiance_environment(BackendState &backend, const RenderDevice *dev,
   wanted.source = source;
   wanted.faceSize = static_cast<int>(settings.irradianceFaceSize);
   wanted.mipLevels = 1;
-  return ensure_baked_cube(backend, dev, backend.environmentIrradiance,
-                           set.irradiance, wanted);
+  // A matt surface takes light in as the roughest one does: by the cosine.
+  wanted.firstRoughness = 1.0F;
+  return ensure_baked_cube(backend, dev, set.irradiance, wanted, "irradiance");
 }
 
-/// Destroys or releases the requested object, handle, or resource for brdf lut resources.
 void destroy_brdf_lut_resources(BackendState &backend) noexcept {
-  const RenderDevice *dev = render_device();
-  if ((backend.brdfLutTexture != kInvalidDeviceTexture) && (dev != nullptr) &&
-      (dev->destroy_texture != nullptr)) {
-    dev->destroy_texture(backend.brdfLutTexture);
-  }
+  release_texture(render_device(), backend.brdfLutTexture);
   backend.brdfLutTexture = kInvalidDeviceTexture;
   if (backend.environmentBrdfLutShaderHandle != kInvalidShaderProgram) {
     destroy_shader_program(backend.environmentBrdfLutShaderHandle);
@@ -330,47 +451,14 @@ ensure_brdf_lut(BackendState &backend, const RenderDevice *dev,
     return backend.brdfLutTexture;
   }
 
-  if (backend.brdfLutTexture != kInvalidDeviceTexture) {
-    dev->destroy_texture(backend.brdfLutTexture);
-    backend.brdfLutTexture = kInvalidDeviceTexture;
-  }
-
-  TextureDesc lutDesc{};
-  lutDesc.kind = TextureKind::Tex2D;
-  lutDesc.format = kBrdfLutFormats.colors[0];
-  lutDesc.width = lutSize;
-  lutDesc.height = lutSize;
-  lutDesc.filter = TextureFilter::Linear;
-  lutDesc.wrap = TextureWrap::ClampEdge;
-  const DeviceTextureHandle lutTexture = dev->create_texture(lutDesc);
-  if (lutTexture == kInvalidDeviceTexture) {
-    return kInvalidDeviceTexture;
-  }
-
-  RenderTargetDesc targetDesc{};
-  targetDesc.colorCount = 1U;
-  targetDesc.colors[0].texture = lutTexture;
-  const RenderTargetHandle lutTarget = dev->create_render_target(targetDesc);
-  if (lutTarget.value == 0U) {
-    dev->destroy_texture(lutTexture);
-    return kInvalidDeviceTexture;
-  }
-
-  bind_pass_target(dev, lutTarget, {0, 0, lutSize, lutSize},
-                   with_formats(kOverwriteColor, kBrdfLutFormats),
-                   RenderState{DepthTest::Disabled, true, BlendMode::Disabled,
-                               CullMode::None});
+  release_texture(dev, backend.brdfLutTexture);
   dev->bind_program(backend.environmentBrdfLutProgram);
-  dev->draw(backend.emptyGeometry, PrimitiveTopology::Triangles, 0, 3);
+  backend.brdfLutTexture =
+      draw_new_image(backend, dev, kBrdfLutFormats, lutSize, lutSize);
   dev->bind_program(kInvalidDeviceProgram);
   restore_scene_state(dev);
-  // The LUT render target only exists for this one draw; the texture keeps
-  // the baked contents.
-  dev->destroy_render_target(lutTarget);
-
-  backend.brdfLutTexture = lutTexture;
   backend.brdfLutSize = lutSize;
-  return lutTexture;
+  return backend.brdfLutTexture;
 }
 
 } // namespace engine::renderer

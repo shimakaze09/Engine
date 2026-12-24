@@ -38,9 +38,9 @@ void release_baked_environment(IblEnvironmentSet &set) noexcept;
 DeviceTextureHandle ensure_brdf_lut(BackendState &backend,
                                     const RenderDevice *dev,
                                     ReflectionProbeBakeSettings settings) noexcept;
-/// Destroys `bake`'s shader program and leaves the bake unavailable.
-void release_environment_bake_program(EnvironmentBakeProgram &bake) noexcept;
-/// Releases the sky's baked maps and both bakes' programs; a probe's maps
+/// Destroys `bake`'s shader programs and leaves the bake unavailable.
+void release_environment_bake_programs(EnvironmentBakePrograms &bake) noexcept;
+/// Releases the sky's baked maps and the bake's programs; a probe's maps
 /// belong to its slot.
 void destroy_environment_bake_resources(BackendState &backend) noexcept;
 /// Releases the BRDF LUT texture.

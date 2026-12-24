@@ -363,6 +363,7 @@ void bake_probe(const OffscreenSceneInputs &inputs, ReflectionProbeSlot &slot,
   IblBakeSource source{};
   source.cubemap = slot.captureCube;
   source.version = slot.captureVersion;
+  source.faceSize = slot.captureFaceSize;
   ReflectionProbeBakeSettings settings{};
   settings.prefilteredFaceSize = request.faceSize;
   settings.prefilteredMipLevels = request.mipLevels;

@@ -58,7 +58,7 @@
     { "source": "preetham_sky.fs.sc", "type": "fragment", "output": "preetham_sky.frag", "variants": [[]] },
     { "source": "procedural_sky.fs.sc", "type": "fragment", "output": "procedural_sky.frag", "variants": [[]] },
     { "source": "brdf_lut.fs.sc", "type": "fragment", "output": "brdf_lut.frag", "variants": [[]] },
-    { "source": "irradiance_convolution.fs.sc", "type": "fragment", "output": "irradiance_convolution.frag", "variants": [[]] },
+    { "source": "environment_strips.fs.sc", "type": "fragment", "output": "environment_strips.frag", "variants": [[]] },
     { "source": "prefilter_environment.fs.sc", "type": "fragment", "output": "prefilter_environment.frag", "variants": [[]] },
     { "source": "shadow_depth.vs.sc", "type": "vertex", "output": "shadow_depth.vert", "variants": [[]] },
     { "source": "shadow_depth_skinned.vs.sc", "type": "vertex", "output": "shadow_depth.vert", "variants": [["SKINNED"]] },

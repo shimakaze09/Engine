@@ -175,14 +175,12 @@ void refresh_sky_program_state(BackendState &backend,
       (backend.hosekSkyShaderHandle != kInvalidShaderProgram) &&
           resolve_hosek_sky_program_state(backend, dev),
       skyGeometryReady, "procedural sky");
-  for (EnvironmentBakeProgram *bake :
-       {&backend.environmentPrefilter, &backend.environmentIrradiance}) {
-    recompute_availability(
-        &bake->available,
-        (bake->shader != kInvalidShaderProgram) &&
-            resolve_environment_bake_program_state(*bake, dev),
-        skyGeometryReady, bake->name);
-  }
+  EnvironmentBakePrograms &bake = backend.environmentBake;
+  recompute_availability(&bake.available,
+                         (bake.stripsShader != kInvalidShaderProgram) &&
+                             (bake.lobeShader != kInvalidShaderProgram) &&
+                             resolve_environment_bake_program_state(bake, dev),
+                         skyGeometryReady, "environment bake");
   recompute_availability(
       &backend.environmentBrdfLutAvailable,
       (backend.environmentBrdfLutShaderHandle != kInvalidShaderProgram) &&

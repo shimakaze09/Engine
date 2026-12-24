@@ -1035,7 +1035,10 @@ face draws only the casters whose bounds reach it, a cascade keeping those
 between it and the light and a local map those inside the light's range, and
 every shadow draw counts in the frame's stats:
 `engine_unit_shadow_caster_flush`), light culling, sky and IBL (a set
-environment cubemap lights the scene under every sky model; a reflection probe
+environment cubemap lights the scene under every sky model; the light a
+surface takes in from an environment is summed over all of it, in two small
+copies drawn for the bake, so that a sun smaller than a texel lights every
+surface evenly: `engine_integration_environment_sun_gpu`; a reflection probe
 captures its surroundings into its own environment, baked one probe per frame
 when it appears, changes, sees a new sky, or a bake is asked for, and lights
 the views whose camera is inside its box, the smaller box winning, with

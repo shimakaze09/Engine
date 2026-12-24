@@ -148,6 +148,7 @@ void reset_renderer() noexcept {
   device.bind_program = &engine::tests::fake::bind_program;
   device.set_param_i32 = &engine::tests::fake::set_param_i32;
   device.set_param_f32 = &engine::tests::fake::set_param_f32;
+  device.set_param_vec4 = &engine::tests::fake::set_param_vec4;
   device.set_param_mat4 = &engine::tests::fake::set_param_mat4;
   device.set_viewport = &engine::tests::fake::set_viewport;
   device.clear = &ignore_clear;
@@ -160,10 +161,9 @@ void reset_renderer() noexcept {
   context.activeSkyboxTexture = TextureHandle{21U};
   context.backend = BackendState{};
   BackendState &backend = context.backend;
-  backend.environmentPrefilter.available = true;
-  backend.environmentPrefilter.program = DeviceProgramHandle{7U};
-  backend.environmentIrradiance.available = true;
-  backend.environmentIrradiance.program = DeviceProgramHandle{8U};
+  backend.environmentBake.available = true;
+  backend.environmentBake.stripsProgram = DeviceProgramHandle{7U};
+  backend.environmentBake.lobeProgram = DeviceProgramHandle{8U};
   backend.skyboxGeometry = DeviceGeometryHandle{3U};
   backend.brdfLutTexture = DeviceTextureHandle{900U};
   g_faceCount = 0;
@@ -234,10 +234,11 @@ void test_capture_and_bake() noexcept {
   CHECK(g_faceCount == 6, "six faces captured");
   CHECK(g_skyDraws == 6, "the sky drawn behind every face");
   // Each run of six faces is let go of once (#1434): the capture's, each
-  // of the prefilter's mips', the irradiance's; then each environment bake
-  // restores the scene state once.
+  // of the prefilter's mips', the irradiance's; each environment bake binds
+  // its strips and lets go of them before that, and restores the scene state
+  // once after.
   const int mips = static_cast<int>(probe.mipLevels);
-  CHECK(g_binds == (6 + 1) + ((mips * 7) + 1) + (6 + 1 + 1),
+  CHECK(g_binds == (6 + 1) + (2 + (mips * 7) + 1) + (2 + 6 + 1 + 1),
         "a probe bake binds each face once and lets go of each run once");
   CHECK(g_targetCount >= 6, "a target per face");
   CameraState camera{};

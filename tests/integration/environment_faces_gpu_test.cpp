@@ -154,10 +154,8 @@ int check_scene(engine::EnginePipeline &pipeline, const char *light,
     const Worst matt = measure_ball(frame, kMattAt, [](float normal, float) {
       return 0.5F * (1.0F + normal);
     });
-    // The soft light's bake sums few samples, and near some directions it
-    // reads them all from the environment's coarsest copy: off by up to 0.23.
     if (!holds(light, path, "mirror", mirror, 0.1F) ||
-        !holds(light, path, "matt", matt, 0.25F)) {
+        !holds(light, path, "matt", matt, 0.1F)) {
       result = 20;
     }
   }
