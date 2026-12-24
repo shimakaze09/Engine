@@ -580,8 +580,8 @@
   },
   "renderer/src/command_buffer_flush_deferred.cpp": {
    "flush_deferred_path": {
-    "cognitive": [154],
-    "lines": [346],
+    "cognitive": [147],
+    "lines": [343],
     "nesting": [5]
    }
   },

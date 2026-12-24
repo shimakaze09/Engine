@@ -73,6 +73,7 @@ void resolve_surface_params(DeferredLightingProgram &program,
   program.probeCenterLoc = dev->shader_param(p, "uProbeCenter");
   program.ssaoTextureLoc = dev->shader_param(p, "uSsaoTexture");
   program.ssaoEnabledLoc = dev->shader_param(p, "uSsaoEnabled");
+  program.ssaoDirectLoc = dev->shader_param(p, "uSsaoDirect");
 }
 
 /// The shadow parameters, all optional. The vocabulary is the forward

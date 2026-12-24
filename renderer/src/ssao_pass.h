@@ -2,7 +2,7 @@
 // release, which the frame pass set runs on the state it keeps for the
 // pass, and the flush that estimates each pixel's occlusion from the
 // G-buffer's depth and normals and blurs it, for the deferred lighting to
-// darken ambient light by.
+// darken its light by.
 
 #pragma once
 

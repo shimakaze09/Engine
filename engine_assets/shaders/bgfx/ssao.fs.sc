@@ -46,6 +46,12 @@ uniform vec4 u_noiseScale;   // .xy
 uniform vec4 u_radius;       // .x
 uniform vec4 u_bias;         // .x
 
+// How far above the shaded surface's own plane what hides a sample must
+// rise to occlude the surface, in metres for each metre it is away. A
+// 24-bit depth places a point less exactly than this only beyond 1.6 km,
+// with the near plane at 0.1 m.
+#define SSAO_RISE 0.001
+
 vec3 reconstruct_view_pos(vec2 uv, float depth) {
     float z = ENGINE_DEPTH_TO_NDC(depth);
     vec4 clip = vec4(ENGINE_UV_TO_NDC_XY(uv), z, 1.0);
@@ -77,20 +83,32 @@ void main() {
     // occlude themselves.
     mat3 TBN = mtxFromCols(tangent, bitangent, normal);
 
+    // The noise tiles every four texels, so its scale counts them in fours.
+    vec2 texels = u_noiseScale.xy * 4.0;
     float occlusion = 0.0;
     for (int i = 0; i < 32; ++i) {
         vec3 samplePos =
             fragPos + mul(TBN, u_samples[i].xyz) * u_radius.x;
         vec4 offset = mul(u_projection, vec4(samplePos, 1.0));
         offset.xyz /= offset.w;
-        offset.xy = ENGINE_NDC_XY_TO_UV(offset.xy);
-        float sampleDepth = texture2DLod(u_gBufferDepth, offset.xy, 0.0).r;
-        vec3 sampleViewPos = reconstruct_view_pos(offset.xy, sampleDepth);
+        // The depth is point sampled: it is a surface's at the centre of
+        // the texel read, and only there does it give a point on it.
+        vec2 texel = floor(ENGINE_NDC_XY_TO_UV(offset.xy) * texels);
+        vec2 uv = (clamp(texel, vec2_splat(0.0), texels - vec2_splat(1.0)) +
+                   vec2_splat(0.5)) / texels;
+        float sampleDepth = texture2DLod(u_gBufferDepth, uv, 0.0).r;
+        vec3 sampleViewPos = reconstruct_view_pos(uv, sampleDepth);
         float rangeCheck = smoothstep(
             0.0, 1.0, u_radius.x / abs(fragPos.z - sampleViewPos.z));
-        occlusion +=
-            ((sampleViewPos.z >= samplePos.z + u_bias.x) ? 1.0 : 0.0) *
-            rangeCheck;
+        // What hides the sample occludes the surface only when it rises
+        // above it. Where a texel covers more of the surface than the
+        // radius reaches, as it does of ground far away, a sample is
+        // looked up in the very texel it was taken from, and open ground
+        // would darken itself toward the horizon.
+        bool rises = dot(sampleViewPos - fragPos, normal) >
+                     SSAO_RISE * abs(fragPos.z);
+        bool hides = sampleViewPos.z >= samplePos.z + u_bias.x;
+        occlusion += (rises && hides) ? rangeCheck : 0.0;
     }
     gl_FragColor = vec4_splat(1.0 - (occlusion / 32.0));
 }
